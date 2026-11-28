@@ -1273,13 +1273,17 @@ def external_signing_page(token: str, request: Request, db: Session = Depends(ge
         else electronic.get_active_external_challenge(db, signer=signer, revision=revision)
     )
     opened_external = (request.query_params.get("ext") or "").strip() == "1"
+    has_ext_browser_cookie = (request.cookies.get("sf_ext_browser") or "").strip() == "1"
     # No iOS (SFSafariViewController) e no Android (Chrome Custom Tabs), o WhatsApp
-    # envia o mesmo User-Agent do Safari/Chrome comum. Para convites de WhatsApp abertos
-    # no celular sem ?ext=1, exibimos o cartão recomendando abrir no navegador externo.
+    # envia o mesmo User-Agent do Safari/Chrome comum, mas usa armazenamento de cookies
+    # isolado. Ao abrir no navegador externo (?ext=1, inclusive pelo ícone de bússola
+    # do Safari ou menu ⋮ do Android), gravamos o cookie não-sensível sf_ext_browser=1
+    # para não exibir novamente a tela pré-assinatura no navegador externo.
     is_mobile_whatsapp_invite = bool(
         iab_info["os"] in ("ios", "android")
         and locked_channel == "whatsapp"
         and not opened_external
+        and not has_ext_browser_cookie
     )
     show_iab_gate = bool(
         signer.status != "signed"
@@ -1295,7 +1299,7 @@ def external_signing_page(token: str, request: Request, db: Session = Depends(ge
         headers=req_headers,
     )
     db.commit()
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request,
         "digital_signing_external.html",
         {
@@ -1321,13 +1325,24 @@ def external_signing_page(token: str, request: Request, db: Session = Depends(ge
             "preset_appearance": preset_appearance,
             "iab_info": iab_info,
             "show_iab_gate": show_iab_gate,
-            "opened_external": opened_external,
+            "opened_external": opened_external or (has_ext_browser_cookie and not iab_info["is_in_app"]),
             "active_challenge": active_challenge,
             "phone_masked": electronic.mask_phone(signer.phone) if signer.phone else "",
             "email_masked": electronic.mask_email(signer.email) if signer.email else "",
         },
         headers=PRIVATE,
     )
+    if opened_external and not iab_info["is_in_app"]:
+        response.set_cookie(
+            key="sf_ext_browser",
+            value="1",
+            max_age=86400,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="lax",
+            path="/assinar",
+        )
+    return response
 
 
 @router.get("/assinar/{token}/pdf")

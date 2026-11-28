@@ -1961,12 +1961,17 @@ def test_in_app_browser_detection_android_ios_and_server_side_otp_resumption(web
     assert 'data-ds-iab-gate data-opened-external="no"  aria-label' in p_ios.text
     assert 'data-ds-ext-stage hidden' in p_ios.text
 
-    # 5) Após abrir no Safari externo com ?ext=1 (ou no desktop), a tela pré-assinatura fica oculta e a assinatura já carrega
+    # 5) Após abrir no Safari externo com ?ext=1, a tela pré-assinatura fica oculta, grava cookie
+    # sf_ext_browser=1 e mesmo ao reabrir sem ?ext=1 no mesmo Safari externo a tela pré-assinatura não volta!
     ext_safari = LocalTestClient(_make_signing_app(sessions))
     p_safari = ext_safari.get(f"/assinar/{token}?ext=1", headers={"User-Agent": ios_safari_ua})
     assert p_safari.status_code == 200
     assert 'data-ds-iab-gate data-opened-external="yes" hidden aria-label' in p_safari.text
     assert 'data-ds-ext-stage >' in p_safari.text
+    p_safari_again = ext_safari.get(f"/assinar/{token}", headers={"User-Agent": ios_safari_ua})
+    assert p_safari_again.status_code == 200
+    assert 'data-ds-iab-gate data-opened-external="yes" hidden aria-label' in p_safari_again.text
+    assert 'data-ds-ext-stage >' in p_safari_again.text
 
     desktop_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
     p_desktop = LocalTestClient(_make_signing_app(sessions)).get(f"/assinar/{token}", headers={"User-Agent": desktop_ua})

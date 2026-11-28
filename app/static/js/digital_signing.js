@@ -3907,6 +3907,15 @@ function initExternalSigning(root) {
       }
     };
 
+    // Quando a tela pré-assinatura é exibida, adiciona ?ext=1 à URL atual via replaceState:
+    // assim, se o usuário tocar no ícone de bússola do Safari (iOS) ou em "Abrir no navegador"
+    // no menu nativo (Android), o navegador externo já abre com ?ext=1 e pula esta tela!
+    if (!iabGate.hidden && !openedExternal) {
+      try {
+        window.history.replaceState(null, "", externalTargetUrl());
+      } catch {}
+    }
+
     const iabOpenBtn = find("[data-ds-iab-open]");
     const iabCopyBtn = find("[data-ds-iab-copy]");
     const iabContinueBtn = find("[data-ds-iab-continue]");
