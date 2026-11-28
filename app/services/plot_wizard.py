@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import colorsys
 import json
 import re
 
@@ -102,25 +103,32 @@ def _bbox(points):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _generated_unique_color(used_colors: set[str]) -> str:
+    """Gera uma cor hex legível e única (nunca repete cores já usadas na fazenda)."""
+    sats = (0.72, 0.62, 0.80)
+    lights = (0.56, 0.46, 0.64)
+    for step in range(4096):
+        hue = ((step * 137.508 + 23.0) % 360.0) / 360.0
+        sat = sats[step % 3]
+        light = lights[(step // 3) % 3]
+        r, g, b = colorsys.hls_to_rgb(hue, light, sat)
+        candidate = f"#{round(r * 255):02x}{round(g * 255):02x}{round(b * 255):02x}"
+        if candidate not in used_colors:
+            return candidate
+    return "#38bdf8"
+
+
 def pick_auto_color(other_plots, geometry=None) -> str:
-    """Cor de preenchimento que não repete a dos setores vizinhos; sem vizinhos, a menos usada na fazenda."""
+    """Cor de preenchimento exclusiva na fazenda: nunca repete cores já usadas por outros setores."""
     fills = [fill for _, _, fill in PLOT_COLORS]
-    used: dict[str, int] = {fill: 0 for fill in fills}
-    neighbor_colors: set[str] = set()
-    own = _points(geometry)
-    own_box = _bbox(own) if own else None
+    used_colors: set[str] = set()
     for index, plot in enumerate(other_plots):
-        color = (getattr(plot, "map_color", None) or "").lower() or fills[index % len(fills)]
-        if color in used:
-            used[color] += 1
-        pts = _points(getattr(plot, "boundary_geojson", None))
-        if own_box and pts:
-            x1, y1, x2, y2 = _bbox(pts)
-            pad = 0.002  # ~200 m
-            if x1 - pad <= own_box[2] and own_box[0] <= x2 + pad and y1 - pad <= own_box[3] and own_box[1] <= y2 + pad:
-                neighbor_colors.add(color)
-    candidates = [fill for fill in fills if fill not in neighbor_colors] or fills
-    return min(candidates, key=lambda fill: (used[fill], fills.index(fill)))
+        color = (getattr(plot, "map_color", None) or "").strip().lower() or fills[index % len(fills)]
+        used_colors.add(color)
+    for fill in fills:
+        if fill not in used_colors:
+            return fill
+    return _generated_unique_color(used_colors)
 
 
 def stroke_for(fill: str | None) -> str | None:

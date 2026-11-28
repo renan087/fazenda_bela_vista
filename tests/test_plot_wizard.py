@@ -35,8 +35,18 @@ def test_auto_color_avoids_neighbors_and_spreads_usage():
     far = SimpleNamespace(map_color=fills[1], boundary_geojson=json.dumps({"type": "Polygon", "coordinates": [[[-30, -10], [-29.9, -10], [-29.9, -9.9], [-30, -10]]]}))
     color = pick_auto_color([neighbor, far], json.dumps(INSIDE))
     assert color != fills[0]
-    assert color == fills[2]  # menos usada entre as que não são do vizinho
+    assert color == fills[2]  # primeira cor ainda não usada
     assert pick_auto_color([], None) == fills[0]
+
+    # Mesmo depois de usar todas as 12 cores da paleta fixa, cores automáticas NUNCA repetem
+    many_plots = [SimpleNamespace(map_color=f, boundary_geojson=None) for f in fills]
+    seen = set(fills)
+    for _ in range(25):
+        next_color = pick_auto_color(many_plots, None)
+        assert normalize_color(next_color) == next_color
+        assert next_color not in seen
+        seen.add(next_color)
+        many_plots.append(SimpleNamespace(map_color=next_color, boundary_geojson=None))
 
 
 def test_field_normalization():

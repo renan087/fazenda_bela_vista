@@ -69,30 +69,54 @@
     const fills = (data.colors || []).map((c) => c[2]);
     const strokeOf = (fill) => ((data.colors || []).find((c) => c[2] === fill) || [null, fill])[1];
     const box = (pts) => (pts.length ? [Math.min(...pts.map((p) => p.lng)), Math.min(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lng)), Math.max(...pts.map((p) => p.lat))] : null);
+    const hslToHex = (hDeg, s, l) => {
+        const h = ((hDeg % 360) + 360) % 360;
+        const c = (1 - Math.abs(2 * l - 1)) * s;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m = l - c / 2;
+        let r = 0, g = 0, b = 0;
+        if (h < 60) [r, g, b] = [c, x, 0];
+        else if (h < 120) [r, g, b] = [x, c, 0];
+        else if (h < 180) [r, g, b] = [0, c, x];
+        else if (h < 240) [r, g, b] = [0, x, c];
+        else if (h < 300) [r, g, b] = [x, 0, c];
+        else [r, g, b] = [c, 0, x];
+        const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    };
+    const generateUniqueColor = (usedSet) => {
+        const sats = [0.72, 0.62, 0.80];
+        const lights = [0.56, 0.46, 0.64];
+        for (let step = 0; step < 4096; step += 1) {
+            const hue = (step * 137.508 + 23.0) % 360.0;
+            const candidate = hslToHex(hue, sats[step % 3], lights[Math.floor(step / 3) % 3]);
+            if (!usedSet.has(candidate)) return candidate;
+        }
+        return '#38bdf8';
+    };
     const autoColor = () => {
         const others = (data.used || []).filter((p) => String(p.farm_id) === farmId() && p.id !== editId);
-        const used = Object.fromEntries(fills.map((f) => [f, 0]));
-        others.forEach((p) => { if (p.fill in used) used[p.fill] += 1; });
-        const own = box(geometryPoints());
-        const pad = 0.002;
-        const neighbors = own ? others.filter((p) => p.box && p.box[0] - pad <= own[2] && own[0] <= p.box[2] + pad && p.box[1] - pad <= own[3] && own[1] <= p.box[3] + pad) : [];
-        const blocked = new Set(neighbors.map((p) => p.fill));
-        const candidates = fills.filter((f) => !blocked.has(f));
-        const pool = candidates.length ? candidates : fills;
-        const pick = pool.slice().sort((a, b) => (used[a] - used[b]) || (fills.indexOf(a) - fills.indexOf(b)))[0] || '#fbbf24';
-        return { fill: pick, neighbors: neighbors.map((p) => p.name) };
+        const usedSet = new Set(others.map((p) => String(p.fill || '').trim().toLowerCase()).filter(Boolean));
+        const freePreset = fills.find((f) => !usedSet.has(f.toLowerCase()));
+        const pick = freePreset || generateUniqueColor(usedSet);
+        return { fill: pick, neighbors: [] };
     };
     const currentColor = () => (modeInput.value === 'manual' && colorInput.value ? colorInput.value : autoColor().fill);
     const renderColor = () => {
         const manual = modeInput.value === 'manual';
         $$('[data-stw-mode]').forEach((btn) => btn.setAttribute('aria-checked', String((btn.dataset.stwMode === 'manual') === manual)));
-        $('[data-stw-swatches]').hidden = !manual;
-        $('[data-stw-auto-note]').hidden = manual;
+        const swatchesEl = $('[data-stw-swatches]');
+        const autoNoteEl = $('[data-stw-auto-note]');
+        if (swatchesEl) swatchesEl.hidden = !manual;
+        if (autoNoteEl) autoNoteEl.hidden = manual;
         const auto = autoColor();
         const sw = $('[data-stw-auto-swatch]');
-        sw.style.background = auto.fill;
-        sw.style.borderColor = strokeOf(auto.fill);
-        $('[data-stw-auto-neighbors]').textContent = auto.neighbors.length ? ` (${auto.neighbors.slice(0, 3).join(', ').replace(/, ([^,]*)$/, ' e $1')})` : '';
+        if (sw) {
+            sw.style.background = auto.fill;
+            sw.style.borderColor = strokeOf(auto.fill);
+        }
+        const autoNeighbors = $('[data-stw-auto-neighbors]');
+        if (autoNeighbors) autoNeighbors.textContent = '';
         if (!manual) colorInput.value = auto.fill;
         $$('[data-stw-swatch]').forEach((btn) => btn.setAttribute('aria-checked', String(manual && btn.dataset.stwSwatch === colorInput.value)));
     };
@@ -437,7 +461,8 @@
         $('[data-stw-laudo-file]').hidden = !file;
         $('[data-stw-laudo-pick]').hidden = Boolean(file);
         $('[data-stw-laudo-name]').textContent = file ? file.name : '';
-        $('[data-stw-laudo-hint]').hidden = Boolean(file);
+        const laudoHint = $('[data-stw-laudo-hint]');
+        if (laudoHint) laudoHint.hidden = Boolean(file);
         refresh();
     });
     $('[data-stw-laudo-clear]').addEventListener('click', () => { laudoInput.value = ''; laudoInput.dispatchEvent(new Event('change')); });

@@ -68,31 +68,36 @@
                                 </div>
                             </div>
                             <div class="szw-grid2">
-                                <label class="szw-field"><span>Área informada (ha)</span><input name="area_hectares" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.area_hectares)).replace('.', ',') if ep and ep.area_hectares is not none else '' }}" data-stw-area data-stw-decimal><small data-stw-area-hint>Da escritura, do projeto ou de medição. No próximo passo comparamos com o mapa.</small><small data-stw-area-err class="is-err" hidden></small></label>
-                                <label class="szw-field"><span>Referência no campo <em class="szw-opt">(opcional)</em></span><input name="field_reference" class="szw-input" maxlength="160" value="{{ ep.field_reference if ep and ep.field_reference else '' }}" placeholder="Ex.: descendo a estrada, depois da represa"><small>Ajuda quem ainda não conhece a fazenda.</small></label>
+                                <label class="szw-field sf-field-tip">
+                                    <span class="sf-label-tip">Área informada (ha) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre área informada" data-tip="Da escritura, do projeto ou de medição. No próximo passo comparamos com o mapa.">?</span></span>
+                                    <input name="area_hectares" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.area_hectares)).replace('.', ',') if ep and ep.area_hectares is not none else '' }}" data-stw-area data-stw-decimal>
+                                    <small data-stw-area-err class="is-err" hidden></small>
+                                </label>
+                                <label class="szw-field sf-field-tip">
+                                    <span class="sf-label-tip">Referência no campo <em class="szw-opt">(opcional)</em> <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre referência no campo" data-tip="Ajuda quem ainda não conhece a fazenda a localizar o setor.">?</span></span>
+                                    <input name="field_reference" class="szw-input" maxlength="160" value="{{ ep.field_reference if ep and ep.field_reference else '' }}" placeholder="Ex.: descendo a estrada, depois da represa">
+                                </label>
                             </div>
                             <div class="szw-grid2 stw-idrow">
-                                <div class="szw-field">
-                                    <span>Cor no mapa</span>
+                                <div class="szw-field sf-field-tip">
+                                    <span class="sf-label-tip">Cor no mapa <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre cor no mapa" data-tip="No mapa, dá para colorir os setores por variedade, situação, idade ou grupo.">?</span></span>
                                     <div class="stw-seg" role="radiogroup" aria-label="Como escolher a cor">
                                         <button type="button" role="radio" data-stw-mode="auto">Automática</button>
                                         <button type="button" role="radio" data-stw-mode="manual">Escolher cor</button>
                                     </div>
                                     <div class="stw-auto" data-stw-auto-note>
                                         <span class="stw-auto-sw" data-stw-auto-swatch aria-hidden="true"></span>
-                                        <p>Escolhemos uma cor diferente dos setores vizinhos<span data-stw-auto-neighbors></span>. Com muitos setores, as cores só se repetem longe uma da outra.</p>
+                                        <p>Cor única escolhida automaticamente.</p>
                                     </div>
                                     <div class="stw-swatches" role="radiogroup" aria-label="Cor no mapa" data-stw-swatches hidden>
                                         {% for color_name, color_stroke, color_fill in plot_colors %}<button type="button" role="radio" class="stw-swatch" aria-label="{{ color_name }}" data-stw-swatch="{{ color_fill }}" style="--sw: {{ color_fill }}; --sw-b: {{ color_stroke }}"></button>{% endfor %}
                                         <label class="stw-swatch stw-swatch-more" title="Outra cor"><span aria-hidden="true">+</span><input type="color" aria-label="Escolher outra cor" data-stw-custom></label>
                                     </div>
-                                    <small>No mapa da fazenda dá para colorir todos os setores de uma vez por variedade, situação, idade ou grupo, e achar qualquer um pela busca.</small>
                                 </div>
-                                <label class="szw-field">
-                                    <span>Grupo <em class="szw-opt">(opcional)</em></span>
+                                <label class="szw-field sf-field-tip">
+                                    <span class="sf-label-tip">Grupo <em class="szw-opt">(opcional)</em> <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre grupo" data-tip="Agrupa setores para filtrar, colorir no mapa e lançar aplicações de uma vez.">?</span></span>
                                     <input name="group_name" class="szw-input" list="stw-groups" maxlength="80" value="{{ ep.group_name if ep and ep.group_name else '' }}" placeholder="Ex.: Gleba Sul">
                                     <datalist id="stw-groups">{% for group in plot_groups %}<option value="{{ group }}"></option>{% endfor %}</datalist>
-                                    <small>Junta setores para filtrar, colorir no mapa e lançar aplicações de uma vez. Útil quando a fazenda tem dezenas ou centenas de setores.</small>
                                 </label>
                             </div>
                         </section>
@@ -193,14 +198,13 @@
                             <div class="stw-current"><p>Plantio atual{% if ep.active_planting.planting_date %} desde {{ ep.active_planting.planting_date.strftime('%m/%Y') }}{% endif %}. Corrija aqui os dados; para trocar a lavoura use “Renovar plantio”.</p><button type="button" class="szw-btn" data-renew-open>Renovar plantio</button></div>
                             {% endif %}
                             <div class="stw-group" data-stw-group="plant">
-                                <div class="szw-field">
-                                    <span>Variedade</span>
+                                <div class="szw-field sf-field-tip">
+                                    <span class="sf-label-tip">Variedade <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre variedade" data-tip="Cultura: Café. Para outra cultura, toque em + Outra.">?</span></span>
                                     <div class="stw-pills" role="radiogroup" aria-label="Variedade">
                                         {% for variety in form_varieties %}<label class="stw-pill"><input type="radio" name="variety_id" value="{{ variety.id }}" {% if ep and ep.variety_id == variety.id %}checked{% endif %}><span>{{ variety.name }}</span></label>{% endfor %}
                                         <button type="button" class="stw-pill-more" data-stw-new-variety>+ Outra</button>
                                     </div>
                                     <input name="new_variety_name" class="szw-input stw-newvar" maxlength="120" placeholder="Nome da variedade ou cultura" data-stw-new-variety-input hidden>
-                                    <small>Cultura: Café. Para outra cultura, toque em “+ Outra”.</small>
                                 </div>
                                 <div class="stw-grid3">
                                     <label class="szw-field sf-field-tip">
@@ -227,8 +231,14 @@
                                     <div class="stw-calc"><span>Situação</span><span><span class="szw-chip is-muted" data-stw-stage>Sem plantio informado</span></span><small>Produz após 2,5 anos</small></div>
                                 </div>
                                 <div class="szw-grid2">
-                                    <label class="szw-field"><span>Plantas contadas <em class="szw-opt">(opcional)</em></span><input class="szw-input" inputmode="numeric" autocomplete="off" value="{{ ep.plant_count if ep and ep.plant_count else '' }}" placeholder="Se você contou, vale este número" data-stw-counted data-stw-int><small>Use quando houver falhas ou replantas.</small></label>
-                                    <label class="szw-field"><span>Produtividade esperada (sc/ha)</span><input class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.estimated_yield_sacks / ep.area_hectares)).replace('.', ',') if ep and ep.estimated_yield_sacks and ep.area_hectares else '' }}" data-stw-yield data-stw-decimal><small>Vira a meta inicial deste setor ao criar uma safra.</small></label>
+                                    <label class="szw-field sf-field-tip">
+                                        <span class="sf-label-tip">Plantas contadas <em class="szw-opt">(opcional)</em> <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre plantas contadas" data-tip="Use quando houver falhas ou replantas no talhão.">?</span></span>
+                                        <input class="szw-input" inputmode="numeric" autocomplete="off" value="{{ ep.plant_count if ep and ep.plant_count else '' }}" placeholder="Se você contou, vale este número" data-stw-counted data-stw-int>
+                                    </label>
+                                    <label class="szw-field sf-field-tip">
+                                        <span class="sf-label-tip">Produtividade esperada (sc/ha) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre produtividade esperada" data-tip="Vira a meta inicial deste setor ao criar uma safra.">?</span></span>
+                                        <input class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.estimated_yield_sacks / ep.area_hectares)).replace('.', ',') if ep and ep.estimated_yield_sacks and ep.area_hectares else '' }}" data-stw-yield data-stw-decimal>
+                                    </label>
                                 </div>
                             </div>
                         </section>
@@ -259,10 +269,10 @@
                                 </div>
                                 <div class="stw-irrig-box" data-stw-irrig-box="gotejo" hidden>
                                     <div class="stw-grid4">
-                                        <label class="szw-field" title="Linhas de mangueira"><span>Linhas</span><input name="irrigation_line_count" class="szw-input" inputmode="numeric" autocomplete="off" value="{{ ep.irrigation_line_count if ep and ep.irrigation_line_count else '' }}" data-stw-lines data-stw-int></label>
-                                        <label class="szw-field" title="Comprimento médio (m)"><span>Comp. médio (m)</span><input name="irrigation_line_length_meters" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.irrigation_line_length_meters)).replace('.', ',') if ep and ep.irrigation_line_length_meters else '' }}" data-stw-line-len data-stw-decimal></label>
-                                        <label class="szw-field" title="Espaçamento entre gotejadores (m)"><span>Gotejadores (m)</span><input class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.drip_spacing_meters)).replace('.', ',') if ep and ep.drip_spacing_meters else '' }}" data-stw-drip-m data-stw-decimal></label>
-                                        <label class="szw-field" title="Vazão de cada gotejador (L/h)"><span>Vazão (L/h)</span><input name="drip_liters_per_hour" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.drip_liters_per_hour)).replace('.', ',') if ep and ep.drip_liters_per_hour else '' }}" data-stw-drip-lh data-stw-decimal></label>
+                                        <label class="szw-field sf-field-tip"><span class="sf-label-tip">Linhas <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre linhas" data-tip="Quantidade de linhas de mangueira no setor.">?</span></span><input name="irrigation_line_count" class="szw-input" inputmode="numeric" autocomplete="off" value="{{ ep.irrigation_line_count if ep and ep.irrigation_line_count else '' }}" data-stw-lines data-stw-int></label>
+                                        <label class="szw-field sf-field-tip"><span class="sf-label-tip">Comp. médio (m) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre comprimento médio" data-tip="Comprimento médio de cada linha em metros.">?</span></span><input name="irrigation_line_length_meters" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.irrigation_line_length_meters)).replace('.', ',') if ep and ep.irrigation_line_length_meters else '' }}" data-stw-line-len data-stw-decimal></label>
+                                        <label class="szw-field sf-field-tip"><span class="sf-label-tip">Gotejadores (m) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre espaçamento de gotejadores" data-tip="Espaçamento entre os gotejadores na mangueira.">?</span></span><input class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.drip_spacing_meters)).replace('.', ',') if ep and ep.drip_spacing_meters else '' }}" data-stw-drip-m data-stw-decimal></label>
+                                        <label class="szw-field sf-field-tip"><span class="sf-label-tip">Vazão (L/h) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre vazão" data-tip="Vazão de cada gotejador em litros por hora.">?</span></span><input name="drip_liters_per_hour" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.drip_liters_per_hour)).replace('.', ',') if ep and ep.drip_liters_per_hour else '' }}" data-stw-drip-lh data-stw-decimal></label>
                                     </div>
                                     <input type="hidden" name="drip_spacing_centimeters" value="{{ (ep.drip_spacing_meters * 100)|round(2) if ep and ep.drip_spacing_meters else '' }}" data-stw-drip-cm>
                                     <div class="stw-calcs">
@@ -285,8 +295,8 @@
                                             {% for soil_key, soil_label in soil_textures.items() %}<label class="stw-pill"><input type="radio" name="soil_texture" value="{{ soil_key }}" {% if ep and ep.soil_texture == soil_key %}checked{% endif %}><span>{{ soil_label }}</span></label>{% endfor %}
                                         </div>
                                     </div>
-                                    <div class="szw-field">
-                                        <span>Análise de solo mais recente</span>
+                                    <div class="szw-field sf-field-tip">
+                                        <span class="sf-label-tip">Análise de solo mais recente <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre análise de solo" data-tip="Sem análise, a recomendação de adubação deste setor fica pendente.">?</span></span>
                                         <label class="stw-laudo" data-stw-laudo-pick>
                                             <input type="file" name="soil_report" accept=".pdf,image/*" class="sr-only" data-stw-laudo-input>
                                             Anexar laudo (PDF ou foto)
@@ -296,15 +306,14 @@
                                             <span class="szw-grow"><strong data-stw-laudo-name></strong><small>Fica nos anexos do setor</small></span>
                                             <button type="button" class="szw-link stw-remove" data-stw-laudo-clear>Remover</button>
                                         </div>
+                                        {% if ep %}
                                         <div class="stw-laudo-meta">
-                                            <small data-stw-laudo-hint>Sem análise, a recomendação de adubação deste setor fica pendente.</small>
-                                            {% if ep %}
                                             <button type="button" class="stw-inline-clip" data-stw-att-open data-stw-att-inline{% if ep_att_count == 0 %} hidden{% endif %}>
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
                                                 <span data-stw-att-inline-text>{% if ep_att_count == 1 %}Ver 1 anexo salvo{% else %}Ver {{ ep_att_count }} anexos salvos{% endif %}</span>
                                             </button>
-                                            {% endif %}
                                         </div>
+                                        {% endif %}
                                     </div>
                                 </div>
                             </div>
