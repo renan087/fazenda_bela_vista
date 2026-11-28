@@ -15226,11 +15226,11 @@ body[data-ui-density="compact"] .mp-notif-row { padding: 10px 0; }
 .soi-viewer { display:flex; flex-direction:column; border-right:1px solid var(--so-line); background:#F3F5F2; min-height:0; }
 .soi-vbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 14px; border-bottom:1px solid var(--so-line); background:#fff; }
 .soi-vtabs { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 auto; min-width:0; }
-.soi-vtab { height:32px; padding:0 10px; border-radius:8px; border:1px solid var(--so-line); background:#F6F8F5; font-size:12.5px; font-weight:600; color:var(--so-muted); cursor:pointer; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.soi-vtab { height:32px; flex:0 1 auto; min-width:0; padding:0 10px; border-radius:8px; border:1px solid var(--so-line); background:#F6F8F5; font-size:12.5px; font-weight:600; color:var(--so-muted); cursor:pointer; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .soi-vtab.is-on { background:var(--so-ink); color:#fff; border-color:var(--so-ink); }
 .soi-vctrls { display:flex; align-items:center; gap:4px; }
 .soi-vframe { flex:1 1 auto; min-height:0; overflow:auto; position:relative; }
-.soi-pdf-frame { width:100%; height:100%; border:0; display:block; background:#fff; }
+.soi-pdf-frame { position:absolute; inset:0; width:100%; height:100%; border:0; display:block; background:#fff; }
 .soi-img-wrap { min-height:100%; display:flex; align-items:center; justify-content:center; padding:16px; overflow:auto; }
 .soi-img { max-width:100%; height:auto; transform-origin:center center; transition:transform .15s ease; border-radius:8px; box-shadow:0 4px 16px rgba(15,21,19,.12); }
 
@@ -15262,7 +15262,7 @@ body[data-ui-density="compact"] .mp-notif-row { padding: 10px 0; }
 .soi-u-ro { font-size:12.5px; color:var(--so-muted); white-space:nowrap; }
 .soi-fmsg { font-size:12px; color:#8A5A00; line-height:1.35; }
 .soi-fcard.is-err .soi-fmsg { color:#B42318; }
-.soi-fref { font-size:11.5px; color:#7A857E; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.soi-fref { margin-top:auto; font-size:11.5px; color:#7A857E; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; }
 .soi-det { margin-top:14px; border:1px solid var(--so-line); border-radius:12px; padding:10px 14px; background:#F6F8F5; }
 .soi-det summary { cursor:pointer; font-weight:600; font-size:13.5px; color:var(--so-ink); }
 

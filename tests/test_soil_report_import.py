@@ -467,6 +467,19 @@ def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
     assert file_resp.media_type == "application/pdf"
     assert file_resp.body == chem_pdf
 
+    # Nome com acento decomposto (como o macOS envia) não pode gerar erro 500
+    import unicodedata
+    from app.models.soil_report_import import SoilReportImport as _SRI
+    row = env.db.query(_SRI).get(imp_id)
+    original_name = row.filename
+    row.filename = unicodedata.normalize("NFD", "468-E análise química .pdf")
+    env.db.commit()
+    accent_resp = r.soil_report_import_file_view(imp_id, env.request(f"/analise-solo/importacoes/{imp_id}/arquivo"), db=env.db, user=env.user)
+    assert accent_resp.status_code == 200
+    accent_resp.headers["content-disposition"].encode("latin-1")
+    row.filename = original_name
+    env.db.commit()
+
     # Outro tenant/fazenda não pode baixar o arquivo
     monkeypatch.setattr(r, "_global_scope_context", lambda *args: {**env.scope, "context_farms": []})
     denied_resp = r.soil_report_import_file_view(imp_id, env.request(f"/analise-solo/importacoes/{imp_id}/arquivo"), db=env.db, user=env.user)

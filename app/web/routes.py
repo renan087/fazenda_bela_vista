@@ -3944,13 +3944,13 @@ def _safe_attachment_media_type(content_type: str | None) -> str:
 
 def _content_disposition_inline_filename(filename: str | None) -> str:
     """Cabeçalho seguro para latin-1; nomes com acentos usam filename* (RFC 5987)."""
-    safe_name = _clean_attachment_filename(filename).replace('"', "").replace("\\", "").replace("\r", "").replace("\n", "")
+    safe_name = unicodedata.normalize("NFC", _clean_attachment_filename(filename)).replace('"', "").replace("\\", "").replace("\r", "").replace("\n", "")
     try:
         safe_name.encode("latin-1")
         return f'inline; filename="{safe_name}"'
     except UnicodeEncodeError:
         ext = Path(safe_name).suffix or ""
-        ascii_base = safe_name.encode("ascii", "ignore").decode("ascii").strip() or "arquivo"
+        ascii_base = unicodedata.normalize("NFKD", Path(safe_name).stem).encode("ascii", "ignore").decode("ascii").strip() or "arquivo"
         ascii_name = (ascii_base + ext)[:200]
         return f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(safe_name, safe="")}'
 
@@ -28551,7 +28551,7 @@ def soil_analysis_pdf_download(
     if not analysis or not analysis.pdf_data or (allowed_farms and analysis.farm_id not in allowed_farms):
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     headers = {
-        "Content-Disposition": f'inline; filename="{analysis.pdf_filename or "analise-solo.pdf"}"',
+        "Content-Disposition": _content_disposition_inline_filename(analysis.pdf_filename or "analise-solo.pdf"),
         "X-Content-Type-Options": "nosniff",
     }
     return Response(content=analysis.pdf_data, media_type=analysis.pdf_content_type or "application/pdf", headers=headers)
@@ -28570,9 +28570,8 @@ def soil_report_import_file_view(
     row = db.query(SoilReportImport).filter(SoilReportImport.id == import_id).first()
     if not row or not row.file_data or row.farm_id not in allowed_farms:
         return Response(status_code=status.HTTP_404_NOT_FOUND)
-    safe_name = re.sub(r'["\\\r\n]', "_", row.filename or "laudo")
     headers = {
-        "Content-Disposition": f'inline; filename="{safe_name}"',
+        "Content-Disposition": _content_disposition_inline_filename(row.filename or "laudo.pdf"),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=600",
     }

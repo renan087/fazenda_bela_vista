@@ -319,7 +319,7 @@
     var doc = S.documents[S.activeDocIdx];
     tabsEl.innerHTML = S.documents.map(function (d, i) {
       var kindLbl = d.document_type === 'granulometric' || d.document_type === 'physical' ? 'Físico' : d.document_type === 'mixed' ? 'Completo' : 'Químico';
-      return '<button type="button" class="soi-vtab' + (i === S.activeDocIdx ? ' is-on' : '') + '" data-soi-doc-idx="' + i + '">' +
+      return '<button type="button" class="soi-vtab' + (i === S.activeDocIdx ? ' is-on' : '') + '" data-soi-doc-idx="' + i + '" title="' + esc(d.filename) + '">' +
         esc(kindLbl + ' · ' + d.filename) + '</button>';
     }).join('');
     rawLink.href = doc.preview_url;
@@ -543,7 +543,7 @@
           '<div class="soi-ftop"><label class="so-fl" for="soi-' + k + '">' + esc(LABELS[k] || k) + '</label>' + tagHtml + '</div>' +
           '<div class="so-uinp"><input id="soi-' + k + '" type="text" inputmode="decimal" autocomplete="off" placeholder="—" value="' + esc(displayVal) + '" data-soi-val="' + k + '"><span>' + unitCtrl + '</span></div>' +
           (msgTxt ? '<span class="soi-fmsg">' + esc(msgTxt) + '</span>' : '') +
-          (refParts.length ? '<span class="soi-fref">' + esc(refParts.join(' · ')) + '</span>' : '') +
+          (refParts.length ? '<span class="soi-fref" title="' + esc(refParts.join(' · ')) + '">' + esc(refParts.join(' · ')) + '</span>' : '') +
           '</div>';
       }).join('');
 
