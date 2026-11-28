@@ -1,683 +1,339 @@
 {% extends "base.html" %}
 {% block content %}
-{% set ctx = soil_ctx %}
-{% set k = ctx.kpi %}
-{% macro soil_recommendations_modal(item, dialog_id) %}
-<dialog id="{{ dialog_id }}" class="app-modal soil-recommendations-dialog ar-dialog border-0 p-0 shadow-2xl" aria-labelledby="{{ dialog_id }}-title" data-soil-recommendations-dialog>
-    <div class="ar-dialog-shell">
-        <header class="ar-dialog-head">
-            <div class="ar-grow">
-                <p class="ar-kicker">Recomendação agronômica</p>
-                <h3 id="{{ dialog_id }}-title" class="ar-title">{{ item.plot.name if item.plot else "Talhão removido" }}{% if item.farm %} · {{ item.farm.name }}{% endif %}</h3>
-                <p class="ar-muted">Laudo de {{ item.analysis_date.strftime('%d/%m/%Y') if item.analysis_date else "-" }} · {{ item.laboratory }}{% if item.ai_generated_at %} · gerado em {{ item.ai_generated_at|datetime_sp }}{% endif %}</p>
-            </div>
-            <div class="ar-head-actions">
-                {% set ar_plan = item.ai_recommendation|soil_recommendation %}
-                {% if ar_plan and ar_plan.versao == 3 and not ar_plan.modulos_utilizados|reject('in', soil_ai_allowed_pages)|list %}
-                {% if can_write_page and ar_plan.cronograma %}
-                <button type="button" class="ar-btn ar-btn-primary" data-soil-schedule-open="{{ item.id }}">
-                    <span>Levar p/ Agenda</span>
-                </button>
-                {% endif %}
-                <a href="/analise-solo/{{ item.id }}/recomendacao.pdf" class="ar-btn ar-btn-secondary" download>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-                    <span>Baixar PDF</span>
-                </a>
-                {% endif %}
-                {% if can_write_page %}
-                <form method="post" action="/analise-solo/{{ item.id }}/regenerar" data-soil-ai-generate-form>
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button type="submit" class="ar-btn ar-btn-secondary">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
-                        <span>Gerar de novo</span>
-                    </button>
-                </form>
-                {% endif %}
-            </div>
-            <button type="button" class="ar-btn ar-btn-secondary ar-btn-icon" aria-label="Fechar" data-soil-recommendations-close>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-            </button>
-        </header>
-        <div class="ar-dialog-body" data-modal-scroll>
-            {% include "partials/soil_ai_recommendation.html" %}
-        </div>
-    </div>
-</dialog>
-{% endmacro %}
-
-<div class="sf-page pd-page ft-page" data-soil-page data-can-write="{{ '1' if can_write_page else '0' }}">
-    <header class="pd-head">
+{% set ic_x %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>{% endset %}
+{% set ic_search %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>{% endset %}
+{% set ic_more %}<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>{% endset %}
+{% set ic_plot %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18M3 14h18M3 19h18"/><path d="M8 4l2 5M15 4l-1 5"/></svg>{% endset %}
+{% set ic_flask %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L5 18a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 14h9"/></svg>{% endset %}
+{% set ic_file %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>{% endset %}
+{% set ic_cal %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{% endset %}
+{% set ic_upload %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/></svg>{% endset %}
+{% set has_laudos = soil.laudos|length > 0 %}
+<div class="sf-page pd-page so" data-soil-page data-can-write="{{ '1' if can_write_page else '0' }}">
+    <header class="so-head">
         <div>
+            <p class="so-eyebrow">{% if farm_label %}{{ farm_label }} · {% endif %}{{ plots|length }} talh{{ 'ão' if plots|length == 1 else 'ões' }}{% if soil.total_area %} · {{ soil.total_area|decimal_br(1) }} ha{% endif %}</p>
             <h1 class="sf-page-title">Análise de solo</h1>
-            <p class="sf-page-subtitle">Acompanhe a fertilidade de cada talhão, interprete laudos laboratoriais e leve a recomendação agronômica direto para a Agenda de adubação.</p>
+            <p class="so-sub">Veja como está o solo de cada talhão e o que fazer: corrigir, adubar ou coletar nova amostra.</p>
         </div>
-        <div class="pd-head-actions">
-            {% if active_farm_id %}
-            <a class="sf-btn sf-btn-secondary" href="/fazendas/{{ active_farm_id }}?aba=agronomico">Dados agronômicos</a>
+        <div class="so-actions">
+            <button type="button" class="so-btn so-btn-sec so-grow" data-so-open="guide">{{ ic_flask }}Como coletar</button>
+            {% if can_write_page and plots %}
+            <button type="button" class="so-btn so-btn-pri so-grow" data-so-open="novo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Registrar laudo</button>
             {% endif %}
-            {% if can_write_page %}
-            <button type="button" class="sf-btn sf-btn-primary" data-soil-launch-open>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Nova análise
-            </button>
-            {% endif %}
+            <div class="so-menu-wrap" data-so-menu>
+                <button type="button" class="so-btn so-btn-sec so-btn-ic" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false" data-so-menu-btn>{{ ic_more }}</button>
+                <div class="so-menu" role="menu" hidden>
+                    <button type="button" role="menuitem" disabled>Ler laudo pela foto ou PDF (Pezinho) <span class="so-soon">Em breve</span></button>
+                    <button type="button" role="menuitem" disabled>Mapa de fertilidade por talhão <span class="so-soon">Em breve</span></button>
+                    <button type="button" role="menuitem" disabled>Enviar laudos ao agrônomo <span class="so-soon">Em breve</span></button>
+                </div>
+            </div>
         </div>
     </header>
 
-    <section class="ft-kpis" aria-label="Indicadores de fertilidade do solo">
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Cobertura de laudos</span>
-            <div class="ft-kpi-val"><strong>{{ k.covered_plots }} <small>de {{ k.total_plots }}</small></strong></div>
-            <div class="ft-meter"><i class="is-brand" style="width: {{ k.coverage_pct }}%"></i></div>
-            <p class="ft-kpi-sub">Talhões com laudo nos últimos 24 meses</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Sem laudo ou vencidos</span>
-            <div class="ft-kpi-val"><strong class="{{ 'is-warn' if k.missing_or_stale else 'is-ok' }}">{{ k.missing_or_stale }}</strong><span>talh{{ 'ão' if k.missing_or_stale == 1 else 'ões' }}</span></div>
-            <p class="ft-kpi-sub">{% if k.missing_or_stale %}Recomenda-se nova coleta de solo{% else %}Todos os talhões atualizados{% endif %}</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">V% médio da fazenda</span>
-            <div class="ft-kpi-val"><strong>{% if k.avg_v_pct is not none %}{{ k.avg_v_pct|decimal_br(1) }}%{% else %}—{% endif %}</strong></div>
-            <p class="ft-kpi-sub">Meta de referência café: 60% a 70%</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Necessitam calagem</span>
-            <div class="ft-kpi-val"><strong class="{{ 'is-warn' if k.liming_needed else 'is-ok' }}">{{ k.liming_needed }}</strong><span>talh{{ 'ão' if k.liming_needed == 1 else 'ões' }}</span></div>
-            <p class="ft-kpi-sub">{{ k.total_analyses }} laudo{{ 's' if k.total_analyses != 1 }} registrado{{ 's' if k.total_analyses != 1 }} no histórico</p>
-        </article>
+    <nav class="so-tabs" aria-label="Seções de Análise de solo">
+        <button type="button" class="so-tab{% if tab == 'talhoes' %} is-on{% endif %}" data-so-tab="talhoes" aria-current="{{ 'page' if tab == 'talhoes' else 'false' }}">Talhões <span class="so-count">{{ soil.plots|length }}</span></button>
+        <button type="button" class="so-tab{% if tab == 'laudos' %} is-on{% endif %}" data-so-tab="laudos" aria-current="{{ 'page' if tab == 'laudos' else 'false' }}">Laudos <span class="so-count">{{ soil.laudos|length }}</span></button>
+    </nav>
+
+    {% if not plots %}
+    <section class="so-card so-empty">
+        <div class="so-empty-ic">{{ ic_plot }}</div>
+        <strong>Cadastre os talhões primeiro</strong>
+        <p>O laudo de solo é registrado por talhão. Cadastre os talhões da fazenda e volte aqui.</p>
+        <a class="so-btn so-btn-pri" href="{{ module_href('/setores') if module_href is defined else '/setores' }}">Cadastrar talhões</a>
     </section>
-
-    <section class="ft-overview-grid" aria-label="Cobertura de solo por talhão e evolução">
-        <article class="pd-card ft-plots-card">
-            <div class="ft-card-head">
-                <div>
-                    <h2>Cobertura de solo por talhão</h2>
-                    <p>Veja quais talhões precisam de nova coleta ou de amostra de subsolo (20–40 cm).</p>
-                </div>
-                {% if filters.plot_id %}
-                <a class="ft-link-btn is-brand" href="/analise-solo">Mostrar todos</a>
-                {% endif %}
-            </div>
-            {% if ctx.plot_coverage %}
-            <div class="ft-plot-list">
-                {% for row in ctx.plot_coverage %}
-                <div class="ft-plot-row">
-                    <a class="ft-plot-main" href="/analise-solo?plot_id={{ row.plot_id }}&compare_plot_id={{ row.plot_id }}">
-                        <div class="ft-plot-top">
-                            <strong>{{ row.plot_name }}</strong>
-                            <span>{{ row.area|decimal_br(1) }} ha</span>
-                            {% if row.status == 'missing' %}
-                            <span class="pd-chip is-warn">Sem laudo</span>
-                            {% elif row.status == 'stale' %}
-                            <span class="pd-chip is-warn">Laudo vencido ({{ row.age_months }}m)</span>
-                            {% else %}
-                            <span class="pd-chip is-{{ row.v_tone }}">V% {{ row.v_pct|decimal_br(0) if row.v_pct is not none else '—' }} · {{ row.v_label }}</span>
-                            {% endif %}
-                            {% if row.has_subsoil %}
-                            <span class="pd-chip is-info">20–40 cm ok</span>
-                            {% endif %}
-                        </div>
-                        <div class="ft-plot-meta">
-                            <span>{% if row.latest_date_br %}Último laudo: {{ row.latest_date_br }}{% else %}Nenhuma amostra cadastrada{% endif %}</span>
-                            {% if row.ph is not none %}<span>pH: <strong>{{ row.ph|decimal_br(2) }}</strong></span>{% endif %}
-                            {% if row.needs_liming %}<span class="is-warn" style="color:#7A4F00; font-weight:600;">Indicação de calagem</span>{% endif %}
-                        </div>
-                    </a>
-                    {% if can_write_page %}
-                    <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-soil-launch-open data-soil-preselect-plot="{{ row.plot_id }}">+ Laudo</button>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            </div>
-            {% else %}
-            <div class="pd-empty">
-                <strong>Nenhum talhão cadastrado para a fazenda ativa.</strong>
-                <span>Cadastre os talhões em Setores para acompanhar os laudos de solo.</span>
-                <a class="sf-btn sf-btn-primary" href="/setores">Ir para Setores</a>
-            </div>
-            {% endif %}
-        </article>
-
-        <aside class="pd-card ft-side-card">
-            <div class="ft-card-head" style="margin-bottom:0;">
-                <div>
-                    <h2>Evolução da fertilidade</h2>
-                    <p>Compare indicadores ao longo das coletas.</p>
-                </div>
-            </div>
-            <div class="sl-chips" role="group" aria-label="Indicador do gráfico" data-soil-chart-chips>
-                <button type="button" class="sl-chip" aria-pressed="true" data-soil-metric="all">Todos</button>
-                <button type="button" class="sl-chip" aria-pressed="false" data-soil-metric="V%">V%</button>
-                <button type="button" class="sl-chip" aria-pressed="false" data-soil-metric="pH">pH</button>
-                <button type="button" class="sl-chip" aria-pressed="false" data-soil-metric="P">P</button>
-                <button type="button" class="sl-chip" aria-pressed="false" data-soil-metric="K">K</button>
-            </div>
-            <div style="height: 230px; position: relative;">
-                <canvas id="soilHistoryChart"></canvas>
-            </div>
-        </aside>
-    </section>
-
-    <section class="pd-card ft-stage" aria-label="Laudos laboratoriais registrados">
-        <div class="ft-stage-top">
-            <div>
-                <h2>Laudos registrados</h2>
-                <p class="ft-stage-sub">Abra <strong>Ver recomendação</strong> para consultar diagnóstico, doses oficiais e levar o plano para a Agenda.</p>
-            </div>
-            <label class="sl-search ft-search">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <span class="sr-only">Buscar laudos</span>
-                <input type="search" placeholder="Buscar talhão, laboratório ou data..." data-soil-search>
-            </label>
+    {% elif not has_laudos %}
+    <section class="so-card so-empty">
+        <div class="so-empty-ic">{{ ic_plot }}</div>
+        <strong>Nenhum laudo de solo ainda</strong>
+        <p>Colete a amostra de cada talhão, envie ao laboratório e registre aqui o laudo. O SiSFarm mostra o que corrigir e prepara a adubação.</p>
+        <div class="so-row-c">
+            <button type="button" class="so-btn so-btn-sec" data-so-open="guide">Como coletar a amostra</button>
+            {% if can_write_page %}<button type="button" class="so-btn so-btn-pri" data-so-open="novo">Registrar primeiro laudo</button>{% endif %}
         </div>
+    </section>
+    {% else %}
+    <section class="so-card so-sum" aria-label="Resumo dos talhões — toque para filtrar">
+        {% for g in soil.segments %}
+        <button type="button" class="so-seg" aria-pressed="false" data-so-seg="{{ g.key }}">
+            <span class="so-seg-l"><span class="so-dot" style="background: {{ g.dot }}"></span>{{ g.label }}</span>
+            <span class="so-seg-n">{{ g.count }}</span>
+            <span class="so-small so-muted">{{ g.sub }}</span>
+        </button>
+        {% endfor %}
+        <div class="so-avg">
+            <span class="so-seg-l">Saturação por bases média (V%)</span>
+            {% if soil.avg_v is not none %}
+            <span class="so-avg-v"><span class="so-seg-n">{{ soil.avg_v }}%</span><span class="so-small so-muted">meta do café: 60 a 80%</span></span>
+            <div class="so-rng-wrap" aria-hidden="true"><div class="so-rng">{% for z in soil.avg_bar.zones %}<i style="width: {{ z.w }}%; background: {{ z.bg }}"></i>{% endfor %}</div><span class="so-rng-mk" style="left: {{ soil.avg_bar.mk }}%"></span></div>
+            {% else %}
+            <span class="so-small so-muted">Sem laudos recentes para calcular.</span>
+            {% endif %}
+        </div>
+    </section>
 
-        <form method="get" action="/analise-solo" class="lv-filter-bar">
-            <label class="ft-field">
-                <span>Talhão</span>
-                <select name="plot_id">
-                    <option value="">Todos os talhões</option>
-                    {% for plot in plots %}
-                    <option value="{{ plot.id }}" {% if filters.plot_id == plot.id %}selected{% endif %}>{{ plot.name }}</option>
+    <div class="so-body">
+        <section class="so-card so-list" aria-label="Talhões e laudos">
+            <div data-so-pane="talhoes"{% if tab != 'talhoes' %} hidden{% endif %}>
+                <div class="so-tool">
+                    <label class="so-search">{{ ic_search }}<input type="search" placeholder="Buscar talhão ou variedade" aria-label="Buscar talhão ou variedade" data-so-q></label>
+                    <select class="so-sel" aria-label="Ordenar talhões" data-so-sort>
+                        <option value="acao">O que fazer primeiro</option>
+                        <option value="nome">Nome do talhão</option>
+                        <option value="antigo">Laudo mais antigo</option>
+                    </select>
+                </div>
+                <div class="so-legend" aria-label="Legenda das cores"><span><span class="so-dot" style="background:#B42318"></span>Baixo</span><span><span class="so-dot" style="background:#D18A00"></span>Médio</span><span><span class="so-dot" style="background:#1F7A3A"></span>Bom</span><span><span class="so-dot" style="background:#1F5FA8"></span>Alto</span><span class="so-hide-sm">· último laudo, camada 0–20 cm</span></div>
+                <div class="so-rows" data-so-rows>
+                    {% for r in soil.plots %}
+                    <button type="button" class="so-row" data-so-plot="{{ r.id }}" data-status="{{ r.status }}" data-search="{{ r.search }}" data-name="{{ r.name|lower }}" data-order="{{ r.order }}" data-age="{{ r.ageMonths }}" aria-pressed="false">
+                        <span class="so-name"><span class="so-ico">{{ ic_plot }}</span><span class="so-minw"><strong>{{ r.name }}</strong><span class="so-small so-muted">{{ r.sub }}</span></span></span>
+                        <span class="so-when so-hide-sm"><span>{{ r.when }}</span><span class="so-small{% if r.ageStale %} so-info{% else %} so-muted{% endif %}">{{ r.age }}</span></span>
+                        <span class="so-chips so-hide-md">{% for c in r.chips %}<span class="so-chip"><span class="so-dot" style="background: {{ c.fg }}"></span>{{ c.l }} <strong>{{ c.v }}</strong></span>{% else %}<span class="so-small so-muted">Sem resultados</span>{% endfor %}</span>
+                        <span class="so-todo"><span class="so-badge" style="background: {{ r.st.bg }}; color: {{ r.st.fg }}">{{ r.st.label }}</span><span class="so-todo-t so-hide-sm">{{ r.todo }}</span></span>
+                    </button>
                     {% endfor %}
-                </select>
-            </label>
-            <label class="ft-field">
-                <span>Comparar no gráfico</span>
-                <select name="compare_plot_id">
-                    <option value="">Usar talhão filtrado</option>
-                    {% for plot in plots %}
-                    <option value="{{ plot.id }}" {% if filters.compare_plot_id == plot.id %}selected{% endif %}>{{ plot.name }}</option>
+                    <div class="so-empty so-empty-sm" data-so-none hidden><strong>Nenhum talhão neste filtro</strong><button type="button" class="so-btn so-btn-sec so-btn-sm" data-so-clear>Mostrar todos</button></div>
+                </div>
+                <div class="so-foot"><span data-so-foot>{{ soil.plots|length }} talhões · {{ soil.total_area|decimal_br(1) }} ha</span><button type="button" class="so-link" data-so-clear hidden>Limpar filtro</button></div>
+            </div>
+            <div data-so-pane="laudos"{% if tab != 'laudos' %} hidden{% endif %}>
+                <div class="so-tool">
+                    <label class="so-search">{{ ic_search }}<input type="search" placeholder="Buscar talhão ou laboratório" aria-label="Buscar talhão ou laboratório" data-so-lq></label>
+                    <select class="so-sel" aria-label="Filtrar por camada" data-so-ldep>
+                        <option value="">Todas as camadas</option>
+                        <option value="sup">0–20 cm (superfície)</option>
+                        <option value="sub">20–40 cm (subsolo)</option>
+                    </select>
+                </div>
+                <div class="so-rows" data-so-lrows>
+                    {% for l in soil.laudos %}
+                    <button type="button" class="so-row so-lrow" data-so-plot="{{ l.plotId }}" data-search="{{ l.search }}" data-sub="{{ '1' if l.sub else '0' }}">
+                        <span class="so-col"><strong>{{ l.date }}</strong><span class="so-small so-muted">{{ l.depth }}</span></span>
+                        <span class="so-col so-minw"><span class="so-strong">{{ l.plot }}</span><span class="so-small so-muted">{{ l.lab }}</span></span>
+                        <span class="so-chips so-hide-sm">{% for c in l.chips %}<span class="so-chip"><span class="so-dot" style="background: {{ c.fg }}"></span>{{ c.l }} <strong>{{ c.v }}</strong></span>{% endfor %}</span>
+                        <span class="so-hide-sm"><span class="so-badge" style="background: {{ l.badge.bg }}; color: {{ l.badge.fg }}">{{ l.badge.label }}</span></span>
+                        <span class="so-hide-sm so-ico so-ico-plain" title="{{ 'PDF do laboratório anexado' if l.hasPdf else 'Sem PDF anexado' }}"{% if not l.hasPdf %} style="opacity:.35"{% endif %}>{{ ic_file }}</span>
+                    </button>
                     {% endfor %}
-                </select>
-            </label>
-            <div class="lv-filter-actions">
-                <button type="submit" class="sf-btn sf-btn-secondary sf-btn-sm">Aplicar</button>
-                {% if filters.plot_id or filters.compare_plot_id %}
-                <a href="/analise-solo" class="sf-btn sf-btn-ghost sf-btn-sm">Limpar</a>
-                {% endif %}
+                    <div class="so-empty so-empty-sm" data-so-lnone hidden><strong>Nenhum laudo encontrado</strong><span class="so-muted">Tente outro nome ou outra camada.</span></div>
+                </div>
+                <div class="so-foot"><span data-so-lfoot>{{ soil.laudos|length }} laudos</span><span>Toque num laudo para ver o talhão</span></div>
+            </div>
+        </section>
+        <button type="button" class="so-scrim so-panel-scrim" aria-label="Fechar detalhes" data-so-panel-close hidden></button>
+        <aside class="so-panel" aria-label="Detalhes do talhão" data-so-panel hidden></aside>
+    </div>
+    {% endif %}
+
+    {# ---------- Ficha completa do talhão ---------- #}
+    <div class="so-layer" data-so-layer="ficha" hidden>
+        <button type="button" class="so-scrim" aria-label="Fechar ficha" data-so-close></button>
+        <section class="so-full" role="dialog" aria-modal="true" aria-label="Ficha completa do talhão" data-so-ficha></section>
+    </div>
+
+    {# ---------- Registrar / corrigir laudo ---------- #}
+    <div class="so-layer" data-so-layer="novo" hidden>
+        <button type="button" class="so-scrim so-scrim-over" aria-label="Fechar" data-so-close></button>
+        <form class="so-fx" role="dialog" aria-modal="true" aria-label="Registrar laudo de solo" method="post" action="/analise-solo" enctype="multipart/form-data" data-so-form novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="plot_id" data-f-plot-main>
+            <div data-f-also hidden></div>
+            <input type="hidden" name="analysis_date" data-f-adate>
+            <input type="hidden" name="collection_date" data-f-cdate>
+            <input type="hidden" name="depth_from" value="0" data-f-dfrom>
+            <input type="hidden" name="depth_to" value="20" data-f-dto>
+            <input type="hidden" name="laboratory" data-f-lab-hidden>
+            <input type="hidden" name="return_to" data-f-return>
+            <input type="hidden" name="skip_recommendation" value="0" data-f-skip>
+            <aside class="so-fx-rail">
+                <div><span class="so-kick" data-f-kick>Novo laudo de solo</span><strong class="so-fx-rail-t" data-f-rail-title>Escolha o talhão</strong></div>
+                <ol class="so-fx-steps" data-f-rail></ol>
+                <div class="so-fx-live"><span class="so-kick">Leitura até agora</span><strong data-f-live>Os números aparecem aqui</strong><div data-f-live-items></div></div>
+            </aside>
+            <div class="so-fx-main">
+                <div class="so-fx-head">
+                    <div class="so-minw"><span class="so-small so-muted" data-f-stepn>Passo 1 de 3</span><h2 class="so-fx-title" data-f-title>De onde é a amostra?</h2></div>
+                    <button type="button" class="so-btn so-btn-ghost so-btn-ic" aria-label="Fechar" data-so-close>{{ ic_x }}</button>
+                </div>
+                <div class="so-fx-prog" aria-hidden="true"><i data-f-prog></i></div>
+                <div class="so-fx-body" data-f-body>
+                    <section data-f-step="1">
+                        <div class="so-q">
+                            <span class="so-ql">Talhão</span>
+                            <div class="so-row-w" data-f-chips></div>
+                            <button type="button" class="so-link so-al" data-f-more aria-expanded="false">A mesma amostra vale para outros talhões? Incluir</button>
+                            <div class="so-q" data-f-morebox hidden>
+                                <label class="so-search so-search-lg">{{ ic_search }}<input type="search" placeholder="Buscar talhão" aria-label="Buscar talhão" data-f-pq></label>
+                                <div class="so-selbar"><span class="so-small so-muted" data-f-selcount></span><span class="so-row-w"><button type="button" class="so-btn so-btn-ghost so-btn-sm" data-f-all>Marcar todos</button><button type="button" class="so-btn so-btn-ghost so-btn-sm" data-f-none>Limpar marcações</button></span></div>
+                                <div class="so-plist" data-f-plist>
+                                    {% for r in soil.plots %}
+                                    <label class="so-plotc" data-f-popt data-search="{{ r.search }}"><span class="dt-chk"><input type="checkbox" class="dt-check" value="{{ r.id }}" data-f-pcheck></span><span class="so-minw"><strong class="so-block">{{ r.name }}</strong><span class="so-small so-muted">{{ r.sub }} · {{ r.when|lower if r.when != 'Sem laudo' else 'nunca analisado' }}</span></span>{% if r.status in ('vencido', 'sem') %}<span class="so-badge" style="background:#E8F1FB;color:#1F5FA8;margin-left:auto">{{ 'Sem laudo' if r.status == 'sem' else 'Vencido' }}</span>{% endif %}</label>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="so-q">
+                            <span class="so-ql">Quando a amostra foi coletada?</span>
+                            <div class="so-row-w" data-f-datechips>
+                                <button type="button" class="so-chipb" data-f-day="0">Hoje</button>
+                                <button type="button" class="so-chipb" data-f-day="1">Ontem</button>
+                                <button type="button" class="so-chipb" data-f-day="7">Há 1 semana</button>
+                                <input class="so-inp so-inp-date" type="date" aria-label="Data da coleta" max="{{ today_iso }}" data-f-date>
+                            </div>
+                        </div>
+                        <div class="so-q">
+                            <span class="so-ql">Qual camada do solo?</span>
+                            <div class="so-opts">
+                                <button type="button" class="so-opt" aria-pressed="true" data-f-depth="0-20"><span class="so-oic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h18M3 12h18M12 3v4"/></svg></span><span class="so-minw so-grow1"><strong class="so-block">Superfície</strong><span class="so-small so-muted">0 a 20 cm · a amostra de todo ano</span></span><span class="so-radio"></span></button>
+                                <button type="button" class="so-opt" aria-pressed="false" data-f-depth="20-40"><span class="so-oic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18M12 3v4"/></svg></span><span class="so-minw so-grow1"><strong class="so-block">Subsolo</strong><span class="so-small so-muted">20 a 40 cm · a cada 2 anos</span></span><span class="so-radio"></span></button>
+                            </div>
+                        </div>
+                        <div class="so-q">
+                            <span class="so-ql">Qual laboratório fez a análise?</span>
+                            <div class="so-opts so-opts3" data-f-labs>
+                                {% for lab in soil.labs %}
+                                <button type="button" class="so-opt" aria-pressed="false" data-f-lab="{{ lab.name }}"><span class="so-minw so-grow1"><strong class="so-block">{{ lab.name }}</strong><span class="so-small so-muted">Usado em {{ lab.count }} laudo{{ '' if lab.count == 1 else 's' }}</span></span><span class="so-radio"></span></button>
+                                {% endfor %}
+                                <button type="button" class="so-opt" aria-pressed="false" data-f-lab=""><span class="so-minw so-grow1"><strong class="so-block">{{ 'Outro laboratório' if soil.labs else 'Nome do laboratório' }}</strong><span class="so-small so-muted">Digite o nome</span></span><span class="so-radio"></span></button>
+                            </div>
+                            <input class="so-inp" type="text" maxlength="180" placeholder="Nome do laboratório" aria-label="Nome do laboratório" data-f-labinp hidden>
+                        </div>
+                        <div class="so-q">
+                            <span class="so-ql">Laudo do laboratório <span class="so-muted so-normal">(opcional)</span></span>
+                            <input type="file" name="analysis_pdf" accept="application/pdf,image/jpeg,image/png" class="so-file" data-f-file tabindex="-1" aria-hidden="true">
+                            <button type="button" class="so-drop" data-f-drop aria-label="Anexar laudo: arraste o arquivo ou clique para escolher"><span class="so-drop-ic">{{ ic_upload }}</span><strong data-f-drop-t>Arraste o PDF ou a foto do laudo para cá</strong><span class="so-small so-muted" data-f-drop-s>ou clique para escolher · PDF, JPG ou PNG</span></button>
+                        </div>
+                        <label class="so-q"><span class="so-ql">Observações <span class="so-muted so-normal">(opcional)</span></span><textarea class="so-inp so-ta" name="observations" rows="2" maxlength="2000" placeholder="Algo que ajude a entender este laudo" data-f-notes></textarea></label>
+                    </section>
+
+                    <section data-f-step="2" hidden>
+                        {% set groups = [
+                            ('Acidez', 'O que o calcário corrige', [('ph', 'pH', 'Mede a acidez do solo'), ('aluminum', 'Alumínio (Al)', 'Em excesso, queima a raiz'), ('h_al', 'H + Al', 'Acidez que o calcário corrige')]),
+                            ('Nutrientes', 'O que alimenta o cafeeiro', [('phosphorus', 'Fósforo (P)', 'Raiz forte e boa florada'), ('potassium', 'Potássio (K)', 'Enche e pesa os grãos'), ('calcium', 'Cálcio (Ca)', 'Raiz e planta firmes'), ('magnesium', 'Magnésio (Mg)', 'Folha verde e produtiva')]),
+                            ('Matéria orgânica e bases', 'CTC e V% saem sozinhos', [('organic_matter', 'Matéria orgânica', 'Vida e fôlego do solo'), ('ctc', 'CTC', 'Quanto o solo segura de adubo'), ('base_saturation', 'Saturação por bases (V%)', 'Quanto do solo já tem nutriente')]),
+                        ] %}
+                        {% for title, sub, fields in groups %}
+                        <div class="so-g">
+                            <div class="so-gh"><strong>{{ title }}</strong><span class="so-small so-muted">{{ sub }}</span></div>
+                            <div class="so-fields{% if fields|length == 4 %} so-even{% endif %}">
+                                {% for key, label, help in fields %}
+                                {% set unit_opts = soil_fields[key][1] if key in soil_fields else ('em água',) %}
+                                <div class="so-fc" data-f-fc="{{ key }}">
+                                    <div class="so-ft"><label class="so-fl" for="f-{{ key }}">{{ label }}</label><span class="so-badge so-badge-sm" data-f-badge hidden></span><span class="so-tag" data-f-calc hidden>calculado</span></div>
+                                    <span class="so-small so-muted">{{ help }}</span>
+                                    <div class="so-uinp"><input id="f-{{ key }}" name="{{ key }}" type="text" inputmode="numeric" autocomplete="off" placeholder="0,00" data-f-num="{{ key }}"><span data-f-unit-l="{{ key }}">{{ unit_opts[0] }}</span></div>
+                                    <div class="so-rng-wrap" data-f-bar hidden><div class="so-rng" data-f-zones></div><span class="so-rng-mk" data-f-mk></span></div>
+                                    <span class="so-small so-muted" data-f-good></span>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                        <div class="so-g">
+                            <button type="button" class="so-togg" aria-expanded="false" data-f-toggle="micro">Micronutrientes, enxofre e argila (opcional)</button>
+                            <div class="so-fields" data-f-box="micro" hidden>
+                                {% for key, spec in soil_extra_fields.items() %}
+                                <label class="so-fc"><span class="so-fl">{{ spec[0] }}</span><span class="so-uinp"><input name="{{ key }}" type="text" inputmode="numeric" autocomplete="off" placeholder="0,00" data-f-num="{{ key }}"><span>{% if spec[1]|length > 1 %}<select name="unit_{{ key }}" class="so-usel" aria-label="Unidade de {{ spec[0] }}" data-f-unit="{{ key }}">{% for u in spec[1] %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select>{% else %}{{ spec[1][0] }}<input type="hidden" name="unit_{{ key }}" value="{{ spec[1][0] }}">{% endif %}</span></span></label>
+                                {% endfor %}
+                            </div>
+                            <button type="button" class="so-togg" aria-expanded="false" data-f-toggle="units">Unidades e métodos do laboratório (opcional)</button>
+                            <div data-f-box="units" hidden>
+                                <p class="so-small so-muted">Só mude se o laudo usar outra unidade. O SiSFarm converte antes de comparar.</p>
+                                <div class="so-fields">
+                                    {% for key, spec in soil_fields.items() %}
+                                    <label class="so-fld"><span class="so-fl">{{ spec[0] }} em</span>{% if spec[1]|length > 1 %}<select class="so-inp" name="unit_{{ key }}" data-f-unit="{{ key }}">{% for u in spec[1] %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select>{% else %}<span class="so-inp so-inp-ro">{{ spec[1][0] }}</span><input type="hidden" name="unit_{{ key }}" value="{{ spec[1][0] }}">{% endif %}</label>
+                                    {% endfor %}
+                                    {% for key, spec in soil_methods.items() %}
+                                    <label class="so-fld"><span class="so-fl">Método — {{ spec[0] }}</span><select class="so-inp" name="method_{{ key }}" data-f-method="{{ key }}">{% for m in spec[1] %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></label>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section data-f-step="3" hidden>
+                        <div class="so-fr" data-f-summary></div>
+                        <div class="so-g">
+                            <div class="so-gh"><strong>O que o laudo mostra</strong><span class="so-small so-muted" data-f-live2></span></div>
+                            <div class="so-attn" data-f-attn></div>
+                        </div>
+                        <div class="so-g" data-f-cmpbox hidden>
+                            <div class="so-gh"><strong>Comparado ao laudo anterior</strong><span class="so-small so-muted" data-f-cmpwhen></span></div>
+                            <div class="so-cmp" data-f-cmp></div>
+                        </div>
+                        <button type="button" class="so-switch is-on" role="switch" aria-checked="true" data-f-gen><span class="so-oic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2 8 12.7 4 8.8l5.5-.8z"/></svg></span><span class="so-minw so-grow1"><strong class="so-block">Calcular a correção e a adubação</strong><span class="so-small so-muted">Usa a área, a variedade e o que já foi aplicado nesta safra. Nada vai para a agenda sem você conferir.</span></span><span class="so-sw"><i></i></span></button>
+                    </section>
+                </div>
+                <div class="so-fx-foot">
+                    <button type="button" class="so-btn so-btn-sec" data-f-back>Cancelar</button>
+                    <span class="so-small so-muted so-grow1 so-tr" data-f-hint></span>
+                    <button type="button" class="so-btn so-btn-pri so-cta" data-f-next>Continuar para os resultados</button>
+                </div>
             </div>
         </form>
-
-        <div class="lv-soil-list">
-            {% for item in analyses %}
-            {% set meta = ctx.analysis_meta.get(item.id, {}) %}
-            <article class="lv-soil-card" data-soil-card data-soil-search-text="{{ item.plot.name if item.plot else '' }} {{ item.laboratory }} {{ item.analysis_date }} {{ item.observations or '' }}">
-                <div class="lv-soil-head">
-                    <div class="min-w-0">
-                        <div class="lv-rec-badges">
-                            <span class="pd-chip is-muted">{{ meta.depth_label or '0–20 cm' }}</span>
-                            {% if meta.v_status and meta.v_status != '—' %}
-                            <span class="pd-chip is-{{ meta.v_tone }}">V% {{ meta.v_status }}</span>
-                            {% endif %}
-                            {% if meta.ph_status and meta.ph_status != '—' %}
-                            <span class="pd-chip is-{{ meta.ph_tone }}">pH {{ meta.ph_status }}</span>
-                            {% endif %}
-                            {% if item.ai_status == 'outdated' %}
-                            <span class="pd-chip is-warn">Recomendação desatualizada</span>
-                            {% elif meta.has_plan %}
-                            <span class="pd-chip is-ok">Plano agronômico pronto</span>
-                            {% endif %}
-                        </div>
-                        <h3 class="lv-rec-title">
-                            <button type="button" class="lv-title-btn" data-history-view-trigger data-history-view-kicker="Análise de solo" data-history-view-title="{{ item.plot.name if item.plot else 'Talhão removido' }}" data-history-view-subtitle="{{ item.analysis_date.strftime('%d/%m/%Y') if item.analysis_date else '-' }} · {{ item.laboratory }}" data-history-view-source="soil-analysis-view-{{ item.id }}" data-history-view-edit-url="/analise-solo?edit_id={{ item.id }}&plot_id={{ item.plot_id }}&compare_plot_id={{ item.plot_id }}">{{ item.plot.name if item.plot else "Talhão removido" }}</button>
-                        </h3>
-                        <p class="lv-rec-meta">{{ item.analysis_date.strftime('%d/%m/%Y') if item.analysis_date else "-" }} · {{ item.laboratory }}</p>
-                    </div>
-                    <div class="lv-soil-actions">
-                        <button type="button" class="sf-btn sf-btn-primary sf-btn-sm" data-soil-recommendations-open="soil-recommendations-{{ item.id }}">Ver recomendação</button>
-                        {% if can_write_page and meta.can_schedule %}
-                        <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-soil-schedule-open="{{ item.id }}">Levar p/ Agenda</button>
-                        {% endif %}
-                        {% if item.pdf_data %}
-                        <a href="/analise-solo/{{ item.id }}/pdf" target="_blank" class="sf-btn sf-btn-secondary sf-btn-sm">PDF</a>
-                        {% endif %}
-                        {% if can_write_page %}
-                        <details class="sf-menu" data-sf-dropdown>
-                            <summary class="sf-icon-btn" aria-label="Mais ações" title="Mais ações">
-                                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
-                            </summary>
-                            <div class="sf-menu-panel">
-                                <a href="/analise-solo?edit_id={{ item.id }}&plot_id={{ item.plot_id }}&compare_plot_id={{ item.plot_id }}" class="sf-menu-link">Editar laudo</a>
-                                <form method="post" action="/analise-solo/{{ item.id }}/regenerar" data-soil-ai-generate-form>
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                    <button type="submit" class="sf-menu-link">Recalcular recomendação</button>
-                                </form>
-                                <form method="post" action="/analise-solo/{{ item.id }}/excluir" onsubmit="return confirm('Excluir esta análise de solo? Esta ação não pode ser desfeita.');">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                    <button type="submit" class="sf-menu-danger">Excluir laudo</button>
-                                </form>
-                            </div>
-                        </details>
-                        {% endif %}
-                    </div>
-                </div>
-
-                <div class="lv-soil-metrics">
-                    <div><span>pH</span><strong>{{ item.ph|decimal_br(2) if item.ph is not none else '—' }}</strong></div>
-                    <div><span>Fósforo (P)</span><strong>{{ item.phosphorus|decimal_br(1) if item.phosphorus is not none else '—' }}</strong></div>
-                    <div><span>Potássio (K)</span><strong>{{ item.potassium|decimal_br(1) if item.potassium is not none else '—' }}</strong></div>
-                    <div><span>Cálcio (Ca)</span><strong>{{ item.calcium|decimal_br(2) if item.calcium is not none else '—' }}</strong></div>
-                    <div><span>Magnésio (Mg)</span><strong>{{ item.magnesium|decimal_br(2) if item.magnesium is not none else '—' }}</strong></div>
-                    <div><span>V%</span><strong>{{ item.base_saturation|decimal_br(1) if item.base_saturation is not none else '—' }}{% if item.base_saturation is not none %}%{% endif %}</strong></div>
-                </div>
-
-                {{ soil_recommendations_modal(item, 'soil-recommendations-' ~ item.id) }}
-
-                <template id="soil-analysis-view-{{ item.id }}">
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Talhão</p><p class="mt-2 text-sm font-medium text-slate-800">{{ item.plot.name if item.plot else "Talhão removido" }}</p></div>
-                        <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Laboratório</p><p class="mt-2 text-sm font-medium text-slate-800">{{ item.laboratory }}</p></div>
-                        <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Data</p><p class="mt-2 text-sm font-medium text-slate-800">{{ item.analysis_date.strftime('%d/%m/%Y') if item.analysis_date else "-" }}</p></div>
-                        <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">PDF</p><p class="mt-2 text-sm font-medium text-slate-800">{% if item.pdf_data %}<a href="/analise-solo/{{ item.id }}/pdf" target="_blank" class="text-brand-700 hover:text-brand-500">Abrir PDF</a>{% else %}—{% endif %}</p></div>
-                    </div>
-                    {% set metadata = item.laboratory_metadata|soil_metadata %}
-                    <div class="rounded-2xl bg-slate-50 p-4">
-                        <h4 class="font-semibold text-slate-900">Resultados e identificação do laudo</h4>
-                        <div class="mt-3 grid gap-2 sm:grid-cols-2 text-sm text-slate-700">
-                            <p>pH: <strong>{{ item.ph if item.ph is not none else '—' }}</strong></p>
-                            {% for field, (label, options) in soil_fields.items() %}
-                            {% set value = item|attr(field) %}
-                            <p>{{ label }}: <strong>{{ value if value is not none else '—' }}</strong> {{ metadata.get('units', {}).get(field) or '' }}</p>
-                            {% endfor %}
-                            {% for field, (label, options) in soil_extra_fields.items() %}
-                            {% set value = metadata.get('extra_values', {}).get(field) %}
-                            {% if value is not none %}<p>{{ label }}: <strong>{{ value }}</strong> {{ metadata.get('units', {}).get(field) or '' }}</p>{% endif %}
-                            {% endfor %}
-                            <p>Profundidade: {% if metadata.get('depth_from_cm') is not none %}{{ metadata.depth_from_cm }}–{{ metadata.depth_to_cm }} cm{% else %}Não informada{% endif %}</p>
-                        </div>
-                    </div>
-                    <div class="rounded-2xl bg-slate-50 px-4 py-4">
-                        <p class="text-xs uppercase tracking-[0.2em] text-slate-400">Observações</p>
-                        <p class="mt-2 text-sm text-slate-600">{{ item.observations or "Sem observações." }}</p>
-                    </div>
-                </template>
-            </article>
-            {% else %}
-            <div class="pd-empty">
-                <strong>Nenhuma análise de solo registrada.</strong>
-                <span>Cadastre o laudo do laboratório para calcular automaticamente calagem, gessagem e o cronograma de adubação do talhão.</span>
-                {% if can_write_page %}
-                <button type="button" class="sf-btn sf-btn-primary" data-soil-launch-open>Cadastrar primeira análise</button>
-                {% endif %}
-            </div>
-            {% endfor %}
-        </div>
-        <div class="pd-empty" data-soil-search-empty hidden>
-            <strong>Nenhum laudo corresponde à busca digitada.</strong>
-        </div>
-        {% with pagination=analyses_pagination %}{% include "partials/history_pagination.html" %}{% endwith %}
-    </section>
-</div>
-
-{# Overlay de processamento da recomendação #}
-<div class="fixed inset-0 z-[100] hidden items-center justify-center bg-slate-950/55 p-5 backdrop-blur-sm" data-soil-ai-loading-overlay aria-live="assertive" aria-busy="true" role="status">
-    <div class="w-full max-w-md rounded-[1.5rem] bg-white p-7 text-center shadow-2xl">
-        <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
-            <svg class="h-7 w-7 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7" stroke-linecap="round"/></svg>
-        </div>
-        <p class="mt-5 text-xs font-semibold uppercase tracking-[0.28em] text-brand-700">Motor agronômico</p>
-        <h3 class="mt-2 text-xl font-semibold text-slate-900">Calculando recomendação</h3>
-        <p class="mt-3 text-sm leading-6 text-slate-600">Estamos interpretando o laudo, consultando seu estoque e preparando o plano de adubação.</p>
     </div>
+
+    {# ---------- Colocar na agenda ---------- #}
+    <div class="so-layer" data-so-layer="agenda" hidden>
+        <button type="button" class="so-scrim so-scrim-over" aria-label="Fechar" data-so-close></button>
+        <form class="so-fx so-fx-col" role="dialog" aria-modal="true" aria-label="Colocar na agenda de adubação" method="post" data-so-agform>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="entries_json" data-ag-json>
+            <input type="hidden" name="return_to" data-ag-return>
+            <div class="so-fx-head so-bb">
+                <div class="so-minw"><span class="so-small so-muted">Rascunho · nada é agendado antes de confirmar</span><h2 class="so-fx-title" data-ag-title>Colocar na agenda</h2><div class="so-pills" data-ag-pills></div></div>
+                <button type="button" class="so-btn so-btn-ghost so-btn-ic" aria-label="Fechar" data-so-close>{{ ic_x }}</button>
+            </div>
+            <div class="so-agb">
+                <div class="so-agl" data-ag-list><div class="so-skel"></div><div class="so-skel" style="width:80%"></div><div class="so-skel" style="width:60%"></div></div>
+                <aside class="so-agr"><span class="so-kick">Estoque para estas aplicações</span><div data-ag-stock></div><p class="so-small so-muted so-mt-auto">O produto só sai do estoque quando a aplicação for marcada como feita em Adubação.</p></aside>
+            </div>
+            <div class="so-fx-foot">
+                <button type="button" class="so-btn so-btn-sec" data-so-close>Cancelar</button>
+                <span class="so-grow1"></span>
+                <button type="submit" class="so-btn so-btn-pri so-cta" data-ag-submit disabled>Agendar</button>
+            </div>
+        </form>
+    </div>
+
+    {# ---------- Como coletar ---------- #}
+    <div class="so-layer" data-so-layer="guide" hidden>
+        <button type="button" class="so-scrim so-scrim-over" aria-label="Fechar" data-so-close></button>
+        <div class="so-dlg" role="dialog" aria-modal="true" aria-labelledby="so-guide-t">
+            <div class="so-dlg-top"><h2 class="so-fx-title" id="so-guide-t">Como coletar a amostra</h2><button type="button" class="so-btn so-btn-ghost so-btn-ic" aria-label="Fechar" data-so-close>{{ ic_x }}</button></div>
+            <div class="so-guide">
+                <div class="so-guide-i"><span class="so-oic">{{ ic_cal }}</span><span><strong class="so-block">Quando</strong><span class="so-muted">Depois da colheita e pelo menos 60 dias antes da adubação. A cada 1 ou 2 anos.</span></span></div>
+                <div class="so-guide-i"><span class="so-oic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l4-5 4 3 4-6 4 4"/></svg></span><span><strong class="so-block">Onde</strong><span class="so-muted">Ande em zigue-zague pelo talhão. Colha 20 pontos na faixa da saia do café, onde cai o adubo.</span></span></div>
+                <div class="so-guide-i"><span class="so-oic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M8 7h8M8 12h8M8 17h8"/></svg></span><span><strong class="so-block">Profundidade</strong><span class="so-muted">0 a 20 cm em todos os pontos. A cada 2 anos, tire também 20 a 40 cm em saco separado.</span></span></div>
+                <div class="so-guide-i"><span class="so-oic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V5h6v3"/></svg></span><span><strong class="so-block">Envio</strong><span class="so-muted">Misture tudo num balde limpo, separe cerca de 300 g num saco e escreva o nome do talhão.</span></span></div>
+            </div>
+            <div class="so-dlg-foot"><button type="button" class="so-btn so-btn-pri" data-so-close>Entendi</button></div>
+        </div>
+    </div>
+
+    {# ---------- Excluir laudo ---------- #}
+    <div class="so-layer" data-so-layer="excluir" hidden>
+        <button type="button" class="so-scrim so-scrim-over" aria-label="Fechar" data-so-close></button>
+        <form class="so-dlg" role="alertdialog" aria-modal="true" aria-labelledby="so-del-t" method="post" data-so-delform>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <h2 class="so-fx-title" id="so-del-t" data-del-title>Excluir este laudo?</h2>
+            <p class="so-muted" data-del-text>O laudo e a recomendação dele saem do sistema. As aplicações já agendadas continuam na agenda. Não dá para desfazer.</p>
+            <div class="so-dlg-foot"><button type="button" class="so-btn so-btn-sec" data-so-close>Cancelar</button><button type="submit" class="so-btn so-btn-dan">Excluir laudo</button></div>
+        </form>
+    </div>
+    <form method="post" data-so-regen hidden><input type="hidden" name="csrf_token" value="{{ csrf_token }}"></form>
+    <div class="so-toast" role="status" data-so-toast hidden></div>
 </div>
-
-{# Modal: Levar plano da Análise de Solo para a Agenda (rascunho -> conferir -> confirmar) #}
-<dialog id="soil-schedule-dialog" class="ft-dialog is-lg" aria-labelledby="soil-schedule-title">
-    <form method="post" action="" class="ft-dialog-shell" id="soil-schedule-form" data-soil-schedule-form>
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="entries_json" value="" data-soil-schedule-entries-input>
-        <div class="ft-dialog-head">
-            <div>
-                <p class="pd-eyebrow is-brand">Integração · Análise de Solo → Agenda de Adubação</p>
-                <h2 id="soil-schedule-title">Conferir agendamentos do plano</h2>
-                <p class="ft-dialog-sub" data-soil-schedule-subtitle>Revise datas, métodos e produtos antes de enviar para a Agenda.</p>
-            </div>
-            <button type="button" class="ft-x" data-soil-schedule-close aria-label="Fechar">✕</button>
-        </div>
-        <div class="ft-dialog-body" data-soil-schedule-body>
-            <p class="ft-calm">Carregando etapas do cronograma...</p>
-        </div>
-        <div class="ft-dialog-foot">
-            <button type="button" class="sf-btn sf-btn-secondary" data-soil-schedule-close>Cancelar</button>
-            <button type="submit" class="sf-btn sf-btn-primary" data-soil-schedule-submit>Confirmar e criar agendamentos</button>
-        </div>
-    </form>
-</dialog>
-
-{# Modal: Cadastrar / Editar análise de solo #}
-<dialog id="soil-analysis-modal" class="ft-dialog is-lg">
-    <form method="post" enctype="multipart/form-data" action="{% if edit_analysis %}/analise-solo/{{ edit_analysis.id }}/editar{% else %}/analise-solo{% endif %}" class="ft-dialog-shell" id="soil-analysis-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="ft-dialog-head">
-            <div>
-                <p class="pd-eyebrow is-brand">{% if edit_analysis %}Editar laudo{% else %}Novo laudo laboratorial{% endif %}</p>
-                <h2>{% if edit_analysis %}Editar análise de solo{% else %}Cadastrar análise de solo{% endif %}</h2>
-                <p class="ft-dialog-sub">Informe os resultados do laboratório e anexe o PDF para gerar a recomendação agronômica automática.</p>
-            </div>
-            <button type="button" class="ft-x" data-soil-launch-close aria-label="Fechar">✕</button>
-        </div>
-        <div class="ft-dialog-body">
-            <div class="lv-form-grid">
-                <label class="ft-field">
-                    <span>Talhão</span>
-                    <select name="plot_id" data-soil-plot-select required>
-                        {% for plot in plots %}
-                        <option value="{{ plot.id }}" {% if edit_analysis and edit_analysis.plot_id == plot.id %}selected{% elif filters.plot_id == plot.id %}selected{% endif %}>{{ plot.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label class="ft-field">
-                    <span>Data da análise</span>
-                    <input type="date" name="analysis_date" value="{{ edit_analysis.analysis_date.isoformat() if edit_analysis else '' }}" required>
-                </label>
-                <label class="ft-field">
-                    <span>Laboratório</span>
-                    <input name="laboratory" value="{{ edit_analysis.laboratory if edit_analysis else '' }}" placeholder="Ex.: Laboratório Agronômico" required>
-                </label>
-                <label class="ft-field">
-                    <span>pH</span>
-                    <input type="number" step="0.0001" min="0" max="14" name="ph" value="{{ edit_analysis.ph if edit_analysis else '' }}">
-                </label>
-
-                <label class="ft-field is-span-2">
-                    <span>PDF do laudo (opcional)</span>
-                    <input type="file" name="analysis_pdf" accept="application/pdf">
-                    {% if edit_analysis and edit_analysis.pdf_data %}
-                    <small>PDF atual salvo. <a href="/analise-solo/{{ edit_analysis.id }}/pdf" target="_blank" style="color:#446A36; font-weight:600;">Abrir anexo</a></small>
-                    {% endif %}
-                </label>
-            </div>
-
-            <fieldset class="lv-fieldset">
-                <legend>Macronutrientes e saturação por bases</legend>
-                <div class="lv-form-grid">
-                    {% for field, (label, options) in soil_fields.items() %}
-                    {% set value = edit_analysis|attr(field) if edit_analysis else none %}
-                    {% set selected = soil_metadata.get('units', {}).get(field, '' if edit_analysis else options[0]) %}
-                    <div class="ft-field">
-                        <label for="soil-{{ field }}">{{ label }}</label>
-                        <div class="lv-val-unit">
-                            <input id="soil-{{ field }}" type="number" step="0.0001" min="0" name="{{ field }}" value="{{ value if value is not none else '' }}">
-                            <select name="unit_{{ field }}" aria-label="Unidade de {{ label }}">
-                                {% if edit_analysis and not selected %}<option value="" selected>Não informada</option>{% endif %}
-                                {% for option in options %}<option value="{{ option }}" {% if selected == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </fieldset>
-
-            <details class="lv-details" {% if edit_analysis %}open{% endif %}>
-                <summary>Enxofre, micronutrientes, argila e P-rem (opcional)</summary>
-                <div class="lv-form-grid" style="margin-top: .75rem;">
-                    {% for field, (label, options) in soil_extra_fields.items() %}
-                    {% set value = soil_metadata.get('extra_values', {}).get(field) %}
-                    {% set selected = soil_metadata.get('units', {}).get(field, '' if edit_analysis else options[0]) %}
-                    <div class="ft-field">
-                        <label for="soil-{{ field }}">{{ label }}</label>
-                        <div class="lv-val-unit">
-                            <input id="soil-{{ field }}" type="number" step="any" min="0" name="{{ field }}" value="{{ value if value is not none else '' }}">
-                            <select name="unit_{{ field }}" aria-label="Unidade de {{ label }}">
-                                {% if edit_analysis and not selected %}<option value="" selected>Não informada</option>{% endif %}
-                                {% for option in options %}<option value="{{ option }}" {% if selected == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </details>
-
-            <details class="lv-details" {% if edit_analysis %}open{% endif %}>
-                <summary>Profundidade da amostra, datas e métodos laboratoriais</summary>
-                <div class="lv-form-grid" style="margin-top: .75rem;">
-                    <label class="ft-field"><span>Profundidade inicial (cm)</span><input type="number" min="0" max="1000" step="0.1" name="depth_from" value="{{ soil_metadata.get('depth_from_cm') if soil_metadata.get('depth_from_cm') is not none else '' }}" placeholder="0"></label>
-                    <label class="ft-field"><span>Profundidade final (cm)</span><input type="number" min="0" max="1000" step="0.1" name="depth_to" value="{{ soil_metadata.get('depth_to_cm') if soil_metadata.get('depth_to_cm') is not none else '' }}" placeholder="20"></label>
-                    <label class="ft-field"><span>Data da coleta</span><input type="date" name="collection_date" value="{{ soil_metadata.get('collected') or '' }}"></label>
-                    <label class="ft-field"><span>Data de emissão do laudo</span><input type="date" name="report_date" value="{{ soil_metadata.get('issued') or '' }}"></label>
-                    {% for field, (label, options) in soil_methods.items() %}
-                    <label class="ft-field">
-                        <span>{{ label }}</span>
-                        <select name="method_{{ field }}">
-                            {% for option in options %}<option value="{{ option }}" {% if soil_metadata.get('methods', {}).get(field, 'Não informado') == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
-                        </select>
-                    </label>
-                    {% endfor %}
-                </div>
-            </details>
-
-            <label class="ft-field" style="margin-top: 1rem;">
-                <span>Observações (opcional)</span>
-                <textarea name="observations" rows="3" placeholder="Ex.: PRNT do calcário disponível, observações da coleta...">{{ edit_analysis.observations if edit_analysis else '' }}</textarea>
-            </label>
-        </div>
-        <div class="ft-dialog-foot">
-            <button type="button" class="sf-btn sf-btn-secondary" data-soil-launch-close>Cancelar</button>
-            <button type="submit" class="sf-btn sf-btn-primary">{% if edit_analysis %}Salvar alterações{% else %}Salvar e calcular recomendação{% endif %}</button>
-        </div>
-    </form>
-</dialog>
-
-{% include "partials/history_view_modal.html" %}
-<script>
-(() => {
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-    const launchModal = document.getElementById('soil-analysis-modal');
-    const plotSelect = launchModal?.querySelector('[data-soil-plot-select]');
-    const isEditing = {{ 'true' if edit_analysis else 'false' }};
-    const generatedRecommendationId = {{ generated_recommendation_id or 'null' }};
-    const aiLoadingOverlay = document.querySelector('[data-soil-ai-loading-overlay]');
-
-    const closeModal = () => {
-        if (isEditing) { window.location.href = '/analise-solo'; return; }
-        launchModal?.close();
-    };
-    document.querySelectorAll('[data-soil-launch-open]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            const pre = btn.dataset.soilPreselectPlot;
-            if (pre && plotSelect) plotSelect.value = pre;
-            launchModal?.showModal();
-        });
-    });
-    document.querySelectorAll('[data-soil-launch-close]').forEach((b) => b.addEventListener('click', closeModal));
-    launchModal?.addEventListener('cancel', (e) => { e.preventDefault(); closeModal(); });
-    if (isEditing) launchModal?.showModal();
-
-    document.querySelectorAll('[data-soil-ai-generate-form]').forEach((form) => {
-        form.addEventListener('submit', () => {
-            aiLoadingOverlay?.classList.remove('hidden');
-            aiLoadingOverlay?.classList.add('flex');
-        });
-    });
-
-    document.querySelectorAll('[data-soil-recommendations-dialog]').forEach((dlg) => {
-        dlg.querySelectorAll('[data-soil-recommendations-close]').forEach((btn) => btn.addEventListener('click', () => dlg.close()));
-        dlg.addEventListener('cancel', (e) => { e.preventDefault(); dlg.close(); });
-    });
-    document.querySelectorAll('[data-ar-root]').forEach((root) => {
-        const tabs = Array.from(root.querySelectorAll('[data-ar-tab]'));
-        const select = (key, focus = false) => {
-            tabs.forEach((tab) => {
-                const on = tab.dataset.arTab === key;
-                tab.setAttribute('aria-selected', on ? 'true' : 'false');
-                tab.tabIndex = on ? 0 : -1;
-                if (on && focus) tab.focus();
-            });
-            root.querySelectorAll('[data-ar-panel]').forEach((panel) => { panel.hidden = panel.dataset.arPanel !== key; });
-            root.closest('[data-modal-scroll]')?.scrollTo({ top: 0 });
-        };
-        tabs.forEach((tab, index) => {
-            tab.addEventListener('click', () => select(tab.dataset.arTab));
-            tab.addEventListener('keydown', (e) => {
-                const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-                if (!step) return;
-                e.preventDefault();
-                select(tabs[(index + step + tabs.length) % tabs.length].dataset.arTab, true);
-            });
-        });
-        root.querySelectorAll('[data-ar-goto]').forEach((b) => b.addEventListener('click', () => select(b.dataset.arGoto, true)));
-    });
-    document.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-soil-recommendations-open]');
-        if (!btn) return;
-        const dlg = document.getElementById(btn.dataset.soilRecommendationsOpen);
-        if (!dlg) return;
-        btn.closest('#history-view-modal')?.close();
-        dlg.showModal();
-    });
-    if (generatedRecommendationId) {
-        document.getElementById(`soil-recommendations-${generatedRecommendationId}`)?.showModal();
-        const url = new URL(window.location.href);
-        url.searchParams.delete('recommendation_id');
-        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-    }
-
-    // Ponte Análise de Solo -> Agenda (rascunho conferível)
-    const schedDialog = document.getElementById('soil-schedule-dialog');
-    const schedForm = document.getElementById('soil-schedule-form');
-    const schedBody = schedDialog?.querySelector('[data-soil-schedule-body]');
-    const schedSub = schedDialog?.querySelector('[data-soil-schedule-subtitle]');
-    const schedEntriesInput = schedDialog?.querySelector('[data-soil-schedule-entries-input]');
-    const schedSubmit = schedDialog?.querySelector('[data-soil-schedule-submit]');
-    let schedDraft = null;
-
-    const renderSchedDraft = () => {
-        if (!schedDraft || !schedBody) return;
-        const catalogOpts = (selectedId, recName) => {
-            const opts = [`<option value="auto" ${!selectedId ? 'selected' : ''}>+ Cadastrar automático: ${esc(recName)}</option>`];
-            (schedDraft.catalog || []).forEach((c) => {
-                opts.push(`<option value="${c.id}" ${Number(selectedId) === c.id ? 'selected' : ''}>${esc(c.name)} (${c.available} ${esc(c.unit)} disp.)</option>`);
-            });
-            return opts.join('');
-        };
-        if (!schedDraft.events.length) {
-            schedBody.innerHTML = '<div class="pd-empty"><strong>Nenhuma etapa pronta para agendar neste laudo.</strong></div>';
-            if (schedSubmit) schedSubmit.disabled = true;
-            return;
-        }
-        if (schedSubmit) schedSubmit.disabled = false;
-        schedBody.innerHTML = `<div class="lv-sched-draft-list">${schedDraft.events.map((ev, eIdx) => `
-            <article class="lv-sched-draft-card">
-                <div class="lv-sched-draft-head">
-                    <label style="display:flex; align-items:center; gap:.55rem; font-weight:700; color:#16201A; cursor:pointer;">
-                        <input type="checkbox" ${ev.selected !== false ? 'checked' : ''} data-sd-toggle="${eIdx}" style="width:1.1rem; height:1.1rem; accent-color:#446A36;">
-                        <span>${esc(ev.operation)}</span>
-                    </label>
-                    <div class="lv-sched-draft-ctrl">
-                        <input type="date" value="${esc(ev.scheduled_date)}" data-sd-date="${eIdx}">
-                        <select data-sd-method="${eIdx}">
-                            <option value="fertirrigacao" ${ev.method === 'fertirrigacao' ? 'selected' : ''}>Fertirrigação</option>
-                            <option value="adubacao_solida" ${ev.method === 'adubacao_solida' ? 'selected' : ''}>Adubação sólida</option>
-                            <option value="fertilizacao_foliar" ${ev.method === 'fertilizacao_foliar' ? 'selected' : ''}>Foliar</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="lv-sched-draft-items">
-                    ${ev.items.map((it, iIdx) => `
-                        <div class="lv-sched-draft-item">
-                            <div class="min-w-0">
-                                <small class="lv-muted">Recomendado: ${esc(it.recommended_name)}</small>
-                                <select data-sd-input="${eIdx}:${iIdx}">${catalogOpts(it.input_id, it.recommended_name)}</select>
-                            </div>
-                            <div class="lv-sched-draft-qty">
-                                <input type="number" step="0.01" min="0.01" value="${it.quantity}" data-sd-qty="${eIdx}:${iIdx}">
-                                <span>${esc(it.unit)}</span>
-                            </div>
-                        </div>
-                    `).join('')}
-                </div>
-            </article>
-        `).join('')}</div>`;
-    };
-
-    schedBody?.addEventListener('change', (e) => {
-        if (!schedDraft) return;
-        const t = e.target;
-        if (t.matches('[data-sd-toggle]')) schedDraft.events[Number(t.dataset.sdToggle)].selected = t.checked;
-        if (t.matches('[data-sd-date]')) schedDraft.events[Number(t.dataset.sdDate)].scheduled_date = t.value;
-        if (t.matches('[data-sd-method]')) schedDraft.events[Number(t.dataset.sdMethod)].method = t.value;
-        if (t.matches('[data-sd-input]')) {
-            const [ei, ii] = t.dataset.sdInput.split(':').map(Number);
-            schedDraft.events[ei].items[ii].input_id = t.value === 'auto' ? null : Number(t.value);
-        }
-        if (t.matches('[data-sd-qty]')) {
-            const [ei, ii] = t.dataset.sdQty.split(':').map(Number);
-            schedDraft.events[ei].items[ii].quantity = Number(t.value || 0);
-        }
-    });
-
-    schedForm?.addEventListener('submit', (e) => {
-        if (!schedDraft || !schedEntriesInput) { e.preventDefault(); return; }
-        const chosen = schedDraft.events.filter((ev) => ev.selected !== false);
-        if (!chosen.length) { e.preventDefault(); alert('Selecione ao menos uma etapa para agendar.'); return; }
-        schedEntriesInput.value = JSON.stringify(chosen);
-    });
-
-    document.querySelectorAll('[data-soil-schedule-close]').forEach((b) => b.addEventListener('click', () => schedDialog?.close()));
-    document.addEventListener('click', async (e) => {
-        const btn = e.target.closest('[data-soil-schedule-open]');
-        if (!btn || !schedDialog || !schedBody) return;
-        const id = btn.dataset.soilScheduleOpen;
-        btn.closest('dialog[data-soil-recommendations-dialog]')?.close();
-        schedForm.action = `/analise-solo/${id}/agendar`;
-        schedBody.innerHTML = '<p class="ft-calm">Montando rascunho dos agendamentos a partir do plano agronômico...</p>';
-        schedDialog.showModal();
-        try {
-            const res = await fetch(`/analise-solo/${id}/agendar`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-            const data = await res.json();
-            if (!res.ok || !data.ok) throw new Error(data.error || 'Não foi possível preparar o cronograma.');
-            schedDraft = { ...data, events: (data.events || []).map((ev) => ({ ...ev, selected: true })) };
-            if (schedSub) schedSub.textContent = `${data.plot_name} (${data.area_ha} ha) · confira cada etapa antes de criar na Agenda.`;
-            renderSchedDraft();
-        } catch (err) {
-            schedBody.innerHTML = `<div class="pd-alert is-error">${esc(err.message || 'Erro ao carregar cronograma.')}</div>`;
-            if (schedSubmit) schedSubmit.disabled = true;
-        }
-    });
-
-    // Busca local
-    const searchInput = document.querySelector('[data-soil-search]');
-    const cards = Array.from(document.querySelectorAll('[data-soil-card]'));
-    const emptyEl = document.querySelector('[data-soil-search-empty]');
-    const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    searchInput?.addEventListener('input', () => {
-        const q = norm(searchInput.value);
-        let vis = 0;
-        cards.forEach((c) => {
-            const show = !q || norm(c.dataset.soilSearchText || c.textContent).includes(q);
-            c.hidden = !show;
-            if (show) vis += 1;
-        });
-        if (emptyEl) emptyEl.hidden = vis > 0 || cards.length === 0;
-    });
-
-    // Gráfico de evolução com filtro por indicador
-    const soilHistory = {{ compare_chart|safe }};
-    const allDatasets = [
-        { label: 'pH', data: soilHistory.ph, borderColor: '#1F5FA8', backgroundColor: 'rgba(31,95,168,0.08)', tension: 0.3 },
-        { label: 'P', data: soilHistory.phosphorus, borderColor: '#446A36', backgroundColor: 'rgba(68,106,54,0.08)', tension: 0.3 },
-        { label: 'K', data: soilHistory.potassium, borderColor: '#D18A00', backgroundColor: 'rgba(209,138,0,0.08)', tension: 0.3 },
-        { label: 'Ca', data: soilHistory.calcium, borderColor: '#7C3AED', backgroundColor: 'rgba(124,58,237,0.08)', tension: 0.3 },
-        { label: 'Mg', data: soilHistory.magnesium, borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,0.08)', tension: 0.3 },
-        { label: 'V%', data: soilHistory.base_saturation, borderColor: '#B42318', backgroundColor: 'rgba(180,35,24,0.08)', tension: 0.3 },
-    ];
-    const chartCanvas = document.getElementById('soilHistoryChart');
-    if (chartCanvas && typeof Chart !== 'undefined') {
-        const chart = new Chart(chartCanvas, {
-            type: 'line',
-            data: { labels: soilHistory.labels, datasets: allDatasets },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } } },
-        });
-        document.querySelectorAll('[data-soil-metric]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const metric = btn.dataset.soilMetric;
-                document.querySelectorAll('[data-soil-metric]').forEach((b) => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
-                chart.data.datasets = metric === 'all' ? allDatasets : allDatasets.filter((d) => d.label === metric);
-                chart.update();
-            });
-        });
-    }
-})();
-</script>
+<script type="application/json" id="so-data">{{ {
+    "details": soil.details,
+    "open": open_state,
+    "today": today_iso,
+    "canWrite": can_write_page,
+    "scales": soil_scales,
+    "tab": tab,
+}|tojson }}</script>
+<script src="{{ url_for('static', path='js/soil_page.js') }}?v=20261128so1"></script>
 {% endblock %}

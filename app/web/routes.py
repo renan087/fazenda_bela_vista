@@ -379,6 +379,7 @@ from app.services.fertilization_views import (
     build_wizard_payload,
 )
 from app.services.openai_service import gerar_recomendacao_adubacao, read_soil_recommendation
+from app.services.soil_page import build_soil_page, form_scales as soil_form_scales
 from app.services.soil_schedule_bridge import (
     build_soil_page_context,
     build_soil_schedule_preview,
@@ -27896,6 +27897,10 @@ def soil_analysis_page(
     edit_id: int | None = None,
     recommendation_id: int | None = None,
     compare_plot_id: int | None = None,
+    aba: str | None = None,
+    ficha: int | None = None,
+    novo: int | None = None,
+    agendar: int | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
@@ -27906,64 +27911,70 @@ def soil_analysis_page(
     requested_farm_id = farm_id if farm_id in allowed_farm_ids else None
     effective_farm_id = requested_farm_id or scope["active_farm_id"]
     # Análises de solo são histórico técnico do setor, não eventos da safra ativa.
-    # Restringimos à fazenda/organização em contexto, mas não ocultamos coletas feitas
-    # fora do período da safra ou em setores com outra variedade.
     farm_ids = [effective_farm_id] if effective_farm_id else [farm.id for farm in scope["context_farms"]]
     plots = repo.list_plots(farm_ids=farm_ids)
     plot_ids = {plot.id for plot in plots}
-    effective_plot_id = plot_id if plot_id else None
-    analyses = [
-        analysis
-        for analysis in repo.list_soil_analyses(farm_id=effective_farm_id, plot_id=effective_plot_id)
-        if analysis.plot_id in plot_ids
-    ]
-    analyses = _sort_collection_desc(
-        analyses,
-        lambda item: item.analysis_date,
-        lambda item: item.id,
+    analyses = [a for a in repo.list_soil_analyses(farm_id=effective_farm_id) if a.plot_id in plot_ids]
+    agenda_counts = _soil_agenda_counts(db, [a.id for a in analyses])
+    base = _base_context(request, user, csrf_token, "soil_analyses", _repo=repo, title="Análise de Solo")
+    page = build_soil_page(
+        analyses=analyses, plots=plots, today=today_in_app_timezone(),
+        allowed_pages=_soil_ai_allowed_pages(db, user), agenda_counts=agenda_counts,
+        can_write=bool(base.get("can_write_page")),
     )
-    analyses_pagination = _paginate_collection(request, analyses, "analyses_page")
-    compare_target = compare_plot_id or effective_plot_id
-    if compare_target not in plot_ids:
-        compare_target = None
-    compare_analyses = (
-        [
-            analysis
-            for analysis in repo.list_soil_analyses(plot_id=compare_target)
-            if analysis.plot_id in plot_ids
-        ]
-        if compare_target
-        else analyses[:6]
-    )
-    edit_analysis = repo.get_soil_analysis(edit_id) if edit_id else None
-    if edit_analysis and (edit_analysis.plot_id not in plot_ids or edit_analysis.farm_id not in farm_ids):
-        edit_analysis = None
-    soil_ctx = build_soil_page_context(analyses=analyses, plots=plots, today=today_in_app_timezone())
+    selected = plot_id or compare_plot_id
+    if not selected and recommendation_id:
+        selected = next((a.plot_id for a in analyses if a.id == recommendation_id), None)
+    edit_analysis = next((a for a in analyses if a.id == edit_id), None) if edit_id else None
+    if edit_analysis:
+        selected = edit_analysis.plot_id
+    schedule_analysis = next((a for a in analyses if a.id == agendar), None) if agendar else None
+    if schedule_analysis:
+        selected = schedule_analysis.plot_id
+    if selected not in plot_ids:
+        selected = None
+    open_state = {
+        "plot": selected,
+        "ficha": bool(ficha and selected),
+        "novo": bool(novo),
+        "edit": edit_analysis.id if edit_analysis else None,
+        "agendar": schedule_analysis.id if schedule_analysis else None,
+    }
     return templates.TemplateResponse(
         "soil_analyses.html",
-        _base_context(
-            request,
-            user,
-            csrf_token,
-            "soil_analyses",
-            _repo=repo,
-            title="Análise de Solo",
-            farms=scope["context_farms"],
-            plots=plots,
-            analyses=analyses_pagination["items"],
-            analyses_pagination=analyses_pagination,
-            edit_analysis=edit_analysis,
-            soil_ctx=soil_ctx,
-            soil_ai_allowed_pages=_soil_ai_allowed_pages(db, user),
-            soil_fields=SOIL_FIELDS, soil_extra_fields=SOIL_EXTRA_FIELDS, soil_methods=SOIL_METHODS,
-            soil_metadata=parse_metadata(edit_analysis.laboratory_metadata) if edit_analysis else {},
-            generated_recommendation_id=recommendation_id,
-            filters={"farm_id": effective_farm_id, "plot_id": effective_plot_id, "compare_plot_id": compare_target},
-            compare_chart=_soil_history_chart(compare_analyses),
-            compare_analyses=compare_analyses,
-            latest_recommendations=[item for item in analyses if item.ai_recommendation][:4],
-        ),
+        {
+            **base,
+            "farms": scope["context_farms"],
+            "plots": plots,
+            "soil": page,
+            "tab": "laudos" if aba == "laudos" else "talhoes",
+            "open_state": open_state,
+            "farm_label": next((f.name for f in scope["context_farms"] if f.id == effective_farm_id), ""),
+            "soil_fields": SOIL_FIELDS, "soil_extra_fields": SOIL_EXTRA_FIELDS, "soil_methods": SOIL_METHODS,
+            "today_iso": today_in_app_timezone().isoformat(),
+            "soil_scales": soil_form_scales(),
+        },
     )
+
+
+def _soil_agenda_counts(db: Session, analysis_ids: list[int]) -> dict[int, int]:
+    """Quantos agendamentos de adubação vieram de cada laudo (nota "Origem: Análise de solo #id")."""
+    if not analysis_ids:
+        return {}
+    wanted = set(analysis_ids)
+    counts: dict[int, int] = {}
+    rows = (
+        db.query(FertilizationSchedule.notes)
+        .filter(FertilizationSchedule.notes.like("Origem: Análise de solo #%"))
+        .filter(FertilizationSchedule.status.notin_(("cancelled", "canceled", "cancelado", "cancelada")))
+        .all()
+    )
+    for (notes,) in rows:
+        match = re.match(r"Origem: Análise de solo #(\d+)", notes or "")
+        if match and int(match.group(1)) in wanted:
+            key = int(match.group(1))
+            counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 @router.get("/analise-solo/{analysis_id}/agendar")
@@ -28026,6 +28037,8 @@ async def confirm_soil_schedule_action(
     )
     if created:
         _flash(request, "success", f"{created} agendamento(s) criado(s) na Agenda a partir da análise de solo.")
+        if form.get("return_to") in ("solo", "ficha"):
+            return _redirect_with_query("/analise-solo", plot_id=analysis.plot_id, ficha=1 if form.get("return_to") == "ficha" else None)
         return _redirect("/fertilizacao/agendamentos")
     _flash(request, "error", "Nenhum agendamento pôde ser criado. Verifique produtos e quantidades.")
     return _redirect("/analise-solo")
@@ -28106,13 +28119,43 @@ async def create_soil_analysis_action(
                 laboratory_metadata=metadata,
             ),
         )
-        analysis = _soil_timed("recommendation", "create", _apply_soil_ai_recommendation, repo, analysis, user)
-        if analysis.ai_status == "generated":
-            _flash(request, "success", "Análise de solo salva e recomendação agronômica calculada.")
+        # A mesma amostra pode valer para outros talhões parecidos: cada um recebe a sua cópia do laudo.
+        extra_plots = []
+        for raw_id in form_data.getlist("also_plot_id"):
+            try:
+                extra_id = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if extra_id == plot.id or any(p.id == extra_id for p in extra_plots):
+                continue
+            extra_plot, _extra_scope, extra_denied = _resolve_farm_plot_in_scope(request, repo, extra_id, "/analise-solo")
+            if extra_denied or not extra_plot:
+                continue
+            extra_plots.append(extra_plot)
+        created = [analysis]
+        for extra_plot in extra_plots:
+            created.append(create_soil_analysis(repo, _soil_payload(
+                farm_id=scope["active_farm_id"], plot_id=extra_plot.id, analysis_date=analysis_date,
+                laboratory=laboratory, ph=ph, organic_matter=organic_matter, phosphorus=phosphorus,
+                potassium=potassium, calcium=calcium, magnesium=magnesium, aluminum=aluminum, h_al=h_al,
+                ctc=ctc, base_saturation=base_saturation, observations=observations,
+                pdf_filename=pdf_filename, pdf_content_type=pdf_content_type, pdf_data=pdf_data,
+                laboratory_metadata=metadata,
+            )))
+        back_to_sheet = form_data.get("return_to") == "ficha"
+        if form_data.get("skip_recommendation") == "1":
+            _flash(request, "success", "Laudo salvo." if len(created) == 1 else f"Laudo salvo em {len(created)} talhões.")
+            return _redirect_with_query("/analise-solo", plot_id=plot.id, ficha=1 if back_to_sheet else None)
+        created = [_soil_timed("recommendation", "create", _apply_soil_ai_recommendation, repo, item, user) for item in created]
+        analysis = created[0]
+        failed = sum(1 for item in created if item.ai_status != "generated")
+        where = "" if len(created) == 1 else f" em {len(created)} talhões"
+        if not failed:
+            _flash(request, "success", f"Laudo salvo{where}. O que fazer já está calculado.")
         else:
-            _flash(request, "error", "Análise de solo salva, mas não foi possível calcular a recomendação. Confira os dados do laudo e use “Gerar de novo”.")
-        return _redirect_with_query("/analise-solo", plot_id=plot.id, compare_plot_id=plot.id,
-                                    recommendation_id=analysis.id if analysis.ai_status == "generated" else None)
+            _flash(request, "error", f"Laudo salvo{where}, mas não foi possível calcular a recomendação"
+                   f"{'' if len(created) == 1 else f' de {failed} talhão(ões)'}. Confira os dados do laudo e use “Refazer a recomendação”.")
+        return _redirect_with_query("/analise-solo", plot_id=plot.id, ficha=1 if back_to_sheet else None)
 
     try:
         return await run_in_threadpool(process_request)
@@ -28209,7 +28252,8 @@ async def update_soil_analysis_action(
             ),
         )
         _flash(request, "success", "Análise de solo atualizada com sucesso.")
-        return _redirect_for_request(request, "/analise-solo", plot_id=plot.id, compare_plot_id=plot.id)
+        return _redirect_for_request(request, "/analise-solo", plot_id=plot.id,
+                                     ficha=1 if form_data.get("return_to") == "ficha" else None)
 
     try:
         return await run_in_threadpool(process_request)
@@ -28265,8 +28309,8 @@ def delete_soil_analysis_action(
         return _redirect("/analise-solo")
     plot_id = analysis.plot_id
     repo.delete(analysis)
-    _flash(request, "success", "Analise de solo excluida com sucesso.")
-    return _redirect_with_query("/analise-solo", compare_plot_id=plot_id)
+    _flash(request, "success", "Laudo excluído.")
+    return _redirect_with_query("/analise-solo", plot_id=plot_id)
 
 
 @router.get("/analise-solo/{analysis_id}/pdf")
