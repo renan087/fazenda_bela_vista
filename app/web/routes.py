@@ -49,7 +49,7 @@ from app.models.assistant_thread import AssistantThread
 from app.models.assistant_audio import AssistantAudio
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.whatsapp import WhatsAppLink, WhatsAppRecordAccess, WhatsAppSurvey, WhatsAppSurveyComment
-from app.services import help_center, login_throttle, whatsapp_bot
+from app.services import help_center, help_metrics, login_throttle, whatsapp_bot
 from app.services.whatsapp import is_configured as whatsapp_is_configured, mask_phone
 from app.services.chat_format import to_html as chat_to_html
 from app.models.stock_assistant_draft import StockAssistantDraft
@@ -11474,28 +11474,36 @@ def _help_entries(db, user):
     )
 
 
+def _help_shell(items, db):
+    by_slug = {item["slug"]: item for item in items}
+    return {
+        "help_topics": help_center.topics(items),
+        "help_support": help_center.support(),
+        "help_by_slug": by_slug,
+    }
+
+
 @router.get("/ajuda")
 @router.get("/ajuda/busca")
 @router.get("/ajuda/trilhas/primeiros-passos")
 def help_center_page(
     request: Request,
     q: str = "",
-    modulo: str = "",
-    jornada: str = "",
+    assunto: str = "",
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
     items = _help_entries(db, user)
-    by_slug = {item["slug"]: item for item in items}
+    shell = _help_shell(items, db)
+    by_slug = shell["help_by_slug"]
     query = q.strip()[:200]
-    trail_view = request.url.path.startswith("/ajuda/trilhas/")
-    selected_module = modulo.strip()
-    selected_journey = "primeiros-passos" if trail_view and not jornada.strip() else jornada.strip()
-    modules = help_center.grouped_by_module(items)
-    journeys = help_center.grouped_by_journey(items)
+    topic_id = "comecar" if request.url.path.startswith("/ajuda/trilhas/") else assunto.strip()
+    topic = next((t for t in shell["help_topics"] if t["id"] == topic_id), None)
     matches = help_center.ranked_articles(query, items) if query else []
-    faqs = help_center.common_faqs(items, limit=8)
+    if query:
+        help_metrics.record_search(db, user, query, len(matches))
+    popular = help_metrics.popular_slugs(db, set(by_slug), help_center.default_popular_slugs())
     return templates.TemplateResponse(
         "help_center.html",
         _base_context(
@@ -11503,19 +11511,15 @@ def help_center_page(
             user,
             csrf_token,
             "help_center",
-            title="Central de ajuda",
-            help_articles=items,
+            title="Central de Ajuda",
             query=query,
             matches=matches,
-            modules=modules,
-            journeys=journeys,
-            faqs=faqs,
-            popular_queries=help_center.POPULAR_QUERIES,
-            selected_module=selected_module,
-            selected_journey=selected_journey,
-            trail=[by_slug[slug] for slug in help_center.PILOT if slug in by_slug],
-            trail_view=trail_view,
+            topic=topic,
+            faqs=help_center.site_faqs(items),
+            popular=[by_slug[slug] for slug in popular],
+            popular_queries=help_metrics.popular_queries(db, list(help_center.POPULAR_QUERIES)),
             _repo=_repository(db),
+            **shell,
         ),
     )
 
@@ -11535,8 +11539,10 @@ def help_center_suggestions(
         {
             "items": [
                 {
-                    "title": item["title"],
-                    "category": item["category"],
+                    "slug": item["slug"],
+                    "title": item["simple_title"],
+                    "category": item["topic_name"],
+                    "read_time": item["read_time"],
                     "menu_path": item["menu_path"],
                     "summary": item["summary"],
                     "url": item["url"],
@@ -11544,6 +11550,63 @@ def help_center_suggestions(
                 for item in matches
             ]
         }
+    )
+
+
+@router.post("/ajuda/api/busca")
+def help_center_search_click(
+    request: Request,
+    csrf_token: str = Form(...),
+    q: str = Form("", max_length=200),
+    slug: str = Form("", max_length=120),
+    total: int = Form(0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    visible = {item["slug"] for item in _help_entries(db, user)}
+    if slug and slug not in visible:
+        raise HTTPException(404)
+    help_metrics.record_search(db, user, q, total, slug or None)
+    return Response(status_code=204)
+
+
+@router.post("/ajuda/artigos/{slug}/avaliacao")
+def help_article_rate(
+    slug: str,
+    request: Request,
+    csrf_token: str = Form(...),
+    util: str = Form(...),
+    motivo: str = Form("", max_length=40),
+    comentario: str = Form("", max_length=1000),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    if slug not in {item["slug"] for item in _help_entries(db, user)} or util not in {"sim", "nao"}:
+        raise HTTPException(404)
+    help_metrics.save_rating(db, user, slug, util == "sim", motivo, comentario)
+    return JSONResponse({"ok": True})
+
+
+@router.get("/ajuda/painel")
+def help_center_report(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    titles = {a["slug"]: a["simple_title"] for a in help_center.articles()}
+    items = _help_entries(db, user)
+    return templates.TemplateResponse(
+        "help_report.html",
+        _base_context(
+            request, user, csrf_token, "help_center", title="Painel da Central de Ajuda",
+            report=help_metrics.report(db, titles), _repo=_repository(db), **_help_shell(items, db),
+        ),
     )
 
 
@@ -11572,18 +11635,25 @@ def help_article_page(slug: str, request: Request, db: Session = Depends(get_db)
     if canonical != slug:
         return RedirectResponse(url=f"/ajuda/artigos/{canonical}", status_code=302)
     user, article, by_slug = _help_article_context(slug, request, db)
-    context = (
-        _base_context(request, user, get_csrf_token(request), "help_center", _repo=_repository(db))
-        if user
-        else {"request": request, "user": None, "page": "help_center"}
-    )
+    if user:
+        context = _base_context(request, user, get_csrf_token(request), "help_center", _repo=_repository(db))
+        help_metrics.record_view(db, user, article["slug"])
+        rating = help_metrics.user_rating(db, user, article["slug"])
+    else:
+        context = {"request": request, "user": None, "page": "help_center"}
+        rating = None
+    entries = list(by_slug.values())
     return templates.TemplateResponse(
         "help_article.html",
         {
             **context,
-            "title": article["question"],
+            "title": article["simple_title"],
             "article": article,
             "related": help_center.related_articles(article, by_slug),
+            "rating": rating,
+            "rating_reasons": help_metrics.REASONS,
+            "help_topics": help_center.topics(entries) if user else [],
+            "help_support": help_center.support(),
         },
     )
 

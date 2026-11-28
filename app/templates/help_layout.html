@@ -1,0 +1,77 @@
+{#- Layout próprio da Central de Ajuda: sem menu lateral nem cabeçalho da plataforma. -#}
+{% from "partials/help_ui.html" import hc_icon, hc_search %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if user %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
+  <title>{{ title or 'Central de Ajuda' }} · Ajuda SiSFarm</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', path='favicon.png') }}?v=20261116">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  {% if pezinho %}<link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v=20261128soi1">{% endif %}
+  <link rel="stylesheet" href="/static/css/help_center.css?v=20261128hc2">
+</head>
+<body class="hc-body">
+<a class="hc-skip" href="#hc-main">Pular para o conteúdo</a>
+<header class="hc-top">
+  <div class="hc-wrap hc-top-in">
+    <a class="hc-brand" href="{{ '/ajuda' if user else '/login' }}" aria-label="Central de Ajuda do SiSFarm">
+      <span class="hc-brand-mark">{{ hc_icon('leaf', 20) }}</span>
+      <span class="hc-brand-name">SiSFarm</span>
+      <span class="hc-brand-sub">Ajuda</span>
+    </a>
+    {% if user %}
+    <nav class="hc-nav" id="hc-nav" aria-label="Central de Ajuda" data-hc-nav>
+      <a href="/ajuda"{% if page_view == 'home' %} aria-current="page"{% endif %}>Início</a>
+      <a href="/ajuda#assuntos">Tutoriais</a>
+      <a href="/ajuda#duvidas">Dúvidas frequentes</a>
+      <a href="#suporte">Falar com o suporte</a>
+    </nav>
+    {% endif %}
+    <span class="hc-grow"></span>
+    <a class="hc-btn hc-btn-secondary hc-back" href="{{ '/dashboard' if user else '/login' }}">{{ hc_icon('back', 18) }}<span>{{ 'Voltar ao SiSFarm' if user else 'Entrar no SiSFarm' }}</span></a>
+    {% if user %}
+    <button type="button" class="hc-menu-btn" aria-label="Abrir menu da ajuda" aria-expanded="false" aria-controls="hc-nav" data-hc-menu>{{ hc_icon('menu', 22) }}</button>
+    {% endif %}
+  </div>
+</header>
+
+{% block hc_sub %}{% endblock %}
+
+<main id="hc-main" class="hc-main">
+{% block hc_content %}{% endblock %}
+</main>
+
+<section id="suporte" class="hc-wrap hc-support" aria-labelledby="hc-support-title">
+  <div class="hc-support-card">
+    <div class="hc-support-text">
+      <img src="{{ url_for('static', path='img/pezinho/icone-cabecalho.png') }}" alt="" width="72" height="72" class="hc-support-img">
+      <div>
+        <h2 id="hc-support-title">Ainda com dúvida?</h2>
+        <p>O Pezinho conhece todos os tutoriais desta central e responde na hora, por texto ou áudio.</p>
+      </div>
+    </div>
+    <div class="hc-support-actions">
+      {% if pezinho %}<button type="button" class="hc-btn hc-btn-primary" data-hc-ask>Perguntar ao Pezinho</button>{% endif %}
+      {% if help_support.pezinho_whatsapp %}
+      <a class="hc-btn hc-btn-secondary" href="{{ help_support.pezinho_whatsapp_link }}" target="_blank" rel="noopener">{{ hc_icon('phone', 18) }}<span>Pezinho no WhatsApp</span></a>
+      {% endif %}
+      {% if help_support.email %}
+      <a class="hc-btn hc-btn-secondary" href="mailto:{{ help_support.email }}">{{ hc_icon('mail', 18) }}<span>{{ help_support.email }}</span></a>
+      {% endif %}
+    </div>
+  </div>
+  <p class="hc-foot">
+    {% if help_support.pezinho_whatsapp %}Pezinho no WhatsApp: {{ help_support.pezinho_whatsapp }} · {% endif %}
+    {% if help_support.email %}Suporte por e-mail: {{ help_support.email }}, com resposta em {{ help_support.prazo_resposta }}.{% endif %}
+  </p>
+</section>
+
+{% if pezinho %}{% include "partials/pezinho.html" %}{% endif %}
+<script defer src="/static/js/help_center.js?v=20261128hc2"></script>
+{% block hc_scripts %}{% endblock %}
+</body>
+</html>

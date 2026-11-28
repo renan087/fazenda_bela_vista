@@ -1,7 +1,5 @@
 from tests.test_context_gate import client, env  # noqa: F401 (fixtures HTTP isoladas)
 
-from jinja2 import ChoiceLoader, DictLoader
-
 from app.core.permissions_catalog import PAGE_FINANCE, PAGE_PRODUCTION
 from app.services import help_center
 from app.web import routes
@@ -63,19 +61,44 @@ def test_help_tool_and_catalog_are_available_in_both_channels(monkeypatch):
     db.close()
 
 
-def test_page_renders_documentation_without_raw_html():
-    environment = routes.templates.env.overlay(loader=ChoiceLoader([
-        DictLoader({"base.html": "{% block content %}{% endblock %}"}), routes.templates.env.loader]))
+def test_help_knowledge_is_shared_with_pezinho():
     entries = help_center.visible_articles(lambda _: True)
-    page = environment.get_template("help_center.html").render(
-        help_articles=entries,
-        modules=help_center.grouped_by_module(entries),
-        journeys=help_center.grouped_by_journey(entries),
-        faqs=help_center.common_faqs(entries),
-        popular_queries=help_center.POPULAR_QUERIES,
-    )
-    assert "Perguntas frequentes" in page and "Como registrar uma colheita" in page
-    assert 'href="/ajuda/artigos/registrar-colheita"' in page and "<!-- path:" not in page
+    topics = help_center.topics(entries)
+    assert sum(t["count"] for t in topics) == len(entries) == len(help_center.articles())
+    catalog = help_center.assistant_catalog_summary(lambda _: True)
+    assert "Registrar a colheita do dia" in catalog and "Dúvidas frequentes" in catalog
+    assert "suporte@sisfarm.com.br" in catalog and "48 horas" in catalog and "99841-3226" in catalog
+    answer = help_center.assistant_results("como falo com o suporte", lambda _: True, lambda _: True, "https://x.test")
+    assert answer["suporte"]["email"] == "suporte@sisfarm.com.br"
+    assert any("48 horas" in f["resposta"] for f in answer["duvidas_frequentes"])
+    colheita = help_center.assistant_results("registrar colheita", lambda _: True, lambda _: True, "https://x.test")
+    assert colheita["artigos"][0]["titulo_simples"] == "Registrar a colheita do dia"
+    assert any(f["tutorial"].endswith("/registrar-colheita") for f in colheita["duvidas_frequentes"])
+
+
+def test_standalone_layout_metrics_and_ratings(client):
+    token = client.post("/test-session").json()["csrf_token"]
+    home = client.get("/ajuda").text
+    assert 'class="hc-top"' in home and "sf-row" not in home and "Voltar ao SiSFarm" in home
+    assert "Como podemos ajudar hoje?" in home and "suporte@sisfarm.com.br" in home and "Dúvidas frequentes" in home
+    assert client.get("/ajuda?assunto=colheita").text.count("hc-row-lg") == 7
+
+    for _ in range(2):
+        client.get("/ajuda/busca?q=chuva")
+    client.get("/ajuda/busca?q=xyzabc123")
+    assert client.post("/ajuda/api/busca", data={"csrf_token": token, "q": "chuva", "slug": "registrar-chuva", "total": 2}).status_code == 204
+    assert client.post("/ajuda/api/busca", data={"csrf_token": token, "q": "x", "slug": "nao-existe"}).status_code == 404
+    client.get("/ajuda/artigos/registrar-venda")
+    client.get("/ajuda/artigos/registrar-venda")  # recarregar não conta de novo
+    home = client.get("/ajuda").text
+    assert home.index("Registrar uma venda de café") < home.index("Registrar a colheita do dia")
+    assert 'href="/ajuda/busca?q=chuva"' in home
+
+    url = "/ajuda/artigos/registrar-chuva/avaliacao"
+    assert client.post(url, data={"csrf_token": token, "util": "talvez"}).status_code == 404
+    assert client.post(url, data={"csrf_token": token, "util": "nao", "motivo": "tela", "comentario": "Botão sumiu"}).json() == {"ok": True}
+    assert client.post(url, data={"csrf_token": token, "util": "sim"}).status_code == 200
+    assert "Mudar avaliação" in client.get("/ajuda/artigos/registrar-chuva").text
 
 
 def test_pilot_search_and_assistant_use_the_same_destination():
@@ -120,7 +143,7 @@ def test_reader_permissions_filter_search_related_suggestions_and_article(client
     assert client.get("/ajuda/artigos/registrar-colheita").status_code == 404
     assert client.get("/ajuda/midias/registrar-colheita/colheita.gif").status_code == 404
     page = client.get("/ajuda/artigos/cadastrar-talhao").text
-    assert "/ajuda/artigos/registrar-colheita" not in page and "O registro exige acesso" in page
+    assert "/ajuda/artigos/registrar-colheita" not in page and "peça ao administrador da fazenda a permissão de edição" in page
     assert "/ajuda/artigos/registrar-colheita" not in client.get("/ajuda/busca?q=colheita").text
     sugg = client.get("/ajuda/api/sugestoes?q=colheita").json()["items"]
     assert all(not item["url"].endswith("/registrar-colheita") for item in sugg)

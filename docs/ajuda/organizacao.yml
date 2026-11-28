@@ -1,0 +1,109 @@
+# Organização da Central de Ajuda (lida pela página e pelo Pezinho).
+# Cada tutorial em artigos/ entra em um assunto, com um título simples para o produtor.
+
+suporte:
+  pezinho_whatsapp: "(77) 99841-3226"
+  pezinho_whatsapp_link: "https://wa.me/5577998413226"
+  email: "suporte@sisfarm.com.br"
+  prazo_resposta: "até 48 horas"
+  observacao: "O suporte não tem atendimento online: o usuário envia um e-mail e recebe a resposta em até 48 horas. Para dúvidas na hora, o Pezinho atende no sistema e no WhatsApp."
+
+assuntos:
+  - id: comecar
+    nome: Começar e organizar a fazenda
+    descricao: Primeiro acesso, fazenda, safra, talhões e mapa.
+    icone: sprout
+    tutoriais:
+      primeiro-acesso-e-navegacao: [Conhecer o sistema, Navegar pelo SiSFarm no computador e no celular]
+      selecionar-fazenda-e-safra: [Conhecer o sistema, Trocar a fazenda ou a safra que aparece no topo]
+      cadastrar-fazenda: [Fazenda e talhões, Cadastrar a fazenda e o mapa do CAR]
+      cadastrar-talhao: [Fazenda e talhões, Cadastrar um talhão ou setor]
+      cadastrar-safra: [Fazenda e talhões, "Criar, editar ou encerrar uma safra"]
+      gerenciar-variedades: [Fazenda e talhões, Cadastrar as variedades de café]
+      mapa-da-fazenda: [Fazenda e talhões, Ver a fazenda no mapa]
+  - id: lavoura
+    nome: Cuidar da lavoura
+    descricao: Adubação, análise de solo, pragas, chuva e irrigação.
+    icone: leaf
+    tutoriais:
+      visao-geral-lavoura: [Acompanhar, Ver como está cada talhão]
+      consultar-agenda: [Acompanhar, Agendar as tarefas da equipe]
+      registrar-chuva: [Clima e água, Lançar a chuva do pluviômetro]
+      registrar-irrigacao: [Clima e água, Registrar a irrigação]
+      analise-de-solo: [Solo e adubo, Lançar a análise de solo ou enviar o PDF do laudo]
+      recomendacao-de-solo: [Solo e adubo, Receber a recomendação de calagem e adubação]
+      registrar-adubacao: [Solo e adubo, Registrar uma adubação]
+      pragas-e-pulverizacoes: [Pragas e defensivos, Fazer a ronda de pragas e registrar a pulverização]
+  - id: colheita
+    nome: Colher e vender café
+    descricao: Colheita, lotes, qualidade, vendas e nota fiscal.
+    icone: bean
+    tutoriais:
+      registrar-colheita: [Colheita e lotes, Registrar a colheita do dia]
+      conferir-lote: [Colheita e lotes, Acompanhar o lote e informar o beneficiamento]
+      classificar-cafe: [Qualidade do café, Registrar a classificação do café]
+      atributos-sensoriais: [Qualidade do café, "Entender pontuação, bebida, peneira e defeitos"]
+      registrar-venda: [Venda e nota fiscal, Registrar uma venda de café]
+      gerenciar-compradores: [Venda e nota fiscal, Cadastrar compradores]
+      notas-fiscais: [Venda e nota fiscal, Emitir e acompanhar notas fiscais]
+  - id: insumos
+    nome: Compras, estoque e máquinas
+    descricao: Adubo, defensivo, diesel, estoque e manutenção.
+    icone: box
+    tutoriais:
+      registrar-compra-insumo: [Compras e estoque, "Lançar a compra de adubo, defensivo ou diesel"]
+      movimentar-estoque: [Compras e estoque, Ver o estoque e dar baixa]
+      maquinas-e-manutencoes: [Máquinas, Cadastrar máquinas e anotar manutenções]
+  - id: dinheiro
+    nome: Dinheiro da fazenda
+    descricao: O que entrou e saiu, contas e custo da saca.
+    icone: coin
+    tutoriais:
+      extrato-financeiro: [Dinheiro, Ver o que entrou e o que saiu]
+      contas-pagar-receber: [Dinheiro, Controlar contas a pagar e a receber]
+      custos-por-setor: [Custos, Saber quanto custa cada saca]
+  - id: conta
+    nome: Pezinho, acesso e equipe
+    descricao: WhatsApp, senha, equipe, plano e documentos.
+    icone: chat
+    tutoriais:
+      conversar-com-pezinho: [Pezinho, Conversar com o Pezinho por texto ou áudio]
+      vincular-whatsapp: [Pezinho, Falar com o Pezinho pelo WhatsApp]
+      recuperar-acesso: [Entrar no sistema, "Não consigo entrar: recuperar a senha ou o código"]
+      alterar-perfil-e-seguranca: [Entrar no sistema, "Mudar senha, foto e verificação em duas etapas"]
+      cadastrar-usuario: [Equipe e plano, Convidar a equipe e escolher o que cada um vê]
+      minha-assinatura: [Equipe e plano, Ver meu plano e o pagamento]
+      assinatura-digital: [Documentos, Assinar documentos pelo celular]
+      certificados-digitais: [Documentos, Guardar o certificado digital]
+
+# Usados só enquanto ainda não há acessos suficientes registrados no banco.
+mais_procurados_padrao:
+  - registrar-colheita
+  - registrar-chuva
+  - registrar-venda
+  - registrar-adubacao
+  - recuperar-acesso
+  - notas-fiscais
+
+duvidas_frequentes:
+  - pergunta: Lancei a colheita errada. Consigo corrigir?
+    resposta: Sim, enquanto o lote não tiver venda registrada. Depois da venda, a colheita fica protegida para não bagunçar o saldo, mas você ainda informa o beneficiamento na ficha do lote.
+    tutorial: registrar-colheita
+  - pergunta: O SiSFarm funciona no celular?
+    resposta: Funciona, direto no navegador do celular. E você também pode falar com o Pezinho pelo WhatsApp, até por áudio.
+    tutorial: primeiro-acesso-e-navegacao
+  - pergunta: Esqueci minha senha. E agora?
+    resposta: Na tela de entrada, toque em “Esqueci minha senha” e siga o link que chega no seu e-mail. Se o problema for o código de verificação, o tutorial mostra o que fazer.
+    tutorial: recuperar-acesso
+  - pergunta: Por que o estoque baixou sozinho?
+    resposta: Quando você registra uma adubação ou pulverização, o SiSFarm já tira do estoque o que foi usado. Assim o saldo fica sempre certo.
+    tutorial: registrar-adubacao
+  - pergunta: Como troco a safra que aparece no topo?
+    resposta: Toque no nome da safra no topo da tela e escolha outra. Tudo o que você vê passa a ser daquela safra.
+    tutorial: selecionar-fazenda-e-safra
+  - pergunta: Posso deixar meu funcionário lançar só a chuva?
+    resposta: Pode. Ao convidar a pessoa, você escolhe o que ela pode ver e o que pode lançar.
+    tutorial: cadastrar-usuario
+  - pergunta: Como falo com o suporte do SiSFarm?
+    resposta: Para dúvidas na hora, pergunte ao Pezinho no sistema ou no WhatsApp (77) 99841-3226. Se precisar do suporte, mande um e-mail para suporte@sisfarm.com.br. A resposta chega em até 48 horas.
+    tutorial: conversar-com-pezinho

@@ -196,3 +196,4 @@ from app.models.signed_document import (
     SigningParticipant,
     SigningRevision,
 )
+from app.models.help_center_activity import HelpArticleRating, HelpCenterEvent

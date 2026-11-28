@@ -3,7 +3,7 @@
 {%- set page = {'supplies': 'stock', 'asset_maintenance': 'assets'}.get(page, page) -%}
 {%- set sf_top = [
     {'id': 'inicio', 'label': 'Início', 'short': 'Início', 'raw': '/dashboard', 'plain': True, 'page': 'dashboard', 'icon': 'home', 'show': mv.get('dashboard', True)},
-    {'id': 'ajuda', 'label': 'Central de ajuda', 'short': 'Ajuda', 'raw': '/ajuda', 'plain': True, 'page': 'help_center', 'icon': 'info', 'show': True},
+    {'id': 'ajuda', 'label': 'Central de ajuda', 'short': 'Ajuda', 'raw': '/ajuda', 'plain': True, 'page': 'help_center', 'icon': 'info', 'show': True, 'target': '_blank'},
     {'id': 'agenda', 'label': 'Agenda', 'short': 'Agenda', 'raw': '/fertilizacao/agendamentos', 'page': 'fertilization_schedules', 'icon': 'cal', 'show': mv.get('agenda')},
     {'id': 'mapa', 'label': 'Mapa da fazenda', 'short': 'Mapa', 'raw': '/mapa', 'page': 'map', 'icon': 'map', 'show': mv.get('nav_map')},
 ] -%}
@@ -140,7 +140,7 @@
             {%- for it in sf_top if it.show %}
             <div class="sf-item{% if page == it.page %} is-active{% endif %}">
                 <span class="sf-mark" aria-hidden="true"></span>
-                <a href="{{ sf_href(it) }}" class="sf-row{% if page == it.page %} is-active{% endif %}"{% if page == it.page %} aria-current="page"{% endif %}>
+                <a href="{{ sf_href(it) }}" class="sf-row{% if page == it.page %} is-active{% endif %}"{% if page == it.page %} aria-current="page"{% endif %}{% if it.target %} target="{{ it.target }}" rel="noopener"{% endif %}>
                     {{ sf_icon(it.icon) }}<span class="sf-lbl">{{ it.label }}{% if not it.plain %}{{ module_lock(it.raw) }}{% endif %}</span>
                 </a>
             </div>
@@ -280,7 +280,7 @@
                     {%- endfor %}
                     <div class="sf-m-acct">
                         <a href="/meu-perfil" class="sf-m-row">{{ sf_avatar('sf-av sf-av-l') }}<span class="sf-grow">{{ sf_user_name }}<small>Meu perfil</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
-                        <a href="/ajuda" class="sf-m-row{% if page == 'help_center' %} is-current{% endif %}"{% if page == 'help_center' %} aria-current="page"{% endif %}>{{ sf_icon('info') }}<span class="sf-grow">Central de ajuda<small>Tutoriais e dúvidas</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
+                        <a href="/ajuda" target="_blank" rel="noopener" class="sf-m-row{% if page == 'help_center' %} is-current{% endif %}"{% if page == 'help_center' %} aria-current="page"{% endif %}>{{ sf_icon('info') }}<span class="sf-grow">Central de ajuda<small>Tutoriais e dúvidas</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
                         {%- if mv.get('finance') %}
                         <a href="{{ module_href('/minha-assinatura') }}" class="sf-m-row{% if page == 'my_subscription' %} is-current{% endif %}"{% if page == 'my_subscription' %} aria-current="page"{% endif %}>{{ sf_icon('card') }}<span class="sf-grow">Minha assinatura{{ module_lock('/minha-assinatura') }}</span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
                         {%- endif %}

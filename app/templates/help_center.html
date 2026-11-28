@@ -1,243 +1,150 @@
-{% extends "base.html" %}
-{% block head_extra %}
-<link rel="stylesheet" href="/static/css/help_center.css?v=20261128hc1">
+{% extends "help_layout.html" %}
+{% from "partials/help_ui.html" import hc_icon, hc_search %}
+{% set page_view = 'topic' if topic else ('search' if query else 'home') %}
+
+{% block hc_sub %}
+{% if page_view != 'home' %}
+<div class="hc-subbar">
+  <div class="hc-wrap hc-subbar-in">
+    <nav class="hc-crumbs" aria-label="Você está em">
+      <a href="/ajuda">Início</a><span aria-hidden="true">›</span>
+      <span aria-current="page">{{ topic.name if topic else 'Busca' }}</span>
+    </nav>
+    {{ hc_search('sm', query) }}
+  </div>
+</div>
+{% endif %}
 {% endblock %}
-{% block content %}
-<main class="hc-page" aria-labelledby="hc-title" data-hc-page>
-  <header class="hc-hero">
-    <div>
-      <p class="hc-eyebrow">Central de Ajuda do SiSFarm</p>
-      <h1 id="hc-title">Como podemos ajudar na sua fazenda?</h1>
-      <p class="hc-subtitle">Tutoriais passo a passo com telas reais do sistema, organizados pela rotina do cafeicultor — do primeiro acesso à venda das sacas.</p>
 
-      <div class="hc-search-wrap" data-hc-search-wrap>
-        <form role="search" method="get" action="/ajuda/busca" class="hc-search">
-          <svg class="hc-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"></circle>
-            <path d="m20 20-3.5-3.5"></path>
-          </svg>
-          <label for="help-q" class="sr-only">Buscar tutoriais e dúvidas</label>
-          <input id="help-q" type="search" name="q" maxlength="200" value="{{ query or '' }}" autocomplete="off"
-                 placeholder="Ex.: como registrar colheita, importar laudo de solo, lançar chuva..." data-hc-input>
-          <button type="submit" class="hc-btn hc-btn-primary">Buscar</button>
-        </form>
-        <div class="hc-suggest" data-hc-suggest hidden role="region" aria-label="Sugestões de tutoriais"></div>
-      </div>
-
-      {% if popular_queries %}
-      <div class="hc-popular" aria-label="Buscas frequentes">
-        <span class="hc-popular-lbl">Mais buscados:</span>
-        {% for term in popular_queries %}
-        <a class="hc-pill" href="/ajuda/busca?q={{ term|urlencode }}">{{ term }}</a>
-        {% endfor %}
-      </div>
-      {% endif %}
-    </div>
-
-    <div class="hc-hero-art" aria-hidden="true">
-      <img src="/static/img/pezinho/pronto.svg" alt="" width="96" height="96">
-      <span>{{ help_articles|length }} tutoriais disponíveis</span>
-    </div>
-  </header>
-
-  {% if query %}
-  <section class="hc-section" aria-labelledby="hc-results-title">
-    <div class="hc-sec-head">
-      <div>
-        <a class="hc-link-back" href="/ajuda">← Voltar para a Central de Ajuda</a>
-        <h2 id="hc-results-title">Resultados para “{{ query }}”</h2>
-        <p>{{ matches|length }} tutorial{{ 's' if matches|length != 1 else '' }} encontrado{{ 's' if matches|length != 1 else '' }}</p>
-      </div>
-    </div>
-
-    {% if matches %}
-    <div class="hc-results">
-      {% for item in matches %}
-      <a class="hc-row kb-row" href="{{ item.url }}">
-        <div>
-          <div class="hc-row-meta">
-            <span class="hc-row-cat">{{ item.category }}</span>
-            {% if item.menu_path %}<span class="hc-row-menu">{{ item.menu_path }}</span>{% endif %}
-          </div>
-          <strong>{{ item.title }}</strong>
-          <p>{{ item.summary }}</p>
-        </div>
-        <span aria-hidden="true">→</span>
-      </a>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="hc-empty">
-      <h3>Nenhum tutorial encontrado para “{{ query }}”</h3>
-      <p>Tente usar o nome do módulo (como colheita, estoque, financeiro, chuva ou pragas) ou pergunte direto ao Pezinho.</p>
-      <a class="hc-btn hc-btn-secondary" href="/ajuda">Ver todos os módulos</a>
-    </div>
-    {% endif %}
-  </section>
-  {% else %}
-
-  {% if journeys %}
-  <section class="hc-section" aria-labelledby="hc-journey-title">
-    <div class="hc-sec-head">
-      <div>
-        <h2 id="hc-journey-title">Jornada no SiSFarm</h2>
-        <p>Siga a ordem recomendada — do cadastro da propriedade até os recursos avançados.</p>
-      </div>
-      {% if selected_journey %}
-      <a class="hc-link-back" href="/ajuda">Ver todas as etapas</a>
-      {% endif %}
-    </div>
-    <div class="hc-journeys">
-      {% for j in journeys %}
-      <a class="hc-journey-card{% if selected_journey == j.id %} is-active{% endif %}"
-         href="{{ '/ajuda' if selected_journey == j.id else '/ajuda?jornada=' ~ j.id }}"
-         data-hc-journey="{{ j.id }}">
-        <div class="hc-journey-top">
-          <span class="hc-step-num">{{ j.step }}</span>
-          <span class="hc-count">{{ j.articles|length }} guias</span>
-        </div>
-        <strong>{{ j.title }}</strong>
-        <small>{{ j.subtitle }}</small>
-      </a>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
-
-  {% if selected_journey %}
-  {% set active_j = (journeys|selectattr('id', 'equalto', selected_journey)|list|first) %}
-  {% if active_j %}
-  <section class="hc-section" aria-labelledby="hc-stage-title">
-    <div class="hc-sec-head">
-      <div>
-        <h2 id="hc-stage-title">Etapa {{ active_j.step }} · {{ active_j.title }}</h2>
-        <p>{{ active_j.subtitle }}</p>
-      </div>
-      <a class="hc-link-back" href="/ajuda">Ver todos os módulos</a>
-    </div>
-    <div class="hc-results">
-      {% for item in active_j.articles %}
-      <a class="hc-row kb-row" href="{{ item.url }}">
-        <div>
-          <div class="hc-row-meta">
-            <span class="hc-row-cat">{{ item.category }}</span>
-            {% if item.menu_path %}<span class="hc-row-menu">{{ item.menu_path }}</span>{% endif %}
-          </div>
-          <strong>{{ item.title }}{% if item.demo_gif %}<span class="hc-tag-gif">GIF</span>{% endif %}</strong>
-          <p>{{ item.summary }}</p>
-        </div>
-        <span aria-hidden="true">→</span>
-      </a>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
-  {% endif %}
-
-  {% if not selected_journey %}
-  <section class="hc-section" aria-labelledby="hc-modules-title">
-    <div class="hc-sec-head">
-      <div>
-        <h2 id="hc-modules-title">Tutoriais por módulo</h2>
-        <p>Escolha uma área do SiSFarm para ver todos os guias passo a passo.</p>
-      </div>
-    </div>
-
-    {% if modules %}
-    <div class="hc-chips" role="group" aria-label="Filtrar por módulo" data-hc-chips>
-      <button type="button" class="hc-chip" data-hc-filter="all" aria-pressed="{{ 'false' if selected_module else 'true' }}">
-        Todos <em>{{ help_articles|length }}</em>
-      </button>
-      {% for mod in modules %}
-      <button type="button" class="hc-chip" data-hc-filter="{{ mod.id }}" aria-pressed="{{ 'true' if selected_module == mod.id else 'false' }}">
-        {{ mod.short }} <em>{{ mod.articles|length }}</em>
-      </button>
-      {% endfor %}
-    </div>
-
-    <div class="hc-modules" data-hc-modules>
-      {% for mod in modules %}
-      <section class="hc-mod-card" data-hc-module="{{ mod.id }}"{% if selected_module and selected_module != mod.id %} hidden{% endif %}>
-        <div class="hc-mod-head">
-          <div>
-            <h3>{{ mod.id }}</h3>
-            {% if mod.description %}<p>{{ mod.description }}</p>{% endif %}
-          </div>
-          <span class="hc-mod-badge">{{ mod.articles|length }}</span>
-        </div>
-        <ul class="hc-mod-list">
-          {% for item in mod.articles %}
-          <li>
-            <a href="{{ item.url }}">
-              <span>{{ item.title }}{% if item.demo_gif %}<span class="hc-tag-gif">GIF</span>{% endif %}</span>
-              <span class="hc-arrow" aria-hidden="true">→</span>
-            </a>
-          </li>
-          {% endfor %}
-        </ul>
-      </section>
-      {% endfor %}
-    </div>
-    {% elif help_articles %}
-    <div class="hc-modules">
-      {% for category, items in help_articles|groupby('category') %}
-      <section class="hc-mod-card">
-        <div class="hc-mod-head">
-          <div><h3>{{ category }}</h3></div>
-          <span class="hc-mod-badge">{{ items|length }}</span>
-        </div>
-        <ul class="hc-mod-list">
-          {% for item in items %}
-          <li><a href="{{ item.url }}"><span>{{ item.question }}</span><span class="hc-arrow" aria-hidden="true">→</span></a></li>
-          {% endfor %}
-        </ul>
-      </section>
+{% block hc_content %}
+{% if page_view == 'home' %}
+<section class="hc-hero" aria-labelledby="hc-title">
+  <div class="hc-wrap hc-hero-in">
+    <p class="hc-eyebrow">Central de Ajuda</p>
+    <h1 id="hc-title">Como podemos ajudar hoje?</h1>
+    <p class="hc-hero-sub">Escreva do seu jeito, como você falaria. A gente encontra o tutorial certo.</p>
+    {{ hc_search('lg') }}
+    {% if popular_queries %}
+    <div class="hc-chips" aria-label="Mais buscados">
+      <span>Mais buscados:</span>
+      {% for term in popular_queries %}
+      <a class="hc-chip" href="/ajuda/busca?q={{ term|urlencode }}">{{ term|capitalize }}</a>
       {% endfor %}
     </div>
     {% endif %}
-  </section>
-  {% endif %}
+  </div>
+</section>
 
+<section id="assuntos" class="hc-wrap hc-section" aria-labelledby="hc-topics-title">
+  <h2 id="hc-topics-title" class="hc-h2">O que você quer fazer?</h2>
+  <p class="hc-lead-sm">Escolha um assunto. Os tutoriais estão organizados pelo trabalho da fazenda.</p>
+  <div class="hc-topics">
+    {% for t in help_topics %}
+    <a class="hc-topic" href="/ajuda?assunto={{ t.id }}">
+      <span class="hc-topic-ico">{{ hc_icon(t.icon, 26) }}</span>
+      <strong>{{ t.name }}</strong>
+      <span class="hc-topic-desc">{{ t.description }}</span>
+      <span class="hc-topic-count">{{ t.count }} tutoria{{ 'l' if t.count == 1 else 'is' }} →</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="hc-wrap hc-section hc-split">
+  {% if popular %}
+  <div>
+    <h2 class="hc-h2 hc-h2-sm">Mais procurados</h2>
+    <div class="hc-list">
+      {% for a in popular %}
+      <a class="hc-row" href="{{ a.url }}">
+        <span class="hc-row-ico">{{ hc_icon('doc', 20) }}</span>
+        <span class="hc-row-main"><strong>{{ a.simple_title }}</strong><small>{{ a.topic_name }} · {{ a.read_time }} min</small></span>
+        {{ hc_icon('chev', 18) }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
   {% if faqs %}
-  <section class="hc-section" aria-labelledby="hc-faq-title">
-    <div class="hc-sec-head">
-      <div>
-        <h2 id="hc-faq-title">Perguntas frequentes e soluções rápidas</h2>
-        <p>Respostas diretas para os travamentos mais comuns do dia a dia.</p>
-      </div>
-    </div>
-    <div class="hc-faq-grid">
-      {% for item in faqs %}
+  <div id="duvidas">
+    <h2 class="hc-h2 hc-h2-sm">Dúvidas frequentes</h2>
+    <div class="hc-list">
+      {% for f in faqs %}
       <details class="hc-faq">
-        <summary>{{ item.question }}</summary>
+        <summary><span>{{ f.question }}</span>{{ hc_icon('down', 18) }}</summary>
         <div class="hc-faq-body">
-          <p>{{ item.answer }}</p>
-          <a href="{{ item.article_url }}">Ver tutorial completo: {{ item.article_title }} →</a>
+          <p>{{ f.answer }}</p>
+          <a href="{{ f.article.url }}">Ver tutorial completo →</a>
         </div>
       </details>
       {% endfor %}
     </div>
-  </section>
-  {% else %}
-  <section class="hc-section" aria-labelledby="hc-faq-title" hidden>
-    <h2 id="hc-faq-title">Perguntas frequentes</h2>
-  </section>
+  </div>
   {% endif %}
+</section>
 
-  {% endif %}
-
-  {% if 'page.mobile' in (permission_codes or []) and plan_entitlements.module_allowed('page.mobile') %}
-  <section class="hc-pezinho-cta" aria-label="Assistente Pezinho">
-    <div class="hc-pezinho-left">
-      <img src="/static/img/pezinho/pronto.svg" alt="" width="56" height="56">
-      <div>
-        <h3>Prefere perguntar do seu jeito?</h3>
-        <p>O Pezinho explica passo a passo onde clicar, responde dúvidas sobre a fazenda e já lança consumo, compra e chuva para você conferir.</p>
-      </div>
+{% elif page_view == 'topic' %}
+<section class="hc-wrap hc-section-top">
+  <header class="hc-topic-head">
+    <span class="hc-topic-ico hc-topic-ico-lg">{{ hc_icon(topic.icon, 32) }}</span>
+    <div>
+      <h1 class="hc-h1">{{ topic.name }}</h1>
+      <p class="hc-lead-sm">{{ topic.description }}</p>
     </div>
-    <a class="hc-btn hc-btn-primary" href="/mobile/assistente">Conversar com o Pezinho →</a>
-  </section>
+  </header>
+  <div class="hc-two">
+    <div class="hc-groups">
+      {% for g in topic.groups %}
+      <section aria-labelledby="hc-g-{{ loop.index }}">
+        <h2 id="hc-g-{{ loop.index }}" class="hc-overline">{{ g.name }}</h2>
+        <div class="hc-list">
+          {% for a in g.articles %}
+          <a class="hc-row hc-row-lg" href="{{ a.url }}">
+            <span class="hc-row-main"><strong>{{ a.simple_title }}</strong><small>Passo a passo · {{ a.read_time }} min de leitura</small></span>
+            {{ hc_icon('chev', 18) }}
+          </a>
+          {% endfor %}
+        </div>
+      </section>
+      {% endfor %}
+    </div>
+    <aside class="hc-aside" aria-label="Outros assuntos">
+      <h2 class="hc-overline">Outros assuntos</h2>
+      {% for t in help_topics if t.id != topic.id %}
+      <a class="hc-side-link" href="/ajuda?assunto={{ t.id }}">{{ hc_icon(t.icon, 20) }}<span>{{ t.name }}</span></a>
+      {% endfor %}
+    </aside>
+  </div>
+</section>
+
+{% else %}
+<section class="hc-wrap hc-section-top">
+  <h1 class="hc-h1">Resultados para “{{ query }}”</h1>
+  {% if matches %}
+  <p class="hc-lead-sm">{{ matches|length }} tutoria{{ 'l' if matches|length == 1 else 'is' }} encontrado{{ '' if matches|length == 1 else 's' }}.</p>
+  <div class="hc-list hc-results">
+    {% for a in matches[:12] %}
+    <a class="hc-row hc-row-lg" href="{{ a.url }}" data-hc-result="{{ a.slug }}" data-hc-query="{{ query }}" data-hc-total="{{ matches|length }}">
+      <span class="hc-row-main">
+        <strong>{{ a.simple_title }}</strong>
+        <small>{{ a.topic_name }} › {{ a.sub }} · {{ a.read_time }} min</small>
+        <span class="hc-row-sum">{{ a.summary }}</span>
+      </span>
+      {{ hc_icon('chev', 18) }}
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="hc-empty">
+    <span class="hc-empty-ico">{{ hc_icon('search', 28) }}</span>
+    <h2>Não achamos um tutorial com essas palavras</h2>
+    <p>Tente escrever de outro jeito, com menos palavras (ex.: “chuva”, “colheita”, “senha”). Ou pergunte ao Pezinho, que entende a sua pergunta.</p>
+    <div class="hc-empty-actions">
+      {% if pezinho %}<button type="button" class="hc-btn hc-btn-primary" data-hc-ask="{{ query }}">Perguntar ao Pezinho</button>{% endif %}
+      <a class="hc-btn hc-btn-secondary" href="/ajuda#assuntos">Ver todos os assuntos</a>
+    </div>
+  </div>
   {% endif %}
-</main>
-<script defer src="/static/js/help_center.js?v=20261128hc1"></script>
+</section>
+{% endif %}
 {% endblock %}

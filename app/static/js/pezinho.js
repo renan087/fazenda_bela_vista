@@ -391,5 +391,13 @@
         set: (state, ms) => set(state, ms),
         say: (html, state) => { if (state) set(state, 4000); showBubble(html); },
         badge: (on) => { if (dot) dot.hidden = !on; },
+        // Abre o painel; com texto, já envia a pergunta (usado pela Central de Ajuda).
+        ask: (text) => {
+            open(true);
+            const field = $('[data-pzw-input]');
+            if (!text || !form || !field) return;
+            field.value = text;
+            form.requestSubmit();
+        },
     };
 })();

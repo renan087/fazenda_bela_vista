@@ -345,6 +345,18 @@ def _parse_bullets(section_text: str) -> list[str]:
 
 
 @lru_cache(maxsize=1)
+def organization() -> dict:
+    """Assuntos, títulos simples, dúvidas frequentes e contatos do suporte (docs/ajuda/organizacao.yml)."""
+    data = yaml.safe_load((HELP_ROOT / "organizacao.yml").read_text(encoding="utf-8")) or {}
+    placement: dict[str, dict] = {}
+    for topic in data.get("assuntos") or ():
+        for slug, (sub, simple) in (topic.get("tutoriais") or {}).items():
+            placement[slug] = {"topic": topic["id"], "topic_name": topic["nome"], "sub": sub, "simple_title": simple}
+    data["placement"] = placement
+    return data
+
+
+@lru_cache(maxsize=1)
 def articles() -> tuple[dict, ...]:
     entries: list[dict] = []
     for file in sorted((HELP_ROOT / "artigos").glob("*.md")):
@@ -422,10 +434,20 @@ def articles() -> tuple[dict, ...]:
             media=media_list,
             extra_media=extra_media,
         )
+        place = organization()["placement"].get(file.stem)
+        if not place:
+            raise ValueError(f"Tutorial sem assunto em organizacao.yml: {file.name}")
+        entry.update(place)
+        if place["simple_title"] not in entry["aliases"]:
+            entry["aliases"].append(place["simple_title"])
         entries.append(entry)
 
     slugs = {a["slug"] for a in entries}
-    if not set(PILOT) <= slugs or any(set(a["related"]) - slugs for a in entries):
+    org = organization()
+    referenced = set(org["placement"]) | set(org.get("mais_procurados_padrao") or ()) | {
+        f["tutorial"] for f in org.get("duvidas_frequentes") or ()
+    }
+    if not set(PILOT) <= slugs or any(set(a["related"]) - slugs for a in entries) or referenced - slugs:
         raise ValueError("Referência a artigo de ajuda inexistente")
     return tuple(entries)
 
@@ -570,6 +592,50 @@ def common_faqs(entries: list[dict], limit: int = 8) -> list[dict]:
     return out
 
 
+def support() -> dict:
+    return dict(organization().get("suporte") or {})
+
+
+def topics(entries: list[dict]) -> list[dict]:
+    """Assuntos da Central de Ajuda com os tutoriais visíveis agrupados por subassunto."""
+    result = []
+    for topic in organization().get("assuntos") or ():
+        groups: list[dict] = []
+        for slug in topic.get("tutoriais") or {}:
+            entry = next((e for e in entries if e["slug"] == slug), None)
+            if not entry:
+                continue
+            group = next((g for g in groups if g["name"] == entry["sub"]), None)
+            if not group:
+                group = {"name": entry["sub"], "articles": []}
+                groups.append(group)
+            group["articles"].append(entry)
+        if groups:
+            result.append({
+                "id": topic["id"],
+                "name": topic["nome"],
+                "description": topic.get("descricao", ""),
+                "icon": topic.get("icone", "doc"),
+                "groups": groups,
+                "count": sum(len(g["articles"]) for g in groups),
+            })
+    return result
+
+
+def site_faqs(entries: list[dict]) -> list[dict]:
+    """Dúvidas frequentes da página inicial, só com tutoriais que o usuário pode abrir."""
+    by_slug = {e["slug"]: e for e in entries}
+    return [
+        {"question": f["pergunta"], "answer": f["resposta"], "article": by_slug[f["tutorial"]]}
+        for f in organization().get("duvidas_frequentes") or ()
+        if f["tutorial"] in by_slug
+    ]
+
+
+def default_popular_slugs() -> list[str]:
+    return list(organization().get("mais_procurados_padrao") or ())
+
+
 def search_articles(query: str, allowed, can_write=None) -> dict:
     matches = ranked_articles(query, visible_articles(allowed, can_write))
     return {
@@ -584,9 +650,19 @@ def assistant_catalog_summary(allowed, can_write=None) -> str:
     if not entries:
         return ""
     lines = []
-    for mod in grouped_by_module(entries):
-        titles = ", ".join(a["title"] for a in mod["articles"])
-        lines.append(f"- {mod['id']}: {titles}")
+    for topic in topics(entries):
+        titles = ", ".join(a["simple_title"] for g in topic["groups"] for a in g["articles"])
+        lines.append(f"- {topic['name']}: {titles}")
+    faqs = site_faqs(entries)
+    if faqs:
+        lines.append("Dúvidas frequentes da Central de Ajuda:")
+        lines.extend(f"- {f['question']} {f['answer']}" for f in faqs)
+    contact = support()
+    if contact:
+        lines.append(
+            f"Suporte: {contact.get('observacao', '')} E-mail {contact.get('email', '')}; "
+            f"Pezinho no WhatsApp {contact.get('pezinho_whatsapp', '')}."
+        )
     return "\n".join(lines)
 
 
@@ -601,6 +677,8 @@ def assistant_results(query: str, allowed, can_write, base_url: str) -> dict:
     for item in matches:
         record = {
             "question": item["question"],
+            "titulo_simples": item["simple_title"],
+            "assunto": f"{item['topic_name']} › {item['sub']}",
             "answer": item["answer"],
             "categoria": item["category"],
             "caminho_menu": item["menu_path"],
@@ -621,8 +699,17 @@ def assistant_results(query: str, allowed, can_write, base_url: str) -> dict:
             record["pagina"] = base + item["action_path"]
         records.append(record)
 
+    matched = {item["slug"] for item in matches}
+    query_words = _stems(_words(str(query or "")[:200]))
+    faqs = [
+        {"pergunta": f["question"], "resposta": f["answer"], "tutorial": base + f["article"]["url"]}
+        for f in site_faqs(entries)
+        if f["article"]["slug"] in matched or len(query_words & _stems(_words(f["question"]))) >= 2
+    ]
     payload: dict = {
         "artigos": records,
+        "duvidas_frequentes": faqs,
+        "suporte": support(),
         "orientacao": (
             "Guie o usuário com clareza usando caminho_menu, pre_requisitos, steps e regras_importantes. "
             "Sempre inclua os links recebidos (pagina para abrir a tela e url para o tutorial completo com imagens). "
@@ -631,5 +718,5 @@ def assistant_results(query: str, allowed, can_write, base_url: str) -> dict:
         ),
     }
     if not records and entries:
-        payload["modulos_disponiveis"] = [m["id"] for m in grouped_by_module(entries)]
+        payload["modulos_disponiveis"] = [t["name"] for t in topics(entries)]
     return payload

@@ -1,0 +1,63 @@
+{% extends "help_layout.html" %}
+{% from "partials/help_ui.html" import hc_icon %}
+{% set page_view = 'report' %}
+
+{% block hc_content %}
+<section class="hc-wrap hc-section-top">
+  <h1 class="hc-h1">Painel da Central de Ajuda</h1>
+  <p class="hc-lead-sm">O que os usuários acharam dos tutoriais e o que buscaram sem encontrar. Acessos e buscas dos últimos {{ report.days }} dias.</p>
+
+  <section class="hc-block" aria-labelledby="hc-r1">
+    <h2 id="hc-r1" class="hc-h2 hc-h2-sm">Avaliações por tutorial</h2>
+    {% if report.articles %}
+    <div class="hc-table-box">
+      <table class="hc-table">
+        <thead><tr><th scope="col">Tutorial</th><th scope="col">Ajudou</th><th scope="col">Não ajudou</th><th scope="col">Aprovação</th><th scope="col">Acessos</th></tr></thead>
+        <tbody>
+          {% for a in report.articles %}
+          <tr>
+            <td><a href="/ajuda/artigos/{{ a.slug }}">{{ a.title }}</a></td>
+            <td>{{ a.yes }}</td>
+            <td>{{ a.no }}</td>
+            <td><span class="hc-pill {{ 'is-bad' if a.pct < 60 else ('is-warn' if a.pct < 80 else 'is-ok') }}">{{ a.pct }}%</span></td>
+            <td>{{ a.views }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="hc-empty-line">Ainda não há avaliações. Elas aparecem aqui assim que alguém responder “Este tutorial te ajudou?”.</p>
+    {% endif %}
+  </section>
+
+  <div class="hc-split">
+    <section class="hc-block" aria-labelledby="hc-r2">
+      <h2 id="hc-r2" class="hc-h2 hc-h2-sm">O que faltou (últimos avisos)</h2>
+      {% if report.comments %}
+      <div class="hc-list">
+        {% for c in report.comments %}
+        <div class="hc-row hc-row-static">
+          <span class="hc-row-main">
+            <strong>{{ c.title }}</strong>
+            <small>{{ c.reason or 'Sem motivo marcado' }} · {{ c.when.strftime('%d/%m/%Y') }}</small>
+            {% if c.comment %}<span class="hc-row-sum">“{{ c.comment }}”</span>{% endif %}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}<p class="hc-empty-line">Nenhum aviso de tutorial que não ajudou.</p>{% endif %}
+    </section>
+    <section class="hc-block" aria-labelledby="hc-r3">
+      <h2 id="hc-r3" class="hc-h2 hc-h2-sm">Buscas sem resposta</h2>
+      {% if report.unanswered %}
+      <div class="hc-list">
+        {% for u in report.unanswered %}
+        <div class="hc-row hc-row-static"><span class="hc-row-main"><strong>“{{ u.query }}”</strong></span><small>{{ u.count }} vez{{ '' if u.count == 1 else 'es' }}</small></div>
+        {% endfor %}
+      </div>
+      {% else %}<p class="hc-empty-line">Todas as buscas encontraram algum tutorial.</p>{% endif %}
+    </section>
+  </div>
+</section>
+{% endblock %}
