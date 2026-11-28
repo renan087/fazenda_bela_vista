@@ -63,6 +63,7 @@ from app.models.rainfall import RainfallRecord
 from app.models.farm_rain_settings import FarmRainSettings
 from app.models.cost_classification import CostClassification
 from app.models.soil_analysis import SoilAnalysis
+from app.models.soil_report_import import SoilReportImport
 from app.models.stock_output import StockOutput
 from app.models.stock_assistant_draft import StockAssistantConversation, StockAssistantDraft
 from app.models.stock_inventory_item import StockInventoryItem
@@ -154,6 +155,7 @@ __all__ = [
     "FarmRainSettings",
     "CostClassification",
     "SoilAnalysis",
+    "SoilReportImport",
     "StockOutput",
     "StockInventoryItem",
     "StockInventorySession",

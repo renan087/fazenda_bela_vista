@@ -55,6 +55,16 @@ UNIT_LABEL = {"ph": "em água", "base_saturation": "%", "organic_matter": "dag/k
 EXTRA = (("h_al", "H + Al"), ("ctc", "CTC"), ("sb", "Soma de bases"), ("m", "Saturação por alumínio"),
          ("sulfur", "Enxofre (S)"), ("boron", "Boro (B)"), ("zinc", "Zinco (Zn)"), ("copper", "Cobre (Cu)"),
          ("manganese", "Manganês (Mn)"), ("iron", "Ferro (Fe)"), ("clay", "Argila"), ("p_rem", "P remanescente"))
+EXTRA_META_DISPLAY = (
+    ("silt", "Silte"),
+    ("sand_total", "Areia total"),
+    ("sand_coarse", "Areia grossa"),
+    ("sand_fine", "Areia fina"),
+    ("sodium", "Sódio (Na)"),
+    ("organic_carbon", "Carbono orgânico (C.O.)"),
+    ("smp", "Índice SMP"),
+    ("pst", "Sódio trocável (PST)"),
+)
 DECIMALS = {"ph": 1, "base_saturation": 0, "phosphorus": 1, "potassium": 0, "calcium": 1, "magnesium": 1,
             "organic_matter": 1, "aluminum": 1, "h_al": 1, "ctc": 1, "sb": 1, "m": 0, "clay": 0}
 HISTORY_KEYS = ("base_saturation", "ph", "phosphorus", "potassium")
@@ -337,6 +347,22 @@ def build_soil_page(*, analyses: list, plots: list, today: date, allowed_pages: 
                 unit = (row or {}).get("unidade") or ("%" if key in ("m", "clay") else "cmolc/dm³" if key in ("h_al", "ctc", "sb") else "mg/dm³")
                 word = f" · {row['classe']}" if row and row.get("classe") and row["classe"] != "Sem classe" else ""
                 extra.append({"l": name, "v": f"{fmt_value(key, value)} {unit if key not in ('m',) else ''}".strip() + word})
+            meta_extras = metadata.get("extra_values") or {}
+            meta_units = metadata.get("units") or {}
+            for key, name in EXTRA_META_DISPLAY:
+                val = meta_extras.get(key)
+                if val is None:
+                    continue
+                unit = meta_units.get(key) or ""
+                places = 0 if key in ("silt", "sand_total", "sand_coarse", "sand_fine") and unit == "g/kg" else 2
+                extra.append({"l": name, "v": f"{fmt(val, places)} {unit}".strip()})
+            if metadata.get("textural_class"):
+                extra.append({"l": "Classe textural", "v": str(metadata["textural_class"])})
+            if metadata.get("sample_code"):
+                extra.append({"l": "Código da amostra", "v": str(metadata["sample_code"])})
+            for ld_key, ld_text in (metadata.get("below_detection_limits") or {}).items():
+                ld_label = NAMES.get(ld_key) or dict(EXTRA).get(ld_key) or dict(EXTRA_META_DISPLAY).get(ld_key) or ld_key
+                extra.append({"l": f"{ld_label} (limite detecção)", "v": str(ld_text)})
 
             history = []
             for item in reversed(surface):

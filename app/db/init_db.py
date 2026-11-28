@@ -886,6 +886,35 @@ def _sync_schema() -> None:
         """,
         "ALTER TABLE soil_analyses ADD COLUMN IF NOT EXISTS laboratory_metadata TEXT",
         """
+        CREATE TABLE IF NOT EXISTS soil_report_imports (
+            id SERIAL PRIMARY KEY,
+            farm_id INTEGER NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
+            organization_id INTEGER,
+            user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            batch_id VARCHAR(40) NOT NULL,
+            file_hash VARCHAR(64) NOT NULL,
+            filename VARCHAR(255) NOT NULL,
+            content_type VARCHAR(120) NOT NULL,
+            file_size INTEGER NOT NULL DEFAULT 0,
+            file_data BYTEA,
+            status VARCHAR(32) NOT NULL DEFAULT 'pending',
+            extraction_mode VARCHAR(32),
+            ai_provider VARCHAR(32),
+            ai_model VARCHAR(120),
+            escalated BOOLEAN NOT NULL DEFAULT FALSE,
+            prompt_tokens INTEGER,
+            completion_tokens INTEGER,
+            estimated_cost_usd NUMERIC(10,6),
+            parsed_payload_json TEXT,
+            error_message TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            expires_at TIMESTAMPTZ
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_soil_report_imports_farm_hash ON soil_report_imports (farm_id, file_hash)",
+        "CREATE INDEX IF NOT EXISTS ix_soil_report_imports_farm_created ON soil_report_imports (farm_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS ix_soil_report_imports_batch ON soil_report_imports (batch_id)",
+        """
         DO $$
         DECLARE field_name TEXT;
         BEGIN

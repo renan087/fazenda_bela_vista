@@ -553,6 +553,12 @@
     $$('[data-f-unit]', form).forEach(function (s) { var l = form.querySelector('[data-f-unit-l="' + s.getAttribute('data-f-unit') + '"]'); if (l) l.textContent = s.value; });
     var gen = $('[data-f-gen]', form); gen.classList.add('is-on'); gen.setAttribute('aria-checked', 'true');
     if (opts.plotId) F.plots.add(+opts.plotId);
+    var srcInp = $('[data-f-src-import]', form); if (srcInp) srcInp.value = '';
+    var texInp = $('[data-f-texclass]', form); if (texInp) texInp.value = '';
+    var codeInp = $('[data-f-samplecode]', form); if (codeInp) codeInp.value = '';
+    var ldInp = $('[data-f-ldjson]', form); if (ldInp) ldInp.value = '';
+    var impBanner = $('[data-f-import-banner]', form); if (impBanner) impBanner.hidden = !!F.edit;
+    $$('[data-f-fc]', form).forEach(function (fc) { fc.classList.remove('soi-fc-warn', 'soi-fc-err'); var note = fc.querySelector('[data-soi-fc-note]'); if (note) note.remove(); });
     var labs = $$('[data-f-lab]', form).map(function (b) { return b.getAttribute('data-f-lab'); }).filter(Boolean);
     if (F.edit) {
       var E = F.edit;
@@ -709,12 +715,114 @@
     });
   }
 
+  /* ---------------- bridge para importação inteligente de laudos ---------------- */
+  function hasFormValues() {
+    if (!form || !F) return false;
+    return $$('[data-f-num]', form).some(function (i) { return (i.value || '').trim() !== ''; });
+  }
+  function applyImportedSampleToForm(sample, opts) {
+    if (!form || !canWrite) return false;
+    var alreadyOpen = !$('[data-so-layer="novo"]').hidden;
+    if (alreadyOpen && hasFormValues() && !(opts && opts.confirmedOverwrite)) {
+      return 'needs_overwrite_confirm';
+    }
+    if (!alreadyOpen) {
+      openForm({ plotId: sample.plot_id || (current ? current.id : null), from: 'page' });
+    }
+    if (sample.plot_id) {
+      F.plots = new Set([+sample.plot_id]);
+    }
+    var dateVal = sample.collection_date || sample.analysis_date || sample.effective_date || D.today || '';
+    if (dateVal) setDate(dateVal);
+    var dFrom = sample.depth_from != null ? +sample.depth_from : 0;
+    var dTo = sample.depth_to != null ? +sample.depth_to : 20;
+    setDepth(dFrom >= 15 ? '20-40' : '0-20');
+    $('[data-f-dfrom]', form).value = String(dFrom);
+    $('[data-f-dto]', form).value = String(dTo);
+    var labName = (sample.laboratory || '').trim();
+    if (labName) {
+      var labs = $$('[data-f-lab]', form).map(function (b) { return b.getAttribute('data-f-lab'); }).filter(Boolean);
+      if (labs.indexOf(labName) >= 0) setLab(labName, false);
+      else setLab(labName, true);
+    }
+    var units = sample.units || {}, methods = sample.methods || {}, values = sample.values || {}, fmeta = sample.field_meta || {};
+    var hasExtra = false;
+    Object.keys(units).forEach(function (k) {
+      var s = form.querySelector('[data-f-unit="' + k + '"]');
+      if (s && units[k]) {
+        s.value = units[k];
+        var l = form.querySelector('[data-f-unit-l="' + k + '"]');
+        if (l) l.textContent = s.value;
+      }
+    });
+    Object.keys(methods).forEach(function (k) {
+      var s = form.querySelector('[data-f-method="' + k + '"]');
+      if (s && methods[k]) s.value = methods[k];
+    });
+    $$('[data-f-num]', form).forEach(function (i) { i.value = ''; });
+    $$('[data-f-fc]', form).forEach(function (fc) { fc.classList.remove('soi-fc-warn', 'soi-fc-err'); var note = fc.querySelector('[data-soi-fc-note]'); if (note) note.remove(); });
+    Object.keys(values).forEach(function (k) {
+      var v = values[k];
+      if (v == null || v === '') return;
+      var i = form.querySelector('[data-f-num="' + k + '"]');
+      if (!i) return;
+      var n = parseFloat(String(v).replace(',', '.'));
+      if (!isNaN(n)) i.value = fmt(n, 2);
+      if (i.closest('[data-f-box="micro"]')) hasExtra = true;
+      var fc = i.closest('[data-f-fc]');
+      var meta = fmeta[k];
+      if (fc && meta && (meta.alert_level === 'warn' || meta.alert_level === 'error')) {
+        fc.classList.add(meta.alert_level === 'error' ? 'soi-fc-err' : 'soi-fc-warn');
+        var msg = (meta.messages && meta.messages[0]) || (meta.alert_level === 'error' ? 'Conferir este número com o laudo.' : 'Valor convertido ou calculado — confira.');
+        var sp = document.createElement('span');
+        sp.className = 'soi-fc-note';
+        sp.setAttribute('data-soi-fc-note', '');
+        sp.textContent = msg;
+        fc.appendChild(sp);
+      }
+    });
+    if (hasExtra) {
+      var mbox = $('[data-f-box="micro"]', form), mtog = $('[data-f-toggle="micro"]', form);
+      if (mbox) mbox.hidden = false;
+      if (mtog) mtog.setAttribute('aria-expanded', 'true');
+    }
+    if (sample.observations) $('[data-f-notes]', form).value = sample.observations;
+    var srcIds = sample.source_import_ids || [];
+    var srcInp = $('[data-f-src-import]', form); if (srcInp) srcInp.value = srcIds.length ? String(srcIds[0]) : '';
+    var texInp = $('[data-f-texclass]', form); if (texInp) texInp.value = sample.textural_class || '';
+    var codeInp = $('[data-f-samplecode]', form); if (codeInp) codeInp.value = sample.sample_code || '';
+    var ldInp = $('[data-f-ldjson]', form); if (ldInp) ldInp.value = sample.below_detection_limits && Object.keys(sample.below_detection_limits).length ? JSON.stringify(sample.below_detection_limits) : '';
+    if (sample.source_filenames && sample.source_filenames.length) {
+      var drop = $('[data-f-drop]', form);
+      if (drop) {
+        drop.classList.add('is-on');
+        $('[data-f-drop-t]', form).textContent = sample.source_filenames[0];
+        $('[data-f-drop-s]', form).textContent = 'Importado automaticamente · será anexado ao salvar';
+      }
+    }
+    F.step = (F.plots.size && F.date && (F.lab || '').trim()) ? 2 : 1;
+    renderPlots(); renderFields(); renderStep();
+    toast('Campos preenchidos pelo laudo. Confira os números antes de salvar.');
+    return true;
+  }
+  window.__soilPageBridge = {
+    openLayer: openLayer,
+    closeLayer: closeLayer,
+    openForm: openForm,
+    toast: toast,
+    hasFormValues: hasFormValues,
+    applyImportedSampleToForm: applyImportedSampleToForm,
+    getCurrentPlotId: function () { return current ? current.id : null; }
+  };
+
   /* ---------------- botões do cabeçalho e estado inicial ---------------- */
   $$('[data-so-open]').forEach(function (b) {
     b.addEventListener('click', function () {
       var k = b.getAttribute('data-so-open');
+      closeMenus();
       if (k === 'guide') openLayer('guide');
       else if (k === 'novo') openForm({ plotId: current ? current.id : null, from: 'page' });
+      else if (k === 'importar' && window.__soilImportOpen) window.__soilImportOpen();
     });
   });
   window.addEventListener('resize', lockScroll);

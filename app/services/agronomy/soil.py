@@ -53,7 +53,7 @@ def to_canonical(field: str, value: float, unit: str | None) -> float | None:
     if field == "organic_matter":  # canônico: dag/kg (= %)
         if unit is None:  # cadastro antigo: valores acima de 15 só fazem sentido em g/dm³
             return value / 10 if value > 15 else value
-        return {"g/dm³": value / 10, "g/kg": value / 10, "%": value}.get(unit)
+        return {"g/dm³": value / 10, "g/kg": value / 10, "%": value, "dag/kg": value}.get(unit)
     if field == "potassium":
         return {"mg/dm³": value, "cmolc/dm³": value * K_MG_PER_CMOLC, "mmolc/dm³": value * K_MG_PER_CMOLC / 10,
                 "mg/kg": None, None: value, "": None}.get(unit)

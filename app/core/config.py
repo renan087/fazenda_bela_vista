@@ -25,6 +25,15 @@ class Settings(BaseSettings):
     openai_recommendation_model: str = "gpt-5-mini"
     openai_assistant_model: str = "gpt-4o-mini"
     openai_timeout_seconds: float = 25.0
+    # Leitura automática de laudos de análise de solo (arquitetura híbrida)
+    soil_import_provider: str | None = None
+    soil_import_fast_model: str | None = None
+    soil_import_strong_model: str | None = None
+    soil_import_max_file_mb: int = 12
+    soil_import_max_files_per_batch: int = 6
+    soil_import_max_per_hour: int = 30
+    soil_import_max_per_day: int = 100
+    soil_import_cache_hours: int = 72
     whatsapp_verify_token: str | None = None
     whatsapp_access_token: str | None = None
     whatsapp_phone_number_id: str | None = None
