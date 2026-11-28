@@ -213,11 +213,11 @@
                                         <small data-stw-month-hint hidden></small>
                                     </label>
                                     <label class="szw-field sf-field-tip">
-                                        <span class="sf-label-tip">Entre linhas (m) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre espaçamento entre linhas" data-tip="Digite os números · ex.: 350 → 3,50 m">?</span></span>
+                                        <span class="sf-label-tip">Entre linhas (m) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre espaçamento entre linhas" data-tip="Distância em metros entre uma rua (fileira) de café e a próxima.">?</span></span>
                                         <input name="spacing_row_meters" class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.spacing_row_meters)).replace('.', ',') if ep and ep.spacing_row_meters else '' }}" data-stw-row data-stw-decimal>
                                     </label>
                                     <label class="szw-field sf-field-tip">
-                                        <span class="sf-label-tip">Entre plantas (m) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre espaçamento entre plantas" data-tip="Digite os números · ex.: 70 → 0,70 m">?</span></span>
+                                        <span class="sf-label-tip">Entre plantas (m) <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre espaçamento entre plantas" data-tip="Distância em metros entre um pé de café e o próximo na mesma rua.">?</span></span>
                                         <input class="szw-input" inputmode="numeric" placeholder="0,00" autocomplete="off" value="{{ ('%.2f'|format(ep.spacing_plant_meters)).replace('.', ',') if ep and ep.spacing_plant_meters else '' }}" data-stw-plant data-stw-decimal>
                                     </label>
                                 </div>
