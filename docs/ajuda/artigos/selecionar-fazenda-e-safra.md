@@ -1,46 +1,55 @@
 ---
-question: Como selecionar a fazenda e a safra?
-category: Primeiros passos
+title: Como escolher ou trocar a fazenda e a safra ativa
+category: Primeiros passos e propriedade
+journey: primeiros-passos
+level: essencial
+read_time: 2
+menu_path: "Cabeçalho superior › Seletor de Fazenda e Safra"
 path: /dashboard
+summary: "Defina em qual propriedade e safra você vai trabalhar antes de lançar dados ou conferir relatórios."
 aliases:
-- trocar propriedade
-- mudar contexto
-- escolher safra
+  - trocar fazenda
+  - mudar safra
+  - selecionar contexto
+  - escolher propriedade
+  - safra ativa
+  - fazenda errada
+prerequisites:
+  - Ter pelo menos uma fazenda e uma safra cadastradas na conta
 related:
-- cadastrar-talhao
-- cadastrar-fazenda
-- cadastrar-safra
-media:
-- file: escolha.webp
-  caption: Na seleção inicial, escolha a safra no cartão da fazenda.
-- file: celular.webp
-  caption: No celular, use Aplicar após escolher onde trabalhar.
-- file: trocar.gif
-  caption: Como escolher a fazenda, selecionar a safra e aplicar a troca.
+  - cadastrar-fazenda
+  - cadastrar-safra
+  - cadastrar-talhao
+demo_gif:
+  file: trocar.gif
+  caption: "Como selecionar a fazenda e a safra e confirmar a troca no cabeçalho."
 ---
 
-Escolha onde trabalhar e confirme o contexto que será usado nos próximos registros.
-
-## Antes de começar
-
-Tenha uma fazenda e uma safra cadastradas. Se há apenas uma opção, o SiSFarm pode selecioná-la automaticamente.
+Todos os lançamentos do SiSFarm (colheitas, adubações, chuvas, custos e estoque) ficam ligados à fazenda e à safra que estão selecionadas no topo da tela.
 
 ## Passo a passo
 
-1. No topo da página, clique no nome da fazenda ou em Selecionar fazenda para abrir Trabalhar em…. No celular, toque no seletor do cabeçalho.
-2. Escolha a fazenda e selecione a safra pelo nome e pelo período. Se a janela mostrar uma busca, digite parte do nome para encurtar a lista.
-3. Clique em Aplicar. Confira no cabeçalho a fazenda e a safra antes de começar o lançamento.
+### 1. Escolha a fazenda e a safra na tela de entrada
+Quando você acessa o sistema pela primeira vez ou troca de ambiente, o SiSFarm mostra os cartões das suas fazendas. Clique na fazenda desejada, selecione a safra em andamento e clique em **Entrar na fazenda**.
 
-## Resultado
+![Seleção da fazenda e da safra ativa antes de entrar](escolha.webp)
 
-Os módulos passam a mostrar os registros do contexto escolhido. O nome no cabeçalho confirma onde você está trabalhando.
+### 2. Troque de fazenda ou safra a qualquer momento
+Se já estiver dentro de alguma tela, clique no botão com o nome da fazenda e da safra no topo do cabeçalho. Escolha a nova fazenda, selecione a safra correspondente e clique em **Aplicar**.
 
-## Perguntas frequentes
+![Confirmação da troca de fazenda e safra no celular](celular.webp)
 
-### Apareceu “Para qual fazenda vamos hoje?”
+## O que vale saber
+- A troca vale para todas as páginas abertas da sua sessão: relatórios, saldos e formulários passam a refletir a nova seleção.
+- Se uma fazenda ainda não tiver safra cadastrada, o próprio seletor exibe o atalho **Cadastrar safra**.
 
-Escolha o cartão da fazenda e a safra oferecida. Use o botão de entrada do cartão para continuar.
+## Como conferir o resultado
+O nome da fazenda e da safra escolhidas passa a aparecer no topo da tela. A partir daí, os dados exibidos pertencem exclusivamente a esse contexto.
 
-### A fazenda ainda não tem safra aberta
+## Problemas comuns
 
-Revise o período sugerido. Use Ajustar antes para editar ou Usar esta safra e Confirmar e abrir para aceitar.
+### A safra que preciso não aparece na lista
+Confira se você selecionou a fazenda correta primeiro. Cada safra pertence a uma fazenda específica; se ela ainda não existir, cadastre-a em **Propriedade › Safras**.
+
+### Lancei algo na safra errada
+Abra o módulo onde fez o lançamento com a safra antiga selecionada, edite ou exclua o registro (se permitido) e faça novamente após selecionar a safra certa.

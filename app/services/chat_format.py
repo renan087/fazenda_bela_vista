@@ -42,8 +42,14 @@ def _format_links(text: str, *, html: bool) -> str:
 
     if "://" not in text:
         return literal(text)
-    base = app_public_base()
-    known = {base + path: path for a in articles() for path in (a["url"], a["path"])}
+    base = app_public_base().rstrip("/")
+    known = {}
+    for a in articles():
+        for path in (a["url"], a["path"]):
+            known[base + path] = path
+        for old_slug in a.get("redirect_from") or ():
+            known[f"{base}/ajuda/artigos/{old_slug}"] = a["url"]
+    known[f"{base}/ajuda"] = "/ajuda"
     parts, start = [], 0
     for match in _LINK.finditer(text):
         raw = match[2] or match[3]

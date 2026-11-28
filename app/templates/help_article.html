@@ -1,15 +1,202 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/help_center.css">{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/help_center.css?v=20261128hc1">
+{% endblock %}
 {% macro tutorial() %}
-<article class="kb kb-article"><nav aria-label="Navegação da ajuda"><a href="{{ '/ajuda' if user else '/login' }}">← {{ 'Central de Ajuda' if user else 'Voltar ao login' }}</a></nav>
-<header><p class="kb-kicker">{{ article.category }}</p><h1>{{ article.question }}</h1><p class="kb-lead">{{ article.answer }}</p>{% if article.action_path %}<a class="kb-action" href="{{ article.action_path }}">Abrir no SiSFarm →</a>{% else %}<p>O registro exige acesso de edição neste módulo.</p>{% endif %}</header>
-{% if article.steps %}<section><h2>Antes de começar</h2><p>{{ article.before }}</p></section><section><h2>Passo a passo</h2><ol class="kb-steps">{% for step in article.steps %}<li>{{ step }}</li>{% endfor %}</ol></section>{% endif %}
-{% for media in article.media %}<figure>{% if media.file.endswith('.gif') %}<details class="kb-demo"><summary>Ver demonstração animada</summary><img loading="lazy" data-demo-src="/ajuda/midias/{{ article.slug }}/{{ media.file }}" alt="{{ media.caption }}"><noscript><a href="/ajuda/midias/{{ article.slug }}/{{ media.file }}">Abrir GIF</a></noscript></details>{% else %}<img loading="lazy" decoding="async" src="/ajuda/midias/{{ article.slug }}/{{ media.file }}" alt="{{ media.caption }}">{% endif %}<figcaption>{{ media.caption }}</figcaption></figure>{% endfor %}
-{% if article.result %}<section class="kb-result"><h2>Como conferir o resultado</h2><p>{{ article.result }}</p></section>{% endif %}
-{% if article.faq %}<section><h2>Se algo der errado</h2>{% for question, answer in article.faq %}<details class="kb-faq"><summary>{{ question }}</summary><p>{{ answer }}</p></details>{% endfor %}</section>{% endif %}
-{% if related %}<section><h2>Próximos passos</h2>{% for item in related %}<a class="kb-row" href="{{ item.url }}">{{ item.question }} <span aria-hidden="true">→</span></a>{% endfor %}</section>{% endif %}
-{% if user and 'page.mobile' in permission_codes and plan_entitlements.module_allowed('page.mobile') %}<a class="kb-link" href="/mobile/assistente">Perguntar ao Pezinho →</a>{% endif %}
-</article><script defer src="/static/js/help_article.js"></script>
+<main class="hc-page">
+  <nav class="hc-crumbs" aria-label="Navegação da ajuda">
+    <a href="{{ '/ajuda' if user else '/login' }}">← {{ 'Central de ajuda' if user else 'Voltar ao login' }}</a>
+    {% if user %}
+    <span aria-hidden="true">›</span>
+    <a href="/ajuda?modulo={{ article.category|urlencode }}">{{ article.category }}</a>
+    {% endif %}
+  </nav>
+
+  <div class="hc-article-grid">
+    <article class="hc-article-main">
+      <header class="hc-article-head">
+        <p class="hc-eyebrow">{{ article.category }}</p>
+        <h1>{{ article.title }}</h1>
+        <p class="hc-lead">{{ article.summary }}</p>
+
+        <div class="hc-meta-row">
+          <span class="hc-meta-pill">{{ article.read_time or 2 }} min de leitura</span>
+          {% if article.pezinho_can_execute %}
+          <span class="hc-meta-pill is-brand">O Pezinho também faz por chat ou WhatsApp</span>
+          {% endif %}
+        </div>
+
+        {% if article.menu_path %}
+        <div class="hc-menu-box">
+          <span>Onde encontrar no menu</span>
+          <strong>{{ article.menu_path }}</strong>
+        </div>
+        {% endif %}
+      </header>
+
+      {% if article.prerequisites or article.before %}
+      <section class="hc-block hc-prereq">
+        <h2>Antes de começar</h2>
+        {% if article.prerequisites %}
+        <ul>
+          {% for req in article.prerequisites %}<li>{{ req }}</li>{% endfor %}
+        </ul>
+        {% else %}
+        <p>{{ article.before }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      {% if article.demo_gif %}
+      <section class="hc-block">
+        <figure class="hc-figure">
+          <details class="hc-demo kb-demo">
+            <summary>Ver demonstração animada (GIF)</summary>
+            <img loading="lazy" data-demo-src="/ajuda/midias/{{ article.slug }}/{{ article.demo_gif.file }}" alt="{{ article.demo_gif.caption }}">
+            <noscript><a href="/ajuda/midias/{{ article.slug }}/{{ article.demo_gif.file }}">Abrir demonstração animada</a></noscript>
+          </details>
+          {% if article.demo_gif.caption %}<figcaption>{{ article.demo_gif.caption }}</figcaption>{% endif %}
+        </figure>
+      </section>
+      {% endif %}
+
+      {% if article.steps_rich %}
+      <section class="hc-block" aria-labelledby="hc-steps-heading">
+        <h2 id="hc-steps-heading">Passo a passo</h2>
+        <ol class="hc-steps">
+          {% for step in article.steps_rich %}
+          <li class="hc-step-item" id="passo-{{ step.number }}">
+            <div class="hc-step-head">
+              <span class="hc-step-badge">{{ step.number }}</span>
+              <div class="hc-step-body">
+                {% if step.title %}<h3>{{ step.title }}</h3>{% endif %}
+                {% for p in step.paragraphs %}<p>{{ p }}</p>{% endfor %}
+                {% for img in step.images %}
+                <figure class="hc-figure">
+                  <button type="button" class="hc-figure-btn" data-hc-zoom="/ajuda/midias/{{ article.slug }}/{{ img.file }}" data-hc-zoom-caption="{{ img.caption }}" aria-label="Ampliar imagem: {{ img.caption }}">
+                    <img loading="lazy" decoding="async" src="/ajuda/midias/{{ article.slug }}/{{ img.file }}" alt="{{ img.caption }}">
+                  </button>
+                  {% if img.caption %}<figcaption>{{ img.caption }} (clique para ampliar)</figcaption>{% endif %}
+                </figure>
+                {% endfor %}
+              </div>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+      {% endif %}
+
+      {% for media in article.extra_media %}
+      <section class="hc-block">
+        <figure class="hc-figure">
+          {% if media.file.endswith('.gif') %}
+          <details class="hc-demo kb-demo">
+            <summary>Ver demonstração animada (GIF)</summary>
+            <img loading="lazy" data-demo-src="/ajuda/midias/{{ article.slug }}/{{ media.file }}" alt="{{ media.caption }}">
+            <noscript><a href="/ajuda/midias/{{ article.slug }}/{{ media.file }}">Abrir GIF</a></noscript>
+          </details>
+          {% else %}
+          <button type="button" class="hc-figure-btn" data-hc-zoom="/ajuda/midias/{{ article.slug }}/{{ media.file }}" data-hc-zoom-caption="{{ media.caption }}" aria-label="Ampliar imagem: {{ media.caption }}">
+            <img loading="lazy" decoding="async" src="/ajuda/midias/{{ article.slug }}/{{ media.file }}" alt="{{ media.caption }}">
+          </button>
+          {% endif %}
+          {% if media.caption %}<figcaption>{{ media.caption }}</figcaption>{% endif %}
+        </figure>
+      </section>
+      {% endfor %}
+
+      {% if article.tips %}
+      <section class="hc-block hc-tips">
+        <h2>O que vale saber</h2>
+        <ul>
+          {% for tip in article.tips %}<li>{{ tip }}</li>{% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+
+      {% if article.result %}
+      <section class="hc-block hc-result">
+        <h2>Como conferir o resultado</h2>
+        <p>{{ article.result }}</p>
+      </section>
+      {% endif %}
+
+      {% if article.faq %}
+      <section class="hc-block" aria-labelledby="hc-faq-heading">
+        <h2 id="hc-faq-heading">Se algo der errado</h2>
+        <div class="hc-faq-grid">
+          {% for question, answer in article.faq %}
+          <details class="hc-faq">
+            <summary>{{ question }}</summary>
+            <div class="hc-faq-body"><p>{{ answer }}</p></div>
+          </details>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+      {% if related %}
+      <section class="hc-block" aria-labelledby="hc-related-heading">
+        <h2 id="hc-related-heading">Próximos passos</h2>
+        <div class="hc-results">
+          {% for item in related %}
+          <a class="hc-row kb-row" href="{{ item.url }}">
+            <div>
+              <span class="hc-row-cat">{{ item.category }}</span>
+              <strong>{{ item.title }}</strong>
+              <p>{{ item.summary }}</p>
+            </div>
+            <span aria-hidden="true">→</span>
+          </a>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+    </article>
+
+    <aside class="hc-aside" aria-label="Ações rápidas do tutorial">
+      <div class="hc-aside-card">
+        <h2>Acesso direto</h2>
+        {% if article.action_path %}
+        <a class="hc-btn hc-btn-primary" href="{{ article.action_path }}">Abrir no SiSFarm →</a>
+        {% else %}
+        <p class="hc-aside-note">O registro exige acesso de edição neste módulo. Peça ao administrador da sua fazenda se precisar desta permissão.</p>
+        {% endif %}
+      </div>
+
+      {% if article.steps_rich %}
+      <div class="hc-aside-card">
+        <h2>Neste tutorial</h2>
+        <ol class="hc-toc">
+          {% for step in article.steps_rich %}
+          <li><a href="#passo-{{ step.number }}"><span>{{ step.number }}.</span><span>{{ step.title or ('Passo ' ~ step.number) }}</span></a></li>
+          {% endfor %}
+        </ol>
+      </div>
+      {% endif %}
+
+      {% if user and 'page.mobile' in (permission_codes or []) and plan_entitlements.module_allowed('page.mobile') %}
+      <div class="hc-aside-card">
+        <h2>Ficou com dúvida?</h2>
+        <a class="hc-btn hc-btn-secondary" href="/mobile/assistente">Perguntar ao Pezinho →</a>
+        <p class="hc-aside-note">O Pezinho conhece este tutorial e pode guiar você etapa por etapa.</p>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+
+  <dialog class="hc-lightbox" data-hc-lightbox aria-label="Visualização ampliada da tela">
+    <div class="hc-lightbox-head">
+      <span data-hc-lightbox-caption>Tela do SiSFarm</span>
+      <button type="button" class="hc-btn hc-btn-secondary" data-hc-lightbox-close>Fechar</button>
+    </div>
+    <div class="hc-lightbox-body">
+      <img src="" alt="" data-hc-lightbox-img>
+    </div>
+  </dialog>
+</main>
+<script defer src="/static/js/help_article.js?v=20261128hc1"></script>
 {% endmacro %}
 {% block content %}{{ tutorial() }}{% endblock %}
 {% block auth_content %}{{ tutorial() }}{% endblock %}
