@@ -90,8 +90,14 @@ def resolve_ai_config(settings: Settings | None = None) -> tuple[str, str, str, 
         strong = (os.getenv("SOIL_IMPORT_STRONG_MODEL") or cfg.soil_import_strong_model or "gpt-4o").strip()
         return provider, openai_key, fast, strong
 
+    assistant_model = (os.getenv("ANTHROPIC_ASSISTANT_MODEL") or "").strip()
     fast = (os.getenv("SOIL_IMPORT_FAST_MODEL") or cfg.soil_import_fast_model or "claude-haiku-4-5").strip()
-    strong = (os.getenv("SOIL_IMPORT_STRONG_MODEL") or cfg.soil_import_strong_model or "claude-sonnet-4-5").strip()
+    strong = (
+        os.getenv("SOIL_IMPORT_STRONG_MODEL")
+        or cfg.soil_import_strong_model
+        or assistant_model
+        or "claude-sonnet-4-5"
+    ).strip()
     return provider, anthropic_key, fast, strong
 
 
@@ -221,19 +227,23 @@ def _call_anthropic(
     blocks.append({"type": "text", "text": instruction})
 
     tool_schema = ExtractedReport.model_json_schema()
-    response = client.messages.create(
-        model=model,
-        max_tokens=4500,
-        temperature=0.0,
-        system=SYSTEM_EXTRACTION_PROMPT,
-        messages=[{"role": "user", "content": blocks}],
-        tools=[{
+    params: dict[str, Any] = {
+        "model": model,
+        "max_tokens": 4500,
+        "system": SYSTEM_EXTRACTION_PROMPT,
+        "messages": [{"role": "user", "content": blocks}],
+        "tools": [{
             "name": "registrar_leitura_laudo",
             "description": "Registra a leitura estruturada em JSON dos dados encontrados no laudo de solo.",
             "input_schema": tool_schema,
         }],
-        tool_choice={"type": "tool", "name": "registrar_leitura_laudo"},
-    )
+        "tool_choice": {"type": "tool", "name": "registrar_leitura_laudo"},
+    }
+    if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
+        params.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        response = client.beta.messages.create(**params)
+    else:
+        response = client.messages.create(**params)
 
     payload: dict[str, Any] | None = None
     for block in response.content:

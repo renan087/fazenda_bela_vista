@@ -333,6 +333,48 @@ def test_escalonamento_modelo_economico_para_avancado(monkeypatch):
     assert res.estimated_cost_usd > 0
 
 
+def test_chamada_anthropic_respeita_assinatura_real_do_sdk(monkeypatch):
+    """Garante que _call_anthropic passa apenas argumentos aceitos pelo SDK anthropic instalado."""
+    import inspect
+    import anthropic
+    from app.services.soil_import.ai_client import _call_anthropic
+
+    real_sig = inspect.signature(anthropic.Anthropic(api_key="sk-ant-test").messages.create)
+    captured = {}
+
+    class FakeMessages:
+        def create(self, **kwargs):
+            # Valida contra a assinatura real do SDK instalado (captura args removidos como temperature)
+            real_sig.bind(**kwargs)
+            captured.update(kwargs)
+            block = SimpleNamespace(
+                type="tool_use",
+                name="registrar_leitura_laudo",
+                input=_labsolos_chem_report().model_dump(),
+            )
+            return SimpleNamespace(
+                content=[block],
+                usage=SimpleNamespace(input_tokens=400, output_tokens=180),
+            )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.messages = FakeMessages()
+            self.beta = SimpleNamespace(messages=FakeMessages())
+
+    monkeypatch.setattr(anthropic, "Anthropic", FakeClient)
+    rep, pt, ct = _call_anthropic(
+        api_key="sk-ant-test",
+        model="claude-haiku-4-5",
+        filename="laudo.pdf",
+        mode="local_text",
+        text_content="pH H2O 5,2 P 0,00 K+ 0,17",
+    )
+    assert "temperature" not in captured
+    assert rep.laboratory_name == "LabSoloS - UESB"
+    assert pt == 400 and ct == 180
+
+
 def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
     r = env.routes
     farm_id = env.scope["active_farm_id"]
