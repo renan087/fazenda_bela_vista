@@ -1,6 +1,6 @@
 """Formatacao leve das respostas do assistente: **negrito** e listas com '- ' ou '1. '.
 
-O texto sempre e escapado antes; so <strong>, <ul>/<ol> e <li> sao gerados aqui.
+O texto é escapado. Links dos tutoriais e de seus destinos são validados pelo catálogo.
 """
 
 from __future__ import annotations
@@ -9,9 +9,13 @@ import re
 
 from markupsafe import Markup, escape
 
+from app.services.asaas_environment import app_public_base
+from app.services.help_center import articles
+
 _BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 _BULLET = re.compile(r"^\s*[-•*]\s+(.*)$")
 _NUMBERED = re.compile(r"^\s*\d{1,2}[.)]\s+(.*)$")
+_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s()]+)\)|(https?://[^\s<>()\[\]]+)")
 _HEADING = re.compile(r"^\s*#{1,6}\s+(.*)$")
 
 
@@ -32,8 +36,34 @@ def paragraphs(text: str | None) -> str:
                        for i in range(0, len(sentences), SENTENCES_PER_PARAGRAPH))
 
 
+def _format_links(text: str, *, html: bool) -> str:
+    def literal(value):
+        return _BOLD.sub(lambda m: f"<strong>{m.group(1)}</strong>", str(escape(value))) if html else value
+
+    if "://" not in text:
+        return literal(text)
+    base = app_public_base()
+    known = {base + path: path for a in articles() for path in (a["url"], a["path"])}
+    parts, start = [], 0
+    for match in _LINK.finditer(text):
+        raw = match[2] or match[3]
+        url = raw.rstrip(".,;:!?")
+        if url not in known:
+            continue
+        parts.append(literal(text[start:match.start()]))
+        label = match[1] or url
+        if html:
+            parts.append(f'<a class="chat-help-link" href="{escape(known[url])}">{escape(label)}</a>')
+        else:
+            parts.append(f"{label} — {url}" if match[1] else url)
+        parts.append(literal(raw[len(url):]))
+        start = match.end()
+    parts.append(literal(text[start:]))
+    return "".join(parts)
+
+
 def _inline(text: str) -> str:
-    return _BOLD.sub(lambda m: f"<strong>{m.group(1)}</strong>", str(escape(text)))
+    return _format_links(text, html=True)
 
 
 def to_html(text: str | None) -> Markup:
@@ -81,5 +111,5 @@ def to_whatsapp(text: str | None) -> str:
         bullet = _BULLET.match(line)
         if bullet:
             line = f"• {bullet.group(1)}"
-        lines.append(_BOLD.sub(lambda m: f"*{m.group(1)}*", line))
+        lines.append(_BOLD.sub(lambda m: f"*{m.group(1)}*", _format_links(line, html=False)))
     return "\n".join(lines).strip()

@@ -15286,3 +15286,5 @@ body[data-ui-density="compact"] .mp-notif-row { padding: 10px 0; }
 @media (prefers-reduced-motion:reduce) {
   .soi-scan-beam, .soi-steps li.is-active .soi-st-ic { animation:none !important; }
 }
+
+.chat-help-link { color: #296444; text-decoration: underline; overflow-wrap: anywhere; }

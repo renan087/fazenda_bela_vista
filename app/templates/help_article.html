@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/help_center.css">{% endblock %}
+{% macro tutorial() %}
+<article class="kb kb-article"><nav aria-label="Navegação da ajuda"><a href="{{ '/ajuda' if user else '/login' }}">← {{ 'Central de Ajuda' if user else 'Voltar ao login' }}</a></nav>
+<header><p class="kb-kicker">{{ article.category }}</p><h1>{{ article.question }}</h1><p class="kb-lead">{{ article.answer }}</p>{% if article.action_path %}<a class="kb-action" href="{{ article.action_path }}">Abrir no SiSFarm →</a>{% else %}<p>O registro exige acesso de edição neste módulo.</p>{% endif %}</header>
+{% if article.steps %}<section><h2>Antes de começar</h2><p>{{ article.before }}</p></section><section><h2>Passo a passo</h2><ol class="kb-steps">{% for step in article.steps %}<li>{{ step }}</li>{% endfor %}</ol></section>{% endif %}
+{% for media in article.media %}<figure>{% if media.file.endswith('.gif') %}<details class="kb-demo"><summary>Ver demonstração animada</summary><img loading="lazy" data-demo-src="/ajuda/midias/{{ article.slug }}/{{ media.file }}" alt="{{ media.caption }}"><noscript><a href="/ajuda/midias/{{ article.slug }}/{{ media.file }}">Abrir GIF</a></noscript></details>{% else %}<img loading="lazy" decoding="async" src="/ajuda/midias/{{ article.slug }}/{{ media.file }}" alt="{{ media.caption }}">{% endif %}<figcaption>{{ media.caption }}</figcaption></figure>{% endfor %}
+{% if article.result %}<section class="kb-result"><h2>Como conferir o resultado</h2><p>{{ article.result }}</p></section>{% endif %}
+{% if article.faq %}<section><h2>Se algo der errado</h2>{% for question, answer in article.faq %}<details class="kb-faq"><summary>{{ question }}</summary><p>{{ answer }}</p></details>{% endfor %}</section>{% endif %}
+{% if related %}<section><h2>Próximos passos</h2>{% for item in related %}<a class="kb-row" href="{{ item.url }}">{{ item.question }} <span aria-hidden="true">→</span></a>{% endfor %}</section>{% endif %}
+{% if user and 'page.mobile' in permission_codes and plan_entitlements.module_allowed('page.mobile') %}<a class="kb-link" href="/mobile/assistente">Perguntar ao Pezinho →</a>{% endif %}
+</article><script defer src="/static/js/help_article.js"></script>
+{% endmacro %}
+{% block content %}{{ tutorial() }}{% endblock %}
+{% block auth_content %}{{ tutorial() }}{% endblock %}

@@ -29,3 +29,14 @@ def test_long_block_is_split_into_paragraphs_without_breaking_numbers():
     assert "1.250,00 L" in result and "R$ 6,15" in result
     assert paragraphs("Curto. Texto. Aqui.") == "Curto. Texto. Aqui."
     assert paragraphs("Já tem\nquebra. " + "x" * 300) == "Já tem\nquebra. " + "x" * 300
+
+
+def test_documented_links_open_locally_and_remain_absolute_on_whatsapp(monkeypatch):
+    from app.services import chat_format
+    monkeypatch.setattr(chat_format, 'app_public_base', lambda: 'https://example.test')
+    path = '/ajuda/artigos/registrar-colheita'
+    url = 'https://example.test' + path
+    assert f'href="{path}"' in to_html(f'Veja [o tutorial]({url}).')
+    assert f'href="{path}"' in to_html(f'Abra {url}.')
+    assert 'href=' not in to_html(f'Veja https://outro.example{path}')
+    assert 'o tutorial — ' + url in to_whatsapp(f'Veja [o tutorial]({url})')
