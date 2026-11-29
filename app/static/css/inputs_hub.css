@@ -758,7 +758,7 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-p-title p{margin:2px 0 0;color:#5B6660;font-size:13px}
 .mb-tags{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
 .mb-more{position:relative}
-.mb-ghost{width:44px;height:44px;border:1px solid #D6DDD4;background:#fff;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:#16201A;cursor:pointer}
+.mb-ghost{width:40px;height:40px;border:1px solid #E3E8E2;background:#fff;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:#16201A;cursor:pointer}
 .mb-ghost:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .mb-p-close{display:none}
 .mb-menu{position:absolute;right:0;top:50px;z-index:6;width:240px;background:#fff;border:1px solid #E3E8E2;border-radius:12px;box-shadow:0 16px 36px rgba(22,32,26,.14);padding:6px}
@@ -904,7 +904,24 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-more-btn{width:44px;padding:0;justify-content:center;list-style:none}
 .mb-more-btn::-webkit-details-marker{display:none}
 .mb-more-btn svg{width:18px;height:18px}
-.mb-page .io-head .io-menu-panel{right:auto;left:0}
 .mb-doc-x{border:0;background:transparent;color:#7A857E;width:36px;height:36px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .mb-doc-x:hover{background:#FDECEA;color:#B42318}
 .mb-doc-x svg{width:14px;height:14px}
+
+/* Arquivo com arrastar e soltar (df-) */
+.df{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 14px;border:1.5px dashed #C9D2C6;border-radius:12px;background:#F6F8F5;cursor:pointer;transition:border-color .15s,background .15s}
+.df:hover,.df.is-over{border-color:#446A36;background:#EEF3EB}
+.df.has-file{border-style:solid;border-color:#9BCB6B;background:#fff}
+.df.is-bad{border-color:#B42318;background:#FDECEA}
+.df-input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.df-input:focus-visible + .df-ico{outline:2px solid #446A36;outline-offset:2px}
+.df-ico{width:36px;height:36px;border-radius:10px;background:#fff;color:#446A36;display:flex;align-items:center;justify-content:center;flex:none;border:1px solid #E3E8E2}
+.df-ico svg{width:18px;height:18px}
+.df-t{min-width:0;display:flex;flex-direction:column}
+.df-t strong{font-size:14px;font-weight:600;color:#16201A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.df-t small{font-size:12px;color:#5B6660}
+.df.is-bad .df-t small{color:#B42318}
+.mb-btn-danger{background:#B42318;border:1px solid #B42318;color:#fff}
+.mb-btn-danger:hover{background:#912018}
+.mb-btn-danger:disabled{opacity:.5;cursor:not-allowed}
+.mb-del-list{margin:0;padding-left:18px;color:#16201A;font-size:14px;line-height:1.6}

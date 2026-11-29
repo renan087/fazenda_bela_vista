@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io17">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io18">{% endblock %}
 {% block content %}
 {#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
 {%- set pf = portfolio -%}
@@ -12,6 +12,11 @@
                 <p class="io-sub">Quanto cada máquina custa por hora, o que precisa de atenção e quanto vale hoje.</p>
             </div>
             <div class="io-actions">
+                <button type="button" class="io-btn" data-io-open="fuel">Abastecer</button>
+                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>{% endif %}
+                <a class="io-btn is-primary" href="/insumos/patrimonio/novo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Cadastrar máquina ou bem</a>
                 <details class="io-menu">
                     <summary class="io-btn mb-more-btn" aria-label="Mais opções" title="Mais opções"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary>
                     <div class="io-menu-panel" role="menu">
@@ -20,11 +25,6 @@
                         <a role="menuitem" href="/insumos/patrimonio/exportar.xlsx{% if assets_export_query %}?{{ assets_export_query }}{% endif %}">Exportar em planilha</a>
                     </div>
                 </details>
-                <button type="button" class="io-btn" data-io-open="fuel">Abastecer</button>
-                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>{% endif %}
-                <a class="io-btn is-primary" href="/insumos/patrimonio/novo">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                    Cadastrar máquina ou bem</a>
             </div>
         </header>
 
@@ -110,12 +110,22 @@
             <label class="vw-f"><span class="vr-t">Tipo</span><select name="kind">{% for k, v in doc_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
             <label class="vw-f"><span class="vr-t">Descrição</span><input name="title" maxlength="180" required placeholder="Ex.: Seguro Porto · apólice 77.014"></label>
             <label class="vw-f"><span class="vr-t">Vence em <small>opcional</small></span><input type="date" name="expires_on"></label>
-            <label class="vw-f"><span class="vr-t">Arquivo <small>opcional</small></span><input type="file" name="attachments" accept="image/*,.pdf"></label>
+            {% with df_label="Arquivo" %}{% include "partials/drop_file.html" %}{% endwith %}
         </div>
         <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Salvar documento</button></footer>
     </form>
 </div>
 <form method="post" hidden data-mb-remove-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"></form>
+<div class="sv-dw" hidden data-mb-drawer="delete">
+    <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="alertdialog" aria-modal="true" aria-labelledby="mb-del-t" data-mb-form="delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mb-del-t">Excluir bem?</h2><p data-mb-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mb-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body" data-mb-del-body></div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn mb-btn-danger" type="submit" data-mb-del-submit>Excluir bem</button></footer>
+    </form>
+</div>
 <div class="sv-dw" hidden data-mb-drawer="meter">
     <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
     <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mb-meter-t" data-mb-form="meter">
@@ -145,7 +155,7 @@
                 <label class="vw-f"><span class="vr-t">Recebido em</span><select name="finance_account_id"><option value="">Não lançar no Financeiro</option>{% for a in finance_account_options %}<option value="{{ a.id }}"{% if finance_account_default and a.id == finance_account_default.id %} selected{% endif %}>{{ a.account_name }}</option>{% endfor %}</select></label></div>
             <label class="vw-f"><span class="vr-t">Horímetro ou hodômetro final <small>opcional</small></span><input name="meter" inputmode="numeric" value="" data-mask="decimal"></label>
             <div class="mb-sale-calc" data-mb-sale-calc></div>
-            <label class="vw-f"><span class="vr-t">Recibo ou nota de venda <small>opcional</small></span><input type="file" name="attachments" accept="image/*,.pdf"></label>
+            {% with df_label="Recibo ou nota de venda" %}{% include "partials/drop_file.html" %}{% endwith %}
         </div>
         <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit" data-mb-sale-submit>Confirmar</button></footer>
     </form>
@@ -762,7 +772,7 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb3" defer></script>
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb4" defer></script>
 {% if asset_wizard_done %}<script>
 (() => {
   // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.

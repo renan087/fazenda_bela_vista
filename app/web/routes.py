@@ -19446,20 +19446,29 @@ def delete_equipment_asset_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    """Exclui o bem cadastrado por engano (com seus registros e a compra no Financeiro, se for só dele)."""
+    from app.services.equipment_registration import delete_asset
+
     validate_csrf(request, csrf_token)
     repo = _repository(db)
     scope = _global_scope_context(request, repo, user)
     asset = repo.get_equipment_asset(asset_id)
     if not asset or not _farm_matches_scope(asset.farm_id, scope):
-        _flash(request, "error", "Patrimonio nao encontrado.")
-        return _redirect_for_request(request, "/insumos/patrimonio")
-    tx_id = asset.finance_transaction_id
-    repo.delete(asset)
-    if tx_id:
-        tx = repo.get_finance_transaction(tx_id)
-        if tx:
-            repo.delete(tx)
-    _flash(request, "success", "Patrimonio excluido com sucesso.")
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    name = asset.name
+    try:
+        delete_asset(repo, db, asset)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(f"/insumos/patrimonio?bem={asset_id}")
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao excluir bem")
+        _flash(request, "error", "Não foi possível excluir agora. Nada foi alterado; tente de novo.")
+        return _redirect(f"/insumos/patrimonio?bem={asset_id}")
+    _flash(request, "success", f"{name} foi excluído.")
     return _redirect("/insumos/patrimonio")
 
 

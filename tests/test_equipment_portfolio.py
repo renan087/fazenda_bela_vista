@@ -285,3 +285,45 @@ def test_old_edit_link_redirects_and_document_can_be_removed(mb):
     req = env.request(f"/insumos/patrimonio/{x['trator'].id}/documentos/{doc.id}/excluir", form=[])
     _run(env.routes.delete_equipment_asset_document_action(x["trator"].id, doc.id, req, db=env.db, user=env.user))
     assert env.db.query(EquipmentAssetDocument).count() == 0
+
+
+def _delete(env, asset_id):
+    req = env.request(f"/insumos/patrimonio/{asset_id}/excluir")
+    return env.routes.delete_equipment_asset_action(asset_id, req, csrf_token="x", db=env.db, user=env.user)
+
+
+def test_delete_single_asset_removes_its_purchase(mb):
+    env, x, farm, account = mb
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Engano", 5000)], "payment": {"mode": "vista", "account_id": str(account.id)}})
+    asset = env.db.query(EquipmentAsset).filter_by(name="Engano").one()
+    tx_id = asset.finance_transaction_id
+    _delete(env, asset.id)
+    assert env.session["flash"]["kind"] == "success", env.session.get("flash")
+    assert env.db.query(EquipmentAsset).filter_by(name="Engano").count() == 0
+    assert env.db.get(FinanceTransaction, tx_id) is None
+
+
+def test_delete_one_asset_of_shared_note_keeps_the_others(mb):
+    env, x, farm, account = mb
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Fica", 3000), _asset("Sai", 1000)],
+                    "payment": {"mode": "vista", "account_id": str(account.id)}})
+    fica = env.db.query(EquipmentAsset).filter_by(name="Fica").one()
+    sai = env.db.query(EquipmentAsset).filter_by(name="Sai").one()
+    _delete(env, sai.id)
+    env.db.expire_all()
+    assert env.db.get(EquipmentAsset, fica.id) is not None
+    tx = env.db.get(FinanceTransaction, fica.finance_transaction_id)
+    assert tx is not None and float(tx.amount) == 3000
+
+
+def test_delete_blocked_when_purchase_has_paid_installments(mb):
+    env, x, farm, account = mb
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Pago", 1200)],
+                    "payment": {"mode": "parc", "account_id": str(account.id), "count": "3", "first_due": date.today().isoformat()}})
+    asset = env.db.query(EquipmentAsset).filter_by(name="Pago").one()
+    inst = env.db.query(FinanceTransactionInstallment).filter_by(finance_transaction_id=asset.finance_transaction_id).first()
+    inst.status = "pago"
+    env.db.commit()
+    _delete(env, asset.id)
+    assert "parcelas pagas" in env.session["flash"]["message"]
+    assert env.db.get(EquipmentAsset, asset.id) is not None

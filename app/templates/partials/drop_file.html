@@ -1,0 +1,9 @@
+{#- Campo de arquivo com arrastar e soltar. Variáveis: df_name (padrão "attachments"), df_label, df_hint. JS: static/js/equipment_assets.js ([data-df]). -#}
+<div class="vw-f">
+    <span class="vr-t">{{ df_label or "Arquivo" }} <small>opcional</small></span>
+    <label class="df" data-df>
+        <input type="file" name="{{ df_name or 'attachments' }}" accept="image/*,.pdf" class="df-input" data-df-input>
+        <span class="df-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg></span>
+        <span class="df-t"><strong data-df-title>Arraste o arquivo aqui ou clique para escolher</strong><small data-df-sub>{{ df_hint or "PDF ou foto, até 10 MB" }}</small></span>
+    </label>
+</div>

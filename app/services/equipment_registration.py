@@ -294,3 +294,71 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
         elif ref.isdigit() and int(ref) in existing_ids:
             asset.towed_by_asset_id = int(ref)
     return created
+
+
+def delete_plan(db, asset) -> dict:
+    """O que sai ao excluir o bem (para a confirmação) e se a exclusão é permitida."""
+    from app.models.equipment_fueling import EquipmentFueling
+    from app.models.equipment_maintenance import EquipmentMaintenance
+    from app.models.finance_transaction_installment import FinanceTransactionInstallment
+
+    tx = db.get(FinanceTransaction, asset.finance_transaction_id) if asset.finance_transaction_id else None
+    others = db.query(EquipmentAsset).filter(EquipmentAsset.finance_transaction_id == asset.finance_transaction_id,
+                                             EquipmentAsset.id != asset.id).all() if tx else []
+    paid = db.query(FinanceTransactionInstallment).filter(
+        FinanceTransactionInstallment.finance_transaction_id == tx.id, FinanceTransactionInstallment.status == "pago").count() if tx else 0
+    block = None
+    if paid:
+        block = "Esta compra já tem parcelas pagas no Financeiro. Estorne os pagamentos lá antes de excluir o bem."
+    items = []
+    fuel = db.query(EquipmentFueling).filter(EquipmentFueling.asset_id == asset.id).count()
+    maint = db.query(EquipmentMaintenance).filter(EquipmentMaintenance.asset_id == asset.id).count()
+    plans = len(asset.maintenance_plans or [])
+    docs = len(asset.documents or []) + len(asset.attachments or [])
+    if tx is not None and not others:
+        items.append(f"O lançamento da compra no Financeiro ({_brl(tx.amount)})")
+    elif tx is not None:
+        remaining = sum(float(o.acquisition_value or 0) for o in others)
+        items.append(f"A compra no Financeiro passa a valer {_brl(remaining)} (os outros bens da nota continuam)")
+    for count, one, many in ((fuel, "abastecimento", "abastecimentos"), (maint, "manutenção", "manutenções"),
+                             (plans, "plano preventivo", "planos preventivos"), (docs, "documento ou anexo", "documentos e anexos")):
+        if count:
+            items.append(f"{count} {one if count == 1 else many}")
+    return {"block": block, "items": items, "tx": tx, "others": others}
+
+
+def _brl(value) -> str:
+    text = f"{float(value or 0):,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
+    return f"R$ {text}"
+
+
+def delete_asset(repo, db, asset) -> None:
+    """Exclui o bem cadastrado por engano sem levar junto os outros bens da mesma nota."""
+    plan = delete_plan(db, asset)
+    if plan["block"]:
+        raise ValueError(plan["block"])
+    tx, others = plan["tx"], plan["others"]
+    down = db.get(FinanceTransaction, asset.down_payment_transaction_id) if asset.down_payment_transaction_id else None
+    sale = db.get(FinanceTransaction, asset.disposal_transaction_id) if asset.disposal_transaction_id else None
+    if tx is not None and others:
+        # Lançamento compartilhado: desliga este bem e ajusta valor e parcelas para os bens que ficam.
+        asset.finance_transaction_id = None
+        db.flush()
+        remaining = round(sum(float(o.acquisition_value or 0) for o in others), 2)
+        if tx.payment_method == "Financiamento" and float(tx.amount or 0) and float(asset.acquisition_value or 0):
+            total_before = remaining + float(asset.acquisition_value or 0)
+            remaining = round(float(tx.amount) * remaining / total_before, 2)
+        tx.amount = remaining
+        card = repo.get_finance_credit_card(tx.credit_card_id) if tx.credit_card_id else None
+        _replace_installments(repo, tx, _build_installments(
+            amount=remaining, payment_condition=tx.payment_condition or "a_vista", payment_method=tx.payment_method, credit_card=card,
+            reference_date=tx.launch_date, installment_count=tx.installment_count or 1, installment_frequency=tx.installment_frequency,
+            first_installment_date=tx.first_installment_date,
+        ))
+        tx = None
+    db.delete(asset)  # planos, manutenções, abastecimentos, documentos e anexos saem junto
+    db.flush()
+    for leftover in (tx, down, sale):
+        if leftover is not None:
+            db.delete(leftover)  # já sem bens ligados
+    db.commit()

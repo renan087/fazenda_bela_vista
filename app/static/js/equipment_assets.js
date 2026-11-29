@@ -118,7 +118,8 @@
           <div class="mb-menu" role="menu" hidden data-mb-menu>
             ${r.disposed ? '' : `<a role="menuitem" href="/insumos/patrimonio/${r.id}/editar">Editar cadastro</a>`}
             <a role="menuitem" href="/insumos/patrimonio/${r.id}/ficha">Abrir ficha completa</a>
-            ${r.disposed ? '' : '<button type="button" role="menuitem" data-mb-open="doc">Adicionar documento</button><button type="button" role="menuitem" class="is-danger" data-mb-open="sale">Vender ou dar baixa</button>'}
+            ${r.disposed ? '' : '<button type="button" role="menuitem" data-mb-open="doc">Adicionar documento</button><button type="button" role="menuitem" data-mb-open="sale">Vender ou dar baixa</button>'}
+            <button type="button" role="menuitem" class="is-danger" data-mb-open="delete">Excluir bem</button>
           </div>
         </div>
         <button type="button" class="mb-ghost mb-p-close" aria-label="Fechar" data-mb-panel-close>${svg('M6 6l12 12M18 6L6 18', 16)}</button>
@@ -209,7 +210,17 @@
     const r = byId[selected];
     if (!dw || !r) return;
     const form = $('form', dw);
-    form.action = { doc: `/insumos/patrimonio/${r.id}/documentos`, sale: `/insumos/patrimonio/${r.id}/baixa`, meter: `/insumos/patrimonio/${r.id}/horimetro` }[kind];
+    form.action = { doc: `/insumos/patrimonio/${r.id}/documentos`, sale: `/insumos/patrimonio/${r.id}/baixa`, meter: `/insumos/patrimonio/${r.id}/horimetro`, delete: `/insumos/patrimonio/${r.id}/excluir` }[kind];
+    resetDrops(dw);
+    if (kind === 'delete') {
+      const del = r.delete || { items: [] };
+      $('[data-mb-del-body]', dw).innerHTML = del.block
+        ? `<p class="io-note io-tone-amber">${esc(del.block)}</p>`
+        : `<p style="margin:0">Use só para um bem cadastrado por engano. Se ele foi vendido ou saiu de uso, prefira “Vender ou dar baixa”, que mantém o histórico.</p>
+           ${del.items.length ? `<p style="margin:0;font-weight:600">Também sai:</p><ul class="mb-del-list">${del.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+           <p class="mb-muted" style="margin:0">Não dá para desfazer.</p>`;
+      $('[data-mb-del-submit]', dw).disabled = !!del.block;
+    }
     if (kind === 'meter') {
       $('[data-mb-meter-unit]', dw).textContent = r.unit === 'km' ? 'km' : 'h';
       $('[data-mb-meter-last]', dw).textContent = r.use && r.use !== '—' ? `Última leitura: ${r.use}` : 'Ainda sem leitura';
@@ -236,6 +247,42 @@
     const d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13).padStart(3, '0');
     el.value = `${d.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${d.slice(-2)}`;
   }));
+
+  // ---- arquivo com arrastar e soltar ([data-df])
+  const MAX_FILE = 10 * 1024 * 1024;
+  function showDrop(box, file) {
+    const input = $('[data-df-input]', box);
+    const title = $('[data-df-title]', box);
+    const sub = $('[data-df-sub]', box);
+    box.dataset.hint = box.dataset.hint || sub.textContent;
+    box.classList.remove('is-bad', 'has-file');
+    if (!file) { title.textContent = 'Arraste o arquivo aqui ou clique para escolher'; sub.textContent = box.dataset.hint; return; }
+    const okType = /pdf$/i.test(file.type) || /^image\//i.test(file.type) || /\.(pdf|jpe?g|png|webp|heic)$/i.test(file.name);
+    if (!okType || file.size > MAX_FILE) {
+      input.value = '';
+      box.classList.add('is-bad');
+      title.textContent = file.name;
+      sub.textContent = okType ? 'Arquivo maior que 10 MB. Escolha outro.' : 'Envie um PDF ou uma foto.';
+      return;
+    }
+    box.classList.add('has-file');
+    title.textContent = file.name;
+    sub.textContent = `${(file.size / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB · clique para trocar`;
+  }
+  function resetDrops(scope) { $$('[data-df]', scope).forEach((box) => { const i = $('[data-df-input]', box); if (i) i.value = ''; showDrop(box, null); }); }
+  $$('[data-df]').forEach((box) => {
+    const input = $('[data-df-input]', box);
+    input.addEventListener('change', () => showDrop(box, input.files[0]));
+    ['dragenter', 'dragover'].forEach((ev) => box.addEventListener(ev, (e) => { e.preventDefault(); box.classList.add('is-over'); }));
+    ['dragleave', 'drop'].forEach((ev) => box.addEventListener(ev, () => box.classList.remove('is-over')));
+    box.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer && e.dataTransfer.files[0];
+      if (!file) return;
+      try { const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files; } catch (err) { /* navegador antigo */ }
+      showDrop(box, file);
+    });
+  });
 
   narrow.addEventListener?.('change', () => { if (!narrow.matches) closePanel(); });
   applyFilter();

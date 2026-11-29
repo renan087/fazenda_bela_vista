@@ -333,6 +333,7 @@ def build_portfolio(repo, db, *, farm_id, farm_ids, season, today: date, plot_na
             "search": " ".join(str(p) for p in (asset.name, asset.category, asset.manufacturer, asset.brand_model, asset.asset_code,
                                                  asset.plate, asset.serial_number) if p).lower(),
             "disposed": disposed,
+            "delete": _delete_info(db, asset),
         })
     active = [r for r in rows if not r["disposed"]]
     rows.sort(key=lambda r: (r["disposed"], {"maq": 0, "impl": 1, "vei": 2, "inst": 3}.get(r["group"], 4), not r["attention"], r["name"].lower()))
@@ -374,3 +375,10 @@ def _group(rows, attr) -> dict:
     for row in rows:
         out[getattr(row, attr)].append(row)
     return out
+
+
+def _delete_info(db, asset) -> dict:
+    from app.services.equipment_registration import delete_plan
+
+    plan = delete_plan(db, asset)
+    return {"block": plan["block"], "items": plan["items"]}
