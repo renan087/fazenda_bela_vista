@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -25,9 +25,13 @@ class EquipmentMaintenance(Base):
     next_due_date: Mapped[date] = mapped_column(Date, nullable=True)
     next_due_hours: Mapped[float] = mapped_column(Numeric(12, 2), nullable=True)
     notes: Mapped[str] = mapped_column(Text, nullable=True)
+    machine_stopped: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    supplier_contact: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     asset = relationship("EquipmentAsset", back_populates="maintenance_records")
     plan = relationship("EquipmentMaintenancePlan", back_populates="maintenance_records")
     finance_transaction = relationship("FinanceTransaction", back_populates="maintenance_records")
     attachments = relationship("EquipmentMaintenanceAttachment", back_populates="maintenance", cascade="all, delete-orphan")
+    parts = relationship("EquipmentMaintenancePart", back_populates="maintenance", cascade="all, delete-orphan",
+                         order_by="EquipmentMaintenancePart.id")

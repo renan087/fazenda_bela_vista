@@ -21,6 +21,9 @@ class EquipmentMaintenancePlan(Base):
     next_due_hours: Mapped[float] = mapped_column(Numeric(12, 2), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notes: Mapped[str] = mapped_column(Text, nullable=True)
+    warn_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    warn_hours: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    default_parts: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON: [{input_id, description, quantity, unit}]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     asset = relationship("EquipmentAsset", back_populates="maintenance_plans")

@@ -219,7 +219,7 @@ from app.services.plan_changes import (
 from app.services.plan_usage import plan_usage, quota_write_entitlements, regularization_status, user_exceeds_plan
 from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, MODULE_DETAILS, MODULE_PITCH, UNRESTRICTED, Entitlements, MODULE_LABELS, compute_entitlements, farm_limit_error, user_limit_error
 from app.middleware.subscription_enforcement import upgrade_url
-from app.services.entitlements import plan_module_for_web_path
+from app.services.entitlements import feature_for_web_path, plan_module_for_web_path
 from app.services import monthly_quotas
 from app.services.assistant_quota import exhausted_message as quota_exhausted_message, quota_status, register_message as register_assistant_message, remaining_note as quota_remaining_note
 from app.services.access_grants import (
@@ -1357,14 +1357,20 @@ def _module_href(ctx, href: str) -> str:
     plan_code = plan_module_for_web_path(href)
     if plan_code and not entitlements.module_allowed(plan_code):
         code = plan_code
-    return href if href.startswith(ALWAYS_ALLOWED_PREFIXES) or entitlements.module_allowed(code) else upgrade_url(code)
+    if href.startswith(ALWAYS_ALLOWED_PREFIXES):
+        return href
+    if not entitlements.module_allowed(code):
+        return upgrade_url(code)
+    feature = feature_for_web_path(href)
+    return href if entitlements.feature_allowed(feature) else upgrade_url(None, feature)
 
 
 @pass_context
 def _module_lock(ctx, href: str):
     entitlements = ctx.get("plan_entitlements") or UNRESTRICTED
     if href.startswith(ALWAYS_ALLOWED_PREFIXES) or (entitlements.module_allowed(required_permission_for_web_path(href))
-                                                    and entitlements.module_allowed(plan_module_for_web_path(href))):
+                                                    and entitlements.module_allowed(plan_module_for_web_path(href))
+                                                    and entitlements.feature_allowed(feature_for_web_path(href))):
         return ""
     return Markup('<svg class="ml-1.5 inline h-3.5 w-3.5 align-[-2px] text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Disponível em outro plano"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>')
 
@@ -17977,94 +17983,170 @@ def _maintenance_plan_form_values(form: dict, *, user: User) -> dict:
         "next_due_date": next_due_date,
         "next_due_hours": next_due_hours,
         "notes": _clean_text(form.get("notes")),
+        "warn_days": (_int_or_none(form.get("warn_days")) or None),
+        "warn_hours": (_float_or_none(form.get("warn_hours")) or None),
     }
+
+
+def _plan_default_parts_json(form: dict) -> str | None:
+    from app.services.maintenance_board import parse_parts
+
+    parts = parse_parts(str(form.get("parts_json") or "[]"))
+    clean = [{k: v for k, v in p.items() if k in {"source", "input_id", "description", "quantity", "unit", "unit_cost"}} for p in parts]
+    return json.dumps(clean, ensure_ascii=False) if clean else None
+
+
+def _maintenance_context(request: Request, repo: FarmRepository, user: User) -> dict:
+    """Fazendas do contexto, bens, manutenções e planos já filtrados (nunca de outra organização)."""
+    from app.services import maintenance_board as _mb
+
+    scope = _global_scope_context(request, repo, user)
+    farm_ids = [farm.id for farm in scope.get("context_farms", [])]
+    active_farm_id = scope.get("active_farm_id") if scope.get("active_farm_id") in farm_ids else None
+    assets = repo.list_equipment_assets(farm_id=active_farm_id, farm_ids=None if active_farm_id else farm_ids)
+    maintenances = repo.list_equipment_maintenances(farm_id=active_farm_id, farm_ids=None if active_farm_id else farm_ids)
+    plans = repo.list_equipment_maintenance_plans(farm_id=active_farm_id, farm_ids=None if active_farm_id else farm_ids)
+    season = scope.get("active_season")
+    return {"scope": scope, "farm_ids": farm_ids, "farm_id": active_farm_id, "assets": assets, "maintenances": maintenances,
+            "plans": plans, "today": today_in_app_timezone(), "since": season.start_date if season else None, "mb": _mb}
 
 
 @router.get("/insumos/patrimonio/manutencoes")
 def equipment_maintenance_page(
     request: Request,
     edit_id: int | None = None,
-    farm_id: int | None = None,
-    status: str | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    if edit_id:
+        return _redirect(f"/insumos/patrimonio/manutencoes/{int(edit_id)}/editar")
+    if request.query_params.get("novo"):
+        asset_id = _int_or_none(request.query_params.get("asset_id"))
+        return _redirect("/insumos/patrimonio/manutencoes/nova" + (f"?bem={asset_id}" if asset_id else ""))
+    repo = _repository(db)
+    ctx = _maintenance_context(request, repo, user)
+    board = ctx["mb"].build_board(db, assets=ctx["assets"], maintenances=ctx["maintenances"], plans=ctx["plans"],
+                                  today=ctx["today"], since=ctx["since"])
+    return templates.TemplateResponse(
+        "equipment_maintenance.html",
+        _base_context(
+            request, user, csrf_token, "asset_maintenance", _repo=repo, title="Manutenções", board=board,
+            open_id=_int_or_none(request.query_params.get("id")),
+            plans_count=sum(1 for p in ctx["plans"] if p.is_active),
+            can_launch=bool(ctx["farm_id"]),
+            maintenance_saved=bool(request.session.pop("maintenance_saved", False)),
+        ),
+    )
+
+
+def _maintenance_form_data(request: Request, repo: FarmRepository, user: User, maintenance: EquipmentMaintenance | None) -> dict:
+    ctx = _maintenance_context(request, repo, user)
+    mb = ctx["mb"]
+    board = mb.build_board(repo.db, assets=ctx["assets"], maintenances=ctx["maintenances"], plans=ctx["plans"],
+                           today=ctx["today"], since=ctx["since"])
+    last_reading: dict[int, str] = {}
+    for m in sorted(ctx["maintenances"], key=lambda x: x.maintenance_date):
+        if m.meter_reading_hours is not None and m.status == "concluida":
+            last_reading[m.asset_id] = f"{mb.br_number(float(m.meter_reading_hours))} em {mb.br_date(m.maintenance_date)}"
+    plans = [
+        {"id": p.id, "asset_id": p.asset_id, "description": p.description, "type": p.maintenance_type,
+         "interval_days": p.interval_days or 0, "interval_hours": float(p.interval_hours or 0),
+         "next_date": mb.br_date(p.next_due_date), "next_hours": float(p.next_due_hours or 0),
+         "supplier": p.supplier_name or "", "responsible": p.responsible_name or "",
+         "parts": mb.plan_default_parts(p)}
+        for p in ctx["plans"] if p.is_active
+    ]
+    farm_id = ctx["farm_id"]
+    accounts = repo.list_finance_accounts(farm_id=farm_id) if farm_id else []
+    cards = repo.list_finance_credit_cards(farm_id=farm_id) if farm_id else []
+    edit = None
+    if maintenance:
+        edit = {
+            "id": maintenance.id, "asset_id": maintenance.asset_id, "type": maintenance.maintenance_type,
+            "status": maintenance.status, "plan_id": maintenance.plan_id, "description": maintenance.description,
+            "date": maintenance.maintenance_date.isoformat() if maintenance.maintenance_date else "",
+            "meter": float(maintenance.meter_reading_hours) if maintenance.meter_reading_hours is not None else None,
+            "who": "oficina" if maintenance.supplier_name else "equipe",
+            "responsible": maintenance.responsible_name or "", "supplier": maintenance.supplier_name or "",
+            "contact": maintenance.supplier_contact or "", "stopped": bool(maintenance.machine_stopped),
+            "service_cost": float(maintenance.service_cost) if maintenance.service_cost is not None else None,
+            "legacy_parts_cost": float(maintenance.parts_cost) if (maintenance.parts_cost and not maintenance.parts) else None,
+            "notes": maintenance.notes or "",
+            "next_date": maintenance.next_due_date.isoformat() if maintenance.next_due_date else "",
+            "next_hours": float(maintenance.next_due_hours) if maintenance.next_due_hours is not None else None,
+            "parts": [{"source": p.source, "input_id": p.input_id, "description": p.description, "quantity": float(p.quantity or 0),
+                       "unit": p.unit or "", "unit_cost": float(p.unit_cost or 0), "out": bool(p.stock_output_id)}
+                      for p in maintenance.parts or []],
+            "has_finance": bool(maintenance.finance_transaction_id and maintenance.finance_transaction
+                                and not maintenance.finance_transaction.is_reversed),
+            "attachments": [{"id": a.id, "name": a.filename} for a in maintenance.attachments or []],
+        }
+    suppliers = sorted({m.supplier_name for m in ctx["maintenances"] if m.supplier_name})
+    return {
+        "can_launch": bool(farm_id), "machines": board["machines"], "groups": mb.GROUPS, "plans": plans,
+        "stock": mb.stock_options(repo.db, farm_id, ctx["today"]), "last_reading": {str(k): v for k, v in last_reading.items()},
+        "accounts": [{"id": a.id, "name": a.account_name, "default": bool(a.is_default)} for a in accounts],
+        "cards": [{"id": c.id, "name": getattr(c, "card_name", None) or getattr(c, "name", "") or "Cartão", "default": bool(c.is_default)} for c in cards],
+        "can_finance": user_has_permission(repo.db, user, write_permission_for_page(PAGE_FINANCE)),
+        "today": ctx["today"].isoformat(), "edit": edit, "suppliers": suppliers,
+        "preset_asset": _int_or_none(request.query_params.get("bem")),
+        "preset_plan": _int_or_none(request.query_params.get("plano")),
+        "preset_done": bool(request.query_params.get("concluir")),
+    }
+
+
+@router.get("/insumos/patrimonio/manutencoes/nova")
+def maintenance_form_new_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    repo = _repository(db)
+    data = _maintenance_form_data(request, repo, user, None)
+    return templates.TemplateResponse("maintenance_form.html", _base_context(
+        request, user, csrf_token, "asset_maintenance", _repo=repo, title="Registrar manutenção", mf=data,
+        action="/insumos/patrimonio/manutencoes"))
+
+
+@router.get("/insumos/patrimonio/manutencoes/planos")
+def maintenance_plans_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    repo = _repository(db)
+    ctx = _maintenance_context(request, repo, user)
+    mb = ctx["mb"]
+    groups = mb.build_plans(db, assets=ctx["assets"], maintenances=ctx["maintenances"], plans=ctx["plans"], today=ctx["today"])
+    board = mb.build_board(db, assets=ctx["assets"], maintenances=ctx["maintenances"], plans=ctx["plans"], today=ctx["today"], since=ctx["since"])
+    return templates.TemplateResponse("maintenance_plans.html", _base_context(
+        request, user, csrf_token, "asset_maintenance", _repo=repo, title="Planos preventivos", groups=groups,
+        machines=board["machines"], stock=mb.stock_options(db, ctx["farm_id"], ctx["today"]),
+        can_launch=bool(ctx["farm_id"]), today_iso=ctx["today"].isoformat(),
+        open_plan=_int_or_none(request.query_params.get("editar")), new_for=_int_or_none(request.query_params.get("bem"))))
+
+
+@router.get("/insumos/patrimonio/manutencoes/{maintenance_id}/editar")
+def maintenance_form_edit_page(
+    maintenance_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
     repo = _repository(db)
     scope = _global_scope_context(request, repo, user)
-    context_farm_ids = [farm.id for farm in scope.get("context_farms", [])]
-    requested_farm_id = farm_id or _active_farm_id(request)
-    effective_farm_id = requested_farm_id if requested_farm_id in context_farm_ids else None
-    selected_status = status if status in EQUIPMENT_MAINTENANCE_STATUS_OPTIONS else None
-    search_value = (request.query_params.get("maintenance_search") or "").strip()
-    all_maintenances = repo.list_equipment_maintenances(farm_id=effective_farm_id)
-    maintenances = list(all_maintenances)
-    if selected_status:
-        maintenances = [item for item in maintenances if item.status == selected_status]
-    if search_value:
-        needle = _normalize_search_value(search_value)
-        maintenances = [
-            item for item in maintenances
-            if needle in _normalize_search_value(" ".join([
-                item.asset.name if item.asset else "", item.description or "", item.responsible_name or "",
-                item.supplier_name or "", item.maintenance_type or "",
-            ]))
-        ]
-    today = today_in_app_timezone()
-    due_maintenances = [
-        item for item in maintenances
-        if item.status not in {"concluida", "cancelada"} and item.maintenance_date <= today
-    ]
-    upcoming_maintenances = [
-        item for item in maintenances
-        if item.status == "agendada" and today < item.maintenance_date <= today + timedelta(days=14)
-    ]
-    pagination = _paginate_collection(request, maintenances, "maintenance_page", per_page=10)
-    assets = repo.list_equipment_assets(
-        farm_id=effective_farm_id,
-        farm_ids=None if effective_farm_id else context_farm_ids,
-    )
-    maintenance_plans = repo.list_equipment_maintenance_plans(farm_id=effective_farm_id)
-    finance_account_options = repo.list_finance_accounts(farm_id=effective_farm_id) if effective_farm_id else []
-    finance_credit_card_options = repo.list_finance_credit_cards(farm_id=effective_farm_id) if effective_farm_id else []
-    asset_maintenance_indicators = _build_asset_maintenance_indicators(
-        all_maintenances,
-        maintenance_plans,
-        today=today,
-    )
-    edit_maintenance = repo.get_equipment_maintenance(edit_id) if edit_id else None
-    if edit_maintenance and (not edit_maintenance.asset or not _farm_matches_scope(edit_maintenance.asset.farm_id, scope)):
-        edit_maintenance = None
-    filters_active = bool((request.query_params.get("farm_id") or "").strip() or selected_status or search_value)
-    can_create_maintenance_finance_expense = user_has_permission(
-        db,
-        user,
-        write_permission_for_page(PAGE_FINANCE),
-    )
-    return templates.TemplateResponse(
-        "equipment_maintenance.html",
-        _base_context(
-            request, user, csrf_token, "asset_maintenance", _repo=repo,
-            title="Manutenção de Patrimônio", farms=scope["context_farms"], assets=assets,
-            maintenances=pagination["items"], maintenances_pagination=pagination,
-            selected_farm_id=effective_farm_id, selected_maintenance_status=selected_status or "",
-            maintenance_status_options=EQUIPMENT_MAINTENANCE_STATUS_OPTIONS,
-            maintenance_type_options=EQUIPMENT_MAINTENANCE_TYPE_OPTIONS,
-            maintenance_search_value=search_value, maintenance_filters_active=filters_active,
-            due_maintenances=due_maintenances, upcoming_maintenances=upcoming_maintenances,
-            maintenance_total_cost=_maintenance_total_cost, today=today, edit_maintenance=edit_maintenance,
-            maintenance_plans=maintenance_plans,
-            maintenance_plan_label=_maintenance_plan_label,
-            asset_maintenance_indicators=asset_maintenance_indicators,
-            maintenance_currency=_format_currency,
-            can_create_maintenance_finance_expense=can_create_maintenance_finance_expense,
-            finance_account_options=finance_account_options,
-            finance_account_default=next((item for item in finance_account_options if item.is_default), None),
-            finance_credit_card_options=finance_credit_card_options,
-            finance_credit_card_default=next((item for item in finance_credit_card_options if item.is_default), None),
-            finance_expense_payment_methods=FINANCE_TRANSACTION_EXPENSE_PAYMENT_METHODS,
-        ),
-    )
+    maintenance = repo.get_equipment_maintenance(maintenance_id)
+    if not maintenance or not maintenance.asset or not _farm_matches_scope(maintenance.asset.farm_id, scope):
+        _flash(request, "error", "Manutenção não encontrada na fazenda ativa.")
+        return _redirect("/insumos/patrimonio/manutencoes")
+    data = _maintenance_form_data(request, repo, user, maintenance)
+    return templates.TemplateResponse("maintenance_form.html", _base_context(
+        request, user, csrf_token, "asset_maintenance", _repo=repo, title="Editar manutenção", mf=data,
+        action=f"/insumos/patrimonio/manutencoes/{maintenance.id}/editar"))
 
 
 def _maintenance_form_values(form: dict, *, user: User) -> dict:
@@ -18101,9 +18183,11 @@ def _maintenance_finance_payload(
 ) -> dict:
     if maintenance.status != "concluida":
         raise ValueError("Conclua a manutenção antes de gerar a despesa financeira.")
-    amount = _maintenance_total_cost(maintenance)
+    from app.services.maintenance_board import payable_amount
+
+    amount = payable_amount(maintenance)
     if amount <= 0:
-        raise ValueError("Informe custo de peças ou de serviço antes de gerar a despesa financeira.")
+        raise ValueError("Não há valor a pagar: informe o serviço ou as peças compradas fora.")
     asset = maintenance.asset
     if not asset or not asset.farm_id:
         raise ValueError("O patrimônio precisa estar vinculado a uma fazenda para gerar a despesa.")
@@ -18246,39 +18330,72 @@ async def create_equipment_maintenance_plan_action(
 ):
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
+    back = "/insumos/patrimonio/manutencoes/planos"
     repo = _repository(db)
-    scope, denied = _launch_scope_or_redirect(request, repo, "/insumos/patrimonio/manutencoes")
+    scope, denied = _launch_scope_or_redirect(request, repo, back, require_season=False)
     if denied:
         return denied
     asset = repo.get_equipment_asset(_int_or_none(form.get("asset_id")) or 0)
     if not asset or not _farm_matches_scope(asset.farm_id, scope):
-        _flash(request, "error", "Selecione um patrimônio pertencente à fazenda ativa.")
-        return _redirect("/insumos/patrimonio/manutencoes")
+        _flash(request, "error", "Escolha uma máquina da fazenda ativa.")
+        return _redirect(back)
     try:
         plan = EquipmentMaintenancePlan(asset_id=asset.id, **_maintenance_plan_form_values(dict(form), user=user))
+        plan.default_parts = _plan_default_parts_json(dict(form))
         repo.db.add(plan)
         repo.db.flush()
-        first_maintenance = EquipmentMaintenance(
-            asset_id=asset.id,
-            plan_id=plan.id,
-            maintenance_date=plan.next_due_date,
-            maintenance_type=plan.maintenance_type,
-            status="agendada",
-            description=plan.description,
-            responsible_name=plan.responsible_name,
-            supplier_name=plan.supplier_name,
-            next_due_date=plan.next_due_date,
-            next_due_hours=plan.next_due_hours,
-            notes=plan.notes,
-        )
-        repo.db.add(first_maintenance)
+        repo.db.add(EquipmentMaintenance(
+            asset_id=asset.id, plan_id=plan.id, maintenance_date=plan.next_due_date,
+            maintenance_type=plan.maintenance_type, status="agendada", description=plan.description,
+            responsible_name=plan.responsible_name, supplier_name=plan.supplier_name,
+            next_due_date=plan.next_due_date, next_due_hours=plan.next_due_hours, notes=plan.notes,
+        ))
         repo.db.commit()
     except ValueError as exc:
         repo.db.rollback()
         _flash(request, "error", str(exc))
-        return _redirect("/insumos/patrimonio/manutencoes")
-    _flash(request, "success", "Plano preventivo criado e primeira manutenção agendada.")
-    return _redirect("/insumos/patrimonio/manutencoes")
+        return _redirect(back)
+    _flash(request, "success", "Plano criado. A primeira revisão já aparece em Manutenções e no calendário.")
+    return _redirect(back)
+
+
+@router.post("/insumos/patrimonio/manutencoes/planos/{plan_id}/editar")
+async def update_equipment_maintenance_plan_action(
+    plan_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    back = "/insumos/patrimonio/manutencoes/planos"
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    plan = repo.get_equipment_maintenance_plan(plan_id)
+    if not plan or not plan.asset or not _farm_matches_scope(plan.asset.farm_id, scope):
+        _flash(request, "error", "Plano não encontrado na fazenda ativa.")
+        return _redirect(back)
+    try:
+        values = _maintenance_plan_form_values(dict(form), user=user)
+        for key, value in values.items():
+            setattr(plan, key, value)
+        plan.default_parts = _plan_default_parts_json(dict(form))
+        # A revisão agendada que veio do plano acompanha a mudança (sem criar outra).
+        for m in repo.db.query(EquipmentMaintenance).filter(EquipmentMaintenance.plan_id == plan.id, EquipmentMaintenance.status == "agendada"):
+            m.maintenance_date = plan.next_due_date
+            m.next_due_date = plan.next_due_date
+            m.next_due_hours = plan.next_due_hours
+            m.description = plan.description
+            m.maintenance_type = plan.maintenance_type
+            repo.db.add(m)
+        repo.db.add(plan)
+        repo.db.commit()
+    except ValueError as exc:
+        repo.db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(f"{back}?editar={plan_id}")
+    _flash(request, "success", "Plano atualizado.")
+    return _redirect(back)
 
 
 @router.post("/insumos/patrimonio/manutencoes/planos/{plan_id}/alternar")
@@ -18295,7 +18412,7 @@ def toggle_equipment_maintenance_plan_action(
     plan = repo.get_equipment_maintenance_plan(plan_id)
     if not plan or not plan.asset or not _farm_matches_scope(plan.asset.farm_id, scope):
         _flash(request, "error", "Plano preventivo não encontrado no contexto ativo.")
-        return _redirect("/insumos/patrimonio/manutencoes")
+        return _redirect("/insumos/patrimonio/manutencoes/planos")
     plan.is_active = not plan.is_active
     db.flush()
     if not plan.is_active:
@@ -18335,7 +18452,117 @@ def toggle_equipment_maintenance_plan_action(
     repo.db.add(plan)
     repo.db.commit()
     _flash(request, "success", "Plano preventivo reativado." if plan.is_active else "Plano preventivo pausado.")
-    return _redirect("/insumos/patrimonio/manutencoes")
+    return _redirect("/insumos/patrimonio/manutencoes/planos")
+
+
+async def _save_maintenance_from_form(request: Request, db: Session, user: User, maintenance_id: int | None):
+    """Grava a manutenção conferida no formulário: peças (estoque), plano, Financeiro e anexos."""
+    from app.services import maintenance_board as _mb
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    back = f"/insumos/patrimonio/manutencoes/{maintenance_id}/editar" if maintenance_id else "/insumos/patrimonio/manutencoes/nova"
+    repo = _repository(db)
+    scope, denied = _launch_scope_or_redirect(request, repo, back, require_season=False)
+    if denied:
+        return denied
+    try:
+        attachment_payloads = _read_attachments(await _request_attachments(request))
+    except ValueError as exc:
+        _flash(request, "error", str(exc))
+        return _redirect(back)
+    maintenance = repo.get_equipment_maintenance(maintenance_id) if maintenance_id else None
+    if maintenance_id and (not maintenance or not maintenance.asset or not _farm_matches_scope(maintenance.asset.farm_id, scope)):
+        _flash(request, "error", "Manutenção não encontrada na fazenda ativa.")
+        return _redirect("/insumos/patrimonio/manutencoes")
+    asset = repo.get_equipment_asset(_int_or_none(form.get("asset_id")) or 0)
+    if not asset or not _farm_matches_scope(asset.farm_id, scope):
+        _flash(request, "error", "Escolha uma máquina da fazenda ativa.")
+        return _redirect(back)
+    create_finance_expense = str(form.get("create_finance_expense") or "").strip() in {"1", "true", "on"}
+    if create_finance_expense and not user_has_permission(db, user, write_permission_for_page(PAGE_FINANCE)):
+        _flash(request, "error", "Você não tem permissão para lançar no Financeiro. Salve sem lançar ou peça a quem cuida do Financeiro.")
+        return _redirect(back)
+    plan = None
+    plan_id = _int_or_none(form.get("plan_id"))
+    if plan_id:
+        plan = repo.get_equipment_maintenance_plan(plan_id)
+        if not plan or plan.asset_id != asset.id:
+            plan = None
+    try:
+        values = _maintenance_form_values(dict(form), user=user)
+        parts = _mb.parse_parts(str(form.get("parts_json") or "[]"))
+        who = str(form.get("who") or "equipe")
+        if who != "oficina":
+            values["supplier_name"] = None
+        was_completed = bool(maintenance and maintenance.status == "concluida")
+        if not maintenance:
+            maintenance = EquipmentMaintenance(asset_id=asset.id)
+            repo.db.add(maintenance)
+        maintenance.asset_id = asset.id
+        maintenance.asset = asset
+        for key, value in values.items():
+            if key == "parts_cost":
+                continue
+            setattr(maintenance, key, value)
+        if not parts and form.get("legacy_parts_cost") not in (None, ""):
+            maintenance.parts_cost = _float_or_none(form.get("legacy_parts_cost"))
+        maintenance.plan_id = plan.id if plan else (maintenance.plan_id if maintenance.plan_id and maintenance.plan and maintenance.plan.asset_id == asset.id else None)
+        maintenance.supplier_contact = _clean_text(form.get("supplier_contact")) if who == "oficina" else None
+        stopped = str(form.get("machine_stopped") or "").strip() in {"1", "true", "on"}
+        maintenance.machine_stopped = stopped
+        # Máquina parada fica "em manutenção" até concluir; se não parou, continua trabalhando.
+        if maintenance.status == "em_andamento":
+            if stopped and asset.status == "ativo":
+                asset.status = "em_manutencao"
+        elif maintenance.status in {"concluida", "cancelada"} and asset.status == "em_manutencao":
+            other_open = repo.db.query(EquipmentMaintenance.id).filter(
+                EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.status == "em_andamento",
+                EquipmentMaintenance.id != (maintenance.id or 0)).first()
+            if not other_open:
+                asset.status = "ativo"
+        repo.db.add(asset)
+        repo.db.flush()
+        _mb.apply_parts(repo, maintenance, parts, farm_id=asset.farm_id)
+        if maintenance.status == "concluida" and not was_completed:
+            _create_next_maintenance_from_plan(repo, maintenance)
+        repo.db.commit()
+    except ValueError as exc:
+        repo.db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(back)
+    except Exception:
+        repo.db.rollback()
+        logger.exception("Falha ao salvar a manutenção")
+        _flash(request, "error", "Não foi possível salvar a manutenção agora. Seu rascunho continua guardado; tente de novo.")
+        return _redirect(back)
+    messages = ["Manutenção salva."]
+    try:
+        saved = _save_equipment_maintenance_attachments(repo, maintenance, attachment_payloads)
+        if saved:
+            messages.append(f"{saved} anexo(s) guardado(s).")
+    except Exception:
+        logger.exception("Falha ao guardar anexos da manutenção %s", maintenance.id)
+        messages.append("Os anexos não foram guardados; anexe de novo pela edição.")
+    if maintenance.status != "concluida" and maintenance.finance_transaction_id:
+        try:
+            if _reverse_maintenance_finance_expense(repo, maintenance):
+                messages.append("A conta a pagar ligada foi estornada.")
+        except Exception:
+            logger.exception("Falha ao estornar despesa da manutenção %s", maintenance.id)
+    elif create_finance_expense and maintenance.status == "concluida":
+        had = bool(maintenance.finance_transaction_id)
+        try:
+            _save_maintenance_finance_expense(repo, repo.get_equipment_maintenance(maintenance.id) or maintenance, dict(form))
+            messages.append("Conta a pagar atualizada no Financeiro." if had else "Conta a pagar criada no Financeiro.")
+        except ValueError as exc:
+            messages.append(f"Não foi lançado no Financeiro: {exc}")
+        except Exception:
+            logger.exception("Falha ao gerar despesa da manutenção %s", maintenance.id)
+            messages.append("Não foi possível lançar no Financeiro agora; tente pela edição.")
+    _flash(request, "success", " ".join(messages))
+    request.session["maintenance_saved"] = True
+    return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance.id}")
 
 
 @router.post("/insumos/patrimonio/manutencoes")
@@ -18344,54 +18571,7 @@ async def create_equipment_maintenance_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    form = await request.form()
-    validate_csrf(request, str(form.get("csrf_token") or ""))
-    repo = _repository(db)
-    scope, denied = _launch_scope_or_redirect(request, repo, "/insumos/patrimonio/manutencoes")
-    if denied:
-        return denied
-    try:
-        attachment_payloads = _read_attachments(await _request_attachments(request))
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect("/insumos/patrimonio/manutencoes")
-    asset = repo.get_equipment_asset(_int_or_none(form.get("asset_id")) or 0)
-    if not asset or not _farm_matches_scope(asset.farm_id, scope):
-        _flash(request, "error", "Selecione um patrimônio pertencente à fazenda ativa.")
-        return _redirect("/insumos/patrimonio/manutencoes")
-    create_finance_expense = str(form.get("create_finance_expense") or "").strip() in {"1", "true", "on"}
-    finance_configured = str(form.get("finance_configured") or "").strip() in {"1", "true", "on"}
-    if create_finance_expense and not finance_configured:
-        _flash(request, "error", "Configure a forma de lançamento da despesa antes de salvar a manutenção.")
-        return _redirect("/insumos/patrimonio/manutencoes")
-    if create_finance_expense and not user_has_permission(db, user, write_permission_for_page(PAGE_FINANCE)):
-        _flash(request, "error", "Você não tem permissão para criar despesas financeiras.")
-        return _redirect("/insumos/patrimonio/manutencoes")
-    try:
-        maintenance = EquipmentMaintenance(asset_id=asset.id, **_maintenance_form_values(dict(form), user=user))
-        _sync_asset_maintenance_status(asset, maintenance.status)
-        repo.db.add_all([maintenance, asset])
-        repo.db.commit()
-    except ValueError as exc:
-        repo.db.rollback()
-        _flash(request, "error", str(exc))
-        return _redirect("/insumos/patrimonio/manutencoes")
-    try:
-        saved_attachments = _save_equipment_maintenance_attachments(repo, maintenance, attachment_payloads)
-    except Exception:
-        _flash(request, "error", "A manutenção foi salva, mas não foi possível gravar os anexos agora.")
-        return _redirect("/insumos/patrimonio/manutencoes")
-    finance_message = ""
-    if create_finance_expense:
-        try:
-            _save_maintenance_finance_expense(repo, repo.get_equipment_maintenance(maintenance.id) or maintenance, dict(form))
-            finance_message = " Despesa financeira criada em Contas a pagar."
-        except Exception:
-            logger.exception("Falha ao gerar despesa da manutenção %s", maintenance.id)
-            finance_message = " A manutenção foi salva, mas a despesa não pôde ser gerada agora."
-    base_message = f"Manutenção registrada com sucesso. {saved_attachments} anexo(s) salvo(s)." if saved_attachments else "Manutenção registrada com sucesso."
-    _flash(request, "success", base_message + finance_message)
-    return _redirect("/insumos/patrimonio/manutencoes")
+    return await _save_maintenance_from_form(request, db, user, None)
 
 
 @router.post("/insumos/patrimonio/manutencoes/{maintenance_id}/editar")
@@ -18401,70 +18581,41 @@ async def update_equipment_maintenance_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    form = await request.form()
-    validate_csrf(request, str(form.get("csrf_token") or ""))
+    return await _save_maintenance_from_form(request, db, user, maintenance_id)
+
+
+@router.post("/insumos/patrimonio/manutencoes/{maintenance_id}/reagendar")
+def reschedule_equipment_maintenance_action(
+    maintenance_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    new_date: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
     repo = _repository(db)
-    scope, denied = _launch_scope_or_redirect(request, repo, "/insumos/patrimonio/manutencoes")
-    if denied:
-        return denied
-    try:
-        attachment_payloads = _read_attachments(await _request_attachments(request))
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(f"/insumos/patrimonio/manutencoes?edit_id={maintenance_id}")
+    scope = _global_scope_context(request, repo, user)
     maintenance = repo.get_equipment_maintenance(maintenance_id)
-    asset = repo.get_equipment_asset(_int_or_none(form.get("asset_id")) or 0)
-    if not maintenance or not maintenance.asset or not _farm_matches_scope(maintenance.asset.farm_id, scope) or not asset or not _farm_matches_scope(asset.farm_id, scope):
-        _flash(request, "error", "Manutenção ou patrimônio não encontrado no contexto ativo.")
+    if not maintenance or not maintenance.asset or not _farm_matches_scope(maintenance.asset.farm_id, scope):
+        _flash(request, "error", "Manutenção não encontrada na fazenda ativa.")
         return _redirect("/insumos/patrimonio/manutencoes")
-    create_finance_expense = str(form.get("create_finance_expense") or "").strip() in {"1", "true", "on"}
-    finance_configured = str(form.get("finance_configured") or "").strip() in {"1", "true", "on"}
-    if create_finance_expense and not finance_configured:
-        _flash(request, "error", "Configure a forma de lançamento da despesa antes de salvar a manutenção.")
-        return _redirect(f"/insumos/patrimonio/manutencoes?edit_id={maintenance_id}")
-    if create_finance_expense and not user_has_permission(db, user, write_permission_for_page(PAGE_FINANCE)):
-        _flash(request, "error", "Você não tem permissão para criar despesas financeiras.")
-        return _redirect(f"/insumos/patrimonio/manutencoes?edit_id={maintenance_id}")
-    try:
-        values = _maintenance_form_values(dict(form), user=user)
-        was_completed = maintenance.status == "concluida"
-        maintenance.asset_id = asset.id
-        maintenance.asset = asset
-        for key, value in values.items():
-            setattr(maintenance, key, value)
-        _sync_asset_maintenance_status(asset, maintenance.status)
-        repo.db.add_all([maintenance, asset])
-        if maintenance.status == "concluida" and not was_completed:
-            _create_next_maintenance_from_plan(repo, maintenance)
-        repo.db.commit()
-    except ValueError as exc:
-        repo.db.rollback()
-        _flash(request, "error", str(exc))
-        return _redirect(f"/insumos/patrimonio/manutencoes?edit_id={maintenance_id}")
-    try:
-        saved_attachments = _save_equipment_maintenance_attachments(repo, maintenance, attachment_payloads)
-    except Exception:
-        _flash(request, "error", "A manutenção foi atualizada, mas não foi possível gravar os anexos agora.")
-        return _redirect("/insumos/patrimonio/manutencoes")
-    finance_message = ""
-    had_finance_expense = bool(maintenance.finance_transaction_id)
-    if maintenance.status != "concluida" and maintenance.finance_transaction_id:
-        try:
-            if _reverse_maintenance_finance_expense(repo, maintenance):
-                finance_message = " A despesa financeira vinculada foi estornada."
-        except Exception:
-            logger.exception("Falha ao estornar despesa da manutenção %s", maintenance.id)
-            finance_message = " A manutenção foi atualizada, mas a despesa financeira não pôde ser estornada agora."
-    elif create_finance_expense:
-        try:
-            transaction = _save_maintenance_finance_expense(repo, repo.get_equipment_maintenance(maintenance.id) or maintenance, dict(form))
-            finance_message = " Despesa financeira atualizada." if had_finance_expense else " Despesa financeira criada em Contas a pagar."
-        except Exception:
-            logger.exception("Falha ao gerar despesa da manutenção %s", maintenance.id)
-            finance_message = " A manutenção foi atualizada, mas a despesa não pôde ser gerada agora."
-    base_message = f"Manutenção atualizada com sucesso. {saved_attachments} anexo(s) salvo(s)." if saved_attachments else "Manutenção atualizada com sucesso."
-    _flash(request, "success", base_message + finance_message)
-    return _redirect("/insumos/patrimonio/manutencoes")
+    day = _date_or_none(new_date)
+    if not day:
+        _flash(request, "error", "Escolha a nova data.")
+        return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
+    if maintenance.status not in {"agendada", "em_andamento"}:
+        _flash(request, "error", "Só dá para reagendar manutenções que ainda não foram feitas.")
+        return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
+    maintenance.maintenance_date = day
+    if maintenance.plan and maintenance.status == "agendada":
+        maintenance.plan.next_due_date = day
+        repo.db.add(maintenance.plan)
+    maintenance.next_due_date = day if maintenance.status == "agendada" else maintenance.next_due_date
+    repo.db.add(maintenance)
+    repo.db.commit()
+    _flash(request, "success", f"Manutenção reagendada para {day.strftime('%d/%m/%Y')}.")
+    return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
 
 
 @router.post("/insumos/patrimonio/manutencoes/{maintenance_id}/excluir")
@@ -18485,6 +18636,9 @@ def delete_equipment_maintenance_action(
     transaction = repo.get_finance_transaction(maintenance.finance_transaction_id) if maintenance.finance_transaction_id else None
     is_maintenance_expense = (transaction.source or "").strip().lower() in {"manutenção de patrimônio", "manutencao de patrimonio"} if transaction else False
     try:
+        from app.services.maintenance_board import restore_parts
+
+        restore_parts(repo.db, maintenance)
         if is_maintenance_expense:
             repo.db.delete(transaction)
         repo.db.delete(maintenance)
@@ -18497,9 +18651,9 @@ def delete_equipment_maintenance_action(
     _flash(
         request,
         "success",
-        "Manutenção e despesa financeira vinculada excluídas com sucesso."
+        "Manutenção excluída. A conta a pagar ligada também foi excluída e as peças voltaram ao estoque."
         if is_maintenance_expense
-        else "Manutenção excluída com sucesso.",
+        else "Manutenção excluída. Peças do estoque usadas nela voltaram ao estoque.",
     )
     return _redirect("/insumos/patrimonio/manutencoes")
 

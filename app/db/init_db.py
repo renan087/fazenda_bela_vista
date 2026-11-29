@@ -1514,6 +1514,11 @@ def _sync_schema() -> None:
         "CREATE INDEX IF NOT EXISTS ix_equipment_maintenances_asset_id ON equipment_maintenances(asset_id)",
         "CREATE INDEX IF NOT EXISTS ix_equipment_maintenances_plan_id ON equipment_maintenances(plan_id)",
         "CREATE INDEX IF NOT EXISTS ix_equipment_maintenances_finance_transaction_id ON equipment_maintenances(finance_transaction_id)",
+        "ALTER TABLE equipment_maintenances ADD COLUMN IF NOT EXISTS machine_stopped BOOLEAN",
+        "ALTER TABLE equipment_maintenances ADD COLUMN IF NOT EXISTS supplier_contact VARCHAR(120)",
+        "ALTER TABLE equipment_maintenance_plans ADD COLUMN IF NOT EXISTS warn_days INTEGER",
+        "ALTER TABLE equipment_maintenance_plans ADD COLUMN IF NOT EXISTS warn_hours NUMERIC(12,2)",
+        "ALTER TABLE equipment_maintenance_plans ADD COLUMN IF NOT EXISTS default_parts TEXT",
         "CREATE INDEX IF NOT EXISTS ix_finance_transactions_is_reversed ON finance_transactions(is_reversed)",
         "CREATE INDEX IF NOT EXISTS ix_finance_transactions_plot_season ON finance_transactions(plot_id, season_id)",
         """

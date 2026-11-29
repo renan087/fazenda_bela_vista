@@ -1078,7 +1078,10 @@ def _dashboard_agenda(repository: FarmRepository, farm_id: int | None, plot_ids:
                     "status": "done" if paid else ("late" if due < today else "plan"),
                     "link": f"/gestao-financeira/contas?finance_tab={'receivables' if is_revenue else 'payables'}",
                 })
-        for maintenance in repository.list_equipment_maintenances(farm_id=farm_id):
+        farm_maintenances = repository.list_equipment_maintenances(farm_id=farm_id)
+        # Plano com manutenção agendada aberta já aparece por ela: não repetir o vencimento do plano.
+        plans_with_open = {m.plan_id for m in farm_maintenances if m.plan_id and (m.status or "") in {"agendada", "em_andamento"}}
+        for maintenance in farm_maintenances:
             day = maintenance.maintenance_date
             if not day or not (start <= day <= end) or (maintenance.status or "") == "cancelada":
                 continue
@@ -1089,11 +1092,11 @@ def _dashboard_agenda(repository: FarmRepository, farm_id: int | None, plot_ids:
                 "title": f"{(maintenance.maintenance_type or 'Manutenção').capitalize()} — {asset.name if asset else 'equipamento'}",
                 "meta": maintenance.description or maintenance.responsible_name or "",
                 "status": "done" if done else ("late" if day < today else "plan"),
-                "link": f"/insumos/patrimonio/manutencoes?edit_id={maintenance.id}",
+                "link": f"/insumos/patrimonio/manutencoes?id={maintenance.id}",
             })
         for plan in repository.list_equipment_maintenance_plans(farm_id=farm_id):
             day = plan.next_due_date
-            if not plan.is_active or not day or not (start <= day <= end):
+            if not plan.is_active or not day or not (start <= day <= end) or plan.id in plans_with_open:
                 continue
             asset = getattr(plan, "asset", None)
             events.append({
@@ -1101,7 +1104,7 @@ def _dashboard_agenda(repository: FarmRepository, farm_id: int | None, plot_ids:
                 "title": f"Revisão prevista — {asset.name if asset else 'equipamento'}",
                 "meta": plan.description or "Plano de manutenção",
                 "status": "late" if day < today else "plan",
-                "link": "/insumos/patrimonio/manutencoes",
+                "link": "/insumos/patrimonio/manutencoes/planos",
             })
     events.sort(key=lambda e: (e["date"], e["type"], e["title"]))
     return events

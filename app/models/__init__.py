@@ -18,6 +18,7 @@ from app.models.equipment_asset import EquipmentAsset
 from app.models.equipment_asset_attachment import EquipmentAssetAttachment
 from app.models.equipment_maintenance import EquipmentMaintenance
 from app.models.equipment_maintenance_attachment import EquipmentMaintenanceAttachment
+from app.models.equipment_maintenance_part import EquipmentMaintenancePart
 from app.models.equipment_maintenance_plan import EquipmentMaintenancePlan
 from app.models.equipment_fueling import EquipmentFueling
 from app.models.stock_count_draft import StockCountDraft
@@ -162,6 +163,7 @@ __all__ = [
     "PurchaseNoteUpload",
     "EquipmentAssetDocument",
     "EquipmentMeterReading",
+    "EquipmentMaintenancePart",
     "RainfallRecord",
     "FarmRainSettings",
     "CostClassification",
