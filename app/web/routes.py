@@ -31131,11 +31131,12 @@ def _purchase_wizard_units(category: str, item_type: str) -> list[str]:
     return list(_purchase_input_category_profile(category).get("units") or ["kg"])
 
 
-def _purchase_wizard_data(repo: FarmRepository, scope: dict) -> dict:
+def _purchase_wizard_data(repo: FarmRepository, scope: dict, *, for_reading: bool = False) -> dict:
+    """Dados da tela Nova compra. ``for_reading`` monta só o que a leitura da nota usa (catálogo e tipos)."""
     farm = scope.get("active_farm")
     farm_id = scope.get("active_farm_id")
     org_id = _scope_organization_id(scope)
-    stock = {i["id"]: i for i in _ih.build_stock_items(repo, farm_id, today_in_app_timezone())} if farm_id else {}
+    stock = {i["id"]: i for i in _ih.build_stock_items(repo, farm_id, today_in_app_timezone())} if farm_id and not for_reading else {}
     catalog = []
     for item in repo.list_input_catalog(organization_id=org_id):
         if item.item_type not in _ih.STOCK_TYPES or not item.is_active:
@@ -31149,7 +31150,7 @@ def _purchase_wizard_data(repo: FarmRepository, scope: dict) -> dict:
             "stock_unit": row["unit"] if row else unit, "minimum": float(item.low_stock_threshold or 0),
             "units": _purchase_wizard_units(item.category, item.item_type),
         })
-    entries = [e for e in repo.list_purchased_inputs() if farm_id and e.farm_id == farm_id]
+    entries = [] if for_reading else [e for e in repo.list_purchased_inputs() if farm_id and e.farm_id == farm_id]
     entries.sort(key=lambda e: (e.purchase_date or date.min, e.id or 0), reverse=True)
     suppliers: list[str] = []
     notes = []
@@ -31160,8 +31161,8 @@ def _purchase_wizard_data(repo: FarmRepository, scope: dict) -> dict:
         marker = re.search(r"Nota fiscal ([^·]+)", entry.notes or "")
         if marker and name:
             notes.append({"supplier": name, "invoice": marker.group(1).strip(), "date": entry.purchase_date.strftime("%d/%m/%Y") if entry.purchase_date else ""})
-    accounts = repo.list_finance_accounts(farm_id=farm_id) if farm_id else []
-    cards = repo.list_finance_credit_cards(farm_id=farm_id) if farm_id else []
+    accounts = repo.list_finance_accounts(farm_id=farm_id) if farm_id and not for_reading else []
+    cards = repo.list_finance_credit_cards(farm_id=farm_id) if farm_id and not for_reading else []
     # Insumos comuns que a organização ainda não tem: aparecem como sugestão na busca (só entram ao confirmar a compra).
     from app.services.input_reference_catalog import REFERENCE_INPUTS
 
@@ -31251,7 +31252,7 @@ async def read_purchase_note_file_action(
     if not request_slots.acquire(blocking=False):
         return JSONResponse({"ok": False, "message": BUSY_MESSAGE}, status_code=503)
     try:
-        async with request.form(max_files=1, max_fields=1, max_part_size=8192) as form:
+        async with request.form(max_files=1, max_fields=2, max_part_size=8192) as form:
             validate_csrf(request, str(form.get("csrf_token") or ""))
             repo = _repository(db)
             scope = _global_scope_context(request, repo, user)
@@ -31262,15 +31263,19 @@ async def read_purchase_note_file_action(
                 raise PurchaseReadError("Selecione um arquivo PDF ou imagem da nota para fazer a leitura.", 400)
             filename = upload.filename or "nota"
             content_type = upload.content_type or ""
+            imported_key = re.sub(r"\D", "", str(form.get("imported_key") or ""))[:44] or None
             raw_bytes = await upload.read(MAX_PURCHASE_FILE_BYTES + 1)
         if len(raw_bytes) > MAX_PURCHASE_FILE_BYTES:
             raise PurchaseReadError(too_large, 413)
         scope_ids = {"organization_id": _scope_organization_id(scope), "farm_id": scope["active_farm_id"], "user_id": user.id}
         db.commit()
-        extracted, warnings = await run_in_threadpool(
-            read_purchase_note, db, raw_bytes=raw_bytes, filename=filename, content_type=content_type, **scope_ids,
+        extracted, warnings, source = await run_in_threadpool(
+            read_purchase_note, db, raw_bytes=raw_bytes, filename=filename, content_type=content_type,
+            imported_key=imported_key, **scope_ids,
         )
-        wizard = _purchase_wizard_data(repo, scope)
+        if extracted is None:
+            return JSONResponse({"ok": True, "same_note": True, "origem": "oficial"})
+        wizard = _purchase_wizard_data(repo, scope, for_reading=True)
         normalized = normalize_purchase_for_wizard(
             extracted,
             wizard_data=wizard,
@@ -31293,7 +31298,7 @@ async def read_purchase_note_file_action(
         )
     finally:
         request_slots.release()
-    return JSONResponse({"ok": True, **normalized})
+    return JSONResponse({"ok": True, "origem": source, **normalized})
 
 
 @router.post("/insumos/comprados/consultar-chave")
@@ -31302,9 +31307,11 @@ async def lookup_purchase_nfe_by_key_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    from app.services.meudanfe_service import MeuDanfeError, lookup_nfe_by_access_key
+    from app.services.meudanfe_service import (
+        MeuDanfeError, key_lookup_slots, lookup_nfe_by_access_key, normalize_and_validate_access_key,
+    )
     from app.services.purchase_import import normalize_purchase_for_wizard
-    from app.services.purchase_note_reader import BUSY_MESSAGE, request_slots
+    from app.services.purchase_note_reader import BUSY_MESSAGE
 
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
@@ -31316,7 +31323,16 @@ async def lookup_purchase_nfe_by_key_action(
             status_code=400,
         )
     raw_key = str(form.get("access_key") or "").strip()
-    if not request_slots.acquire(blocking=False):
+    try:
+        # Chave inválida responde na hora, sem ocupar vaga de consulta.
+        normalize_and_validate_access_key(raw_key)
+    except MeuDanfeError as exc:
+        message = ("A chave informada é de outro tipo de documento. Use a chave de uma nota fiscal eletrônica."
+                   if exc.provider_status == "UNSUPPORTED_MODEL" else
+                   "A chave de acesso é inválida. Confira os 44 dígitos da nota.")
+        return JSONResponse({"ok": False, "message": message}, status_code=400)
+    # Vagas próprias: consultas por chave não disputam com a leitura de arquivos.
+    if not key_lookup_slots.acquire(blocking=False):
         return JSONResponse({"ok": False, "message": BUSY_MESSAGE}, status_code=503)
     try:
         outcome = await run_in_threadpool(
@@ -31325,7 +31341,7 @@ async def lookup_purchase_nfe_by_key_action(
             farm_id=scope.get("active_farm_id"),
             user_id=user.id,
         )
-        wizard = _purchase_wizard_data(repo, scope)
+        wizard = _purchase_wizard_data(repo, scope, for_reading=True)
         normalized = normalize_purchase_for_wizard(
             outcome.extracted,
             wizard_data=wizard,
@@ -31363,16 +31379,9 @@ async def lookup_purchase_nfe_by_key_action(
             status_code=500,
         )
     finally:
-        request_slots.release()
-    return JSONResponse(
-        {
-            "ok": True,
-            **normalized,
-            "source": outcome.source,
-            "access_key": outcome.document.access_key,
-            "duration_ms": outcome.duration_ms,
-        }
-    )
+        key_lookup_slots.release()
+    # A origem interna (repositório ou provedor) e o tempo ficam só nas métricas.
+    return JSONResponse({"ok": True, **normalized, "origem": "oficial", "access_key": outcome.document.access_key})
 
 
 @router.get("/admin/repositorio-nfe")

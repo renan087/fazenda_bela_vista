@@ -187,7 +187,8 @@ def test_purchase_read_endpoint_and_wizard_badge(monkeypatch):
 
         page = client.get("/insumos/comprados/nova")
         assert page.status_code == 200
-        assert "Leitura automática" in page.text
+        assert "Importar nota fiscal" in page.text
+        assert "data-nfi-key" in page.text and 'name="attachments"' in page.text
         assert "Leitura automática em breve" not in page.text
 
         resp = client.post(
@@ -200,8 +201,17 @@ def test_purchase_read_endpoint_and_wizard_badge(monkeypatch):
         assert body["ok"] is True
         assert body["note"]["supplier"] == "Cooperativa Guaxupé"
         assert body["note"]["invoice"] == "9941"
+        assert body["origem"] == "ia"
         assert len(body["items"]) == 1
         assert body["items"][0]["packs"] == 10
         assert body["items"][0]["price"] == 195.0
 
     engine.dispose()
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("00.00.001231", "1231"), ("000012345", "12345"), (" 18.322 ", "18322"), ("12-345/1", "123451"),
+    ("REC-08/A", "REC-08/A"), ("Pedido 0042", "Pedido 0042"), ("", ""), (None, ""),
+])
+def test_read_invoice_number_drops_leading_zeros_only_when_numeric(raw, expected):
+    assert pi.clean_read_invoice_number(raw) == expected

@@ -50,6 +50,8 @@ _PACK_SIZE_RE = re.compile(
 
 # Controles em memória (processo) para single-flight, throttling e cooldown de falhas
 _locks_guard = threading.Lock()
+# Consultas por chave simultâneas por processo (separadas da leitura de arquivos).
+key_lookup_slots = threading.BoundedSemaphore(3)
 _key_locks = WeakValueDictionary()
 _rate_guard = threading.Lock()
 _last_external_call_ts: float = 0.0
@@ -685,27 +687,6 @@ def lookup_nfe_by_access_key(
     started = time.perf_counter()
 
     access_key = normalize_and_validate_access_key(raw_access_key)
-    scope_key = f"org:{organization_id or 0}:user:{user_id or 0}"
-    try:
-        _check_user_rate_limit(scope_key, int(cfg.meudanfe_rate_limit_per_hour or 60))
-    except MeuDanfeError as exc:
-        elapsed = int((time.perf_counter() - started) * 1000)
-        _record_lookup_log(
-            db,
-            access_key=access_key,
-            document_id=None,
-            organization_id=organization_id,
-            farm_id=farm_id,
-            user_id=user_id,
-            source="rejected",
-            outcome=exc.outcome,
-            provider_status=exc.provider_status,
-            cost_brl=0.0,
-            saved_brl=0.0,
-            duration_ms=elapsed,
-            error_message=str(exc),
-        )
-        raise
 
     def _serve_local(doc: CentralNfeDocument) -> NfeLookupOutcome:
         meta, extracted = parse_nfe_xml(doc.raw_xml)
@@ -743,6 +724,29 @@ def lookup_nfe_by_access_key(
     existing = db.query(CentralNfeDocument).filter(CentralNfeDocument.access_key == access_key).first()
     if existing is not None:
         return _serve_local(existing)
+
+    # O limite por hora vale só para buscas externas: notas já guardadas não contam.
+    scope_key = f"org:{organization_id or 0}:user:{user_id or 0}"
+    try:
+        _check_user_rate_limit(scope_key, int(cfg.meudanfe_rate_limit_per_hour or 60))
+    except MeuDanfeError as exc:
+        elapsed = int((time.perf_counter() - started) * 1000)
+        _record_lookup_log(
+            db,
+            access_key=access_key,
+            document_id=None,
+            organization_id=organization_id,
+            farm_id=farm_id,
+            user_id=user_id,
+            source="rejected",
+            outcome=exc.outcome,
+            provider_status=exc.provider_status,
+            cost_brl=0.0,
+            saved_brl=0.0,
+            duration_ms=elapsed,
+            error_message=str(exc),
+        )
+        raise
 
     # 2) Single-flight por chave: serializa chamadas concorrentes para a mesma chave
     db.commit()

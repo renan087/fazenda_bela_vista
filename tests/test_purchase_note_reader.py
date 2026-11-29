@@ -119,11 +119,8 @@ def test_ambiguous_file_never_reaches_lookup_or_ai(monkeypatch, sessions):
         _read(sessions, _pdf(KEY, second))
 
 
-@pytest.mark.parametrize("status, reason", [
-    (202, "SEARCHING"), (401, "HTTP_401"), (403, "HTTP_403"), (429, "RATE_LIMITED"), (502, "XML_HTTP_403"),
-    (422, "ERROR"),
-])
-def test_pending_denied_or_rate_limited_lookup_never_calls_ai(monkeypatch, sessions, status, reason):
+@pytest.mark.parametrize("status, reason", [(202, "SEARCHING"), (429, "RATE_LIMITED")])
+def test_pending_or_user_rate_limited_lookup_never_calls_ai(monkeypatch, sessions, status, reason):
     monkeypatch.setattr(reader, "scan_purchase_note", lambda *a: {"keys": [KEY]})
     monkeypatch.setattr(pi, "interpret_purchase_document", lambda **k: pytest.fail("leitura indevida"))
 
@@ -135,8 +132,57 @@ def test_pending_denied_or_rate_limited_lookup_never_calls_ai(monkeypatch, sessi
     monkeypatch.setattr(md, "lookup_nfe_by_access_key", lookup)
     with pytest.raises(reader.PurchaseReadError) as error:
         _read(sessions)
-    assert error.value.status_code == (status if status in {202, 401, 403, 429} else 503)
+    assert error.value.status_code == status
     assert "detalhe interno" not in str(error.value)
+
+
+@pytest.mark.parametrize("status, reason", [
+    (502, "HTTP_401"), (502, "HTTP_403"), (502, "XML_HTTP_403"), (429, "HTTP_429"), (422, "ERROR"),
+    (400, "HTTP_400"), (422, "KEY_MISMATCH"),
+])
+def test_lookup_failure_falls_back_to_ai(monkeypatch, sessions, status, reason):
+    monkeypatch.setattr(reader, "scan_purchase_note", lambda *a: {"keys": [KEY]})
+    monkeypatch.setattr(md, "lookup_nfe_by_access_key", lambda *a, **k: (_ for _ in ()).throw(
+        md.MeuDanfeError("detalhe interno", status_code=status, provider_status=reason)))
+    monkeypatch.setattr(pi, "interpret_purchase_document", lambda **k:
+                        pi.PurchaseExtractionResult(_note(), "openai", "test-model", "local_text"))
+    with sessions() as db:
+        note, _warnings, source = reader.read_purchase_note(
+            db, filename="nota.pdf", content_type="application/pdf", raw_bytes=_pdf(KEY), **SCOPE)
+    assert note == _note()
+    assert source == reader.SOURCE_AI
+
+
+def test_retry_of_same_pdf_extracts_text_again(monkeypatch, sessions):
+    raw = _pdf(KEY)
+    monkeypatch.setattr(reader, "scan_purchase_note", lambda *a: {"keys": [KEY], "pages": ["texto local"]})
+    answers = iter([
+        md.MeuDanfeError("aguarde", status_code=202, provider_status="SEARCHING"),
+        md.MeuDanfeError("indisponível", status_code=404, provider_status="NOT_FOUND"),
+    ])
+    monkeypatch.setattr(md, "lookup_nfe_by_access_key", lambda *a, **k: (_ for _ in ()).throw(next(answers)))
+    seen = []
+
+    def ai(**kwargs):
+        seen.append(kwargs["local_pdf_text"])
+        return pi.PurchaseExtractionResult(_note(), "openai", "test-model", "local_text")
+
+    monkeypatch.setattr(pi, "interpret_purchase_document", ai)
+    with pytest.raises(reader.PurchaseReadError):
+        _read(sessions, raw)
+    assert _read(sessions, raw) == _note()
+    # Sem leitura local nesta tentativa: o texto não vai vazio, a leitura integral extrai de novo.
+    assert seen == [None]
+
+
+def test_file_of_note_already_imported_by_key_is_only_attached(monkeypatch, sessions):
+    monkeypatch.setattr(reader, "scan_purchase_note", lambda *a: {"keys": [KEY]})
+    monkeypatch.setattr(md, "lookup_nfe_by_access_key", lambda *a, **k: pytest.fail("consulta indevida"))
+    monkeypatch.setattr(pi, "interpret_purchase_document", lambda **k: pytest.fail("leitura indevida"))
+    with sessions() as db:
+        result = reader.read_purchase_note(
+            db, filename="nota.pdf", content_type="application/pdf", raw_bytes=_pdf(KEY), imported_key=KEY, **SCOPE)
+    assert result == (None, [], reader.SAME_NOTE)
 
 
 def test_complete_xml_avoids_ai_and_records_usage(monkeypatch, sessions):

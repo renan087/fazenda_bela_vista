@@ -338,16 +338,26 @@ def test_http_purchase_lookup_and_admin_dashboard_authorization(monkeypatch):
         assert r1.status_code == 200
         b1 = r1.json()
         assert b1["ok"] is True
-        assert b1["source"] == "meudanfe_api"
+        assert b1["origem"] == "oficial"
+        assert not {"source", "duration_ms", "provider"}.intersection(b1)
         assert b1["note"]["supplier"] == "Agropecuária Serra"
         assert b1["note"]["invoice"] == "18322"
         assert len(b1["items"]) == 2
         assert b1["items"][0]["name"] == "Ureia"  # casou com o catálogo existente!
 
-        # 2ª consulta: cache local
+        # 2ª consulta: repositório local, sem contar no limite por hora de buscas externas
+        monkeypatch.setattr(md, "_check_user_rate_limit", lambda *a, **k: pytest.fail("limite contado em acerto local"))
         r2 = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": key})
         assert r2.status_code == 200
-        assert r2.json()["source"] == "local_cache"
+        assert r2.json()["origem"] == "oficial"
+        with sessions() as db:
+            assert db.query(CentralNfeLookupLog).filter_by(source="local_cache").count() == 1
+
+        # Chave com dígito errado responde 400 sem consultar nada.
+        wrong = key[:43] + ("0" if key[43] != "0" else "1")
+        bad = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": wrong})
+        assert bad.status_code == 400
+        assert "inválida" in bad.json()["message"]
 
         # Anexar um PDF com a chave usa o mesmo motor, sem expor a origem ou chamar a IA.
         with BytesIO() as raw:
@@ -361,6 +371,7 @@ def test_http_purchase_lookup_and_admin_dashboard_authorization(monkeypatch):
         attached = client.post("/insumos/comprados/ler-nota", data={"csrf_token": csrf}, files=upload)
         assert attached.status_code == 200
         assert attached.json()["note"] == b1["note"]
+        assert attached.json()["origem"] == "oficial"
         assert not {"source", "provider", "model"}.intersection(attached.json())
 
         invalid = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": "123"})

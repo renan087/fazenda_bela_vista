@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io11">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io12">{% endblock %}
 {% block content %}
 <div class="sf-page io-page cw-page" data-cw-page{% if done %} data-cw-done{% endif %}>
     <header class="io-head">
@@ -36,7 +36,7 @@
     {% else %}
     <nav class="cw-steps" aria-label="Etapas da compra">
         {% for label in ['Nota', 'Itens', 'Pagamento', 'Conferir'] %}
-        <button type="button" class="cw-step" data-cw-goto="{{ loop.index }}"><span aria-hidden="true"></span><b>{{ loop.index }}. {{ label }}</b></button>
+        <button type="button" class="cw-step" data-cw-goto="{{ loop.index }}"><span aria-hidden="true">{{ loop.index }}</span><b>{{ label }}</b></button>
         {% endfor %}
     </nav>
     <p class="io-note io-tone-blue io-hidden" data-cw-restored>Recuperamos o rascunho que você deixou. <button type="button" class="cw-link" data-cw-discard>Começar do zero</button></p>
@@ -47,29 +47,55 @@
         <section class="io-card cw-main io-main">
             {# 1 · Nota #}
             <div class="cw-pane" data-cw-step="1">
-                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De quem você comprou?</h2><p class="io-sub">Consulte pela chave de 44 dígitos da NF-e, anexe o PDF/foto para leitura automática ou preencha manualmente.</p></div>
+                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De quem você comprou?</h2><p class="io-sub">Importe a nota fiscal para preencher tudo de uma vez, ou preencha à mão.</p></div>
                 <p class="io-note io-tone-amber io-hidden" role="status" data-cw-dup></p>
-                <div class="cw-nfe-box" data-cw-nfe-box>
-                    <div class="cw-nfe-head">
-                        <strong>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;color:#446A36" aria-hidden="true"><path d="M4 7V5h16v2M4 17v2h16v-2M7 9v6M11 9v6M15 9v6M18 9v6"/></svg>
-                            Consultar NF-e pela chave de acesso
-                            <span class="io-pill io-tone-green">44 dígitos</span>
-                        </strong>
-                        <span class="cw-nfe-count" data-cw-key-count>0/44</span>
+                {# Importar nota: um campo para chave, PDF e foto — canvas "Importação de NF-e — Nova Compra" #}
+                <div class="nfi-box" data-nfi>
+                    <div class="nfi-glow" aria-hidden="true"></div>
+                    <div class="nfi" data-nfi-frame>
+                        <div class="nfi-ring" aria-hidden="true"></div>
+                        <div class="nfi-in">
+                            <div class="nfi-row" data-nfi-sec="idle">
+                                <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M4 17v2h16v-2M7 9v6M11 9v6M15 9v6M18 9v6"/></svg></span>
+                                <div class="nfi-field">
+                                    <label for="nfi-key" class="nfi-lab">Importar nota fiscal</label>
+                                    <input id="nfi-key" class="nfi-input" type="text" inputmode="numeric" autocomplete="off" maxlength="60" placeholder="Cole a chave ou arraste o PDF/foto" aria-describedby="nfi-hint" data-nfi-key>
+                                </div>
+                                <span class="nfi-count" data-nfi-count hidden></span>
+                                <button type="button" class="nfi-btn is-primary" data-nfi-search hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>Buscar nota</button>
+                                <button type="button" class="nfi-btn" data-nfi-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.4 8.4a5 5 0 01-7.1-7.1l9-9a3.5 3.5 0 015 5l-9 9a2 2 0 01-2.9-2.9l8.3-8.3"/></svg>Foto ou PDF</button>
+                                <input type="file" name="attachments" accept="image/*,.pdf" class="sr-only" tabindex="-1" aria-hidden="true" data-cw-file>
+                            </div>
+                            <div class="nfi-drag" data-nfi-sec="drag" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>Solte o PDF ou a foto para ler a nota</div>
+                            <div class="nfi-magic" data-nfi-sec="reading" role="status" aria-live="polite" hidden>
+                                <div class="nfi-aura" aria-hidden="true"><span class="a1"></span><span class="a2"></span></div>
+                                <div class="nfi-art" aria-hidden="true">
+                                    <div class="nfi-doc"><i class="hd"></i><i style="width:70%"></i><i></i><i style="width:85%"></i><i class="bars"></i><i style="width:60%"></i><i></i><i style="width:75%"></i><div class="nfi-beam"></div></div>
+                                    <svg class="nfi-spark is-lg" style="left:-12px;top:-10px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg><svg class="nfi-spark" style="right:-14px;top:18px;animation-delay:.7s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg><svg class="nfi-spark is-mint" style="left:8px;bottom:-12px;animation-delay:1.3s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg><svg class="nfi-spark is-lg is-mint" style="right:-20px;bottom:6px;animation-delay:1.8s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg>
+                                    <div class="nfi-fly"><b>CNPJ</b><b style="animation-delay:.8s">Itens</b><b style="animation-delay:1.6s">R$</b></div>
+                                </div>
+                                <div class="nfi-steps">
+                                    <div class="nfi-mt">Lendo sua nota</div>
+                                    <div class="nfi-now"><span class="nfi-shim" data-nfi-now></span></div>
+                                    <div class="nfi-sub" data-nfi-sub></div>
+                                    <ol class="nfi-list" data-nfi-list></ol>
+                                    <div class="nfi-tick" data-nfi-tick></div>
+                                    <div class="nfi-bar"><span data-nfi-bar></span></div>
+                                    <div class="nfi-seg" data-nfi-seg aria-hidden="true"></div>
+                                </div>
+                                <button type="button" class="nfi-cancel" data-nfi-cancel>Cancelar</button>
+                            </div>
+                            <div class="nfi-done" data-nfi-sec="done" hidden>
+                                <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
+                                <div class="nfi-done-t"><strong data-nfi-done-title></strong><span data-nfi-done-sub></span></div>
+                                <span class="nfi-src" data-nfi-done-src></span>
+                                <span class="nfi-file" data-nfi-done-file hidden></span>
+                                <button type="button" class="nfi-btn" data-nfi-reset>Trocar nota</button>
+                            </div>
+                        </div>
                     </div>
-                    <div class="cw-nfe-row">
-                        <input type="text" inputmode="numeric" maxlength="60" autocomplete="off" placeholder="Cole ou digite os 44 dígitos da chave da NF-e" aria-label="Chave de acesso da NF-e com 44 dígitos" data-cw-key-input>
-                        <button type="button" class="io-btn is-primary" data-cw-key-btn>Buscar NF-e</button>
-                    </div>
-                    <p class="cw-nfe-sub">Preenche fornecedor, data, número da nota, itens e vencimentos automaticamente.</p>
                 </div>
-                <label class="cw-drop" data-cw-drop>
-                    <span class="io-ico io-tone-green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></span>
-                    <span class="cw-drop-txt"><strong>Foto ou PDF da nota <span class="io-pill io-tone-green">Leitura automática</span></strong><span data-cw-file-label>Envie um PDF ou foto da nota para preencher fornecedor, itens e valores automaticamente.</span></span>
-                    <span class="io-btn" data-cw-file-btn>Anexar e ler nota</span>
-                    <input type="file" name="attachments" accept="image/*,.pdf" class="sr-only" data-cw-file>
-                </label>
+                <div class="nfi-hint" id="nfi-hint" aria-live="polite" data-nfi-hint>Preenche fornecedor, número, data, itens e vencimentos. Você confere tudo antes de salvar.</div>
                 <div class="io-fld">
                     <label for="cw-supplier">Fornecedor</label>
                     <input id="cw-supplier" type="text" maxlength="160" autocomplete="off" data-cw-note="supplier" placeholder="Nome de quem vendeu">
@@ -196,12 +222,14 @@
             <div class="cw-nfe-toast-copy">
                 <strong data-cw-toast-title></strong>
                 <span data-cw-toast-reason hidden></span>
-                <button type="button" data-cw-toast-retry hidden>Tentar novamente</button>
+                <em data-cw-toast-src hidden></em>
             </div>
+            <button type="button" class="cw-nfe-toast-act" data-cw-toast-act hidden></button>
+            <i class="cw-nfe-toast-time" aria-hidden="true"></i>
         {% endcall %}
     </template>
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw12" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw13" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}

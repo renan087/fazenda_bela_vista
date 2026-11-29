@@ -336,7 +336,8 @@
       b.classList.toggle('is-on', n === S.step);
       b.classList.toggle('is-done', n < S.step);
       if (n === S.step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
-      b.querySelector('b').textContent = `${n}. ${['Nota', 'Itens', 'Pagamento', 'Conferir'][n - 1]}${n < S.step ? ' ✓' : ''}`;
+      b.querySelector('span').textContent = n < S.step ? '✓' : String(n);
+      b.querySelector('b').textContent = ['Nota', 'Itens', 'Pagamento', 'Conferir'][n - 1];
     });
     const last = S.step === 4;
     $('[data-cw-prev]').textContent = S.step === 1 ? 'Cancelar' : 'Voltar';
@@ -487,12 +488,6 @@
 
   $$('[data-cw-note]').forEach((el) => el.addEventListener('input', () => { S.note[el.dataset.cwNote] = el.value; save(); renderSummary(); checkDuplicate(); }));
   $$('[data-cw-supplier]').forEach((b) => b.addEventListener('click', () => { S.note.supplier = b.dataset.cwSupplier; $('[data-cw-note="supplier"]').value = S.note.supplier; save(); renderSummary(); checkDuplicate(); }));
-  const file = $('[data-cw-file]');
-  const dropBox = $('[data-cw-drop]');
-  const fileBtn = $('[data-cw-file-btn]');
-  let scanning = false;
-  let queuedFile = null;
-
   function applyExtractedNote(data) {
     const n = data.note || {};
     if (n.supplier) {
@@ -569,70 +564,484 @@
     checkDuplicate();
   }
 
-  async function readNoteFile(chosen) {
-    if (!chosen || file.files[0] !== chosen) return;
-    if (scanning || lookingUpKey) {
-      queuedFile = chosen;
+  // ------------------------------------------------------------------ importar nota fiscal: chave, PDF ou foto num só campo
+  // Canvas "Importação de NF-e — Nova Compra". Nada é salvo aqui: só preenche o rascunho para a pessoa conferir.
+  const file = $('[data-cw-file]');
+  const nfi = $('[data-nfi]');
+  const frame = $('[data-nfi-frame]');
+  const keyInput = $('[data-nfi-key]');
+  const keyCount = $('[data-nfi-count]');
+  const searchBtn = $('[data-nfi-search]');
+  const attachBtn = $('[data-nfi-attach]');
+  const hintEl = $('[data-nfi-hint]');
+  const HINT_DEFAULT = hintEl ? hintEl.textContent : '';
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const MAX_FILE = 12 * 1024 * 1024;
+  const RETRY_WAIT = [3, 6, 12];
+  const UF = { 11: 'RO', 12: 'AC', 13: 'AM', 14: 'RR', 15: 'PA', 16: 'AP', 17: 'TO', 21: 'MA', 22: 'PI', 23: 'CE', 24: 'RN', 25: 'PB', 26: 'PE', 27: 'AL', 28: 'SE', 29: 'BA', 31: 'MG', 32: 'ES', 33: 'RJ', 35: 'SP', 41: 'PR', 42: 'SC', 43: 'RS', 50: 'MS', 51: 'MT', 52: 'GO', 53: 'DF' };
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const STAGES = {
+    key: [['Conferindo a chave', 'Chave conferida'], ['Procurando a nota', 'Nota encontrada'], ['Preenchendo os campos', 'Campos preenchidos']],
+    file: [['Enviando o arquivo', 'Arquivo recebido'], ['Procurando a chave na nota', 'Nota identificada'], ['Lendo itens e valores', 'Itens lidos'], ['Preenchendo os campos', 'Campos preenchidos']],
+  };
+  const ICON = {
+    done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>',
+  };
+  const ORIGIN = { oficial: 'Dados oficiais da nota', ia: 'Leitura por IA · confira os valores' };
+  const NOTE_FIELDS = ['supplier', 'invoice', 'date', 'notes'];
+  let mode = 'idle';
+  let current = null;       // AbortController da consulta em andamento
+  let stage = null;         // etapas exibidas durante a leitura
+  let importedKey = '';     // chave da nota já importada (evita reler o PDF da mesma nota)
+  let autoTimer = null;
+  let retryTimer = null;
+  let lastLen = 0;
+  let undoState = null;
+  let activeFile = null;   // arquivo cuja leitura está valendo
+
+  const cleanKey = (raw) => String(raw || '').replace(/\D/g, '').slice(0, 44);
+  const groupKey = (k) => k.replace(/(.{4})/g, '$1 ').trim();
+  const dvOk = (k) => {
+    if (k.length !== 44) return false;
+    let s = 0;
+    for (let i = 0; i < 43; i += 1) s += Number(k[42 - i]) * (2 + (i % 8));
+    const r = s % 11;
+    return (r < 2 ? 0 : 11 - r) === Number(k[43]);
+  };
+  const parseKey = (k) => ({
+    uf: UF[k.slice(0, 2)] || k.slice(0, 2), ano: k.slice(2, 4), mes: MES[Number(k.slice(4, 6)) - 1] || k.slice(4, 6),
+    modelo: k.slice(20, 22), serie: String(Number(k.slice(22, 25))), numero: Number(k.slice(25, 34)).toLocaleString('pt-BR'),
+  });
+  const csrf = () => { const i = form.querySelector('input[name="csrf_token"]'); return i ? i.value : ''; };
+  const later = (fn, ms) => setTimeout(fn, reduced ? 0 : ms);
+
+  function setHint(text, tone, html) {
+    if (!hintEl) return;
+    hintEl.classList.toggle('is-bad', tone === 'bad');
+    hintEl.classList.toggle('is-warn', tone === 'warn');
+    if (html) hintEl.innerHTML = html; else hintEl.textContent = text;
+  }
+
+  function setMode(next) {
+    mode = next;
+    if (!nfi) return;
+    $$('[data-nfi-sec]', nfi).forEach((el) => { el.hidden = el.dataset.nfiSec !== next; });
+    nfi.classList.toggle('is-reading', next === 'reading');
+    frame.classList.toggle('is-reading', next === 'reading');
+    frame.classList.toggle('is-drag', next === 'drag');
+    frame.classList.toggle('is-done', next === 'done');
+    if (next !== 'idle') frame.classList.remove('is-ok', 'is-bad');
+    if (next === 'idle') syncKey();
+    if (next === 'reading') setHint('');
+  }
+
+  function syncKey() {
+    if (!keyInput) return;
+    const d = cleanKey(keyInput.value);
+    const full = d.length === 44;
+    const info = full ? parseKey(d) : null;
+    const ok = full && dvOk(d) && info.modelo === '55';
+    keyCount.hidden = !(d.length && !full);
+    keyCount.textContent = `${d.length}/44`;
+    searchBtn.hidden = !ok;
+    attachBtn.hidden = ok;
+    frame.classList.toggle('is-ok', ok);
+    frame.classList.toggle('is-bad', full && !ok);
+    if (!d.length) setHint(HINT_DEFAULT);
+    else if (!full) setHint(`Faltam ${44 - d.length} dígitos. A chave fica na parte de cima do DANFE, abaixo do código de barras.`);
+    else if (!dvOk(d)) setHint('O último dígito não confere com o restante da chave. Confira a chave — nenhuma consulta foi feita.', 'bad');
+    else if (info.modelo !== '55') setHint(`Essa chave é de outro tipo de documento (modelo ${info.modelo}). Use a chave de uma nota fiscal eletrônica.`, 'bad');
+    else {
+      setHint('', '', `<span class="nfi-chip">✓ Chave válida</span><span class="nfi-chip">NF ${esc(info.numero)} · Série ${esc(info.serie)}</span><span class="nfi-chip">${esc(info.uf)} · ${esc(info.mes)}/${esc(info.ano)}</span>`);
+    }
+    return ok ? d : '';
+  }
+
+  // ---- etapas exibidas enquanto a resposta não chega; a resposta ajusta pela origem real
+  function paintStages() {
+    if (!stage) return;
+    const list = STAGES[stage.kind];
+    const items = list.map((s, i) => {
+      const mark = stage.marks[i];
+      const st = mark ? mark.status : i < stage.idx ? 'done' : i === stage.idx ? 'now' : 'todo';
+      return { st, text: mark ? mark.label : (i < stage.idx ? s[1] : s[0]) };
+    });
+    const cur = items[stage.idx];
+    const curText = cur.st === 'now' ? `${list[stage.idx][0]}…` : cur.text;
+    $('[data-nfi-now]').textContent = curText;
+    $('[data-nfi-sub]').textContent = `${stage.sub} · etapa ${stage.idx + 1} de ${list.length}`;
+    $('[data-nfi-list]').innerHTML = items.map((it) => `<li class="is-${it.st}"><span class="nfi-dot ${it.st}" aria-hidden="true">${ICON[it.st] || ''}</span>${esc(it.text)}</li>`).join('');
+    $('[data-nfi-tick]').innerHTML = `<span class="nfi-dot ${cur.st}" aria-hidden="true">${ICON[cur.st] || ''}</span><span class="nfi-tick-tx is-${cur.st}">${esc(curText)}</span>`;
+    $('[data-nfi-seg]').innerHTML = items.map((it) => `<i class="is-${it.st}"></i>`).join('');
+    const doneCount = items.filter((it) => it.st === 'done' || it.st === 'warn').length;
+    $('[data-nfi-bar]').style.width = `${Math.min(100, Math.round(((doneCount + 0.5) / list.length) * 100))}%`;
+  }
+  function stageStart(kind, sub) {
+    stageStop();
+    stage = { kind, sub, idx: 0, marks: [], timers: [] };
+    setMode('reading');
+    paintStages();
+    // Avança sozinho até a etapa que depende da resposta do servidor.
+    const plan = kind === 'key' ? [450] : [900, 2400];
+    let at = 0;
+    plan.forEach((ms) => { at += ms; stage.timers.push(setTimeout(() => stageMark('done'), reduced ? 0 : at)); });
+  }
+  function stageClearTimers() { if (stage) { stage.timers.forEach(clearTimeout); stage.timers = []; } }
+  function stageStop() { stageClearTimers(); stage = null; }
+  // Fecha a etapa atual com ✓ ou ! por um instante e passa para a próxima.
+  function stageMark(status, label) {
+    const s = stage;
+    if (!s) return Promise.resolve();
+    const list = STAGES[s.kind];
+    s.marks[s.idx] = { status, label: label || (status === 'warn' ? list[s.idx][0] : list[s.idx][1]) };
+    paintStages();
+    return new Promise((resolve) => {
+      later(() => {
+        if (stage === s && s.idx < list.length - 1 && status === 'done') { s.idx += 1; paintStages(); }
+        resolve();
+      }, status === 'warn' ? 700 : 450);
+    });
+  }
+  async function stageFinish(waitLabel) {
+    const s = stage;
+    if (!s) return;
+    stageClearTimers();
+    const last = STAGES[s.kind].length - 1;
+    while (stage === s && s.idx < last) await stageMark('done', s.idx === last - 1 ? waitLabel : undefined);
+    if (stage === s) await stageMark('done');
+  }
+  async function stageFail() {
+    const s = stage;
+    if (!s) return;
+    stageClearTimers();
+    await stageMark('warn');
+    if (stage === s) stageStop();
+  }
+
+  // ---- Toast da importação (padrão cg-toast, visual renovado)
+  let toastTimer = null;
+  const TOAST_ICON = {
+    ok: ICON.done.replace('stroke-width="3.5"', 'stroke-width="3"'),
+    error: ICON.warn.replace('stroke-width="3.5"', 'stroke-width="3"'),
+    wait: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-4-4 4-4M5 10h9a5 5 0 010 10h-2"/></svg>',
+  };
+  function closeToast() {
+    clearTimeout(toastTimer);
+    const t = document.querySelector('.cw-nfe-toast');
+    if (!t || t.classList.contains('is-out')) return;
+    t.classList.add('is-out');
+    setTimeout(() => t.remove(), 250);
+  }
+  function showToast({ kind = 'ok', title, detail = '', origin = '', action = null, ms = 0 }) {
+    clearTimeout(toastTimer);
+    document.querySelector('.cw-nfe-toast')?.remove();
+    const toast = $('[data-cw-nfe-toast]').content.firstElementChild.cloneNode(true);
+    toast.classList.add(`is-${kind === 'error' ? 'error' : kind}`);
+    if (kind === 'error') toast.setAttribute('role', 'alert');
+    $('[data-cg-toast-icon]', toast).innerHTML = TOAST_ICON[kind] || TOAST_ICON.ok;
+    $('[data-cw-toast-title]', toast).textContent = title;
+    const reason = $('[data-cw-toast-reason]', toast);
+    reason.textContent = detail;
+    reason.hidden = !detail;
+    const src = $('[data-cw-toast-src]', toast);
+    src.textContent = ORIGIN[origin] || '';
+    src.hidden = !ORIGIN[origin];
+    const act = $('[data-cw-toast-act]', toast);
+    if (action) {
+      act.textContent = action.label;
+      act.hidden = false;
+      act.addEventListener('click', () => { closeToast(); action.fn(); }, { once: true });
+    }
+    $('[data-cg-toast-close]', toast).addEventListener('click', closeToast);
+    if (ms) {
+      // A linha de tempo pausa com o mouse em cima; o fechamento acompanha.
+      toast.classList.add('is-timed');
+      toast.style.setProperty('--nfi-ms', `${ms}ms`);
+      let left = ms;
+      let since = Date.now();
+      const arm = () => { since = Date.now(); toastTimer = setTimeout(closeToast, left); };
+      toast.addEventListener('mouseenter', () => { clearTimeout(toastTimer); left -= Date.now() - since; });
+      toast.addEventListener('mouseleave', arm);
+      arm();
+    }
+    document.body.appendChild(toast);
+    return toast;
+  }
+
+  // ---- preenchimento marcado ("da nota") e Desfazer
+  const noteField = (key) => $(`[data-cw-note="${key}"]`);
+  function clearFilledMarks() {
+    $$('.nfi-from').forEach((tag) => tag.remove());
+    $$('.nfi-filled').forEach((el) => el.classList.remove('nfi-filled'));
+  }
+  function markFilled(keys) {
+    clearFilledMarks();
+    keys.forEach((key, i) => {
+      const el = noteField(key);
+      if (!el) return;
+      const box = el.closest('.io-fld');
+      const label = box && (box.querySelector(':scope > label') || box.querySelector(':scope > span'));
+      if (label) label.insertAdjacentHTML('beforeend', '<em class="nfi-from">da nota</em>');
+      el.style.animationDelay = `${0.05 + i * 0.12}s`;
+      el.classList.add('nfi-filled');
+      el.addEventListener('input', () => { el.classList.remove('nfi-filled'); box?.querySelector('.nfi-from')?.remove(); }, { once: true });
+    });
+  }
+  const snapshot = () => JSON.parse(JSON.stringify({ note: S.note, items: S.items, payment: S.payment }));
+  function undoImport() {
+    if (!undoState) return;
+    const { snap, viaFile } = undoState;
+    undoState = null;
+    S.note = snap.note; S.items = snap.items; S.payment = snap.payment;
+    NOTE_FIELDS.forEach((k) => { const el = noteField(k); if (el) el.value = S.note[k] || ''; });
+    clearFilledMarks();
+    if (viaFile) clearFile();
+    importedKey = '';
+    if (keyInput) keyInput.value = '';
+    save(); renderItems(); renderPayment(); renderSummary(); checkDuplicate();
+    setMode('idle');
+    showToast({ kind: 'info', title: 'Preenchimento desfeito', detail: viaFile ? 'Os campos voltaram como estavam. O anexo foi removido.' : 'Os campos voltaram como estavam.', ms: 3500 });
+  }
+  function clearFile() {
+    if (file) file.value = '';
+    activeFile = null;
+    fileName = '';
+    renderSummary();
+  }
+
+  function showDone(payload, ctx) {
+    const n = payload.note || {};
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    const totalRead = items.reduce((acc, it) => acc + (Number(it.packs) || 0) * (Number(it.price) || 0), 0);
+    const info = ctx.key ? parseKey(ctx.key) : null;
+    $('[data-nfi-done-title]').textContent = n.invoice
+      ? `Nota ${n.invoice}${info ? ` · Série ${info.serie}` : ''}`
+      : 'Nota importada';
+    $('[data-nfi-done-sub]').textContent = [
+      n.supplier,
+      items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '',
+      totalRead > 0 ? money(totalRead) : '',
+      n.date ? `emitida em ${dateBr(n.date)}` : '',
+    ].filter(Boolean).join(' · ');
+    $('[data-nfi-done-src]').textContent = (ORIGIN[payload.origem] || ORIGIN.oficial).split(' · ')[0];
+    const chip = $('[data-nfi-done-file]');
+    chip.hidden = !fileName;
+    chip.textContent = fileName ? `${fileName} · anexada` : '';
+    setMode('done');
+    setHint('Campos marcados com “da nota” vieram da nota. Você pode alterar qualquer um.');
+  }
+
+  function applyImport(payload, ctx) {
+    const snap = snapshot();
+    const before = { ...S.note };
+    applyExtractedNote(payload);
+    const filled = NOTE_FIELDS.filter((k) => S.note[k] && S.note[k] !== before[k]);
+    markFilled(filled);
+    undoState = { snap, viaFile: !!ctx.viaFile };
+    showDone(payload, ctx);
+    const items = Array.isArray(payload.items) ? payload.items.length : 0;
+    const count = Number((payload.payment || {}).count) || 0;
+    const parts = [
+      filled.includes('supplier') && 'Fornecedor', filled.includes('invoice') && 'número', filled.includes('date') && 'data',
+      items && `${items} ${items === 1 ? 'item' : 'itens'}`, count > 1 && `${count} vencimentos`,
+    ].filter(Boolean);
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}` : (parts[0] || 'Dados');
+    showToast({
+      kind: 'ok',
+      title: payload.origem === 'ia' ? 'Nota lida com IA' : 'Nota importada',
+      detail: `${list.charAt(0).toUpperCase()}${list.slice(1)} ${parts.length > 1 ? 'preenchidos' : 'preenchido'}. Confira antes de continuar.`,
+      origin: payload.origem,
+      action: { label: 'Desfazer', fn: undoImport },
+      ms: 6500,
+    });
+  }
+
+  // 202: a nota ainda não foi liberada. Tenta de novo sozinho (3 s, 6 s, 12 s) e oferece "Tentar agora".
+  function scheduleRetry(attempt, run) {
+    clearInterval(retryTimer);
+    if (attempt >= RETRY_WAIT.length) {
+      showToast({ kind: 'error', title: 'A nota ainda não foi liberada', detail: 'Notas emitidas há poucos minutos podem demorar. Tente de novo mais tarde ou preencha à mão.', action: { label: 'Tentar de novo', fn: () => run(0) } });
       return;
     }
-    scanning = true;
-    if (dropBox) dropBox.classList.add('is-reading');
-    if (fileBtn) fileBtn.textContent = 'Lendo nota…';
+    let left = RETRY_WAIT[attempt];
+    const toast = showToast({ kind: 'wait', title: 'A nota ainda está sendo liberada', detail: `Vamos tentar de novo sozinhos em ${left} s.`, action: { label: 'Tentar agora', fn: () => { clearInterval(retryTimer); run(attempt + 1); } } });
+    toast.addEventListener('click', (e) => { if (e.target.closest('[data-cg-toast-close]')) clearInterval(retryTimer); });
+    retryTimer = setInterval(() => {
+      left -= 1;
+      if (left > 0) { $('[data-cw-toast-reason]', toast).textContent = `Vamos tentar de novo sozinhos em ${left} s.`; return; }
+      clearInterval(retryTimer);
+      closeToast();
+      run(attempt + 1);
+    }, 1000);
+  }
 
+  function abortCurrent() {
+    clearTimeout(autoTimer);
+    clearInterval(retryTimer);
+    if (current) current.abort();
+    current = null;
+  }
+
+  async function request(url, fd, ctl) {
+    const resp = await fetch(url, { method: 'POST', body: fd, headers: { 'X-Requested-With': 'fetch' }, signal: ctl.signal });
+    const payload = await resp.json().catch(() => ({}));
+    const relogin = [401, 403].includes(resp.status) || resp.redirected;
+    return { resp, payload, message: payload.message || (relogin ? 'Recarregue a página e tente novamente.' : '') };
+  }
+
+  async function lookupKey(key, attempt = 0) {
+    abortCurrent();
+    const ctl = new AbortController();
+    current = ctl;
+    stageStart('key', `Chave ${key.slice(0, 4)} … ${key.slice(-4)}`);
     const fd = new FormData();
-    const csrfInput = form.querySelector('input[name="csrf_token"]');
-    fd.append('csrf_token', csrfInput ? csrfInput.value : '');
-    fd.append('file', chosen);
-
+    fd.append('csrf_token', csrf());
+    fd.append('access_key', key);
+    let r;
     try {
-      const resp = await fetch('/insumos/comprados/ler-nota', {
-        method: 'POST',
-        body: fd,
-        headers: { 'X-Requested-With': 'fetch' },
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (file.files[0] !== chosen) return;
-      if (!resp.ok || !payload.ok) {
-        const reason = payload.message || (resp.redirected || [401, 403].includes(resp.status)
-          ? 'Verifique se você tem acesso a esta fazenda e recarregue a página.'
-          : 'Tente novamente ou preencha os dados manualmente.');
-        const retry = [202, 503].includes(resp.status) ? () => readNoteFile(chosen) : null;
-        showImportToast(reason, { retry, pending: resp.status === 202 });
-        return;
-      }
-      applyExtractedNote(payload);
-      showImportToast();
+      r = await request('/insumos/comprados/consultar-chave', fd, ctl);
     } catch {
-      if (file.files[0] === chosen) {
-        showImportToast('A leitura foi interrompida. Tente novamente ou preencha os dados manualmente.', {
-          retry: () => readNoteFile(chosen),
-        });
-      }
-    } finally {
-      scanning = false;
-      if (dropBox) dropBox.classList.remove('is-reading');
-      if (fileBtn) fileBtn.textContent = file.files.length ? 'Trocar nota' : 'Anexar e ler nota';
-      readQueuedFile();
+      if (ctl.signal.aborted) return;
+      await stageFail(); setMode('idle');
+      showToast({ kind: 'error', title: 'A consulta foi interrompida', detail: 'Confira a internet e tente de novo.', action: { label: 'Tentar de novo', fn: () => lookupKey(key) } });
+      return;
     }
+    if (current !== ctl) return;
+    current = null;
+    if (r.resp.status === 202) { await stageFail(); setMode('idle'); scheduleRetry(attempt, (n) => lookupKey(key, n)); return; }
+    if (!r.resp.ok || !r.payload.ok) {
+      await stageFail(); setMode('idle');
+      showToast({ kind: 'error', title: 'Não foi possível importar a nota', detail: r.message || 'A consulta está indisponível no momento. Tente de novo ou anexe a foto ou o PDF.', action: r.resp.status >= 500 ? { label: 'Tentar de novo', fn: () => lookupKey(key) } : null });
+      return;
+    }
+    await stageFinish('Nota encontrada');
+    if (current) return;
+    stageStop();
+    importedKey = key;
+    applyImport(r.payload, { key });
   }
 
-  function readQueuedFile() {
-    const next = queuedFile;
-    queuedFile = null;
-    if (next) readNoteFile(next);
+  async function readNoteFile(chosen, attempt = 0) {
+    if (!chosen) return;
+    abortCurrent();
+    const ctl = new AbortController();
+    current = ctl;
+    stageStart('file', chosen.name);
+    const fd = new FormData();
+    fd.append('csrf_token', csrf());
+    fd.append('file', chosen);
+    if (importedKey) fd.append('imported_key', importedKey);
+    const keepHint = () => setHint(`${chosen.name} continua anexado. Preencha à mão ou envie outro arquivo.`, 'warn');
+    let r;
+    try {
+      r = await request('/insumos/comprados/ler-nota', fd, ctl);
+    } catch {
+      if (ctl.signal.aborted) return;
+      await stageFail(); setMode('idle'); keepHint();
+      showToast({ kind: 'error', title: 'A leitura foi interrompida', detail: 'Confira a internet e tente de novo, ou preencha os dados à mão.', action: { label: 'Tentar de novo', fn: () => readNoteFile(chosen) } });
+      return;
+    }
+    if (current !== ctl || activeFile !== chosen) return;
+    current = null;
+    if (r.resp.status === 202) { await stageFail(); setMode('idle'); keepHint(); scheduleRetry(attempt, (n) => readNoteFile(chosen, n)); return; }
+    if (!r.resp.ok || !r.payload.ok) {
+      await stageFail(); setMode('idle'); keepHint();
+      showToast({ kind: 'error', title: 'Não conseguimos ler esta nota', detail: r.message || 'Envie um arquivo mais nítido ou preencha os dados à mão.', action: r.resp.status === 503 ? { label: 'Tentar de novo', fn: () => readNoteFile(chosen) } : null });
+      return;
+    }
+    if (r.payload.same_note) {
+      await stageFinish('Mesma nota já importada');
+      stageStop();
+      $('[data-nfi-done-file]').hidden = false;
+      $('[data-nfi-done-file]').textContent = `${chosen.name} · anexada`;
+      setMode('done');
+      showToast({ kind: 'info', title: 'Arquivo anexado', detail: 'É a mesma nota que você já importou pela chave. Nada foi alterado.', ms: 4500 });
+      return;
+    }
+    await stageFinish(r.payload.origem === 'ia' ? 'Itens lidos com IA' : 'Dados oficiais recebidos');
+    if (current) return;
+    stageStop();
+    applyImport(r.payload, { viaFile: true });
   }
 
-  if (file) {
-    file.addEventListener('change', () => {
-      const chosen = file.files && file.files[0];
-      fileName = chosen ? chosen.name : '';
-      $('[data-cw-file-label]').textContent = fileName
-        ? `Anexada: ${fileName}`
-        : 'Envie um PDF ou foto da nota para preencher fornecedor, itens e valores automaticamente.';
-      if (fileBtn && !fileName) fileBtn.textContent = 'Anexar e ler nota';
-      renderSummary();
-      if (chosen) readNoteFile(chosen);
+  function chooseFile(chosen) {
+    if (!chosen) return;
+    const okType = /pdf$/i.test(chosen.type) || /\.pdf$/i.test(chosen.name) || /^image\/(jpeg|png|webp|heic|heif)$/i.test(chosen.type) || /\.(jpe?g|png|webp|heic)$/i.test(chosen.name);
+    if (!okType) {
+      showToast({ kind: 'error', title: 'Tipo de arquivo não aceito', detail: 'Envie a nota em PDF ou uma foto (JPG, PNG ou WEBP).' });
+      return;
+    }
+    if (chosen.size > MAX_FILE) {
+      showToast({ kind: 'error', title: 'Arquivo muito grande', detail: 'Envie um PDF ou uma foto de até 12 MB.' });
+      return;
+    }
+    if (file.files[0] !== chosen) {
+      try { const dt = new DataTransfer(); dt.items.add(chosen); file.files = dt.files; } catch (err) { /* navegador antigo: segue só com a leitura */ }
+    }
+    fileName = chosen.name;
+    activeFile = chosen;
+    renderSummary();
+    readNoteFile(chosen);
+  }
+
+  if (nfi && file && keyInput) {
+    keyInput.addEventListener('input', (e) => {
+      clearTimeout(autoTimer);
+      const d = cleanKey(keyInput.value);
+      const pasted = (e.inputType || '').startsWith('insertFromPaste') || d.length - lastLen > 8;
+      lastLen = d.length;
+      if (pasted && d.length === 44) keyInput.value = groupKey(d);
+      const ok = syncKey();
+      // Colou uma chave válida: busca sozinha.
+      if (pasted && ok) autoTimer = setTimeout(() => lookupKey(ok), 600);
     });
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const ok = syncKey();
+      if (ok) lookupKey(ok);
+    });
+    keyInput.addEventListener('blur', () => { const d = cleanKey(keyInput.value); if (d.length === 44) keyInput.value = groupKey(d); });
+    searchBtn.addEventListener('click', () => { const ok = syncKey(); if (ok) lookupKey(ok); });
+    attachBtn.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => { if (file.files && file.files[0]) chooseFile(file.files[0]); });
+    $('[data-nfi-cancel]').addEventListener('click', () => {
+      const viaFile = stage && stage.kind === 'file';
+      abortCurrent();
+      stageStop();
+      setMode('idle');
+      if (viaFile && fileName) setHint(`${fileName} continua anexado. Preencha à mão ou tente de novo.`, 'warn');
+      keyInput.focus();
+    });
+    $('[data-nfi-reset]').addEventListener('click', () => {
+      clearFile();
+      importedKey = '';
+      undoState = null;
+      keyInput.value = '';
+      lastLen = 0;
+      setMode('idle');
+      keyInput.focus();
+    });
+    // Arrastar e soltar o PDF ou a foto em cima do campo
+    nfi.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files') || mode === 'reading') return;
+      e.preventDefault();
+      if (mode !== 'drag') { nfi.dataset.prev = mode; setMode('drag'); }
+    });
+    nfi.addEventListener('dragleave', (e) => {
+      if (mode === 'drag' && !nfi.contains(e.relatedTarget)) setMode(nfi.dataset.prev || 'idle');
+    });
+    nfi.addEventListener('drop', (e) => {
+      if (mode !== 'drag') return;
+      e.preventDefault();
+      const chosen = e.dataTransfer.files && e.dataTransfer.files[0];
+      setMode(nfi.dataset.prev || 'idle');
+      chooseFile(chosen);
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('.cw-nfe-toast')) closeToast(); });
+    setMode('idle');
   }
 
   const showQuickToast = (text) => {
@@ -643,100 +1052,6 @@
     document.body.appendChild(t);
     setTimeout(() => { t.classList.add('is-out'); setTimeout(() => t.remove(), 260); }, 4000);
   };
-
-  const showImportToast = (reason = '', { retry = null, pending = false } = {}) => {
-    document.querySelector('.cw-nfe-toast')?.remove();
-    const toast = $('[data-cw-nfe-toast]').content.firstElementChild.cloneNode(true);
-    $('[data-cw-toast-title]', toast).textContent = reason
-      ? (pending ? 'Leitura da nota em andamento' : 'Não foi possível importar a nota fiscal.')
-      : 'Nota fiscal importada com sucesso!';
-    if (reason) {
-      toast.classList.toggle('is-error', !pending);
-      $('[data-cg-toast-icon]', toast).textContent = pending ? '…' : '!';
-      const detail = $('[data-cw-toast-reason]', toast);
-      detail.textContent = reason;
-      detail.hidden = false;
-    }
-    if (retry) {
-      const retryButton = $('[data-cw-toast-retry]', toast);
-      retryButton.hidden = false;
-      retryButton.addEventListener('click', () => { toast.remove(); retry(); }, { once: true });
-    }
-    document.body.appendChild(toast);
-    window.startSisFarmToast(toast);
-  };
-
-  // ------------------------------------------------------------------ consulta NF-e pela chave de acesso
-  const keyInput = $('[data-cw-key-input]');
-  const keyBtn = $('[data-cw-key-btn]');
-  const keyCount = $('[data-cw-key-count]');
-  let lookingUpKey = false;
-
-  const cleanAccessKey = (raw) => String(raw || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 44);
-  const syncKeyCount = () => {
-    if (!keyInput || !keyCount) return;
-    const len = cleanAccessKey(keyInput.value).length;
-    keyCount.textContent = `${len}/44`;
-    keyCount.classList.toggle('is-ok', len === 44);
-  };
-
-  async function lookupByAccessKey() {
-    if (!keyInput || lookingUpKey || scanning) return;
-    const cleaned = cleanAccessKey(keyInput.value);
-    keyInput.value = cleaned;
-    syncKeyCount();
-    if (cleaned.length !== 44) {
-      keyInput.focus();
-      showImportToast('Informe os 44 dígitos da chave de acesso.');
-      return;
-    }
-
-    lookingUpKey = true;
-    if (keyBtn) { keyBtn.disabled = true; keyBtn.textContent = 'Buscando…'; }
-
-    const fd = new FormData();
-    const csrfInput = form.querySelector('input[name="csrf_token"]');
-    fd.append('csrf_token', csrfInput ? csrfInput.value : '');
-    fd.append('access_key', cleaned);
-
-    try {
-      const resp = await fetch('/insumos/comprados/consultar-chave', {
-        method: 'POST',
-        body: fd,
-        headers: { 'X-Requested-With': 'fetch' },
-      });
-      const payload = await resp.json().catch(() => ({}));
-      if (!resp.ok || !payload.ok) {
-        const reason = payload.message || ([401, 403].includes(resp.status) || resp.redirected
-          ? 'Recarregue a página e tente novamente.'
-          : 'A consulta está indisponível no momento. Tente novamente em instantes.');
-        showImportToast(reason, { pending: resp.status === 202 });
-        return;
-      }
-      applyExtractedNote(payload);
-      showImportToast();
-    } catch {
-      showImportToast('A consulta foi interrompida. Tente novamente em instantes.');
-    } finally {
-      lookingUpKey = false;
-      if (keyBtn) { keyBtn.disabled = false; keyBtn.textContent = 'Buscar NF-e'; }
-      readQueuedFile();
-    }
-  }
-
-  if (keyInput) {
-    keyInput.addEventListener('input', syncKeyCount);
-    keyInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        lookupByAccessKey();
-      }
-    });
-    syncKeyCount();
-  }
-  if (keyBtn) {
-    keyBtn.addEventListener('click', lookupByAccessKey);
-  }
 
   // ------------------------------------------------------------------ cadastro rápido de conta / cartão (gaveta)
   const quickDrawers = $$('[data-vr-drawer]');

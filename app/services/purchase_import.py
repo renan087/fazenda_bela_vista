@@ -536,6 +536,18 @@ def _match_catalog_or_ref(name: str, catalog: list[dict], references: list[dict]
     return None, None
 
 
+def clean_read_invoice_number(raw: str | None) -> str:
+    """Número lido automaticamente: só dígitos e separadores vira número sem zeros à esquerda.
+
+    ``00.00.001231`` → ``1231``. Com letras (recibos, pedidos) fica como foi lido.
+    O que a pessoa digita no formulário não passa por aqui.
+    """
+    text = " ".join((raw or "").split())
+    if text and re.fullmatch(r"[0-9.\-/ ]+", text) and any(ch.isdigit() for ch in text):
+        return re.sub(r"\D", "", text).lstrip("0")[:40] or "0"
+    return text[:40]
+
+
 def normalize_purchase_for_wizard(
     extracted: ExtractedPurchaseNote,
     *,
@@ -658,7 +670,7 @@ def normalize_purchase_for_wizard(
 
     note_out = {
         "supplier": (extracted.supplier or "").strip()[:160],
-        "invoice": (extracted.invoice_number or "").strip()[:40],
+        "invoice": clean_read_invoice_number(extracted.invoice_number),
         "date": _valid_iso_date(extracted.purchase_date),
         "notes": (extracted.notes or "").strip()[:200],
     }
