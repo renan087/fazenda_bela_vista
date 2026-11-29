@@ -10,6 +10,8 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 from reportlab.pdfgen import canvas
+from sqlalchemy import event
+from sqlalchemy.orm import sessionmaker
 from starlette.datastructures import FormData, UploadFile
 
 from app.core.config import Settings
@@ -379,10 +381,16 @@ def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
     r = env.routes
     farm_id = env.scope["active_farm_id"]
     plot = env.db.query(Plot).filter(Plot.farm_id == farm_id).first()
+    session_factory = sessionmaker(bind=env.db.get_bind())
+    active_transactions = set()
+
+    event.listen(session_factory, "after_transaction_create", lambda db, tx: active_transactions.add(tx))
+    event.listen(session_factory, "after_transaction_end", lambda db, tx: active_transactions.remove(tx))
 
     ai_calls = []
 
     def fake_interpret(*, filename, mode, **_kwargs):
+        assert not active_transactions
         ai_calls.append((filename, mode))
         rep = _labsolos_phys_report() if "granulo" in filename else _labsolos_chem_report()
         return AiExtractionResult(
@@ -411,17 +419,29 @@ def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
         (40, 680, "1626F  385  240  60  315  Franco Argilo Arenosa"),
     ])
 
-    events = list(process_soil_report_batch(
-        env.db,
-        farm_id=farm_id,
-        organization_id=env.scope["active_farm"].organization_id,
-        user_id=env.user.id,
-        files=[
-            UploadedReportFile("quimico_468e.pdf", "application/pdf", chem_pdf),
-            UploadedReportFile("granulo_1626f.pdf", "application/pdf", phys_pdf),
-        ],
-        plots=[{"id": plot.id, "name": plot.name}],
-    ))
+    async def stream_inline(events):
+        for item in events:
+            yield item
+
+    monkeypatch.setattr(r, "SessionLocal", session_factory)
+    # A base SQLite em memória do fixture pertence à thread deste teste.
+    monkeypatch.setattr(r, "iterate_in_threadpool", stream_inline)
+    request = env.request("/analise-solo/importar-laudos", [
+        ("stream", "1"),
+        ("files", UploadFile(io.BytesIO(chem_pdf), filename="quimico_468e.pdf")),
+        ("files", UploadFile(io.BytesIO(phys_pdf), filename="granulo_1626f.pdf")),
+    ])
+
+    async def read_stream():
+        response = await r.import_soil_reports_action(request, db=env.db, user=env.user)
+        assert not env.db.in_transaction()
+        events = []
+        async for line in response.body_iterator:
+            assert not active_transactions
+            events.append(json.loads(line))
+        return events
+
+    events = asyncio.run(read_stream())
     stages = [e["code"] for e in events if e["type"] == "stage"]
     assert "validating" in stages and "extracting" in stages and "interpreting" in stages and "matching" in stages
     result = events[-1]
@@ -432,7 +452,7 @@ def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
 
     # Reenviar o mesmo arquivo deve reutilizar cache (sem chamar IA de novo!)
     events_cached = list(process_soil_report_batch(
-        env.db,
+        session_factory,
         farm_id=farm_id,
         organization_id=env.scope["active_farm"].organization_id,
         user_id=env.user.id,
@@ -448,7 +468,7 @@ def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
         (40, 760, "ANALISE DE SOLO - Outro laboratorio - pH H2O 5,5 Ca 2,1 Mg 0,9 K 120 mg/dm3 CTC 8,2 V% 55"),
     ])
     quota_events = list(process_soil_report_batch(
-        env.db,
+        session_factory,
         farm_id=farm_id,
         organization_id=env.scope["active_farm"].organization_id,
         user_id=env.user.id,

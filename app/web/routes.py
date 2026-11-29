@@ -2,6 +2,7 @@ from collections import defaultdict
 import contextlib
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlparse
@@ -42,7 +43,7 @@ from app.models.coffee_buyer import CoffeeBuyer
 from app.models.coffee_sensory_profile import CoffeeSensoryProfile
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
-from starlette.concurrency import run_in_threadpool
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from app.core.config import get_settings
 from app.models.assistant_thread import AssistantThread
@@ -142,7 +143,7 @@ from app.services.season_goals import (
     plot_yield_history,
     status_from_dates,
 )
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.models import (
     OrganizationAccessGrant,
     SubscriptionPlan,
@@ -28613,18 +28614,21 @@ async def import_soil_reports_action(
     use_stream = str(form.get("stream") or "0").strip() in ("1", "true", "sim")
     plots = [{"id": p.id, "name": p.name} for p in repo.list_plots(farm_ids=[farm_id])]
     org_id = _scope_organization_id(scope)
+    events = process_soil_report_batch(
+        partial(SessionLocal, info={"farm_plan_actor": db.info.get("farm_plan_actor")}),
+        farm_id=farm_id,
+        organization_id=org_id,
+        user_id=user.id,
+        files=uploaded_files,
+        plots=plots,
+        force_reprocess=force_reprocess,
+    )
+    # Autorização e escopo já foram resolvidos. O lote abre sessões curtas próprias.
+    db.close()
 
     if use_stream:
         async def event_stream():
-            for event in process_soil_report_batch(
-                db,
-                farm_id=farm_id,
-                organization_id=org_id,
-                user_id=user.id,
-                files=uploaded_files,
-                plots=plots,
-                force_reprocess=force_reprocess,
-            ):
+            async for event in iterate_in_threadpool(events):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
 
         return StreamingResponse(
@@ -28636,15 +28640,7 @@ async def import_soil_reports_action(
     def run_sync():
         final_event = None
         stages = []
-        for event in process_soil_report_batch(
-            db,
-            farm_id=farm_id,
-            organization_id=org_id,
-            user_id=user.id,
-            files=uploaded_files,
-            plots=plots,
-            force_reprocess=force_reprocess,
-        ):
+        for event in events:
             if event.get("type") == "stage":
                 stages.append(event)
             else:

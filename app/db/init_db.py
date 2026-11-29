@@ -3,6 +3,7 @@ import secrets
 from datetime import date
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -355,8 +356,17 @@ def backfill_input_catalog_organizations(connection) -> int:
 
 
 def create_tables() -> None:
-    Base.metadata.create_all(bind=engine)
-    _sync_schema()
+    logger.info("Sincronizando o esquema do PostgreSQL.")
+    try:
+        _sync_schema()
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "55P03":
+            raise RuntimeError(
+                "Sincronização do PostgreSQL interrompida após 1 segundo de espera por um bloqueio. "
+                "A transação de esquema foi revertida."
+            ) from exc
+        raise
+    logger.info("Esquema do PostgreSQL sincronizado.")
 
 
 def _sync_schema() -> None:
@@ -1616,6 +1626,9 @@ def _sync_schema() -> None:
         """,
     ]
     with engine.begin() as connection:
+        # Uma migração aguardando acesso exclusivo pode enfileirar consultas da instância ativa.
+        connection.execute(text("SET LOCAL lock_timeout = '1s'"))
+        Base.metadata.create_all(bind=connection)
         for statement in statements:
             connection.execute(text(statement))
         migration_key = "remove_orphaned_maintenance_finance_expenses_20261112"
@@ -1712,8 +1725,10 @@ def _sync_schema() -> None:
         connection.execute(
             text(
                 """
-                INSERT INTO backup_automation_settings (id, automatic_enabled, interval_days, scheduled_hour, scheduled_minute, next_run_at)
-                VALUES (1, TRUE, 5, 3, 0, NOW() + INTERVAL '5 days')
+                INSERT INTO backup_automation_settings (
+                    id, automatic_enabled, interval_days, storage_limit_gb, scheduled_hour, scheduled_minute, next_run_at
+                )
+                VALUES (1, TRUE, 5, 1, 3, 0, NOW() + INTERVAL '5 days')
                 ON CONFLICT (id) DO NOTHING
                 """
             )

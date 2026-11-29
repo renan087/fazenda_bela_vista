@@ -13,12 +13,12 @@ Controla:
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import uuid
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
-from typing import Any, Iterator
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -173,7 +173,7 @@ def find_duplicate_existing_analyses(
 
 
 def process_soil_report_batch(
-    db: Session,
+    session_factory: Callable[[], Session],
     *,
     farm_id: int,
     organization_id: int | None,
@@ -186,6 +186,7 @@ def process_soil_report_batch(
     """Processa 1 ou mais laudos (PDF/imagem) emitindo eventos reais de progresso a cada etapa.
 
     O último evento emitido tem ``type == "result"`` (sucesso) ou ``type == "error"``.
+    Cada etapa fecha sua transação antes de processar arquivos, chamar a IA ou emitir eventos.
     """
     cfg = settings or get_settings()
     batch_id = uuid.uuid4().hex[:16]
@@ -243,8 +244,27 @@ def process_soil_report_batch(
     for idx, (ufile, norm_ct, kind, digest) in enumerate(validated, start=1):
         prefix = f"[{idx}/{len(validated)}] " if len(validated) > 1 else ""
 
-        cached = None if force_reprocess else _find_cached_import(db, farm_id=farm_id, file_hash=digest, settings=cfg)
-        if cached is not None:
+        cached_report = None
+        try:
+            with session_factory() as db, db.begin():
+                cached = None if force_reprocess else _find_cached_import(db, farm_id=farm_id, file_hash=digest, settings=cfg)
+                if cached is not None:
+                    try:
+                        cached_report = ExtractedReport.model_validate_json(cached.parsed_payload_json or "{}")
+                    except ValueError:
+                        pass
+                if cached_report is None:
+                    check_import_quota(db, farm_id, cfg)
+                else:
+                    cached_id = cached.id
+                    cached_model = cached.ai_model or ""
+                    if not cached.file_data:
+                        cached.file_data = ufile.data
+        except ValueError as exc:
+            yield {"type": "error", "error": str(exc)}
+            return
+
+        if cached_report is not None:
             yield {
                 "type": "stage",
                 "step": 2,
@@ -253,48 +273,32 @@ def process_soil_report_batch(
                 "label": f"{prefix}Documento já lido recentemente — reutilizando leitura…",
                 "detail": f"{ufile.filename} (sem custo adicional de IA).",
             }
-            try:
-                cached_report = ExtractedReport.model_validate_json(cached.parsed_payload_json or "{}")
-            except Exception:
-                cached_report = None
-            if cached_report is not None:
-                # Garante que os bytes originais existam para visualização na conferência
-                if not cached.file_data:
-                    cached.file_data = ufile.data
-                    db.commit()
-                documents_summary.append({
-                    "import_id": cached.id,
-                    "filename": ufile.filename,
-                    "content_type": norm_ct,
-                    "kind": kind,
-                    "document_type": cached_report.document_type,
-                    "laboratory": cached_report.laboratory_name or "",
-                    "extraction_mode": "cached",
-                    "ai_model": cached.ai_model or "",
-                    "escalated": False,
-                    "sample_count": len(cached_report.samples),
-                    "preview_url": f"/analise-solo/importacoes/{cached.id}/arquivo",
-                    "warnings": list(cached_report.warnings or []),
-                })
-                for s_idx, sample in enumerate(cached_report.samples, start=1):
-                    all_samples.append(
-                        normalize_sample(
-                            sample,
-                            report=cached_report,
-                            source_import_id=cached.id,
-                            source_filename=ufile.filename,
-                            sample_index=s_idx,
-                            plots=plots,
-                        )
+            documents_summary.append({
+                "import_id": cached_id,
+                "filename": ufile.filename,
+                "content_type": norm_ct,
+                "kind": kind,
+                "document_type": cached_report.document_type,
+                "laboratory": cached_report.laboratory_name or "",
+                "extraction_mode": "cached",
+                "ai_model": cached_model,
+                "escalated": False,
+                "sample_count": len(cached_report.samples),
+                "preview_url": f"/analise-solo/importacoes/{cached_id}/arquivo",
+                "warnings": list(cached_report.warnings or []),
+            })
+            for s_idx, sample in enumerate(cached_report.samples, start=1):
+                all_samples.append(
+                    normalize_sample(
+                        sample,
+                        report=cached_report,
+                        source_import_id=cached_id,
+                        source_filename=ufile.filename,
+                        sample_index=s_idx,
+                        plots=plots,
                     )
-                continue
-
-        # Verifica cota antes de gastar nova chamada à IA
-        try:
-            check_import_quota(db, farm_id, cfg)
-        except ValueError as exc:
-            yield {"type": "error", "error": str(exc)}
-            return
+                )
+            continue
 
         # Etapa 2: Extração local de PDF ou preparo da imagem
         mode = "multimodal_vision"
@@ -354,9 +358,10 @@ def process_soil_report_batch(
             created_at=now,
             expires_at=expires,
         )
-        db.add(record)
-        db.commit()
-        db.refresh(record)
+        with session_factory() as db, db.begin():
+            db.add(record)
+            db.flush()
+            import_id = record.id
 
         # Etapa 3: Interpretação com IA
         mode_detail = (
@@ -385,33 +390,31 @@ def process_soil_report_batch(
                 expect_samples=True,
                 settings=cfg,
             )
-        except ValueError as exc:
-            record.status = "failed"
-            record.error_message = str(exc)[:1000]
-            db.commit()
-            yield {"type": "error", "error": str(exc)}
-            return
         except Exception as exc:
-            logger.exception("Erro inesperado ao interpretar laudo de solo %s", record.id)
-            record.status = "failed"
-            record.error_message = f"{type(exc).__name__}: {exc}"[:1000]
-            db.commit()
-            yield {
-                "type": "error",
-                "error": "Não foi possível ler este laudo agora. Tente novamente ou preencha os números manualmente.",
-            }
+            if isinstance(exc, ValueError):
+                error = detail = str(exc)
+            else:
+                logger.exception("Erro inesperado ao interpretar laudo de solo %s", import_id)
+                error = "Não foi possível ler este laudo agora. Tente novamente ou preencha os números manualmente."
+                detail = f"{type(exc).__name__}: {exc}"
+            with session_factory() as db, db.begin():
+                record = db.get(SoilReportImport, import_id)
+                record.status = "failed"
+                record.error_message = detail[:1000]
+            yield {"type": "error", "error": error}
             return
 
-        record.status = "completed"
-        record.extraction_mode = ai_res.extraction_mode
-        record.ai_provider = ai_res.provider
-        record.ai_model = ai_res.model
-        record.escalated = ai_res.escalated
-        record.prompt_tokens = ai_res.prompt_tokens
-        record.completion_tokens = ai_res.completion_tokens
-        record.estimated_cost_usd = ai_res.estimated_cost_usd
-        record.parsed_payload_json = ai_res.report.model_dump_json()
-        db.commit()
+        with session_factory() as db, db.begin():
+            record = db.get(SoilReportImport, import_id)
+            record.status = "completed"
+            record.extraction_mode = ai_res.extraction_mode
+            record.ai_provider = ai_res.provider
+            record.ai_model = ai_res.model
+            record.escalated = ai_res.escalated
+            record.prompt_tokens = ai_res.prompt_tokens
+            record.completion_tokens = ai_res.completion_tokens
+            record.estimated_cost_usd = ai_res.estimated_cost_usd
+            record.parsed_payload_json = ai_res.report.model_dump_json()
 
         doc_warnings = list(ai_res.report.warnings or [])
         if ai_res.report.document_type == "not_soil_report":
@@ -421,7 +424,7 @@ def process_soil_report_batch(
             global_warnings.append(doc_warnings[-1])
 
         documents_summary.append({
-            "import_id": record.id,
+            "import_id": import_id,
             "filename": ufile.filename,
             "content_type": norm_ct,
             "kind": kind,
@@ -431,7 +434,7 @@ def process_soil_report_batch(
             "ai_model": ai_res.model,
             "escalated": ai_res.escalated,
             "sample_count": len(ai_res.report.samples),
-            "preview_url": f"/analise-solo/importacoes/{record.id}/arquivo",
+            "preview_url": f"/analise-solo/importacoes/{import_id}/arquivo",
             "warnings": doc_warnings,
         })
 
@@ -450,7 +453,7 @@ def process_soil_report_batch(
                 normalize_sample(
                     sample,
                     report=ai_res.report,
-                    source_import_id=record.id,
+                    source_import_id=import_id,
                     source_filename=ufile.filename,
                     sample_index=s_idx,
                     plots=plots,
@@ -468,7 +471,8 @@ def process_soil_report_batch(
     }
 
     merge_suggestions = detect_merge_suggestions(all_samples)
-    existing_duplicates = find_duplicate_existing_analyses(db, farm_id=farm_id, samples=all_samples)
+    with session_factory() as db:
+        existing_duplicates = find_duplicate_existing_analyses(db, farm_id=farm_id, samples=all_samples)
     for sample in all_samples:
         dup = existing_duplicates.get(sample["uid"])
         if dup:
