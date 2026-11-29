@@ -436,6 +436,13 @@
             coach.style.left = Math.max(12, (innerWidth - cw) / 2) + 'px';
             coach.classList.remove('is-below', 'is-above');
             coach.classList.add('is-free');
+            // Balão solto (sem campo alvo) também não cobre listas abertas.
+            const box = coach.getBoundingClientRect();
+            const covering = $$(DROPDOWNS).filter(visible).some((el) => {
+                const l = el.getBoundingClientRect();
+                return box.left < l.right && box.right > l.left && box.top < l.bottom && box.bottom > l.top;
+            });
+            coach.classList.toggle('is-shy', covering);
         }
     };
 

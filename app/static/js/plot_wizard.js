@@ -697,7 +697,10 @@
     }, true);
 
     // ---------- rascunho no aparelho ----------
-    const DRAFT_KEY = `sisfarm.plotDraft.${editId || 'novo'}`;
+    // O rascunho é por fazenda: no mesmo aparelho, outra conta ou outra fazenda não herda nada.
+    const draftFarmId = String(form.querySelector('input[name="farm_id"]')?.value || '');
+    const DRAFT_KEY = `sisfarm.plotDraft.${draftFarmId || 'sem-fazenda'}.${editId || 'novo'}`;
+    try { localStorage.removeItem(`sisfarm.plotDraft.${editId || 'novo'}`); } catch (e) { /* chave antiga, sem fazenda */ }
     const draftStatus = dialog?.querySelector('[data-stw-draft-status]');
     const hhmm = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     let touched = false;
@@ -728,8 +731,9 @@
         let draft = null;
         try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { draft = null; }
         if (!draft || !draft.values) return;
+        if (draft.values.farm_id && String(draft.values.farm_id) !== draftFarmId) { clearDraft(); return; }
         Object.entries(draft.values).forEach(([name, value]) => {
-            if (name.startsWith('__ui')) return;
+            if (name.startsWith('__ui') || name === 'farm_id' || name === 'season_id') return;
             const el = field(name);
             if (!el) return;
             if (el instanceof RadioNodeList) {
