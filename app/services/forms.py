@@ -2172,15 +2172,59 @@ def conclude_fertilization_schedule(
         },
         commit=False,
     )
+    leftover = _schedule_leftover_items(schedule, schedule_items) if items_override is not None else []
     schedule.status = "completed"
     schedule.fertilization_record_id = record.id
     if effective_responsible is not None:
         schedule.responsible_name = effective_responsible
     repository.db.add(schedule)
+    leftover_schedule = None
+    if leftover:
+        # O que não foi aplicado continua na agenda, na mesma data planejada, para não sumir do programa.
+        applied_on = date.fromisoformat(application_date) if application_date else schedule.scheduled_date
+        leftover_schedule = FertilizationSchedule(
+            plot_id=schedule.plot_id,
+            season_id=schedule.season_id,
+            scheduled_date=max(schedule.scheduled_date, applied_on),
+            status="scheduled",
+            duration_minutes=schedule.duration_minutes,
+            application_method=schedule.application_method,
+            responsible_name=schedule.responsible_name,
+            recipe_name=schedule.recipe_name,
+            notes=f"Restante da aplicação de {applied_on.strftime('%d/%m/%Y')}: o que ainda não foi aplicado.",
+            items=[FertilizationScheduleItem(**item) for item in leftover],
+        )
+        repository.db.add(leftover_schedule)
     repository.db.commit()
     repository.db.refresh(schedule)
     repository.db.refresh(record)
+    record.leftover_schedule = leftover_schedule
     return record
+
+
+def _schedule_leftover_items(schedule: FertilizationSchedule, applied_items: list[dict]) -> list[dict]:
+    """Insumos planejados que ficaram de fora (zerados) numa execução com quantidades reais.
+
+    Dose ajustada em campo (ex.: 90 kg em vez de 100) é decisão do produtor e não vira pendência;
+    só o insumo que não foi aplicado continua na agenda, com a quantidade planejada.
+    """
+    def key(input_id, name):
+        return ("id", input_id) if input_id else ("nome", (name or "").strip().lower())
+
+    applied = {key(item.get("input_id"), item.get("name")) for item in applied_items if float(item.get("quantity") or 0) > 0}
+    leftover = []
+    for item in schedule.items:
+        name = item.name or (item.input_catalog.name if item.input_catalog else "")
+        planned = round(float(item.quantity or 0), 2)
+        if planned > 0 and key(item.input_id, name) not in applied:
+            leftover.append({
+                "input_id": item.input_id,
+                "purchased_input_id": None,
+                "name": name,
+                "unit": item.unit or (item.input_catalog.default_unit if item.input_catalog else ""),
+                "quantity": planned,
+            })
+    return leftover
 
 
 def duplicate_fertilization_schedule(

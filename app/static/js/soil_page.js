@@ -370,7 +370,7 @@
   /* ---------------- formulário do laudo ---------------- */
   var form = $('[data-so-form]');
   var F = null;
-  var CONV = { potassium: { 'mg/dm³': 1, 'cmolc/dm³': 391, 'mmolc/dm³': 39.1 }, calcium: { 'mmolc/dm³': 0.1 }, magnesium: { 'mmolc/dm³': 0.1 }, aluminum: { 'mmolc/dm³': 0.1 }, h_al: { 'mmolc/dm³': 0.1 }, ctc: { 'mmolc/dm³': 0.1 }, organic_matter: { 'g/dm³': 0.1, '%': 1, 'g/kg': null } };
+  var CONV = { potassium: { 'mg/dm³': 1, 'cmolc/dm³': 391, 'mmolc/dm³': 39.1 }, calcium: { 'mmolc/dm³': 0.1 }, magnesium: { 'mmolc/dm³': 0.1 }, aluminum: { 'mmolc/dm³': 0.1 }, h_al: { 'mmolc/dm³': 0.1 }, ctc: { 'mmolc/dm³': 0.1 }, organic_matter: { 'dag/kg': 1, 'g/dm³': 0.1, '%': 1, 'g/kg': null } };
   var LABELS = { ph: 'pH', base_saturation: 'Saturação por bases', phosphorus: 'Fósforo', potassium: 'Potássio', calcium: 'Cálcio', magnesium: 'Magnésio', organic_matter: 'Matéria orgânica', aluminum: 'Alumínio', h_al: 'H + Al', ctc: 'CTC' };
   function unitOf(key) { var s = form && form.querySelector('[data-f-unit="' + key + '"]'); return s ? s.value : null; }
   function canonical(key, v) {
@@ -553,6 +553,16 @@
     $$('[data-f-unit]', form).forEach(function (s) { var l = form.querySelector('[data-f-unit-l="' + s.getAttribute('data-f-unit') + '"]'); if (l) l.textContent = s.value; });
     var gen = $('[data-f-gen]', form); gen.classList.add('is-on'); gen.setAttribute('aria-checked', 'true');
     if (opts.plotId) F.plots.add(+opts.plotId);
+    // Sem talhão vindo da tela: com um só, já marca; com vários, abre a lista para escolher.
+    var plotOpts = $$('[data-f-popt]', form);
+    if (!F.plots.size && plotOpts.length === 1) F.plots.add(+plotOpts[0].querySelector('[data-f-pcheck]').value);
+    if (!F.plots.size && !F.edit && plotOpts.length) {
+      var moreBtn = $('[data-f-more]', form);
+      $('[data-f-morebox]', form).hidden = false;
+      moreBtn.setAttribute('aria-expanded', 'true'); moreBtn.textContent = 'Fechar a lista de talhões';
+    } else {
+      $('[data-f-more]', form).textContent = 'A mesma amostra vale para outros talhões? Incluir';
+    }
     var srcInp = $('[data-f-src-import]', form); if (srcInp) srcInp.value = '';
     var texInp = $('[data-f-texclass]', form); if (texInp) texInp.value = '';
     var codeInp = $('[data-f-samplecode]', form); if (codeInp) codeInp.value = '';

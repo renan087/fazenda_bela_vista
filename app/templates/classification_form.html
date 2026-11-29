@@ -110,9 +110,9 @@
                     </div>
                 </fieldset>
                 <div class="vw-grid vw-grid-3 cf-align">
-                    <label class="vw-f">Umidade<span class="vw-affix is-end"><input name="moisture" inputmode="decimal" value="{{ p.moisture or '' }}" placeholder="Ex.: 11,5"><span>%</span></span><small>Ideal entre 11% e 12%</small></label>
+                    <label class="vw-f">Umidade<span class="vw-affix is-end"><input name="moisture" inputmode="numeric" autocomplete="off" value="{{ p.moisture or '' }}" placeholder="Ex.: 11,50"><span>%</span></span><small>Ideal entre 11% e 12%</small></label>
                     <label class="vw-f">Defeitos<span class="vw-affix is-end"><input name="defects" inputmode="numeric" maxlength="180" value="{{ p.defects or '' }}" placeholder="Ex.: 72"><span>em 300 g</span></span></label>
-                    <label class="vw-f"><span>Broca <small>opcional</small></span><span class="vw-affix is-end"><input name="broca_percentage" inputmode="decimal" value="{{ p.broca_percentage or '' }}" placeholder="Ex.: 2"><span>%</span></span></label>
+                    <label class="vw-f"><span>Broca <small>opcional</small></span><span class="vw-affix is-end"><input name="broca_percentage" inputmode="numeric" autocomplete="off" value="{{ p.broca_percentage or '' }}" placeholder="Ex.: 2,00"><span>%</span></span></label>
                 </div>
             </div>
 
@@ -121,7 +121,7 @@
                 <div class="vw-f">Nota final (0–100)
                     <div class="cf-score">
                         <button type="button" class="vw-step-btn" data-cf-score="-0.5" aria-label="Diminuir nota">−</button>
-                        <input name="sensory_score" inputmode="decimal" value="{{ p.sensory_score or '' }}" placeholder="—" aria-label="Nota final" data-cf-score-input>
+                        <input name="sensory_score" inputmode="numeric" autocomplete="off" value="{{ p.sensory_score or '' }}" placeholder="—" aria-label="Nota final" data-cf-score-input>
                         <button type="button" class="vw-step-btn" data-cf-score="0.5" aria-label="Aumentar nota">+</button>
                         <span class="cf-band" data-cf-band></span>
                     </div>
@@ -135,7 +135,7 @@
                         <div class="cf-attr">
                             <label for="cf-s-{{ key }}">{{ label }}</label>
                             <button type="button" class="vw-step-btn" data-cf-step="-0.25" aria-label="Diminuir {{ label }}">−</button>
-                            <input id="cf-s-{{ key }}" name="sensory_{{ key }}" inputmode="decimal" value="{{ val if val is not none else '' }}" placeholder="0" data-cf-attr data-label="{{ label }}">
+                            <input id="cf-s-{{ key }}" name="sensory_{{ key }}" inputmode="numeric" autocomplete="off" value="{{ val if val is not none else '' }}" placeholder="0" data-cf-attr data-label="{{ label }}">
                             <button type="button" class="vw-step-btn" data-cf-step="0.25" aria-label="Aumentar {{ label }}">+</button>
                         </div>
                         {% endfor %}
@@ -192,5 +192,5 @@
     </form>
     {% endif %}
 </div>
-<script src="{{ url_for('static', path='js/classification_form.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/classification_form.js') }}?v=2" defer></script>
 {% endblock %}

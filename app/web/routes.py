@@ -23711,7 +23711,7 @@ async def conclude_fertilization_schedule_action(
             return _redirect(target_url)
 
     try:
-        conclude_fertilization_schedule(
+        record = conclude_fertilization_schedule(
             repo,
             schedule,
             application_date,
@@ -23722,6 +23722,11 @@ async def conclude_fertilization_schedule_action(
         )
     except ValueError as exc:
         _flash(request, "error", str(exc))
+        return _redirect(target_url)
+    leftover = getattr(record, "leftover_schedule", None)
+    if leftover is not None:
+        names = ", ".join(item.name for item in leftover.items)
+        _flash(request, "success", f"Aplicação registrada e estoque atualizado. O que faltou aplicar ({names}) continua na agenda em {leftover.scheduled_date.strftime('%d/%m/%Y')}.")
         return _redirect(target_url)
     _flash(request, "success", "Agendamento concluído! Aplicação registrada em Fertilização e estoque atualizado.")
     return _redirect(target_url)

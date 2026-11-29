@@ -167,6 +167,18 @@
         if (e.target.dataset.cfKind !== undefined) { skipped = false; syncCup(); }
         refresh();
     });
+    // Máscara padrão do SiSFarm (8200 → 82,00) com teto por campo: a nota não passa de 100,
+    // os atributos não passam da escala e umidade/broca não passam de 100%.
+    const maxOf = (el) => (el.matches('[data-cf-attr]') ? scale : 100);
+    const maskDecimal = (el) => {
+        const digits = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 5);
+        if (!digits) { el.value = ''; return; }
+        const value = Math.min(maxOf(el), parseInt(digits, 10) / 100);
+        el.value = value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+    form.addEventListener('input', (e) => {
+        if (e.target.matches('[data-cf-score-input], [data-cf-attr], [name="moisture"], [name="broca_percentage"]')) maskDecimal(e.target);
+    });
     form.addEventListener('input', refresh);
     $('[data-cf-flavor-new]').addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;

@@ -4,7 +4,7 @@ from datetime import date
 from math import isfinite
 
 FIELDS = {
-    "organic_matter": ("Matéria orgânica", ("g/dm³", "%", "g/kg")),
+    "organic_matter": ("Matéria orgânica", ("dag/kg", "g/dm³", "%", "g/kg")),
     "phosphorus": ("Fósforo", ("mg/dm³", "mg/kg")),
     "potassium": ("Potássio", ("mg/dm³", "cmolc/dm³", "mmolc/dm³")),
     "calcium": ("Cálcio", ("cmolc/dm³", "mmolc/dm³")),
@@ -166,5 +166,5 @@ def canonical_value(field, value, unit):
     if field in {"calcium", "magnesium", "aluminum", "h_al", "ctc"}:
         return value / 10 if unit == "mmolc/dm³" else value
     if field == "organic_matter":
-        return value * 10 if unit == "%" else value
+        return value * 10 if unit in ("%", "dag/kg") else value
     return value

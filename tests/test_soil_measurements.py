@@ -16,6 +16,7 @@ def test_conversions_preserve_units_and_refuse_density_assumptions():
     assert canonical_value("potassium", 0.3, "cmolc/dm³") == pytest.approx(117.3)
     assert canonical_value("calcium", 24, "mmolc/dm³") == pytest.approx(2.4)
     assert canonical_value("organic_matter", 2.5, "%") == pytest.approx(25)
+    assert canonical_value("organic_matter", 2.8, "dag/kg") == pytest.approx(28)
     assert canonical_value("organic_matter", 25, "g/kg") is None
     assert canonical_value("phosphorus", 8, "mg/kg") is None
     with pytest.raises(ValueError):
@@ -92,3 +93,8 @@ def test_create_edit_and_ai_keep_lab_metadata(monkeypatch):
     assert row.laboratory_metadata is None
     assert json.loads(routes._soil_history_chart([row]))["potassium"] == [None]
     db.close()
+
+
+def test_organic_matter_defaults_to_dag_per_kg_like_lab_reports():
+    from app.services.soil_measurements import FIELDS
+    assert FIELDS["organic_matter"][1][0] == "dag/kg"

@@ -249,3 +249,32 @@ def test_batch_reschedule_shift_mode_json_and_duplicate_and_legacy_edit_redirect
         env.request(f"/fertilizacao/agendamentos?edit_id={s1.id}"), edit_id=s1.id, db=env.db, user=env.user, csrf_token="x"
     )
     assert redir.status_code == 303 and redir.headers["location"] == f"/fertilizacao/agendamentos/{s1.id}/editar"
+
+
+def test_conclude_keeps_unapplied_inputs_on_the_schedule(env):
+    plot_a, _, ureia, compra = _seed_stock_and_drip_plot(env)
+    kcl = InputCatalog(organization_id=ureia.organization_id, name="Cloreto de potássio", normalized_name="cloreto de potassio",
+                       item_type="insumo_agricola", category="Sólido", default_unit="kg", is_active=True)
+    env.db.add(kcl)
+    env.db.commit()
+    payload = {
+        "plotIds": [plot_a.id], "dates": ["2026-12-01"], "method": "adubacao_solida", "doseMode": "fixed_plot",
+        "items": [{"inputId": ureia.id, "value": 100}, {"inputId": kcl.id, "value": 80}],
+    }
+    _post(env, env.routes.create_fertilization_schedule_action, [("wizard_payload_json", json.dumps(payload))])
+    sch = env.db.query(FertilizationSchedule).one()
+
+    # Em campo só a ureia foi aplicada; o KCl ficou de fora (zerado).
+    actual = [{"input_id": ureia.id, "name": ureia.name, "unit": "kg", "quantity": 100},
+              {"input_id": kcl.id, "name": kcl.name, "unit": "kg", "quantity": 0}]
+    resp = _post(env, env.routes.conclude_fertilization_schedule_action,
+                 [("application_date", "2026-11-28"), ("actual_items_json", json.dumps(actual))],
+                 sch.id, path=f"/fertilizacao/agendamentos/{sch.id}/concluir")
+    assert resp.status_code == 303
+
+    env.db.refresh(sch)
+    assert sch.status == "completed"
+    pending = env.db.query(FertilizationSchedule).filter(FertilizationSchedule.status == "scheduled").one()
+    assert pending.plot_id == plot_a.id and pending.scheduled_date == date(2026, 12, 1)
+    assert [(i.name, float(i.quantity)) for i in pending.items] == [("Cloreto de potássio", 80.0)]
+    assert "Restante da aplicação de 28/11/2026" in pending.notes
