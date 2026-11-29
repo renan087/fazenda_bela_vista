@@ -226,6 +226,17 @@ def test_edit_page_and_update_keep_value_and_payment(mb):
     assert float(trator.acquisition_value) == 100000
 
 
+def test_edit_from_sheet_returns_to_sheet(mb):
+    env, x, farm, account = mb
+    trator = x["trator"]
+    html = env.routes.equipment_edit_page(trator.id, env.request(f"/insumos/patrimonio/{trator.id}/editar"), db=env.db, user=env.user, csrf_token="x").body.decode()
+    data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
+    req = env.request(f"/insumos/patrimonio/{trator.id}/atualizar", form=[("payload", json.dumps({"assets": [{**data["edit"], "name": "Trator novo"}]})), ("voltar", "ficha")])
+    resp = _run(env.routes.update_equipment_from_wizard_action(trator.id, req, db=env.db, user=env.user))
+    assert env.session["flash"]["kind"] == "success", env.session.get("flash")
+    assert resp.headers["location"] == f"/insumos/patrimonio/{trator.id}/ficha"
+
+
 def test_xml_extras_become_freight_split_by_wizard():
     from app.services import meudanfe_service as md
     from app.services.purchase_import import normalize_purchase_for_wizard

@@ -19774,6 +19774,10 @@ def equipment_edit_page(
     wizard = _equipment_wizard_data(repo, scope, request)
     wizard["edit"] = _equipment_edit_state(asset)
     wizard["edit_purchase"] = _equipment_edit_purchase(db, asset)
+    # Quem veio da ficha completa volta para ela ao cancelar ou salvar.
+    from_sheet = request.query_params.get("voltar") == "ficha"
+    wizard["back_from"] = "ficha" if from_sheet else ""
+    wizard["back_url"] = f"/insumos/patrimonio/{asset.id}/ficha" if from_sheet else f"/insumos/patrimonio?bem={asset.id}"
     wizard["machines"] = [m for m in wizard["machines"] if m["id"] != asset.id]
     return templates.TemplateResponse(
         "equipment_wizard.html",
@@ -19800,7 +19804,8 @@ async def update_equipment_from_wizard_action(
     validate_csrf(request, str(form.get("csrf_token") or ""))
     repo = _repository(db)
     asset = _scoped_equipment_asset(request, repo, asset_id)
-    back = f"/insumos/patrimonio/{asset_id}/editar"
+    from_sheet = str(form.get("voltar") or "") == "ficha"
+    back = f"/insumos/patrimonio/{asset_id}/editar" + ("?voltar=ficha" if from_sheet else "")
     if asset is None:
         _flash(request, "error", "Máquina ou bem não encontrado.")
         return _redirect("/insumos/patrimonio")
@@ -19865,7 +19870,7 @@ async def update_equipment_from_wizard_action(
         _flash(request, "error", "Não foi possível salvar agora. Nada foi alterado; tente de novo.")
         return _redirect(back)
     _flash(request, "success", "Alterações salvas.")
-    return _redirect("/insumos/patrimonio")
+    return _redirect(f"/insumos/patrimonio/{asset.id}/ficha" if from_sheet else "/insumos/patrimonio")
 
 
 @router.post("/insumos/patrimonio/{asset_id}/documentos/{document_id}/excluir")

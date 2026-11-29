@@ -13,7 +13,7 @@
             <p class="io-sub">{{ card.subtitle }}{% if asset.asset_code %} · código {{ asset.asset_code }}{% endif %}{% if card.meter %} · {{ 'hodômetro' if card.meter_unit == 'km' else 'horímetro' }} <strong style="color:#16201A">{{ card.meter_label }}</strong>{% endif %}</p>
         </div>
         <div class="io-actions">
-            <a class="io-btn" href="/insumos/patrimonio/{{ asset.id }}/editar" aria-label="Editar cadastro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></a>
+            <a class="io-btn" href="/insumos/patrimonio/{{ asset.id }}/editar?voltar=ficha" aria-label="Editar cadastro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></a>
             {% if card.is_machine %}<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="{{ asset.id }}">Abastecer</button>{% endif %}
             <a class="io-btn is-primary" href="/insumos/patrimonio/manutencoes?asset_id={{ asset.id }}&amp;novo=1">Registrar manutenção</a>
         </div>
@@ -87,8 +87,8 @@
                 {% if asset.acquisition_date or asset.acquisition_value %}<div class="io-kv"><span>Comprado em</span><strong>{{ asset.acquisition_date.strftime('%m/%Y') if asset.acquisition_date else '' }}{% if asset.acquisition_value %} · {{ asset.acquisition_value|money_br }}{% endif %}</strong></div>{% endif %}
                 {% if asset.installment_count and asset.installment_count > 1 %}<div class="io-kv"><span>Pagamento</span><strong>{{ asset.installment_count }} parcelas</strong></div>{% endif %}
                 {% if asset.farm %}<div class="io-kv"><span>Fazenda</span><strong>{{ asset.farm.name }}</strong></div>{% endif %}
-                <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px">
-                    {% for a in asset.attachments %}<a class="io-pill io-tone-muted" style="border:1px solid #E3E8E2;text-decoration:none" href="/insumos/patrimonio/anexos/{{ a.id }}">{{ a.filename }}</a>{% endfor %}
+                <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;min-width:0">
+                    {% for a in asset.attachments %}<a class="io-pill io-tone-muted" style="border:1px solid #E3E8E2;text-decoration:none;display:block;line-height:22px;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" href="/insumos/patrimonio/anexos/{{ a.id }}" title="{{ a.filename }}">{{ a.filename }}</a>{% endfor %}
                     <a class="io-pill" style="background:#fff;color:#446A36;border:1px dashed #9BCB6B;text-decoration:none" href="/insumos/patrimonio?bem={{ asset.id }}&amp;acao=documento">+ Anexar</a>
                 </div>
             </section>

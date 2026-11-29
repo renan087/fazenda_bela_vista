@@ -581,7 +581,7 @@
   }
   $$('[data-ew-goto]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.ewGoto))));
   $('[data-ew-next]').addEventListener('click', () => go(S.step + 1));
-  $('[data-ew-prev]').addEventListener('click', () => { if (S.step === 1 || EDIT) window.location.href = '/insumos/patrimonio'; else go(S.step - 1); });
+  $('[data-ew-prev]').addEventListener('click', () => { if (S.step === 1 || EDIT) window.location.href = (EDIT && D.back_url) || '/insumos/patrimonio'; else go(S.step - 1); });
   $('[data-ew-discard]')?.addEventListener('click', () => {
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignora */ }
     S = blank(); fileName = ''; if (uploadInput) uploadInput.value = ''; importer?.setMode('idle');
