@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io20">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io21">{% endblock %}
 {% block content %}
 {#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
 {%- set pf = portfolio -%}
@@ -83,6 +83,13 @@
                 </button>
                 {% endfor %}
                 <div class="io-empty mb-empty" data-mb-empty hidden><strong>Nada encontrado</strong><span>Tente outro nome ou limpe o filtro.</span></div>
+                <nav class="mb-pg" aria-label="Páginas de máquinas e bens" data-mb-pager hidden>
+                    <span class="mb-pg-info" data-mb-pg-info></span>
+                    <div class="mb-pg-nums" data-mb-pg-nums></div>
+                    <label class="mb-pg-size"><span>Por página</span>
+                        <select data-mb-pg-size aria-label="Bens por página"><option value="10" selected>10</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+                    </label>
+                </nav>
                 <div class="mb-foot"><span>Custo/h = combustível + manutenção + depreciação {{ 'na safra' if active_season else '' }} ÷ horas trabalhadas.</span></div>
             </section>
 
@@ -772,7 +779,7 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb4" defer></script>
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb5" defer></script>
 {% if asset_wizard_done %}<script>
 (() => {
   // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.

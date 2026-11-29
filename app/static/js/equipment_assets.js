@@ -26,25 +26,85 @@
     if (filter === 'aten') return row.dataset.attention === '1';
     return filter === 'todos' || group === filter;
   };
+  // ---- paginação (10, 30, 50 ou 100 por página; a escolha fica salva neste navegador)
+  const pager = $('[data-mb-pager]');
+  const pgInfo = $('[data-mb-pg-info]');
+  const pgNums = $('[data-mb-pg-nums]');
+  const pgSize = $('[data-mb-pg-size]');
+  const SIZES = [10, 30, 50, 100];
+  let perPage = 10;
+  try { const saved = Number(localStorage.getItem('mb-per-page')); if (SIZES.includes(saved)) perPage = saved; } catch (e) { /* sem armazenamento */ }
+  if (pgSize) pgSize.value = String(perPage);
+  let page = 1;
+  let matched = [];
+  const pageNumbers = (total, cur) => {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const list = [...new Set([1, total, cur - 1, cur, cur + 1])].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b);
+    const out = [];
+    list.forEach((n, i) => { if (i && n - list[i - 1] > 1) out.push(0); out.push(n); });
+    return out;
+  };
+  function paginate() {
+    const total = matched.length;
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    page = Math.min(Math.max(1, page), pages);
+    const start = (page - 1) * perPage;
+    $$('[data-mb-row]', root).forEach((row) => { row.hidden = true; });
+    matched.slice(start, start + perPage).forEach((row) => { row.hidden = false; });
+    if (!pager) return;
+    pager.hidden = total === 0;
+    if (pgInfo) pgInfo.innerHTML = `Mostrando <b>${start + 1}–${Math.min(start + perPage, total)}</b> de <b>${total} ${total === 1 ? 'bem' : 'bens'}</b>`;
+    if (pgNums) {
+      pgNums.hidden = pages <= 1;
+      pgNums.innerHTML = pages <= 1 ? '' : [
+        `<button type="button" data-mb-pg="${page - 1}" aria-label="Página anterior"${page === 1 ? ' disabled' : ''}>‹</button>`,
+        ...pageNumbers(pages, page).map((n) => (n === 0 ? '<span class="is-gap" aria-hidden="true">…</span>'
+          : `<button type="button" data-mb-pg="${n}" aria-label="Página ${n}"${n === page ? ' class="is-on" aria-current="page"' : ''}>${n}</button>`)),
+        `<button type="button" data-mb-pg="${page + 1}" aria-label="Próxima página"${page === pages ? ' disabled' : ''}>›</button>`,
+      ].join('');
+    }
+  }
+  function goToRow(id) {
+    const idx = matched.findIndex((r) => r.dataset.mbRow === String(id));
+    if (idx >= 0) { page = Math.floor(idx / perPage) + 1; paginate(); }
+  }
+  function pickFirstIfNeeded() {
+    const current = selected && $(`[data-mb-row="${selected}"]`, root);
+    if (!narrow.matches && (!current || current.hidden)) {
+      const first = $$('[data-mb-row]', root).find((r) => !r.hidden);
+      if (first) select(first.dataset.mbRow);
+    }
+  }
+  pgNums?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mb-pg]');
+    if (!b || b.disabled) return;
+    page = Number(b.dataset.mbPg);
+    paginate();
+    pickFirstIfNeeded();
+    $('.mb-list', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  pgSize?.addEventListener('change', () => {
+    const firstOnPage = matched[(page - 1) * perPage];
+    perPage = SIZES.includes(Number(pgSize.value)) ? Number(pgSize.value) : 10;
+    try { localStorage.setItem('mb-per-page', String(perPage)); } catch (e) { /* sem armazenamento */ }
+    page = firstOnPage ? Math.floor(matched.indexOf(firstOnPage) / perPage) + 1 : 1;
+    paginate();
+    pickFirstIfNeeded();
+  });
+
   function applyFilter() {
     const q = (search?.value || '').trim().toLowerCase();
-    let shown = 0;
-    $$('[data-mb-row]', root).forEach((row) => {
-      const ok = matches(row) && (!q || row.dataset.search.includes(q));
-      row.hidden = !ok;
-      if (ok) shown += 1;
-    });
+    matched = $$('[data-mb-row]', root).filter((row) => matches(row) && (!q || row.dataset.search.includes(q)));
+    const shown = matched.length;
+    page = 1;
+    paginate();
     if (empty) empty.hidden = shown > 0;
     $$('[data-mb-filter]', root).forEach((b) => {
       const on = b.dataset.mbFilter === filter;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    const current = selected && $(`[data-mb-row="${selected}"]`, root);
-    if (!narrow.matches && (!current || current.hidden)) {
-      const first = $$('[data-mb-row]', root).find((r) => !r.hidden);
-      if (first) select(first.dataset.mbRow);
-    }
+    pickFirstIfNeeded();
   }
   $$('[data-mb-filter]', root).forEach((b) => b.addEventListener('click', () => { filter = b.dataset.mbFilter; applyFilter(); }));
   $$('[data-mb-filter-go]', root).forEach((b) => b.addEventListener('click', () => { filter = b.dataset.mbFilterGo; applyFilter(); $('.mb-list', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
@@ -289,6 +349,7 @@
   // Vindo da ficha completa: abre o bem e, se pedido, a gaveta de documento.
   const params = new URLSearchParams(window.location.search);
   if (params.get('bem') && byId[params.get('bem')]) {
+    goToRow(params.get('bem'));
     select(params.get('bem'), { open: true });
     if (params.get('acao') === 'documento') { tab = 'docs'; render(); openDrawer('doc'); }
   }

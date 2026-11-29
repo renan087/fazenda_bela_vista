@@ -750,6 +750,21 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-k-irr{--mb-ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M4 12h16M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0'/%3E%3C/svg%3E")}
 .mb-k-inst{--mb-ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7M5 10v10h14V10M10 20v-5h4v5'/%3E%3C/svg%3E")}
 .mb-empty{border-top:1px solid #EEF1ED;padding:32px 16px}
+.mb-pg{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 12px;padding:12px 20px;border-top:1px solid #EEF1ED;font-size:13px;color:#5B6660}
+.mb-pg[hidden],.mb-pg-nums[hidden]{display:none}
+.mb-pg-info b{color:#16201A}
+.mb-pg-nums{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.mb-pg-nums button,.mb-pg-nums span{min-width:40px;height:40px;padding:0 10px;border-radius:10px;display:inline-grid;place-items:center;font-family:inherit;font-weight:600;font-size:13px;color:#46514A;border:1px solid #E3E8E2;background:#fff;cursor:pointer}
+.mb-pg-nums button:hover:not(:disabled){background:#F6F8F5}
+.mb-pg-nums button:disabled{opacity:.45;cursor:default}
+.mb-pg-nums .is-on{background:#446A36;border-color:#446A36;color:#fff}
+.mb-pg-nums .is-on:hover{background:#3A5C2E!important}
+.mb-pg-nums .is-gap{border:0;background:transparent;min-width:20px;cursor:default}
+.mb-pg-nums button:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
+.mb-pg-size{display:flex;align-items:center;gap:8px;margin:0}
+.mb-pg-size select{min-height:40px;border:1px solid #E3E8E2;border-radius:10px;padding:0 28px 0 10px;font-size:14px;font-weight:600;color:#16201A;background-color:#fff;cursor:pointer}
+.mb-pg-size select:focus{outline:none;border-color:#446A36;box-shadow:0 0 0 3px #CFE5B7}
+@media (max-width:639px){.mb-pg{padding:12px 16px}.mb-pg-info{flex:1 1 100%}}
 .mb-foot{padding:12px 20px;border-top:1px solid #EEF1ED;color:#7A857E;font-size:12px}
 /* painel */
 .mb-panel{flex:1 1 420px;min-width:0;max-width:520px;padding:0;position:sticky;top:84px}
