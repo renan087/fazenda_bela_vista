@@ -318,10 +318,10 @@
         </div>
         <p class="io-sub" style="margin:0">A depreciação entra no custo da safra e no custo por hora. Não vira lançamento no Financeiro.</p>
         ${a.plans.length ? `<div class="ew-plans"><span class="ew-lab">Manutenção preventiva</span>${a.plans.map((p, i) => `
-          <label class="ew-plan"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-plan="${i}"${p.on ? ' checked' : ''}></span>
+          <label class="ew-plan"><input type="checkbox" role="switch" class="ew-switch" data-ew-plan="${i}"${p.on ? ' checked' : ''}>
           <span>${esc(p.description)} <small class="io-sub">${[p.interval_hours ? `a cada ${Number(p.interval_hours).toLocaleString('pt-BR')} ${unit}` : '', p.interval_days ? `a cada ${p.interval_days} dias` : ''].filter(Boolean).join(' ou ')}</small></span></label>`).join('')}</div>` : ''}
       </div>
-      ${!EDIT && (S.assets.length > 1 || !a.from_note) ? `<button type="button" class="cw-link ew-remove" data-ew-remove>Remover este bem do cadastro</button>` : ''}`;
+      ${!EDIT && (S.assets.length > 1 || !a.from_note) ? `<button type="button" class="cw-link ew-remove" data-ew-remove><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>Não cadastrar</button>` : ''}`;
   }
   page.addEventListener('click', (e) => {
     const cur = e.target.closest('[data-ew-cur]');
