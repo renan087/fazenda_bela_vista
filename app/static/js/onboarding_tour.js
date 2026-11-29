@@ -16,6 +16,9 @@
     const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const visible = (el) => !!el && typeof el.getClientRects === 'function' && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const firstVisible = (sels, root = document) => { for (const s of [].concat(sels)) { const el = $$(s, root).find(visible); if (el) return el; } return null; };
+    // Listas abertas que o balão nunca deve cobrir.
+    const DROPDOWNS = '[role="listbox"], [data-fz-city-list], .pac-container, [data-cw-sugg]:not(.io-hidden)';
+    const X_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
     const parseBr = (v) => parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')) || 0;
     const mem = (local) => { try { return local ? window.localStorage : window.sessionStorage; } catch (e) { return null; } };
     const get = (k, local) => { try { return mem(local)?.getItem(k) ?? null; } catch (e) { return null; } };
@@ -394,7 +397,8 @@
         const target = p.free ? null : p.el;
         if (target && visible(target)) {
             const r = target.getBoundingClientRect();
-            if (scrolledKey !== p.key && (r.top < 70 || r.bottom > floor - 40)) {
+            const typing = !!document.activeElement?.matches?.('input:not([type="button"]):not([type="submit"]), select, textarea');
+            if (scrolledKey !== p.key && !typing && (r.top < 70 || r.bottom > floor - 40)) {
                 scrolledKey = p.key;
                 target.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
             } else if (scrolledKey !== p.key) scrolledKey = p.key;
@@ -412,6 +416,19 @@
             coach.classList.toggle('is-below', below);
             coach.classList.toggle('is-above', !below);
             coach.classList.remove('is-free');
+            const lists = $$(DROPDOWNS).filter(visible).map((el) => el.getBoundingClientRect());
+            const hits = (c) => lists.some((l) => c.left < l.right && c.right > l.left && c.top < l.bottom && c.bottom > l.top);
+            let box = coach.getBoundingClientRect();
+            if (lists.length && hits(box)) {
+                const flipped = below ? r.top - pad - gap - ch - 12 : r.bottom + pad + gap + 12;
+                if (flipped >= 8 && flipped + ch <= innerHeight - 8) {
+                    coach.style.top = flipped + 'px';
+                    coach.classList.toggle('is-below', !below);
+                    coach.classList.toggle('is-above', below);
+                    box = coach.getBoundingClientRect();
+                }
+            }
+            coach.classList.toggle('is-shy', lists.length > 0 && hits(box));
         } else {
             hole.hidden = true;
             const cw = coach.offsetWidth || 320, ch = coach.offsetHeight || 140;
@@ -484,7 +501,14 @@
         if (first) first.focus();
     };
     const closeModal = () => { modalOpen = false; modals.innerHTML = ''; refresh(); };
-    modals.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ($('[data-obt-m="close"]', modals) || $('.obt-modal.is-saved', modals))) closeModal(); });
+    // Fim do tutorial: fechar (X, Esc ou clique fora) encerra de vez, para o aviso não voltar em outra tela.
+    const finishHere = async () => { closeModal(); teardown(); state = 'ended'; await post('finish'); };
+    modals.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if ($('.obt-modal.is-done', modals)) finishHere();
+        else if ($('[data-obt-m="close"]', modals) || $('.obt-modal.is-saved', modals)) closeModal();
+    });
+    modals.addEventListener('click', (e) => { if (e.target.classList?.contains('obt-ov') && $('.obt-modal.is-done', modals)) finishHere(); });
 
     const bars = (n) => [0, 1, 2].map((i) => '<span class="' + (i < n - 1 ? 'done' : i === n - 1 ? 'now' : '') + '"></span>').join('');
     const celebrate = (kind) => {
@@ -517,14 +541,15 @@
         const rec = (title, sub) => '<div class="obt-rec"><span class="obt-rnum">' + CHECK + '</span><div><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></div></div>';
         const plotRec = D.plot ? rec(D.plot.name, D.plot.area + ' ha · ' + seasonName)
             : '<div class="obt-rec"><span class="obt-rnum skip">3</span><div><b>Setores</b><span>Deixados para depois</span></div><button type="button" class="obt-mbtn" data-obt-m="unskip">Cadastrar agora</button></div>';
-        openModal(confetti()
+        openModal('<button type="button" class="obt-mx" data-obt-m="finish-stay" aria-label="Fechar">' + X_ICON + '</button>'
+            + confetti()
             + '<img src="' + esc(IMG.cheer) + '" alt="Pezinho comemorando">'
             + '<span class="obt-kick" style="display:block;margin-top:6px">Primeiros passos concluídos</span>'
             + '<h2 id="obt-mt">Tudo pronto' + (D.first_name ? ', ' + esc(D.first_name) : '') + '!</h2>'
             + '<p>A base de ' + esc(farmName) + ' está no SiSFarm. Daqui em diante é usar no dia a dia.</p>'
             + '<div class="obt-recs">' + rec(farmName, (D.farm.location ? D.farm.location + ' · ' : '') + D.farm.area + ' ha') + rec(seasonName, 'Safra ativa') + plotRec + '</div>'
             + '<div class="obt-next"><a class="obt-nx" href="/fertilizacao/agendamentos"><b>Agendar uma adubação</b><span>Programe as aplicações</span></a><a class="obt-nx" href="/pluviometria"><b>Registrar a chuva</b><span>O pluviômetro de hoje</span></a><a class="obt-nx" href="/usuarios"><b>Convidar a equipe</b><span>Gerente, agrônomo, operadores</span></a></div>'
-            + '<div class="obt-mrow"><button type="button" class="obt-mbtn pri" data-obt-m="finish">Ir para o painel</button></div>');
+            + '<div class="obt-mrow"><button type="button" class="obt-mbtn pri" data-obt-m="finish">Ir para o painel</button></div>', 'is-done');
         $$('.obt-nx', modals).forEach((a) => a.addEventListener('click', () => post('finish')));
     };
     modals.addEventListener('click', async (e) => {
@@ -539,6 +564,7 @@
         if (what === 'resume') { b.disabled = true; await post('resume'); location.href = get('sf-ob-last', true) || CONTINUE; }
         if (what === 'end') { await post('end'); state = 'ended'; closeModal(); teardown(); }
         if (what === 'finish') { b.disabled = true; await post('finish'); location.href = '/dashboard'; }
+        if (what === 'finish-stay') { b.disabled = true; await finishHere(); }
         if (what === 'unskip') { b.disabled = true; await post('unskip_plot'); location.href = '/setores'; }
     });
 
