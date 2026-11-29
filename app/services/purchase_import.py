@@ -131,6 +131,10 @@ class ExtractedPurchaseNote(BaseModel):
     invoice_number: str | None = Field(default=None, description="Número da nota fiscal, cupom ou pedido.")
     purchase_date: str | None = Field(default=None, description="Data de emissão ou compra no formato YYYY-MM-DD.")
     notes: str | None = Field(default=None, description="Observação breve relevante da nota, se houver.")
+    freight_total: float | None = Field(
+        default=None,
+        description="Frete, seguro, outras despesas e impostos somados ao total da nota, menos descontos (R$). Vazio se não houver.",
+    )
     payment: ExtractedPurchasePayment | None = None
     items: list[ExtractedPurchaseItem] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -673,6 +677,8 @@ def normalize_purchase_for_wizard(
         "invoice": clean_read_invoice_number(extracted.invoice_number),
         "date": _valid_iso_date(extracted.purchase_date),
         "notes": (extracted.notes or "").strip()[:200],
+        # Diferença entre o total da nota e a soma dos produtos (frete, seguro, impostos, descontos).
+        "freight": round(float(extracted.freight_total), 2) if extracted.freight_total else 0.0,
     }
 
     return {

@@ -19647,6 +19647,136 @@ async def register_equipment_from_note_action(
     return _redirect("/insumos/patrimonio")
 
 
+@router.post("/insumos/patrimonio/{asset_id}/horimetro")
+async def update_equipment_meter_action(
+    asset_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Leitura avulsa do horímetro/hodômetro: atualiza o uso e os avisos de manutenção por horas."""
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    if asset is None or asset.disposed_at:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    try:
+        reading = _float_or_none(str(form.get("reading") or ""))
+        read_on = date.fromisoformat(str(form.get("read_on") or today_in_app_timezone().isoformat()))
+    except ValueError:
+        _flash(request, "error", "Confira a leitura e a data.")
+        return _redirect("/insumos/patrimonio")
+    if not reading or reading <= 0:
+        _flash(request, "error", "Informe a leitura atual.")
+        return _redirect("/insumos/patrimonio")
+    if read_on > today_in_app_timezone():
+        _flash(request, "error", "A data não pode ser no futuro.")
+        return _redirect("/insumos/patrimonio")
+    current = _ih.build_machines(db, [asset], [m for m in repo.list_equipment_maintenances() if m.asset_id == asset.id],
+                                 [], today_in_app_timezone(), None)[0]["meter"]
+    if reading < current:
+        _flash(request, "error", f"A leitura não pode ser menor que a última ({_ih.br_number(current)}).")
+        return _redirect("/insumos/patrimonio")
+    db.add(EquipmentMeterReading(asset_id=asset.id, reading=reading, read_on=read_on, created_by=user.id))
+    db.commit()
+    _flash(request, "success", "Leitura atualizada.")
+    return _redirect("/insumos/patrimonio")
+
+
+def _equipment_edit_state(asset) -> dict:
+    from app.services import equipment_portfolio as _ep
+
+    def dec(value):
+        number = float(value or 0)
+        return f"{number:,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
+
+    dep = _ep.depreciation(asset, today_in_app_timezone())
+    return {
+        "id": asset.id, "kind": _ep.kind_of(asset), "category": asset.category, "subtype": asset.subtype or "",
+        "name": asset.name, "manufacturer": asset.manufacturer or "", "brand_model": asset.brand_model or "",
+        "year": str(asset.manufacture_year or ""), "serial": asset.serial_number or "", "plate": asset.plate or "",
+        "code": asset.asset_code or "", "meter": dec(asset.initial_meter), "life": str(dep["life_years"]),
+        "residual": dec(dep["residual"]), "value": dec(asset.acquisition_value), "towed_by": str(asset.towed_by_asset_id or ""),
+        "plans": [], "from_note": False,
+    }
+
+
+@router.get("/insumos/patrimonio/{asset_id}/editar")
+def equipment_edit_page(
+    asset_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    scope = _global_scope_context(request, repo, user)
+    wizard = _equipment_wizard_data(repo, scope, request)
+    wizard["edit"] = _equipment_edit_state(asset)
+    wizard["machines"] = [m for m in wizard["machines"] if m["id"] != asset.id]
+    return templates.TemplateResponse(
+        "equipment_wizard.html",
+        _base_context(
+            request, user, csrf_token, "assets", _repo=repo, title="Editar máquina ou bem", wizard=wizard,
+            purchase_banks=FINANCE_BANK_OPTIONS, purchase_card_issuers=FINANCE_CREDIT_CARD_ISSUER_OPTIONS,
+            purchase_card_brands=FINANCE_CREDIT_CARD_BRAND_OPTIONS,
+        ),
+    )
+
+
+@router.post("/insumos/patrimonio/{asset_id}/atualizar")
+async def update_equipment_from_wizard_action(
+    asset_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Salva a edição do bem (identificação e acompanhamento). Valor e pagamento ficam no Financeiro."""
+    from app.services.equipment_registration import validate_assets
+
+    del user
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    back = f"/insumos/patrimonio/{asset_id}/editar"
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    try:
+        payload = json.loads(str(form.get("payload") or "{}"))
+        raw = (payload.get("assets") or [None])[0]
+        if not isinstance(raw, dict):
+            raise ValueError("Não entendi a edição enviada. Tente de novo.")
+        raw["value"] = float(asset.acquisition_value or 0)
+        data = validate_assets([raw], EQUIPMENT_ASSET_CATEGORY_PROFILES)[0]
+    except (ValueError, TypeError) as exc:
+        _flash(request, "error", str(exc) or "Confira os dados do bem.")
+        return _redirect(back)
+    for field in ("name", "category", "subtype", "manufacturer", "brand_model", "manufacture_year", "serial_number", "plate",
+                  "asset_code", "initial_meter", "useful_life_years", "residual_value"):
+        setattr(asset, field, data[field])
+    towed = str(data.get("towed_by") or "")
+    asset.towed_by_asset_id = int(towed) if towed.isdigit() and int(towed) != asset.id else None
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao salvar a edição do bem")
+        _flash(request, "error", "Não foi possível salvar agora. Nada foi alterado; tente de novo.")
+        return _redirect(back)
+    _flash(request, "success", "Alterações salvas.")
+    return _redirect("/insumos/patrimonio")
+
+
 @router.post("/insumos/patrimonio/{asset_id}/documentos")
 async def add_equipment_asset_document_action(
     asset_id: int,

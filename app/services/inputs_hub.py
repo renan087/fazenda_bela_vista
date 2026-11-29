@@ -255,6 +255,15 @@ def list_fuelings(db, asset_ids) -> list[EquipmentFueling]:
 def build_machines(db, assets, maintenances, plans, today: date, since: date | None) -> list[dict]:
     asset_ids = {a.id for a in assets}
     fuelings = list_fuelings(db, asset_ids)
+    readings_by_asset = defaultdict(float)
+    if asset_ids:
+        from sqlalchemy import func as _func
+
+        from app.models.equipment_meter_reading import EquipmentMeterReading
+
+        for asset_id, top in (db.query(EquipmentMeterReading.asset_id, _func.max(EquipmentMeterReading.reading))
+                              .filter(EquipmentMeterReading.asset_id.in_(list(asset_ids))).group_by(EquipmentMeterReading.asset_id)):
+            readings_by_asset[asset_id] = _f(top)
     fuel_by_asset = defaultdict(list)
     for fueling in fuelings:
         fuel_by_asset[fueling.asset_id].append(fueling)
@@ -271,7 +280,7 @@ def build_machines(db, assets, maintenances, plans, today: date, since: date | N
     for asset in assets:
         fuels = fuel_by_asset.get(asset.id, [])
         maints = maint_by_asset.get(asset.id, [])
-        meter = max(current_meter(fuels, maints), _f(getattr(asset, "initial_meter", None)))
+        meter = max(current_meter(fuels, maints), _f(getattr(asset, "initial_meter", None)), readings_by_asset.get(asset.id, 0.0))
         unit = meter_unit_for(asset)
         plan_rows = [_plan_status(plan, meter, today, unit) for plan in plans_by_asset.get(asset.id, [])]
         plan_rows.sort(key=lambda p: p["rank"])

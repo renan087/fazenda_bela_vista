@@ -12,6 +12,7 @@ from datetime import date
 
 from app.models.agricultural_operation import AgriculturalOperation
 from app.models.equipment_asset_document import EquipmentAssetDocument
+from app.models.equipment_meter_reading import EquipmentMeterReading
 from app.models.finance_transaction_installment import FinanceTransactionInstallment
 from app.services import inputs_hub as _ih
 
@@ -196,7 +197,10 @@ def build_portfolio(repo, db, *, farm_id, farm_ids, season, today: date, plot_na
            .order_by(AgriculturalOperation.operation_date.desc()).all()) if asset_ids else []
     docs = (db.query(EquipmentAssetDocument).filter(EquipmentAssetDocument.asset_id.in_(list(asset_ids)))
             .order_by(EquipmentAssetDocument.expires_on.is_(None), EquipmentAssetDocument.expires_on).all()) if asset_ids else []
+    readings = (db.query(EquipmentMeterReading).filter(EquipmentMeterReading.asset_id.in_(list(asset_ids)))
+                .order_by(EquipmentMeterReading.read_on.desc(), EquipmentMeterReading.id.desc()).all()) if asset_ids else []
     by_asset = lambda rows, attr: _group(rows, attr)  # noqa: E731
+    readings_by = _group(readings, "asset_id")
     fuel_by, maint_by, ops_by, docs_by = by_asset(fuelings, "asset_id"), by_asset(maintenances, "asset_id"), by_asset(ops, "equipment_asset_id"), by_asset(docs, "asset_id")
     names = {a.id: a.name for a in assets}
     plot_names = plot_names or {}
@@ -259,6 +263,9 @@ def build_portfolio(repo, db, *, farm_id, farm_ids, season, today: date, plot_na
             history.append({"kind": "fuel", "date": f.fueling_date, "title": "Abastecimento",
                             "detail": f"{_ih.br_number(_f(f.liters))} L" + (f" · {_ih.br_number(_f(f.meter_reading))} {unit}" if f.meter_reading else ""),
                             "value": _ih.br_money(_f(f.total_cost)) if f.total_cost else ""})
+        for r in readings_by.get(asset.id, [])[:4]:
+            history.append({"kind": "meter", "date": r.read_on, "title": "Horímetro atualizado" if unit == "h" else "Hodômetro atualizado",
+                            "detail": f"{_ih.br_number(_f(r.reading))} {unit}", "value": ""})
         for m in sorted(maint_by.get(asset.id, []), key=lambda m: m.maintenance_date, reverse=True)[:6]:
             history.append({"kind": "maint", "date": m.maintenance_date, "title": f"Manutenção {m.maintenance_type or ''}".strip(),
                             "detail": m.description, "value": _ih.br_money(_f(m.service_cost) + _f(m.parts_cost)) if (m.service_cost or m.parts_cost) else ""})

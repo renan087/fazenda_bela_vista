@@ -62,6 +62,7 @@ from app.models.purchased_input import PurchasedInput
 from app.models.purchased_input_attachment import PurchasedInputAttachment
 from app.models.purchase_note_upload import PurchaseNoteUpload
 from app.models.equipment_asset_document import EquipmentAssetDocument
+from app.models.equipment_meter_reading import EquipmentMeterReading
 from app.models.rainfall import RainfallRecord
 from app.models.farm_rain_settings import FarmRainSettings
 from app.models.cost_classification import CostClassification
@@ -160,6 +161,7 @@ __all__ = [
     "PurchasedInputAttachment",
     "PurchaseNoteUpload",
     "EquipmentAssetDocument",
+    "EquipmentMeterReading",
     "RainfallRecord",
     "FarmRainSettings",
     "CostClassification",

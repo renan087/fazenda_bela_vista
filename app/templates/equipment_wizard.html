@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io15">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io16">{% endblock %}
 {% block content %}
 {#- Cadastrar máquina ou bem em 4 etapas — canvas "Cadastrar máquina ou bem — pela nota fiscal".
     Reaproveita o importador da Nova compra (partials/note_importer.html + static/js/note_importer.js). -#}
@@ -7,8 +7,8 @@
     <header class="io-head">
         <div>
             <a class="io-crumb" href="/insumos/patrimonio">Insumos e máquinas › Máquinas e bens ›</a>
-            <h1 class="io-title">Cadastrar máquina ou bem</h1>
-            <p class="io-sub">Comece pela nota: o SiSFarm preenche o resto. Nada é salvo antes de você conferir.</p>
+            <h1 class="io-title">{{ 'Editar máquina ou bem' if wizard.edit else 'Cadastrar máquina ou bem' }}</h1>
+            <p class="io-sub">{{ 'Identificação e acompanhamento. Valor e pagamento ficam no Financeiro.' if wizard.edit else 'Comece pela nota: o SiSFarm preenche o resto. Nada é salvo antes de você conferir.' }}</p>
         </div>
         <div class="io-actions"><a class="io-btn" href="/insumos/patrimonio">Cancelar</a></div>
     </header>
@@ -16,7 +16,7 @@
     {% if not wizard.can_launch %}
     <section class="io-card io-empty" style="padding:40px 16px"><strong>Escolha a fazenda no topo da página</strong><span>O bem fica no patrimônio da fazenda ativa.</span></section>
     {% else %}
-    <nav class="cw-steps" aria-label="Etapas do cadastro">
+    <nav class="cw-steps"{% if wizard.edit %} hidden{% endif %} aria-label="Etapas do cadastro">
         {% for label in ['Nota', 'Bens', 'Pagamento', 'Conferir'] %}
         <button type="button" class="cw-step" data-ew-goto="{{ loop.index }}"><span aria-hidden="true">{{ loop.index }}</span><b>{{ label }}</b></button>
         {% endfor %}
@@ -39,7 +39,7 @@
             {# 2 · Bens #}
             <div class="cw-pane io-hidden" data-ew-step="2">
                 <div class="cw-pane-head cw-pane-head-row">
-                    <div><h2 class="io-h2" style="font-size:20px;font-weight:800">Confira cada bem</h2><p class="io-sub">Campos com “da nota” já vieram preenchidos. Ajuste o que precisar.</p></div>
+                    <div><h2 class="io-h2" style="font-size:20px;font-weight:800">{{ 'Dados do bem' if wizard.edit else 'Confira cada bem' }}</h2><p class="io-sub">Campos com “da nota” já vieram preenchidos. Ajuste o que precisar.</p></div>
                     <div class="ew-tabs" role="tablist" data-ew-tabs></div>
                 </div>
                 <div data-ew-asset></div>
@@ -75,7 +75,7 @@
                 </div>
             </div>
         </section>
-        <aside class="io-card cw-side io-side" aria-label="Resumo do cadastro" data-ew-summary></aside>
+        {% if not wizard.edit %}<aside class="io-card cw-side io-side" aria-label="Resumo do cadastro" data-ew-summary></aside>{% endif %}
     </form>
     {% include "partials/quick_finance_drawers.html" %}
     {% from "partials/toast.html" import toast %}
@@ -92,7 +92,7 @@
     </template>
     <script type="application/json" data-ew-data>{{ wizard|tojson }}</script>
     <script src="{{ url_for('static', path='js/note_importer.js') }}?v=20261129ni1" defer></script>
-    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261129ew1" defer></script>
+    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261130ew2" defer></script>
     {% endif %}
 </div>
 {% endblock %}

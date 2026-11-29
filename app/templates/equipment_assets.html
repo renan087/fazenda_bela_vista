@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io15">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io16">{% endblock %}
 {% block content %}
 {#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
 {%- set pf = portfolio -%}
@@ -28,6 +28,7 @@
             </div>
         </header>
 
+        <p class="io-note io-tone-blue mb-stock-note" hidden data-mb-stock-note><span><strong data-mb-stock-count></strong> e foi para a Nova compra do Estoque.</span> <a class="io-btn is-sm" href="/insumos/comprados/nova">Conferir e lançar no estoque</a></p>
         {% if pf.rows %}
         <section class="io-card mb-sum" aria-label="Resumo do patrimônio">
             <div class="mb-sum-top">
@@ -112,6 +113,20 @@
             <label class="vw-f"><span class="vr-t">Arquivo <small>opcional</small></span><input type="file" name="attachments" accept="image/*,.pdf"></label>
         </div>
         <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Salvar documento</button></footer>
+    </form>
+</div>
+<div class="sv-dw" hidden data-mb-drawer="meter">
+    <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mb-meter-t" data-mb-form="meter">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mb-meter-t">Atualizar leitura</h2><p data-mb-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mb-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body">
+            <div class="vr-g2"><label class="vw-f"><span class="vr-t">Leitura atual</span><span class="vw-affix"><input name="reading" inputmode="numeric" value="" data-mask="decimal" required><span data-mb-meter-unit>h</span></span></label>
+                <label class="vw-f"><span class="vr-t">Data</span><input type="date" name="read_on" value="{{ today_iso }}" required></label></div>
+            <p class="mb-muted" data-mb-meter-last></p>
+        </div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Salvar leitura</button></footer>
     </form>
 </div>
 <div class="sv-dw" hidden data-mb-drawer="sale">
@@ -746,6 +761,25 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261129mb1" defer></script>
-{% if asset_wizard_done %}<script>try { localStorage.removeItem('sisfarm.bens.rascunho'); } catch (e) {}</script>{% endif %}
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb2" defer></script>
+{% if asset_wizard_done %}<script>
+(() => {
+  // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.
+  try {
+    localStorage.removeItem('sisfarm.bens.rascunho');
+    const pending = localStorage.getItem('sisfarm.bens.estoque_pendente');
+    if (!pending) return;
+    const data = JSON.parse(pending);
+    const current = JSON.parse(localStorage.getItem('sisfarm.compra.rascunho') || 'null');
+    if (current && current.items && current.items.length) return; // não apaga uma compra já começada
+    localStorage.setItem('sisfarm.compra.rascunho', JSON.stringify({ step: 2, note: data.note, items: data.items }));
+    localStorage.removeItem('sisfarm.bens.estoque_pendente');
+    const note = document.querySelector('[data-mb-stock-note]');
+    if (note) {
+      note.querySelector('[data-mb-stock-count]').textContent = data.items.length === 1 ? '1 item da nota não é bem' : `${data.items.length} itens da nota não são bens`;
+      note.hidden = false;
+    }
+  } catch (e) { /* sem armazenamento */ }
+})();
+</script>{% endif %}
 {% endblock %}

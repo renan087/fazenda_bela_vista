@@ -9,6 +9,7 @@
   if (!page || !dataEl || !form) return;
   const D = JSON.parse(dataEl.textContent || '{}');
   const DRAFT_KEY = 'sisfarm.bens.rascunho';
+  const PENDING_STOCK_KEY = 'sisfarm.bens.estoque_pendente';
   const $ = (s, el) => (el || page).querySelector(s);
   const $$ = (s, el) => Array.from((el || page).querySelectorAll(s));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,14 +71,15 @@
   });
   let S = blank();
   let fileName = '';
-  try {
+  const EDIT = D.edit || null;   // edição de um bem já cadastrado: só a etapa "Bens"
+  if (EDIT) { S.assets = [EDIT]; S.step = 2; } else try {
     const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (saved && (saved.assets?.length || saved.items?.length)) {
       S = { ...blank(), ...saved, note: { ...blank().note, ...saved.note }, payment: { ...blank().payment, ...saved.payment } };
       $('[data-ew-restored]')?.classList.remove('io-hidden');
     }
   } catch (e) { /* sem armazenamento: começa do zero */ }
-  const save = () => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } };
+  const save = () => { if (EDIT) return; try { localStorage.setItem(DRAFT_KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } };
 
   // ------------------------------------------------------------------ bens
   function defaultsFor(category, subtype) { return (D.defaults || {})[`${category}|${subtype}`] || { life: 10, residual_pct: 0, plans: [] }; }
@@ -170,13 +172,16 @@
     swapAgreed = false;
     const snap = JSON.parse(JSON.stringify({ S, fileName: ctx.viaFile ? (ctx.fileBefore || '') : fileName }));
     const n = payload.note || {};
-    S.note = { supplier: n.supplier || '', invoice: n.invoice || '', date: n.date || D.today, access_key: incoming.key };
+    S.note = { supplier: n.supplier || '', invoice: n.invoice || '', date: n.date || D.today, access_key: incoming.key, freight: Number(n.freight) || 0 };
     S.items = (payload.items || []).map((it) => {
       const qty = Number(it.packs) || 1;
       const value = qty * (Number(it.price) || 0);
       const bem = BEM_WORDS.test(plain(it.name)) || value >= 5000;
-      return { name: String(it.name || '').trim(), qty, value, pick: bem };
+      return { name: String(it.name || '').trim(), qty, value, pick: bem, raw: it };
     }).filter((it) => it.name);
+    // Frete, seguro, impostos e descontos da nota divididos pelo valor de cada item.
+    const sumItems = S.items.reduce((acc, it) => acc + it.value, 0);
+    S.items.forEach((it) => { it.extra = sumItems ? Math.round(S.note.freight * it.value / sumItems * 100) / 100 : 0; });
     S.assets = [];
     S.noteSrc = incoming;
     if (ctx.viaFile && ctx.upload) setUpload(ctx.upload.token, ctx.upload.name);
@@ -210,7 +215,7 @@
   function syncAssetsFromItems() {
     const kept = Object.fromEntries(S.assets.filter((a) => a.from_note).map((a) => [a.item_name, a]));
     const manual = S.assets.filter((a) => !a.from_note);
-    const fromNote = S.items.filter((i) => i.pick).map((i) => kept[i.name] || Object.assign(newAsset({ name: i.name, value: i.value / (i.qty || 1), from_note: true, ...splitBrand(i.name) }), { item_name: i.name }));
+    const fromNote = S.items.filter((i) => i.pick).map((i) => kept[i.name] || Object.assign(newAsset({ name: i.name, value: (i.value + (i.extra || 0)) / (i.qty || 1), from_note: true, ...splitBrand(i.name) }), { item_name: i.name }));
     S.assets = [...fromNote, ...manual];
     S.cur = Math.min(S.cur, Math.max(0, S.assets.length - 1));
   }
@@ -219,13 +224,14 @@
     if (!box) return;
     box.hidden = !S.items.length;
     if (!S.items.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `<div class="ew-items-h"><strong>O que desta nota é máquina ou bem?</strong><span class="io-sub">Os outros itens podem ser lançados na Nova compra do Estoque com a mesma nota.</span></div>
+    box.innerHTML = `<div class="ew-items-h"><strong>O que desta nota é máquina ou bem?</strong><span class="io-sub">Os outros itens vão para a Nova compra do Estoque para você conferir.</span></div>
       <div class="ew-list">${S.items.map((it, i) => `
         <label class="ew-item">
           <span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-pick="${i}"${it.pick ? ' checked' : ''}></span>
-          <span class="ew-item-t"><strong>${esc(it.name)}</strong><small>${it.qty > 1 ? `${it.qty} un · ` : ''}${it.pick ? 'Vai virar bem' : 'Fica fora deste cadastro'}</small></span>
-          <strong class="ew-item-v">${money(it.value)}</strong>
-        </label>`).join('')}</div>`;
+          <span class="ew-item-t"><strong>${esc(it.name)}</strong><small>${it.qty > 1 ? `${it.qty} un · ` : ''}${it.pick ? 'Vai virar bem' : 'Vai para o Estoque'}${it.extra ? ` · inclui ${money(it.extra)} de frete e despesas` : ''}</small></span>
+          <strong class="ew-item-v">${money(it.value + (it.extra || 0))}</strong>
+        </label>`).join('')}</div>
+      ${S.note.freight ? `<p class="io-sub" style="margin:0">Frete, impostos e despesas da nota (${money(S.note.freight)}) divididos pelo valor de cada item.</p>` : ''}`;
   }
   page.addEventListener('change', (e) => {
     const pick = e.target.closest('[data-ew-pick]');
@@ -256,7 +262,7 @@
       return;
     }
     tabs.innerHTML = S.assets.map((a, i) => `<button type="button" role="tab" class="ew-tab${i === S.cur ? ' is-on' : ''}" aria-selected="${i === S.cur}" data-ew-cur="${i}">${esc(a.name || `Bem ${i + 1}`)}</button>`).join('')
-      + '<button type="button" class="ew-tab is-add" data-ew-add aria-label="Adicionar outro bem">+ Bem</button>';
+      + (EDIT ? '' : '<button type="button" class="ew-tab is-add" data-ew-add aria-label="Adicionar outro bem">+ Bem</button>');
     const a = S.assets[S.cur];
     const k = KIND[a.kind];
     const fromNote = a.from_note ? '<em class="nfi-from">da nota</em>' : '';
@@ -279,7 +285,7 @@
       <div class="ew-box">
         <div class="ew-box-h"><strong>Acompanhamento</strong><span class="io-sub">Sugerido para ${esc(k.label.toLowerCase())}. Pode mudar depois.</span></div>
         <div class="ew-grid">
-          <label class="io-fld"><span>Valor do bem</span><span class="vw-affix"><span>R$</span><input data-ew-f="value" data-ew-dec inputmode="numeric" value="${esc(a.value)}"></span></label>
+          <label class="io-fld"><span>Valor do bem</span><span class="vw-affix"><span>R$</span><input data-ew-f="value" data-ew-dec inputmode="numeric" value="${esc(a.value)}"${EDIT ? ' disabled title="O valor e o pagamento ficam no Financeiro"' : ''}></span></label>
           <label class="io-fld"><span>Vida útil</span><span class="vw-affix"><input data-ew-f="life" inputmode="numeric" maxlength="2" value="${esc(a.life)}"><span>anos</span></span></label>
           <label class="io-fld"><span>Valor residual</span><span class="vw-affix"><span>R$</span><input data-ew-f="residual" data-ew-dec inputmode="numeric" value="${esc(a.residual)}"></span></label>
           <div class="io-fld"><span>Depreciação</span><div class="cw-static" data-ew-dep>${money(depMonthly(a))} por mês</div></div>
@@ -289,7 +295,7 @@
           <label class="ew-plan"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-plan="${i}"${p.on ? ' checked' : ''}></span>
           <span>${esc(p.description)} <small class="io-sub">${[p.interval_hours ? `a cada ${Number(p.interval_hours).toLocaleString('pt-BR')} ${unit}` : '', p.interval_days ? `a cada ${p.interval_days} dias` : ''].filter(Boolean).join(' ou ')}</small></span></label>`).join('')}</div>` : ''}
       </div>
-      ${S.assets.length > 1 || !a.from_note ? `<button type="button" class="cw-link ew-remove" data-ew-remove>Remover este bem do cadastro</button>` : ''}`;
+      ${!EDIT && (S.assets.length > 1 || !a.from_note) ? `<button type="button" class="cw-link ew-remove" data-ew-remove>Remover este bem do cadastro</button>` : ''}`;
   }
   page.addEventListener('click', (e) => {
     const cur = e.target.closest('[data-ew-cur]');
@@ -381,7 +387,10 @@
     }
     $('[data-ew-pay]').innerHTML = html;
   }
-  $$('[data-ew-mode]').forEach((b) => b.addEventListener('click', () => { P().mode = b.dataset.ewMode; if (P().mode === 'vista') P().count = '1'; save(); renderPayment(); renderSummary(); }));
+  $$('[data-ew-mode]').forEach((b) => b.addEventListener('click', () => { P().mode = b.dataset.ewMode; if (P().mode === 'vista') { P().count = '1'; P().countFree = false; }
+    // Financiamento rural costuma ter dezenas de parcelas: começa em 60 mensais, no campo digitado.
+    if (P().mode === 'fin' && Number(P().count) <= 12) { P().count = '60'; P().countFree = true; }
+    if (P().mode !== 'fin' && P().countFree && Number(P().count) === 60) { P().count = '1'; P().countFree = false; } save(); renderPayment(); renderSummary(); }));
   page.addEventListener('change', (e) => {
     const f = e.target.closest('[data-ew-p]');
     if (!f) return;
@@ -469,6 +478,7 @@
       row('pat', 'Patrimônio', `${S.assets.length} ${S.assets.length === 1 ? 'bem novo' : 'bens novos'}: ${S.assets.map((a) => esc(`${a.name} (${a.code})`)).join(', ')}`, money(total())),
       row('fin', 'Financeiro', fin),
       plans ? row('man', 'Manutenção', `${plans} ${plans === 1 ? 'plano preventivo' : 'planos preventivos'} com aviso pelo uso ou pela data`) : '',
+      (() => { const st = S.items.filter((i) => !i.pick); return st.length ? row('est', 'Estoque de insumos', `${st.length} ${st.length === 1 ? 'item vai' : 'itens vão'} para a Nova compra para você conferir: ${st.map((i) => esc(i.name)).join(', ')}`) : ''; })(),
       row('doc', 'Documentos', S.upload || fileName ? `Nota ${esc(S.note.invoice || '')} anexada ${S.assets.length > 1 ? 'a cada bem' : 'ao bem'}` : 'Sem nota anexada'),
       row('cus', 'Custo da safra', `Depreciação de ${money(dep)} por mês a partir de agora`),
     ].join('');
@@ -527,6 +537,12 @@
     $('[data-ew-next]').classList.toggle('io-hidden', S.step === 4);
     $('[data-ew-next]').textContent = ['Continuar para os bens', 'Continuar para pagamento', 'Continuar para conferir'][S.step - 1] || 'Continuar';
     $('[data-ew-submit]').classList.toggle('io-hidden', S.step !== 4);
+    if (EDIT) {
+      $('[data-ew-prev]').textContent = 'Cancelar';
+      $('[data-ew-next]').classList.add('io-hidden');
+      $('[data-ew-submit]').classList.remove('io-hidden');
+      $('[data-ew-submit]').textContent = 'Salvar alterações';
+    }
     if (S.step === 1) renderItems();
     if (S.step === 2) renderAssets();
     if (S.step === 3) renderPayment();
@@ -535,7 +551,7 @@
   }
   $$('[data-ew-goto]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.ewGoto))));
   $('[data-ew-next]').addEventListener('click', () => go(S.step + 1));
-  $('[data-ew-prev]').addEventListener('click', () => { if (S.step === 1) window.location.href = '/insumos/patrimonio'; else go(S.step - 1); });
+  $('[data-ew-prev]').addEventListener('click', () => { if (S.step === 1 || EDIT) window.location.href = '/insumos/patrimonio'; else go(S.step - 1); });
   $('[data-ew-discard]')?.addEventListener('click', () => {
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignora */ }
     S = blank(); fileName = ''; if (uploadInput) uploadInput.value = ''; importer?.setMode('idle');
@@ -543,6 +559,14 @@
     render();
   });
   form.addEventListener('submit', (e) => {
+    if (EDIT) {
+      const a = S.assets[0];
+      if (!a.name.trim()) { e.preventDefault(); showError('Dê um nome ao bem.'); return; }
+      form.action = `/insumos/patrimonio/${EDIT.id}/atualizar`;
+      $('[data-ew-payload]').value = JSON.stringify({ assets: [{ ...a, residual: num(a.residual), meter: num(a.meter) }] });
+      $('[data-ew-submit]').disabled = true;
+      return;
+    }
     const err = validate(4);
     if (err) { e.preventDefault(); S.step = err[0]; render(); showError(err[1]); return; }
     const p = P();
@@ -551,6 +575,25 @@
       assets: S.assets.map((a) => ({ ...a, value: num(a.value), residual: num(a.residual), meter: num(a.meter) })),
       payment: { ...p, rate: num(p.rate), down: num(p.down), date: S.note.date },
     });
+    // Itens que não são bens: rascunho da Nova compra, liberado só depois que o cadastro der certo.
+    const stock = S.items.filter((i) => !i.pick && i.raw);
+    try {
+      if (stock.length) {
+        localStorage.setItem(PENDING_STOCK_KEY, JSON.stringify({
+          note: { supplier: S.note.supplier, invoice: S.note.invoice, date: S.note.date, notes: '' },
+          items: stock.map((i) => {
+            const r = i.raw;
+            const packs = Number(r.packs) || i.qty || 1;
+            const price = (i.value + (i.extra || 0)) / packs;
+            return {
+              name: i.name, item_type: r.item_type || '', category: r.category || '', type_key: r.type_key || '', unit: r.unit || '',
+              packs: String(Math.round(packs)), size: toDec(r.size || 1), price: toDec(price), batch: r.batch || '',
+              manufacture_date: r.manufacture_date || '', expiration_date: r.expiration_date || '', minimum: '', open_extra: false,
+            };
+          }),
+        }));
+      } else localStorage.removeItem(PENDING_STOCK_KEY);
+    } catch (er) { /* sem armazenamento: segue sem o rascunho do estoque */ }
     $('[data-ew-submit]').disabled = true;
   });
 

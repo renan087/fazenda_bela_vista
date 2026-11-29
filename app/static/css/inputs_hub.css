@@ -889,3 +889,5 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
   .ew-kinds{grid-template-columns:repeat(3,minmax(0,1fr))}
   .ew-item{padding:10px 14px}
 }
+
+.mb-stock-note:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}

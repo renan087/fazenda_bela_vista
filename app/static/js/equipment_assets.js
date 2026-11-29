@@ -114,7 +114,7 @@
         <div class="mb-more">
           <button type="button" class="mb-ghost" aria-label="Mais ações" aria-expanded="false" data-mb-more>${svg('M5 12h.01M12 12h.01M19 12h.01', 18)}</button>
           <div class="mb-menu" role="menu" hidden data-mb-menu>
-            ${r.disposed ? '' : `<a role="menuitem" href="/insumos/patrimonio?edit_id=${r.id}">Editar cadastro</a>`}
+            ${r.disposed ? '' : `<a role="menuitem" href="/insumos/patrimonio/${r.id}/editar">Editar cadastro</a>`}
             <a role="menuitem" href="/insumos/patrimonio/${r.id}/ficha">Abrir ficha completa</a>
             ${r.disposed ? '' : '<button type="button" role="menuitem" data-mb-open="doc">Adicionar documento</button><button type="button" role="menuitem" class="is-danger" data-mb-open="sale">Vender ou dar baixa</button>'}
           </div>
@@ -124,6 +124,7 @@
       ${r.disposed ? '' : `<div class="mb-p-actions">
         ${r.is_machine ? `<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="${r.id}">Abastecer</button>` : ''}
         <a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1&amp;asset_id=${r.id}">Manutenção</a>
+        ${r.meter_label && r.group !== 'inst' ? `<button type="button" class="io-btn" data-mb-open="meter">Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}</button>` : ''}
       </div>`}
       <div class="mb-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" class="mb-tab${k === tab ? ' is-on' : ''}" aria-selected="${k === tab}" data-mb-tab="${k}">${l}</button>`).join('')}</div>
       ${RENDER[tab](r)}`;
@@ -200,7 +201,11 @@
     const r = byId[selected];
     if (!dw || !r) return;
     const form = $('form', dw);
-    form.action = kind === 'doc' ? `/insumos/patrimonio/${r.id}/documentos` : `/insumos/patrimonio/${r.id}/baixa`;
+    form.action = { doc: `/insumos/patrimonio/${r.id}/documentos`, sale: `/insumos/patrimonio/${r.id}/baixa`, meter: `/insumos/patrimonio/${r.id}/horimetro` }[kind];
+    if (kind === 'meter') {
+      $('[data-mb-meter-unit]', dw).textContent = r.unit === 'km' ? 'km' : 'h';
+      $('[data-mb-meter-last]', dw).textContent = r.use && r.use !== '—' ? `Última leitura: ${r.use}` : 'Ainda sem leitura';
+    }
     $('[data-mb-dw-sub]', dw).textContent = r.name;
     drawerOpener = document.activeElement;
     $('[data-mb-menu]', panel)?.setAttribute('hidden', '');

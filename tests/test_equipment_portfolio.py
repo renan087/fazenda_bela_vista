@@ -188,3 +188,51 @@ def test_register_on_credit_card_uses_card_payment_account(mb):
     tx = env.db.get(FinanceTransaction, asset.finance_transaction_id)
     assert tx.finance_account_id == account.id and tx.credit_card_id == card.id
     assert env.db.query(FinanceTransactionInstallment).filter_by(finance_transaction_id=tx.id).count() == 10
+
+
+def test_meter_reading_updates_use_and_rejects_lower_values(mb):
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    env, x, farm, account = mb
+    trator = x["trator"]
+    req = env.request(f"/insumos/patrimonio/{trator.id}/horimetro", form=[("reading", "1.320,50"), ("read_on", env.routes.today_in_app_timezone().isoformat())])
+    _run(env.routes.update_equipment_meter_action(trator.id, req, db=env.db, user=env.user))
+    assert env.session["flash"]["kind"] == "success", env.session.get("flash")
+    repo = env.routes._repository(env.db)
+    pf = ep.build_portfolio(repo, env.db, farm_id=farm.id, farm_ids=[farm.id], season=None, today=date.today())
+    row = next(r for r in pf["rows"] if r["id"] == trator.id)
+    assert row["use"] == "1.320 h" or row["use"] == "1.321 h"
+    assert any(h["kind"] == "meter" for h in row["history"])
+    req = env.request(f"/insumos/patrimonio/{trator.id}/horimetro", form=[("reading", "100,00")])
+    _run(env.routes.update_equipment_meter_action(trator.id, req, db=env.db, user=env.user))
+    assert "menor que a última" in env.session["flash"]["message"]
+    assert env.db.query(EquipmentMeterReading).filter_by(asset_id=trator.id).count() == 1
+
+
+def test_edit_page_and_update_keep_value_and_payment(mb):
+    env, x, farm, account = mb
+    trator = x["trator"]
+    trator.acquisition_value = 100000
+    env.db.commit()
+    html = env.routes.equipment_edit_page(trator.id, env.request(f"/insumos/patrimonio/{trator.id}/editar"), db=env.db, user=env.user, csrf_token="x").body.decode()
+    data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
+    assert data["edit"]["id"] == trator.id and data["edit"]["value"] == "100.000,00"
+    asset = {**data["edit"], "name": "Trator 4x4 TDA", "serial": "SER-1", "value": 1, "residual": 15000, "life": "12", "meter": 50}
+    req = env.request(f"/insumos/patrimonio/{trator.id}/atualizar", form=[("payload", json.dumps({"assets": [asset]}))])
+    _run(env.routes.update_equipment_from_wizard_action(trator.id, req, db=env.db, user=env.user))
+    env.db.refresh(trator)
+    assert env.session["flash"]["kind"] == "success", env.session.get("flash")
+    assert trator.name == "Trator 4x4 TDA" and trator.serial_number == "SER-1" and trator.useful_life_years == 12
+    assert float(trator.acquisition_value) == 100000  # valor não muda pela edição
+
+
+def test_xml_extras_become_freight_split_by_wizard():
+    from app.services import meudanfe_service as md
+    from app.services.purchase_import import normalize_purchase_for_wizard
+    from tests.test_meudanfe_repository import SAMPLE_NFE_XML
+
+    xml = SAMPLE_NFE_XML.replace("<vNF>6650.00</vNF>", "<vProd>6650.00</vProd><vFrete>350.00</vFrete><vNF>7000.00</vNF>")
+    _, extracted = md.parse_nfe_xml(xml)
+    assert extracted.freight_total == 350
+    out = normalize_purchase_for_wizard(extracted, wizard_data={})
+    assert out["note"]["freight"] == 350

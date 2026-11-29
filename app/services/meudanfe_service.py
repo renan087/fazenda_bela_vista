@@ -542,6 +542,8 @@ def parse_nfe_xml(xml_text: str) -> tuple[dict[str, Any], ExtractedPurchaseNote]
     )
 
     total_vnf = _to_float(_xpath_text(inf, './/*[local-name()="total"]/*[local-name()="ICMSTot"]/*[local-name()="vNF"]'))
+    total_vprod = _to_float(_xpath_text(inf, './/*[local-name()="total"]/*[local-name()="ICMSTot"]/*[local-name()="vProd"]'))
+    extras = round(total_vnf - total_vprod, 2) if total_vnf is not None and total_vprod is not None else None
 
     items: list[ExtractedPurchaseItem] = []
     for det in inf.xpath('.//*[local-name()="det"]'):
@@ -624,6 +626,7 @@ def parse_nfe_xml(xml_text: str) -> tuple[dict[str, Any], ExtractedPurchaseNote]
         invoice_number=invoice_number[:40] or None,
         purchase_date=issue_iso or None,
         notes=None,
+        freight_total=extras if extras else None,
         payment=payment,
         items=items,
         warnings=[],
