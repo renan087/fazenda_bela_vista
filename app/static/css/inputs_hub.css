@@ -165,6 +165,10 @@
 .io-trow.is-fuel{grid-template-columns:132px minmax(0,1.5fr) 90px 110px minmax(0,1.2fr) 40px}
 .io-trow.is-head{font-size:11px;font-weight:700;color:#7A857E;text-transform:uppercase;letter-spacing:.06em}
 .io-cell{min-height:40px;border-radius:10px;padding:0 10px;font-size:14px}
+.io-trow input.io-cell,.io-trow select.io-cell{min-height:40px;height:40px;border:1px solid #E3E8E2;border-radius:10px;padding:0 10px;font:500 14px var(--io-font);color:#16201A;background-color:#fff;box-shadow:none;width:100%;min-width:0}
+.io-trow input.io-cell::placeholder{color:#9AA39D}
+.io-trow input.io-cell:focus,.io-trow select.io-cell:focus{outline:none;border-color:#446A36;box-shadow:0 0 0 3px #CFE5B7}
+.io-trow input[type=date].io-cell::-webkit-calendar-picker-indicator{opacity:.55;cursor:pointer}
 .io-x{width:40px;height:40px;border:0;background:transparent;color:#7A857E;cursor:pointer;border-radius:10px;display:inline-flex;align-items:center;justify-content:center}
 .io-x:hover{background:#F6F8F5;color:#B42318}
 .io-x svg{width:16px;height:16px}
@@ -711,7 +715,7 @@ a.io-chip.is-on:hover{color:#fff}
 .mb-split{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
 .mb-list{flex:999 1 640px;min-width:0;overflow:hidden;padding:0}
 .mb-tools{padding:16px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.mb-tools .io-search{flex:1 1 240px;max-width:320px}
+.mb-tools .io-search{flex:1 1 336px;max-width:448px}
 .mb-chips{display:flex;gap:6px;flex-wrap:wrap}
 .mb-cols{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1.1fr) minmax(0,1.6fr) minmax(0,.9fr) minmax(0,1.1fr);gap:16px;align-items:center;width:100%}
 .mb-cols .r{text-align:right}
@@ -771,6 +775,9 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-p-head{padding:20px 20px 0;display:flex;gap:12px;align-items:flex-start}
 .mb-p-title{flex:1;min-width:0}
 .mb-p-title h2{margin:0;font-size:18px;font-weight:700}
+.mb-p-title h2 a{color:inherit;text-decoration:none;border-radius:6px}
+.mb-p-title h2 a:hover{color:#446A36;text-decoration:underline;text-underline-offset:3px}
+.mb-p-title h2 a:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
 .mb-p-title p{margin:2px 0 0;color:#5B6660;font-size:13px}
 .mb-tags{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
 .mb-more{position:relative}
@@ -891,6 +898,7 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .ew-kv strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 .ew-kv.is-total > span{color:#16201A;font-weight:700}
 .ew-note{background:#F6F8F5;border-radius:12px;padding:12px 14px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 12px;font-size:13.5px}
+.ew-grid + .ew-note{margin-top:14px}
 .ew-note > span{color:#5B6660}
 .ew-note strong{font-variant-numeric:tabular-nums}
 .ew-imp{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 0;border-top:1px solid #EEF1ED}

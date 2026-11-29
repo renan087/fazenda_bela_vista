@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io21">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io22">{% endblock %}
 {% block content %}
 {#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
 {%- set pf = portfolio -%}
@@ -779,7 +779,7 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb5" defer></script>
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb6" defer></script>
 {% if asset_wizard_done %}<script>
 (() => {
   // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.

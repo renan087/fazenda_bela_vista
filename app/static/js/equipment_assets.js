@@ -171,13 +171,13 @@
     panel.innerHTML = `
       <div class="mb-p-head">
         <span class="mb-ico is-lg mb-k-${esc(r.kind)}${r.disposed ? ' is-off' : ''}" aria-hidden="true"></span>
-        <div class="mb-p-title"><h2>${esc(r.name)}</h2><p>${esc(r.model)}</p>
+        <div class="mb-p-title"><h2><a href="/insumos/patrimonio/${r.id}/ficha" title="Abrir ficha completa">${esc(r.name)}</a></h2><p>${esc(r.model)}</p>
           <div class="mb-tags"><em class="mb-pill t-${r.status_tone}">${esc(r.status)}</em>${r.code ? `<em class="mb-pill t-mut">${esc(r.code)}</em>` : ''}</div></div>
         <div class="mb-more">
           <button type="button" class="mb-ghost" aria-label="Mais ações" aria-expanded="false" data-mb-more>${svg('M5 12h.01M12 12h.01M19 12h.01', 18)}</button>
           <div class="mb-menu" role="menu" hidden data-mb-menu>
-            ${r.disposed ? '' : `<a role="menuitem" href="/insumos/patrimonio/${r.id}/editar">Editar cadastro</a>`}
             <a role="menuitem" href="/insumos/patrimonio/${r.id}/ficha">Abrir ficha completa</a>
+            ${r.disposed ? '' : `<a role="menuitem" href="/insumos/patrimonio/${r.id}/editar">Editar cadastro</a>`}
             ${r.disposed ? '' : '<button type="button" role="menuitem" data-mb-open="doc">Adicionar documento</button><button type="button" role="menuitem" data-mb-open="sale">Vender ou dar baixa</button>'}
             <button type="button" role="menuitem" class="is-danger" data-mb-open="delete">Excluir bem</button>
           </div>
