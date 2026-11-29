@@ -359,6 +359,54 @@
             catch (error) { showError(error.message); mood = 'zangado'; }
             finally { setBusy(false, mood); }
         });
+        // Encerrar a conversa: quando o usuário pede (ou dá a entender), o Pezinho confirma antes de limpar o balão.
+        const plain = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        const ENDING = [
+            /\b(encerr|finaliz|termin|fech|zer|limp|apag|reinici|recomec|resete?)\w*\b.*\b(conversa|chat|papo|historico)\b/,
+            /\b(nova|outra|novo) (conversa|chat|papo|assunto)\b/,
+            /\b(comecar|comeca|comece|iniciar|inicia|recomecar|recomeca) (de novo|do zero|tudo de novo|outra|uma nova|um novo|novamente)\b/,
+            /\b(mudar|mudando|trocar|trocando) de assunto\b/,
+            /\b(esquece|esqueca) (tudo|isso|essa conversa)\b/,
+            /^(pode )?(encerrar|encerra|encerre|finalizar|finaliza|terminar|termina)( por aqui| por hoje)?$/,
+            /^((ok|beleza|valeu|obrigad[oa]|brigad[oa])( )?)*(tchau|ate mais|ate logo|ate amanha|falou|era so isso|e so isso|so isso)( (obrigad[oa]|valeu))?$/,
+        ];
+        const wantsToEnd = (text) => { const t = plain(text); return t.length > 0 && t.length <= 90 && ENDING.some((re) => re.test(t)); };
+        const askToEnd = (text) => {
+            welcome.hidden = true;
+            messages.querySelectorAll('[data-pzw-end-ask]').forEach((old) => old.remove());
+            const mine = make('div', 'pzw-message is-user');
+            mine.append(make('p', 'pzw-message-text', text));
+            const row = make('div', 'pzw-message is-assistant');
+            row.dataset.pzwEndAsk = '';
+            row.append(make('p', 'pzw-message-text', 'Quer encerrar esta conversa e começar uma nova? O balão fica limpinho, e esta conversa continua guardada no assistente.'));
+            const actions = make('div', 'pzw-actions');
+            for (const [answer, label] of [['sim', 'Sim, começar nova'], ['nao', 'Não, continuar']]) {
+                const button = make('button', answer === 'sim' ? 'is-primary' : '', label);
+                button.type = 'button'; button.dataset.pzwEnd = answer; actions.append(button);
+            }
+            row.append(actions);
+            messages.append(mine, row); scroll();
+            set('falando', 3000);
+            actions.querySelector('button').focus({ preventScroll: true });
+        };
+        const startNewConversation = () => {
+            threadId = ''; store.set(key, ''); restored = true;
+            messages.replaceChildren(); welcome.hidden = false;
+            full.href = '/mobile/assistente'; full.textContent = 'Nova conversa no assistente';
+            input.value = ''; grow(); setFile(null);
+            body.scrollTop = 0;
+            set('acenando', 2500);
+            input.focus({ preventScroll: true });
+        };
+        messages.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-pzw-end]');
+            if (!button || busy) return;
+            const row = button.closest('[data-pzw-end-ask]');
+            if (button.dataset.pzwEnd === 'sim') { startNewConversation(); return; }
+            if (row) row.querySelector('.pzw-actions').replaceWith(make('p', 'pzw-draft-hint', 'Beleza, seguimos nesta conversa.'));
+            set('pronto');
+            input.focus({ preventScroll: true });
+        });
         const grow = () => { input.style.height = ''; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; };
         input.addEventListener('input', grow);
         input.addEventListener('keydown', (e) => {
@@ -368,6 +416,7 @@
             e.preventDefault();
             const text = input.value.trim();
             if ((!text && !file) || busy) return;
+            if (text && !file && threadId && wantsToEnd(text)) { input.value = ''; grow(); askToEnd(text); return; }
             const sending = file;
             const data = new FormData(); data.append('csrf_token', csrf); data.append('message', text);
             if (threadId) data.append('thread_id', threadId);
