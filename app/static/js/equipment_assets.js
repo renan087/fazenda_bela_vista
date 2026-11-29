@@ -188,7 +188,7 @@
       ${r.disposed ? '' : `<div class="mb-p-actions">
         ${r.is_machine ? `<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="${r.id}">Abastecer</button>` : ''}
         <a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1&amp;asset_id=${r.id}">Manutenção</a>
-        ${r.meter_label && r.group !== 'inst' ? `<button type="button" class="io-btn" data-mb-open="meter" aria-label="Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}"><span class="mb-lbl-long">Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}</span><span class="mb-lbl-short" aria-hidden="true">${r.unit === 'km' ? 'Hodômetro' : 'Horímetro'}</span></button>` : ''}
+        ${r.meter_label && r.group !== 'inst' ? `<button type="button" class="io-btn is-meter" data-mb-open="meter">Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}</button>` : ''}
       </div>`}
       <div class="mb-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" class="mb-tab${k === tab ? ' is-on' : ''}" aria-selected="${k === tab}" data-mb-tab="${k}">${l}</button>`).join('')}</div>
       ${RENDER[tab](r)}`;

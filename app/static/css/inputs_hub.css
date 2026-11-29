@@ -788,11 +788,11 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-menu a,.mb-menu button{display:flex;width:100%;align-items:center;min-height:44px;padding:0 10px;border:0;background:transparent;border-radius:8px;font:500 14px Inter,system-ui,sans-serif;color:#16201A;text-decoration:none;cursor:pointer;text-align:left}
 .mb-menu a:hover,.mb-menu button:hover{background:#F6F8F5}
 .mb-menu .is-danger{color:#B42318}
-.mb-p-actions{padding:14px 20px 0;display:flex;gap:8px;flex-wrap:nowrap}
-.mb-p-actions .io-btn{flex:1 1 0;min-width:0;justify-content:center;padding:0 10px}
-.mb-p-actions .io-btn > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.mb-lbl-short{display:none}
-@media (max-width:479px){.mb-p-actions{padding:14px 16px 0}.mb-lbl-long{display:none}.mb-lbl-short{display:inline}}
+/* Abastecer e Manutenção lado a lado; Atualizar horímetro na linha de baixo, largura toda. */
+.mb-p-actions{padding:14px 20px 0;display:flex;gap:8px;flex-wrap:wrap}
+.mb-p-actions .io-btn{flex:1 1 0;min-width:0;justify-content:center}
+.mb-p-actions .io-btn.is-meter{flex:1 1 100%}
+@media (max-width:479px){.mb-p-actions{padding:14px 16px 0}}
 .mb-tabs{padding:0 20px;margin-top:8px;border-bottom:1px solid #EEF1ED;display:flex;gap:18px;overflow-x:auto;scrollbar-width:none}
 .mb-tabs::-webkit-scrollbar{display:none}
 .mb-tab{border:0;background:transparent;padding:12px 2px;min-height:44px;font:500 14px Inter,system-ui,sans-serif;color:#5B6660;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
