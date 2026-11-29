@@ -288,7 +288,7 @@
                 <div class="vr-presets">
                     <div class="vr-presets-head"><span>Começar de uma cultivar conhecida</span><small>preenche os campos; você pode ajustar</small></div>
                     <div class="vr-chips">
-                        {% for c in known_cultivars %}<button type="button" class="vr-chip" aria-pressed="false" data-vr-preset="{{ loop.index0 }}">{{ c.name }}</button>{% endfor %}
+                        {% for c in known_cultivars if c.featured %}<button type="button" class="vr-chip" aria-pressed="false" data-vr-preset="{{ c.id }}">{{ c.name }}</button>{% endfor %}
                     </div>
                     <script type="application/json" data-vr-presets>{{ known_cultivars|tojson }}</script>
                 </div>
@@ -296,7 +296,10 @@
                 <div class="vr-row2">
                     <div>
                         <label class="vr-label" for="vr-name">Nome da variedade</label>
-                        <input id="vr-name" name="name" class="vr-input" maxlength="120" autocomplete="off" value="{{ ev.name if ev else '' }}" placeholder="Ex.: Catuaí Vermelho IAC 144" aria-describedby="vr-name-msg" data-vr-name>
+                        <div class="vr-name-wrap">
+                            <input id="vr-name" name="name" class="vr-input" maxlength="120" autocomplete="off" value="{{ ev.name if ev else '' }}" placeholder="Ex.: Catuaí Vermelho IAC 144" aria-describedby="vr-name-msg" data-vr-name{% if not ev %} role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="vr-suggest"{% endif %}>
+                            {% if not ev %}<div id="vr-suggest" class="vr-suggest" role="listbox" aria-label="Cultivares conhecidas" data-vr-suggest hidden></div>{% endif %}
+                        </div>
                         <p id="vr-name-msg" class="vr-error" data-vr-name-msg hidden></p>
                         <script type="application/json" data-vr-existing>{{ existing_variety_names|tojson }}</script>
                     </div>
@@ -431,5 +434,5 @@
         </div>
     </form>
 </dialog>
-<script src="{{ url_for('static', path='js/varieties.js') }}?v=20261128vr2" defer></script>
+<script src="{{ url_for('static', path='js/varieties.js') }}?v=20261128vr2c" defer></script>
 {% endblock %}

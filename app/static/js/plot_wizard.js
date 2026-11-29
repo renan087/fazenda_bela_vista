@@ -429,6 +429,8 @@
         });
     }
     $('[data-stw-new-variety]').addEventListener('click', () => {
+        // Conta sem variedades: o campo já fica aberto; o botão só leva até ele.
+        if (!$$('input[name="variety_id"]').length) { newVarInput.hidden = false; newVarInput.focus(); return; }
         newVarInput.hidden = !newVarInput.hidden;
         if (!newVarInput.hidden) { $$('input[name="variety_id"]').forEach((r) => { r.checked = false; }); newVarInput.focus(); } else newVarInput.value = '';
         refresh();

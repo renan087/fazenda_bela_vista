@@ -1,6 +1,7 @@
 (() => {
     const page = document.querySelector('[data-vr-page]');
     const modal = document.querySelector('[data-vr-form-modal]');
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const normalize = (value) => (value || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
     const mobile = window.matchMedia('(max-width: 1023px)');
 
@@ -222,17 +223,74 @@
     form.querySelectorAll('input[name="maturation_cycle"], input[name="map_color"]').forEach((el) => el.addEventListener('change', updateWindow));
     plotInputs.forEach((el) => el.addEventListener('change', refreshSwaps));
 
-    form.querySelectorAll('[data-vr-preset]').forEach((chip) => chip.addEventListener('click', () => {
-        const p = presets[Number(chip.dataset.vrPreset)];
+    // Preenche os campos com uma cultivar conhecida (atalho ou busca pelo nome); o que não se sabe fica como está.
+    const applyPreset = (p) => {
         if (!p) return;
         nameInput.value = p.name;
-        const setRadio = (name, value) => { const el = Array.from(form.querySelectorAll(`input[name="${name}"]`)).find((i) => normalize(i.value) === normalize(value)); if (el) el.checked = true; };
+        const setRadio = (name, value) => { if (!value) return; const el = Array.from(form.querySelectorAll(`input[name="${name}"]`)).find((i) => normalize(i.value) === normalize(value)); if (el) el.checked = true; };
         setRadio('species', p.species); setRadio('maturation_cycle', p.cycle); setRadio('plant_height', p.height); setRadio('rust_resistance', p.rust);
         form.querySelectorAll('[data-vr-tag]').forEach((t) => { t.checked = (p.tags || []).includes(t.value); });
-        form.querySelectorAll('[data-vr-preset]').forEach((c) => { const on = c === chip; c.classList.toggle('is-on', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+        form.querySelectorAll('[data-vr-preset]').forEach((c) => { const on = Number(c.dataset.vrPreset) === p.id; c.classList.toggle('is-on', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); });
         showNameError(nameError());
         updateWindow();
+    };
+    form.querySelectorAll('[data-vr-preset]').forEach((chip) => chip.addEventListener('click', () => {
+        applyPreset(presets.find((p) => p.id === Number(chip.dataset.vrPreset)));
     }));
+
+    // Busca ao digitar: lista cultivares conhecidas que combinam com o nome (ignora acento e caixa).
+    const suggest = form.querySelector('[data-vr-suggest]');
+    if (suggest) {
+        let active = -1;
+        let shown = [];
+        const closeSuggest = () => { suggest.hidden = true; nameInput.setAttribute('aria-expanded', 'false'); active = -1; };
+        const paint = () => suggest.querySelectorAll('[data-vr-sug]').forEach((el, i) => { el.classList.toggle('is-active', i === active); el.setAttribute('aria-selected', i === active ? 'true' : 'false'); });
+        const renderSuggest = () => {
+            const q = normalize(nameInput.value);
+            const words = q.split(/\s+/).filter(Boolean);
+            shown = q.length < 2 ? [] : presets.filter((p) => {
+                const n = normalize(p.name);
+                return n !== q && !existing.includes(n) && words.every((w) => n.includes(w));
+            }).slice(0, 8);
+            if (!shown.length) { closeSuggest(); return; }
+            suggest.innerHTML = shown.map((p, i) => {
+                const meta = [p.species, p.rust ? `ferrugem: ${p.rust.toLowerCase()}` : ''].filter(Boolean).join(' · ');
+                return `<button type="button" role="option" id="vr-sug-${i}" class="vr-sug" data-vr-sug="${i}" aria-selected="false"><strong></strong><small></small></button>`.replace('<strong></strong>', `<strong>${escapeHtml(p.name)}</strong>`).replace('<small></small>', `<small>${escapeHtml(meta)}</small>`);
+            }).join('');
+            active = -1;
+            suggest.hidden = false;
+            nameInput.setAttribute('aria-expanded', 'true');
+        };
+        suggest.addEventListener('mousedown', (event) => event.preventDefault());
+        suggest.addEventListener('click', (event) => {
+            const btn = event.target.closest('[data-vr-sug]');
+            if (!btn) return;
+            applyPreset(shown[Number(btn.dataset.vrSug)]);
+            closeSuggest();
+            nameInput.focus();
+        });
+        nameInput.addEventListener('input', renderSuggest);
+        nameInput.addEventListener('focus', renderSuggest);
+        nameInput.addEventListener('blur', closeSuggest);
+        nameInput.addEventListener('keydown', (event) => {
+            if (suggest.hidden) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                active = (active + (event.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+                paint();
+                nameInput.setAttribute('aria-activedescendant', `vr-sug-${active}`);
+            } else if (event.key === 'Enter' && active >= 0) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                applyPreset(shown[active]);
+                closeSuggest();
+            } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeSuggest();
+            }
+        }, true);
+    }
 
     form.addEventListener('submit', (event) => {
         if (step !== 3) { event.preventDefault(); btnNext.click(); return; }

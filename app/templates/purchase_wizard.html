@@ -176,7 +176,7 @@
         <label class="vw-f"><span class="vr-t">Conta que paga a fatura <small>opcional</small></span><select name="payment_account_id" data-vr-card-account><option value="">Escolher depois</option>{% for a in wizard.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
     {% endcall %}
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261123cw6" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw7" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}

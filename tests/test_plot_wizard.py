@@ -91,6 +91,8 @@ def test_create_plot_without_planting_gets_auto_color_group_soil_and_joins_activ
     assert float(plot.area_hectares) == 5.4
     assert plot.field_reference == "depois da represa"
     assert plot.variety and plot.variety.name == "Arara"
+    # Cultivar conhecida entra com as características de referência.
+    assert plot.variety.species == "Arábica" and plot.variety.rust_resistance == "Resistente" and plot.variety.maturation_cycle == "Tardio"
     assert plot.plant_count == 0
     assert plot.map_color in {fill for _, _, fill in PLOT_COLORS}
     assert plot.group_name == "Gleba Sul"
@@ -213,3 +215,13 @@ def test_plot_edit_renders_attachments_clip_button_and_modal(plot_env):
     assert f"/setores/anexos/{att.id}" in html
     assert f"/setores/{plot.id}/anexos/{att.id}/excluir" in html
     assert "Ver 1 anexo salvo" in html
+
+
+def test_known_cultivar_lookup_ignores_accents_case_and_hyphens():
+    from app.services.varieties_overview import KNOWN_CULTIVARS, known_cultivar
+    assert known_cultivar("catuai vermelho iac 99")["name"] == "Catuaí Vermelho IAC 99"
+    assert known_cultivar("Catucaí Vermelho 785 15")["name"] == "Catucaí Vermelho 785-15"
+    assert known_cultivar("Minha seleção") is None and known_cultivar("") is None
+    names = [c["name"] for c in KNOWN_CULTIVARS]
+    assert len(names) == len(set(names)) and sum(c["featured"] for c in KNOWN_CULTIVARS) == 9
+    assert all(c["id"] == i for i, c in enumerate(KNOWN_CULTIVARS))

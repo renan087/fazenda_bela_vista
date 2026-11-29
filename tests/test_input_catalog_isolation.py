@@ -143,6 +143,13 @@ def test_purchase_wizard_and_catalog_are_strictly_isolated_by_organization():
         assert set(names_a) == {"Insumo Exclusivo Alpha", "Ureia"}
         assert set(names_b) == {"Insumo Exclusivo Beta", "Ureia"}
 
+        # Sugestões de insumos comuns: não repetem o que a organização já tem e já trazem tipo e unidade.
+        refs = {item["name"]: item for item in wiz_a["references"]}
+        assert "Ureia" not in refs and "Cloreto de potássio" in refs
+        assert refs["Cloreto de potássio"]["type_key"] == "fert" and refs["Cloreto de potássio"]["unit"] == "kg"
+        assert refs["Calcário dolomítico"]["category"] == "Corretivos de Solo" and refs["Calcário dolomítico"]["unit"] == "t"
+        assert refs["Óleo diesel S10"]["item_type"] == "combustivel" and refs["Luvas nitrílicas"]["unit"] == "par"
+
         # Mesmo nome ("Ureia") com unidades e mínimos completamente independentes
         assert names_a["Ureia"]["unit"] == "sc"
         assert names_a["Ureia"]["minimum"] == 15.0

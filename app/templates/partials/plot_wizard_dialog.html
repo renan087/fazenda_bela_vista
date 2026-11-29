@@ -202,9 +202,10 @@
                                     <span class="sf-label-tip">Variedade <span class="sf-help-tip" tabindex="0" aria-label="Ajuda sobre variedade" data-tip="Cultura: Café. Para outra cultura, toque em + Outra.">?</span></span>
                                     <div class="stw-pills" role="radiogroup" aria-label="Variedade">
                                         {% for variety in form_varieties %}<label class="stw-pill"><input type="radio" name="variety_id" value="{{ variety.id }}" {% if ep and ep.variety_id == variety.id %}checked{% endif %}><span>{{ variety.name }}</span></label>{% endfor %}
-                                        <button type="button" class="stw-pill-more" data-stw-new-variety>+ Outra</button>
+                                        <button type="button" class="stw-pill-more" data-stw-new-variety>{{ '+ Escolher a cultivar' if not form_varieties else '+ Outra' }}</button>
                                     </div>
-                                    <input name="new_variety_name" class="szw-input stw-newvar" maxlength="120" placeholder="Nome da variedade ou cultura" data-stw-new-variety-input hidden>
+                                    <input name="new_variety_name" class="szw-input stw-newvar" maxlength="120" placeholder="Digite: Catuaí, Mundo Novo, Arara…" list="stw-cultivars" autocomplete="off" data-stw-new-variety-input {% if form_varieties %}hidden{% endif %}>
+                                    <datalist id="stw-cultivars">{% for name in known_cultivar_names %}<option value="{{ name }}"></option>{% endfor %}</datalist>
                                 </div>
                                 <div class="stw-grid3">
                                     <label class="szw-field sf-field-tip">

@@ -19,18 +19,84 @@ PALETTE = [
     ("#B4462F", "Terracota"), ("#2F6F8F", "Azul petróleo"), ("#C99A1E", "Dourado"), ("#7A5BA6", "Roxo"),
     ("#5E8C3A", "Verde-folha"), ("#1F8A7A", "Verde-água"), ("#C2477F", "Rosa"), ("#3B4FA3", "Anil"), ("#8A6F5A", "Castanho"),
 ]
-# Características gerais das cultivares mais plantadas; o produtor confere e ajusta antes de salvar.
+# Características gerais das cultivares plantadas no Brasil; o produtor confere e ajusta antes de salvar.
+# "featured" aparece como atalho; as demais surgem na busca ao digitar o nome.
+# Campos em None ficam para o produtor preencher (não há consenso ou varia por região).
+_A, _C = "Arábica", "Canéfora"
 KNOWN_CULTIVARS = [
-    {"name": "Catuaí Vermelho IAC 144", "species": "Arábica", "cycle": "Médio-tardio", "height": "Baixo", "rust": "Suscetível", "tags": ["Doce", "Chocolate"]},
-    {"name": "Catuaí Amarelo IAC 62", "species": "Arábica", "cycle": "Médio", "height": "Baixo", "rust": "Suscetível", "tags": ["Doce", "Caramelo"]},
-    {"name": "Mundo Novo IAC 379-19", "species": "Arábica", "cycle": "Médio-tardio", "height": "Alto", "rust": "Suscetível", "tags": ["Nozes"]},
-    {"name": "Catucaí Amarelo 2SL", "species": "Arábica", "cycle": "Médio", "height": "Baixo", "rust": "Moderada", "tags": ["Doce", "Caramelo"]},
-    {"name": "Arara", "species": "Arábica", "cycle": "Tardio", "height": "Baixo", "rust": "Resistente", "tags": ["Frutado", "Cítrico"]},
-    {"name": "Paraíso MG H 419-1", "species": "Arábica", "cycle": "Médio", "height": "Baixo", "rust": "Resistente", "tags": ["Doce", "Frutado"]},
-    {"name": "Obatã IAC 1669-20", "species": "Arábica", "cycle": "Tardio", "height": "Baixo", "rust": "Resistente", "tags": ["Encorpado", "Chocolate"]},
-    {"name": "Bourbon Amarelo", "species": "Arábica", "cycle": "Precoce", "height": "Alto", "rust": "Suscetível", "tags": ["Doce", "Floral"]},
-    {"name": "Conilon BRS Ouro Preto", "species": "Canéfora", "cycle": "Médio-tardio", "height": "Alto", "rust": "Resistente", "tags": ["Encorpado"]},
+    {"name": "Catuaí Vermelho IAC 144", "species": _A, "cycle": "Médio-tardio", "height": "Baixo", "rust": "Suscetível", "tags": ["Doce", "Chocolate"], "featured": True},
+    {"name": "Catuaí Amarelo IAC 62", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Suscetível", "tags": ["Doce", "Caramelo"], "featured": True},
+    {"name": "Mundo Novo IAC 379-19", "species": _A, "cycle": "Médio-tardio", "height": "Alto", "rust": "Suscetível", "tags": ["Nozes"], "featured": True},
+    {"name": "Catucaí Amarelo 2SL", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Moderada", "tags": ["Doce", "Caramelo"], "featured": True},
+    {"name": "Arara", "species": _A, "cycle": "Tardio", "height": "Baixo", "rust": "Resistente", "tags": ["Frutado", "Cítrico"], "featured": True},
+    {"name": "Paraíso MG H 419-1", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Resistente", "tags": ["Doce", "Frutado"], "featured": True},
+    {"name": "Obatã IAC 1669-20", "species": _A, "cycle": "Tardio", "height": "Baixo", "rust": "Resistente", "tags": ["Encorpado", "Chocolate"], "featured": True},
+    {"name": "Bourbon Amarelo", "species": _A, "cycle": "Precoce", "height": "Alto", "rust": "Suscetível", "tags": ["Doce", "Floral"], "featured": True},
+    {"name": "Conilon BRS Ouro Preto", "species": _C, "cycle": "Médio-tardio", "height": "Alto", "rust": "Resistente", "tags": ["Encorpado"], "featured": True},
+    # Catuaí e Mundo Novo
+    {"name": "Catuaí Vermelho IAC 99", "species": _A, "cycle": "Médio-tardio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Catuaí Vermelho IAC 44", "species": _A, "cycle": "Médio-tardio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Catuaí Vermelho IAC 81", "species": _A, "cycle": "Médio-tardio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Catuaí Amarelo IAC 32", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Catuaí Amarelo IAC 47", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Mundo Novo IAC 376-4", "species": _A, "cycle": "Médio-tardio", "height": "Alto", "rust": "Suscetível"},
+    {"name": "Mundo Novo IAC 502-9", "species": _A, "cycle": "Médio-tardio", "height": "Alto", "rust": "Suscetível"},
+    {"name": "Acaiá Cerrado MG 1474", "species": _A, "cycle": "Médio-tardio", "height": "Alto", "rust": "Suscetível"},
+    {"name": "Topázio MG 1190", "species": _A, "cycle": "Médio-tardio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Rubi MG 1192", "species": _A, "cycle": "Precoce", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Ouro Verde IAC H5010-5", "species": _A, "cycle": "Tardio", "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Bourbon Vermelho", "species": _A, "cycle": "Precoce", "height": "Alto", "rust": "Suscetível"},
+    {"name": "Caturra Vermelho", "species": _A, "cycle": None, "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Caturra Amarelo", "species": _A, "cycle": None, "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Laurina IAC 870", "species": _A, "cycle": None, "height": "Baixo", "rust": "Suscetível"},
+    {"name": "Geisha", "species": _A, "cycle": None, "height": "Alto", "rust": None},
+    # Resistentes à ferrugem (Sarchimor, Catimor e Icatu)
+    {"name": "Catiguá MG 1", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Catiguá MG 2", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Catiguá MG 3", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Sacramento MG 1", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Araponga MG 1", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Pau-Brasil MG 1", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Oeiras MG 6851", "species": _A, "cycle": None, "height": "Baixo", "rust": "Moderada"},
+    {"name": "MGS Paraíso 2", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "MGS Aranãs", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "MGS Ametista", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "MGS Travessia", "species": _A, "cycle": None, "height": "Baixo", "rust": None},
+    {"name": "Catucaí Vermelho 785-15", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Moderada"},
+    {"name": "Catucaí Amarelo 24-137", "species": _A, "cycle": "Médio", "height": "Baixo", "rust": "Moderada"},
+    {"name": "Acauã", "species": _A, "cycle": "Tardio", "height": "Baixo", "rust": "Resistente"},
+    {"name": "Acauã Novo", "species": _A, "cycle": "Tardio", "height": "Baixo", "rust": "Resistente"},
+    {"name": "Asa Branca", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Sabiá 398", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Siriema", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Azulão", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Japy", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Tupi IAC 1669-33", "species": _A, "cycle": "Precoce", "height": "Baixo", "rust": "Resistente"},
+    {"name": "Obatã Amarelo IAC 4739", "species": _A, "cycle": "Tardio", "height": "Baixo", "rust": "Resistente"},
+    {"name": "IAC 125 RN", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "Icatu Vermelho IAC 4045", "species": _A, "cycle": "Tardio", "height": "Alto", "rust": "Moderada"},
+    {"name": "Icatu Amarelo IAC 2944", "species": _A, "cycle": "Tardio", "height": "Alto", "rust": "Moderada"},
+    {"name": "Icatu Precoce IAC 3282", "species": _A, "cycle": "Precoce", "height": "Alto", "rust": "Moderada"},
+    {"name": "IPR 98", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "IPR 99", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "IPR 100", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "IPR 103", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "IPR 106", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    {"name": "IPR 107", "species": _A, "cycle": None, "height": "Baixo", "rust": "Resistente"},
+    # Canéfora (conilon e robusta)
+    {"name": "Conilon Vitória Incaper 8142", "species": _C, "cycle": None, "height": None, "rust": "Resistente"},
+    {"name": "Diamante ES8112", "species": _C, "cycle": "Precoce", "height": None, "rust": None},
+    {"name": "Jequitibá ES8122", "species": _C, "cycle": "Médio", "height": None, "rust": None},
+    {"name": "Centenária ES8132", "species": _C, "cycle": "Tardio", "height": None, "rust": None},
+    {"name": "Marilândia ES8143", "species": _C, "cycle": None, "height": None, "rust": None},
+    {"name": "BRS 1216", "species": _C, "cycle": None, "height": None, "rust": None},
+    {"name": "BRS 2314", "species": _C, "cycle": None, "height": None, "rust": None},
+    {"name": "BRS 3210", "species": _C, "cycle": None, "height": None, "rust": None},
 ]
+for _i, _c in enumerate(KNOWN_CULTIVARS):
+    _c.setdefault("tags", [])
+    _c.setdefault("featured", False)
+    _c["id"] = _i
 
 
 def _plain(value) -> str:
@@ -236,3 +302,13 @@ def color_options(items, current_id=None) -> list[dict]:
         if item["id"] != current_id:
             owners.setdefault(item["color"], item["variety"].name)
     return [{"value": c, "label": label, "taken_by": owners.get(c)} for c, label in PALETTE]
+
+
+def known_cultivar(name: str | None) -> dict | None:
+    key = " ".join(_plain(name).replace("-", " ").split())
+    if not key:
+        return None
+    for cultivar in KNOWN_CULTIVARS:
+        if " ".join(_plain(cultivar["name"]).replace("-", " ").split()) == key:
+            return cultivar
+    return None

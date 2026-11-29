@@ -9,6 +9,7 @@
   const D = JSON.parse(dataEl.textContent || '{}');
   const DRAFT_KEY = 'sisfarm.compra.rascunho';
   const CATALOG = D.catalog || [];
+  const REFERENCES = D.references || [];
   const TYPES = D.types || [];
   const TYPE = Object.fromEntries(TYPES.map((t) => [t.key, t]));
   const byName = (name) => CATALOG.find((c) => c.name.toLowerCase() === String(name || '').trim().toLowerCase());
@@ -386,8 +387,11 @@
     if (!q) { sugg.classList.add('io-hidden'); sugg.innerHTML = ''; return; }
     const inNote = new Set(S.items.map((it) => plain(it.name)));
     const hits = CATALOG.filter((c) => plain(c.name).includes(q) && !inNote.has(plain(c.name))).slice(0, 6);
-    const exact = CATALOG.some((c) => plain(c.name) === q);
+    // Insumos comuns ainda não cadastrados: já vêm com tipo, categoria e unidade.
+    const refs = REFERENCES.filter((r) => plain(r.name).includes(q) && !inNote.has(plain(r.name))).slice(0, Math.max(0, 6 - hits.length));
+    const exact = CATALOG.some((c) => plain(c.name) === q) || REFERENCES.some((r) => plain(r.name) === q);
     sugg.innerHTML = hits.map((c) => `<button type="button" role="option" data-cw-pick="${esc(c.name)}">${esc(c.name)} <span>${esc(c.group_label)} · tem ${esc(c.stock)}</span></button>`).join('') +
+      refs.map((r) => `<button type="button" role="option" data-cw-ref="${esc(r.name)}">${esc(r.name)} <span>${esc(r.group_label)} · novo no catálogo</span></button>`).join('') +
       (exact ? '' : `<button type="button" role="option" class="is-new" data-cw-new>+ Cadastrar “${esc(search.value.trim())}” como item novo</button>`);
     sugg.classList.remove('io-hidden');
   }
@@ -402,6 +406,17 @@
     renderSummary();
     focusItem(0, known ? '[data-cw-i="packs"]' : '.cw-type');
   }
+  function addReference(name) {
+    const ref = REFERENCES.find((r) => r.name === name);
+    if (!ref) return;
+    S.items.unshift({ name: ref.name, item_type: ref.item_type, category: ref.category, unit: ref.unit, packs: '', size: '', price: '', batch: '', manufacture_date: '', expiration_date: '', minimum: '', type_key: ref.type_key, open_extra: false });
+    search.value = '';
+    renderSuggestions();
+    save();
+    renderItems();
+    renderSummary();
+    focusItem(0, '[data-cw-i="packs"]');
+  }
   search.addEventListener('input', renderSuggestions);
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -412,7 +427,9 @@
   });
   sugg.addEventListener('click', (e) => {
     const pick = e.target.closest('[data-cw-pick]');
+    const ref = e.target.closest('[data-cw-ref]');
     if (pick) addItem(pick.dataset.cwPick, false);
+    else if (ref) addReference(ref.dataset.cwRef);
     else if (e.target.closest('[data-cw-new]')) addItem(search.value, true);
   });
 

@@ -114,6 +114,7 @@ from app.services.varieties_overview import (
     FLAVOR_TAGS,
     HEIGHTS as VARIETY_HEIGHTS,
     KNOWN_CULTIVARS,
+    known_cultivar,
     RUSTS as VARIETY_RUSTS,
     SPECIES as VARIETY_SPECIES,
     br_number,
@@ -1374,6 +1375,7 @@ def _feature_allowed(ctx, code: str) -> bool:
 
 templates.env.globals["module_href"] = _module_href
 templates.env.globals["feature_allowed"] = _feature_allowed
+templates.env.globals["known_cultivar_names"] = [cultivar["name"] for cultivar in KNOWN_CULTIVARS]
 templates.env.globals["module_lock"] = _module_lock
 
 
@@ -9554,6 +9556,15 @@ def _create_variety_from_wizard(repo: FarmRepository, scope: dict, raw_name: str
     for variety in repo.list_varieties(organization_id=org_id):
         if variety.name.strip().lower() == name.lower():
             return variety.id
+    known = known_cultivar(name)
+    if known:
+        # Cultivar conhecida: já entra com espécie, ciclo, porte e ferrugem (o produtor ajusta em Variedades).
+        variety = create_variety(repo, {
+            "organization_id": org_id, "name": known["name"], "species": known["species"],
+            "maturation_cycle": known["cycle"] or "Não informado", "plant_height": known["height"],
+            "rust_resistance": known["rust"], "flavor_profile": ", ".join(known["tags"]) or None,
+        })
+        return variety.id
     variety = create_variety(repo, {"organization_id": org_id, "name": name, "species": "Não informada", "maturation_cycle": "Não informado"})
     return variety.id
 
@@ -31052,8 +31063,26 @@ def _purchase_wizard_data(repo: FarmRepository, scope: dict) -> dict:
             notes.append({"supplier": name, "invoice": marker.group(1).strip(), "date": entry.purchase_date.strftime("%d/%m/%Y") if entry.purchase_date else ""})
     accounts = repo.list_finance_accounts(farm_id=farm_id) if farm_id else []
     cards = repo.list_finance_credit_cards(farm_id=farm_id) if farm_id else []
+    # Insumos comuns que a organização ainda não tem: aparecem como sugestão na busca (só entram ao confirmar a compra).
+    from app.services.input_reference_catalog import REFERENCE_INPUTS
+
+    def _plain_name(value: str) -> str:
+        return unicodedata.normalize("NFD", value or "").encode("ascii", "ignore").decode().lower().strip()
+
+    known_names = {_plain_name(c["name"]) for c in catalog}
+    type_by_key = {t["key"]: t for t in PURCHASE_WIZARD_TYPES}
+    references = []
+    for ref_name, type_key, category, unit in REFERENCE_INPUTS:
+        if _plain_name(ref_name) in known_names:
+            continue
+        kind = type_by_key[type_key]
+        units = _purchase_wizard_units(category, kind["item_type"])
+        references.append({"name": ref_name, "type_key": type_key, "item_type": kind["item_type"], "category": category,
+                           "unit": unit if unit in units else (units[0] if units else unit),
+                           "group_label": _ih.GROUP_LABELS[type_key]})
     return {
         "catalog": sorted(catalog, key=lambda c: c["name"].lower()),
+        "references": references,
         "types": [{**t, "group_label": _ih.GROUP_LABELS[t["key"]], "units": {c: _purchase_wizard_units(c, t["item_type"]) for c in t["categories"]}} for t in PURCHASE_WIZARD_TYPES],
         "suppliers": suppliers,
         "notes": notes[:200],
