@@ -1137,6 +1137,8 @@ def _sync_schema() -> None:
         "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS disposal_transaction_id INTEGER",
         "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS manufacture_year INTEGER",
         "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS subtype VARCHAR(120)",
+        "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS uses_fuel BOOLEAN",
+        "UPDATE equipment_assets SET uses_fuel = TRUE WHERE uses_fuel IS NULL AND id IN (SELECT DISTINCT asset_id FROM equipment_fuelings WHERE asset_id IS NOT NULL)",
         "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS measurement_label VARCHAR(120)",
         "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS measurement_value NUMERIC(12,2)",
         "ALTER TABLE equipment_assets ADD COLUMN IF NOT EXISTS measurement_unit VARCHAR(30)",

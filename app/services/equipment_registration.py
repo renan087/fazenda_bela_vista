@@ -14,6 +14,7 @@ from app.models.equipment_asset import EquipmentAsset
 from app.models.equipment_maintenance_plan import EquipmentMaintenancePlan
 from app.models.finance_transaction import FinanceTransaction
 from app.services import equipment_portfolio as _ep
+from app.services import inputs_hub as _ih
 from app.services.forms import _build_installments, _replace_installments
 
 MODES = {"vista", "parc", "cartao", "fin", "nenhum"}
@@ -117,6 +118,7 @@ def validate_assets(raw_assets: list, profiles: dict) -> list[dict]:
             "asset_code": _clean(raw.get("code"), 120), "initial_meter": _num(raw.get("meter")),
             "useful_life_years": life, "residual_value": residual, "value": round(value, 2),
             "towed_by": raw.get("towed_by"), "plans": plans,
+            "uses_fuel": bool(raw.get("uses_fuel")) if isinstance(raw.get("uses_fuel"), bool) else _ih.default_uses_fuel(category, subtype),
         })
     if not assets:
         raise ValueError("Marque pelo menos um item da nota como máquina ou bem, ou cadastre um bem à mão.")
@@ -263,6 +265,7 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
             asset_code=data["asset_code"], serial_number=data["serial_number"], plate=data["plate"],
             acquisition_date=purchase_date, acquisition_value=data["value"], status="ativo",
             useful_life_years=data["useful_life_years"], residual_value=data["residual_value"], initial_meter=data["initial_meter"],
+            uses_fuel=data["uses_fuel"],
             source_access_key=access_key, notes=description or None, supplier_name=supplier, invoice_number=invoice,
             down_payment_transaction_id=pay["down_tx"].id if pay["down_tx"] else None,
             finance_account_id=account.id if account else None, credit_card_id=credit_card.id if credit_card else None,

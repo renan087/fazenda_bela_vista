@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import Date, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Date, ForeignKey, Integer, Numeric, String, Text, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -43,6 +43,8 @@ class EquipmentAsset(Base):
     supplier_name: Mapped[str | None] = mapped_column(String(180), nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
     down_payment_transaction_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Usa combustível (aparece em Abastecer). Vazio = regra padrão pelo tipo/subtipo (inputs_hub.default_uses_fuel).
+    uses_fuel: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # Leitura do horímetro/hodômetro no cadastro (antes de qualquer abastecimento ou manutenção)
     initial_meter: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     # Financiamento (Moderfrota, FINAME, Pronaf...)

@@ -371,3 +371,50 @@ def test_attachment_falls_back_when_database_copy_fails(mb, monkeypatch):
     files = env.db.query(EquipmentAssetAttachment).filter_by(equipment_asset_id=asset.id).all()
     assert [f.file_data for f in files] == [b"%PDF nota"]
     assert up.claim_upload(env.db, token, scope) is None  # temporário consumido
+
+
+def test_uses_fuel_defaults_and_override():
+    from app.services import inputs_hub as ih
+
+    assert ih.default_uses_fuel("Máquina", "trator") and ih.default_uses_fuel("Veículo", "caminhonete")
+    assert ih.default_uses_fuel("Equipamento", "gerador") and ih.default_uses_fuel("Equipamento", "motobomba")
+    assert not ih.default_uses_fuel("Máquina", "pulverizador")
+    assert not ih.default_uses_fuel("Equipamento", "outro_equipamento")  # câmera, balança...
+    assert not ih.default_uses_fuel("Benfeitoria", "galpao")
+    camera = EquipmentAsset(name="Câmera", category="Equipamento", subtype="outro_equipamento")
+    assert not ih.uses_fuel(camera)
+    camera.uses_fuel = True  # ex.: motosserra cadastrada como "outro equipamento"
+    assert ih.uses_fuel(camera)
+    trator = EquipmentAsset(name="Trator", category="Máquina", subtype="trator", uses_fuel=False)
+    assert not ih.uses_fuel(trator)
+
+
+def test_camera_does_not_show_in_fuel_list_but_marked_equipment_does(mb):
+    env, x, farm, account = mb
+    camera = EquipmentAsset(farm_id=farm.id, name="Câmera de segurança", category="Equipamento", subtype="outro_equipamento", status="ativo")
+    motosserra = EquipmentAsset(farm_id=farm.id, name="Motosserra", category="Equipamento", subtype="outro_equipamento", status="ativo", uses_fuel=True)
+    env.db.add_all([camera, motosserra])
+    env.db.commit()
+    repo = env.routes._repository(env.db)
+    pf = ep.build_portfolio(repo, env.db, farm_id=farm.id, farm_ids=[farm.id], season=None, today=date.today())
+    rows = {r["id"]: r for r in pf["rows"]}
+    assert rows[camera.id]["uses_fuel"] is False
+    assert rows[motosserra.id]["uses_fuel"] is True and rows[x["trator"].id]["uses_fuel"] is True
+
+
+def test_registration_and_edit_keep_uses_fuel(mb):
+    from app.services.equipment_registration import validate_assets
+
+    env, x, farm, account = mb
+    profiles = env.routes.EQUIPMENT_ASSET_CATEGORY_PROFILES
+    raw = {"name": "Câmera", "category": "Equipamento", "subtype": "outro_equipamento", "value": 800}
+    assert validate_assets([raw], profiles)[0]["uses_fuel"] is False
+    assert validate_assets([{**raw, "uses_fuel": True}], profiles)[0]["uses_fuel"] is True
+    trator = x["trator"]
+    html = env.routes.equipment_edit_page(trator.id, env.request(f"/insumos/patrimonio/{trator.id}/editar"), db=env.db, user=env.user, csrf_token="x").body.decode()
+    data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
+    assert data["edit"]["uses_fuel"] is True
+    req = env.request(f"/insumos/patrimonio/{trator.id}/atualizar", form=[("payload", json.dumps({"assets": [{**data["edit"], "uses_fuel": False}]}))])
+    _run(env.routes.update_equipment_from_wizard_action(trator.id, req, db=env.db, user=env.user))
+    env.db.refresh(trator)
+    assert trator.uses_fuel is False

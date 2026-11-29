@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io26">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io27">{% endblock %}
 {% block content %}
 {% set card = sheet.card %}
 <div class="sf-page io-page" data-io-sheet>
@@ -14,7 +14,7 @@
         </div>
         <div class="io-actions">
             <a class="io-btn" href="/insumos/patrimonio/{{ asset.id }}/editar?voltar=ficha" aria-label="Editar cadastro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></a>
-            {% if card.is_machine %}<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="{{ asset.id }}">Abastecer</button>{% endif %}
+            {% if card.uses_fuel %}<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="{{ asset.id }}">Abastecer</button>{% endif %}
             <a class="io-btn is-primary" href="/insumos/patrimonio/manutencoes?asset_id={{ asset.id }}&amp;novo=1">Registrar manutenção</a>
         </div>
     </header>

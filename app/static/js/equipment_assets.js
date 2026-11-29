@@ -186,7 +186,7 @@
         <button type="button" class="mb-ghost mb-p-close" aria-label="Fechar" data-mb-panel-close>${svg('M6 6l12 12M18 6L6 18', 16)}</button>
       </div>
       ${r.disposed ? '' : `<div class="mb-p-actions">
-        ${r.is_machine ? `<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="${r.id}">Abastecer</button>` : ''}
+        ${r.uses_fuel ? `<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="${r.id}">Abastecer</button>` : ''}
         <a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1&amp;asset_id=${r.id}">Manutenção</a>
         ${r.meter_label && r.group !== 'inst' ? `<button type="button" class="io-btn is-meter" data-mb-open="meter">Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}</button>` : ''}
       </div>`}

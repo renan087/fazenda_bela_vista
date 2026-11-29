@@ -19553,7 +19553,8 @@ def _equipment_wizard_data(repo: FarmRepository, scope: dict, request: Request) 
             key = f"{kind['category']}|{s_['value']}"
             defaults[key] = {"life": _ep.default_life_years(kind["category"], s_["value"]),
                              "residual_pct": _ep.default_residual_pct(kind["category"], s_["value"]),
-                             "plans": _ep.suggested_plans(kind["category"], s_["value"])}
+                             "plans": _ep.suggested_plans(kind["category"], s_["value"]),
+                             "fuel": _ep._ih.default_uses_fuel(kind["category"], s_["value"])}
     return {
         "kinds": kinds, "defaults": defaults, "codes": next_codes(assets), "prefix": {"maq": "TR", "impl": "IM", "vei": "VE", "equip": "EQ", "irr": "IR", "inst": "BF"},
         "machines": [{"id": a.id, "name": a.name} for a in assets if a.category == "Máquina" and not a.disposed_at
@@ -19713,6 +19714,7 @@ async def update_equipment_meter_action(
 
 def _equipment_edit_state(asset) -> dict:
     from app.services import equipment_portfolio as _ep
+    from app.services.inputs_hub import uses_fuel as _ih_fuel
 
     def dec(value):
         number = float(value or 0)
@@ -19725,7 +19727,7 @@ def _equipment_edit_state(asset) -> dict:
         "year": str(asset.manufacture_year or ""), "serial": asset.serial_number or "", "plate": asset.plate or "",
         "code": asset.asset_code or "", "meter": dec(asset.initial_meter), "life": str(dep["life_years"]),
         "residual": dec(dep["residual"]), "value": dec(asset.acquisition_value), "towed_by": str(asset.towed_by_asset_id or ""),
-        "plans": [], "from_note": False,
+        "plans": [], "from_note": False, "uses_fuel": _ih_fuel(asset),
     }
 
 
@@ -19858,7 +19860,7 @@ async def update_equipment_from_wizard_action(
         _flash(request, "error", str(exc) or "Confira os dados do bem.")
         return _redirect(back)
     for field in ("name", "category", "subtype", "manufacturer", "brand_model", "manufacture_year", "serial_number", "plate",
-                  "asset_code", "initial_meter", "useful_life_years", "residual_value"):
+                  "asset_code", "initial_meter", "useful_life_years", "residual_value", "uses_fuel"):
         setattr(asset, field, data[field])
     towed = str(data.get("towed_by") or "")
     asset.towed_by_asset_id = int(towed) if towed.isdigit() and int(towed) != asset.id else None
@@ -31440,7 +31442,7 @@ def _inputs_hub_data(repo: FarmRepository, db: Session, scope: dict) -> dict:
         "machines": [
             {"id": c["id"], "name": c["name"], "meter": c["meter"], "unit": c["meter_unit"],
              "next": ({"description": c["next"]["description"], "when": c["next"]["when"], "overdue": c["next"]["overdue"]} if c["next"] else None)}
-            for c in overview["machines"] if c["is_machine"] and c["status_key"] != "par"
+            for c in overview["machines"] if c["uses_fuel"] and c["status_key"] != "par"
         ],
         "today": today.isoformat(),
         "can_launch": bool(scope.get("active_farm_id") and scope.get("active_season_id")),
@@ -31532,7 +31534,7 @@ def register_fuelings_action(
     scope, denied = _launch_scope_or_redirect(request, repo, target)
     if denied:
         return denied
-    assets = {a.id: a for a in repo.list_equipment_assets(farm_id=scope["active_farm_id"]) if _ih.is_machine(a)}
+    assets = {a.id: a for a in repo.list_equipment_assets(farm_id=scope["active_farm_id"]) if _ih.uses_fuel(a)}
     try:
         created = _ih.register_fuelings(
             repo, db, _parse_lines(lines), assets=assets, farm_id=scope["active_farm_id"],

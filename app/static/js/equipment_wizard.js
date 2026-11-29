@@ -87,7 +87,7 @@
   const save = () => { if (EDIT) return; try { localStorage.setItem(DRAFT_KEY, JSON.stringify(S)); } catch (e) { /* ignora */ } };
 
   // ------------------------------------------------------------------ bens
-  function defaultsFor(category, subtype) { return (D.defaults || {})[`${category}|${subtype}`] || { life: 10, residual_pct: 0, plans: [] }; }
+  function defaultsFor(category, subtype) { return (D.defaults || {})[`${category}|${subtype}`] || { life: 10, residual_pct: 0, plans: [], fuel: false }; }
   function codeFor(kind) {
     const used = S.assets.filter((a) => a.kind === kind).length;
     const n = (D.codes || {})[kind] || 1;
@@ -105,6 +105,7 @@
       year: data.year || '', serial: data.serial || '', plate: '', code: codeFor(kind), meter: '0,00',
       life: String(def.life), residual: toDec(value * def.residual_pct / 100), value: toDec(value),
       towed_by: '', plans: def.plans.map((p) => ({ ...p, on: true })), from_note: !!data.from_note,
+      uses_fuel: !!def.fuel,
     };
     return asset;
   }
@@ -120,6 +121,7 @@
     asset.life = String(def.life);
     asset.residual = toDec(num(asset.value) * def.residual_pct / 100);
     asset.plans = def.plans.map((p) => ({ ...p, on: true }));
+    asset.uses_fuel = !!def.fuel;
   }
   const depMonthly = (a) => Math.max(0, (num(a.value) - num(a.residual)) / (Math.max(1, Number(a.life) || 1) * 12));
 
@@ -299,6 +301,8 @@
         ${a.kind === 'vei' ? `<label class="io-fld"><span>Placa</span><input data-ew-f="plate" maxlength="20" value="${esc(a.plate)}" style="text-transform:uppercase"></label>` : ''}
         ${['maq', 'impl', 'vei', 'irr'].includes(a.kind) ? `<label class="io-fld"><span>${a.kind === 'vei' ? 'Hodômetro atual' : 'Horímetro atual'}</span><span class="vw-affix"><input data-ew-f="meter" data-ew-dec inputmode="numeric" value="${esc(a.meter)}"><span>${unit}</span></span></label>` : ''}
       </div>
+      <label class="ew-plan ew-fuel"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-fuel${(a.uses_fuel ?? defaultsFor(a.category, a.subtype).fuel) ? ' checked' : ''}></span>
+        <span>Usa combustível <small class="io-sub">${a.kind === 'impl' ? 'Implemento puxado costuma não usar: o combustível fica no trator.' : 'Aparece em Abastecer e o combustível entra no custo por hora.'}</small></span></label>
       ${a.kind === 'impl' ? `<div class="ew-grid"><label class="io-fld ew-span2"><span>Normalmente puxado por</span><select data-ew-f="towed_by"><option value="">Escolher depois</option>${towOptions(a).map((o) => `<option value="${o.v}"${o.v === a.towed_by ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label><p class="io-sub ew-tow-hint">O combustível fica no trator; o implemento soma manutenção e depreciação.</p></div>` : ''}
       <div class="ew-box">
         <div class="ew-box-h"><strong>Acompanhamento</strong><span class="io-sub">Sugerido para ${esc(k.label.toLowerCase())}. Pode mudar depois.</span></div>
@@ -346,7 +350,9 @@
     const f = e.target.closest('select[data-ew-f]');
     if (f && S.assets[S.cur]) { S.assets[S.cur][f.dataset.ewF] = f.value; if (f.dataset.ewF === 'subtype') applyDefaults(S.assets[S.cur]); save(); renderAssets(); return; }
     const p = e.target.closest('[data-ew-plan]');
-    if (p) { S.assets[S.cur].plans[Number(p.dataset.ewPlan)].on = p.checked; save(); }
+    if (p) { S.assets[S.cur].plans[Number(p.dataset.ewPlan)].on = p.checked; save(); return; }
+    const fuel = e.target.closest('[data-ew-fuel]');
+    if (fuel && S.assets[S.cur]) { S.assets[S.cur].uses_fuel = fuel.checked; save(); }
   });
 
   // ------------------------------------------------------------------ etapa 3: pagamento

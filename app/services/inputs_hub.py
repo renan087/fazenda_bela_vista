@@ -241,6 +241,28 @@ def is_machine(asset) -> bool:
     return (asset.category or "") in _MACHINE_CATEGORIES
 
 
+IMPLEMENT_SUBTYPES = {"pulverizador", "adubadeira", "rocadeira", "triturador", "carreta_agricola"}
+FUEL_EQUIPMENT_SUBTYPES = {"motobomba", "gerador", "secador"}
+
+
+def default_uses_fuel(category: str | None, subtype: str | None) -> bool:
+    """Sugestão do cadastro: máquinas (menos implementos), veículos e equipamentos a motor usam combustível."""
+    category, subtype = category or "", subtype or ""
+    if category == "Máquina":
+        return subtype not in IMPLEMENT_SUBTYPES
+    if category == "Veículo":
+        return True
+    if category == "Equipamento":
+        return subtype in FUEL_EQUIPMENT_SUBTYPES
+    return False
+
+
+def uses_fuel(asset) -> bool:
+    """O bem aparece em Abastecer? Vale o que o produtor marcou; sem marcação, a regra padrão."""
+    value = getattr(asset, "uses_fuel", None)
+    return bool(value) if value is not None else default_uses_fuel(asset.category, asset.subtype)
+
+
 def list_fuelings(db, asset_ids) -> list[EquipmentFueling]:
     if not asset_ids:
         return []
@@ -297,6 +319,7 @@ def build_machines(db, assets, maintenances, plans, today: date, since: date | N
             "category": asset.category,
             "subtitle": " · ".join(str(p) for p in (asset.category, asset.subtype and asset.subtype.replace("_", " ").capitalize(), asset.manufacture_year) if p),
             "is_machine": is_machine(asset),
+            "uses_fuel": uses_fuel(asset),
             "status_key": status_key,
             "status_label": {"ok": "Trabalhando" if is_machine(asset) else "Em uso", "man": "Em manutenção", "obra": "Em obra", "par": "Baixado"}[status_key],
             "meter": meter,

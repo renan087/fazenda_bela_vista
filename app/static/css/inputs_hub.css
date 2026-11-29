@@ -907,6 +907,8 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .ew-kv.is-total > span{color:#16201A;font-weight:700}
 .ew-note{background:#F6F8F5;border-radius:12px;padding:12px 14px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 12px;font-size:13.5px}
 .ew-grid + .ew-note{margin-top:14px}
+.ew-fuel{border:1px solid #EEF1ED;border-radius:12px;padding:10px 14px;min-height:44px}
+.ew-fuel small{display:block;margin-top:2px}
 .ew-note > span{color:#5B6660}
 .ew-note strong{font-variant-numeric:tabular-nums}
 .ew-imp{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 0;border-top:1px solid #EEF1ED}
