@@ -282,3 +282,14 @@ def test_plans_page_renders_history_and_readonly_modals(monkeypatch):
     env = routes.templates.env.overlay(loader=ChoiceLoader([DictLoader({'base.html': '{% block content %}{% endblock %}'}), routes.templates.env.loader]))
     html = env.get_template(name).render(**context)
     assert f'id="plan-history-{plan.code}"' in html and f'id="plan-view-{plan.id}"' in html and '2 versões' in html
+
+
+def test_features_need_their_module_and_count_as_commercial_terms():
+    form = _form(modules=['page.soil'], features=['soil_ai_import', 'pest_rounds'])
+    assert form.features == ['soil_ai_import']
+    with pytest.raises(plans.PlanValidationError, match='Recurso'):
+        _form(features=['nao-existe'])
+    db = _db()
+    plan = plans.create_plan(db, form)
+    assert plans.plan_features(plan) == ['soil_ai_import'] and plans.plan_modules(plan) == ['page.soil']
+    assert not plans._same_terms(plan, _form(modules=['page.soil'], features=[]))

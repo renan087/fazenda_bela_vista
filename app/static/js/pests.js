@@ -202,6 +202,7 @@
     if (panel && panel.classList.contains('is-open')) closePanel();
   });
   $$('[data-pz-open]').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.pzOpen === 'novo') openNovo(); else if (b.dataset.pzOpen === 'ronda') openRonda(); }); });
+  $$('[data-pz-upgrade]').forEach(function (b) { b.addEventListener('click', function () { window.location.href = b.dataset.pzUpgrade; }); });
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-pz-action]');
     if (!b || b.disabled) return;

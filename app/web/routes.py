@@ -226,6 +226,9 @@ from app.services.subscription_portfolio import SITUATION_LABELS, build_subscrip
 from app.services.subscription_plans import (
     CYCLE_UNIT_LABELS,
     PLAN_ICONS,
+    FEATURE_PITCH,
+    PLAN_FEATURE_LABELS,
+    PLAN_FEATURES,
     PLAN_MODULES,
     PLAN_STATUSES,
     SUBSCRIPTION_CYCLES,
@@ -239,6 +242,7 @@ from app.services.subscription_plans import (
     parse_plan_form,
     plan_icon_svg,
     plan_is_locked,
+    plan_features,
     plan_modules,
     plan_price as plans_price_for,
     plan_prices,
@@ -1355,7 +1359,13 @@ def _module_lock(ctx, href: str):
     return Markup('<svg class="ml-1.5 inline h-3.5 w-3.5 align-[-2px] text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Disponível em outro plano"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>')
 
 
+@pass_context
+def _feature_allowed(ctx, code: str) -> bool:
+    return (ctx.get("plan_entitlements") or UNRESTRICTED).feature_allowed(code)
+
+
 templates.env.globals["module_href"] = _module_href
+templates.env.globals["feature_allowed"] = _feature_allowed
 templates.env.globals["module_lock"] = _module_lock
 
 
@@ -11885,7 +11895,7 @@ def _plan_form_fields(form) -> dict:
         "price_monthly": form.get("price_monthly"), "price_quarterly": form.get("price_quarterly"),
         "price_semiannual": form.get("price_semiannual"), "price_yearly": form.get("price_yearly"),
         "max_farms": form.get("max_farms"), "max_users": form.get("max_users"), "max_hectares": form.get("max_hectares"),
-        "modules": form.getlist("modules"), "trial_days": form.get("trial_days"),
+        "modules": form.getlist("modules"), "features": form.getlist("features"), "trial_days": form.get("trial_days"),
         "display_order": form.get("display_order"), "is_featured": form.get("is_featured"), "icon": form.get("icon"),
     }
 
@@ -11919,6 +11929,7 @@ def subscription_plans_page(
     return templates.TemplateResponse("subscription_plans.html", _base_context(
         request, user, csrf_token, "subscription_plans", title="Planos", plan_families=ordered, plan_stats=stats,
         plan_modules_catalog=PLAN_MODULES, plan_status_labels=PLAN_STATUSES, plan_modules_of=plan_modules,
+        plan_features_catalog=PLAN_FEATURES, plan_features_of=plan_features,
         plan_prices_of=plan_prices, _repo=_repository(db),
     ))
 
@@ -13078,10 +13089,11 @@ def revoke_access_grant_action(
 
 
 @router.get("/planos-disponiveis")
-def plan_upgrade_page(request: Request, modulo: str | None = Query(None), db: Session = Depends(get_db), user: User = Depends(get_current_user_web), csrf_token: str = Depends(get_csrf_token), ciclo: str | None = Query(None)):
-    """Pagina para conhecer os planos; destino dos modulos com cadeado."""
+def plan_upgrade_page(request: Request, modulo: str | None = Query(None), db: Session = Depends(get_db), user: User = Depends(get_current_user_web), csrf_token: str = Depends(get_csrf_token), ciclo: str | None = Query(None), recurso: str | None = Query(None)):
+    """Pagina para conhecer os planos; destino dos modulos e recursos com cadeado."""
     entitlements = _entitlements_for(db, user)
     module_code = modulo if modulo in MODULE_LABELS else None
+    feature_code = recurso if recurso in PLAN_FEATURE_LABELS else None
     organization_id = user.organization_id
     recorded = _current_commercial_subscription(db, organization_id)
     recorded_plan_id = effective_plan_id(recorded, today_in_app_timezone())
@@ -13102,7 +13114,7 @@ def plan_upgrade_page(request: Request, modulo: str | None = Query(None), db: Se
         recorded_plan = db.get(SubscriptionPlan, recorded_plan_id)
         if recorded_plan:
             catalog.append(recorded_plan)
-    ordered = sorted(catalog, key=lambda plan: (0 if module_code and module_code in plan_modules(plan) else 1, plan.display_order, plan.name.lower()))
+    ordered = sorted(catalog, key=lambda plan: (0 if (module_code and module_code in plan_modules(plan)) or (feature_code and feature_code in plan_features(plan)) else 1, plan.display_order, plan.name.lower()))
     can_write_finance = WRITE_FINANCE in permission_codes_for_user(db, user)
     can_subscribe = (bool(organization_id) and can_write_finance and not _subscribe_blocker(db, organization_id)
                      and (not mp_active or not mp.checkout_configuration_error() or mp_pix.pix_checkout_available()))
@@ -13156,8 +13168,9 @@ def plan_upgrade_page(request: Request, modulo: str | None = Query(None), db: Se
         recommended_compatible_plan=recommended_compatible,
         plan_change_info=_plan_change_info(db, subscription, ordered) if subscription else {},
         premium_plan_id=_premium_plan_id(ordered),
-        title="Planos disponíveis", module_code=module_code, module_label=MODULE_LABELS.get(module_code),
-        module_pitch=MODULE_PITCH.get(module_code), plans_catalog=ordered,
+        title="Planos disponíveis", module_code=module_code,
+        module_label=PLAN_FEATURE_LABELS[feature_code] if feature_code else MODULE_LABELS.get(module_code),
+        module_pitch=FEATURE_PITCH.get(feature_code) if feature_code else MODULE_PITCH.get(module_code), plans_catalog=ordered,
         plan_modules_of=plan_modules,
         plan_prices_of=prices_fn,
         available_cycles=cycle_order,
@@ -24694,6 +24707,10 @@ def _classification_form_render(request: Request, db: Session, user: User, csrf_
              "sensory": profile.attributes if profile else {}, "sensory_scale": profile.scale_max if profile else None}
     if not analysis and "harvest_id" not in p:
         p["harvest_id"] = _optional_query_int(getattr(request, "query_params", {}).get("lote"))
+    # Prova de xícara é recurso de plano: sem ele, análise nova só pode ser física.
+    cup_locked = not analysis and not _entitlements_for(db, user).feature_allowed("cupping_full")
+    if cup_locked:
+        p["analysis_kind"] = "fisica"
     p.setdefault("analysis_kind", "ambos")
     p.setdefault("flavors", [])
     p.setdefault("sensory", {})
@@ -24711,7 +24728,7 @@ def _classification_form_render(request: Request, db: Session, user: User, csrf_
     type_values = [f"Tipo {value}" for value in COFFEE_TYPES]
     response = templates.TemplateResponse("classification_form.html", _base_context(
         request, user, csrf_token, "coffee_classification", _repo=repo, title="Nova análise",
-        cf_analysis=analysis, cf_p=p, cf_error=error, cf_lots=lots, cf_kinds=ANALYSIS_KINDS,
+        cf_analysis=analysis, cf_p=p, cf_error=error, cf_lots=lots, cf_kinds=ANALYSIS_KINDS, cf_cup_locked=cup_locked,
         cf_beverages=COFFEE_BEVERAGES, cf_types=type_values, cf_extra_type=p.get("coffee_type") if p.get("coffee_type") and p.get("coffee_type") not in type_values else None,
         cf_sieves=sieves, cf_flavors=flavors, cf_attrs=attrs, cf_scale=scale, cf_evaluators=evaluators,
         cf_origem=getattr(request, "query_params", {}).get("origem") == "producao" or (prefill or {}).get("origem") == "producao",
@@ -24933,6 +24950,8 @@ async def create_coffee_classification(request: Request, db: Session = Depends(g
         attachments = await _read_coffee_classification_attachments(form)
         definitions = [(key, label) for key, label, active in sensory_attributes_for_org(db, user.organization_id) if active]
         data, extra, sensory_form = _classification_inputs(form, has_report=bool(attachments))
+        if extra["analysis_kind"] != "fisica" and not _entitlements_for(db, user).feature_allowed("cupping_full"):
+            raise ValueError("A prova de xícara não faz parte do seu plano. Registre a classificação física ou veja os planos.")
         scale, sensory = validate_sensory(sensory_form, definitions)
         values = validate_classification(data, harvest_date=harvest.harvest_date, today=today_in_app_timezone(), has_report=bool(attachments), has_sensory=bool(sensory))
         analysis = CoffeeClassification(harvest_id=harvest.id, attachments=attachments, **values, **extra)

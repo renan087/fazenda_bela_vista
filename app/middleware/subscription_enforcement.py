@@ -14,7 +14,7 @@ from app.core.path_access import is_public_web_prefix, required_permission_for_w
 from app.core.timezone import today_in_app_timezone
 from app.db.session import SessionLocal
 from app.models import User
-from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, compute_entitlements
+from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, compute_entitlements, feature_for_web_path
 from app.services.plan_usage import user_exceeds_plan
 
 logger = logging.getLogger(__name__)
@@ -28,7 +28,9 @@ def _starts_with_any(path: str, prefixes) -> bool:
     return any(path == prefix or path.startswith(prefix + "/") or path.startswith(prefix + "?") for prefix in prefixes)
 
 
-def upgrade_url(module_code: str | None) -> str:
+def upgrade_url(module_code: str | None, feature_code: str | None = None) -> str:
+    if feature_code:
+        return f"/planos-disponiveis?recurso={feature_code}"
     return f"/planos-disponiveis?modulo={module_code}" if module_code else "/planos-disponiveis"
 
 
@@ -68,6 +70,12 @@ class SubscriptionEnforcementMiddleware(BaseHTTPMiddleware):
                 return RedirectResponse(url=upgrade_url(module), status_code=303)
             request.session["flash"] = {"kind": "error", "message": "Este módulo não faz parte do seu plano."}
             return RedirectResponse(url=upgrade_url(module), status_code=303)
+
+        feature = feature_for_web_path(path)
+        if not entitlements.feature_allowed(feature):
+            if request.method not in SAFE_METHODS:
+                request.session["flash"] = {"kind": "error", "message": "Este recurso não faz parte do seu plano."}
+            return RedirectResponse(url=upgrade_url(module, feature), status_code=303)
 
         if excess_user and request.method not in SAFE_METHODS and not _starts_with_any(path, READ_ONLY_WRITE_ALLOWED):
             request.session["flash"] = {

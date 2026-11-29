@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% set ai_ok = feature_allowed('soil_ai_import') %}
 {% set ic_x %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>{% endset %}
 {% set ic_search %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>{% endset %}
 {% set ic_more %}<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>{% endset %}
@@ -20,14 +21,14 @@
         <div class="so-actions">
             <button type="button" class="so-btn so-btn-sec so-grow" data-so-open="guide">{{ ic_flask }}Como coletar</button>
             {% if can_write_page and plots %}
-            <button type="button" class="so-btn so-btn-soft so-grow" data-so-open="importar">{{ ic_scan }}Ler laudo (PDF/foto)</button>
+            <button type="button" class="so-btn so-btn-soft so-grow" {% if ai_ok %}data-so-open="importar"{% else %}data-so-upgrade="/planos-disponiveis?recurso=soil_ai_import" title="Disponível em outro plano"{% endif %}>{{ ic_scan }}Ler laudo (PDF/foto)</button>
             <button type="button" class="so-btn so-btn-pri so-grow" data-so-open="novo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Registrar laudo</button>
             {% endif %}
             <div class="so-menu-wrap" data-so-menu>
                 <button type="button" class="so-btn so-btn-sec so-btn-ic" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false" data-so-menu-btn>{{ ic_more }}</button>
                 <div class="so-menu" role="menu" hidden>
                     {% if can_write_page and plots %}
-                    <button type="button" role="menuitem" data-so-open="importar">Ler laudo pela foto ou PDF (IA)</button>
+                    <button type="button" role="menuitem" {% if ai_ok %}data-so-open="importar"{% else %}data-so-upgrade="/planos-disponiveis?recurso=soil_ai_import" title="Disponível em outro plano"{% endif %}>Ler laudo pela foto ou PDF (IA)</button>
                     {% endif %}
                     <button type="button" role="menuitem" disabled>Mapa de fertilidade por talhão <span class="so-soon">Em breve</span></button>
                     <button type="button" role="menuitem" disabled>Enviar laudos ao agrônomo <span class="so-soon">Em breve</span></button>
@@ -55,7 +56,7 @@
         <p>Colete a amostra de cada talhão, envie ao laboratório e registre aqui o laudo. O SiSFarm mostra o que corrigir e prepara a adubação.</p>
         <div class="so-row-c">
             <button type="button" class="so-btn so-btn-sec" data-so-open="guide">Como coletar a amostra</button>
-            {% if can_write_page %}<button type="button" class="so-btn so-btn-soft" data-so-open="importar">{{ ic_scan }}Ler laudo (PDF ou foto)</button><button type="button" class="so-btn so-btn-pri" data-so-open="novo">Registrar manualmente</button>{% endif %}
+            {% if can_write_page %}<button type="button" class="so-btn so-btn-soft" {% if ai_ok %}data-so-open="importar"{% else %}data-so-upgrade="/planos-disponiveis?recurso=soil_ai_import" title="Disponível em outro plano"{% endif %}>{{ ic_scan }}Ler laudo (PDF ou foto)</button><button type="button" class="so-btn so-btn-pri" data-so-open="novo">Registrar manualmente</button>{% endif %}
         </div>
     </section>
     {% else %}
@@ -174,7 +175,7 @@
                                 <strong>Tem o PDF ou a foto do laudo?</strong>
                                 <span class="so-small so-muted">O SiSFarm lê a tabela automaticamente e preenche os campos para você conferir.</span>
                             </div>
-                            <button type="button" class="so-btn so-btn-soft so-btn-sm" data-so-open="importar">{{ ic_scan }}Ler laudo automaticamente</button>
+                            <button type="button" class="so-btn so-btn-soft so-btn-sm" {% if ai_ok %}data-so-open="importar"{% else %}data-so-upgrade="/planos-disponiveis?recurso=soil_ai_import" title="Disponível em outro plano"{% endif %}>{{ ic_scan }}Ler laudo automaticamente</button>
                         </div>
                         <div class="so-q">
                             <span class="so-ql">Talhão</span>
@@ -466,6 +467,6 @@
     "soilExtraFields": soil_extra_fields,
     "soilMethods": soil_methods,
 }|tojson }}</script>
-<script src="{{ url_for('static', path='js/soil_page.js') }}?v=20261128so3"></script>
+<script src="{{ url_for('static', path='js/soil_page.js') }}?v=20261128so4"></script>
 <script src="{{ url_for('static', path='js/soil_import.js') }}?v=20261128soi3"></script>
 {% endblock %}

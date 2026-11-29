@@ -57,9 +57,11 @@
                     <legend>Tipo de análise</legend>
                     <div class="vw-seg cf-kinds">
                         {% for value, label, sub in cf_kinds %}
-                        <label><input type="radio" name="analysis_kind" value="{{ value }}" {% if p.analysis_kind == value %}checked{% endif %} data-cf-kind><span><strong>{{ label }}</strong><small>{{ sub }}</small></span></label>
+                        {% set kind_locked = cf_cup_locked and value != 'fisica' %}
+                        <label{% if kind_locked %} class="is-locked" title="Disponível em outro plano"{% endif %}><input type="radio" name="analysis_kind" value="{{ value }}" {% if p.analysis_kind == value %}checked{% endif %} {% if kind_locked %}disabled{% endif %} data-cf-kind><span><strong>{{ label }}</strong><small>{{ sub }}</small></span></label>
                         {% endfor %}
                     </div>
+                    {% if cf_cup_locked %}<small class="cf-lock-note">A prova de xícara faz parte de outro plano. <a href="/planos-disponiveis?recurso=cupping_full">Ver planos</a></small>{% endif %}
                 </fieldset>
                 <div class="cf-upload">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
@@ -192,5 +194,5 @@
     </form>
     {% endif %}
 </div>
-<script src="{{ url_for('static', path='js/classification_form.js') }}?v=2" defer></script>
+<script src="{{ url_for('static', path='js/classification_form.js') }}?v=3" defer></script>
 {% endblock %}

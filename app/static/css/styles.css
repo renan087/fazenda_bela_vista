@@ -7968,6 +7968,9 @@ a.pf-logout:hover { background: #fdecea; color: #b42318; }
 .cf-kinds { grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); }
 .cf-kinds span { flex-direction:column; align-items:flex-start; text-align:left; padding:10px 12px; }
 .cf-kinds small { font-size:12px; font-weight:400; color:var(--pd-muted); }
+.cf-kinds label.is-locked { opacity:.55; cursor:not-allowed; }
+.cf-lock-note { display:block; margin-top:6px; font-size:12px; color:#7A857E; }
+.cf-lock-note a { color:#446A36; font-weight:600; }
 .cf-upload { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:18px 20px; border:2px dashed #C9D1C8; border-radius:16px; }
 .cf-upload > svg { width:30px; height:30px; color:var(--pd-brand); flex:none; }
 .cf-upload > div { flex:1 1 220px; display:flex; flex-direction:column; } .cf-upload strong { font-size:15px; } .cf-upload small { font-size:13px; color:var(--pd-muted); }
@@ -15154,6 +15157,9 @@ body[data-ui-density="compact"] .mp-notif-row { padding: 10px 0; }
 /* ===================== Importação inteligente de laudos de solo (soi-) ===================== */
 .so .so-btn-soft { background:#EEF3EB; border-color:#CFE0C8; color:#294127; }
 .so .so-btn-soft:hover { background:#E3ECDF; border-color:#B7D1AD; }
+/* Recurso fora do plano: mesmo botão, com cadeado; o clique leva aos planos. */
+.so [data-so-upgrade]::after { content:""; width:14px; height:14px; margin-left:6px; flex:none; background:#D18A00; -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center/contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center/contain no-repeat; }
+.pz [data-pz-upgrade]::after { content:""; width:14px; height:14px; margin-left:6px; flex:none; background:#D18A00; -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center/contain no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center/contain no-repeat; }
 .so-box-err { background:#FDECEA; border:1px solid #F3B8B2; color:#912018; }
 .soi-form-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-radius:14px; background:#EEF3EB; border:1px solid #CFE0C8; margin-bottom:18px; }
 .soi-form-banner strong { display:block; color:#16201A; font-size:14px; }

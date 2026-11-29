@@ -837,3 +837,29 @@ def test_cancellation_restricts_an_existing_session_even_if_reconciliation_is_un
     assert access.read_only and access.access_missing and access.trial_ended is with_ended_trial
     assert subscription.asaas_status == 'DELETED' and not subscription.is_current
     assert db.query(OrganizationSubscriptionPayment).count() == 1
+
+
+def test_plan_features_are_granted_per_plan_and_legacy_plans_keep_everything(db):
+    basic = _plan(db, name='Essencial', modules=['page.soil', 'page.pests'], features=[])
+    pro = _plan(db, name='Profissional', modules=['page.soil', 'page.pests'], features=['soil_ai_import', 'pest_rounds', 'cupping_full'])
+    assert plans.plan_features(basic) == []
+    # Recurso de módulo fora do plano não vale, mesmo marcado.
+    assert plans.plan_features(pro) == ['soil_ai_import', 'pest_rounds']
+    legacy = _plan(db, name='Antigo', modules=['page.soil', 'page.assets'])
+    legacy.modules_json = '["page.soil", "page.assets"]'  # gravado antes dos recursos avançados
+    assert plans.plan_features(legacy) == ['soil_ai_import', 'preventive_maintenance']
+
+    result = ent.compute_entitlements(db, _org(db, 'basica', plan=basic).id, TODAY)
+    assert result.module_allowed('page.soil') and not result.feature_allowed('soil_ai_import')
+    assert result.feature_allowed(None) and result.feature_allowed('codigo-desconhecido')
+    result = ent.compute_entitlements(db, _org(db, 'pro', plan=pro).id, TODAY)
+    assert result.feature_allowed('soil_ai_import') and result.feature_allowed('pest_rounds')
+
+
+def test_locked_feature_redirects_to_upgrade_page(monkeypatch):
+    plan_ent = ent.Entitlements(organization_id=7, modules=frozenset({'page.soil', 'page.pests'}), features=frozenset({'pest_rounds'}))
+    response, session = _run(monkeypatch, plan_ent, '/analise-solo/importar-laudos', 'POST')
+    assert response.status_code == 303 and response.headers['location'] == '/planos-disponiveis?recurso=soil_ai_import'
+    assert 'não faz parte do seu plano' in session['flash']['message']
+    assert _run(monkeypatch, plan_ent, '/analise-solo')[0].status_code == 200
+    assert _run(monkeypatch, plan_ent, '/pragas/rondas/3')[0].status_code == 200

@@ -16,13 +16,13 @@
                 <details class="io-menu">
                     <summary class="io-btn">Mais opções</summary>
                     <div class="io-menu-panel" role="menu">
-                        <a role="menuitem" href="/insumos/patrimonio/manutencoes">Todas as manutenções e planos</a>
+                        {% if feature_allowed('preventive_maintenance') %}<a role="menuitem" href="/insumos/patrimonio/manutencoes">Todas as manutenções e planos</a>{% else %}<a role="menuitem" href="/planos-disponiveis?recurso=preventive_maintenance" title="Disponível em outro plano">Manutenções e planos (outro plano)</a>{% endif %}
                         <a role="menuitem" href="/insumos/patrimonio/exportar.pdf{% if assets_export_query %}?{{ assets_export_query }}{% endif %}">Exportar em PDF</a>
                         <a role="menuitem" href="/insumos/patrimonio/exportar.xlsx{% if assets_export_query %}?{{ assets_export_query }}{% endif %}">Exportar em planilha</a>
                     </div>
                 </details>
                 <button type="button" class="io-btn" data-io-open="fuel">Abastecer</button>
-                <a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>
+                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>{% else %}<a class="io-btn" href="/planos-disponiveis?recurso=preventive_maintenance" title="Disponível em outro plano">Registrar manutenção (outro plano)</a>{% endif %}
                 <button type="button" class="io-btn is-primary" data-assets-launch-open>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                     Cadastrar máquina ou bem</button>

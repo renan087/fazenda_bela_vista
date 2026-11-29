@@ -36,6 +36,16 @@
         </div>
     </fieldset>
     <fieldset class="mt-4">
+        <legend class="text-sm font-semibold text-slate-800">Recursos avançados</legend>
+        <p class="text-xs text-slate-500">Só valem se o módulo do recurso estiver marcado acima. Desmarcado, o módulo fica com o básico.</p>
+        {% set selected_features = plan_features_of(plan) if plan else [] %}
+        <div class="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {% for code, label, parent in plan_features_catalog %}
+            <label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"><input type="checkbox" name="features" value="{{ code }}" {% if code in selected_features %}checked{% endif %} {{ lock_attr }} class="rounded border-slate-300 text-brand-500">{{ label }}</label>
+            {% endfor %}
+        </div>
+    </fieldset>
+    <fieldset class="mt-4">
         <legend class="text-sm font-semibold text-slate-800">Ícone do plano</legend>
         <p class="text-xs text-slate-500">Aparece no menu do perfil, na página de planos e na contratação.</p>
         {% set chosen_icon = plan.icon if plan else 'crown' %}
@@ -119,7 +129,7 @@
             <input type="hidden" name="name" value="{{ plan.name }}">
             {% for code, cycle_info in subscription_cycles.items() %}{% set price = plan_prices_of(plan).get(code) %}<input type="hidden" name="{{ cycle_info[2] }}" value="{{ price|decimal_br if price is not none else '' }}">{% endfor %}
             <input type="hidden" name="max_farms" value="{{ plan.max_farms or '' }}"><input type="hidden" name="max_users" value="{{ plan.max_users or '' }}"><input type="hidden" name="max_hectares" value="{{ plan.max_hectares|decimal_br if plan.max_hectares else '' }}"><input type="hidden" name="trial_days" value="{{ plan.trial_days or '' }}">
-            {% for code in plan_modules_of(plan) %}<input type="hidden" name="modules" value="{{ code }}">{% endfor %}
+            {% for code in plan_modules_of(plan) %}<input type="hidden" name="modules" value="{{ code }}">{% endfor %}{% for code in plan_features_of(plan) %}<input type="hidden" name="features" value="{{ code }}">{% endfor %}
             {% endif %}
             {{ plan_fields(plan, locked) }}
         </div>
@@ -173,6 +183,7 @@
                 </p>
                 {% set modules = plan_modules_of(plan) %}
                 <p class="mt-1 text-sm text-slate-600"><strong>Módulos:</strong> {% if modules %}{% for code, label in plan_modules_catalog if code in modules %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}somente dashboard{% endif %}</p>
+                {% set feats = plan_features_of(plan) %}{% if feats %}<p class="mt-1 text-sm text-slate-600"><strong>Recursos avançados:</strong> {% for code, label, _p in plan_features_catalog if code in feats %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
                 <div class="mt-4 flex flex-wrap items-center gap-2">
                     {% if plan.status != 'arquivado' %}<button type="button" data-dialog-open="plan-edit-{{ plan.id }}" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Editar</button>{% endif %}
                     {% if plan.status == 'rascunho' %}

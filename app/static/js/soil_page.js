@@ -835,6 +835,9 @@
       else if (k === 'importar' && window.__soilImportOpen) window.__soilImportOpen();
     });
   });
+  $$('[data-so-upgrade]').forEach(function (b) {
+    b.addEventListener('click', function () { window.location.href = b.getAttribute('data-so-upgrade'); });
+  });
   window.addEventListener('resize', lockScroll);
   applyFilters(); applyLaudos();
   var O = D.open || {};

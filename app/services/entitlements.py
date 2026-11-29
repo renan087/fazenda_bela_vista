@@ -23,12 +23,25 @@ from app.core.config import get_settings
 from app.models import Farm, Organization, OrganizationAccessGrant, OrganizationSubscription, OrganizationSubscriptionPayment, SubscriptionPlan, User
 from app.services.access_grants import TRIAL_GRANT_REASON, organization_access
 from app.services.billing_environment import MERCADOPAGO_ENVIRONMENTS, MERCADOPAGO_LIVE, billing_environment
-from app.services.subscription_plans import PLAN_MODULES, plan_modules
+from app.services.subscription_plans import PLAN_FEATURE_CODES, PLAN_MODULES, plan_features, plan_modules
 
 DEFAULT_ORGANIZATION_SLUG = "sisfarm"
 MODULE_LABELS = dict(PLAN_MODULES)
 # Paginas sempre liberadas, mesmo com modulo bloqueado ou em somente leitura.
 ALWAYS_ALLOWED_PREFIXES = ("/minha-assinatura", "/planos-disponiveis")
+# Recursos avancados com caminho proprio (bloqueio no middleware, como os modulos).
+FEATURE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("/analise-solo/importar-laudos", "soil_ai_import"),
+    ("/pragas/rondas", "pest_rounds"),
+    ("/insumos/patrimonio/manutencoes", "preventive_maintenance"),
+)
+
+
+def feature_for_web_path(path: str) -> str | None:
+    for prefix, code in FEATURE_PATH_PREFIXES:
+        if path == prefix or path.startswith(prefix + "/"):
+            return code
+    return None
 
 
 def grace_days() -> int:
@@ -59,6 +72,7 @@ class Entitlements:
     restrict_on: date | None = None
     grant_until: date | None = None
     locked_modules: frozenset[str] = field(default_factory=frozenset)
+    features: frozenset[str] | None = None  # None = todos os recursos avancados
 
     @property
     def regularize_until(self) -> date | None:
@@ -71,6 +85,9 @@ class Entitlements:
 
     def module_allowed(self, code: str | None) -> bool:
         return self.exempt or code is None or self.modules is None or code not in MODULE_LABELS or code in self.modules
+
+    def feature_allowed(self, code: str | None) -> bool:
+        return self.exempt or code is None or self.features is None or code not in PLAN_FEATURE_CODES or code in self.features
 
 
 UNRESTRICTED = Entitlements(organization_id=None, exempt=True)
@@ -144,6 +161,7 @@ def compute_entitlements(db: Session, organization_id: int | None, today: date) 
         plan_name=plan.name if plan else None,
         plan_icon=plan.icon if plan else None,
         modules=modules,
+        features=frozenset(plan_features(plan)) if plan and not is_trial else None,
         max_farms=plan.max_farms if plan and not is_trial else None,
         max_users=plan.max_users if plan and not is_trial else None,
         max_hectares=Decimal(plan.max_hectares) if plan and not is_trial and plan.max_hectares is not None else None,

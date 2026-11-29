@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import func
@@ -52,6 +52,25 @@ PLAN_MODULES: tuple[tuple[str, str], ...] = (
     (perms.PAGE_MOBILE, "Campo mobile"),
 )
 PLAN_MODULE_CODES = frozenset(code for code, _ in PLAN_MODULES)
+
+# Recursos avancados dentro de um modulo: o plano pode ter o modulo e nao ter o recurso.
+# (codigo, rotulo, modulo ao qual pertence). Planos gravados antes desta lista (sem o marcador)
+# liberam todos os recursos dos modulos que ja tinham, para ninguem perder o que contratou.
+PLAN_FEATURES: tuple[tuple[str, str, str], ...] = (
+    ("soil_ai_import", "Leitura de laudo de solo por IA", perms.PAGE_SOIL),
+    ("cupping_full", "Prova de xícara (análise sensorial)", perms.PAGE_PRODUCTION),
+    ("pest_rounds", "Rondas de monitoramento de pragas", perms.PAGE_PESTS),
+    ("preventive_maintenance", "Manutenção preventiva de máquinas", perms.PAGE_ASSETS),
+)
+PLAN_FEATURE_CODES = frozenset(code for code, _, _ in PLAN_FEATURES)
+PLAN_FEATURE_LABELS = {code: label for code, label, _ in PLAN_FEATURES}
+FEATURES_MARKER = "recursos:v1"
+FEATURE_PITCH = {
+    "soil_ai_import": "Mande a foto ou o PDF do laudo e o SiSFarm preenche os números para você só conferir.",
+    "cupping_full": "Registre a prova de xícara com nota, atributos e sabores, e use a qualidade para negociar melhor.",
+    "pest_rounds": "Planeje rondas no escritório e faça o monitoramento de pragas pelo celular, talhão por talhão.",
+    "preventive_maintenance": "Controle horímetro e revisões das máquinas e receba aviso antes da manutenção vencer.",
+}
 
 # Icones do plano (traco SVG 24x24, stroke=currentColor). Codigo -> (rotulo, conteudo do SVG).
 PLAN_ICONS: dict[str, tuple[str, str]] = {
@@ -93,6 +112,7 @@ class PlanForm:
     display_order: int
     is_featured: bool
     icon: str = DEFAULT_PLAN_ICON
+    features: list[str] = field(default_factory=list)
 
 
 def cycle_months(cycle: str) -> int:
@@ -114,6 +134,17 @@ def plan_modules(plan: SubscriptionPlan) -> list[str]:
     except ValueError:
         return []
     return [code for code, _ in PLAN_MODULES if code in values]
+
+
+def plan_features(plan: SubscriptionPlan) -> list[str]:
+    """Recursos avancados liberados pelo plano (so contam os de modulos incluidos)."""
+    try:
+        values = json.loads(plan.modules_json or "[]")
+    except ValueError:
+        return []
+    modules = set(plan_modules(plan))
+    legacy = FEATURES_MARKER not in values
+    return [code for code, _, parent in PLAN_FEATURES if parent in modules and (legacy or code in values)]
 
 
 def _money(value: str | None) -> Decimal | None:
@@ -143,7 +174,8 @@ def _positive_int(value: str | None, label: str, *, allow_zero: bool = False, ma
 
 
 def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_semiannual, price_yearly,
-                    max_farms, max_users, max_hectares, modules, trial_days, display_order, is_featured, icon=None) -> PlanForm:
+                    max_farms, max_users, max_hectares, modules, trial_days, display_order, is_featured, icon=None,
+                    features=None) -> PlanForm:
     clean_name = (name or "").strip()
     if not clean_name or len(clean_name) > 120:
         raise PlanValidationError("Informe o nome do plano (até 120 caracteres).")
@@ -170,6 +202,9 @@ def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_
     selected = [code for code in (modules or []) if code in PLAN_MODULE_CODES]
     if len(selected) != len(set(modules or [])):
         raise PlanValidationError("Módulo inválido selecionado.")
+    if any(code not in PLAN_FEATURE_CODES for code in (features or [])):
+        raise PlanValidationError("Recurso inválido selecionado.")
+    chosen_features = [code for code, _, parent in PLAN_FEATURES if code in (features or []) and parent in selected]
     return PlanForm(
         name=clean_name,
         description=clean_description,
@@ -182,6 +217,7 @@ def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_
         display_order=_positive_int(display_order, "Ordem de exibição", allow_zero=True, maximum=9999) or 0,
         is_featured=bool(is_featured),
         icon=icon if icon in PLAN_ICONS else DEFAULT_PLAN_ICON,
+        features=chosen_features,
     )
 
 
@@ -218,7 +254,7 @@ def _apply_commercial_terms(plan: SubscriptionPlan, form: PlanForm) -> None:
     plan.max_farms = form.max_farms
     plan.max_users = form.max_users
     plan.max_hectares = form.max_hectares
-    plan.modules_json = json.dumps(form.modules)
+    plan.modules_json = json.dumps([*form.modules, *form.features, FEATURES_MARKER])
     plan.trial_days = form.trial_days
 
 
@@ -246,6 +282,7 @@ def _same_terms(plan: SubscriptionPlan, form: PlanForm) -> bool:
         and plan.max_users == form.max_users
         and (plan.max_hectares == form.max_hectares)
         and plan_modules(plan) == form.modules
+        and plan_features(plan) == form.features
         and plan.trial_days == form.trial_days
     )
 
