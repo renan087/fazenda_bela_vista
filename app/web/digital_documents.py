@@ -476,6 +476,13 @@ def new_document_wizard(request: Request, db: Session = Depends(get_db), user: U
 @router.post("/assinatura-digital/documentos")
 async def document_import(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     farm = _farm(request, db, user)
+    from app.services import monthly_quotas
+    from app.web.routes import _entitlements_for
+    doc_quota = monthly_quotas.status(db, user.organization_id, monthly_quotas.DOCUMENTS,
+                                      getattr(_entitlements_for(db, user), "max_documents_per_month", None))
+    if doc_quota.exhausted:
+        return _error(workflow.WorkflowError(f"Os {doc_quota.limit} documentos para assinatura do seu plano neste mês já foram usados. "
+                                             "A cota volta no dia 1º; para enviar agora, veja os planos em Minha assinatura.", 403))
     try:
         data = await _body(request, MAX_UPLOAD_BYTES, "application/pdf")
         name = unquote(request.headers.get("X-Document-Name", "Documento.pdf"))
@@ -497,6 +504,8 @@ async def document_import(request: Request, db: Session = Depends(get_db), user:
             owner_signs=owner_signs,
             signing_policy=signing_policy,
         )
+        monthly_quotas.register(db, user.organization_id, monthly_quotas.DOCUMENTS)
+        db.commit()
         doc_row = db.get(SigningDocument, doc_id)
         return _json({
             "id": doc_id,

@@ -1,7 +1,7 @@
 from app.models.audit_log import AuditLog
 from app.models.authenticator import AuthenticatorChallenge, AuthenticatorRecoveryCode
 from app.models.assistant_thread import AssistantThread
-from app.models.assistant_usage import AssistantUsage
+from app.models.monthly_usage import MonthlyUsage
 from app.models.assistant_audio import AssistantAudio
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.automated_test_run import AutomatedTestRun, AutomatedTestSuiteResult
@@ -87,7 +87,7 @@ __all__ = [
     "WhatsAppLink",
     "WhatsAppRecordAccess",
     "AssistantThread",
-    "AssistantUsage",
+    "MonthlyUsage",
     "AutomatedTestRun",
     "AutomatedTestSuiteResult",
     "AuditLog",

@@ -915,3 +915,17 @@ def test_plan_form_reads_pezinho_quota_with_thousands_separator():
         plans.parse_plan_form(name='X', description=None, price_monthly='10', price_quarterly='', price_semiannual='', price_yearly='',
                               max_farms='', max_users='', max_hectares='', modules=[], trial_days='', display_order='', is_featured=None,
                               max_assistant_messages='abc')
+
+
+def test_monthly_quotas_are_separate_per_resource_and_live_in_the_plan(db):
+    from app.services import monthly_quotas as mq
+    plan = _plan(db, name='Cotas', max_nfe_per_month='30', max_documents_per_month='1.000')
+    assert (plan.max_nfe_per_month, plan.max_documents_per_month) == (30, 1000)
+    org = _org(db, 'cotas', plan=plan)
+    result = ent.compute_entitlements(db, org.id, TODAY)
+    assert (result.max_nfe_per_month, result.max_documents_per_month) == (30, 1000)
+    mq.register(db, org.id, mq.NFE)
+    mq.register(db, org.id, mq.NFE)
+    mq.register(db, org.id, mq.DOCUMENTS)
+    assert mq.used(db, org.id, mq.NFE) == 2 and mq.used(db, org.id, mq.DOCUMENTS) == 1 and mq.used(db, org.id, mq.PEZINHO) == 0
+    assert mq.status(db, org.id, mq.DOCUMENTS, 1).exhausted and not mq.status(db, org.id, mq.NFE, 30).exhausted

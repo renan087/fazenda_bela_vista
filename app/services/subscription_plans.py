@@ -133,6 +133,8 @@ class PlanForm:
     icon: str = DEFAULT_PLAN_ICON
     features: list[str] = field(default_factory=list)
     max_assistant_messages: int | None = None
+    max_nfe_per_month: int | None = None
+    max_documents_per_month: int | None = None
 
 
 def cycle_months(cycle: str) -> int:
@@ -196,7 +198,8 @@ def _positive_int(value: str | None, label: str, *, allow_zero: bool = False, ma
 
 def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_semiannual, price_yearly,
                     max_farms, max_users, max_hectares, modules, trial_days, display_order, is_featured, icon=None,
-                    features=None, max_assistant_messages=None) -> PlanForm:
+                    features=None, max_assistant_messages=None, max_nfe_per_month=None,
+                    max_documents_per_month=None) -> PlanForm:
     clean_name = (name or "").strip()
     if not clean_name or len(clean_name) > 120:
         raise PlanValidationError("Informe o nome do plano (até 120 caracteres).")
@@ -240,6 +243,8 @@ def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_
         icon=icon if icon in PLAN_ICONS else DEFAULT_PLAN_ICON,
         features=chosen_features,
         max_assistant_messages=_positive_int((max_assistant_messages or "").replace(".", ""), "Mensagens do Pezinho por mês"),
+        max_nfe_per_month=_positive_int((max_nfe_per_month or "").replace(".", ""), "NF-e por mês"),
+        max_documents_per_month=_positive_int((max_documents_per_month or "").replace(".", ""), "Documentos para assinatura por mês"),
     )
 
 
@@ -277,6 +282,8 @@ def _apply_commercial_terms(plan: SubscriptionPlan, form: PlanForm) -> None:
     plan.max_users = form.max_users
     plan.max_hectares = form.max_hectares
     plan.max_assistant_messages = form.max_assistant_messages
+    plan.max_nfe_per_month = form.max_nfe_per_month
+    plan.max_documents_per_month = form.max_documents_per_month
     plan.modules_json = json.dumps([*form.modules, *form.features, FEATURES_MARKER])
     plan.trial_days = form.trial_days
 
@@ -305,6 +312,8 @@ def _same_terms(plan: SubscriptionPlan, form: PlanForm) -> bool:
         and plan.max_users == form.max_users
         and (plan.max_hectares == form.max_hectares)
         and plan.max_assistant_messages == form.max_assistant_messages
+        and plan.max_nfe_per_month == form.max_nfe_per_month
+        and plan.max_documents_per_month == form.max_documents_per_month
         and plan_modules(plan) == form.modules
         and plan_features(plan) == form.features
         and plan.trial_days == form.trial_days
@@ -330,7 +339,8 @@ def create_new_version(db: Session, plan: SubscriptionPlan) -> SubscriptionPlan:
         code=plan.code, version=latest + 1, status="rascunho", name=plan.name, description=plan.description,
         price_monthly=plan.price_monthly, price_quarterly=plan.price_quarterly, price_semiannual=plan.price_semiannual,
         price_yearly=plan.price_yearly, max_farms=plan.max_farms, max_users=plan.max_users, max_hectares=plan.max_hectares,
-        max_assistant_messages=plan.max_assistant_messages, modules_json=plan.modules_json, trial_days=plan.trial_days, display_order=plan.display_order, is_featured=plan.is_featured, icon=plan.icon,
+        max_assistant_messages=plan.max_assistant_messages, max_nfe_per_month=plan.max_nfe_per_month,
+        max_documents_per_month=plan.max_documents_per_month, modules_json=plan.modules_json, trial_days=plan.trial_days, display_order=plan.display_order, is_featured=plan.is_featured, icon=plan.icon,
     )
     db.add(clone)
     db.flush()

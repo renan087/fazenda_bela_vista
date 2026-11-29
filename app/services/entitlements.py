@@ -82,6 +82,8 @@ class Entitlements:
     max_users: int | None = None
     max_hectares: Decimal | None = None
     max_assistant_messages: int | None = None  # Pezinho por mes; None = sem limite
+    max_nfe_per_month: int | None = None
+    max_documents_per_month: int | None = None
     billing_state: str = "ok"  # ok | aviso | restrito | liberado | teste
     trial_ends_on: date | None = None
     trial_ended: bool = False
@@ -185,6 +187,8 @@ def compute_entitlements(db: Session, organization_id: int | None, today: date) 
         max_users=plan.max_users if plan and not is_trial else None,
         max_hectares=Decimal(plan.max_hectares) if plan and not is_trial and plan.max_hectares is not None else None,
         max_assistant_messages=plan.max_assistant_messages if plan and not is_trial else None,
+        max_nfe_per_month=plan.max_nfe_per_month if plan and not is_trial else None,
+        max_documents_per_month=plan.max_documents_per_month if plan and not is_trial else None,
         billing_state=state,
         days_overdue=days_overdue,
         overdue_amount=overdue_amount,

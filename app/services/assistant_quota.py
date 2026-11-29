@@ -6,68 +6,22 @@ Confirmar ou cancelar um rascunho nao gasta cota, para o produtor nunca ficar pr
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from sqlalchemy import update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.timezone import today_in_app_timezone
-from app.models import AssistantUsage
-
-WARN_SHARE = 0.9  # avisa quando passar de 90% da cota
-
-
-def current_period() -> str:
-    return today_in_app_timezone().strftime("%Y-%m")
+from app.services import monthly_quotas
+from app.services.monthly_quotas import QuotaStatus, current_period  # noqa: F401  (reexport)
 
 
 def used_messages(db: Session, organization_id: int | None, period: str | None = None) -> int:
-    if not organization_id:
-        return 0
-    row = db.query(AssistantUsage.messages).filter_by(organization_id=organization_id, period=period or current_period()).first()
-    return int(row[0]) if row else 0
+    return monthly_quotas.used(db, organization_id, monthly_quotas.PEZINHO, period)
 
 
 def register_message(db: Session, organization_id: int | None) -> None:
-    """Soma uma mensagem do mes (sem commit; vai junto com o turno do assistente)."""
-    if not organization_id:
-        return
-    period = current_period()
-    updated = db.execute(update(AssistantUsage).where(AssistantUsage.organization_id == organization_id,
-                                                      AssistantUsage.period == period)
-                         .values(messages=AssistantUsage.messages + 1)).rowcount
-    if updated:
-        return
-    try:
-        with db.begin_nested():
-            db.add(AssistantUsage(organization_id=organization_id, period=period, messages=1))
-    except IntegrityError:
-        db.execute(update(AssistantUsage).where(AssistantUsage.organization_id == organization_id,
-                                                AssistantUsage.period == period)
-                   .values(messages=AssistantUsage.messages + 1))
-
-
-@dataclass(frozen=True)
-class QuotaStatus:
-    limit: int | None
-    used: int
-
-    @property
-    def remaining(self) -> int | None:
-        return None if self.limit is None else max(self.limit - self.used, 0)
-
-    @property
-    def exhausted(self) -> bool:
-        return self.limit is not None and self.used >= self.limit
-
-    @property
-    def near_end(self) -> bool:
-        return self.limit is not None and not self.exhausted and self.used + 1 >= self.limit * WARN_SHARE
+    monthly_quotas.register(db, organization_id, monthly_quotas.PEZINHO)
 
 
 def quota_status(db: Session, organization_id: int | None, limit: int | None) -> QuotaStatus:
-    return QuotaStatus(limit=limit, used=used_messages(db, organization_id) if limit is not None else 0)
+    return monthly_quotas.status(db, organization_id, monthly_quotas.PEZINHO, limit)
 
 
 def exhausted_message(limit: int) -> str:

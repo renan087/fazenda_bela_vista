@@ -97,7 +97,7 @@
                 </thead>
                 <tbody role="rowgroup" data-comparison-limits>
                     <tr class="pc-group-heading" role="row"><th scope="rowgroup" role="rowheader" colspan="{{ plan_count + 1 }}" class="pc-sticky-col">Limites da organização</th></tr>
-                    {% for key, label, unit in [('max_farms', 'Fazendas em operação', ''), ('max_users', 'Usuários ativos', ''), ('max_hectares', 'Área cadastrada', ' ha'), ('max_assistant_messages', 'Mensagens do Pezinho por mês', '')] %}
+                    {% for key, label, unit in [('max_farms', 'Fazendas em operação', ''), ('max_users', 'Usuários ativos', ''), ('max_hectares', 'Área cadastrada', ' ha'), ('max_assistant_messages', 'Mensagens do Pezinho por mês', ''), ('max_nfe_per_month', 'NF-e por mês', ''), ('max_documents_per_month', 'Documentos para assinar por mês', '')] %}
                     <tr class="pc-comparison-row" role="row" data-comparison-row>
                         <th id="pc-limit-{{ key }}" scope="row" role="rowheader" class="pc-sticky-col">{{ label }}</th>
                         {% for plan in plans_catalog %}

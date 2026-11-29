@@ -658,3 +658,20 @@ def test_correction_letter_flow_limits_routes_and_isolation(monkeypatch):
             call()
         assert exc.value.status_code == 404
     db.close()
+
+
+def test_monthly_nfe_quota_blocks_emission_after_limit(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import monthly_quotas
+    routes, db, user, scope, draft, flashes = _routes_env(monkeypatch)
+    monkeypatch.setattr(routes, "_entitlements_for", lambda *a: SimpleNamespace(max_nfe_per_month=1))
+    monthly_quotas.register(db, user.organization_id, monthly_quotas.NFE)
+    db.commit()
+    resp = routes.fiscal_confirm_emission_action(draft.id, SimpleNamespace(query_params={}), 'x', '1', db, user)
+    assert 'etapa=conferir' in resp.headers['location'] and 'notas fiscais do seu plano' in flashes[-1][1]
+    assert notes.load_note(db, draft, issuer=db.query(NfeIssuerProfile).first())['status'] != 'autorizada'
+
+    monkeypatch.setattr(routes, "_entitlements_for", lambda *a: SimpleNamespace(max_nfe_per_month=5))
+    resp = routes.fiscal_confirm_emission_action(draft.id, SimpleNamespace(query_params={}), 'x', '1', db, user)
+    assert resp.headers['location'].endswith('?etapa=enviada')
+    assert monthly_quotas.used(db, user.organization_id, monthly_quotas.NFE) == 2

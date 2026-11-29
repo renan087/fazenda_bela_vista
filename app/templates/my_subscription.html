@@ -508,7 +508,7 @@
                     {{ usage_metric('Fazendas', 'farm', subscription_usage.farms|length, subscription_usage.max_farms) }}
                     {{ usage_metric('Usuários ativos', 'users', subscription_usage.users|length, subscription_usage.max_users) }}
                     {{ usage_metric('Área cadastrada', 'map', subscription_usage.total_area, subscription_usage.max_hectares, ' ha', 2) }}
-                    {% if pezinho_usage %}{{ usage_metric('Pezinho neste mês', 'chat', pezinho_usage.used, pezinho_usage.limit) }}{% endif %}
+                    {% for q in monthly_quotas or [] %}{{ usage_metric(q.label, q.icon, q.used, q.limit) }}{% endfor %}
                 </div>
             </section>
             {% endif %}
@@ -551,6 +551,8 @@
                 <div><dt>Usuários</dt><dd>{{ plan.max_users if plan.max_users else 'Ilimitados' }}</dd></div>
                 <div><dt>Área</dt><dd>{{ (plan.max_hectares|decimal_br ~ ' ha') if plan.max_hectares else 'Ilimitada' }}</dd></div>
                 <div><dt>Pezinho</dt><dd>{{ (plan.max_assistant_messages ~ ' mensagens/mês') if plan.max_assistant_messages else 'Ilimitado' }}</dd></div>
+                <div><dt>NF-e</dt><dd>{{ (plan.max_nfe_per_month ~ ' por mês') if plan.max_nfe_per_month else 'Ilimitadas' }}</dd></div>
+                <div><dt>Documentos</dt><dd>{{ (plan.max_documents_per_month ~ ' por mês') if plan.max_documents_per_month else 'Ilimitados' }}</dd></div>
             </dl>
             {% if plan_module_labels %}
             <ul class="ms-modules-grid">{% for label in plan_module_labels %}<li><span aria-hidden="true">✓</span>{{ label }}</li>{% endfor %}</ul>
@@ -683,6 +685,7 @@
                     <li><span>2.</span><div><strong>Usuários ativos:</strong> considera os membros com acesso habilitado na organização.</div></li>
                     <li><span>3.</span><div><strong>Área cadastrada:</strong> soma total em hectares das fazendas em operação.</div></li>
                     <li><span>4.</span><div><strong>Pezinho:</strong> mensagens respondidas pela IA no mês, na web e no WhatsApp. Confirmar ou cancelar um rascunho não conta. A contagem recomeça no dia 1º.</div></li>
+                    <li><span>5.</span><div><strong>NF-e e documentos:</strong> notas fiscais emitidas e documentos enviados para assinatura no mês. Excluir uma nota ou documento não devolve a cota. A contagem recomeça no dia 1º.</div></li>
                 </ul>
             </div>
             <footer class="ms-dialog-footer">
@@ -709,6 +712,8 @@
                     <div><dt>Usuários</dt><dd>{{ plan.max_users if plan.max_users else 'Ilimitados' }}</dd></div>
                     <div><dt>Área</dt><dd>{{ (plan.max_hectares|decimal_br ~ ' ha') if plan.max_hectares else 'Ilimitada' }}</dd></div>
                     <div><dt>Pezinho</dt><dd>{{ (plan.max_assistant_messages ~ ' mensagens/mês') if plan.max_assistant_messages else 'Ilimitado' }}</dd></div>
+                    <div><dt>NF-e</dt><dd>{{ (plan.max_nfe_per_month ~ ' por mês') if plan.max_nfe_per_month else 'Ilimitadas' }}</dd></div>
+                    <div><dt>Documentos</dt><dd>{{ (plan.max_documents_per_month ~ ' por mês') if plan.max_documents_per_month else 'Ilimitados' }}</dd></div>
                 </dl>
                 {% if plan_module_labels %}
                 <h3 class="ms-eyebrow">Módulos incluídos ({{ plan_module_labels|length }})</h3>
