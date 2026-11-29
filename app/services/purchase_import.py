@@ -248,7 +248,7 @@ def _call_openai(
 ) -> tuple[ExtractedPurchaseNote, int, int]:
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key, timeout=timeout, max_retries=1)
+    client = OpenAI(api_key=api_key, timeout=timeout, max_retries=0)
     instruction = _user_instruction(filename=filename, mode=mode, text_content=text_content)
 
     user_content: Any
@@ -311,7 +311,7 @@ def _call_anthropic(
 ) -> tuple[ExtractedPurchaseNote, int, int]:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=1)
+    client = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=0)
     instruction = _user_instruction(filename=filename, mode=mode, text_content=text_content)
 
     blocks: list[dict[str, Any]] = []
@@ -374,14 +374,7 @@ def _needs_escalation(note: ExtractedPurchaseNote) -> bool:
     return False
 
 
-def interpret_purchase_document(
-    *,
-    filename: str,
-    content_type: str,
-    raw_bytes: bytes,
-    settings: Settings | None = None,
-) -> PurchaseExtractionResult:
-    """Extrai os dados de uma nota de compra (PDF ou imagem) com fallback automático para modelo avançado."""
+def purchase_document_is_pdf(filename: str, content_type: str, raw_bytes: bytes) -> bool:
     if not raw_bytes:
         raise ValueError("Selecione um arquivo PDF ou imagem da nota para fazer a leitura.")
     if len(raw_bytes) > MAX_PURCHASE_FILE_BYTES:
@@ -393,6 +386,21 @@ def interpret_purchase_document(
     is_img = ct in ALLOWED_IMAGE_TYPES or fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
     if not is_pdf and not is_img:
         raise ValueError("Formato não suportado. Envie um PDF ou uma imagem (JPG, PNG ou WEBP) da nota.")
+    return is_pdf
+
+
+def interpret_purchase_document(
+    *,
+    filename: str,
+    content_type: str,
+    raw_bytes: bytes,
+    settings: Settings | None = None,
+    local_pdf_text: tuple[bool, str] | None = None,
+) -> PurchaseExtractionResult:
+    """Extrai os dados de uma nota de compra (PDF ou imagem) com fallback automático para modelo avançado."""
+    is_pdf = purchase_document_is_pdf(filename, content_type, raw_bytes)
+    ct = (content_type or "").split(";")[0].strip().lower()
+    fname = (filename or "nota").strip()
 
     pre_warnings: list[str] = []
     mode = "multimodal_vision"
@@ -403,7 +411,7 @@ def interpret_purchase_document(
 
     if is_pdf:
         pdf_bytes = raw_bytes
-        sufficient, extracted_text = extract_purchase_pdf_text(raw_bytes)
+        sufficient, extracted_text = local_pdf_text if local_pdf_text is not None else extract_purchase_pdf_text(raw_bytes)
         if sufficient:
             mode = "local_text"
             text_content = extracted_text
@@ -441,19 +449,16 @@ def interpret_purchase_document(
         total_cost += _estimate_cost(target_model, pt, ct_tok)
         return parsed
 
-    first_error: Exception | None = None
-    extracted: ExtractedPurchaseNote | None = None
     try:
         extracted = _invoke(fast_model, mode)
     except Exception as exc:
-        first_error = exc
         logger.warning(
-            "Leitura de nota de compra falhou no modelo econômico %s (%s): %s",
-            fast_model, type(exc).__name__, exc,
+            "Leitura de nota de compra falhou no modelo econômico %s (%s)",
+            fast_model, type(exc).__name__,
         )
+        raise ValueError(_explain_error(provider, exc, fast_model)) from None
 
-    should_escalate = extracted is None or _needs_escalation(extracted)
-    if should_escalate and strong_model and strong_model != fast_model:
+    if _needs_escalation(extracted) and strong_model and strong_model != fast_model:
         next_mode = "multimodal_vision" if (mode == "local_text" and pdf_bytes) else mode
         try:
             escalated = True
@@ -461,15 +466,11 @@ def interpret_purchase_document(
             mode = next_mode
         except Exception as exc:
             logger.warning(
-                "Leitura de nota de compra falhou no modelo avançado %s (%s): %s",
-                strong_model, type(exc).__name__, exc,
+                "Leitura de nota de compra falhou no modelo avançado %s (%s)",
+                strong_model, type(exc).__name__,
             )
-            if extracted is None:
-                raise ValueError(_explain_error(provider, exc, strong_model)) from None
-    elif extracted is None and first_error is not None:
-        raise ValueError(_explain_error(provider, first_error, fast_model)) from None
+            used_model = fast_model
 
-    assert extracted is not None
     return PurchaseExtractionResult(
         extracted=extracted,
         provider=provider,

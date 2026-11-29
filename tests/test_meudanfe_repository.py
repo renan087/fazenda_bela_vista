@@ -1,5 +1,7 @@
 """Testes da integração MeuDanfe, repositório centralizado de NF-e e painel admin."""
 
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
 import threading
 import time
 
@@ -8,6 +10,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -35,7 +38,7 @@ def _make_valid_nfe_key(seed: str = "3126111234567800019555001000018322112345678
 SAMPLE_NFE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">
   <NFe>
-    <infNFe Id="NFe31261112345678000195550010000183221123456780" versao="4.00">
+    <infNFe Id="NFe31261112345678000195550010000183221123456782" versao="4.00">
       <ide>
         <mod>55</mod>
         <serie>1</serie>
@@ -95,7 +98,6 @@ SAMPLE_NFE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def _reset_memory_guards():
-    md._failed_key_cooldown.clear()
     md._user_rate_hits.clear()
     md._key_locks.clear()
 
@@ -149,12 +151,51 @@ def test_parse_nfe_xml_extracts_supplier_items_rastro_and_duplicatas():
     assert extracted.payment.first_due_date == "2026-12-20"
 
 
-def test_local_first_repository_caches_globally_and_prevents_concurrent_external_calls(monkeypatch):
+def test_provider_pending_reuses_poll_flow_and_cooldown(monkeypatch):
+    _reset_memory_guards()
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    calls = []
+    responses = iter([(200, "WAITING"), (200, "SEARCHING"), (503, None)])
+    def reply(request):
+        calls.append(request.method)
+        code, reply_status = next(responses)
+        return httpx.Response(code, json={"status": reply_status})
+
+    class SimulatedClient(httpx.Client):
+        send = LocalTestClient.send
+
+        def __init__(self, **options):
+            super().__init__(transport=httpx.MockTransport(reply), **options)
+
+    monkeypatch.setattr(md.httpx, "Client", SimulatedClient)
+    monkeypatch.setattr(md.time, "sleep", lambda *_: None)
+    settings = get_settings().model_copy(update={
+        "meudanfe_enabled": True, "meudanfe_api_key": "test-key", "meudanfe_max_poll_attempts": 2,
+    })
+    key = _make_valid_nfe_key()
+
+    with sessionmaker(bind=engine)() as db:
+        for _ in range(2):
+            with pytest.raises(md.MeuDanfeError) as error:
+                md.lookup_nfe_by_access_key(db, key, settings=settings)
+            assert error.value.status_code == 202
+        assert calls == ["PUT", "PUT"]
+        db.query(CentralNfeLookupLog).one().created_at = datetime.now(timezone.utc) - timedelta(seconds=20)
+        db.commit()
+        with pytest.raises(md.MeuDanfeError) as error:
+            md.lookup_nfe_by_access_key(db, key, settings=settings)
+        assert error.value.provider_status == "SEARCHING"
+        assert error.value.status_code == 202
+        assert calls == ["PUT", "PUT", "PUT"]
+    engine.dispose()
+
+
+def test_local_first_repository_caches_globally_and_prevents_concurrent_external_calls(monkeypatch, tmp_path):
     _reset_memory_guards()
     engine = create_engine(
-        "sqlite:///:memory:",
+        f"sqlite:///{tmp_path / 'nfe.sqlite'}",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -308,6 +349,36 @@ def test_http_purchase_lookup_and_admin_dashboard_authorization(monkeypatch):
         assert r2.status_code == 200
         assert r2.json()["source"] == "local_cache"
 
+        # Anexar um PDF com a chave usa o mesmo motor, sem expor a origem ou chamar a IA.
+        with BytesIO() as raw:
+            pdf = canvas.Canvas(raw)
+            pdf.drawString(40, 780, f"CHAVE DE ACESSO: {key}")
+            pdf.save()
+            file_data = raw.getvalue()
+        upload = {"file": ("nota.pdf", file_data, "application/pdf")}
+        forbidden = client.post("/insumos/comprados/ler-nota", data={"csrf_token": "inválido"}, files=upload)
+        assert forbidden.status_code == 403
+        attached = client.post("/insumos/comprados/ler-nota", data={"csrf_token": csrf}, files=upload)
+        assert attached.status_code == 200
+        assert attached.json()["note"] == b1["note"]
+        assert not {"source", "provider", "model"}.intersection(attached.json())
+
+        invalid = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": "123"})
+        assert invalid.status_code == 400
+        assert invalid.json() == {"ok": False, "message": "A chave de acesso é inválida. Confira os 44 dígitos da nota."}
+
+        def unavailable(*args, **kwargs):
+            raise md.MeuDanfeError("Credencial da API MeuDanfe inválida.", status_code=502, provider_status="HTTP_401")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(md, "lookup_nfe_by_access_key", unavailable)
+            failed = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": key})
+        assert failed.status_code == 502
+        assert failed.json() == {
+            "ok": False,
+            "message": "A consulta está indisponível no momento. Tente novamente mais tarde ou anexe uma foto ou PDF.",
+        }
+
         # Super Admin acessa o painel administrativo com os indicadores
         client.post("/test-session", params={"email": "super@sisfarm.test"})
         admin_resp = client.get("/admin/repositorio-nfe")
@@ -318,6 +389,8 @@ def test_http_purchase_lookup_and_admin_dashboard_authorization(monkeypatch):
         assert "Consultas locais (cache)" in html
         assert "Consultas externas (MeuDanfe)" in html
         assert "Economia gerada" in html
+        assert "Leitura de anexos em Nova Compra" in html
+        assert "1 leitura por IA evitada" in html
         assert "Agropecuária Serra" in html
 
     engine.dispose()

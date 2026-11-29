@@ -21,15 +21,18 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from weakref import WeakValueDictionary
 
 import httpx
 from lxml import etree
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.models.nfe_repository import CentralNfeDocument, CentralNfeLookupLog
+from app.models.nfe_repository import CentralNfeDocument, CentralNfeLookupLog, PurchaseNoteReadMetric
+from app.services.nfe_key_checksum import calculate_check_digit as _compute_mod11_dv
+from app.services.nfe_work_lock import try_work_lock
 from app.services.purchase_import import (
     ExtractedPurchaseItem,
     ExtractedPurchaseNote,
@@ -47,17 +50,16 @@ _PACK_SIZE_RE = re.compile(
 
 # Controles em memória (processo) para single-flight, throttling e cooldown de falhas
 _locks_guard = threading.Lock()
-_key_locks: dict[str, threading.Lock] = {}
+_key_locks = WeakValueDictionary()
 _rate_guard = threading.Lock()
 _last_external_call_ts: float = 0.0
 _MIN_EXTERNAL_GAP_SECONDS = 0.5  # <= 2 req/s conforme recomendação oficial do MeuDanfe
 
-_failure_guard = threading.Lock()
-_failed_key_cooldown: dict[str, tuple[float, str]] = {}
 _FAILURE_COOLDOWN_SECONDS = 10 * 60  # 10 min para não insistir na mesma chave com falha
 
 _user_rate_guard = threading.Lock()
 _user_rate_hits: dict[str, list[float]] = {}
+_last_rate_cleanup = 0.0
 
 
 class MeuDanfeError(ValueError):
@@ -81,16 +83,6 @@ class NfeLookupOutcome:
 
 
 # ------------------------------------------------------------------ Validação da chave de acesso
-
-def _compute_mod11_dv(first_43_digits: str) -> str:
-    weights = [2, 3, 4, 5, 6, 7, 8, 9]
-    total = 0
-    for idx, ch in enumerate(reversed(first_43_digits)):
-        total += int(ch) * weights[idx % 8]
-    rem = total % 11
-    dv = 0 if rem in (0, 1) else 11 - rem
-    return str(dv)
-
 
 def normalize_and_validate_access_key(raw_key: str | None) -> str:
     """Limpa e valida a chave de acesso de 44 caracteres da NF-e (modelo 55 + DV módulo 11)."""
@@ -152,11 +144,17 @@ def _get_key_lock(access_key: str) -> threading.Lock:
 
 
 def _check_user_rate_limit(scope_key: str, max_per_hour: int) -> None:
+    global _last_rate_cleanup
     if max_per_hour <= 0:
         return
     now = time.time()
     window = 3600.0
     with _user_rate_guard:
+        if now - _last_rate_cleanup >= 300:
+            expired = [key for key, times in _user_rate_hits.items() if not times or times[-1] <= now - window]
+            for key in expired:
+                del _user_rate_hits[key]
+            _last_rate_cleanup = now
         hits = [t for t in _user_rate_hits.get(scope_key, []) if now - t < window]
         if len(hits) >= max_per_hour:
             raise MeuDanfeError(
@@ -169,24 +167,43 @@ def _check_user_rate_limit(scope_key: str, max_per_hour: int) -> None:
         _user_rate_hits[scope_key] = hits
 
 
-def _check_failure_cooldown(access_key: str) -> None:
-    now = time.time()
-    with _failure_guard:
-        entry = _failed_key_cooldown.get(access_key)
-        if entry and now < entry[0]:
+def _previous_pending_or_raise(db: Session, access_key: str) -> str | None:
+    now = datetime.now(timezone.utc)
+    last = (
+        db.query(CentralNfeLookupLog)
+        .filter(
+            CentralNfeLookupLog.access_key == access_key,
+            CentralNfeLookupLog.source == "meudanfe_api",
+            CentralNfeLookupLog.outcome != "success",
+            CentralNfeLookupLog.created_at >= now - timedelta(seconds=_FAILURE_COOLDOWN_SECONDS),
+        )
+        .order_by(CentralNfeLookupLog.created_at.desc(), CentralNfeLookupLog.id.desc())
+        .first()
+    )
+    if not last:
+        return
+    created = last.created_at
+    elapsed = (now - (created if created.tzinfo else created.replace(tzinfo=timezone.utc))).total_seconds()
+    reason = last.provider_status
+    if reason in {"WAITING", "SEARCHING"}:
+        if elapsed < 15:
             raise MeuDanfeError(
-                entry[1],
-                status_code=422,
-                outcome="not_found",
-                provider_status="COOLDOWN",
+                "A consulta da nota ainda está em andamento. Tente novamente em instantes.",
+                status_code=202, outcome="pending", provider_status=reason,
             )
-        if entry:
-            _failed_key_cooldown.pop(access_key, None)
-
-
-def _mark_failure_cooldown(access_key: str, message: str) -> None:
-    with _failure_guard:
-        _failed_key_cooldown[access_key] = (time.time() + _FAILURE_COOLDOWN_SECONDS, message)
+        return reason
+    if reason in {"NOT_FOUND", "ERROR"}:
+        raise MeuDanfeError(
+            "A nota ainda não está disponível para consulta.",
+            status_code=422, outcome=last.outcome, provider_status="COOLDOWN" if reason == "NOT_FOUND" else reason,
+        )
+    if elapsed < 30:
+        status_code = 429 if last.outcome == "rate_limited" else 503
+        raise MeuDanfeError(
+            "A consulta está indisponível neste momento. Tente novamente em instantes.",
+            status_code=status_code, outcome=last.outcome, provider_status=reason,
+        )
+    return None
 
 
 def _throttle_external_call() -> None:
@@ -211,6 +228,7 @@ def fetch_nfe_from_meudanfe(
     *,
     settings: Settings | None = None,
     sleep_fn=time.sleep,
+    previous_pending: str | None = None,
 ) -> dict[str, Any]:
     """Consulta a NF-e na API v2 do MeuDanfe (PUT /fd/add/{chave} + GET /fd/get/xml/{chave})."""
     cfg = settings or get_settings()
@@ -240,19 +258,29 @@ def fetch_nfe_from_meudanfe(
     xml_url = f"{base_url}/fd/get/xml/{access_key}"
 
     add_payload: dict[str, Any] = {}
+    pending_status = previous_pending
+    deadline = time.monotonic() + 32
+
+    def pending_error():
+        return MeuDanfeError(
+            "A consulta da nota ainda está em andamento. Tente novamente em instantes.",
+            status_code=202, outcome="pending", provider_status=pending_status or "WAITING",
+        )
+
     with httpx.Client(timeout=timeout) as client:
         for attempt in range(1, max_attempts + 1):
             _throttle_external_call()
             try:
-                resp = client.put(add_url, headers=headers)
+                remaining = deadline - time.monotonic()
+                if pending_status and remaining <= 0:
+                    raise pending_error()
+                resp = client.put(add_url, headers=headers, timeout=min(timeout, max(0.5, remaining)))
             except httpx.TimeoutException as exc:
-                raise MeuDanfeError(
-                    "O serviço de consulta de NF-e demorou para responder. Tente novamente em instantes.",
-                    status_code=504,
-                    outcome="error",
-                    provider_status="TIMEOUT",
-                ) from exc
+                # Um PUT sem resposta ainda pode ter iniciado uma consulta.
+                raise pending_error() from exc
             except httpx.HTTPError as exc:
+                if pending_status:
+                    raise pending_error() from exc
                 raise MeuDanfeError(
                     "Não foi possível conectar ao serviço de consulta de NF-e agora. Tente novamente.",
                     status_code=502,
@@ -281,7 +309,14 @@ def fetch_nfe_from_meudanfe(
                     outcome="error",
                     provider_status="HTTP_402",
                 )
+            if resp.status_code == 429:
+                raise MeuDanfeError(
+                    "Limite temporário de consultas atingido.",
+                    status_code=429, outcome="rate_limited", provider_status="HTTP_429",
+                )
             if resp.status_code >= 500:
+                if pending_status:
+                    raise pending_error()
                 raise MeuDanfeError(
                     "O servidor do MeuDanfe retornou um erro temporário. Tente novamente em alguns instantes.",
                     status_code=502,
@@ -289,6 +324,8 @@ def fetch_nfe_from_meudanfe(
                     provider_status=f"HTTP_{resp.status_code}",
                 )
             if resp.status_code != 200:
+                if pending_status:
+                    raise pending_error()
                 raise MeuDanfeError(
                     f"Resposta inesperada ao consultar a NF-e (HTTP {resp.status_code}).",
                     status_code=502,
@@ -299,6 +336,8 @@ def fetch_nfe_from_meudanfe(
             try:
                 add_payload = resp.json()
             except ValueError as exc:
+                if pending_status:
+                    raise pending_error() from exc
                 raise MeuDanfeError(
                     "Resposta inválida recebida da API do MeuDanfe.",
                     status_code=502,
@@ -314,25 +353,21 @@ def fetch_nfe_from_meudanfe(
                     "Nota fiscal não encontrada na Receita Federal para esta chave. "
                     "Verifique os números ou tente novamente mais tarde se a nota acabou de ser emitida."
                 )
-                _mark_failure_cooldown(access_key, msg)
                 raise MeuDanfeError(msg, status_code=404, outcome="not_found", provider_status="NOT_FOUND")
             if status_val == "ERROR":
                 msg = (
                     "Não foi possível obter esta NF-e na Receita Federal no momento. "
                     "Você pode anexar o PDF ou foto do DANFE para leitura automática."
                 )
-                _mark_failure_cooldown(access_key, msg)
                 raise MeuDanfeError(msg, status_code=422, outcome="error", provider_status="ERROR")
             if status_val in ("WAITING", "SEARCHING"):
-                if attempt < max_attempts:
+                pending_status = status_val
+                if attempt < max_attempts and time.monotonic() + poll_interval < deadline:
                     sleep_fn(poll_interval)
                     continue
-                raise MeuDanfeError(
-                    "A consulta da NF-e ainda está em andamento na Receita Federal. Aguarde alguns segundos e clique em Buscar novamente.",
-                    status_code=202,
-                    outcome="error",
-                    provider_status=status_val,
-                )
+                raise pending_error()
+            if pending_status:
+                raise pending_error()
             raise MeuDanfeError(
                 f"Status inesperado retornado pela consulta da NF-e ({status_val or 'desconhecido'}).",
                 status_code=502,
@@ -343,7 +378,7 @@ def fetch_nfe_from_meudanfe(
         # Download do XML (endpoint gratuito após status OK)
         _throttle_external_call()
         try:
-            xml_resp = client.get(xml_url, headers=headers)
+            xml_resp = client.get(xml_url, headers=headers, timeout=min(timeout, max(.5, deadline - time.monotonic())))
         except httpx.HTTPError as exc:
             raise MeuDanfeError(
                 "A nota foi localizada, mas falhou ao baixar o XML. Tente novamente em instantes.",
@@ -572,6 +607,7 @@ def parse_nfe_xml(xml_text: str) -> tuple[dict[str, Any], ExtractedPurchaseNote]
             payment = ExtractedPurchasePayment(mode=pmode, method=pmethod)
 
     metadata = {
+        "access_key": (inf.get("Id") or "").removeprefix("NFe"),
         "invoice_number": invoice_number[:32] or None,
         "invoice_series": invoice_series[:16] or None,
         "issuer_name": issuer_name[:180] or None,
@@ -672,8 +708,10 @@ def lookup_nfe_by_access_key(
         raise
 
     def _serve_local(doc: CentralNfeDocument) -> NfeLookupOutcome:
-        _meta, extracted = parse_nfe_xml(doc.raw_xml)
-        doc.hit_count = int(doc.hit_count or 0) + 1
+        meta, extracted = parse_nfe_xml(doc.raw_xml)
+        if meta["access_key"] != access_key:
+            raise MeuDanfeError("A nota retornada não corresponde à chave.", provider_status="KEY_MISMATCH")
+        doc.hit_count = CentralNfeDocument.hit_count + 1
         doc.last_accessed_at = datetime.now(timezone.utc)
         db.add(doc)
         db.commit()
@@ -707,18 +745,28 @@ def lookup_nfe_by_access_key(
         return _serve_local(existing)
 
     # 2) Single-flight por chave: serializa chamadas concorrentes para a mesma chave
+    db.commit()
     lock = _get_key_lock(access_key)
-    with lock:
+    with lock, try_work_lock(db, f"nfe-key:{access_key}") as claimed:
+        if not claimed:
+            raise MeuDanfeError(
+                "A consulta da nota ainda está em andamento. Tente novamente em instantes.",
+                status_code=202, outcome="pending", provider_status="IN_PROGRESS",
+            )
         # Re-consulta após adquirir o lock (outra thread pode ter acabado de gravar!)
         existing = db.query(CentralNfeDocument).filter(CentralNfeDocument.access_key == access_key).first()
         if existing is not None:
             return _serve_local(existing)
 
+        previous_pending = _previous_pending_or_raise(db, access_key)
+        db.commit()
         try:
-            _check_failure_cooldown(access_key)
-            fetched = fetch_nfe_from_meudanfe(access_key, settings=cfg)
+            extra = {"previous_pending": previous_pending} if previous_pending else {}
+            fetched = fetch_nfe_from_meudanfe(access_key, settings=cfg, **extra)
             raw_xml = fetched["raw_xml"]
             meta, extracted = parse_nfe_xml(raw_xml)
+            if meta["access_key"] != access_key:
+                raise MeuDanfeError("A nota retornada não corresponde à chave.", provider_status="KEY_MISMATCH")
         except MeuDanfeError as exc:
             elapsed = int((time.perf_counter() - started) * 1000)
             _record_lookup_log(
@@ -809,6 +857,48 @@ def _format_bytes(size: int) -> str:
     return f"{n / (1024 * 1024):.2f} MB".replace(".", ",")
 
 
+def _attachment_metrics(db: Session, cutoff: datetime | None) -> dict:
+    metric = PurchaseNoteReadMetric
+    query = db.query(
+        metric.mechanism, func.count(), func.avg(metric.duration_ms),
+        func.sum(case((metric.outcome.in_(("found", "success")), 1), else_=0)),
+        func.sum(case((metric.outcome == "pending", 1), else_=0)),
+        func.sum(metric.cost_usd), func.sum(metric.avoided_ai),
+        func.avg(case((metric.outcome == "success", metric.cost_usd), else_=None)),
+    )
+    if cutoff is not None:
+        query = query.filter(metric.created_at >= cutoff)
+    rows = {}
+    for mechanism, attempts, duration, success, pending, cost, avoided, avg_success_cost in query.group_by(metric.mechanism):
+        rows[mechanism] = {
+            "attempts": attempts, "duration": round(float(duration or 0)),
+            "success": success, "pending": pending, "cost": float(cost or 0),
+            "avoided": avoided, "avg_success_cost": float(avg_success_cost or 0),
+        }
+    labels = {
+        "pdf_text": "Texto do PDF",
+        "barcode": "Código de barras",
+        "ocr": "OCR local",
+        "local_scan": "Falhas do leitor local",
+        "attachment_local_cache": "Repositório interno",
+        "attachment_meudanfe_api": "MeuDanfe",
+        "ai": "Leitura integral com IA",
+        "read_cache": "Reuso de leitura do anexo",
+    }
+    ai = rows.get("ai", {})
+    avoided = sum(row["avoided"] for row in rows.values())
+    average_ai_cost = ai.get("avg_success_cost", 0)
+    return {
+        "rows": [{"label": label, **rows.get(key, {"attempts": 0, "duration": 0, "success": 0})}
+                 for key, label in labels.items()],
+        "attachments": rows.get("attachment", {}).get("attempts", 0),
+        "pending": rows.get("attachment", {}).get("pending", 0),
+        "cost_usd": ai.get("cost", 0),
+        "avoided_ai": avoided,
+        "saved_usd": avoided * average_ai_cost if average_ai_cost else None,
+    }
+
+
 def build_nfe_repository_admin_metrics(
     db: Session,
     *,
@@ -836,16 +926,20 @@ def build_nfe_repository_admin_metrics(
     if cutoff is not None:
         log_q = log_q.filter(CentralNfeLookupLog.created_at >= cutoff)
 
-    logs_all = log_q.order_by(CentralNfeLookupLog.created_at.desc(), CentralNfeLookupLog.id.desc()).all()
-
-    local_success = sum(1 for l in logs_all if l.source == "local_cache" and l.outcome == "success")
-    external_success = sum(1 for l in logs_all if l.source == "meudanfe_api" and l.outcome == "success")
-    failed_count = sum(1 for l in logs_all if l.outcome not in ("success",))
+    log = CentralNfeLookupLog
+    total_lookups, local_success, external_success, failed_count, total_cost, total_saved = log_q.with_entities(
+        func.count(),
+        func.sum(case(((log.source == "local_cache") & (log.outcome == "success"), 1), else_=0)),
+        func.sum(case(((log.source == "meudanfe_api") & (log.outcome == "success"), 1), else_=0)),
+        func.sum(case((log.outcome.not_in(("success", "pending")), 1), else_=0)),
+        func.sum(log.cost_brl), func.sum(log.saved_brl),
+    ).one()
+    local_success, external_success, failed_count = local_success or 0, external_success or 0, failed_count or 0
     total_effective = local_success + external_success
     hit_rate_pct = round((local_success / total_effective) * 100, 1) if total_effective else 0.0
 
-    total_cost = round(sum(float(l.cost_brl or 0) for l in logs_all), 2)
-    total_saved = round(sum(float(l.saved_brl or 0) for l in logs_all), 2)
+    total_cost = round(float(total_cost or 0), 2)
+    total_saved = round(float(total_saved or 0), 2)
     would_cost = round(total_cost + total_saved, 2)
 
     recent_docs = (
@@ -867,12 +961,13 @@ def build_nfe_repository_admin_metrics(
         "local_lookups": local_success,
         "external_lookups": external_success,
         "failed_lookups": failed_count,
-        "total_lookups": len(logs_all),
+        "total_lookups": total_lookups,
         "hit_rate_pct": hit_rate_pct,
         "external_pct": round(100.0 - hit_rate_pct, 1) if total_effective else 0.0,
         "total_cost_brl": total_cost,
         "total_saved_brl": total_saved,
         "would_cost_brl": would_cost,
-        "recent_lookups": logs_all[:30],
+        "recent_lookups": log_q.order_by(log.created_at.desc(), log.id.desc()).limit(30).all(),
         "recent_documents": recent_docs,
+        "attachment_reads": _attachment_metrics(db, cutoff),
     }

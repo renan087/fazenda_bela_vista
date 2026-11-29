@@ -8,6 +8,7 @@ import re
 import secrets
 
 from app.services.coffee_buyers import valid_cnpj, valid_cpf
+from app.services.nfe_key_checksum import calculate_check_digit
 
 # Códigos IBGE das UFs brasileiras (tabela oficial do MOC/IBGE).
 UF_IBGE_CODES = {
@@ -33,19 +34,6 @@ PF_SERIES_MIN = 920
 PF_SERIES_MAX = 969
 PJ_SERIES_MIN = 0
 PJ_SERIES_MAX = 889
-
-
-def calculate_check_digit(base_43: str) -> str:
-    """Calcula o dígito verificador (cDV) da NF-e pelo Módulo 11 (pesos 2 a 9)."""
-    if not isinstance(base_43, str) or not re.fullmatch(r'[0-9]{43}', base_43):
-        raise ValueError('A base da chave de acesso deve conter exatamente 43 dígitos numéricos.')
-    total = 0
-    weight = 2
-    for digit in reversed(base_43):
-        total += int(digit) * weight
-        weight = 2 if weight == 9 else weight + 1
-    remainder = total % 11
-    return '0' if remainder in (0, 1) else str(11 - remainder)
 
 
 def validate_numeric_code(code: str, nf_number: int | None = None) -> str:

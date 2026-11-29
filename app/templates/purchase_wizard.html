@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io9">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io11">{% endblock %}
 {% block content %}
 <div class="sf-page io-page cw-page" data-cw-page{% if done %} data-cw-done{% endif %}>
     <header class="io-head">
@@ -48,6 +48,7 @@
             {# 1 · Nota #}
             <div class="cw-pane" data-cw-step="1">
                 <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De quem você comprou?</h2><p class="io-sub">Consulte pela chave de 44 dígitos da NF-e, anexe o PDF/foto para leitura automática ou preencha manualmente.</p></div>
+                <p class="io-note io-tone-amber io-hidden" role="status" data-cw-dup></p>
                 <div class="cw-nfe-box" data-cw-nfe-box>
                     <div class="cw-nfe-head">
                         <strong>
@@ -61,7 +62,7 @@
                         <input type="text" inputmode="numeric" maxlength="60" autocomplete="off" placeholder="Cole ou digite os 44 dígitos da chave da NF-e" aria-label="Chave de acesso da NF-e com 44 dígitos" data-cw-key-input>
                         <button type="button" class="io-btn is-primary" data-cw-key-btn>Buscar NF-e</button>
                     </div>
-                    <p class="cw-nfe-sub">Preenche fornecedor, data, número da nota, itens e vencimentos automaticamente a partir do XML oficial.</p>
+                    <p class="cw-nfe-sub">Preenche fornecedor, data, número da nota, itens e vencimentos automaticamente.</p>
                 </div>
                 <label class="cw-drop" data-cw-drop>
                     <span class="io-ico io-tone-green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></span>
@@ -69,7 +70,6 @@
                     <span class="io-btn" data-cw-file-btn>Anexar e ler nota</span>
                     <input type="file" name="attachments" accept="image/*,.pdf" class="sr-only" data-cw-file>
                 </label>
-                <div class="cw-scan io-note io-hidden" role="status" aria-live="polite" data-cw-scan></div>
                 <div class="io-fld">
                     <label for="cw-supplier">Fornecedor</label>
                     <input id="cw-supplier" type="text" maxlength="160" autocomplete="off" data-cw-note="supplier" placeholder="Nome de quem vendeu">
@@ -83,7 +83,6 @@
                     <div class="io-fld"><span>Fazenda</span><div class="cw-static">{{ wizard.farm }}</div><small>Para mudar, troque a fazenda no topo.</small></div>
                 </div>
                 <label class="io-fld"><span>Observação <em>(opcional)</em></span><input type="text" maxlength="200" data-cw-note="notes" placeholder="Ex.: entrega na sede"></label>
-                <p class="io-note io-tone-amber io-hidden" role="status" data-cw-dup></p>
             </div>
 
             {# 2 · Itens #}
@@ -191,8 +190,18 @@
         <div class="vr-g2"><label class="vw-f"><span class="vr-t">Dia do fechamento</span><input name="closing_day" inputmode="numeric" maxlength="2" required autocomplete="off" placeholder="Ex.: 5"></label><label class="vw-f"><span class="vr-t">Dia do vencimento</span><input name="due_day" inputmode="numeric" maxlength="2" required autocomplete="off" placeholder="Ex.: 12"></label></div>
         <label class="vw-f"><span class="vr-t">Conta que paga a fatura <small>opcional</small></span><select name="payment_account_id" data-vr-card-account><option value="">Escolher depois</option>{% for a in wizard.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
     {% endcall %}
+    {% from "partials/toast.html" import toast %}
+    <template data-cw-nfe-toast>
+        {% call toast('cw-nfe-toast') %}
+            <div class="cw-nfe-toast-copy">
+                <strong data-cw-toast-title></strong>
+                <span data-cw-toast-reason hidden></span>
+                <button type="button" data-cw-toast-retry hidden>Tentar novamente</button>
+            </div>
+        {% endcall %}
+    </template>
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw9" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw12" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}

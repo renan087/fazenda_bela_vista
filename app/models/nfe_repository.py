@@ -1,7 +1,7 @@
 """Modelos globais do repositório centralizado de NF-e e métricas de consultas (MeuDanfe)."""
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -57,6 +57,32 @@ class CentralNfeLookupLog(Base):
     saved_brl: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False, default=0.0)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_message: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
+    )
+
+
+class PurchaseNoteReadCache(Base):
+    """Resultado temporário, identificado pelo hash do arquivo e do contexto autorizado."""
+
+    __tablename__ = "purchase_note_read_cache"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class PurchaseNoteReadMetric(Base):
+    """Métricas da leitura de anexos sem conteúdo do arquivo ou chave de acesso."""
+
+    __tablename__ = "purchase_note_read_metrics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mechanism: Mapped[str] = mapped_column(String(24), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(24), nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), nullable=False, default=0)
+    avoided_ai: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
     )

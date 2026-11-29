@@ -1,14 +1,11 @@
 services:
   - type: web
     name: fazenda-bela-vista-web
-    runtime: python
+    runtime: docker
     plan: free
     healthCheckPath: /health
-    buildCommand: pip install -r requirements.txt && pip install -r requirements-dev.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    dockerfilePath: ./Dockerfile
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.8
       - key: ENVIRONMENT
         value: production
       - key: APP_TIMEZONE

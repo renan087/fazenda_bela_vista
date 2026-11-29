@@ -31241,42 +31241,49 @@ async def read_purchase_note_file_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    from app.services.purchase_import import interpret_purchase_document, normalize_purchase_for_wizard
+    from app.services.purchase_import import MAX_PURCHASE_FILE_BYTES, normalize_purchase_for_wizard
+    from app.services.purchase_note_reader import BUSY_MESSAGE, PurchaseReadError, read_purchase_note, request_slots
 
-    form = await request.form()
-    validate_csrf(request, str(form.get("csrf_token") or ""))
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo, user)
-    if not scope.get("active_farm_id"):
-        return JSONResponse(
-            {"ok": False, "message": "Escolha uma fazenda no topo da página antes de ler a nota."},
-            status_code=400,
-        )
-    upload = form.get("file")
-    if upload is None or not hasattr(upload, "read"):
-        return JSONResponse(
-            {"ok": False, "message": "Selecione um arquivo PDF ou imagem da nota para fazer a leitura."},
-            status_code=400,
-        )
-    raw_bytes = await upload.read()
-    filename = getattr(upload, "filename", None) or "nota"
-    content_type = getattr(upload, "content_type", None) or ""
+    too_large = "O arquivo é muito grande. Envie um PDF ou uma foto de até 12 MB."
+    size = _int_or_none(request.headers.get("content-length")) or 0
+    if size > MAX_PURCHASE_FILE_BYTES + 64 * 1024:
+        return JSONResponse({"ok": False, "message": too_large}, status_code=413)
+    if not request_slots.acquire(blocking=False):
+        return JSONResponse({"ok": False, "message": BUSY_MESSAGE}, status_code=503)
     try:
-        result = interpret_purchase_document(
-            filename=filename,
-            content_type=content_type,
-            raw_bytes=raw_bytes,
+        async with request.form(max_files=1, max_fields=1, max_part_size=8192) as form:
+            validate_csrf(request, str(form.get("csrf_token") or ""))
+            repo = _repository(db)
+            scope = _global_scope_context(request, repo, user)
+            if not scope.get("active_farm_id"):
+                raise PurchaseReadError("Escolha uma fazenda no topo da página antes de ler a nota.", 400)
+            upload = form.get("file")
+            if upload is None or not hasattr(upload, "read"):
+                raise PurchaseReadError("Selecione um arquivo PDF ou imagem da nota para fazer a leitura.", 400)
+            filename = upload.filename or "nota"
+            content_type = upload.content_type or ""
+            raw_bytes = await upload.read(MAX_PURCHASE_FILE_BYTES + 1)
+        if len(raw_bytes) > MAX_PURCHASE_FILE_BYTES:
+            raise PurchaseReadError(too_large, 413)
+        scope_ids = {"organization_id": _scope_organization_id(scope), "farm_id": scope["active_farm_id"], "user_id": user.id}
+        db.commit()
+        extracted, warnings = await run_in_threadpool(
+            read_purchase_note, db, raw_bytes=raw_bytes, filename=filename, content_type=content_type, **scope_ids,
         )
         wizard = _purchase_wizard_data(repo, scope)
         normalized = normalize_purchase_for_wizard(
-            result.extracted,
+            extracted,
             wizard_data=wizard,
-            extra_warnings=result.pre_warnings,
+            extra_warnings=warnings,
         )
+    except PurchaseReadError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=exc.status_code)
+    except HTTPException:
+        raise
     except ValueError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
-        logger.exception("Erro inesperado ao ler nota de compra", extra={"filename": filename})
+        logger.exception("Erro inesperado ao ler nota de compra")
         return JSONResponse(
             {
                 "ok": False,
@@ -31284,15 +31291,9 @@ async def read_purchase_note_file_action(
             },
             status_code=500,
         )
-    return JSONResponse(
-        {
-            "ok": True,
-            **normalized,
-            "provider": result.provider,
-            "model": result.model,
-            "extraction_mode": result.extraction_mode,
-        }
-    )
+    finally:
+        request_slots.release()
+    return JSONResponse({"ok": True, **normalized})
 
 
 @router.post("/insumos/comprados/consultar-chave")
@@ -31303,6 +31304,7 @@ async def lookup_purchase_nfe_by_key_action(
 ):
     from app.services.meudanfe_service import MeuDanfeError, lookup_nfe_by_access_key
     from app.services.purchase_import import normalize_purchase_for_wizard
+    from app.services.purchase_note_reader import BUSY_MESSAGE, request_slots
 
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
@@ -31310,14 +31312,15 @@ async def lookup_purchase_nfe_by_key_action(
     scope = _global_scope_context(request, repo, user)
     if not scope.get("active_farm_id"):
         return JSONResponse(
-            {"ok": False, "message": "Escolha uma fazenda no topo da página antes de consultar a NF-e."},
+            {"ok": False, "message": "Escolha uma fazenda no topo da página e tente novamente."},
             status_code=400,
         )
     raw_key = str(form.get("access_key") or "").strip()
+    if not request_slots.acquire(blocking=False):
+        return JSONResponse({"ok": False, "message": BUSY_MESSAGE}, status_code=503)
     try:
-        outcome = lookup_nfe_by_access_key(
-            db,
-            raw_key,
+        outcome = await run_in_threadpool(
+            lookup_nfe_by_access_key, db, raw_key,
             organization_id=_scope_organization_id(scope),
             farm_id=scope.get("active_farm_id"),
             user_id=user.id,
@@ -31328,18 +31331,39 @@ async def lookup_purchase_nfe_by_key_action(
             wizard_data=wizard,
         )
     except MeuDanfeError as exc:
-        return JSONResponse({"ok": False, "message": str(exc)}, status_code=exc.status_code)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+        messages_by_reason = {
+            "UNSUPPORTED_MODEL": "A chave informada é de outro tipo de documento. Use a chave de uma nota fiscal eletrônica.",
+            "COOLDOWN": "Essa nota ainda não está disponível para importação. Tente novamente mais tarde ou anexe uma foto ou PDF.",
+            "XML_PARSE_ERROR": "Os dados da nota não puderam ser lidos. Anexe uma foto ou PDF da nota.",
+        }
+        messages_by_status = {
+            202: "A consulta ainda está em andamento. Aguarde alguns instantes e busque novamente.",
+            400: "A chave de acesso é inválida. Confira os 44 dígitos da nota.",
+            404: "A nota não foi encontrada. Confira a chave ou tente mais tarde se a nota acabou de ser emitida.",
+            422: "Os dados da nota não estão disponíveis no momento. Tente novamente mais tarde ou anexe uma foto ou PDF.",
+            429: "Foram feitas muitas consultas em pouco tempo. Aguarde antes de tentar novamente ou anexe uma foto ou PDF.",
+            504: "A consulta demorou mais que o esperado. Tente novamente em instantes.",
+        }
+        message = messages_by_reason.get(exc.provider_status) or messages_by_status.get(
+            exc.status_code, "A consulta está indisponível no momento. Tente novamente mais tarde ou anexe uma foto ou PDF."
+        )
+        return JSONResponse({"ok": False, "message": message}, status_code=exc.status_code)
+    except ValueError:
+        return JSONResponse(
+            {"ok": False, "message": "Os dados da nota não puderam ser lidos. Anexe uma foto ou PDF da nota."},
+            status_code=422,
+        )
     except Exception:
         logger.exception("Erro inesperado ao consultar NF-e por chave de acesso")
         return JSONResponse(
             {
                 "ok": False,
-                "message": "Não foi possível consultar esta NF-e agora. Você pode anexar o PDF/foto ou preencher manualmente.",
+                "message": "A consulta está indisponível no momento. Tente novamente mais tarde ou anexe uma foto ou PDF.",
             },
             status_code=500,
         )
+    finally:
+        request_slots.release()
     return JSONResponse(
         {
             "ok": True,

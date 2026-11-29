@@ -16,6 +16,8 @@ openpyxl==3.1.5
 xlrd==2.0.1
 reportlab==4.4.4
 pillow==11.1.0
+pypdfium2==5.15.2
+zxing-cpp==3.2.0.post1
 pyotp==2.9.0
 qrcode==8.2
 pytest==8.3.5

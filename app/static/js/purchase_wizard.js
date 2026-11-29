@@ -489,37 +489,26 @@
   $$('[data-cw-supplier]').forEach((b) => b.addEventListener('click', () => { S.note.supplier = b.dataset.cwSupplier; $('[data-cw-note="supplier"]').value = S.note.supplier; save(); renderSummary(); checkDuplicate(); }));
   const file = $('[data-cw-file]');
   const dropBox = $('[data-cw-drop]');
-  const scanBox = $('[data-cw-scan]');
   const fileBtn = $('[data-cw-file-btn]');
   let scanning = false;
-
-  const setScanBox = (tone, html) => {
-    if (!scanBox) return;
-    scanBox.className = `cw-scan io-note ${tone || ''}`.trim();
-    scanBox.innerHTML = html || '';
-    scanBox.classList.toggle('io-hidden', !html);
-  };
+  let queuedFile = null;
 
   function applyExtractedNote(data) {
-    const filledParts = [];
     const n = data.note || {};
     if (n.supplier) {
       S.note.supplier = n.supplier;
       const el = $('[data-cw-note="supplier"]');
       if (el) el.value = n.supplier;
-      filledParts.push('fornecedor');
     }
     if (n.invoice) {
       S.note.invoice = n.invoice;
       const el = $('[data-cw-note="invoice"]');
       if (el) el.value = n.invoice;
-      filledParts.push(`nota ${n.invoice}`);
     }
     if (n.date) {
       S.note.date = n.date;
       const el = $('[data-cw-note="date"]');
       if (el) el.value = n.date;
-      filledParts.push('data');
     }
     if (n.notes && !S.note.notes) {
       S.note.notes = n.notes;
@@ -528,7 +517,6 @@
     }
 
     const incoming = Array.isArray(data.items) ? data.items : [];
-    let addedCount = 0;
     if (incoming.length) {
       const existingNames = new Set(S.items.map((it) => plain(it.name)));
       incoming.forEach((raw) => {
@@ -552,11 +540,7 @@
         };
         S.items.push(item);
         existingNames.add(plain(item.name));
-        addedCount += 1;
       });
-      if (addedCount > 0) {
-        filledParts.push(`${addedCount} ${addedCount === 1 ? 'item' : 'itens'}`);
-      }
     }
 
     const pay = data.payment || {};
@@ -583,15 +567,17 @@
     renderPayment();
     renderSummary();
     checkDuplicate();
-    return { filledParts, addedCount };
   }
 
   async function readNoteFile(chosen) {
-    if (!chosen || scanning) return;
+    if (!chosen || file.files[0] !== chosen) return;
+    if (scanning || lookingUpKey) {
+      queuedFile = chosen;
+      return;
+    }
     scanning = true;
     if (dropBox) dropBox.classList.add('is-reading');
     if (fileBtn) fileBtn.textContent = 'Lendo nota…';
-    setScanBox('io-tone-blue', '<div class="cw-scan-main"><span class="cw-scan-spin" aria-hidden="true"></span><span><strong>Lendo a nota automaticamente…</strong> Isso leva alguns segundos. O arquivo já está anexado.</span></div>');
 
     const fd = new FormData();
     const csrfInput = form.querySelector('input[name="csrf_token"]');
@@ -605,34 +591,35 @@
         headers: { 'X-Requested-With': 'fetch' },
       });
       const payload = await resp.json().catch(() => ({}));
+      if (file.files[0] !== chosen) return;
       if (!resp.ok || !payload.ok) {
-        throw new Error(payload.message || 'Não foi possível ler esta nota automaticamente.');
+        const reason = payload.message || (resp.redirected || [401, 403].includes(resp.status)
+          ? 'Verifique se você tem acesso a esta fazenda e recarregue a página.'
+          : 'Tente novamente ou preencha os dados manualmente.');
+        const retry = [202, 503].includes(resp.status) ? () => readNoteFile(chosen) : null;
+        showImportToast(reason, { retry, pending: resp.status === 202 });
+        return;
       }
-      const { filledParts, addedCount } = applyExtractedNote(payload);
-      const warns = Array.isArray(payload.warnings) ? payload.warnings.filter(Boolean) : [];
-      const warnHtml = warns.length ? `<ul class="cw-scan-warn">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
-      const summaryText = filledParts.length
-        ? `Preenchido automaticamente: ${filledParts.join(', ')}. Confira tudo antes de confirmar.`
-        : 'Leitura concluída, mas poucos campos foram encontrados. Confira e complete manualmente.';
-      setScanBox(
-        warns.length ? 'io-tone-amber' : 'io-tone-green',
-        `<div class="cw-scan-main"><div><strong>Nota lida automaticamente</strong><div>${esc(summaryText)}</div>${warnHtml}</div></div>
-         <div class="cw-scan-acts">
-           ${addedCount > 0 ? '<button type="button" class="io-btn is-primary is-sm" data-cw-scan-go-items>Conferir itens →</button>' : ''}
-           <button type="button" class="cw-link" data-cw-rescan>Reler nota</button>
-         </div>`
-      );
-    } catch (err) {
-      setScanBox(
-        'io-tone-amber',
-        `<div class="cw-scan-main"><div><strong>Não foi possível ler automaticamente</strong><div>${esc(err && err.message ? err.message : 'Tente novamente ou preencha os campos manualmente.')}</div></div></div>
-         <div class="cw-scan-acts"><button type="button" class="cw-link" data-cw-rescan>Tentar novamente</button></div>`
-      );
+      applyExtractedNote(payload);
+      showImportToast();
+    } catch {
+      if (file.files[0] === chosen) {
+        showImportToast('A leitura foi interrompida. Tente novamente ou preencha os dados manualmente.', {
+          retry: () => readNoteFile(chosen),
+        });
+      }
     } finally {
       scanning = false;
       if (dropBox) dropBox.classList.remove('is-reading');
-      if (fileBtn) fileBtn.textContent = 'Trocar nota';
+      if (fileBtn) fileBtn.textContent = file.files.length ? 'Trocar nota' : 'Anexar e ler nota';
+      readQueuedFile();
     }
+  }
+
+  function readQueuedFile() {
+    const next = queuedFile;
+    queuedFile = null;
+    if (next) readNoteFile(next);
   }
 
   if (file) {
@@ -644,25 +631,42 @@
         : 'Envie um PDF ou foto da nota para preencher fornecedor, itens e valores automaticamente.';
       if (fileBtn && !fileName) fileBtn.textContent = 'Anexar e ler nota';
       renderSummary();
-      if (chosen) {
-        readNoteFile(chosen);
-      } else {
-        setScanBox('', '');
-      }
+      if (chosen) readNoteFile(chosen);
     });
   }
 
-  if (scanBox) {
-    scanBox.addEventListener('click', (e) => {
-      if (e.target.closest('[data-cw-rescan]') && file && file.files && file.files[0]) {
-        readNoteFile(file.files[0]);
-      } else if (e.target.closest('[data-cw-scan-go-items]')) {
-        go(2);
-      }
-    });
-  }
+  const showQuickToast = (text) => {
+    const t = document.createElement('div');
+    t.className = 'sv-toast';
+    t.setAttribute('role', 'status');
+    t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(() => { t.classList.add('is-out'); setTimeout(() => t.remove(), 260); }, 4000);
+  };
 
-  // ------------------------------------------------------------------ consulta NF-e pela chave de 44 dígitos (MeuDanfe / repositório central)
+  const showImportToast = (reason = '', { retry = null, pending = false } = {}) => {
+    document.querySelector('.cw-nfe-toast')?.remove();
+    const toast = $('[data-cw-nfe-toast]').content.firstElementChild.cloneNode(true);
+    $('[data-cw-toast-title]', toast).textContent = reason
+      ? (pending ? 'Leitura da nota em andamento' : 'Não foi possível importar a nota fiscal.')
+      : 'Nota fiscal importada com sucesso!';
+    if (reason) {
+      toast.classList.toggle('is-error', !pending);
+      $('[data-cg-toast-icon]', toast).textContent = pending ? '…' : '!';
+      const detail = $('[data-cw-toast-reason]', toast);
+      detail.textContent = reason;
+      detail.hidden = false;
+    }
+    if (retry) {
+      const retryButton = $('[data-cw-toast-retry]', toast);
+      retryButton.hidden = false;
+      retryButton.addEventListener('click', () => { toast.remove(); retry(); }, { once: true });
+    }
+    document.body.appendChild(toast);
+    window.startSisFarmToast(toast);
+  };
+
+  // ------------------------------------------------------------------ consulta NF-e pela chave de acesso
   const keyInput = $('[data-cw-key-input]');
   const keyBtn = $('[data-cw-key-btn]');
   const keyCount = $('[data-cw-key-count]');
@@ -682,17 +686,13 @@
     keyInput.value = cleaned;
     syncKeyCount();
     if (cleaned.length !== 44) {
-      setScanBox(
-        'io-tone-amber',
-        `<div class="cw-scan-main"><div><strong>Chave incompleta</strong><div>Informe os 44 dígitos da chave de acesso da NF-e (você digitou ${cleaned.length}).</div></div></div>`
-      );
       keyInput.focus();
+      showImportToast('Informe os 44 dígitos da chave de acesso.');
       return;
     }
 
     lookingUpKey = true;
     if (keyBtn) { keyBtn.disabled = true; keyBtn.textContent = 'Buscando…'; }
-    setScanBox('io-tone-blue', '<div class="cw-scan-main"><span class="cw-scan-spin" aria-hidden="true"></span><span><strong>Consultando NF-e pela chave de acesso…</strong> Buscando primeiro no repositório do SiSFarm e, se necessário, na Receita Federal.</span></div>');
 
     const fd = new FormData();
     const csrfInput = form.querySelector('input[name="csrf_token"]');
@@ -707,30 +707,20 @@
       });
       const payload = await resp.json().catch(() => ({}));
       if (!resp.ok || !payload.ok) {
-        throw new Error(payload.message || 'Não foi possível consultar esta NF-e pela chave.');
+        const reason = payload.message || ([401, 403].includes(resp.status) || resp.redirected
+          ? 'Recarregue a página e tente novamente.'
+          : 'A consulta está indisponível no momento. Tente novamente em instantes.');
+        showImportToast(reason, { pending: resp.status === 202 });
+        return;
       }
-      const { filledParts, addedCount } = applyExtractedNote(payload);
-      const originLabel = payload.source === 'local_cache'
-        ? 'Recuperada instantaneamente do repositório interno.'
-        : 'Consultada via MeuDanfe e salva no repositório para futuras consultas.';
-      const summaryText = filledParts.length
-        ? `Preenchido: ${filledParts.join(', ')}. ${originLabel}`
-        : `NF-e carregada. ${originLabel}`;
-      setScanBox(
-        'io-tone-green',
-        `<div class="cw-scan-main"><div><strong>NF-e importada com sucesso</strong><div>${esc(summaryText)}</div></div></div>
-         <div class="cw-scan-acts">
-           ${addedCount > 0 ? '<button type="button" class="io-btn is-primary is-sm" data-cw-scan-go-items>Conferir itens →</button>' : ''}
-         </div>`
-      );
-    } catch (err) {
-      setScanBox(
-        'io-tone-amber',
-        `<div class="cw-scan-main"><div><strong>Não foi possível consultar a NF-e</strong><div>${esc(err && err.message ? err.message : 'Verifique a chave ou anexe o PDF/foto da nota.')}</div></div></div>`
-      );
+      applyExtractedNote(payload);
+      showImportToast();
+    } catch {
+      showImportToast('A consulta foi interrompida. Tente novamente em instantes.');
     } finally {
       lookingUpKey = false;
       if (keyBtn) { keyBtn.disabled = false; keyBtn.textContent = 'Buscar NF-e'; }
+      readQueuedFile();
     }
   }
 
@@ -766,14 +756,6 @@
     dw.hidden = true;
     document.body.style.overflow = '';
     if (quickOpener) quickOpener.focus();
-  };
-  const showQuickToast = (text) => {
-    const t = document.createElement('div');
-    t.className = 'sv-toast';
-    t.setAttribute('role', 'status');
-    t.textContent = text;
-    document.body.appendChild(t);
-    setTimeout(() => { t.classList.add('is-out'); setTimeout(() => t.remove(), 260); }, 4000);
   };
   $$('[data-vr-open]').forEach((b) => b.addEventListener('click', () => openQuickDrawer(b.dataset.vrOpen, b)));
   quickDrawers.forEach((dw) => {

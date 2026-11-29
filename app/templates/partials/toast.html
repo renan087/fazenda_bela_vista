@@ -1,0 +1,8 @@
+{% macro toast(variant='', show_picker=false) -%}
+<div class="cg-toast{% if variant %} {{ variant }}{% endif %}" role="status" data-cg-toast>
+    <span class="cg-toast-ok" aria-hidden="true" data-cg-toast-icon>✓</span>
+    {{ caller() }}
+    {% if show_picker %}<button type="button" data-cg-open-picker>Trocar</button>{% endif %}
+    <button type="button" class="cg-toast-x" data-cg-toast-close aria-label="Fechar aviso">✕</button>
+</div>
+{%- endmacro %}

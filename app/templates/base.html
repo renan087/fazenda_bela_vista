@@ -1692,12 +1692,10 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
 {% if user and not modal_mode %}<script src="{{ url_for('static', path='js/sidebar.js') }}?v=20261120sf3" defer></script>{% endif %}
 {% if pezinho %}{% include "partials/pezinho.html" %}{% endif %}
 {% if context_notice %}
-<div class="cg-toast" role="status" data-cg-toast>
-    <span class="cg-toast-ok" aria-hidden="true">✓</span>
+{% from "partials/toast.html" import toast %}
+{% call toast(show_picker=true) %}
     <span>{% if context_notice.kind == 'remembered' %}Continuando em {{ context_notice.farm }} · {{ context_notice.season }}, como no seu último acesso.{% elif context_notice.kind == 'single' %}Abri {{ context_notice.farm }} · {{ context_notice.season }}, a única cadastrada.{% elif context_notice.kind == 'newer' %}A safra anterior terminou. Abri {{ context_notice.season }} de {{ context_notice.farm }}.{% else %}Abri {{ context_notice.farm }} · {{ context_notice.season }}, a safra em andamento.{% endif %}</span>
-    <button type="button" data-cg-open-picker>Trocar</button>
-    <button type="button" class="cg-toast-x" data-cg-toast-close aria-label="Fechar aviso">✕</button>
-</div>
+{% endcall %}
 {% endif %}
 <script>
 (() => {
@@ -1708,12 +1706,19 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
         const trigger = Array.from(document.querySelectorAll('.hd-ctx[data-context-picker-open]')).find((el) => el.offsetParent);
         trigger?.click();
     });
-    const t = document.querySelector('[data-cg-toast]');
-    if (!t) return;
-    const close = () => { t.classList.add('is-out'); setTimeout(() => t.remove(), 250); };
-    t.querySelector('[data-cg-toast-close]').addEventListener('click', close);
-    t.querySelector('[data-cg-open-picker]').addEventListener('click', close);
-    setTimeout(close, 7000);
+    window.startSisFarmToast = (toast) => {
+        const close = () => {
+            if (toast.classList.contains('is-out')) return;
+            clearTimeout(timer);
+            toast.classList.add('is-out');
+            setTimeout(() => toast.remove(), 250);
+        };
+        const timer = setTimeout(close, 7000);
+        toast.querySelector('[data-cg-toast-close]').addEventListener('click', close);
+        toast.querySelector('[data-cg-open-picker]')?.addEventListener('click', close);
+    };
+    const toast = document.querySelector('[data-cg-toast]');
+    if (toast) window.startSisFarmToast(toast);
 })();
 </script>
 {% if onboarding_tour %}{% include "partials/onboarding_tour.html" %}{% endif %}

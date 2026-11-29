@@ -120,6 +120,44 @@
         </div>
     </section>
 
+    {% set reads = m.attachment_reads %}
+    <section class="pd-card ex-list-card" aria-labelledby="nfe-reads-title">
+        <div class="ex-period-row" style="margin-bottom:14px;">
+            <div>
+                <h2 id="nfe-reads-title" class="ex-list-title">Leitura de anexos em Nova Compra</h2>
+                <p class="ex-list-sub">{{ reads.attachments }} {{ 'envio' if reads.attachments == 1 else 'envios' }} de anexo · {{ reads.pending }} {{ 'resposta' if reads.pending == 1 else 'respostas' }} de consulta em andamento · {{ reads.avoided_ai }} {{ 'leitura por IA evitada' if reads.avoided_ai == 1 else 'leituras por IA evitadas' }}</p>
+                <p class="ex-list-sub">
+                    Custo estimado de IA US$ {{ "%.4f"|format(reads.cost_usd)|replace('.', ',') }}
+                    {% if reads.saved_usd is not none %}
+                    · Economia estimada de IA US$ {{ "%.4f"|format(reads.saved_usd)|replace('.', ',') }}, com base no custo médio de uma leitura concluída no período
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+        <div class="ex-table-wrap" style="display:block;overflow-x:auto;">
+            <table class="ex-table">
+                <thead>
+                    <tr>
+                        <th>Mecanismo</th>
+                        <th class="is-r">Usos</th>
+                        <th class="is-r">Sucessos</th>
+                        <th class="is-r">Tempo médio</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in reads.rows %}
+                    <tr style="cursor:default;">
+                        <td>{{ row.label }}</td>
+                        <td class="is-r tabular-nums">{{ row.attempts }}</td>
+                        <td class="is-r tabular-nums">{{ row.success }}</td>
+                        <td class="is-r tabular-nums">{{ (row.duration ~ ' ms') if row.attempts else '—' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
     <!-- Últimas consultas -->
     <section class="pd-card ex-list-card" aria-labelledby="nfe-logs-title">
         <div class="ex-period-row" style="margin-bottom:14px;">
@@ -159,6 +197,8 @@
                         <td>
                             {% if log.outcome == 'success' %}
                             <span class="ex-val-in" style="font-weight:600;">Sucesso</span>
+                            {% elif log.outcome == 'pending' %}
+                            <span>Em andamento</span>
                             {% else %}
                             <span class="ex-val-out" style="font-weight:600;" title="{{ log.error_message or '' }}">{{ log.provider_status or log.outcome }}</span>
                             {% endif %}
