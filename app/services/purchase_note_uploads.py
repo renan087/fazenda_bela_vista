@@ -179,8 +179,12 @@ def attach_upload(db: Session, upload_id: int, purchased_input_id: int) -> bool:
         raise
 
 
-def attach_upload_to_assets(db: Session, upload_id: int, asset_ids: list[int]) -> bool:
-    """Copia o arquivo para o anexo de cada bem e apaga o temporário, tudo na mesma transação."""
+def attach_upload_to_assets(db: Session, upload_id: int, asset_ids: list[int], *, commit: bool = True) -> bool:
+    """Copia o arquivo para o anexo de cada bem e apaga o temporário.
+
+    Com ``commit=False`` a cópia entra na transação de quem chamou (ex.: o cadastro dos bens),
+    que decide gravar ou desfazer tudo junto. Sem ``commit``, quem chama faz rollback em caso de falha.
+    """
     from app.models.equipment_asset_attachment import EquipmentAssetAttachment
 
     if not asset_ids:
@@ -195,13 +199,16 @@ def attach_upload_to_assets(db: Session, upload_id: int, asset_ids: list[int]) -
                 ["filename", "content_type", "file_data", "equipment_asset_id"], source,
             ))
             if copied.rowcount != 1:
-                db.rollback()
+                if commit:
+                    db.rollback()
                 return False
         db.execute(delete(PurchaseNoteUpload).where(PurchaseNoteUpload.id == upload_id))
-        db.commit()
+        if commit:
+            db.commit()
         return True
     except Exception:
-        db.rollback()
+        if commit:
+            db.rollback()
         raise
 
 

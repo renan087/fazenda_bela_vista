@@ -19589,6 +19589,10 @@ def equipment_wizard_page(
     )
 
 
+class _NoteAttachError(RuntimeError):
+    """O anexo da nota não foi guardado; o cadastro dos bens é desfeito junto."""
+
+
 @router.post("/insumos/patrimonio/nota")
 async def register_equipment_from_note_action(
     request: Request,
@@ -19625,7 +19629,29 @@ async def register_equipment_from_note_action(
                 return _redirect(back)
         created = register_assets(repo, db, farm=scope["active_farm"], payload=payload,
                                   profiles=EQUIPMENT_ASSET_CATEGORY_PROFILES, finance_category=_equipment_asset_finance_category)
+        db.flush()
+        # Bens, planos, Financeiro e anexo entram na mesma transação: ou tudo é gravado, ou nada.
+        if upload_id:
+            try:
+                attached_ok = _pnu.attach_upload_to_assets(db, upload_id, [a.id for a in created], commit=False)
+            except Exception:
+                logger.exception("Falha ao guardar a nota anexada dos bens")
+                attached_ok = False
+            if not attached_ok:
+                raise _NoteAttachError()
+        elif attachments:
+            for asset in created:
+                db.add_all([
+                    EquipmentAssetAttachment(equipment_asset_id=asset.id, filename=filename,
+                                             content_type=content_type, file_data=payload)
+                    for filename, content_type, payload in attachments
+                ])
         db.commit()
+    except _NoteAttachError:
+        db.rollback()
+        _pnu.release_upload(repo.db, upload_id)
+        _flash(request, "error", "Não foi possível guardar a nota anexada agora. Nada foi gravado e seu rascunho continua salvo; tente de novo.")
+        return _redirect(back)
     except ValueError as exc:
         db.rollback()
         _pnu.release_upload(repo.db, upload_id)
@@ -19638,23 +19664,8 @@ async def register_equipment_from_note_action(
         _pnu.release_upload(repo.db, upload_id)
         _flash(request, "error", "Não foi possível salvar o cadastro agora. Nada foi gravado e seu rascunho continua salvo; tente de novo.")
         return _redirect(back)
-    attached = True
-    try:
-        ids = [a.id for a in created]
-        if upload_id:
-            attached = _pnu.attach_upload_to_assets(repo.db, upload_id, ids)
-            if not attached:
-                raise RuntimeError("anexo temporário indisponível")
-        for asset in created if attachments else []:
-            _save_equipment_asset_attachments(repo, asset, attachments)
-    except Exception:
-        logger.exception("Falha ao guardar a nota anexada dos bens")
-        _pnu.release_upload(repo.db, upload_id)
-        attached = False
     count = len(created)
-    message = f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}." if attached else \
-        f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}, mas não foi possível guardar a nota anexada agora."
-    _flash(request, "success" if attached else "error", message)
+    _flash(request, "success", f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}.")
     request.session["asset_wizard_done"] = True
     return _redirect("/insumos/patrimonio")
 

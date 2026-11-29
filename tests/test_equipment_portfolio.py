@@ -327,3 +327,18 @@ def test_delete_blocked_when_purchase_has_paid_installments(mb):
     _delete(env, asset.id)
     assert "parcelas pagas" in env.session["flash"]["message"]
     assert env.db.get(EquipmentAsset, asset.id) is not None
+
+
+def test_register_rolls_back_assets_when_note_attachment_fails(mb, monkeypatch):
+    from app.services import purchase_note_uploads as up
+
+    env, x, farm, account = mb
+    scope = up.UploadScope(env.routes._scope_organization_id(env.scope), farm.id, env.user.id)
+    token = up.store_upload(env.db, raw_bytes=b"%PDF nota", filename="nota.pdf", content_type="application/pdf", scope=scope)
+    before = env.db.query(EquipmentAsset).count()
+    monkeypatch.setattr(up, "attach_upload_to_assets", lambda *a, **k: False)
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Falha anexo", 1000)], "payment": {"mode": "vista"}}, token)
+    assert env.session["flash"]["kind"] == "error"
+    assert "Nada foi gravado" in env.session["flash"]["message"]
+    assert env.db.query(EquipmentAsset).count() == before
+    assert up.claim_upload(env.db, token, scope) is not None  # código volta a valer para tentar de novo
