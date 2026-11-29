@@ -1,412 +1,139 @@
 {% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io30">{% endblock %}
 {% block content %}
+{#- Manutenções — canvas "Manutenções — nova página": resumo único, lista "A fazer" com filtros e painel lateral. -#}
+{%- set s = board.summary -%}
 <div class="stock-page-shell sf-page">
-    <section class="stock-page-header">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-            <div class="min-w-0 stock-page-header-intro" data-stock-header-intro>
-                <div class="stock-page-header-intro-inner">
-                    <h2 class="stock-page-card-title">Manutenção de Patrimônio</h2>
-                    <p class="stock-page-card-subtitle">Planeje revisões, acompanhe custos e mantenha máquinas, equipamentos e benfeitorias em boas condições.</p>
-                </div>
-            </div>
-            {% if can_write_page %}<div class="stock-header-actions stock-header-actions-top stock-actions-row-mobile-adaptive">
-                <button type="button" class="stock-action-button stock-action-button-secondary" data-maintenance-plan-modal-open>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 8v8"/><path d="M8 12h8"/><circle cx="12" cy="12" r="9"/></svg>
-                    <span class="stock-action-button-label">Novo plano</span>
-                </button>
-                <button type="button" class="stock-action-button stock-action-button-primary" data-maintenance-modal-open>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-                    <span class="stock-action-button-label">Nova manutenção</span>
-                </button>
-            </div>{% endif %}
-        </div>
-    </section>
-
-    <section class="sf-kpis sf-kpis-3" aria-label="Resumo das manutenções">
-        <div class="sf-kpi"><span class="sf-kpi-label">Vencidas ou para hoje</span><span class="sf-kpi-value{% if due_maintenances %} text-rose-700{% endif %}">{{ due_maintenances|length }}</span><span class="sf-kpi-hint{% if due_maintenances %} sf-kpi-alert{% endif %}">{% if due_maintenances %}serviços que exigem atenção{% else %}nada pendente{% endif %}</span></div>
-        <div class="sf-kpi"><span class="sf-kpi-label">Próximos 14 dias</span><span class="sf-kpi-value">{{ upcoming_maintenances|length }}</span><span class="sf-kpi-hint">revisões preventivas agendadas</span></div>
-        <div class="sf-kpi"><span class="sf-kpi-label">Histórico filtrado</span><span class="sf-kpi-value">{{ maintenances_pagination.total }}</span><span class="sf-kpi-hint">registro(s) de manutenção</span></div>
-    </section>
-
-    <section class="stock-panel rounded-[2rem] bg-white p-6 shadow-panel" data-stock-fade-panel>
-        <div class="flex flex-wrap items-start justify-between gap-4">
-            <div><p class="text-xs uppercase tracking-[0.35em] text-slate-400">Automação preventiva</p><h3 class="mt-2 text-2xl font-semibold">Planos de manutenção</h3><p class="mt-2 text-sm text-slate-500">Cada plano mantém uma manutenção futura e gera a próxima somente após a conclusão.</p></div>
-            <span class="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700">{{ maintenance_plans|selectattr('is_active')|list|length }} ativo(s)</span>
-        </div>
-        <div class="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {% for plan in maintenance_plans %}
-            <article class="rounded-[1.5rem] border {% if plan.is_active %}border-brand-100 bg-brand-50/40{% else %}border-slate-200 bg-slate-50{% endif %} p-4">
-                <div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="truncate text-base font-semibold text-slate-900">{{ plan.asset.name if plan.asset else 'Patrimônio' }}</p><p class="mt-1 text-sm text-slate-600">{{ plan.description }}</p></div><span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold {% if plan.is_active %}bg-emerald-100 text-emerald-700{% else %}bg-slate-200 text-slate-600{% endif %}">{% if plan.is_active %}Ativo{% else %}Pausado{% endif %}</span></div>
-                <div class="mt-4 space-y-1 text-sm text-slate-600"><p>{{ maintenance_plan_label(plan) }}</p><p>Próxima: <strong>{{ plan.next_due_date.strftime('%d/%m/%Y') if plan.next_due_date else '-' }}{% if plan.next_due_hours is not none %} • {{ plan.next_due_hours }} h{% endif %}</strong></p></div>
-                {% if can_write_page %}<form method="post" action="/insumos/patrimonio/manutencoes/planos/{{ plan.id }}/alternar" class="mt-4"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">{% if plan.is_active %}Pausar plano{% else %}Reativar plano{% endif %}</button></form>{% endif %}
-            </article>
-            {% else %}<p class="py-4 text-sm text-slate-500">Nenhum plano preventivo cadastrado. Crie um plano para agendar as revisões recorrentes.</p>{% endfor %}
-        </div>
-    </section>
-
-    <section class="stock-panel rounded-[2rem] bg-white p-6 shadow-panel" data-stock-fade-panel>
-        <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs uppercase tracking-[0.35em] text-slate-400">Decisão de manutenção</p><h3 class="mt-2 text-2xl font-semibold">Indicadores por patrimônio</h3><p class="mt-2 text-sm text-slate-500">Custos acumulados e histórico técnico para acompanhar reparos e disponibilidade.</p></div><span class="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">{{ asset_maintenance_indicators|length }} bem(ns) acompanhado(s)</span></div>
-        <div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {% for indicator in asset_maintenance_indicators %}
-            <article class="rounded-[1.5rem] border {% if indicator.ongoing_since %}border-amber-200 bg-amber-50/60{% else %}border-slate-200 bg-slate-50{% endif %} p-5">
-                <div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="truncate text-lg font-semibold text-slate-900" title="{{ indicator.asset.name }}">{{ indicator.asset.name }}</p><p class="mt-1 text-sm text-slate-500">{{ indicator.asset.category }}</p></div>{% if indicator.ongoing_since %}<span class="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">Em manutenção</span>{% elif indicator.asset.status == 'ativo' %}<span class="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700">Operacional</span>{% else %}<span class="shrink-0 rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600">{{ indicator.asset.status.replace('_', ' ')|title }}</span>{% endif %}</div>
-                <div class="mt-5 grid grid-cols-2 gap-3"><div class="rounded-xl bg-white p-3"><p class="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-slate-400">Custo acumulado</p><p class="mt-1 text-base font-bold text-slate-900">{{ maintenance_currency(indicator.total_cost) }}</p></div><div class="rounded-xl bg-white p-3"><p class="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-slate-400">Serviços</p><p class="mt-1 text-base font-bold text-slate-900">{{ indicator.records_count }}</p></div></div>
-                <div class="mt-4 space-y-2 text-sm text-slate-600"><p>Preventivas: <strong>{{ indicator.preventive_count }}</strong> • Corretivas: <strong>{{ indicator.corrective_count }}</strong></p><p>Última: <strong>{{ indicator.last_date.strftime('%d/%m/%Y') if indicator.last_date else 'Sem execução' }}</strong></p><p>Próxima: <strong>{{ indicator.next_due_date.strftime('%d/%m/%Y') if indicator.next_due_date else 'Não programada' }}{% if indicator.next_due_hours is not none %} • {{ indicator.next_due_hours }} h{% endif %}</strong></p>{% if indicator.ongoing_since %}<p class="font-medium text-amber-700">Parado há {{ indicator.downtime_days }} dia(s).</p>{% endif %}</div>
-            </article>
-            {% else %}<p class="py-6 text-sm text-slate-500">Registre manutenções ou planos preventivos para acompanhar os indicadores por patrimônio.</p>{% endfor %}
-        </div>
-    </section>
-
-    {% if due_maintenances %}
-    <section class="stock-panel rounded-[2rem] border border-rose-100 bg-white p-6 shadow-panel" data-stock-fade-panel>
-        <p class="text-xs font-semibold uppercase tracking-[0.3em] text-rose-500">Atenção operacional</p>
-        <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {% for maintenance in due_maintenances[:6] %}
-            {% if can_write_page %}<button type="button" class="rounded-2xl border border-rose-100 bg-rose-50 p-4 text-left transition hover:bg-rose-100" data-maintenance-edit-id="{{ maintenance.id }}">{% else %}<div class="rounded-2xl border border-rose-100 bg-rose-50 p-4 text-left">{% endif %}
-                <p class="font-semibold text-rose-950">{{ maintenance.asset.name if maintenance.asset else 'Patrimônio' }}</p>
-                <p class="mt-1 text-sm text-rose-800">{{ maintenance.description }}</p>
-                <p class="mt-2 text-xs font-medium text-rose-700">Prevista para {{ maintenance.maintenance_date.strftime('%d/%m/%Y') }}</p>
-            {% if can_write_page %}</button>{% else %}</div>{% endif %}
-            {% endfor %}
-        </div>
-    </section>
-    {% endif %}
-
-    <section class="stock-panel rounded-[2rem] bg-white p-6 shadow-panel" data-stock-fade-panel>
-        <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="io-page mb-page mt-page" data-mt-root>
+        <header class="io-head">
             <div>
-                <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Histórico técnico</p>
-                <h3 class="mt-2 text-2xl font-semibold">Manutenções registradas</h3>
+                <a class="io-crumb" href="/insumos/patrimonio">Insumos e máquinas ›</a>
+                <h1 class="io-title">Manutenções</h1>
+                <p class="io-sub">O que precisa ser feito em cada máquina, o que já foi feito e quanto custou.</p>
             </div>
-        </div>
-        <div class="stock-filter-bar mt-6 {% if maintenance_filters_active %}is-mobile-collapsed{% endif %}">
-            <div class="stock-filter-mobile-toggle-wrap md:hidden">
-                <button type="button" class="stock-summary-toggle stock-filter-mobile-toggle {% if maintenance_filters_active %}is-filtered-state{% endif %}" data-stock-filter-toggle aria-expanded="{% if maintenance_filters_active %}false{% else %}true{% endif %}">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14" data-stock-filter-toggle-plus{% if maintenance_filters_active %} class="hidden"{% endif %}/></svg>
-                    <span data-stock-filter-toggle-label>{% if maintenance_filters_active %}Mostrar filtro aplicado{% else %}Recolher filtros{% endif %}</span>
-                </button>
-            </div>
-            <form method="get" action="/insumos/patrimonio/manutencoes">
-                <div class="stock-summary-collapse {% if not maintenance_filters_active %}is-expanded{% endif %}" data-stock-filter-collapse><div class="stock-summary-collapse-inner">
-                    <div class="stock-filter-fields-row assets-filter-fields-row">
-                        <label class="stock-filter-field stock-filter-field-farm {% if selected_farm_id %}is-filtered{% endif %}"><span class="mb-2 block text-xs font-medium uppercase tracking-[0.2em] text-slate-400">Fazenda</span><select name="farm_id" class="w-full rounded-xl border-slate-200 bg-white"><option value="">Todas as fazendas</option>{% for farm in farms %}<option value="{{ farm.id }}" {% if selected_farm_id == farm.id %}selected{% endif %}>{{ farm.name }}</option>{% endfor %}</select></label>
-                        <label class="stock-filter-field stock-filter-field-movement {% if selected_maintenance_status %}is-filtered{% endif %}"><span class="mb-2 block text-xs font-medium uppercase tracking-[0.2em] text-slate-400">Status</span><select name="status" class="w-full rounded-xl border-slate-200 bg-white"><option value="">Todos os status</option>{% for option in maintenance_status_options %}<option value="{{ option }}" {% if selected_maintenance_status == option %}selected{% endif %}>{{ option.replace('_', ' ')|title }}</option>{% endfor %}</select></label>
-                        <label class="stock-filter-field {% if maintenance_search_value %}is-filtered{% endif %}"><span class="mb-2 block text-xs font-medium uppercase tracking-[0.2em] text-slate-400">Busca</span><input type="search" name="maintenance_search" value="{{ maintenance_search_value }}" autocomplete="off" placeholder="Buscar patrimônio ou serviço…" class="w-full rounded-xl border-slate-200 bg-white"></label>
-                        <div class="stock-filter-field stock-filter-field-actions flex flex-nowrap items-end gap-3"><button type="submit" class="shrink-0 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-700">Filtrar</button>{% if maintenance_filters_active %}<a href="/insumos/patrimonio/manutencoes" class="shrink-0 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100">Limpar</a>{% endif %}</div>
+            <div class="io-actions">
+                <a class="io-btn" href="/insumos/patrimonio/manutencoes/planos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3M16 3v3M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 13l2.5 2.5L16 11"/></svg>Planos preventivos{% if plans_count %} <span class="mt-count">{{ plans_count }}</span>{% endif %}</a>
+                {% if can_launch %}<a class="io-btn is-primary" href="/insumos/patrimonio/manutencoes/nova"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Registrar manutenção</a>{% endif %}
+                <details class="io-menu" data-mt-head-menu>
+                    <summary class="io-btn mb-more-btn" aria-label="Mais opções" title="Mais opções"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary>
+                    <div class="io-menu-panel" role="menu">
+                        <a role="menuitem" href="/insumos/patrimonio">Máquinas e bens</a>
+                        <a role="menuitem" href="/insumos/estoque">Peças no estoque</a>
+                        <a role="menuitem" href="/gestao-financeira/contas?finance_tab=payables">Contas a pagar</a>
                     </div>
-                </div></div>
-            </form>
-        </div>
+                </details>
+            </div>
+        </header>
 
-        <div class="mt-5 space-y-3">
-            {% for maintenance in maintenances %}
-            {% set total_cost = maintenance_total_cost(maintenance) %}
-            <article class="rounded-[1.5rem] border border-slate-100 bg-slate-50 p-5">
-                <div class="flex min-w-0 flex-wrap items-start justify-between gap-4">
-                    {% if can_write_page %}<button type="button" class="min-w-0 flex-1 text-left" data-maintenance-edit-id="{{ maintenance.id }}">{% else %}<div class="min-w-0 flex-1 text-left">{% endif %}
-                        <div class="flex flex-wrap items-center gap-2"><p class="text-lg font-semibold text-slate-900">{{ maintenance.asset.name if maintenance.asset else 'Patrimônio removido' }}</p><span class="rounded-full px-3 py-1 text-xs font-semibold {% if maintenance.status == 'concluida' %}bg-emerald-100 text-emerald-700{% elif maintenance.status == 'cancelada' %}bg-slate-200 text-slate-600{% elif maintenance.status == 'em_andamento' %}bg-amber-100 text-amber-700{% else %}bg-sky-100 text-sky-700{% endif %}">{{ maintenance.status.replace('_', ' ')|title }}</span>{% if maintenance.attachments %}<span class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 text-slate-600" title="{{ maintenance.attachments|length }} anexo(s)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.4 11.6-8.7 8.7a6 6 0 0 1-8.5-8.5l9.5-9.5a4 4 0 1 1 5.7 5.7l-9.6 9.5a2 2 0 0 1-2.8-2.8l8.7-8.7"/></svg></span>{% endif %}</div>
-                        <p class="mt-1 text-sm text-slate-500">{{ maintenance.maintenance_type|title }} • {{ maintenance.maintenance_date.strftime('%d/%m/%Y') }}{% if maintenance.asset and maintenance.asset.farm %} • {{ maintenance.asset.farm.name }}{% endif %}</p>
-                        <p class="mt-3 font-medium text-slate-800">{{ maintenance.description }}</p>
-                        <div class="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600"><span>Responsável: <strong>{{ maintenance.responsible_name or 'Não informado' }}</strong></span>{% if maintenance.meter_reading_hours is not none %}<span>Horímetro: <strong>{{ maintenance.meter_reading_hours }} h</strong></span>{% endif %}{% if total_cost %}<span>Custo: <strong>R$ {{ '%.2f'|format(total_cost) }}</strong></span>{% endif %}{% if maintenance.next_due_date %}<span>Próxima: <strong>{{ maintenance.next_due_date.strftime('%d/%m/%Y') }}</strong></span>{% endif %}</div>
-                    {% if can_write_page %}</button>{% else %}</div>{% endif %}
-                    {% if can_write_page %}<div class="flex shrink-0 gap-2"><button type="button" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-white" title="Editar" data-maintenance-edit-id="{{ maintenance.id }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button><details class="sf-menu" data-sf-dropdown>
-    <summary class="sf-icon-btn" aria-label="Mais ações" title="Mais ações"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></summary>
-    <div class="sf-menu-panel">
-        <form method="post" action="/insumos/patrimonio/manutencoes/{{ maintenance.id }}/excluir" onsubmit="return confirm('{{ 'Excluir esta manutenção e a despesa financeira vinculada?' if maintenance.finance_transaction_id else 'Excluir este registro de manutenção?' }}');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="sf-menu-danger">Excluir</button></form>
-    </div>
-</details></div>{% endif %}
+        {% if not can_launch %}
+        <p class="io-note io-tone-blue">Escolha a fazenda no topo da página para registrar manutenções.</p>
+        {% endif %}
+
+        {% if board.rows %}
+        {% if s.late %}
+        <button type="button" class="mt-alert" data-mt-filter-go="late">
+            <span class="mt-alert-ic" aria-hidden="true">!</span>
+            <span class="mt-alert-t"><strong>{{ s.late }} {{ 'manutenção vencida' if s.late == 1 else 'manutenções vencidas' }}</strong><small>{{ s.late_names }}</small></span>
+            <span class="mt-alert-go">Ver vencidas ›</span>
+        </button>
+        {% endif %}
+        <section class="io-card mt-sum" aria-label="Resumo das manutenções">
+            <button type="button" class="mt-kpi" data-mt-filter-go="late"><span>Vencidas</span><strong class="{{ 't-red' if s.late else '' }}">{{ s.late }}</strong><small>{{ 'resolver primeiro' if s.late else 'nada atrasado' }}</small></button>
+            <button type="button" class="mt-kpi" data-mt-filter-go="soon"><span>Próximas</span><strong class="{{ 't-am' if s.soon else '' }}">{{ s.soon }}</strong><small>nos próximos dias ou horas</small></button>
+            <button type="button" class="mt-kpi" data-mt-filter-go="doing"><span>Máquinas paradas</span><strong>{{ s.stopped }}</strong><small>{{ s.stopped_names or 'todas trabalhando' }}</small></button>
+            <div class="mt-kpi is-static"><span>Gasto {{ 'na safra' if active_season else 'total' }}</span><strong>{{ s.spent }}</strong>
+                <span class="mt-mix" role="img" aria-label="Preventiva {{ s.prev_pct }}%, corretiva {{ 100 - s.prev_pct }}%"><i style="width:{{ s.prev_pct }}%"></i></span>
+                <small>{% if s.spent_raw %}{{ s.prev_pct }}% preventiva · {{ 100 - s.prev_pct }}% conserto{% else %}nenhum serviço feito ainda{% endif %}</small></div>
+        </section>
+
+        <div class="mb-split">
+            <section class="io-card mb-list" aria-label="Lista de manutenções">
+                <div class="mt-tools">
+                    <div class="mb-chips" role="group" aria-label="Situação">
+                        {% for key, label, count in [('todo', 'A fazer', s.todo), ('late', 'Vencidas', s.late), ('soon', 'Próximas', s.soon), ('doing', 'Em andamento', s.doing), ('done', 'Feitas', s.done), ('all', 'Todas', s.all)] %}
+                        <button type="button" class="io-chip{% if key == 'todo' %} is-on{% endif %}" data-mt-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'todo' else 'false' }}">{{ label }} <span>{{ count }}</span></button>
+                        {% endfor %}
+                    </div>
+                    <div class="mt-tools-row">
+                        <label class="io-search mt-search">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                            <span class="sr-only">Buscar manutenção</span>
+                            <input type="search" placeholder="Buscar por serviço, máquina, oficina ou peça" data-mt-search>
+                        </label>
+                        <select class="mt-sel" aria-label="Máquina" data-mt-machine>
+                            <option value="">Todas as máquinas</option>
+                            {% for m in board.machines %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+                        </select>
+                        <select class="mt-sel" aria-label="Tipo" data-mt-type>
+                            <option value="">Preventiva e conserto</option>
+                            <option value="preventiva">Só preventiva</option>
+                            <option value="corretiva">Só conserto</option>
+                            <option value="inspecao">Só inspeção</option>
+                        </select>
+                    </div>
                 </div>
-            </article>
-            {% else %}<p class="py-8 text-center text-sm text-slate-500">Nenhuma manutenção registrada para os filtros informados.</p>{% endfor %}
+                <div class="mt-cols mb-head" aria-hidden="true"><span>Quando</span><span>Máquina</span><span>Serviço</span><span>Uso</span><span class="r">Custo</span></div>
+                {% for r in board.rows %}
+                <button type="button" class="mb-row mt-row" data-mt-row="{{ r.id }}" data-bucket="{{ r.bucket }}" data-asset="{{ r.asset_id }}" data-type="{{ r.type }}" data-search="{{ r.search }}" hidden>
+                    <span class="mt-cols">
+                        <span class="mt-when"><strong class="t-{{ r.tone }}">{{ r.when }}</strong><small>{{ r.date_label }}</small></span>
+                        <span class="mt-mach"><strong>{{ r.asset }}</strong><small>{{ r.asset_sub }}</small></span>
+                        <span class="mt-svc"><span class="mt-svc-t"><em class="mb-pill t-{{ 'blue' if r.type == 'inspecao' else ('am' if r.type == 'corretiva' else 'ok') }}">{{ r.type_label }}</em><span>{{ r.service }}</span></span><small>{{ r.who or r.plan or '—' }}</small></span>
+                        <span class="mt-use">{{ r.meter or r.due or '—' }}</span>
+                        <span class="mt-cost r"><strong>{{ r.cost_label }}</strong><small><em class="mb-pill t-{{ r.tone if r.tone != 'gray' else 'mut' }}">{{ r.status_label }}</em></small></span>
+                    </span>
+                </button>
+                {% endfor %}
+                <div class="io-empty mb-empty" data-mt-empty hidden><strong>Nada por aqui</strong><span data-mt-empty-t>Tente outro filtro ou limpe a busca.</span></div>
+                <nav class="mb-pg" aria-label="Páginas de manutenções" data-mt-pager hidden>
+                    <span class="mb-pg-info" data-mt-pg-info></span>
+                    <div class="mb-pg-nums" data-mt-pg-nums></div>
+                    <label class="mb-pg-size"><span>Por página</span>
+                        <select data-mt-pg-size aria-label="Manutenções por página"><option value="10" selected>10</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+                    </label>
+                </nav>
+                <div class="mb-foot"><span>O aviso vale pelo que vier primeiro: a data ou as horas (km) de uso.</span></div>
+            </section>
+            <aside class="io-card mb-panel" aria-label="Detalhes da manutenção" data-mt-panel aria-live="polite"></aside>
         </div>
-        {% with pagination=maintenances_pagination %}{% include "partials/history_pagination.html" %}{% endwith %}
-    </section>
+        <script type="application/json" data-mt-data>{{ board.rows|tojson }}</script>
+        {% else %}
+        <section class="io-card io-empty mt-empty-page">
+            <strong>Nenhuma manutenção registrada ainda</strong>
+            <span>Registre o que foi feito nas máquinas ou crie um plano preventivo: o SiSFarm avisa antes de vencer a troca de óleo, a revisão ou a calibração.</span>
+            <div class="mt-empty-actions">
+                {% if can_launch %}<a class="io-btn is-primary" href="/insumos/patrimonio/manutencoes/nova">Registrar manutenção</a>{% endif %}
+                <a class="io-btn" href="/insumos/patrimonio/manutencoes/planos">Criar plano preventivo</a>
+            </div>
+        </section>
+        {% endif %}
+    </div>
 </div>
 
-{% if can_write_page %}<dialog id="maintenance-modal" class="app-modal w-full max-w-4xl rounded-[2rem] p-0 shadow-2xl">
-    <div class="bg-white p-6 sm:p-8">
-        <div class="flex items-start justify-between gap-4"><div><p class="text-xs uppercase tracking-[0.35em] text-slate-400">{% if edit_maintenance %}Editar manutenção{% else %}Nova manutenção{% endif %}</p><h3 class="mt-2 text-2xl font-semibold">{% if edit_maintenance %}Atualizar manutenção{% else %}Registrar manutenção{% endif %}</h3><p class="mt-2 text-sm text-slate-500">Registre serviços preventivos, corretivos ou inspeções e acompanhe a próxima revisão.</p></div><button type="button" class="modal-close-button" aria-label="Fechar" data-maintenance-modal-close><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-        <div class="mt-6 max-h-[70vh] overflow-y-auto pr-1" data-modal-scroll><form method="post" enctype="multipart/form-data" action="{% if edit_maintenance %}/insumos/patrimonio/manutencoes/{{ edit_maintenance.id }}/editar{% else %}/insumos/patrimonio/manutencoes{% endif %}" class="grid gap-4" data-maintenance-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Patrimônio</span><select name="asset_id" required class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"><option value="">Selecione o patrimônio</option>{% for asset in assets %}<option value="{{ asset.id }}" {% if edit_maintenance and edit_maintenance.asset_id == asset.id %}selected{% endif %}>{{ asset.name }}{% if asset.farm %} • {{ asset.farm.name }}{% endif %}</option>{% endfor %}</select></label><label><span class="mb-2 block text-sm font-medium">Data programada / realizada</span><input type="date" name="maintenance_date" required value="{{ edit_maintenance.maintenance_date.isoformat() if edit_maintenance else today.isoformat() }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label></div>
-            <div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Tipo</span><select name="maintenance_type" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50">{% for option in maintenance_type_options %}<option value="{{ option }}" {% if edit_maintenance and edit_maintenance.maintenance_type == option %}selected{% endif %}>{{ option|title }}</option>{% endfor %}</select></label><label><span class="mb-2 block text-sm font-medium">Status</span><select name="status" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50">{% for option in maintenance_status_options %}<option value="{{ option }}" {% if edit_maintenance and edit_maintenance.status == option %}selected{% endif %}>{{ option.replace('_', ' ')|title }}</option>{% endfor %}</select></label></div>
-            <label><span class="mb-2 block text-sm font-medium">Serviço realizado ou previsto</span><input name="description" required value="{{ edit_maintenance.description if edit_maintenance else '' }}" placeholder="Ex.: Troca de óleo, filtros e inspeção geral" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label>
-            <div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Responsável / técnico</span><input name="responsible_name" value="{{ edit_maintenance.responsible_name if edit_maintenance else (user.display_name or user.name) }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label><label><span class="mb-2 block text-sm font-medium">Oficina ou fornecedor</span><input name="supplier_name" value="{{ edit_maintenance.supplier_name if edit_maintenance else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label></div>
-            <div class="grid gap-4 md:grid-cols-3"><label><span class="mb-2 block text-sm font-medium">Horímetro atual (h)</span><input type="number" min="0" step="0.01" name="meter_reading_hours" value="{{ edit_maintenance.meter_reading_hours if edit_maintenance and edit_maintenance.meter_reading_hours is not none else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label><label><span class="mb-2 block text-sm font-medium">Custo de peças (R$)</span><input type="hidden" name="parts_cost" value="{{ edit_maintenance.parts_cost if edit_maintenance and edit_maintenance.parts_cost is not none else '' }}" data-currency-raw><input type="text" inputmode="numeric" placeholder="R$ 0,00" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-currency-display></label><label><span class="mb-2 block text-sm font-medium">Custo de serviço (R$)</span><input type="hidden" name="service_cost" value="{{ edit_maintenance.service_cost if edit_maintenance and edit_maintenance.service_cost is not none else '' }}" data-currency-raw><input type="text" inputmode="numeric" placeholder="R$ 0,00" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-currency-display></label></div>
-            {% if can_create_maintenance_finance_expense %}
-                {% if edit_maintenance and edit_maintenance.finance_transaction_id %}
-                <div class="rounded-[1.5rem] border {% if edit_maintenance.finance_transaction.is_reversed %}border-amber-200 bg-amber-50/60 text-amber-950{% else %}border-emerald-200 bg-emerald-50/60 text-emerald-900{% endif %} p-4 text-sm"><p class="font-semibold">{% if edit_maintenance.finance_transaction.is_reversed %}Despesa financeira estornada{% else %}Despesa financeira vinculada{% endif %}</p><p class="mt-1 {% if edit_maintenance.finance_transaction.is_reversed %}text-amber-800{% else %}text-emerald-800{% endif %}">Lançamento #{{ edit_maintenance.finance_transaction_id }}{% if edit_maintenance.finance_transaction.is_reversed %}: não afeta os saldos enquanto a manutenção não estiver concluída.{% else %}: os pagamentos continuam sendo gerenciados em Contas.{% endif %}</p><div class="mt-3 flex flex-wrap gap-3"><button type="button" class="font-semibold {% if edit_maintenance.finance_transaction.is_reversed %}text-amber-800{% else %}text-emerald-700{% endif %} hover:underline" data-maintenance-finance-open>Editar dados financeiros</button><a href="/gestao-financeira/contas?finance_tab=payables" class="font-semibold {% if edit_maintenance.finance_transaction.is_reversed %}text-amber-800{% else %}text-emerald-700{% endif %} hover:underline">Abrir Contas a pagar</a></div></div><input type="hidden" name="create_finance_expense" value="" data-maintenance-finance-existing-trigger>
-                {% else %}
-                <label class="hidden rounded-[1.5rem] border border-sky-200 bg-sky-50/60 p-4" data-maintenance-finance-option><span class="flex items-start gap-3"><input type="checkbox" name="create_finance_expense" value="1" class="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" data-maintenance-finance-checkbox><span><span class="block text-sm font-semibold text-slate-900">Gerar despesa financeira</span><span class="mt-1 block text-xs leading-5 text-slate-600">Informe conta, forma de pagamento, cartão e parcelas antes de salvar. A quitação será feita depois em Contas.</span></span></span></label>
-                {% endif %}
-                <input type="hidden" name="finance_configured" value="" data-maintenance-finance-configured><input type="hidden" name="finance_account_id" value="" data-maintenance-finance-account><input type="hidden" name="finance_credit_card_id" value="" data-maintenance-finance-card><input type="hidden" name="finance_payment_condition" value="" data-maintenance-finance-condition><input type="hidden" name="finance_payment_method" value="" data-maintenance-finance-method><input type="hidden" name="finance_installment_count" value="" data-maintenance-finance-installment-count><input type="hidden" name="finance_installment_frequency" value="" data-maintenance-finance-installment-frequency><input type="hidden" name="finance_first_installment_date" value="" data-maintenance-finance-first-date>
-            {% endif %}
-            <div class="rounded-[1.5rem] border border-brand-100 bg-brand-50/40 p-4"><p class="text-xs font-semibold uppercase tracking-[0.25em] text-brand-700">Próxima revisão</p><div class="mt-3 grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Data prevista</span><input type="date" name="next_due_date" value="{{ edit_maintenance.next_due_date.isoformat() if edit_maintenance and edit_maintenance.next_due_date else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white"></label><label><span class="mb-2 block text-sm font-medium">Horímetro previsto (h)</span><input type="number" min="0" step="0.01" name="next_due_hours" value="{{ edit_maintenance.next_due_hours if edit_maintenance and edit_maintenance.next_due_hours is not none else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white"></label></div></div>
-            <label><span class="mb-2 block text-sm font-medium">Observações</span><textarea name="notes" rows="3" class="w-full rounded-2xl border-slate-200 bg-slate-50">{{ edit_maintenance.notes if edit_maintenance else '' }}</textarea></label>
-            <label class="rounded-[1.5rem] border border-dashed border-slate-300 bg-slate-50 p-4"><span class="block text-sm font-semibold text-slate-800">Anexos da manutenção</span><span class="mt-1 block text-xs text-slate-500">Inclua nota fiscal, ordem de serviço, comprovantes ou fotos. Até 10 MB por arquivo.</span><input type="file" name="attachments" multiple accept="image/*,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.odt,.ods" class="mt-3 block w-full text-sm text-slate-600 file:mr-4 file:rounded-xl file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:font-semibold file:text-brand-700 hover:file:bg-brand-100"></label>
-            {% if edit_maintenance and edit_maintenance.attachments %}<div class="rounded-[1.5rem] border border-slate-200 bg-white p-4"><p class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">Arquivos vinculados</p><div class="mt-3 space-y-2">{% for attachment in edit_maintenance.attachments %}<div class="flex min-w-0 items-center gap-3 rounded-xl bg-slate-50 px-3 py-2"><svg class="h-4 w-4 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.4 11.6-8.7 8.7a6 6 0 0 1-8.5-8.5l9.5-9.5a4 4 0 1 1 5.7 5.7l-9.6 9.5a2 2 0 0 1-2.8-2.8l8.7-8.7"/></svg><a href="/insumos/patrimonio/manutencoes/anexos/{{ attachment.id }}" target="_blank" rel="noopener" class="min-w-0 flex-1 truncate text-sm font-medium text-brand-700 hover:underline" title="{{ attachment.filename }}">{{ attachment.filename }}</a><button type="submit" formnovalidate formaction="/insumos/patrimonio/manutencoes/{{ edit_maintenance.id }}/anexos/{{ attachment.id }}/excluir" formmethod="post" onclick="return confirm('Excluir este anexo?');" class="rounded-lg p-1 text-rose-600 hover:bg-rose-50" title="Excluir anexo"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button></div>{% endfor %}</div></div>{% endif %}
-            <div class="sticky bottom-0 flex justify-end gap-3 bg-white/95 pt-3 backdrop-blur"><button type="button" class="rounded-2xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200" data-maintenance-modal-close>Cancelar</button><button class="rounded-2xl bg-brand-500 px-4 py-3 font-semibold text-white hover:bg-brand-700">Salvar manutenção</button></div>
-        </form></div>
-    </div>
-</dialog>{% endif %}
-
-{% if can_write_page and can_create_maintenance_finance_expense %}
-{% set maintenance_finance = edit_maintenance.finance_transaction if edit_maintenance and edit_maintenance.finance_transaction else none %}
-{% set selected_finance_account_id = maintenance_finance.finance_account_id if maintenance_finance else (finance_account_default.id if finance_account_default else none) %}
-{% set selected_finance_card_id = maintenance_finance.credit_card_id if maintenance_finance and maintenance_finance.credit_card_id else (finance_credit_card_default.id if finance_credit_card_default else none) %}
-{% set maintenance_condition = maintenance_finance.payment_condition if maintenance_finance and maintenance_finance.payment_condition else 'a_prazo' %}
-{% set maintenance_frequency = maintenance_finance.installment_frequency if maintenance_finance and maintenance_finance.installment_frequency else 'mensal' %}
-<dialog id="maintenance-finance-modal" class="app-modal w-full max-w-3xl rounded-[2rem] p-0 shadow-2xl">
-    <div class="bg-white p-6 sm:p-8"><div class="flex items-start justify-between gap-4"><div><p class="text-xs uppercase tracking-[0.35em] text-slate-400">Lançamento financeiro</p><h3 class="mt-2 text-2xl font-semibold">Configurar despesa da manutenção</h3><p class="mt-2 text-sm text-slate-500">O valor é calculado pelos custos de peças e serviços. Escolha como a despesa será lançada.</p></div><button type="button" class="modal-close-button" aria-label="Fechar" data-maintenance-finance-close><svg class="h-4 w-4" viewBox="0 0 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="mt-6 max-h-[65vh] overflow-y-auto pr-1" data-modal-scroll><div class="grid gap-4" data-maintenance-finance-form><div class="rounded-[1.5rem] border border-brand-100 bg-brand-50/40 p-4"><p class="text-xs font-semibold uppercase tracking-[0.25em] text-brand-700">Valor da despesa</p><p class="mt-2 text-2xl font-bold text-slate-900" data-maintenance-finance-total>R$ 0,00</p></div><div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Conta de pagamento</span><select class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-maintenance-finance-account-select><option value="">Selecione a conta</option>{% for account in finance_account_options %}<option value="{{ account.id }}" {% if selected_finance_account_id == account.id %}selected{% endif %}>{{ account.account_name }}{% if account.bank_name %} • {{ account.bank_name }}{% endif %}</option>{% endfor %}</select></label><label><span class="mb-2 block text-sm font-medium">Forma de pagamento</span><select class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-maintenance-finance-method-select><option value="">Selecione</option>{% for option in finance_expense_payment_methods %}<option value="{{ option }}" {% if maintenance_finance and maintenance_finance.payment_method == option %}selected{% elif not maintenance_finance and option == 'Boleto' %}selected{% endif %}>{{ option }}</option>{% endfor %}</select></label></div><div class="hidden" data-maintenance-finance-card-wrap><label><span class="mb-2 block text-sm font-medium">Cartão utilizado</span><select class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-maintenance-finance-card-select><option value="">{% if finance_credit_card_options %}Selecione o cartão{% else %}Cadastre um cartão em Contas{% endif %}</option>{% for card in finance_credit_card_options %}<option value="{{ card.id }}" {% if selected_finance_card_id == card.id %}selected{% endif %}>{{ card.card_name }} • {{ card.issuer }}{% if card.brand %} • {{ card.brand }}{% endif %}{% if card.is_default %} • padrão{% endif %}</option>{% endfor %}</select></label></div><div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Condição de pagamento</span><select class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-maintenance-finance-condition-select><option value="a_vista" {% if maintenance_condition == 'a_vista' %}selected{% endif %}>À vista</option><option value="a_prazo" {% if maintenance_condition == 'a_prazo' %}selected{% endif %}>À prazo</option></select></label></div><div class="rounded-[1.5rem] border border-slate-200 bg-slate-50/80 p-4" data-maintenance-finance-installments><div class="grid gap-4 md:grid-cols-3"><label><span class="mb-2 block text-sm font-medium">Quantidade de parcelas</span><input type="number" min="1" max="999" step="1" value="{{ maintenance_finance.installment_count if maintenance_finance and maintenance_condition == 'a_prazo' else 1 }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white" data-maintenance-finance-count-select></label><label><span class="mb-2 block text-sm font-medium">Periodicidade</span><select class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white" data-maintenance-finance-frequency-select><option value="mensal" {% if maintenance_frequency == 'mensal' %}selected{% endif %}>Mensal</option><option value="anual" {% if maintenance_frequency == 'anual' %}selected{% endif %}>Anual</option></select></label><label><span class="mb-2 block text-sm font-medium">Data da primeira parcela</span><input type="date" value="{{ maintenance_finance.first_installment_date.isoformat() if maintenance_finance and maintenance_finance.first_installment_date else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white" data-maintenance-finance-first-date-select></label></div><div class="mt-4"><p class="text-xs uppercase tracking-[0.25em] text-slate-400">Prévia das parcelas</p><div class="mt-3 grid gap-2 sm:grid-cols-2" data-maintenance-finance-preview></div></div></div><div class="sticky bottom-0 flex justify-end gap-3 bg-white/95 pt-3 backdrop-blur"><button type="button" class="rounded-2xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200" data-maintenance-finance-close>Cancelar</button><button type="button" class="rounded-2xl bg-brand-500 px-4 py-3 font-semibold text-white hover:bg-brand-700" data-maintenance-finance-confirm>Confirmar lançamento</button></div></div></div></div>
-</dialog>
-{% endif %}
-
-{% if can_write_page %}<dialog id="maintenance-plan-modal" class="app-modal w-full max-w-3xl rounded-[2rem] p-0 shadow-2xl">
-    <div class="bg-white p-6 sm:p-8">
-        <div class="flex items-start justify-between gap-4"><div><p class="text-xs uppercase tracking-[0.35em] text-slate-400">Plano preventivo</p><h3 class="mt-2 text-2xl font-semibold">Agendar manutenção recorrente</h3><p class="mt-2 text-sm text-slate-500">O sistema cria a primeira manutenção agora e agenda a próxima quando esta for concluída.</p></div><button type="button" class="modal-close-button" aria-label="Fechar" data-maintenance-plan-modal-close><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-        <div class="mt-6 max-h-[70vh] overflow-y-auto pr-1" data-modal-scroll><form method="post" action="/insumos/patrimonio/manutencoes/planos" class="grid gap-4" data-maintenance-plan-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Patrimônio</span><select name="asset_id" required class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"><option value="">Selecione o patrimônio</option>{% for asset in assets %}<option value="{{ asset.id }}">{{ asset.name }}{% if asset.farm %} • {{ asset.farm.name }}{% endif %}</option>{% endfor %}</select></label><label><span class="mb-2 block text-sm font-medium">Tipo</span><select name="maintenance_type" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50">{% for option in maintenance_type_options %}<option value="{{ option }}" {% if option == 'preventiva' %}selected{% endif %}>{{ option|title }}</option>{% endfor %}</select></label></div>
-            <label><span class="mb-2 block text-sm font-medium">Serviço preventivo</span><input name="description" required placeholder="Ex.: Revisão de óleo, filtros e correias" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label>
-            <div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Responsável / técnico</span><input name="responsible_name" value="{{ user.display_name or user.name }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label><label><span class="mb-2 block text-sm font-medium">Oficina ou fornecedor</span><input name="supplier_name" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label></div>
-            <div class="rounded-[1.5rem] border border-brand-100 bg-brand-50/40 p-4"><p class="text-xs font-semibold uppercase tracking-[0.25em] text-brand-700">Primeira revisão</p><div class="mt-3 grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Data prevista</span><input type="date" name="next_due_date" required value="{{ today.isoformat() }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white"></label><label><span class="mb-2 block text-sm font-medium">Horímetro previsto (opcional)</span><input type="number" min="0" step="0.01" name="next_due_hours" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-white" placeholder="Ex.: 500"></label></div></div>
-            <div class="grid gap-4 md:grid-cols-2"><label><span class="mb-2 block text-sm font-medium">Repetir a cada quantos dias?</span><input type="number" min="1" step="1" name="interval_days" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" placeholder="Ex.: 180"></label><label><span class="mb-2 block text-sm font-medium">Repetir a cada quantas horas?</span><input type="number" min="0.01" step="0.01" name="interval_hours" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" placeholder="Ex.: 500"></label></div>
-            <p class="-mt-2 text-xs text-slate-500">Informe pelo menos um intervalo. Você pode combinar dias e horas de uso para acompanhar os dois critérios.</p>
-            <label><span class="mb-2 block text-sm font-medium">Observações</span><textarea name="notes" rows="3" class="w-full rounded-2xl border-slate-200 bg-slate-50" placeholder="Peças, procedimentos ou recomendações do fabricante."></textarea></label>
-            <div class="sticky bottom-0 flex justify-end gap-3 bg-white/95 pt-3 backdrop-blur"><button type="button" class="rounded-2xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200" data-maintenance-plan-modal-close>Cancelar</button><button class="rounded-2xl bg-brand-500 px-4 py-3 font-semibold text-white hover:bg-brand-700">Criar plano</button></div>
-        </form></div>
-    </div>
-</dialog>{% endif %}
-
-<script>
-(() => {
-    const modal = document.getElementById('maintenance-modal');
-    const form = modal?.querySelector('[data-maintenance-form]');
-    const planModal = document.getElementById('maintenance-plan-modal');
-    const planForm = planModal?.querySelector('[data-maintenance-plan-form]');
-    const open = () => modal?.showModal();
-    const close = () => {
-        {% if edit_maintenance %}
-        window.location.href = '/insumos/patrimonio/manutencoes';
-        {% else %}
-        form?.reset();
-        modal?.close();
-        {% endif %}
-    };
-    document.querySelector('[data-maintenance-modal-open]')?.addEventListener('click', open);
-    document.querySelectorAll('[data-maintenance-modal-close]').forEach((button) => button.addEventListener('click', close));
-    modal?.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
-    document.querySelector('[data-maintenance-plan-modal-open]')?.addEventListener('click', () => planModal?.showModal());
-    document.querySelectorAll('[data-maintenance-plan-modal-close]').forEach((button) => button.addEventListener('click', () => { planForm?.reset(); planModal?.close(); }));
-    planModal?.addEventListener('cancel', (event) => { event.preventDefault(); planForm?.reset(); planModal.close(); });
-    document.querySelectorAll('[data-maintenance-edit-id]').forEach((button) => button.addEventListener('click', () => { window.location.href = `/insumos/patrimonio/manutencoes?edit_id=${button.dataset.maintenanceEditId}`; }));
-    const financeOption = form?.querySelector('[data-maintenance-finance-option]');
-    const statusField = form?.querySelector('[name="status"]');
-    const costFields = form ? Array.from(form.querySelectorAll('[name="parts_cost"], [name="service_cost"]')) : [];
-    const syncFinanceOption = () => {
-        if (!financeOption || !statusField) return;
-        const total = costFields.reduce((sum, field) => sum + (Number.parseFloat(field.value || '0') || 0), 0);
-        const shouldShow = statusField.value === 'concluida' && total > 0;
-        financeOption.classList.toggle('hidden', !shouldShow);
-        if (!shouldShow) {
-            const checkbox = financeOption.querySelector('input[type="checkbox"]');
-            if (checkbox) checkbox.checked = false;
-        }
-    };
-    statusField?.addEventListener('change', syncFinanceOption);
-    costFields.forEach((field) => {
-        field.addEventListener('input', syncFinanceOption);
-        field.addEventListener('change', syncFinanceOption);
-    });
-    form?.querySelectorAll('[data-currency-display]').forEach((field) => field.addEventListener('input', () => window.requestAnimationFrame(syncFinanceOption)));
-    syncFinanceOption();
-    const financeModal = document.getElementById('maintenance-finance-modal');
-    const financeCheckbox = form?.querySelector('[data-maintenance-finance-checkbox]');
-    const existingFinanceTrigger = form?.querySelector('[data-maintenance-finance-existing-trigger]');
-    const financeOpenButton = form?.querySelector('[data-maintenance-finance-open]');
-    const financeConfigured = form?.querySelector('[data-maintenance-finance-configured]');
-    const financeAccountHidden = form?.querySelector('[data-maintenance-finance-account]');
-    const financeCardHidden = form?.querySelector('[data-maintenance-finance-card]');
-    const financeConditionHidden = form?.querySelector('[data-maintenance-finance-condition]');
-    const financeMethodHidden = form?.querySelector('[data-maintenance-finance-method]');
-    const financeCountHidden = form?.querySelector('[data-maintenance-finance-installment-count]');
-    const financeFrequencyHidden = form?.querySelector('[data-maintenance-finance-installment-frequency]');
-    const financeFirstDateHidden = form?.querySelector('[data-maintenance-finance-first-date]');
-    const financeAccountSelect = financeModal?.querySelector('[data-maintenance-finance-account-select]');
-    const financeMethodSelect = financeModal?.querySelector('[data-maintenance-finance-method-select]');
-    const financeCardSelect = financeModal?.querySelector('[data-maintenance-finance-card-select]');
-    const financeCardWrap = financeModal?.querySelector('[data-maintenance-finance-card-wrap]');
-    const financeConditionSelect = financeModal?.querySelector('[data-maintenance-finance-condition-select]');
-    const financeInstallments = financeModal?.querySelector('[data-maintenance-finance-installments]');
-    const financeCountSelect = financeModal?.querySelector('[data-maintenance-finance-count-select]');
-    const financeFrequencySelect = financeModal?.querySelector('[data-maintenance-finance-frequency-select]');
-    const financeFirstDateSelect = financeModal?.querySelector('[data-maintenance-finance-first-date-select]');
-    const financePreview = financeModal?.querySelector('[data-maintenance-finance-preview]');
-    const financeTotal = financeModal?.querySelector('[data-maintenance-finance-total]');
-    let financeOpenedForNewExpense = false;
-    const financeAmount = () => costFields.reduce((sum, field) => sum + (Number.parseFloat(field.value || '0') || 0), 0);
-    const currency = (value) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    const addMonths = (base, months) => {
-        const result = new Date(base.getFullYear(), base.getMonth() + months, 1);
-        result.setDate(Math.min(base.getDate(), new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate()));
-        return result;
-    };
-    const renderFinancePreview = () => {
-        if (!financePreview) return;
-        financePreview.replaceChildren();
-        if (financeConditionSelect?.value !== 'a_prazo') return;
-        const count = Math.max(1, Math.min(999, Number.parseInt(financeCountSelect?.value || '0', 10) || 0));
-        const firstDate = financeFirstDateSelect?.value ? new Date(`${financeFirstDateSelect.value}T12:00:00`) : null;
-        if (!firstDate) return;
-        const cents = Math.round(financeAmount() * 100);
-        const base = Math.floor(cents / count);
-        const remainder = cents % count;
-        const visible = Math.min(count, 12);
-        for (let index = 0; index < visible; index += 1) {
-            const due = financeFrequencySelect?.value === 'anual'
-                ? new Date(firstDate.getFullYear() + index, firstDate.getMonth(), firstDate.getDate())
-                : addMonths(firstDate, index);
-            const value = (base + (index < remainder ? 1 : 0)) / 100;
-            const cell = document.createElement('div');
-            cell.className = 'rounded-xl bg-white px-3 py-2 text-xs text-slate-600';
-            cell.textContent = `${index + 1}/${count} • ${due.toLocaleDateString('pt-BR')} • ${currency(value)}`;
-            financePreview.appendChild(cell);
-        }
-        if (count > visible) {
-            const more = document.createElement('p');
-            more.className = 'text-xs text-slate-500';
-            more.textContent = `Mais ${count - visible} parcela(s) serão geradas.`;
-            financePreview.appendChild(more);
-        }
-    };
-    const syncFinanceModal = () => {
-        if (!financeModal) return;
-        if (financeTotal) financeTotal.textContent = currency(financeAmount());
-        const creditCard = financeMethodSelect?.value === 'Cartão de crédito';
-        financeCardWrap?.classList.toggle('hidden', !creditCard);
-        if (!creditCard && financeCardSelect) financeCardSelect.value = '';
-        const isPrazo = financeConditionSelect?.value === 'a_prazo';
-        financeInstallments?.classList.toggle('hidden', !isPrazo);
-        if (isPrazo && !financeFirstDateSelect?.value) {
-            financeFirstDateSelect.value = form?.querySelector('[name="maintenance_date"]')?.value || '';
-        }
-        renderFinancePreview();
-    };
-    const openFinanceModal = (forNewExpense) => {
-        if (!financeModal) return;
-        financeOpenedForNewExpense = forNewExpense;
-        syncFinanceModal();
-        financeModal.showModal();
-    };
-    const closeFinanceModal = () => {
-        if (financeOpenedForNewExpense && financeCheckbox) financeCheckbox.checked = false;
-        financeModal?.close();
-    };
-    financeCheckbox?.addEventListener('change', () => {
-        if (financeCheckbox.checked) openFinanceModal(true);
-        else if (financeConfigured) financeConfigured.value = '';
-    });
-    financeOpenButton?.addEventListener('click', () => openFinanceModal(false));
-    financeModal?.querySelectorAll('[data-maintenance-finance-close]').forEach((button) => button.addEventListener('click', closeFinanceModal));
-    financeModal?.addEventListener('cancel', (event) => { event.preventDefault(); closeFinanceModal(); });
-    [financeMethodSelect, financeConditionSelect, financeCountSelect, financeFrequencySelect, financeFirstDateSelect].forEach((field) => field?.addEventListener('input', syncFinanceModal));
-    financeModal?.querySelector('[data-maintenance-finance-confirm]')?.addEventListener('click', () => {
-        const needsCard = financeMethodSelect?.value === 'Cartão de crédito';
-        const needsInstallments = financeConditionSelect?.value === 'a_prazo';
-        if (!financeAccountSelect?.value || !financeMethodSelect?.value || (needsCard && !financeCardSelect?.value) || (needsInstallments && (!financeCountSelect?.value || !financeFirstDateSelect?.value))) {
-            financeModal.querySelector('[data-maintenance-finance-form]')?.reportValidity();
-            alert('Preencha a conta, a forma de pagamento e os dados de parcelamento necessários.');
-            return;
-        }
-        if (financeConfigured) financeConfigured.value = '1';
-        if (financeCheckbox) financeCheckbox.checked = true;
-        if (existingFinanceTrigger) existingFinanceTrigger.value = '1';
-        if (financeAccountHidden) financeAccountHidden.value = financeAccountSelect.value;
-        if (financeCardHidden) financeCardHidden.value = financeCardSelect?.value || '';
-        if (financeConditionHidden) financeConditionHidden.value = financeConditionSelect?.value || 'a_vista';
-        if (financeMethodHidden) financeMethodHidden.value = financeMethodSelect?.value || '';
-        if (financeCountHidden) financeCountHidden.value = needsInstallments ? financeCountSelect.value : '';
-        if (financeFrequencyHidden) financeFrequencyHidden.value = needsInstallments ? financeFrequencySelect?.value || 'mensal' : '';
-        if (financeFirstDateHidden) financeFirstDateHidden.value = needsInstallments ? financeFirstDateSelect.value : '';
-        financeOpenedForNewExpense = false;
-        financeModal.close();
-    });
-    {% if edit_maintenance %}open();{% endif %}
-    // Vindo da ficha da máquina: já escolhe a máquina e, com novo=1, abre o registro.
-    const params = new URLSearchParams(window.location.search);
-    const presetAsset = params.get('asset_id');
-    if (presetAsset) {
-        document.querySelectorAll('select[name="asset_id"]').forEach((select) => {
-            if ([...select.options].some((o) => o.value === presetAsset)) select.value = presetAsset;
-        });
-    }
-    {% if not edit_maintenance %}if (params.get('novo') === '1') open();{% endif %}
-})();
-</script>
-<script>
-(() => {
-    const stickyHeader = document.querySelector('.stock-page-header');
-    const headerIntro = stickyHeader?.querySelector('[data-stock-header-intro]');
-    const fadingPanels = Array.from(document.querySelectorAll('[data-stock-fade-panel]'));
-    const mobileCompactMq = window.matchMedia('(max-width: 899px)');
-    const parseStickyTopPx = (element) => {
-        const raw = getComputedStyle(element).top;
-        if (!raw || raw === 'auto') return 0;
-        const pxMatch = /^([\d.]+)px$/.exec(raw);
-        if (pxMatch) return parseFloat(pxMatch[1]);
-        const remMatch = /^([\d.]+)rem$/.exec(raw);
-        if (remMatch) {
-            const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-            return parseFloat(remMatch[1]) * rootPx;
-        }
-        return 0;
-    };
-
-    let compactRaf = null;
-    const syncHeaderCompact = () => {
-        compactRaf = null;
-        if (!stickyHeader) return;
-        if (!mobileCompactMq.matches) {
-            stickyHeader.classList.remove('is-compact');
-            headerIntro?.removeAttribute('aria-hidden');
-            return;
-        }
-        const topPx = parseStickyTopPx(stickyHeader);
-        const rect = stickyHeader.getBoundingClientRect();
-        const isCompact = stickyHeader.classList.contains('is-compact');
-        const nextCompact = rect.top <= topPx + 2 ? true : rect.top > topPx + 8 ? false : isCompact;
-        stickyHeader.classList.toggle('is-compact', nextCompact);
-        headerIntro?.setAttribute('aria-hidden', nextCompact ? 'true' : 'false');
-    };
-    const scheduleHeaderCompact = () => {
-        if (compactRaf === null) compactRaf = window.requestAnimationFrame(syncHeaderCompact);
-    };
-
-    let fadeRaf = null;
-    const updateFadingPanels = () => {
-        fadeRaf = null;
-        if (!stickyHeader) return;
-        const stickyBottom = stickyHeader.getBoundingClientRect().bottom;
-        fadingPanels.forEach((panel) => {
-            const panelRect = panel.getBoundingClientRect();
-            if (panelRect.top >= stickyBottom || panelRect.height <= 1) {
-                panel.style.setProperty('--stock-fade-cutoff', '0px');
-                panel.style.setProperty('--stock-fade-feather-end', '0px');
-                return;
-            }
-            const overlap = Math.min(Math.max(stickyBottom - panelRect.top, 0), panelRect.height);
-            const featherBand = Math.min(80, Math.max(22, overlap * 0.45 + 16));
-            panel.style.setProperty('--stock-fade-cutoff', `${overlap.toFixed(2)}px`);
-            panel.style.setProperty('--stock-fade-feather-end', `${(overlap + featherBand).toFixed(2)}px`);
-        });
-    };
-    const scheduleFadeUpdate = () => {
-        if (fadeRaf === null) fadeRaf = window.requestAnimationFrame(updateFadingPanels);
-    };
-
-    window.addEventListener('scroll', () => { scheduleHeaderCompact(); scheduleFadeUpdate(); }, { passive: true });
-    window.addEventListener('resize', () => { scheduleHeaderCompact(); scheduleFadeUpdate(); });
-    mobileCompactMq.addEventListener('change', scheduleHeaderCompact);
-    scheduleHeaderCompact();
-    scheduleFadeUpdate();
-})();
-</script>
+{#- Reagendar e excluir -#}
+<div class="sv-dw" hidden data-mt-drawer="resched">
+    <button type="button" class="sv-dw-ov" data-mt-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mt-rs-t" data-mt-form="resched">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mt-rs-t">Reagendar</h2><p data-mt-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mt-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body">
+            <label class="vw-f"><span class="vr-t">Nova data</span><input type="date" name="new_date" required data-mt-rs-date></label>
+            <p class="mb-muted">A revisão continua no plano e no calendário, só muda o dia.</p>
+        </div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mt-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Reagendar</button></footer>
+    </form>
+</div>
+<div class="sv-dw" hidden data-mt-drawer="delete">
+    <button type="button" class="sv-dw-ov" data-mt-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="alertdialog" aria-modal="true" aria-labelledby="mt-del-t" data-mt-form="delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mt-del-t">Excluir manutenção?</h2><p data-mt-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mt-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body" data-mt-del-body></div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mt-close>Cancelar</button><button class="sf-btn mb-btn-danger" type="submit">Excluir</button></footer>
+    </form>
+</div>
+{% if maintenance_saved %}<script>try { localStorage.removeItem('mf-draft'); } catch (e) { /* sem armazenamento */ }</script>{% endif %}
+<script src="{{ url_for('static', path='js/maintenance_board.js') }}?v=mt1" defer></script>
 {% endblock %}

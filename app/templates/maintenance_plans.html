@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io30">{% endblock %}
+{% block content %}
+{#- Planos preventivos — canvas "Planos preventivos": por máquina, recolhível, com paginação e gaveta de cadastro. -#}
+<div class="stock-page-shell sf-page">
+    <div class="io-page mb-page mt-page pl-page" data-pl-root>
+        <header class="io-head">
+            <div>
+                <a class="io-crumb" href="/insumos/patrimonio/manutencoes">Insumos e máquinas › Manutenções ›</a>
+                <h1 class="io-title">Planos preventivos</h1>
+                <p class="io-sub">Revisões que se repetem por horas, quilômetros ou tempo. O SiSFarm avisa antes de vencer.</p>
+            </div>
+            <div class="io-actions">
+                <a class="io-btn" href="/insumos/patrimonio/manutencoes">Voltar para manutenções</a>
+                {% if can_launch and machines %}<button type="button" class="io-btn is-primary" data-pl-new><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo plano</button>{% endif %}
+            </div>
+        </header>
+        {% if not can_launch %}<p class="io-note io-tone-blue">Escolha a fazenda no topo da página para criar planos.</p>{% endif %}
+
+        {% if groups %}
+        <div class="pl-bar">
+            {% set ns = namespace(n=0) %}
+            <span class="io-sub">{{ groups|length }} {{ 'máquina' if groups|length == 1 else 'máquinas' }} com plano · {% for g in groups %}{% for p in g.plans if p.active %}{% set ns.n = ns.n + 1 %}{% endfor %}{% endfor %}{{ ns.n }} {{ 'plano ativo' if ns.n == 1 else 'planos ativos' }}</span>
+            <span class="pl-bar-act"><button type="button" class="cw-link" data-pl-all="open">Expandir todos</button><button type="button" class="cw-link" data-pl-all="close">Recolher todos</button></span>
+        </div>
+        <div class="pl-groups">
+            {% for g in groups %}
+            <section class="io-card pl-grp{% if g.paused %} is-paused{% endif %}" data-pl-grp="{{ g.asset_id }}" data-pl-search="{{ g.name|lower }}">
+                <button type="button" class="pl-gh" aria-expanded="true" data-pl-toggle>
+                    <span class="pl-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+                    <strong class="pl-gname">{{ g.name }}</strong>
+                    <span class="pl-gsum">{{ g.summary }}</span>
+                    <em class="mb-pill t-{{ {'red': 'red', 'amber': 'am', 'green': 'ok'}.get(g.tone, 'mut') }}">{{ g.pill }}</em>
+                    <span class="pl-gmeter">{{ g.meter }} agora</span>
+                </button>
+                <div class="pl-body" data-pl-body>
+                    {% for p in g.plans %}
+                    <div class="pl-row{% if not p.active %} is-off{% endif %}">
+                        <div class="pl-t"><strong>{{ p.description }}</strong><small>{{ p.rule }}</small></div>
+                        <div class="pl-who">{{ p.parts or p.who or '—' }}</div>
+                        <div class="pl-prog">{% if p.active %}<span class="mb-bar"><i class="t-{{ {'red': 'red', 'amber': 'am'}.get(p.tone, 'ok') }}" style="width:{{ p.pct }}%"></i></span><small>{{ 'vence em ' ~ p.next if p.next else 'sem data' }}</small>{% else %}<small>Pausado · sem avisos</small>{% endif %}</div>
+                        <em class="mb-pill t-{{ {'red': 'red', 'amber': 'am', 'green': 'ok'}.get(p.tone, 'mut') }}">{{ p.when }}</em>
+                        <div class="mb-more">
+                            <button type="button" class="mb-ghost" aria-label="Mais ações de {{ p.description }}" aria-expanded="false" data-pl-more>⋯</button>
+                            <div class="mb-menu" role="menu" hidden>
+                                {% if p.active %}<a role="menuitem" href="/insumos/patrimonio/manutencoes/nova?plano={{ p.id }}">Registrar que foi feita</a>{% endif %}
+                                <button type="button" role="menuitem" data-pl-edit="{{ p.id }}">Editar plano</button>
+                                <form method="post" action="/insumos/patrimonio/manutencoes/planos/{{ p.id }}/alternar"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" role="menuitem">{{ 'Pausar avisos' if p.active else 'Reativar plano' }}</button></form>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endfor %}
+        </div>
+        <nav class="io-card mb-pg pl-pg" aria-label="Páginas de planos" data-pl-pager hidden>
+            <span class="mb-pg-info" data-pl-pg-info></span>
+            <div class="mb-pg-nums" data-pl-pg-nums></div>
+            <label class="mb-pg-size"><span>Por página</span>
+                <select data-pl-pg-size aria-label="Máquinas por página"><option value="10" selected>10</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+            </label>
+        </nav>
+        {% else %}
+        <section class="io-card io-empty mt-empty-page">
+            <strong>Nenhum plano preventivo ainda</strong>
+            <span>Crie um plano para cada revisão que se repete (troca de óleo, lubrificação, calibração). O SiSFarm avisa antes de vencer e já agenda a próxima.</span>
+            {% if can_launch and machines %}<div class="mt-empty-actions"><button type="button" class="io-btn is-primary" data-pl-new>Criar o primeiro plano</button></div>{% endif %}
+        </section>
+        {% endif %}
+    </div>
+</div>
+
+<div class="sv-dw" hidden data-pl-drawer>
+    <button type="button" class="sv-dw-ov" data-pl-close aria-label="Fechar"></button>
+    <form method="post" action="/insumos/patrimonio/manutencoes/planos" class="sv-dw-panel pl-dw" role="dialog" aria-modal="true" aria-labelledby="pl-dw-t" data-pl-form novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="parts_json" data-pl-parts-json>
+        <input type="hidden" name="maintenance_type" value="preventiva" data-pl-type>
+        <header class="sv-dw-h"><div><h2 id="pl-dw-t" data-pl-title>Novo plano preventivo</h2><p>Avisa antes de vencer e agenda a próxima revisão sozinho.</p></div>
+            <button type="button" class="sv-x" data-pl-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body cw-page">
+            <label class="vw-f"><span class="vr-t">Máquina</span><select name="asset_id" required data-pl-asset>{% for m in machines %}<option value="{{ m.id }}" data-unit="{{ m.unit }}" data-meter="{{ m.meter }}">{{ m.name }}{% if m.meter %} · {{ m.meter_label }}{% endif %}</option>{% endfor %}</select></label>
+            <label class="vw-f"><span class="vr-t">Serviço</span><input name="description" maxlength="220" required placeholder="Ex.: troca de óleo e filtros" data-pl-f="description"></label>
+            <div class="vw-f"><span class="vr-t">Repetir a cada</span>
+                <div class="vr-g2"><span class="vw-affix"><input name="interval_hours" inputmode="numeric" placeholder="250" data-pl-int="interval_hours"><span data-pl-unit>horas</span></span>
+                    <span class="vw-affix"><input name="interval_days" inputmode="numeric" placeholder="180" data-pl-int="interval_days"><span>dias</span></span></div>
+                <small class="mb-muted">O que vier primeiro. Deixe um em branco se não usar.</small></div>
+            <div class="vw-f"><span class="vr-t">Última vez feita <small>opcional</small></span>
+                <div class="vr-g2"><input type="date" data-pl-last-date aria-label="Data da última vez"><span class="vw-affix"><input inputmode="numeric" placeholder="0" data-pl-last-meter aria-label="Uso na última vez"><span data-pl-unit2>h</span></span></div></div>
+            <div class="vw-f"><span class="vr-t">Próxima revisão</span>
+                <div class="vr-g2"><input type="date" name="next_due_date" required data-pl-f="next_due_date" aria-label="Data da próxima"><span class="vw-affix"><input name="next_due_hours" inputmode="numeric" placeholder="opcional" data-pl-int="next_due_hours" aria-label="Uso na próxima"><span data-pl-unit3>h</span></span></div>
+                <small class="mb-muted" data-pl-next-hint>Calculada pela última vez feita; ajuste se precisar.</small></div>
+            <div class="vw-f"><span class="vr-t">Peças de costume <small>opcional</small></span>
+                <div class="pl-parts" data-pl-parts></div>
+                {% if stock %}<select data-pl-addstock aria-label="Adicionar peça do estoque"><option value="">+ Peça do estoque</option>{% for o in stock %}<option value="{{ o.input_id }}|{{ o.unit }}" data-name="{{ o.name }}">{{ o.name }} · tem {{ '%g'|format(o.available) }} {{ o.unit }}</option>{% endfor %}</select>{% else %}<small class="mb-muted">Nada com saldo no estoque desta fazenda.</small>{% endif %}
+            </div>
+            <div class="vw-f"><span class="vr-t">Avisar antes</span>
+                <div class="vr-g2"><span class="vw-affix"><input name="warn_hours" inputmode="numeric" placeholder="25" data-pl-int="warn_hours"><span data-pl-unit4>horas</span></span><span class="vw-affix"><input name="warn_days" inputmode="numeric" placeholder="15" data-pl-int="warn_days"><span>dias</span></span></div></div>
+            <label class="vw-f"><span class="vr-t">Oficina ou prestador <small>opcional</small></span><input name="supplier_name" maxlength="180" placeholder="Deixe em branco se a equipe faz" data-pl-f="supplier_name"></label>
+            <input type="hidden" name="responsible_name" data-pl-f="responsible_name">
+            <label class="vw-f"><span class="vr-t">Observações <small>opcional</small></span><input name="notes" maxlength="500" data-pl-f="notes"></label>
+            <p class="pl-preview" data-pl-preview></p>
+            <p class="io-note io-tone-red io-hidden" role="alert" data-pl-error></p>
+        </div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-pl-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit" data-pl-submit>Salvar plano</button></footer>
+    </form>
+</div>
+<script type="application/json" data-pl-data>{{ {'groups': groups, 'today': today_iso, 'open': open_plan, 'new_for': new_for}|tojson }}</script>
+<script src="{{ url_for('static', path='js/maintenance_plans.js') }}?v=pl1" defer></script>
+{% endblock %}

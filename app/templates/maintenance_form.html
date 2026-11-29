@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io30">{% endblock %}
+{% block content %}
+{#- Registrar manutenção em 4 etapas — canvas "Registrar manutenção". Nada é salvo antes de conferir. -#}
+<div class="sf-page io-page cw-page ew-page mf-page" data-mf-page>
+    <header class="io-head">
+        <div>
+            <a class="io-crumb" href="/insumos/patrimonio/manutencoes">Insumos e máquinas › Manutenções ›</a>
+            <h1 class="io-title">{{ 'Editar manutenção' if mf.edit else 'Registrar manutenção' }}</h1>
+            <p class="io-sub">Nada é salvo antes de você conferir. O estoque e o Financeiro só mudam ao confirmar.</p>
+        </div>
+        {% if mf.can_launch %}
+        <nav class="cw-steps" aria-label="Etapas">
+            {% for label in ['Máquina e serviço', 'Quando e quem', 'Peças e custos', 'Conferir'] %}
+            <button type="button" class="cw-step" data-mf-goto="{{ loop.index }}"><span aria-hidden="true">{{ loop.index }}</span><b>{{ label }}</b></button>
+            {% endfor %}
+        </nav>
+        {% endif %}
+    </header>
+
+    {% if not mf.can_launch %}
+    <section class="io-card io-empty" style="padding:40px 16px"><strong>Escolha a fazenda no topo da página</strong><span>A manutenção fica registrada nas máquinas da fazenda ativa.</span></section>
+    {% elif not mf.machines %}
+    <section class="io-card io-empty" style="padding:40px 16px"><strong>Nenhuma máquina cadastrada nesta fazenda</strong><span>Cadastre a máquina primeiro; depois registre as manutenções dela.</span><a class="io-btn is-primary" href="/insumos/patrimonio/novo">Cadastrar máquina ou bem</a></section>
+    {% else %}
+    <p class="io-note io-tone-blue io-hidden" data-mf-restored>Recuperamos o registro que você deixou pela metade. <button type="button" class="cw-link" data-mf-discard>Começar do zero</button></p>
+    <form method="post" action="{{ action }}" enctype="multipart/form-data" class="io-split" data-mf-form novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div data-mf-hidden></div>
+        <section class="io-card cw-main io-main">
+            <div class="cw-pane" data-mf-step="1"></div>
+            <div class="cw-pane io-hidden" data-mf-step="2"></div>
+            <div class="cw-pane io-hidden" data-mf-step="3"></div>
+            <div class="cw-pane io-hidden" data-mf-step="4">
+                <div data-mf-review></div>
+                {% if mf.edit and mf.edit.attachments %}
+                <div class="mf-files"><span class="ew-lab">Anexos já guardados</span>
+                    {% for a in mf.edit.attachments %}<a class="mt-file" href="/insumos/patrimonio/manutencoes/anexos/{{ a.id }}" target="_blank" rel="noopener"><span>{{ a.name }}</span></a>{% endfor %}
+                </div>
+                {% endif %}
+                {% with df_label="Nota ou recibo" %}{% include "partials/drop_file.html" %}{% endwith %}
+            </div>
+            <p class="io-note io-tone-red io-hidden" role="alert" data-mf-error></p>
+            <div class="cw-nav">
+                <button type="button" class="io-btn" data-mf-prev>Cancelar</button>
+                <div class="cw-nav-right">
+                    <span class="cw-nav-total" data-mf-navtotal></span>
+                    <button type="button" class="io-btn is-primary" data-mf-next>Continuar</button>
+                    <button type="submit" class="io-btn is-primary io-hidden" data-mf-submit>Salvar manutenção</button>
+                </div>
+            </div>
+        </section>
+        <aside class="io-card cw-side io-side" aria-label="Resumo" data-mf-summary></aside>
+    </form>
+    <script type="application/json" data-mf-data>{{ mf|tojson }}</script>
+    <script src="{{ url_for('static', path='js/maintenance_form.js') }}?v=mf1" defer></script>
+    {% endif %}
+</div>
+{% endblock %}
