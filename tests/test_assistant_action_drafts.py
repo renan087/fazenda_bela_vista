@@ -107,3 +107,26 @@ def test_rainfall_cancel_and_invalid_amount(monkeypatch):
     thread, _ = routes._assistant_turn(db, user, routes._repository(db), scope, None, "Registre chuva")
     routes._assistant_turn(db, user, routes._repository(db), scope, thread, "não")
     assert db.query(RainfallRecord).count() == 0
+
+
+def test_pezinho_quota_blocks_ai_but_still_confirms_pending_draft(monkeypatch):
+    from app.services import assistant_quota as quota
+    routes, db, user, scope, *_ = _route_env(monkeypatch, [])
+    monkeypatch.setattr(routes, "permission_codes_for_user", lambda *a: {PAGE_RAINFALL, WRITE_RAINFALL})
+    monkeypatch.setattr(routes, "_entitlements_for", lambda *a: SimpleNamespace(read_only=False, module_allowed=lambda p: True, max_assistant_messages=1))
+    calls = []
+    def prepare(history, assistant):
+        calls.append(1)
+        assistant.call_tool("preparar_chuva", '{"data":"2026-11-14","milimetros":8}')
+        return {"resposta": "", "draft_id": None}
+    monkeypatch.setattr(routes, "run_farm_assistant", prepare)
+    thread, reply = routes._assistant_turn(db, user, routes._repository(db), scope, None, "Registre 8 mm de chuva")
+    assert reply.get("module_proposal") and calls == [1]
+    assert quota.used_messages(db, user.organization_id) == 1
+    # Cota esgotada: confirmar o rascunho continua funcionando e não gasta mensagem.
+    thread, reply = routes._assistant_turn(db, user, routes._repository(db), scope, thread, "sim")
+    assert "registrada" in reply["content"] and db.query(RainfallRecord).count() == 1
+    # Nova pergunta não chega à IA.
+    thread, reply = routes._assistant_turn(db, user, routes._repository(db), scope, thread, "Quanto choveu no mês?")
+    assert reply["error"] and "mensagens do Pezinho deste mês" in reply["content"] and calls == [1]
+    assert quota.used_messages(db, user.organization_id) == 1

@@ -132,6 +132,7 @@ class PlanForm:
     is_featured: bool
     icon: str = DEFAULT_PLAN_ICON
     features: list[str] = field(default_factory=list)
+    max_assistant_messages: int | None = None
 
 
 def cycle_months(cycle: str) -> int:
@@ -195,7 +196,7 @@ def _positive_int(value: str | None, label: str, *, allow_zero: bool = False, ma
 
 def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_semiannual, price_yearly,
                     max_farms, max_users, max_hectares, modules, trial_days, display_order, is_featured, icon=None,
-                    features=None) -> PlanForm:
+                    features=None, max_assistant_messages=None) -> PlanForm:
     clean_name = (name or "").strip()
     if not clean_name or len(clean_name) > 120:
         raise PlanValidationError("Informe o nome do plano (até 120 caracteres).")
@@ -238,6 +239,7 @@ def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_
         is_featured=bool(is_featured),
         icon=icon if icon in PLAN_ICONS else DEFAULT_PLAN_ICON,
         features=chosen_features,
+        max_assistant_messages=_positive_int((max_assistant_messages or "").replace(".", ""), "Mensagens do Pezinho por mês"),
     )
 
 
@@ -274,6 +276,7 @@ def _apply_commercial_terms(plan: SubscriptionPlan, form: PlanForm) -> None:
     plan.max_farms = form.max_farms
     plan.max_users = form.max_users
     plan.max_hectares = form.max_hectares
+    plan.max_assistant_messages = form.max_assistant_messages
     plan.modules_json = json.dumps([*form.modules, *form.features, FEATURES_MARKER])
     plan.trial_days = form.trial_days
 
@@ -301,6 +304,7 @@ def _same_terms(plan: SubscriptionPlan, form: PlanForm) -> bool:
         and plan.max_farms == form.max_farms
         and plan.max_users == form.max_users
         and (plan.max_hectares == form.max_hectares)
+        and plan.max_assistant_messages == form.max_assistant_messages
         and plan_modules(plan) == form.modules
         and plan_features(plan) == form.features
         and plan.trial_days == form.trial_days
@@ -326,7 +330,7 @@ def create_new_version(db: Session, plan: SubscriptionPlan) -> SubscriptionPlan:
         code=plan.code, version=latest + 1, status="rascunho", name=plan.name, description=plan.description,
         price_monthly=plan.price_monthly, price_quarterly=plan.price_quarterly, price_semiannual=plan.price_semiannual,
         price_yearly=plan.price_yearly, max_farms=plan.max_farms, max_users=plan.max_users, max_hectares=plan.max_hectares,
-        modules_json=plan.modules_json, trial_days=plan.trial_days, display_order=plan.display_order, is_featured=plan.is_featured, icon=plan.icon,
+        max_assistant_messages=plan.max_assistant_messages, modules_json=plan.modules_json, trial_days=plan.trial_days, display_order=plan.display_order, is_featured=plan.is_featured, icon=plan.icon,
     )
     db.add(clone)
     db.flush()

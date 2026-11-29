@@ -885,3 +885,33 @@ def test_legacy_plans_keep_plan_only_modules(db):
     assert 'plan.nfe' not in plans.plan_modules(novo)
     novo_ent = ent.compute_entitlements(db, _org(db, 'novo', plan=novo).id, TODAY)
     assert not novo_ent.module_allowed('plan.nfe') and novo_ent.module_allowed('page.production')
+
+
+def test_pezinho_monthly_quota_counts_per_org_and_blocks_at_limit(db):
+    from app.services import assistant_quota as quota
+    plan = _plan(db, name='Com cota', max_assistant_messages='3')
+    assert plan.max_assistant_messages == 3
+    org = _org(db, 'cota', plan=plan)
+    result = ent.compute_entitlements(db, org.id, TODAY)
+    assert result.max_assistant_messages == 3
+    for _ in range(2):
+        quota.register_message(db, org.id)
+    status = quota.quota_status(db, org.id, result.max_assistant_messages)
+    assert status.used == 2 and status.remaining == 1 and status.near_end and not status.exhausted
+    quota.register_message(db, org.id)
+    assert quota.quota_status(db, org.id, 3).exhausted
+    assert quota.quota_status(db, org.id, None).exhausted is False
+    other = _org(db, 'outra', plan=plan)
+    assert quota.used_messages(db, other.id) == 0
+    assert '3 mensagens do Pezinho' in quota.exhausted_message(3)
+
+
+def test_plan_form_reads_pezinho_quota_with_thousands_separator():
+    form = plans.parse_plan_form(name='Gestão', description=None, price_monthly='399,90', price_quarterly='', price_semiannual='', price_yearly='',
+                                 max_farms='', max_users='', max_hectares='', modules=[], trial_days='', display_order='', is_featured=None,
+                                 max_assistant_messages='1.500')
+    assert form.max_assistant_messages == 1500
+    with pytest.raises(plans.PlanValidationError, match='Pezinho'):
+        plans.parse_plan_form(name='X', description=None, price_monthly='10', price_quarterly='', price_semiannual='', price_yearly='',
+                              max_farms='', max_users='', max_hectares='', modules=[], trial_days='', display_order='', is_featured=None,
+                              max_assistant_messages='abc')

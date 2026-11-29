@@ -26,6 +26,7 @@ class SubscriptionPlan(Base):
     max_farms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_users: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_hectares: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    max_assistant_messages: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Pezinho por mes; vazio = sem limite
     modules_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     trial_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))

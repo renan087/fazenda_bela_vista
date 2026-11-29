@@ -991,6 +991,7 @@ def _sync_schema() -> None:
         "CREATE UNIQUE INDEX IF NOT EXISTS organization_subscriptions_mercadopago_id_key ON organization_subscriptions (mercadopago_id)",
         "CREATE UNIQUE INDEX IF NOT EXISTS organization_subscriptions_mercadopago_reference_key ON organization_subscriptions (mercadopago_reference)",
         "ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS icon VARCHAR(30) NOT NULL DEFAULT 'crown'",
+        "ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS max_assistant_messages INTEGER",
         "ALTER TABLE organization_access_grants ADD COLUMN IF NOT EXISTS notices_sent VARCHAR(80) NOT NULL DEFAULT ''",
         # Nome de fazenda passa a ser unico por organizacao (antes era global e quebrava o autocadastro).
         "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ",

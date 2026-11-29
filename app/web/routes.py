@@ -219,6 +219,7 @@ from app.services.plan_usage import plan_usage, quota_write_entitlements, regula
 from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, MODULE_DETAILS, MODULE_PITCH, UNRESTRICTED, Entitlements, MODULE_LABELS, compute_entitlements, farm_limit_error, user_limit_error
 from app.middleware.subscription_enforcement import upgrade_url
 from app.services.entitlements import plan_module_for_web_path
+from app.services.assistant_quota import exhausted_message as quota_exhausted_message, quota_status, register_message as register_assistant_message, remaining_note as quota_remaining_note
 from app.services.access_grants import (
     GRANT_REASONS, MAX_GRANT_DAYS, GrantValidationError, active_grant, cancelled_paid_period, create_grant,
     default_grant_end, extend_grant, grant_status_label, is_expiring_soon, paid_cycle_end, revoke_grant,
@@ -11901,6 +11902,7 @@ def _plan_form_fields(form) -> dict:
         "price_monthly": form.get("price_monthly"), "price_quarterly": form.get("price_quarterly"),
         "price_semiannual": form.get("price_semiannual"), "price_yearly": form.get("price_yearly"),
         "max_farms": form.get("max_farms"), "max_users": form.get("max_users"), "max_hectares": form.get("max_hectares"),
+        "max_assistant_messages": form.get("max_assistant_messages"),
         "modules": form.getlist("modules"), "features": form.getlist("features"), "trial_days": form.get("trial_days"),
         "display_order": form.get("display_order"), "is_featured": form.get("is_featured"), "icon": form.get("icon"),
     }
@@ -12277,6 +12279,9 @@ def my_subscription_page(request: Request, db: Session = Depends(get_db), user: 
     if display or context["paid_until"] or context["active_access_grant"]:
         usage = page_context.get("plan_regularization") if entitlements.billing_state != "teste" else None
         page_context["subscription_usage"] = usage if usage is not None else plan_usage(db, organization.id, entitlements)
+        if entitlements.max_assistant_messages is not None:
+            pezinho = quota_status(db, organization.id, entitlements.max_assistant_messages)
+            page_context["pezinho_usage"] = {"used": pezinho.used, "limit": pezinho.limit}
     return templates.TemplateResponse("my_subscription.html", page_context)
 
 
@@ -30147,12 +30152,19 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
             "O usuário solicitou um link compartilhável. Consulte os dados solicitados usando a ferramenta de consulta apropriada; "
             "o sistema gera o link depois da consulta. Não invente links nem afirme que é impossível enviá-los."
         )})
+    # Cota mensal do plano: só gasta quando a mensagem vai para a IA (confirmar rascunho não conta).
+    quota = quota_status(db, user.organization_id, getattr(_entitlements_for(db, user), "max_assistant_messages", None))
+    if quota.exhausted:
+        return reply(quota_exhausted_message(quota.limit), error=True)
     try:
         result = run_farm_assistant(ai_history, assistant, **({"image": image} if image else {}))
     except ValueError as exc:
         db.rollback()
         return reply(str(exc), error=True)
+    register_assistant_message(db, user.organization_id)
     text = (result.get("resposta") or "").strip() or "Pode me contar um pouco mais?"
+    if quota.near_end:
+        text += quota_remaining_note(max(quota.remaining - 1, 0))
     claims_new_chat = re.search(r"\b(?:novo|nova)\s+(?:chat|atendimento|conversa)\b.{0,35}\b(?:iniciad[oa]|abert[oa]|criad[oa])\b|\b(?:inici(?:ei|amos)|abr(?:i|imos)|come(?:cei|camos))\b.{0,45}\b(?:nova?\s+)?(?:conversa|atendimento|chat)\b", normalized(text))
     if assistant.closing_requested or (_assistant_thread_channel(thread) == "whatsapp" and claims_new_chat):
         thread, item = reply("Antes de encerrarmos, posso ajudar em mais alguma coisa?")
