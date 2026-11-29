@@ -665,12 +665,15 @@
       sup, inv,
       label: n.invoice ? `${n.invoice}${n.supplier ? ` (${n.supplier})` : ''}` : (n.supplier || 'sem número'),
       title: n.invoice ? `Nota ${n.invoice}${keyInfo ? ` · Série ${keyInfo.serie}` : ''}` : 'Nota importada',
+      // "emitida em" vai numa linha própria, abaixo do emissor.
       sub: [
-        n.supplier,
-        items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '',
-        totalRead > 0 ? money(totalRead) : '',
+        [
+          n.supplier,
+          items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '',
+          totalRead > 0 ? money(totalRead) : '',
+        ].filter(Boolean).join(' · '),
         n.date ? `emitida em ${dateBr(n.date)}` : '',
-      ].filter(Boolean).join(' · '),
+      ].filter(Boolean).join('\n'),
       origem: payload.origem || 'oficial',
     };
   }

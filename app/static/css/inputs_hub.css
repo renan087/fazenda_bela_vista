@@ -608,7 +608,7 @@ a.io-chip.is-on:hover{color:#fff}
 .nfi-done .nfi-ico{background:#446A36;color:#FFFFFF}
 .nfi-done-t{flex:1 1 220px;min-width:0}
 .nfi-done-t strong{display:block;font-size:15px;font-weight:800;color:#16201A}
-.nfi-done-t span{display:block;font-size:12.5px;color:#5B6660;margin-top:2px}
+.nfi-done-t span{display:block;font-size:12.5px;color:#5B6660;margin-top:2px;white-space:pre-line;line-height:1.5}
 .nfi-src{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;background:#EEF3EB;color:#294127;flex:none}
 .nfi-done > .nfi-btn{margin-left:auto}
 .nfi-file{display:inline-flex;align-items:center;height:26px;max-width:220px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:600;background:#F6F8F5;color:#5B6660;border:1px solid #EEF1ED;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}

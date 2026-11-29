@@ -161,7 +161,8 @@
       key, sup: plain(n.supplier), inv: String(n.invoice || '').toLowerCase(),
       label: n.invoice ? `${n.invoice}${n.supplier ? ` (${n.supplier})` : ''}` : (n.supplier || 'sem número'),
       title: n.invoice ? `Nota ${n.invoice}` : 'Nota importada',
-      sub: [n.supplier, items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '', total ? money(total) : '', n.date ? `emitida em ${dateBr(n.date)}` : ''].filter(Boolean).join(' · '),
+      // "emitida em" vai numa linha própria, abaixo do emissor.
+      sub: [[n.supplier, items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '', total ? money(total) : ''].filter(Boolean).join(' · '), n.date ? `emitida em ${dateBr(n.date)}` : ''].filter(Boolean).join('\n'),
       origem: payload.origem || 'oficial',
     };
   }
