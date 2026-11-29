@@ -169,3 +169,22 @@ def test_wizard_page_renders_importer_and_kinds(mb):
     data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
     assert [k["key"] for k in data["kinds"]] == ["maq", "impl", "vei", "equip", "irr", "inst"]
     assert data["machines"] and data["codes"]["maq"] >= 1
+
+
+def test_register_on_credit_card_uses_card_payment_account(mb):
+    from app.models.finance_credit_card import FinanceCreditCard
+
+    env, x, farm, account = mb
+    from datetime import datetime, timezone
+
+    card = FinanceCreditCard(farm_id=farm.id, card_name="Visa Sicoob", issuer="Sicoob", brand="Visa", closing_day=5, due_day=12,
+                             created_at=datetime.now(timezone.utc))
+    env.db.add(card)
+    env.db.commit()
+    resp = _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Roçadeira", 19500)],
+                           "payment": {"mode": "cartao", "card_id": str(card.id), "count": "10"}})
+    assert resp.status_code == 303 and env.session["flash"]["kind"] == "success", env.session.get("flash")
+    asset = env.db.query(EquipmentAsset).filter_by(name="Roçadeira").one()
+    tx = env.db.get(FinanceTransaction, asset.finance_transaction_id)
+    assert tx.finance_account_id == account.id and tx.credit_card_id == card.id
+    assert env.db.query(FinanceTransactionInstallment).filter_by(finance_transaction_id=tx.id).count() == 10

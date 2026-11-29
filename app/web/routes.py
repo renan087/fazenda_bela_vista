@@ -19620,9 +19620,12 @@ async def register_equipment_from_note_action(
         _flash(request, "error", f"{exc} Seu rascunho continua salvo.")
         return _redirect(back)
     except Exception:
+        # Falha inesperada do banco: nada foi gravado e a pessoa não perde o rascunho.
+        logger.exception("Falha ao cadastrar máquinas e bens pela nota")
         db.rollback()
         _pnu.release_upload(repo.db, upload_id)
-        raise
+        _flash(request, "error", "Não foi possível salvar o cadastro agora. Nada foi gravado e seu rascunho continua salvo; tente de novo.")
+        return _redirect(back)
     attached = True
     try:
         ids = [a.id for a in created]

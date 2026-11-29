@@ -153,6 +153,14 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
         credit_card = repo.get_finance_credit_card(int(card_id)) if str(card_id or "").isdigit() else None
         if not credit_card or credit_card.farm_id != farm.id:
             raise ValueError("Escolha o cartão de crédito.")
+        # O Financeiro exige uma conta: a que paga a fatura do cartão, ou a conta padrão da fazenda.
+        if credit_card.payment_account_id:
+            account = repo.get_finance_account(credit_card.payment_account_id)
+        if account is None:
+            farm_accounts = repo.list_finance_accounts(farm_id=farm.id)
+            account = next((a for a in farm_accounts if a.is_default), None) or (farm_accounts[0] if farm_accounts else None)
+        if account is None:
+            raise ValueError("Cadastre ou vincule uma conta bancária ao cartão antes de lançar a compra no cartão.")
 
     names = ", ".join(a["name"] for a in assets_data)
     label = f"Aquisição de {names}"[:220]
@@ -186,7 +194,7 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
                          method=_clean(payment.get("method"), 80) or "Boleto", acc=account)
     elif mode == "cartao":
         count = _int(payment.get("count"), field="o número de parcelas no cartão")
-        main_tx = add_tx(total, condition="a_prazo" if count > 1 else "a_vista", count=count, method="Cartão de crédito", card=credit_card)
+        main_tx = add_tx(total, condition="a_prazo" if count > 1 else "a_vista", count=count, method="Cartão de crédito", card=credit_card, acc=account)
     elif mode == "fin":
         count = _int(payment.get("count"), field="o número de parcelas do financiamento")
         first_due = _date(payment.get("first_due"), "a data da 1ª parcela")
