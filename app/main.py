@@ -85,6 +85,7 @@ def _session_value(request: Request, key: str):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.services.assistant_audio import audio_retention_loop
+    from app.services.purchase_note_uploads import upload_cleanup_loop
     from app.services.dorama_assistant import initialize_access
     create_tables()
     with SessionLocal() as db:
@@ -97,6 +98,7 @@ async def lifespan(app: FastAPI):
             logger.info("Serie historica CEPEA de cafe sincronizada a partir do bundle: %s registros.", seeded_coffee_quotes)
     background_tasks: list[asyncio.Task] = [
         asyncio.create_task(audio_retention_loop()),
+        asyncio.create_task(upload_cleanup_loop()),
         asyncio.create_task(run_backup_automation_loop()),
         asyncio.create_task(run_backup_repository_monitor_loop()),
         asyncio.create_task(run_billing_notice_loop()),

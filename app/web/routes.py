@@ -31113,6 +31113,7 @@ def equipment_asset_sheet_page(
 # Compra em 4 etapas (nota com vários itens)
 # ---------------------------------------------------------------------------
 from app.services import purchase_note as _pn  # noqa: E402
+from app.services import purchase_note_uploads as _pnu  # noqa: E402
 
 SUPPLY_PURCHASE_UNITS = ["un", "par", "cx", "kit", "peça", "rolo", "saco", "m", "m²", "m³", "L", "ml", "kg", "g"]
 PURCHASE_WIZARD_TYPES = [
@@ -31207,6 +31208,7 @@ def purchase_wizard_page(
     scope = _global_scope_context(request, repo, user)
     done = request.session.pop("purchase_note_done", None) if request.query_params.get("registrada") == "1" else None
     wizard = _purchase_wizard_data(repo, scope)
+    wizard["upload_expired"] = bool(request.session.pop("purchase_upload_expired", False))
     edit_id = _int_or_none(request.query_params.get("editar"))
     if edit_id and not done:
         try:
@@ -31234,6 +31236,19 @@ def purchase_wizard_page(
 
 def edit_of_safe(payload) -> bool:
     return bool(_int_or_none((payload or {}).get("edit_of")))
+
+
+def _store_purchase_upload(db: Session, raw_bytes: bytes, filename: str, content_type: str, scope_ids: dict) -> str | None:
+    """Guarda o arquivo lido para o envio final usar só o código. Falhou ou não cabe: segue o envio normal."""
+    from app.services.purchase_note_uploads import UploadScope, store_upload
+
+    clean_name = _clean_attachment_filename(filename)
+    if Path(clean_name).suffix.lower() not in _ALLOWED_ATTACHMENT_EXTENSIONS and not (content_type or "").startswith("image/"):
+        return None
+    return store_upload(
+        db, raw_bytes=raw_bytes, filename=clean_name, content_type=content_type,
+        scope=UploadScope(scope_ids["organization_id"], scope_ids["farm_id"], scope_ids["user_id"]),
+    )
 
 
 @router.post("/insumos/comprados/ler-nota")
@@ -31273,8 +31288,9 @@ async def read_purchase_note_file_action(
             read_purchase_note, db, raw_bytes=raw_bytes, filename=filename, content_type=content_type,
             imported_key=imported_key, **scope_ids,
         )
+        upload_token = await run_in_threadpool(_store_purchase_upload, db, raw_bytes, filename, content_type, scope_ids)
         if extracted is None:
-            return JSONResponse({"ok": True, "same_note": True, "origem": "oficial"})
+            return JSONResponse({"ok": True, "same_note": True, "origem": "oficial", "upload_token": upload_token})
         wizard = _purchase_wizard_data(repo, scope, for_reading=True)
         normalized = normalize_purchase_for_wizard(
             extracted,
@@ -31298,7 +31314,7 @@ async def read_purchase_note_file_action(
         )
     finally:
         request_slots.release()
-    return JSONResponse({"ok": True, "origem": source, **normalized})
+    return JSONResponse({"ok": True, "origem": source, "upload_token": upload_token, **normalized})
 
 
 @router.post("/insumos/comprados/consultar-chave")
@@ -31461,10 +31477,10 @@ async def register_purchase_note_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    del user
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
     back = "/insumos/comprados/nova"
+    upload_id = None
     repo = _repository(db)
     scope, denied = _launch_scope_or_redirect(request, repo, back, require_season=False)
     if denied:
@@ -31502,6 +31518,16 @@ async def register_purchase_note_action(
             finance_account = _resolve_optional_finance_account(repo, active_farm=scope["active_farm"], account_id=payment.get("account_id"))
         attachments = _read_attachments(await _request_attachments(request))
         edit_of = _int_or_none(payload.get("edit_of"))
+        upload_token = str(form.get("upload_token") or "").strip()
+        if upload_token:
+            # Reserva o anexo já enviado na leitura antes de gravar a compra: código vencido
+            # ou já usado não deixa a compra entrar sem a nota.
+            upload_id = _pnu.claim_upload(repo.db, upload_token, _pnu.UploadScope(
+                _scope_organization_id(scope), scope["active_farm_id"], user.id))
+            if upload_id is None:
+                request.session["purchase_upload_expired"] = True
+                _flash(request, "error", "O anexo da nota expirou ou já foi usado. Anexe a nota de novo; seu rascunho continua salvo.")
+                return _redirect(back)
         common = dict(farm_id=scope["active_farm_id"], supplier=note.get("supplier"), invoice=note.get("invoice"),
                       purchase_date=purchase_date, items=items, payment=payment, finance_account=finance_account,
                       credit_card=credit_card, notes=note.get("notes"))
@@ -31511,13 +31537,25 @@ async def register_purchase_note_action(
         else:
             created, tx = _pn.register_purchase_note(repo, **common)
     except ValueError as exc:
+        _pnu.release_upload(repo.db, upload_id)
         _flash(request, "error", f"{exc}" if edit_of_safe(payload) else f"{exc} Seu rascunho continua salvo.")
         return _redirect(back)
+    except Exception:
+        _pnu.release_upload(repo.db, upload_id)
+        raise
     saved = 0
     try:
-        if attachments and created:
-            saved = _save_purchased_input_attachments(repo, min(created, key=lambda e: e.id), attachments)
+        first = min(created, key=lambda e: e.id) if created else None
+        if attachments and first:
+            saved = _save_purchased_input_attachments(repo, first, attachments)
+        if upload_id and first:
+            if _pnu.attach_upload(repo.db, upload_id, first.id):
+                saved += 1
+            else:
+                raise RuntimeError("anexo temporário indisponível")
     except Exception:
+        logger.exception("Falha ao guardar a nota anexada da compra")
+        _pnu.release_upload(repo.db, upload_id)
         _flash(request, "error", "A compra foi registrada, mas não foi possível guardar a nota anexada agora.")
     if edit_of:
         _flash(request, "success", "Compra corrigida. Estoque e Financeiro já foram atualizados.")

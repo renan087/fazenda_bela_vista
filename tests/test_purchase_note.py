@@ -319,3 +319,51 @@ def test_note_paid_with_credit_card_uses_card_or_default_account(wiz):
     tx2 = env.db.get(FinanceTransaction, entry2.finance_transaction_id)
     assert tx2 is not None and tx2.credit_card_id == card_unlinked.id and tx2.finance_account_id == account.id
     assert len(tx2.installments) == 1
+
+
+def _post_with_token(env, payload, token):
+    req = env.request("/insumos/comprados/nota", form=[("payload", json.dumps(payload)), ("upload_token", token)])
+    import asyncio
+    return asyncio.run(env.routes.register_purchase_note_action(req, db=env.db, user=env.user))
+
+
+def _stored_token(env, data=b"%PDF-1.4 nota da compra"):
+    from app.services import purchase_note_uploads as up
+
+    scope = up.UploadScope(env.routes._scope_organization_id(env.scope), env.scope["active_farm_id"], env.user.id)
+    return up.store_upload(env.db, raw_bytes=data, filename="nota.pdf", content_type="application/pdf", scope=scope)
+
+
+def test_note_uses_file_already_sent_on_reading_only_once(wiz):
+    from app.models.purchase_note_upload import PurchaseNoteUpload
+    from app.models.purchased_input_attachment import PurchasedInputAttachment
+
+    env, x, account = wiz
+    token = _stored_token(env)
+    resp = _post_with_token(env, _payload(account), token)
+    assert resp.headers["location"] == "/insumos/comprados/nova?registrada=1", env.session.get("flash")
+    assert env.session["purchase_note_done"]["attached"] is True
+    first = min(env.db.query(PurchasedInput).filter(PurchasedInput.notes.like("Nota fiscal 18.322%")), key=lambda e: e.id)
+    files = env.db.query(PurchasedInputAttachment).filter_by(purchased_input_id=first.id).all()
+    assert [(f.filename, f.file_data) for f in files] == [("nota.pdf", b"%PDF-1.4 nota da compra")]
+    assert env.db.query(PurchaseNoteUpload).count() == 0
+
+    # Reenvio com o mesmo código: nada é registrado e a tela é avisada para pedir o anexo de novo.
+    before = env.db.query(PurchasedInput).count()
+    _post_with_token(env, _payload(account), token)
+    assert env.session["flash"]["kind"] == "error" and "expirou ou já foi usado" in env.session["flash"]["message"]
+    assert env.session.get("purchase_upload_expired") is True
+    assert env.db.query(PurchasedInput).count() == before
+    assert env.db.query(PurchasedInputAttachment).count() == len(files)
+
+
+def test_rejected_note_keeps_uploaded_file_available(wiz):
+    from app.services import purchase_note_uploads as up
+
+    env, x, account = wiz
+    token = _stored_token(env, b"outra nota")
+    bad = [{"due_date": "2026-12-20", "amount": "100"}, {"due_date": "2027-01-20", "amount": "100"}, {"due_date": "2027-02-20", "amount": "100"}]
+    _post_with_token(env, _payload(account, parcels=bad), token)
+    assert "soma das parcelas" in env.session["flash"]["message"]
+    scope = up.UploadScope(env.routes._scope_organization_id(env.scope), env.scope["active_farm_id"], env.user.id)
+    assert up.claim_upload(env.db, token, scope)

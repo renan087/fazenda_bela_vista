@@ -567,6 +567,7 @@
   // ------------------------------------------------------------------ importar nota fiscal: chave, PDF ou foto num só campo
   // Canvas "Importação de NF-e — Nova Compra". Nada é salvo aqui: só preenche o rascunho para a pessoa conferir.
   const file = $('[data-cw-file]');
+  const uploadInput = $('[data-cw-upload-token]');
   const nfi = $('[data-nfi]');
   const frame = $('[data-nfi-frame]');
   const keyInput = $('[data-nfi-key]');
@@ -808,7 +809,15 @@
     if (file) file.value = '';
     activeFile = null;
     fileName = '';
+    setUpload(null);
     renderSummary();
+  }
+  // Arquivo já guardado na leitura: o envio final leva só o código (o arquivo não sobe de novo).
+  function setUpload(token, name) {
+    if (uploadInput) uploadInput.value = token || '';
+    S.upload = token ? { token, name } : null;
+    if (token && file) file.value = '';
+    save();
   }
 
   function showDone(payload, ctx) {
@@ -951,6 +960,7 @@
       showToast({ kind: 'error', title: 'Não conseguimos ler esta nota', detail: r.message || 'Envie um arquivo mais nítido ou preencha os dados à mão.', action: r.resp.status === 503 ? { label: 'Tentar de novo', fn: () => readNoteFile(chosen) } : null });
       return;
     }
+    if (r.payload.upload_token) setUpload(r.payload.upload_token, chosen.name);
     if (r.payload.same_note) {
       await stageFinish('Mesma nota já importada');
       stageStop();
@@ -1042,6 +1052,16 @@
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('.cw-nfe-toast')) closeToast(); });
     setMode('idle');
+    // Rascunho com anexo já guardado: continua valendo depois de recarregar a página.
+    if (D.upload_expired || EDIT) S.upload = null;
+    if (S.upload && S.upload.token && uploadInput) {
+      uploadInput.value = S.upload.token;
+      fileName = S.upload.name || 'nota';
+      renderSummary();
+      setHint(`${fileName} continua anexado.`);
+    } else if (D.upload_expired) {
+      save();
+    }
   }
 
   const showQuickToast = (text) => {
@@ -1176,7 +1196,7 @@
   $('[data-cw-prev]').addEventListener('click', () => { if (S.step === 1) window.location.href = EDIT ? `/insumos/estoque?aba=movimentacoes&tipo=compra&periodo=safra&mov=c-${EDIT.entry_id}` : '/insumos/estoque'; else go(S.step - 1); });
   $('[data-cw-draft]') && $('[data-cw-draft]').addEventListener('click', (e) => { save(); e.currentTarget.textContent = 'Rascunho salvo'; setTimeout(() => { e.currentTarget && (e.currentTarget.textContent = 'Salvar rascunho'); }, 1600); });
   const discard = $('[data-cw-discard]');
-  if (discard) discard.addEventListener('click', () => { try { localStorage.removeItem(DRAFT_KEY); } catch (err) { /* ignora */ } S = blank(); fileName = ''; $('[data-cw-restored]').classList.add('io-hidden'); renderStep(); });
+  if (discard) discard.addEventListener('click', () => { try { localStorage.removeItem(DRAFT_KEY); } catch (err) { /* ignora */ } S = blank(); fileName = ''; if (uploadInput) uploadInput.value = ''; $('[data-cw-restored]').classList.add('io-hidden'); renderStep(); });
 
   form.addEventListener('submit', (e) => {
     const p = problem(3);

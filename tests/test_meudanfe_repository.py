@@ -372,6 +372,7 @@ def test_http_purchase_lookup_and_admin_dashboard_authorization(monkeypatch):
         assert attached.status_code == 200
         assert attached.json()["note"] == b1["note"]
         assert attached.json()["origem"] == "oficial"
+        assert len(attached.json()["upload_token"]) >= 40  # arquivo guardado: o envio final usa só o código
         assert not {"source", "provider", "model"}.intersection(attached.json())
 
         invalid = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": "123"})

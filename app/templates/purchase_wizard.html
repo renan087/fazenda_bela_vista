@@ -65,6 +65,7 @@
                                 <button type="button" class="nfi-btn is-primary" data-nfi-search hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>Buscar nota</button>
                                 <button type="button" class="nfi-btn" data-nfi-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.4 8.4a5 5 0 01-7.1-7.1l9-9a3.5 3.5 0 015 5l-9 9a2 2 0 01-2.9-2.9l8.3-8.3"/></svg>Foto ou PDF</button>
                                 <input type="file" name="attachments" accept="image/*,.pdf" class="sr-only" tabindex="-1" aria-hidden="true" data-cw-file>
+                                <input type="hidden" name="upload_token" data-cw-upload-token>
                             </div>
                             <div class="nfi-drag" data-nfi-sec="drag" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>Solte o PDF ou a foto para ler a nota</div>
                             <div class="nfi-magic" data-nfi-sec="reading" role="status" aria-live="polite" hidden>
@@ -229,7 +230,7 @@
         {% endcall %}
     </template>
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw13" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw14" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}
