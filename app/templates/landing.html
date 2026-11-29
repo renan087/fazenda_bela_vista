@@ -252,7 +252,8 @@
 
 {% if plans_catalog %}
 {% set ns = namespace(cycles=[], mods={}) %}
-{% for code in subscription_cycles %}{% for plan in plans_catalog %}{% if code in plan_prices_of(plan) and code not in ns.cycles %}{% set ns.cycles = ns.cycles + [code] %}{% endif %}{% endfor %}{% endfor %}
+{% set allowed_cycles = ('MONTHLY', 'YEARLY') %}
+{% for code in subscription_cycles if code in allowed_cycles %}{% for plan in plans_catalog %}{% if code in plan_prices_of(plan) and code not in ns.cycles %}{% set ns.cycles = ns.cycles + [code] %}{% endif %}{% endfor %}{% endfor %}
 {% set default_cycle = 'MONTHLY' if 'MONTHLY' in ns.cycles else (ns.cycles[0] if ns.cycles else '') %}
 {% for plan in plans_catalog %}{% set _ = ns.mods.update({plan.id: plan_modules_of(plan)}) %}{% endfor %}
 {% set total_modules = plan_modules_catalog|length %}
@@ -357,7 +358,7 @@
       <details class="glass"><summary>Posso exportar relatórios e informações do SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! O SiSFarm permite exportar informações e relatórios em formatos como PDF e Excel, facilitando o acompanhamento dos dados, a organização dos registros e o compartilhamento de informações da propriedade.</p></details>
       <details class="glass"><summary>O SiSFarm pode ser integrado ao meu sistema de contabilidade?<span class="pm" aria-hidden="true">+</span></summary><p>O SiSFarm possui ferramentas de gestão financeira que ajudam a organizar receitas, despesas e custos da produção. A integração direta com sistemas contábeis depende da disponibilidade de integrações específicas.</p></details>
       <details class="glass"><summary>Posso mudar de plano depois de contratar o SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! {% if plan_names|length > 1 %}Você pode escolher entre os planos {{ plan_names[:-1]|join(', ') }} e {{ plan_names[-1] }}, de acordo com as necessidades da sua propriedade. {% endif %}Caso precise de mais recursos ou capacidade, poderá solicitar a mudança para outro plano, conforme as condições da assinatura.</p></details>
-      <details class="glass"><summary>Quais formas de pagamento são aceitas?<span class="pm" aria-hidden="true">+</span></summary><p>Pix, boleto ou cartão de crédito, em cobrança mensal, trimestral, semestral ou anual.</p></details>
+      <details class="glass"><summary>Quais formas de pagamento são aceitas?<span class="pm" aria-hidden="true">+</span></summary><p>Pix, boleto ou cartão de crédito, em cobrança mensal ou anual.</p></details>
     </div>
   </div>
 </section>

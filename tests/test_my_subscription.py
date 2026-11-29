@@ -249,7 +249,7 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
     from types import SimpleNamespace as NS
     monkeypatch.setattr(routes, 'get_settings', lambda: NS(support_email=''))
     with _db() as db:
-        plan = plans.create_plan(db, plans.parse_plan_form(name='Profissional', description='', price_monthly='149,90', price_quarterly='', price_semiannual='', price_yearly='799,00',
+        plan = plans.create_plan(db, plans.parse_plan_form(name='Profissional', description='', price_monthly='149,90', price_quarterly='419,90', price_semiannual='749,90', price_yearly='799,00',
                                                            max_farms='3', max_users='', max_hectares='', modules=[code for code, _ in plans.PLAN_MODULES], trial_days='14', display_order='', is_featured='1'))
         plans.activate_plan(db, plan)
         db.commit()
@@ -257,7 +257,9 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
         name, ctx = routes.home(request=NS(session={}), db=db)
         html = routes.templates.env.get_template(name).render(**ctx)
     assert 'Teste grátis por 14 dias' in html and 'O SiSFarm oferece teste gratuito?' in html
-    assert 'Todos os 20 módulos' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
+    assert 'Todos os 20 módulos' in html and 'data-cycle-btn="MONTHLY"' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
+    assert 'data-cycle-btn="QUARTERLY"' not in html and 'data-cycle-btn="SEMIANNUALLY"' not in html
+    assert 'Trimestral' not in html and 'Semestral' not in html and 'trimestral' not in html and 'semestral' not in html
 
 
 def test_seo_robots_sitemap_and_noindex_outside_landing():
