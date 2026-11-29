@@ -46,6 +46,8 @@
 .hc-search-wrap { position: relative; width: 100%; }
 .hc-search { display: flex; align-items: center; gap: 12px; background: #fff; }
 .hc-search input { flex: 1; min-width: 0; border: 0; outline: none; font: inherit; color: var(--hc-ink); background: transparent; }
+.hc-body .hc-search input:focus, .hc-body .hc-search input:focus-visible { outline: none; }
+.hc-search:focus-within { outline: 3px solid var(--hc-accent); outline-offset: 2px; }
 .hc-search input::-webkit-search-cancel-button { cursor: pointer; }
 .hc-search .hc-i { color: var(--hc-muted); }
 .hc-search-lg { max-width: 680px; margin-top: 10px; }
