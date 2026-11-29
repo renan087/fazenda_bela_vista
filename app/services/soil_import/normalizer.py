@@ -128,7 +128,8 @@ def normalize_unit(field: str, raw_unit: str | None) -> tuple[str, bool, str | N
     if not u_raw:
         return allowed[0], False, None
 
-    u = _norm(u_raw).replace(" ", "").replace("³", "3").replace("⁻", "-").replace("·", "").replace(".", "")
+    u = _norm(u_raw).replace(" ", "").replace("³", "3").replace("⁻", "-").replace("\u2212", "-").replace("·", "").replace(".", "")
+    u = u.replace("(", "").replace(")", "")
     u = u.replace("dm-3", "/dm3").replace("kg-1", "/kg").replace("l-1", "/l").replace("cm-3", "/cm3")
     u = re.sub(r"/{2,}", "/", u)
 
@@ -141,7 +142,7 @@ def normalize_unit(field: str, raw_unit: str | None) -> tuple[str, bool, str | N
             note = "dag/kg equivale numericamente a %."
     elif u in {"g/dm3", "gdm3"}:
         alias = "g/dm³"
-    elif u in {"g/kg", "gkg", "g/kgdetfsa", "g/kgtfsa"} or u.startswith("g/kg"):
+    elif u in {"g/kg", "gkg", "g/kgdetfsa", "g/kgtfsa"} or u.startswith("g/kg") or u.startswith("gkg"):
         alias = "g/kg"
     elif u in {"mg/dm3", "mgdm3", "ppm", "ug/ml", "µg/ml"}:
         alias = "mg/dm³"
@@ -500,6 +501,34 @@ def normalize_sample(
                     "não assumimos Al = 0 nem colocamos H+ no campo H + Al. Confira antes de salvar."
                 ),
             })
+
+    # Granulometria com unidade não reconhecida (ex.: "-1" do g kg⁻¹ perdido na extração):
+    # deduz pela soma Areia + Silte + Argila (~1000 = g/kg; ~100 = %), nunca alterando os números.
+    gran_fields = ("clay", "silt", "sand_total", "sand_coarse", "sand_fine")
+    unsure = [
+        f for f in gran_fields
+        if f in values and f in field_meta and not normalize_unit(f, field_meta[f].get("raw_unit"))[1]
+    ]
+    if unsure:
+        sand_part = values.get("sand_total")
+        if sand_part is None and values.get("sand_coarse") is not None and values.get("sand_fine") is not None:
+            sand_part = float(values["sand_coarse"]) + float(values["sand_fine"])
+        parts = [values.get("clay"), values.get("silt"), sand_part]
+        inferred: str | None = None
+        if all(p is not None for p in parts):
+            total = sum(float(p) for p in parts)
+            if 900 <= total <= 1100:
+                inferred = "g/kg"
+            elif 90 <= total <= 110:
+                inferred = "%"
+        if inferred:
+            note = f"Unidade deduzida pela soma da granulometria (Areia + Silte + Argila): {inferred}."
+            for f in unsure:
+                units[f] = inferred
+                fm = field_meta[f]
+                fm["messages"] = [m for m in fm.get("messages", []) if "não corresponde diretamente" not in m] + [note]
+                if fm.get("alert_level") == "warn" and fm.get("confidence") == "high":
+                    fm["alert_level"] = "ok"
 
     # Regra granulométrica: Areia total = Areia grossa + Areia fina quando só as frações vierem
     if "sand_total" not in values and values.get("sand_coarse") is not None and values.get("sand_fine") is not None:

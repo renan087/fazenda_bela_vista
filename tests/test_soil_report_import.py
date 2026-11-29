@@ -576,3 +576,15 @@ def test_cache_deduplicacao_cota_e_fluxo_http_completo(env, monkeypatch):
     assert "Ler laudo (PDF/foto)" in html
     assert "data-soi-root" in html
     assert "Ler laudo pela foto ou PDF (Pezinho)" not in html
+
+
+@pytest.mark.parametrize("raw_unit", ["g kg⁻¹", "( g kg de T.F.S.A. )", "-1 g kg", None])
+def test_granulometria_labsolos_reconhece_g_kg_mesmo_com_unidade_quebrada(raw_unit):
+    """O PDF físico do LabSoloS separa o "-1" de "g kg"; a argila 315 não pode virar 315 %."""
+    rep = _labsolos_phys_report()
+    for m in rep.samples[0].measurements:
+        m.raw_unit = raw_unit
+    phys = normalize_sample(rep.samples[0], report=rep, source_import_id=1, source_filename="fisica.pdf", sample_index=1)
+    assert phys["values"]["clay"] == 315.0
+    assert all(phys["units"][k] == "g/kg" for k in ("clay", "silt", "sand_total", "sand_coarse", "sand_fine"))
+    assert not [i for i in phys["issues"] if "longe de 100%" in i["message"] or "fora da faixa" in i["message"]]
