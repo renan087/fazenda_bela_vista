@@ -31235,6 +31235,66 @@ def edit_of_safe(payload) -> bool:
     return bool(_int_or_none((payload or {}).get("edit_of")))
 
 
+@router.post("/insumos/comprados/ler-nota")
+async def read_purchase_note_file_action(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.services.purchase_import import interpret_purchase_document, normalize_purchase_for_wizard
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    if not scope.get("active_farm_id"):
+        return JSONResponse(
+            {"ok": False, "message": "Escolha uma fazenda no topo da página antes de ler a nota."},
+            status_code=400,
+        )
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        return JSONResponse(
+            {"ok": False, "message": "Selecione um arquivo PDF ou imagem da nota para fazer a leitura."},
+            status_code=400,
+        )
+    raw_bytes = await upload.read()
+    filename = getattr(upload, "filename", None) or "nota"
+    content_type = getattr(upload, "content_type", None) or ""
+    try:
+        result = interpret_purchase_document(
+            filename=filename,
+            content_type=content_type,
+            raw_bytes=raw_bytes,
+        )
+        wizard = _purchase_wizard_data(repo, scope)
+        normalized = normalize_purchase_for_wizard(
+            result.extracted,
+            wizard_data=wizard,
+            extra_warnings=result.pre_warnings,
+        )
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Erro inesperado ao ler nota de compra", extra={"filename": filename})
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": "Não foi possível ler esta nota agora. O arquivo continua anexado e você pode preencher manualmente.",
+            },
+            status_code=500,
+        )
+    return JSONResponse(
+        {
+            "ok": True,
+            **normalized,
+            "provider": result.provider,
+            "model": result.model,
+            "extraction_mode": result.extraction_mode,
+        }
+    )
+
+
 def _resolve_wizard_item(
     repo: FarmRepository,
     raw: dict,

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261122io7">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io8">{% endblock %}
 {% block content %}
 <div class="sf-page io-page cw-page" data-cw-page{% if done %} data-cw-done{% endif %}>
     <header class="io-head">
@@ -48,12 +48,13 @@
             {# 1 · Nota #}
             <div class="cw-pane" data-cw-step="1">
                 <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De quem você comprou?</h2><p class="io-sub">Os dados da nota servem para achar a compra depois e conferir com o Financeiro.</p></div>
-                <label class="cw-drop">
+                <label class="cw-drop" data-cw-drop>
                     <span class="io-ico io-tone-green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></span>
-                    <span class="cw-drop-txt"><strong>Foto ou arquivo da nota <span class="io-pill io-tone-blue">Leitura automática em breve</span></strong><span data-cw-file-label>Opcional. A nota fica anexada a cada item da compra.</span></span>
-                    <span class="io-btn">Anexar nota</span>
+                    <span class="cw-drop-txt"><strong>Foto ou PDF da nota <span class="io-pill io-tone-green">Leitura automática</span></strong><span data-cw-file-label>Envie um PDF ou foto da nota para preencher fornecedor, itens e valores automaticamente.</span></span>
+                    <span class="io-btn" data-cw-file-btn>Anexar e ler nota</span>
                     <input type="file" name="attachments" accept="image/*,.pdf" class="sr-only" data-cw-file>
                 </label>
+                <div class="cw-scan io-note io-hidden" role="status" aria-live="polite" data-cw-scan></div>
                 <div class="io-fld">
                     <label for="cw-supplier">Fornecedor</label>
                     <input id="cw-supplier" type="text" maxlength="160" autocomplete="off" data-cw-note="supplier" placeholder="Nome de quem vendeu">
@@ -176,7 +177,7 @@
         <label class="vw-f"><span class="vr-t">Conta que paga a fatura <small>opcional</small></span><select name="payment_account_id" data-vr-card-account><option value="">Escolher depois</option>{% for a in wizard.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
     {% endcall %}
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw7" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw8" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}

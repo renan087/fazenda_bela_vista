@@ -488,7 +488,179 @@
   $$('[data-cw-note]').forEach((el) => el.addEventListener('input', () => { S.note[el.dataset.cwNote] = el.value; save(); renderSummary(); checkDuplicate(); }));
   $$('[data-cw-supplier]').forEach((b) => b.addEventListener('click', () => { S.note.supplier = b.dataset.cwSupplier; $('[data-cw-note="supplier"]').value = S.note.supplier; save(); renderSummary(); checkDuplicate(); }));
   const file = $('[data-cw-file]');
-  if (file) file.addEventListener('change', () => { fileName = file.files[0] ? file.files[0].name : ''; $('[data-cw-file-label]').textContent = fileName ? `Anexada: ${fileName}` : 'Opcional. A nota fica anexada a cada item da compra.'; renderSummary(); });
+  const dropBox = $('[data-cw-drop]');
+  const scanBox = $('[data-cw-scan]');
+  const fileBtn = $('[data-cw-file-btn]');
+  let scanning = false;
+
+  const setScanBox = (tone, html) => {
+    if (!scanBox) return;
+    scanBox.className = `cw-scan io-note ${tone || ''}`.trim();
+    scanBox.innerHTML = html || '';
+    scanBox.classList.toggle('io-hidden', !html);
+  };
+
+  function applyExtractedNote(data) {
+    const filledParts = [];
+    const n = data.note || {};
+    if (n.supplier) {
+      S.note.supplier = n.supplier;
+      const el = $('[data-cw-note="supplier"]');
+      if (el) el.value = n.supplier;
+      filledParts.push('fornecedor');
+    }
+    if (n.invoice) {
+      S.note.invoice = n.invoice;
+      const el = $('[data-cw-note="invoice"]');
+      if (el) el.value = n.invoice;
+      filledParts.push(`nota ${n.invoice}`);
+    }
+    if (n.date) {
+      S.note.date = n.date;
+      const el = $('[data-cw-note="date"]');
+      if (el) el.value = n.date;
+      filledParts.push('data');
+    }
+    if (n.notes && !S.note.notes) {
+      S.note.notes = n.notes;
+      const el = $('[data-cw-note="notes"]');
+      if (el) el.value = n.notes;
+    }
+
+    const incoming = Array.isArray(data.items) ? data.items : [];
+    let addedCount = 0;
+    if (incoming.length) {
+      const existingNames = new Set(S.items.map((it) => plain(it.name)));
+      incoming.forEach((raw) => {
+        const cleanName = String(raw.name || '').trim();
+        if (!cleanName || existingNames.has(plain(cleanName))) return;
+        const known = byName(cleanName);
+        const item = {
+          name: known ? known.name : cleanName,
+          item_type: known ? known.item_type : (raw.item_type || ''),
+          category: known ? known.category : (raw.category || ''),
+          type_key: known ? '' : (raw.type_key || ''),
+          unit: known ? known.unit : (raw.unit || ''),
+          packs: raw.packs != null ? asWhole(raw.packs) : '',
+          size: raw.size != null ? asCents(raw.size) : '',
+          price: raw.price != null ? asCents(raw.price) : '',
+          batch: raw.batch || '',
+          manufacture_date: raw.manufacture_date || '',
+          expiration_date: raw.expiration_date || '',
+          minimum: known && known.minimum ? asCents(known.minimum) : '',
+          open_extra: false,
+        };
+        S.items.push(item);
+        existingNames.add(plain(item.name));
+        addedCount += 1;
+      });
+      if (addedCount > 0) {
+        filledParts.push(`${addedCount} ${addedCount === 1 ? 'item' : 'itens'}`);
+      }
+    }
+
+    const pay = data.payment || {};
+    if (!(EDIT && EDIT.paid)) {
+      if (pay.mode && ['vista', 'prazo', 'cartao'].includes(pay.mode)) {
+        if (pay.mode !== 'cartao' || (D.cards && D.cards.length)) {
+          S.payment.mode = pay.mode;
+        }
+      }
+      if (pay.method && (D.methods || []).includes(pay.method)) {
+        S.payment.method = pay.method;
+      }
+      if (pay.count && pay.count >= 1 && pay.count <= 24) {
+        S.payment.count = String(pay.count);
+      }
+      if (pay.first_due) {
+        S.payment.first_due = pay.first_due;
+      }
+      S.payment.installments = null;
+    }
+
+    save();
+    renderItems();
+    renderPayment();
+    renderSummary();
+    checkDuplicate();
+    return { filledParts, addedCount };
+  }
+
+  async function readNoteFile(chosen) {
+    if (!chosen || scanning) return;
+    scanning = true;
+    if (dropBox) dropBox.classList.add('is-reading');
+    if (fileBtn) fileBtn.textContent = 'Lendo nota…';
+    setScanBox('io-tone-blue', '<div class="cw-scan-main"><span class="cw-scan-spin" aria-hidden="true"></span><span><strong>Lendo a nota automaticamente…</strong> Isso leva alguns segundos. O arquivo já está anexado.</span></div>');
+
+    const fd = new FormData();
+    const csrfInput = form.querySelector('input[name="csrf_token"]');
+    fd.append('csrf_token', csrfInput ? csrfInput.value : '');
+    fd.append('file', chosen);
+
+    try {
+      const resp = await fetch('/insumos/comprados/ler-nota', {
+        method: 'POST',
+        body: fd,
+        headers: { 'X-Requested-With': 'fetch' },
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload.ok) {
+        throw new Error(payload.message || 'Não foi possível ler esta nota automaticamente.');
+      }
+      const { filledParts, addedCount } = applyExtractedNote(payload);
+      const warns = Array.isArray(payload.warnings) ? payload.warnings.filter(Boolean) : [];
+      const warnHtml = warns.length ? `<ul class="cw-scan-warn">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
+      const summaryText = filledParts.length
+        ? `Preenchido automaticamente: ${filledParts.join(', ')}. Confira tudo antes de confirmar.`
+        : 'Leitura concluída, mas poucos campos foram encontrados. Confira e complete manualmente.';
+      setScanBox(
+        warns.length ? 'io-tone-amber' : 'io-tone-green',
+        `<div class="cw-scan-main"><div><strong>Nota lida automaticamente</strong><div>${esc(summaryText)}</div>${warnHtml}</div></div>
+         <div class="cw-scan-acts">
+           ${addedCount > 0 ? '<button type="button" class="io-btn is-primary is-sm" data-cw-scan-go-items>Conferir itens →</button>' : ''}
+           <button type="button" class="cw-link" data-cw-rescan>Reler nota</button>
+         </div>`
+      );
+    } catch (err) {
+      setScanBox(
+        'io-tone-amber',
+        `<div class="cw-scan-main"><div><strong>Não foi possível ler automaticamente</strong><div>${esc(err && err.message ? err.message : 'Tente novamente ou preencha os campos manualmente.')}</div></div></div>
+         <div class="cw-scan-acts"><button type="button" class="cw-link" data-cw-rescan>Tentar novamente</button></div>`
+      );
+    } finally {
+      scanning = false;
+      if (dropBox) dropBox.classList.remove('is-reading');
+      if (fileBtn) fileBtn.textContent = 'Trocar nota';
+    }
+  }
+
+  if (file) {
+    file.addEventListener('change', () => {
+      const chosen = file.files && file.files[0];
+      fileName = chosen ? chosen.name : '';
+      $('[data-cw-file-label]').textContent = fileName
+        ? `Anexada: ${fileName}`
+        : 'Envie um PDF ou foto da nota para preencher fornecedor, itens e valores automaticamente.';
+      if (fileBtn && !fileName) fileBtn.textContent = 'Anexar e ler nota';
+      renderSummary();
+      if (chosen) {
+        readNoteFile(chosen);
+      } else {
+        setScanBox('', '');
+      }
+    });
+  }
+
+  if (scanBox) {
+    scanBox.addEventListener('click', (e) => {
+      if (e.target.closest('[data-cw-rescan]') && file && file.files && file.files[0]) {
+        readNoteFile(file.files[0]);
+      } else if (e.target.closest('[data-cw-scan-go-items]')) {
+        go(2);
+      }
+    });
+  }
 
   // ------------------------------------------------------------------ cadastro rápido de conta / cartão (gaveta)
   const quickDrawers = $$('[data-vr-drawer]');

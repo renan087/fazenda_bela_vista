@@ -502,3 +502,12 @@ a.io-chip.is-on:hover{color:#fff}
   .cw-pane-head-row [data-cw-todo]{width:100%}
   .cw-todo-btn{width:100%;white-space:normal;text-align:left;min-height:44px}
 }
+
+.cw-drop.is-reading{border-color:#446A36;background:#EEF3EB}
+.cw-scan{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.cw-scan-main{display:flex;align-items:flex-start;gap:10px;flex:1 1 240px}
+.cw-scan-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cw-scan-spin{width:16px;height:16px;border:2px solid rgba(68,106,54,.25);border-top-color:#446A36;border-radius:999px;flex-shrink:0;margin-top:2px;animation:cwSpin .8s linear infinite}
+.cw-scan-warn{margin:6px 0 0;padding-left:16px;font-size:12px;color:#7A4F00}
+@keyframes cwSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.cw-scan-spin{animation:none}}
