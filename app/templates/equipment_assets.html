@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io24">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io25">{% endblock %}
 {% block content %}
 {#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
 {%- set pf = portfolio -%}
@@ -12,8 +12,8 @@
                 <p class="io-sub">Quanto cada máquina custa por hora, o que precisa de atenção e quanto vale hoje.</p>
             </div>
             <div class="io-actions">
-                <button type="button" class="io-btn" data-io-open="fuel">Abastecer</button>
-                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>{% endif %}
+                <button type="button" class="io-btn" data-io-open="fuel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17M2 22h14M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/><path d="M6 8h6"/></svg>Abastecer</button>
+                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>Registrar manutenção</a>{% endif %}
                 <a class="io-btn is-primary" href="/insumos/patrimonio/novo">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                     Cadastrar máquina ou bem</a>
@@ -779,7 +779,7 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb6" defer></script>
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb7" defer></script>
 {% if asset_wizard_done %}<script>
 (() => {
   // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.

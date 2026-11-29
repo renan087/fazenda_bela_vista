@@ -115,6 +115,7 @@
     fuel: 'M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17M2 22h14M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3',
     maint: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z',
     op: 'M4 20l6-14 4 9 2-4 4 9',
+    meter: 'M12 12l4-3M3 12a9 9 0 1 1 18 0',
     buy: 'M6 2l-2 4v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6l-2-4zM4 6h16M16 10a4 4 0 0 1-8 0',
     sale: 'M20 12V8H6a2 2 0 0 1 0-4h12v4M4 6v12a2 2 0 0 0 2 2h14v-4M18 12a2 2 0 0 0 0 4h4v-4z',
   };
@@ -187,7 +188,7 @@
       ${r.disposed ? '' : `<div class="mb-p-actions">
         ${r.is_machine ? `<button type="button" class="io-btn" data-io-open="fuel" data-io-machine="${r.id}">Abastecer</button>` : ''}
         <a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1&amp;asset_id=${r.id}">Manutenção</a>
-        ${r.meter_label && r.group !== 'inst' ? `<button type="button" class="io-btn" data-mb-open="meter">Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}</button>` : ''}
+        ${r.meter_label && r.group !== 'inst' ? `<button type="button" class="io-btn" data-mb-open="meter" aria-label="Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}"><span class="mb-lbl-long">Atualizar ${r.unit === 'km' ? 'hodômetro' : 'horímetro'}</span><span class="mb-lbl-short" aria-hidden="true">${r.unit === 'km' ? 'Hodômetro' : 'Horímetro'}</span></button>` : ''}
       </div>`}
       <div class="mb-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" class="mb-tab${k === tab ? ' is-on' : ''}" aria-selected="${k === tab}" data-mb-tab="${k}">${l}</button>`).join('')}</div>
       ${RENDER[tab](r)}`;

@@ -788,8 +788,11 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-menu a,.mb-menu button{display:flex;width:100%;align-items:center;min-height:44px;padding:0 10px;border:0;background:transparent;border-radius:8px;font:500 14px Inter,system-ui,sans-serif;color:#16201A;text-decoration:none;cursor:pointer;text-align:left}
 .mb-menu a:hover,.mb-menu button:hover{background:#F6F8F5}
 .mb-menu .is-danger{color:#B42318}
-.mb-p-actions{padding:14px 20px 0;display:flex;gap:8px;flex-wrap:wrap}
-.mb-p-actions .io-btn{flex:1;justify-content:center}
+.mb-p-actions{padding:14px 20px 0;display:flex;gap:8px;flex-wrap:nowrap}
+.mb-p-actions .io-btn{flex:1 1 0;min-width:0;justify-content:center;padding:0 10px}
+.mb-p-actions .io-btn > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mb-lbl-short{display:none}
+@media (max-width:479px){.mb-p-actions{padding:14px 16px 0}.mb-lbl-long{display:none}.mb-lbl-short{display:inline}}
 .mb-tabs{padding:0 20px;margin-top:8px;border-bottom:1px solid #EEF1ED;display:flex;gap:18px;overflow-x:auto;scrollbar-width:none}
 .mb-tabs::-webkit-scrollbar{display:none}
 .mb-tab{border:0;background:transparent;padding:12px 2px;min-height:44px;font:500 14px Inter,system-ui,sans-serif;color:#5B6660;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
@@ -811,6 +814,8 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .mb-tl:first-child{border-top:0}
 .mb-tl-ic{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:#F6F8F5;color:#5B6660}
 .mb-tl-ic.is-fuel{background:#EEF3EB;color:#446A36}.mb-tl-ic.is-op{background:#E8F1FB;color:#1F5FA8}.mb-tl-ic.is-maint{background:#FFF6E5;color:#D18A00}
+.mb-tl-ic.is-meter{background:#F6F8F5;color:#5B6660}.mb-tl-ic.is-buy{background:#EEF1ED;color:#16201A}.mb-tl-ic.is-sale{background:#FDECEA;color:#B42318}
+.mb-tl-ic svg{width:14px;height:14px}
 .mb-tl-t{min-width:0}.mb-tl-t strong{display:block;font-size:13.5px;font-weight:600}.mb-tl-t small{color:#7A857E;font-size:12px}
 .mb-tl-t a{color:#294127}
 .mb-tl-v{text-align:right}.mb-tl-v strong{display:block;font-size:13px;font-variant-numeric:tabular-nums}.mb-tl-v small{color:#7A857E;font-size:12px}
