@@ -1,0 +1,57 @@
+{#- Importador de nota fiscal compartilhado (Nova compra e Máquinas e bens). JS: static/js/note_importer.js · CSS: inputs_hub.css (nfi-).
+    Variáveis opcionais: nfi_hint (texto de ajuda). O <input type=file name="attachments"> e o código do anexo ficam aqui. -#}
+<div class="nfi-box" data-nfi>
+    <div class="nfi-glow" aria-hidden="true"></div>
+    <div class="nfi" data-nfi-frame>
+        <div class="nfi-ring" aria-hidden="true"></div>
+        <div class="nfi-in">
+            <div class="nfi-row" data-nfi-sec="idle">
+                <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M4 17v2h16v-2M7 9v6M11 9v6M15 9v6M18 9v6"/></svg></span>
+                <div class="nfi-field">
+                    <label for="nfi-key" class="nfi-lab">Importar nota fiscal</label>
+                    <input id="nfi-key" class="nfi-input" type="text" inputmode="numeric" autocomplete="off" maxlength="60" placeholder="Cole a chave ou arraste PDF, XML ou foto" aria-describedby="nfi-hint" data-nfi-key>
+                </div>
+                <span class="nfi-count" data-nfi-count hidden></span>
+                <button type="button" class="nfi-btn is-primary" data-nfi-search hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>Buscar nota</button>
+                <button type="button" class="nfi-btn" data-nfi-attach><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.4 8.4a5 5 0 01-7.1-7.1l9-9a3.5 3.5 0 015 5l-9 9a2 2 0 01-2.9-2.9l8.3-8.3"/></svg>Foto, PDF ou XML</button>
+                <input type="file" name="attachments" accept="image/*,.pdf,.xml,text/xml,application/xml" class="sr-only" tabindex="-1" aria-hidden="true" data-cw-file>
+                <input type="hidden" name="upload_token" data-cw-upload-token>
+            </div>
+            <div class="nfi-drag" data-nfi-sec="drag" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>Solte o PDF ou a foto para ler a nota</div>
+            <div class="nfi-magic" data-nfi-sec="reading" role="status" aria-live="polite" hidden>
+                <div class="nfi-aura" aria-hidden="true"><span class="a1"></span><span class="a2"></span></div>
+                <div class="nfi-art" aria-hidden="true">
+                    <div class="nfi-doc"><i class="hd"></i><i style="width:70%"></i><i></i><i style="width:85%"></i><i class="bars"></i><i style="width:60%"></i><i></i><i style="width:75%"></i><div class="nfi-beam"></div></div>
+                    <svg class="nfi-spark is-lg" style="left:-12px;top:-10px" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg><svg class="nfi-spark" style="right:-14px;top:18px;animation-delay:.7s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg><svg class="nfi-spark is-mint" style="left:8px;bottom:-12px;animation-delay:1.3s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg><svg class="nfi-spark is-lg is-mint" style="right:-20px;bottom:6px;animation-delay:1.8s" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 7 4 10 11 11-7 1-10 4-11 11-1-7-4-10-11-11 7-1 10-4 11-11z"/></svg>
+                    <div class="nfi-fly"><b>CNPJ</b><b style="animation-delay:.8s">Itens</b><b style="animation-delay:1.6s">R$</b></div>
+                </div>
+                <div class="nfi-steps">
+                    <div class="nfi-mt">Lendo sua nota</div>
+                    <div class="nfi-now"><span class="nfi-shim" data-nfi-now></span></div>
+                    <div class="nfi-sub" data-nfi-sub></div>
+                    <ol class="nfi-list" data-nfi-list></ol>
+                    <div class="nfi-tick" data-nfi-tick></div>
+                    <div class="nfi-bar"><span data-nfi-bar></span></div>
+                    <div class="nfi-seg" data-nfi-seg aria-hidden="true"></div>
+                </div>
+                <button type="button" class="nfi-cancel" data-nfi-cancel>Cancelar</button>
+            </div>
+            <div class="nfi-done nfi-swap" data-nfi-sec="confirm" role="alertdialog" aria-labelledby="nfi-swap-t" aria-describedby="nfi-swap-s" hidden>
+                <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8"/></svg></span>
+                <div class="nfi-done-t"><strong id="nfi-swap-t" data-nfi-swap-title></strong><span id="nfi-swap-s" data-nfi-swap-sub></span></div>
+                <div class="nfi-swap-act">
+                    <button type="button" class="nfi-btn" data-nfi-swap-no>Manter</button>
+                    <button type="button" class="nfi-btn is-primary" data-nfi-swap-yes>Trocar nota</button>
+                </div>
+            </div>
+            <div class="nfi-done" data-nfi-sec="done" hidden>
+                <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
+                <div class="nfi-done-t"><strong data-nfi-done-title></strong><span data-nfi-done-sub></span></div>
+                <span class="nfi-src" data-nfi-done-src></span>
+                <span class="nfi-file" data-nfi-done-file hidden></span>
+                <button type="button" class="nfi-btn" data-nfi-reset>Trocar nota</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="nfi-hint" id="nfi-hint" aria-live="polite" data-nfi-hint>{{ nfi_hint or "Preenche fornecedor, número, data, itens e vencimentos. Você confere tudo antes de salvar." }}</div>

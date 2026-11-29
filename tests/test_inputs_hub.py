@@ -197,10 +197,10 @@ def test_assets_page_shows_cards_agenda_and_fuel_drawer(hub):
                          assets={x["trator"].id: x["trator"]}, farm_id=env.scope["active_farm_id"], season_id=env.scope["active_season_id"])
     resp = env.routes.equipment_assets_page(env.request("/insumos/patrimonio"), edit_id=None, farm_id=None, status=None, db=env.db, user=env.user, csrf_token="x")
     html = resp.body.decode()
-    assert f'href="/insumos/patrimonio/{x["trator"].id}/ficha"' in html
-    assert "Próximas manutenções" in html and "18 h atrasada" in html
-    assert 'data-io-chip="Benfeitoria"' in html and "1.268 h" in html
-    assert 'data-io-drawer="fuel"' in html
+    assert f'data-mb-row="{x["trator"].id}"' in html and f'data-mb-row="{x["galpao"].id}"' in html
+    assert "18 h atrasada" in html and "1.268 h" in html
+    assert 'data-mb-filter="maq"' in html and 'data-mb-filter="inst"' in html and 'data-mb-filter="aten"' in html
+    assert 'href="/insumos/patrimonio/novo"' in html and 'data-io-drawer="fuel"' in html
 
 
 def test_sidebar_groups_inputs_in_three_items():

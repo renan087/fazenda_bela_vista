@@ -1,0 +1,171 @@
+import asyncio
+import json
+from datetime import date, timedelta
+
+import pytest
+
+from app.models.equipment_asset import EquipmentAsset
+from app.models.equipment_asset_document import EquipmentAssetDocument
+from app.models.equipment_maintenance_plan import EquipmentMaintenancePlan
+from app.models.finance_account import FinanceAccount
+from app.models.finance_transaction import FinanceTransaction
+from app.models.finance_transaction_installment import FinanceTransactionInstallment
+from app.services import equipment_portfolio as ep
+from app.services.equipment_registration import monthly_payment, next_codes
+from tests.test_inputs_hub import hub, env  # noqa: F401
+
+
+@pytest.fixture
+def mb(hub, monkeypatch):
+    env, x = hub
+    from app.models.farm import Farm
+
+    farm = env.db.get(Farm, env.scope["active_farm_id"])
+    monkeypatch.setattr(env.routes, "_launch_scope_or_redirect", lambda *a, **k: ({**env.scope, "active_farm": farm}, None))
+    account = env.db.query(FinanceAccount).filter(FinanceAccount.farm_id == farm.id).first()
+    return env, x, farm, account
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+def test_depreciation_is_linear_until_residual_and_stops_at_sale():
+    asset = EquipmentAsset(name="Trator", category="Máquina", subtype="trator", acquisition_value=120000,
+                           acquisition_date=date(2021, 1, 10), useful_life_years=10, residual_value=24000)
+    dep = ep.depreciation(asset, date(2026, 1, 10))
+    assert dep["monthly"] == 800 and dep["months_used"] == 60 and dep["book_value"] == 72000
+    assert ep.depreciation(asset, date(2040, 1, 1))["book_value"] == 24000  # nunca abaixo do residual
+    asset.disposed_at = date(2023, 1, 10)
+    assert ep.depreciation(asset, date(2026, 1, 10))["months_used"] == 24
+    implement = EquipmentAsset(name="Grade", category="Máquina", subtype="carreta_agricola", acquisition_value=10000, acquisition_date=date(2025, 1, 1))
+    assert ep.depreciation(implement, date(2025, 1, 1))["residual"] == 1000  # padrão de 10% para implemento
+
+
+def test_season_depreciation_counts_only_months_inside_the_season():
+    asset = EquipmentAsset(name="Trator", category="Máquina", subtype="trator", acquisition_value=120000,
+                           acquisition_date=date(2020, 1, 1), useful_life_years=10, residual_value=0)
+    assert ep.season_depreciation(asset, date(2026, 7, 1), date(2026, 11, 1)) == 4000
+
+
+def test_installment_math_and_codes():
+    assert monthly_payment(120000, 0, 12) == 10000
+    assert 2390 < monthly_payment(120000, 7.5, 60) < 2420
+    assets = [EquipmentAsset(asset_code="TR-02"), EquipmentAsset(asset_code="tr-07"), EquipmentAsset(asset_code="IM-01")]
+    codes = next_codes(assets)
+    assert codes["maq"] == 8 and codes["impl"] == 2 and codes["vei"] == 1
+
+
+def test_portfolio_rows_summary_alerts_and_documents(mb):
+    env, x, farm, account = mb
+    x["trator"].acquisition_value = 285000
+    x["trator"].acquisition_date = date.today() - timedelta(days=400)
+    env.db.add(EquipmentAssetDocument(asset_id=x["trator"].id, kind="seguro", title="Seguro Porto", expires_on=date.today() + timedelta(days=10)))
+    env.db.commit()
+    repo = env.routes._repository(env.db)
+    pf = ep.build_portfolio(repo, env.db, farm_id=farm.id, farm_ids=[farm.id], season=None, today=date.today())
+    rows = {r["id"]: r for r in pf["rows"]}
+    trator = rows[x["trator"].id]
+    assert trator["group"] == "maq" and rows[x["galpao"].id]["group"] == "inst"
+    assert trator["attention"] and pf["summary"]["alerts"] >= 1
+    assert any(d["title"] == "Seguro Porto" and d["tone"] == "am" for d in trator["docs"])
+    assert trator["book_raw"] < 285000 and pf["summary"]["count"] == 2
+
+
+def _register(env, payload, token=None):
+    form = [("payload", json.dumps(payload))] + ([("upload_token", token)] if token else [])
+    req = env.request("/insumos/patrimonio/nota", form=form)
+    return _run(env.routes.register_equipment_from_note_action(req, db=env.db, user=env.user))
+
+
+def _asset(name, value, **extra):
+    return {"name": name, "kind": "maq", "category": "Máquina", "subtype": "trator", "value": value, "life": "10", "residual": value * 0.2,
+            "meter": 12, "code": "TR-02", "plans": [{"description": "Troca de óleo", "interval_hours": 250, "on": True},
+                                                      {"description": "Revisão", "interval_days": 365, "on": False}], **extra}
+
+
+def test_register_two_assets_paid_cash_links_one_transaction_and_plans(mb):
+    env, x, farm, account = mb
+    grade = {**_asset("Grade aradora", 32000), "kind": "impl", "subtype": "carreta_agricola", "code": "IM-05", "towed_by": "novo:0"}
+    resp = _register(env, {"note": {"supplier": "Agro Máquinas", "invoice": "4512", "date": date.today().isoformat(), "access_key": "3126" + "0" * 40},
+                           "assets": [_asset("Trator 5078E", 285000), grade],
+                           "payment": {"mode": "vista", "account_id": str(account.id), "method": "PIX"}})
+    assert resp.status_code == 303 and resp.headers["location"] == "/insumos/patrimonio", env.session.get("flash")
+    trator = env.db.query(EquipmentAsset).filter_by(name="Trator 5078E").one()
+    grade = env.db.query(EquipmentAsset).filter_by(name="Grade aradora").one()
+    assert trator.finance_transaction_id == grade.finance_transaction_id
+    tx = env.db.get(FinanceTransaction, trator.finance_transaction_id)
+    assert float(tx.amount) == 317000 and tx.payment_condition == "a_vista"
+    assert grade.towed_by_asset_id == trator.id and float(trator.initial_meter) == 12 and trator.useful_life_years == 10
+    plans = env.db.query(EquipmentMaintenancePlan).filter_by(asset_id=trator.id).all()
+    assert [p.description for p in plans] == ["Troca de óleo"] and float(plans[0].next_due_hours) == 262
+
+
+def test_register_financed_with_down_payment_creates_entry_and_installments(mb):
+    env, x, farm, account = mb
+    resp = _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Colhedora", 600000)],
+                           "payment": {"mode": "fin", "account_id": str(account.id), "count": "60", "first_due": (date.today() + timedelta(days=40)).isoformat(),
+                                       "rate": 7.5, "down": 120000, "bank": "Banco do Brasil", "line": "Moderfrota"}})
+    assert resp.status_code == 303, env.session.get("flash")
+    asset = env.db.query(EquipmentAsset).filter_by(name="Colhedora").one()
+    assert asset.financing_line == "Moderfrota" and float(asset.down_payment) == 120000
+    tx = env.db.get(FinanceTransaction, asset.finance_transaction_id)
+    parcels = env.db.query(FinanceTransactionInstallment).filter_by(finance_transaction_id=tx.id).all()
+    assert len(parcels) == 60 and float(tx.amount) > 480000  # com juros
+    assert env.db.query(FinanceTransaction).filter(FinanceTransaction.product_service.like("Entrada%")).count() == 1
+
+
+def test_register_rejects_invalid_and_keeps_nothing(mb):
+    env, x, farm, account = mb
+    before = env.db.query(EquipmentAsset).count()
+    _register(env, {"note": {}, "assets": [], "payment": {"mode": "vista"}})
+    assert env.session["flash"]["kind"] == "error"
+    _register(env, {"note": {}, "assets": [_asset("Sem conta", 1000)], "payment": {"mode": "parc", "count": "3", "first_due": "2027-01-01"}})
+    assert "conta" in env.session["flash"]["message"]
+    assert env.db.query(EquipmentAsset).count() == before
+
+
+def test_register_uses_uploaded_note_once_for_every_asset(mb):
+    from app.models.equipment_asset_attachment import EquipmentAssetAttachment
+    from app.services import purchase_note_uploads as up
+
+    env, x, farm, account = mb
+    scope = up.UploadScope(env.routes._scope_organization_id(env.scope), farm.id, env.user.id)
+    token = up.store_upload(env.db, raw_bytes=b"%PDF nota", filename="nota.pdf", content_type="application/pdf", scope=scope)
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("A", 1000), _asset("B", 2000)], "payment": {"mode": "vista"}}, token)
+    ids = [a.id for a in env.db.query(EquipmentAsset).filter(EquipmentAsset.name.in_(["A", "B"]))]
+    files = env.db.query(EquipmentAssetAttachment).filter(EquipmentAssetAttachment.equipment_asset_id.in_(ids)).all()
+    assert len(files) == 2 and {f.file_data for f in files} == {b"%PDF nota"}
+    assert up.claim_upload(env.db, token, scope) is None
+
+
+def test_document_and_sale_routes(mb):
+    env, x, farm, account = mb
+    trator = x["trator"]
+    trator.acquisition_value = 100000
+    trator.acquisition_date = date.today() - timedelta(days=800)
+    env.db.commit()
+    req = env.request(f"/insumos/patrimonio/{trator.id}/documentos", form=[("kind", "seguro"), ("title", "Seguro"), ("expires_on", "2027-04-01")])
+    _run(env.routes.add_equipment_asset_document_action(trator.id, req, db=env.db, user=env.user))
+    assert env.db.query(EquipmentAssetDocument).filter_by(asset_id=trator.id).count() == 1
+    from app.core.timezone import today_in_app_timezone
+
+    req = env.request(f"/insumos/patrimonio/{trator.id}/baixa", form=[("reason", "venda"), ("disposed_at", env.routes.today_in_app_timezone().isoformat()),
+                                                                     ("value", "90.000,00"), ("buyer", "José"), ("finance_account_id", str(account.id))])
+    _run(env.routes.dispose_equipment_asset_action(trator.id, req, db=env.db, user=env.user))
+    env.db.refresh(trator)
+    assert trator.status == "baixado" and trator.disposal_reason == "venda" and float(trator.disposal_value) == 90000, env.session.get("flash")
+    tx = env.db.get(FinanceTransaction, trator.disposal_transaction_id)
+    assert tx.operation_type == "receita" and float(tx.amount) == 90000
+    assert not [p for p in trator.maintenance_plans if p.is_active]
+
+
+def test_wizard_page_renders_importer_and_kinds(mb):
+    env, x, farm, account = mb
+    resp = env.routes.equipment_wizard_page(env.request("/insumos/patrimonio/novo"), db=env.db, user=env.user, csrf_token="x")
+    html = resp.body.decode()
+    assert "data-nfi-key" in html and "note_importer.js" in html and "equipment_wizard.js" in html
+    assert 'data-vr-drawer="conta"' in html and 'data-vr-drawer="cartao"' in html
+    data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
+    assert [k["key"] for k in data["kinds"]] == ["maq", "impl", "vei", "equip", "irr", "inst"]
+    assert data["machines"] and data["codes"]["maq"] >= 1

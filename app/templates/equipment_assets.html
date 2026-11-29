@@ -1,16 +1,15 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261122io7">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io15">{% endblock %}
 {% block content %}
+{#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
+{%- set pf = portfolio -%}
 <div class="stock-page-shell sf-page">
-    {%- set io_cards = hub.machines -%}
-    {%- set io_due = [] -%}
-    {%- for c in io_cards -%}{%- for p in c.plans if p.overdue or p.soon -%}{%- set _ = io_due.append({'plan': p, 'card': c}) -%}{%- endfor -%}{%- endfor -%}
-    <div class="io-page" data-io-filter-root>
+    <div class="io-page mb-page" data-mb-root>
         <header class="io-head">
             <div>
                 <a class="io-crumb" href="/insumos">Insumos e máquinas ›</a>
                 <h1 class="io-title">Máquinas e bens</h1>
-                <p class="io-sub">Manutenção, abastecimento e custo de cada uma, na própria ficha</p>
+                <p class="io-sub">Quanto cada máquina custa por hora, o que precisa de atenção e quanto vale hoje.</p>
             </div>
             <div class="io-actions">
                 <details class="io-menu">
@@ -22,80 +21,120 @@
                     </div>
                 </details>
                 <button type="button" class="io-btn" data-io-open="fuel">Abastecer</button>
-                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>{% else %}<a class="io-btn" href="/planos-disponiveis?recurso=preventive_maintenance" title="Disponível em outro plano">Registrar manutenção (outro plano)</a>{% endif %}
-                <button type="button" class="io-btn is-primary" data-assets-launch-open>
+                {% if feature_allowed('preventive_maintenance') %}<a class="io-btn" href="/insumos/patrimonio/manutencoes?novo=1">Registrar manutenção</a>{% endif %}
+                <a class="io-btn is-primary" href="/insumos/patrimonio/novo">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                    Cadastrar máquina ou bem</button>
+                    Cadastrar máquina ou bem</a>
             </div>
         </header>
 
-        {% if io_due %}
-        <section class="io-card io-card-pad io-list" style="gap:12px;padding:20px" aria-labelledby="io-agenda-title">
-            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
-                <h2 class="io-h3" id="io-agenda-title">Próximas manutenções</h2>
-                <span class="io-sub" style="margin:0;font-size:13px">por data ou por horas trabalhadas, o que vier primeiro</span>
+        {% if pf.rows %}
+        <section class="io-card mb-sum" aria-label="Resumo do patrimônio">
+            <div class="mb-sum-top">
+                <div><strong class="mb-big">{{ pf.summary.value }}</strong> <span class="mb-sub">valor atual de {{ pf.summary.count }} {{ 'bem' if pf.summary.count == 1 else 'bens' }}{% if pf.summary.bought != 'R$ 0,00' %} · comprados por {{ pf.summary.bought }}{% endif %}</span></div>
+                <div><strong class="mb-big">{{ pf.summary.season_cost }}</strong> <span class="mb-sub">custo {{ 'na safra' if active_season else 'total' }}</span></div>
+                <div><strong class="mb-big">{{ pf.summary.per_hour }}</strong> <span class="mb-sub">custo médio por hora de máquina</span></div>
+                {% if pf.summary.alerts %}<button type="button" class="mb-alert" data-mb-filter-go="aten"><span aria-hidden="true"></span>{{ pf.summary.alerts }} {{ 'precisa' if pf.summary.alerts == 1 else 'precisam' }} de atenção</button>{% endif %}
             </div>
-            <div class="io-agenda">
-                {% for d in io_due[:8] %}
-                <a class="io-agenda-item io-tone-{{ 'red' if d.plan.overdue else 'amber' }}" href="/insumos/patrimonio/{{ d.card.id }}/ficha">
-                    <b>{{ d.plan.when|capitalize }}</b><strong>{{ d.plan.description }}</strong><span>{{ d.card.name }}</span>
-                </a>
-                {% endfor %}
+            <div>
+                <div class="mb-mix" role="img" aria-label="{% for p in pf.summary.parts %}{{ p.label }} {{ p.pct }}%{% if not loop.last %}, {% endif %}{% endfor %}">
+                    {% for p in pf.summary.parts %}{% if p.pct %}<span style="width:{{ p.pct }}%;background:{{ p.color }}"></span>{% endif %}{% endfor %}
+                    {% if not pf.summary.parts|selectattr('pct')|list %}<span style="width:100%;background:#EEF1ED"></span>{% endif %}
+                </div>
+                <div class="mb-legend">
+                    {% for p in pf.summary.parts %}<span><i style="background:{{ p.color }}"></i>{{ p.label }} <em>{{ p.value }} · {{ p.pct }}%</em></span>{% endfor %}
+                </div>
             </div>
         </section>
-        {% endif %}
 
-        {% if io_cards %}
-        {%- set io_cats = io_cards|map(attribute='category')|unique|list -%}
-        <div class="io-toolbar">
-            <div class="io-chips" role="group" aria-label="Filtrar por tipo">
-                <button type="button" class="io-chip is-on" data-io-chip="todos" aria-pressed="true">Todas <span>{{ io_cards|length }}</span></button>
-                {% for cat in io_cats %}
-                <button type="button" class="io-chip" data-io-chip="{{ cat }}" aria-pressed="false">{{ cat }} <span>{{ io_cards|selectattr('category', 'equalto', cat)|list|length }}</span></button>
+        <div class="mb-split">
+            <section class="io-card mb-list" aria-label="Lista de máquinas e bens">
+                <div class="mb-tools">
+                    <label class="io-search">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                        <span class="sr-only">Buscar máquina ou bem</span>
+                        <input type="search" placeholder="Nome, modelo, placa ou série" data-mb-search>
+                    </label>
+                    <div class="mb-chips" role="group" aria-label="Tipo">
+                        {% for f in pf.filters if f.count or f.key == 'todos' %}
+                        <button type="button" class="io-chip{% if f.key == 'todos' %} is-on{% endif %}" data-mb-filter="{{ f.key }}" aria-pressed="{{ 'true' if f.key == 'todos' else 'false' }}">{{ f.label }} <span>{{ f.count }}</span></button>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="mb-cols mb-head" aria-hidden="true"><span>Máquina ou bem</span><span>Uso</span><span>Próximo cuidado</span><span class="r">Custo/h</span><span class="r">Valor atual</span></div>
+                {% for r in pf.rows %}
+                <button type="button" class="mb-row{% if r.disposed %} is-off{% endif %}" data-mb-row="{{ r.id }}" data-group="{{ r.group }}" data-attention="{{ 1 if r.attention else 0 }}" data-search="{{ r.search }}"{% if r.disposed %} hidden{% endif %}>
+                    <span class="mb-cols">
+                        <span class="mb-name">
+                            <span class="mb-ico mb-k-{{ r.kind }}" aria-hidden="true"></span>
+                            <span class="mb-nt"><strong>{{ r.name }}</strong><small>{{ r.meta }}{% if r.status_tone in ['am', 'blue'] %} <em class="mb-pill t-{{ r.status_tone }}">{{ r.status }}</em>{% endif %}</small></span>
+                        </span>
+                        <span class="mb-use"><strong>{{ r.use }}</strong><small>{{ r.use_sub }}</small></span>
+                        <span class="mb-next">
+                            {% if r.next %}
+                            <span class="mb-next-t"><span>{{ r.next.description }}</span><strong class="t-{{ r.next.tone }}">{{ r.next.when }}</strong></span>
+                            <span class="mb-bar"><i class="t-{{ r.next.tone }}" style="width:{{ r.next.pct }}%"></i></span>
+                            {% else %}<span class="mb-next-t"><span class="mb-muted">{{ 'Sem cuidado programado' if not r.disposed else r.status }}</span></span>{% endif %}
+                        </span>
+                        <span class="r mb-num"><strong>{{ r.per_unit }}</strong></span>
+                        <span class="r mb-val"><strong>{{ r.value }}</strong><small>{{ r.value_sub }}</small></span>
+                    </span>
+                </button>
                 {% endfor %}
-            </div>
-            <label class="io-search">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-                <span class="sr-only">Buscar máquina ou bem</span>
-                <input type="search" placeholder="Buscar por nome, modelo ou código" data-io-search>
-            </label>
+                <div class="io-empty mb-empty" data-mb-empty hidden><strong>Nada encontrado</strong><span>Tente outro nome ou limpe o filtro.</span></div>
+                <div class="mb-foot"><span>Custo/h = combustível + manutenção + depreciação {{ 'na safra' if active_season else '' }} ÷ horas trabalhadas.</span></div>
+            </section>
+
+            <aside class="io-card mb-panel" aria-label="Detalhes do bem" data-mb-panel aria-live="polite"></aside>
         </div>
-        <div class="io-mgrid">
-            {% for m in io_cards %}
-            <a class="io-mcard" href="/insumos/patrimonio/{{ m.id }}/ficha" data-io-fitem data-group="{{ m.category }}" data-search="{{ m.search }}">
-                <div class="io-mcard-top">
-                    <div style="min-width:0"><strong>{{ m.name }}</strong><small>{{ m.subtitle }}</small></div>
-                    <span class="io-pill io-tone-{{ {'ok': 'green', 'man': 'amber', 'obra': 'blue', 'par': 'muted'}[m.status_key] }}">{{ m.status_label }}</span>
-                </div>
-                <div class="io-mcard-nums">
-                    {% if m.is_machine %}
-                    <div><span>{{ 'Hodômetro' if m.meter_unit == 'km' else 'Horímetro' }}</span><strong>{{ m.meter_label }}</strong></div>
-                    {% else %}
-                    <div><span>Valor de compra</span><strong>{{ (assets_by_id[m.id].acquisition_value|money_br) if assets_by_id and assets_by_id[m.id] and assets_by_id[m.id].acquisition_value else '—' }}</strong></div>
-                    {% endif %}
-                    <div><span>Custo {{ 'na safra' if active_season else 'total' }}</span><strong>{{ m.season_cost_label }}</strong></div>
-                </div>
-                <div class="io-mcard-next">
-                    {% if m.next %}
-                    <div><span class="io-txt-muted">{{ m.next.description }}</span><strong class="io-txt-{{ 'red' if m.next.tone == 'red' else ('amber' if m.next.tone == 'amber' else 'green') }}">{{ m.next.when }}</strong></div>
-                    <span class="io-bar is-thin {{ 'is-red' if m.next.tone == 'red' else ('is-amber' if m.next.tone == 'amber' else '') }}"><span style="width: {{ m.next.pct }}%"></span></span>
-                    {% else %}
-                    <div><span class="io-txt-muted">Sem plano de manutenção</span></div>
-                    {% endif %}
-                </div>
-            </a>
-            {% endfor %}
-        </div>
-        <div class="io-card io-empty io-hidden" data-io-fempty><strong>Nada encontrado</strong><span>Tente outro nome ou limpe o filtro.</span></div>
+        <script type="application/json" data-mb-data>{{ pf.rows|tojson }}</script>
         {% else %}
         <section class="io-card io-empty" style="padding:40px 16px">
             <strong>Nenhuma máquina ou bem cadastrado</strong>
-            <span>Cadastre tratores, colhedoras, veículos e benfeitorias para acompanhar manutenção, abastecimento e custo.</span>
-            <button type="button" class="io-btn is-primary" data-assets-launch-open>Cadastrar máquina ou bem</button>
+            <span>Cadastre tratores, implementos, veículos e benfeitorias pela nota fiscal ou à mão para acompanhar custo, manutenção e valor.</span>
+            <a class="io-btn is-primary" href="/insumos/patrimonio/novo">Cadastrar máquina ou bem</a>
         </section>
         {% endif %}
     </div>
 </div>
+
+{#- Gavetas do painel: documento e venda/baixa -#}
+<div class="sv-dw" hidden data-mb-drawer="doc">
+    <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mb-doc-t" data-mb-form="doc" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mb-doc-t">Novo documento</h2><p data-mb-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mb-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body">
+            <label class="vw-f"><span class="vr-t">Tipo</span><select name="kind">{% for k, v in doc_kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+            <label class="vw-f"><span class="vr-t">Descrição</span><input name="title" maxlength="180" required placeholder="Ex.: Seguro Porto · apólice 77.014"></label>
+            <label class="vw-f"><span class="vr-t">Vence em <small>opcional</small></span><input type="date" name="expires_on"></label>
+            <label class="vw-f"><span class="vr-t">Arquivo <small>opcional</small></span><input type="file" name="attachments" accept="image/*,.pdf"></label>
+        </div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Salvar documento</button></footer>
+    </form>
+</div>
+<div class="sv-dw" hidden data-mb-drawer="sale">
+    <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mb-sale-t" data-mb-form="sale" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mb-sale-t">Vender ou dar baixa</h2><p data-mb-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mb-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body">
+            <div class="vw-f"><span class="vr-t">O que aconteceu?</span>
+                <div class="mb-seg" role="radiogroup">{% for k, v in disposal_reasons.items() %}<label><input type="radio" name="reason" value="{{ k }}"{% if loop.first %} checked{% endif %} data-mb-reason><span>{{ v }}</span></label>{% endfor %}</div></div>
+            <div class="vr-g2"><label class="vw-f"><span class="vr-t">Data</span><input type="date" name="disposed_at" value="{{ today_iso }}" required></label>
+                <label class="vw-f" data-mb-sale-only><span class="vr-t">Valor recebido</span><span class="vw-affix"><span>R$</span><input name="value" inputmode="numeric" value="0,00" data-mask="decimal" data-mb-sale-value></span></label></div>
+            <div class="vr-g2" data-mb-sale-only><label class="vw-f"><span class="vr-t">Comprador <small>opcional</small></span><input name="buyer" maxlength="180"></label>
+                <label class="vw-f"><span class="vr-t">Recebido em</span><select name="finance_account_id"><option value="">Não lançar no Financeiro</option>{% for a in finance_account_options %}<option value="{{ a.id }}"{% if finance_account_default and a.id == finance_account_default.id %} selected{% endif %}>{{ a.account_name }}</option>{% endfor %}</select></label></div>
+            <label class="vw-f"><span class="vr-t">Horímetro ou hodômetro final <small>opcional</small></span><input name="meter" inputmode="numeric" value="" data-mask="decimal"></label>
+            <div class="mb-sale-calc" data-mb-sale-calc></div>
+            <label class="vw-f"><span class="vr-t">Recibo ou nota de venda <small>opcional</small></span><input type="file" name="attachments" accept="image/*,.pdf"></label>
+        </div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit" data-mb-sale-submit>Confirmar</button></footer>
+    </form>
+</div>
+
 {% include "partials/history_view_modal.html" %}
 
 <dialog id="assets-launch-modal" class="app-modal rounded-[2rem] p-0 shadow-2xl w-full max-w-4xl overflow-hidden">
@@ -707,4 +746,6 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261129mb1" defer></script>
+{% if asset_wizard_done %}<script>try { localStorage.removeItem('sisfarm.bens.rascunho'); } catch (e) {}</script>{% endif %}
 {% endblock %}

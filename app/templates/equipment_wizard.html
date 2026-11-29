@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io15">{% endblock %}
+{% block content %}
+{#- Cadastrar máquina ou bem em 4 etapas — canvas "Cadastrar máquina ou bem — pela nota fiscal".
+    Reaproveita o importador da Nova compra (partials/note_importer.html + static/js/note_importer.js). -#}
+<div class="sf-page io-page cw-page ew-page" data-ew-page>
+    <header class="io-head">
+        <div>
+            <a class="io-crumb" href="/insumos/patrimonio">Insumos e máquinas › Máquinas e bens ›</a>
+            <h1 class="io-title">Cadastrar máquina ou bem</h1>
+            <p class="io-sub">Comece pela nota: o SiSFarm preenche o resto. Nada é salvo antes de você conferir.</p>
+        </div>
+        <div class="io-actions"><a class="io-btn" href="/insumos/patrimonio">Cancelar</a></div>
+    </header>
+
+    {% if not wizard.can_launch %}
+    <section class="io-card io-empty" style="padding:40px 16px"><strong>Escolha a fazenda no topo da página</strong><span>O bem fica no patrimônio da fazenda ativa.</span></section>
+    {% else %}
+    <nav class="cw-steps" aria-label="Etapas do cadastro">
+        {% for label in ['Nota', 'Bens', 'Pagamento', 'Conferir'] %}
+        <button type="button" class="cw-step" data-ew-goto="{{ loop.index }}"><span aria-hidden="true">{{ loop.index }}</span><b>{{ label }}</b></button>
+        {% endfor %}
+    </nav>
+    <p class="io-note io-tone-blue io-hidden" data-ew-restored>Recuperamos o cadastro que você deixou. <button type="button" class="cw-link" data-ew-discard>Começar do zero</button></p>
+
+    <form method="post" action="/insumos/patrimonio/nota" enctype="multipart/form-data" class="io-split" data-ew-form novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="payload" data-ew-payload>
+        <section class="io-card cw-main io-main">
+            {# 1 · Nota #}
+            <div class="cw-pane" data-ew-step="1">
+                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De onde veio este bem?</h2><p class="io-sub">Importe a nota fiscal ou cadastre à mão (bem antigo, herdado ou sem nota).</p></div>
+                {% set nfi_hint = "Preenche nome, fabricante, modelo, série e valor de cada bem. Você confere tudo antes de salvar." %}
+                {% include "partials/note_importer.html" %}
+                <div class="ew-items" data-ew-items hidden></div>
+                <button type="button" class="io-btn ew-manual" data-ew-manual>Cadastrar sem nota</button>
+            </div>
+
+            {# 2 · Bens #}
+            <div class="cw-pane io-hidden" data-ew-step="2">
+                <div class="cw-pane-head cw-pane-head-row">
+                    <div><h2 class="io-h2" style="font-size:20px;font-weight:800">Confira cada bem</h2><p class="io-sub">Campos com “da nota” já vieram preenchidos. Ajuste o que precisar.</p></div>
+                    <div class="ew-tabs" role="tablist" data-ew-tabs></div>
+                </div>
+                <div data-ew-asset></div>
+            </div>
+
+            {# 3 · Pagamento #}
+            <div class="cw-pane io-hidden" data-ew-step="3">
+                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">Como foi pago?</h2><p class="io-sub">Vai para o Financeiro como contas a pagar, já com as parcelas.</p></div>
+                <div class="ew-box" data-ew-values></div>
+                <div class="io-fld"><span>Forma</span>
+                    <div class="ew-seg" role="group" aria-label="Forma de pagamento">
+                        <button type="button" data-ew-mode="vista">À vista</button>
+                        <button type="button" data-ew-mode="parc">Parcelado</button>
+                        <button type="button" data-ew-mode="cartao">Cartão</button>
+                        <button type="button" data-ew-mode="fin">Financiado</button>
+                    </div>
+                </div>
+                <div data-ew-pay></div>
+            </div>
+
+            {# 4 · Conferir #}
+            <div class="cw-pane io-hidden" data-ew-step="4">
+                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">Confira antes de cadastrar</h2><p class="io-sub">É isto que muda no SiSFarm quando você confirmar.</p></div>
+                <div data-ew-review></div>
+            </div>
+
+            <p class="io-note io-tone-red io-hidden" role="alert" data-ew-error></p>
+            <div class="cw-nav">
+                <button type="button" class="io-btn" data-ew-prev>Cancelar</button>
+                <div class="cw-nav-right">
+                    <button type="button" class="io-btn is-primary" data-ew-next>Continuar</button>
+                    <button type="submit" class="io-btn is-primary io-hidden" data-ew-submit>Confirmar cadastro</button>
+                </div>
+            </div>
+        </section>
+        <aside class="io-card cw-side io-side" aria-label="Resumo do cadastro" data-ew-summary></aside>
+    </form>
+    {% include "partials/quick_finance_drawers.html" %}
+    {% from "partials/toast.html" import toast %}
+    <template data-cw-nfe-toast>
+        {% call toast('cw-nfe-toast') %}
+            <div class="cw-nfe-toast-copy">
+                <strong data-cw-toast-title></strong>
+                <span data-cw-toast-reason hidden></span>
+                <em data-cw-toast-src hidden></em>
+            </div>
+            <button type="button" class="cw-nfe-toast-act" data-cw-toast-act hidden></button>
+            <i class="cw-nfe-toast-time" aria-hidden="true"></i>
+        {% endcall %}
+    </template>
+    <script type="application/json" data-ew-data>{{ wizard|tojson }}</script>
+    <script src="{{ url_for('static', path='js/note_importer.js') }}?v=20261129ni1" defer></script>
+    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261129ew1" defer></script>
+    {% endif %}
+</div>
+{% endblock %}

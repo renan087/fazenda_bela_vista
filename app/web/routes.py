@@ -3921,6 +3921,7 @@ def _read_upload(upload: UploadFile | None) -> tuple[str | None, str | None, byt
 
 
 _ALLOWED_ATTACHMENT_EXTENSIONS = {
+    ".xml",
     ".jpg",
     ".jpeg",
     ".png",
@@ -17740,6 +17741,12 @@ def equipment_assets_page(
     )
     assets_pagination = _paginate_collection(request, assets, "assets_page", per_page=5)
     hub = _inputs_hub_data(repo, db, scope)
+    from app.services import equipment_portfolio as _ep
+
+    portfolio = _ep.build_portfolio(
+        repo, db, farm_id=scope.get("active_farm_id"), farm_ids=context_farm_ids, season=scope.get("active_season"),
+        today=today_in_app_timezone(), plot_names={p.id: p.name for p in repo.list_plots(farm_ids=context_farm_ids)},
+    )
     return templates.TemplateResponse(
         "equipment_assets.html",
         _base_context(
@@ -17751,6 +17758,11 @@ def equipment_assets_page(
             hub=hub,
             assets_by_id={a.id: a for a in repo.list_equipment_assets(farm_ids=context_farm_ids)},
             title="Máquinas e bens",
+            portfolio=portfolio,
+            asset_wizard_done=bool(request.session.pop("asset_wizard_done", False)),
+            doc_kinds=_ep.DOC_KINDS,
+            disposal_reasons=_ep.DISPOSAL_REASONS,
+            today_iso=today_in_app_timezone().isoformat(),
             farms=scope["context_farms"],
             selected_farm_id=effective_farm_id,
             selected_asset_status=selected_status or "",
@@ -19499,6 +19511,261 @@ def delete_equipment_asset_attachment_action(
         return _redirect_for_request(request, "/insumos/patrimonio", edit_id=asset_id)
     _flash(request, "success", "Anexo removido com sucesso.")
     return _redirect_for_request(request, "/insumos/patrimonio", edit_id=asset_id)
+
+
+def _scoped_equipment_asset(request: Request, repo: FarmRepository, asset_id: int):
+    asset = repo.get_equipment_asset(asset_id)
+    if not asset or not _farm_matches_scope(asset.farm_id, _global_scope_context(request, repo)):
+        return None
+    return asset
+
+
+def _equipment_wizard_data(repo: FarmRepository, scope: dict, request: Request) -> dict:
+    from app.services import equipment_portfolio as _ep
+    from app.services.equipment_registration import next_codes
+
+    farm_id = scope.get("active_farm_id")
+    assets = repo.list_equipment_assets(farm_id=farm_id) if farm_id else []
+    accounts = repo.list_finance_accounts(farm_id=farm_id) if farm_id else []
+    cards = repo.list_finance_credit_cards(farm_id=farm_id) if farm_id else []
+    kinds = []
+    defaults = {}
+    for kind in _ep.KINDS:
+        profile = EQUIPMENT_ASSET_CATEGORY_PROFILES.get(kind["category"], {})
+        subtypes = [{"value": s_["value"], "label": s_["label"]} for s_ in profile.get("subtypes", [])
+                    if kind["key"] != "maq" or s_["value"] not in _ep.IMPLEMENT_SUBTYPES]
+        if kind["key"] == "impl":
+            subtypes = [s_ for s_ in subtypes if s_["value"] in _ep.IMPLEMENT_SUBTYPES]
+        kinds.append({**kind, "subtypes": subtypes})
+        for s_ in subtypes:
+            key = f"{kind['category']}|{s_['value']}"
+            defaults[key] = {"life": _ep.default_life_years(kind["category"], s_["value"]),
+                             "residual_pct": _ep.default_residual_pct(kind["category"], s_["value"]),
+                             "plans": _ep.suggested_plans(kind["category"], s_["value"])}
+    return {
+        "kinds": kinds, "defaults": defaults, "codes": next_codes(assets), "prefix": {"maq": "TR", "impl": "IM", "vei": "VE", "equip": "EQ", "irr": "IR", "inst": "BF"},
+        "machines": [{"id": a.id, "name": a.name} for a in assets if a.category == "Máquina" and not a.disposed_at
+                     and (a.subtype or "") not in _ep.IMPLEMENT_SUBTYPES],
+        "accounts": [{"id": a.id, "name": a.account_name, "default": bool(a.is_default)} for a in accounts],
+        "cards": [{"id": c.id, "name": getattr(c, "card_name", None) or getattr(c, "name", None) or f"Cartão {c.id}",
+                   "closing_day": int(getattr(c, "closing_day", 0) or 0), "due_day": int(getattr(c, "due_day", 0) or 0)} for c in cards],
+        "methods": [m for m in FINANCE_TRANSACTION_EXPENSE_PAYMENT_METHODS if m != "Cartão de crédito"],
+        "today": today_in_app_timezone().isoformat(),
+        "farm": scope["active_farm"].name if scope.get("active_farm") else None,
+        "can_launch": bool(farm_id),
+        "upload_expired": bool(request.session.pop("asset_upload_expired", False)),
+    }
+
+
+@router.get("/insumos/patrimonio/novo")
+def equipment_wizard_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    wizard = _equipment_wizard_data(repo, scope, request)
+    return templates.TemplateResponse(
+        "equipment_wizard.html",
+        _base_context(
+            request, user, csrf_token, "assets", _repo=repo, title="Cadastrar máquina ou bem", wizard=wizard,
+            purchase_banks=FINANCE_BANK_OPTIONS, purchase_card_issuers=FINANCE_CREDIT_CARD_ISSUER_OPTIONS,
+            purchase_card_brands=FINANCE_CREDIT_CARD_BRAND_OPTIONS,
+        ),
+    )
+
+
+@router.post("/insumos/patrimonio/nota")
+async def register_equipment_from_note_action(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Confirma o cadastro: bens, planos, Financeiro e anexo da nota (enviado uma vez na leitura)."""
+    from app.services.equipment_registration import register_assets
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    back = "/insumos/patrimonio/novo"
+    repo = _repository(db)
+    scope, denied = _launch_scope_or_redirect(request, repo, back, require_season=False)
+    if denied:
+        return denied
+    try:
+        payload = json.loads(str(form.get("payload") or "{}"))
+        if not isinstance(payload, dict):
+            raise ValueError
+    except ValueError:
+        _flash(request, "error", "Não entendi o cadastro enviado. Seu rascunho continua salvo; tente de novo.")
+        return _redirect(back)
+    upload_id = None
+    try:
+        attachments = _read_attachments(await _request_attachments(request))
+        upload_token = str(form.get("upload_token") or "").strip()
+        if upload_token:
+            upload_id = _pnu.claim_upload(repo.db, upload_token, _pnu.UploadScope(
+                _scope_organization_id(scope), scope["active_farm_id"], user.id))
+            if upload_id is None:
+                request.session["asset_upload_expired"] = True
+                _flash(request, "error", "O anexo da nota expirou ou já foi usado. Anexe a nota de novo; seu rascunho continua salvo.")
+                return _redirect(back)
+        created = register_assets(repo, db, farm=scope["active_farm"], payload=payload,
+                                  profiles=EQUIPMENT_ASSET_CATEGORY_PROFILES, finance_category=_equipment_asset_finance_category)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        _pnu.release_upload(repo.db, upload_id)
+        _flash(request, "error", f"{exc} Seu rascunho continua salvo.")
+        return _redirect(back)
+    except Exception:
+        db.rollback()
+        _pnu.release_upload(repo.db, upload_id)
+        raise
+    attached = True
+    try:
+        ids = [a.id for a in created]
+        if upload_id:
+            attached = _pnu.attach_upload_to_assets(repo.db, upload_id, ids)
+            if not attached:
+                raise RuntimeError("anexo temporário indisponível")
+        for asset in created if attachments else []:
+            _save_equipment_asset_attachments(repo, asset, attachments)
+    except Exception:
+        logger.exception("Falha ao guardar a nota anexada dos bens")
+        _pnu.release_upload(repo.db, upload_id)
+        attached = False
+    count = len(created)
+    message = f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}." if attached else \
+        f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}, mas não foi possível guardar a nota anexada agora."
+    _flash(request, "success" if attached else "error", message)
+    request.session["asset_wizard_done"] = True
+    return _redirect("/insumos/patrimonio")
+
+
+@router.post("/insumos/patrimonio/{asset_id}/documentos")
+async def add_equipment_asset_document_action(
+    asset_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Documento com vencimento (seguro, CRLV, IPVA, garantia...), com arquivo opcional."""
+    from app.models.equipment_asset_document import EquipmentAssetDocument
+    from app.services.equipment_portfolio import DOC_KINDS
+
+    del user
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    title = _clean_text(str(form.get("title") or ""))[:180]
+    if not title:
+        _flash(request, "error", "Escreva uma descrição para o documento.")
+        return _redirect("/insumos/patrimonio")
+    kind = str(form.get("kind") or "outro")
+    try:
+        expires_on = date.fromisoformat(str(form.get("expires_on"))) if form.get("expires_on") else None
+        attachments = _read_attachments(await _request_attachments(request))
+    except ValueError as exc:
+        _flash(request, "error", str(exc) if "anexo" in str(exc).lower() or "envie" in str(exc).lower() else "Confira a data de vencimento.")
+        return _redirect("/insumos/patrimonio")
+    db.add(EquipmentAssetDocument(asset_id=asset.id, kind=kind if kind in DOC_KINDS else "outro", title=title, expires_on=expires_on))
+    db.commit()
+    if attachments:
+        try:
+            _save_equipment_asset_attachments(repo, asset, attachments)
+        except Exception:
+            _flash(request, "error", "O documento foi salvo, mas o arquivo não pôde ser guardado agora.")
+            return _redirect("/insumos/patrimonio")
+    _flash(request, "success", "Documento salvo. Avisaremos perto do vencimento." if expires_on else "Documento salvo.")
+    return _redirect("/insumos/patrimonio")
+
+
+@router.post("/insumos/patrimonio/{asset_id}/baixa")
+async def dispose_equipment_asset_action(
+    asset_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Venda ou baixa: receita no Financeiro (venda), bem fora da lista ativa e planos parados."""
+    from app.services.equipment_portfolio import DISPOSAL_REASONS
+    from app.services.forms import _build_installments, _replace_installments
+
+    del user
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    if asset.disposed_at:
+        _flash(request, "error", "Este bem já foi vendido ou baixado.")
+        return _redirect("/insumos/patrimonio")
+    reason = str(form.get("reason") or "")
+    if reason not in DISPOSAL_REASONS:
+        _flash(request, "error", "Escolha o que aconteceu com o bem.")
+        return _redirect("/insumos/patrimonio")
+    try:
+        disposed_at = date.fromisoformat(str(form.get("disposed_at") or ""))
+        value = _float_or_none(str(form.get("value") or "")) if reason in {"venda", "troca"} else None
+        meter = _float_or_none(str(form.get("meter") or ""))
+        attachments = _read_attachments(await _request_attachments(request))
+    except ValueError as exc:
+        _flash(request, "error", str(exc) if "anexo" in str(exc).lower() or "envie" in str(exc).lower() else "Confira a data e os valores informados.")
+        return _redirect("/insumos/patrimonio")
+    if disposed_at > today_in_app_timezone():
+        _flash(request, "error", "A data não pode ser no futuro.")
+        return _redirect("/insumos/patrimonio")
+    if asset.acquisition_date and disposed_at < asset.acquisition_date:
+        _flash(request, "error", "A data não pode ser anterior à compra do bem.")
+        return _redirect("/insumos/patrimonio")
+    account = None
+    if reason == "venda" and value:
+        try:
+            account = _resolve_optional_finance_account(repo, active_farm=repo.get_farm(asset.farm_id) if asset.farm_id else None,
+                                                        account_id=str(form.get("finance_account_id") or ""))
+        except ValueError as exc:
+            _flash(request, "error", str(exc))
+            return _redirect("/insumos/patrimonio")
+    buyer = _clean_text(str(form.get("buyer") or ""))[:180] or None
+    asset.disposed_at = disposed_at
+    asset.disposal_reason = reason
+    asset.disposal_value = value
+    asset.disposal_buyer = buyer
+    asset.disposal_meter = meter
+    asset.status = "baixado"
+    for plan in asset.maintenance_plans or []:
+        plan.is_active = False
+    if account and value:
+        tx = FinanceTransaction(
+            farm_id=asset.farm_id, finance_account_id=account.id, operation_type="receita", launch_date=disposed_at,
+            amount=value, category="Venda de patrimônio", product_service=f"Venda de {asset.name}",
+            description=f"Comprador: {buyer}" if buyer else "", payment_condition="a_vista", installment_count=1,
+            source="Patrimônio", created_at=app_now(),
+        )
+        db.add(tx)
+        db.flush()
+        _replace_installments(repo, tx, _build_installments(
+            amount=value, payment_condition="a_vista", reference_date=disposed_at, installment_count=1,
+            installment_frequency=None, first_installment_date=disposed_at,
+        ))
+        asset.disposal_transaction_id = tx.id
+    db.commit()
+    if attachments:
+        try:
+            _save_equipment_asset_attachments(repo, asset, attachments)
+        except Exception:
+            _flash(request, "error", "A baixa foi registrada, mas o recibo não pôde ser guardado agora.")
+            return _redirect("/insumos/patrimonio")
+    _flash(request, "success", "Venda registrada. A receita já está no Financeiro." if account and value else f"{DISPOSAL_REASONS[reason]}: o bem saiu da lista ativa.")
+    return _redirect("/insumos/patrimonio")
 
 
 def _maybe_save_wizard_recipe(
@@ -31238,6 +31505,11 @@ def edit_of_safe(payload) -> bool:
     return bool(_int_or_none((payload or {}).get("edit_of")))
 
 
+def _looks_like_nfe_xml(filename: str, content_type: str, raw: bytes) -> bool:
+    head = raw[:200].lstrip(b"\xef\xbb\xbf \t\r\n")
+    return (filename or "").lower().endswith(".xml") or "xml" in (content_type or "").lower() or head.startswith((b"<?xml", b"<nfeProc", b"<NFe"))
+
+
 def _store_purchase_upload(db: Session, raw_bytes: bytes, filename: str, content_type: str, scope_ids: dict) -> str | None:
     """Guarda o arquivo lido para o envio final usar só o código. Falhou ou não cabe: segue o envio normal."""
     from app.services.purchase_note_uploads import UploadScope, store_upload
@@ -31284,10 +31556,24 @@ async def read_purchase_note_file_action(
             raise PurchaseReadError(too_large, 413)
         scope_ids = {"organization_id": _scope_organization_id(scope), "farm_id": scope["active_farm_id"], "user_id": user.id}
         db.commit()
-        extracted, warnings, source = await run_in_threadpool(
-            read_purchase_note, db, raw_bytes=raw_bytes, filename=filename, content_type=content_type,
-            imported_key=imported_key, **scope_ids,
-        )
+        access_key = None
+        if _looks_like_nfe_xml(filename, content_type, raw_bytes):
+            # XML da NF-e: leitura local, sem consulta externa nem IA.
+            from app.services.meudanfe_service import MeuDanfeError, parse_nfe_xml
+
+            try:
+                meta, extracted = await run_in_threadpool(parse_nfe_xml, raw_bytes.decode("utf-8", errors="replace"))
+            except (MeuDanfeError, ValueError):
+                raise PurchaseReadError("Não foi possível ler este XML. Envie o XML da NF-e, o PDF ou uma foto da nota.") from None
+            access_key = meta.get("access_key") or None
+            warnings, source = [], "oficial"
+            if imported_key and access_key == imported_key:
+                extracted = None
+        else:
+            extracted, warnings, source = await run_in_threadpool(
+                read_purchase_note, db, raw_bytes=raw_bytes, filename=filename, content_type=content_type,
+                imported_key=imported_key, **scope_ids,
+            )
         upload_token = await run_in_threadpool(_store_purchase_upload, db, raw_bytes, filename, content_type, scope_ids)
         if extracted is None:
             return JSONResponse({"ok": True, "same_note": True, "origem": "oficial", "upload_token": upload_token})
@@ -31314,6 +31600,8 @@ async def read_purchase_note_file_action(
         )
     finally:
         request_slots.release()
+    if access_key:
+        normalized["access_key"] = access_key
     return JSONResponse({"ok": True, "origem": source, "upload_token": upload_token, **normalized})
 
 

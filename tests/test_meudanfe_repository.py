@@ -373,6 +373,14 @@ def test_http_purchase_lookup_and_admin_dashboard_authorization(monkeypatch):
         assert attached.json()["note"] == b1["note"]
         assert attached.json()["origem"] == "oficial"
         assert len(attached.json()["upload_token"]) >= 40  # arquivo guardado: o envio final usa só o código
+
+        # XML da NF-e: leitura local, sem consulta externa nem IA.
+        monkeypatch.setattr(md, "fetch_nfe_from_meudanfe", lambda *a, **k: pytest.fail("consulta indevida"))
+        xml = client.post("/insumos/comprados/ler-nota", data={"csrf_token": csrf},
+                          files={"file": ("nota.xml", SAMPLE_NFE_XML.encode(), "text/xml")})
+        assert xml.status_code == 200, xml.text
+        assert xml.json()["origem"] == "oficial" and xml.json()["note"] == b1["note"]
+        assert xml.json()["access_key"] == key
         assert not {"source", "provider", "model"}.intersection(attached.json())
 
         invalid = client.post("/insumos/comprados/consultar-chave", data={"csrf_token": csrf, "access_key": "123"})

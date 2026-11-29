@@ -271,7 +271,7 @@ def build_machines(db, assets, maintenances, plans, today: date, since: date | N
     for asset in assets:
         fuels = fuel_by_asset.get(asset.id, [])
         maints = maint_by_asset.get(asset.id, [])
-        meter = current_meter(fuels, maints)
+        meter = max(current_meter(fuels, maints), _f(getattr(asset, "initial_meter", None)))
         unit = meter_unit_for(asset)
         plan_rows = [_plan_status(plan, meter, today, unit) for plan in plans_by_asset.get(asset.id, [])]
         plan_rows.sort(key=lambda p: p["rank"])

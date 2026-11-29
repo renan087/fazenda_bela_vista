@@ -179,6 +179,32 @@ def attach_upload(db: Session, upload_id: int, purchased_input_id: int) -> bool:
         raise
 
 
+def attach_upload_to_assets(db: Session, upload_id: int, asset_ids: list[int]) -> bool:
+    """Copia o arquivo para o anexo de cada bem e apaga o temporário, tudo na mesma transação."""
+    from app.models.equipment_asset_attachment import EquipmentAssetAttachment
+
+    if not asset_ids:
+        return False
+    try:
+        for asset_id in asset_ids:
+            source = select(
+                PurchaseNoteUpload.filename, PurchaseNoteUpload.content_type, PurchaseNoteUpload.file_data,
+                cast(literal(int(asset_id)), Integer).label("equipment_asset_id"),
+            ).where(PurchaseNoteUpload.id == upload_id, PurchaseNoteUpload.claimed_at.is_not(None))
+            copied = db.execute(insert(EquipmentAssetAttachment).from_select(
+                ["filename", "content_type", "file_data", "equipment_asset_id"], source,
+            ))
+            if copied.rowcount != 1:
+                db.rollback()
+                return False
+        db.execute(delete(PurchaseNoteUpload).where(PurchaseNoteUpload.id == upload_id))
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        raise
+
+
 def delete_expired_uploads(db: Session, *, batch: int = CLEANUP_BATCH) -> int:
     """Apaga vencidos e reservas abandonadas, em lotes pequenos (sem ler o conteúdo)."""
     now = _now()
