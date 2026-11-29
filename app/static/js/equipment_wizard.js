@@ -296,13 +296,17 @@
         <label class="io-fld"><span>Fabricante ${a.from_note && a.manufacturer ? fromNote : ''}</span><input data-ew-f="manufacturer" maxlength="180" value="${esc(a.manufacturer)}" placeholder="Ex.: John Deere"></label>
         <label class="io-fld"><span>Modelo ${a.from_note && a.brand_model ? fromNote : ''}</span><input data-ew-f="brand_model" maxlength="180" value="${esc(a.brand_model)}"></label>
         <label class="io-fld"><span>Ano</span><input data-ew-f="year" inputmode="numeric" maxlength="4" value="${esc(a.year)}"></label>
-        <label class="io-fld ew-span2"><span>${a.kind === 'vei' ? 'Chassi' : 'Nº de série'}</span><input data-ew-f="serial" maxlength="120" value="${esc(a.serial)}"></label>
+        <label class="io-fld"><span>${a.kind === 'vei' ? 'Chassi' : 'Nº de série'}</span><input data-ew-f="serial" maxlength="120" value="${esc(a.serial)}"></label>
         <label class="io-fld"><span>Código interno</span><input data-ew-f="code" maxlength="120" value="${esc(a.code)}"></label>
+        ${(() => {
+          const on = !!(a.uses_fuel ?? defaultsFor(a.category, a.subtype).fuel);
+          const tip = a.kind === 'impl' ? 'Implemento puxado costuma não usar: o combustível fica no trator.' : 'Aparece em Abastecer e o combustível entra no custo por hora.';
+          return `<div class="io-fld"><span class="ew-lab-help"><span id="ew-fuel-l">Usa combustível</span><span class="ew-help" tabindex="0" role="img" aria-label="${tip}" data-tip="${tip}">?</span></span>
+          <label class="ew-switch-box"><input type="checkbox" role="switch" class="ew-switch" data-ew-fuel aria-labelledby="ew-fuel-l"${on ? ' checked' : ''}><span data-ew-fuel-t>${on ? 'Sim' : 'Não'}</span></label></div>`;
+        })()}
         ${a.kind === 'vei' ? `<label class="io-fld"><span>Placa</span><input data-ew-f="plate" maxlength="20" value="${esc(a.plate)}" style="text-transform:uppercase"></label>` : ''}
         ${['maq', 'impl', 'vei', 'irr'].includes(a.kind) ? `<label class="io-fld"><span>${a.kind === 'vei' ? 'Hodômetro atual' : 'Horímetro atual'}</span><span class="vw-affix"><input data-ew-f="meter" data-ew-dec inputmode="numeric" value="${esc(a.meter)}"><span>${unit}</span></span></label>` : ''}
       </div>
-      <label class="ew-plan ew-fuel"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-fuel${(a.uses_fuel ?? defaultsFor(a.category, a.subtype).fuel) ? ' checked' : ''}></span>
-        <span>Usa combustível <small class="io-sub">${a.kind === 'impl' ? 'Implemento puxado costuma não usar: o combustível fica no trator.' : 'Aparece em Abastecer e o combustível entra no custo por hora.'}</small></span></label>
       ${a.kind === 'impl' ? `<div class="ew-grid"><label class="io-fld ew-span2"><span>Normalmente puxado por</span><select data-ew-f="towed_by"><option value="">Escolher depois</option>${towOptions(a).map((o) => `<option value="${o.v}"${o.v === a.towed_by ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label><p class="io-sub ew-tow-hint">O combustível fica no trator; o implemento soma manutenção e depreciação.</p></div>` : ''}
       <div class="ew-box">
         <div class="ew-box-h"><strong>Acompanhamento</strong><span class="io-sub">Sugerido para ${esc(k.label.toLowerCase())}. Pode mudar depois.</span></div>
@@ -352,7 +356,7 @@
     const p = e.target.closest('[data-ew-plan]');
     if (p) { S.assets[S.cur].plans[Number(p.dataset.ewPlan)].on = p.checked; save(); return; }
     const fuel = e.target.closest('[data-ew-fuel]');
-    if (fuel && S.assets[S.cur]) { S.assets[S.cur].uses_fuel = fuel.checked; save(); }
+    if (fuel && S.assets[S.cur]) { S.assets[S.cur].uses_fuel = fuel.checked; const t = $('[data-ew-fuel-t]'); if (t) t.textContent = fuel.checked ? 'Sim' : 'Não'; save(); }
   });
 
   // ------------------------------------------------------------------ etapa 3: pagamento

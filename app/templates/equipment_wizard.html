@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io27">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io28">{% endblock %}
 {% block content %}
 {#- Cadastrar máquina ou bem em 4 etapas — canvas "Cadastrar máquina ou bem — pela nota fiscal".
     Reaproveita o importador da Nova compra (partials/note_importer.html + static/js/note_importer.js). -#}
@@ -94,7 +94,7 @@
     </template>
     <script type="application/json" data-ew-data>{{ wizard|tojson }}</script>
     <script src="{{ url_for('static', path='js/note_importer.js') }}?v=20261129ni1" defer></script>
-    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261130ew7" defer></script>
+    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261130ew8" defer></script>
     {% endif %}
 </div>
 {% endblock %}
