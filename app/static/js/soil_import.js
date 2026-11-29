@@ -36,18 +36,22 @@
   var FIELD_GROUPS = [
     {
       title: 'Acidez, nutrientes, matéria orgânica e bases',
+      sub: 'O que o calcário e o adubo corrigem',
       keys: ['ph', 'phosphorus', 'potassium', 'calcium', 'magnesium', 'aluminum', 'h_al', 'organic_matter', 'ctc', 'base_saturation']
     },
     {
       title: 'Enxofre, micronutrientes e P remanescente',
+      sub: 'Ajustes finos da adubação',
       keys: ['sulfur', 'boron', 'zinc', 'copper', 'manganese', 'iron', 'p_rem']
     },
     {
-      title: 'Análise física / granulometria',
+      title: 'Análise física (granulometria)',
+      sub: 'Argila, silte e areia definem a textura',
       keys: ['clay', 'silt', 'sand_total', 'sand_coarse', 'sand_fine']
     },
     {
       title: 'Índices complementares do laudo',
+      sub: 'Valores extras que o laboratório informou',
       keys: ['sb', 't_effective', 'm_saturation', 'sodium', 'organic_carbon', 'smp', 'pst']
     }
   ];
@@ -462,7 +466,7 @@
       return '<option value="' + p.id + '"' + (String(p.id) === String(s.plot_id) ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     }).join('');
 
-    h += '<div class="soi-meta-grid">' +
+    h += '<div class="so-g soi-g"><div class="so-gh"><strong>Dados da amostra</strong><span class="so-small so-muted">Talhão, laboratório e coleta</span></div><div class="so-fields soi-meta-grid">' +
       '<label class="soi-mf"><span class="so-fl">Talhão *' + (s.suggested_plot_reason ? ' <em class="soi-sug">(' + esc(s.suggested_plot_reason) + ')</em>' : '') + '</span>' +
       '<select class="so-inp" data-soi-meta="plot_id">' + plotOpts + '</select></label>' +
       '<label class="soi-mf"><span class="so-fl">Laboratório *</span>' +
@@ -478,7 +482,7 @@
       '<input class="so-inp" type="text" maxlength="80" value="' + esc(s.sample_code || '') + '" placeholder="Ex.: 468-E" data-soi-meta="sample_code"></label>' +
       '<label class="soi-mf"><span class="so-fl">Classe textural</span>' +
       '<input class="so-inp" type="text" maxlength="80" value="' + esc(s.textural_class || '') + '" placeholder="Ex.: Franco Argilo Arenosa" data-soi-meta="textural_class"></label>' +
-      '</div>';
+      '</div></div>';
 
     // Avisos e consistência agronômica
     if (s.issues && s.issues.length) {
@@ -507,19 +511,19 @@
         var tagHtml = '';
         if (meta) {
           if (meta.alert_level === 'error') {
-            alertCls = ' is-err';
-            tagHtml = '<span class="soi-ftag is-err">Conferir</span>';
+            alertCls = ' soi-fc-err';
+            tagHtml = '<span class="so-badge so-badge-sm soi-ftag is-err">Conferir</span>';
           } else if (meta.below_detection_limit) {
-            alertCls = ' is-warn';
-            tagHtml = '<span class="soi-ftag is-warn">Abaixo LD (' + esc(ldTxt || meta.raw_value) + ')</span>';
+            alertCls = ' soi-fc-warn';
+            tagHtml = '<span class="so-badge so-badge-sm soi-ftag is-warn">Abaixo LD (' + esc(ldTxt || meta.raw_value) + ')</span>';
           } else if (meta.derived) {
-            alertCls = ' is-warn';
-            tagHtml = '<span class="soi-ftag is-warn">Calculado</span>';
+            alertCls = ' is-calc';
+            tagHtml = '<span class="so-tag">calculado</span>';
           } else if (meta.alert_level === 'warn') {
-            alertCls = ' is-warn';
-            tagHtml = '<span class="soi-ftag is-warn">Atenção</span>';
+            alertCls = ' soi-fc-warn';
+            tagHtml = '<span class="so-badge so-badge-sm soi-ftag is-warn">Atenção</span>';
           } else if (val != null) {
-            tagHtml = '<span class="soi-ftag is-ok">Lido</span>';
+            tagHtml = '<span class="so-badge so-badge-sm soi-ftag is-ok">Lido</span>';
           }
         }
         var uOpts = UNIT_OPTS[k] || [];
@@ -539,18 +543,18 @@
         if (meta && meta.source_reference) refParts.push(meta.source_reference);
         var msgTxt = (meta && meta.messages && meta.messages.length) ? meta.messages[0] : '';
 
-        return '<div class="soi-fcard' + alertCls + (val != null ? ' has-val' : '') + '">' +
-          '<div class="soi-ftop"><label class="so-fl" for="soi-' + k + '">' + esc(LABELS[k] || k) + '</label>' + tagHtml + '</div>' +
+        return '<div class="so-fc soi-fc' + alertCls + (val != null ? ' has-val' : '') + '">' +
+          '<div class="so-ft"><label class="so-fl" for="soi-' + k + '">' + esc(LABELS[k] || k) + '</label>' + tagHtml + '</div>' +
           '<div class="so-uinp"><input id="soi-' + k + '" type="text" inputmode="decimal" autocomplete="off" placeholder="—" value="' + esc(displayVal) + '" data-soi-val="' + k + '"><span>' + unitCtrl + '</span></div>' +
-          (msgTxt ? '<span class="soi-fmsg">' + esc(msgTxt) + '</span>' : '') +
+          (msgTxt ? '<span class="so-small soi-fmsg">' + esc(msgTxt) + '</span>' : '') +
           (refParts.length ? '<span class="soi-fref" title="' + esc(refParts.join(' · ')) + '">' + esc(refParts.join(' · ')) + '</span>' : '') +
           '</div>';
       }).join('');
 
       if (gIdx === 0 || hasAny) {
-        h += '<div class="soi-group"><h3 class="so-h">' + esc(grp.title) + '</h3><div class="soi-fgrid">' + cards + '</div></div>';
+        h += '<div class="so-g soi-g"><div class="so-gh"><strong>' + esc(grp.title) + '</strong><span class="so-small so-muted">' + esc(grp.sub || '') + '</span></div><div class="so-fields">' + cards + '</div></div>';
       } else {
-        h += '<details class="soi-det"><summary>' + esc(grp.title) + ' (nenhum valor no laudo — toque para editar)</summary><div class="soi-fgrid" style="margin-top:10px">' + cards + '</div></details>';
+        h += '<details class="so-g soi-g soi-det"><summary class="so-gh"><strong>' + esc(grp.title) + '</strong><span class="so-small so-muted">Nenhum valor no laudo · toque para preencher</span></summary><div class="so-fields">' + cards + '</div></details>';
       }
     });
 
@@ -563,9 +567,9 @@
         spec[1].map(function (opt) { return '<option value="' + esc(opt) + '"' + (opt === cur ? ' selected' : '') + '>' + esc(opt) + '</option>'; }).join('') +
         '</select></label>';
     }).join('');
-    h += '<details class="soi-det"><summary>Métodos de extração identificados</summary><div class="soi-meta-grid" style="margin-top:10px">' + methCards + '</div></details>';
+    h += '<details class="so-g soi-g soi-det"><summary class="so-gh"><strong>Métodos de extração</strong><span class="so-small so-muted">Como o laboratório mediu cada valor</span></summary><div class="so-fields soi-meta-grid">' + methCards + '</div></details>';
 
-    h += '<label class="soi-mf" style="margin-top:12px"><span class="so-fl">Observações do laudo</span>' +
+    h += '<label class="so-g soi-g soi-mf"><span class="so-fl">Observações do laudo</span>' +
       '<textarea class="so-inp so-ta" rows="2" maxlength="2000" data-soi-meta="observations">' + esc(s.observations || '') + '</textarea></label>';
 
     body.innerHTML = h;
