@@ -329,16 +329,34 @@ def test_delete_blocked_when_purchase_has_paid_installments(mb):
     assert env.db.get(EquipmentAsset, asset.id) is not None
 
 
-def test_register_rolls_back_assets_when_note_attachment_fails(mb, monkeypatch):
+def test_register_saves_assets_and_warns_when_note_attachment_fails(mb, monkeypatch):
     from app.services import purchase_note_uploads as up
 
     env, x, farm, account = mb
     scope = up.UploadScope(env.routes._scope_organization_id(env.scope), farm.id, env.user.id)
     token = up.store_upload(env.db, raw_bytes=b"%PDF nota", filename="nota.pdf", content_type="application/pdf", scope=scope)
-    before = env.db.query(EquipmentAsset).count()
     monkeypatch.setattr(up, "attach_upload_to_assets", lambda *a, **k: False)
     _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Falha anexo", 1000)], "payment": {"mode": "vista"}}, token)
-    assert env.session["flash"]["kind"] == "error"
-    assert "Nada foi gravado" in env.session["flash"]["message"]
-    assert env.db.query(EquipmentAsset).count() == before
-    assert up.claim_upload(env.db, token, scope) is not None  # código volta a valer para tentar de novo
+    assert env.session["flash"]["kind"] == "error" and "não foi anexada" in env.session["flash"]["message"]
+    assert env.db.query(EquipmentAsset).filter_by(name="Falha anexo").count() == 1  # o bem fica salvo
+    assert up.claim_upload(env.db, token, scope) is not None  # o arquivo continua disponível
+
+
+def test_attachment_falls_back_when_database_copy_fails(mb, monkeypatch):
+    from app.models.equipment_asset_attachment import EquipmentAssetAttachment
+    from app.services import purchase_note_uploads as up
+
+    env, x, farm, account = mb
+    scope = up.UploadScope(env.routes._scope_organization_id(env.scope), farm.id, env.user.id)
+    token = up.store_upload(env.db, raw_bytes=b"%PDF nota", filename="nota.pdf", content_type="application/pdf", scope=scope)
+
+    def broken_insert(*a, **k):
+        raise RuntimeError("INSERT ... SELECT recusado")
+
+    monkeypatch.setattr(up, "insert", broken_insert)
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Com anexo", 1000)], "payment": {"mode": "vista"}}, token)
+    assert env.session["flash"]["kind"] == "success", env.session.get("flash")
+    asset = env.db.query(EquipmentAsset).filter_by(name="Com anexo").one()
+    files = env.db.query(EquipmentAssetAttachment).filter_by(equipment_asset_id=asset.id).all()
+    assert [f.file_data for f in files] == [b"%PDF nota"]
+    assert up.claim_upload(env.db, token, scope) is None  # temporário consumido

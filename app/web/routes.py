@@ -19631,14 +19631,10 @@ async def register_equipment_from_note_action(
                                   profiles=EQUIPMENT_ASSET_CATEGORY_PROFILES, finance_category=_equipment_asset_finance_category)
         db.flush()
         # Bens, planos, Financeiro e anexo entram na mesma transação: ou tudo é gravado, ou nada.
+        attached_ok = True
         if upload_id:
-            try:
-                attached_ok = _pnu.attach_upload_to_assets(db, upload_id, [a.id for a in created], commit=False)
-            except Exception:
-                logger.exception("Falha ao guardar a nota anexada dos bens")
-                attached_ok = False
-            if not attached_ok:
-                raise _NoteAttachError()
+            # Falha no anexo não impede salvar os bens: o cadastro segue e a pessoa é avisada.
+            attached_ok = _pnu.attach_upload_to_assets(db, upload_id, [a.id for a in created], commit=False)
         elif attachments:
             for asset in created:
                 db.add_all([
@@ -19665,7 +19661,12 @@ async def register_equipment_from_note_action(
         _flash(request, "error", "Não foi possível salvar o cadastro agora. Nada foi gravado e seu rascunho continua salvo; tente de novo.")
         return _redirect(back)
     count = len(created)
-    _flash(request, "success", f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}.")
+    done = f"{count} {'bem cadastrado' if count == 1 else 'bens cadastrados'}"
+    if attached_ok:
+        _flash(request, "success", f"{done}.")
+    else:
+        _pnu.release_upload(repo.db, upload_id)
+        _flash(request, "error", f"{done}, mas a nota não foi anexada. Anexe pelo painel do bem, em Documentos.")
     request.session["asset_wizard_done"] = True
     return _redirect("/insumos/patrimonio")
 

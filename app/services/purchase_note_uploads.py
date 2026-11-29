@@ -152,64 +152,74 @@ def release_upload(db: Session, upload_id: int | None) -> None:
         logger.exception("Falha ao liberar o anexo temporário da compra")
 
 
-def attach_upload(db: Session, upload_id: int, purchased_input_id: int) -> bool:
-    """Copia o arquivo para o anexo definitivo e apaga o temporário na mesma transação.
+def _copy_upload(db: Session, upload_id: int, model, fk_name: str, fk_ids: list[int]) -> bool:
+    """Copia o temporário para o anexo definitivo de cada registro e apaga o temporário (sem commit).
 
-    A cópia acontece dentro do banco: o conteúdo não passa pela memória do processo web.
-    Se algo falhar, nada muda (o temporário continua, o anexo definitivo não é criado).
+    1º tenta a cópia dentro do banco (INSERT … SELECT, sem trazer o arquivo para a memória), isolada
+    num savepoint: se falhar, a transação de quem chamou continua válida. 2º, se o banco recusar,
+    lê o arquivo uma vez (até 10 MB) e grava pelo modelo. Registra no log o motivo de cada falha.
     """
-    source = select(
-        PurchaseNoteUpload.filename,
-        PurchaseNoteUpload.content_type,
-        PurchaseNoteUpload.file_data,
-        cast(literal(int(purchased_input_id)), Integer).label("purchased_input_id"),
-    ).where(PurchaseNoteUpload.id == upload_id, PurchaseNoteUpload.claimed_at.is_not(None))
+    table = model.__table__
     try:
-        copied = db.execute(insert(PurchasedInputAttachment).from_select(
-            ["filename", "content_type", "file_data", "purchased_input_id"], source,
-        ))
-        if copied.rowcount != 1:
-            db.rollback()
-            return False
-        db.execute(delete(PurchaseNoteUpload).where(PurchaseNoteUpload.id == upload_id))
-        db.commit()
+        with db.begin_nested():
+            for fk_id in fk_ids:
+                source = select(
+                    PurchaseNoteUpload.filename, PurchaseNoteUpload.content_type, PurchaseNoteUpload.file_data,
+                    cast(literal(int(fk_id)), Integer).label(fk_name),
+                ).where(PurchaseNoteUpload.id == upload_id, PurchaseNoteUpload.claimed_at.is_not(None))
+                copied = db.execute(insert(table).from_select(["filename", "content_type", "file_data", fk_name], source))
+                if copied.rowcount not in (1, -1):
+                    raise RuntimeError(f"cópia do anexo afetou {copied.rowcount} linhas")
+            db.execute(delete(PurchaseNoteUpload).where(PurchaseNoteUpload.id == upload_id))
         return True
     except Exception:
+        logger.exception("Cópia do anexo pelo banco falhou; tentando pelo modelo")
+    try:
+        with db.begin_nested():
+            row = db.execute(
+                select(PurchaseNoteUpload.filename, PurchaseNoteUpload.content_type, PurchaseNoteUpload.file_data)
+                .where(PurchaseNoteUpload.id == upload_id, PurchaseNoteUpload.claimed_at.is_not(None))
+            ).one_or_none()
+            if row is None:
+                logger.error("Anexo temporário %s não encontrado ou não reservado", upload_id)
+                return False
+            data = bytes(row.file_data)
+            db.add_all([model(**{fk_name: int(fk_id)}, filename=row.filename, content_type=row.content_type, file_data=data)
+                        for fk_id in fk_ids])
+            db.flush()
+            db.execute(delete(PurchaseNoteUpload).where(PurchaseNoteUpload.id == upload_id))
+        return True
+    except Exception:
+        logger.exception("Não foi possível guardar o anexo %s", upload_id)
+        return False
+
+
+def attach_upload(db: Session, upload_id: int, purchased_input_id: int) -> bool:
+    """Anexa a nota guardada na leitura ao item da compra e apaga o temporário (com commit)."""
+    if not _copy_upload(db, upload_id, PurchasedInputAttachment, "purchased_input_id", [purchased_input_id]):
         db.rollback()
-        raise
+        return False
+    db.commit()
+    return True
 
 
 def attach_upload_to_assets(db: Session, upload_id: int, asset_ids: list[int], *, commit: bool = True) -> bool:
-    """Copia o arquivo para o anexo de cada bem e apaga o temporário.
+    """Anexa a nota guardada na leitura a cada bem e apaga o temporário.
 
-    Com ``commit=False`` a cópia entra na transação de quem chamou (ex.: o cadastro dos bens),
-    que decide gravar ou desfazer tudo junto. Sem ``commit``, quem chama faz rollback em caso de falha.
+    Com ``commit=False`` entra na transação de quem chamou (o cadastro dos bens). Uma falha aqui
+    nunca invalida essa transação: os bens podem ser gravados mesmo sem o anexo.
     """
     from app.models.equipment_asset_attachment import EquipmentAssetAttachment
 
     if not asset_ids:
         return False
-    try:
-        for asset_id in asset_ids:
-            source = select(
-                PurchaseNoteUpload.filename, PurchaseNoteUpload.content_type, PurchaseNoteUpload.file_data,
-                cast(literal(int(asset_id)), Integer).label("equipment_asset_id"),
-            ).where(PurchaseNoteUpload.id == upload_id, PurchaseNoteUpload.claimed_at.is_not(None))
-            copied = db.execute(insert(EquipmentAssetAttachment).from_select(
-                ["filename", "content_type", "file_data", "equipment_asset_id"], source,
-            ))
-            if copied.rowcount != 1:
-                if commit:
-                    db.rollback()
-                return False
-        db.execute(delete(PurchaseNoteUpload).where(PurchaseNoteUpload.id == upload_id))
-        if commit:
+    ok = _copy_upload(db, upload_id, EquipmentAssetAttachment, "equipment_asset_id", list(asset_ids))
+    if commit:
+        if ok:
             db.commit()
-        return True
-    except Exception:
-        if commit:
+        else:
             db.rollback()
-        raise
+    return ok
 
 
 def delete_expired_uploads(db: Session, *, batch: int = CLEANUP_BATCH) -> int:
