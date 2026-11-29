@@ -41,6 +41,24 @@ def _barcode_keys(image):
     return {key for code in codes for key in _keys(code.text)}
 
 
+def _photo_barcode_keys(image):
+    from PIL import Image
+
+    keys = _barcode_keys(image)
+    if keys:
+        return keys
+
+    # Capturas pequenas podem ter barras estreitas demais na escala original.
+    # Amplia só a faixa superior do DANFE, dentro do limite de rasterização.
+    width = min(image.width * 3, MAX_RASTER_EDGE)
+    if width == image.width:
+        return keys
+    with image.crop((0, 0, image.width, max(1, image.height // 4))) as header:
+        height = max(1, round(header.height * width / header.width))
+        with header.resize((width, min(height, MAX_RASTER_EDGE)), Image.Resampling.BICUBIC) as enlarged:
+            return _barcode_keys(enlarged)
+
+
 def _ocr_keys(image):
     from PIL import ImageOps
 
@@ -124,7 +142,7 @@ def _scan(raw: bytes, is_pdf: bool) -> dict:
                 with ImageOps.exif_transpose(original) as oriented:
                     oriented.thumbnail((MAX_RASTER_EDGE, MAX_RASTER_EDGE))
                     with oriented.convert("L") as image:
-                        keys = measure("barcode", lambda: _barcode_keys(image))
+                        keys = measure("barcode", lambda: _photo_barcode_keys(image))
                         if not keys:
                             with image.crop((0, 0, image.width, int(image.height * .5) or 1)) as header:
                                 keys = measure("ocr", lambda: _ocr_keys(header))

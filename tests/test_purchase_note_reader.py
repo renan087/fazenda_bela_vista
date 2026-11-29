@@ -3,7 +3,7 @@ from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader
 from sqlalchemy import create_engine
@@ -94,6 +94,20 @@ def test_local_ocr_receives_header_only_and_checks_digit(monkeypatch):
     assert result["keys"] == [KEY]
     assert result["stages"][-1][:2] == ("ocr", "found")
     assert calls == [(680, 200)]
+
+
+def test_small_barcode_in_danfe_screenshot_is_read_before_ocr():
+    with _barcode_image() as barcode, Image.new("L", (666, 585), 255) as image, BytesIO() as png:
+        with barcode.resize((316, 28), Image.Resampling.LANCZOS) as small:
+            image.paste(small, (350, 28))
+        draw = ImageDraw.Draw(image)
+        for y in range(16, 576, 20):
+            draw.line((20, y, 648, y), fill=30)
+        assert not local._barcode_keys(image)
+        image.save(png, format="PNG")
+        result = local.scan_purchase_note(png.getvalue(), False)
+    assert result["keys"] == [KEY]
+    assert [stage[:2] for stage in result["stages"]] == [["barcode", "found"]]
 
 
 def test_ambiguous_file_never_reaches_lookup_or_ai(monkeypatch, sessions):

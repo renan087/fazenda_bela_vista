@@ -183,7 +183,7 @@
                 <tbody>
                     {% for log in m.recent_lookups %}
                     <tr style="cursor:default;">
-                        <td class="tabular-nums" style="white-space:nowrap;">{{ log.created_at.strftime('%d/%m/%Y %H:%M') if log.created_at else '—' }}</td>
+                        <td class="tabular-nums" style="white-space:nowrap;">{{ (log.created_at|datetime_sp) or '—' }}</td>
                         <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8125rem;white-space:nowrap;" title="{{ log.access_key }}">{{ mask_access_key(log.access_key) }}</td>
                         <td>
                             {% if log.source == 'local_cache' %}
