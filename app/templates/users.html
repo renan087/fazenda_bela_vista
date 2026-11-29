@@ -520,7 +520,7 @@
                     </div>
                 </div>
                 <label class="user-switch rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                    <input type="checkbox" name="is_two_factor_enabled" value="true" data-super-admin-2fa-toggle {% if not edit_user or (not pending_super_admin_two_factor_disable_confirmed and edit_user.is_two_factor_enabled) %}checked{% endif %}>
+                    <input type="checkbox" name="is_two_factor_enabled" value="true" data-super-admin-2fa-toggle {% if edit_user and not pending_super_admin_two_factor_disable_confirmed and edit_user.is_two_factor_enabled %}checked{% endif %}>
                     <span class="user-switch-track" aria-hidden="true"></span>
                     <span class="user-switch-copy text-sm font-medium text-slate-700">2FA habilitado</span>
                 </label>

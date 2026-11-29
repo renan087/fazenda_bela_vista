@@ -16,7 +16,7 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    is_two_factor_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_two_factor_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     totp_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     totp_last_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
     totp_email_first: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

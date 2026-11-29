@@ -144,7 +144,7 @@ def create_self_signup(db: Session, *, email: str, data: SignupData, password_ha
     user = User(
         name=full_name[:120], display_name=data.first_name[:120], email=email, phone=data.phone,
         hashed_password=password_hash or get_password_hash(secrets.token_urlsafe(32)),
-        is_active=True, is_admin=True, organization_id=organization.id,
+        is_active=True, is_admin=True, is_two_factor_enabled=False, organization_id=organization.id,
     )
     db.add(user)
     db.flush()

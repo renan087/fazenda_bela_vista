@@ -53,6 +53,7 @@ def test_creates_organization_admin_and_14_day_trial_on_most_complete_plan():
     user = signup.create_self_signup(db, email='ana@fazenda.com.br', data=_data(), password_hash='hash', plan_id=None, today=TODAY)
 
     assert user.is_admin and user.organization.name == 'Fazenda Boa Vista' and user.phone == '(35) 99999-8888'
+    assert user.is_two_factor_enabled is False
     grant = db.query(OrganizationAccessGrant).one()
     assert grant.reason == 'teste_gratis' and grant.plan_id == full.id and grant.ends_on == TODAY + timedelta(days=14)
     with pytest.raises(signup.SignupError):
@@ -108,6 +109,7 @@ def test_email_signup_flow_creates_account_after_code(flow):
     assert done.headers['location'] == '/primeiros-passos?cadastro=concluido' and session['user_email'] == 'ana@fazenda.com.br'
     user = db.query(User).one()
     assert auth.verify_password('senha-forte', user.hashed_password) and db.query(Organization).one().name == 'Fazenda Sol'
+    assert user.is_two_factor_enabled is False
 
 
 def test_existing_email_and_honeypot(flow):
@@ -128,7 +130,9 @@ def test_google_signup_skips_password_and_code(flow):
     session = {'signup': {'email': 'g@x.com', 'google': True, 'first_name': 'Gil', 'last_name': 'Lima'}}
     response = auth.signup_details_action(_request(session), first_name='Gil', last_name='Lima', phone='3533334444', organization_name='Sítio G',
                                           password='', accepted_terms='1', csrf_token='x', db=db)
-    assert response.headers['location'] == '/primeiros-passos?cadastro=concluido' and db.query(User).one().email == 'g@x.com'
+    created = db.query(User).one()
+    assert response.headers['location'] == '/primeiros-passos?cadastro=concluido' and created.email == 'g@x.com'
+    assert created.is_two_factor_enabled is False
     assert not [s for s in sent if s[0] == 'g@x.com']
 
 

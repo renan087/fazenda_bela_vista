@@ -54,7 +54,7 @@ def unlock_app(monkeypatch):
         ])
         db.add_all([
             User(id=1, organization_id=1, email=ADMIN_EMAIL, name="Admin", hashed_password="x", is_admin=True),
-            User(id=2, organization_id=1, email=MEMBER_EMAIL, name="Membro", hashed_password=get_password_hash(PASSWORD)),
+            User(id=2, organization_id=1, email=MEMBER_EMAIL, name="Membro", hashed_password=get_password_hash(PASSWORD), is_two_factor_enabled=True),
             User(id=3, organization_id=2, email=EXTERNAL_EMAIL, name="Externo", hashed_password="x"),
             User(id=4, organization_id=1, email=SUPER_ADMIN_EMAIL, name="Suporte", hashed_password="x"),
         ])

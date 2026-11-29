@@ -644,7 +644,7 @@ def update_rainfall(repository: FarmRepository, rainfall: RainfallRecord, form: 
 def create_user(repository: FarmRepository, form: dict) -> User:
     normalized_email = form["email"].strip().lower()
     is_admin = bool(form.get("is_admin", False))
-    is_two_factor_enabled = bool(form.get("is_two_factor_enabled", True))
+    is_two_factor_enabled = bool(form.get("is_two_factor_enabled", False))
     is_active = bool(form.get("is_active", True))
     allow_super_admin_two_factor_disable = bool(form.get("allow_super_admin_two_factor_disable", False))
     if is_super_admin_email(normalized_email):
@@ -667,7 +667,7 @@ def create_user(repository: FarmRepository, form: dict) -> User:
 def update_user(repository: FarmRepository, user: User, form: dict) -> User:
     normalized_email = form["email"].strip().lower()
     is_admin = bool(form.get("is_admin", False))
-    is_two_factor_enabled = bool(form.get("is_two_factor_enabled", True))
+    is_two_factor_enabled = bool(form.get("is_two_factor_enabled", user.is_two_factor_enabled))
     is_active = bool(form.get("is_active", True))
     allow_super_admin_two_factor_disable = bool(form.get("allow_super_admin_two_factor_disable", False))
     if is_super_admin_email(normalized_email):

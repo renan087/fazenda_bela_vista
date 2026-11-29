@@ -941,7 +941,7 @@ def _sync_schema() -> None:
         """,
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE",
-        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_two_factor_enabled BOOLEAN DEFAULT TRUE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_two_factor_enabled BOOLEAN DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_encrypted TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step INTEGER",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_email_first BOOLEAN",

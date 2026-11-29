@@ -40,3 +40,38 @@ def test_jwt_create_and_decode() -> None:
     payload = decode_token(token)
     assert payload is not None
     assert payload.get("sub") == "user@example.com"
+
+
+def test_new_user_starts_with_two_factor_disabled() -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    import app.models  # noqa: F401
+    from app.db.base import Base
+    from app.repositories.farm import FarmRepository
+    from app.services.forms import create_user
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        repo = FarmRepository(db)
+        created = create_user(
+            repo,
+            {
+                "name": "Novo Usuario",
+                "email": "novo@fazenda.com.br",
+                "password": "senha-segura-123",
+            },
+        )
+        assert created.is_two_factor_enabled is False
+
+        direct = User(
+            name="Direto",
+            email="direto@fazenda.com.br",
+            hashed_password=get_password_hash("senha-segura-123"),
+        )
+        db.add(direct)
+        db.commit()
+        db.refresh(direct)
+        assert direct.is_two_factor_enabled is False
+    engine.dispose()
