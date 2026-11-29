@@ -110,9 +110,9 @@
             if (visible(step1)) {
                 add(field('name', $('#w-nome'), { wrap: '.fz-field', label: 'o nome da fazenda', valid: () => $('#w-nome').value.trim().length >= 2,
                     title: 'Como vocês chamam a fazenda?', sub: 'Use o nome que a equipe já conhece. Tem o CAR? Use a busca acima e economize tempo.' }));
-                add(field('uf', $('#w-uf'), { wrap: '.fz-field', label: 'o estado', text: () => optionText($('#w-uf')),
+                add(field('uf', $('#w-uf'), { wrap: '.fz-field', label: 'o estado', autoNext: true, text: () => optionText($('#w-uf')),
                     title: 'Em qual estado ela fica?', sub: 'Escolha na lista.', impact: () => 'Se trocar, o município precisa ser escolhido de novo.' }));
-                add(field('city', $('#w-mun'), { wrap: '.fz-field', label: 'o município', valid: () => !!$('#w-mun').value.trim() && !visible($('[data-fz-city-list]')),
+                add(field('city', $('#w-mun'), { wrap: '.fz-field', label: 'o município', autoNext: true, combo: true, valid: () => !!$('#w-mun').value.trim() && !visible($('[data-fz-city-list]')),
                     title: 'Agora, o município', sub: 'Comece a digitar e escolha na lista. Ela mostra só as cidades do estado escolhido.' }));
                 add(field('area', $('#w-area'), { wrap: '.fz-field', label: 'a área total', valid: () => parseBr($('#w-area').value) > 0, text: () => ($('#w-area').value || '').trim() + ' ha',
                     title: 'Qual a área total, em hectares?', sub: 'Digite só os números: 12050 vira 120,50.' }));
@@ -187,9 +187,31 @@
         if (e.target.closest && e.target.closest('[data-szw-periods] [role="radio"], [data-szw-periods] button')) { confirm('speriod'); schedule(); }
         setTimeout(schedule, 60);
     }, true);
+    // Depois de escolher (estado, município), a pessoa vê o valor no campo por um instante
+    // e o Pezinho segue sozinho para o próximo campo, com a seta apontando para ele.
+    let advanceTimer = 0;
+    const advanceFrom = (key) => {
+        clearTimeout(advanceTimer);
+        advanceTimer = setTimeout(() => {
+            if (state !== 'active' || reviewing) return;
+            const fields = fieldsNow();
+            const i = fields.findIndex((f) => f.key === key);
+            const cur = fields[i];
+            if (!cur || !cur.valid()) return;
+            confirm(key);
+            const next = fields.slice(i + 1).find((f) => !(f.valid() && confirmed.has(f.key)));
+            focusKey = null;
+            if (cur.match(document.activeElement)) document.activeElement.blur();
+            // Campo simples recebe o foco para a pessoa já digitar; combo (lista de sugestões) só ganha a seta,
+            // para a lista não abrir sozinha por cima do balão.
+            if (next && !next.combo && next.el.matches('input, textarea')) next.el.focus({ preventScroll: true });
+            schedule();
+        }, 900);
+    };
     document.addEventListener('change', (e) => {
         const f = fieldsNow().find((x) => x.match(e.target));
         if (f && e.target.tagName === 'SELECT' && f.valid()) confirm(f.key);
+        if (f && f.autoNext && !reviewing) advanceFrom(f.key);
         if (reviewing && layer.contains(e.target) === false && e.target.closest('form')) dirty = true;
         schedule();
     });
@@ -440,6 +462,8 @@
             coach.classList.toggle('is-below', spot.side === 'below');
             coach.classList.toggle('is-above', spot.side === 'above');
             coach.classList.toggle('is-side', side);
+            coach.classList.toggle('is-right', spot.side === 'right');
+            coach.classList.toggle('is-left', spot.side === 'left');
             coach.classList.remove('is-free');
             const box = coach.getBoundingClientRect();
             coach.classList.toggle('is-shy', lists.some((l) => overlap(box, l) > 0));
