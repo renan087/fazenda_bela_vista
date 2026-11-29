@@ -289,7 +289,7 @@
       `<div class="cw-sum"><span>Nota</span><strong>${esc([S.note.invoice, dateBr(S.note.date)].filter(Boolean).join(' · ')) || '—'}</strong></div>` +
       (S.items.length ? Object.entries(groups).map(([g, v]) => `<div class="cw-sum"><span>${esc(g)}</span><strong>${money(v)}</strong></div>`).join('') : '<div class="cw-sum"><span>Itens</span><strong class="io-txt-muted">ainda nenhum</strong></div>') +
       `<div class="cw-sum"><span>Pagamento</span><strong>${S.step >= 3 ? esc(payLabel()) : '—'}</strong></div>` +
-      (fileName ? `<div class="cw-sum"><span>Anexo</span><strong>${esc(fileName)}</strong></div>` : '') +
+      (fileName ? `<div class="cw-sum cw-sum-file"><span>Anexo</span><strong title="${esc(fileName)}">${esc(fileName)}</strong></div>` : '') +
       `<div class="cw-sum is-total"><span>Total</span><strong>${money(total())}</strong></div>` +
       '<p style="margin:10px 0 0;font-size:12px;color:#7A857E">Nada é gravado antes da etapa 4. O rascunho fica salvo neste aparelho se você sair no meio.</p>';
     const sub = $('[data-cw-sub]');

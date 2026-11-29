@@ -269,7 +269,9 @@
 .cw-nav-right{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-left:auto}
 .cw-nav-total{font-size:15px;color:#5B6660}.cw-nav-total strong{font-size:20px;color:#16201A;margin-left:6px}
 .cw-sum{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #EEF1ED;font-size:14px}
-.cw-sum span{color:#5B6660}.cw-sum strong{text-align:right}
+.cw-sum span{color:#5B6660;flex:none}.cw-sum strong{text-align:right;min-width:0;overflow-wrap:anywhere}
+/* Nome do anexo em uma linha: corta no meio do card e mostra o nome inteiro ao passar o mouse */
+.cw-sum-file strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cw-sum.is-total{font-size:16px}.cw-sum.is-total span{color:#16201A;font-weight:700}
 .cw-done{padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
 .cw-done-ico{width:64px;height:64px;border-radius:99px;background:#E6F4E2;color:#1F7A3A;display:inline-flex;align-items:center;justify-content:center}

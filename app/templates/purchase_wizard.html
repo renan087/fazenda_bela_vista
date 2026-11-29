@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io13">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io14">{% endblock %}
 {% block content %}
 <div class="sf-page io-page cw-page" data-cw-page{% if done %} data-cw-done{% endif %}>
     <header class="io-head">
@@ -238,7 +238,7 @@
         {% endcall %}
     </template>
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw15" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw16" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}
