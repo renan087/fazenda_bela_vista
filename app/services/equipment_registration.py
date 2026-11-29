@@ -123,24 +123,34 @@ def validate_assets(raw_assets: list, profiles: dict) -> list[dict]:
     return assets
 
 
-def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_category) -> list[EquipmentAsset]:
-    """Grava bens, planos e Financeiro numa só transação. Devolve os bens criados (ainda sem anexos)."""
-    note = payload.get("note") or {}
-    payment = payload.get("payment") or {}
-    assets_data = validate_assets(payload.get("assets"), profiles)
-    today = today_in_app_timezone()
-    purchase_date = _date(note.get("date") or today.isoformat(), "a data da compra")
-    if purchase_date > today:
-        raise ValueError("A data da compra não pode ser no futuro.")
+def payment_lock(db, asset) -> str | None:
+    """Motivo para não trocar o pagamento pela ficha do bem (ou None quando pode trocar)."""
+    from app.models.finance_transaction_installment import FinanceTransactionInstallment
+
+    if not asset.finance_transaction_id:
+        return None
+    shared = db.query(EquipmentAsset).filter(EquipmentAsset.finance_transaction_id == asset.finance_transaction_id,
+                                             EquipmentAsset.id != asset.id).count()
+    if shared:
+        return "Esta compra inclui outros bens da mesma nota. Para mudar o pagamento, altere o lançamento no Financeiro."
+    paid = db.query(FinanceTransactionInstallment).filter(
+        FinanceTransactionInstallment.finance_transaction_id == asset.finance_transaction_id,
+        FinanceTransactionInstallment.status == "pago").count()
+    if paid:
+        return "Esta compra já tem parcelas pagas. Para mudar o pagamento, altere o lançamento no Financeiro."
+    return None
+
+
+def apply_payment(repo, db, *, farm, payment: dict, total: float, purchase_date: date, label: str, description: str,
+                  category: str, main_tx: FinanceTransaction | None = None, down_tx: FinanceTransaction | None = None) -> dict:
+    """Cria (ou atualiza, na edição) o lançamento da compra e a entrada do financiamento.
+
+    Na edição o lançamento principal é reaproveitado, nunca apagado: no Financeiro, apagar o
+    lançamento apagaria junto os bens ligados a ele.
+    """
     mode = payment.get("mode") or "vista"
     if mode not in MODES:
         raise ValueError("Escolha como foi pago.")
-    total = round(sum(a["value"] for a in assets_data), 2)
-    access_key = "".join(ch for ch in str(note.get("access_key") or "") if ch.isdigit())[:44] or None
-    supplier = _clean(note.get("supplier"), 160)
-    invoice = _clean(note.get("invoice"), 40)
-
-    # --- Financeiro
     account = credit_card = None
     if mode in {"vista", "parc", "fin"} and payment.get("account_id"):
         account = repo.get_finance_account(int(payment["account_id"]))
@@ -148,6 +158,8 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
             raise ValueError("Escolha uma conta desta fazenda.")
     if mode in {"parc", "fin"} and not account:
         raise ValueError("Escolha a conta que paga as parcelas.")
+    if mode == "vista" and not account and main_tx is not None:
+        raise ValueError("Escolha a conta que pagou. Para tirar a compra do Financeiro, exclua o lançamento por lá.")
     if mode == "cartao":
         card_id = payment.get("card_id")
         credit_card = repo.get_finance_credit_card(int(card_id)) if str(card_id or "").isdigit() else None
@@ -162,21 +174,22 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
         if account is None:
             raise ValueError("Cadastre ou vincule uma conta bancária ao cartão antes de lançar a compra no cartão.")
 
-    names = ", ".join(a["name"] for a in assets_data)
-    label = f"Aquisição de {names}"[:220]
-    description = " · ".join(p for p in (f"Nota fiscal {invoice}" if invoice else None, supplier) if p)
-    category = finance_category(assets_data[0]["category"])
-    main_tx = None
-
-    def add_tx(amount, *, condition, count=1, first_due=None, method=None, card=None, acc=None, product=label):
-        tx = FinanceTransaction(
-            farm_id=farm.id, finance_account_id=acc.id if acc else None, credit_card_id=card.id if card else None,
-            operation_type="despesa", launch_date=purchase_date, amount=round(amount, 2), category=category,
-            product_service=product, description=description, payment_condition=condition, payment_method=method,
-            installment_count=count, installment_frequency="mensal" if condition == "a_prazo" else None,
-            first_installment_date=first_due, source="Patrimônio", created_at=app_now(),
-        )
-        db.add(tx)
+    def put_tx(tx, amount, *, condition, count=1, first_due=None, method=None, card=None, acc=None, product=label):
+        if tx is None:
+            tx = FinanceTransaction(farm_id=farm.id, operation_type="despesa", source="Patrimônio", created_at=app_now())
+            db.add(tx)
+        tx.finance_account_id = acc.id if acc else None
+        tx.credit_card_id = card.id if card else None
+        tx.launch_date = purchase_date
+        tx.amount = round(amount, 2)
+        tx.category = category
+        tx.product_service = product
+        tx.description = description
+        tx.payment_condition = condition
+        tx.payment_method = method
+        tx.installment_count = count
+        tx.installment_frequency = "mensal" if condition == "a_prazo" else None
+        tx.first_installment_date = first_due
         db.flush()
         _replace_installments(repo, tx, _build_installments(
             amount=round(amount, 2), payment_condition=condition, payment_method=method, credit_card=card,
@@ -184,17 +197,19 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
         ))
         return tx
 
-    fin_meta = {}
+    fin_meta = {"financing_bank": None, "financing_line": None, "interest_rate": None, "down_payment": None}
+    new_down = None
     if mode == "vista" and account and total:
-        main_tx = add_tx(total, condition="a_vista", method=_clean(payment.get("method"), 80), acc=account)
+        main_tx = put_tx(main_tx, total, condition="a_vista", method=_clean(payment.get("method"), 80), acc=account)
     elif mode == "parc":
         count = _int(payment.get("count"), field="o número de parcelas")
         first_due = _date(payment.get("first_due"), "o primeiro vencimento")
-        main_tx = add_tx(total, condition="a_prazo" if count > 1 else "a_vista", count=count, first_due=first_due if count > 1 else None,
+        main_tx = put_tx(main_tx, total, condition="a_prazo" if count > 1 else "a_vista", count=count, first_due=first_due if count > 1 else None,
                          method=_clean(payment.get("method"), 80) or "Boleto", acc=account)
     elif mode == "cartao":
         count = _int(payment.get("count"), field="o número de parcelas no cartão")
-        main_tx = add_tx(total, condition="a_prazo" if count > 1 else "a_vista", count=count, method="Cartão de crédito", card=credit_card, acc=account)
+        main_tx = put_tx(main_tx, total, condition="a_prazo" if count > 1 else "a_vista", count=count, method="Cartão de crédito",
+                         card=credit_card, acc=account)
     elif mode == "fin":
         count = _int(payment.get("count"), field="o número de parcelas do financiamento")
         first_due = _date(payment.get("first_due"), "a data da 1ª parcela")
@@ -205,12 +220,39 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
         if down < 0 or down >= total:
             raise ValueError("A entrada precisa ser menor que o valor dos bens.")
         if down:
-            add_tx(down, condition="a_vista", method=_clean(payment.get("method"), 80), acc=account, product=f"Entrada · {label}"[:220])
+            new_down = put_tx(down_tx, down, condition="a_vista", method=_clean(payment.get("method"), 80), acc=account,
+                              product=f"Entrada · {label}"[:220])
         parcel = monthly_payment(total - down, rate, count)
-        main_tx = add_tx(parcel * count, condition="a_prazo", count=count, first_due=first_due, method="Financiamento", acc=account,
-                         product=f"Financiamento · {label}"[:220])
+        main_tx = put_tx(main_tx, parcel * count, condition="a_prazo", count=count, first_due=first_due, method="Financiamento",
+                         acc=account, product=f"Financiamento · {label}"[:220])
         fin_meta = {"financing_bank": _clean(payment.get("bank"), 120), "financing_line": _clean(payment.get("line"), 120),
                     "interest_rate": rate, "down_payment": down or None}
+    if down_tx is not None and new_down is None:
+        db.delete(down_tx)  # a entrada não tem bens ligados: pode sair
+    return {"main_tx": main_tx, "down_tx": new_down, "account": account, "card": credit_card, "fin_meta": fin_meta}
+
+
+def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_category) -> list[EquipmentAsset]:
+    """Grava bens, planos e Financeiro numa só transação. Devolve os bens criados (ainda sem anexos)."""
+    note = payload.get("note") or {}
+    payment = payload.get("payment") or {}
+    assets_data = validate_assets(payload.get("assets"), profiles)
+    today = today_in_app_timezone()
+    purchase_date = _date(note.get("date") or today.isoformat(), "a data da compra")
+    if purchase_date > today:
+        raise ValueError("A data da compra não pode ser no futuro.")
+    total = round(sum(a["value"] for a in assets_data), 2)
+    access_key = "".join(ch for ch in str(note.get("access_key") or "") if ch.isdigit())[:44] or None
+    supplier = _clean(note.get("supplier"), 160)
+    invoice = _clean(note.get("invoice"), 40)
+
+    # --- Financeiro
+    names = ", ".join(a["name"] for a in assets_data)
+    description = " · ".join(p for p in (f"Nota fiscal {invoice}" if invoice else None, supplier) if p)
+    pay = apply_payment(repo, db, farm=farm, payment=payment, total=total, purchase_date=purchase_date,
+                        label=f"Aquisição de {names}"[:220], description=description,
+                        category=finance_category(assets_data[0]["category"]))
+    main_tx, account, credit_card, fin_meta = pay["main_tx"], pay["account"], pay["card"], pay["fin_meta"]
 
     # --- Bens e planos
     created: list[EquipmentAsset] = []
@@ -221,7 +263,8 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
             asset_code=data["asset_code"], serial_number=data["serial_number"], plate=data["plate"],
             acquisition_date=purchase_date, acquisition_value=data["value"], status="ativo",
             useful_life_years=data["useful_life_years"], residual_value=data["residual_value"], initial_meter=data["initial_meter"],
-            source_access_key=access_key, notes=description or None,
+            source_access_key=access_key, notes=description or None, supplier_name=supplier, invoice_number=invoice,
+            down_payment_transaction_id=pay["down_tx"].id if pay["down_tx"] else None,
             finance_account_id=account.id if account else None, credit_card_id=credit_card.id if credit_card else None,
             finance_transaction_id=main_tx.id if main_tx else None,
             payment_condition="a_prazo" if main_tx is not None and main_tx.payment_condition == "a_prazo" else "a_vista",
@@ -229,7 +272,7 @@ def register_assets(repo, db, *, farm, payload: dict, profiles: dict, finance_ca
             installment_count=main_tx.installment_count if main_tx else 1,
             installment_frequency=main_tx.installment_frequency if main_tx else None,
             first_installment_date=main_tx.first_installment_date if main_tx else None,
-            **fin_meta,
+            **{k: v for k, v in fin_meta.items() if v is not None},
         )
         db.add(asset)
         db.flush()

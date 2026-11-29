@@ -89,7 +89,9 @@
     const list = r.docs.length
       ? r.docs.map((d) => {
         const title = d.attachment_id ? `<a href="/insumos/patrimonio/anexos/${d.attachment_id}" target="_blank" rel="noopener">${esc(d.title)}</a>` : esc(d.title);
-        return `<div class="mb-tl"><span class="mb-tl-ic">${svg('M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5')}</span><span class="mb-tl-t"><strong>${title}</strong><small>${esc(d.detail)}</small></span><em class="mb-pill t-${d.tone}">${esc(d.when)}</em></div>`;
+        const removeUrl = d.attachment_id ? `/insumos/patrimonio/${r.id}/anexos/${d.attachment_id}/excluir` : (d.id ? `/insumos/patrimonio/${r.id}/documentos/${d.id}/excluir` : '');
+        const x = removeUrl && !r.disposed ? `<button type="button" class="mb-doc-x" aria-label="Remover ${esc(d.title)}" data-mb-remove="${removeUrl}" data-mb-remove-name="${esc(d.title)}">${svg('M6 6l12 12M18 6L6 18')}</button>` : '';
+        return `<div class="mb-tl" style="grid-template-columns:28px minmax(0,1fr) auto auto"><span class="mb-tl-ic">${svg('M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5')}</span><span class="mb-tl-t"><strong>${title}</strong><small>${esc(d.detail)}</small></span><em class="mb-pill t-${d.tone}">${esc(d.when)}</em>${x}</div>`;
       }).join('')
       : '<p class="mb-muted">Nenhum documento. Cadastre seguro, garantia, CRLV ou IPVA para ser avisado do vencimento.</p>';
     return `<div class="mb-p-body is-list">${list}${r.disposed ? '' : '<button type="button" class="io-btn mb-wide" data-mb-open="doc">Adicionar documento</button>'}</div>`;
@@ -161,6 +163,12 @@
     }
     const opener = e.target.closest('[data-mb-open]');
     if (opener) openDrawer(opener.dataset.mbOpen);
+    const rm = e.target.closest('[data-mb-remove]');
+    if (rm && window.confirm(`Remover “${rm.dataset.mbRemoveName}”? Não dá para desfazer.`)) {
+      const f = document.querySelector('[data-mb-remove-form]');
+      f.action = rm.dataset.mbRemove;
+      f.submit();
+    }
   });
   // menus fecham ao clicar fora e com Esc
   document.addEventListener('click', (e) => {
@@ -231,6 +239,12 @@
 
   narrow.addEventListener?.('change', () => { if (!narrow.matches) closePanel(); });
   applyFilter();
+  // Vindo da ficha completa: abre o bem e, se pedido, a gaveta de documento.
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('bem') && byId[params.get('bem')]) {
+    select(params.get('bem'), { open: true });
+    if (params.get('acao') === 'documento') { tab = 'docs'; render(); openDrawer('doc'); }
+  }
   if (!narrow.matches && !selected) {
     const first = $$('[data-mb-row]', root).find((r) => !r.hidden);
     if (first) select(first.dataset.mbRow);

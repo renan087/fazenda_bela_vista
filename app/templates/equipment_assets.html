@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io16">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io17">{% endblock %}
 {% block content %}
 {#- Máquinas e bens — canvas "Máquinas e bens — nova página": resumo único, lista com filtros e painel lateral. -#}
 {%- set pf = portfolio -%}
@@ -13,7 +13,7 @@
             </div>
             <div class="io-actions">
                 <details class="io-menu">
-                    <summary class="io-btn">Mais opções</summary>
+                    <summary class="io-btn mb-more-btn" aria-label="Mais opções" title="Mais opções"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary>
                     <div class="io-menu-panel" role="menu">
                         {% if feature_allowed('preventive_maintenance') %}<a role="menuitem" href="/insumos/patrimonio/manutencoes">Todas as manutenções e planos</a>{% else %}<a role="menuitem" href="/planos-disponiveis?recurso=preventive_maintenance" title="Disponível em outro plano">Manutenções e planos (outro plano)</a>{% endif %}
                         <a role="menuitem" href="/insumos/patrimonio/exportar.pdf{% if assets_export_query %}?{{ assets_export_query }}{% endif %}">Exportar em PDF</a>
@@ -115,6 +115,7 @@
         <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Salvar documento</button></footer>
     </form>
 </div>
+<form method="post" hidden data-mb-remove-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"></form>
 <div class="sv-dw" hidden data-mb-drawer="meter">
     <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
     <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mb-meter-t" data-mb-form="meter">
@@ -761,7 +762,7 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb2" defer></script>
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb3" defer></script>
 {% if asset_wizard_done %}<script>
 (() => {
   // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.

@@ -17701,6 +17701,9 @@ def equipment_assets_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
+    if edit_id:
+        # O formulário antigo de edição foi trocado pela edição no padrão novo.
+        return _redirect(f"/insumos/patrimonio/{int(edit_id)}/editar")
     repo = _repository(db)
     scope = _global_scope_context(request, repo, user)
     context_farm_ids = [farm.id for farm in scope.get("context_farms", [])]
@@ -19510,7 +19513,7 @@ def delete_equipment_asset_attachment_action(
         _flash(request, "error", "Nao foi possivel remover o anexo agora. Tente novamente.")
         return _redirect_for_request(request, "/insumos/patrimonio", edit_id=asset_id)
     _flash(request, "success", "Anexo removido com sucesso.")
-    return _redirect_for_request(request, "/insumos/patrimonio", edit_id=asset_id)
+    return _redirect(f"/insumos/patrimonio?bem={asset_id}")
 
 
 def _scoped_equipment_asset(request: Request, repo: FarmRepository, asset_id: int):
@@ -19705,6 +19708,34 @@ def _equipment_edit_state(asset) -> dict:
     }
 
 
+def _equipment_edit_purchase(db, asset) -> dict:
+    """Compra e pagamento atuais do bem, no formato do cadastro, e se dá para trocar o pagamento."""
+    from app.services.equipment_registration import payment_lock
+
+    def dec(value):
+        return f"{float(value or 0):,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
+
+    if asset.financing_line or asset.financing_bank:
+        mode = "fin"
+    elif asset.credit_card_id:
+        mode = "cartao"
+    elif (asset.installment_count or 1) > 1:
+        mode = "parc"
+    else:
+        mode = "vista"
+    count = asset.installment_count or 1
+    return {
+        "note": {"supplier": asset.supplier_name or "", "invoice": asset.invoice_number or "",
+                 "date": (asset.acquisition_date or today_in_app_timezone()).isoformat(), "access_key": asset.source_access_key or ""},
+        "payment": {"mode": mode, "account_id": str(asset.finance_account_id or ""), "card_id": str(asset.credit_card_id or ""),
+                    "method": asset.payment_method or "PIX", "count": str(count), "countFree": count > 12,
+                    "first_due": (asset.first_installment_date or today_in_app_timezone()).isoformat(),
+                    "bank": asset.financing_bank or "", "line": asset.financing_line or "Moderfrota",
+                    "rate": dec(asset.interest_rate), "down": dec(asset.down_payment)},
+        "lock": payment_lock(db, asset),
+    }
+
+
 @router.get("/insumos/patrimonio/{asset_id}/editar")
 def equipment_edit_page(
     asset_id: int,
@@ -19721,6 +19752,7 @@ def equipment_edit_page(
     scope = _global_scope_context(request, repo, user)
     wizard = _equipment_wizard_data(repo, scope, request)
     wizard["edit"] = _equipment_edit_state(asset)
+    wizard["edit_purchase"] = _equipment_edit_purchase(db, asset)
     wizard["machines"] = [m for m in wizard["machines"] if m["id"] != asset.id]
     return templates.TemplateResponse(
         "equipment_wizard.html",
@@ -19740,7 +19772,7 @@ async def update_equipment_from_wizard_action(
     user: User = Depends(get_current_user_web),
 ):
     """Salva a edição do bem (identificação e acompanhamento). Valor e pagamento ficam no Financeiro."""
-    from app.services.equipment_registration import validate_assets
+    from app.services.equipment_registration import apply_payment, payment_lock, validate_assets
 
     del user
     form = await request.form()
@@ -19756,9 +19788,47 @@ async def update_equipment_from_wizard_action(
         raw = (payload.get("assets") or [None])[0]
         if not isinstance(raw, dict):
             raise ValueError("Não entendi a edição enviada. Tente de novo.")
-        raw["value"] = float(asset.acquisition_value or 0)
+        lock = payment_lock(db, asset)
+        if lock:
+            raw["value"] = float(asset.acquisition_value or 0)
         data = validate_assets([raw], EQUIPMENT_ASSET_CATEGORY_PROFILES)[0]
+        note = payload.get("note") or {}
+        purchase_date = date.fromisoformat(str(note.get("date"))) if note.get("date") else asset.acquisition_date
+        if purchase_date and purchase_date > today_in_app_timezone():
+            raise ValueError("A data da compra não pode ser no futuro.")
+        value_changed = abs(float(asset.acquisition_value or 0) - data["value"]) > 0.004
+        if (payload.get("payment_changed") or value_changed) and not lock:
+            # Mesmo lançamento atualizado (nunca apagado) e parcelas refeitas.
+            from app.models.finance_transaction import FinanceTransaction as _FT
+
+            pay = apply_payment(
+                repo, db, farm=repo.get_farm(asset.farm_id), payment=payload.get("payment") or {}, total=data["value"],
+                purchase_date=purchase_date or today_in_app_timezone(), label=f"Aquisição de {data['name']}"[:220],
+                description=" · ".join(p for p in (f"Nota fiscal {note.get('invoice')}" if note.get("invoice") else None,
+                                                   (note.get("supplier") or "").strip() or None) if p),
+                category=_equipment_asset_finance_category(data["category"]),
+                main_tx=db.get(_FT, asset.finance_transaction_id) if asset.finance_transaction_id else None,
+                down_tx=db.get(_FT, asset.down_payment_transaction_id) if asset.down_payment_transaction_id else None,
+            )
+            tx = pay["main_tx"]
+            asset.finance_transaction_id = tx.id if tx else None
+            asset.finance_account_id = pay["account"].id if pay["account"] else None
+            asset.credit_card_id = pay["card"].id if pay["card"] else None
+            asset.down_payment_transaction_id = pay["down_tx"].id if pay["down_tx"] else None
+            for key, val in pay["fin_meta"].items():
+                setattr(asset, key, val)
+            if tx is not None:
+                asset.payment_condition = tx.payment_condition
+                asset.payment_method = tx.payment_method
+                asset.installment_count = tx.installment_count
+                asset.installment_frequency = tx.installment_frequency
+                asset.first_installment_date = tx.first_installment_date
+            asset.acquisition_value = data["value"]
+        asset.acquisition_date = purchase_date
+        asset.supplier_name = (str(note.get("supplier") or "").strip()[:180] or None) if "supplier" in note else asset.supplier_name
+        asset.invoice_number = (str(note.get("invoice") or "").strip()[:40] or None) if "invoice" in note else asset.invoice_number
     except (ValueError, TypeError) as exc:
+        db.rollback()
         _flash(request, "error", str(exc) or "Confira os dados do bem.")
         return _redirect(back)
     for field in ("name", "category", "subtype", "manufacturer", "brand_model", "manufacture_year", "serial_number", "plate",
@@ -19775,6 +19845,31 @@ async def update_equipment_from_wizard_action(
         return _redirect(back)
     _flash(request, "success", "Alterações salvas.")
     return _redirect("/insumos/patrimonio")
+
+
+@router.post("/insumos/patrimonio/{asset_id}/documentos/{document_id}/excluir")
+async def delete_equipment_asset_document_action(
+    asset_id: int,
+    document_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.models.equipment_asset_document import EquipmentAssetDocument
+
+    del user
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    document = db.get(EquipmentAssetDocument, document_id)
+    if asset is None or document is None or document.asset_id != asset.id:
+        _flash(request, "error", "Documento não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    db.delete(document)
+    db.commit()
+    _flash(request, "success", "Documento removido.")
+    return _redirect(f"/insumos/patrimonio?bem={asset.id}")
 
 
 @router.post("/insumos/patrimonio/{asset_id}/documentos")

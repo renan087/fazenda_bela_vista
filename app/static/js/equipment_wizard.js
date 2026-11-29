@@ -72,7 +72,12 @@
   let S = blank();
   let fileName = '';
   const EDIT = D.edit || null;   // edição de um bem já cadastrado: só a etapa "Bens"
-  if (EDIT) { S.assets = [EDIT]; S.step = 2; } else try {
+  const EP = D.edit_purchase || null;  // compra e pagamento atuais do bem em edição
+  let paymentChanged = false;
+  if (EDIT) {
+    S.assets = [EDIT]; S.step = 2;
+    if (EP) { S.note = { ...S.note, ...EP.note }; S.payment = { ...S.payment, ...EP.payment }; }
+  } else try {
     const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (saved && (saved.assets?.length || saved.items?.length)) {
       S = { ...blank(), ...saved, note: { ...blank().note, ...saved.note }, payment: { ...blank().payment, ...saved.payment } };
@@ -285,7 +290,7 @@
       <div class="ew-box">
         <div class="ew-box-h"><strong>Acompanhamento</strong><span class="io-sub">Sugerido para ${esc(k.label.toLowerCase())}. Pode mudar depois.</span></div>
         <div class="ew-grid">
-          <label class="io-fld"><span>Valor do bem</span><span class="vw-affix"><span>R$</span><input data-ew-f="value" data-ew-dec inputmode="numeric" value="${esc(a.value)}"${EDIT ? ' disabled title="O valor e o pagamento ficam no Financeiro"' : ''}></span></label>
+          <label class="io-fld"><span>Valor do bem</span><span class="vw-affix"><span>R$</span><input data-ew-f="value" data-ew-dec inputmode="numeric" value="${esc(a.value)}"${EDIT && EP && EP.lock ? ' disabled' : ''}></span></label>
           <label class="io-fld"><span>Vida útil</span><span class="vw-affix"><input data-ew-f="life" inputmode="numeric" maxlength="2" value="${esc(a.life)}"><span>anos</span></span></label>
           <label class="io-fld"><span>Valor residual</span><span class="vw-affix"><span>R$</span><input data-ew-f="residual" data-ew-dec inputmode="numeric" value="${esc(a.residual)}"></span></label>
           <div class="io-fld"><span>Depreciação</span><div class="cw-static" data-ew-dep>${money(depMonthly(a))} por mês</div></div>
@@ -358,6 +363,17 @@
   };
   function renderPayment() {
     const p = P();
+    const lock = EDIT && EP && EP.lock;
+    $('[data-ew-buy]').innerHTML = `<div class="ew-grid">
+      <label class="io-fld ew-span2"><span>Fornecedor</span><input data-ew-n="supplier" maxlength="180" value="${esc(S.note.supplier)}" placeholder="Quem vendeu"></label>
+      <label class="io-fld"><span>Número da nota</span><input data-ew-n="invoice" maxlength="40" value="${esc(S.note.invoice)}" placeholder="Opcional"></label>
+      <label class="io-fld"><span>Data da compra</span><input type="date" data-ew-n="date" value="${esc(S.note.date)}"></label></div>`;
+    $('[data-ew-modes]').hidden = !!lock;
+    if (lock) {
+      $('[data-ew-values]').innerHTML = `<div class="ew-kv"><span>${esc(S.assets[0].name)}</span><strong>${money(num(S.assets[0].value))}</strong></div>`;
+      $('[data-ew-pay]').innerHTML = `<p class="io-note io-tone-amber">${esc(lock)}</p>`;
+      return;
+    }
     $$('[data-ew-mode]').forEach((b) => { const on = b.dataset.ewMode === p.mode; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     $('[data-ew-values]').innerHTML = S.assets.map((a) => `<div class="ew-kv"><span>${esc(a.name || 'Bem sem nome')}</span><strong>${money(num(a.value))}</strong></div>`).join('')
       + `<div class="ew-kv is-total"><span>Total dos bens</span><strong>${money(total())}</strong></div>`;
@@ -390,13 +406,20 @@
   $$('[data-ew-mode]').forEach((b) => b.addEventListener('click', () => { P().mode = b.dataset.ewMode; if (P().mode === 'vista') { P().count = '1'; P().countFree = false; }
     // Financiamento rural costuma ter dezenas de parcelas: começa em 60 mensais, no campo digitado.
     if (P().mode === 'fin' && Number(P().count) <= 12) { P().count = '60'; P().countFree = true; }
-    if (P().mode !== 'fin' && P().countFree && Number(P().count) === 60) { P().count = '1'; P().countFree = false; } save(); renderPayment(); renderSummary(); }));
+    if (P().mode !== 'fin' && P().countFree && Number(P().count) === 60) { P().count = '1'; P().countFree = false; } paymentChanged = true; save(); renderPayment(); renderSummary(); }));
+  page.addEventListener('input', (e) => {
+    const f = e.target.closest('[data-ew-n]');
+    if (!f) return;
+    S.note[f.dataset.ewN] = f.value;
+    save(); renderSummary();
+  });
   page.addEventListener('change', (e) => {
     const f = e.target.closest('[data-ew-p]');
     if (!f) return;
     if (f.value === '__nova__' && f.dataset.vrPick) { f.value = P()[f.dataset.ewP] || ''; openQuick(f.dataset.vrPick, f); return; }
     if (f.value === 'mais') { P().countFree = true; P()[f.dataset.ewP] = '13'; save(); renderPayment(); $('[data-ew-p="count"]')?.focus(); return; }
     P()[f.dataset.ewP] = f.value;
+    paymentChanged = true;
     save(); renderPayment(); renderSummary();
   });
   page.addEventListener('input', (e) => {
@@ -405,6 +428,7 @@
     if (f.matches('[data-ew-dec]')) f.value = maskDec(f.value);
     if (f.dataset.ewP === 'count') f.value = f.value.replace(/\D/g, '').slice(0, 3);
     P()[f.dataset.ewP] = f.value;
+    paymentChanged = true;
     save();
     const note = $('.ew-note strong');
     if (note) note.textContent = parcelPreview().text;
@@ -543,6 +567,12 @@
       $('[data-ew-submit]').classList.remove('io-hidden');
       $('[data-ew-submit]').textContent = 'Salvar alterações';
     }
+    if (EDIT) {
+      // Edição numa página só: dados do bem e, logo abaixo, compra e pagamento.
+      $$('[data-ew-step]').forEach((el) => el.classList.toggle('io-hidden', !['2', '3'].includes(el.dataset.ewStep)));
+      renderAssets(); renderPayment();
+      return;
+    }
     if (S.step === 1) renderItems();
     if (S.step === 2) renderAssets();
     if (S.step === 3) renderPayment();
@@ -563,7 +593,12 @@
       const a = S.assets[0];
       if (!a.name.trim()) { e.preventDefault(); showError('Dê um nome ao bem.'); return; }
       form.action = `/insumos/patrimonio/${EDIT.id}/atualizar`;
-      $('[data-ew-payload]').value = JSON.stringify({ assets: [{ ...a, residual: num(a.residual), meter: num(a.meter) }] });
+      const p = P();
+      if (!(EP && EP.lock) && (p.mode === 'parc' || p.mode === 'fin') && !p.account_id) { e.preventDefault(); showError('Escolha a conta que paga as parcelas.'); return; }
+      $('[data-ew-payload]').value = JSON.stringify({
+        assets: [{ ...a, value: num(a.value), residual: num(a.residual), meter: num(a.meter) }],
+        note: S.note, payment: { ...p, rate: num(p.rate), down: num(p.down) }, payment_changed: paymentChanged,
+      });
       $('[data-ew-submit]').disabled = true;
       return;
     }

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io16">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io17">{% endblock %}
 {% block content %}
 {#- Cadastrar máquina ou bem em 4 etapas — canvas "Cadastrar máquina ou bem — pela nota fiscal".
     Reaproveita o importador da Nova compra (partials/note_importer.html + static/js/note_importer.js). -#}
@@ -47,9 +47,10 @@
 
             {# 3 · Pagamento #}
             <div class="cw-pane io-hidden" data-ew-step="3">
-                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">Como foi pago?</h2><p class="io-sub">Vai para o Financeiro como contas a pagar, já com as parcelas.</p></div>
+                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">{{ 'Compra e pagamento' if wizard.edit else 'Como foi pago?' }}</h2><p class="io-sub">Vai para o Financeiro como contas a pagar, já com as parcelas.</p></div>
+                <div data-ew-buy></div>
                 <div class="ew-box" data-ew-values></div>
-                <div class="io-fld"><span>Forma</span>
+                <div class="io-fld" data-ew-modes><span>Forma</span>
                     <div class="ew-seg" role="group" aria-label="Forma de pagamento">
                         <button type="button" data-ew-mode="vista">À vista</button>
                         <button type="button" data-ew-mode="parc">Parcelado</button>
@@ -92,7 +93,7 @@
     </template>
     <script type="application/json" data-ew-data>{{ wizard|tojson }}</script>
     <script src="{{ url_for('static', path='js/note_importer.js') }}?v=20261129ni1" defer></script>
-    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261130ew2" defer></script>
+    <script src="{{ url_for('static', path='js/equipment_wizard.js') }}?v=20261130ew3" defer></script>
     {% endif %}
 </div>
 {% endblock %}

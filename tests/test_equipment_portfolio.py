@@ -217,13 +217,13 @@ def test_edit_page_and_update_keep_value_and_payment(mb):
     html = env.routes.equipment_edit_page(trator.id, env.request(f"/insumos/patrimonio/{trator.id}/editar"), db=env.db, user=env.user, csrf_token="x").body.decode()
     data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
     assert data["edit"]["id"] == trator.id and data["edit"]["value"] == "100.000,00"
-    asset = {**data["edit"], "name": "Trator 4x4 TDA", "serial": "SER-1", "value": 1, "residual": 15000, "life": "12", "meter": 50}
+    asset = {**data["edit"], "name": "Trator 4x4 TDA", "serial": "SER-1", "value": 100000, "residual": 15000, "life": "12", "meter": 50}
     req = env.request(f"/insumos/patrimonio/{trator.id}/atualizar", form=[("payload", json.dumps({"assets": [asset]}))])
     _run(env.routes.update_equipment_from_wizard_action(trator.id, req, db=env.db, user=env.user))
     env.db.refresh(trator)
     assert env.session["flash"]["kind"] == "success", env.session.get("flash")
     assert trator.name == "Trator 4x4 TDA" and trator.serial_number == "SER-1" and trator.useful_life_years == 12
-    assert float(trator.acquisition_value) == 100000  # valor não muda pela edição
+    assert float(trator.acquisition_value) == 100000
 
 
 def test_xml_extras_become_freight_split_by_wizard():
@@ -236,3 +236,52 @@ def test_xml_extras_become_freight_split_by_wizard():
     assert extracted.freight_total == 350
     out = normalize_purchase_for_wizard(extracted, wizard_data={})
     assert out["note"]["freight"] == 350
+
+
+def test_edit_changes_payment_on_same_transaction_and_saves_supplier(mb):
+    env, x, farm, account = mb
+    today = env.routes.today_in_app_timezone()
+    _register(env, {"note": {"date": today.isoformat(), "supplier": "Agro A"}, "assets": [_asset("Plantadeira", 50000)],
+                    "payment": {"mode": "vista", "account_id": str(account.id)}})
+    asset = env.db.query(EquipmentAsset).filter_by(name="Plantadeira").one()
+    assert asset.supplier_name == "Agro A"
+    tx_id = asset.finance_transaction_id
+    payload = {"assets": [{**_asset("Plantadeira", 60000), "kind": "maq"}], "note": {"supplier": "Agro B", "invoice": "77", "date": today.isoformat()},
+               "payment": {"mode": "parc", "account_id": str(account.id), "count": "5", "first_due": (today + timedelta(days=30)).isoformat()},
+               "payment_changed": True}
+    req = env.request(f"/insumos/patrimonio/{asset.id}/atualizar", form=[("payload", json.dumps(payload))])
+    _run(env.routes.update_equipment_from_wizard_action(asset.id, req, db=env.db, user=env.user))
+    env.db.refresh(asset)
+    assert env.session["flash"]["kind"] == "success", env.session.get("flash")
+    assert asset.finance_transaction_id == tx_id and asset.supplier_name == "Agro B" and asset.invoice_number == "77"
+    tx = env.db.get(FinanceTransaction, tx_id)
+    assert float(tx.amount) == 60000 and tx.payment_condition == "a_prazo"
+    assert env.db.query(FinanceTransactionInstallment).filter_by(finance_transaction_id=tx_id).count() == 5
+    assert env.db.get(EquipmentAsset, asset.id) is not None
+
+
+def test_edit_payment_is_locked_when_note_has_other_assets(mb):
+    env, x, farm, account = mb
+    _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Bem X", 1000), _asset("Bem Y", 2000)],
+                    "payment": {"mode": "vista", "account_id": str(account.id)}})
+    asset = env.db.query(EquipmentAsset).filter_by(name="Bem X").one()
+    html = env.routes.equipment_edit_page(asset.id, env.request(f"/insumos/patrimonio/{asset.id}/editar"), db=env.db, user=env.user, csrf_token="x").body.decode()
+    data = json.loads(html.split("data-ew-data>")[1].split("</script>")[0])
+    assert "outros bens" in data["edit_purchase"]["lock"]
+    payload = {"assets": [{**_asset("Bem X", 9999)}], "note": {}, "payment": {"mode": "parc"}, "payment_changed": True}
+    req = env.request(f"/insumos/patrimonio/{asset.id}/atualizar", form=[("payload", json.dumps(payload))])
+    _run(env.routes.update_equipment_from_wizard_action(asset.id, req, db=env.db, user=env.user))
+    env.db.refresh(asset)
+    assert float(asset.acquisition_value) == 1000  # valor e pagamento intactos
+
+
+def test_old_edit_link_redirects_and_document_can_be_removed(mb):
+    env, x, farm, account = mb
+    resp = env.routes.equipment_assets_page(env.request("/insumos/patrimonio"), edit_id=x["trator"].id, farm_id=None, status=None, db=env.db, user=env.user, csrf_token="x")
+    assert resp.headers["location"] == f"/insumos/patrimonio/{x['trator'].id}/editar"
+    doc = EquipmentAssetDocument(asset_id=x["trator"].id, kind="seguro", title="Seguro")
+    env.db.add(doc)
+    env.db.commit()
+    req = env.request(f"/insumos/patrimonio/{x['trator'].id}/documentos/{doc.id}/excluir", form=[])
+    _run(env.routes.delete_equipment_asset_document_action(x["trator"].id, doc.id, req, db=env.db, user=env.user))
+    assert env.db.query(EquipmentAssetDocument).count() == 0

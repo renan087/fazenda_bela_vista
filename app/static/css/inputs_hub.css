@@ -891,3 +891,20 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 }
 
 .mb-stock-note:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+
+/* Campos com R$, %, h e "anos" nas telas de compra e bens (a cor da borda vem daqui, não de --pd-line) */
+.cw-page .vw-affix{min-height:44px;border:1px solid #E3E8E2;border-radius:12px;background:#fff;overflow:hidden}
+.cw-page .vw-affix:focus-within{border-color:#446A36;box-shadow:0 0 0 3px #CFE5B7}
+.cw-page .vw-affix > span{flex:none;padding:0 12px;color:#5B6660;font-size:13px;font-weight:600;white-space:nowrap}
+.cw-page .vw-affix > span:first-child{padding-right:0}
+.cw-page .vw-affix input{min-height:42px;border:0!important;box-shadow:none!important;outline:none!important;background:transparent}
+.cw-page .vw-affix input:disabled{color:#7A857E}
+/* Máquinas e bens: ações sempre à direita; "..." primeiro */
+.mb-page .io-head .io-actions{margin-left:auto;justify-content:flex-end;align-items:center}
+.mb-more-btn{width:44px;padding:0;justify-content:center;list-style:none}
+.mb-more-btn::-webkit-details-marker{display:none}
+.mb-more-btn svg{width:18px;height:18px}
+.mb-page .io-head .io-menu-panel{right:auto;left:0}
+.mb-doc-x{border:0;background:transparent;color:#7A857E;width:36px;height:36px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.mb-doc-x:hover{background:#FDECEA;color:#B42318}
+.mb-doc-x svg{width:14px;height:14px}
