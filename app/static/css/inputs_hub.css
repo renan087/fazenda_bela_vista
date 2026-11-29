@@ -865,6 +865,9 @@ strong.t-ok{color:#1F7A3A}strong.t-am{color:#8A5A00}strong.t-red{color:#B42318}
 .ew-item-t strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ew-item-t small{color:#7A857E;font-size:12px}
 .ew-item-v{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ew-item.is-all{min-height:52px;background:#F6F8F5;grid-template-columns:22px minmax(0,1fr)}
+.ew-item.is-all strong{font-size:14px;color:#294127}
+.ew-item.is-all .dt-check:indeterminate{background:#446A36;border-color:#446A36;background-image:linear-gradient(#fff,#fff);background-size:10px 2px;background-position:center;background-repeat:no-repeat}
 .ew-tabs{display:flex;gap:6px;flex-wrap:wrap}
 .ew-tab{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #E3E8E2;background:#fff;font:600 13px Inter,system-ui,sans-serif;color:#5B6660;cursor:pointer;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ew-tab.is-on{border-color:#446A36;background:#EEF3EB;color:#16201A}

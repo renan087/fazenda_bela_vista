@@ -229,19 +229,31 @@
     if (!box) return;
     box.hidden = !S.items.length;
     if (!S.items.length) { box.innerHTML = ''; return; }
+    const picked = S.items.filter((it) => it.pick).length;
+    const all = picked === S.items.length;
     box.innerHTML = `<div class="ew-items-h"><strong>O que desta nota é máquina ou bem?</strong><span class="io-sub">Os outros itens vão para a Nova compra do Estoque para você conferir.</span></div>
-      <div class="ew-list">${S.items.map((it, i) => `
+      <div class="ew-list">${S.items.length > 1 ? `
+        <label class="ew-item is-all">
+          <span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-pick-all${all ? ' checked' : ''} aria-label="${all ? 'Limpar todos' : 'Marcar todos'}"></span>
+          <span class="ew-item-t"><strong>${all ? 'Limpar todos' : 'Marcar todos'}</strong><small>${picked ? `${picked} de ${S.items.length} marcado${picked === 1 ? '' : 's'}` : `${S.items.length} itens na nota`}</small></span>
+        </label>` : ''}${S.items.map((it, i) => `
         <label class="ew-item">
           <span class="dt-chk"><input type="checkbox" class="dt-check" data-ew-pick="${i}"${it.pick ? ' checked' : ''}></span>
           <span class="ew-item-t"><strong>${esc(it.name)}</strong><small>${it.qty > 1 ? `${it.qty} un · ` : ''}${it.pick ? 'Vai virar bem' : 'Vai para o Estoque'}${it.extra ? ` · inclui ${money(it.extra)} de frete e despesas` : ''}</small></span>
           <strong class="ew-item-v">${money(it.value + (it.extra || 0))}</strong>
         </label>`).join('')}</div>
       ${S.note.freight ? `<p class="io-sub" style="margin:0">Frete, impostos e despesas da nota (${money(S.note.freight)}) divididos pelo valor de cada item.</p>` : ''}`;
+    const allBox = box.querySelector('[data-ew-pick-all]');
+    if (allBox) allBox.indeterminate = picked > 0 && !all;
   }
   page.addEventListener('change', (e) => {
     const pick = e.target.closest('[data-ew-pick]');
-    if (!pick) return;
-    S.items[Number(pick.dataset.ewPick)].pick = pick.checked;
+    const pickAll = e.target.closest('[data-ew-pick-all]');
+    if (!pick && !pickAll) return;
+    if (pickAll) {
+      const all = S.items.every((it) => it.pick);
+      S.items.forEach((it) => { it.pick = !all; });
+    } else S.items[Number(pick.dataset.ewPick)].pick = pick.checked;
     syncAssetsFromItems();
     save(); renderItems(); renderSummary();
   });
