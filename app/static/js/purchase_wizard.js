@@ -488,7 +488,7 @@
 
   $$('[data-cw-note]').forEach((el) => el.addEventListener('input', () => { S.note[el.dataset.cwNote] = el.value; save(); renderSummary(); checkDuplicate(); }));
   $$('[data-cw-supplier]').forEach((b) => b.addEventListener('click', () => { S.note.supplier = b.dataset.cwSupplier; $('[data-cw-note="supplier"]').value = S.note.supplier; save(); renderSummary(); checkDuplicate(); }));
-  function applyExtractedNote(data) {
+  function applyExtractedNote(data, src) {
     const n = data.note || {};
     if (n.supplier) {
       S.note.supplier = n.supplier;
@@ -532,6 +532,7 @@
           expiration_date: raw.expiration_date || '',
           minimum: known && known.minimum ? asCents(known.minimum) : '',
           open_extra: false,
+          src: src || '',
         };
         S.items.push(item);
         existingNames.add(plain(item.name));
@@ -594,7 +595,8 @@
   let mode = 'idle';
   let current = null;       // AbortController da consulta em andamento
   let stage = null;         // etapas exibidas durante a leitura
-  let importedKey = '';     // chave da nota já importada (evita reler o PDF da mesma nota)
+  let fileBefore = '';      // anexo que existia antes de escolher outro arquivo
+  let swapAgreed = false;   // "Trocar nota" já foi escolhido: a próxima nota substitui sem perguntar
   let autoTimer = null;
   let retryTimer = null;
   let lastLen = 0;
@@ -632,6 +634,7 @@
     frame.classList.toggle('is-reading', next === 'reading');
     frame.classList.toggle('is-drag', next === 'drag');
     frame.classList.toggle('is-done', next === 'done');
+    frame.classList.toggle('is-swap', next === 'confirm');
     if (next !== 'idle') frame.classList.remove('is-ok', 'is-bad');
     if (next === 'idle') syncKey();
     if (next === 'reading') setHint('');
@@ -790,20 +793,25 @@
       el.addEventListener('input', () => { el.classList.remove('nfi-filled'); box?.querySelector('.nfi-from')?.remove(); }, { once: true });
     });
   }
-  const snapshot = () => JSON.parse(JSON.stringify({ note: S.note, items: S.items, payment: S.payment }));
+  const snapshot = () => JSON.parse(JSON.stringify({
+    note: S.note, items: S.items, payment: S.payment, noteSrc: S.noteSrc || null, upload: S.upload || null, fileName,
+  }));
   function undoImport() {
     if (!undoState) return;
     const { snap, viaFile } = undoState;
     undoState = null;
-    S.note = snap.note; S.items = snap.items; S.payment = snap.payment;
+    S.note = snap.note; S.items = snap.items; S.payment = snap.payment; S.noteSrc = snap.noteSrc;
     NOTE_FIELDS.forEach((k) => { const el = noteField(k); if (el) el.value = S.note[k] || ''; });
     clearFilledMarks();
-    if (viaFile) clearFile();
-    importedKey = '';
+    if (file) file.value = '';
+    activeFile = null;
+    fileName = snap.fileName || '';
+    setUpload(snap.upload && snap.upload.token, snap.upload && snap.upload.name);
     if (keyInput) keyInput.value = '';
     save(); renderItems(); renderPayment(); renderSummary(); checkDuplicate();
-    setMode('idle');
-    showToast({ kind: 'info', title: 'Preenchimento desfeito', detail: viaFile ? 'Os campos voltaram como estavam. O anexo foi removido.' : 'Os campos voltaram como estavam.', ms: 3500 });
+    if (S.noteSrc) paintDone(); else setMode('idle');
+    const back = snap.noteSrc ? 'A nota anterior voltou.' : (viaFile ? 'O anexo foi removido.' : '');
+    showToast({ kind: 'info', title: 'Preenchimento desfeito', detail: `Os campos voltaram como estavam. ${back}`.trim(), ms: 3500 });
   }
   function clearFile() {
     if (file) file.value = '';
@@ -820,21 +828,38 @@
     save();
   }
 
-  function showDone(payload, ctx) {
+  // Identidade da nota: chave quando houver; senão fornecedor + número.
+  function noteInfo(payload, ctx) {
     const n = payload.note || {};
     const items = Array.isArray(payload.items) ? payload.items : [];
     const totalRead = items.reduce((acc, it) => acc + (Number(it.packs) || 0) * (Number(it.price) || 0), 0);
-    const info = ctx.key ? parseKey(ctx.key) : null;
-    $('[data-nfi-done-title]').textContent = n.invoice
-      ? `Nota ${n.invoice}${info ? ` · Série ${info.serie}` : ''}`
-      : 'Nota importada';
-    $('[data-nfi-done-sub]').textContent = [
-      n.supplier,
-      items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '',
-      totalRead > 0 ? money(totalRead) : '',
-      n.date ? `emitida em ${dateBr(n.date)}` : '',
-    ].filter(Boolean).join(' · ');
-    $('[data-nfi-done-src]').textContent = (ORIGIN[payload.origem] || ORIGIN.oficial).split(' · ')[0];
+    const keyInfo = ctx.key ? parseKey(ctx.key) : null;
+    const sup = plain(n.supplier);
+    const inv = String(n.invoice || '').replace(/\s/g, '').toLowerCase();
+    return {
+      id: ctx.key ? `k:${ctx.key}` : `n:${sup}|${inv}`,
+      key: ctx.key || '',
+      sup, inv,
+      label: n.invoice ? `${n.invoice}${n.supplier ? ` (${n.supplier})` : ''}` : (n.supplier || 'sem número'),
+      title: n.invoice ? `Nota ${n.invoice}${keyInfo ? ` · Série ${keyInfo.serie}` : ''}` : 'Nota importada',
+      sub: [
+        n.supplier,
+        items.length ? `${items.length} ${items.length === 1 ? 'item' : 'itens'}` : '',
+        totalRead > 0 ? money(totalRead) : '',
+        n.date ? `emitida em ${dateBr(n.date)}` : '',
+      ].filter(Boolean).join(' · '),
+      origem: payload.origem || 'oficial',
+    };
+  }
+  const sameNote = (a, b) => (a.key && b.key ? a.key === b.key
+    : a.sup === b.sup && (a.inv === b.inv || !a.inv || !b.inv));
+
+  function paintDone() {
+    const src = S.noteSrc;
+    if (!src) return;
+    $('[data-nfi-done-title]').textContent = src.title;
+    $('[data-nfi-done-sub]').textContent = src.sub;
+    $('[data-nfi-done-src]').textContent = (ORIGIN[src.origem] || ORIGIN.oficial).split(' · ')[0];
     const chip = $('[data-nfi-done-file]');
     chip.hidden = !fileName;
     chip.textContent = fileName ? `${fileName} · anexada` : '';
@@ -842,14 +867,63 @@
     setHint('Campos marcados com “da nota” vieram da nota. Você pode alterar qualquer um.');
   }
 
-  function applyImport(payload, ctx) {
+  // Outra nota já está nesta compra: uma pergunta curta dentro do próprio campo.
+  function askSwap(prev, incoming) {
+    $('[data-nfi-swap-title]').textContent = `Esta compra já tem a nota ${prev.label}.`;
+    $('[data-nfi-swap-sub]').textContent = `Trocar pela nota ${incoming.label}?`;
+    setMode('confirm');
+    const yes = $('[data-nfi-swap-yes]');
+    const no = $('[data-nfi-swap-no]');
+    yes.focus({ preventScroll: true });
+    return new Promise((resolve) => {
+      const done = (answer) => {
+        yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo);
+        document.removeEventListener('keydown', onKey);
+        resolve(answer);
+      };
+      const onYes = () => done(true);
+      const onNo = () => done(false);
+      const onKey = (e) => { if (e.key === 'Escape') done(false); };
+      yes.addEventListener('click', onYes); no.addEventListener('click', onNo);
+      document.addEventListener('keydown', onKey);
+    });
+  }
+
+  async function applyImport(payload, ctx) {
+    const incoming = noteInfo(payload, ctx);
+    const prev = S.noteSrc || null;
+    const swap = !!(prev && !sameNote(prev, incoming));
+    const agreed = swapAgreed;
+    swapAgreed = false;
+    if (swap && !agreed && !(await askSwap(prev, incoming))) {
+      // Mantém a nota atual: o arquivo novo não fica anexado.
+      if (ctx.viaFile) {
+        if (file) file.value = '';
+        activeFile = null;
+        fileName = (S.upload && S.upload.name) || ctx.fileBefore || '';
+        renderSummary();
+      }
+      paintDone();
+      return;
+    }
     const snap = snapshot();
+    // O nome do arquivo já mudou ao escolher o novo: o Desfazer volta para o anexo anterior.
+    if (ctx.viaFile) snap.fileName = ctx.fileBefore || '';
+    if (swap) {
+      // Uma compra = uma nota: saem os itens e os dados da nota anterior.
+      S.items = S.items.filter((it) => it.src !== prev.id);
+      S.note.supplier = ''; S.note.invoice = ''; S.note.date = D.today;
+    }
+    const manualKept = swap ? S.items.filter((it) => !it.src).length : 0;
     const before = { ...S.note };
-    applyExtractedNote(payload);
+    applyExtractedNote(payload, prev && !swap ? prev.id : incoming.id);
+    if (ctx.viaFile && ctx.upload) setUpload(ctx.upload.token, ctx.upload.name);
+    if (!prev || swap) S.noteSrc = incoming;
+    save();
     const filled = NOTE_FIELDS.filter((k) => S.note[k] && S.note[k] !== before[k]);
     markFilled(filled);
     undoState = { snap, viaFile: !!ctx.viaFile };
-    showDone(payload, ctx);
+    paintDone();
     const items = Array.isArray(payload.items) ? payload.items.length : 0;
     const count = Number((payload.payment || {}).count) || 0;
     const parts = [
@@ -857,10 +931,11 @@
       items && `${items} ${items === 1 ? 'item' : 'itens'}`, count > 1 && `${count} vencimentos`,
     ].filter(Boolean);
     const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}` : (parts[0] || 'Dados');
+    const kept = manualKept ? ` ${manualKept === 1 ? '1 item digitado à mão foi mantido' : `${manualKept} itens digitados à mão foram mantidos`}.` : '';
     showToast({
       kind: 'ok',
-      title: payload.origem === 'ia' ? 'Nota lida com IA' : 'Nota importada',
-      detail: `${list.charAt(0).toUpperCase()}${list.slice(1)} ${parts.length > 1 ? 'preenchidos' : 'preenchido'}. Confira antes de continuar.`,
+      title: swap ? 'Nota trocada' : (payload.origem === 'ia' ? 'Nota lida com IA' : 'Nota importada'),
+      detail: `${list.charAt(0).toUpperCase()}${list.slice(1)} ${parts.length > 1 ? 'preenchidos' : 'preenchido'}.${kept || ' Confira antes de continuar.'}`,
       origin: payload.origem,
       action: { label: 'Desfazer', fn: undoImport },
       ms: 6500,
@@ -928,7 +1003,6 @@
     await stageFinish('Nota encontrada');
     if (current) return;
     stageStop();
-    importedKey = key;
     applyImport(r.payload, { key });
   }
 
@@ -941,7 +1015,7 @@
     const fd = new FormData();
     fd.append('csrf_token', csrf());
     fd.append('file', chosen);
-    if (importedKey) fd.append('imported_key', importedKey);
+    if (S.noteSrc && S.noteSrc.key) fd.append('imported_key', S.noteSrc.key);
     const keepHint = () => setHint(`${chosen.name} continua anexado. Preencha à mão ou envie outro arquivo.`, 'warn');
     let r;
     try {
@@ -960,20 +1034,19 @@
       showToast({ kind: 'error', title: 'Não conseguimos ler esta nota', detail: r.message || 'Envie um arquivo mais nítido ou preencha os dados à mão.', action: r.resp.status === 503 ? { label: 'Tentar de novo', fn: () => readNoteFile(chosen) } : null });
       return;
     }
-    if (r.payload.upload_token) setUpload(r.payload.upload_token, chosen.name);
+    const upload = r.payload.upload_token ? { token: r.payload.upload_token, name: chosen.name } : null;
     if (r.payload.same_note) {
+      if (upload) setUpload(upload.token, upload.name);
       await stageFinish('Mesma nota já importada');
       stageStop();
-      $('[data-nfi-done-file]').hidden = false;
-      $('[data-nfi-done-file]').textContent = `${chosen.name} · anexada`;
-      setMode('done');
+      paintDone();
       showToast({ kind: 'info', title: 'Arquivo anexado', detail: 'É a mesma nota que você já importou pela chave. Nada foi alterado.', ms: 4500 });
       return;
     }
     await stageFinish(r.payload.origem === 'ia' ? 'Itens lidos com IA' : 'Dados oficiais recebidos');
     if (current) return;
     stageStop();
-    applyImport(r.payload, { viaFile: true });
+    applyImport(r.payload, { viaFile: true, upload, fileBefore });
   }
 
   function chooseFile(chosen) {
@@ -990,6 +1063,7 @@
     if (file.files[0] !== chosen) {
       try { const dt = new DataTransfer(); dt.items.add(chosen); file.files = dt.files; } catch (err) { /* navegador antigo: segue só com a leitura */ }
     }
+    fileBefore = fileName;
     fileName = chosen.name;
     activeFile = chosen;
     renderSummary();
@@ -1027,7 +1101,7 @@
     });
     $('[data-nfi-reset]').addEventListener('click', () => {
       clearFile();
-      importedKey = '';
+      swapAgreed = !!S.noteSrc;
       undoState = null;
       keyInput.value = '';
       lastLen = 0;
@@ -1059,7 +1133,10 @@
       fileName = S.upload.name || 'nota';
       renderSummary();
       setHint(`${fileName} continua anexado.`);
-    } else if (D.upload_expired) {
+    }
+    if (EDIT) S.noteSrc = null;
+    if (S.noteSrc) paintDone();
+    else if (D.upload_expired) {
       save();
     }
   }
@@ -1196,7 +1273,7 @@
   $('[data-cw-prev]').addEventListener('click', () => { if (S.step === 1) window.location.href = EDIT ? `/insumos/estoque?aba=movimentacoes&tipo=compra&periodo=safra&mov=c-${EDIT.entry_id}` : '/insumos/estoque'; else go(S.step - 1); });
   $('[data-cw-draft]') && $('[data-cw-draft]').addEventListener('click', (e) => { save(); e.currentTarget.textContent = 'Rascunho salvo'; setTimeout(() => { e.currentTarget && (e.currentTarget.textContent = 'Salvar rascunho'); }, 1600); });
   const discard = $('[data-cw-discard]');
-  if (discard) discard.addEventListener('click', () => { try { localStorage.removeItem(DRAFT_KEY); } catch (err) { /* ignora */ } S = blank(); fileName = ''; if (uploadInput) uploadInput.value = ''; $('[data-cw-restored]').classList.add('io-hidden'); renderStep(); });
+  if (discard) discard.addEventListener('click', () => { try { localStorage.removeItem(DRAFT_KEY); } catch (err) { /* ignora */ } S = blank(); fileName = ''; if (uploadInput) uploadInput.value = ''; if (nfi) setMode('idle'); $('[data-cw-restored]').classList.add('io-hidden'); renderStep(); });
 
   form.addEventListener('submit', (e) => {
     const p = problem(3);

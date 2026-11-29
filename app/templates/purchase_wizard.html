@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io12">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io13">{% endblock %}
 {% block content %}
 <div class="sf-page io-page cw-page" data-cw-page{% if done %} data-cw-done{% endif %}>
     <header class="io-head">
@@ -85,6 +85,14 @@
                                     <div class="nfi-seg" data-nfi-seg aria-hidden="true"></div>
                                 </div>
                                 <button type="button" class="nfi-cancel" data-nfi-cancel>Cancelar</button>
+                            </div>
+                            <div class="nfi-done nfi-swap" data-nfi-sec="confirm" role="alertdialog" aria-labelledby="nfi-swap-t" aria-describedby="nfi-swap-s" hidden>
+                                <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8"/></svg></span>
+                                <div class="nfi-done-t"><strong id="nfi-swap-t" data-nfi-swap-title></strong><span id="nfi-swap-s" data-nfi-swap-sub></span></div>
+                                <div class="nfi-swap-act">
+                                    <button type="button" class="nfi-btn" data-nfi-swap-no>Manter</button>
+                                    <button type="button" class="nfi-btn is-primary" data-nfi-swap-yes>Trocar nota</button>
+                                </div>
                             </div>
                             <div class="nfi-done" data-nfi-sec="done" hidden>
                                 <span class="nfi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
@@ -230,7 +238,7 @@
         {% endcall %}
     </template>
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw14" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw15" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}

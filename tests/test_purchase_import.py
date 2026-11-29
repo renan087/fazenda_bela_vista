@@ -189,6 +189,7 @@ def test_purchase_read_endpoint_and_wizard_badge(monkeypatch):
         assert page.status_code == 200
         assert "Importar nota fiscal" in page.text
         assert "data-nfi-key" in page.text and 'name="attachments"' in page.text
+        assert "data-nfi-swap-yes" in page.text and 'name="upload_token"' in page.text
         assert "Leitura automática em breve" not in page.text
 
         resp = client.post(

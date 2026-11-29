@@ -202,7 +202,7 @@
 
 /* Compra em 4 etapas (prefixo cw-) */
 /* Etapas no padrão da Assinatura (ds-wiz-steps) */
-.cw-steps{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.cw-steps{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px}
 .cw-step{position:relative;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:5px 11.5px 5px 6.5px;border-radius:99px;border:1px solid #E3E8E2;background:#FFFFFF;font:inherit;font-size:13px;font-weight:600;color:#5B6660;cursor:pointer;white-space:nowrap}
 .cw-step::after{content:"";position:absolute;inset:-4px 0}
 .cw-step span{width:21.5px;height:21.5px;border-radius:99px;display:inline-grid;place-items:center;font-size:11.8px;background:#F6F8F5;color:#5B6660}
@@ -513,6 +513,10 @@ a.io-chip.is-on:hover{color:#fff}
 .nfi:focus-within{background:#446A36}
 .nfi.is-ok,.nfi.is-done{background:#9BCB6B}
 .nfi.is-bad{background:#B42318}
+.nfi.is-swap{background:#D18A00}
+.nfi-swap .nfi-ico{background:#FFF6E5;color:#D18A00}
+.nfi-swap-act{display:flex;gap:8px;flex:none;margin-left:auto}
+.nfi-swap .nfi-done-t strong{font-size:14.5px}
 .nfi.is-drag{background:#446A36}
 .nfi-ring{position:absolute;inset:0;opacity:0;transition:opacity .45s;pointer-events:none;z-index:0}
 .nfi-ring::before{content:"";position:absolute;left:50%;top:50%;width:120%;aspect-ratio:1/1;transform:translate(-50%,-50%);background:conic-gradient(from 0deg,#9BCB6B,#446A36 22%,#E9F6DA 38%,#7FD1B9 52%,#446A36 72%,#9BCB6B)}
@@ -661,6 +665,8 @@ a.io-chip.is-on:hover{color:#fff}
   .nfi-cancel{position:static;flex:1 1 100%;min-height:44px}
   .nfi-mt{padding-right:0}
   .nfi-done .nfi-btn{flex:1 1 100%}
+  .nfi-swap-act{flex:1 1 100%}
+  .nfi-swap-act .nfi-btn{flex:1 1 0}
 }
 @media (max-width:639px){
   .cg-toast.cw-nfe-toast{top:auto;bottom:calc(16px + env(safe-area-inset-bottom,0px));align-items:center;gap:10px;min-height:52px;padding:6px 6px 6px 10px;border-radius:14px}
