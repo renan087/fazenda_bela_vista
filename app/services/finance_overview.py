@@ -496,6 +496,73 @@ def build_finance_extract_rows(
     return out, truncated
 
 
+def summarize_open_installments_for_extract(
+    repo: FarmRepository,
+    *,
+    farm_id: int | None,
+    period_start: date | None = None,
+    period_end: date | None = None,
+    finance_account_id: int | None = None,
+    item_type_filter: str | None = None,
+) -> dict:
+    """Soma parcelas em aberto (a pagar e a receber) com vencimento no período filtrado do extrato."""
+    if not farm_id:
+        return {
+            "total": 0.0,
+            "count": 0,
+            "payable_total": 0.0,
+            "payable_count": 0,
+            "receivable_total": 0.0,
+            "receivable_count": 0,
+        }
+
+    normalized_item_type_filter = _normalize_extract_item_type(item_type_filter)
+    payable_total = 0.0
+    payable_count = 0
+    receivable_total = 0.0
+    receivable_count = 0
+
+    for transaction in repo.list_finance_transactions(farm_id=farm_id):
+        if finance_account_id and transaction.finance_account_id != finance_account_id:
+            continue
+        if not _finance_transaction_uses_future_settlement(transaction):
+            continue
+        operation_type = (transaction.operation_type or "").strip().lower()
+        is_revenue = operation_type == "receita"
+        transaction_item_type = _finance_transaction_item_type(transaction)
+        if normalized_item_type_filter == "demais_gastos":
+            if is_revenue or transaction_item_type in {"insumo_agricola", "combustivel"}:
+                continue
+        elif normalized_item_type_filter and transaction_item_type != normalized_item_type_filter:
+            continue
+
+        for inst in transaction.installments or []:
+            if (inst.status or "").strip().lower() == "pago":
+                continue
+            due = getattr(inst, "due_date", None)
+            if not _in_extract_period(due, period_start, period_end):
+                continue
+            amt = abs(_f(inst.amount))
+            if amt <= 0:
+                continue
+            if is_revenue:
+                receivable_total += amt
+                receivable_count += 1
+            else:
+                payable_total += amt
+                payable_count += 1
+
+    total = round(payable_total + receivable_total, 2)
+    return {
+        "total": total,
+        "count": payable_count + receivable_count,
+        "payable_total": round(payable_total, 2),
+        "payable_count": payable_count,
+        "receivable_total": round(receivable_total, 2),
+        "receivable_count": receivable_count,
+    }
+
+
 def finance_transaction_balance_amount_chunks(transaction: FinanceTransaction) -> list[float]:
     """
     Montantes absolutos a aplicar no saldo do card da conta: uma parcela paga por vez se a prazo;

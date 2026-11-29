@@ -288,6 +288,7 @@ from app.services.farm_kml_export import farm_boundary_to_kml
 from app.services.finance_overview import (
     _in_extract_period,
     build_finance_extract_rows,
+    summarize_open_installments_for_extract,
     build_finance_overview_context,
     compute_finance_account_card_balances,
 )
@@ -2759,6 +2760,9 @@ def _finance_extract_period_bounds(
         return period_start, today, period_start.isoformat(), today.isoformat()
     if selected_range == "last_20_days":
         period_start = today - timedelta(days=20)
+        return period_start, today, period_start.isoformat(), today.isoformat()
+    if selected_range == "last_30_days":
+        period_start = today - timedelta(days=30)
         return period_start, today, period_start.isoformat(), today.isoformat()
     if selected_range == "last_month":
         current_month_start = date(today.year, today.month, 1)
@@ -5386,6 +5390,8 @@ def _finance_management_dataset(
     season_only_implicit_all = bool(extract_season_q) and not _period_filter_explicit_in_query(request)
     if qp_schedule == "all" or season_only_implicit_all:
         selected_finance_range = "all"
+    elif qp_schedule == "last_30_days":
+        selected_finance_range = "last_30_days"
     elif _period_filter_explicit_in_query(request):
         selected_finance_range = _fertilization_filter_range_preset(
             request.query_params.get("schedule_range"),
@@ -5434,8 +5440,24 @@ def _finance_management_dataset(
     }
     if extract_range_empty:
         extract_rows, extract_truncated = [], False
+        open_installments = {
+            "total": 0.0,
+            "count": 0,
+            "payable_total": 0.0,
+            "payable_count": 0,
+            "receivable_total": 0.0,
+            "receivable_count": 0,
+        }
     else:
         extract_rows, extract_truncated = build_finance_extract_rows(
+            repo,
+            farm_id=farm_id,
+            period_start=period_start_for_extract,
+            period_end=period_end_for_extract,
+            finance_account_id=extract_finance_account_id,
+            item_type_filter=extract_item_type or None,
+        )
+        open_installments = summarize_open_installments_for_extract(
             repo,
             farm_id=farm_id,
             period_start=period_start_for_extract,
@@ -5446,6 +5468,15 @@ def _finance_management_dataset(
     summary_credit_total = round(sum(float(row.get("credit") or 0) for row in extract_rows), 2)
     summary_debit_total = round(sum(float(row.get("debit") or 0) for row in extract_rows), 2)
     summary_balance_total = round(summary_credit_total - summary_debit_total, 2)
+    summary_credit_count = sum(1 for row in extract_rows if float(row.get("credit") or 0) > 0)
+    summary_debit_count = sum(1 for row in extract_rows if float(row.get("debit") or 0) > 0)
+    summary_moved_total = round(summary_credit_total + summary_debit_total, 2)
+    if summary_moved_total > 0:
+        summary_credit_pct = round((summary_credit_total / summary_moved_total) * 100)
+        summary_debit_pct = 100 - summary_credit_pct
+    else:
+        summary_credit_pct = 0
+        summary_debit_pct = 0
     extract_dates = sorted(row["date"] for row in extract_rows if row.get("date"))
     if extract_dates:
         first_extract_date = extract_dates[0].strftime("%d/%m/%Y")
@@ -5458,23 +5489,46 @@ def _finance_management_dataset(
     else:
         finance_all_period_label = "Sem lançamentos cadastrados"
     finance_data["finance_extract_rows"] = []
-    for r in extract_rows:
+    for idx, r in enumerate(extract_rows, start=1):
         bal = float(r["balance"] or 0)
+        deb_val = round(float(r.get("debit") or 0), 2)
+        cre_val = round(float(r.get("credit") or 0), 2)
+        is_in = cre_val > 0 and deb_val <= 0
         if bal < 0:
             balance_class = "text-rose-600"
         elif bal > 0:
             balance_class = "text-blue-600"
         else:
             balance_class = "text-slate-600"
+        mod_lower = (r.get("module") or "").lower()
+        if "venda" in mod_lower or "comercial" in mod_lower or "receita" in mod_lower:
+            pill_tone = "is-venda"
+        elif "suprimento" in mod_lower:
+            pill_tone = "is-suprimento"
+        elif "patrim" in mod_lower:
+            pill_tone = "is-patrimonio"
+        elif "compra" in mod_lower:
+            pill_tone = "is-compra"
+        else:
+            pill_tone = ""
+        signed_value_fmt = f"+ {_format_currency(cre_val)}" if is_in else f"- {_format_currency(deb_val)}"
         finance_data["finance_extract_rows"].append(
             {
+                "row_idx": idx,
                 "date_label": r["date"].strftime("%d/%m/%Y"),
+                "date_iso": r["date"].isoformat(),
                 "module": r["module"],
+                "pill_tone": pill_tone,
                 "description": r["description"],
                 "detail": (r.get("detail") or "").strip(),
-                "debit_fmt": _format_currency(r["debit"]) if r.get("debit") else "—",
-                "credit_fmt": _format_currency(r["credit"]) if r.get("credit") else "—",
-                "balance_fmt": _format_currency(r["balance"]),
+                "debit": deb_val,
+                "credit": cre_val,
+                "balance": round(bal, 2),
+                "direction": "in" if is_in else "out",
+                "value_signed_fmt": signed_value_fmt,
+                "debit_fmt": _format_currency(deb_val) if deb_val else "—",
+                "credit_fmt": _format_currency(cre_val) if cre_val else "—",
+                "balance_fmt": _format_currency(bal),
                 "balance_class": balance_class,
             }
         )
@@ -5506,15 +5560,60 @@ def _finance_management_dataset(
     finance_data["finance_season_period_hint"] = finance_season_period_hint
     finance_data["finance_export_query"] = _finance_export_query(request)
     finance_data["finance_extract_rows_raw"] = extract_rows
+    if finance_filter_season and season_only_implicit_all:
+        period_label = finance_filter_season.name
+    elif selected_finance_range == "current_month":
+        month_names = (
+            "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+            "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+        )
+        ref_dt = period_start_for_extract or today_in_app_timezone()
+        period_label = f"{month_names[ref_dt.month - 1]}/{ref_dt.year}"
+    elif selected_finance_range == "last_30_days":
+        period_label = "Últimos 30 dias"
+    elif selected_finance_range == "last_month":
+        period_label = "Mês anterior"
+    elif selected_finance_range == "all":
+        period_label = "Todo o histórico"
+    elif period_start_for_extract and period_end_for_extract:
+        period_label = f"{period_start_for_extract.strftime('%d/%m/%Y')} a {period_end_for_extract.strftime('%d/%m/%Y')}"
+    elif period_start_for_extract:
+        period_label = f"A partir de {period_start_for_extract.strftime('%d/%m/%Y')}"
+    elif period_end_for_extract:
+        period_label = f"Até {period_end_for_extract.strftime('%d/%m/%Y')}"
+    else:
+        period_label = "Período filtrado"
+    open_hint_parts = []
+    if open_installments["payable_count"]:
+        n = open_installments["payable_count"]
+        open_hint_parts.append(f"{n} a pagar")
+    if open_installments["receivable_count"]:
+        n = open_installments["receivable_count"]
+        open_hint_parts.append(f"{n} a receber")
+    if open_hint_parts:
+        future_hint = " · ".join(open_hint_parts)
+    else:
+        future_hint = "nenhuma parcela em aberto"
     finance_data["finance_summary"] = {
         "balance_total": summary_balance_total,
         "credit_total": summary_credit_total,
         "debit_total": summary_debit_total,
-        "future_total": 0.0,
+        "future_total": open_installments["total"],
+        "future_count": open_installments["count"],
+        "future_payable_count": open_installments["payable_count"],
+        "future_receivable_count": open_installments["receivable_count"],
+        "future_hint": future_hint,
+        "credit_count": summary_credit_count,
+        "debit_count": summary_debit_count,
+        "moved_total": summary_moved_total,
+        "moved_fmt": _format_currency(summary_moved_total),
+        "credit_pct": summary_credit_pct,
+        "debit_pct": summary_debit_pct,
+        "period_label": period_label,
         "balance_fmt": _format_currency(summary_balance_total),
         "credit_fmt": _format_currency(summary_credit_total),
         "debit_fmt": _format_currency(summary_debit_total),
-        "future_fmt": _format_currency(0),
+        "future_fmt": _format_currency(open_installments["total"]),
         "balance_tone": "positive" if summary_balance_total >= 0 else "negative",
     }
     finance_data["scope"] = scope
