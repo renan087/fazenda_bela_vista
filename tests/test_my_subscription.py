@@ -242,7 +242,7 @@ def test_landing_page_for_visitors_and_redirect_for_logged_users(monkeypatch):
     assert 'Teste grátis por 14 dias' in html and 'href="/cadastro"' in html and 'Depoimento' not in html
     assert 'href="/termos"' in html and 'O que cada plano inclui' in html
     assert 'Incluído no Essencial' in html and 'Não incluído no Essencial' in html and 'Contas a receber' in html
-    assert '1 de 15 módulos' in html
+    assert '1 de 20 módulos' in html
 
 
 def test_landing_page_shows_trial_from_catalog(monkeypatch):
@@ -257,7 +257,7 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
         name, ctx = routes.home(request=NS(session={}), db=db)
         html = routes.templates.env.get_template(name).render(**ctx)
     assert 'Teste grátis por 14 dias' in html and 'O SiSFarm oferece teste gratuito?' in html
-    assert 'Todos os 15 módulos' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
+    assert 'Todos os 20 módulos' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
 
 
 def test_seo_robots_sitemap_and_noindex_outside_landing():

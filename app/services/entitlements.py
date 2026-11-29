@@ -37,6 +37,24 @@ FEATURE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 
 
+# Paginas cujo modulo de plano nao e o mesmo da permissao do usuario (mais especifico primeiro).
+PLAN_MODULE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("/notas-fiscais", "plan.nfe"),
+    ("/producao/nfe", "plan.nfe"),
+    ("/assinatura-digital", "plan.documents"),
+    ("/certificados-digitais", "plan.certificates"),
+    ("/mobile/assistente/whatsapp", "plan.whatsapp"),
+    ("/mobile/assistente", "plan.assistant"),
+)
+
+
+def plan_module_for_web_path(path: str) -> str | None:
+    for prefix, code in PLAN_MODULE_PATH_PREFIXES:
+        if path == prefix or path.startswith(prefix + "/") or path.startswith(prefix + "?"):
+            return code
+    return None
+
+
 def feature_for_web_path(path: str) -> str | None:
     for prefix, code in FEATURE_PATH_PREFIXES:
         if path == prefix or path.startswith(prefix + "/"):
@@ -223,6 +241,11 @@ MODULE_PITCH: dict[str, str] = {
     "page.soil": "Guarde as análises de solo e use os resultados nas recomendações de adubação.",
     "page.agronomic": "Monte o perfil agronômico da fazenda com sugestões automáticas.",
     "page.mobile": "Registre as atividades direto do campo pelo celular.",
+    "plan.nfe": "Prepare a nota fiscal da venda de café a partir da própria venda, com DANFE e carta de correção.",
+    "plan.documents": "Assine contratos, recibos e termos com certificado digital ou código no WhatsApp, com validação pública.",
+    "plan.certificates": "Guarde os certificados digitais A1 da fazenda com segurança e defina quem pode usar cada um.",
+    "plan.assistant": "Pergunte e lance pelo Pezinho no SiSFarm, por texto ou áudio, sempre conferindo antes de gravar.",
+    "plan.whatsapp": "Fale com o Pezinho pelo WhatsApp: consultas, lançamentos por áudio e foto de nota, com confirmação.",
 }
 
 # Detalhe de cada modulo na landing page: grupos (titulo, itens) em linguagem do produtor.
@@ -278,5 +301,22 @@ MODULE_DETAILS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     ),
     "page.mobile": (
         ("No campo", ("Tela de registro rápido pensada para o celular", "Lançamentos feitos na lavoura entram no sistema na hora")),
+    ),
+    "plan.nfe": (
+        ("Nota da venda", ("Rascunho da NF-e criado a partir da venda de café", "DANFE e carta de correção em PDF")),
+        ("Configuração fiscal", ("Produtos e operações fiscais da fazenda", "Certificado A1 guardado com segurança")),
+    ),
+    "plan.documents": (
+        ("Assinatura", ("Certificado digital ICP-Brasil (A1) ou código por WhatsApp e e-mail", "Quem assina não precisa ter conta no SiSFarm")),
+        ("Validação", ("Selo com QR Code e manifesto de assinaturas", "Qualquer pessoa confere a autenticidade do documento")),
+    ),
+    "plan.certificates": (
+        ("Certificados", ("Cadastro dos certificados A1 da fazenda", "Responsável e finalidade de cada certificado")),
+    ),
+    "plan.assistant": (
+        ("No SiSFarm", ("Perguntas sobre estoque, custos, safra e lavoura", "Lançamentos por texto ou áudio com rascunho para conferir")),
+    ),
+    "plan.whatsapp": (
+        ("No WhatsApp", ("Consultas e lançamentos sem abrir o sistema", "Áudio e foto de nota fiscal, sempre com confirmação")),
     ),
 }

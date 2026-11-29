@@ -14,7 +14,7 @@ from app.core.path_access import is_public_web_prefix, required_permission_for_w
 from app.core.timezone import today_in_app_timezone
 from app.db.session import SessionLocal
 from app.models import User
-from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, compute_entitlements, feature_for_web_path
+from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, compute_entitlements, feature_for_web_path, plan_module_for_web_path
 from app.services.plan_usage import user_exceeds_plan
 
 logger = logging.getLogger(__name__)
@@ -65,6 +65,9 @@ class SubscriptionEnforcementMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         module = required_permission_for_web_path(path)
+        plan_module = plan_module_for_web_path(path)
+        if plan_module and entitlements.module_allowed(module) and not entitlements.module_allowed(plan_module):
+            module = plan_module
         if not entitlements.module_allowed(module):
             if request.method in SAFE_METHODS:
                 return RedirectResponse(url=upgrade_url(module), status_code=303)

@@ -50,8 +50,27 @@ PLAN_MODULES: tuple[tuple[str, str], ...] = (
     (perms.PAGE_SOIL, "Análise de solo"),
     (perms.PAGE_AGRONOMIC, "Perfil agronômico"),
     (perms.PAGE_MOBILE, "Campo mobile"),
+    ("plan.nfe", "Notas fiscais (NF-e)"),
+    ("plan.documents", "Assinatura de documentos"),
+    ("plan.certificates", "Central de certificados"),
+    ("plan.assistant", "Assistente Pezinho (web)"),
+    ("plan.whatsapp", "Pezinho no WhatsApp"),
 )
 PLAN_MODULE_CODES = frozenset(code for code, _ in PLAN_MODULES)
+# Modulos que so existem no plano (a permissao do usuario vem do modulo da pagina, ex.: NF-e usa Colheita).
+# Planos gravados antes deles (sem o marcador de recursos) continuam com eles liberados.
+PLAN_ONLY_MODULES = ("plan.nfe", "plan.documents", "plan.certificates", "plan.assistant", "plan.whatsapp")
+# Grupos do formulario de planos, na ordem do menu lateral.
+PLAN_MODULE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Propriedade", (perms.PAGE_PRODUCTIVE_UNIT, perms.PAGE_MAP, perms.PAGE_VARIETIES, perms.PAGE_AGRONOMIC)),
+    ("Lavoura", (perms.PAGE_OPERATIONS, perms.PAGE_AGENDA, perms.PAGE_SOIL, perms.PAGE_PESTS)),
+    ("Clima e água", (perms.PAGE_RAINFALL, perms.PAGE_IRRIGATION)),
+    ("Colheita e venda", (perms.PAGE_PRODUCTION, "plan.nfe")),
+    ("Insumos e máquinas", (perms.PAGE_INPUTS, perms.PAGE_ASSETS)),
+    ("Financeiro", (perms.PAGE_FINANCE,)),
+    ("Documentos", ("plan.documents", "plan.certificates")),
+    ("Campo e Pezinho", (perms.PAGE_MOBILE, "plan.assistant", "plan.whatsapp")),
+)
 
 # Recursos avancados dentro de um modulo: o plano pode ter o modulo e nao ter o recurso.
 # (codigo, rotulo, modulo ao qual pertence). Planos gravados antes desta lista (sem o marcador)
@@ -133,7 +152,8 @@ def plan_modules(plan: SubscriptionPlan) -> list[str]:
         values = json.loads(plan.modules_json or "[]")
     except ValueError:
         return []
-    return [code for code, _ in PLAN_MODULES if code in values]
+    legacy = FEATURES_MARKER not in values
+    return [code for code, _ in PLAN_MODULES if code in values or (legacy and code in PLAN_ONLY_MODULES)]
 
 
 def plan_features(plan: SubscriptionPlan) -> list[str]:

@@ -218,6 +218,7 @@ from app.services.plan_changes import (
 from app.services.plan_usage import plan_usage, quota_write_entitlements, regularization_status, user_exceeds_plan
 from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, MODULE_DETAILS, MODULE_PITCH, UNRESTRICTED, Entitlements, MODULE_LABELS, compute_entitlements, farm_limit_error, user_limit_error
 from app.middleware.subscription_enforcement import upgrade_url
+from app.services.entitlements import plan_module_for_web_path
 from app.services.access_grants import (
     GRANT_REASONS, MAX_GRANT_DAYS, GrantValidationError, active_grant, cancelled_paid_period, create_grant,
     default_grant_end, extend_grant, grant_status_label, is_expiring_soon, paid_cycle_end, revoke_grant,
@@ -229,6 +230,7 @@ from app.services.subscription_plans import (
     FEATURE_PITCH,
     PLAN_FEATURE_LABELS,
     PLAN_FEATURES,
+    PLAN_MODULE_GROUPS,
     PLAN_MODULES,
     PLAN_STATUSES,
     SUBSCRIPTION_CYCLES,
@@ -1292,7 +1294,7 @@ def _pezinho_context(request: Request, db, user, context: dict) -> dict | None:
     entitlements = context.get("plan_entitlements") or UNRESTRICTED
     if not ({PAGE_MOBILE, WRITE_MOBILE, PAGE_INPUTS, WRITE_INPUTS} <= set(context.get("permission_codes") or ())
             and not entitlements.read_only
-            and all(entitlements.module_allowed(page) for page in (PAGE_MOBILE, PAGE_INPUTS))):
+            and all(entitlements.module_allowed(page) for page in (PAGE_MOBILE, PAGE_INPUTS, "plan.assistant"))):
         return None
     farm, season = context.get("active_farm"), context.get("active_season")
     pending = None
@@ -1348,13 +1350,17 @@ def _entitlements_for(db_session, user) -> Entitlements:
 def _module_href(ctx, href: str) -> str:
     entitlements = ctx.get("plan_entitlements") or UNRESTRICTED
     code = required_permission_for_web_path(href)
+    plan_code = plan_module_for_web_path(href)
+    if plan_code and not entitlements.module_allowed(plan_code):
+        code = plan_code
     return href if href.startswith(ALWAYS_ALLOWED_PREFIXES) or entitlements.module_allowed(code) else upgrade_url(code)
 
 
 @pass_context
 def _module_lock(ctx, href: str):
     entitlements = ctx.get("plan_entitlements") or UNRESTRICTED
-    if href.startswith(ALWAYS_ALLOWED_PREFIXES) or entitlements.module_allowed(required_permission_for_web_path(href)):
+    if href.startswith(ALWAYS_ALLOWED_PREFIXES) or (entitlements.module_allowed(required_permission_for_web_path(href))
+                                                    and entitlements.module_allowed(plan_module_for_web_path(href))):
         return ""
     return Markup('<svg class="ml-1.5 inline h-3.5 w-3.5 align-[-2px] text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Disponível em outro plano"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>')
 
@@ -11929,7 +11935,7 @@ def subscription_plans_page(
     return templates.TemplateResponse("subscription_plans.html", _base_context(
         request, user, csrf_token, "subscription_plans", title="Planos", plan_families=ordered, plan_stats=stats,
         plan_modules_catalog=PLAN_MODULES, plan_status_labels=PLAN_STATUSES, plan_modules_of=plan_modules,
-        plan_features_catalog=PLAN_FEATURES, plan_features_of=plan_features,
+        plan_features_catalog=PLAN_FEATURES, plan_features_of=plan_features, plan_module_groups=PLAN_MODULE_GROUPS,
         plan_prices_of=plan_prices, _repo=_repository(db),
     ))
 

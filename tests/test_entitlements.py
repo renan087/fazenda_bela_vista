@@ -863,3 +863,25 @@ def test_locked_feature_redirects_to_upgrade_page(monkeypatch):
     assert 'não faz parte do seu plano' in session['flash']['message']
     assert _run(monkeypatch, plan_ent, '/analise-solo')[0].status_code == 200
     assert _run(monkeypatch, plan_ent, '/pragas/rondas/3')[0].status_code == 200
+
+
+def test_plan_only_modules_lock_nfe_documents_and_pezinho(monkeypatch):
+    plan_ent = ent.Entitlements(organization_id=7, modules=frozenset({'page.production', 'page.mobile', 'page.inputs', 'plan.assistant'}))
+    response, _ = _run(monkeypatch, plan_ent, '/notas-fiscais')
+    assert response.headers['location'] == '/planos-disponiveis?modulo=plan.nfe'
+    assert _run(monkeypatch, plan_ent, '/producao/nfe/configuracao')[0].headers['location'] == '/planos-disponiveis?modulo=plan.nfe'
+    assert _run(monkeypatch, plan_ent, '/assinatura-digital')[0].headers['location'] == '/planos-disponiveis?modulo=plan.documents'
+    assert _run(monkeypatch, plan_ent, '/certificados-digitais')[0].headers['location'] == '/planos-disponiveis?modulo=plan.certificates'
+    assert _run(monkeypatch, plan_ent, '/mobile/assistente/whatsapp/status')[0].headers['location'] == '/planos-disponiveis?modulo=plan.whatsapp'
+    assert _run(monkeypatch, plan_ent, '/mobile/assistente')[0].status_code == 200
+    assert _run(monkeypatch, plan_ent, '/producao/comercializacao')[0].status_code == 200
+
+
+def test_legacy_plans_keep_plan_only_modules(db):
+    legacy = _plan(db, name='Antigo', modules=['page.productive_unit', 'page.production'])
+    legacy.modules_json = '["page.productive_unit", "page.production"]'
+    assert {'plan.nfe', 'plan.documents', 'plan.whatsapp'} <= set(plans.plan_modules(legacy))
+    novo = _plan(db, name='Novo', modules=['page.productive_unit', 'page.production'])
+    assert 'plan.nfe' not in plans.plan_modules(novo)
+    novo_ent = ent.compute_entitlements(db, _org(db, 'novo', plan=novo).id, TODAY)
+    assert not novo_ent.module_allowed('plan.nfe') and novo_ent.module_allowed('page.production')

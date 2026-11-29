@@ -197,6 +197,8 @@ def _access_denial(db, routes, user, link) -> str | None:
     if not farm or farm.organization_id != user.organization_id or not season or season.farm_id != farm.id \
             or link.organization_id != user.organization_id:
         return "A fazenda ou safra vinculada a este WhatsApp não está mais disponível. Atualize em Assistente > WhatsApp no SiSFarm."
+    if not routes._entitlements_for(db, user).module_allowed("plan.whatsapp"):
+        return "O Pezinho no WhatsApp não faz parte do plano da sua conta. Veja os planos em Minha assinatura, no SiSFarm."
     if not routes._can_use_stock_assistant(db, user):
         return "Seu usuário não tem permissão para usar o assistente (ou o plano está em modo somente leitura)."
     return None

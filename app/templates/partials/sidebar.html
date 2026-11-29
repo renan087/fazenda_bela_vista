@@ -30,7 +30,7 @@
         {'id': 'lotes', 'label': 'Lotes e colheitas', 'raw': '/producao', 'page': 'harvest', 'show': mv.get('production')},
         {'id': 'classificacao', 'label': 'Classificação do café', 'raw': '/producao/classificacao', 'page': 'coffee_classification', 'show': mv.get('production')},
         {'id': 'venda', 'label': 'Comercialização', 'raw': '/producao/comercializacao', 'page': 'commercialization', 'show': mv.get('production')},
-        {'id': 'notas', 'label': 'Notas Fiscais', 'raw': '/notas-fiscais', 'plain': True, 'page': 'fiscal_notes', 'show': mv.get('production')},
+        {'id': 'notas', 'label': 'Notas Fiscais', 'raw': '/notas-fiscais', 'plain': False, 'page': 'fiscal_notes', 'show': mv.get('production')},
         {'id': 'relatorio', 'label': 'Relatório da safra', 'soon': True, 'show': True},
     ]},
     {'id': 'insumos', 'label': 'Insumos e máquinas', 'short': 'Insumos', 'icon': 'box', 'items': [
@@ -44,8 +44,8 @@
         {'id': 'custos', 'label': 'Custos por setor', 'raw': '/custos-por-setor', 'page': 'sector_costs', 'show': mv.get('finance')},
     ]},
     {'id': 'documentos', 'label': 'Documentos', 'short': 'Documentos', 'icon': 'doc', 'items': [
-        {'id': 'assinatura-digital', 'label': 'Assinatura de documentos', 'raw': '/assinatura-digital', 'plain': True, 'page': 'digital_signing', 'show': True},
-        {'id': 'certificados-digitais', 'label': 'Central de Certificados', 'raw': '/certificados-digitais', 'plain': True, 'page': 'certificate_center', 'show': True},
+        {'id': 'assinatura-digital', 'label': 'Assinatura de documentos', 'raw': '/assinatura-digital', 'plain': False, 'page': 'digital_signing', 'show': True},
+        {'id': 'certificados-digitais', 'label': 'Central de Certificados', 'raw': '/certificados-digitais', 'plain': False, 'page': 'certificate_center', 'show': True},
     ]},
     {'id': 'admin', 'label': 'Administração', 'short': 'Admin', 'icon': 'cog', 'admin': True, 'items': [
         {'id': 'usuarios', 'label': 'Usuários', 'raw': '/usuarios', 'page': 'users', 'show': mv.get('users')},

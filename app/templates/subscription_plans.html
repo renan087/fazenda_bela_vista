@@ -27,13 +27,17 @@
     </fieldset>
     <fieldset class="mt-4">
         <legend class="text-sm font-semibold text-slate-800">Módulos incluídos</legend>
-        <p class="text-xs text-slate-500">Dashboard e perfil fazem parte de todos os planos. A liberação por módulo será aplicada numa próxima etapa.</p>
+        <p class="text-xs text-slate-500">Dashboard, perfil, Central de Ajuda e usuários fazem parte de todos os planos. O que ficar desmarcado aparece com cadeado para o cliente.</p>
         {% set selected_modules = plan_modules_of(plan) if plan else [] %}
-        <div class="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {% for code, label in plan_modules_catalog %}
-            <label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"><input type="checkbox" name="modules" value="{{ code }}" {% if code in selected_modules %}checked{% endif %} {{ lock_attr }} class="rounded border-slate-300 text-brand-500">{{ label }}</label>
+        {% set module_label_of = dict(plan_modules_catalog) %}
+        {% for group_label, group_codes in plan_module_groups %}
+        <p class="mt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{{ group_label }}</p>
+        <div class="mt-1.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {% for code in group_codes %}
+            <label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"><input type="checkbox" name="modules" value="{{ code }}" {% if code in selected_modules %}checked{% endif %} {{ lock_attr }} class="rounded border-slate-300 text-brand-500">{{ module_label_of[code] }}</label>
             {% endfor %}
         </div>
+        {% endfor %}
     </fieldset>
     <fieldset class="mt-4">
         <legend class="text-sm font-semibold text-slate-800">Recursos avançados</legend>
