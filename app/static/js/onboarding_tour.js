@@ -17,6 +17,8 @@
     const visible = (el) => !!el && typeof el.getClientRects === 'function' && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const firstVisible = (sels, root = document) => { for (const s of [].concat(sels)) { const el = $$(s, root).find(visible); if (el) return el; } return null; };
     // Listas abertas que o balão nunca deve cobrir.
+    // Campos e botões que o balão evita cobrir.
+    const CONTROLS = 'input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), select, textarea, button, a.fz-btn, a.szw-btn, label.stw-pill, [role="radio"]';
     const DROPDOWNS = '[role="listbox"], [data-fz-city-list], .pac-container, [data-cw-sugg]:not(.io-hidden)';
     const X_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
     const parseBr = (v) => parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')) || 0;
@@ -406,29 +408,41 @@
             Object.assign(hole.style, { top: (r.top - pad) + 'px', left: (r.left - pad) + 'px', width: (r.width + pad * 2) + 'px', height: (r.height + pad * 2) + 'px' });
             hole.hidden = false;
             const cw = coach.offsetWidth || 320, ch = coach.offsetHeight || 140, gap = 22;
-            const below = r.bottom + pad + gap + ch <= floor || r.top - pad - gap - ch < 70;
-            const top = below ? r.bottom + pad + gap + 12 : r.top - pad - gap - ch - 12;
-            const left = Math.max(12, Math.min(r.left, innerWidth - cw - 12));
-            coach.style.top = Math.max(8, Math.min(top, innerHeight - ch - 8)) + 'px';
-            coach.style.left = left + 'px';
-            const ax = Math.max(12, Math.min(r.left + Math.min(r.width / 2, 44) - left - 15, cw - 42));
-            $('.obt-arrow', coach).style.left = ax + 'px';
-            coach.classList.toggle('is-below', below);
-            coach.classList.toggle('is-above', !below);
-            coach.classList.remove('is-free');
+            // Procura um lugar que não cubra listas abertas nem outros campos e botões da tela
+            // (antes o balão ficava sobre o próximo campo, como o Estado, ou sobre o botão de salvar).
             const lists = $$(DROPDOWNS).filter(visible).map((el) => el.getBoundingClientRect());
-            const hits = (c) => lists.some((l) => c.left < l.right && c.right > l.left && c.top < l.bottom && c.bottom > l.top);
-            let box = coach.getBoundingClientRect();
-            if (lists.length && hits(box)) {
-                const flipped = below ? r.top - pad - gap - ch - 12 : r.bottom + pad + gap + 12;
-                if (flipped >= 8 && flipped + ch <= innerHeight - 8) {
-                    coach.style.top = flipped + 'px';
-                    coach.classList.toggle('is-below', !below);
-                    coach.classList.toggle('is-above', below);
-                    box = coach.getBoundingClientRect();
-                }
+            const controls = $$(CONTROLS).filter((el) => el !== target && !target.contains(el) && !layer.contains(el) && visible(el))
+                .map((el) => el.getBoundingClientRect())
+                .filter((c) => c.bottom > 0 && c.top < innerHeight && c.right > 0 && c.left < innerWidth && c.width > 0);
+            const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+            const alignLeft = Math.max(12, Math.min(r.left, innerWidth - cw - 12));
+            const spots = [
+                { side: 'below', top: r.bottom + pad + gap + 12, left: alignLeft },
+                { side: 'above', top: r.top - pad - gap - ch - 12, left: alignLeft },
+                { side: 'right', top: r.top + r.height / 2 - ch / 2, left: r.right + pad + gap },
+                { side: 'left', top: r.top + r.height / 2 - ch / 2, left: r.left - pad - gap - cw },
+            ].map((s, order) => {
+                const top = Math.max(8, Math.min(s.top, floor - ch));
+                const box = { top, left: s.left, right: s.left + cw, bottom: top + ch };
+                const fits = s.left >= 8 && box.right <= innerWidth - 8 && s.top >= 8 && s.top + ch <= floor;
+                const listHit = lists.reduce((sum, l) => sum + overlap(box, l), 0);
+                const ctrlHit = controls.reduce((sum, c) => sum + overlap(box, c), 0);
+                return { ...s, top, box, order, score: (fits ? 0 : 1e9) + listHit * 100 + ctrlHit };
+            }).sort((a, b) => a.score - b.score || a.order - b.order);
+            const spot = spots[0];
+            coach.style.top = spot.top + 'px';
+            coach.style.left = spot.left + 'px';
+            const side = spot.side === 'right' || spot.side === 'left';
+            if (!side) {
+                const ax = Math.max(12, Math.min(r.left + Math.min(r.width / 2, 44) - spot.left - 15, cw - 42));
+                $('.obt-arrow', coach).style.left = ax + 'px';
             }
-            coach.classList.toggle('is-shy', lists.length > 0 && hits(box));
+            coach.classList.toggle('is-below', spot.side === 'below');
+            coach.classList.toggle('is-above', spot.side === 'above');
+            coach.classList.toggle('is-side', side);
+            coach.classList.remove('is-free');
+            const box = coach.getBoundingClientRect();
+            coach.classList.toggle('is-shy', lists.some((l) => overlap(box, l) > 0));
         } else {
             hole.hidden = true;
             const cw = coach.offsetWidth || 320, ch = coach.offsetHeight || 140;

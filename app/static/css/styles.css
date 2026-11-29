@@ -13284,6 +13284,10 @@ body.obt-on .pzw{display:none !important}
 .obt-hole[hidden]{display:block;opacity:0;visibility:hidden}
 .obt-coach{position:fixed;z-index:9002;width:320px;max-width:calc(100vw - 24px);transition:top .35s ease,left .35s ease}
 .obt-coach.is-shy{opacity:0;pointer-events:none}
+.obt-coach.is-side .obt-arrow{display:none}
+/* O texto do balão deixa o clique passar para a tela; só os botões dele são clicáveis. */
+.obt-coach .obt-card{pointer-events:none}
+.obt-coach .obt-card a,.obt-coach .obt-card button,.obt-coach .obt-x,.obt-coach .obt-skip{pointer-events:auto}
 .obt-mx{position:absolute;top:12px;right:12px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:12px;background:#F6F8F5;color:#5B6660;cursor:pointer}
 .obt-mx:hover{background:#EEF1ED;color:#16201A}
 .obt-mx:focus-visible{outline:2px solid #446A36;outline-offset:2px}
