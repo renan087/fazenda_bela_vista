@@ -116,6 +116,15 @@ class Settings(BaseSettings):
     # Chave mestra do cofre de certificados A1 (AES-256-GCM). Mínimo 32 caracteres; nunca vai ao banco.
     # Não troque depois de enviar certificados: os já guardados deixam de abrir.
     nfe_cert_master_key: str | None = None
+    # Integração MeuDanfe (API v2 — consulta de NF-e pela chave de 44 dígitos + repositório central)
+    meudanfe_api_key: str | None = None
+    meudanfe_enabled: bool = False
+    meudanfe_api_base_url: str = "https://api.meudanfe.com.br/v2"
+    meudanfe_unit_cost_brl: float = 0.03
+    meudanfe_timeout_seconds: float = 20.0
+    meudanfe_poll_interval_seconds: float = 1.5
+    meudanfe_max_poll_attempts: int = 8
+    meudanfe_rate_limit_per_hour: int = 60
     digital_certificate_key: str | None = None
     digital_document_key: str | None = None
     digital_signing_iti_receipts: str | None = None

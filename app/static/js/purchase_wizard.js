@@ -662,6 +662,92 @@
     });
   }
 
+  // ------------------------------------------------------------------ consulta NF-e pela chave de 44 dígitos (MeuDanfe / repositório central)
+  const keyInput = $('[data-cw-key-input]');
+  const keyBtn = $('[data-cw-key-btn]');
+  const keyCount = $('[data-cw-key-count]');
+  let lookingUpKey = false;
+
+  const cleanAccessKey = (raw) => String(raw || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 44);
+  const syncKeyCount = () => {
+    if (!keyInput || !keyCount) return;
+    const len = cleanAccessKey(keyInput.value).length;
+    keyCount.textContent = `${len}/44`;
+    keyCount.classList.toggle('is-ok', len === 44);
+  };
+
+  async function lookupByAccessKey() {
+    if (!keyInput || lookingUpKey || scanning) return;
+    const cleaned = cleanAccessKey(keyInput.value);
+    keyInput.value = cleaned;
+    syncKeyCount();
+    if (cleaned.length !== 44) {
+      setScanBox(
+        'io-tone-amber',
+        `<div class="cw-scan-main"><div><strong>Chave incompleta</strong><div>Informe os 44 dígitos da chave de acesso da NF-e (você digitou ${cleaned.length}).</div></div></div>`
+      );
+      keyInput.focus();
+      return;
+    }
+
+    lookingUpKey = true;
+    if (keyBtn) { keyBtn.disabled = true; keyBtn.textContent = 'Buscando…'; }
+    setScanBox('io-tone-blue', '<div class="cw-scan-main"><span class="cw-scan-spin" aria-hidden="true"></span><span><strong>Consultando NF-e pela chave de acesso…</strong> Buscando primeiro no repositório do SiSFarm e, se necessário, na Receita Federal.</span></div>');
+
+    const fd = new FormData();
+    const csrfInput = form.querySelector('input[name="csrf_token"]');
+    fd.append('csrf_token', csrfInput ? csrfInput.value : '');
+    fd.append('access_key', cleaned);
+
+    try {
+      const resp = await fetch('/insumos/comprados/consultar-chave', {
+        method: 'POST',
+        body: fd,
+        headers: { 'X-Requested-With': 'fetch' },
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload.ok) {
+        throw new Error(payload.message || 'Não foi possível consultar esta NF-e pela chave.');
+      }
+      const { filledParts, addedCount } = applyExtractedNote(payload);
+      const originLabel = payload.source === 'local_cache'
+        ? 'Recuperada instantaneamente do repositório interno.'
+        : 'Consultada via MeuDanfe e salva no repositório para futuras consultas.';
+      const summaryText = filledParts.length
+        ? `Preenchido: ${filledParts.join(', ')}. ${originLabel}`
+        : `NF-e carregada. ${originLabel}`;
+      setScanBox(
+        'io-tone-green',
+        `<div class="cw-scan-main"><div><strong>NF-e importada com sucesso</strong><div>${esc(summaryText)}</div></div></div>
+         <div class="cw-scan-acts">
+           ${addedCount > 0 ? '<button type="button" class="io-btn is-primary is-sm" data-cw-scan-go-items>Conferir itens →</button>' : ''}
+         </div>`
+      );
+    } catch (err) {
+      setScanBox(
+        'io-tone-amber',
+        `<div class="cw-scan-main"><div><strong>Não foi possível consultar a NF-e</strong><div>${esc(err && err.message ? err.message : 'Verifique a chave ou anexe o PDF/foto da nota.')}</div></div></div>`
+      );
+    } finally {
+      lookingUpKey = false;
+      if (keyBtn) { keyBtn.disabled = false; keyBtn.textContent = 'Buscar NF-e'; }
+    }
+  }
+
+  if (keyInput) {
+    keyInput.addEventListener('input', syncKeyCount);
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        lookupByAccessKey();
+      }
+    });
+    syncKeyCount();
+  }
+  if (keyBtn) {
+    keyBtn.addEventListener('click', lookupByAccessKey);
+  }
+
   // ------------------------------------------------------------------ cadastro rápido de conta / cartão (gaveta)
   const quickDrawers = $$('[data-vr-drawer]');
   let quickOpener = null;

@@ -31295,6 +31295,92 @@ async def read_purchase_note_file_action(
     )
 
 
+@router.post("/insumos/comprados/consultar-chave")
+async def lookup_purchase_nfe_by_key_action(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.services.meudanfe_service import MeuDanfeError, lookup_nfe_by_access_key
+    from app.services.purchase_import import normalize_purchase_for_wizard
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    if not scope.get("active_farm_id"):
+        return JSONResponse(
+            {"ok": False, "message": "Escolha uma fazenda no topo da página antes de consultar a NF-e."},
+            status_code=400,
+        )
+    raw_key = str(form.get("access_key") or "").strip()
+    try:
+        outcome = lookup_nfe_by_access_key(
+            db,
+            raw_key,
+            organization_id=_scope_organization_id(scope),
+            farm_id=scope.get("active_farm_id"),
+            user_id=user.id,
+        )
+        wizard = _purchase_wizard_data(repo, scope)
+        normalized = normalize_purchase_for_wizard(
+            outcome.extracted,
+            wizard_data=wizard,
+        )
+    except MeuDanfeError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=exc.status_code)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Erro inesperado ao consultar NF-e por chave de acesso")
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": "Não foi possível consultar esta NF-e agora. Você pode anexar o PDF/foto ou preencher manualmente.",
+            },
+            status_code=500,
+        )
+    return JSONResponse(
+        {
+            "ok": True,
+            **normalized,
+            "source": outcome.source,
+            "access_key": outcome.document.access_key,
+            "duration_ms": outcome.duration_ms,
+        }
+    )
+
+
+@router.get("/admin/repositorio-nfe")
+def admin_nfe_repository_page(
+    request: Request,
+    periodo: str = "30d",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    from app.services.meudanfe_service import build_nfe_repository_admin_metrics, mask_access_key
+
+    repo = _repository(db)
+    metrics = build_nfe_repository_admin_metrics(db, period=periodo)
+    return templates.TemplateResponse(
+        "admin_nfe_repository.html",
+        _base_context(
+            request,
+            user,
+            csrf_token,
+            "organizations",
+            _repo=repo,
+            title="Repositório central de NF-e",
+            nfe_metrics=metrics,
+            mask_access_key=mask_access_key,
+        ),
+    )
+
+
 def _resolve_wizard_item(
     repo: FarmRepository,
     raw: dict,

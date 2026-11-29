@@ -79,8 +79,11 @@ from app.models.assistant_action_draft import AssistantActionDraft
 from app.models.coffee_classification import CoffeeClassification
 from app.models.coffee_sensory_profile import CoffeeSensoryProfile
 from app.models.coffee_sensory_attribute import CoffeeClassificationSetting, CoffeeSensoryAttribute
+from app.models.nfe_repository import CentralNfeDocument, CentralNfeLookupLog
 
 __all__ = [
+    "CentralNfeDocument",
+    "CentralNfeLookupLog",
     "NotificationRead",
     "SharedReport",
     "WhatsAppInboundMessage",

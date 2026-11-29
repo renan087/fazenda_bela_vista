@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io8">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261129io9">{% endblock %}
 {% block content %}
 <div class="sf-page io-page cw-page" data-cw-page{% if done %} data-cw-done{% endif %}>
     <header class="io-head">
@@ -47,7 +47,22 @@
         <section class="io-card cw-main io-main">
             {# 1 · Nota #}
             <div class="cw-pane" data-cw-step="1">
-                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De quem você comprou?</h2><p class="io-sub">Os dados da nota servem para achar a compra depois e conferir com o Financeiro.</p></div>
+                <div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">De quem você comprou?</h2><p class="io-sub">Consulte pela chave de 44 dígitos da NF-e, anexe o PDF/foto para leitura automática ou preencha manualmente.</p></div>
+                <div class="cw-nfe-box" data-cw-nfe-box>
+                    <div class="cw-nfe-head">
+                        <strong>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;color:#446A36" aria-hidden="true"><path d="M4 7V5h16v2M4 17v2h16v-2M7 9v6M11 9v6M15 9v6M18 9v6"/></svg>
+                            Consultar NF-e pela chave de acesso
+                            <span class="io-pill io-tone-green">44 dígitos</span>
+                        </strong>
+                        <span class="cw-nfe-count" data-cw-key-count>0/44</span>
+                    </div>
+                    <div class="cw-nfe-row">
+                        <input type="text" inputmode="numeric" maxlength="60" autocomplete="off" placeholder="Cole ou digite os 44 dígitos da chave da NF-e" aria-label="Chave de acesso da NF-e com 44 dígitos" data-cw-key-input>
+                        <button type="button" class="io-btn is-primary" data-cw-key-btn>Buscar NF-e</button>
+                    </div>
+                    <p class="cw-nfe-sub">Preenche fornecedor, data, número da nota, itens e vencimentos automaticamente a partir do XML oficial.</p>
+                </div>
                 <label class="cw-drop" data-cw-drop>
                     <span class="io-ico io-tone-green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></span>
                     <span class="cw-drop-txt"><strong>Foto ou PDF da nota <span class="io-pill io-tone-green">Leitura automática</span></strong><span data-cw-file-label>Envie um PDF ou foto da nota para preencher fornecedor, itens e valores automaticamente.</span></span>
@@ -177,7 +192,7 @@
         <label class="vw-f"><span class="vr-t">Conta que paga a fatura <small>opcional</small></span><select name="payment_account_id" data-vr-card-account><option value="">Escolher depois</option>{% for a in wizard.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
     {% endcall %}
     <script type="application/json" data-cw-data>{{ wizard|tojson }}</script>
-    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw8" defer></script>
+    <script src="{{ url_for('static', path='js/purchase_wizard.js') }}?v=20261129cw9" defer></script>
     {% endif %}
 </div>
 {% if done %}<script>try { localStorage.removeItem('sisfarm.compra.rascunho'); } catch (e) {}</script>{% endif %}

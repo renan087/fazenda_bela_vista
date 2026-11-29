@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% block content %}
+{% set m = nfe_metrics %}
+<div class="sf-page pd-page ex-page">
+    <header class="pd-head">
+        <div>
+            <nav class="pd-crumbs" aria-label="Caminho">
+                <a href="/organizacoes">Organizações</a>
+                <span aria-hidden="true">›</span>
+                <span>Repositório central de NF-e</span>
+            </nav>
+            <h1 class="sf-page-title">Repositório central de NF-e</h1>
+            <p class="sf-page-subtitle">Indicadores de consultas locais, chamadas ao MeuDanfe, documentos armazenados, custos e economia gerada.</p>
+        </div>
+        <div class="pd-head-actions">
+            {% if m.enabled and m.api_key_configured %}
+            <span class="ex-pill is-venda">MeuDanfe ativo · R$ {{ "%.2f"|format(m.unit_cost_brl)|replace('.', ',') }}/consulta</span>
+            {% elif m.enabled %}
+            <span class="ex-pill is-suprimento">Ativo sem MEUDANFE_API_KEY</span>
+            {% else %}
+            <span class="ex-pill">MeuDanfe desativado (somente cache local)</span>
+            {% endif %}
+            <a class="sf-btn sf-btn-secondary" href="/organizacoes">← Voltar para Organizações</a>
+        </div>
+    </header>
+
+    <!-- Seletor de período -->
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+        <div class="ex-period-chips" role="group" aria-label="Filtrar indicadores por período">
+            <a class="ex-chip" href="/admin/repositorio-nfe?periodo=7d" aria-pressed="{{ 'true' if m.period == '7d' else 'false' }}">Últimos 7 dias</a>
+            <a class="ex-chip" href="/admin/repositorio-nfe?periodo=30d" aria-pressed="{{ 'true' if m.period == '30d' else 'false' }}">Últimos 30 dias</a>
+            <a class="ex-chip" href="/admin/repositorio-nfe?periodo=all" aria-pressed="{{ 'true' if m.period == 'all' else 'false' }}">Todo o histórico</a>
+        </div>
+        <span style="font-size:0.8125rem;color:#5B6660;">
+            Repositório global independente de organização · acesso restrito por chave exata de 44 dígitos
+        </span>
+    </div>
+
+    <!-- KPIs principais -->
+    <section class="ex-kpis" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));" aria-label="Indicadores do repositório NF-e">
+        <article class="pd-card ex-kpi">
+            <div class="ex-kpi-top">
+                <p class="pd-eyebrow">Documentos armazenados</p>
+                <span class="ex-kpi-dot is-brand" aria-hidden="true"></span>
+            </div>
+            <strong>{{ m.documents_total }}</strong>
+            <div class="ex-kpi-sub">
+                <span>{{ m.storage_label }} em XML</span>
+                <span>{{ m.all_time_hits }} reuso{{ '' if m.all_time_hits == 1 else 's' }}</span>
+            </div>
+        </article>
+
+        <article class="pd-card ex-kpi">
+            <div class="ex-kpi-top">
+                <p class="pd-eyebrow">Consultas locais (cache)</p>
+                <span class="ex-kpi-dot is-ok" aria-hidden="true"></span>
+            </div>
+            <strong class="is-ok">{{ m.local_lookups }}</strong>
+            <div class="ex-kpi-sub">
+                <span>{{ m.hit_rate_pct|decimal_br }}% atendidas localmente</span>
+            </div>
+        </article>
+
+        <article class="pd-card ex-kpi">
+            <div class="ex-kpi-top">
+                <p class="pd-eyebrow">Consultas externas (MeuDanfe)</p>
+                <span class="ex-kpi-dot is-info" aria-hidden="true"></span>
+            </div>
+            <strong class="is-info">{{ m.external_lookups }}</strong>
+            <div class="ex-kpi-sub">
+                <span>{{ m.failed_lookups }} falha{{ '' if m.failed_lookups == 1 else 's' }}/não encontrada{{ '' if m.failed_lookups == 1 else 's' }}</span>
+            </div>
+        </article>
+
+        <article class="pd-card ex-kpi">
+            <div class="ex-kpi-top">
+                <p class="pd-eyebrow">Custo externo</p>
+                <span class="ex-kpi-dot is-err" aria-hidden="true"></span>
+            </div>
+            <strong>R$ {{ m.total_cost_brl|decimal_br }}</strong>
+            <div class="ex-kpi-sub">
+                <span>sem cache seria R$ {{ m.would_cost_brl|decimal_br }}</span>
+            </div>
+        </article>
+
+        <article class="pd-card ex-kpi">
+            <div class="ex-kpi-top">
+                <p class="pd-eyebrow">Economia gerada</p>
+                <span class="ex-kpi-dot is-ok" aria-hidden="true"></span>
+            </div>
+            <strong class="is-ok">R$ {{ m.total_saved_brl|decimal_br }}</strong>
+            <div class="ex-kpi-sub">
+                <span>evitado com repositório próprio</span>
+            </div>
+        </article>
+    </section>
+
+    <!-- Barra proporcional Local x Externa -->
+    <section class="pd-card ex-flow-card" aria-label="Eficiência do repositório próprio">
+        <div class="ex-flow-head">
+            <span>
+                Eficiência do repositório próprio:
+                <strong>
+                    {% if m.local_lookups + m.external_lookups > 0 %}
+                    {{ m.hit_rate_pct|decimal_br }}% locais (grátis) · {{ m.external_pct|decimal_br }}% externas (MeuDanfe)
+                    {% else %}
+                    Nenhuma consulta efetiva no período selecionado
+                    {% endif %}
+                </strong>
+            </span>
+            <span class="tabular-nums">Total de consultas: {{ m.total_lookups }}</span>
+        </div>
+        <div class="ex-flow-bar" role="img" aria-label="{{ m.hit_rate_pct }}% consultas locais e {{ m.external_pct }}% externas">
+            <div class="ex-flow-in" style="width: {{ m.hit_rate_pct }}%;"></div>
+            <div class="ex-flow-out" style="width: {{ m.external_pct }}%; background: #1F5FA8;"></div>
+        </div>
+        <div class="ex-flow-legend">
+            <span class="ex-legend-item"><i class="ex-legend-swatch is-in" aria-hidden="true"></i>Consultas locais (R$ 0,00)</span>
+            <span class="ex-legend-item"><i class="ex-legend-swatch" style="background:#1F5FA8;" aria-hidden="true"></i>Consultas externas via MeuDanfe</span>
+        </div>
+    </section>
+
+    <!-- Últimas consultas -->
+    <section class="pd-card ex-list-card" aria-labelledby="nfe-logs-title">
+        <div class="ex-period-row" style="margin-bottom:14px;">
+            <div>
+                <h2 id="nfe-logs-title" class="ex-list-title">Consultas recentes</h2>
+                <p class="ex-list-sub">Auditoria de acesso com origem (repositório local vs. API MeuDanfe), custo e tempo de resposta.</p>
+            </div>
+        </div>
+        {% if m.recent_lookups %}
+        <div class="ex-table-wrap" style="display:block;overflow-x:auto;">
+            <table class="ex-table">
+                <thead>
+                    <tr>
+                        <th>Data / hora</th>
+                        <th>Chave de acesso</th>
+                        <th>Origem</th>
+                        <th>Status</th>
+                        <th class="is-r">Tempo</th>
+                        <th class="is-r">Custo</th>
+                        <th class="is-r">Economia</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in m.recent_lookups %}
+                    <tr style="cursor:default;">
+                        <td class="tabular-nums" style="white-space:nowrap;">{{ log.created_at.strftime('%d/%m/%Y %H:%M') if log.created_at else '—' }}</td>
+                        <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8125rem;white-space:nowrap;" title="{{ log.access_key }}">{{ mask_access_key(log.access_key) }}</td>
+                        <td>
+                            {% if log.source == 'local_cache' %}
+                            <span class="ex-pill is-venda">Repositório local</span>
+                            {% elif log.source == 'meudanfe_api' %}
+                            <span class="ex-pill is-patrimonio">MeuDanfe API</span>
+                            {% else %}
+                            <span class="ex-pill is-suprimento">Bloqueada</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if log.outcome == 'success' %}
+                            <span class="ex-val-in" style="font-weight:600;">Sucesso</span>
+                            {% else %}
+                            <span class="ex-val-out" style="font-weight:600;" title="{{ log.error_message or '' }}">{{ log.provider_status or log.outcome }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="is-r tabular-nums">{{ log.duration_ms }} ms</td>
+                        <td class="is-r tabular-nums">R$ {{ (log.cost_brl or 0)|decimal_br }}</td>
+                        <td class="is-r tabular-nums ex-val-in">R$ {{ (log.saved_brl or 0)|decimal_br }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="pd-empty">
+            <strong>Nenhuma consulta registrada neste período</strong>
+            <p>Quando produtores consultarem NF-es pela chave de 44 dígitos na tela de Nova Compra, o histórico aparecerá aqui.</p>
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- Documentos armazenados recentes -->
+    <section class="pd-card ex-list-card" aria-labelledby="nfe-docs-title">
+        <div class="ex-period-row" style="margin-bottom:14px;">
+            <div>
+                <h2 id="nfe-docs-title" class="ex-list-title">Documentos armazenados no repositório</h2>
+                <p class="ex-list-sub">XMLs integrais mantidos para reutilização imediata em futuras consultas.</p>
+            </div>
+        </div>
+        {% if m.recent_documents %}
+        <div class="ex-table-wrap" style="display:block;overflow-x:auto;">
+            <table class="ex-table">
+                <thead>
+                    <tr>
+                        <th>Nota / Série</th>
+                        <th>Emitente</th>
+                        <th>Chave de acesso</th>
+                        <th>Emissão</th>
+                        <th class="is-r">Valor total</th>
+                        <th class="is-r">Reusos</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for doc in m.recent_documents %}
+                    <tr style="cursor:default;">
+                        <td class="tabular-nums" style="font-weight:600;white-space:nowrap;">{{ doc.invoice_number or '—' }}{% if doc.invoice_series %} / {{ doc.invoice_series }}{% endif %}</td>
+                        <td>{{ doc.issuer_name or '—' }}</td>
+                        <td style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8125rem;white-space:nowrap;" title="{{ doc.access_key }}">{{ mask_access_key(doc.access_key) }}</td>
+                        <td class="tabular-nums" style="white-space:nowrap;">{{ doc.issue_date.strftime('%d/%m/%Y') if doc.issue_date else '—' }}</td>
+                        <td class="is-r tabular-nums">{% if doc.total_amount is not none %}R$ {{ doc.total_amount|decimal_br }}{% else %}—{% endif %}</td>
+                        <td class="is-r tabular-nums" style="font-weight:700;color:#1F7A3A;">{{ doc.hit_count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="pd-empty">
+            <strong>Nenhum documento armazenado ainda</strong>
+            <p>O primeiro XML consultado no MeuDanfe será salvo automaticamente aqui.</p>
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
