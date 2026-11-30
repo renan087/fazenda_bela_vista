@@ -560,6 +560,9 @@
             streetViewControl: false,
             rotateControl: false,
             fullscreenControl: true,
+            // No modo escuro do SiSFarm, os botões do próprio Google (Mapa/Satélite, tela cheia, câmera) também ficam escuros.
+            ...(document.documentElement.dataset.sfTheme === 'dark' && google.maps.ColorScheme
+                ? { colorScheme: google.maps.ColorScheme.DARK } : {}),
         });
 
         const contextPolygons = [];

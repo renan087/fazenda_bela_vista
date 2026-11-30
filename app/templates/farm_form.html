@@ -107,6 +107,6 @@
 </main>
 {% if flash %}<div class="fz-toast {{ 'err' if flash.kind != 'success' }}" role="status" data-fz-toast>{{ icon('check' if flash.kind == 'success' else 'alert', 18, 2.4) }}{{ flash.message }}</div>{% endif %}
 <script>window.__GOOGLE_MAPS_API_KEY = {{ google_maps_web_key | tojson }};</script>
-<script src="{{ url_for('static', path='js/farm_boundary_editor.js') }}?v=20261127fz1"></script>
+<script src="{{ url_for('static', path='js/farm_boundary_editor.js') }}?v=20261130fz2"></script>
 <script src="{{ url_for('static', path='js/fazendas.js') }}?v=20261128fz2"></script>
 {% endblock %}
