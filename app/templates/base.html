@@ -75,7 +75,7 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=12">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=13">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -1725,7 +1725,7 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=12";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=13";
             document.head.appendChild(css);
         }
         css.addEventListener('load', resolve, { once: true });
@@ -1797,12 +1797,6 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
 })();
 </script>
 {% endif %}
-{% if context_notice %}
-{% from "partials/toast.html" import toast %}
-{% call toast(show_picker=true) %}
-    <span>{% if context_notice.kind == 'remembered' %}Continuando em {{ context_notice.farm }} · {{ context_notice.season }}, como no seu último acesso.{% elif context_notice.kind == 'single' %}Abri {{ context_notice.farm }} · {{ context_notice.season }}, a única cadastrada.{% elif context_notice.kind == 'newer' %}A safra anterior terminou. Abri {{ context_notice.season }} de {{ context_notice.farm }}.{% else %}Abri {{ context_notice.farm }} · {{ context_notice.season }}, a safra em andamento.{% endif %}</span>
-{% endcall %}
-{% endif %}
 <script>
 (() => {
     /* Botões fora do topo que abrem a troca de fazenda e safra. */
@@ -1823,8 +1817,6 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
         toast.querySelector('[data-cg-toast-close]').addEventListener('click', close);
         toast.querySelector('[data-cg-open-picker]')?.addEventListener('click', close);
     };
-    const toast = document.querySelector('[data-cg-toast]');
-    if (toast) window.startSisFarmToast(toast);
 })();
 </script>
 {% if onboarding_tour %}{% include "partials/onboarding_tour.html" %}{% endif %}

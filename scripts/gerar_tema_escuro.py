@@ -145,6 +145,9 @@ def _fallback(kind: str, color: str, force_family: str | None = None) -> str | N
         if fam == "neutral":
             return LINE if l >= 0.88 else LINE_STRONG
         return {"green": "#2A4626", "blue": "#1D3550", "amber": "#47371A", "red": "#4A2420", "purple": "#3A2D57"}[fam]
+    if kind == "line" and l >= 0.55 and fam != "neutral":
+        # Borda de destaque clara (âmbar #F0C46B, verde #9BCB6B...): tom médio, visível sem ofuscar
+        return {"green": "#3F6634", "blue": "#2F5680", "amber": "#7A5A1E", "red": "#7A3A33", "purple": "#5A4785"}[fam]
     return None
 
 
@@ -199,7 +202,7 @@ def convert_declaration(prop: str, value: str, vivid_block: bool, pseudo: bool =
         new = VAR_BRAND_DARK_RE.sub(SEL_LINE, new)
         new = COLOR_RE.sub(lambda m: SEL_LINE if m.group(0).lower() in INK_LITERALS else m.group(0), new)
     elif prop == "box-shadow":
-        new = _swap_colors(value, LINE_MAP)
+        new = _swap_light_rgba(_swap_colors(value, LINE_MAP, "line"), "line")
         new = SHADOW_RE.sub(lambda m: f"rgba(0, 0, 0, {min(float(m.group(4)) * 2.2, .6):.2f})", new)
     else:
         return None
