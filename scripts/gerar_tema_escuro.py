@@ -231,6 +231,12 @@ BASE = f"""/* Modo escuro do Painel — gerado por scripts/gerar_tema_escuro.py.
 {SCOPE} .erp-main-shell > footer * {{ color: {FAINT} !important; }}
 {SCOPE} .stock-page-shell, {SCOPE} .sf-page {{ --sf-ink: {INK}; --sf-muted: {MUTED}; --sf-line: {LINE}; --sf-line-strong: {LINE_STRONG}; --sf-soft: {SOFT}; --sf-brand: {BRAND}; --sf-brand-dark: #B7DC90; --sf-brand-soft: {BRAND_SOFT}; color: {INK}; }}
 {SCOPE} #erp-header-notifications-flyout, {SCOPE} #erp-header-session-flyout {{ background: {CARD} !important; border-color: {LINE_STRONG} !important; box-shadow: 0 18px 48px rgba(0, 0, 0, .55) !important; color: {INK}; }}
+{SCOPE} .erp-main-shell .bg-rose-50 {{ background: {ERR_BG} !important; border-color: #4A2420 !important; color: #F8C3BC !important; }}
+{SCOPE} .erp-main-shell .bg-amber-50 {{ background: {WARN_BG} !important; border-color: #47371A !important; color: #F7D594 !important; }}
+{SCOPE} .erp-main-shell .bg-sky-50 {{ background: {INFO_BG} !important; border-color: #1D3550 !important; color: #B9D7F7 !important; }}
+{SCOPE} .erp-main-shell .bg-emerald-50 {{ background: {OK_BG} !important; border-color: #1E4029 !important; color: #A9E6BC !important; }}
+{SCOPE} .erp-main-shell .bg-rose-600 {{ background: #C2412F !important; }}
+{SCOPE} .erp-main-shell .bg-rose-600:hover {{ background: #D2503D !important; }}
 {SCOPE} .db-page .text-slate-900 {{ color: {INK} !important; }}
 {SCOPE} .db-page .text-emerald-700 {{ color: {OK} !important; }}
 {SCOPE} .sf-btn-primary:hover, {SCOPE} .stock-action-button-primary:hover {{ background: {BRAND_HOVER}; border-color: {BRAND_HOVER}; color: #fff; }}
