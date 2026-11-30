@@ -10204,6 +10204,11 @@ dialog.stw-dialog::-webkit-scrollbar { display: none; }
 .dt-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem; }
 .dt-head-text { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 .dt-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.dt-chips { align-items: center; }
+.dt-theme { width: 2.75rem; height: 2.75rem; flex: none; }
+.dt-theme svg { width: 1.125rem; height: 1.125rem; }
+.dt-theme .dt-theme-sun, html[data-sf-theme="dark"] .dt-theme .dt-theme-moon { display: none; }
+html[data-sf-theme="dark"] .dt-theme .dt-theme-sun { display: block; }
 .dt-chip { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding: 0 .875rem; border-radius: 999px; font-size: .8125rem; font-weight: 600; text-decoration: none; }
 .dt-chip svg { width: 1rem; height: 1rem; }
 .dt-chip i { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }

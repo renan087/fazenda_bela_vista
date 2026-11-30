@@ -46,7 +46,10 @@
         const tiles = $$('[data-db-tile]', tilesRoot);
         const green = ['#E3F1DF', '#BFDDB3', '#8FC27C', '#5E9A4C', '#3A6E2E', '#22461B'];
         const warm = ['#FFF4E0', '#FBE0B4', '#F4C27E', '#E59A4C', '#C8692E', '#9B3D1C'];
-        const darkSet = new Set(['#5E9A4C', '#3A6E2E', '#22461B', '#C8692E', '#9B3D1C', '#E59A4C', '#B42318']);
+        const greenDk = ['#1D2A1D', '#2A4626', '#3A6E2E', '#5E9A4C', '#8FC27C', '#BFDDB3'];
+        const warmDk = ['#2A2110', '#4A3214', '#7A4A1A', '#C8692E', '#E59A4C', '#F4C27E'];
+        const darkSet = new Set(['#5E9A4C', '#3A6E2E', '#22461B', '#C8692E', '#9B3D1C', '#E59A4C', '#B42318', '#1D2A1D', '#2A4626', '#2A2110', '#4A3214', '#7A4A1A']);
+        const themed = (light, dark) => (document.documentElement.dataset.sfTheme === 'dark' ? dark : light);
         const scale = (arr, t) => arr[Math.max(0, Math.min(arr.length - 1, Math.round(t * (arr.length - 1))))];
         const labels = { prod: 'produtividade (sc/ha)', cost: 'custo por hectare', health: 'sanidade' };
         const range = (key) => { const vals = tiles.map((t) => Number(t.dataset[key]) || 0); const lo = Math.min(...vals), hi = Math.max(...vals); return [lo, hi === lo ? lo + 1 : hi]; };
@@ -55,8 +58,8 @@
             const [lo, hi] = metric === 'health' ? [0, 1] : range(metric);
             tiles.forEach((t) => {
                 let bg;
-                if (metric === 'prod') bg = scale(green, ((Number(t.dataset.prod) || 0) - lo) / (hi - lo));
-                else if (metric === 'cost') bg = scale(warm, ((Number(t.dataset.cost) || 0) - lo) / (hi - lo));
+                if (metric === 'prod') bg = scale(themed(green, greenDk), ((Number(t.dataset.prod) || 0) - lo) / (hi - lo));
+                else if (metric === 'cost') bg = scale(themed(warm, warmDk), ((Number(t.dataset.cost) || 0) - lo) / (hi - lo));
                 else bg = t.dataset.health === 'critico' ? '#B42318' : t.dataset.health === 'atencao' ? '#E59A4C' : '#5E9A4C';
                 t.style.background = bg;
                 t.style.color = darkSet.has(bg) ? '#fff' : '#16201A';
@@ -79,6 +82,7 @@
         }));
         tiles.forEach((t) => t.addEventListener('click', () => select(t)));
         paint();
+        document.addEventListener('sf:theme', paint);
         if (tiles[0]) select(tiles[0]);
     }
 
@@ -188,7 +192,7 @@
             $('[data-db-h-table]', modal).innerHTML = (t.labels || []).map((label, i) => {
                 const v = tv[i], prev = i ? tv[i - 1] : null;
                 const d = v != null && prev ? (v / prev - 1) * 100 : null;
-                return `<div><span>${esc(label)}</span><strong>${v == null ? '—' : brl(v)}</strong><span style="color:${d == null ? '#5b6660' : d >= 0 ? '#1f7a3a' : '#b42318'}">${d == null ? '—' : (d >= 0 ? '+' : '') + d.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'}</span></div>`;
+                return `<div><span>${esc(label)}</span><strong>${v == null ? '—' : brl(v)}</strong><span style="color:${d == null ? 'var(--sf-muted)' : d >= 0 ? (document.documentElement.dataset.sfTheme === 'dark' ? '#7FD69B' : '#1f7a3a') : (document.documentElement.dataset.sfTheme === 'dark' ? '#F4A097' : '#b42318')}">${d == null ? '—' : (d >= 0 ? '+' : '') + d.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'}</span></div>`;
             }).reverse().join('') || '<p class="db-muted">Sem cotações salvas.</p>';
         };
         $$('[data-db-h-type]', modal).forEach((b) => b.addEventListener('click', () => { type = b.dataset.dbHType; $$('[data-db-h-type]', modal).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); render(); }));
@@ -374,6 +378,8 @@
         const allowed = new Set(D.agendaTypes || []);
         const events = (D.agenda || []).filter((e) => allowed.has(e.type));
         const T = { app: ['Aplicações', 'Aplicação', '#446a36', '#eef7ed', '#294127'], pay: ['Pagamentos', 'Pagamento', '#b42318', '#fef3f2', '#912018'], rec: ['Recebimentos', 'Recebimento', '#1f7a3a', '#e3f1df', '#1f5a22'], maint: ['Manutenção', 'Manutenção', '#5b6660', '#eef1ed', '#3c4741'] };
+        const TD = { app: ['#1D2A1D', '#9BCB6B'], pay: ['#2C1715', '#F4A097'], rec: ['#12261A', '#7FD69B'], maint: ['#1A231F', '#A3ADA6'] };
+        const isDark = () => document.documentElement.dataset.sfTheme === 'dark';
         const statusLabel = { plan: 'Programada', late: 'Atrasada', done: 'Concluída' };
         const today = new Date(D.today + 'T12:00:00');
         const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -387,7 +393,7 @@
             const types = ['all', ...Object.keys(T).filter((k) => allowed.has(k))];
             $('[data-db-a-filters]', agendaModal).innerHTML = types.map((k) => {
                 const n = events.filter((e) => k === 'all' || e.type === k).length;
-                const color = k === 'all' ? '#16201a' : T[k][2];
+                const color = k === 'all' ? (isDark() ? '#E8EDE9' : '#16201a') : T[k][2];
                 return `<button type="button" class="db-a-chip" aria-pressed="${type === k}" data-type="${k}"><i style="background:${type === k ? '#fff' : color}"></i>${k === 'all' ? 'Todas' : T[k][0]} <span>${n}</span></button>`;
             }).join('');
             $$('[data-type]', agendaModal).forEach((b2) => b2.addEventListener('click', () => { type = b2.dataset.type; render(); }));
@@ -398,7 +404,7 @@
             for (let d = 1; d <= days; d++) {
                 const key = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 const evs = list.filter((e) => e.date === key);
-                const chips = evs.slice(0, 3).map((e) => { const t = T[e.type]; const late = e.status === 'late'; return `<span class="db-a-ev${e.status === 'done' ? ' is-done' : ''}" style="background:${late ? '#fff0e8' : t[3]};color:${late ? '#b43c0b' : t[4]};border-left-color:${late ? '#d9480f' : t[2]}">${esc(e.title)}</span>`; }).join('');
+                const chips = evs.slice(0, 3).map((e) => { const t = T[e.type]; const late = e.status === 'late'; const dk = isDark(); return `<span class="db-a-ev${e.status === 'done' ? ' is-done' : ''}" style="background:${late ? (dk ? '#2A2110' : '#fff0e8') : (dk ? TD[e.type][0] : t[3])};color:${late ? (dk ? '#F2BD5C' : '#b43c0b') : (dk ? TD[e.type][1] : t[4])};border-left-color:${late ? '#d9480f' : t[2]}">${esc(e.title)}</span>`; }).join('');
                 html += `<button type="button" class="db-a-cell${key === sel ? ' is-selected' : ''}${key < iso(today) ? ' is-past' : ''}" data-day="${key}" aria-label="${d} de ${mLong[m]}, ${evs.length} atividade(s)"><span class="db-a-num${key === iso(today) ? ' is-today' : ''}">${d}</span>${chips}${evs.length > 3 ? `<span class="db-a-more">+${evs.length - 3} mais</span>` : ''}</button>`;
             }
             const grid = $('[data-db-a-grid]', agendaModal);
