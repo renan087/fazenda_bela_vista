@@ -183,9 +183,10 @@ def test_stock_page_lists_supplies_with_item_panel_and_use_shortcut(hub):
     env, x = hub
     resp = env.routes.stock_page(env.request(f"/insumos/estoque?item={x['luva'].id}"), db=env.db, user=env.user, csrf_token="x")
     html = resp.body.decode()
-    assert f'data-io-stock-row="{x["luva"].id}"' in html and 'data-io-chip="sup"' in html
+    assert f'data-es-row="{x["luva"].id}"' in html and 'data-es-group="sup"' in html
     assert f'data-io-open="use" data-io-item="{x["luva"].id}"' in html
-    assert 'class="io-row is-on" data-io-fitem data-group="sup"' in html
+    assert f'class="es-row is-on" data-es-row="{x["luva"].id}" data-group="sup"' in html
+    assert 'data-es-pg-size' in html and '<option value="100">100</option>' in html
     assert "Lote vencendo" in html and "Abaixo do mínimo" in html
     assert 'href="/insumos/estoque?aba=contagens"' in html and 'data-io-drawer="use"' in html
 

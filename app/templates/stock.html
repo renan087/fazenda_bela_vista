@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_saldo.css') }}?v=20261129es1">{% endblock %}
 {% block content %}
 {%- set io_items = hub['items'] -%}
 {%- set io_sel = selected_stock_item if selected_stock_item in io_items|map(attribute='id')|list else (io_items[0].id if io_items else None) -%}
@@ -9,7 +9,7 @@
     'abast': {'label': 'Abastecimento', 'tone': 'blue', 'icon': 'M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M3 21h13M7 8h5M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3'},
     'ajuste': {'label': 'Ajuste de contagem', 'tone': 'red', 'icon': 'M4 6h16M4 12h10M4 18h6'},
 } -%}
-<div class="sf-page io-page"{% if tab == 'saldo' %} data-io-filter-root{% endif %}>
+<div class="sf-page io-page">
     <header class="io-head">
         <div>
             <a class="io-crumb" href="/insumos">Insumos e máquinas ›</a>
@@ -49,74 +49,172 @@
 
     {% if tab == 'saldo' %}
         {% if io_items %}
-        <div class="io-toolbar">
-            <div class="io-chips" role="group" aria-label="Filtrar por tipo">
-                {% for c in hub.chips %}
-                <button type="button" class="io-chip{% if loop.first %} is-on{% endif %}" data-io-chip="{{ c.key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ c.label }} <span>{{ c.count }}</span></button>
-                {% endfor %}
-            </div>
-            <label class="io-search">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-                <span class="sr-only">Buscar item</span>
-                <input type="search" placeholder="Buscar item, lote ou categoria" data-io-search>
-            </label>
-        </div>
-
-        <div class="io-split">
-            <section class="io-card io-stock io-main" aria-label="Saldo por item">
-                <div class="io-row io-row-head" aria-hidden="true"><span>Item</span><span class="io-hm">Nível</span><span class="io-hm">Dura cerca de</span><span style="text-align:right">Saldo</span></div>
-                {% for i in io_items %}
-                <button type="button" class="io-row{% if i.id == io_sel %} is-on{% endif %}" data-io-fitem data-group="{{ i.group }}" data-search="{{ i.search }}" data-io-stock-row="{{ i.id }}" aria-pressed="{{ 'true' if i.id == io_sel else 'false' }}">
-                    <span class="io-row-name">
-                        <strong>{{ i.name }}</strong>
-                        <span class="io-row-meta">{{ i.category }}
-                            {% if i.status == 'out' %}<span class="io-pill io-tone-red">Acabou</span>
-                            {% elif i.status == 'low' %}<span class="io-pill io-tone-amber">Abaixo do mínimo</span>
-                            {% elif i.status == 'short' %}<span class="io-pill io-tone-amber">Comprar logo</span>{% endif %}
-                            {% if i.expiring_count %}<span class="io-pill io-tone-amber">Lote vencendo</span>{% endif %}
-                        </span>
-                    </span>
-                    <span class="io-row-level io-hm">
-                        <span class="io-bar {{ 'is-red' if i.status == 'out' else ('is-amber' if i.status in ['low', 'short'] else '') }}"><span style="width: {{ i.level_pct }}%"></span></span>
-                        <span>{% if i.minimum_label %}mínimo {{ i.minimum_label }}{% else %}sem mínimo definido{% endif %}</span>
-                    </span>
-                    <span class="io-row-days io-hm {{ 'io-txt-amber' if i.days_left is not none and i.days_left <= 10 else '' }}">{{ i.days_label }}</span>
-                    <span class="io-row-qty">{{ i.available_label }}</span>
-                </button>
-                {% endfor %}
-                <div class="io-empty io-hidden" data-io-fempty><strong>Nenhum item encontrado</strong><span>Tente outro nome ou limpe o filtro.</span></div>
+        {%- set ES_ICON = {
+            'def': 'M12 3c3.5 4.2 6 7.6 6 10.5a6 6 0 0 1-12 0C6 10.6 8.5 7.2 12 3z',
+            'fert': 'M12 21v-8M12 13c0-4 3-7 8-7 0 4-3 7-8 7zM12 15c0-3-2.5-5.5-7-5.5 0 3 2.5 5.5 7 5.5z',
+            'comb': 'M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M3 21h13M7 8h5M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3',
+            'sup': 'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6l8-3z',
+            'outros': 'M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10',
+        } -%}
+        {%- set es_out = io_items|selectattr('status', 'equalto', 'out')|list -%}
+        {%- set es_buy = io_items|selectattr('status', 'in', ['low', 'short'])|list -%}
+        {%- set es_exp = io_items|selectattr('expiring_count')|list -%}
+        {%- set es_ok = io_items|selectattr('status', 'equalto', 'ok')|list -%}
+        {%- set es_total = io_items|length -%}
+        {%- set es_att = [] -%}{%- set es_fine = [] -%}
+        {%- for i in io_items -%}{%- if i.status != 'ok' or i.expiring_count -%}{%- set _ = es_att.append(i) -%}{%- else -%}{%- set _ = es_fine.append(i) -%}{%- endif -%}{%- endfor -%}
+        {%- macro es_names(lst) -%}{%- if not lst -%}Nenhum item{%- elif lst|length <= 2 -%}{{ lst|map(attribute='name')|join(' e ') }}{%- else -%}{{ lst[:2]|map(attribute='name')|join(', ') }} e mais {{ lst|length - 2 }}{%- endif -%}{%- endmacro -%}
+        {%- macro es_row(i, io_sel, ES_ICON) -%}
+        {%- set tone = 'red' if i.status == 'out' else ('amber' if i.status in ['low', 'short'] else 'green') -%}
+        <button type="button" class="es-row{% if i.id == io_sel %} is-on{% endif %}" data-es-row="{{ i.id }}" data-group="{{ i.group }}" data-status="{{ 'out' if i.status == 'out' else ('buy' if i.status in ['low', 'short'] else 'ok') }}" data-exp="{{ 1 if i.expiring_count else 0 }}" data-search="{{ i.search }}" aria-pressed="{{ 'true' if i.id == io_sel else 'false' }}">
+            <span class="es-ico{% if tone != 'green' %} t-{{ tone }}{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ES_ICON.get(i.group, ES_ICON['outros']) }}"/></svg></span>
+            <span class="es-tank" aria-hidden="true"><span class="f-{{ tone }}" style="height:{{ i.level_pct }}%;--es-pct:{{ i.level_pct }}%"></span>{% if i.minimum %}<i></i>{% endif %}</span>
+            <span class="es-name"><strong>{{ i.name }}</strong>
+                <span class="es-meta">{{ i.category }}
+                    {% if i.status == 'out' %}<span class="es-pill t-red">Acabou</span>
+                    {% elif i.status == 'low' %}<span class="es-pill t-amber">Abaixo do mínimo</span>
+                    {% elif i.status == 'short' %}<span class="es-pill t-amber">Comprar logo</span>{% endif %}
+                    {% if i.expiring_count %}<span class="es-pill t-amber">Lote vencendo</span>{% endif %}
+                </span>
+            </span>
+            <span class="es-level">
+                <span class="es-gauge" role="img" aria-label="Nível de {{ i.name }}: {{ i.level_pct }}%"><span class="f-{{ tone }}" style="width:{{ i.level_pct }}%"></span>{% if i.minimum %}<i></i>{% endif %}</span>
+                <span class="es-gcap"><span>{% if i.minimum_label %}mínimo {{ i.minimum_label }}{% else %}sem mínimo definido{% endif %}</span>
+                    <span>{% if i.minimum %}{% if i.available <= 0 %}vazio{% elif i.available >= i.minimum %}{{ ('%.1f'|format(i.available / i.minimum))|replace('.', ',') }}× o mínimo{% else %}abaixo do mínimo{% endif %}{% endif %}</span></span>
+            </span>
+            <span class="es-days{% if i.days_left is not none and i.days_left <= 10 %} t-amber{% endif %}">{% if i.days_left is not none %}~{{ i.days_left }} dias{% elif i.available > 0 %}Sem uso recente{% else %}—{% endif %}</span>
+            <span class="es-qty"><strong>{{ i.available_label }}</strong><small>{{ i.value_label }}</small></span>
+            <svg class="es-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+        {%- endmacro -%}
+        <div class="es-saldo" data-es-root>
+            <section class="io-card es-sum" aria-label="Resumo do estoque">
+                <div class="es-sum-in">
+                    <div>
+                        <span class="es-sum-label">Valor em estoque</span>
+                        <div class="es-sum-value">{{ io_items|sum(attribute='value')|money_br }}</div>
+                        <span class="es-sum-note">{{ es_total }} {{ 'item' if es_total == 1 else 'itens' }} no estoque</span>
+                    </div>
+                    <div class="es-divider">
+                        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px">
+                            <span class="es-sum-label">Situação dos itens</span>
+                            <span class="es-sum-note">{{ es_ok|length }} de {{ es_total }} em dia</span>
+                        </div>
+                        <div class="es-health" role="img" aria-label="{{ es_ok|length }} em dia, {{ es_buy|length }} para comprar, {{ es_out|length }} acabaram">
+                            {% if es_ok %}<span style="width:{{ (es_ok|length / es_total * 100)|round(1) }}%;background:#446A36"></span>{% endif %}
+                            {% if es_buy %}<span style="width:{{ (es_buy|length / es_total * 100)|round(1) }}%;background:#D18A00"></span>{% endif %}
+                            {% if es_out %}<span style="width:{{ (es_out|length / es_total * 100)|round(1) }}%;background:#B42318"></span>{% endif %}
+                        </div>
+                        <div class="es-legend">
+                            <span><i style="background:#446A36"></i>Em dia {{ es_ok|length }}</span>
+                            <span><i style="background:#D18A00"></i>Comprar {{ es_buy|length }}</span>
+                            <span><i style="background:#B42318"></i>Acabou {{ es_out|length }}</span>
+                        </div>
+                    </div>
+                    <div class="es-alerts" role="group" aria-label="Filtrar por situação">
+                        <button type="button" class="es-alert t-red" data-es-status="out" aria-pressed="false"{% if not es_out %} disabled{% endif %}><b>{{ es_out|length }}</b><span><strong>{{ 'Acabou' if es_out|length == 1 else 'Acabaram' }}</strong>{{ es_names(es_out) }}</span></button>
+                        <button type="button" class="es-alert t-amber" data-es-status="buy" aria-pressed="false"{% if not es_buy %} disabled{% endif %}><b>{{ es_buy|length }}</b><span><strong>Comprar logo</strong>{{ 'Abaixo do mínimo ou no fim' if es_buy else 'Nenhum item' }}</span></button>
+                        <button type="button" class="es-alert t-amber" data-es-status="exp" aria-pressed="false"{% if not es_exp %} disabled{% endif %}><b>{{ es_exp|length }}</b><span><strong>Lote vencendo</strong>{{ 'Nos próximos 45 dias' if es_exp else 'Nenhum lote' }}</span></button>
+                    </div>
+                </div>
             </section>
 
-            <aside class="io-side" aria-label="Detalhes do item">
-                {% for i in io_items %}
-                <section class="io-card io-panel{% if i.id != io_sel %} io-hidden{% endif %}" data-io-stock-panel="{{ i.id }}" aria-label="{{ i.name }}">
-                    <div><span style="font-size:12px;color:#7A857E;font-weight:600">{{ i.group_label }} · {{ i.category }}</span><h2 class="io-h2" style="font-size:22px;font-weight:800">{{ i.name }}</h2></div>
-                    <div class="io-panel-stats">
-                        <div class="io-stat"><span>Saldo</span><strong>{{ i.available_label }}</strong></div>
-                        <div class="io-stat"><span>Valor parado</span><strong>{{ i.value_label }}</strong></div>
+            <div class="es-tools">
+                <div class="es-tools-row">
+                    <label class="es-search">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                        <span class="sr-only">Buscar item</span>
+                        <input type="search" placeholder="Buscar item, lote ou categoria" data-es-search autocomplete="off">
+                    </label>
+                    <div class="es-seg" role="group" aria-label="Modo de exibição">
+                        <button type="button" class="is-on" data-es-view="lista" aria-pressed="true" aria-label="Ver em lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+                        <button type="button" data-es-view="painel" aria-pressed="false" aria-label="Ver em painel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></button>
                     </div>
-                    <p class="io-sub" style="margin:0">{% if i.days_left is not none %}No ritmo dos últimos 30 dias, dura cerca de <strong style="color:#16201A">{{ i.days_left }} dias</strong>.{% else %}Sem uso nos últimos 30 dias.{% endif %}{% if i.minimum_label %} Mínimo: {{ i.minimum_label }}.{% endif %}</p>
-                    {% if i.lots %}
-                    <div class="io-list" style="gap:8px">
-                        <strong style="font-size:14px">{{ 'Lotes · use de cima para baixo' if i.lots|length > 1 else 'Lote' }}</strong>
-                        {% for l in i.lots %}
-                        <div class="io-lot"><span><strong>{{ l.label }}</strong> <span class="io-txt-muted">· {{ l.qty }}</span></span><span class="io-txt-{{ 'red' if l.tone == 'red' else ('amber' if l.tone == 'amber' else 'muted') }}" style="font-weight:600">{% if l.expires %}{{ 'venceu' if l.days_to_expire < 0 else 'vence' }} {{ l.expires }}{% else %}sem validade{% endif %}</span></div>
-                        {% endfor %}
+                </div>
+                <div class="es-chips" role="group" aria-label="Filtrar por tipo">
+                    {% for c in hub.chips %}
+                    <button type="button" class="es-chip{% if loop.first %} is-on{% endif %}" data-es-group="{{ c.key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ c.label }} <em>{{ c.count }}</em></button>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="es-split">
+                <section class="io-card es-list" aria-label="Saldo por item" data-es-list>
+                    {% if es_att %}
+                    <div class="es-sec" data-es-sec="att">
+                        <div class="es-sechead"><i style="background:#D18A00"></i>Precisa de atenção · <span data-es-count>{{ es_att|length }}</span></div>
+                        <div class="es-cols" aria-hidden="true"><span></span><span>Item</span><span class="es-level">Quanto resta</span><span class="es-c-days">Dura cerca de</span><span style="text-align:right">Saldo</span><span></span></div>
+                        <div class="es-items">{% for i in es_att %}{{ es_row(i, io_sel, ES_ICON) }}{% endfor %}</div>
                     </div>
                     {% endif %}
-                    {% if i.moves %}
-                    <div>
-                        <strong style="font-size:14px;display:block;margin-bottom:4px">Últimos movimentos</strong>
-                        {% for m in i.moves %}<div class="io-move"><span><small>{{ m.date }}</small>{{ m.label }}</span><strong class="io-txt-{{ m.tone }}">{{ m.qty }}</strong></div>{% endfor %}
+                    {% if es_fine %}
+                    <div class="es-sec" data-es-sec="ok">
+                        <div class="es-sechead"><i style="background:#446A36"></i>Em dia · <span data-es-count>{{ es_fine|length }}</span></div>
+                        {% if not es_att %}<div class="es-cols" aria-hidden="true"><span></span><span>Item</span><span class="es-level">Quanto resta</span><span class="es-c-days">Dura cerca de</span><span style="text-align:right">Saldo</span><span></span></div>{% endif %}
+                        <div class="es-items">{% for i in es_fine %}{{ es_row(i, io_sel, ES_ICON) }}{% endfor %}</div>
                     </div>
                     {% endif %}
-                    <div class="io-grid2">
-                        {% if i.available > 0 %}<button type="button" class="io-btn is-primary" data-io-open="use" data-io-item="{{ i.id }}">Registrar uso</button>{% endif %}
-                        <a class="io-btn" href="/insumos/comprados/nova">Comprar mais</a>
+                    <div class="es-empty" data-es-empty hidden>
+                        <strong>Nenhum item encontrado</strong>
+                        <span>Tente outro nome ou limpe os filtros.</span>
+                        <button type="button" class="io-btn" data-es-clear>Limpar filtros</button>
                     </div>
+                    <nav class="mb-pg" aria-label="Páginas de insumos" data-es-pager hidden>
+                        <span class="mb-pg-info" data-es-pg-info></span>
+                        <div class="mb-pg-nums" data-es-pg-nums></div>
+                        <label class="mb-pg-size"><span>Por página</span>
+                            <select data-es-pg-size aria-label="Itens por página"><option value="10" selected>10</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select>
+                        </label>
+                    </nav>
                 </section>
-                {% endfor %}
-            </aside>
+
+                <button type="button" class="es-backdrop" data-es-backdrop aria-label="Fechar detalhes" tabindex="-1"></button>
+                <aside class="es-side" aria-label="Detalhes do item" data-es-side>
+                    {% for i in io_items %}
+                    {%- set tone = 'red' if i.status == 'out' else ('amber' if i.status in ['low', 'short'] else 'green') -%}
+                    <section class="io-card es-panel" data-es-panel="{{ i.id }}" aria-label="{{ i.name }}"{% if i.id != io_sel %} hidden{% endif %}>
+                        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+                            <div style="min-width:0">
+                                <span class="es-panel-kicker">{{ i.group_label }} · {{ i.category }}</span>
+                                <h2>{{ i.name }}</h2>
+                            </div>
+                            <button type="button" class="io-btn es-close" data-es-close aria-label="Fechar detalhes"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                        </div>
+                        <div>
+                            <div class="es-saldo-now">
+                                <div><small>Saldo agora</small><strong>{{ i.available_label }}</strong></div>
+                                <span class="es-pill t-{{ tone }}">{{ {'out': 'Acabou', 'low': 'Abaixo do mínimo', 'short': 'Comprar logo'}.get(i.status, 'Em dia') }}</span>
+                            </div>
+                            <div class="es-big" role="img" aria-label="Nível: {{ i.level_pct }}%"><span class="f-{{ tone }}" style="width:{{ i.level_pct }}%"></span>{% if i.minimum %}<i></i>{% endif %}</div>
+                            <div class="es-gcap"><span>0</span><span>{% if i.minimum_label %}mínimo {{ i.minimum_label }}{% else %}sem mínimo definido{% endif %}</span></div>
+                        </div>
+                        <div class="es-stats">
+                            <div class="es-stat"><span>Valor parado</span><strong>{{ i.value_label }}</strong></div>
+                            <div class="es-stat"><span>Dura cerca de</span><strong{% if i.days_left is not none and i.days_left <= 10 %} class="io-txt-amber"{% endif %}>{% if i.days_left is not none %}{{ i.days_left }} dias{% else %}—{% endif %}</strong></div>
+                        </div>
+                        <p class="es-note">{% if i.days_left is not none %}No ritmo dos últimos 30 dias, dura cerca de <strong style="color:#16201A">{{ i.days_left }} dias</strong>.{% elif i.available <= 0 %}Este item acabou. Lance uma compra para voltar a usar.{% else %}Sem uso nos últimos 30 dias.{% endif %}{% if i.minimum_label %} Mínimo: {{ i.minimum_label }}.{% endif %}</p>
+                        {% if i.lots %}
+                        <div>
+                            <div class="es-block-title"><strong>{{ 'Lotes · use de cima para baixo' if i.lots|length > 1 else 'Lote' }}</strong></div>
+                            {% for l in i.lots %}
+                            <div class="es-line"><span><strong>{{ l.label }}</strong><small>{{ l.qty }}</small></span><span class="io-txt-{{ 'red' if l.tone == 'red' else ('amber' if l.tone == 'amber' else 'muted') }}" style="font-weight:600;font-size:13px;text-align:right">{% if l.expires %}{{ 'venceu' if l.days_to_expire < 0 else 'vence' }} {{ l.expires }}{% else %}sem validade{% endif %}</span></div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% if i.moves %}
+                        <div>
+                            <div class="es-block-title"><strong>Últimos movimentos</strong><a href="/insumos/estoque?aba=movimentacoes&amp;periodo=safra&amp;busca={{ i.name|urlencode }}">Ver todos</a></div>
+                            {% for m in i.moves %}<div class="es-line"><span><small>{{ m.date }}</small>{{ m.label }}</span><strong class="io-txt-{{ m.tone }}">{{ m.qty }}</strong></div>{% endfor %}
+                        </div>
+                        {% endif %}
+                        <div class="es-acts">
+                            {% if i.available > 0 %}<button type="button" class="io-btn is-primary" data-io-open="use" data-io-item="{{ i.id }}">Registrar uso</button>{% endif %}
+                            <a class="io-btn{% if i.available <= 0 %} is-primary{% endif %}" href="/insumos/comprados/nova">Comprar mais</a>
+                        </div>
+                    </section>
+                    {% endfor %}
+                </aside>
+            </div>
         </div>
         {% else %}
         <section class="io-card io-empty" style="padding:40px 16px">
@@ -415,4 +513,5 @@
     {% endif %}
 </div>
 {% include "partials/io_drawers.html" %}
+{% if tab == 'saldo' and io_items %}<script src="{{ url_for('static', path='js/stock_saldo.js') }}?v=20261129es1" defer></script>{% endif %}
 {% endblock %}
