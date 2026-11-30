@@ -75,7 +75,7 @@
 } %}
 {% set t = T.get(step, T['dados']) %}
 <aside class="au-aside" data-au-aside style="--p0: {{ prev[0] }}; --s0: {{ prev[1] }}; --t0: {{ prev[2] }}; --p1: {{ cur[0] }}; --s1: {{ cur[1] }}; --t1: {{ cur[2] }}">
-<img class="ax-img" src="{{ url_for('static', path='images/planos-hero.webp') }}" alt="" decoding="async">
+<img class="ax-img" src="{{ url_for('static', path='images/planos-hero.webp') }}" alt="" fetchpriority="high">
 <div class="ax-shade" aria-hidden="true"></div>
 {% if trial %}
 <div class="ax-segs" aria-hidden="true">{% for i in range(3) %}<span class="ax-seg{{ ' done' if i < t[0] else (' cur' if i == t[0] else '') }}"><i></i></span>{% endfor %}</div>

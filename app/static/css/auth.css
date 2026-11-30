@@ -9,14 +9,14 @@
 .au-lbl{font-size:14px;font-weight:600;color:#16201A}
 .au-opt{font-weight:500;color:#7A857E}
 .au-wrap{position:relative;display:flex;align-items:center}
-.au-in{width:100%;height:50px;border:1px solid #C9D2C6;border-radius:12px;background:#fff;padding:0 14px;font:inherit;font-size:16px;color:#16201A;outline:none;transition:border-color .15s,box-shadow .15s}
-.au-in::placeholder{color:#8A948D}
-.au-in:focus,.au-in.is-focus{border-color:#446A36;box-shadow:0 0 0 4px #DCE8D5}
-.au-in.is-err{border-color:#B42318;box-shadow:0 0 0 4px #FDECEA}
-.au-in.is-ok{border-color:#1F7A3A}
-.au-in:disabled{background:#F6F8F5;color:#7A857E;border-color:#E3E8E2}
-.au-in.has-trail{padding-right:96px}
-.au-in.has-ico{padding-left:44px}
+.au .au-in{width:100%;height:50px;border:1px solid #C9D2C6;border-radius:12px;background:#fff;padding:0 14px;font:inherit;font-size:16px;color:#16201A;outline:none;transition:border-color .15s,box-shadow .15s}
+.au .au-in::placeholder{color:#8A948D}
+.au .au-in:focus,.au .au-in.is-focus{border-color:#446A36;box-shadow:0 0 0 4px #DCE8D5}
+.au .au-in.is-err{border-color:#B42318;box-shadow:0 0 0 4px #FDECEA}
+.au .au-in.is-ok{border-color:#1F7A3A}
+.au .au-in:disabled{background:#F6F8F5;color:#7A857E;border-color:#E3E8E2}
+.au .au-in.has-trail{padding-right:96px}
+.au .au-in.has-ico{padding-left:44px}
 .au-lead{position:absolute;left:14px;width:20px;height:20px;color:#7A857E;pointer-events:none}
 .au-trail{position:absolute;right:5px;height:40px;min-width:40px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:#446A36;font:inherit;font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .au-trail:hover{background:#EEF3EB}
@@ -42,10 +42,10 @@
 .au-div::before,.au-div::after{content:"";flex:1;height:1px;background:#E3E8E2}
 /* checkbox padrão SiSFarm (igual .dt-chk) */
 .au-chk{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:14px;color:#16201A;cursor:pointer;position:relative;line-height:1.45}
-.au-chk input{position:absolute;opacity:0;width:1px;height:1px}
+.au .au-chk input{position:absolute;opacity:0;width:1px;height:1px}
 .au-box{flex:none;width:22px;height:22px;border-radius:7px;border:1.5px solid #C9D2C6;background:#fff;display:grid;place-items:center;color:transparent;transition:all .15s}
-.au-chk input:checked + .au-box{background:#446A36;border-color:#446A36;color:#fff}
-.au-chk input:focus-visible + .au-box{box-shadow:0 0 0 4px #DCE8D5}
+.au .au-chk input:checked + .au-box{background:#446A36;border-color:#446A36;color:#fff}
+.au .au-chk input:focus-visible + .au-box{box-shadow:0 0 0 4px #DCE8D5}
 /* avisos */
 .au-alert{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;font-size:14px;line-height:1.5;border:1px solid transparent}
 .au-alert b{display:block;font-weight:600;margin-bottom:2px}
@@ -56,10 +56,10 @@
 .au-alert.info{background:#E8F1FB;color:#163F70;border-color:#C5DAF2}
 /* código de 6 dígitos */
 .au-code{display:flex;gap:10px}
-.au-cd{width:56px;height:64px;border:1px solid #C9D2C6;border-radius:12px;background:#fff;text-align:center;font:inherit;font-size:26px;font-weight:700;color:#16201A;outline:none}
-.au-cd.is-focus{border-color:#446A36;box-shadow:0 0 0 4px #DCE8D5}
-.au-cd.is-fill{border-color:#AEB9AB;background:#F6F8F5}
-.au-cd.is-err{border-color:#B42318;background:#fff}
+.au .au-cd{width:56px;height:64px;border:1px solid #C9D2C6;border-radius:12px;background:#fff;text-align:center;font:inherit;font-size:26px;font-weight:700;color:#16201A;outline:none}
+.au .au-cd.is-focus{border-color:#446A36;box-shadow:0 0 0 4px #DCE8D5}
+.au .au-cd.is-fill{border-color:#AEB9AB;background:#F6F8F5}
+.au .au-cd.is-err{border-color:#B42318;background:#fff}
 .au-code .gap{width:6px}
 /* etapas */
 .au-steps{display:flex;align-items:center;gap:8px;list-style:none;margin:0;padding:0;font-size:13px;font-weight:600;color:#7A857E}
@@ -128,13 +128,13 @@
 .au-list li{display:flex;gap:10px}
 .au-list svg{flex:none;margin-top:1px}
 .au-lock{background:#F6F8F5;color:#5B6660}
-.au-in.au-codein{height:64px;text-align:center;font-size:28px;font-weight:700;letter-spacing:.5em;padding-left:.5em}
+.au .au-in.au-codein{height:64px;text-align:center;font-size:28px;font-weight:700;letter-spacing:.5em;padding-left:.5em}
 .au-done{width:88px;height:88px;border-radius:999px;background:#E6F4E2;display:grid;place-items:center}
 .au-done span{width:60px;height:60px;border-radius:999px;background:#1F7A3A;color:#FFFFFF;display:grid;place-items:center}
 .au-btn[hidden],.au-msg[hidden],.au-alert[hidden]{display:none}
 
 /* ===== painel com foto ===== */
-.au-aside{position:sticky;top:16px;flex:none;width:min(640px,44vw);height:calc(100vh - 32px);min-height:640px;border-radius:24px;overflow:hidden;background:#0F1513;color:#FFFFFF}
+.au-aside{position:sticky;top:16px;flex:none;width:44vw;max-width:880px;min-width:440px;height:calc(100vh - 32px);min-height:640px;border-radius:24px;overflow:hidden;background:radial-gradient(120% 80% at 70% 20%,#5E8C3E 0%,#294127 45%,#0F1513 100%);color:#FFFFFF}
 .ax-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--p0);transform:scale(var(--s0));filter:saturate(var(--t0));transition:object-position 1.8s cubic-bezier(.22,.61,.36,1),transform 1.8s cubic-bezier(.22,.61,.36,1),filter 1.8s ease;transform-origin:center}
 .is-on .ax-img{object-position:var(--p1);transform:scale(var(--s1));filter:saturate(var(--t1))}
 .ax-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,21,19,.10) 0%,rgba(15,21,19,.30) 40%,rgba(15,21,19,.94) 100%)}
@@ -204,3 +204,13 @@
 @media (prefers-reduced-motion:reduce){.ax-img,.ax-fade,.ax-card,.ax-seg i,.lc-card,.lc-row,.lc-ring,.lc-ok path,.lc-fields,.lc-prog i{transition:none!important;animation:none!important}.lc-row.act .lc-tx{animation:none;color:#16201A;background:none}}
 .au .hidden,.au [hidden]{display:none!important}
 .au-num{flex:none;width:24px;height:24px;border-radius:999px;display:grid;place-items:center;background:#EEF3EB;color:#446A36;font-size:12px;font-weight:700}
+
+/* O plugin de formulários do Tailwind estiliza input[type=...] depois deste arquivo: aqui o visual do SiSFarm vence. */
+.au input.au-in,.au input.au-cd{-webkit-appearance:none;appearance:none;border-radius:12px;border:1px solid #C9D2C6;background-color:#FFFFFF;box-shadow:none;outline:none;line-height:normal}
+.au input.au-in{padding-top:0;padding-bottom:0}
+.au input.au-in.has-ico{padding-left:44px}
+.au input.au-in.has-trail{padding-right:96px}
+.au input.au-in:focus,.au input.au-cd:focus,.au input.au-in.is-focus{border-color:#446A36;box-shadow:0 0 0 4px #DCE8D5;--tw-ring-shadow:0 0 #0000}
+.au input.au-in.is-err,.au input.au-cd.is-err{border-color:#B42318;box-shadow:0 0 0 4px #FDECEA}
+.au input.au-in.is-ok{border-color:#1F7A3A}
+.au input.au-in[readonly]{background-color:#FFFFFF}
