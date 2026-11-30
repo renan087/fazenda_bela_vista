@@ -6,7 +6,7 @@
     <div class="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-stretch">
         <section class="order-2 hidden h-full rounded-[2rem] border border-white/10 bg-gradient-to-br from-brand-700 via-slate-900 to-slate-950 p-10 text-white shadow-2xl lg:order-1 lg:flex lg:items-center">
             <div>
-                <img src="{{ url_for('static', path='images/logo.png') }}" alt="SiSFarm" class="h-[96px] w-[150px] object-contain">
+                <img src="{{ url_for('static', path='images/logo.png?v=20261129') }}" alt="SiSFarm" class="h-[96px] w-[150px] object-contain">
                 <h1 class="mt-8 max-w-md text-4xl font-semibold leading-tight">Comece hoje a gestão da sua fazenda de café.</h1>
                 <ul class="mt-8 space-y-4 text-slate-200">
                     {% for item in [trial_days ~ ' dias grátis, com tudo liberado', 'Sem cartão de crédito para começar', 'Seus dados ficam guardados se decidir assinar'] %}
@@ -17,7 +17,7 @@
         </section>
 
         <section class="order-1 flex h-full flex-col justify-center rounded-[2rem] bg-white p-6 shadow-panel sm:p-8 lg:order-2">
-            <a href="/" class="lg:hidden"><img src="{{ url_for('static', path='images/logo.png') }}" alt="SiSFarm" class="h-14 w-auto object-contain"></a>
+            <a href="/" class="lg:hidden"><img src="{{ url_for('static', path='images/logo.png?v=20261129') }}" alt="SiSFarm" class="h-14 w-auto object-contain"></a>
             <p class="mt-4 text-xs uppercase tracking-[0.35em] text-slate-400 lg:mt-0">Teste grátis · {{ trial_days }} dias</p>
 
             {% if error %}<div class="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">{{ error }}{% if existing_account %} <a href="/login" class="font-semibold underline">Entrar</a>{% endif %}</div>{% endif %}
