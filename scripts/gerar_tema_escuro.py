@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "app/static/css/styles.css"
 OUT = ROOT / "app/static/css/dark.css"
 SCOPE = 'html[data-sf-theme="dark"]'
-SELECTOR_RE = re.compile(r"\.(dt|db|sf|hd|pf|nf|pzw)-|\.(hd|pf|nf)\b|\.erp-header-session-flyout|\.stock-page-shell|\.stock-action-button")
+SELECTOR_RE = re.compile(r"\.(dt|db|sf|hd|pf|nf|pzw|ctx)-|\.(hd|pf|nf)\b|\.erp-header-session-flyout|\.stock-page-shell|\.stock-action-button")
 
 # Paleta do modo escuro
 CARD, SOFT, RAISED, PAGE = "#121916", "#1A231F", "#1F2924", "#0B100E"
@@ -237,6 +237,7 @@ BASE = f"""/* Modo escuro do Painel — gerado por scripts/gerar_tema_escuro.py.
 {SCOPE} .erp-main-shell .bg-emerald-50 {{ background: {OK_BG} !important; border-color: #1E4029 !important; color: #A9E6BC !important; }}
 {SCOPE} .erp-main-shell .bg-rose-600 {{ background: #C2412F !important; }}
 {SCOPE} .erp-main-shell .bg-rose-600:hover {{ background: #D2503D !important; }}
+{SCOPE} .ctx-option:has(input:checked) {{ border-color: #2A4626 !important; }}
 {SCOPE} .db-page .text-slate-900 {{ color: {INK} !important; }}
 {SCOPE} .db-page .text-emerald-700 {{ color: {OK} !important; }}
 {SCOPE} .sf-btn-primary:hover, {SCOPE} .stock-action-button-primary:hover {{ background: {BRAND_HOVER}; border-color: {BRAND_HOVER}; color: #fff; }}
