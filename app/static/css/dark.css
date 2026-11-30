@@ -22,6 +22,22 @@ html[data-sf-theme="dark"] :where(input, textarea)::placeholder { color: #6E7A73
 html[data-sf-theme="dark"] :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea) { background-color: #0E1412; color: #E8EDE9; border-color: #2A3530; }
 html[data-sf-theme="dark"] :where(input[type=radio], input[type=checkbox], input[type=range], progress) { accent-color: #4E7A3E; }
 html[data-sf-theme="dark"] :where(table) { border-color: #222C27; }
+html[data-sf-theme="dark"] .leaflet-container { background: #0B100E; }
+html[data-sf-theme="dark"] .leaflet-bar { border: 1px solid #2A3530 !important; box-shadow: 0 6px 18px rgba(0, 0, 0, .45) !important; }
+html[data-sf-theme="dark"] .leaflet-bar a, html[data-sf-theme="dark"] .leaflet-bar a:hover, html[data-sf-theme="dark"] .leaflet-bar a:focus { background-color: #121916; color: #E8EDE9; border-bottom-color: #222C27; }
+html[data-sf-theme="dark"] .leaflet-bar a:hover { background-color: #1F2924; }
+html[data-sf-theme="dark"] .leaflet-bar a.leaflet-disabled { background-color: #1A231F; color: #56625B; }
+html[data-sf-theme="dark"] .leaflet-control-layers, html[data-sf-theme="dark"] .leaflet-control-layers-expanded { background: #121916; color: #E8EDE9; border: 1px solid #2A3530; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+html[data-sf-theme="dark"] .leaflet-control-attribution { background: rgba(18, 25, 22, .85) !important; color: #8C978F; }
+html[data-sf-theme="dark"] .leaflet-control-attribution a { color: #9BCB6B; }
+html[data-sf-theme="dark"] .leaflet-popup-content-wrapper, html[data-sf-theme="dark"] .leaflet-popup-tip { background: #121916; color: #E8EDE9; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
+html[data-sf-theme="dark"] .leaflet-tooltip { background: #121916; color: #E8EDE9; border-color: #2A3530; }
+html[data-sf-theme="dark"] .gm-style .gm-control-active, html[data-sf-theme="dark"] .gm-style .gm-style-mtc > button, html[data-sf-theme="dark"] .gm-style .gm-svpc { background-color: #121916 !important; color: #E8EDE9 !important; }
+html[data-sf-theme="dark"] .gm-style .gm-control-active:hover, html[data-sf-theme="dark"] .gm-style .gm-style-mtc > button:hover { background-color: #1F2924 !important; }
+html[data-sf-theme="dark"] .gm-style .gm-control-active > img { filter: invert(1) brightness(1.6); }
+html[data-sf-theme="dark"] .gm-style .gm-style-mtc ul { background-color: #121916 !important; }
+html[data-sf-theme="dark"] .gm-style .gm-style-mtc li { background-color: #121916 !important; color: #E8EDE9 !important; }
+html[data-sf-theme="dark"] .gm-style .gmnoprint > div { background-color: #121916 !important; }
 html[data-sf-theme="dark"] :where(hr) { border-color: #222C27; }
 html[data-sf-theme="dark"] :where(dialog) { color: #E8EDE9; }
 

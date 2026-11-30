@@ -452,6 +452,22 @@ BASE = f"""/* Modo escuro do SiSFarm — gerado por scripts/gerar_tema_escuro.py
 {SCOPE} :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea) {{ background-color: #0E1412; color: {INK}; border-color: {LINE_STRONG}; }}
 {SCOPE} :where(input[type=radio], input[type=checkbox], input[type=range], progress) {{ accent-color: {BRAND}; }}
 {SCOPE} :where(table) {{ border-color: {LINE}; }}
+{SCOPE} .leaflet-container {{ background: {PAGE}; }}
+{SCOPE} .leaflet-bar {{ border: 1px solid {LINE_STRONG} !important; box-shadow: 0 6px 18px rgba(0, 0, 0, .45) !important; }}
+{SCOPE} .leaflet-bar a, {SCOPE} .leaflet-bar a:hover, {SCOPE} .leaflet-bar a:focus {{ background-color: {CARD}; color: {INK}; border-bottom-color: {LINE}; }}
+{SCOPE} .leaflet-bar a:hover {{ background-color: {RAISED}; }}
+{SCOPE} .leaflet-bar a.leaflet-disabled {{ background-color: {SOFT}; color: #56625B; }}
+{SCOPE} .leaflet-control-layers, {SCOPE} .leaflet-control-layers-expanded {{ background: {CARD}; color: {INK}; border: 1px solid {LINE_STRONG}; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }}
+{SCOPE} .leaflet-control-attribution {{ background: rgba(18, 25, 22, .85) !important; color: {FAINT}; }}
+{SCOPE} .leaflet-control-attribution a {{ color: {BRAND_TEXT}; }}
+{SCOPE} .leaflet-popup-content-wrapper, {SCOPE} .leaflet-popup-tip {{ background: {CARD}; color: {INK}; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }}
+{SCOPE} .leaflet-tooltip {{ background: {CARD}; color: {INK}; border-color: {LINE_STRONG}; }}
+{SCOPE} .gm-style .gm-control-active, {SCOPE} .gm-style .gm-style-mtc > button, {SCOPE} .gm-style .gm-svpc {{ background-color: {CARD} !important; color: {INK} !important; }}
+{SCOPE} .gm-style .gm-control-active:hover, {SCOPE} .gm-style .gm-style-mtc > button:hover {{ background-color: {RAISED} !important; }}
+{SCOPE} .gm-style .gm-control-active > img {{ filter: invert(1) brightness(1.6); }}
+{SCOPE} .gm-style .gm-style-mtc ul {{ background-color: {CARD} !important; }}
+{SCOPE} .gm-style .gm-style-mtc li {{ background-color: {CARD} !important; color: {INK} !important; }}
+{SCOPE} .gm-style .gmnoprint > div {{ background-color: {CARD} !important; }}
 {SCOPE} :where(hr) {{ border-color: {LINE}; }}
 {SCOPE} :where(dialog) {{ color: {INK}; }}
 """
