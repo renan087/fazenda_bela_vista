@@ -3,6 +3,7 @@ import logging
 import time
 import traceback
 from contextlib import asynccontextmanager, suppress
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
@@ -16,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.admin_access import is_super_admin_email
 from app.core.config import get_settings
+from app.core.seo import CRAWLER_FILES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES
 from app.db.init_db import create_tables
 from app.db.init_db import seed_admin
 from app.db.init_db import seed_demo_data
@@ -34,6 +36,7 @@ from app.routers.auth import api_router as auth_api_router
 from app.routers.auth import router as auth_router
 from app.routers.authenticator import router as authenticator_router
 from app.services.audit_log_service import append_audit_event, client_ip
+from app.services.asaas_environment import app_public_base
 from app.services.backup_service import run_backup_automation_loop, run_backup_repository_monitor_loop
 from app.services.coffee_quotes import seed_cepea_coffee_quotes_from_bundle
 from app.services.coffee_quote_sync_service import run_coffee_quote_sync_loop
@@ -174,15 +177,29 @@ def _custom_openapi_schema() -> dict:
     return app.openapi_schema
 
 
-INDEXABLE_PATHS = {"/", "/robots.txt", "/sitemap.xml", "/cadastro", "/termos", "/privacidade"}
-
-
 @app.middleware("http")
 async def search_engine_indexing(request: Request, call_next):
-    """Somente a landing publica entra no Google; o restante do sistema fica fora do indice."""
-    response = await call_next(request)
+    """Consolida páginas públicas e exclui a área operacional do índice."""
     path = request.url.path or "/"
-    if path not in INDEXABLE_PATHS and not path.startswith("/static/"):
+    host = request.url.hostname
+    public_path = path.rstrip("/") or "/"
+    method_is_public = request.method in {"GET", "HEAD"}
+    public_base = app_public_base()
+    public_host = urlsplit(public_base).hostname
+    if (
+        method_is_public and (public_path in PUBLIC_PAGES or public_path in CRAWLER_FILES)
+        and (host in PUBLIC_HOST_ALIASES - {public_host} or (host == public_host and path != public_path))
+    ):
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(f"{public_base}{public_path}{query}", status_code=301)
+
+    response = await call_next(request)
+    public_signup = path != "/cadastro" or getattr(request.state, "public_signup_page", False)
+    public_document = host == public_host and method_is_public and response.status_code == 200 and (
+        path in CRAWLER_FILES or (path in PUBLIC_PAGES and public_signup)
+    )
+    public_asset = path.startswith("/static/") and not path.startswith(("/static/generated/", "/static/uploads/"))
+    if not (public_document or public_asset):
         response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
     return response
 
@@ -295,7 +312,7 @@ async def health():
     return PlainTextResponse("ok", status_code=200)
 
 
-@app.get("/favicon.ico", include_in_schema=False)
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
 def favicon():
     return FileResponse("app/static/favicon.ico", media_type="image/x-icon")
 

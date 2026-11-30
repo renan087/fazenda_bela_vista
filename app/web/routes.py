@@ -88,6 +88,7 @@ from app.core.permissions_catalog import (
 )
 from app.core.path_access import required_permission_for_web_path, required_permissions_for_web_path
 from app.core.csrf import validate_csrf
+from app.core.seo import PUBLIC_PAGES
 from app.core.deps import get_csrf_token, get_current_user_web
 from app.core.security import get_password_hash, verify_password
 from app.core.session import clear_expired_session, touch_session_activity
@@ -4438,20 +4439,18 @@ def _soil_history_chart(analyses: list[SoilAnalysis]) -> str:
 @router.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
 def robots_txt():
     base = app_public_base()
-    body = f"User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: {base}/sitemap.xml\n"
+    body = f"User-agent: *\nDisallow: /api/\n\nSitemap: {base}/sitemap.xml\n"
     return Response(body, media_type="text/plain")
 
 
 @router.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
 def sitemap_xml():
     base = app_public_base()
+    urls = "".join(f"<url><loc>{base}{path}</loc></url>" for path in PUBLIC_PAGES)
     body = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-        f"<url><loc>{base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>"
-        f"<url><loc>{base}/cadastro</loc><priority>0.8</priority></url>"
-        f"<url><loc>{base}/termos</loc><priority>0.3</priority></url>"
-        f"<url><loc>{base}/privacidade</loc><priority>0.3</priority></url>"
+        f"{urls}"
         "</urlset>\n"
     )
     return Response(body, media_type="application/xml")

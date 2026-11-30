@@ -21,7 +21,7 @@ from app.db.session import get_db
 from app.models import User
 from app.schemas.auth import Token
 from app.services import authenticator as mfa, login_throttle
-from app.services.asaas_environment import current_asaas_environment
+from app.services.asaas_environment import app_public_base, current_asaas_environment
 from app.services.audit_log_service import append_audit_event
 from app.services.email_service import send_access_code_email, send_password_reset_email
 from app.services.password_reset import get_valid_password_reset_token, issue_password_reset_token, revoke_user_password_reset_tokens
@@ -1071,16 +1071,24 @@ def _finish_signup(request: Request, db: Session, state: dict, password_hash: st
     return response
 
 
+@router.head("/cadastro", include_in_schema=False)
 @router.get("/cadastro")
 def signup_page(request: Request, plano: int | None = None):
     clear_expired_session(request)
     if request.session.get("user_email"):
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     state = _signup_state(request)
-    if plano:
+    if plano and request.method == "GET":
         state["plan_id"] = plano
         _save_signup(request, state)
-    return _render_signup(request, "email")
+    request.state.public_signup_page = not (state.keys() - {"plan_id"})
+    metadata = {
+        "title": "Criar conta e testar grátis — SiSFarm",
+        "signup_canonical": f"{app_public_base()}/cadastro",
+    } if request.state.public_signup_page else {}
+    response = _render_signup(request, "email", **metadata)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.post("/cadastro")

@@ -76,6 +76,53 @@ def test_code_digest_is_not_the_code():
     assert '123456' not in digest and signup.code_matches('a@x.com', ' 123456 ', digest) and not signup.code_matches('a@x.com', '654321', digest)
 
 
+def test_public_signup_and_login_indexing():
+    import asyncio
+
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.staticfiles import StaticFiles
+    from starlette.middleware.sessions import SessionMiddleware
+
+    from app.db.session import get_db
+    from app.main import search_engine_indexing
+    from app.services.asaas_environment import app_public_base
+
+    application = FastAPI()
+    application.middleware("http")(search_engine_indexing)
+    application.add_middleware(SessionMiddleware, secret_key="test-seo")
+    application.include_router(auth.router)
+    application.mount("/static", StaticFiles(directory="app/static"), name="static")
+    application.dependency_overrides[get_db] = lambda: None
+
+    @application.get("/test-signup-session")
+    def signup_session(request: Request):
+        request.session[auth.SIGNUP_SESSION]["email"] = "signup@example.test"
+        return request.session[auth.SIGNUP_SESSION]["plan_id"]
+
+    async def check():
+        base = app_public_base()
+        canonical = f'<link rel="canonical" href="{base}/cadastro">'
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url=base) as client:
+            for url in ("/cadastro", "/cadastro?plano=2", "/cadastro?plano=3", "/cadastro?plano=4"):
+                response = await client.get(url)
+                assert response.status_code == 200
+                assert canonical in response.text and 'name="description"' in response.text
+                assert "X-Robots-Tag" not in response.headers
+            assert (await client.get("/test-signup-session")).json() == 4
+            resumed = await client.get("/cadastro")
+            assert canonical not in resumed.text and "noindex" in resumed.headers["X-Robots-Tag"]
+            for url in ("/login", "/login/recuperar-senha"):
+                response = await client.get(url)
+                assert response.status_code == 200 and "noindex" in response.headers["X-Robots-Tag"]
+                for action in ("/editar", "/deletar", "/delete", "/remover"):
+                    assert f'*="{action}"' not in response.text
+            for url in ("/editar", "/deletar", "/delete", "/remover"):
+                assert (await client.get(url)).status_code == 404
+
+    asyncio.run(check())
+
+
 def _request(session):
     return Request({'type': 'http', 'method': 'POST', 'path': '/cadastro', 'headers': [], 'query_string': b'', 'session': session, 'client': ('1.2.3.4', 1)})
 

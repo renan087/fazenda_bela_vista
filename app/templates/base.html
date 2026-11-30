@@ -1599,6 +1599,7 @@
                 });
             }
 
+            {% if user %}
             if (document.body.dataset.canWritePage !== '1') {
                 const editLinkSelector = [
                     'a[href*="edit_id="]:not([href*="view=1"])',
@@ -1661,6 +1662,7 @@
                     element.remove();
                 });
             }
+            {% endif %}
         })();
     </script>
 <style>

@@ -264,24 +264,41 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
 
 def test_seo_robots_sitemap_and_noindex_outside_landing():
     import asyncio
-    from types import SimpleNamespace
+    from xml.etree import ElementTree
+    from starlette.requests import Request
     from starlette.responses import Response as StarletteResponse
     from app.main import search_engine_indexing
+    from app.services.asaas_environment import app_public_base
     from app.web.routes import robots_txt, sitemap_xml
 
-    assert "Sitemap: https://" in robots_txt().body.decode()
-    assert "<loc>https://" in sitemap_xml().body.decode()
+    base = app_public_base()
+    assert f"Sitemap: {base}/sitemap.xml" in robots_txt().body.decode()
+    assert "Disallow: /login" not in robots_txt().body.decode()
+    assert {loc.text for loc in ElementTree.fromstring(sitemap_xml().body).findall(".//{*}loc")} == {
+        f"{base}{path}" for path in ("/", "/cadastro", "/termos", "/privacidade")
+    }
 
     async def call_next(_request):
         return StarletteResponse("ok")
 
-    def headers_for(path):
-        request = SimpleNamespace(url=SimpleNamespace(path=path))
-        return asyncio.run(search_engine_indexing(request, call_next)).headers
+    def response_for(path, *, host=base.split("://", 1)[1], method="GET", query=b"", signup=False):
+        request = Request({"type": "http", "scheme": "https", "method": method, "path": path,
+                           "headers": [(b"host", host.encode())], "query_string": query})
+        request.state.public_signup_page = signup
+        return asyncio.run(search_engine_indexing(request, call_next))
 
-    assert headers_for("/login").get("X-Robots-Tag") == "noindex, nofollow"
-    assert "X-Robots-Tag" not in headers_for("/")
-    assert "X-Robots-Tag" not in headers_for("/static/images/og-sisfarm.jpg")
+    for path in ("/login", "/login/recuperar-senha", "/dashboard", "/cadastro", "/static/generated/map.png"):
+        assert response_for(path).headers["X-Robots-Tag"] == "noindex, nofollow"
+    for path in ("/", "/termos", "/privacidade", "/favicon.ico", "/static/images/og-sisfarm.jpg"):
+        assert "X-Robots-Tag" not in response_for(path).headers
+    assert "X-Robots-Tag" not in response_for("/cadastro", signup=True).headers
+    assert "noindex" in response_for("/cadastro", method="POST").headers["X-Robots-Tag"]
+    for alias in ("sisfarm.com.br", "www.sisfarm.com.br", "fazenda-bela-vista-web.onrender.com"):
+        result = response_for("/cadastro", host=alias, query=b"plano=3")
+        assert result.status_code == 301 and result.headers["Location"] == f"{base}/cadastro?plano=3"
+        assert response_for("/health", host=alias).status_code == 200
+    result = response_for("/termos/")
+    assert result.status_code == 301 and result.headers["Location"] == f"{base}/termos"
 
 
 def test_landing_structured_data_has_organization_and_offers():
