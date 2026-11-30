@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io31">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io32">{% endblock %}
 {% block content %}
 {#- Registrar manutenção em 4 etapas — canvas "Registrar manutenção". Nada é salvo antes de conferir. -#}
 <div class="sf-page io-page cw-page ew-page mf-page" data-mf-page>
@@ -53,7 +53,7 @@
         <aside class="io-card cw-side io-side" aria-label="Resumo" data-mf-summary></aside>
     </form>
     <script type="application/json" data-mf-data>{{ mf|tojson }}</script>
-    <script src="{{ url_for('static', path='js/maintenance_form.js') }}?v=mf1" defer></script>
+    <script src="{{ url_for('static', path='js/maintenance_form.js') }}?v=mf2" defer></script>
     {% endif %}
 </div>
 {% endblock %}

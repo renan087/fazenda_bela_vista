@@ -1055,7 +1055,9 @@ a.io-btn:not(.is-primary):hover{color:#16201A}
 .mf-mbox{gap:10px}
 .mf-mtools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .mf-msearch{flex:1 1 280px;max-width:none}
-.mf-mlist{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow:auto;padding:2px;scrollbar-width:thin}
+/* Lista de bens: rola com a roda/dedo, sem barra visível */
+.mf-mlist{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow:auto;padding:2px;scrollbar-width:none;-ms-overflow-style:none}
+.mf-mlist::-webkit-scrollbar{display:none}
 .mf-mach{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;border:1px solid #E3E8E2;border-radius:12px;background:#fff;text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%}
 .mf-mach:hover{background:#F9FAF8}
 .mf-mach.is-on{border-color:#446A36;background:#EEF3EB;box-shadow:inset 0 0 0 1px #446A36}
@@ -1137,3 +1139,5 @@ a.io-btn:not(.is-primary):hover{color:#16201A}
   .pl-row{padding:12px 14px}
 }
 @media (prefers-reduced-motion:reduce){.pl-chev{transition:none}}
+/* Busca dentro de campo: só a caixa externa mostra o foco */
+.io-fld .io-search input,.io-fld .io-search input:focus,.io-fld .io-search input:focus-visible{border:0!important;box-shadow:none!important;outline:none!important}

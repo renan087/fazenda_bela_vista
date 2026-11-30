@@ -22,6 +22,14 @@
   const dateBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
   const addDays = (iso, k) => { const t = new Date(`${iso}T12:00:00`); t.setDate(t.getDate() + Number(k || 0)); return t.toISOString().slice(0, 10); };
   const INT_UNITS = /^(un|und|unid|unidade|p[cç]|pe[cç]a|kit|jg|jogo|cx)$/i;
+  // Telefone: (35) 9 dígitos → (35) 99999-0000; fixo → (35) 3333-0000
+  const maskPhone = (value) => {
+    const d = String(value || '').replace(/\D/g, '').slice(0, 11);
+    if (d.length <= 2) return d ? `(${d}` : '';
+    if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+    if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  };
   const qtyMask = (unit, raw) => (INT_UNITS.test(unit || '') ? String(raw || '').replace(/\D/g, '').slice(0, 6) : maskDec(raw));
   const qtyNum = (unit, v) => (INT_UNITS.test(unit || '') ? Number(String(v || '0').replace(/\D/g, '')) || 0 : num(v));
 
@@ -172,7 +180,7 @@
       </div>
       <div class="io-fld"><span>Quem fez</span><div class="ew-seg" role="group" aria-label="Quem fez"><button type="button" class="${S.who === 'equipe' ? 'is-on' : ''}" aria-pressed="${S.who === 'equipe'}" data-mf-who="equipe">Equipe da fazenda</button><button type="button" class="${S.who === 'oficina' ? 'is-on' : ''}" aria-pressed="${S.who === 'oficina'}" data-mf-who="oficina">Oficina ou prestador</button></div></div>
       ${S.who === 'oficina'
-        ? `<div class="ew-grid"><label class="io-fld ew-span2"><span>Oficina ou prestador</span><input maxlength="180" list="mf-suppliers" value="${esc(S.supplier)}" placeholder="Nome da oficina" data-mf-f="supplier"></label><label class="io-fld"><span>Contato <em>opcional</em></span><input maxlength="120" value="${esc(S.contact)}" placeholder="Telefone" data-mf-f="contact"></label></div>
+        ? `<div class="ew-grid"><label class="io-fld ew-span2"><span>Oficina ou prestador</span><input maxlength="180" list="mf-suppliers" value="${esc(S.supplier)}" placeholder="Nome da oficina" data-mf-f="supplier"></label><label class="io-fld"><span>Contato <em>opcional</em></span><input type="tel" inputmode="tel" autocomplete="tel" maxlength="15" value="${esc(S.contact)}" placeholder="(00) 00000-0000" data-mf-f="contact"></label></div>
            <datalist id="mf-suppliers">${(D.suppliers || []).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`
         : `<label class="io-fld mf-half"><span>Quem da equipe <em>opcional</em></span><input maxlength="160" value="${esc(S.responsible)}" placeholder="Ex.: João (tratorista)" data-mf-f="responsible"></label>`}
       <label class="io-fld"><span>Observações <em>opcional</em></span><input maxlength="500" value="${esc(S.notes)}" placeholder="Ex.: completou o nível do hidráulico" data-mf-f="notes"></label>
@@ -404,7 +412,7 @@
   form.addEventListener('input', (e) => {
     const t = e.target;
     if (t.matches('[data-mf-q]')) { S.q = t.value; const list = $('[data-mf-mlist]'); if (list) list.innerHTML = machineList(); updateMachCount(); return; }
-    if (t.matches('[data-mf-f]')) { S[t.dataset.mfF] = t.value; summary(); saveDraft(); return; }
+    if (t.matches('[data-mf-f]')) { if (t.dataset.mfF === 'contact') t.value = maskPhone(t.value); S[t.dataset.mfF] = t.value; summary(); saveDraft(); return; }
     if (t.matches('[data-mf-dec]')) { t.value = maskDec(t.value); S[t.dataset.mfDec] = t.value; if (S.step === 3) refresh3(); else { summary(); saveDraft(); } return; }
     if (t.matches('[data-mf-pq]')) { const p = S.parts[Number(t.dataset.mfPq)]; t.value = qtyMask(p.unit, t.value); p.quantity = t.value; refresh3(); return; }
     if (t.matches('[data-mf-pv]')) { const p = S.parts[Number(t.dataset.mfPv)]; t.value = maskDec(t.value); p.unit_cost = t.value; refresh3(); return; }
