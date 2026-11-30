@@ -6,6 +6,23 @@
 (function () {
     'use strict';
 
+    // Modo escuro: os botões do próprio Google (Mapa/Satélite, tela cheia, câmera, zoom) vêm brancos
+    // e nem sempre seguem o colorScheme; aqui eles ganham as cores escuras do SiSFarm.
+    function darkGoogleControls() {
+        if (document.getElementById('sf-gm-dark')) return;
+        const D = 'html[data-sf-theme="dark"] .gm-style ';
+        const st = document.createElement('style');
+        st.id = 'sf-gm-dark';
+        st.textContent = [
+            `${D}.gm-style-mtc button, ${D}.gm-style-mtc ul, ${D}.gm-style-mtc li, ${D}button.gm-control-active, ${D}.gm-fullscreen-control, ${D}.gmnoprint > div:has(> button.gm-control-active), ${D}.gm-svpc { background-color: #121916 !important; color: #A3ADA6 !important; box-shadow: 0 1px 4px rgba(0, 0, 0, .55) !important; }`,
+            `${D}.gm-style-mtc button[aria-checked="true"], ${D}.gm-style-mtc button[aria-pressed="true"], ${D}.gm-style-mtc li, ${D}.gm-style-mtc label { color: #E8EDE9 !important; }`,
+            `${D}.gm-style-mtc button:hover, ${D}button.gm-control-active:hover, ${D}.gm-style-mtc li:hover { background-color: #1A231F !important; }`,
+            `${D}button.gm-control-active img, ${D}.gm-fullscreen-control img, ${D}.gm-style-mtc li img { filter: invert(1) brightness(1.5); }`,
+            `${D}.gmnoprint > div:has(> button.gm-control-active) > div { background-color: #2A3530 !important; }`,
+        ].join('\n');
+        document.head.appendChild(st);
+    }
+
     function extractPoints(geometry) {
         if (!geometry || typeof geometry !== 'object') return [];
         if (geometry.type === 'Feature' && geometry.geometry) {
@@ -552,6 +569,7 @@
                   ? refPts[0].lng
                   : -42.8721;
         const zoom0 = typeof initialZoom === 'number' && initialZoom > 0 ? initialZoom : 14;
+        darkGoogleControls();
         const map = new google.maps.Map(el, {
             center: { lat: lat0, lng: lng0 },
             zoom: zoom0,
