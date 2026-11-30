@@ -3,6 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% if user %}
+    {# Modo escuro: decidido antes de qualquer pintura, para a página não piscar branco. #}
+    <script>try { if (localStorage.getItem('sisfarm.painelTema') === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {}</script>
+    <style>html[data-sf-theme="dark"], html[data-sf-theme="dark"] body { background: #0B100E; color-scheme: dark; }</style>
+    {% endif %}
     <title>{{ title or "SiSFarm" }}</title>
     <link rel="icon" type="image/x-icon" sizes="any" href="/favicon.ico?v=20261130">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261130">
@@ -69,8 +74,8 @@
         }
     </style>
 {% if user %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/dark.css') }}?v=6" media="print" id="sf-dark-css">
-<script>try { if (localStorage.getItem('sisfarm.painelTema') === 'escuro') { document.documentElement.dataset.sfTheme = 'dark'; document.getElementById('sf-dark-css').media = 'screen'; } } catch (e) {}</script>
+{# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=7">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -1711,8 +1716,14 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
     toggles.forEach((b) => b.addEventListener('click', () => {
         const dark = root.dataset.sfTheme !== 'dark';
         if (dark) root.dataset.sfTheme = 'dark'; else delete root.dataset.sfTheme;
-        const css = document.getElementById('sf-dark-css');
-        if (css && dark) css.media = 'screen';
+        if (dark && !document.getElementById('sf-dark-css')) {
+            const css = document.createElement('link');
+            css.rel = 'stylesheet';
+            css.media = 'screen';
+            css.id = 'sf-dark-css';
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=7";
+            document.head.appendChild(css);
+        }
         try { localStorage.setItem('sisfarm.painelTema', dark ? 'escuro' : 'claro'); } catch (e) {}
         sync();
         document.dispatchEvent(new CustomEvent('sf:theme'));
