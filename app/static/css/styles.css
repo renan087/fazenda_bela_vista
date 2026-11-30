@@ -15999,3 +15999,9 @@ dialog.ex-dialog::backdrop { background: rgba(15, 21, 19, 0.45); }
     .pzw-messages > .is-leaving { transition: none; }
     [data-pzw-welcome].is-entering .pzw-say, [data-pzw-welcome].is-entering .pzw-pending, [data-pzw-welcome].is-entering .pzw-sug { animation: none; }
 }
+
+/* Setores: bloco de referência e observações na gaveta de detalhes */
+.pl-drawer-box.pl-notes { background: #f6f8f5; }
+.pl-notes p { margin: 0; font-size: 12.5px; color: #5b6660; }
+.pl-notes .pl-notes-text { white-space: pre-line; }
+.pl-notes strong { color: #16201a; }

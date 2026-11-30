@@ -463,9 +463,9 @@
 
         const notesBlock =
             p.field_reference || p.notes
-                ? `<section class="pl-drawer-box" style="background:#F6F8F5;">
-                        ${p.field_reference ? `<p style="margin:0;font-size:12.5px;color:#5B6660;"><strong style="color:#16201A;">Referência no campo:</strong> ${esc(p.field_reference)}</p>` : ''}
-                        ${p.notes ? `<p style="margin:0;font-size:12.5px;color:#5B6660;white-space:pre-line;"><strong style="color:#16201A;">Observações:</strong> ${esc(p.notes)}</p>` : ''}
+                ? `<section class="pl-drawer-box pl-notes">
+                        ${p.field_reference ? `<p><strong>Referência no campo:</strong> ${esc(p.field_reference)}</p>` : ''}
+                        ${p.notes ? `<p class="pl-notes-text"><strong>Observações:</strong> ${esc(p.notes)}</p>` : ''}
                    </section>`
                 : '';
 
