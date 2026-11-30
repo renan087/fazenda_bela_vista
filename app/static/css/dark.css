@@ -38,6 +38,9 @@ html[data-sf-theme="dark"] .gm-style .gm-control-active > img { filter: invert(1
 html[data-sf-theme="dark"] .gm-style .gm-style-mtc ul { background-color: #121916 !important; }
 html[data-sf-theme="dark"] .gm-style .gm-style-mtc li { background-color: #121916 !important; color: #E8EDE9 !important; }
 html[data-sf-theme="dark"] .gm-style .gmnoprint > div { background-color: #121916 !important; }
+html[data-sf-theme="dark"] .pzw-fab { filter: none; }
+html[data-sf-theme="dark"] .pzw-fab::before { content: ""; position: absolute; inset: -18% -45% -4%; background: radial-gradient(closest-side at 50% 58%, rgba(155, 203, 107, .2), rgba(155, 203, 107, .07) 60%, transparent); pointer-events: none; }
+html[data-sf-theme="dark"] .pzw-fab img, html[data-sf-theme="dark"] .pzw-peek .pk-svg { position: relative; filter: drop-shadow(1px 0 0 rgba(155, 203, 107, .55)) drop-shadow(-1px 0 0 rgba(155, 203, 107, .55)) drop-shadow(0 1px 0 rgba(155, 203, 107, .55)) drop-shadow(0 -1px 0 rgba(155, 203, 107, .55)) drop-shadow(0 6px 10px rgba(0, 0, 0, .5)); }
 html[data-sf-theme="dark"] :where(hr) { border-color: #222C27; }
 html[data-sf-theme="dark"] :where(dialog) { color: #E8EDE9; }
 

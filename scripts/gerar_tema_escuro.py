@@ -468,6 +468,9 @@ BASE = f"""/* Modo escuro do SiSFarm — gerado por scripts/gerar_tema_escuro.py
 {SCOPE} .gm-style .gm-style-mtc ul {{ background-color: {CARD} !important; }}
 {SCOPE} .gm-style .gm-style-mtc li {{ background-color: {CARD} !important; color: {INK} !important; }}
 {SCOPE} .gm-style .gmnoprint > div {{ background-color: {CARD} !important; }}
+{SCOPE} .pzw-fab {{ filter: none; }}
+{SCOPE} .pzw-fab::before {{ content: ""; position: absolute; inset: -18% -45% -4%; background: radial-gradient(closest-side at 50% 58%, rgba(155, 203, 107, .2), rgba(155, 203, 107, .07) 60%, transparent); pointer-events: none; }}
+{SCOPE} .pzw-fab img, {SCOPE} .pzw-peek .pk-svg {{ position: relative; filter: drop-shadow(1px 0 0 rgba(155, 203, 107, .55)) drop-shadow(-1px 0 0 rgba(155, 203, 107, .55)) drop-shadow(0 1px 0 rgba(155, 203, 107, .55)) drop-shadow(0 -1px 0 rgba(155, 203, 107, .55)) drop-shadow(0 6px 10px rgba(0, 0, 0, .5)); }}
 {SCOPE} :where(hr) {{ border-color: {LINE}; }}
 {SCOPE} :where(dialog) {{ color: {INK}; }}
 """
