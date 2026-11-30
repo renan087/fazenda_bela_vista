@@ -740,6 +740,9 @@ def _resolve_input_catalog(
         organization_id=organization_id,
     )
     if existing:
+        if not existing.is_active:
+            # Item arquivado ("não uso mais") que voltou a ser comprado: volta para a lista do estoque.
+            existing.is_active = True
         # Identidade do produto: tipo de insumo e categoria são definidos
         # no cadastro primário e não devem mudar por causa de uma nova compra.
         if not (existing.item_type or "").strip():

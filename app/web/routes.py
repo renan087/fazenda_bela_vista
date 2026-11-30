@@ -30643,6 +30643,7 @@ def stock_page(
         "report_can_values": user_has_permission(db, user, PAGE_FINANCE),
         "report_season_name": getattr(scope.get("active_season"), "name", "") or "",
         "report_season_start": getattr(scope.get("active_season"), "start_date", None),
+        "archive_undo": request.session.pop("stock_archived_undo", None),
     }
     if tab == "movimentacoes":
         key, start, end, label = _ih.period_range(periodo, scope.get("active_season"), hub["today"], de, ate)
@@ -30672,6 +30673,64 @@ def stock_page(
         "stock.html",
         _base_context(request, user, csrf_token, "stock", _repo=repo, title="Estoque", **context),
     )
+
+
+def _stock_archive_back(next_url: str | None) -> str:
+    return next_url if next_url and next_url.startswith("/insumos/estoque") else "/insumos/estoque"
+
+
+@router.post("/insumos/estoque/arquivar")
+def archive_stock_items_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    item_id: list[str] = Form(...),
+    next_url: str | None = Form(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Arquiva itens que a fazenda não usa mais (só com saldo zerado). Nada é apagado."""
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    back = _stock_archive_back(next_url)
+    try:
+        items = _ih.archive_items(repo, item_id, _scope_organization_id(scope))
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(back)
+    request.session["stock_archived_undo"] = {
+        "ids": [i.id for i in items],
+        "message": (f"{items[0].name} arquivado. Saiu da lista e dos relatórios." if len(items) == 1
+                    else f"{len(items)} itens arquivados. A lista ficou mais limpa."),
+    }
+    return _redirect(back)
+
+
+@router.post("/insumos/estoque/reativar")
+def reactivate_stock_items_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    item_id: list[str] = Form(...),
+    next_url: str | None = Form(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Traz itens arquivados de volta para a lista (também usado pelo Desfazer)."""
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    back = _stock_archive_back(next_url)
+    try:
+        items = _ih.reactivate_items(repo, item_id, _scope_organization_id(scope))
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(back)
+    request.session.pop("stock_archived_undo", None)
+    _flash(request, "success", f"{items[0].name} voltou para a lista do estoque." if len(items) == 1
+           else f"{len(items)} itens voltaram para a lista do estoque.")
+    return _redirect(back)
 
 
 @router.get("/insumos/estoque/relatorio.pdf")

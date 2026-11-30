@@ -152,3 +152,84 @@
   .es-panel{padding:18px 16px 20px}
 }
 @media (prefers-reduced-motion:reduce){.es-gauge>span,.es-big>span,.es-tank>span,.es-side{transition:none!important}}
+
+/* ---- Arquivar insumo ("não uso mais") ---- */
+.es-arch-sw{flex:none;display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 4px 0 10px;font-size:13px;font-weight:600;color:#5B6660;cursor:pointer;white-space:nowrap}
+.es-arch-sw input{-webkit-appearance:none;appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:999px;background:#C9D2C6;position:relative;cursor:pointer;transition:background .15s}
+.es-arch-sw input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
+.es-arch-sw input:checked{background:#446A36}
+.es-arch-sw input:checked::after{left:21px}
+.es-arch-sw input:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
+.es-stale{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 10px 10px 14px;background:#fff;border:1px solid #E3E8E2;border-radius:14px}
+.es-stale[hidden]{display:none}
+.es-stale p{flex:1;margin:0;font-size:14px;color:#16201A}
+.es-stale p span{color:#5B6660}
+.es-stale-ico,.es-ico-arch{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:#EEF1ED;color:#7A857E}
+.es-stale-ico svg{width:18px;height:18px}
+.es-stale-x{flex:none;width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:#7A857E;cursor:pointer;display:grid;place-items:center}
+.es-stale-x:hover{background:#F6F8F5}
+.es-pill.t-gray{background:#EEF1ED;color:#5B6660}
+.es-arch[hidden]{display:none}
+.es-arch .es-sechead{border-top:1px solid #EEF1ED}
+.es-arch-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto auto;gap:16px;align-items:center;min-height:68px;padding:12px 20px;border-top:1px solid #EEF1ED;background:#FAFBF9;margin:0}
+section.es-arch .es-arch-row{grid-template-columns:minmax(0,1fr) auto auto}
+.es-arch-row .es-name strong{color:#5B6660}
+.es-arch-row .es-ico-arch{width:40px;height:40px;border-radius:12px}
+.es-arch-row .es-ico-arch svg{width:20px;height:20px}
+.es-arch-last{font-size:13px;color:#7A857E;white-space:nowrap}
+.es-more{flex:none}
+.es-more .mb-more-btn{min-height:40px;width:40px;color:#5B6660}
+.es-more .io-menu-panel{min-width:280px}
+.es-more .io-menu-panel a,.es-more .io-menu-panel button{gap:10px;width:100%}
+.es-mi{width:18px;height:18px;flex:none;color:#5B6660}
+.es-mi-sep{height:1px;background:#EEF1ED;margin:4px 6px}
+.es-more .io-menu-panel .is-danger,.es-more .io-menu-panel .is-danger .es-mi{color:#B42318}
+.es-more .io-menu-panel .is-danger:hover{background:#FDECEA}
+.es-more .io-menu-panel .is-danger[disabled]{opacity:.55;cursor:not-allowed;align-items:flex-start;padding-top:10px;padding-bottom:10px}
+.es-more .io-menu-panel .is-danger[disabled]:hover{background:transparent}
+.es-more .io-menu-panel small{display:block;margin-top:2px;font-size:12.5px;font-weight:500;color:#5B6660}
+.es-arch-dlg{width:min(calc(100vw - 32px),480px)}
+.es-arch-dlg.is-wide{width:min(calc(100vw - 32px),640px)}
+.es-arch-dlg::backdrop{background:rgba(15,21,19,.42)}
+.es-arch-dlg form{padding:24px}
+.es-arch-dlg h2{margin:14px 0 6px;font-size:20px;font-weight:800;color:#16201A}
+.es-arch-dlg p{margin:0;font-size:14px;color:#5B6660}
+.es-arch-big{width:44px;height:44px;border-radius:12px}
+.es-arch-big svg{width:22px;height:22px}
+.es-arch-impact{display:flex;justify-content:space-between;gap:12px;margin-top:16px;padding:12px 14px;border-radius:12px;background:#F6F8F5;font-size:14px;color:#5B6660}
+.es-arch-impact strong{color:#16201A}
+.es-arch-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:20px}
+.es-arch-foot .io-btn{min-height:44px}
+.es-arch-hint{flex:1;font-size:13px;color:#5B6660}
+.es-arch-head{display:flex;gap:12px;align-items:flex-start}
+.es-arch-head>div{flex:1}
+.es-arch-head h2{margin-top:0}
+.es-stale-list{margin-top:12px;max-height:min(46dvh,420px);overflow-y:auto}
+.es-stale-row{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 4px 10px 15px;border-bottom:1px solid #EEF1ED;cursor:pointer}
+.es-stale-row.is-all{min-height:52px;font-size:14px}
+.es-stale-row.is-all strong{flex:1}
+.es-stale-nm{flex:1;min-width:0}
+.es-stale-nm strong{display:block;font-size:14px}
+.es-stale-nm small{display:block;font-size:12.5px;color:#5B6660}
+.es-stale-when{flex:none;font-size:13.5px;font-weight:700;color:#16201A}
+.es-stale-row.is-all .es-stale-when{font-weight:600;color:#7A857E;font-size:12.5px}
+.es-undo{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);margin:0;padding:8px 8px 8px 16px;border-radius:12px;background:#16201A;color:#fff;font:500 14px Inter,system-ui,sans-serif;box-shadow:0 18px 40px rgba(15,21,19,.3)}
+.es-undo>button[type=submit]{min-height:40px;padding:0 12px;border:0;border-radius:9px;background:rgba(255,255,255,.12);color:#9BCB6B;font:700 14px Inter,system-ui,sans-serif;cursor:pointer}
+.es-undo-x{width:40px;height:40px;border:0;border-radius:9px;background:transparent;color:#C9D2C6;cursor:pointer;display:grid;place-items:center}
+.es-undo button:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
+@media (max-width:1023px){.es-tools-row{flex-wrap:wrap}.es-arch-sw{order:3}}
+@media (max-width:639px){
+  .es-stale{flex-wrap:wrap}
+  .es-stale p{flex-basis:calc(100% - 100px)}
+  .es-arch-row{grid-template-columns:40px minmax(0,1fr) auto;row-gap:4px}
+  .es-arch-last{grid-column:2;grid-row:2;white-space:normal}
+  .es-arch-row .io-btn{grid-column:3;grid-row:1 / span 2}
+  .es-arch-dlg,.es-arch-dlg.is-wide{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:92dvh}
+  .es-arch-foot{flex-direction:column-reverse;align-items:stretch}
+  .es-arch-foot .io-btn{width:100%;min-height:48px}
+  .es-arch-hint{text-align:center}
+  .es-undo{bottom:16px;width:calc(100vw - 32px);font-size:13.5px}
+  .es-undo span{flex:1}
+}
+@media (prefers-reduced-motion:reduce){.es-arch-sw input,.es-arch-sw input::after{transition:none}}
+.es-undo[hidden]{display:none}

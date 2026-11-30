@@ -32,6 +32,7 @@ _FERTILIZER = {"fertilizantes", "corretivos de solo"}
 _MACHINE_CATEGORIES = {"Máquina", "Equipamento", "Veículo"}
 CONSUMPTION_WINDOW_DAYS = 30
 EXPIRING_DAYS = 45
+STALE_MONTHS = 6  # zerado e parado há 6 meses ou mais: sugerir arquivar
 INVENTORY_STALE_DAYS = 60
 DUE_SOON_DAYS = 15
 DUE_SOON_HOURS = 25
@@ -105,11 +106,16 @@ def _is_consumption(output) -> bool:
 
 
 # ---------------------------------------------------------------- estoque
-def build_stock_items(repo, farm_id: int | None, today: date) -> list[dict]:
-    """Saldo de cada item (insumos, combustível e suprimentos) com lotes, cobertura e movimentos."""
+def build_stock_items(repo, farm_id: int | None, today: date, *, include_archived: bool = False) -> list[dict]:
+    """Saldo de cada item (insumos, combustível e suprimentos) com lotes, cobertura e movimentos.
+
+    Itens arquivados ("não uso mais", ``is_active`` falso) ficam de fora, salvo com ``include_archived``."""
     farm = repo.get_farm(farm_id) if farm_id else None
     org_id = farm.organization_id if farm else None
-    catalog = [item for item in repo.list_input_catalog(organization_id=org_id) if item.item_type in STOCK_TYPES]
+    catalog = [
+        item for item in repo.list_input_catalog(organization_id=org_id)
+        if item.item_type in STOCK_TYPES and (include_archived or item.is_active)
+    ]
     entries_by_item: dict[int, list] = defaultdict(list)
     for entry in repo.list_purchased_inputs(include_stock_adjustments=True):
         if entry.input_id and _in_farm(entry, farm_id):
@@ -185,6 +191,7 @@ def build_stock_items(repo, farm_id: int | None, today: date) -> list[dict]:
                 "date": output.movement_date.strftime("%d/%m") if output.movement_date else "",
             }))
         moves.sort(key=lambda m: (m[0], m[1] or 0), reverse=True)
+        last_move = max((m[0] for m in moves if m[0] != date.min), default=None)
         group = item_group(item.item_type, item.category)
         rows.append({
             "id": item.id,
@@ -208,11 +215,71 @@ def build_stock_items(repo, farm_id: int | None, today: date) -> list[dict]:
             "lots": lots,
             "expiring_count": len(expiring),
             "moves": [m[2] for m in moves[:5]],
+            "archived": not item.is_active,
+            "last_move": last_move,
+            "last_move_label": last_move.strftime("%d/%m/%Y") if last_move else "—",
+            "idle_months": _months_between(last_move, today) if last_move else None,
             "search": f"{item.name} {item.category} {' '.join(l['label'] for l in lots)}".lower(),
         })
     order = {"out": 0, "low": 1, "short": 2, "ok": 3}
     rows.sort(key=lambda r: (order[r["status"]], -r["expiring_count"], r["name"].lower()))
     return rows
+
+
+def _months_between(start: date, end: date) -> int:
+    months = (end.year - start.year) * 12 + (end.month - start.month)
+    if end.day < start.day:
+        months -= 1
+    return max(0, months)
+
+
+def stale_items(items: list[dict]) -> list[dict]:
+    """Itens zerados e parados há pelo menos ``STALE_MONTHS`` meses: candidatos a arquivar."""
+    return [
+        i for i in items
+        if not i.get("archived") and i["available"] <= 0 and i.get("idle_months") is not None and i["idle_months"] >= STALE_MONTHS
+    ]
+
+
+def archive_items(repo, item_ids, organization_id: int | None) -> list:
+    """Arquiva itens que a fazenda não usa mais. Só aceita item com saldo zerado em todas as fazendas.
+
+    O histórico (compras, usos, notas) continua guardado; o item só sai da lista e dos relatórios."""
+    items = []
+    for raw in item_ids:
+        try:
+            item = repo.get_input_catalog(int(raw))
+        except (TypeError, ValueError):
+            item = None
+        if not item or item.item_type not in STOCK_TYPES or (organization_id is not None and item.organization_id != organization_id):
+            raise ValueError("Item não encontrado. Atualize a página e tente de novo.")
+        left = sum(_f(e.available_quantity) for e in (item.purchase_entries or []))
+        if left > 0.0001:
+            raise ValueError(f"{item.name} ainda tem saldo no estoque. Dê baixa antes de arquivar.")
+        items.append(item)
+    for item in items:
+        item.is_active = False
+        repo.db.add(item)
+    repo.db.commit()
+    return items
+
+
+def reactivate_items(repo, item_ids, organization_id: int | None) -> list:
+    """Traz itens arquivados de volta para a lista do estoque."""
+    items = []
+    for raw in item_ids:
+        try:
+            item = repo.get_input_catalog(int(raw))
+        except (TypeError, ValueError):
+            item = None
+        if not item or item.item_type not in STOCK_TYPES or (organization_id is not None and item.organization_id != organization_id):
+            raise ValueError("Item não encontrado. Atualize a página e tente de novo.")
+        items.append(item)
+    for item in items:
+        item.is_active = True
+        repo.db.add(item)
+    repo.db.commit()
+    return items
 
 
 def _level_pct(available: float, minimum: float) -> int:
@@ -425,7 +492,9 @@ def build_alerts(stock_items, machines, last_inventory: date | None, today: date
 
 
 def build_overview(repo, db, *, farm_id, farm_ids, season, today: date) -> dict:
-    items = build_stock_items(repo, farm_id, today)
+    all_items = build_stock_items(repo, farm_id, today, include_archived=True)
+    items = [i for i in all_items if not i["archived"]]
+    archived = sorted((i for i in all_items if i["archived"]), key=lambda i: i["name"].lower())
     since = getattr(season, "start_date", None)
     assets = repo.list_equipment_assets(farm_id=farm_id, farm_ids=None if farm_id else farm_ids)
     asset_ids = {a.id for a in assets}
@@ -495,6 +564,8 @@ def build_overview(repo, db, *, farm_id, farm_ids, season, today: date) -> dict:
     peak = top[0][1] if top else 0
     return {
         "items": items,
+        "archived_items": archived,
+        "stale_items": stale_items(items),
         "machines": machines,
         "alerts": alerts,
         "kpis": kpis,

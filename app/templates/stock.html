@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_saldo.css') }}?v=20261129es1"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_report.css') }}?v=20261130rp2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_saldo.css') }}?v=20261130es2"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_report.css') }}?v=20261130rp2">{% endblock %}
 {% block content %}
 {%- set io_items = hub['items'] -%}
 {%- set io_sel = selected_stock_item if selected_stock_item in io_items|map(attribute='id')|list else (io_items[0].id if io_items else None) -%}
@@ -126,6 +126,12 @@
                         <span class="sr-only">Buscar item</span>
                         <input type="search" placeholder="Buscar item, lote ou categoria" data-es-search autocomplete="off">
                     </label>
+                    {% if hub.archived_items %}
+                    <label class="es-arch-sw">
+                        <span>Mostrar arquivados ({{ hub.archived_items|length }})</span>
+                        <input type="checkbox" role="switch" data-es-show-arch aria-label="Mostrar itens arquivados">
+                    </label>
+                    {% endif %}
                     <div class="es-seg" role="group" aria-label="Modo de exibição">
                         <button type="button" class="is-on" data-es-view="lista" aria-pressed="true" aria-label="Ver em lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
                         <button type="button" data-es-view="painel" aria-pressed="false" aria-label="Ver em painel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></button>
@@ -137,6 +143,15 @@
                     {% endfor %}
                 </div>
             </div>
+
+            {% if hub.stale_items %}
+            <div class="es-stale" data-es-stale>
+                <span class="es-stale-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v3H3zM5 10v9h14v-9M10 14h4"/></svg></span>
+                <p><strong>{{ hub.stale_items|length }} {{ 'item está zerado' if hub.stale_items|length == 1 else 'itens estão zerados' }} há mais de 6 meses.</strong> <span>Se não usa mais, arquive para limpar a lista.</span></p>
+                <button type="button" class="io-btn is-sm" data-es-stale-open>Revisar</button>
+                <button type="button" class="es-stale-x" data-es-stale-close aria-label="Dispensar aviso"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            </div>
+            {% endif %}
 
             <div class="es-split">
                 <section class="io-card es-list" aria-label="Saldo por item" data-es-list>
@@ -152,6 +167,21 @@
                         <div class="es-sechead"><i style="background:#446A36"></i>Em dia · <span data-es-count>{{ es_fine|length }}</span></div>
                         {% if not es_att %}<div class="es-cols" aria-hidden="true"><span></span><span>Item</span><span class="es-level">Quanto resta</span><span class="es-c-days">Dura cerca de</span><span style="text-align:right">Saldo</span><span></span></div>{% endif %}
                         <div class="es-items">{% for i in es_fine %}{{ es_row(i, io_sel, ES_ICON) }}{% endfor %}</div>
+                    </div>
+                    {% endif %}
+                    {% if hub.archived_items %}
+                    <div class="es-arch" data-es-arch hidden>
+                        <div class="es-sechead"><i style="background:#7A857E"></i>Arquivados · {{ hub.archived_items|length }}</div>
+                        {% for a in hub.archived_items %}
+                        <form class="es-arch-row" method="post" action="/insumos/estoque/reativar">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="item_id" value="{{ a.id }}">
+                            <span class="es-ico es-ico-arch" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v3H3zM5 10v9h14v-9M10 14h4"/></svg></span>
+                            <span class="es-name"><strong>{{ a.name }}</strong><span class="es-meta">{{ a.category }} <span class="es-pill t-gray">Arquivado</span></span></span>
+                            <span class="es-arch-last">Último uso {{ a.last_move_label }}</span>
+                            <button type="submit" class="io-btn is-sm">Reativar</button>
+                        </form>
+                        {% endfor %}
                     </div>
                     {% endif %}
                     <div class="es-empty" data-es-empty hidden>
@@ -173,11 +203,24 @@
                     {% for i in io_items %}
                     {%- set tone = 'red' if i.status == 'out' else ('amber' if i.status in ['low', 'short'] else 'green') -%}
                     <section class="io-card es-panel" data-es-panel="{{ i.id }}" aria-label="{{ i.name }}"{% if i.id != io_sel %} hidden{% endif %}>
-                        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
-                            <div style="min-width:0">
+                        <div style="display:flex;gap:8px;align-items:flex-start">
+                            <div style="min-width:0;flex:1">
                                 <span class="es-panel-kicker">{{ i.group_label }} · {{ i.category }}</span>
                                 <h2>{{ i.name }}</h2>
                             </div>
+                            <details class="io-menu es-more">
+                                <summary class="io-btn mb-more-btn" aria-label="Mais opções" title="Mais opções"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary>
+                                <div class="io-menu-panel" role="menu">
+                                    <a role="menuitem" href="/insumos/estoque?aba=movimentacoes&amp;periodo=safra&amp;busca={{ i.name|urlencode }}"><svg class="es-mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4M3.5 7.5 7 4l3.5 3.5M17 4v16M13.5 16.5 17 20l3.5-3.5"/></svg>Ver todas as movimentações</a>
+                                    <a role="menuitem" href="/insumos/comprados/nova"><svg class="es-mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01"/></svg>Comprar mais</a>
+                                    <span class="es-mi-sep" aria-hidden="true"></span>
+                                    {% if i.available <= 0 %}
+                                    <button type="button" role="menuitem" class="is-danger" data-es-archive="{{ i.id }}" data-name="{{ i.name }}"><svg class="es-mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v3H3zM5 10v9h14v-9M10 14h4"/></svg>Arquivar — não uso mais</button>
+                                    {% else %}
+                                    <button type="button" role="menuitem" class="is-danger" disabled aria-describedby="es-arch-why-{{ i.id }}"><svg class="es-mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v3H3zM5 10v9h14v-9M10 14h4"/></svg><span>Arquivar — não uso mais<small id="es-arch-why-{{ i.id }}">Ainda há {{ i.available_label }} em estoque. Dê baixa antes de arquivar.</small></span></button>
+                                    {% endif %}
+                                </div>
+                            </details>
                             <button type="button" class="io-btn es-close" data-es-close aria-label="Fechar detalhes"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
                         </div>
                         <div>
@@ -215,13 +258,69 @@
                     {% endfor %}
                 </aside>
             </div>
+
+            <dialog class="io-modal es-arch-dlg" data-es-arch-dialog aria-labelledby="es-arch-title">
+                <form method="post" action="/insumos/estoque/arquivar">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="item_id" value="" data-es-arch-id>
+                    <span class="es-ico es-ico-arch es-arch-big" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v3H3zM5 10v9h14v-9M10 14h4"/></svg></span>
+                    <h2 id="es-arch-title">Arquivar <span data-es-arch-name></span>?</h2>
+                    <p>Ele sai da lista e dos relatórios do estoque. O histórico fica guardado e você pode reativar quando quiser.</p>
+                    <div class="es-arch-impact"><span>Itens na lista</span><strong>{{ io_items|length }} → {{ io_items|length - 1 }}</strong></div>
+                    <div class="es-arch-foot">
+                        <button type="button" class="io-btn" data-es-dlg-close>Cancelar</button>
+                        <button type="submit" class="io-btn is-primary">Arquivar</button>
+                    </div>
+                </form>
+            </dialog>
+
+            {% if hub.stale_items %}
+            <dialog class="io-modal es-arch-dlg is-wide" data-es-stale-dialog aria-labelledby="es-stale-title">
+                <form method="post" action="/insumos/estoque/arquivar">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div class="es-arch-head">
+                        <div>
+                            <h2 id="es-stale-title">Itens zerados há mais de 6 meses</h2>
+                            <p>Marque os que a fazenda não usa mais. Os desmarcados continuam na lista.</p>
+                        </div>
+                        <button type="button" class="io-btn es-close" data-es-dlg-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                    </div>
+                    <div class="es-stale-list">
+                        <label class="es-stale-row is-all"><span class="dt-chk"><input type="checkbox" class="dt-check" data-es-stale-all checked></span><strong>Marcar todos</strong><span class="es-stale-when">Parado há</span></label>
+                        {% for s in hub.stale_items %}
+                        <label class="es-stale-row"><span class="dt-chk"><input type="checkbox" class="dt-check" name="item_id" value="{{ s.id }}" data-es-stale-item checked></span><span class="es-stale-nm"><strong>{{ s.name }}</strong><small>{{ s.category }} · último uso {{ s.last_move_label }}</small></span><span class="es-stale-when">{{ s.idle_months }} {{ 'mês' if s.idle_months == 1 else 'meses' }}</span></label>
+                        {% endfor %}
+                    </div>
+                    <div class="es-arch-impact"><span>Itens na lista</span><strong>{{ io_items|length }} → <span data-es-stale-after>{{ io_items|length - hub.stale_items|length }}</span></strong></div>
+                    <div class="es-arch-foot">
+                        <span class="es-arch-hint">O histórico de cada item continua guardado.</span>
+                        <button type="button" class="io-btn" data-es-dlg-close>Cancelar</button>
+                        <button type="submit" class="io-btn is-primary" data-es-stale-submit data-total="{{ io_items|length }}">Arquivar {{ hub.stale_items|length }} {{ 'item' if hub.stale_items|length == 1 else 'itens' }}</button>
+                    </div>
+                </form>
+            </dialog>
+            {% endif %}
         </div>
         {% else %}
         <section class="io-card io-empty" style="padding:40px 16px">
-            <strong>O estoque ainda está vazio</strong>
-            <span>Lance a primeira compra de insumo, combustível ou suprimento. O saldo aparece aqui na hora.</span>
+            <strong>{{ 'Todos os itens estão arquivados' if hub.archived_items else 'O estoque ainda está vazio' }}</strong>
+            <span>{% if hub.archived_items %}Reative um item abaixo ou lance uma compra.{% else %}Lance a primeira compra de insumo, combustível ou suprimento. O saldo aparece aqui na hora.{% endif %}</span>
             <div class="io-actions" style="justify-content:center"><a class="io-btn is-primary" href="/insumos/comprados/nova">Lançar compra</a></div>
         </section>
+        {% if hub.archived_items %}
+        <section class="io-card es-arch" aria-label="Itens arquivados" style="margin-top:16px">
+            <div class="es-sechead"><i style="background:#7A857E"></i>Arquivados · {{ hub.archived_items|length }}</div>
+            {% for a in hub.archived_items %}
+            <form class="es-arch-row" method="post" action="/insumos/estoque/reativar">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="item_id" value="{{ a.id }}">
+                <span class="es-name"><strong>{{ a.name }}</strong><span class="es-meta">{{ a.category }}</span></span>
+                <span class="es-arch-last">Último uso {{ a.last_move_label }}</span>
+                <button type="submit" class="io-btn is-sm">Reativar</button>
+            </form>
+            {% endfor %}
+        </section>
+        {% endif %}
         {% endif %}
     {% elif tab == 'movimentacoes' %}
     {%- set mf = mov_filters -%}
@@ -512,8 +611,18 @@
     </form>
     {% endif %}
 </div>
+{% if archive_undo %}
+<form class="es-undo" method="post" action="/insumos/estoque/reativar" role="status" data-es-undo>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for uid in archive_undo.ids %}<input type="hidden" name="item_id" value="{{ uid }}">{% endfor %}
+    <span>{{ archive_undo.message }}</span>
+    <button type="submit">Desfazer</button>
+    <button type="button" class="es-undo-x" data-es-undo-close aria-label="Fechar aviso"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</form>
+{% endif %}
 {% include "partials/io_drawers.html" %}
 {% include "partials/stock_report_dialog.html" %}
 <script src="{{ url_for('static', path='js/stock_report.js') }}?v=20261129rp1" defer></script>
-{% if tab == 'saldo' and io_items %}<script src="{{ url_for('static', path='js/stock_saldo.js') }}?v=20261129es1" defer></script>{% endif %}
+{% if tab == 'saldo' and io_items %}<script src="{{ url_for('static', path='js/stock_saldo.js') }}?v=20261130es2" defer></script>{% endif %}
+{% if archive_undo and not (tab == 'saldo' and io_items) %}<script>document.querySelector('[data-es-undo-close]')?.addEventListener('click',function(){this.closest('form').hidden=true;});</script>{% endif %}
 {% endblock %}

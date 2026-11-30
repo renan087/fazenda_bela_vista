@@ -157,6 +157,58 @@
   side?.addEventListener('click', (e) => { if (e.target.closest('[data-io-open]')) closeDrawer(); });
   narrow.addEventListener?.('change', () => { if (!narrow.matches) closeDrawer(); });
 
+  // ---- arquivar item que a fazenda não usa mais (só com saldo zerado; nada é apagado)
+  const archList = $('[data-es-arch]');
+  const archSw = $('[data-es-show-arch]');
+  archSw?.addEventListener('change', () => {
+    if (!archList) return;
+    archList.hidden = !archSw.checked;
+    if (archSw.checked) archList.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'nearest' });
+  });
+  const openDialog = (dlg) => { if (dlg && typeof dlg.showModal === 'function') dlg.showModal(); };
+  const archDlg = $('[data-es-arch-dialog]');
+  $$('[data-es-archive]').forEach((b) => b.addEventListener('click', () => {
+    if (!archDlg) return;
+    const menu = b.closest('details');
+    if (menu) menu.open = false;
+    $('[data-es-arch-id]', archDlg).value = b.dataset.esArchive;
+    $('[data-es-arch-name]', archDlg).textContent = b.dataset.name || 'este item';
+    closeDrawer();
+    openDialog(archDlg);
+  }));
+  $$('dialog.es-arch-dlg').forEach((dlg) => {
+    $$('[data-es-dlg-close]', dlg).forEach((b) => b.addEventListener('click', () => dlg.close()));
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  });
+
+  // aviso "zerados há mais de 6 meses" → revisão em lote com caixas de seleção
+  const stale = $('[data-es-stale]');
+  const staleDlg = $('[data-es-stale-dialog]');
+  const staleItems = staleDlg ? $$('[data-es-stale-item]', staleDlg) : [];
+  const staleKey = staleItems.map((c) => c.value).join(',');
+  if (stale && staleKey && store('es-stale-hide') === staleKey) stale.hidden = true;
+  $('[data-es-stale-close]')?.addEventListener('click', () => { stale.hidden = true; store('es-stale-hide', staleKey); });
+  $('[data-es-stale-open]')?.addEventListener('click', () => openDialog(staleDlg));
+  function staleSync() {
+    if (!staleDlg) return;
+    const n = staleItems.filter((c) => c.checked).length;
+    const all = $('[data-es-stale-all]', staleDlg);
+    if (all) { all.checked = n === staleItems.length; all.indeterminate = n > 0 && n < staleItems.length; }
+    const submit = $('[data-es-stale-submit]', staleDlg);
+    if (submit) {
+      submit.disabled = n === 0;
+      submit.textContent = n === 0 ? 'Arquivar' : `Arquivar ${n} ${n === 1 ? 'item' : 'itens'}`;
+      const after = $('[data-es-stale-after]', staleDlg);
+      if (after) after.textContent = String(Number(submit.dataset.total || 0) - n);
+    }
+  }
+  staleItems.forEach((c) => c.addEventListener('change', staleSync));
+  if (staleDlg) $('[data-es-stale-all]', staleDlg)?.addEventListener('change', (e) => { staleItems.forEach((c) => { c.checked = e.target.checked; }); staleSync(); });
+
+  // aviso com Desfazer depois de arquivar
+  const undo = document.querySelector('[data-es-undo]');
+  undo?.querySelector('[data-es-undo-close]')?.addEventListener('click', () => { undo.hidden = true; });
+
   // ---- início: aplica filtros e abre a página do item escolhido (?item=)
   matched = rows.slice();
   const idx0 = selected ? matched.findIndex((r) => r.dataset.esRow === selected) : -1;
