@@ -21,28 +21,27 @@ function gtag(){dataLayer.push(arguments);}
     };
     if (choice) return;
     document.addEventListener("DOMContentLoaded", function () {
-        /* Aviso de cookies no padrão SiSFarm: faixa branca horizontal no computador, gaveta embaixo no celular.
+        /* Aviso de cookies no padrão SiSFarm: faixa branca horizontal centralizada no computador, gaveta embaixo no celular.
            As cores ficam aqui (fora das folhas de estilo do template) e o modo escuro vem escrito à mão. */
         var D = 'html[data-sf-theme="dark"] ';
         var css = document.createElement("style");
         css.textContent = ""
-            + ".ck-bar{position:fixed;z-index:9999;left:24px;bottom:24px;width:min(840px,calc(100vw - 136px));box-sizing:border-box;display:flex;align-items:center;gap:20px;padding:16px 16px 16px 20px;background:#FFFFFF;border:1px solid #E3E8E2;border-radius:18px;box-shadow:0 16px 40px rgba(15,21,19,.16);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif;color:#16201A;animation:ck-in .32s cubic-bezier(.22,1,.36,1)}"
+            + ".ck-bar{position:fixed;z-index:9999;left:0;right:0;bottom:24px;margin:0 auto;width:min(840px,calc(100vw - 224px));box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:16px 20px;padding:16px 16px 16px 20px;background:#FFFFFF;border:1px solid #E3E8E2;border-radius:18px;box-shadow:0 16px 40px rgba(15,21,19,.16);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif;color:#16201A;animation:ck-in .32s cubic-bezier(.22,1,.36,1)}"
             + ".ck-bar *{box-sizing:border-box}"
-            + ".ck-main{display:flex;align-items:center;gap:14px;flex:1;min-width:0}"
+            + ".ck-main{display:flex;align-items:center;gap:14px;flex:1 1 320px;min-width:0}"
             + ".ck-ico{flex:none;width:40px;height:40px;border-radius:12px;background:#EEF3EB;color:#446A36;display:inline-flex;align-items:center;justify-content:center}"
             + ".ck-title{margin:0 0 2px;font-size:15px;font-weight:800;color:#16201A}"
             + ".ck-text{margin:0;font-size:13.5px;color:#5B6660}"
             + ".ck-text a{color:#446A36;font-weight:600;text-decoration:underline;text-underline-offset:2px}"
-            + ".ck-actions{display:flex;gap:10px;flex:none}"
+            + ".ck-actions{display:flex;gap:10px;flex:none;margin-left:auto}"
             + ".ck-btn{min-height:44px;padding:0 18px;border-radius:12px;font:700 14px/1 Inter,system-ui,-apple-system,sans-serif;cursor:pointer;border:1px solid #D6DDD4;background:#FFFFFF;color:#16201A;transition:background .15s,border-color .15s}"
             + ".ck-btn:hover{background:#F6F8F5}"
             + ".ck-btn.is-pri{background:#446A36;border-color:#446A36;color:#FFFFFF}"
             + ".ck-btn.is-pri:hover{background:#3A5C2E;border-color:#3A5C2E}"
             + ".ck-btn:focus-visible,.ck-text a:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}"
             + "@keyframes ck-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}"
-            + "@media (min-width:1024px){body:has(.erp-sidebar) .ck-bar{left:calc(var(--erp-sidebar-expanded-width,18rem) + 24px);width:min(840px,calc(100vw - var(--erp-sidebar-expanded-width,18rem) - 136px))}}"
-            + "@media (max-width:639px){.ck-bar{left:0;right:0;bottom:0;width:auto;flex-direction:column;align-items:stretch;gap:16px;padding:20px 20px calc(24px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:20px 20px 0 0;box-shadow:0 -10px 32px rgba(15,21,19,.14)}"
-            + ".ck-main{align-items:flex-start}.ck-actions{flex-direction:column-reverse}.ck-btn{width:100%;min-height:48px;font-size:15px}}"
+            + "@media (max-width:639px){.ck-bar{left:0;right:0;bottom:0;width:auto;margin:0;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:16px;padding:20px 20px calc(24px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:20px 20px 0 0;box-shadow:0 -10px 32px rgba(15,21,19,.14)}"
+            + ".ck-main{align-items:flex-start;flex:none}.ck-actions{flex-direction:column-reverse;margin-left:0}.ck-btn{width:100%;min-height:48px;font-size:15px}}"
             + "@media (prefers-reduced-motion:reduce){.ck-bar{animation:none}.ck-btn{transition:none}}"
             + D + ".ck-bar{background:#121916;border-color:#2A3530;color:#E8EDE9;box-shadow:0 16px 40px rgba(0,0,0,.45)}"
             + D + ".ck-ico{background:#1D2A1D;color:#9BCB6B}"
