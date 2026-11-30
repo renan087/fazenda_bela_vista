@@ -297,14 +297,15 @@
             {% endif %}
             </script>
             <script>
-            // Menus de acao das paginas (details[data-sf-dropdown]): fecham ao clicar fora, ao escolher um item ou com Esc.
+            // Menus de acao das paginas (details[data-sf-dropdown], .io-menu, .as-menu): fecham ao clicar fora, ao escolher um item ou com Esc.
             (() => {
-                const menus = () => Array.from(document.querySelectorAll('details[data-sf-dropdown]'));
+                const MENU_SEL = 'details[data-sf-dropdown], details.io-menu, details.as-menu, details[data-row-menu]';
+                const menus = () => Array.from(document.querySelectorAll(MENU_SEL));
                 document.addEventListener('click', (event) => {
                     menus().forEach((menu) => {
                         if (!menu.open) return;
                         const inside = menu.contains(event.target);
-                        const onItem = inside && event.target.closest('.sf-menu-panel a, .sf-menu-panel button');
+                        const onItem = inside && event.target.closest('.sf-menu-panel a, .sf-menu-panel button, [role="menuitem"]');
                         if (!inside || onItem) menu.open = false;
                     });
                 });
@@ -320,7 +321,7 @@
                 });
                 document.addEventListener('toggle', (event) => {
                     const menu = event.target;
-                    if (!(menu instanceof HTMLDetailsElement) || !menu.matches('[data-sf-dropdown]') || !menu.open) return;
+                    if (!(menu instanceof HTMLDetailsElement) || !menu.matches(MENU_SEL) || !menu.open) return;
                     menus().forEach((other) => { if (other !== menu) other.open = false; });
                 }, true);
             })();
