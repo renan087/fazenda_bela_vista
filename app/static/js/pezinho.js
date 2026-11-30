@@ -95,7 +95,8 @@
     $('[data-pzw-close]').addEventListener('click', () => { open(false); fab.focus(); });
     scrim.addEventListener('click', () => open(false));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) { open(false); fab.focus(); } });
-    document.addEventListener('click', (e) => { if (isOpen() && !root.contains(e.target)) open(false); });
+    // Botões que somem ao serem clicados (ex.: confirmar nova conversa) não contam como clique fora.
+    document.addEventListener('click', (e) => { if (isOpen() && e.target.isConnected && !root.contains(e.target)) open(false); });
 
     // Esconder: ele desliza para fora e fica espiando na borda; um clique traz de volta.
     const peek = $('[data-pzw-peek]');
@@ -389,14 +390,30 @@
             set('falando', 3000);
             actions.querySelector('button').focus({ preventScroll: true });
         };
+        // As mensagens saem em cascata (de baixo para cima) e a boas-vindas entra suave, sem fechar o balão.
         const startNewConversation = () => {
             threadId = ''; store.set(key, ''); restored = true;
-            messages.replaceChildren(); welcome.hidden = false;
-            full.href = '/mobile/assistente'; full.textContent = 'Nova conversa no assistente';
             input.value = ''; grow(); setFile(null);
-            body.scrollTop = 0;
-            set('acenando', 2500);
-            input.focus({ preventScroll: true });
+            busy = true; send.disabled = true;
+            set('acenando', 2600);
+            const rows = [...messages.children].reverse();
+            rows.forEach((row, index) => {
+                row.style.transitionDelay = `${Math.min(index, 8) * 45}ms`;
+                row.classList.add('is-leaving');
+            });
+            const wait = rows.length ? 300 + Math.min(rows.length - 1, 8) * 45 : 0;
+            after(wait, () => {
+                messages.replaceChildren();
+                full.href = '/mobile/assistente'; full.textContent = 'Nova conversa no assistente';
+                body.scrollTop = 0;
+                welcome.classList.remove('is-entering');
+                welcome.hidden = false;
+                void welcome.offsetWidth;
+                welcome.classList.add('is-entering');
+                after(900, () => welcome.classList.remove('is-entering'));
+                busy = false; send.disabled = false;
+                input.focus({ preventScroll: true });
+            });
         };
         messages.addEventListener('click', (event) => {
             const button = event.target.closest('[data-pzw-end]');

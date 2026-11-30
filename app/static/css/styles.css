@@ -15964,3 +15964,19 @@ dialog.ex-dialog::backdrop { background: rgba(15, 21, 19, 0.45); }
 @media (prefers-reduced-motion: reduce) {
   .ex-custom-dates, .ex-flow-in, .ex-flow-out { transition: none; }
 }
+
+/* Pezinho: troca para uma nova conversa (mensagens saem, boas-vindas entra) */
+.pzw-messages > .is-leaving { opacity: 0; transform: translateY(-10px) scale(.97); transition: opacity .28s ease, transform .3s cubic-bezier(.4, 0, .2, 1); pointer-events: none; }
+[data-pzw-welcome].is-entering .pzw-say,
+[data-pzw-welcome].is-entering .pzw-pending,
+[data-pzw-welcome].is-entering .pzw-sug { animation: pzw-rise .46s cubic-bezier(.2, .7, .2, 1) both; }
+[data-pzw-welcome].is-entering .pzw-pending { animation-delay: .08s; }
+[data-pzw-welcome].is-entering .pzw-sug:nth-child(1) { animation-delay: .14s; }
+[data-pzw-welcome].is-entering .pzw-sug:nth-child(2) { animation-delay: .2s; }
+[data-pzw-welcome].is-entering .pzw-sug:nth-child(3) { animation-delay: .26s; }
+[data-pzw-welcome].is-entering .pzw-sug:nth-child(n+4) { animation-delay: .32s; }
+@keyframes pzw-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+    .pzw-messages > .is-leaving { transition: none; }
+    [data-pzw-welcome].is-entering .pzw-say, [data-pzw-welcome].is-entering .pzw-pending, [data-pzw-welcome].is-entering .pzw-sug { animation: none; }
+}
