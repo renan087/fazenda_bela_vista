@@ -200,3 +200,14 @@ def test_calendar_does_not_repeat_plan_that_already_has_scheduled_revision(mt):
     events = dashboard._dashboard_agenda(env.routes._repository(env.db), farm.id, set(), date.today())
     maint = [e for e in events if e["type"] == "maint"]
     assert len(maint) == 1 and maint[0]["id"].startswith("mnt-")
+
+
+def test_maintenance_from_sheet_returns_to_sheet(mt):
+    env, x, farm, account = mt
+    resp = _save(env, _form(x, account, create_finance_expense="", voltar="ficha"))
+    assert resp.headers["location"] == f"/insumos/patrimonio/{x['trator'].id}/ficha"
+    resp = _save(env, _form(x, account, create_finance_expense=""))
+    assert resp.headers["location"].startswith("/insumos/patrimonio/manutencoes?id=")
+    page = env.routes.maintenance_form_new_page(env.request(f"/insumos/patrimonio/manutencoes/nova?bem={x['trator'].id}&voltar=ficha"), db=env.db, user=env.user, csrf_token="x")
+    html = page.body.decode()
+    assert 'name="voltar" value="ficha"' in html and f"/insumos/patrimonio/{x['trator'].id}/ficha" in html

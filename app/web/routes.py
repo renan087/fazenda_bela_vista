@@ -18023,7 +18023,8 @@ def equipment_maintenance_page(
         return _redirect(f"/insumos/patrimonio/manutencoes/{int(edit_id)}/editar")
     if request.query_params.get("novo"):
         asset_id = _int_or_none(request.query_params.get("asset_id"))
-        return _redirect("/insumos/patrimonio/manutencoes/nova" + (f"?bem={asset_id}" if asset_id else ""))
+        query = "&".join(p for p in ((f"bem={asset_id}" if asset_id else ""), ("voltar=ficha" if asset_id and request.query_params.get("voltar") == "ficha" else "")) if p)
+        return _redirect("/insumos/patrimonio/manutencoes/nova" + (f"?{query}" if query else ""))
     repo = _repository(db)
     ctx = _maintenance_context(request, repo, user)
     board = ctx["mb"].build_board(db, assets=ctx["assets"], maintenances=ctx["maintenances"], plans=ctx["plans"],
@@ -18105,6 +18106,11 @@ def maintenance_form_new_page(
 ):
     repo = _repository(db)
     data = _maintenance_form_data(request, repo, user, None)
+    # Quem veio da ficha completa do bem volta para ela ao cancelar ou salvar.
+    from_sheet_id = _int_or_none(request.query_params.get("bem")) if request.query_params.get("voltar") == "ficha" else None
+    if from_sheet_id:
+        data["back_from"] = "ficha"
+        data["back_url"] = f"/insumos/patrimonio/{from_sheet_id}/ficha"
     return templates.TemplateResponse("maintenance_form.html", _base_context(
         request, user, csrf_token, "asset_maintenance", _repo=repo, title="Registrar manutenção", mf=data,
         action="/insumos/patrimonio/manutencoes"))
@@ -18462,6 +18468,9 @@ async def _save_maintenance_from_form(request: Request, db: Session, user: User,
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
     back = f"/insumos/patrimonio/manutencoes/{maintenance_id}/editar" if maintenance_id else "/insumos/patrimonio/manutencoes/nova"
+    from_sheet = not maintenance_id and str(form.get("voltar") or "") == "ficha" and _int_or_none(form.get("asset_id"))
+    if from_sheet:
+        back += f"?bem={int(form.get('asset_id'))}&voltar=ficha"
     repo = _repository(db)
     scope, denied = _launch_scope_or_redirect(request, repo, back, require_season=False)
     if denied:
@@ -18561,6 +18570,8 @@ async def _save_maintenance_from_form(request: Request, db: Session, user: User,
             logger.exception("Falha ao gerar despesa da manutenção %s", maintenance.id)
             messages.append("Não foi possível lançar no Financeiro agora; tente pela edição.")
     _flash(request, "success", " ".join(messages))
+    if from_sheet:
+        return _redirect(f"/insumos/patrimonio/{maintenance.asset_id}/ficha")
     request.session["maintenance_saved"] = True
     return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance.id}")
 

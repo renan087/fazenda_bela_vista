@@ -388,7 +388,7 @@
   $$('[data-mf-goto]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.mfGoto))));
   $('[data-mf-next]').addEventListener('click', () => go(S.step + 1));
   $('[data-mf-prev]').addEventListener('click', () => {
-    if (S.step === 1) { location.href = E ? `/insumos/patrimonio/manutencoes?id=${E.id}` : '/insumos/patrimonio/manutencoes'; return; }
+    if (S.step === 1) { location.href = D.back_url || (E ? `/insumos/patrimonio/manutencoes?id=${E.id}` : '/insumos/patrimonio/manutencoes'); return; }
     go(S.step - 1);
   });
 

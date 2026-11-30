@@ -26,6 +26,7 @@
     <p class="io-note io-tone-blue io-hidden" data-mf-restored>Recuperamos o registro que você deixou pela metade. <button type="button" class="cw-link" data-mf-discard>Começar do zero</button></p>
     <form method="post" action="{{ action }}" enctype="multipart/form-data" class="io-split" data-mf-form novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if mf.back_from %}<input type="hidden" name="voltar" value="{{ mf.back_from }}">{% endif %}
         <div data-mf-hidden></div>
         <section class="io-card cw-main io-main">
             <div class="cw-pane" data-mf-step="1"></div>
@@ -53,7 +54,7 @@
         <aside class="io-card cw-side io-side" aria-label="Resumo" data-mf-summary></aside>
     </form>
     <script type="application/json" data-mf-data>{{ mf|tojson }}</script>
-    <script src="{{ url_for('static', path='js/maintenance_form.js') }}?v=mf3" defer></script>
+    <script src="{{ url_for('static', path='js/maintenance_form.js') }}?v=mf4" defer></script>
     {% endif %}
 </div>
 {% endblock %}
