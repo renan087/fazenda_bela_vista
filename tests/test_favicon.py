@@ -17,7 +17,7 @@ def test_all_page_layouts_use_versioned_favicon():
     templates = Path(__file__).resolve().parents[1] / "app" / "templates"
     for name in ("base.html", "landing.html", "legal_base.html", "maintenance.html"):
         html = (templates / name).read_text(encoding="utf-8")
-        assert '/favicon.ico?v=20261129' in html
+        assert '/favicon.ico?v=20261130' in html
         assert 'favicon.svg' in html
         assert 'favicon.png' in html
 
