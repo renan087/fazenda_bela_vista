@@ -40,7 +40,7 @@
         }
     </script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v=20261130dk7">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v=20261130au1">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="{{ url_for('static', path='js/currency-mask.js') }}?v=20260425a" defer></script>
@@ -75,12 +75,15 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=19">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=20">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
 </head>
-<body class="bg-slate-100 text-slate-800" data-modal-mode="{% if modal_mode %}1{% else %}0{% endif %}" data-can-write-page="{% if can_write_page %}1{% else %}0{% endif %}" data-ui-density="{{ user_ui_density|default('comfortable') }}">
+{# Logo depois de entrar, a página do sistema surge em camadas (uma vez só). #}
+{% set _sf_sess = request.scope.session if (user and request is defined and request.scope is defined and request.scope.session is defined) else none %}
+{% set sf_welcome = _sf_sess.pop('sf_welcome', None) if _sf_sess else none %}
+<body class="bg-slate-100 text-slate-800{% if sf_welcome %} sf-welcome{% endif %}" data-modal-mode="{% if modal_mode %}1{% else %}0{% endif %}" data-can-write-page="{% if can_write_page %}1{% else %}0{% endif %}" data-ui-density="{{ user_ui_density|default('comfortable') }}">
     {# Evita flash expandido→recolhido: aplica preferência antes de parsear a sidebar (desktop). #}
     <script>
         (function () {
@@ -880,11 +883,13 @@
             <div class="flex-1">
                 {% block auth_content %}{% endblock %}
             </div>
+            {% block auth_footer %}
             <footer class="border-t border-slate-200 bg-white/90">
                 <div class="mx-auto max-w-7xl px-6 py-4 text-center text-xs text-slate-500 sm:text-sm">
                     &copy; 2026 SiSFarm &mdash; Desenvolvido por Renan Terra Castro Correia
                 </div>
             </footer>
+            {% endblock %}
         </div>
     {% endif %}
     <script>
@@ -1727,7 +1732,7 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=19";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=20";
             document.head.appendChild(css);
         }
         css.addEventListener('load', resolve, { once: true });

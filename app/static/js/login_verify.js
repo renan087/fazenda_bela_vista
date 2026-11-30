@@ -161,11 +161,11 @@
                 titleEl.textContent = 'Usar código de recuperação';
                 subtitleEl.textContent = 'Informe um dos códigos de uso único guardados na ativação do autenticador.';
             } else if (isTotpStage) {
-                titleEl.textContent = 'Código do autenticador';
-                subtitleEl.textContent = 'Digite o código de 6 dígitos gerado no Google ou Microsoft Authenticator.';
+                titleEl.textContent = 'Confirme que é você';
+                subtitleEl.textContent = 'Digite o código de 6 números do seu aplicativo autenticador (Google ou Microsoft Authenticator).';
             } else {
-                titleEl.textContent = 'Informe o código de acesso';
-                subtitleEl.textContent = 'Use o código numérico de 6 dígitos enviado para seu e-mail.';
+                titleEl.textContent = 'Confira seu e-mail';
+                subtitleEl.textContent = 'Digite o código de 6 números que enviamos para o seu e-mail.';
             }
         }
 

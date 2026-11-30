@@ -5335,10 +5335,55 @@ def no_access_page(
             user,
             csrf_token,
             "no_access",
-            title="Acesso nao configurado",
+            title="Sem acesso liberado",
             _repo=repo,
+            access_requested=bool(request.session.get("access_request_at")),
         ),
     )
+
+
+def _access_request_recipients(db: Session, user: User) -> list[str]:
+    """Quem pode liberar o acesso: administradores da mesma conta (ou o responsavel principal)."""
+    if not user.organization_id:
+        return []
+    admins = (
+        db.query(User.email)
+        .filter(User.organization_id == user.organization_id, User.is_admin.is_(True), User.is_active.is_(True), User.id != user.id)
+        .all()
+    )
+    emails = [row[0] for row in admins if row[0]]
+    if not emails and user.organization and user.organization.primary_user and user.organization.primary_user.id != user.id:
+        emails = [user.organization.primary_user.email]
+    return emails
+
+
+@router.post("/sem-acesso/pedir-acesso")
+def no_access_request(
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.services import email_service
+
+    validate_csrf(request, csrf_token)
+    last = request.session.get("access_request_at") or 0
+    if monotonic_time.time() - last < 600:
+        _flash(request, "success", "Seu pedido já foi enviado. Aguarde o responsável liberar o acesso.")
+        return RedirectResponse(url="/sem-acesso", status_code=status.HTTP_303_SEE_OTHER)
+    recipients = _access_request_recipients(db, user)
+    if not recipients:
+        _flash(request, "error", "Não encontramos o responsável pela conta. Fale com a pessoa que te convidou para o SiSFarm.")
+        return RedirectResponse(url="/sem-acesso", status_code=status.HTTP_303_SEE_OTHER)
+    org_name = user.organization.name if user.organization else "sua fazenda"
+    subject, text_body, html_body = email_service.build_access_request_email(
+        organization_name=org_name, requester_name=user.name or user.email, requester_email=user.email,
+    )
+    for to in recipients:
+        email_service.dispatch_email(email_service.send_plain_email, to, subject, text_body, "pedido de acesso", html_body=html_body)
+    request.session["access_request_at"] = monotonic_time.time()
+    _flash(request, "success", "Pedido enviado! Avisamos o responsável pela conta por e-mail.")
+    return RedirectResponse(url="/sem-acesso", status_code=status.HTTP_303_SEE_OTHER)
 
 
 def _finance_export_query(request: Request) -> str:

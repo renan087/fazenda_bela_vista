@@ -196,3 +196,37 @@ def test_farm_names_are_unique_per_organization_only():
     farm_id = db.query(Farm.id).filter_by(organization_id=a.organization_id).scalar()
     assert not routes._farm_name_taken(db, a.organization_id, 'Fazenda Santa Maria', exclude_id=farm_id)
     assert not routes._farm_name_taken(db, a.organization_id, 'Outra')
+
+
+def test_signup_step_one_collects_person_and_password(flow):
+    sent, rendered = flow
+    db = _db()
+    session = {}
+    request = _request(session)
+    bad = auth.signup_email_action(request, email='bia@x.com', website='', csrf_token='x', first_name='Bia', last_name='',
+                                   phone='35999998888', password='senha-forte', db=db)
+    assert bad.status_code == 400 and rendered[-1]['form']['first_name'] == 'Bia'
+    ok = auth.signup_email_action(request, email='bia@x.com', website='', csrf_token='x', first_name='Bia', last_name='Reis',
+                                  phone='35999998888', password='senha-forte', db=db)
+    assert ok.headers['location'] == '/cadastro/dados'
+    state = session[auth.SIGNUP_SESSION]
+    assert state['person']['phone'] == '(35) 99999-8888' and 'senha-forte' not in str(state)
+    step2 = auth.signup_details_action(request, first_name='', last_name='', phone='', organization_name='Sítio Bia',
+                                       password='', accepted_terms='1', csrf_token='x', db=db)
+    assert step2.headers['location'] == '/cadastro/confirmar'
+    code = sent[0][1].split()[0]
+    auth.signup_confirm_action(request, code=code, csrf_token='x', db=db)
+    user = db.query(User).one()
+    assert user.name.startswith('Bia') and auth.verify_password('senha-forte', user.hashed_password)
+
+
+def test_access_request_goes_to_account_admins():
+    from app.web import routes
+    db = _db()
+    owner = signup.create_self_signup(db, email='dono@x.com', data=_data('Org R'), password_hash='h', plan_id=None, today=TODAY)
+    member = User(name='Leo', email='leo@x.com', hashed_password='h', organization_id=owner.organization_id)
+    db.add(member)
+    db.commit()
+    assert routes._access_request_recipients(db, member) == ['dono@x.com']
+    subject, text, html = email_service.build_access_request_email(organization_name='Org R', requester_name='Leo', requester_email='leo@x.com')
+    assert 'Leo' in subject and '/usuarios' in text and 'leo@x.com' in html

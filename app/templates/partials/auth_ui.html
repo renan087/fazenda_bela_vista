@@ -1,0 +1,102 @@
+{# Peças das telas de acesso (login, cadastro, recuperação). Estilos em static/css/auth.css (prefixo au-/ax-/lc-). #}
+{% set AU_ICONS = {
+  'mail': '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/>',
+  'lock': '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  'eye': '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  'eyeoff': '<path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 7.6C3.6 9.4 2 12 2 12s3.5 6 10 6c1.6 0 3-.3 4.2-.9"/>',
+  'arrow': '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  'back': '<path d="M15 6l-6 6 6 6"/>',
+  'check': '<path d="M5 12l5 5 9-10"/>',
+  'alert': '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
+  'warn': '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.01"/>',
+  'caps': '<path d="M12 4l8 9h-5v7H9v-7H4z"/>',
+  'shield': '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  'key': '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  'send': '<path d="M21 4L10 15M21 4l-7 17-4-6-6-4z"/>',
+  'clock': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  'trash': '<path d="M3 6h18M6 6v13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6"/>',
+  'team': '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.6-4.8-4-5.6"/>',
+  'sprout': '<path d="M12 21c-4-2-7-5.5-7-10a7 7 0 0 1 14 0c0 4.5-3 8-7 10z"/><path d="M12 7v8M9 10l3-3 3 3"/>',
+  'block': '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  'headset': '<path d="M4 18v-6a8 8 0 0 1 16 0v6"/><path d="M4 15h3v5H5a1 1 0 0 1-1-1zM20 15h-3v5h2a1 1 0 0 0 1-1z"/>',
+} %}
+
+{% macro icon(name, size=18, sw=1.8, color='currentColor', cls='') -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="{{ color }}" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if cls %} class="{{ cls }}"{% endif %}>{{ AU_ICONS[name]|safe }}</svg>
+{%- endmacro %}
+
+{% macro logo(href='/') -%}
+<a class="au-logo" href="{{ href }}" aria-label="SiSFarm — página inicial">
+<img src="{{ url_for('static', path='images/logo-icon.svg') }}?v=20261130" alt="" width="48" height="48">
+<svg viewBox="0 0 112 32" class="au-word" role="img" aria-label="SiSFarm"><path d="M1.092 20.54H5.824Q5.928 21.554 6.526 22.087Q7.124 22.62 8.086 22.62Q9.074 22.62 9.646 22.165Q10.218 21.71 10.218 20.904Q10.218 20.228 9.763 19.786Q9.308 19.344 8.645 19.058Q7.982 18.772 6.76 18.408Q4.992 17.862 3.874 17.316Q2.756 16.77 1.95 15.704Q1.144 14.638 1.144 12.922Q1.144 10.374 2.99 8.931Q4.836 7.488 7.8 7.488Q10.816 7.488 12.662 8.931Q14.508 10.374 14.638 12.948H9.828Q9.776 12.064 9.178 11.557Q8.58 11.05 7.644 11.05Q6.838 11.05 6.344 11.479Q5.85 11.908 5.85 12.714Q5.85 13.598 6.682 14.092Q7.514 14.586 9.282 15.158Q11.05 15.756 12.155 16.302Q13.26 16.848 14.066 17.888Q14.872 18.928 14.872 20.566Q14.872 22.126 14.079 23.4Q13.286 24.674 11.778 25.428Q10.27 26.182 8.216 26.182Q6.214 26.182 4.628 25.532Q3.042 24.882 2.093 23.608Q1.144 22.334 1.092 20.54ZM22.386 11.492V26H17.94V11.492ZM25.428 20.54H30.16Q30.264 21.554 30.862 22.087Q31.46 22.62 32.422 22.62Q33.41 22.62 33.982 22.165Q34.554 21.71 34.554 20.904Q34.554 20.228 34.099 19.786Q33.644 19.344 32.981 19.058Q32.318 18.772 31.096 18.408Q29.328 17.862 28.21 17.316Q27.092 16.77 26.286 15.704Q25.48 14.638 25.48 12.922Q25.48 10.374 27.326 8.931Q29.172 7.488 32.136 7.488Q35.152 7.488 36.998 8.931Q38.844 10.374 38.974 12.948H34.164Q34.112 12.064 33.514 11.557Q32.916 11.05 31.98 11.05Q31.174 11.05 30.68 11.479Q30.186 11.908 30.186 12.714Q30.186 13.598 31.018 14.092Q31.85 14.586 33.618 15.158Q35.386 15.756 36.491 16.302Q37.596 16.848 38.402 17.888Q39.208 18.928 39.208 20.566Q39.208 22.126 38.415 23.4Q37.622 24.674 36.114 25.428Q34.606 26.182 32.552 26.182Q30.55 26.182 28.964 25.532Q27.378 24.882 26.429 23.608Q25.48 22.334 25.428 20.54Z" fill="#5DB33F"></path><path d="M54.42 7.748V11.31H46.984V15.158H52.548V18.616H46.984V26H42.538V7.748ZM62.272 11.284Q63.806 11.284 64.963 11.908Q66.12 12.532 66.744 13.546V11.492H71.19V26H66.744V23.946Q66.094 24.96 64.937 25.584Q63.78 26.208 62.246 26.208Q60.478 26.208 59.022 25.285Q57.566 24.362 56.721 22.659Q55.876 20.956 55.876 18.72Q55.876 16.484 56.721 14.794Q57.566 13.104 59.022 12.194Q60.478 11.284 62.272 11.284ZM63.572 15.158Q62.246 15.158 61.323 16.107Q60.4 17.056 60.4 18.72Q60.4 20.384 61.323 21.359Q62.246 22.334 63.572 22.334Q64.898 22.334 65.821 21.372Q66.744 20.41 66.744 18.746Q66.744 17.082 65.821 16.12Q64.898 15.158 63.572 15.158ZM83.41 11.336V16.042H82.188Q80.524 16.042 79.692 16.757Q78.86 17.472 78.86 19.266V26H74.414V11.492H78.86V13.91Q79.64 12.714 80.81 12.025Q81.98 11.336 83.41 11.336ZM109.956 17.524V26H105.536V18.122Q105.536 16.718 104.795 15.951Q104.054 15.184 102.754 15.184Q101.454 15.184 100.713 15.951Q99.972 16.718 99.972 18.122V26H95.552V18.122Q95.552 16.718 94.811 15.951Q94.07 15.184 92.77 15.184Q91.47 15.184 90.729 15.951Q89.988 16.718 89.988 18.122V26H85.542V11.492H89.988V13.312Q90.664 12.402 91.756 11.869Q92.848 11.336 94.226 11.336Q95.864 11.336 97.151 12.038Q98.438 12.74 99.166 14.04Q99.92 12.844 101.22 12.09Q102.52 11.336 104.054 11.336Q106.758 11.336 108.357 12.974Q109.956 14.612 109.956 17.524Z" fill="currentColor"></path><g transform="translate(0.16 0)"><path d="M20 11.6C15.7 11.6 13.7 8.6 13.4 4.6 17.5 4.6 20 7.4 20 11.6Z" fill="#5DB33F"></path><path d="M20 11.6C20 6.4 22.5 2.6 26.7 1.8 26.9 7.2 24.3 11.2 20 11.6Z" fill="#7CC254"></path></g></svg>
+</a>
+{%- endmacro %}
+
+{% macro google_icon() -%}
+<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+{%- endmacro %}
+
+{% macro head() -%}
+<header class="au-head">
+{{ logo() }}
+<div class="au-head-link">{{ caller() }}</div>
+</header>
+{%- endmacro %}
+
+{% macro foot(text='© 2026 SiSFarm · Conexão protegida') -%}
+<footer class="au-foot">
+<span class="au-secure">{{ icon('lock', 14, 2) }}{{ text }}</span>
+<nav aria-label="Links legais"><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade</a><a href="/ajuda/artigos/recuperar-acesso">Precisa de ajuda?</a></nav>
+</footer>
+{%- endmacro %}
+
+{% macro password_toggle() -%}
+<button type="button" class="au-trail" aria-label="Mostrar senha" aria-pressed="false" data-au-pw-toggle>{{ icon('eye', 18, 1.8, 'currentColor', 'au-eye') }}{{ icon('eyeoff', 18, 1.8, 'currentColor', 'au-eyeoff is-hidden') }}<span data-au-pw-label>Mostrar</span></button>
+{%- endmacro %}
+
+{% macro strength(id) -%}
+<div style="display:flex;align-items:center;gap:12px;margin-top:4px" data-au-meter-for="{{ id }}" hidden><div class="au-meter" style="flex:1" aria-hidden="true"><i></i><i></i><i></i><i></i></div><span style="font-size:13px;font-weight:600" data-au-meter-label aria-live="polite"></span></div>
+{%- endmacro %}
+
+{# Painel com foto. Cada etapa tem um enquadramento da mesma foto; ao abrir, a "câmera" desliza do anterior. #}
+{% set AX_FRAMES = {
+  'login': ('72% 50%', 1.00, 1.00, 'login'), 'dados': ('22% 46%', 1.04, 1.05, 'login'),
+  'fazenda': ('50% 72%', 1.30, 1.08, 'dados'), 'email': ('88% 58%', 1.55, 1.12, 'fazenda'),
+  'senha1': ('62% 30%', 1.10, 0.95, 'login'), 'senha2': ('66% 38%', 1.20, 0.98, 'senha1'),
+  'senha3': ('70% 46%', 1.30, 1.00, 'senha2'), 'senha4': ('74% 52%', 1.12, 1.06, 'senha3'),
+} %}
+{% macro aside(mode='login', step='login', trial_days=14) -%}
+{% set cur = AX_FRAMES.get(step, AX_FRAMES['login']) %}{% set prev = AX_FRAMES[cur[3]] %}
+{% set trial = mode == 'trial' %}
+{% set T = {
+  'dados': (0, trial_days ~ ' dias grátis', 'Teste o SiSFarm na sua fazenda, sem compromisso.', 'Oi! Eu sou o Pezinho.', 'Vou te ajudar a configurar a fazenda nos primeiros dias.'),
+  'fazenda': (1, 'Etapa 2 de 3', 'Cada talhão no mapa, cada aplicação registrada.', 'Que nome bonito!', 'Com o nome da fazenda já deixo o sistema com a sua cara.'),
+  'email': (2, 'Quase lá', 'Falta pouco: sua fazenda já está quase pronta.', 'Só mais um passo.', 'Confirmou o e-mail? Já te levo direto para o painel.'),
+} %}
+{% set t = T.get(step, T['dados']) %}
+<aside class="au-aside" data-au-aside style="--p0: {{ prev[0] }}; --s0: {{ prev[1] }}; --t0: {{ prev[2] }}; --p1: {{ cur[0] }}; --s1: {{ cur[1] }}; --t1: {{ cur[2] }}">
+<img class="ax-img" src="{{ url_for('static', path='images/planos-hero.webp') }}" alt="" decoding="async">
+<div class="ax-shade" aria-hidden="true"></div>
+{% if trial %}
+<div class="ax-segs" aria-hidden="true">{% for i in range(3) %}<span class="ax-seg{{ ' done' if i < t[0] else (' cur' if i == t[0] else '') }}"><i></i></span>{% endfor %}</div>
+<div class="ax-card ax-pz"><img src="{{ url_for('static', path='img/pezinho/acenando.svg') }}" alt="" width="64" height="64" style="flex:none"><div><b>{{ t[3] }}</b><span>{{ t[4] }}</span></div></div>
+{% endif %}
+<div class="ax-fade">
+{% if trial %}
+<span class="ax-chip trial">{{ t[1] }}</span>
+<h2 class="ax-h2">{{ t[2] }}</h2>
+<ul class="ax-ul">{% for item in ['Sem cartão de crédito', 'Pronto em poucos minutos', 'Mapa, estoque e colheita', 'Você decide se continua'] %}<li>{{ icon('check', 20, 2.4, '#9BCB6B') }}{{ item }}</li>{% endfor %}</ul>
+{% elif mode == 'safe' %}
+<span class="ax-chip">Segurança da conta</span>
+<h2 class="ax-h2">Só você e sua equipe acessam os dados da fazenda.</h2>
+<p class="ax-p">Conexão protegida, senha guardada com criptografia e verificação em duas etapas quando você quiser.</p>
+{% else %}
+<span class="ax-chip">Gestão para fazendas de café</span>
+<h2 class="ax-h2">Do talhão à colheita, sua fazenda inteira em um só lugar.</h2>
+<p class="ax-p">Mapa, estoque, aplicações, colheita e custos — no computador ou no celular, com o Pezinho para tirar dúvidas.</p>
+{% endif %}
+<div class="ax-line"></div>
+<div class="ax-sec"><span>{{ icon('lock', 16, 2) }}Conexão protegida</span><span>{{ icon('shield', 16, 2) }}Verificação em duas etapas</span><span>{{ icon('headset', 16, 2) }}Suporte em português</span></div>
+</div>
+</aside>
+{%- endmacro %}

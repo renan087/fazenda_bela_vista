@@ -1283,6 +1283,43 @@ def build_new_signup_team_email(
     return subject, text_body, html_body
 
 
+def build_access_request_email(
+    *,
+    organization_name: str,
+    requester_name: str,
+    requester_email: str,
+    base_url: str | None = None,
+) -> tuple[str, str, str]:
+    """Aviso ao responsavel da conta: alguem da equipe entrou e ainda nao tem acesso liberado."""
+    env = _resolve_email_env(base_url=base_url)
+    subject = f"{requester_name} pediu acesso ao SiSFarm"
+    url = f"{env['base_url']}/usuarios"
+    text_body = (
+        f"{requester_name} ({requester_email}) entrou no SiSFarm, mas ainda não tem acesso liberado "
+        f"em {organization_name}.\n\nPara liberar, abra Usuários e escolha o perfil de acesso dessa pessoa:\n{url}\n\n"
+        "Se você não conhece essa pessoa, não libere o acesso.\n"
+    )
+    html_body = _render_transactional_html(
+        subject=subject,
+        preheader=f"{requester_name} está esperando a liberação do acesso.",
+        eyebrow="Pedido de acesso",
+        title=f"{requester_name} pediu acesso",
+        intro_paragraphs=[
+            f"Essa pessoa entrou no SiSFarm, mas ainda não tem acesso liberado em {organization_name}.",
+            "Para liberar, abra Usuários e escolha o perfil de acesso dela.",
+        ],
+        details=[
+            {"label": "Nome", "value": requester_name, "bold": True},
+            {"label": "E-mail", "value": requester_email},
+            {"label": "Conta", "value": organization_name},
+        ],
+        cta={"label": "Abrir Usuários →", "url": url},
+        footnotes=["Se você não conhece essa pessoa, não libere o acesso."],
+        base_url=base_url,
+    )
+    return subject, text_body, html_body
+
+
 def build_plan_upgrade_request_email(
     *,
     organization_name: str,

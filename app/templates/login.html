@@ -1,103 +1,89 @@
 {% extends "base.html" %}
+{% import "partials/auth_ui.html" as au with context %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=1">{% endblock %}
+{% block auth_footer %}{% endblock %}
 {% block auth_content %}
-<div class="min-h-screen bg-slate-950 px-6 py-12">
-    <div class="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-stretch">
-        <section class="order-2 h-full rounded-[2rem] border border-white/10 bg-gradient-to-br from-brand-700 via-slate-900 to-slate-950 p-10 text-white shadow-2xl lg:order-1">
-            <div class="flex h-full items-center justify-center">
-                <div class="text-center">
-                    <div class="flex justify-center">
-                        <img src="{{ url_for('static', path='images/logo.png?v=20261129') }}" alt="SiSFarm" class="h-[120px] w-[190px] object-contain">
+<div class="au au-page">
+<main class="au-main">
+    {% call au.head() %}<span class="au-hide-sm">Ainda não tem conta? </span><a class="au-a" href="/cadastro">Teste grátis</a>{% endcall %}
+    <div class="au-center">
+    {% if password_changed %}
+        <div class="au-form" role="status">
+            <div class="au-done"><span>{{ au.icon('check', 30, 3) }}</span></div>
+            <div class="au-hd">
+                <h1 class="au-h1">Senha alterada!</h1>
+                <p class="au-sub">Pronto, sua nova senha já vale. Por segurança, você vai precisar entrar de novo.</p>
+            </div>
+            <a class="au-btn au-btn-p" href="/login">Entrar com a nova senha{{ au.icon('arrow', 18, 2) }}</a>
+            <div class="au-alert warn">
+                {{ au.icon('warn', 20, 2, '#A86F00') }}
+                <div><b>Não foi você que pediu?</b>Fale com a gente pela <a class="au-a" href="/ajuda/artigos/recuperar-acesso" style="color:#6B4700;text-decoration:underline">central de ajuda</a> agora mesmo.</div>
+            </div>
+        </div>
+    {% else %}
+        <form method="post" action="/login" class="au-form" data-au-login>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="au-hd">
+                <h1 class="au-h1">Bem-vindo de volta</h1>
+                <p class="au-sub">Entre para ver como está sua fazenda hoje.</p>
+            </div>
+            {% if error %}
+            <div class="au-alert err lc-hide" role="alert">
+                {{ au.icon('alert', 20, 2, '#B42318') }}
+                {% if 'Muitas tentativas' in error %}
+                <div><b>Acesso pausado por alguns minutos</b>{{ error }}</div>
+                {% else %}
+                <div><b>{{ error }}</b>Confira se digitou certinho. Se não lembrar a senha, <a class="au-a" href="/login/recuperar-senha" style="color:#7A1A12;text-decoration:underline">crie uma nova em 1 minuto</a>.</div>
+                {% endif %}
+            </div>
+            {% elif info %}
+            <div class="au-alert ok lc-hide" role="status">{{ au.icon('check', 20, 2.4, '#1F7A3A') }}<div>{{ info }}</div></div>
+            {% endif %}
+            <div class="lc-fields">
+                <div class="au-field">
+                    <label class="au-lbl" for="au-email">E-mail</label>
+                    <div class="au-wrap">
+                        {{ au.icon('mail', 20, 1.8, 'currentColor', 'au-lead') }}
+                        <input id="au-email" name="email" class="au-in has-ico" type="email" value="{{ email or '' }}" placeholder="voce@suafazenda.com.br" autocomplete="email" required {% if not email %}autofocus{% endif %}>
                     </div>
-                    <h1 class="mx-auto mt-8 max-w-xl text-4xl font-semibold leading-tight">Sistema de gestão para fazenda.</h1>
-                    <p class="mx-auto mt-5 max-w-xl text-base leading-7 text-slate-300">Gestao web com acesso seguro e experiencia avançada.</p>
+                </div>
+                <div class="au-field">
+                    <div class="au-row"><label class="au-lbl" for="au-pw">Senha</label><a class="au-a lc-hide" href="/login/recuperar-senha" style="font-size:14px">Esqueci minha senha</a></div>
+                    <div class="au-wrap">
+                        {{ au.icon('lock', 20, 1.8, '#B42318' if error else 'currentColor', 'au-lead') }}
+                        <input id="au-pw" name="password" class="au-in has-ico has-trail{% if error and 'Muitas' not in error %} is-err{% endif %}" type="password" placeholder="Sua senha" autocomplete="current-password" required data-au-caps="au-caps" {% if error %}aria-invalid="true"{% endif %} aria-describedby="au-caps" {% if email %}autofocus{% endif %}>
+                        {{ au.password_toggle() }}
+                    </div>
+                    <p id="au-caps" class="au-msg warn" hidden>{{ au.icon('caps', 16, 2) }}A tecla Caps Lock está ligada.</p>
                 </div>
             </div>
-        </section>
-        <section class="order-1 flex h-full flex-col justify-center rounded-[2rem] bg-white p-8 shadow-panel lg:order-2">
-            <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Acesso</p>
-            <h2 class="mt-4 text-3xl font-semibold text-slate-900">Entrar na plataforma</h2>
-            <p class="mt-3 text-sm text-slate-500">Acesse com seu email e senha para continuar no ambiente de gestao.</p>
-            <form method="post" action="/login" class="mt-8 space-y-5">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                {% if error %}
-                <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{{ error }}</div>
-                {% endif %}
-                {% if info %}
-                <div class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{{ info }}</div>
-                {% endif %}
-                <label class="block">
-                    <span class="mb-2 block text-sm font-medium text-slate-700">Email</span>
-                    <input type="email" name="email" class="w-full rounded-2xl border-slate-200 bg-slate-50" placeholder="admin@fazenda.local" required>
-                </label>
-                <label class="block">
-                    <span class="mb-2 block text-sm font-medium text-slate-700">Senha</span>
-                    <div class="password-visibility-field" data-password-visibility>
-                        <input type="password" name="password" class="password-visibility-input w-full rounded-2xl border-slate-200 bg-slate-50" placeholder="********" required data-password-input>
-                        <button type="button" class="password-visibility-toggle" aria-label="Mostrar senha" aria-pressed="false" data-password-toggle>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-eye-open>
-                                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/>
-                                <circle cx="12" cy="12" r="3"/>
-                            </svg>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="hidden" data-eye-closed>
-                                <path d="m3 3 18 18"/>
-                                <path d="M10.6 5.3A10.7 10.7 0 0 1 12 5.2c6.4 0 10 6.8 10 6.8a17.4 17.4 0 0 1-4 4.7"/>
-                                <path d="M6.7 6.8C3.9 8.6 2 12 2 12s3.6 6 10 6c1.5 0 2.8-.3 4-.8"/>
-                                <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
-                            </svg>
-                        </button>
-                    </div>
-                </label>
-                <div class="flex justify-end">
-                    <a href="/login/recuperar-senha" class="text-sm font-medium text-brand-700 transition hover:text-brand-500">Esqueceu sua senha?</a>
+            <button type="submit" class="au-btn au-btn-p" data-au-login-btn>{{ 'Tentar de novo' if error and 'Muitas' not in error else 'Entrar' }}{{ au.icon('arrow', 18, 2) }}</button>
+            <div class="lc-card" aria-live="polite"><div>
+                <div class="lc-box">
+                    {% for label, done in [('Conferindo seus dados', 'Dados conferidos'), ('Abrindo sua fazenda…', 'Fazenda aberta'), ('Carregando o painel do dia', 'Painel do dia pronto')] %}
+                    <div class="lc-row" data-done="{{ done }}"><span class="lc-ic"><span class="lc-ring"></span><svg class="lc-ok" viewBox="0 0 24 24" fill="none" stroke="#1F7A3A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12l4 4 10-10"/></svg></span><span class="lc-tx">{{ label }}</span></div>
+                    {% endfor %}
+                    <div class="lc-prog" aria-hidden="true"><i></i></div>
                 </div>
-                <button type="submit" class="inline-flex w-full items-center justify-center rounded-2xl bg-brand-500 px-4 py-3 font-semibold text-white hover:bg-brand-700">Entrar</button>
-                {% if google_login_enabled %}
-                <div class="flex items-center gap-3 pt-1">
-                    <span class="h-px flex-1 bg-slate-200"></span>
-                    <span class="text-xs font-medium uppercase tracking-[0.2em] text-slate-400">ou</span>
-                    <span class="h-px flex-1 bg-slate-200"></span>
-                </div>
-                <a href="/auth/google" class="inline-flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 font-semibold text-slate-700 transition hover:bg-slate-50">
-                    <svg viewBox="0 0 24 24" class="h-5 w-5" aria-hidden="true">
-                        <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.03 3.04l3.28 2.54c1.91-1.76 3.01-4.34 3.01-7.39 0-.7-.06-1.37-.17-2.02H12z"/>
-                        <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.61-2.43l-3.28-2.54c-.91.61-2.08.97-3.33.97-2.56 0-4.73-1.73-5.5-4.05H3.11v2.62A9.99 9.99 0 0 0 12 22z"/>
-                        <path fill="#4A90E2" d="M6.5 13.95A5.99 5.99 0 0 1 6.2 12c0-.68.12-1.34.3-1.95V7.43H3.11A10 10 0 0 0 2 12c0 1.61.38 3.13 1.11 4.57l3.39-2.62z"/>
-                        <path fill="#FBBC05" d="M12 5.98c1.47 0 2.8.5 3.84 1.49l2.88-2.88C16.95 2.95 14.7 2 12 2A9.99 9.99 0 0 0 3.11 7.43l3.39 2.62C7.27 7.71 9.44 5.98 12 5.98z"/>
-                    </svg>
-                    <span>Entrar com Google</span>
-                </a>
-                {% endif %}
-            </form>
-            <a class="mt-4 block text-center text-sm font-medium text-brand-700" href="/ajuda/artigos/recuperar-acesso" target="_blank" rel="noopener">Ajuda para recuperar o acesso</a>
-            <p class="mt-6 text-center text-sm text-slate-500">Ainda não tem conta? <a href="/cadastro" class="font-semibold text-brand-700 hover:text-brand-500">Teste grátis</a></p>
-        </section>
+            </div></div>
+            {% if error and 'Muitas' not in error %}
+            <p class="au-hint lc-hide" style="text-align:center">Por segurança, depois de algumas tentativas erradas o acesso fica pausado por alguns minutos.</p>
+            {% endif %}
+            {% if google_login_enabled %}
+            <div class="au-div lc-hide">ou</div>
+            <a class="au-btn au-btn-s lc-hide" href="/auth/google">{{ au.google_icon() }}Entrar com Google</a>
+            {% endif %}
+            <div class="au-cta lc-hide">
+                <div class="au-cta-ic">{{ au.icon('sprout', 20, 2) }}</div>
+                <p><b>Novo por aqui?</b> Teste grátis, sem cartão de crédito.</p>
+                <a class="au-a" href="/cadastro" style="font-size:14px;white-space:nowrap">Criar conta</a>
+            </div>
+        </form>
+    {% endif %}
     </div>
+    {{ au.foot() }}
+</main>
+{{ au.aside('login', 'senha4' if password_changed else 'login') }}
 </div>
-<script>
-    (() => {
-        document.querySelectorAll('[data-password-visibility]').forEach((field) => {
-            const input = field.querySelector('[data-password-input]');
-            const toggle = field.querySelector('[data-password-toggle]');
-            const eyeOpen = field.querySelector('[data-eye-open]');
-            const eyeClosed = field.querySelector('[data-eye-closed]');
-            if (!input || !toggle || !eyeOpen || !eyeClosed) return;
-
-            const syncState = () => {
-                const showing = input.type === 'text';
-                toggle.setAttribute('aria-label', showing ? 'Ocultar senha' : 'Mostrar senha');
-                toggle.setAttribute('aria-pressed', showing ? 'true' : 'false');
-                eyeOpen.classList.toggle('hidden', showing);
-                eyeClosed.classList.toggle('hidden', !showing);
-            };
-
-            toggle.addEventListener('click', () => {
-                input.type = input.type === 'password' ? 'text' : 'password';
-                syncState();
-                input.focus({ preventScroll: true });
-            });
-
-            syncState();
-        });
-    })();
-</script>
+<script src="{{ url_for('static', path='js/auth.js') }}?v=1" defer></script>
 {% endblock %}

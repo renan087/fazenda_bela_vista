@@ -427,3 +427,22 @@ def test_suspend_and_resume_totp_keeps_secret_and_recovery_codes(env):
             assert user.totp_secret_encrypted is not None
             assert user.totp_suspended is False
             assert len(codes) == 10
+
+
+def test_password_reset_can_sign_out_other_devices(env):
+    app, sessions, now, sent = env
+    with LocalTestClient(app) as other_device:
+        assert password_login(other_device).headers["location"] == "/dashboard"
+        assert other_device.get("/test/web", follow_redirects=False).status_code == 200
+        with sessions() as db:
+            token = issue_password_reset_token(db, db.get(User, 1))
+        with LocalTestClient(app) as reset_client:
+            post(reset_client, "/login/redefinir-senha", token=token, new_password="Outra-Senha-91", confirm_password="Outra-Senha-91")
+        assert other_device.get("/test/web", follow_redirects=False).status_code == 200
+        with sessions() as db:
+            token = issue_password_reset_token(db, db.get(User, 1))
+        with LocalTestClient(app) as reset_client:
+            response = post(reset_client, "/login/redefinir-senha", token=token, new_password="Mais-Uma-Senha-92",
+                            confirm_password="Mais-Uma-Senha-92", logout_others="1")
+            assert response.headers["location"] == "/login?notice=password-reset-success"
+        assert other_device.get("/test/web", follow_redirects=False).status_code == 303

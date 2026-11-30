@@ -157,6 +157,7 @@ def _complete_web_login(
         request.session.pop("commercial_mfa_at", None)
     _clear_pending_2fa(request)
     touch_session_activity(request)
+    request.session["sf_welcome"] = True  # a primeira página depois de entrar surge com animação
     append_audit_event(request=request, actor_user=user, event_type="auth.login.success", outcome="success")
     target_url = prefs.get("start_page") or "/dashboard"
     response = RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
@@ -354,6 +355,7 @@ def _start_web_login_challenge(request: Request, db: Session, user: User):
 
 def _render_login(
     request: Request, error: str | None = None, *, error_status: int = 400, retry_after: int | None = None,
+    email: str = "",
 ):
     notice_key = request.query_params.get("notice")
     info = None
@@ -370,6 +372,8 @@ def _render_login(
             "csrf_token": ensure_csrf_token(request),
             "google_login_enabled": _google_login_enabled(),
             "page": "login",
+            "email": email,
+            "password_changed": notice_key == "password-reset-success",
         },
         status_code=error_status if error else status.HTTP_200_OK,
         headers={"Retry-After": str(retry_after)} if retry_after is not None else None,
@@ -403,13 +407,15 @@ def _render_login_verification(
     )
 
 
-def _render_forgot_password(request: Request, error: str | None = None, info: str | None = None):
+def _render_forgot_password(request: Request, error: str | None = None, info: str | None = None, *, email: str = ""):
     return templates.TemplateResponse(
         "forgot_password.html",
         {
             "request": request,
             "error": error,
             "info": info,
+            "email": email,
+            "sent": bool(info and not error),
             "csrf_token": ensure_csrf_token(request),
             "page": "login",
         },
@@ -422,6 +428,8 @@ def _render_password_reset(
     token: str,
     error: str | None = None,
     info: str | None = None,
+    *,
+    email: str = "",
 ):
     return templates.TemplateResponse(
         "reset_password.html",
@@ -430,6 +438,7 @@ def _render_password_reset(
             "token": token,
             "error": error,
             "info": info,
+            "email": email,
             "csrf_token": ensure_csrf_token(request),
             "page": "login",
         },
@@ -539,11 +548,11 @@ def forgot_password_action(
     generic_info = "Se existir uma conta para este email, enviaremos as instrucoes."
 
     if not normalized_email:
-        return _render_forgot_password(request, "Informe um email valido.")
+        return _render_forgot_password(request, "Digite o e-mail da sua conta.")
 
     user = db.query(User).filter(User.email == normalized_email, User.is_active.is_(True)).first()
     if not user:
-        return _render_forgot_password(request, info=generic_info)
+        return _render_forgot_password(request, info=generic_info, email=normalized_email)
 
     try:
         reset_token = issue_password_reset_token(db, user)
@@ -554,15 +563,15 @@ def forgot_password_action(
             "Falha controlada ao enviar email de redefinicao de senha",
             extra={"user_email": user.email},
         )
-        return _render_forgot_password(request, "Nao foi possivel processar sua solicitacao agora. Tente novamente.")
+        return _render_forgot_password(request, "Não foi possível enviar o link agora. Tente de novo em alguns minutos.", email=normalized_email)
     except Exception:
         logger.exception(
             "Falha inesperada ao iniciar redefinicao de senha",
             extra={"user_email": user.email},
         )
-        return _render_forgot_password(request, "Nao foi possivel processar sua solicitacao agora. Tente novamente.")
+        return _render_forgot_password(request, "Não foi possível enviar o link agora. Tente de novo em alguns minutos.", email=normalized_email)
 
-    return _render_forgot_password(request, info=generic_info)
+    return _render_forgot_password(request, info=generic_info, email=normalized_email)
 
 
 @router.get("/login/redefinir-senha")
@@ -572,20 +581,22 @@ def password_reset_page(
     db: Session = Depends(get_db),
 ):
     clear_expired_session(request)
-    if not get_valid_password_reset_token(db, token):
+    record = get_valid_password_reset_token(db, token)
+    if not record:
         return templates.TemplateResponse(
             "reset_password.html",
             {
                 "request": request,
                 "token": "",
-                "error": "Este link e invalido ou expirou. Solicite uma nova redefinicao.",
+                "error": "Este link é inválido ou já expirou. Peça um novo link para criar a senha.",
                 "info": None,
                 "csrf_token": ensure_csrf_token(request),
                 "page": "login",
             },
             status_code=status.HTTP_400_BAD_REQUEST,
         )
-    return _render_password_reset(request, token or "")
+    account = db.get(User, record.user_id)
+    return _render_password_reset(request, token or "", email=account.email if account else "")
 
 
 @router.post("/login/redefinir-senha")
@@ -595,6 +606,7 @@ def password_reset_action(
     new_password: str = Form(...),
     confirm_password: str = Form(...),
     csrf_token: str = Form(...),
+    logout_others: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     validate_csrf(request, csrf_token)
@@ -603,23 +615,23 @@ def password_reset_action(
     normalized_confirm_password = (confirm_password or "").strip()
 
     if not normalized_token:
-        return _render_password_reset(request, "", error="Este link e invalido ou expirou. Solicite uma nova redefinicao.")
+        return _render_password_reset(request, "", error="Este link é inválido ou já expirou. Peça um novo link para criar a senha.")
     if not normalized_new_password:
         return _render_password_reset(request, normalized_token, error="Informe a nova senha.")
     if normalized_new_password != normalized_confirm_password:
-        return _render_password_reset(request, normalized_token, error="A confirmacao da nova senha nao confere.")
+        return _render_password_reset(request, normalized_token, error="As duas senhas estão diferentes. Confira e tente de novo.")
 
     record = get_valid_password_reset_token(db, normalized_token)
     if not record:
-        return _render_password_reset(request, "", error="Este link e invalido ou expirou. Solicite uma nova redefinicao.")
+        return _render_password_reset(request, "", error="Este link é inválido ou já expirou. Peça um novo link para criar a senha.")
 
     user = mfa.lock_user(db, record.user_id)
     record = get_valid_password_reset_token(db, normalized_token)
     if not user or not record:
-        return _render_password_reset(request, "", error="Este link e invalido ou expirou. Solicite uma nova redefinicao.")
+        return _render_password_reset(request, "", error="Este link é inválido ou já expirou. Peça um novo link para criar a senha.")
 
     if verify_password(normalized_new_password, user.hashed_password):
-        return _render_password_reset(request, normalized_token, error="A nova senha precisa ser diferente da senha atual.")
+        return _render_password_reset(request, normalized_token, error="A nova senha precisa ser diferente da anterior.")
 
     user.hashed_password = get_password_hash(normalized_new_password)
     record.used_at = utc_now()
@@ -629,6 +641,10 @@ def password_reset_action(
         mfa.invalidate_authenticator_sessions(db, user)
         mfa.record_authenticator_event(db, request, user, "password_reset")
     else:
+        if logout_others:
+            # Sair da conta nos outros aparelhos: as sessoes abertas guardam a versao antiga e caem.
+            user.totp_session_version = authenticator_session_version(user) + 1
+            db.add(user)
         db.commit()
         revoke_user_trusted_browsers(db, user.id)
         revoke_active_login_codes(db, user.id)
@@ -651,7 +667,7 @@ def login_web(
     ip = _client_ip(request)
     wait = login_throttle.blocked_for(normalized_email, ip)
     if wait:
-        return _render_login(request, f"Muitas tentativas de acesso. Aguarde {max(1, wait // 60)} minuto(s) e tente novamente, ou use \"Esqueceu sua senha?\".")
+        return _render_login(request, f"Muitas tentativas de acesso. Aguarde {max(1, wait // 60)} minuto(s) e tente novamente, ou use \"Esqueci minha senha\".", email=normalized_email)
     user = db.query(User).filter(User.email == normalized_email).first()
     _reactivate_super_admin_if_needed(db, user)
     if not authenticate_user(user, password):
@@ -665,7 +681,7 @@ def login_web(
             outcome="failure",
             metadata={"reason": "invalid_credentials"},
         )
-        return _render_login(request, "Credenciais invalidas.")
+        return _render_login(request, "E-mail ou senha não conferem.", email=normalized_email)
     login_throttle.register_success(normalized_email)
     return _start_web_login_challenge(request, db, user)
 
@@ -1015,10 +1031,13 @@ def _save_signup(request: Request, state: dict) -> None:
 
 
 def _render_signup(request: Request, step: str, error: str | None = None, info: str | None = None, **extra):
-    from app.services.self_signup import TRIAL_DAYS, MIN_PASSWORD
+    from app.services.self_signup import TRIAL_DAYS, MIN_PASSWORD, RESEND_COOLDOWN_SECONDS
 
     state = _signup_state(request)
+    sent_at = state.get("code_sent_at") or 0
+    resend_wait = max(0, int(RESEND_COOLDOWN_SECONDS - (time.time() - sent_at))) if sent_at else 0
     context = {
+        "resend_wait": resend_wait,
         "request": request, "step": step, "error": error, "info": info, "state": state,
         "csrf_token": ensure_csrf_token(request), "page": "login", "trial_days": TRIAL_DAYS,
         "min_password": MIN_PASSWORD, "google_login_enabled": _google_login_enabled(), **extra,
@@ -1097,9 +1116,13 @@ def signup_email_action(
     email: str = Form(""),
     website: str = Form(""),
     csrf_token: str = Form(...),
+    first_name: str = Form(""),
+    last_name: str = Form(""),
+    phone: str = Form(""),
+    password: str = Form(""),
     db: Session = Depends(get_db),
 ):
-    from app.services.self_signup import SignupError, normalize_email, rate_limited
+    from app.services.self_signup import SignupError, format_phone, normalize_email, rate_limited, validate_password
 
     validate_csrf(request, csrf_token)
     if website:  # campo invisivel: so robos preenchem
@@ -1110,10 +1133,26 @@ def signup_email_action(
         normalized = normalize_email(email)
     except SignupError as exc:
         return _render_signup(request, "email", str(exc))
+    first_name, last_name, phone, password = (v if isinstance(v, str) else "" for v in (first_name, last_name, phone, password))
+    form = {"email": email, "first_name": first_name, "last_name": last_name, "phone": phone}
     if db.query(User.id).filter(User.email == normalized).first():
-        return _render_signup(request, "email", "Este e-mail já tem uma conta.", existing_account=True)
+        return _render_signup(request, "email", "Este e-mail já tem uma conta.", existing_account=True, form=form)
     state = _signup_state(request)
-    _save_signup(request, {"email": normalized, "plan_id": state.get("plan_id")})
+    new_state = {"email": normalized, "plan_id": state.get("plan_id")}
+    if first_name or last_name or phone or password:
+        # Etapa 1 completa (nome, WhatsApp e senha); a etapa 2 pede so a fazenda.
+        first, last = first_name.strip(), last_name.strip()
+        try:
+            if not first or not last:
+                raise SignupError("Informe nome e sobrenome.")
+            if len(first) + len(last) > 110:
+                raise SignupError("Nome muito longo.")
+            person = {"first_name": first, "last_name": last, "phone": format_phone(phone)}
+            password_hash = get_password_hash(validate_password(password))
+        except SignupError as exc:
+            return _render_signup(request, "email", str(exc), form=form)
+        new_state.update(person=person, password_hash=password_hash)
+    _save_signup(request, new_state)
     return RedirectResponse(url="/cadastro/dados", status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -1152,10 +1191,19 @@ def signup_details_action(
     state = _signup_state(request)
     if not state.get("email"):
         return RedirectResponse(url="/cadastro", status_code=status.HTTP_303_SEE_OTHER)
+    person = state.get("person") or {}
+    first_name = first_name or person.get("first_name", "")
+    last_name = last_name or person.get("last_name", "")
+    phone = phone or person.get("phone", "")
     form = {"first_name": first_name, "last_name": last_name, "phone": phone, "organization_name": organization_name}
     try:
         data = validate_signup(first_name, last_name, phone, organization_name, accepted_terms)
-        password_hash = None if state.get("google") else get_password_hash(validate_password(password))
+        if state.get("google"):
+            password_hash = None
+        elif person and not password and state.get("password_hash"):
+            password_hash = state["password_hash"]
+        else:
+            password_hash = get_password_hash(validate_password(password))
     except SignupError as exc:
         return _render_signup(request, "dados", str(exc), form=form)
     state["data"] = data.__dict__
