@@ -25,6 +25,7 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 - Checkbox padrão do SiSFarm: o da listagem de Agendamentos (`.dt-chk` + `input.dt-check` em `styles.css`; quadrado 22px, raio 7px, borda `#C9D2C6`, marcado verde `#446A36` com ✓ animado, área de toque 44px). Usar em toda lista com seleção.
 - Tokens `.sf-page` (`--sf-*`) e classes `sf-btn`, `sf-page-header` em `styles.css`. Cada página nova usa prefixo próprio de classes (ex.: `db-`, `fm-`, `as-`, `hd-`, `pzw-`).
 - Ao mudar `styles.css` ou um JS, incrementar o `?v=` correspondente no template.
+- Modo escuro (todas as páginas logadas; chave no menu do perfil): `app/static/css/dark.css` é gerado por `python scripts/gerar_tema_escuro.py` a partir dos CSS e dos `<style>` dos templates — rodar sempre que mudar cores e subir o `?v=` do dark.css no `base.html` (há teste que compara). Cores fixas em JS/`style=""` precisam de versão escura à mão; `.no-dark` deixa um elemento de fora.
 
 ## UX e responsividade
 - Mobile-first: quebras em 639px (celular), 1023px (tablet), 1400px+ (desktop largo). Sem rolagem horizontal; alvos de toque ≥ 44px; painéis viram gaveta inferior no celular.

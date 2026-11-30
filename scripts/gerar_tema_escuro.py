@@ -1,8 +1,8 @@
-"""Gera app/static/css/dark.css (modo escuro do Painel) a partir de styles.css.
+"""Gera app/static/css/dark.css (modo escuro do SiSFarm) a partir de styles.css.
 
-Lê as regras do Painel (dt-, db-, sf-), do cabeçalho (hd-) e da casca da
-página e reescreve cada cor clara na versão escura aprovada no canvas de
-design. Rodar sempre que mudar o visual dessas partes:
+Reescreve cada cor clara de styles.css (e das classes de cor do Tailwind)
+na versão escura aprovada no canvas de design. Seletores com "leaflet",
+"print" ou a classe .no-dark ficam de fora. Rodar sempre que mudar o visual dessas partes:
 
     python scripts/gerar_tema_escuro.py
 """
@@ -13,10 +13,13 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "app/static/css/styles.css"
+CSS_DIR = ROOT / "app/static/css"
+TEMPLATES = ROOT / "app/templates"
+SKIP_FILES = {"dark.css", "landing.css"}  # landing é pública, sem modo escuro
 OUT = ROOT / "app/static/css/dark.css"
 SCOPE = 'html[data-sf-theme="dark"]'
-SELECTOR_RE = re.compile(r"\.(dt|db|sf|hd|pf|nf|pzw|ctx)-|\.(hd|pf|nf)\b|\.erp-header-session-flyout|\.stock-page-shell|\.stock-action-button")
+# Partes que devem continuar como estão (mapas, impressão)
+SKIP_SELECTOR_RE = re.compile(r"leaflet|\bprint\b|\.no-dark\b")
 
 # Paleta do modo escuro
 CARD, SOFT, RAISED, PAGE = "#121916", "#1A231F", "#1F2924", "#0B100E"
@@ -27,6 +30,7 @@ OK, OK_BG = "#7FD69B", "#12261A"
 WARN, WARN_BG = "#F2BD5C", "#2A2110"
 ERR, ERR_BG = "#F4A097", "#2C1715"
 INFO, INFO_BG = "#8DBEF2", "#12202F"
+PURPLE, PURPLE_BG = "#C9B6F5", "#221A33"
 
 BG_MAP = {
     **dict.fromkeys(["#fff", "#ffffff", "white", "#fafbf9", "#fafcf9"], CARD),
@@ -95,21 +99,23 @@ def _family(h: float, s: float) -> str:
         return "blue"
     if 25 <= h < 70:
         return "amber"
+    if 255 <= h < 330:
+        return "purple"
     return "red"
 
 
-def _fallback(kind: str, color: str) -> str | None:
+def _fallback(kind: str, color: str, force_family: str | None = None) -> str | None:
     """Cores fora das listas: decide pela claridade e pelo tom."""
     hls = _hls(color)
     if not hls:
         return None
     h, l, s = hls
-    fam = _family(h, s)
+    fam = force_family or _family(h, s)
     if kind == "bg":
         if l >= 0.86:
             if fam == "neutral":
                 return CARD if l >= 0.985 else SOFT
-            return {"green": BRAND_SOFT, "blue": INFO_BG, "amber": WARN_BG, "red": ERR_BG}[fam]
+            return {"green": BRAND_SOFT, "blue": INFO_BG, "amber": WARN_BG, "red": ERR_BG, "purple": PURPLE_BG}[fam]
         if l >= 0.72 and fam == "neutral":
             return LINE_STRONG
         return None
@@ -119,12 +125,12 @@ def _fallback(kind: str, color: str) -> str | None:
                 return INK
             return MUTED if l < 0.45 else (FAINT if l < 0.6 else None)
         if l < 0.62:
-            return {"green": BRAND_TEXT, "blue": INFO, "amber": WARN, "red": ERR}[fam]
+            return {"green": BRAND_TEXT, "blue": INFO, "amber": WARN, "red": ERR, "purple": PURPLE}[fam]
         return None
     if kind == "line" and l >= 0.7:
         if fam == "neutral":
             return LINE if l >= 0.88 else LINE_STRONG
-        return {"green": "#2A4626", "blue": "#1D3550", "amber": "#47371A", "red": "#4A2420"}[fam]
+        return {"green": "#2A4626", "blue": "#1D3550", "amber": "#47371A", "red": "#4A2420", "purple": "#3A2D57"}[fam]
     return None
 
 
@@ -141,16 +147,20 @@ def _swap_vars(value: str, mapping: dict[str, str]) -> str:
     return VAR_RE.sub(lambda m: mapping.get(m.group(1), m.group(0)), value)
 
 
-def convert_declaration(prop: str, value: str, vivid_block: bool) -> str | None:
+def convert_declaration(prop: str, value: str, vivid_block: bool, pseudo: bool = False) -> str | None:
     prop = prop.strip().lower()
     new = value
+    if pseudo and (prop in BG_PROPS or prop.startswith("background")) and re.fullmatch(r"\s*(#fff|#ffffff|white)\s*(!important)?\s*", value.lower()):
+        return None  # bolinhas de chave, marcadores: continuam brancos
     if prop in BG_PROPS or prop.startswith("background"):
         new = _swap_vars(_swap_colors(value, BG_MAP, "bg"), VAR_BG)
+        new = VAR_BRAND_DARK_RE.sub(BRAND_HOVER, new)
         new = WHITE_RGBA_RE.sub(lambda m: f"rgba(11, 16, 14, {m.group(1)})" if float(m.group(1)) >= .6 else m.group(0), new)
     elif prop in TEXT_PROPS:
         if vivid_block:
             return None
         new = _swap_vars(_swap_colors(value, TEXT_MAP, "text"), VAR_TEXT)
+        new = VAR_BRAND_RE.sub(BRAND_TEXT, new)
     elif prop in LINE_PROPS:
         new = _swap_colors(value, LINE_MAP, "line")
     elif prop == "box-shadow":
@@ -159,6 +169,42 @@ def convert_declaration(prop: str, value: str, vivid_block: bool) -> str | None:
     else:
         return None
     return new if new != value else None
+
+
+KEEP_PROPS = {"background", "background-color", "background-image", "color", "border-color", "fill", "stroke"}
+TOKEN_TEXT_RE = re.compile(r"ink|text|fg|muted|title|label|heading|subtle")
+TOKEN_LINE_RE = re.compile(r"line|border|rule|divider|stroke|edge")
+TOKEN_BG_RE = re.compile(r"bg|surface|card|soft|panel|page|paper|fill|tint|wash|base|white|back")
+
+
+def convert_token(name: str, value: str) -> str | None:
+    """Variáveis de cor de cada página (--pd-ink, --lv-line...): decide pelo nome."""
+    n = name.lower()
+    if not COLOR_RE.search(value):
+        return None
+    if re.search(r"brand-(dark|ink|deep|strong)", n):
+        new = COLOR_RE.sub("#B7DC90", value)
+    elif "brand" in n or "accent" in n or "primary" in n:
+        new = _swap_colors(value, BG_MAP, "bg")
+    elif TOKEN_TEXT_RE.search(n):
+        new = _swap_colors(value, TEXT_MAP, "text")
+    elif TOKEN_LINE_RE.search(n):
+        new = _swap_colors(value, LINE_MAP, "line")
+    elif TOKEN_BG_RE.search(n):
+        new = _swap_colors(value, BG_MAP, "bg")
+    else:
+        hls = _hls(COLOR_RE.search(value).group(0))
+        if not hls:
+            return None
+        kind = "bg" if hls[1] >= 0.86 else ("text" if hls[1] < 0.5 else "")
+        if not kind:
+            return None
+        new = _swap_colors(value, BG_MAP if kind == "bg" else TEXT_MAP, kind)
+    return new if new != value else None
+
+
+VAR_BRAND_DARK_RE = re.compile(r"var\(--[a-z0-9-]*brand-(?:dark|ink|deep|strong)(?:\s*,[^)]*)?\)")
+VAR_BRAND_RE = re.compile(r"var\(--[a-z0-9-]*brand(?:\s*,[^)]*)?\)")
 
 
 def scope_selector(selector: str) -> str:
@@ -177,19 +223,30 @@ def scope_selector(selector: str) -> str:
 
 
 def convert_block(selector: str, body: str) -> str | None:
-    if not SELECTOR_RE.search(selector):
+    if SKIP_SELECTOR_RE.search(selector):
         return None
+    pseudo = "::after" in selector or "::before" in selector or ":after" in selector or ":before" in selector
     decls = [d for d in body.split(";") if ":" in d]
     bg_values = " ".join(v.lower() for p, v in (d.split(":", 1) for d in decls) if p.strip().startswith("background"))
     vivid = any(c in bg_values for c in VIVID)
     out = []
+    changed = False
     for d in decls:
         prop, value = d.split(":", 1)
         if prop.strip().startswith("--"):
+            tok = convert_token(prop.strip(), value.strip())
+            if tok is not None:
+                out.append(f"{prop.strip()}: {tok}")
+                changed = True
             continue
-        new = convert_declaration(prop, value.strip(), vivid)
+        new = convert_declaration(prop, value.strip(), vivid, pseudo)
         if new is not None:
             out.append(f"{prop.strip()}: {new}")
+            changed = True
+        elif prop.strip().lower() in KEEP_PROPS:
+            # Cor que não muda: copiada assim mesmo, para manter a ordem de
+            # prioridade entre regras (ex.: .btn.is-primary vence .btn).
+            out.append(f"{prop.strip()}: {value.strip()}")
     if not out:
         return None
     return f"{scope_selector(selector)} {{ {'; '.join(out)}; }}"
@@ -212,7 +269,9 @@ def walk(css: str) -> list[str]:
                 depth -= 1
             k += 1
         body = css[j + 1:k - 1]
-        if head.startswith("@media") or head.startswith("@supports"):
+        if head.startswith("@media") and "print" in head and "screen" not in head:
+            pass
+        elif head.startswith("@media") or head.startswith("@supports"):
             inner = walk(body)
             if inner:
                 out.append(head + " {\n" + "\n".join("  " + r for r in inner) + "\n}")
@@ -224,7 +283,83 @@ def walk(css: str) -> list[str]:
     return out
 
 
-BASE = f"""/* Modo escuro do Painel — gerado por scripts/gerar_tema_escuro.py. Não editar à mão. */
+TW = {
+    "slate": "f8fafc f1f5f9 e2e8f0 cbd5e1 94a3b8 64748b 475569 334155 1e293b 0f172a",
+    "gray": "f9fafb f3f4f6 e5e7eb d1d5db 9ca3af 6b7280 4b5563 374151 1f2937 111827",
+    "emerald": "ecfdf5 d1fae5 a7f3d0 6ee7b7 34d399 10b981 059669 047857 065f46 064e3b",
+    "green": "f0fdf4 dcfce7 bbf7d0 86efac 4ade80 22c55e 16a34a 15803d 166534 14532d",
+    "rose": "fff1f2 ffe4e6 fecdd3 fda4af fb7185 f43f5e e11d48 be123c 9f1239 881337",
+    "red": "fef2f2 fee2e2 fecaca fca5a5 f87171 ef4444 dc2626 b91c1c 991b1b 7f1d1d",
+    "amber": "fffbeb fef3c7 fde68a fcd34d fbbf24 f59e0b d97706 b45309 92400e 78350f",
+    "sky": "f0f9ff e0f2fe bae6fd 7dd3fc 38bdf8 0ea5e9 0284c7 0369a1 075985 0c4a6e",
+    "violet": "f5f3ff ede9fe ddd6fe c4b5fd a78bfa 8b5cf6 7c3aed 6d28d9 5b21b6 4c1d95",
+}
+SHADES = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900"]
+TW_VARIANTS = {
+    "": "{c}",
+    "hover:": "{c}:hover",
+    "disabled:": "{c}:disabled",
+    "even:": "{c}:nth-child(even)",
+    "aria-selected:": '{c}[aria-selected="true"]',
+    "peer-checked:": ".peer:checked ~ {c}",
+    "placeholder:": "{c}::placeholder",
+    "file:": "{c}::file-selector-button",
+    "hover:file:": "{c}::file-selector-button:hover",
+}
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    h = hex_color.lstrip("#")
+    return f"rgba({int(h[0:2], 16)}, {int(h[2:4], 16)}, {int(h[4:6], 16)}, {alpha})"
+
+
+def tailwind_layer() -> list[str]:
+    colors = {"white": "#ffffff"}
+    raised = {"#e2e8f0", "#e5e7eb"}  # slate-200 / gray-200: um degrau acima do suave
+    for fam, row in TW.items():
+        for shade, hx in zip(SHADES, row.split()):
+            colors[f"{fam}-{shade}"] = "#" + hx
+    out = []
+    for name, hx in colors.items():
+        for util, kind in (("bg", "bg"), ("text", "text"), ("border", "line"), ("divide", "line"), ("ring", "line"),
+                           ("from", "bg"), ("via", "bg"), ("to", "bg")):
+            mapping = {"bg": BG_MAP, "text": TEXT_MAP, "line": LINE_MAP}[kind]
+            new = mapping.get(hx) or (_fallback(kind, hx, {"slate": "neutral", "gray": "neutral", "white": "neutral", "violet": "purple"}.get(name.split("-")[0])) if not (kind == "bg" and name == "white" and util in ("from", "via", "to")) else CARD)
+            if kind == "bg" and hx in raised:
+                new = RAISED
+            if not new:
+                continue
+            for prefix, pattern in TW_VARIANTS.items():
+                if prefix and util in ("from", "via", "to", "divide", "ring"):
+                    continue
+                cls = re.sub(r"([:/])", r"\\\1", f"{prefix}{util}-{name}")
+                sel = pattern.format(c="." + cls)
+                if util == "bg":
+                    decl = f"background-color: {new}"
+                elif util == "text":
+                    decl = f"color: {new}"
+                elif util == "border":
+                    decl = f"border-color: {new}"
+                elif util == "divide":
+                    sel = f".{cls} > :not([hidden]) ~ :not([hidden])"
+                    decl = f"border-color: {new}"
+                elif util == "ring":
+                    decl = f"--tw-ring-color: {new}"
+                elif util == "from":
+                    decl = f"--tw-gradient-from: {new}; --tw-gradient-to: {_rgba(new, 0)}; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to)"
+                elif util == "via":
+                    decl = f"--tw-gradient-stops: var(--tw-gradient-from), {new}, var(--tw-gradient-to)"
+                else:
+                    decl = f"--tw-gradient-to: {new}"
+                out.append(f"{SCOPE} {sel} {{ {decl}; }}")
+                if util == "bg" and prefix in ("", "hover:"):
+                    for a in (50, 60, 70, 80, 90, 95):
+                        cls_a = re.sub(r"([:/])", r"\\\1", f"{prefix}bg-{name}/{a}")
+                        out.append(f"{SCOPE} {pattern.format(c='.' + cls_a)} {{ background-color: {_rgba(new, a / 100)}; }}")
+    return out
+
+
+BASE = f"""/* Modo escuro do SiSFarm — gerado por scripts/gerar_tema_escuro.py. Não editar à mão. */
 {SCOPE} {{ color-scheme: dark; --sf-ink: {INK}; --sf-muted: {MUTED}; --sf-line: {LINE}; --sf-line-strong: {LINE_STRONG}; --sf-soft: {SOFT}; --sf-brand: {BRAND}; --sf-brand-dark: #B7DC90; --sf-brand-soft: {BRAND_SOFT}; }}
 {SCOPE} body, {SCOPE} .erp-main-shell, {SCOPE} main.bg-slate-100 {{ background: {PAGE} !important; color: {INK}; }}
 {SCOPE} .erp-main-shell > footer {{ background: {PAGE} !important; border-color: {LINE} !important; }}
@@ -241,15 +376,40 @@ BASE = f"""/* Modo escuro do Painel — gerado por scripts/gerar_tema_escuro.py.
 {SCOPE} .db-page .text-slate-900 {{ color: {INK} !important; }}
 {SCOPE} .db-page .text-emerald-700 {{ color: {OK} !important; }}
 {SCOPE} .sf-btn-primary:hover, {SCOPE} .stock-action-button-primary:hover {{ background: {BRAND_HOVER}; border-color: {BRAND_HOVER}; color: #fff; }}
-{SCOPE} .db-page :focus-visible {{ outline-color: {BRAND_TEXT}; }}
-{SCOPE} .db-page input::placeholder, {SCOPE} .db-page textarea::placeholder {{ color: #6E7A73; }}
-{SCOPE} .db-page input:not([type=checkbox]):not([type=radio]):not([type=range]), {SCOPE} .db-page select, {SCOPE} .db-page textarea {{ background-color: #0E1412; color: {INK}; border-color: {LINE_STRONG}; }}
+{SCOPE} :focus-visible {{ outline-color: {BRAND_TEXT}; }}
+{SCOPE} :where(input, textarea)::placeholder {{ color: #6E7A73; }}
+{SCOPE} :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea) {{ background-color: #0E1412; color: {INK}; border-color: {LINE_STRONG}; }}
+{SCOPE} :where(table) {{ border-color: {LINE}; }}
+{SCOPE} :where(hr) {{ border-color: {LINE}; }}
+{SCOPE} :where(dialog) {{ color: {INK}; }}
 """
 
 
+def sources() -> list[tuple[str, str]]:
+    out = [("styles.css", (CSS_DIR / "styles.css").read_text(encoding="utf-8"))]
+    for f in sorted(CSS_DIR.glob("*.css")):
+        if f.name not in SKIP_FILES and f.name != "styles.css":
+            out.append((f.name, f.read_text(encoding="utf-8")))
+    for f in sorted(TEMPLATES.rglob("*.html")):
+        text = f.read_text(encoding="utf-8")
+        logged_in = f == TEMPLATES / "base.html" or f.parent.name == "partials" or 'extends "base.html"' in text
+        if not logged_in:
+            continue  # páginas públicas e e-mails não têm modo escuro
+        for block in re.findall(r"<style[^>]*>(.*?)</style>", text, flags=re.S):
+            if "{{" in block or "{%" in block:
+                continue
+            out.append((str(f.relative_to(TEMPLATES)), block))
+    return out
+
+
 def build() -> str:
-    css = re.sub(r"/\*.*?\*/", "", SRC.read_text(encoding="utf-8"), flags=re.S)
-    return BASE + "\n".join(walk(css)) + "\n"
+    parts = [BASE, *tailwind_layer()]
+    for name, text in sources():
+        rules = walk(re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+        if rules:
+            parts.append(f"/* {name} */")
+            parts.extend(rules)
+    return "\n".join(parts) + "\n"
 
 
 if __name__ == "__main__":
