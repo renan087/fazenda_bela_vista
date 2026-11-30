@@ -133,8 +133,18 @@
     }).join('');
     return `${items || '<p class="mb-muted mf-none">Nenhuma máquina encontrada. Confira o nome ou limpe a busca.</p>'}`;
   }
+  // Máquina já escolhida: a lista recolhe e fica só o cartão marcado, com "Trocar".
+  let pickOpen = false;
+  function chosenMachine(m) {
+    const pill = m.next ? `<em class="mb-pill t-${m.next.tone === 'green' ? 'ok' : (m.next.tone === 'amber' ? 'am' : 'red')}">${esc(m.next.when)}</em>` : '';
+    return `<div class="mf-mach is-on mf-chosen">
+      <span class="mf-chk" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></span>
+      <span class="mf-mach-t"><strong>${esc(m.name)}</strong><small>${esc([m.category, m.meter ? m.meter_label : '', m.status !== 'Trabalhando' && m.status !== 'Em uso' ? m.status : ''].filter(Boolean).join(' · '))}</small></span>${pill}
+      <button type="button" class="io-btn is-sm mf-change" data-mf-change aria-label="Trocar a máquina escolhida">Trocar</button></div>`;
+  }
   function step1() {
     const m = machine();
+    const collapsed = !!m && !pickOpen;
     const plans = m ? plansOf(m.id) : [];
     const planOpts = plans.map((p) => {
       const on = String(p.id) === S.plan;
@@ -144,7 +154,7 @@
     const showPlans = S.type === 'preventiva' && plans.length;
     return `<div class="cw-pane-head"><h2 class="io-h2" style="font-size:20px;font-weight:800">Qual máquina e o que foi feito?</h2></div>
       <div class="io-fld"><span>Máquina</span>
-        <div class="ew-box mf-mbox">
+        ${collapsed ? chosenMachine(m) : `<div class="ew-box mf-mbox">
           <div class="mf-mtools">
             <label class="io-search mf-msearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span class="sr-only">Buscar máquina</span><input type="search" placeholder="Buscar por nome, modelo, placa ou código" value="${esc(S.q)}" data-mf-q></label>
             <div class="ew-seg" role="group" aria-label="Tipo de máquina">${GROUPS.filter(([k]) => k === 'all' || MACH.some((x) => x.group === k)).map(([k, l]) => `<button type="button" class="${S.group === k ? 'is-on' : ''}" aria-pressed="${S.group === k}" data-mf-group="${k}">${esc(l)}</button>`).join('')}</div>
@@ -152,7 +162,7 @@
           <small class="mb-muted" data-mf-mcount></small>
           <div class="mf-mlist" data-mf-mlist>${machineList()}</div>
         </div>
-        <small>As que precisam de atenção aparecem primeiro.</small>
+        <small>As que precisam de atenção aparecem primeiro.</small>`}
       </div>
       <div class="io-fld"><span>Tipo</span><div class="ew-seg" role="group" aria-label="Tipo">${TYPES.map(([k, l]) => `<button type="button" class="${S.type === k ? 'is-on' : ''}" aria-pressed="${S.type === k}" data-mf-type="${k}">${l}</button>`).join('')}</div></div>
       ${showPlans ? `<div class="io-fld"><span>Qual revisão do plano?</span><div class="mf-opts">${planOpts}<button type="button" class="mf-opt" aria-pressed="${S.plan === 'outro'}" data-mf-plan="outro"><span class="mf-radio${S.plan === 'outro' ? ' is-on' : ''}" aria-hidden="true"></span><span><strong>Outro serviço</strong><small>fora do plano</small></span><em></em></button></div><small>Escolher uma revisão do plano já preenche o serviço, as peças de costume e a próxima data.</small></div>` : ''}
@@ -389,7 +399,16 @@
     let b;
     if ((b = t.closest('[data-mf-mach]'))) {
       if (S.asset !== b.dataset.mfMach) { S.asset = b.dataset.mfMach; if (S.plan && S.plan !== 'outro') { S.plan = ''; } }
-      return rerender();
+      pickOpen = false;
+      rerender();
+      $('[data-mf-change]')?.focus({ preventScroll: true });
+      return undefined;
+    }
+    if (t.closest('[data-mf-change]')) {
+      pickOpen = true;
+      rerender();
+      $('[data-mf-q]')?.focus();
+      return undefined;
     }
     if ((b = t.closest('[data-mf-group]'))) { S.group = b.dataset.mfGroup; return rerender(); }
     if ((b = t.closest('[data-mf-type]'))) { S.type = b.dataset.mfType; if (S.type !== 'preventiva') S.plan = ''; if (S.type === 'corretiva' && S.status === 'em_andamento') S.stopped = true; return rerender(); }
