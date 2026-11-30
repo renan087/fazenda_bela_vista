@@ -94,30 +94,15 @@ def sync_user_context_from_preferences(
     if session_farm_id not in (None, "") or session_season_id not in (None, ""):
         farm_id, season_id = normalize_user_context(db, session_farm_id, session_season_id, user.organization_id)
         apply_context_to_session(request, farm_id, season_id)
-        restored = False
     else:
         farm_id, season_id = persist_user_context(request, db, user, user.active_farm_id, user.active_season_id)
-        restored = bool(farm_id and season_id)
 
     # Só pergunta quando há dúvida de verdade: escolhe sozinho o que é óbvio.
-    picked_farm, picked_season, reason = auto_pick_context(db, user.organization_id, farm_id, season_id)
+    # Sem aviso flutuante: a fazenda e a safra escolhidas já aparecem no topo da página.
+    picked_farm, picked_season, _reason = auto_pick_context(db, user.organization_id, farm_id, season_id)
     if (picked_farm, picked_season) != (farm_id, season_id):
         farm_id, season_id = persist_user_context(request, db, user, picked_farm, picked_season)
-        if farm_id and season_id:
-            _set_notice(request, db, reason, farm_id, season_id)
-    elif restored and user.organization_id and db.query(Farm).filter(Farm.organization_id == user.organization_id).count() > 1:
-        _set_notice(request, db, "remembered", farm_id, season_id)
     return farm_id, season_id
-
-
-CONTEXT_NOTICE_KEY = "context_notice"
-
-
-def _set_notice(request: Request, db: Session, kind: str, farm_id: int, season_id: int) -> None:
-    farm = db.get(Farm, farm_id)
-    season = db.get(CropSeason, season_id)
-    if farm and season:
-        request.session[CONTEXT_NOTICE_KEY] = {"kind": kind, "farm": farm.name, "season": season.name or "Safra"}
 
 
 def season_in_progress(season: CropSeason, today: date | None = None) -> bool:

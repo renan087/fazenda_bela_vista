@@ -17,17 +17,47 @@ function gtag(){dataLayer.push(arguments);}
         try { localStorage.setItem(KEY, value); } catch (e) {}
         gtag("consent", "update", {ad_storage: value, ad_user_data: value, ad_personalization: value, analytics_storage: value});
         var bar = document.getElementById("cookie-consent"); if (bar) bar.remove();
+        try { document.dispatchEvent(new CustomEvent("sisfarm:cookies", {detail: value})); } catch (e) {}
     };
     if (choice) return;
     document.addEventListener("DOMContentLoaded", function () {
-        var bar = document.createElement("div");
+        /* Aviso de cookies no padrão SiSFarm: faixa branca horizontal no computador, gaveta embaixo no celular.
+           As cores ficam aqui (fora das folhas de estilo do template) e o modo escuro vem escrito à mão. */
+        var D = 'html[data-sf-theme="dark"] ';
+        var css = document.createElement("style");
+        css.textContent = ""
+            + ".ck-bar{position:fixed;z-index:9999;left:24px;bottom:24px;width:min(840px,calc(100vw - 136px));box-sizing:border-box;display:flex;align-items:center;gap:20px;padding:16px 16px 16px 20px;background:#FFFFFF;border:1px solid #E3E8E2;border-radius:18px;box-shadow:0 16px 40px rgba(15,21,19,.16);font:14px/1.45 Inter,system-ui,-apple-system,sans-serif;color:#16201A;animation:ck-in .32s cubic-bezier(.22,1,.36,1)}"
+            + ".ck-bar *{box-sizing:border-box}"
+            + ".ck-main{display:flex;align-items:center;gap:14px;flex:1;min-width:0}"
+            + ".ck-ico{flex:none;width:40px;height:40px;border-radius:12px;background:#EEF3EB;color:#446A36;display:inline-flex;align-items:center;justify-content:center}"
+            + ".ck-title{margin:0 0 2px;font-size:15px;font-weight:800;color:#16201A}"
+            + ".ck-text{margin:0;font-size:13.5px;color:#5B6660}"
+            + ".ck-text a{color:#446A36;font-weight:600;text-decoration:underline;text-underline-offset:2px}"
+            + ".ck-actions{display:flex;gap:10px;flex:none}"
+            + ".ck-btn{min-height:44px;padding:0 18px;border-radius:12px;font:700 14px/1 Inter,system-ui,-apple-system,sans-serif;cursor:pointer;border:1px solid #D6DDD4;background:#FFFFFF;color:#16201A;transition:background .15s,border-color .15s}"
+            + ".ck-btn:hover{background:#F6F8F5}"
+            + ".ck-btn.is-pri{background:#446A36;border-color:#446A36;color:#FFFFFF}"
+            + ".ck-btn.is-pri:hover{background:#3A5C2E;border-color:#3A5C2E}"
+            + ".ck-btn:focus-visible,.ck-text a:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}"
+            + "@keyframes ck-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}"
+            + "@media (min-width:1024px){body:has(.erp-sidebar) .ck-bar{left:calc(var(--erp-sidebar-expanded-width,18rem) + 24px);width:min(840px,calc(100vw - var(--erp-sidebar-expanded-width,18rem) - 136px))}}"
+            + "@media (max-width:639px){.ck-bar{left:0;right:0;bottom:0;width:auto;flex-direction:column;align-items:stretch;gap:16px;padding:20px 20px calc(24px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:20px 20px 0 0;box-shadow:0 -10px 32px rgba(15,21,19,.14)}"
+            + ".ck-main{align-items:flex-start}.ck-actions{flex-direction:column-reverse}.ck-btn{width:100%;min-height:48px;font-size:15px}}"
+            + "@media (prefers-reduced-motion:reduce){.ck-bar{animation:none}.ck-btn{transition:none}}"
+            + D + ".ck-bar{background:#121916;border-color:#2A3530;color:#E8EDE9;box-shadow:0 16px 40px rgba(0,0,0,.45)}"
+            + D + ".ck-ico{background:#1D2A1D;color:#9BCB6B}"
+            + D + ".ck-title{color:#E8EDE9}" + D + ".ck-text{color:#A3ADA6}" + D + ".ck-text a{color:#9BCB6B}"
+            + D + ".ck-btn{background:#121916;border-color:#2A3530;color:#E8EDE9}" + D + ".ck-btn:hover{background:#1A231F}"
+            + D + ".ck-btn.is-pri{background:#4E7A3E;border-color:#4E7A3E;color:#FFFFFF}" + D + ".ck-btn.is-pri:hover{background:#5A8A48;border-color:#5A8A48}";
+        document.head.appendChild(css);
+        var bar = document.createElement("section");
         bar.id = "cookie-consent";
+        bar.className = "ck-bar no-dark";
         bar.setAttribute("role", "region");
-        bar.setAttribute("aria-label", "Aviso de cookies");
-        bar.style.cssText = "position:fixed;left:16px;right:16px;bottom:16px;z-index:9999;max-width:560px;margin:0 auto;background:#0f172a;color:#e2e8f0;border-radius:16px;padding:14px 16px;box-shadow:0 12px 32px rgba(15,23,42,.35);font:14px/1.45 system-ui,-apple-system,sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px";
-        bar.innerHTML = '<span style="flex:1 1 260px">Usamos cookies para medir o desempenho dos nossos anúncios. <a href="/privacidade" style="color:#6ee7b7;text-decoration:underline">Saiba mais</a></span>'
-            + '<span style="display:flex;gap:8px;margin-left:auto"><button type="button" data-consent="denied" style="border:1px solid #475569;background:transparent;color:#e2e8f0;border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer">Recusar</button>'
-            + '<button type="button" data-consent="granted" style="border:0;background:#10b981;color:#fff;border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer">Aceitar</button></span>';
+        bar.setAttribute("aria-labelledby", "ck-title");
+        bar.innerHTML = '<div class="ck-main"><span class="ck-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9 4 4 0 0 1-4-4 4 4 0 0 1-5-5z"/><circle cx="8.5" cy="11.5" r=".8"/><circle cx="13" cy="15.5" r=".8"/><circle cx="9" cy="16" r=".8"/></svg></span>'
+            + '<div><h2 class="ck-title" id="ck-title">Cookies no SiSFarm</h2><p class="ck-text">Usamos cookies para saber como o sistema é usado e medir nossos anúncios. Você escolhe. <a href="/privacidade">Saiba mais</a></p></div></div>'
+            + '<div class="ck-actions"><button type="button" class="ck-btn" data-consent="denied">Só os necessários</button><button type="button" class="ck-btn is-pri" data-consent="granted">Aceitar</button></div>';
         bar.addEventListener("click", function (event) {
             var btn = event.target.closest("[data-consent]"); if (btn) window.setCookieConsent(btn.dataset.consent);
         });

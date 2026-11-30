@@ -50,22 +50,41 @@
     const hello = new Date().getHours() < 12 ? 'Bom dia' : new Date().getHours() < 18 ? 'Boa tarde' : 'Boa noite';
     const who = name ? `${hello}, ${name.replace(/[<>&"]/g, '')}!` : `${hello}!`;
 
-    if (peeking) {
-        set(available ? 'pronto' : 'dormindo');
-    } else if (!available) {
-        set('dormindo');
-    } else if (pending && store.sget('sf-pz-knocked') !== pending) {
-        store.sset('sf-pz-knocked', pending);
-        set('alerta', 6000);
-        showBubble(`<b>${who}</b> Tem um lançamento esperando você confirmar.`);
-    } else if (store.get('sf-pz-greeted') !== today) {
-        store.set('sf-pz-greeted', today);
-        set('acenando', 4500);
-        showBubble(`<b>${who}</b> Precisa lançar alguma coisa? É só me chamar.`);
-        setTimeout(hideBubble, 12000);
-    } else {
-        set('pronto');
-    }
+    set(available ? 'pronto' : 'dormindo');
+
+    // Ao entrar, a tela vem primeiro: o Pezinho só puxa conversa depois de um tempo na sessão
+    // e nunca enquanto o aviso de cookies estiver aberto.
+    const INTRO_DELAY = 25000;
+    let since = Number(store.sget('sf-pz-since'));
+    if (!since) { since = Date.now(); store.sset('sf-pz-since', String(since)); }
+    let introReady = false;
+    const cookieOpen = () => !!document.getElementById('cookie-consent');
+    const intro = () => {
+        introReady = true;
+        if (!available || store.get('sf-pz-peek') === '1' || isOpen() || !bubble.hidden) return;
+        if (pending && store.sget('sf-pz-knocked') !== pending) {
+            store.sset('sf-pz-knocked', pending);
+            set('alerta', 6000);
+            showBubble(`<b>${who}</b> Tem um lançamento esperando você confirmar.`);
+        } else if (store.get('sf-pz-greeted') !== today) {
+            store.set('sf-pz-greeted', today);
+            set('acenando', 4500);
+            showBubble(`<b>${who}</b> Precisa lançar alguma coisa? É só me chamar.`);
+            setTimeout(hideBubble, 12000);
+        } else {
+            checkReminders();
+        }
+    };
+    const waitIntro = () => {
+        if (cookieOpen()) {
+            document.addEventListener('sisfarm:cookies', () => setTimeout(waitIntro, 4000), { once: true });
+            return;
+        }
+        const left = since + INTRO_DELAY - Date.now();
+        if (left > 0) setTimeout(waitIntro, left);
+        else intro();
+    };
+    setTimeout(waitIntro, Math.max(0, since + INTRO_DELAY - Date.now()));
     bubble.addEventListener('click', (e) => {
         if (e.target.closest('[data-pzw-dismiss]')) return;
         if (bubbleKind === 'reminder') {
@@ -132,7 +151,7 @@
     // Lembretes são conferidos apenas com a página visível e respeitam o Pezinho recolhido.
     let checkingReminders = false;
     const checkReminders = async () => {
-        if (checkingReminders || document.hidden || store.get('sf-pz-peek') === '1' || isOpen() || !bubble.hidden || !root.dataset.scope) return;
+        if (!introReady || checkingReminders || document.hidden || store.get('sf-pz-peek') === '1' || isOpen() || !bubble.hidden || !root.dataset.scope) return;
         checkingReminders = true;
         try {
             const url = `/mobile/assistente/pezinho/lembretes?context=${encodeURIComponent(root.dataset.scope)}`;
@@ -154,7 +173,6 @@
         } catch (e) { /* A central de notificações continua disponível. */ }
         finally { checkingReminders = false; }
     };
-    setTimeout(checkReminders, 15000);
     setInterval(checkReminders, 60000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
 

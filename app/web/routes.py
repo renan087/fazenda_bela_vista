@@ -97,7 +97,7 @@ from app.models.soil_report_import import SoilReportImport
 from app.models.system_maintenance import SystemMaintenance
 from app.services.audit_log_service import append_audit_event
 from app.services.maintenance import MODES as MAINTENANCE_MODES, MaintenanceError, compute_state as compute_maintenance_state, current_state as current_maintenance_state, save_state as save_maintenance_state
-from app.core.user_context import CONTEXT_NOTICE_KEY, persist_user_context, season_in_progress, sync_user_context_from_preferences
+from app.core.user_context import persist_user_context, season_in_progress, sync_user_context_from_preferences
 from app.services.plot_wizard import (
     wizard_color_context,
     PLOT_COLORS,
@@ -1271,7 +1271,7 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
         gate = _context_gate(scope_context) if scope_context["context_selection_required"] and not context["context_lock_exempt"] and not modal_mode else None
         context["context_selection_blocking"] = bool(gate)
         context["context_gate"] = gate
-        context["context_notice"] = None if modal_mode else request.session.pop(CONTEXT_NOTICE_KEY, None)
+        request.session.pop("context_notice", None)  # aviso antigo de fazenda, que não é mais exibido
         context["context_previous_available"] = bool(scope_context.get("previous_context_available"))
     context["plan_entitlements"] = _entitlements_for(db_session, user)
     context.setdefault("today_date", today_in_app_timezone())

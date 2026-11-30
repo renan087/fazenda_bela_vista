@@ -111,13 +111,13 @@ def test_auto_pick_only_when_there_is_one_answer(env):
         assert auto_pick_context(db, 1, None, None, TODAY)[:2] == (None, None)
 
 
-def test_single_farm_opens_directly_with_notice(env, client):
+def test_single_farm_opens_directly_without_toast(env, client):
     env.farm("Fazenda Água Limpa", [RUNNING])
     client.post("/test-session")
     page = client.get("/dashboard")
     assert page.status_code == 200
     assert "Contexto obrigatorio" not in page.text and "data-cg-pick" not in page.text
-    assert "a única cadastrada" in page.text
+    assert "a única cadastrada" not in page.text and "data-cg-toast>" not in page.text
 
 
 def test_many_farms_ask_inside_the_page(env, client):
