@@ -114,7 +114,7 @@
           </div>
         </section>
 
-        <section class="nx-cfg-card" style="background:#f6f8f5">
+        <section class="nx-cfg-card fc-soft">
           <div><h2 style="font-size:.9375rem">Como as peças se encaixam</h2><p class="nx-desc">Cada nota junta quatro informações. As três primeiras você configura aqui.</p></div>
           <div class="fc-pieces">
             <div><b>Quem vende</b>Seus dados e o certificado digital.<em>Etapas 1 e 2</em></div>
@@ -194,7 +194,7 @@
                 <div class="fc-upload-go" data-fc-upload-go hidden><button type="submit" class="sf-btn sf-btn-primary">{{ 'Trocar logotipo' if has_logo else 'Enviar logotipo' }}</button><button type="button" class="sf-btn sf-btn-secondary" data-fc-upload-cancel>Cancelar</button></div>
               </form>
               {% if has_logo %}
-              <form method="post" action="/producao/nfe/configuracao/logo"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="remove" value="1"><button type="submit" class="nx-link-btn" style="color:#b42318">Remover logotipo</button></form>
+              <form method="post" action="/producao/nfe/configuracao/logo"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="remove" value="1"><button type="submit" class="nx-link-btn is-danger">Remover logotipo</button></form>
               {% endif %}
               {% else %}
               <div class="fc-drop"><div class="fc-logo">{{ logo_prev }}</div></div>
@@ -213,7 +213,7 @@
                 <div class="fc-dr"><div class="fc-dc"><small>Inscrição estadual</small><span data-fc-out="ie">{{ (cfg.state_registration if cfg and cfg.state_registration else (issuer.state_registration if issuer and issuer.state_registration else '—')) }}</span></div><div class="fc-dc"><small data-fc-doc-label>{{ 'CNPJ' if pt == 'cnpj' else 'CPF' }}</small><span data-fc-out="document">{{ (cfg.document if cfg and cfg.document else (issuer.cpf if issuer and issuer.cpf else '—')) }}</span></div></div>
               </div>
             </section>
-            <section class="nx-cfg-card fc-sm" style="background:#f6f8f5">
+            <section class="nx-cfg-card fc-sm fc-soft">
               <h3 class="fc-h3">Por que pedimos isso?</h3>
               <p class="nx-desc">A SEFAZ confere CPF, inscrição estadual e município. Se algum não bater com o cadastro, a nota é recusada.</p>
             </section>
@@ -282,7 +282,7 @@
                 {% endfor %}
               </div>
               {% if active_cert and can_write_page and can_manage_cert %}
-              <form method="post" action="/producao/nfe/configuracao/certificado/{{ active_cert.id }}/desativar" onsubmit="return confirm('Desativar o certificado? As notas só poderão ser emitidas com um novo certificado.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="nx-link-btn" style="color:#b42318">Desativar o certificado atual</button></form>
+              <form method="post" action="/producao/nfe/configuracao/certificado/{{ active_cert.id }}/desativar" onsubmit="return confirm('Desativar o certificado? As notas só poderão ser emitidas com um novo certificado.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="nx-link-btn is-danger">Desativar o certificado atual</button></form>
               {% endif %}
             </section>
             {% endif %}
@@ -290,7 +290,7 @@
             {{ foot('emit', 'Voltar', 'prod', 'Continuar →', hint='Só o administrador da organização pode trocar o certificado.') }}
           </div>
           <aside class="fc-aside" aria-label="Ajuda">
-            <section class="nx-cfg-card fc-sm" style="background:#f6f8f5">
+            <section class="nx-cfg-card fc-sm fc-soft">
               <h3 class="fc-h3">O que é o certificado A1?</h3>
               <p><a class="nx-link-btn" href="/certificados-digitais">Abrir Central de Certificados</a></p>
               <p class="nx-desc">É a sua assinatura digital. Sem ele, a SEFAZ não aceita a nota. Vale por 1 ano e é comprado em uma certificadora.</p>
@@ -510,7 +510,7 @@
                 </div>
                 <p class="nx-desc" style="font-size:.75rem">Atualiza enquanto você digita. Na nota, cada lote é calculado do mesmo jeito.</p>
               </section>
-              <section class="nx-cfg-card fc-sm" style="background:#f6f8f5">
+              <section class="nx-cfg-card fc-sm fc-soft">
                 <h3 class="fc-h3">O rascunho fica guardado</h3>
                 <p class="nx-desc">Só operações ativas aparecem na emissão. Você pode voltar e ativar depois.</p>
               </section>
@@ -554,7 +554,7 @@
             <label class="nx-f fc-c3">Ambiente técnico<select form="nx-emit-form" name="environment" class="nx-in">{% for code, label in allowed_environments %}<option value="{{ code }}" {% if cfg and cfg.environment == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><small>Em homologação, a emissão de teste fica bloqueada.</small></label>
             <label class="nx-f fc-c3">Credenciamento na SEFAZ<select form="nx-emit-form" name="sefaz_credential_status" class="nx-in">{% for code, label in allowed_credential_statuses %}<option value="{{ code }}" {% if cfg and cfg.sefaz_credential_status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><small>Pedido feito por você ou pelo contador no site da SEFAZ.</small></label>
           </div>
-          <label class="nx-agree" style="background:#fff"><span class="dt-chk"><input form="nx-emit-form" type="checkbox" class="dt-check" name="pilot_homologacao_enabled" value="1" {% if cfg and cfg.pilot_homologacao_enabled %}checked{% endif %}></span>Produtor piloto de homologação (a transmissão real segue bloqueada)</label>
+          <label class="nx-agree fc-agree-card"><span class="dt-chk"><input form="nx-emit-form" type="checkbox" class="dt-check" name="pilot_homologacao_enabled" value="1" {% if cfg and cfg.pilot_homologacao_enabled %}checked{% endif %}></span>Produtor piloto de homologação (a transmissão real segue bloqueada)</label>
         </details>
 
         {% if not pending %}

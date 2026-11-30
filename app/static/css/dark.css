@@ -4920,6 +4920,11 @@ html[data-sf-theme="dark"] .fc-go { color: #9BCB6B; }
 html[data-sf-theme="dark"] .fc-pieces > div { background: #121916; border: 1px solid #222C27; color: #A3ADA6; }
 html[data-sf-theme="dark"] .fc-pieces b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .fc-pieces em { color: #9BCB6B; }
+html[data-sf-theme="dark"] .nx-cfg-card.fc-soft { background: #1A231F; }
+html[data-sf-theme="dark"] .nx-link-btn.is-danger { color: #F4A097; }
+html[data-sf-theme="dark"] .nx-agree.fc-agree-card { background: #121916; }
+html[data-sf-theme="dark"] .fc-page input[type="radio"]:not(:checked), html[data-sf-theme="dark"] .fc-page input[type="checkbox"]:not(.dt-check):not(.fc-tg):not(:checked) { background-color: #121916; border-color: #3A4740; }
+html[data-sf-theme="dark"] .fc-page input[type="radio"]:checked, html[data-sf-theme="dark"] .fc-page input[type="checkbox"]:not(.dt-check):not(.fc-tg):checked { background-color: #4E7A3E; border-color: #446a36; }
 html[data-sf-theme="dark"] .fc-div { background: #1A231F; }
 html[data-sf-theme="dark"] .fc-rc { border: 1px solid #222C27; background: #121916; }
 html[data-sf-theme="dark"] .fc-rc:has(input:checked), html[data-sf-theme="dark"] .fc-rc.is-on { border-color: #446a36; background: #1D2A1D; }
