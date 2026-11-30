@@ -15,7 +15,9 @@ html[data-sf-theme="dark"] .ctx-option:has(input:checked) { border-color: #2A462
 html[data-sf-theme="dark"] .db-page .text-slate-900 { color: #E8EDE9 !important; }
 html[data-sf-theme="dark"] .db-page .text-emerald-700 { color: #7FD69B !important; }
 html[data-sf-theme="dark"] .sf-btn-primary:hover, html[data-sf-theme="dark"] .stock-action-button-primary:hover { background: #5A8A48; border-color: #5A8A48; color: #fff; }
-html[data-sf-theme="dark"] :focus-visible { outline-color: #9BCB6B; }
+# Campos de digitação ficam fora: o Tailwind forms deixa o contorno deles transparente de propósito
+# (o foco aparece na caixa em volta); pintar esse contorno desenhava uma linha dentro das buscas.
+html[data-sf-theme="dark"] :focus-visible:not(input, textarea, select) { outline-color: #9BCB6B; }
 html[data-sf-theme="dark"] :where(input, textarea)::placeholder { color: #6E7A73; }
 html[data-sf-theme="dark"] :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea) { background-color: #0E1412; color: #E8EDE9; border-color: #2A3530; }
 html[data-sf-theme="dark"] :where(input[type=radio], input[type=checkbox], input[type=range], progress) { accent-color: #4E7A3E; }

@@ -445,7 +445,9 @@ BASE = f"""/* Modo escuro do SiSFarm — gerado por scripts/gerar_tema_escuro.py
 {SCOPE} .db-page .text-slate-900 {{ color: {INK} !important; }}
 {SCOPE} .db-page .text-emerald-700 {{ color: {OK} !important; }}
 {SCOPE} .sf-btn-primary:hover, {SCOPE} .stock-action-button-primary:hover {{ background: {BRAND_HOVER}; border-color: {BRAND_HOVER}; color: #fff; }}
-{SCOPE} :focus-visible {{ outline-color: {BRAND_TEXT}; }}
+# Campos de digitação ficam fora: o Tailwind forms deixa o contorno deles transparente de propósito
+# (o foco aparece na caixa em volta); pintar esse contorno desenhava uma linha dentro das buscas.
+{SCOPE} :focus-visible:not(input, textarea, select) {{ outline-color: {BRAND_TEXT}; }}
 {SCOPE} :where(input, textarea)::placeholder {{ color: #6E7A73; }}
 {SCOPE} :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea) {{ background-color: #0E1412; color: {INK}; border-color: {LINE_STRONG}; }}
 {SCOPE} :where(input[type=radio], input[type=checkbox], input[type=range], progress) {{ accent-color: {BRAND}; }}
