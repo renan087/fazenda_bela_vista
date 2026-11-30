@@ -34,6 +34,7 @@
 .hc-top { position: sticky; top: 0; z-index: 40; background: #fff; border-bottom: 1px solid var(--hc-line); }
 .hc-top-in { height: 68px; display: flex; align-items: center; gap: 20px; }
 .hc-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--hc-ink) !important; }
+.hc-brand-logo { width: 36px; height: 36px; object-fit: contain; flex: none; display: block; }
 .hc-brand-mark { width: 34px; height: 34px; border-radius: 10px; background: var(--hc-brand); color: #fff; display: flex; align-items: center; justify-content: center; }
 .hc-brand-name { font-weight: 800; font-size: 18px; letter-spacing: -.02em; }
 .hc-brand-sub { font-weight: 500; color: var(--hc-muted); padding-left: 10px; border-left: 1px solid var(--hc-line); }

@@ -14,14 +14,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   {% if pezinho %}<link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v=20261128soi1">{% endif %}
-  <link rel="stylesheet" href="/static/css/help_center.css?v=20261128hc4">
+  <link rel="stylesheet" href="/static/css/help_center.css?v=20261129hc5">
 </head>
 <body class="hc-body">
 <a class="hc-skip" href="#hc-main">Pular para o conteúdo</a>
 <header class="hc-top">
   <div class="hc-wrap hc-top-in">
     <a class="hc-brand" href="{{ '/ajuda' if user else '/login' }}" aria-label="Central de Ajuda do SiSFarm">
-      <span class="hc-brand-mark">{{ hc_icon('leaf', 20) }}</span>
+      <img class="hc-brand-logo" src="{{ url_for('static', path='images/logo-icon.svg') }}?v=20261130" alt="" width="36" height="36">
       <span class="hc-brand-name">SiSFarm</span>
       <span class="hc-brand-sub">Ajuda</span>
     </a>
