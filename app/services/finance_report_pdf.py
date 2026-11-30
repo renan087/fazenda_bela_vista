@@ -17,6 +17,13 @@ from app.services.pdf_kit import (
     meta_strip, section, side_by_side, summary_lines, title_block,
 )
 
+
+
+def _n(count: int, word: str) -> str:
+    """'1 lançamento', '3 lançamentos'."""
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
 MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
           "outubro", "novembro", "dezembro"]
 
@@ -101,8 +108,8 @@ def build_finance_extract_pdf(h: FinanceHeader, rows: list[ExtractRow]) -> bytes
                    "Créditos, débitos e saldo acumulado de cada lançamento, na ordem em que aconteceram.",
                    Meta("Período", h.period_label or "Histórico completo", h.filters))
     story.append(KpiRow([
-        Kpi("Créditos", fmt_number(credit, 2), f"{sum(1 for r in rows if r.credit)} lançamentos", prefix="R$"),
-        Kpi("Débitos", fmt_number(debit, 2), f"{sum(1 for r in rows if r.debit)} lançamentos", prefix="R$"),
+        Kpi("Créditos", fmt_number(credit, 2), f"{_n(sum(1 for r in rows if r.credit), 'lançamento')}", prefix="R$"),
+        Kpi("Débitos", fmt_number(debit, 2), f"{_n(sum(1 for r in rows if r.debit), 'lançamento')}", prefix="R$"),
         Kpi("Saldo final", ("−" if final < 0 else "") + fmt_number(abs(final), 2),
             "negativo no fim do período" if final < 0 else "acumulado no fim do período",
             tone="danger" if final < 0 else None, prefix="R$"),
@@ -164,8 +171,8 @@ def build_finance_transactions_pdf(h: FinanceHeader, rows: list[TransactionRow])
                    "Lançamentos das contas da fazenda, com o resultado do período.",
                    Meta("Filtros", h.period_label or "Período: todos", h.filters))
     story.append(KpiRow([
-        Kpi("Receitas", fmt_number(income, 2), f"{sum(1 for r in rows if r.income)} lançamentos", prefix="R$"),
-        Kpi("Despesas", fmt_number(expense, 2), f"{sum(1 for r in rows if not r.income)} lançamentos", prefix="R$"),
+        Kpi("Receitas", fmt_number(income, 2), f"{_n(sum(1 for r in rows if r.income), 'lançamento')}", prefix="R$"),
+        Kpi("Despesas", fmt_number(expense, 2), f"{_n(sum(1 for r in rows if not r.income), 'lançamento')}", prefix="R$"),
         Kpi("Resultado", ("−" if result < 0 else "") + fmt_number(abs(result), 2),
             "despesas maiores que receitas" if result < 0 else "receitas menos despesas",
             tone="danger" if result < 0 else "ok", prefix="R$"),
@@ -257,15 +264,15 @@ def build_finance_installments_pdf(h: FinanceHeader, rows: list[InstallmentRow],
                    f"Parcelas a {word} separadas pela situação, das atrasadas para as quitadas.",
                    Meta("Filtros", h.filters or "Em aberto", h.period_label))
     story.append(KpiRow([
-        Kpi(f"A {word}", fmt_number(sum(r.amount for r in open_rows), 2), f"{len(open_rows)} parcelas em aberto",
+        Kpi(f"A {word}", fmt_number(sum(r.amount for r in open_rows), 2), f"{_n(len(open_rows), 'parcela')} em aberto",
             prefix="R$"),
         Kpi("Atrasadas", fmt_number(sum(r.amount for r in groups["overdue"]), 2),
-            f"{len(groups['overdue'])} parcelas" if groups["overdue"] else "nenhuma atrasada",
+            f"{_n(len(groups['overdue']), 'parcela')}" if groups["overdue"] else "nenhuma atrasada",
             tone="danger" if groups["overdue"] else "ok", prefix="R$"),
         Kpi("Próximos 7 dias", fmt_number(sum(r.amount for r in soon + groups["today"]), 2),
-            f"{len(soon) + len(groups['today'])} parcelas", tone="warn" if soon or groups["today"] else None,
+            f"{_n(len(soon) + len(groups['today']), 'parcela')}", tone="warn" if soon or groups["today"] else None,
             prefix="R$"),
-        Kpi(done, fmt_number(sum(r.amount for r in groups["paid"]), 2), f"{len(groups['paid'])} parcelas",
+        Kpi(done, fmt_number(sum(r.amount for r in groups["paid"]), 2), f"{_n(len(groups['paid']), 'parcela')}",
             prefix="R$"),
     ], W))
     lines = []

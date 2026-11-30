@@ -15893,6 +15893,85 @@ def export_purchased_inputs_xlsx(
     )
 
 
+def _inputs_movements_pdf_response(
+    *,
+    user: User,
+    kind: str,
+    eyebrow: str,
+    code: str,
+    filename: str,
+    listing: str,
+    farm,
+    scope_label: str,
+    period_label: str,
+    purchase_entries: list,
+    stock_outputs: list,
+    extract_rows: list,
+    filters: str = "",
+    item_word: str = "Insumo",
+) -> Response:
+    """PDF de movimentações (compras, estoque, suprimentos) no padrão pdf_kit; mesmos dados da tela."""
+    from app.services.inputs_report_pdf import MoveRow, ReportHeader, build_input_movements_pdf
+
+    rows: list = []
+    if listing == "extract":
+        for row in extract_rows:
+            unit = row.get("unit") or ""
+            rows.append(MoveRow(
+                day=row.get("date"), entry=row.get("kind") == "entrada", name=row.get("input_name") or "-",
+                quantity=f"{_format_decimal_br(row.get('quantity') or 0, 2)} {unit}".strip(),
+                value=float(row.get("total_cost") or 0),
+                origin=" · ".join(str(p) for p in (row.get("origin"), row.get("reference")) if p),
+                notes=row.get("notes") or "",
+                balance_after=f"{_format_decimal_br(row.get('balance_after') or 0, 2)} {unit}".strip(),
+            ))
+    elif listing == "entries":
+        for item in purchase_entries:
+            rows.append(MoveRow(
+                day=item.purchase_date, entry=True, name=item.input_catalog.name if item.input_catalog else item.name,
+                quantity=f"{_format_decimal_br(item.total_quantity, 2)} {item.package_unit or ''}".strip(),
+                value=float(item.total_cost or 0), item_type=_catalog_item_type_label_pt(item.input_catalog),
+                origin=item.supplier_name or (item.farm.name if item.farm else "Sem fazenda vinculada"),
+                notes=item.notes or "",
+            ))
+    else:
+        for output in stock_outputs:
+            place = output.farm.name if output.farm else "Sem fazenda"
+            if output.plot:
+                place = f"{place} / {output.plot.name}"
+            rows.append(MoveRow(
+                day=output.movement_date, entry=False,
+                name=output.input_catalog.name if output.input_catalog else f"{item_word} removido",
+                quantity=f"{_format_decimal_br(output.quantity, 2)} {output.unit or ''}".strip(),
+                value=float(output.total_cost or 0), item_type=_catalog_item_type_label_pt(output.input_catalog),
+                origin=f"{output.origin} · {place}" if output.origin else place, notes=output.notes or "",
+            ))
+        rows.sort(key=lambda r: r.day or date.min, reverse=True)
+    header = ReportHeader(
+        property_name=farm.name if farm else "Todas as fazendas",
+        issued_by=user.display_name or user.name or user.email,
+        issued_at=app_now(), scope_label=scope_label, period_label=period_label, filters=filters,
+    )
+    pdf = build_input_movements_pdf(header, rows, listing=listing, kind=kind, eyebrow=eyebrow, code=code)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+def _period_label_br(start, end) -> str:
+    def fmt(value):
+        if not value:
+            return None
+        if isinstance(value, str):
+            parsed = _date_or_none(value)
+            return parsed.strftime("%d/%m/%Y") if parsed else value
+        return value.strftime("%d/%m/%Y")
+
+    first, last = fmt(start), fmt(end)
+    if not first and not last:
+        return "Período completo"
+    return f"{first or 'início'} a {last or 'hoje'}"
+
+
 @router.get("/insumos/comprados/exportar.pdf")
 def export_purchased_inputs_pdf(
     request: Request,
@@ -15930,9 +16009,6 @@ def export_purchased_inputs_pdf(
     )
     extract_totals = _stock_report_totals(extract_rows)
 
-    generated_at = app_now()
-    generated_by = user.display_name or user.name or user.email
-    farm_name = selected_farm.name if selected_farm else "Fazenda Bela Vista"
     item_type_label = {
         "insumo_agricola": "Insumos agrícolas",
         "combustivel": "Combustíveis",
@@ -15940,200 +16016,12 @@ def export_purchased_inputs_pdf(
     entries_total = sum(float(item.total_cost or 0) for item in purchase_entries)
     outputs_total = sum(float(output.total_cost or 0) for output in stock_outputs)
 
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("PurchasedPdfFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("PurchasedPdfMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("PurchasedPdfMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    cell_style = ParagraphStyle("PurchasedPdfCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=8.2, leading=10.4, textColor=colors.HexColor("#0f172a"))
-    cell_muted_style = ParagraphStyle("PurchasedPdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    cell_numeric_style = ParagraphStyle("PurchasedPdfCellNumeric", parent=cell_style, alignment=TA_RIGHT)
-    summary_value_style = ParagraphStyle("PurchasedPdfSummaryValue", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
-
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
-
-    tab_label = {"entries": "Entradas", "outputs": "Saídas", "extract": "Extrato"}.get(export_tab, "Entradas")
-    if export_tab == "extract":
-        summary_table = Table([
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("ESCOPO", meta_label_style), Paragraph(item_type_label, meta_value_style)],
-                [Paragraph("LISTAGEM", meta_label_style), Paragraph(tab_label, meta_value_style)],
-            ],
-            [
-                [Paragraph("LANÇAMENTOS", meta_label_style), Paragraph(str(extract_totals["movements_count"]), summary_value_style)],
-                [Paragraph("TOTAL MOVIMENTADO", meta_label_style), Paragraph(_format_currency(extract_totals["grand_total"]), summary_value_style)],
-                [Paragraph("", meta_value_style), Paragraph("", meta_value_style)],
-            ],
-        ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    elif export_tab == "entries":
-        summary_table = Table([
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("ESCOPO", meta_label_style), Paragraph(item_type_label, meta_value_style)],
-                [Paragraph("LISTAGEM", meta_label_style), Paragraph(tab_label, meta_value_style)],
-            ],
-            [
-                [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(purchase_entries)), summary_value_style)],
-                [Paragraph("TOTAL FINANCEIRO", meta_label_style), Paragraph(_format_currency(entries_total), summary_value_style)],
-                [Paragraph("", meta_value_style), Paragraph("", meta_value_style)],
-            ],
-        ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    else:
-        summary_table = Table([
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("ESCOPO", meta_label_style), Paragraph(item_type_label, meta_value_style)],
-                [Paragraph("LISTAGEM", meta_label_style), Paragraph(tab_label, meta_value_style)],
-            ],
-            [
-                [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(stock_outputs)), summary_value_style)],
-                [Paragraph("TOTAL FINANCEIRO", meta_label_style), Paragraph(_format_currency(outputs_total), summary_value_style)],
-                [Paragraph("", meta_value_style), Paragraph("", meta_value_style)],
-            ],
-        ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-
-    summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 14)]
-
-    if export_tab == "extract":
-        elements.extend(
-            _pdf_flowables_extract_detail_table(
-                doc,
-                extract_rows,
-                extract_totals,
-                cell_style=cell_style,
-                cell_muted_style=cell_muted_style,
-                cell_numeric_style=cell_numeric_style,
-                meta_value_style=meta_value_style,
-                summary_value_style=summary_value_style,
-            )
-        )
-    else:
-        table_data = [["Mov.", "Data", "Insumo", "Tipo", "Origem / Fazenda", "Quantidade", "Valor", "Observações"]]
-        report_rows = []
-        if export_tab == "entries":
-            for item in purchase_entries:
-                report_rows.append({
-                    "kind": "Entrada",
-                    "date": item.purchase_date,
-                    "name": item.input_catalog.name if item.input_catalog else item.name,
-                    "type": _catalog_item_type_label_pt(item.input_catalog),
-                    "origin": item.farm.name if item.farm else "Sem fazenda vinculada",
-                    "quantity": f"{_format_decimal_br(item.total_quantity, 2)} {item.package_unit}",
-                    "value": float(item.total_cost or 0),
-                    "notes": item.notes or "-",
-                    "sort_key": (item.purchase_date or today_in_app_timezone(), 0, item.id),
-                })
-        else:
-            for output in stock_outputs:
-                report_rows.append({
-                    "kind": "Saída",
-                    "date": output.movement_date,
-                    "name": output.input_catalog.name if output.input_catalog else "Insumo removido",
-                    "type": _catalog_item_type_label_pt(output.input_catalog),
-                    "origin": f"{output.origin} • {output.farm.name if output.farm else 'Sem fazenda'}{(' / ' + output.plot.name) if output.plot else ''}",
-                    "quantity": f"{_format_decimal_br(output.quantity, 2)} {output.unit}",
-                    "value": float(output.total_cost or 0),
-                    "notes": output.notes or "-",
-                    "sort_key": (output.movement_date or today_in_app_timezone(), 1, output.id),
-                })
-        report_rows.sort(key=lambda row: row["sort_key"], reverse=True)
-
-        for row in report_rows:
-            movement_color = "#166534" if row["kind"] == "Entrada" else "#be123c"
-            table_data.append([
-                Paragraph(f'<font color="{movement_color}"><b>{row["kind"]}</b></font>', cell_style),
-                Paragraph(row["date"].strftime("%d/%m/%Y") if row["date"] else "-", cell_style),
-                Paragraph(row["name"], cell_style),
-                Paragraph(row["type"], cell_muted_style),
-                Paragraph(row["origin"], cell_muted_style),
-                Paragraph(row["quantity"], cell_numeric_style),
-                Paragraph(_format_currency(row["value"]), cell_numeric_style),
-                Paragraph(row["notes"][:90], cell_muted_style),
-            ])
-
-        column_weights = [7, 8, 18, 12, 20, 11, 12, 20]
-        weight_total = sum(column_weights)
-        table_col_widths = [doc.width * (weight / weight_total) for weight in column_weights[:-1]]
-        table_col_widths.append(doc.width - sum(table_col_widths))
-        table = Table(table_data, repeatRows=1, colWidths=table_col_widths, hAlign="LEFT")
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.HexColor("#36552a")),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8.2),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-            ("LEFTPADDING", (0, 0), (-1, -1), 7),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ("ALIGN", (5, 1), (6, -1), "RIGHT"),
-        ]))
-        elements.append(table)
-        elements.append(Spacer(1, 12))
-
-        if export_tab == "entries":
-            footer_line = Paragraph(f"<b>Total (entradas):</b> {_format_currency(entries_total)}", summary_value_style)
-        else:
-            footer_line = Paragraph(f"<b>Total (saídas):</b> {_format_currency(outputs_total)}", summary_value_style)
-        footer_summary = Table([[footer_line]], colWidths=[doc.width], hAlign="LEFT")
-        footer_summary.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef6ee")),
-            ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#cfe1d0")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 12),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-            ("TOPPADDING", (0, 0), (-1, -1), 10),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ]))
-        elements.append(footer_summary)
-
-    generated_at_label = generated_at.strftime("%d/%m/%Y %H:%M")
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="gestao_compras.pdf"'},
+    return _inputs_movements_pdf_response(
+        user=user, kind="Compras de insumos", eyebrow="Insumos · Compras", code="CMP", filename="gestao_compras.pdf",
+        listing=export_tab if export_tab in {"entries", "outputs", "extract"} else "entries", farm=selected_farm,
+        scope_label=item_type_label, period_label=_period_label_br(start, end),
+        filters="Insumo filtrado" if selected_input_id else "",
+        purchase_entries=purchase_entries, stock_outputs=stock_outputs, extract_rows=extract_rows,
     )
 
 
@@ -16578,298 +16466,16 @@ def export_stock_extract_pdf(
     outputs_total_sum = sum(float(output.total_cost or 0) for output in stock_outputs)
     extract_totals = _stock_report_totals(extract_rows)
     selected_farm = repo.get_farm(selected_farm_id) if selected_farm_id else None
-    generated_at = app_now()
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle(
-        "StockPdfFarmHeader",
-        parent=styles["Title"],
-        fontName="Helvetica-Bold",
-        fontSize=18,
-        leading=22,
-        alignment=TA_RIGHT,
-        textColor=colors.HexColor("#1e293b"),
-    )
-    meta_label_style = ParagraphStyle(
-        "StockPdfMetaLabel",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=8,
-        leading=10,
-        textColor=colors.HexColor("#446a36"),
-        spaceAfter=2,
-    )
-    meta_value_style = ParagraphStyle(
-        "StockPdfMetaValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=13,
-        textColor=colors.HexColor("#334155"),
-    )
-    cell_style = ParagraphStyle(
-        "StockPdfCell",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=8.3,
-        leading=10.5,
-        textColor=colors.HexColor("#0f172a"),
-    )
-    cell_muted_style = ParagraphStyle(
-        "StockPdfCellMuted",
-        parent=cell_style,
-        textColor=colors.HexColor("#475569"),
-    )
-    cell_numeric_style = ParagraphStyle(
-        "StockPdfCellNumeric",
-        parent=cell_style,
-        alignment=TA_RIGHT,
-    )
-    summary_value_style = ParagraphStyle(
-        "StockPdfSummaryValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=11,
-        leading=14,
-        textColor=colors.HexColor("#0f172a"),
-    )
-
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    farm_name = selected_farm.name if selected_farm else "Fazenda Bela Vista"
-    movement_label = {
-        "entrada": "Somente entradas",
-        "saida": "Somente saídas",
-        "all": "Entradas, saídas e extrato consolidado",
-    }.get(movement_type, "Entradas, saídas e extrato consolidado")
     item_type_label = {
         "insumo_agricola": "Insumos agrícolas",
         "combustivel": "Combustíveis",
     }.get(normalized_item_type or "", "Todos os consumíveis")
-    period_label = "Período completo"
-    if start_date or end_date:
-        period_label = f"{start_date or 'Início'} até {end_date or 'Hoje'}"
-    listagem_label = {"entries": "Entradas", "outputs": "Saídas", "extract": "Extrato"}.get(export_tab, "Extrato")
-
-    header_table = Table(
-        [[
-            logo_flowable,
-            Paragraph(farm_name, farm_header_style),
-        ]],
-        colWidths=[76, doc.width - 76],
-        hAlign="LEFT",
-    )
-    header_table.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ]
-        )
-    )
-
-    if export_tab == "extract":
-        summary_table = Table(
-            [
-                [
-                    [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                    [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-                    [Paragraph("ESCOPO", meta_label_style), Paragraph(item_type_label, meta_value_style)],
-                ],
-                [
-                    [Paragraph("LISTAGEM", meta_label_style), Paragraph(listagem_label, meta_value_style)],
-                    [Paragraph("MOVIMENTAÇÕES", meta_label_style), Paragraph(movement_label, meta_value_style)],
-                    [Paragraph("INSUMO", meta_label_style), Paragraph("Filtrado" if selected_input_id else "Todos", meta_value_style)],
-                ],
-                [
-                    [Paragraph("LANÇAMENTOS", meta_label_style), Paragraph(str(extract_totals["movements_count"]), summary_value_style)],
-                    [Paragraph("TOTAL MOVIMENTADO", meta_label_style), Paragraph(_format_currency(extract_totals["grand_total"]), summary_value_style)],
-                    [Paragraph("", meta_value_style), Paragraph("", meta_value_style)],
-                ],
-            ],
-            colWidths=[doc.width / 3] * 3,
-            hAlign="LEFT",
-        )
-    elif export_tab == "entries":
-        summary_table = Table(
-            [
-                [
-                    [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                    [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-                    [Paragraph("ESCOPO", meta_label_style), Paragraph(item_type_label, meta_value_style)],
-                ],
-                [
-                    [Paragraph("LISTAGEM", meta_label_style), Paragraph(listagem_label, meta_value_style)],
-                    [Paragraph("MOVIMENTAÇÕES", meta_label_style), Paragraph(movement_label, meta_value_style)],
-                    [Paragraph("INSUMO", meta_label_style), Paragraph("Filtrado" if selected_input_id else "Todos", meta_value_style)],
-                ],
-                [
-                    [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(purchase_entries)), summary_value_style)],
-                    [Paragraph("TOTAL FINANCEIRO", meta_label_style), Paragraph(_format_currency(entries_total_sum), summary_value_style)],
-                    [Paragraph("", meta_value_style), Paragraph("", meta_value_style)],
-                ],
-            ],
-            colWidths=[doc.width / 3] * 3,
-            hAlign="LEFT",
-        )
-    else:
-        summary_table = Table(
-            [
-                [
-                    [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                    [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-                    [Paragraph("ESCOPO", meta_label_style), Paragraph(item_type_label, meta_value_style)],
-                ],
-                [
-                    [Paragraph("LISTAGEM", meta_label_style), Paragraph(listagem_label, meta_value_style)],
-                    [Paragraph("MOVIMENTAÇÕES", meta_label_style), Paragraph(movement_label, meta_value_style)],
-                    [Paragraph("INSUMO", meta_label_style), Paragraph("Filtrado" if selected_input_id else "Todos", meta_value_style)],
-                ],
-                [
-                    [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(stock_outputs)), summary_value_style)],
-                    [Paragraph("TOTAL FINANCEIRO", meta_label_style), Paragraph(_format_currency(outputs_total_sum), summary_value_style)],
-                    [Paragraph("", meta_value_style), Paragraph("", meta_value_style)],
-                ],
-            ],
-            colWidths=[doc.width / 3] * 3,
-            hAlign="LEFT",
-        )
-    summary_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 12),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                ("TOPPADDING", (0, 0), (-1, -1), 10),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 14)]
-    if export_tab == "extract":
-        elements.extend(
-            _pdf_flowables_extract_detail_table(
-                doc,
-                extract_rows,
-                extract_totals,
-                cell_style=cell_style,
-                cell_muted_style=cell_muted_style,
-                cell_numeric_style=cell_numeric_style,
-                meta_value_style=meta_value_style,
-                summary_value_style=summary_value_style,
-            )
-        )
-    else:
-        table_data = [["Mov.", "Data", "Insumo", "Tipo", "Origem / Fazenda", "Quantidade", "Valor", "Observações"]]
-        report_rows = []
-        if export_tab == "entries":
-            for item in purchase_entries:
-                report_rows.append({
-                    "kind": "Entrada",
-                    "date": item.purchase_date,
-                    "name": item.input_catalog.name if item.input_catalog else item.name,
-                    "type": _catalog_item_type_label_pt(item.input_catalog),
-                    "origin": item.farm.name if item.farm else "Sem fazenda vinculada",
-                    "quantity": f"{_format_decimal_br(item.total_quantity, 2)} {item.package_unit}",
-                    "value": float(item.total_cost or 0),
-                    "notes": item.notes or "-",
-                    "sort_key": (item.purchase_date or today_in_app_timezone(), 0, item.id),
-                })
-        else:
-            for output in stock_outputs:
-                report_rows.append({
-                    "kind": "Saída",
-                    "date": output.movement_date,
-                    "name": output.input_catalog.name if output.input_catalog else "Insumo removido",
-                    "type": _catalog_item_type_label_pt(output.input_catalog),
-                    "origin": f"{output.origin} • {output.farm.name if output.farm else 'Sem fazenda'}{(' / ' + output.plot.name) if output.plot else ''}",
-                    "quantity": f"{_format_decimal_br(output.quantity, 2)} {output.unit}",
-                    "value": float(output.total_cost or 0),
-                    "notes": output.notes or "-",
-                    "sort_key": (output.movement_date or today_in_app_timezone(), 1, output.id),
-                })
-        report_rows.sort(key=lambda row: row["sort_key"], reverse=True)
-        for row in report_rows:
-            movement_color = "#166534" if row["kind"] == "Entrada" else "#be123c"
-            table_data.append([
-                Paragraph(f'<font color="{movement_color}"><b>{row["kind"]}</b></font>', cell_style),
-                Paragraph(row["date"].strftime("%d/%m/%Y") if row["date"] else "-", cell_style),
-                Paragraph(row["name"], cell_style),
-                Paragraph(row["type"], cell_muted_style),
-                Paragraph(row["origin"], cell_muted_style),
-                Paragraph(row["quantity"], cell_numeric_style),
-                Paragraph(_format_currency(row["value"]), cell_numeric_style),
-                Paragraph(row["notes"][:90], cell_muted_style),
-            ])
-        column_weights = [7, 8, 18, 12, 20, 11, 12, 20]
-        weight_total = sum(column_weights)
-        table_col_widths = [doc.width * (weight / weight_total) for weight in column_weights[:-1]]
-        table_col_widths.append(doc.width - sum(table_col_widths))
-        table = Table(table_data, repeatRows=1, colWidths=table_col_widths, hAlign="LEFT")
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.HexColor("#36552a")),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8.2),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-            ("LEFTPADDING", (0, 0), (-1, -1), 7),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ("ALIGN", (5, 1), (6, -1), "RIGHT"),
-        ]))
-        elements.append(table)
-        elements.append(Spacer(1, 12))
-        if export_tab == "entries":
-            footer_line = Paragraph(f"<b>Total (entradas):</b> {_format_currency(entries_total_sum)}", summary_value_style)
-        else:
-            footer_line = Paragraph(f"<b>Total (saídas):</b> {_format_currency(outputs_total_sum)}", summary_value_style)
-        footer_summary = Table([[footer_line]], colWidths=[doc.width], hAlign="LEFT")
-        footer_summary.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef6ee")),
-            ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#cfe1d0")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 12),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-            ("TOPPADDING", (0, 0), (-1, -1), 10),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ]))
-        elements.append(footer_summary)
-
-    generated_by = user.display_name or user.name or user.email
-    generated_at_label = generated_at.strftime("%d/%m/%Y %H:%M")
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="extrato_estoque.pdf"'},
+    return _inputs_movements_pdf_response(
+        user=user, kind="Estoque", eyebrow="Insumos · Estoque", code="EXT", filename="extrato_estoque.pdf",
+        listing=export_tab if export_tab in {"entries", "outputs", "extract"} else "extract", farm=selected_farm,
+        scope_label=item_type_label, period_label=_period_label_br(start_date, end_date),
+        filters="Insumo filtrado" if selected_input_id else "",
+        purchase_entries=purchase_entries, stock_outputs=stock_outputs, extract_rows=extract_rows,
     )
 
 
@@ -16978,257 +16584,27 @@ def export_equipment_assets_pdf(
         lambda item: item.acquisition_date,
         lambda item: item.id,
     )
-    generated_at = app_now()
-    generated_by = xml_escape(user.display_name or user.name or user.email or "")
-    total_assets = len(assets)
-    total_acquisition = round(sum(float(asset.acquisition_value or 0) for asset in assets), 2)
-    active_assets = sum(1 for asset in assets if asset.status == "ativo")
-    maintenance_assets = sum(1 for asset in assets if asset.status == "em_manutencao")
 
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle(
-        "AssetPdfFarmHeader",
-        parent=styles["Title"],
-        fontName="Helvetica-Bold",
-        fontSize=18,
-        leading=22,
-        alignment=TA_RIGHT,
-        textColor=colors.HexColor("#1e293b"),
-    )
-    meta_label_style = ParagraphStyle(
-        "AssetPdfMetaLabel",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=8,
-        leading=10,
-        textColor=colors.HexColor("#446a36"),
-        spaceAfter=2,
-    )
-    meta_value_style = ParagraphStyle(
-        "AssetPdfMetaValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=13,
-        textColor=colors.HexColor("#334155"),
-    )
-    cell_style = ParagraphStyle(
-        "AssetPdfCell",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=8.3,
-        leading=10.5,
-        textColor=colors.HexColor("#0f172a"),
-    )
-    cell_muted_style = ParagraphStyle(
-        "AssetPdfCellMuted",
-        parent=cell_style,
-        textColor=colors.HexColor("#475569"),
-    )
-    cell_numeric_style = ParagraphStyle(
-        "AssetPdfCellNumeric",
-        parent=cell_style,
-        alignment=TA_RIGHT,
-    )
-    summary_value_style = ParagraphStyle(
-        "AssetPdfSummaryValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=11,
-        leading=14,
-        textColor=colors.HexColor("#0f172a"),
-    )
+    from app.services.inputs_report_pdf import AssetRow, ReportHeader, build_assets_pdf
 
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable: Image | Spacer = Spacer(92.8, 73.6)
-    if logo_path.exists():
-        try:
-            logo_flowable = Image(str(logo_path), width=92.8, height=73.6)
-        except Exception:
-            logo_flowable = Spacer(92.8, 73.6)
-    farm_name = xml_escape(selected_farm.name if selected_farm else "Fazenda Bela Vista")
-    scope_label = xml_escape(selected_farm.name if selected_farm else "Todas as fazendas")
-
-    header_table = Table(
-        [[logo_flowable, Paragraph(farm_name, farm_header_style)]],
-        colWidths=[76, doc.width - 76],
-        hAlign="LEFT",
-    )
-    header_table.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ]
-        )
-    )
-
-    summary_table = Table(
-        [
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("ESCOPO", meta_label_style), Paragraph(scope_label, meta_value_style)],
-                [Paragraph("TOTAL DE BENS", meta_label_style), Paragraph(str(total_assets), summary_value_style)],
-            ],
-            [
-                [Paragraph("ATIVOS", meta_label_style), Paragraph(str(active_assets), summary_value_style)],
-                [Paragraph("EM MANUTENÇÃO", meta_label_style), Paragraph(str(maintenance_assets), summary_value_style)],
-                [Paragraph("VALOR TOTAL", meta_label_style), Paragraph(_format_currency(total_acquisition), summary_value_style)],
-            ],
-        ],
-        colWidths=[doc.width / 3] * 3,
-        hAlign="LEFT",
-    )
-    summary_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 12),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                ("TOPPADDING", (0, 0), (-1, -1), 10),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 14)]
-    data = [[
-        "Nome",
-        "Categoria / Fazenda",
-        "Fabricante / Modelo",
-        "Ano / ID",
-        "Aquisição",
-        "Valor",
-        "Status",
-        "Observações",
-    ]]
+    status_labels = {"ativo": "Ativos", "em_manutencao": "Em manutenção", "baixado": "Baixados"}
+    filters = " · ".join(p for p in (status_labels.get(selected_status or ""), f"Busca: {assets_search}" if assets_search else "") if p)
+    rows = []
     for asset in assets:
-        status_color = {
-            "ativo": "#166534",
-            "em_manutencao": "#b45309",
-            "baixado": "#be123c",
-        }.get(asset.status or "", "#334155")
-        category_farm = asset.category or "-"
-        if asset.farm:
-            category_farm = f"{category_farm} • {asset.farm.name}"
-        maker_model = asset.manufacturer or "-"
-        if asset.brand_model:
-            maker_model = f"{maker_model} • {asset.brand_model}" if maker_model != "-" else asset.brand_model
-        year_code = asset.manufacture_year or "-"
-        if asset.asset_code:
-            year_code = f"{year_code} • {asset.asset_code}" if year_code != "-" else asset.asset_code
-
-        status_label = xml_escape((asset.status or "-").replace("_", " ").title())
-        data.append([
-            Paragraph(xml_escape(str(asset.name or "-")), cell_style),
-            Paragraph(xml_escape(str(category_farm)), cell_muted_style),
-            Paragraph(xml_escape(str(maker_model)), cell_muted_style),
-            Paragraph(xml_escape(str(year_code)), cell_muted_style),
-            Paragraph(asset.acquisition_date.strftime("%d/%m/%Y") if asset.acquisition_date else "-", cell_style),
-            Paragraph(_format_currency(asset.acquisition_value or 0), cell_numeric_style),
-            Paragraph(f'<font color="{status_color}"><b>{status_label}</b></font>', cell_style),
-            Paragraph(xml_escape((asset.notes or "-")[:90]), cell_muted_style),
-        ])
-    data.append([
-        "",
-        "",
-        "",
-        Paragraph("<b>Total geral</b>", cell_style),
-        "",
-        Paragraph(f"<b>{_format_currency(total_acquisition)}</b>", cell_numeric_style),
-        "",
-        "",
-    ])
-
-    column_weights = [16, 17, 17, 12, 9, 11, 8, 18]
-    weight_total = sum(column_weights)
-    table_col_widths = [doc.width * (weight / weight_total) for weight in column_weights[:-1]]
-    table_col_widths.append(doc.width - sum(table_col_widths))
-    table = Table(data, repeatRows=1, colWidths=table_col_widths, hAlign="LEFT")
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.HexColor("#36552a")),
-                ("LINEBELOW", (0, 1), (-1, -2), 0.35, colors.HexColor("#e2e8f0")),
-                ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.HexColor("#cbd5e1")),
-                ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#f8fafc")),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 8.2),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#f8fafc")]),
-                ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                ("TOPPADDING", (0, 0), (-1, -1), 7),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                ("ALIGN", (5, 1), (5, -1), "RIGHT"),
-            ]
-        )
+        maker_model = " · ".join(str(p) for p in (asset.manufacturer, asset.brand_model) if p)
+        year_code = " · ".join(str(p) for p in (asset.manufacture_year, asset.asset_code) if p)
+        rows.append(AssetRow(
+            name=str(asset.name or "-"), status=asset.status or "", category=asset.category or "",
+            farm=asset.farm.name if asset.farm else "", maker_model=maker_model, year_code=year_code,
+            acquired=asset.acquisition_date, value=float(asset.acquisition_value or 0), notes=asset.notes or "",
+        ))
+    header = ReportHeader(
+        property_name=selected_farm.name if selected_farm else "Todas as fazendas",
+        issued_by=user.display_name or user.name or user.email, issued_at=app_now(),
+        scope_label="" if selected_farm else f"{len(context_farm_ids)} fazendas", filters=filters,
     )
-    elements.append(table)
-    elements.append(Spacer(1, 12))
-
-    footer_col_widths = [
-        sum(table_col_widths[:3]),
-        sum(table_col_widths[3:5]),
-        sum(table_col_widths[5:]),
-    ]
-    footer_summary = Table(
-        [[
-            Paragraph(f"<b>Total de bens:</b> {total_assets}", meta_value_style),
-            Paragraph(f"<b>Ativos:</b> {active_assets} • <b>Em manutenção:</b> {maintenance_assets}", meta_value_style),
-            Paragraph(f"<b>Valor total:</b> {_format_currency(total_acquisition)}", summary_value_style),
-        ]],
-        colWidths=footer_col_widths,
-        hAlign="LEFT",
-    )
-    footer_summary.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef6ee")),
-                ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#cfe1d0")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 12),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                ("TOPPADDING", (0, 0), (-1, -1), 10),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-            ]
-        )
-    )
-    elements.append(footer_summary)
-
-    generated_at_label = generated_at.strftime("%d/%m/%Y %H:%M")
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="patrimonio_equipamentos.pdf"'},
-    )
+    return Response(content=build_assets_pdf(header, rows), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="patrimonio_equipamentos.pdf"'})
 
 
 @router.get("/insumos/patrimonio")
@@ -18754,7 +18130,6 @@ def export_supplies_extract_pdf(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    del user
     repo = _repository(db)
     selected_farm_id = _int_or_none(farm_id) or _active_farm_id(request)
     selected_input_id = _int_or_none(input_id)
@@ -18781,113 +18156,14 @@ def export_supplies_extract_pdf(
     outputs_total_sum = sum(float(output.total_cost or 0) for output in stock_outputs)
     extract_totals = _stock_report_totals(extract_rows)
     selected_farm = repo.get_farm(selected_farm_id) if selected_farm_id else None
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("SupplyPdfFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("SupplyPdfMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("SupplyPdfMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    cell_style = ParagraphStyle("SupplyPdfCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=8.3, leading=10.5, textColor=colors.HexColor("#0f172a"))
-    cell_muted_style = ParagraphStyle("SupplyPdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    cell_numeric_style = ParagraphStyle("SupplyPdfCellNumeric", parent=cell_style, alignment=TA_RIGHT)
-    summary_value_style = ParagraphStyle("SupplyPdfSummaryValue", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    farm_name = selected_farm.name if selected_farm else "Fazenda Bela Vista"
-    movement_label = {"entrada": "Somente entradas", "saida": "Somente saídas", "all": "Entradas, saídas e extrato consolidado"}.get(movement_type, "Entradas, saídas e extrato consolidado")
-    period_label = "Período completo"
-    if start_date or end_date:
-        period_label = f"{start_date or 'Início'} até {end_date or 'Hoje'}"
-    listagem_label = {"entries": "Entradas", "outputs": "Saídas", "extract": "Extrato"}.get(export_tab, "Extrato")
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-    if export_tab == "extract":
-        summary_table = Table([
-            [[Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)], [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)], [Paragraph("ESCOPO", meta_label_style), Paragraph("Suprimentos", meta_value_style)]],
-            [[Paragraph("LISTAGEM", meta_label_style), Paragraph(listagem_label, meta_value_style)], [Paragraph("MOVIMENTAÇÕES", meta_label_style), Paragraph(movement_label, meta_value_style)], [Paragraph("CATEGORIA", meta_label_style), Paragraph(selected_category or "Todas", meta_value_style)]],
-            [[Paragraph("LANÇAMENTOS", meta_label_style), Paragraph(str(extract_totals["movements_count"]), summary_value_style)], [Paragraph("TOTAL MOVIMENTADO", meta_label_style), Paragraph(_format_currency(extract_totals["grand_total"]), summary_value_style)], [Paragraph("", meta_value_style), Paragraph("", meta_value_style)]],
-        ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    elif export_tab == "entries":
-        summary_table = Table([
-            [[Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)], [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)], [Paragraph("ESCOPO", meta_label_style), Paragraph("Suprimentos", meta_value_style)]],
-            [[Paragraph("LISTAGEM", meta_label_style), Paragraph(listagem_label, meta_value_style)], [Paragraph("MOVIMENTAÇÕES", meta_label_style), Paragraph(movement_label, meta_value_style)], [Paragraph("CATEGORIA", meta_label_style), Paragraph(selected_category or "Todas", meta_value_style)]],
-            [[Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(purchase_entries)), summary_value_style)], [Paragraph("TOTAL FINANCEIRO", meta_label_style), Paragraph(_format_currency(entries_total_sum), summary_value_style)], [Paragraph("", meta_value_style), Paragraph("", meta_value_style)]],
-        ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    else:
-        summary_table = Table([
-            [[Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)], [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)], [Paragraph("ESCOPO", meta_label_style), Paragraph("Suprimentos", meta_value_style)]],
-            [[Paragraph("LISTAGEM", meta_label_style), Paragraph(listagem_label, meta_value_style)], [Paragraph("MOVIMENTAÇÕES", meta_label_style), Paragraph(movement_label, meta_value_style)], [Paragraph("CATEGORIA", meta_label_style), Paragraph(selected_category or "Todas", meta_value_style)]],
-            [[Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(stock_outputs)), summary_value_style)], [Paragraph("TOTAL FINANCEIRO", meta_label_style), Paragraph(_format_currency(outputs_total_sum), summary_value_style)], [Paragraph("", meta_value_style), Paragraph("", meta_value_style)]],
-        ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    summary_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")), ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")), ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")), ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12), ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 10), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 14)]
-    if export_tab == "extract":
-        elements.extend(_pdf_flowables_extract_detail_table(doc, extract_rows, extract_totals, cell_style=cell_style, cell_muted_style=cell_muted_style, cell_numeric_style=cell_numeric_style, meta_value_style=meta_value_style, summary_value_style=summary_value_style))
-    else:
-        table_data = [["Mov.", "Data", "Origem / Fazenda", "Produto", "Quantidade", "Valor", "Observações"]]
-        report_rows = []
-        if export_tab == "entries":
-            for item in purchase_entries:
-                report_rows.append({
-                    "kind": "Entrada",
-                    "date": item.purchase_date,
-                    "name": item.input_catalog.name if item.input_catalog else item.name,
-                    "origin": item.farm.name if item.farm else "Sem fazenda vinculada",
-                    "quantity": f"{_format_quantity_br(item.total_quantity, item.package_unit)} {item.package_unit}",
-                    "value": float(item.total_cost or 0),
-                    "notes": item.notes or "-",
-                    "sort_key": (item.purchase_date or today_in_app_timezone(), 0, item.id),
-                })
-        else:
-            for output in stock_outputs:
-                report_rows.append({
-                    "kind": "Saída",
-                    "date": output.movement_date,
-                    "name": output.input_catalog.name if output.input_catalog else "Suprimento removido",
-                    "origin": f"{output.origin} • {output.farm.name if output.farm else 'Sem fazenda'}{(' / ' + output.plot.name) if output.plot else ''}",
-                    "quantity": f"{_format_quantity_br(output.quantity, output.unit)} {output.unit}",
-                    "value": float(output.total_cost or 0),
-                    "notes": output.notes or "-",
-                    "sort_key": (output.movement_date or today_in_app_timezone(), 1, output.id),
-                })
-        report_rows.sort(key=lambda row: row["sort_key"], reverse=True)
-        for row in report_rows:
-            movement_color = "#166534" if row["kind"] == "Entrada" else "#be123c"
-            table_data.append([
-                Paragraph(f'<font color="{movement_color}"><b>{row["kind"]}</b></font>', cell_style),
-                Paragraph(row["date"].strftime("%d/%m/%Y") if row["date"] else "-", cell_style),
-                Paragraph(row["origin"], cell_muted_style),
-                Paragraph(row["name"], cell_style),
-                Paragraph(row["quantity"], cell_numeric_style),
-                Paragraph(_format_currency(row["value"]), cell_numeric_style),
-                Paragraph(row["notes"][:90], cell_muted_style),
-            ])
-        column_weights = [8, 9, 24, 22, 13, 12, 18]
-        weight_total = sum(column_weights)
-        table_col_widths = [doc.width * (weight / weight_total) for weight in column_weights[:-1]]
-        table_col_widths.append(doc.width - sum(table_col_widths))
-        table = Table(table_data, repeatRows=1, colWidths=table_col_widths, hAlign="LEFT")
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, 0), 8.2),
-            ("BOTTOMPADDING", (0, 0), (-1, 0), 9),
-            ("TOPPADDING", (0, 0), (-1, 0), 9),
-            ("BACKGROUND", (0, 1), (-1, -1), colors.white),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-            ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-            ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e2e8f0")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-            ("TOPPADDING", (0, 1), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 1), (-1, -1), 7),
-        ]))
-        elements.append(table)
-    doc.build(elements)
-    buffer.seek(0)
-    return StreamingResponse(buffer, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="extrato_suprimentos.pdf"'})
+    return _inputs_movements_pdf_response(
+        user=user, kind="Suprimentos", eyebrow="Insumos · Suprimentos", code="SUP", filename="extrato_suprimentos.pdf",
+        listing=export_tab if export_tab in {"entries", "outputs", "extract"} else "extract", farm=selected_farm,
+        scope_label=f"Categoria: {selected_category}" if selected_category else "Todas as categorias",
+        period_label=_period_label_br(start_date, end_date),
+        filters="Item filtrado" if selected_input_id else "",
+        purchase_entries=purchase_entries, stock_outputs=stock_outputs, extract_rows=extract_rows, item_word="Suprimento",
+    )
 
 
 @router.post("/insumos/patrimonio")
