@@ -10,7 +10,7 @@
 .rp-head p{margin:2px 0 0;color:#5B6660;font-size:13px}
 .rp-x{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid #E3E8E2;background:#fff;color:#5B6660;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .rp-x svg{width:16px;height:16px}
-.rp-body{display:grid;grid-template-columns:minmax(0,1fr) 392px;min-height:0;overflow:auto}
+.rp-body{display:grid;grid-template-columns:minmax(0,1fr) 392px;min-height:0;overflow-x:hidden;overflow-y:auto}
 .rp-opts{margin:0;border:0;padding:20px 22px 22px 26px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .rp-opt{position:relative;display:flex;align-items:center;gap:14px;padding:12px 14px;min-height:72px;border:1px solid #E3E8E2;border-radius:14px;background:#fff;cursor:pointer}
 .rp-opt:hover{border-color:#C9D2C6;background:#FBFCFA}
@@ -41,20 +41,23 @@
 .rp-seg input:checked+span{background:#16201A;border-color:#16201A;color:#fff}
 .rp-seg input:focus-visible+span{outline:3px solid #9BCB6B;outline-offset:2px}
 .rp-select{position:relative}
-.rp-select select{appearance:none;-webkit-appearance:none;width:100%;height:42px;border:1px solid #E3E8E2;border-radius:10px;padding:0 36px 0 12px;background:#fff;font:600 13.5px Inter,system-ui,sans-serif;color:#16201A;cursor:pointer}
+.rp .rp-select select{appearance:none;-webkit-appearance:none;background-image:none;box-shadow:none;width:100%;height:42px;border:1px solid #E3E8E2;border-radius:10px;padding:0 36px 0 12px;background:#fff;font:600 13.5px Inter,system-ui,sans-serif;color:#16201A;cursor:pointer}
 .rp-select svg{position:absolute;right:12px;top:14px;width:14px;height:14px;color:#5B6660;pointer-events:none}
 .rp-range{margin-top:6px;color:#5B6660;font-size:12px}
 .rp-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
 .rp-dates span{display:block;margin-bottom:4px;color:#5B6660;font-size:12px}
-.rp-dates input{width:100%;height:42px;border:1px solid #E3E8E2;border-radius:10px;padding:0 10px;font:500 13px Inter,system-ui,sans-serif;color:#16201A;background:#fff}
+.rp .rp-dates input{box-shadow:none;width:100%;height:42px;border:1px solid #E3E8E2;border-radius:10px;padding:0 10px;font:500 13px Inter,system-ui,sans-serif;color:#16201A;background:#fff}
+.rp-row>span{flex:1;min-width:0}
 .rp-row{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid #EEF1ED;cursor:pointer}
 .rp-row-t{display:block;font-weight:700;font-size:13.5px}
 .rp-row-s{display:block;color:#5B6660;font-size:12px}
-.rp-sw{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:44px;height:26px;margin:0;border-radius:999px;background:#C9D2C6;cursor:pointer;transition:background .15s}
-.rp-sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
-.rp-sw:checked{background:#446A36}
-.rp-sw:checked::after{left:21px}
-.rp-sw:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
+/* switch: seletor forte para vencer o plugin de formulários do Tailwind (que desenha checkbox de 16px com ✓) */
+.rp input[type="checkbox"].rp-sw{appearance:none;-webkit-appearance:none;flex:none;position:relative;box-sizing:border-box;width:44px;min-width:44px;height:26px;min-height:0;margin:0;padding:0;border:0;border-radius:999px;background-color:#C9D2C6;background-image:none;color:transparent;box-shadow:none;cursor:pointer;transition:background-color .15s}
+.rp input[type="checkbox"].rp-sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.rp input[type="checkbox"].rp-sw:checked{background-color:#446A36;background-image:none}
+.rp input[type="checkbox"].rp-sw:checked::after{transform:translateX(18px)}
+.rp input[type="checkbox"].rp-sw:focus{outline:none;box-shadow:none}
+.rp input[type="checkbox"].rp-sw:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
 .rp-info{display:flex;gap:10px;align-items:flex-start;margin-top:4px;padding:10px 12px;border-radius:12px;background:#E8F1FB;color:#16201A;font-size:12.5px}
 .rp-info svg{flex:none;width:16px;height:16px;margin-top:1px;color:#1F5FA8}
 .rp-grow{flex:1;min-height:16px}
@@ -92,4 +95,4 @@
   .rp-foot p,.rp-foot .rp-btn:not(.is-primary){display:none}
   .rp-foot .is-primary{flex:1;height:48px;font-size:15px}
 }
-@media (prefers-reduced-motion:reduce){.rp-sw,.rp-sw::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.rp input[type="checkbox"].rp-sw,.rp input[type="checkbox"].rp-sw::after{transition:none}}
