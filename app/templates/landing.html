@@ -1,3 +1,4 @@
+{% import "partials/brand.html" as brand %}
 <!doctype html>
 <html lang="pt-BR">
 <head>
@@ -27,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/css/landing.css">
+<link rel="stylesheet" href="/static/css/landing.css?v=20261130lg1">
 <script>document.documentElement.classList.add('js')</script>
 <script type="application/ld+json">{{ structured_data|safe }}</script>
 {% include "_google_tag.html" %}
@@ -42,7 +43,7 @@
 
 <nav class="nav" aria-label="Principal">
   <div class="wrap nav-in">
-    <a href="#topo" class="logo" aria-label="SiSFarm — início"><img class="logo-mark" src="/static/images/logo-icon.png?v=20261129" alt="" width="52" height="47"><img class="logo-word" src="/static/images/logo-wordmark.png" alt="SiSFarm" width="116" height="34"></a>
+    <a href="#topo" class="logo" aria-label="SiSFarm — início"><img class="logo-mark" src="/static/images/logo-icon.svg?v=20261130" alt="" width="48" height="48">{{ brand.word('logo-word') }}</a>
     <ul class="nav-links">
       <li><a href="#funcionalidades">Funcionalidades</a></li>
       <li><a href="#ia">IA agronômica</a></li>
@@ -382,7 +383,7 @@
   <div class="wrap">
     <div class="foot-grid">
       <div>
-        <p class="logo" style="margin:0"><img class="logo-mark" src="/static/images/logo-icon.png?v=20261129" alt="" width="52" height="47" loading="lazy"><img class="logo-word" src="/static/images/logo-wordmark.png" alt="SiSFarm" width="116" height="34" loading="lazy"></p>
+        <p class="logo" style="margin:0"><img class="logo-mark" src="/static/images/logo-icon.svg?v=20261130" alt="" width="48" height="48" loading="lazy">{{ brand.word('logo-word') }}</p>
         <p style="margin:16px 0 0;max-width:280px;line-height:1.6">Gestão agrícola para fazendas de café.</p>
       </div>
       <div><h4>Produto</h4><ul><li><a href="#funcionalidades">Funcionalidades</a></li><li><a href="#ia">IA agronômica</a></li>{% if plans_catalog %}<li><a href="#planos">Planos</a></li>{% endif %}<li><a href="/cadastro">Criar conta</a></li><li><a href="/login">Entrar</a></li></ul></div>

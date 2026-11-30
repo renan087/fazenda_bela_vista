@@ -33,9 +33,9 @@ body{margin:0;background:#050f0a}
 /* NAV */
 .nav{position:sticky;top:0;z-index:50;background:rgba(5,15,10,.62);backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);border-bottom:1px solid var(--line)}
 .nav-in{display:flex;align-items:center;justify-content:space-between;gap:24px;height:76px;flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:0;font-weight:800;font-size:22px;letter-spacing:-.02em}
-.logo-mark{width:52px;height:auto;display:block}
-.logo-word{height:34px;width:auto;display:block}
+.logo{display:flex;align-items:center;gap:12px;font-weight:800;font-size:22px;letter-spacing:-.02em}
+.logo-mark{width:48px;height:48px;border-radius:12px;display:block}
+.logo-word{height:34px;width:119px;display:block;color:#fff}
 .nav-links{display:flex;gap:30px;font-size:14px;font-weight:500;color:var(--mut);list-style:none;margin:0;padding:0}
 .nav-links a{position:relative;padding:6px 0}
 .nav-links a::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--em);transform:scaleX(0);transition:transform .3s;transform-origin:left}
@@ -313,8 +313,8 @@ body{margin:0;background:#050f0a}
 @media (max-width:640px){
   .wrap{padding:0 16px}
   .nav-in{flex-wrap:nowrap;gap:8px;height:64px}
-  .logo-mark{width:40px}
-  .logo-word{height:26px}
+  .logo-mark{width:40px;height:40px}
+  .logo-word{height:26px;width:91px}
   .nav-cta{gap:4px;flex-shrink:0}
   .nav-cta .ghost-hide{background:none;box-shadow:none;backdrop-filter:none;padding:0 12px;color:var(--txt);opacity:.85}
   .nav-cta .btn-pri{padding:0 14px}
@@ -337,4 +337,4 @@ body{margin:0;background:#050f0a}
 .trial-note{margin:14px 0 0;font-size:13px;color:#c6dccf}
 @media (max-width:1020px){.plans{grid-template-columns:minmax(0,1fr)}}
 .sf [hidden]{display:none !important}
-@media (max-width:360px){.logo-mark{width:32px}.logo-word{height:21px}.nav-cta .btn{font-size:13px}.nav-cta .ghost-hide{padding:0 8px}.nav-cta .btn-pri{padding:0 12px}}
+@media (max-width:360px){.logo-mark{width:32px;height:32px}.logo-word{height:21px;width:74px}.nav-cta .btn{font-size:13px}.nav-cta .ghost-hide{padding:0 8px}.nav-cta .btn-pri{padding:0 12px}}
