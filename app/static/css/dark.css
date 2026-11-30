@@ -7885,6 +7885,8 @@ html[data-sf-theme="dark"] .monitor-progress-step.is-current { border-color: #2A
 html[data-sf-theme="dark"] .monitor-progress-step.is-complete { border-color: #2A4626; background: #1D2A1D; }
 html[data-sf-theme="dark"] .monitor-progress-step.is-current .backup-progress-dot, html[data-sf-theme="dark"] .monitor-progress-step.is-complete .backup-progress-dot { background: #22c55e; }
 /* base.html */
+html[data-sf-theme="dark"][data-sf-theme="dark"], html[data-sf-theme="dark"][data-sf-theme="dark"] body { background: #0B100E; }
+/* base.html */
 html[data-sf-theme="dark"] .page-loader { background: transparent; }
 html[data-sf-theme="dark"] .page-loader::backdrop { background: rgba(15, 23, 42, 0.42); }
 html[data-sf-theme="dark"] .page-loader-card { background: #121916; }
