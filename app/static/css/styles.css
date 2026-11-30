@@ -7002,6 +7002,8 @@ body .coffee-classification-page .stock-page-header.cc-header { background: #fff
     .hd-avatar { width: 32px; height: 32px; font-size: 13px; }
     .hd-cmd { margin-top: 8px; }
 }
+/* Acima das camadas dos mapas (Leaflet/Google vão até 1000) e abaixo das gavetas (1040). */
+#erp-header-notifications-flyout, #erp-header-session-flyout { z-index: 1010 !important; }
 #erp-header-notifications-flyout, #erp-header-session-flyout { border-radius: 16px !important; border-color: #e3e8e2 !important; box-shadow: 0 24px 60px rgba(15, 21, 19, .18), 0 2px 6px rgba(15, 21, 19, .06) !important; }
 @media (max-width: 767px) {
     .hd-ctx-mobile { display: flex; }
