@@ -7282,130 +7282,32 @@ def export_finance_management_pdf(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    from app.services.finance_report_pdf import ExtractRow, FinanceHeader, build_finance_extract_pdf
+
     repo = _repository(db)
     finance_data = _finance_management_dataset(request, repo, flash_invalid=False)
     rows = finance_data["finance_extract_rows_raw"]
     scope = finance_data["scope"]
-
-    generated_at = app_now()
-    generated_by = user.display_name or user.name or user.email
-    farm_name = scope["active_farm"].name if scope.get("active_farm") else "Fazenda Bela Vista"
-    season_label = finance_data["finance_filter_season"].name if finance_data.get("finance_filter_season") else "Todas as safras"
     period_label = "Histórico completo"
     if finance_data["finance_filter_start_date"] or finance_data["finance_filter_end_date"]:
         period_label = f"{_format_iso_date_br(finance_data['finance_filter_start_date'])} a {_format_iso_date_br(finance_data['finance_filter_end_date'])}"
-    total_debit = sum(float(row.get("debit") or 0) for row in rows)
-    total_credit = sum(float(row.get("credit") or 0) for row in rows)
-    final_balance = float(rows[-1]["balance"]) if rows else 0.0
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("FinancePdfFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("FinancePdfMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("FinancePdfMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    cell_style = ParagraphStyle("FinancePdfCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=8.2, leading=10.4, textColor=colors.HexColor("#0f172a"))
-    cell_muted_style = ParagraphStyle("FinancePdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    cell_numeric_style = ParagraphStyle("FinancePdfCellNumeric", parent=cell_style, alignment=TA_RIGHT)
-    summary_value_style = ParagraphStyle("FinancePdfSummaryValue", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
-
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-    summary_table = Table([
-        [
-            [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-            [Paragraph("SAFRA (FILTRO)", meta_label_style), Paragraph(season_label, meta_value_style)],
-            [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-        ],
-        [
-            [Paragraph("LANÇAMENTOS", meta_label_style), Paragraph(str(len(rows)), summary_value_style)],
-            [Paragraph("DÉBITOS", meta_label_style), Paragraph(_format_currency(total_debit), summary_value_style)],
-            [Paragraph("SALDO FINAL", meta_label_style), Paragraph(_format_currency(final_balance), summary_value_style)],
-        ],
-    ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    summary_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")), ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")), ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")), ("LEFTPADDING", (0, 0), (-1, -1), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 12), ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 10), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-
-    title_style = ParagraphStyle("FinancePdfTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=colors.HexColor("#0f172a"), spaceAfter=6)
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 12), Paragraph("Extrato financeiro", title_style), Spacer(1, 8)]
-    if rows:
-        data_rows = [["Data", "Origem", "Histórico", "Débito", "Crédito", "Acumulado"]]
-        for row in rows:
-            description = row.get("description") or "-"
-            detail = (row.get("detail") or "").strip()
-            if detail:
-                description = f"{description}<br/><font color='#64748b'>{detail}</font>"
-            data_rows.append([
-                Paragraph(row["date"].strftime("%d/%m/%Y") if row.get("date") else "-", cell_style),
-                Paragraph(row.get("module") or "-", cell_style),
-                Paragraph(description, cell_muted_style),
-                Paragraph(_format_currency(row.get("debit") or 0) if row.get("debit") else "—", cell_numeric_style),
-                Paragraph(_format_currency(row.get("credit") or 0) if row.get("credit") else "—", cell_numeric_style),
-                Paragraph(_format_currency(row.get("balance") or 0), cell_numeric_style),
-            ])
-        table = Table(data_rows, colWidths=[64, 88, doc.width - 64 - 88 - 74 - 74 - 82, 74, 74, 82], repeatRows=1, hAlign="LEFT")
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-            ("LEADING", (0, 0), (-1, -1), 10),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-            ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-            ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ]))
-        elements.append(table)
-    else:
-        empty_style = ParagraphStyle("FinancePdfEmpty", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=14, textColor=colors.HexColor("#475569"))
-        elements.append(Paragraph("Nenhum lançamento encontrado para o período selecionado.", empty_style))
-
-    elements.append(Spacer(1, 14))
-    footer_summary = Table([
-        ["Créditos", _format_currency(total_credit)],
-        ["Débitos", _format_currency(total_debit)],
-        ["Saldo final", _format_currency(final_balance)],
-    ], colWidths=[doc.width * 0.28, doc.width * 0.18], hAlign="LEFT")
-    footer_summary.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-    ]))
-    elements.append(footer_summary)
-    generated_at_label = format_app_datetime(generated_at)
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="gestao_financeira.pdf"'},
+    header = FinanceHeader(
+        property_name=scope["active_farm"].name if scope.get("active_farm") else "Todas as fazendas",
+        issued_by=user.display_name or user.name or user.email,
+        issued_at=app_now(),
+        period_label=period_label,
+        season_label=finance_data["finance_filter_season"].name if finance_data.get("finance_filter_season") else "Todas as safras",
     )
+    pdf = build_finance_extract_pdf(header, [
+        ExtractRow(
+            day=row.get("date"), module=row.get("module") or "", description=row.get("description") or "-",
+            detail=(row.get("detail") or "").strip(), debit=float(row.get("debit") or 0),
+            credit=float(row.get("credit") or 0), balance=float(row.get("balance") or 0),
+        )
+        for row in rows
+    ])
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="gestao_financeira.pdf"'})
 
 
 @router.get("/gestao-financeira/contas")
@@ -7744,24 +7646,6 @@ def _finance_accounts_export_receivables_rows(repo: FarmRepository, *, active_fa
     return receivable_rows
 
 
-def _finance_accounts_pdf_meta_footer(doc, generated_at_label: str, generated_by: str):
-    def _draw_footer(canvas, doc_):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc_.leftMargin, 22, landscape(A4)[0] - doc_.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc_.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc_.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    return _draw_footer
-
-
 def _finance_transactions_pdf_filter_summary(request: Request) -> str:
     tx_start, tx_end, _, _, tx_sr = _finance_transactions_period_bounds(request)
     parts: list[str] = []
@@ -7873,142 +7757,26 @@ def export_finance_accounts_transactions_pdf(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    from app.services.finance_report_pdf import FinanceHeader, TransactionRow, build_finance_transactions_pdf
+
     repo = _repository(db)
     scope = _global_scope_context(request, repo)
     active_farm = scope.get("active_farm")
     if not active_farm:
         raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
     rows = _finance_accounts_export_transactions_rows(repo, active_farm=active_farm, request=request)
-    filter_summary = _finance_transactions_pdf_filter_summary(request)
-    total_rec = sum(float(tx.amount or 0) for tx in rows if (tx.operation_type or "").strip().lower() == "receita")
-    total_desp = sum(float(tx.amount or 0) for tx in rows if (tx.operation_type or "").strip().lower() == "despesa")
-    generated_at = app_now()
-    generated_by = user.display_name or user.name or user.email
-    farm_name = active_farm.name
-    generated_at_label = format_app_datetime(generated_at)
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("FACtxFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("FACtxMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("FACtxMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    summary_value_style = ParagraphStyle("FACtxSummaryVal", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
-    title_style = ParagraphStyle("FACtxTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=colors.HexColor("#0f172a"), spaceAfter=6)
-    cell_style = ParagraphStyle("FACtxCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=8.2, leading=10.4, textColor=colors.HexColor("#0f172a"))
-    cell_num = ParagraphStyle("FACtxNum", parent=cell_style, alignment=TA_RIGHT)
-    empty_style = ParagraphStyle("FACtxEmpty", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=14, textColor=colors.HexColor("#475569"))
-
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-    summary_table = Table(
-        [
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("RELATÓRIO", meta_label_style), Paragraph("Lançamentos (Contas)", meta_value_style)],
-                [Paragraph("FILTROS", meta_label_style), Paragraph(xml_escape(filter_summary), meta_value_style)],
-            ],
-            [
-                [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(rows)), summary_value_style)],
-                [Paragraph("TOTAL RECEITAS", meta_label_style), Paragraph(_format_currency(total_rec), summary_value_style)],
-                [Paragraph("TOTAL DESPESAS", meta_label_style), Paragraph(_format_currency(total_desp), summary_value_style)],
-            ],
-        ],
-        colWidths=[doc.width / 3] * 3,
-        hAlign="LEFT",
-    )
-    summary_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 12),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                ("TOPPADDING", (0, 0), (-1, -1), 10),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
+    header = FinanceHeader(property_name=active_farm.name, issued_by=user.display_name or user.name or user.email,
+                           issued_at=app_now(), period_label=_finance_transactions_pdf_filter_summary(request))
+    pdf = build_finance_transactions_pdf(header, [
+        TransactionRow(
+            day=tx.launch_date, income=(tx.operation_type or "").strip().lower() == "receita",
+            amount=float(tx.amount or 0), account=tx.finance_account.account_name if tx.finance_account else "",
+            source=tx.source or "Contas", category=tx.category or "", product=tx.product_service or "",
         )
-    )
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 12), Paragraph("Lançamentos", title_style), Spacer(1, 8)]
-    if rows:
-        data_rows = [["Data", "Tipo", "Origem", "Conta", "Categoria", "Produto/serviço", "Valor"]]
-        for tx in rows:
-            tipo = "Receita" if (tx.operation_type or "").strip().lower() == "receita" else "Despesa"
-            data_rows.append(
-                [
-                    Paragraph(tx.launch_date.strftime("%d/%m/%Y") if tx.launch_date else "-", cell_style),
-                    Paragraph(tipo, cell_style),
-                    Paragraph(tx.source or "Contas", cell_style),
-                    Paragraph(tx.finance_account.account_name if tx.finance_account else "-", cell_style),
-                    Paragraph(tx.category or "-", cell_style),
-                    Paragraph(tx.product_service or "-", cell_style),
-                    Paragraph(_format_currency(tx.amount or 0), cell_num),
-                ]
-            )
-        transactions_table_widths = [doc.width * 0.08, doc.width * 0.07, doc.width * 0.09, doc.width * 0.12, doc.width * 0.12, doc.width * 0.43, doc.width * 0.09]
-        table = Table(data_rows, colWidths=transactions_table_widths, repeatRows=1, hAlign="LEFT")
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                    ("LEADING", (0, 0), (-1, -1), 10),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                    ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                    ("TOPPADDING", (0, 0), (-1, -1), 7),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ]
-            )
-        )
-        elements.append(table)
-    else:
-        elements.append(Paragraph("Nenhum lançamento encontrado para os filtros aplicados.", empty_style))
-
-    elements.append(Spacer(1, 14))
-    footer_summary = Table(
-        [
-            ["Total receitas", _format_currency(total_rec)],
-            ["Total despesas", _format_currency(total_desp)],
-            ["Registros listados", str(len(rows))],
-        ],
-        colWidths=[doc.width * 0.28, doc.width * 0.18],
-        hAlign="LEFT",
-    )
-    footer_summary.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                ("TOPPADDING", (0, 0), (-1, -1), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ]
-        )
-    )
-    elements.append(footer_summary)
-
-    doc.build(elements, onFirstPage=_finance_accounts_pdf_meta_footer(doc, generated_at_label, generated_by), onLaterPages=_finance_accounts_pdf_meta_footer(doc, generated_at_label, generated_by))
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="contas_lancamentos.pdf"'},
-    )
+        for tx in rows
+    ])
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="contas_lancamentos.pdf"'})
 
 
 @router.get("/gestao-financeira/contas/exportar/a-pagar.xlsx")
@@ -8059,151 +7827,42 @@ def export_finance_accounts_payables_xlsx(
     )
 
 
+def _finance_installment_report_rows(rows: list[dict]) -> list:
+    """Converte as parcelas da tela de Contas a pagar/receber para o relatório em PDF."""
+    from app.services.finance_report_pdf import InstallmentRow
+
+    result = []
+    for row in rows:
+        tx, inst = row["transaction"], row["installment"]
+        result.append(InstallmentRow(
+            due=inst.due_date, status=row.get("status") or "open", amount=float(inst.amount or 0),
+            description=tx.product_service or tx.description or "", category=tx.category or "",
+            account=tx.finance_account.account_name if tx.finance_account else "", source=row.get("source_label") or "",
+            installment=row.get("installment_label") or "",
+        ))
+    return result
+
+
 @router.get("/gestao-financeira/contas/exportar/a-pagar.pdf")
 def export_finance_accounts_payables_pdf(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    from app.services.finance_report_pdf import FinanceHeader, build_finance_installments_pdf
+
     repo = _repository(db)
     scope = _global_scope_context(request, repo)
     active_farm = scope.get("active_farm")
     if not active_farm:
         raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
     rows = _finance_accounts_export_payables_rows(repo, active_farm=active_farm, request=request)
-    filter_summary = _finance_payables_pdf_filter_summary(request)
-    total_parcelas = sum(float(row["installment"].amount or 0) for row in rows)
-    generated_at = app_now()
-    generated_by = user.display_name or user.name or user.email
-    farm_name = active_farm.name
-    generated_at_label = format_app_datetime(generated_at)
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("FACpayFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("FACpayMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("FACpayMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    summary_value_style = ParagraphStyle("FACpaySummaryVal", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
-    title_style = ParagraphStyle("FACpayTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=colors.HexColor("#0f172a"), spaceAfter=6)
-    cell_style = ParagraphStyle("FACpayCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=7.5, leading=9.5, textColor=colors.HexColor("#0f172a"))
-    cell_num = ParagraphStyle("FACpayNum", parent=cell_style, alignment=TA_RIGHT)
-    empty_style = ParagraphStyle("FACpayEmpty", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=14, textColor=colors.HexColor("#475569"))
-
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-    summary_table = Table(
-        [
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("RELATÓRIO", meta_label_style), Paragraph("Contas a pagar (parcelas)", meta_value_style)],
-                [Paragraph("FILTROS", meta_label_style), Paragraph(xml_escape(filter_summary), meta_value_style)],
-            ],
-            [
-                [Paragraph("PARCELAS", meta_label_style), Paragraph(str(len(rows)), summary_value_style)],
-                [Paragraph("SOMA DOS VALORES", meta_label_style), Paragraph(_format_currency(total_parcelas), summary_value_style)],
-                [Paragraph("DETALHE", meta_label_style), Paragraph("Valores por parcela", meta_value_style)],
-            ],
-        ],
-        colWidths=[doc.width / 3] * 3,
-        hAlign="LEFT",
-    )
-    summary_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 12),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                ("TOPPADDING", (0, 0), (-1, -1), 10),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 12), Paragraph("Contas a pagar", title_style), Spacer(1, 8)]
-    if rows:
-        data_rows = [["Status", "Venc.", "Origem", "Conta", "Categoria", "Produto", "Parc.", "Valor", "Pago"]]
-        for row in rows:
-            tx = row["transaction"]
-            inst = row["installment"]
-            paid = (inst.status or "").strip().lower() == "pago"
-            data_rows.append(
-                [
-                    Paragraph(row["status_label"], cell_style),
-                    Paragraph(inst.due_date.strftime("%d/%m/%Y") if inst.due_date else "-", cell_style),
-                    Paragraph(row["source_label"], cell_style),
-                    Paragraph(tx.finance_account.account_name if tx.finance_account else "-", cell_style),
-                    Paragraph((tx.category or "-")[:40], cell_style),
-                    Paragraph((tx.product_service or "-")[:46], cell_style),
-                    Paragraph(row["installment_label"], cell_style),
-                    Paragraph(_format_currency(inst.amount or 0), cell_num),
-                    Paragraph("Sim" if paid else "Não", cell_style),
-                ]
-            )
-        payables_table_widths = [doc.width * 0.08, doc.width * 0.08, doc.width * 0.08, doc.width * 0.12, doc.width * 0.11, doc.width * 0.28, doc.width * 0.07, doc.width * 0.11, doc.width * 0.07]
-        table = Table(data_rows, colWidths=payables_table_widths, repeatRows=1, hAlign="LEFT")
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                    ("LEADING", (0, 0), (-1, -1), 10),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                    ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                    ("TOPPADDING", (0, 0), (-1, -1), 7),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ]
-            )
-        )
-        elements.append(table)
-    else:
-        elements.append(Paragraph("Nenhuma parcela encontrada para os filtros aplicados.", empty_style))
-
-    elements.append(Spacer(1, 14))
-    footer_summary = Table(
-        [
-            ["Soma dos valores", _format_currency(total_parcelas)],
-            ["Parcelas listadas", str(len(rows))],
-        ],
-        colWidths=[doc.width * 0.28, doc.width * 0.18],
-        hAlign="LEFT",
-    )
-    footer_summary.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                ("TOPPADDING", (0, 0), (-1, -1), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ]
-        )
-    )
-    elements.append(footer_summary)
-
-    footer_fn = _finance_accounts_pdf_meta_footer(doc, generated_at_label, generated_by)
-    doc.build(elements, onFirstPage=footer_fn, onLaterPages=footer_fn)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="contas_a_pagar.pdf"'},
-    )
+    header = FinanceHeader(property_name=active_farm.name, issued_by=user.display_name or user.name or user.email,
+                           issued_at=app_now(), filters=_finance_payables_pdf_filter_summary(request))
+    pdf = build_finance_installments_pdf(header, _finance_installment_report_rows(rows), payable=True,
+                                         today=today_in_app_timezone())
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="contas_a_pagar.pdf"'})
 
 
 @router.get("/gestao-financeira/contas/exportar/a-receber.xlsx")
@@ -8260,145 +7919,20 @@ def export_finance_accounts_receivables_pdf(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    from app.services.finance_report_pdf import FinanceHeader, build_finance_installments_pdf
+
     repo = _repository(db)
     scope = _global_scope_context(request, repo)
     active_farm = scope.get("active_farm")
     if not active_farm:
         raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
     rows = _finance_accounts_export_receivables_rows(repo, active_farm=active_farm, request=request)
-    filter_summary = _finance_receivables_pdf_filter_summary(request)
-    total_parcelas = sum(float(row["installment"].amount or 0) for row in rows)
-    generated_at = app_now()
-    generated_by = user.display_name or user.name or user.email
-    farm_name = active_farm.name
-    generated_at_label = format_app_datetime(generated_at)
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("FACrecvFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("FACrecvMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("FACrecvMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    summary_value_style = ParagraphStyle("FACrecvSummaryVal", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
-    title_style = ParagraphStyle("FACrecvTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=colors.HexColor("#0f172a"), spaceAfter=6)
-    cell_style = ParagraphStyle("FACrecvCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=7.5, leading=9.5, textColor=colors.HexColor("#0f172a"))
-    cell_num = ParagraphStyle("FACrecvNum", parent=cell_style, alignment=TA_RIGHT)
-    empty_style = ParagraphStyle("FACrecvEmpty", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=14, textColor=colors.HexColor("#475569"))
-
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
-    summary_table = Table(
-        [
-            [
-                [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-                [Paragraph("RELATÓRIO", meta_label_style), Paragraph("Contas a receber (parcelas)", meta_value_style)],
-                [Paragraph("FILTROS", meta_label_style), Paragraph(xml_escape(filter_summary), meta_value_style)],
-            ],
-            [
-                [Paragraph("PARCELAS", meta_label_style), Paragraph(str(len(rows)), summary_value_style)],
-                [Paragraph("SOMA DOS VALORES", meta_label_style), Paragraph(_format_currency(total_parcelas), summary_value_style)],
-                [Paragraph("DETALHE", meta_label_style), Paragraph("Valores por parcela", meta_value_style)],
-            ],
-        ],
-        colWidths=[doc.width / 3] * 3,
-        hAlign="LEFT",
-    )
-    summary_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 12),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-                ("TOPPADDING", (0, 0), (-1, -1), 10),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 12), Paragraph("Contas a receber", title_style), Spacer(1, 8)]
-    if rows:
-        data_rows = [["Status", "Venc.", "Origem", "Conta", "Categoria", "Produto", "Parc.", "Valor", "Receb."]]
-        for row in rows:
-            tx = row["transaction"]
-            inst = row["installment"]
-            paid = (inst.status or "").strip().lower() == "pago"
-            data_rows.append(
-                [
-                    Paragraph(row["status_label"], cell_style),
-                    Paragraph(inst.due_date.strftime("%d/%m/%Y") if inst.due_date else "-", cell_style),
-                    Paragraph(row["source_label"], cell_style),
-                    Paragraph(tx.finance_account.account_name if tx.finance_account else "-", cell_style),
-                    Paragraph((tx.category or "-")[:40], cell_style),
-                    Paragraph((tx.product_service or "-")[:46], cell_style),
-                    Paragraph(row["installment_label"], cell_style),
-                    Paragraph(_format_currency(inst.amount or 0), cell_num),
-                    Paragraph("Sim" if paid else "Não", cell_style),
-                ]
-            )
-        receivables_table_widths = [doc.width * 0.08, doc.width * 0.08, doc.width * 0.1, doc.width * 0.12, doc.width * 0.11, doc.width * 0.26, doc.width * 0.07, doc.width * 0.11, doc.width * 0.07]
-        table = Table(data_rows, colWidths=receivables_table_widths, repeatRows=1, hAlign="LEFT")
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                    ("LEADING", (0, 0), (-1, -1), 10),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                    ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                    ("TOPPADDING", (0, 0), (-1, -1), 7),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ]
-            )
-        )
-        elements.append(table)
-    else:
-        elements.append(Paragraph("Nenhuma parcela encontrada para os filtros aplicados.", empty_style))
-
-    elements.append(Spacer(1, 14))
-    footer_summary = Table(
-        [
-            ["Soma dos valores", _format_currency(total_parcelas)],
-            ["Parcelas listadas", str(len(rows))],
-        ],
-        colWidths=[doc.width * 0.28, doc.width * 0.18],
-        hAlign="LEFT",
-    )
-    footer_summary.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-                ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-                ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 10),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                ("TOPPADDING", (0, 0), (-1, -1), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ]
-        )
-    )
-    elements.append(footer_summary)
-
-    footer_fn = _finance_accounts_pdf_meta_footer(doc, generated_at_label, generated_by)
-    doc.build(elements, onFirstPage=footer_fn, onLaterPages=footer_fn)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="contas_a_receber.pdf"'},
-    )
+    header = FinanceHeader(property_name=active_farm.name, issued_by=user.display_name or user.name or user.email,
+                           issued_at=app_now(), filters=_finance_receivables_pdf_filter_summary(request))
+    pdf = build_finance_installments_pdf(header, _finance_installment_report_rows(rows), payable=False,
+                                         today=today_in_app_timezone())
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="contas_a_receber.pdf"'})
 
 
 @router.post("/gestao-financeira/contas")
