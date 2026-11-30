@@ -75,7 +75,7 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=8">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=9">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -1721,13 +1721,23 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=8";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=9";
             document.head.appendChild(css);
         }
         try { localStorage.setItem('sisfarm.painelTema', dark ? 'escuro' : 'claro'); } catch (e) {}
         sync();
         document.dispatchEvent(new CustomEvent('sf:theme'));
+        chartTheme();
     }));
+    // Gráficos (Chart.js): rótulos e grades legíveis no escuro
+    function chartTheme() {
+        if (!window.Chart || !Chart.defaults) return;
+        const dark = root.dataset.sfTheme === 'dark';
+        Chart.defaults.color = dark ? '#A3ADA6' : '#666';
+        Chart.defaults.borderColor = dark ? '#222C27' : 'rgba(0,0,0,0.1)';
+        if (Chart.instances) Object.values(Chart.instances).forEach((c) => c.update && c.update('none'));
+    }
+    chartTheme();
     sync();
 })();
 </script>

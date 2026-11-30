@@ -19,7 +19,7 @@ SKIP_FILES = {"dark.css", "landing.css"}  # landing é pública, sem modo escuro
 OUT = ROOT / "app/static/css/dark.css"
 SCOPE = 'html[data-sf-theme="dark"]'
 # Partes que devem continuar como estão (mapas, impressão)
-SKIP_SELECTOR_RE = re.compile(r"leaflet|\bprint\b|\.no-dark\b")
+SKIP_SELECTOR_RE = re.compile(r"leaflet|\bprint\b|\.no-dark\b|sidebar(?!-submenu-flyout)")
 
 # Paleta do modo escuro
 CARD, SOFT, RAISED, PAGE = "#121916", "#1A231F", "#1F2924", "#0B100E"
@@ -31,6 +31,9 @@ WARN, WARN_BG = "#F2BD5C", "#2A2110"
 ERR, ERR_BG = "#F4A097", "#2C1715"
 INFO, INFO_BG = "#8DBEF2", "#12202F"
 PURPLE, PURPLE_BG = "#C9B6F5", "#221A33"
+# Selecionado (chips, abas, filtros): no claro é fundo "tinta" ou verde-escuro
+SEL_BG, SEL_LINE = "#294127", "#3A5C2E"
+INK_LITERALS = {"#16201a", "#18201c", "#26302b", "#294127"}
 
 BG_MAP = {
     **dict.fromkeys(["#fff", "#ffffff", "white", "#fafbf9", "#fafcf9"], CARD),
@@ -60,7 +63,7 @@ LINE_MAP = {
     "#fff": CARD, "#ffffff": CARD, "white": CARD,
 }
 # Variáveis usadas como fundo / como texto
-VAR_BG = {"--sf-brand-dark": BRAND_HOVER, "--sf-brand": BRAND, "--sf-brand-soft": BRAND_SOFT, "--sf-soft": SOFT}
+VAR_BG = {"--sf-brand-dark": SEL_BG, "--sf-brand": BRAND, "--sf-brand-soft": BRAND_SOFT, "--sf-soft": SOFT}
 VAR_TEXT = {"--sf-brand-dark": "#B7DC90", "--sf-brand": BRAND_TEXT}
 # Fundos vivos que pedem texto escuro: nesses blocos o texto não muda
 VIVID = {"#9bcb6b", "#c3e3a3", "#e59a4c", "#f08c2e", "#e8892b", "#d18a00", "#5b8fcb", "#e2a84b", "#f5b83d"}
@@ -110,7 +113,10 @@ def _fallback(kind: str, color: str, force_family: str | None = None) -> str | N
     if not hls:
         return None
     h, l, s = hls
-    fam = force_family or _family(h, s)
+    c = color.lower().lstrip("#")
+    c = "ffffff" if c == "white" else (c if len(c) == 6 else "".join(ch * 2 for ch in c))
+    chroma = (max(int(c[i:i + 2], 16) for i in (0, 2, 4)) - min(int(c[i:i + 2], 16) for i in (0, 2, 4))) / 255
+    fam = force_family or ("neutral" if chroma < 0.03 else _family(h, s))
     if kind == "bg":
         if l >= 0.86:
             if fam == "neutral":
@@ -143,6 +149,21 @@ def _swap_colors(value: str, mapping: dict[str, str], kind: str = "") -> str:
     return COLOR_RE.sub(repl, value)
 
 
+RGBA_RE = re.compile(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([.\d]+)\s*\)")
+
+
+def _swap_light_rgba(value: str, kind: str) -> str:
+    """rgba(248, 250, 252, .88) e afins: troca a cor e mantém a transparência."""
+    def repl(m: re.Match) -> str:
+        r, g, b, a = int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(4))
+        if a < 0.5 or (r, g, b) == (255, 255, 255) and kind == "bg":
+            return m.group(0)
+        hx = f"#{r:02x}{g:02x}{b:02x}"
+        new = _fallback(kind, hx)
+        return _rgba(new, a) if new else m.group(0)
+    return RGBA_RE.sub(repl, value)
+
+
 def _swap_vars(value: str, mapping: dict[str, str]) -> str:
     return VAR_RE.sub(lambda m: mapping.get(m.group(1), m.group(0)), value)
 
@@ -154,15 +175,21 @@ def convert_declaration(prop: str, value: str, vivid_block: bool, pseudo: bool =
         return None  # bolinhas de chave, marcadores: continuam brancos
     if prop in BG_PROPS or prop.startswith("background"):
         new = _swap_vars(_swap_colors(value, BG_MAP, "bg"), VAR_BG)
-        new = VAR_BRAND_DARK_RE.sub(BRAND_HOVER, new)
+        new = VAR_BRAND_DARK_RE.sub(SEL_BG, new)
+        new = VAR_INK_RE.sub(SEL_BG, new)
+        new = COLOR_RE.sub(lambda m: SEL_BG if m.group(0).lower() in INK_LITERALS else m.group(0), new)
         new = WHITE_RGBA_RE.sub(lambda m: f"rgba(11, 16, 14, {m.group(1)})" if float(m.group(1)) >= .6 else m.group(0), new)
+        new = _swap_light_rgba(new, "bg")
     elif prop in TEXT_PROPS:
         if vivid_block:
             return None
         new = _swap_vars(_swap_colors(value, TEXT_MAP, "text"), VAR_TEXT)
         new = VAR_BRAND_RE.sub(BRAND_TEXT, new)
     elif prop in LINE_PROPS:
-        new = _swap_colors(value, LINE_MAP, "line")
+        new = _swap_light_rgba(_swap_colors(value, LINE_MAP, "line"), "line")
+        new = VAR_INK_RE.sub(SEL_LINE, new)
+        new = VAR_BRAND_DARK_RE.sub(SEL_LINE, new)
+        new = COLOR_RE.sub(lambda m: SEL_LINE if m.group(0).lower() in INK_LITERALS else m.group(0), new)
     elif prop == "box-shadow":
         new = _swap_colors(value, LINE_MAP)
         new = SHADOW_RE.sub(lambda m: f"rgba(0, 0, 0, {min(float(m.group(4)) * 2.2, .6):.2f})", new)
@@ -182,8 +209,8 @@ def convert_token(name: str, value: str) -> str | None:
     n = name.lower()
     if not COLOR_RE.search(value):
         return None
-    if re.search(r"brand-(dark|ink|deep|strong)", n):
-        new = COLOR_RE.sub("#B7DC90", value)
+    if re.search(r"(green|brand|primary)-?(d|dark|deep|ink|strong|h|hover)$", n):
+        return None  # verde-escuro: usado como fundo de selecionado/hover; texto é tratado na declaração
     elif "brand" in n or "accent" in n or "primary" in n:
         new = _swap_colors(value, BG_MAP, "bg")
     elif TOKEN_TEXT_RE.search(n):
@@ -203,8 +230,9 @@ def convert_token(name: str, value: str) -> str | None:
     return new if new != value else None
 
 
-VAR_BRAND_DARK_RE = re.compile(r"var\(--[a-z0-9-]*brand-(?:dark|ink|deep|strong)(?:\s*,[^)]*)?\)")
-VAR_BRAND_RE = re.compile(r"var\(--[a-z0-9-]*brand(?:\s*,[^)]*)?\)")
+VAR_BRAND_DARK_RE = re.compile(r"var\(--[a-z0-9-]*(?:brand|green|primary)-?(?:dark|ink|deep|strong|d)(?:\s*,[^)]*)?\)")
+VAR_BRAND_RE = re.compile(r"var\(--[a-z0-9-]*(?:brand|green|primary)(?:-?(?:dark|ink|deep|strong|d|h|hover))?(?:\s*,[^)]*)?\)")
+VAR_INK_RE = re.compile(r"var\(--[a-z0-9-]*ink(?:\s*,[^)]*)?\)")
 
 
 def scope_selector(selector: str) -> str:
@@ -315,6 +343,8 @@ def _rgba(hex_color: str, alpha: float) -> str:
 
 def tailwind_layer() -> list[str]:
     colors = {"white": "#ffffff"}
+    colors.update({"brand-50": "#eef7ed", "brand-100": "#d9ecd4", "brand-500": "#446a36", "brand-700": "#294127",
+                   "brand-900": "#162115", "ink": "#0f172a", "mist": "#eef3f1"})  # tailwind.config do base.html
     raised = {"#e2e8f0", "#e5e7eb"}  # slate-200 / gray-200: um degrau acima do suave
     for fam, row in TW.items():
         for shade, hx in zip(SHADES, row.split()):
@@ -324,16 +354,21 @@ def tailwind_layer() -> list[str]:
         for util, kind in (("bg", "bg"), ("text", "text"), ("border", "line"), ("divide", "line"), ("ring", "line"),
                            ("from", "bg"), ("via", "bg"), ("to", "bg")):
             mapping = {"bg": BG_MAP, "text": TEXT_MAP, "line": LINE_MAP}[kind]
-            new = mapping.get(hx) or (_fallback(kind, hx, {"slate": "neutral", "gray": "neutral", "white": "neutral", "violet": "purple"}.get(name.split("-")[0])) if not (kind == "bg" and name == "white" and util in ("from", "via", "to")) else CARD)
+            new = mapping.get(hx) or (_fallback(kind, hx, {"slate": "neutral", "gray": "neutral", "white": "neutral", "ink": "neutral", "mist": "neutral", "violet": "purple"}.get(name.split("-")[0])) if not (kind == "bg" and name == "white" and util in ("from", "via", "to")) else CARD)
             if kind == "bg" and hx in raised:
                 new = RAISED
-            if not new:
+            # Botões/marcadores quase pretos (bg-slate-900...): verde-escuro do selecionado
+            solid_dark = util == "bg" and name in ("slate-700", "slate-800", "slate-900", "gray-800", "gray-900", "ink")
+            if not new and not solid_dark:
                 continue
             for prefix, pattern in TW_VARIANTS.items():
                 if prefix and util in ("from", "via", "to", "divide", "ring"):
                     continue
                 cls = re.sub(r"([:/])", r"\\\1", f"{prefix}{util}-{name}")
                 sel = pattern.format(c="." + cls)
+                if util == "bg" and solid_dark:
+                    out.append(f"{SCOPE} {sel} {{ background-color: {SEL_LINE if prefix == 'hover:' else SEL_BG}; }}")
+                    continue  # versões translúcidas (/55: fundo de janela) ficam como estão
                 if util == "bg":
                     decl = f"background-color: {new}"
                 elif util == "text":
@@ -379,6 +414,7 @@ BASE = f"""/* Modo escuro do SiSFarm — gerado por scripts/gerar_tema_escuro.py
 {SCOPE} :focus-visible {{ outline-color: {BRAND_TEXT}; }}
 {SCOPE} :where(input, textarea)::placeholder {{ color: #6E7A73; }}
 {SCOPE} :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=submit], [type=button]), select, textarea) {{ background-color: #0E1412; color: {INK}; border-color: {LINE_STRONG}; }}
+{SCOPE} :where(input[type=radio], input[type=checkbox], input[type=range], progress) {{ accent-color: {BRAND}; }}
 {SCOPE} :where(table) {{ border-color: {LINE}; }}
 {SCOPE} :where(hr) {{ border-color: {LINE}; }}
 {SCOPE} :where(dialog) {{ color: {INK}; }}
