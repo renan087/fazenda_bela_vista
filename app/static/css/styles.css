@@ -7128,6 +7128,14 @@ a.pf-item:hover, .pf-item.is-current { background: #f3f5f2; color: #16201a; }
 .pf-chev { width: 14px; height: 14px; margin-left: auto; color: #aeb8b2; }
 .pf-item.is-soon { color: #9aa49e; cursor: default; }
 .pf-item.is-soon .pf-ico { color: #c2c9c4; }
+.pf-theme { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.pf-switch { margin-left: auto; position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: #c9d2c6; transition: background .2s; }
+.pf-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.pf-theme[aria-checked="true"] .pf-switch { background: #446a36; }
+.pf-theme[aria-checked="true"] .pf-switch::after { transform: translateX(14px); }
+@media (prefers-reduced-motion: reduce) { .pf-switch, .pf-switch::after { transition: none; } }
+.nf-list { scrollbar-width: none; }
+.nf-list::-webkit-scrollbar { display: none; }
 .pf-item em { margin-left: auto; height: 20px; padding: 0 8px; border-radius: 999px; background: #f3f5f2; color: #8a948e; font-style: normal; font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; }
 .pf-logout { margin-top: 2px; border-top: 1px solid #eef1ed; border-radius: 0 0 10px 10px; color: #b42318; }
 .pf-logout .pf-ico { color: #b42318; }
@@ -10204,11 +10212,6 @@ dialog.stw-dialog::-webkit-scrollbar { display: none; }
 .dt-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem; }
 .dt-head-text { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 .dt-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
-.dt-chips { align-items: center; }
-.dt-theme { width: 2.75rem; height: 2.75rem; flex: none; }
-.dt-theme svg { width: 1.125rem; height: 1.125rem; }
-.dt-theme .dt-theme-sun, html[data-sf-theme="dark"] .dt-theme .dt-theme-moon { display: none; }
-html[data-sf-theme="dark"] .dt-theme .dt-theme-sun { display: block; }
 .dt-chip { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding: 0 .875rem; border-radius: 999px; font-size: .8125rem; font-weight: 600; text-decoration: none; }
 .dt-chip svg { width: 1rem; height: 1rem; }
 .dt-chip i { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }

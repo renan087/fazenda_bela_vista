@@ -8,6 +8,7 @@ design. Rodar sempre que mudar o visual dessas partes:
 """
 from __future__ import annotations
 
+import colorsys
 import re
 from pathlib import Path
 
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "app/static/css/styles.css"
 OUT = ROOT / "app/static/css/dark.css"
 SCOPE = 'html[data-sf-theme="dark"]'
-SELECTOR_RE = re.compile(r"\.(dt|db|sf|hd)-|\.hd\b|\.stock-page-shell|\.stock-action-button")
+SELECTOR_RE = re.compile(r"\.(dt|db|sf|hd|pf|nf|pzw)-|\.(hd|pf|nf)\b|\.erp-header-session-flyout|\.stock-page-shell|\.stock-action-button")
 
 # Paleta do modo escuro
 CARD, SOFT, RAISED, PAGE = "#121916", "#1A231F", "#1F2924", "#0B100E"
@@ -72,8 +73,68 @@ LINE_PROPS = {"border", "border-color", "border-top", "border-bottom", "border-l
               "outline", "outline-color", "column-rule"}
 
 
-def _swap_colors(value: str, mapping: dict[str, str]) -> str:
-    return COLOR_RE.sub(lambda m: mapping.get(m.group(0).lower(), m.group(0)), value)
+def _hls(color: str) -> tuple[float, float, float] | None:
+    c = color.lower().lstrip("#")
+    if c == "white":
+        c = "ffffff"
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    if len(c) != 6:
+        return None
+    r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    return h * 360, l, s
+
+
+def _family(h: float, s: float) -> str:
+    if s < 0.18:
+        return "neutral"
+    if 70 <= h < 170:
+        return "green"
+    if 170 <= h < 260:
+        return "blue"
+    if 25 <= h < 70:
+        return "amber"
+    return "red"
+
+
+def _fallback(kind: str, color: str) -> str | None:
+    """Cores fora das listas: decide pela claridade e pelo tom."""
+    hls = _hls(color)
+    if not hls:
+        return None
+    h, l, s = hls
+    fam = _family(h, s)
+    if kind == "bg":
+        if l >= 0.86:
+            if fam == "neutral":
+                return CARD if l >= 0.985 else SOFT
+            return {"green": BRAND_SOFT, "blue": INFO_BG, "amber": WARN_BG, "red": ERR_BG}[fam]
+        if l >= 0.72 and fam == "neutral":
+            return LINE_STRONG
+        return None
+    if kind == "text":
+        if fam == "neutral":
+            if l < 0.3:
+                return INK
+            return MUTED if l < 0.45 else (FAINT if l < 0.6 else None)
+        if l < 0.62:
+            return {"green": BRAND_TEXT, "blue": INFO, "amber": WARN, "red": ERR}[fam]
+        return None
+    if kind == "line" and l >= 0.7:
+        if fam == "neutral":
+            return LINE if l >= 0.88 else LINE_STRONG
+        return {"green": "#2A4626", "blue": "#1D3550", "amber": "#47371A", "red": "#4A2420"}[fam]
+    return None
+
+
+def _swap_colors(value: str, mapping: dict[str, str], kind: str = "") -> str:
+    def repl(m: re.Match) -> str:
+        key = m.group(0).lower()
+        if key in mapping:
+            return mapping[key]
+        return (_fallback(kind, key) if kind else None) or m.group(0)
+    return COLOR_RE.sub(repl, value)
 
 
 def _swap_vars(value: str, mapping: dict[str, str]) -> str:
@@ -84,14 +145,14 @@ def convert_declaration(prop: str, value: str, vivid_block: bool) -> str | None:
     prop = prop.strip().lower()
     new = value
     if prop in BG_PROPS or prop.startswith("background"):
-        new = _swap_vars(_swap_colors(value, BG_MAP), VAR_BG)
+        new = _swap_vars(_swap_colors(value, BG_MAP, "bg"), VAR_BG)
         new = WHITE_RGBA_RE.sub(lambda m: f"rgba(11, 16, 14, {m.group(1)})" if float(m.group(1)) >= .6 else m.group(0), new)
     elif prop in TEXT_PROPS:
         if vivid_block:
             return None
-        new = _swap_vars(_swap_colors(value, TEXT_MAP), VAR_TEXT)
+        new = _swap_vars(_swap_colors(value, TEXT_MAP, "text"), VAR_TEXT)
     elif prop in LINE_PROPS:
-        new = _swap_colors(value, LINE_MAP)
+        new = _swap_colors(value, LINE_MAP, "line")
     elif prop == "box-shadow":
         new = _swap_colors(value, LINE_MAP)
         new = SHADOW_RE.sub(lambda m: f"rgba(0, 0, 0, {min(float(m.group(4)) * 2.2, .6):.2f})", new)
@@ -169,6 +230,7 @@ BASE = f"""/* Modo escuro do Painel — gerado por scripts/gerar_tema_escuro.py.
 {SCOPE} .erp-main-shell > footer {{ background: {PAGE} !important; border-color: {LINE} !important; }}
 {SCOPE} .erp-main-shell > footer * {{ color: {FAINT} !important; }}
 {SCOPE} .stock-page-shell, {SCOPE} .sf-page {{ --sf-ink: {INK}; --sf-muted: {MUTED}; --sf-line: {LINE}; --sf-line-strong: {LINE_STRONG}; --sf-soft: {SOFT}; --sf-brand: {BRAND}; --sf-brand-dark: #B7DC90; --sf-brand-soft: {BRAND_SOFT}; color: {INK}; }}
+{SCOPE} #erp-header-notifications-flyout, {SCOPE} #erp-header-session-flyout {{ background: {CARD} !important; border-color: {LINE_STRONG} !important; box-shadow: 0 18px 48px rgba(0, 0, 0, .55) !important; color: {INK}; }}
 {SCOPE} .db-page .text-slate-900 {{ color: {INK} !important; }}
 {SCOPE} .db-page .text-emerald-700 {{ color: {OK} !important; }}
 {SCOPE} .sf-btn-primary:hover, {SCOPE} .stock-action-button-primary:hover {{ background: {BRAND_HOVER}; border-color: {BRAND_HOVER}; color: #fff; }}
