@@ -75,7 +75,7 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=9">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=10">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -1713,21 +1713,76 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
     const root = document.documentElement;
     const toggles = document.querySelectorAll('[data-sf-theme-toggle]');
     const sync = () => toggles.forEach((b) => b.setAttribute('aria-checked', String(root.dataset.sfTheme === 'dark')));
-    toggles.forEach((b) => b.addEventListener('click', () => {
-        const dark = root.dataset.sfTheme !== 'dark';
-        if (dark) root.dataset.sfTheme = 'dark'; else delete root.dataset.sfTheme;
-        if (dark && !document.getElementById('sf-dark-css')) {
-            const css = document.createElement('link');
+    // Troca de tema atrás de uma cortina: nada é visto mudando aos pedaços.
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const frames = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), wait(80)]);
+    const darkCss = () => new Promise((resolve) => {
+        let css = document.getElementById('sf-dark-css');
+        if (css && css.sheet) return resolve();
+        if (!css) {
+            css = document.createElement('link');
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=9";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=10";
             document.head.appendChild(css);
         }
+        css.addEventListener('load', resolve, { once: true });
+        css.addEventListener('error', resolve, { once: true });
+        setTimeout(resolve, 8000);
+    });
+    const veil = (dark) => {
+        if (!document.getElementById('sf-veil-style')) {
+            const st = document.createElement('style');
+            st.id = 'sf-veil-style';
+            st.textContent = `
+                .sf-veil { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; opacity: 0; transition: opacity .2s ease; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+                .sf-veil.is-in { opacity: 1; }
+                .sf-veil-box { display: flex; flex-direction: column; align-items: center; gap: 14px; font: 600 14px/1.3 Inter, system-ui, sans-serif; }
+                .sf-veil-orb { position: relative; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; }
+                .sf-veil-orb::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid transparent; border-top-color: currentColor; animation: sf-veil-spin .9s linear infinite; opacity: .55; }
+                .sf-veil-orb svg { width: 30px; height: 30px; animation: sf-veil-turn 1.2s cubic-bezier(.6,.05,.3,1) infinite alternate; }
+                @keyframes sf-veil-spin { to { transform: rotate(360deg); } }
+                @keyframes sf-veil-turn { from { transform: rotate(-25deg) scale(.9); } to { transform: rotate(25deg) scale(1.05); } }
+                @media (prefers-reduced-motion: reduce) { .sf-veil { transition: none; } .sf-veil-orb::before, .sf-veil-orb svg { animation: none; } }`;
+            document.head.appendChild(st);
+        }
+        const el = document.createElement('div');
+        el.className = 'sf-veil';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        el.style.background = dark ? 'rgba(11, 16, 14, .94)' : 'rgba(243, 245, 242, .94)';
+        el.style.color = dark ? '#E8EDE9' : '#16201A';
+        const icon = dark
+            ? '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'
+            : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
+        el.innerHTML = `<div class="sf-veil-box"><span class="sf-veil-orb" style="background:${dark ? '#1D2A1D' : '#EEF3EB'};color:${dark ? '#9BCB6B' : '#446A36'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg></span><span>${dark ? 'Ativando modo escuro…' : 'Voltando ao modo claro…'}</span></div>`;
+        document.body.appendChild(el);
+        return el;
+    };
+    let switching = false;
+    toggles.forEach((b) => b.addEventListener('click', async () => {
+        if (switching) return;
+        switching = true;
+        const dark = root.dataset.sfTheme !== 'dark';
+        b.setAttribute('aria-checked', String(dark));
+        const v = veil(dark);
+        await frames();
+        v.classList.add('is-in');
+        const started = performance.now();
+        await Promise.all([reduced ? Promise.resolve() : wait(200), dark ? darkCss() : Promise.resolve()]);
+        if (dark) root.dataset.sfTheme = 'dark'; else delete root.dataset.sfTheme;
         try { localStorage.setItem('sisfarm.painelTema', dark ? 'escuro' : 'claro'); } catch (e) {}
         sync();
         document.dispatchEvent(new CustomEvent('sf:theme'));
         chartTheme();
+        await frames();
+        await wait(Math.max(0, (reduced ? 150 : 650) - (performance.now() - started)));
+        v.classList.remove('is-in');
+        await wait(reduced ? 0 : 220);
+        v.remove();
+        switching = false;
     }));
     // Gráficos (Chart.js): rótulos e grades legíveis no escuro
     function chartTheme() {
