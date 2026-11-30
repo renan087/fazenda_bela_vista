@@ -21144,168 +21144,18 @@ def export_irrigation_pdf(
     total_duration = sum(int(item.duration_minutes or 0) for item in irrigations)
     duration_total_label = _format_duration_hours_minutes(total_duration)
 
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle(
-        "IrrigationPdfFarmHeader",
-        parent=styles["Title"],
-        fontName="Helvetica-Bold",
-        fontSize=18,
-        leading=22,
-        alignment=TA_RIGHT,
-        textColor=colors.HexColor("#1e293b"),
-    )
-    meta_label_style = ParagraphStyle(
-        "IrrigationPdfMetaLabel",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=8,
-        leading=10,
-        textColor=colors.HexColor("#446a36"),
-        spaceAfter=2,
-    )
-    meta_value_style = ParagraphStyle(
-        "IrrigationPdfMetaValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=13,
-        textColor=colors.HexColor("#334155"),
-    )
-    cell_style = ParagraphStyle(
-        "IrrigationPdfCell",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=8.2,
-        leading=10.4,
-        textColor=colors.HexColor("#0f172a"),
-    )
-    cell_muted_style = ParagraphStyle("IrrigationPdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    summary_value_style = ParagraphStyle(
-        "IrrigationPdfSummaryValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=11,
-        leading=14,
-        textColor=colors.HexColor("#0f172a"),
-    )
+    property_name = scope["active_farm"].name if scope.get("active_farm") else "Todas as fazendas"
+    issued_by = user.display_name or user.name or user.email
+    from app.services.field_report_pdf import FieldHeader, IrrigationRow, build_irrigation_pdf
 
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
-
-    summary_table = Table([
-        [
-            [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-            [Paragraph("SAFRA", meta_label_style), Paragraph(season_label, meta_value_style)],
-            [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-        ],
-        [
-            [Paragraph("SETOR (FILTRO)", meta_label_style), Paragraph(plot_filter_label, meta_value_style)],
-            [Paragraph("BUSCA", meta_label_style), Paragraph(search_label, meta_value_style)],
-            [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(irrigations)), summary_value_style)],
-        ],
-    ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-
-    title_style = ParagraphStyle(
-        "IrrigationPdfTitle",
-        parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=13,
-        leading=16,
-        textColor=colors.HexColor("#0f172a"),
-        spaceAfter=6,
-    )
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 12), Paragraph("Histórico de irrigação", title_style), Spacer(1, 8)]
-    data_rows = [["Setor", "Data", "Volume (L)", "Duração (min)", "Observações"]]
-    for item in irrigations:
-        data_rows.append([
-            Paragraph(item.plot.name if item.plot else "Setor removido", cell_style),
-            Paragraph(item.irrigation_date.strftime("%d/%m/%Y") if item.irrigation_date else "-", cell_style),
-            Paragraph(_format_decimal_br(float(item.volume_liters or 0), 2), cell_style),
-            Paragraph(str(int(item.duration_minutes or 0)), cell_style),
-            Paragraph(item.notes or "-", cell_muted_style),
-        ])
-
-    table = Table(data_rows, colWidths=[120, 72, 88, 88, doc.width - 368], repeatRows=1, hAlign="LEFT")
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-        ("LEADING", (0, 0), (-1, -1), 10),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-    elements.append(table)
-    elements.append(Spacer(1, 14))
-
-    footer_summary = Table([
-        ["Registros", str(len(irrigations))],
-        ["Volume total (m³)", _format_decimal_br(total_volume_m3, 3)],
-        ["Duração total", duration_total_label],
-    ], colWidths=[doc.width * 0.28, doc.width * 0.18], hAlign="LEFT")
-    footer_summary.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-    ]))
-    elements.append(footer_summary)
-
-    generated_at_label = format_app_datetime(generated_at)
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="irrigacao.pdf"'},
-    )
+    filters = " · ".join(p for p in (f"Setor: {plot_filter_label}" if plot_id_filter else "", f"Busca: {search_label}" if search_label != "—" else "") if p)
+    header = FieldHeader(property_name, issued_by, app_now(), season_label=season_label, period_label=period_label, filters=filters)
+    pdf = build_irrigation_pdf(header, [
+        IrrigationRow(day=item.irrigation_date, plot=item.plot.name if item.plot else "Setor removido",
+                      liters=float(item.volume_liters or 0), minutes=int(item.duration_minutes or 0), notes=item.notes or "")
+        for item in irrigations
+    ])
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="irrigacao.pdf"'})
 
 
 @router.post("/irrigacao")
@@ -21844,167 +21694,18 @@ def export_rainfall_pdf(
     search_label = (search_q or "").strip() or "—"
     total_mm = sum(float(item.millimeters or 0) for item in rainfalls)
 
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle(
-        "RainfallPdfFarmHeader",
-        parent=styles["Title"],
-        fontName="Helvetica-Bold",
-        fontSize=18,
-        leading=22,
-        alignment=TA_RIGHT,
-        textColor=colors.HexColor("#1e293b"),
-    )
-    meta_label_style = ParagraphStyle(
-        "RainfallPdfMetaLabel",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=8,
-        leading=10,
-        textColor=colors.HexColor("#446a36"),
-        spaceAfter=2,
-    )
-    meta_value_style = ParagraphStyle(
-        "RainfallPdfMetaValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=13,
-        textColor=colors.HexColor("#334155"),
-    )
-    cell_style = ParagraphStyle(
-        "RainfallPdfCell",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=8.2,
-        leading=10.4,
-        textColor=colors.HexColor("#0f172a"),
-    )
-    cell_muted_style = ParagraphStyle("RainfallPdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    summary_value_style = ParagraphStyle(
-        "RainfallPdfSummaryValue",
-        parent=styles["BodyText"],
-        fontName="Helvetica-Bold",
-        fontSize=11,
-        leading=14,
-        textColor=colors.HexColor("#0f172a"),
-    )
+    property_name = scope["active_farm"].name if scope.get("active_farm") else "Todas as fazendas"
+    issued_by = user.display_name or user.name or user.email
+    from app.services.field_report_pdf import FieldHeader, RainRow, build_rainfall_pdf
 
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
-
-    summary_table = Table([
-        [
-            [Paragraph("FAZENDA (FILTRO)", meta_label_style), Paragraph(scope_farm_label, meta_value_style)],
-            [Paragraph("SAFRA", meta_label_style), Paragraph(season_label, meta_value_style)],
-            [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-        ],
-        [
-            [Paragraph("BUSCA", meta_label_style), Paragraph(search_label, meta_value_style)],
-            [Paragraph("REGISTROS", meta_label_style), Paragraph(str(len(rainfalls)), summary_value_style)],
-            [Paragraph("CHUVA TOTAL (mm)", meta_label_style), Paragraph(_format_decimal_br(total_mm, 2), summary_value_style)],
-        ],
-    ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-
-    title_style = ParagraphStyle(
-        "RainfallPdfTitle",
-        parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=13,
-        leading=16,
-        textColor=colors.HexColor("#0f172a"),
-        spaceAfter=6,
-    )
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 12), Paragraph("Histórico de pluviometria", title_style), Spacer(1, 8)]
-    data_rows = [["Fazenda", "Data", "Chuva (mm)", "Origem", "Observações"]]
-    for item in rainfalls:
-        data_rows.append([
-            Paragraph(item.farm.name if item.farm else "Fazenda removida", cell_style),
-            Paragraph(item.rainfall_date.strftime("%d/%m/%Y") if item.rainfall_date else "-", cell_style),
-            Paragraph(_format_decimal_br(float(item.millimeters or 0), 2), cell_style),
-            Paragraph(item.source or "-", cell_style),
-            Paragraph(item.notes or "-", cell_muted_style),
-        ])
-
-    table = Table(data_rows, colWidths=[110, 72, 80, 100, doc.width - 362], repeatRows=1, hAlign="LEFT")
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-        ("LEADING", (0, 0), (-1, -1), 10),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-    elements.append(table)
-    elements.append(Spacer(1, 14))
-
-    footer_summary = Table([
-        ["Registros", str(len(rainfalls))],
-        ["Chuva total (mm)", _format_decimal_br(total_mm, 2)],
-    ], colWidths=[doc.width * 0.28, doc.width * 0.18], hAlign="LEFT")
-    footer_summary.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-    ]))
-    elements.append(footer_summary)
-
-    generated_at_label = format_app_datetime(generated_at)
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
-        )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="pluviometria.pdf"'},
-    )
+    filters = " · ".join(p for p in ("" if farm_scope_id else "Todas as fazendas", f"Busca: {search_label}" if search_label != "—" else "") if p)
+    header = FieldHeader(property_name, issued_by, app_now(), season_label=season_label, period_label=period_label, filters=filters)
+    pdf = build_rainfall_pdf(header, [
+        RainRow(day=item.rainfall_date, farm=item.farm.name if item.farm else "Fazenda removida",
+                mm=float(item.millimeters or 0), source=item.source or "", notes=item.notes or "")
+        for item in rainfalls
+    ])
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="pluviometria.pdf"'})
 
 
 def _compute_items_for_plot_from_wizard(raw_items: list[dict], plot: Plot, dose_mode: str, catalog_by_id: dict[int, InputCatalog]) -> list[dict]:
@@ -22535,128 +22236,24 @@ def export_fertilization_pdf(
     total_cost = sum(float(item.cost or 0) for item in fertilizations)
     total_items = sum(len(item.items or []) for item in fertilizations)
 
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("FertilizationPdfFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("FertilizationPdfMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("FertilizationPdfMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    cell_style = ParagraphStyle("FertilizationPdfCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=8.2, leading=10.4, textColor=colors.HexColor("#0f172a"))
-    cell_muted_style = ParagraphStyle("FertilizationPdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    summary_value_style = ParagraphStyle("FertilizationPdfSummaryValue", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
+    property_name = scope["active_farm"].name if scope.get("active_farm") else "Todas as fazendas"
+    issued_by = user.display_name or user.name or user.email
+    from app.services.field_report_pdf import FertilizationRow, FieldHeader, build_fertilization_pdf
 
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
-
-    summary_table = Table([
-        [
-            [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-            [Paragraph("SAFRA", meta_label_style), Paragraph(season_label, meta_value_style)],
-            [Paragraph("PERÍODO", meta_label_style), Paragraph(period_label, meta_value_style)],
-        ],
-        [
-            [Paragraph("LANÇAMENTOS", meta_label_style), Paragraph(str(len(fertilizations)), summary_value_style)],
-            [Paragraph("INSUMOS APLICADOS", meta_label_style), Paragraph(str(total_items), summary_value_style)],
-            [Paragraph("CUSTO TOTAL", meta_label_style), Paragraph(_format_currency(total_cost), summary_value_style)],
-        ],
-    ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 14)]
-    data = [["Data", "Setor", "Modo", "Produto", "Custo", "Insumos Aplicados", "Observações"]]
-    for item in fertilizations:
-        items_label = " • ".join(
-            f"{detail.name} ({_format_decimal_br(detail.total_quantity, 2)} {detail.unit})"
-            for detail in item.items
-        ) or (item.dose or "-")
-        data.append([
-            Paragraph(item.application_date.strftime("%d/%m/%Y") if item.application_date else "-", cell_style),
-            Paragraph(item.plot.name if item.plot else "Setor removido", cell_style),
-            Paragraph(fertilization_application_method_label(getattr(item, "application_method", None)), cell_style),
-            Paragraph(item.product or "-", cell_style),
-            Paragraph(_format_currency(item.cost), cell_style),
-            Paragraph(items_label, cell_muted_style),
-            Paragraph(item.notes or "-", cell_muted_style),
-        ])
-
-    table = Table(data, colWidths=[56, 100, 72, 96, 70, 210, doc.width - 604], repeatRows=1, hAlign="LEFT")
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-        ("LEADING", (0, 0), (-1, -1), 10),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-    elements.append(table)
-    elements.append(Spacer(1, 14))
-
-    footer_summary = Table([
-        ["Total de lançamentos", str(len(fertilizations))],
-        ["Total de insumos aplicados", str(total_items)],
-        ["Custo total", _format_currency(total_cost)],
-    ], colWidths=[doc.width * 0.28, doc.width * 0.18], hAlign="LEFT")
-    footer_summary.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-    ]))
-    elements.append(footer_summary)
-
-    generated_at_label = format_app_datetime(generated_at)
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
+    if raw_start or raw_end:
+        period_label = f"{_format_iso_date_br(raw_start) if raw_start else 'início'} a {_format_iso_date_br(raw_end) if raw_end else 'hoje'}"
+    header = FieldHeader(property_name, issued_by, app_now(), season_label=season_label, period_label=period_label,
+                         filters=f"Busca: {search.strip()}" if (search or "").strip() else "")
+    pdf = build_fertilization_pdf(header, [
+        FertilizationRow(
+            day=item.application_date, plot=item.plot.name if item.plot else "Setor removido",
+            method=fertilization_application_method_label(getattr(item, "application_method", None)),
+            product=item.product or "", cost=float(item.cost or 0), notes=item.notes or "",
+            items=[f"{d.name} ({_format_decimal_br(d.total_quantity, 2)} {d.unit})" for d in item.items] or ([item.dose] if item.dose else []),
         )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="fertilizacao.pdf"'},
-    )
+        for item in fertilizations
+    ])
+    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="fertilizacao.pdf"'})
 
 
 @router.get("/fertilizacao/agendamentos")
@@ -22884,132 +22481,24 @@ def export_fertilization_schedules_pdf(
     season_label = scope["active_season"].name if scope.get("active_season") else "Safra ativa"
     scope_label = "Concluídos" if selected_schedule_tab == "completed" else "Ativos"
 
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=34)
-    styles = getSampleStyleSheet()
-    farm_header_style = ParagraphStyle("SchedulePdfFarmHeader", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, leading=22, alignment=TA_RIGHT, textColor=colors.HexColor("#1e293b"))
-    meta_label_style = ParagraphStyle("SchedulePdfMetaLabel", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#446a36"), spaceAfter=2)
-    meta_value_style = ParagraphStyle("SchedulePdfMetaValue", parent=styles["BodyText"], fontName="Helvetica", fontSize=10, leading=13, textColor=colors.HexColor("#334155"))
-    cell_style = ParagraphStyle("SchedulePdfCell", parent=styles["BodyText"], fontName="Helvetica", fontSize=8.2, leading=10.4, textColor=colors.HexColor("#0f172a"))
-    cell_muted_style = ParagraphStyle("SchedulePdfCellMuted", parent=cell_style, textColor=colors.HexColor("#475569"))
-    summary_value_style = ParagraphStyle("SchedulePdfSummaryValue", parent=styles["BodyText"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#0f172a"))
+    property_name = scope["active_farm"].name if scope.get("active_farm") else "Todas as fazendas"
+    issued_by = user.display_name or user.name or user.email
+    from app.services.field_report_pdf import FieldHeader, ScheduleRow, build_fertilization_schedules_pdf
 
-    logo_path = Path("app/static/images/logo.png")
-    logo_flowable = Image(str(logo_path), width=92.8, height=73.6) if logo_path.exists() else Spacer(92.8, 73.6)
-    header_table = Table([[logo_flowable, Paragraph(farm_name, farm_header_style)]], colWidths=[76, doc.width - 76], hAlign="LEFT")
-    header_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
-
-    summary_table = Table([
-        [
-            [Paragraph("FAZENDA", meta_label_style), Paragraph(farm_name, meta_value_style)],
-            [Paragraph("SAFRA", meta_label_style), Paragraph(season_label, meta_value_style)],
-            [Paragraph("LISTA", meta_label_style), Paragraph(scope_label, meta_value_style)],
-        ],
-        [
-            [Paragraph("CONCLUÍDOS", meta_label_style), Paragraph(str(completed_count), summary_value_style)],
-            [Paragraph("TOTAL DE AGENDAMENTOS", meta_label_style), Paragraph(str(len(schedules)), summary_value_style)],
-            [Paragraph("ITENS PROGRAMADOS", meta_label_style), Paragraph(str(total_items), summary_value_style)],
-        ],
-    ], colWidths=[doc.width / 3] * 3, hAlign="LEFT")
-    summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#dbe5dd")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-
-    elements = [header_table, Spacer(1, 16), summary_table, Spacer(1, 14)]
-    column_weights = [9, 16, 10, 11, 30, 24]
-    weight_total = sum(column_weights)
-    table_col_widths = [doc.width * (weight / weight_total) for weight in column_weights[:-1]]
-    table_col_widths.append(doc.width - sum(table_col_widths))
-    notes_col_width = table_col_widths[-1] - 14
-    notes_max_height = cell_muted_style.leading * 4 + 2
-
-    data = [["Data", "Setor", "Modo", "Situação", "Itens Programados", "Observações"]]
-    for schedule in schedules:
-        items_label = " • ".join(
-            f"{item.input_catalog.name if item.input_catalog else item.name} ({_format_decimal_br(item.quantity, 2)} {item.unit})"
-            for item in schedule.items
-        ) or "-"
-        status_label = "Concluído" if schedule.status == "completed" else "Agendado"
-        status_color = "#166534" if schedule.status == "completed" else "#0369a1"
-        data.append([
-            Paragraph(schedule.scheduled_date.strftime("%d/%m/%Y") if schedule.scheduled_date else "-", cell_style),
-            Paragraph(schedule.plot.name if schedule.plot else "Setor removido", cell_style),
-            Paragraph(fertilization_application_method_label(getattr(schedule, "application_method", None)), cell_style),
-            Paragraph(f'<font color="{status_color}"><b>{status_label}</b></font>', cell_style),
-            Paragraph(items_label, cell_muted_style),
-            KeepInFrame(notes_col_width, notes_max_height, [Paragraph(schedule.notes or "-", cell_muted_style)], mode="truncate"),
-        ])
-
-    table = Table(data, repeatRows=1, colWidths=table_col_widths, hAlign="LEFT")
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#446a36")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.HexColor("#36552a")),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.2),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-        ("LEFTPADDING", (0, 0), (-1, -1), 7),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-    ]))
-    elements.append(table)
-    elements.append(Spacer(1, 12))
-
-    footer_summary = Table([[
-        Paragraph(f"<b>Ativos:</b> {active_count}", meta_value_style),
-        Paragraph(f"<b>Concluídos:</b> {completed_count}", meta_value_style),
-        Paragraph(f"<b>Total de agendamentos:</b> {len(schedules)} • <b>Itens:</b> {total_items}", summary_value_style),
-    ]], colWidths=[doc.width * 0.25, doc.width * 0.25, doc.width * 0.50], hAlign="LEFT")
-    footer_summary.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eef6ee")),
-        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#cfe1d0")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 12),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-    ]))
-    elements.append(footer_summary)
-
-    generated_at_label = generated_at.strftime("%d/%m/%Y %H:%M")
-
-    def _draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#e2e8f0"))
-        canvas.line(doc.leftMargin, 22, landscape(A4)[0] - doc.rightMargin, 22)
-        canvas.setFont("Helvetica", 8.2)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(doc.leftMargin, 10, f"Gerado por: {generated_by}")
-        canvas.drawRightString(
-            landscape(A4)[0] - doc.rightMargin,
-            10,
-            f"Emitido em {generated_at_label} • Página {canvas.getPageNumber()}",
+    header = FieldHeader(property_name, issued_by, app_now(), season_label=season_label, period_label=scope_label,
+                         filters=f"Busca: {search.strip()}" if (search or "").strip() else "")
+    pdf = build_fertilization_schedules_pdf(header, [
+        ScheduleRow(
+            day=schedule.scheduled_date, plot=schedule.plot.name if schedule.plot else "Setor removido",
+            done=schedule.status == "completed",
+            method=fertilization_application_method_label(getattr(schedule, "application_method", None)),
+            items=[f"{i.input_catalog.name if i.input_catalog else i.name} ({_format_decimal_br(i.quantity, 2)} {i.unit})" for i in schedule.items],
+            notes=schedule.notes or "",
         )
-        canvas.restoreState()
-
-    doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-    buffer.seek(0)
-    return StreamingResponse(
-        buffer,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="planejamento_agendamentos.pdf"'},
-    )
+        for schedule in schedules
+    ], completed_tab=selected_schedule_tab == "completed", today=today_in_app_timezone())
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="planejamento_agendamentos.pdf"'})
 
 
 @router.post("/fertilizacao/agendamentos")
