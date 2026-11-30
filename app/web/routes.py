@@ -32322,6 +32322,9 @@ def stock_page(
         "tab": tab,
         "selected_stock_item": _int_or_none(request.query_params.get("item")),
         "export_query": urlencode({"farm_id": farm_id}) if farm_id else "",
+        "report_can_values": user_has_permission(db, user, PAGE_FINANCE),
+        "report_season_name": getattr(scope.get("active_season"), "name", "") or "",
+        "report_season_start": getattr(scope.get("active_season"), "start_date", None),
     }
     if tab == "movimentacoes":
         key, start, end, label = _ih.period_range(periodo, scope.get("active_season"), hub["today"], de, ate)
@@ -32351,6 +32354,55 @@ def stock_page(
         "stock.html",
         _base_context(request, user, csrf_token, "stock", _repo=repo, title="Estoque", **context),
     )
+
+
+@router.get("/insumos/estoque/relatorio.pdf")
+def stock_report_pdf(
+    request: Request,
+    modelo: str = "lista",
+    itens: str = "todos",
+    periodo: str = "90",
+    de: str | None = None,
+    ate: str | None = None,
+    prazo: int = 90,
+    vencidos: str | None = None,
+    valores: str | None = None,
+    cegas: str | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Relatórios de Estoque em PDF (lista, compras, contagem, validades, entradas e saídas, completo).
+
+    Valores em R$ só saem para quem tem acesso ao Financeiro; o relatório completo exige esse acesso."""
+    from app.services.stock_report_data import ITEM_FILTERS, load_stock_report_data, resolve_period
+    from app.services.stock_report_pdf import REPORT_OPTIONS, build_stock_report
+
+    keys = {o.key for o in REPORT_OPTIONS}
+    if modelo not in keys:
+        modelo = "lista"
+    can_values = user_has_permission(db, user, PAGE_FINANCE)
+    if modelo == "completo" and not can_values:
+        _flash(request, "error", "O relatório completo mostra valores e precisa de acesso ao Financeiro.")
+        return _redirect("/insumos/estoque")
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    today = today_in_app_timezone()
+    start, end = resolve_period(periodo if modelo in {"movimentacoes", "completo"} else "90", today,
+                                scope.get("active_season"), de, ate)
+    data = load_stock_report_data(
+        repo, farm_id=scope.get("active_farm_id"), today=today, now=app_now(), start=start, end=end,
+        issued_by=user.display_name or user.name or user.email,
+        item_filter=itens if itens in ITEM_FILTERS else "todos",
+    )
+    pdf = build_stock_report(
+        modelo, data, can_view_values=can_values, include_values=valores == "1", blind=cegas == "1",
+        horizon_days=prazo if prazo in (30, 60, 90) else 90, include_expired=vencidos != "0",
+    )
+    names = {"lista": "estoque", "compras": "lista-de-compras", "contagem": "folha-de-contagem",
+             "validades": "validade-dos-produtos", "movimentacoes": "entradas-e-saidas", "completo": "relatorio-de-estoque"}
+    filename = f"{names[modelo]}-{today:%Y-%m-%d}.pdf"
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{filename}"', "Cache-Control": "no-store"})
 
 
 @router.post("/insumos/estoque/movimentos/{output_id}/desfazer")

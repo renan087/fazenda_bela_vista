@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_saldo.css') }}?v=20261129es1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_saldo.css') }}?v=20261129es1"><link rel="stylesheet" href="{{ url_for('static', path='css/stock_report.css') }}?v=20261129rp1">{% endblock %}
 {% block content %}
 {%- set io_items = hub['items'] -%}
 {%- set io_sel = selected_stock_item if selected_stock_item in io_items|map(attribute='id')|list else (io_items[0].id if io_items else None) -%}
@@ -27,7 +27,7 @@
                     <a role="menuitem" href="/insumos/comprados/exportar.pdf{% if export_query %}?{{ export_query }}{% endif %}">Relatório de compras em PDF</a>
                     <a role="menuitem" href="/insumos/comprados/exportar.xlsx{% if export_query %}?{{ export_query }}{% endif %}">Relatório de compras em planilha</a>
                     {% else %}
-                    <a role="menuitem" href="/insumos/estoque/exportar.pdf{% if export_query %}?{{ export_query }}{% endif %}">Estoque em PDF</a>
+                    <button type="button" role="menuitem" data-rp-open>Estoque em PDF…</button>
                     <a role="menuitem" href="/insumos/estoque/exportar.xlsx{% if export_query %}?{{ export_query }}{% endif %}">Estoque em planilha</a>
                     <a role="menuitem" href="/insumos/estoque?aba=movimentacoes&amp;tipo=compra&amp;periodo=safra">Relatório de compras…</a>
                     {% endif %}
@@ -513,5 +513,7 @@
     {% endif %}
 </div>
 {% include "partials/io_drawers.html" %}
+{% include "partials/stock_report_dialog.html" %}
+<script src="{{ url_for('static', path='js/stock_report.js') }}?v=20261129rp1" defer></script>
 {% if tab == 'saldo' and io_items %}<script src="{{ url_for('static', path='js/stock_saldo.js') }}?v=20261129es1" defer></script>{% endif %}
 {% endblock %}
