@@ -33,6 +33,7 @@ INFO, INFO_BG = "#8DBEF2", "#12202F"
 PURPLE, PURPLE_BG = "#C9B6F5", "#221A33"
 # Selecionado (chips, abas, filtros): no claro é fundo "tinta" ou verde-escuro
 SEL_BG, SEL_LINE = "#294127", "#3A5C2E"
+BRAND_LITERALS = {"#446a36", "#3a5c2e", "#294127"}
 INK_LITERALS = {"#16201a", "#18201c", "#26302b", "#294127"}
 
 BG_MAP = {
@@ -91,6 +92,12 @@ def _hls(color: str) -> tuple[float, float, float] | None:
     r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
     h, l, s = colorsys.rgb_to_hls(r, g, b)
     return h * 360, l, s
+
+
+def _is_vivid(color: str) -> bool:
+    """Fundo colorido e claro (verde-limão, âmbar...): o texto escuro por cima continua escuro."""
+    hls = _hls(color)
+    return bool(hls) and 0.5 <= hls[1] < 0.86 and hls[2] >= 0.35
 
 
 def _family(h: float, s: float) -> str:
@@ -209,9 +216,14 @@ def convert_token(name: str, value: str) -> str | None:
     n = name.lower()
     if not COLOR_RE.search(value):
         return None
+    colors = {c.lower() for c in COLOR_RE.findall(value)}
+    if colors <= BRAND_LITERALS and not TOKEN_TEXT_RE.search(n):
+        # Verde da marca em variável (--io-green, --pw-forest...): é fundo de botão, nunca texto
+        new = _swap_colors(value, {"#446a36": BRAND, "#3a5c2e": BRAND_HOVER})
+        return new if new != value else None
     if re.search(r"(green|brand|primary)-?(d|dark|deep|ink|strong|h|hover)$", n):
         return None  # verde-escuro: usado como fundo de selecionado/hover; texto é tratado na declaração
-    elif "brand" in n or "accent" in n or "primary" in n:
+    elif re.search(r"brand|accent|primary|green|forest|leaf", n) and not TOKEN_TEXT_RE.search(n):
         new = _swap_colors(value, BG_MAP, "bg")
     elif TOKEN_TEXT_RE.search(n):
         new = _swap_colors(value, TEXT_MAP, "text")
@@ -256,7 +268,7 @@ def convert_block(selector: str, body: str) -> str | None:
     pseudo = "::after" in selector or "::before" in selector or ":after" in selector or ":before" in selector
     decls = [d for d in body.split(";") if ":" in d]
     bg_values = " ".join(v.lower() for p, v in (d.split(":", 1) for d in decls) if p.strip().startswith("background"))
-    vivid = any(c in bg_values for c in VIVID)
+    vivid = any(c in bg_values for c in VIVID) or any(_is_vivid(c) for c in COLOR_RE.findall(bg_values))
     out = []
     changed = False
     for d in decls:
