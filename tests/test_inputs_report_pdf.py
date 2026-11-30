@@ -51,3 +51,16 @@ def test_pdfs_de_insumos_e_maquinas_no_novo_padrao(hub):
     assert "Luva nitrílica" in _text(pdfs["suprimentos"].body)
     bens = _text(pdfs["patrimonio"].body)
     assert "Máquinas e bens" in bens and "Trator 4x4" in bens and "Galpão" in bens
+
+
+def test_pdf_de_maquinas_respeita_o_filtro_da_lista(hub):
+    env, x = hub
+    r = env.routes
+    farm_id = str(env.scope["active_farm_id"])
+    from app.models.equipment_asset import EquipmentAsset
+    trator = next(a for a in env.db.query(EquipmentAsset).all() if "Trator" in (a.name or ""))
+    resp = r.export_equipment_assets_pdf(env.request("/insumos/patrimonio/exportar.pdf"), farm_id=farm_id, status=None,
+                                         assets_search=None, ids=str(trator.id), filtro="Máquinas",
+                                         db=env.db, user=env.user)
+    bens = _text(resp.body)
+    assert "Trator 4x4" in bens and "Galpão" not in bens and "Máquinas" in bens

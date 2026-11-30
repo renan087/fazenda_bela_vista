@@ -105,6 +105,18 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     pickFirstIfNeeded();
+    syncExport(q);
+  }
+  // PDF e planilha saem com os bens que a lista está mostrando (chip + busca).
+  function syncExport(q) {
+    const chip = $(`[data-mb-filter="${filter}"]`, root);
+    const label = [filter === 'todos' ? '' : (chip?.firstChild?.textContent || '').trim(), q ? `Busca: ${q}` : ''].filter(Boolean).join(' · ');
+    $$('[data-mb-export]').forEach((a) => {
+      const url = new URL(a.getAttribute('href'), window.location.origin);
+      url.searchParams.set('ids', matched.map((row) => row.dataset.mbRow).join(','));
+      if (label) url.searchParams.set('filtro', label); else url.searchParams.delete('filtro');
+      a.setAttribute('href', url.pathname + url.search);
+    });
   }
   $$('[data-mb-filter]', root).forEach((b) => b.addEventListener('click', () => { filter = b.dataset.mbFilter; applyFilter(); }));
   $$('[data-mb-filter-go]', root).forEach((b) => b.addEventListener('click', () => { filter = b.dataset.mbFilterGo; applyFilter(); $('.mb-list', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));

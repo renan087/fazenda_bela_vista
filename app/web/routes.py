@@ -3423,6 +3423,12 @@ def _plots_page_filters_active(
     return False
 
 
+def _equipment_export_ids(raw: str | None) -> set[int] | None:
+    if not isinstance(raw, str):
+        return None
+    return {int(p) for p in raw.split(",") if p.strip().isdigit()}
+
+
 def _assets_export_query(
     farm_id: int | None = None,
     status: str | None = None,
@@ -16485,6 +16491,8 @@ def export_equipment_assets_xlsx(
     farm_id: str | None = None,
     status: str | None = None,
     assets_search: str | None = None,
+    ids: str | None = None,
+    filtro: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -16508,6 +16516,10 @@ def export_equipment_assets_xlsx(
         lambda item: item.acquisition_date,
         lambda item: item.id,
     )
+    # A lista da tela filtra no navegador (chips e busca) e manda os bens que aparecem.
+    picked_ids = _equipment_export_ids(ids)
+    if picked_ids is not None:
+        assets = [a for a in assets if a.id in picked_ids]
 
     workbook = Workbook()
     sheet = workbook.active
@@ -16560,6 +16572,8 @@ def export_equipment_assets_pdf(
     farm_id: str | None = None,
     status: str | None = None,
     assets_search: str | None = None,
+    ids: str | None = None,
+    filtro: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -16584,11 +16598,16 @@ def export_equipment_assets_pdf(
         lambda item: item.acquisition_date,
         lambda item: item.id,
     )
+    # A lista da tela filtra no navegador (chips e busca) e manda os bens que aparecem.
+    picked_ids = _equipment_export_ids(ids)
+    if picked_ids is not None:
+        assets = [a for a in assets if a.id in picked_ids]
 
     from app.services.inputs_report_pdf import AssetRow, ReportHeader, build_assets_pdf
 
     status_labels = {"ativo": "Ativos", "em_manutencao": "Em manutenção", "baixado": "Baixados"}
-    filters = " · ".join(p for p in (status_labels.get(selected_status or ""), f"Busca: {assets_search}" if assets_search else "") if p)
+    filtro = filtro.strip()[:60] if isinstance(filtro, str) else ""
+    filters = " · ".join(p for p in (status_labels.get(selected_status or ""), filtro, f"Busca: {assets_search}" if assets_search else "") if p)
     rows = []
     for asset in assets:
         maker_model = " · ".join(str(p) for p in (asset.manufacturer, asset.brand_model) if p)
