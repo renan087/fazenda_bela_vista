@@ -19,7 +19,8 @@ SKIP_FILES = {"dark.css", "landing.css"}  # landing é pública, sem modo escuro
 OUT = ROOT / "app/static/css/dark.css"
 SCOPE = 'html[data-sf-theme="dark"]'
 # Partes que devem continuar como estão (mapas, impressão)
-SKIP_SELECTOR_RE = re.compile(r"leaflet|\bprint\b|\.no-dark\b|sidebar(?!-submenu-flyout)")
+# Ilustrações que ficam como papel claro também no escuro (folha da nota na leitura de NF-e)
+SKIP_SELECTOR_RE = re.compile(r"leaflet|\bprint\b|\.no-dark\b|sidebar(?!-submenu-flyout)|\.nfi-doc\b")
 
 # Paleta do modo escuro
 CARD, SOFT, RAISED, PAGE = "#121916", "#1A231F", "#1F2924", "#0B100E"
@@ -205,6 +206,8 @@ def convert_declaration(prop: str, value: str, vivid_block: bool, pseudo: bool =
     return new if new != value else None
 
 
+BG_LONGHANDS = {"background-size", "background-position", "background-repeat", "background-origin",
+                "background-attachment", "background-clip", "-webkit-background-clip"}
 KEEP_PROPS = {"background", "background-color", "background-image", "color", "border-color", "fill", "stroke"}
 TOKEN_TEXT_RE = re.compile(r"ink|text|fg|muted|title|label|heading|subtle")
 TOKEN_LINE_RE = re.compile(r"line|border|rule|divider|stroke|edge")
@@ -264,11 +267,16 @@ def scope_selector(selector: str) -> str:
 
 def convert_block(selector: str, body: str) -> str | None:
     if SKIP_SELECTOR_RE.search(selector):
-        return None
+        # Fica como no claro, mas repetido aqui para não perder prioridade
+        # para regras escurecidas de mesmo nome (ex.: .nfi-doc .hd x .hd do cabeçalho)
+        keep = [f"{p.strip()}: {v.strip()}" for p, v in (d.split(":", 1) for d in body.split(";") if ":" in d)
+                if p.strip().lower() in KEEP_PROPS | BG_LONGHANDS]
+        return f"{scope_selector(selector)} {{ {'; '.join(keep)}; }}" if keep else None
     pseudo = "::after" in selector or "::before" in selector or ":after" in selector or ":before" in selector
     decls = [d for d in body.split(";") if ":" in d]
     bg_values = " ".join(v.lower() for p, v in (d.split(":", 1) for d in decls) if p.strip().startswith("background"))
     vivid = any(c in bg_values for c in VIVID) or any(_is_vivid(c) for c in COLOR_RE.findall(bg_values))
+    clip_text = bool(re.search(r"background-clip\s*:\s*text", body))
     out = []
     changed = False
     for d in decls:
@@ -279,7 +287,12 @@ def convert_block(selector: str, body: str) -> str | None:
                 out.append(f"{prop.strip()}: {tok}")
                 changed = True
             continue
-        new = convert_declaration(prop, value.strip(), vivid, pseudo)
+        if clip_text and prop.strip().lower() in ("background", "background-image"):
+            # Texto com degradê: as cores do degradê são cor de texto
+            new = _swap_colors(value.strip(), TEXT_MAP, "text")
+            new = None if new == value.strip() else new
+        else:
+            new = convert_declaration(prop, value.strip(), vivid, pseudo)
         if new is not None:
             out.append(f"{prop.strip()}: {new}")
             changed = True
@@ -289,6 +302,12 @@ def convert_block(selector: str, body: str) -> str | None:
             out.append(f"{prop.strip()}: {value.strip()}")
     if not out:
         return None
+    if any(o.lower().startswith("background:") for o in out):
+        # "background:" zera recorte/tamanho/posição: repete os do bloco logo depois
+        for d in decls:
+            prop, value = d.split(":", 1)
+            if prop.strip().lower() in BG_LONGHANDS:
+                out.append(f"{prop.strip()}: {value.strip()}")
     return f"{scope_selector(selector)} {{ {'; '.join(out)}; }}"
 
 
