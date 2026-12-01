@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "partials/auth_ui.html" as au with context %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=7">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=8">{% endblock %}
 {% block auth_footer %}{% endblock %}
 {% block auth_content %}
 {% set auth_req = authenticator_challenge is not none and authenticator_challenge.authenticator_required %}
@@ -22,11 +22,12 @@
     <div class="au-center">
         <div class="au-form">
             <a class="au-back" href="/login">{{ au.icon('back', 18, 2) }}Voltar</a>
-            <div class="au-badge g">{{ au.icon('shield', 30, 1.8) }}</div>
             <div class="au-hd">
-                <span class="au-eyebrow" data-lv-eyebrow>{% if auth_req and initial_stage == 'email' %}Etapa 1 de 2 · E-mail{% elif initial_stage == 'totp' %}Verificação por aplicativo{% else %}Verificação{% endif %}</span>
-                <h1 class="au-h1" data-lv-title>{% if initial_stage == 'totp' %}Confirme que é você{% else %}Confira seu e-mail{% endif %}</h1>
-                <p class="au-sub" data-lv-subtitle>{% if initial_stage == 'totp' %}Digite o código de 6 números do seu aplicativo autenticador.{% else %}Digite o código de 6 números que enviamos para o seu e-mail.{% endif %}</p>
+                <div class="au-title-row">
+                    <div class="au-badge g au-badge-sm">{{ au.icon('shield', 24, 1.8) }}</div>
+                    <h1 class="au-h1" data-lv-title>{% if initial_stage == 'totp' %}Confirme que é você{% else %}Confira seu e-mail{% endif %}</h1>
+                </div>
+                <p class="au-sub au-sub-sm" data-lv-subtitle>{% if initial_stage == 'totp' %}Digite o código de 6 números do seu aplicativo autenticador.{% else %}Digite o código de 6 números que enviamos para o seu e-mail.{% endif %}</p>
                 <p class="au-hint" data-lv-email-card {% if initial_stage == 'totp' %}hidden{% endif %}>Enviado para <b style="color:#16201A" data-lv-email-display>{{ email }}</b></p>
             </div>
 
@@ -75,6 +76,6 @@
 </main>
 {{ au.aside('safe', 'senha1') }}
 </div>
-<script src="{{ url_for('static', path='js/login_verify.js') }}?v=20261130au2" defer></script>
+<script src="{{ url_for('static', path='js/login_verify.js') }}?v=20261130au3" defer></script>
 <script src="{{ url_for('static', path='js/auth.js') }}?v=1" defer></script>
 {% endblock %}

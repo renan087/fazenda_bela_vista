@@ -214,10 +214,10 @@ def _exchange_google_code(code: str) -> dict:
             )
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise RuntimeError("Nao foi possivel concluir o login com Google agora. Tente novamente.") from exc
+        raise RuntimeError("Não foi possível concluir o login com Google agora. Tente novamente.") from exc
     payload = response.json()
     if not payload.get("id_token"):
-        raise RuntimeError("O Google nao retornou um token de identificacao valido.")
+        raise RuntimeError("O Google não retornou uma identificação válida.")
     return payload
 
 
@@ -228,20 +228,20 @@ def _validate_google_id_token(id_token: str, expected_nonce: str | None = None) 
             response = client.get(GOOGLE_TOKEN_INFO_URL, params={"id_token": id_token})
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise RuntimeError("Nao foi possivel validar o login com Google. Tente novamente.") from exc
+        raise RuntimeError("Não foi possível validar o login com Google. Tente novamente.") from exc
 
     claims = response.json()
     if claims.get("aud") != settings.google_client_id:
-        raise RuntimeError("A autenticacao Google retornou um cliente invalido.")
+        raise RuntimeError("O login com Google retornou um cliente inválido.")
     if claims.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}:
-        raise RuntimeError("A autenticacao Google retornou um emissor invalido.")
+        raise RuntimeError("O login com Google retornou um emissor inválido.")
     if str(claims.get("email_verified", "")).lower() != "true":
-        raise RuntimeError("A conta Google precisa ter email verificado para acessar o sistema.")
+        raise RuntimeError("A conta Google precisa ter o e-mail verificado para acessar o sistema.")
     if expected_nonce and claims.get("nonce") != expected_nonce:
         raise RuntimeError("Falha de validacao do login com Google. Tente novamente.")
     email = (claims.get("email") or "").strip().lower()
     if not email:
-        raise RuntimeError("O Google nao retornou um email valido para esta conta.")
+        raise RuntimeError("O Google não retornou um e-mail válido para esta conta.")
     return claims
 
 
@@ -340,7 +340,7 @@ def _start_web_login_challenge(request: Request, db: Session, user: User):
             "Falha inesperada no envio do codigo 2FA",
             extra={"user_email": user.email},
         )
-        return _render_login(request, "Nao foi possivel enviar o codigo de acesso. Tente novamente.")
+        return _render_login(request, "Não foi possível enviar o código de acesso. Tente novamente.")
 
     request.session.pop("user_email", None)
     request.session[PENDING_2FA_USER_ID] = user.id
@@ -360,7 +360,7 @@ def _render_login(
     notice_key = request.query_params.get("notice")
     info = None
     if notice_key == "password-reset-requested":
-        info = "Se existir uma conta para este email, enviaremos as instrucoes."
+        info = "Se existir uma conta para este e-mail, enviaremos as instruções."
     elif notice_key == "password-reset-success":
         info = "Senha redefinida com sucesso. Entre com sua nova senha."
     return templates.TemplateResponse(
@@ -462,7 +462,7 @@ def login_google_start(request: Request):
         touch_session_activity(request)
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     if not _google_login_enabled():
-        return _render_login(request, "Login com Google nao esta configurado no ambiente.")
+        return _render_login(request, "O login com Google não está configurado.")
     return RedirectResponse(url=_build_google_authorization_url(request), status_code=status.HTTP_302_FOUND)
 
 
@@ -484,11 +484,11 @@ def login_google_callback(
         touch_session_activity(request)
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     if not _google_login_enabled():
-        return _render_login(request, "Login com Google nao esta configurado no ambiente.")
+        return _render_login(request, "O login com Google não está configurado.")
 
     expected_state, expected_nonce = _clear_google_oauth_flow(request)
     if error:
-        return _render_login(request, "Nao foi possivel autenticar com Google. Tente novamente.")
+        return _render_login(request, "Não foi possível entrar com o Google. Tente novamente.")
     if not code or not state or not expected_state or state != expected_state:
         return _render_login(request, "Falha de validacao no retorno do Google. Tente entrar novamente.")
 
@@ -545,7 +545,7 @@ def forgot_password_action(
 ):
     validate_csrf(request, csrf_token)
     normalized_email = (email or "").strip().lower()
-    generic_info = "Se existir uma conta para este email, enviaremos as instrucoes."
+    generic_info = "Se existir uma conta para este e-mail, enviaremos as instruções."
 
     if not normalized_email:
         return _render_forgot_password(request, "Digite o e-mail da sua conta.")
@@ -842,7 +842,7 @@ def login_verification_web(
         return _render_login_verification(
             request,
             request.session.get(PENDING_2FA_EMAIL, user.email),
-            "Informe um codigo numerico de 6 digitos.",
+            "Digite os 6 números do código.",
             trust_browser_checked=trust_browser_checked,
         )
     valid, message = verify_login_code(db, user.id, normalized_code)
@@ -930,7 +930,7 @@ def resend_login_verification_code(
         return _render_login_verification(
             request,
             user.email,
-            info=f"Aguarde {cooldown_seconds}s para solicitar um novo codigo.",
+            info=f"Aguarde {cooldown_seconds}s para pedir um novo código.",
             trust_browser_checked=_trust_browser_requested(trust_browser),
         )
     try:
@@ -961,7 +961,7 @@ def resend_login_verification_code(
         return _render_login_verification(
             request,
             user.email,
-            "Nao foi possivel reenviar o codigo. Tente novamente.",
+            "Não foi possível reenviar o código. Tente novamente.",
             trust_browser_checked=_trust_browser_requested(trust_browser),
         )
     _mark_login_code_sent(request)
@@ -970,7 +970,7 @@ def resend_login_verification_code(
     return _render_login_verification(
         request,
         user.email,
-        info="Enviamos um novo codigo para o seu email.",
+        info="Enviamos um novo código para o seu e-mail.",
         trust_browser_checked=_trust_browser_requested(trust_browser),
     )
 

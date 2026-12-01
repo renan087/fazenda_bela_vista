@@ -276,3 +276,6 @@
 .au-hint-strong{color:#16201A;font-weight:600}
 .au-hint-btn{display:inline-flex;align-items:center;min-height:32px;margin:-6px 0;padding:0;border:0;background:none;font:inherit;font-weight:600;cursor:pointer;border-radius:6px}
 .au-hint-btn:focus-visible{outline:none;box-shadow:0 0 0 3px #C9DDBE}
+/* Título com selo de ícone ao lado (verificação do login) */
+.au-title-row{display:flex;align-items:center;gap:14px}
+.au-badge.au-badge-sm{flex:none;width:48px;height:48px;border-radius:14px}
