@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "partials/auth_ui.html" as au with context %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=8">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=9">{% endblock %}
 {% block auth_footer %}{% endblock %}
 {% block auth_content %}
 {% set auth_req = authenticator_challenge is not none and authenticator_challenge.authenticator_required %}
@@ -53,8 +53,8 @@
                 </fieldset>
 
                 <label class="au-chk{% if auth_req %} hidden{% endif %}" data-lv-trust-wrap>
-                    <input type="checkbox" name="trust_browser" value="on" {% if trust_browser_checked %}checked{% endif %} {% if auth_req %}disabled{% endif %} data-lv-trust-input>
-                    <span class="au-box">{{ au.icon('check', 14, 3) }}</span>
+                    <input type="checkbox" role="switch" name="trust_browser" value="on" {% if trust_browser_checked %}checked{% endif %} {% if auth_req %}disabled{% endif %} data-lv-trust-input>
+                    <span class="au-switch" aria-hidden="true"></span>
                     <span>Confiar neste computador por {{ trusted_browser_days }} dias</span>
                 </label>
 

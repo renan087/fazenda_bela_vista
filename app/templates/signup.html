@@ -5,7 +5,7 @@
 <link rel="canonical" href="{{ signup_canonical }}">
 <meta name="description" content="Crie sua conta e teste grátis o SiSFarm, software de gestão agrícola para cafeicultura. Comece sem cartão de crédito.">
 {% endif %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=8">
+<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=9">
 {% endblock %}
 {% block auth_footer %}{% endblock %}
 {% block auth_content %}
@@ -34,7 +34,7 @@
         <form method="post" action="/cadastro" class="au-form wide" data-au-busy>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="au-honey" aria-hidden="true"><label>Site <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
-            <a class="au-back" href="/">{{ au.icon('back', 18, 2) }}Voltar</a>
+            <a class="au-back" href="/login">{{ au.icon('back', 18, 2) }}Voltar</a>
             {{ steps(1) }}
             <div class="au-hd" style="gap:6px">
                 <h1 class="au-h1" style="font-size:30px">Comece seu teste grátis</h1>
@@ -72,7 +72,7 @@
     {% elif step == 'dados' %}
         <form method="post" action="/cadastro/dados" class="au-form wide" data-au-busy>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            {% if not state.google %}<a class="au-back" href="/cadastro">{{ au.icon('back', 18, 2) }}Voltar</a>{% endif %}
+            <a class="au-back" href="/login">{{ au.icon('back', 18, 2) }}Voltar</a>
             {{ steps(2) }}
             <div class="au-hd" style="gap:6px">
                 <h1 class="au-h1" style="font-size:30px">Conte sobre sua fazenda</h1>
@@ -119,7 +119,7 @@
 
     {% else %}
         <div class="au-form wide">
-            <a class="au-back" href="/cadastro/dados">{{ au.icon('back', 18, 2) }}Voltar</a>
+            <a class="au-back" href="/login">{{ au.icon('back', 18, 2) }}Voltar</a>
             {{ steps(3) }}
             <div class="au-badge b">{{ au.icon('mail', 30, 1.8) }}</div>
             <div class="au-hd" style="gap:6px">
