@@ -61,18 +61,18 @@ def verify_password_change_code(
         .first()
     )
     if not record:
-        return False, "Solicite um novo codigo para alterar a senha.", None
+        return False, "Peça um novo código para alterar a senha.", None
     if record.expires_at < now:
-        return False, "O codigo expirou. Solicite um novo codigo.", None
+        return False, "O código expirou. Peça um novo código.", None
     if record.attempts_count >= record.max_attempts:
-        return False, "Numero maximo de tentativas excedido. Solicite um novo codigo.", None
+        return False, "Muitas tentativas erradas. Peça um novo código.", None
     if not verify_verification_code(code, record.code_hash):
         record.attempts_count += 1
         db.add(record)
         db.commit()
         if record.attempts_count >= record.max_attempts:
-            return False, "Numero maximo de tentativas excedido. Solicite um novo codigo.", None
-        return False, "Codigo invalido.", None
+            return False, "Muitas tentativas erradas. Peça um novo código.", None
+        return False, "Código incorreto. Confira e tente de novo.", None
     record.used_at = now
     db.add(record)
     db.commit()

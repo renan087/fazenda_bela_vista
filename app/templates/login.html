@@ -58,14 +58,7 @@
                 </div>
             </div>
             <button type="submit" class="au-btn au-btn-p" data-au-login-btn>{{ 'Tentar de novo' if error and 'Muitas' not in error else 'Entrar' }}{{ au.icon('arrow', 18, 2) }}</button>
-            <div class="lc-card" aria-live="polite"><div>
-                <div class="lc-box">
-                    {% for label, done in [('Conferindo seus dados', 'Dados conferidos'), ('Abrindo sua fazenda…', 'Fazenda aberta'), ('Carregando o painel do dia', 'Painel do dia pronto')] %}
-                    <div class="lc-row" data-done="{{ done }}"><span class="lc-ic"><span class="lc-ring"></span><svg class="lc-ok" viewBox="0 0 24 24" fill="none" stroke="#1F7A3A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12l4 4 10-10"/></svg></span><span class="lc-tx">{{ label }}</span></div>
-                    {% endfor %}
-                    <div class="lc-prog" aria-hidden="true"><i></i></div>
-                </div>
-            </div></div>
+            {{ au.enter_card() }}
             {% if error and 'Muitas' not in error %}
             <p class="au-hint lc-hide" style="text-align:center">Por segurança, depois de algumas tentativas erradas o acesso fica pausado por alguns minutos.</p>
             {% endif %}
@@ -85,5 +78,5 @@
 </main>
 {{ au.aside('login', 'senha4' if password_changed else 'login') }}
 </div>
-<script src="{{ url_for('static', path='js/auth.js') }}?v=2" defer></script>
+<script src="{{ url_for('static', path='js/auth.js') }}?v=5" defer></script>
 {% endblock %}

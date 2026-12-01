@@ -38,7 +38,7 @@
                 <div class="au-alert err{% if not error %} hidden{% endif %}" role="alert" data-lv-error>{{ error or '' }}</div>
                 <div class="au-alert ok{% if not info %} hidden{% endif %}" role="status" data-lv-info>{{ info or '' }}</div>
 
-                <fieldset class="au-field" style="border:0;margin:0;padding:0;gap:10px">
+                <fieldset class="au-field lc-fields" style="border:0;margin:0;padding:0;gap:10px">
                     <legend class="au-lbl" style="margin-bottom:10px" data-lv-code-label>{% if initial_stage == 'totp' %}Código de 6 números{% else %}Código de verificação{% endif %}</legend>
                     <div class="au-code" data-lv-boxes>
                         {% for i in range(6) %}{% if i == 3 %}<span class="gap"></span>{% endif %}<input class="au-cd{% if error %} is-err{% endif %}" aria-label="Número {{ i + 1 }}" inputmode="numeric" maxlength="6" {% if i == 0 %}autocomplete="one-time-code" autofocus{% else %}autocomplete="off"{% endif %}>{% endfor %}
@@ -46,19 +46,20 @@
                     {# Guarda o código montado pelas caixas; aparece sozinho só no código de recuperação (tem letras). #}
                     <input id="au-code" type="text" name="code" inputmode="numeric" maxlength="6" autocomplete="off"
                            class="au-in au-codein" placeholder="Ex.: ABCD-1234" hidden data-lv-code-input>
-                    <p class="au-hint{% if initial_stage == 'totp' %} hidden{% endif %}" aria-live="polite" data-lv-resend-hint>Não chegou? Olhe também no Spam.
+                    <p class="au-hint lc-hide{% if initial_stage == 'totp' %} hidden{% endif %}" aria-live="polite" data-lv-resend-hint>Não chegou? Olhe também no Spam.
                         <span class="au-hint-strong" data-lv-resend-wait {% if not (initial_cooldown or 0) > 0 %}hidden{% endif %}>Reenviar em {{ '%d:%02d'|format((initial_cooldown or 0) // 60, (initial_cooldown or 0) % 60) }}</span>
                         <button type="submit" form="lv-resend-form" class="au-a au-hint-btn" data-resend-button {% if (initial_cooldown or 0) > 0 %}hidden{% endif %}>Enviar novo código</button>
                     </p>
                 </fieldset>
 
-                <label class="au-chk{% if auth_req %} hidden{% endif %}" data-lv-trust-wrap>
+                <label class="au-chk lc-hide{% if auth_req %} hidden{% endif %}" data-lv-trust-wrap>
                     <input type="checkbox" role="switch" name="trust_browser" value="on" {% if trust_browser_checked %}checked{% endif %} {% if auth_req %}disabled{% endif %} data-lv-trust-input>
                     <span class="au-switch" aria-hidden="true"></span>
                     <span>Confiar neste computador por {{ trusted_browser_days }} dias</span>
                 </label>
 
                 <button type="submit" class="au-btn au-btn-p" data-lv-submit>Confirmar e entrar</button>
+                {{ au.enter_card() }}
             </form>
 
             <div class="{% if initial_stage != 'totp' or 'recovery' not in initial_methods %}hidden{% endif %}" data-lv-method-switch-wrap>
@@ -76,6 +77,6 @@
 </main>
 {{ au.aside('safe', 'senha1') }}
 </div>
-<script src="{{ url_for('static', path='js/login_verify.js') }}?v=20261130au3" defer></script>
-<script src="{{ url_for('static', path='js/auth.js') }}?v=2" defer></script>
+<script src="{{ url_for('static', path='js/login_verify.js') }}?v=20261130au5" defer></script>
+<script src="{{ url_for('static', path='js/auth.js') }}?v=5" defer></script>
 {% endblock %}

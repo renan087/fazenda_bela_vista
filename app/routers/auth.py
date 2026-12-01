@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -683,11 +683,22 @@ def login_web(
         )
         return _render_login(request, "E-mail ou senha não conferem.", email=normalized_email)
     login_throttle.register_success(normalized_email)
-    return _start_web_login_challenge(request, db, user)
+    return _redirect_for_page_fetch(request, _start_web_login_challenge(request, db, user))
 
 
 def _wants_verification_json(request: Request) -> bool:
     return "application/json" in request.headers.get("accept", "")
+
+
+def _redirect_for_page_fetch(request: Request, response):
+    """A página de login envia por fetch (X-SF-Fetch) para saber o destino antes de sair dela:
+    só anima "entrando na fazenda" quando vai direto para o sistema, não quando ainda pede o código."""
+    if request.headers.get("x-sf-fetch") != "1" or not isinstance(response, RedirectResponse):
+        return response
+    result = JSONResponse({"redirect": response.headers["location"]}, headers=mfa.NO_STORE)
+    for cookie in response.headers.getlist("set-cookie"):
+        result.headers.append("set-cookie", cookie)
+    return result
 
 
 def _expired_verification(request: Request):
@@ -881,7 +892,7 @@ def login_verification_web(
         for cookie in response.headers.getlist("set-cookie"):
             result.headers.append("set-cookie", cookie)
         return result
-    return response
+    return _redirect_for_page_fetch(request, response)
 
 
 def _resend_authenticator_login(db: Session, request: Request, user: User):

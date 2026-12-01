@@ -172,11 +172,50 @@
     });
 
     // Entrar: depois de enviar, o quadro de etapas vai sendo conferido com calma até a página abrir.
+    // "Entrando na fazenda": quadro com as 3 etapas e depois abre o sistema.
+    const enter = (scope, url) => {
+        scope.classList.add('is-busy');
+        const btn = scope.querySelector('button[type=submit]');
+        if (btn) { btn.disabled = true; btn.classList.add('is-loading'); btn.innerHTML = '<span class="au-spin" aria-hidden="true"></span>Entrando…'; }
+        const rows = [...scope.querySelectorAll('.lc-row')];
+        const bar = scope.querySelector('.lc-prog i');
+        const plan = [[0, 0, 'act', 12], [700, 0, 'ok', 38], [700, 1, 'act', 38], [1700, 1, 'ok', 70], [1700, 2, 'act', 82]];
+        plan.forEach(([t, i, cls, pct]) => setTimeout(() => {
+            const row = rows[i];
+            if (!row) return;
+            row.classList.remove('act');
+            row.classList.add(cls);
+            if (cls === 'ok' && row.dataset.done) row.querySelector('.lc-tx').textContent = row.dataset.done;
+            if (bar) bar.style.width = pct + '%';
+        }, reduce ? 0 : t));
+        // Sai um pouco depois de começar: a animação segue na tela enquanto o painel carrega.
+        setTimeout(() => { window.location.href = url; }, reduce ? 0 : 1200);
+    };
+    // Envia o formulário sem sair da página para saber o destino. Erro: o servidor devolve a página
+    // com a mensagem, que substitui esta. Falha de rede: devolve null (o chamador envia do jeito normal).
+    const post = async (form) => {
+        try {
+            const res = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { 'X-SF-Fetch': '1' } });
+            if ((res.headers.get('content-type') || '').includes('application/json')) {
+                const data = await res.json();
+                if (data.redirect) return data.redirect;
+            }
+            const html = await res.text();
+            document.open(); document.write(html); document.close();
+            return '';
+        } catch (_err) {
+            return null;
+        }
+    };
+    window.SFAuth = { enter, post };
+
     const login = document.querySelector('form[data-au-login]');
     if (login) {
-        login.addEventListener('submit', (event) => {
-            if (event.defaultPrevented || login.classList.contains('is-busy')) { event.preventDefault(); return; }
-            login.classList.add('is-busy');
+        login.addEventListener('submit', async (event) => {
+            if (login.dataset.native) return;
+            event.preventDefault();
+            if (login.classList.contains('is-sending')) return;
+            login.classList.add('is-sending');
             login.setAttribute('aria-busy', 'true');
             login.querySelectorAll('input:not([type=hidden])').forEach((i) => { i.readOnly = true; });
             const btn = login.querySelector('[data-au-login-btn]');
@@ -184,17 +223,12 @@
                 btn.classList.add('is-loading');
                 btn.innerHTML = '<span class="au-spin" aria-hidden="true"></span>Entrando…';
             }
-            const rows = [...login.querySelectorAll('.lc-row')];
-            const bar = login.querySelector('.lc-prog i');
-            const plan = [[0, 0, 'act', 12], [700, 0, 'ok', 38], [700, 1, 'act', 38], [1700, 1, 'ok', 70], [1700, 2, 'act', 82]];
-            plan.forEach(([t, i, cls, pct]) => setTimeout(() => {
-                const row = rows[i];
-                if (!row) return;
-                row.classList.remove('act');
-                row.classList.add(cls);
-                if (cls === 'ok' && row.dataset.done) row.querySelector('.lc-tx').textContent = row.dataset.done;
-                if (bar) bar.style.width = pct + '%';
-            }, reduce ? 0 : t));
+            const url = await post(login);
+            if (url === null) { login.dataset.native = '1'; login.submit(); return; }
+            if (!url) return;
+            // Com verificação em duas etapas, a animação só aparece depois do código certo.
+            if (new URL(url, window.location.href).pathname.startsWith('/login/verificacao')) window.location.href = url;
+            else enter(login, url);
         });
         // Ao voltar pelo histórico, a página reaparece sem o estado de carregando.
         window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });

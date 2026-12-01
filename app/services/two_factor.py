@@ -64,23 +64,23 @@ def verify_login_code(db: Session, user_id: int, code: str) -> tuple[bool, str]:
         .first()
     )
     if not record:
-        return False, "Solicite um novo codigo de acesso."
+        return False, "Peça um novo código de acesso."
     if record.used_at is not None:
-        return False, "Este codigo ja foi utilizado."
+        return False, "Este código já foi usado. Peça um novo."
     expires_at = record.expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at < now:
-        return False, "O codigo expirou. Solicite um novo codigo."
+        return False, "O código expirou. Peça um novo código."
     if record.attempts_count >= record.max_attempts:
-        return False, "Numero maximo de tentativas excedido. Solicite um novo codigo."
+        return False, "Muitas tentativas erradas. Peça um novo código."
     if not verify_verification_code(code, record.code_hash):
         record.attempts_count += 1
         db.add(record)
         db.commit()
         if record.attempts_count >= record.max_attempts:
-            return False, "Numero maximo de tentativas excedido. Solicite um novo codigo."
-        return False, "Codigo invalido."
+            return False, "Muitas tentativas erradas. Peça um novo código."
+        return False, "Código incorreto. Confira e tente de novo."
     record.used_at = now
     db.add(record)
     db.commit()

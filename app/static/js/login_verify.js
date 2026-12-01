@@ -319,7 +319,19 @@
                 }
             }
             if (!state.authenticatorRequired) {
-                return; // Fluxo legado de e-mail segue POST HTML tradicional
+                // Código só por e-mail: envia sem sair da página e só anima "entrando" se o código for aceito.
+                if (form.dataset.native || !window.SFAuth) return;
+                event.preventDefault();
+                setError('');
+                setInfo('');
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = '<span class="au-spin" aria-hidden="true"></span>Conferindo…';
+                }
+                const url = await window.SFAuth.post(form);
+                if (url === null) { form.dataset.native = '1'; form.submit(); return; }
+                if (url) window.SFAuth.enter(form, url);
+                return;
             }
             event.preventDefault();
             setError('');
@@ -371,7 +383,8 @@
                 }
 
                 if (data.stage === 'complete' && data.redirect_url) {
-                    window.location.href = data.redirect_url;
+                    if (window.SFAuth) window.SFAuth.enter(form, data.redirect_url);
+                    else window.location.href = data.redirect_url;
                     return;
                 }
 
