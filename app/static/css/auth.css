@@ -230,3 +230,16 @@
 .ax-pz{left:32px;right:32px;width:auto;top:52px}
 @media (max-width:1023px){.au-aside{display:none}.au-page{padding:24px}}
 @media (max-width:639px){.au-page{padding:0;align-items:stretch}.au-main{flex:1 1 auto;padding:8px 16px 16px;min-height:100vh}.au-center{align-items:flex-start}}
+
+/* ===== colunas iguais: a foto tem a mesma largura da coluna do logo até o link do topo ===== */
+.au-page{gap:clamp(32px,4vw,56px)}
+.au-main{flex:0 1 600px}
+.au-form{max-width:420px}
+.au-form.wide{max-width:460px}
+.au-aside{width:min(600px,46vw);height:min(860px,calc(100vh - 32px))}
+.ax-fade{left:40px;right:40px;bottom:40px}
+.ax-h2{font-size:34px}
+.ax-ul{font-size:15px}
+.ax-pz{left:auto;right:32px;width:300px}
+.ax-segs{left:32px;right:32px}
+@media (max-width:1023px){.au-aside{display:none}}
