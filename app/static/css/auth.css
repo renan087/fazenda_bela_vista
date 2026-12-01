@@ -243,3 +243,22 @@
 .ax-pz{left:auto;right:32px;width:300px}
 .ax-segs{left:32px;right:32px}
 @media (max-width:1023px){.au-aside{display:none}}
+
+/* ===== cadastro compacto: tudo cabe na tela, sem rolagem ===== */
+.au-sub-sm{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.au-compact{padding-top:16px;padding-bottom:16px}
+.au-compact .au-main{gap:8px;min-height:0;height:calc(100vh - 32px)}
+.au-compact .au-head{min-height:52px}
+.au-compact .au-center{padding:0;align-items:center}
+.au-compact .au-form.wide{gap:12px}
+.au-compact .au-h1{font-size:26px!important}
+.au-compact .au-hd{gap:4px!important}
+.au-compact .au-field{gap:4px}
+.au .au-compact input.au-in,.au.au-compact input.au-in{height:44px}
+.au-compact .au-btn{height:46px}
+.au-compact .au-rules{font-size:12.5px;gap:4px 14px}
+.au-compact .au-hint{font-size:12.5px}
+.au-compact .au-foot{gap:4px;padding-top:4px;font-size:12px}
+.au-compact .au-aside{height:calc(100vh - 32px)}
+@media (max-height:760px){.au-compact .au-steps{display:none}}
+@media (max-width:639px){.au-compact .au-main{height:auto;min-height:100vh}.au-sub-sm{white-space:normal}}

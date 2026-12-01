@@ -5,7 +5,7 @@
 <link rel="canonical" href="{{ signup_canonical }}">
 <meta name="description" content="Crie sua conta e teste grátis o SiSFarm, software de gestão agrícola para cafeicultura. Comece sem cartão de crédito.">
 {% endif %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=5">
 {% endblock %}
 {% block auth_footer %}{% endblock %}
 {% block auth_content %}
@@ -25,7 +25,7 @@
 {% if error %}<div class="au-alert err" role="alert">{{ au.icon('alert', 20, 2, '#B42318') }}<div>{{ error }}{% if existing_account %} <a class="au-a" href="/login" style="color:#7A1A12;text-decoration:underline">Entrar com esse e-mail</a>{% endif %}</div></div>{% endif %}
 {% if info %}<div class="au-alert ok" role="status">{{ au.icon('check', 20, 2.4, '#1F7A3A') }}<div>{{ info }}</div></div>{% endif %}
 {%- endmacro %}
-<div class="au au-page">
+<div class="au au-page au-compact">
 <main class="au-main">
     {% call au.head() %}<span class="au-hide-sm">Já tem conta? </span><a class="au-a" href="/login">Entrar</a>{% endcall %}
     <div class="au-center">
@@ -37,7 +37,7 @@
             {{ steps(1) }}
             <div class="au-hd" style="gap:6px">
                 <h1 class="au-h1" style="font-size:30px">Comece seu teste grátis</h1>
-                <p class="au-sub">{{ trial_days }} dias para conhecer na sua fazenda. Sem cartão de crédito.</p>
+                <p class="au-sub au-sub-sm">{{ trial_days }} dias para conhecer na sua fazenda. Sem cartão de crédito.</p>
             </div>
             {{ alerts() }}
             {% if google_login_enabled %}
