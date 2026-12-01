@@ -6511,6 +6511,9 @@ html[data-sf-theme="dark"] .au input.au-in:focus, html[data-sf-theme="dark"] .au
 html[data-sf-theme="dark"] .au input.au-in.is-err, html[data-sf-theme="dark"] .au input.au-cd.is-err { border-color: #B42318; box-shadow: 0 0 0 4px #4A2420; }
 html[data-sf-theme="dark"] .au input.au-in.is-ok { border-color: #1F7A3A; }
 html[data-sf-theme="dark"] .au input.au-in[readonly] { background-color: #121916; }
+html[data-sf-theme="dark"] .au-hint-strong { color: #E8EDE9; }
+html[data-sf-theme="dark"] .au-hint-btn { background: none; }
+html[data-sf-theme="dark"] .au-hint-btn:focus-visible { box-shadow: 0 0 0 3px #2A4626; }
 /* customer-plan-catalog.css */
 html[data-sf-theme="dark"] .pc-catalog { --pc-ink: #E8EDE9; --pc-sub: #A3ADA6; --pc-brand: #4E7A3E; --pc-brand-soft: #1D2A1D; --pc-border: #222C27; --pc-border-strong: #2A3530; --pc-soft: #1A231F; --pc-highlight: #1D2A1D; color: var(--pc-ink); }
 html[data-sf-theme="dark"] .pc-breadcrumb { color: var(--pc-sub); }

@@ -271,3 +271,8 @@
 .au-page .au-head-link{line-height:48px}
 .au-page .au-aside{position:relative;top:auto;align-self:flex-start;height:calc(var(--h) + var(--tail));min-height:0}
 @media (max-width:639px){.au-page{padding:0}.au-page .au-main{min-height:100vh;padding:8px 16px 16px}.au-page .au-head-link{line-height:40px}}
+/* Verificação: reenvio no texto embaixo do código */
+.au [hidden]{display:none!important}
+.au-hint-strong{color:#16201A;font-weight:600}
+.au-hint-btn{display:inline-flex;align-items:center;min-height:32px;margin:-6px 0;padding:0;border:0;background:none;font:inherit;font-weight:600;cursor:pointer;border-radius:6px}
+.au-hint-btn:focus-visible{outline:none;box-shadow:0 0 0 3px #C9DDBE}
