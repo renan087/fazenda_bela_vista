@@ -29,6 +29,7 @@ function createOtpController(root, { onResend, onFallbackEmail }) {
   const destEl = root.querySelector("[data-ds-otp-dest]");
   const expiryEl = root.querySelector("[data-ds-otp-expiry]");
   const resendBtn = root.querySelector("[data-ds-otp-resend]");
+  const resendWait = root.querySelector("[data-ds-otp-wait]");
   const fallbackBtn = root.querySelector("[data-ds-otp-fallback-email]");
   const submitBtn = root.querySelector("[data-ds-otp-submit]");
 
@@ -61,15 +62,13 @@ function createOtpController(root, { onResend, onFallbackEmail }) {
       submitBtn.disabled = isExpired;
     }
     if (resendBtn) {
-      if (sending) {
-        resendBtn.disabled = true;
-        resendBtn.textContent = "Reenviando código…";
-      } else if (resRem > 0) {
-        resendBtn.disabled = true;
-        resendBtn.textContent = `Reenviar código em ${resRem}s`;
-      } else {
-        resendBtn.disabled = false;
-        resendBtn.textContent = "Reenviar código";
+      // "Reenviar em 0:42" enquanto conta; ao zerar aparece o botão "Enviar novo código".
+      const waiting = sending || resRem > 0;
+      resendBtn.hidden = waiting;
+      resendBtn.disabled = waiting;
+      if (resendWait) {
+        resendWait.hidden = !waiting;
+        resendWait.textContent = sending ? "Enviando novo código…" : `Reenviar em ${Math.floor(resRem / 60)}:${String(resRem % 60).padStart(2, "0")}`;
       }
     }
     if (fallbackBtn && !fallbackBtn.hidden) {
@@ -2680,7 +2679,7 @@ function initWorkspace(root) {
   confirmForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (wsOtp.isExpired()) {
-      feedback(dialogStatus, "Este código expirou. Clique em \"Reenviar código\" para receber um novo.", true);
+      feedback(dialogStatus, "Este código expirou. Clique em \"Enviar novo código\" para receber outro.", true);
       return;
     }
     const isEl = activeMode === "electronic";
@@ -3832,7 +3831,7 @@ function initExternalSigning(root) {
   confirmForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (extOtp.isExpired()) {
-      feedback(dialogStatus, "Este código expirou. Clique em \"Reenviar código\" para receber um novo.", true);
+      feedback(dialogStatus, "Este código expirou. Clique em \"Enviar novo código\" para receber outro.", true);
       return;
     }
     const button = confirmForm.querySelector("[type=submit]");

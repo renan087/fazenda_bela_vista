@@ -4752,3 +4752,11 @@ body.dd-no-scroll { overflow: hidden; }
     padding: 0.35rem 0.75rem;
   }
 }
+
+/* Reenvio do código no texto embaixo do campo (sem botão no fim do formulário) */
+.ds-otp-resend-hint { margin: 0.45rem 0 0; }
+.ds-otp-wait { color: #16201A; font-weight: 600; }
+.ds-otp-wait[hidden], .ds-otp-resend-link[hidden] { display: none; }
+.ds-otp-resend-link { appearance: none; display: inline-flex; align-items: center; min-height: 2rem; margin: -0.4rem 0; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: #446A36; cursor: pointer; border-radius: 0.35rem; }
+.ds-otp-resend-link:hover { color: #294127; text-decoration: underline; text-underline-offset: 3px; }
+.ds-otp-resend-link:focus-visible { outline: none; box-shadow: 0 0 0 3px #C9DDBE; }

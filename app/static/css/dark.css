@@ -7463,6 +7463,10 @@ html[data-sf-theme="dark"] .ds-iab-continue-btn:hover { color: #E8EDE9; backgrou
 html[data-sf-theme="dark"] .ds-otp-resumed-note { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .ds-otp-paste-btn { border: 1px solid #2A3530; background: #121916; color: #9BCB6B; }
 html[data-sf-theme="dark"] .ds-otp-paste-btn:hover { background: #1D2A1D; border-color: #446A36; }
+html[data-sf-theme="dark"] .ds-otp-wait { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ds-otp-resend-link { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .ds-otp-resend-link:hover { color: #9BCB6B; }
+html[data-sf-theme="dark"] .ds-otp-resend-link:focus-visible { box-shadow: 0 0 0 3px #2A4626; }
 /* help_center.css */
 html[data-sf-theme="dark"] .hc-body { --hc-ink: #E8EDE9; --hc-muted: #A3ADA6; --hc-faint: #A3ADA6; --hc-line: #222C27; --hc-line-2: #222C27; --hc-bg: #1A231F; --hc-soft: #1A231F; --hc-brand: #4E7A3E; --hc-brand-h: #5A8A48; --hc-brand-l: #1D2A1D; background: var(--hc-bg); color: var(--hc-ink); }
 html[data-sf-theme="dark"] .hc-body a { color: #9BCB6B; }
