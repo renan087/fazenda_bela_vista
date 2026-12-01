@@ -110,8 +110,8 @@
                 <p class="au-hint">Tem mais de uma fazenda? Depois você cadastra as outras.</p>
             </div>
             <label class="au-chk" style="align-items:flex-start">
-                <input type="checkbox" name="accepted_terms" value="1" required>
-                <span class="au-box" style="margin-top:1px">{{ au.icon('check', 14, 3) }}</span>
+                <input type="checkbox" role="switch" name="accepted_terms" value="1" required>
+                <span class="au-switch" aria-hidden="true" style="margin-top:-2px"></span>
                 <span>Li e aceito os <a class="au-a" href="/termos" target="_blank">Termos de uso</a> e a <a class="au-a" href="/privacidade" target="_blank">Política de privacidade</a>.</span>
             </label>
             <button type="submit" class="au-btn au-btn-p" data-au-busy-label="{{ 'Criando sua conta…' if state.google else 'Enviando código…' }}">{{ 'Criar conta' if state.google else 'Continuar' }}{{ au.icon('arrow', 18, 2) }}</button>
