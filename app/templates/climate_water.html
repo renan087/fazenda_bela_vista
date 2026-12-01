@@ -1,170 +1,155 @@
 {% extends "base.html" %}
-{% from "partials/climate_water_nav.html" import climate_water_tabs %}
+{% from "partials/cw_icons.html" import icon %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/clima_agua.css?v=1">{% endblock %}
 {% block content %}
-{% set ctx = cw_ctx %}
-{% set k = ctx.kpi %}
-{% set sw = ctx.spray_window %}
-<div class="sf-page pd-page ft-page" data-climate-water-page>
-    <header class="pd-head">
-        <div>
-            <h1 class="sf-page-title">Clima e Água</h1>
-            <p class="sf-page-subtitle">Previsão do tempo, chuvas registradas e balanço hídrico em milímetros por talhão{% if active_farm %} — {{ active_farm.name }}{% endif %}.</p>
-        </div>
-        <div class="pd-head-actions">
-            {% if can_write_page %}
-            <a class="sf-btn sf-btn-secondary" href="/pluviometria?novo=1">Registrar chuva</a>
-            <a class="sf-btn sf-btn-primary" href="/irrigacao?novo=1">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Registrar irrigação
-            </a>
-            {% endif %}
-        </div>
-    </header>
+{% set k = panel.kpi %}
+{% set days = cw.forecast %}
+{% macro kind_icon(kind, size=28) -%}
+{%- if kind == 'sun' -%}<span class="cw-c-amber">{{ icon('sun', size) }}</span>
+{%- elif kind == 'cloud' -%}<span class="cw-c-muted">{{ icon('cloud', size) }}</span>
+{%- elif kind == 'storm' -%}<span class="cw-c-blue">{{ icon('storm', size) }}</span>
+{%- else -%}<span class="cw-c-blue">{{ icon('rain', size) }}</span>{%- endif -%}
+{%- endmacro %}
+<div class="cw-page" data-cw-page="painel">
+    {% include "partials/cw_head.html" %}
 
-    {{ climate_water_tabs('overview', cw_irrigation_count, cw_rainfall_count) }}
-
-    {# Janela de campo + Previsão 7 dias #}
-    <section class="pd-card lv-weather-card" aria-label="Previsão do tempo e janela de campo">
-        <div class="lv-weather-top">
-            <div>
-                <span class="pd-chip is-{{ sw.tone }}">{{ sw.title }}</span>
-                <p class="lv-weather-detail">{{ sw.detail }}</p>
+    <section class="cw-card" aria-label="Hoje na fazenda">
+        <div class="cw-today">
+            <div class="cw-now">
+                <span class="cw-eyebrow">Hoje · {{ panel.today_label }}</span>
+                {% if days %}
+                {% set d0 = days[0] %}
+                <div class="cw-now-temp">{{ kind_icon(d0.kind, 48) }}<strong>{% if d0.tmax is not none %}{{ d0.tmax }}°{% else %}—{% endif %}</strong></div>
+                <div class="cw-now-label">{{ d0.title.split(' · ')[1]|capitalize }}</div>
+                <div class="cw-now-meta">
+                    <div>Chuva prevista<b>{{ d0.mm|decimal_br(0) }} mm</b></div>
+                    <div>Chance<b>{{ d0.prob }}%</b></div>
+                    <div>Mín. / máx.<b>{{ d0.tmin if d0.tmin is not none else '—' }}° / {{ d0.tmax if d0.tmax is not none else '—' }}°</b></div>
+                    <div>Semana<b>{{ days|sum(attribute='mm')|decimal_br(0) }} mm</b></div>
+                </div>
+                {% else %}
+                <p class="cw-sub">A previsão aparece quando a fazenda ou os talhões têm localização no mapa.</p>
+                <a class="cw-btn is-sm" href="/fazendas">Marcar no mapa</a>
+                {% endif %}
             </div>
-            <div class="lv-weather-nums">
-                <span>Chuva últimos 7d: <strong>{{ k.rain_7d_mm|decimal_br(1) }} mm</strong></span>
-                <span>Previsto próx. 3d: <strong class="is-info">{{ k.forecast_3d_mm|decimal_br(1) }} mm</strong></span>
+            <div class="cw-decide">
+                <h2 class="cw-h2">O tempo hoje para o trabalho no campo</h2>
+                {% if panel.decisions %}
+                <div class="cw-decide-grid">
+                    {% for d in panel.decisions %}
+                    <div class="cw-dec">
+                        <div class="cw-dec-top">{{ d.name }}<span class="cw-chip {{ d.tone }}">{{ d.tag }}</span></div>
+                        <p><b>{{ d.lead }}</b> {{ d.text }}</p>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="cw-empty-box"><b>Sem previsão para hoje.</b><span>Marque a fazenda no mapa para ver quando pulverizar, irrigar e adubar.</span></div>
+                {% endif %}
             </div>
         </div>
-        {% if ctx.forecast_days %}
-        <div class="lv-forecast-strip">
-            {% for d in ctx.forecast_days %}
-            <div class="lv-fday is-{{ d.risk }}">
-                <span class="lv-fday-wk">{{ d.weekday }} · {{ d.day_label }}</span>
-                <span class="lv-fday-em" aria-hidden="true">{{ d.emoji }}</span>
-                <strong class="lv-fday-temp">{% if d.tmax is not none %}{{ d.tmax|round(0)|int }}°{% else %}—{% endif %}{% if d.tmin is not none %}<small>/{{ d.tmin|round(0)|int }}°</small>{% endif %}</strong>
-                <span class="lv-fday-rain">{{ d.precip_mm|decimal_br(1) }} mm · {{ d.prob }}%</span>
+        <div class="cw-strip">
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-blue">{{ icon('rain', 20) }}</span><span class="cw-eyebrow">Chuva em {{ k.month_label }}</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-blue">{{ k.month_rain|decimal_br(0) }}</strong><span>mm</span></div>
+                <p>{% if k.month_diff is not none %}<span class="cw-chip {{ 'is-err' if k.month_diff < 0 else 'is-ok' }}">{{ k.month_diff|abs }}% {{ 'abaixo' if k.month_diff < 0 else 'acima' }}</span> da média ({{ k.month_avg|decimal_br(0) }} mm){% else %}Sem média de anos anteriores ainda{% endif %}</p>
             </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-navy">{{ icon('sprout', 20) }}</span><span class="cw-eyebrow">Safra {{ k.safra_label }}</span></div>
+                <div class="cw-stat-v"><strong>{{ k.safra_rain|decimal_br(0) }}</strong><span>mm desde julho</span></div>
+                <p>{% if k.safra_avg is not none %}Média até hoje: {{ k.safra_avg|decimal_br(0) }} mm{% else %}Chuva acumulada da safra{% endif %}</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-green">{{ icon('drop', 20) }}</span><span class="cw-eyebrow">Irrigação · 30 dias</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-green">{{ k.irr_30_m3|decimal_br(0) }}</strong><span>m³</span></div>
+                <p>{{ k.irr_30_count }} turno{{ '' if k.irr_30_count == 1 else 's' }} · {{ k.irr_30_fert }} via fertirrigação</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-red">{{ icon('alert', 20) }}</span><span class="cw-eyebrow">Talhões com pouca água</span></div>
+                <div class="cw-stat-v"><strong class="{{ 'cw-c-red' if k.low_count else '' }}">{{ k.low_count }}</strong><span>de {{ k.irrigated_count }} irrigado{{ '' if k.irrigated_count == 1 else 's' }}</span></div>
+                <p>Abaixo de 90% do que o café precisa</p>
+            </div>
+        </div>
+    </section>
+
+    {% if days %}
+    <section class="cw-card cw-pad" aria-label="Previsão de 7 dias">
+        <div class="cw-sec-head">
+            <div><h2 class="cw-h2">Próximos {{ days|length }} dias</h2><p class="cw-sub">Toque em um dia para ver o que muda no trabalho.</p></div>
+            <span class="cw-legend"><b class="cw-c-blue">{{ days|sum(attribute='mm')|decimal_br(0) }} mm</b> previstos</span>
+        </div>
+        <div class="cw-days" role="group" aria-label="Dias da previsão">
+            {% for d in days %}
+            <button type="button" class="cw-day{% if loop.first %} is-on{% endif %}" data-cw-dayidx="{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-label="{{ d.wk }} {{ d.dt }}: {{ d.mm|decimal_br(0) }} milímetros, {{ d.prob }}% de chance">
+                <span class="cw-day-wk">{{ d.wk }}</span><span class="cw-day-dt">{{ d.dt }}</span>
+                {{ kind_icon(d.kind, 28) }}
+                <strong>{% if d.tmax is not none %}{{ d.tmax }}°{% else %}—{% endif %}<small>/{% if d.tmin is not none %}{{ d.tmin }}°{% else %}—{% endif %}</small></strong>
+                <span class="cw-day-bar" aria-hidden="true"><i style="height: {{ d.bar_pct }}%"></i></span>
+                <span class="cw-day-mm">{{ d.mm|decimal_br(0) }} mm</span>
+                <span class="cw-day-prob">{{ d.prob }}%</span>
+            </button>
             {% endfor %}
         </div>
-        {% else %}
-        <p class="ft-calm">Cadastre o perímetro da fazenda ou dos talhões para ver a previsão de 7 dias aqui.</p>
-        {% endif %}
+        <div class="cw-daydetail" data-cw-daydetail aria-live="polite">
+            <div class="cw-dd-txt"><h3 data-cw-dd="title">{{ days[0].title }}</h3><p data-cw-dd="text">{{ days[0].text }}</p></div>
+            <div class="cw-dd-nums"><span>Chuva <b data-cw-dd="mm">{{ days[0].mm|decimal_br(0) }} mm</b></span><span>Chance <b data-cw-dd="prob">{{ days[0].prob }}%</b></span></div>
+        </div>
     </section>
+    {% endif %}
 
-    {# KPIs de água e chuva #}
-    <section class="ft-kpis" aria-label="Indicadores hídricos">
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Chuva em {{ k.month_label }}</span>
-            <div class="ft-kpi-val"><strong class="is-info">{{ k.month_rain_mm|decimal_br(1) }}</strong><span>mm</span></div>
-            <p class="ft-kpi-sub">{% if k.month_avg_mm is not none %}Média histórica do mês: {{ k.month_avg_mm|decimal_br(1) }} mm{% else %}Acumulado de 30d: {{ k.rain_30d_mm|decimal_br(1) }} mm{% endif %}</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Última chuva</span>
-            <div class="ft-kpi-val"><strong>{% if k.latest_rain_days is not none %}{{ 'Hoje' if k.latest_rain_days == 0 else ('Há ' ~ k.latest_rain_days ~ 'd') }}{% else %}—{% endif %}</strong></div>
-            <p class="ft-kpi-sub">{% if k.latest_rain_mm is not none %}{{ k.latest_rain_mm|decimal_br(1) }} mm registrados{% else %}Nenhuma chuva registrada{% endif %}</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Irrigação (últimos 30d)</span>
-            <div class="ft-kpi-val"><strong>{{ k.irr_30d_m3|decimal_br(1) }}</strong><span>m³</span></div>
-            <p class="ft-kpi-sub">{{ k.irrigated_plots_count }} talhão(ões) com sistema de irrigação</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Atenção hídrica</span>
-            <div class="ft-kpi-val"><strong class="{{ 'is-warn' if k.dry_alert_count else 'is-ok' }}">{{ k.dry_alert_count }}</strong><span>talh{{ 'ão' if k.dry_alert_count == 1 else 'ões' }}</span></div>
-            <p class="ft-kpi-sub">{% if k.dry_alert_count %}Irrigados há 5+ dias sem água{% else %}Todos os talhões irrigados em dia{% endif %}</p>
-        </article>
-    </section>
-
-    <section class="ft-overview-grid" aria-label="Balanço hídrico por talhão e gráfico combinado">
-        <article class="pd-card ft-plots-card">
-            <div class="ft-card-head">
-                <div>
-                    <h2>Balanço hídrico por talhão (últimos 15 dias)</h2>
-                    <p>Soma automática de chuva + irrigação convertida em milímetros de lâmina.</p>
-                </div>
-            </div>
-            {% if ctx.plot_water_rows %}
-            <div class="ft-plot-list">
-                {% for row in ctx.plot_water_rows %}
-                <div class="ft-plot-row">
-                    <div class="ft-plot-main" style="cursor:default;">
-                        <div class="ft-plot-top">
-                            <strong>{{ row.plot_name }}</strong>
-                            <span>{{ row.area|decimal_br(1) }} ha · {{ row.irrigation_label }}</span>
-                            <span class="pd-chip is-{{ row.status }}">{{ row.status_label }}</span>
-                        </div>
-                        <div class="ft-plot-meta">
-                            <span>Chuva 15d: <strong>{{ row.rain_15d_mm|decimal_br(1) }} mm</strong></span>
-                            <span>Irrigação 15d: <strong>{{ row.irr_15d_mm|decimal_br(1) }} mm</strong>{% if row.irr_15d_liters %} ({{ row.irr_15d_liters|decimal_br(0) }} L){% endif %}</span>
-                            <span>Total: <strong style="color:#1F5FA8;">{{ row.total_15d_mm|decimal_br(1) }} mm</strong></span>
-                        </div>
+    <div class="cw-grid2">
+        <section class="cw-card" aria-label="Água por talhão">
+            <div class="cw-pad cw-stack is-tight">
+                <div><h2 class="cw-h2">Quanta água cada talhão recebeu</h2><p class="cw-sub">Chuva + irrigação dos últimos 15 dias, comparadas com o que o café consome ({{ cw.need_day|decimal_br(1) }} mm por dia = {{ (cw.need_day * 15)|decimal_br(0) }} mm).</p></div>
+                {% if cw.plot_rows %}
+                <div class="cw-filters">
+                    {% if panel.setores %}
+                    <div class="cw-segc" role="group" aria-label="Filtrar por setor">
+                        <button type="button" class="is-on" data-cw-setor="" aria-pressed="true">Todos</button>
+                        {% for s in panel.setores %}<button type="button" data-cw-setor="{{ s }}" aria-pressed="false">{{ s }}</button>{% endfor %}
                     </div>
-                    {% if can_write_page %}
-                    <a class="sf-btn sf-btn-secondary sf-btn-sm" href="/irrigacao?novo=1&plot_id={{ row.plot_id }}">+ Irrigar</a>
                     {% endif %}
+                    <span class="cw-legend"><span class="cw-leg"><i class="is-blue"></i>Chuva</span><span class="cw-leg"><i class="is-green"></i>Irrigação</span><span class="cw-leg"><i class="is-line"></i>Necessário</span></span>
                 </div>
-                {% endfor %}
+                {% endif %}
+            </div>
+            {% for p in cw.plot_rows %}
+            <div class="cw-plot" data-cw-plot-setor="{{ p.setor }}">
+                <button type="button" class="cw-plot-main" data-cw-plot="{{ p.id }}" aria-label="Ver detalhes do {{ p.name }}">
+                    <span class="cw-plot-top"><strong>{{ p.name }}</strong><span class="cw-chip {{ p.status.cls }}">{{ p.status.label }}</span></span>
+                    <span class="cw-plot-meta">{% if p.setor %}{{ p.setor }} · {% endif %}{{ p.area|decimal_br(1) }} ha · {{ p.type_label }}</span>
+                    <span class="cw-meter-wrap"><span class="cw-meter"><i class="is-r" style="width: {{ p.rain_w }}%"></i><i class="is-g" style="width: {{ p.irr_w }}%"></i></span><span class="cw-need" aria-hidden="true"></span></span>
+                    <span class="cw-plot-nums"><span>Chuva <b>{{ p.rain|decimal_br(1) }} mm</b></span><span>Irrigação <b>{{ p.irr|decimal_br(1) }} mm</b></span><span><b>{{ p.total|decimal_br(1) }}</b> de {{ p.need|decimal_br(0) }} mm · {{ p.pct }}%</span></span>
+                </button>
+                {% if p.irrigated and can_write_page %}<button type="button" class="cw-btn is-sm" data-cw-irrigate="{{ p.id }}">Irrigar</button>{% endif %}
             </div>
             {% else %}
-            <div class="pd-empty">
-                <strong>Nenhum talhão cadastrado para a fazenda ativa.</strong>
-                <a class="sf-btn sf-btn-primary" href="/setores">Cadastrar talhões</a>
-            </div>
-            {% endif %}
-        </article>
+            <div class="cw-empty"><b>Nenhum talhão cadastrado nesta fazenda.</b>Cadastre os talhões para acompanhar a água de cada um.<a class="cw-btn is-sm" href="/setores">Cadastrar talhões</a></div>
+            {% endfor %}
+        </section>
 
-        <aside class="pd-card ft-side-card">
-            <div>
-                <h2>Chuva × Irrigação (6 meses)</h2>
-                <p class="ft-stage-sub" style="margin-top:2px;">Lâmina mensal em milímetros (mm).</p>
+        <section class="cw-card" aria-label="O que fazer agora">
+            <div class="cw-pad"><h2 class="cw-h2">O que fazer agora</h2><p class="cw-sub">Sugestões a partir da previsão, dos talhões e dos outros módulos.</p></div>
+            {% for t in panel.todos %}
+            <div class="cw-todo">
+                <span class="cw-todo-ic {{ t.tone }}">{{ icon(t.icon, 18) }}</span>
+                <div class="cw-todo-txt">
+                    <span class="cw-mod">{{ t.module }}</span>
+                    <h3>{{ t.title }}</h3>
+                    <p>{{ t.text }}</p>
+                    <div class="cw-todo-act">
+                        {% if t.action == 'irrigar' and can_write_page %}<button type="button" class="cw-btn is-sm is-primary" data-cw-irrigate="{{ t.plot_id }}">Registrar irrigação</button>{% endif %}
+                        {% if t.action == 'chuva' and can_write_page %}<button type="button" class="cw-btn is-sm" data-cw-open="chuva">Registrar chuva</button>{% endif %}
+                        {% if t.href %}<a class="cw-btn is-sm is-ghost" href="{{ t.href }}">{{ t.href_label }}</a>{% endif %}
+                    </div>
+                </div>
             </div>
-            <div style="height:240px; position:relative;">
-                <canvas id="cwBalanceChart"></canvas>
-            </div>
-        </aside>
-    </section>
-    {% if active_farm %}
-    <details class="pd-card cw-rain-settings" style="margin-top:4px;">
-        <summary style="cursor:pointer; font-weight:700; font-size:15px; min-height:44px; display:flex; align-items:center;">Alertas de chuva de {{ active_farm.name }}</summary>
-        <form method="post" action="/fazendas/{{ active_farm.id }}/pluviometria-config" style="display:flex; flex-direction:column; gap:16px; margin-top:12px; max-width:680px;">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div class="vw-grid">
-                <label class="vw-f"><span>Chuva forte a partir de (mm)</span><input type="number" step="0.5" min="1" max="500" name="heavy_rain_mm" value="{{ rain_settings.heavy_rain_mm }}" {% if not can_write_page %}disabled{% endif %}></label>
-                <label class="vw-f"><span>Dia chuvoso acima de (mm)</span><input type="number" step="0.5" min="0" max="200" name="rainy_day_mm" value="{{ rain_settings.rainy_day_mm }}" {% if not can_write_page %}disabled{% endif %}></label>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:10px; border-top:1px solid #EEF1ED; padding-top:14px;">
-                <label class="bp-check"><input type="checkbox" name="alert_registered" value="1" {% if rain_settings.alert_registered %}checked{% endif %} {% if not can_write_page %}disabled{% endif %}><span>Alertar quando registrar chuva forte</span></label>
-                <label class="bp-check"><input type="checkbox" name="alert_forecast" value="1" {% if rain_settings.alert_forecast %}checked{% endif %} {% if not can_write_page %}disabled{% endif %}><span>Alertar previsão de chuva forte</span></label>
-                <label class="bp-check"><input type="checkbox" name="notify_dashboard" value="1" {% if rain_settings.notify_dashboard %}checked{% endif %} {% if not can_write_page %}disabled{% endif %}><span>Exibir aviso no Dashboard</span></label>
-                <label class="bp-check"><input type="checkbox" name="notify_bell" value="1" {% if rain_settings.notify_bell %}checked{% endif %} {% if not can_write_page %}disabled{% endif %}><span>Notificar no sininho do topo</span></label>
-            </div>
-            {% if can_write_page %}<div style="display:flex; justify-content:flex-end;"><button type="submit" class="sf-btn sf-btn-primary">Salvar preferências de chuva</button></div>{% endif %}
-        </form>
-    </details>
-    {% endif %}
+            {% else %}
+            <div class="cw-empty"><b>Tudo em dia por aqui.</b>Quando um talhão precisar de água ou a chuva atrapalhar um agendamento, a sugestão aparece aqui.</div>
+            {% endfor %}
+        </section>
+    </div>
+
+    {% include "partials/cw_forms.html" %}
 </div>
-
-<script>
-(() => {
-    const data = {{ ctx.chart|tojson }};
-    const canvas = document.getElementById('cwBalanceChart');
-    if (!canvas || typeof Chart === 'undefined') return;
-    new Chart(canvas, {
-        type: 'bar',
-        data: {
-            labels: data.labels,
-            datasets: [
-                { label: 'Chuva (mm)', data: data.rain, backgroundColor: '#1F5FA8', borderRadius: 6 },
-                { label: 'Irrigação média (mm)', data: data.irrigation, backgroundColor: '#9BCB6B', borderRadius: 6 },
-            ],
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
-            scales: { y: { beginAtZero: true } },
-        },
-    });
-})();
-</script>
 {% endblock %}

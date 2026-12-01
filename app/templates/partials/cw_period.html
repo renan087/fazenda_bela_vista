@@ -1,0 +1,28 @@
+{# Botão "Período" com opções prontas e período personalizado. Espera period, period_options, custom_start, custom_end e keep (dict de filtros a manter). #}
+{% from "partials/cw_icons.html" import icon %}
+<div class="cw-per" data-cw-per>
+    <button type="button" class="cw-perbtn{% if not period.is_default %} is-set{% endif %}" data-cw-per-btn aria-expanded="false" aria-haspopup="dialog">
+        <span class="cw-c-green">{{ icon('cal', 18) }}</span>
+        <span><small>Período</small><b>{{ period.label }}</b></span>
+        {{ icon('chev-d', 14) }}
+    </button>
+    <div class="cw-pop-bg" data-cw-per-bg hidden></div>
+    <div class="cw-pop" role="dialog" aria-label="Escolher período" data-cw-per-pop hidden>
+        <div class="cw-pop-list">
+            {% for o in period_options %}
+            <a class="cw-pop-opt{% if o.on %} is-on{% endif %}" href="{{ o.href }}"><span><b>{{ o.label }}</b><small>{{ o.range }}</small></span>{% if o.on %}<span class="cw-c-green">{{ icon('check', 16) }}</span>{% endif %}</a>
+            {% endfor %}
+            <div class="cw-pop-sep"></div>
+            <button type="button" class="cw-pop-opt{% if period.key == 'custom' %} is-on{% endif %}" data-cw-per-custom><span><b>Personalizado</b><small>{{ period.label if period.key == 'custom' else 'Escolha as datas' }}</small></span>{{ icon('chev-r', 16) }}</button>
+        </div>
+        <form class="cw-pop-custom" method="get" data-cw-per-form hidden>
+            {% for name, value in (keep or {}).items() %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
+            <input type="hidden" name="periodo" value="custom">
+            <div><b>Escolha as datas</b><p class="cw-sub">Mostra os registros entre estas datas.</p></div>
+            <label class="cw-field"><span class="cw-label">De</span><input class="cw-input" type="date" name="start_date" value="{{ custom_start }}" max="{{ cw.today.isoformat() }}" required data-cw-per-from></label>
+            <label class="cw-field"><span class="cw-label">Até</span><input class="cw-input" type="date" name="end_date" value="{{ custom_end or cw.today.isoformat() }}" max="{{ cw.today.isoformat() }}" required data-cw-per-to></label>
+            <p class="cw-field-msg" data-cw-per-err hidden>A data inicial precisa ser antes da final.</p>
+            <div class="cw-pop-actions"><button type="button" class="cw-btn is-sm" data-cw-per-cancel>Cancelar</button><button type="submit" class="cw-btn is-sm is-primary">Aplicar</button></div>
+        </form>
+    </div>
+</div>

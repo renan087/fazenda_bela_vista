@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "partials/cw_icons.html" import icon %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/clima_agua.css?v=1">{% endblock %}
+{% block content %}
+<div class="cw-page" data-cw-page="historico">
+    {% include "partials/cw_head.html" %}
+
+    <section class="cw-card" aria-label="Comparativo de safras">
+        <div class="cw-strip is-top is-3">
+            {% for s in history.safras %}
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-{{ s.cls }}">{{ icon('rain', 20) }}</span><span class="cw-eyebrow">Safra {{ s.label }}</span></div>
+                <div class="cw-stat-v"><strong class="{{ 'cw-c-navy' if s.current else '' }}">{{ s.total|decimal_br(0) }}</strong><span>mm</span></div>
+                <p>{{ s.note }}</p>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="cw-pad">
+            <div class="cw-sec-head">
+                <div><h2 class="cw-h2">Chuva por mês em cada safra</h2><p class="cw-sub">Safra de julho a junho. Compare o começo das chuvas de cada ano.</p></div>
+                <span class="cw-legend">{% for s in history.safras %}<span class="cw-leg"><i class="is-{{ s.cls }}"></i>{{ s.label }}</span>{% endfor %}</span>
+            </div>
+            <div class="cw-chart is-tall" role="img" aria-label="Chuva mensal das três últimas safras">
+                {% for m in history.months %}
+                <div class="cw-col"><div class="cw-col-bars is-group">
+                    {% for b in m.bars %}<span class="cw-bar is-{{ b.cls }}" style="height: {{ b.h }}%" title="{{ b.tip }}"></span>{% endfor %}
+                </div></div>
+                {% endfor %}
+            </div>
+            <div class="cw-col-lbl">{% for m in history.months %}<span>{{ m.label }}</span>{% endfor %}</div>
+        </div>
+    </section>
+
+    <div class="cw-grid2">
+        <section class="cw-card" aria-label="Veranicos">
+            <div class="cw-pad"><h2 class="cw-h2">Veranicos na época das chuvas</h2><p class="cw-sub">Sequências de 10 dias ou mais sem chuva útil (5 mm ou mais) entre outubro e março.</p></div>
+            {% for v in history.veranicos %}
+            <div class="cw-todo is-center">
+                <span class="cw-todo-ic {{ v.cls }} is-num">{{ v.days }}d</span>
+                <div class="cw-todo-txt"><h3>{{ v.range }}</h3><p>Safra {{ v.safra }}</p></div>
+            </div>
+            {% else %}
+            <div class="cw-empty"><b>Nenhum veranico encontrado.</b>Quanto mais leituras de chuva registradas, mais preciso fica este histórico.</div>
+            {% endfor %}
+        </section>
+        <section class="cw-card cw-pad cw-stack" aria-label="O que o histórico mostra">
+            <h2 class="cw-h2">O que o histórico mostra</h2>
+            {% if history.insight %}
+            <div class="cw-note {{ history.insight.tone }}">{{ icon('info', 18) }}<p><b>{{ history.insight.title }}</b> {{ history.insight.text }}</p></div>
+            {% else %}
+            <div class="cw-note is-neutral">{{ icon('info', 18) }}<p>Registre as chuvas desta e da próxima safra para comparar os anos.</p></div>
+            {% endif %}
+            <div class="cw-note is-info">{{ icon('info', 18) }}<p><b>Média calculada {{ ('desde ' ~ history.since_year) if history.since_year else 'com todos os anos' }}</b> a partir das leituras registradas no SiSFarm. Dá para mudar o ano inicial nas preferências de chuva.</p></div>
+            <div class="cw-actions">
+                <button type="button" class="cw-btn" data-cw-open="alertas">Preferências de chuva</button>
+                <a class="cw-btn" href="/pluviometria/exportar.xlsx?periodo=tudo">{{ icon('download', 16) }}Exportar chuvas</a>
+            </div>
+        </section>
+    </div>
+
+    {% include "partials/cw_forms.html" %}
+</div>
+{% endblock %}

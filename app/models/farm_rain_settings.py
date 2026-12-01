@@ -18,3 +18,5 @@ class FarmRainSettings(Base):
     notify_dashboard: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_bell: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     average_since_year: Mapped[int] = mapped_column(Integer, nullable=True)
+    # Consumo de água do café (mm por dia) usado no balanço dos talhões do Clima e Água.
+    crop_water_mm_day: Mapped[float] = mapped_column(Numeric(4, 1), nullable=True)

@@ -895,6 +895,7 @@ def _sync_schema() -> None:
         )
         """,
         "ALTER TABLE soil_analyses ADD COLUMN IF NOT EXISTS laboratory_metadata TEXT",
+        "ALTER TABLE farm_rain_settings ADD COLUMN IF NOT EXISTS crop_water_mm_day NUMERIC(4,1)",
         """
         CREATE TABLE IF NOT EXISTS soil_report_imports (
             id SERIAL PRIMARY KEY,

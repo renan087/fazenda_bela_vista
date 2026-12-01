@@ -1,321 +1,92 @@
 {% extends "base.html" %}
-{% from "partials/climate_water_nav.html" import climate_water_tabs %}
-{% from "partials/module_history_filter_toolbar.html" import module_period_picker_inline with context %}
+{% from "partials/cw_icons.html" import icon %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/clima_agua.css?v=1">{% endblock %}
 {% block content %}
-{% set ctx = rf_ctx %}
-{% set k = ctx.kpi %}
-<div class="sf-page pd-page ft-page" data-rainfall-history-shell>
-    <header class="pd-head">
-        <div>
-            <h1 class="sf-page-title">Chuva e alertas</h1>
-            <p class="sf-page-subtitle">Registre medições de chuva da fazenda ou por pluviômetro, acompanhe o histórico mensal e configure alertas de chuva forte.</p>
+{% set st = rain.stats %}
+<div class="cw-page" data-cw-page="chuva">
+    {% include "partials/cw_head.html" %}
+
+    <section class="cw-card" aria-label="Resumo e gráfico de chuva">
+        <div class="cw-strip is-top">
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-blue">{{ icon('sprout', 20) }}</span><span class="cw-eyebrow">Safra {{ kpi.safra_label }}</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-blue">{{ kpi.safra_rain|decimal_br(0) }}</strong><span>mm</span></div>
+                <p>{% if kpi.safra_diff is not none %}<span class="cw-chip {{ 'is-err' if kpi.safra_diff < 0 else 'is-ok' }}">{{ kpi.safra_diff|abs }}% {{ 'abaixo' if kpi.safra_diff < 0 else 'acima' }}</span> da média até hoje{% else %}Chuva desde 1º de julho{% endif %}</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-navy">{{ icon('rain', 20) }}</span><span class="cw-eyebrow">{{ kpi.month_label|capitalize }}</span></div>
+                <div class="cw-stat-v"><strong>{{ kpi.month_rain|decimal_br(0) }}</strong><span>mm</span></div>
+                <p>{% if kpi.month_avg is not none %}Média do mês: {{ kpi.month_avg|decimal_br(0) }} mm{% else %}Chuva do mês até hoje{% endif %}</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-green">{{ icon('cal', 20) }}</span><span class="cw-eyebrow">Dias com chuva</span></div>
+                <div class="cw-stat-v"><strong>{{ st.rainy_30 }}</strong><span>em 30 dias</span></div>
+                <p>Última: {{ st.last_label }}</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-amber">{{ icon('storm', 20) }}</span><span class="cw-eyebrow">Maior chuva da safra</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-amber">{{ st.biggest_mm|decimal_br(0) if st.biggest_mm is not none else '—' }}</strong><span>mm</span></div>
+                <p>{{ st.biggest_date or 'Nenhuma leitura na safra' }}</p>
+            </div>
         </div>
-        <div class="pd-head-actions">
-            {% if can_write_page %}
-            <button type="button" class="sf-btn sf-btn-secondary" data-rain-settings-open>Configurar alertas</button>
-            {% endif %}
-            <details class="sf-menu" data-sf-dropdown>
-                <summary class="sf-btn sf-btn-secondary">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>
-                    Exportar
-                    <svg class="sf-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                </summary>
-                <div class="sf-menu-panel">
-                    <a href="/pluviometria/exportar.pdf" class="sf-menu-link" data-rainfall-export-link data-base-href="/pluviometria/exportar.pdf">Relatório em PDF</a>
-                    <a href="/pluviometria/exportar.xlsx" class="sf-menu-link" data-rainfall-export-link data-base-href="/pluviometria/exportar.xlsx">Planilha Excel (.xlsx)</a>
-                </div>
-            </details>
-            {% if can_write_page %}
-            <button type="button" class="sf-btn sf-btn-primary" data-rainfall-launch-open>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Registrar chuva
-            </button>
-            {% endif %}
-        </div>
-    </header>
-
-    {{ climate_water_tabs('rainfall', cw_irrigation_count, cw_rainfall_count) }}
-
-    <section class="ft-kpis" aria-label="Indicadores de pluviometria">
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Chuva em {{ k.month_label }}</span>
-            <div class="ft-kpi-val"><strong class="is-info">{{ k.month_total_mm|decimal_br(1) }}</strong><span>mm</span></div>
-            <p class="ft-kpi-sub">{% if k.month_avg_mm is not none %}Média histórica: {{ k.month_avg_mm|decimal_br(1) }} mm{% else %}{{ k.rainy_days_month }} dia(s) com chuva no mês{% endif %}</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Acumulado (12 meses)</span>
-            <div class="ft-kpi-val"><strong>{{ k.total_12m_mm|decimal_br(0) }}</strong><span>mm</span></div>
-            <p class="ft-kpi-sub">{{ k.heavy_events_12m }} evento(s) de chuva forte (≥ {{ rain_settings.heavy_rain_mm|decimal_br(0) }} mm)</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Última chuva</span>
-            <div class="ft-kpi-val"><strong>{% if k.latest_mm is not none %}{{ k.latest_mm|decimal_br(1) }} mm{% else %}—{% endif %}</strong></div>
-            <p class="ft-kpi-sub">{% if k.latest_days is not none %}{{ k.latest_date_br }} ({{ 'hoje' if k.latest_days == 0 else ('há ' ~ k.latest_days ~ 'd') }}){% else %}Sem medições registradas{% endif %}</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Alertas de chuva</span>
-            <div class="ft-kpi-val"><strong>≥ {{ rain_settings.heavy_rain_mm|decimal_br(0) }}</strong><span>mm</span></div>
-            <p class="ft-kpi-sub">{{ 'Notificações ativas' if (rain_settings.alert_registered or rain_settings.alert_forecast) else 'Alertas desativados' }}</p>
-        </article>
-    </section>
-
-    <section class="ft-overview-grid" aria-label="Gráfico mensal e previsão">
-        <article class="pd-card ft-plots-card">
-            <div class="ft-card-head">
-                <div>
-                    <h2>Chuva mensal (últimos 12 meses)</h2>
-                    <p>Total acumulado em milímetros por mês.</p>
-                </div>
+        <div class="cw-pad">
+            <div class="cw-sec-head">
+                <div><h2 class="cw-h2">Chuva e irrigação mês a mês</h2><p class="cw-sub">Últimos 12 meses, em milímetros.{% if rain.has_avg %} A linha tracejada é a média dos anos anteriores.{% endif %}</p></div>
+                <span class="cw-legend"><span class="cw-leg"><i class="is-blue"></i>Chuva</span><span class="cw-leg"><i class="is-green"></i>Irrigação (média dos talhões)</span>{% if rain.has_avg %}<span class="cw-leg"><i class="is-dash"></i>Média de chuva</span>{% endif %}</span>
             </div>
-            <div style="height:220px; position:relative;">
-                <canvas id="rainfallMonthlyChart"></canvas>
-            </div>
-        </article>
-        <aside class="pd-card ft-side-card">
-            <div>
-                <h2>Previsão próximos 5 dias</h2>
-                <p class="ft-stage-sub">Atualizada automaticamente para a localização da fazenda.</p>
-            </div>
-            {% if ctx.forecast_days %}
-            <div class="lv-forecast-col">
-                {% for d in ctx.forecast_days %}
-                <div class="lv-fday-row">
-                    <span>{{ d.emoji }} <strong>{{ d.weekday }} · {{ d.day_label }}</strong></span>
-                    <span class="lv-fday-meta">{% if d.tmax is not none %}{{ d.tmax|round(0)|int }}°/{{ d.tmin|round(0)|int if d.tmin is not none else '—' }}° · {% endif %}<strong style="color:#1F5FA8;">{{ d.precip_mm|decimal_br(1) }} mm</strong> ({{ d.prob }}%)</span>
+            <div class="cw-chart" role="img" aria-label="Gráfico de chuva e irrigação dos últimos 12 meses">
+                {% for m in rain.months %}
+                <div class="cw-col" title="{{ m.tip }}">
+                    <div class="cw-col-bars">
+                        <span class="cw-bar" style="height: {{ m.rain_h }}%"></span>
+                        <span class="cw-bar is-g" style="height: {{ m.irr_h }}%"></span>
+                        {% if m.avg_h is not none %}<span class="cw-avg" style="bottom: {{ m.avg_h }}%"></span>{% endif %}
+                    </div>
                 </div>
                 {% endfor %}
             </div>
-            {% else %}
-            <p class="ft-calm">Cadastre o perímetro da fazenda para ativar a previsão automática.</p>
-            {% endif %}
-        </aside>
+            <div class="cw-col-lbl">{% for m in rain.months %}<span>{{ m.label }}<b>{{ m.rain|decimal_br(0) }}</b></span>{% endfor %}</div>
+        </div>
     </section>
 
-    <section class="pd-card ft-stage" aria-label="Registros de chuva">
-        <div class="ft-stage-top">
-            <div>
-                <h2>Registros de chuva</h2>
-                <p class="ft-stage-sub">Medições lançadas para a fazenda ativa (não exige safra aberta para registrar).</p>
+    <section class="cw-card" aria-label="Leituras de chuva">
+        <div class="cw-pad cw-stack is-tight">
+            <div class="cw-sec-head">
+                <div><h2 class="cw-h2">Leituras de chuva</h2><p class="cw-sub">{{ rain.rows|length }} leitura{{ '' if rain.rows|length == 1 else 's' }} · {{ rain.total_mm|decimal_br(1) }} mm no total</p></div>
+                <div class="cw-actions"><a class="cw-btn is-sm" href="/pluviometria/exportar.xlsx{% if rain_export_q %}?{{ rain_export_q }}{% endif %}">{{ icon('download', 16) }}Excel</a><a class="cw-btn is-sm" href="/pluviometria/exportar.pdf{% if rain_export_q %}?{{ rain_export_q }}{% endif %}">{{ icon('download', 16) }}PDF</a></div>
             </div>
+            <div class="cw-toolbar">
+                <form method="get" class="cw-toolbar-form" data-cw-filters>
+                    {% if period.key != '30' %}<input type="hidden" name="periodo" value="{{ period.key }}">{% endif %}
+                    {% if custom_start %}<input type="hidden" name="start_date" value="{{ custom_start }}"><input type="hidden" name="end_date" value="{{ custom_end }}">{% endif %}
+                    <div class="cw-search">{{ icon('search', 18) }}<input type="search" name="busca" value="{{ rain_filters.search }}" placeholder="Buscar por local, setor ou observação" aria-label="Buscar leituras de chuva"></div>
+                    <select class="cw-sel" name="local" aria-label="Filtrar por local" data-cw-autosubmit>
+                        <option value="">Todos os locais</option>
+                        <option value="fazenda" {% if rain_filters.local == 'fazenda' %}selected{% endif %}>Fazenda inteira</option>
+                        {% for p in cw.plots %}<option value="{{ p.id }}" {% if rain_filters.local == p.id|string %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+                    </select>
+                </form>
+                {% with keep={'local': rain_filters.local, 'busca': rain_filters.search} %}{% include "partials/cw_period.html" %}{% endwith %}
+            </div>
+            {% if rain_filtered %}<div class="cw-filters is-end"><a class="cw-btn is-sm is-ghost" href="{{ rain_clear_url }}">Limpar filtros</a></div>{% endif %}
         </div>
-
-        <div class="module-filter-toolbar" style="margin-top:0;">
-            <form method="get" action="/pluviometria" class="module-filter-toolbar-grid" data-module-period-filter-root data-module-range-default="last_10_days" data-module-range-placeholder="Filtre por período" data-module-custom-auto-apply="false">
-                {% if edit_rainfall %}<input type="hidden" name="edit_id" value="{{ edit_rainfall.id }}">{% endif %}
-                <div class="module-filter-toolbar-main">
-                    <div class="stock-search-field module-filter-search">
-                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75"></circle><path d="M13 13l4 4"></path></svg>
-                        <input type="search" name="search" value="{{ request.query_params.get('search', '') }}" placeholder="Buscar data, talhão, origem ou observação" data-module-history-search>
-                    </div>
-                    <div class="module-filter-period-row">
-                        {{ module_period_picker_inline(selected_rainfall_range, rainfall_filter_start_date or '', rainfall_filter_end_date or '', 'past', 'Filtre por período') }}
-                    </div>
-                </div>
-                <div class="module-filter-toolbar-actions">
-                    <button type="submit" class="sf-btn sf-btn-secondary sf-btn-sm">Filtrar</button>
-                    {% if rainfall_filters_active %}
-                    <a href="{{ rainfall_filter_clear_url }}" class="sf-btn sf-btn-ghost sf-btn-sm">Limpar</a>
-                    {% endif %}
-                </div>
-            </form>
-        </div>
-
-        <div class="ftw-table-scroll" style="margin-top:.5rem;">
-            <table class="ft-table stock-history-table">
-                <thead>
-                    <tr>
-                        <th>Data</th>
-                        <th class="is-r">Chuva</th>
-                        <th>Local / Pluviômetro</th>
-                        <th>Origem</th>
-                        <th>Observações</th>
-                        <th class="is-r">Ações</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in rainfalls %}
-                    <tr data-rainfall-row data-rainfall-search-text="{{ item.farm.name if item.farm else '' }} {{ item.plot.name if item.plot else 'Fazenda inteira' }} {{ item.rainfall_date }} {{ item.millimeters }} {{ item.source or '' }} {{ item.notes or '' }}">
-                        <td class="whitespace-nowrap"><strong>{{ item.rainfall_date.strftime('%d/%m/%Y') if item.rainfall_date else "-" }}</strong></td>
-                        <td class="is-r whitespace-nowrap">
-                            <strong style="color:#1F5FA8;">{{ item.millimeters|decimal_br(1) }} mm</strong>
-                            {% if item.millimeters >= rain_settings.heavy_rain_mm %}<span class="pd-chip is-warn" style="margin-left:4px;">Forte</span>{% endif %}
-                        </td>
-                        <td>{{ item.plot.name if item.plot else 'Fazenda inteira' }}</td>
-                        <td>{{ item.source or "—" }}</td>
-                        <td>{{ item.notes or "—" }}</td>
-                        <td class="is-r">
-                            {% if can_write_page %}
-                            <div style="display:inline-flex; align-items:center; gap:6px;">
-                                <a href="{{ rainfall_edit_urls[item.id] }}" class="sf-btn sf-btn-secondary sf-btn-sm">Editar</a>
-                                <details class="sf-menu" data-sf-dropdown>
-                                    <summary class="sf-icon-btn" aria-label="Mais ações"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></summary>
-                                    <div class="sf-menu-panel">
-                                        <form method="post" action="/pluviometria/{{ item.id }}/excluir" onsubmit="return confirm('Excluir este registro de chuva?');">
-                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                            <button type="submit" class="sf-menu-danger">Excluir</button>
-                                        </form>
-                                    </div>
-                                </details>
-                            </div>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr><td colspan="6"><div class="pd-empty"><strong>Nenhum registro de chuva neste período.</strong></div></td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <div class="pd-empty" data-rainfall-search-empty hidden><strong>Nenhum registro corresponde à busca digitada.</strong></div>
-        {% with pagination=rainfalls_pagination %}{% include "partials/history_pagination.html" %}{% endwith %}
+        {% if rain_items %}
+        <div class="cw-list-head is-rain" aria-hidden="true"><span>Data</span><span>Chuva</span><span>Onde</span><span class="cw-hide-m">Como foi medida</span><span></span></div>
+        {% for r in rain_items %}
+        <button type="button" class="cw-row is-rain" data-cw-rain="{{ r.id }}">
+            <span><b>{{ r.date_short }}</b><small>{{ r.ago }}</small></span>
+            <span class="cw-mmcell"><b>{{ r.mm|decimal_br(1) }} mm</b><i class="cw-mmbar" style="width: {{ r.bar }}px"></i></span>
+            <span>{{ r.where }}<small>{{ r.area }}</small></span>
+            <span class="cw-hide-m">{{ r.source }}{% if r.strong %} <span class="cw-chip is-info">Chuva forte</span>{% endif %}</span>
+            <span class="cw-c-muted">{{ icon('chev-r', 18) }}</span>
+        </button>
+        {% endfor %}
+        {% with pagination=rain_pagination %}{% include "partials/history_pagination.html" %}{% endwith %}
+        {% else %}
+        <div class="cw-empty"><b>Nenhuma leitura {{ 'com esses filtros' if rain_filtered else 'registrada ainda' }}.</b>{{ 'Troque o período ou o local' if rain_filtered else 'Registre a chuva do pluviômetro' }}{% if can_write_page %} ou registre a chuva de hoje.{% endif %}{% if can_write_page %}<button type="button" class="cw-btn is-sm" data-cw-open="chuva">Registrar chuva</button>{% endif %}</div>
+        {% endif %}
     </section>
+
+    {% include "partials/cw_forms.html" %}
 </div>
-
-{# Modal: Registrar / Editar chuva #}
-<dialog id="rainfall-launch-modal" class="ft-dialog is-sm">
-    <form method="post" action="{% if edit_rainfall %}/pluviometria/{{ edit_rainfall.id }}/editar{% else %}/pluviometria{% endif %}" class="ft-dialog-shell" id="rainfall-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="ft-dialog-head">
-            <div>
-                <p class="pd-eyebrow is-brand">Clima e Água · Pluviometria</p>
-                <h2>{% if edit_rainfall %}Editar registro de chuva{% else %}Registrar chuva{% endif %}</h2>
-            </div>
-            <button type="button" class="ft-x" data-rainfall-launch-close aria-label="Fechar">✕</button>
-        </div>
-        <div class="ft-dialog-body">
-            <div class="lv-form-grid">
-                <label class="ft-field">
-                    <span>Data</span>
-                    <input type="date" name="rainfall_date" value="{{ edit_rainfall.rainfall_date.isoformat() if edit_rainfall else today_iso }}" required>
-                </label>
-                <label class="ft-field">
-                    <span>Chuva (mm)</span>
-                    <input type="number" step="0.1" min="0" name="millimeters" value="{{ edit_rainfall.millimeters if edit_rainfall else '' }}" placeholder="Ex.: 18,5" required>
-                </label>
-                <label class="ft-field">
-                    <span>Local / Talhão (opcional)</span>
-                    <select name="plot_id">
-                        <option value="">Fazenda inteira (geral)</option>
-                        {% for p in farm_plots %}
-                        <option value="{{ p.id }}" {% if edit_rainfall and edit_rainfall.plot_id == p.id %}selected{% endif %}>{{ p.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label class="ft-field">
-                    <span>Origem</span>
-                    {% set source_options = ['Pluviômetro', 'Estação meteorológica', 'INMET', 'Apontamento manual', 'Outro'] %}
-                    {% set current_source = (edit_rainfall.source if edit_rainfall and edit_rainfall.source else 'Pluviômetro') %}
-                    <select name="source" required>
-                        {% if current_source and current_source not in source_options %}<option value="{{ current_source }}" selected>{{ current_source }}</option>{% endif %}
-                        {% for option in source_options %}<option value="{{ option }}" {% if current_source == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
-                    </select>
-                </label>
-                <label class="ft-field is-span-2">
-                    <span>Observações (opcional)</span>
-                    <textarea name="notes" rows="2" placeholder="Ex.: chuva mansa à tarde, granizo localizado...">{{ edit_rainfall.notes if edit_rainfall else '' }}</textarea>
-                </label>
-            </div>
-        </div>
-        <div class="ft-dialog-foot">
-            <button type="button" class="sf-btn sf-btn-secondary" data-rainfall-launch-close>Cancelar</button>
-            <button type="submit" class="sf-btn sf-btn-primary">{% if edit_rainfall %}Salvar alterações{% else %}Salvar registro{% endif %}</button>
-        </div>
-    </form>
-</dialog>
-
-{# Modal: Configurações de alertas de chuva (FarmRainSettings) #}
-<dialog id="rain-settings-modal" class="ft-dialog is-sm">
-    <form method="post" action="/pluviometria/configuracoes" class="ft-dialog-shell">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="redirect_to" value="/pluviometria">
-        <div class="ft-dialog-head">
-            <div>
-                <p class="pd-eyebrow is-brand">Preferências da fazenda</p>
-                <h2>Alertas de chuva</h2>
-            </div>
-            <button type="button" class="ft-x" data-rain-settings-close aria-label="Fechar">✕</button>
-        </div>
-        <div class="ft-dialog-body">
-            <div class="lv-form-grid">
-                <label class="ft-field">
-                    <span>Chuva forte a partir de (mm)</span>
-                    <input type="number" step="0.5" min="1" max="500" name="heavy_rain_mm" value="{{ rain_settings.heavy_rain_mm }}">
-                </label>
-                <label class="ft-field">
-                    <span>Dia chuvoso acima de (mm)</span>
-                    <input type="number" step="0.5" min="0" max="50" name="rainy_day_mm" value="{{ rain_settings.rainy_day_mm }}">
-                </label>
-                <label class="ft-field is-span-2">
-                    <span>Calcular média histórica a partir do ano (opcional)</span>
-                    <input type="number" min="1950" max="2100" name="average_since_year" value="{{ rain_settings.average_since_year or '' }}" placeholder="Ex.: 2020">
-                </label>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
-                <label class="bp-check"><input type="checkbox" name="alert_registered" value="1" {% if rain_settings.alert_registered %}checked{% endif %}><span>Alertar ao registrar chuva forte</span></label>
-                <label class="bp-check"><input type="checkbox" name="alert_forecast" value="1" {% if rain_settings.alert_forecast %}checked{% endif %}><span>Alertar previsão de chuva forte</span></label>
-                <label class="bp-check"><input type="checkbox" name="notify_dashboard" value="1" {% if rain_settings.notify_dashboard %}checked{% endif %}><span>Exibir aviso no Dashboard</span></label>
-                <label class="bp-check"><input type="checkbox" name="notify_bell" value="1" {% if rain_settings.notify_bell %}checked{% endif %}><span>Notificar no sininho do topo</span></label>
-            </div>
-        </div>
-        <div class="ft-dialog-foot">
-            <button type="button" class="sf-btn sf-btn-secondary" data-rain-settings-close>Cancelar</button>
-            <button type="submit" class="sf-btn sf-btn-primary">Salvar alertas</button>
-        </div>
-    </form>
-</dialog>
-
-<script src="{{ url_for('static', path='js/module_period_filters.js') }}?v=8"></script>
-<script>
-(() => {
-    const launchModal = document.getElementById('rainfall-launch-modal');
-    const settingsModal = document.getElementById('rain-settings-modal');
-    const isEditing = {{ 'true' if edit_rainfall else 'false' }};
-    const autoOpenNew = {{ 'true' if open_new_modal else 'false' }};
-    const afterEditCloseUrl = {{ rainfall_after_edit_close_url|tojson }};
-
-    const closeLaunch = () => {
-        if (isEditing) { window.location.href = afterEditCloseUrl; return; }
-        launchModal?.close();
-    };
-    document.querySelectorAll('[data-rainfall-launch-open]').forEach((b) => b.addEventListener('click', () => launchModal?.showModal()));
-    document.querySelectorAll('[data-rainfall-launch-close]').forEach((b) => b.addEventListener('click', closeLaunch));
-    launchModal?.addEventListener('cancel', (e) => { e.preventDefault(); closeLaunch(); });
-    if (isEditing || autoOpenNew) launchModal?.showModal();
-
-    document.querySelectorAll('[data-rain-settings-open]').forEach((b) => b.addEventListener('click', () => settingsModal?.showModal()));
-    document.querySelectorAll('[data-rain-settings-close]').forEach((b) => b.addEventListener('click', () => settingsModal?.close()));
-
-    const shell = document.querySelector('[data-rainfall-history-shell]');
-    const searchInput = shell?.querySelector('[data-module-history-search]');
-    const rows = Array.from(shell?.querySelectorAll('[data-rainfall-row]') || []);
-    const emptyEl = document.querySelector('[data-rainfall-search-empty]');
-    const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    searchInput?.addEventListener('input', () => {
-        const q = norm(searchInput.value);
-        let vis = 0;
-        rows.forEach((r) => {
-            const show = !q || norm(r.dataset.rainfallSearchText || r.textContent).includes(q);
-            r.hidden = !show;
-            if (show) vis += 1;
-        });
-        if (emptyEl) emptyEl.hidden = vis > 0 || rows.length === 0;
-    });
-    shell?.querySelectorAll('form[data-module-period-filter-root]').forEach((form) => {
-        window.ModulePeriodFilters?.bind(form, {});
-    });
-
-    const chartData = {{ ctx.chart|tojson }};
-    const canvas = document.getElementById('rainfallMonthlyChart');
-    if (canvas && typeof Chart !== 'undefined') {
-        new Chart(canvas, {
-            type: 'bar',
-            data: {
-                labels: chartData.labels,
-                datasets: [{ label: 'Chuva (mm)', data: chartData.values, backgroundColor: '#1F5FA8', borderRadius: 6 }],
-            },
-            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
-        });
-    }
-})();
-</script>
 {% endblock %}

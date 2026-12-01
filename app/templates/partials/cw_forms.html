@@ -1,0 +1,290 @@
+{# Formulários (chuva, irrigação, alertas), gaveta de detalhe e dados do módulo Clima e Água. #}
+{% from "partials/cw_icons.html" import icon %}
+{% set fd = cw_form_data %}
+{% set rs = rain_settings or {} %}
+
+{# ---------------- Registrar chuva ---------------- #}
+<div class="cw-mwrap" data-cw-modal="chuva" hidden>
+    <div class="cw-modal" role="dialog" aria-modal="true" aria-labelledby="cw-chuva-title">
+        <div class="cw-m-head">
+            <div><span class="cw-eyebrow">Chuva</span><h2 id="cw-chuva-title" data-cw-title>Registrar chuva</h2></div>
+            <button type="button" class="cw-icon-btn" data-cw-close aria-label="Fechar">{{ icon('x', 18) }}</button>
+        </div>
+        <div class="cw-steps" data-cw-steps>
+            <div class="cw-step"><i></i>Informar a chuva</div><div class="cw-step"><i></i>Conferir</div><div class="cw-step"><i></i>Pronto</div>
+        </div>
+        <form method="post" action="/pluviometria" data-cw-form="chuva" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="redirect_to" value="{{ cw_return }}">
+            <input type="hidden" name="millimeters" value="" data-cw-h="mm">
+            <input type="hidden" name="rainfall_date" value="{{ fd.today }}" data-cw-h="date">
+            <div data-cw-h="plots"></div>
+            <div class="cw-m-body">
+                <section data-cw-step="1">
+                    <div class="cw-collapse is-closed" data-cw-rsum aria-hidden="true"><div>
+                        <div class="cw-rsum">
+                            <span class="cw-stat-ic is-blue">{{ icon('rain', 20) }}</span>
+                            <span class="cw-rsum-txt"><span class="cw-rsum-lbl">Chuva e data</span><span class="cw-rsum-val"><b data-cw-rsum-mm></b><span data-cw-rsum-day></span></span></span>
+                            <button type="button" class="cw-btn is-sm" data-cw-expand>Alterar</button>
+                        </div>
+                    </div></div>
+                    <div class="cw-collapse" data-cw-rtop><div class="cw-stack">
+                        <div class="cw-field">
+                            <span class="cw-label-row"><label for="cw-mm">Quanto choveu?</label><span class="cw-field-msg" data-cw-mm-msg role="alert" hidden>Informe quanto choveu para escolher os talhões</span></span>
+                            <span class="cw-big"><input id="cw-mm" type="text" inputmode="numeric" autocomplete="off" placeholder="0,00" data-cw-mask="mm" aria-describedby="cw-mm-hint"><span>mm</span></span>
+                            <small id="cw-mm-hint">Digite só os números: 1250 vira 12,50 mm.</small>
+                        </div>
+                        <div class="cw-field">
+                            <span class="cw-label">Quando?</span>
+                            <div class="cw-seg" role="group" aria-label="Data da chuva">
+                                <button type="button" class="cw-chipbtn is-on" data-cw-day="hoje" aria-pressed="true">Hoje</button>
+                                <button type="button" class="cw-chipbtn" data-cw-day="ontem" aria-pressed="false">Ontem</button>
+                                <button type="button" class="cw-chipbtn" data-cw-day="outra" aria-pressed="false">Outra data</button>
+                            </div>
+                            <input class="cw-date" type="date" max="{{ fd.today }}" value="{{ fd.yesterday }}" data-cw-date-other aria-label="Data da chuva" hidden>
+                        </div>
+                    </div></div>
+                    <div class="cw-field">
+                        <span class="cw-label">Onde choveu?</span>
+                        <div class="cw-opts" data-cw-where-list>
+                            <div class="cw-collapse" data-cw-where-wrap="fazenda"><div>
+                                <label class="cw-opt is-on"><input type="radio" class="cw-radio" name="cw_where" value="fazenda" checked data-cw-where><span class="cw-opt-txt"><b>Fazenda inteira</b><small>Vale para {{ fd.plots|length }} talh{{ 'ão' if fd.plots|length == 1 else 'ões' }}</small></span></label>
+                            </div></div>
+                            {% for g in fd.groups %}
+                            <div class="cw-collapse" data-cw-where-wrap="setor-{{ loop.index }}" data-cw-new-only><div>
+                                <label class="cw-opt"><input type="radio" class="cw-radio" name="cw_where" value="setor-{{ loop.index }}" data-cw-where data-cw-ids="{{ g.ids|join(',') }}"><span class="cw-opt-txt"><b>{{ g.name }}</b><small>{{ g.ids|length }} talh{{ 'ão' if g.ids|length == 1 else 'ões' }} deste setor</small></span></label>
+                            </div></div>
+                            {% endfor %}
+                            <div class="cw-collapse" data-cw-where-wrap="talhoes"><div>
+                                <label class="cw-opt"><input type="radio" class="cw-radio" name="cw_where" value="talhoes" data-cw-where><span class="cw-opt-txt"><b data-cw-talhoes-lbl>Escolher talhões</b><small>Quando a chuva foi só em parte da fazenda</small></span></label>
+                            </div></div>
+                        </div>
+                        <button type="button" class="cw-more" data-cw-expand data-cw-more hidden>{{ icon('chev-d', 16) }}Mostrar as outras opções e a chuva</button>
+                        <div class="cw-picker" data-cw-picker="chuva" hidden>
+                            <div class="cw-search">{{ icon('search', 18) }}<input type="search" placeholder="Buscar talhão, variedade ou setor" aria-label="Buscar talhão" data-cw-psearch></div>
+                            <div class="cw-plist">
+                                <div class="cw-plist-head" data-cw-master-row>
+                                    <label class="dt-chk"><input type="checkbox" class="dt-check" data-cw-master aria-label="Marcar ou desmarcar todos os talhões da lista"></label>
+                                    <span class="cw-plist-head-lbl" data-cw-master-lbl>Marcar todos</span>
+                                    <span class="cw-count" data-cw-count></span>
+                                </div>
+                                {% for p in fd.plots %}
+                                <label class="cw-prow" data-cw-prow data-search="{{ (p.name ~ ' ' ~ p.setor ~ ' ' ~ p.variety)|lower }}">
+                                    <span class="dt-chk"><input type="checkbox" class="dt-check" value="{{ p.id }}" data-cw-pcheck></span>
+                                    <span class="cw-opt-txt"><b>{{ p.name }}</b><small>{{ p.setor or 'Sem setor' }} · {{ p.area|decimal_br(1) }} ha</small></span>
+                                </label>
+                                {% endfor %}
+                                <p class="cw-plist-empty" data-cw-pempty hidden>Nenhum talhão encontrado com essa busca.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="cw-two">
+                        <label class="cw-field"><span class="cw-label">Como foi medida</span>
+                            <select class="cw-sel" name="source" data-cw-src>
+                                {% for opt in ['Pluviômetro', 'Estação meteorológica', 'INMET', 'Apontamento manual', 'Outro'] %}<option value="{{ opt }}">{{ opt }}</option>{% endfor %}
+                            </select>
+                        </label>
+                        <label class="cw-field"><span class="cw-label">Observação <small>(opcional)</small></span>
+                            <input class="cw-input" type="text" name="notes" maxlength="400" placeholder="Ex.: chuva com vento, granizo" data-cw-notes>
+                        </label>
+                    </div>
+                </section>
+                <section data-cw-step="2" hidden>
+                    <div class="cw-kv">
+                        <div><span>Chuva</span><strong class="cw-c-blue" data-cw-kv="mm"></strong></div>
+                        <div><span>Quando</span><strong data-cw-kv="day"></strong></div>
+                        <div><span>Onde</span><strong data-cw-kv="where"></strong></div>
+                        <div><span>Como foi medida</span><strong data-cw-kv="src"></strong></div>
+                    </div>
+                    <div class="cw-note is-info" data-cw-strong hidden>{{ icon('info', 18) }}<p><b>Chuva forte</b> (a partir de {{ fd.heavy_mm|decimal_br(0) }} mm). Fica em destaque no histórico e pode avisar no sininho.</p></div>
+                    <div><b>O que muda no balanço dos talhões</b><p class="cw-sub">Quanta água cada talhão recebeu nos últimos 15 dias, sem e com esta chuva.</p></div>
+                    <div class="cw-impact" data-cw-impact></div>
+                </section>
+                <section data-cw-step="3" hidden>
+                    <div class="cw-done"><span class="cw-done-ic">{{ icon('check', 30) }}</span><h3 data-cw-done-title>Chuva registrada</h3><p class="cw-sub">O balanço dos talhões e os gráficos já foram atualizados.</p></div>
+                </section>
+            </div>
+            <div class="cw-m-foot">
+                <button type="button" class="cw-btn" data-cw-act="back" hidden>Voltar e corrigir</button>
+                <button type="button" class="cw-btn" data-cw-act="cancel">Cancelar</button>
+                <button type="button" class="cw-btn is-primary" data-cw-act="next">Conferir</button>
+                <button type="submit" class="cw-btn is-primary" data-cw-act="confirm" hidden>Confirmar chuva</button>
+                <button type="button" class="cw-btn" data-cw-act="again" hidden>Registrar outra</button>
+                <a class="cw-btn is-primary" href="{{ module_href('/pluviometria') }}" data-cw-act="list" hidden>Ver na lista</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ---------------- Registrar irrigação ---------------- #}
+<div class="cw-mwrap" data-cw-modal="irr" hidden>
+    <div class="cw-modal" role="dialog" aria-modal="true" aria-labelledby="cw-irr-title">
+        <div class="cw-m-head">
+            <div><span class="cw-eyebrow">Irrigação</span><h2 id="cw-irr-title" data-cw-title>Registrar irrigação</h2></div>
+            <button type="button" class="cw-icon-btn" data-cw-close aria-label="Fechar">{{ icon('x', 18) }}</button>
+        </div>
+        <div class="cw-steps" data-cw-steps>
+            <div class="cw-step"><i></i>Informar o turno</div><div class="cw-step"><i></i>Conferir</div><div class="cw-step"><i></i>Pronto</div>
+        </div>
+        <form method="post" action="/irrigacao" data-cw-form="irr" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="redirect_to" value="{{ cw_return }}">
+            <input type="hidden" name="irrigation_date" value="{{ fd.today }}" data-cw-h="date">
+            <input type="hidden" name="mode" value="tempo" data-cw-h="mode">
+            <input type="hidden" name="duration_minutes" value="120" data-cw-h="min">
+            <input type="hidden" name="volume_m3" value="" data-cw-h="vol">
+            <input type="hidden" name="volume_liters" value="" data-cw-h="liters">
+            <div data-cw-h="plots"></div>
+            <div class="cw-m-body">
+                <section data-cw-step="1">
+                    <div class="cw-field">
+                        <span class="cw-label" data-cw-irr-plots-lbl>Quais talhões foram irrigados?</span>
+                        {% set irrigable = fd.plots|selectattr('can_irrigate')|list %}
+                        {% if irrigable %}
+                        <div class="cw-picker" data-cw-picker="irr">
+                            <div class="cw-search">{{ icon('search', 18) }}<input type="search" placeholder="Buscar talhão, variedade ou setor" aria-label="Buscar talhão" data-cw-psearch></div>
+                            <div class="cw-picker-bar" data-cw-new-only>
+                                <span class="cw-count" data-cw-count-long></span>
+                                <button type="button" class="cw-btn is-sm is-ghost" data-cw-needy>Marcar os que precisam de água</button>
+                            </div>
+                            <div class="cw-plist">
+                                <div class="cw-plist-head" data-cw-master-row>
+                                    <label class="dt-chk"><input type="checkbox" class="dt-check" data-cw-master aria-label="Marcar ou desmarcar todos os talhões da lista"></label>
+                                    <span class="cw-plist-head-lbl" data-cw-master-lbl>Marcar todos</span>
+                                    <span class="cw-count" data-cw-count></span>
+                                </div>
+                                {% for p in irrigable %}
+                                <label class="cw-prow" data-cw-prow data-search="{{ (p.name ~ ' ' ~ p.setor ~ ' ' ~ p.variety)|lower }}" data-needy="{{ '1' if p.status_cls in ['is-err', 'is-crit'] else '' }}">
+                                    <span class="dt-chk"><input type="checkbox" class="dt-check" value="{{ p.id }}" data-cw-pcheck></span>
+                                    <span class="cw-opt-txt"><b>{{ p.name }}</b><small>{{ p.type_label }} · {% if p.flow_lph %}{{ (p.flow_lph / 1000)|decimal_br(1) }} m³/h{% else %}sem vazão cadastrada{% endif %} · {{ p.area|decimal_br(1) }} ha</small></span>
+                                    <span class="cw-chip {{ p.status_cls }}">{{ p.status }}</span>
+                                </label>
+                                {% endfor %}
+                                <p class="cw-plist-empty" data-cw-pempty hidden>Nenhum talhão encontrado com essa busca.</p>
+                            </div>
+                        </div>
+                        <small>Só aparecem talhões com irrigação. Talhões de sequeiro e o sistema de cada um ficam em <a href="/setores">Setores</a>.</small>
+                        {% else %}
+                        <div class="cw-empty-box"><b>Nenhum talhão com irrigação nesta fazenda.</b><span>Cadastre o tipo de irrigação (gotejamento ou aspersão) no talhão para registrar turnos.</span><a class="cw-btn is-sm" href="/setores">Abrir Setores</a></div>
+                        {% endif %}
+                    </div>
+                    <div class="cw-field">
+                        <span class="cw-label">Quando?</span>
+                        <div class="cw-seg" role="group" aria-label="Data da irrigação">
+                            <button type="button" class="cw-chipbtn is-on" data-cw-day="hoje" aria-pressed="true">Hoje</button>
+                            <button type="button" class="cw-chipbtn" data-cw-day="ontem" aria-pressed="false">Ontem</button>
+                            <button type="button" class="cw-chipbtn" data-cw-day="outra" aria-pressed="false">Outra data</button>
+                        </div>
+                        <input class="cw-date" type="date" max="{{ fd.today }}" value="{{ fd.yesterday }}" data-cw-date-other aria-label="Data da irrigação" hidden>
+                    </div>
+                    <div class="cw-field">
+                        <span class="cw-label">Como você quer informar?</span>
+                        <div class="cw-seg" role="group" aria-label="Forma de informar a irrigação">
+                            <button type="button" class="cw-chipbtn is-on" data-cw-mode="tempo" aria-pressed="true">Pelo tempo ligado</button>
+                            <button type="button" class="cw-chipbtn" data-cw-mode="volume" aria-pressed="false">Pelo hidrômetro (m³)</button>
+                        </div>
+                    </div>
+                    <div class="cw-field" data-cw-mode-box="tempo">
+                        <span class="cw-label">Tempo com a irrigação ligada (por talhão)</span>
+                        <div class="cw-stepper">
+                            <button type="button" class="cw-icon-btn" data-cw-min="-15" aria-label="Diminuir 15 minutos">{{ icon('minus', 18) }}</button>
+                            <span class="cw-big is-center"><b data-cw-time>2h00</b></span>
+                            <button type="button" class="cw-icon-btn" data-cw-min="15" aria-label="Aumentar 15 minutos">{{ icon('plus', 18) }}</button>
+                        </div>
+                        <small>O volume é calculado pela vazão cadastrada de cada talhão.</small>
+                    </div>
+                    <div class="cw-field" data-cw-mode-box="volume" hidden>
+                        <label class="cw-label" for="cw-vol">Volume no hidrômetro (por talhão)</label>
+                        <span class="cw-big"><input id="cw-vol" type="text" inputmode="numeric" autocomplete="off" placeholder="0,00" data-cw-mask="vol"><span>m³</span></span>
+                        <small>Digite só os números: 20000 vira 200,00 m³.</small>
+                    </div>
+                    <div class="cw-impact" data-cw-icalc hidden></div>
+                    <label class="cw-field"><span class="cw-label">Observação <small>(opcional)</small></span>
+                        <input class="cw-input" type="text" name="notes" maxlength="400" placeholder="Ex.: bomba 2, linha nova" data-cw-notes>
+                    </label>
+                    <div class="cw-opt is-disabled" data-cw-new-only>
+                        <span class="cw-opt-txt"><b>Repetir este turno <span class="cw-soon">Em breve</span></b><small>Vai criar o turno em Agendamentos, para você só confirmar quando for feito.</small></span>
+                        <span class="cw-sw"><input type="checkbox" disabled aria-label="Repetir este turno (em breve)"><span></span></span>
+                    </div>
+                </section>
+                <section data-cw-step="2" hidden>
+                    {% if fd.rain_soon %}<div class="cw-note is-info">{{ icon('rain', 18) }}<p><b>Vem chuva:</b> {{ fd.rain_soon }}. Se o talhão estiver em dia, dá para economizar este turno.</p></div>{% endif %}
+                    <div class="cw-kv">
+                        <div><span>Quando</span><strong data-cw-kv="day"></strong></div>
+                        <div><span>Água total</span><strong class="cw-c-green" data-cw-kv="vol"></strong></div>
+                    </div>
+                    <div><b>O que muda no balanço dos talhões</b><p class="cw-sub">Quanta água cada talhão recebeu nos últimos 15 dias, sem e com esta irrigação.</p></div>
+                    <div class="cw-impact" data-cw-impact></div>
+                </section>
+                <section data-cw-step="3" hidden>
+                    <div class="cw-done"><span class="cw-done-ic">{{ icon('check', 30) }}</span><h3 data-cw-done-title>Irrigação registrada</h3><p class="cw-sub">O balanço dos talhões e os gráficos já foram atualizados.</p></div>
+                </section>
+            </div>
+            <div class="cw-m-foot">
+                <button type="button" class="cw-btn" data-cw-act="back" hidden>Voltar e corrigir</button>
+                <button type="button" class="cw-btn" data-cw-act="cancel">Cancelar</button>
+                <button type="button" class="cw-btn is-primary" data-cw-act="next">Conferir</button>
+                <button type="submit" class="cw-btn is-primary" data-cw-act="confirm" hidden>Confirmar irrigação</button>
+                <button type="button" class="cw-btn" data-cw-act="again" hidden>Registrar outra</button>
+                <a class="cw-btn is-primary" href="{{ module_href('/irrigacao') }}" data-cw-act="list" hidden>Ver na lista</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ---------------- Alertas e preferências ---------------- #}
+<div class="cw-mwrap" data-cw-modal="alertas" hidden>
+    <div class="cw-modal" role="dialog" aria-modal="true" aria-labelledby="cw-al-title">
+        <div class="cw-m-head">
+            <div><span class="cw-eyebrow">Preferências</span><h2 id="cw-al-title">Alertas e preferências de chuva</h2></div>
+            <button type="button" class="cw-icon-btn" data-cw-close aria-label="Fechar">{{ icon('x', 18) }}</button>
+        </div>
+        <form method="post" action="/pluviometria/configuracoes">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="redirect_to" value="{{ cw_return }}">
+            <div class="cw-m-body">
+                <p class="cw-sub">Valem para {{ active_farm.name if active_farm else 'a fazenda ativa' }}. São usadas no painel, no sininho e no balanço dos talhões.</p>
+                <div class="cw-two">
+                    <label class="cw-field"><span class="cw-label">Chuva forte a partir de</span><span class="cw-big is-sm"><input type="text" inputmode="decimal" name="heavy_rain_mm" value="{{ (rs.heavy_rain_mm or 30)|decimal_br(0) }}" {% if not can_write_page %}disabled{% endif %}><span>mm</span></span></label>
+                    <label class="cw-field"><span class="cw-label">Contar como dia de chuva acima de</span><span class="cw-big is-sm"><input type="text" inputmode="decimal" name="rainy_day_mm" value="{{ (rs.rainy_day_mm or 1)|decimal_br(1) }}" {% if not can_write_page %}disabled{% endif %}><span>mm</span></span></label>
+                    <label class="cw-field"><span class="cw-label">Consumo de água do café</span><span class="cw-big is-sm"><input type="text" inputmode="decimal" name="crop_water_mm_day" value="{{ (rs.crop_water_mm_day or 3.5)|decimal_br(1) }}" {% if not can_write_page %}disabled{% endif %}><span>mm/dia</span></span><small>Na dúvida, use 3,5 mm. É a base do balanço dos talhões.</small></label>
+                    <label class="cw-field"><span class="cw-label">Média histórica desde</span>
+                        <select class="cw-sel is-big" name="average_since_year" {% if not can_write_page %}disabled{% endif %}>
+                            <option value="">Todos os anos</option>
+                            {% for y in cw.rain_years %}<option value="{{ y }}" {% if rs.average_since_year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+                        </select>
+                    </label>
+                </div>
+                <div class="cw-stack is-tight">
+                    <b>Quando avisar</b>
+                    {% for key, label, hint in [('alert_registered', 'Chuva forte registrada', 'Quando uma leitura passar do limite de chuva forte'), ('alert_forecast', 'Chuva forte na previsão', 'Até 3 dias antes'), ('notify_dashboard', 'Aviso no Início', 'Mostra o alerta no painel inicial'), ('notify_bell', 'Aviso no sininho', 'Notifica quem cuida da fazenda')] %}
+                    <label class="cw-opt{% if rs[key] %} is-on{% endif %}"><span class="cw-opt-txt"><b>{{ label }}</b><small>{{ hint }}</small></span><span class="cw-sw"><input type="checkbox" name="{{ key }}" value="1" {% if rs[key] %}checked{% endif %} {% if not can_write_page %}disabled{% endif %} aria-label="{{ label }}"><span></span></span></label>
+                    {% endfor %}
+                    {% for label, hint in [('Talhão com pouca água', 'Quando um talhão irrigado ficar abaixo de 60% da água necessária'), ('Lembrete para ler o pluviômetro', 'Todo dia de manhã para a equipe de campo')] %}
+                    <div class="cw-opt is-disabled"><span class="cw-opt-txt"><b>{{ label }} <span class="cw-soon">Em breve</span></b><small>{{ hint }}</small></span><span class="cw-sw"><input type="checkbox" disabled aria-label="{{ label }} (em breve)"><span></span></span></div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="cw-m-foot">
+                <button type="button" class="cw-btn" data-cw-close>Cancelar</button>
+                {% if can_write_page %}<button type="submit" class="cw-btn is-primary">Salvar preferências</button>{% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ---------------- Gaveta de detalhe ---------------- #}
+<div class="cw-overlay" data-cw-drawer-bg hidden></div>
+<aside class="cw-drawer" data-cw-drawer role="dialog" aria-modal="true" aria-labelledby="cw-dr-title" hidden>
+    <div class="cw-dr-head">
+        <div><span class="cw-eyebrow" data-cw-dr-kicker></span><h2 id="cw-dr-title" data-cw-dr-title></h2><p class="cw-sub" data-cw-dr-sub></p></div>
+        <button type="button" class="cw-icon-btn" data-cw-dr-close aria-label="Fechar">{{ icon('x', 18) }}</button>
+    </div>
+    <div class="cw-dr-body" data-cw-dr-body></div>
+    <div class="cw-dr-foot" data-cw-dr-foot></div>
+</aside>
+<form method="post" data-cw-delete hidden><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="redirect_to" value="{{ cw_return }}"></form>
+
+<script type="application/json" id="cw-data">{{ fd|tojson }}</script>
+<script>window.CW_CAN_WRITE = {{ 'true' if can_write_page else 'false' }};</script>
+<script src="/static/js/clima_agua.js?v=1" defer></script>

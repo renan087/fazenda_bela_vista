@@ -240,13 +240,13 @@ def test_climate_water_module_and_lavoura_overview_and_rainfall_without_season(e
 
     # Páginas /clima-agua, /irrigacao, /pluviometria e /lavoura renderizam corretamente
     cw_html = r.climate_water_overview_page(env.request("/clima-agua"), db=env.db, user=env.user, csrf_token="x").body.decode()
-    assert "Clima e Água" in cw_html and "Balanço hídrico por talhão (últimos 15 dias)" in cw_html
+    assert "Clima e Água" in cw_html and "Quanta água cada talhão recebeu" in cw_html and "O que fazer agora" in cw_html
 
     irr_html = r.irrigation_page(env.request("/irrigacao"), db=env.db, user=env.user, csrf_token="x").body.decode()
-    assert "Lâmina média aplicada" in irr_html and "Balanço e Previsão" in irr_html
+    assert "Lâmina média" in irr_html and "Turnos de irrigação" in irr_html and "Histórico" in irr_html
 
     pluv_html = r.rainfall_page(env.request("/pluviometria"), db=env.db, user=env.user, csrf_token="x").body.decode()
-    assert "Chuva e Alertas" in pluv_html and "Configurar alertas" in pluv_html
+    assert "Leituras de chuva" in pluv_html and "Alertas e preferências de chuva" in pluv_html
 
     lav_html = r.lavoura_overview_page(env.request("/lavoura"), db=env.db, user=env.user, csrf_token="x").body.decode()
     assert "Lavoura" in lav_html and "lv-summary" in lav_html and "Registrar no campo" in lav_html

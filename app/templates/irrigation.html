@@ -1,326 +1,81 @@
 {% extends "base.html" %}
-{% from "partials/climate_water_nav.html" import climate_water_tabs %}
-{% from "partials/module_history_filter_toolbar.html" import module_period_picker_inline with context %}
+{% from "partials/cw_icons.html" import icon %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/clima_agua.css?v=1">{% endblock %}
 {% block content %}
-{% set ctx = irr_ctx %}
-{% set k = ctx.kpi %}
-<div class="sf-page pd-page ft-page" data-irrigation-history-shell>
-    <header class="pd-head">
-        <div>
-            <h1 class="sf-page-title">Irrigação</h1>
-            <p class="sf-page-subtitle">Registre turnos de irrigação com cálculo automático de volume, lâmina em milímetros e integração com fertirrigação.</p>
-        </div>
-        <div class="pd-head-actions">
-            <details class="sf-menu" data-sf-dropdown>
-                <summary class="sf-btn sf-btn-secondary">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>
-                    Exportar
-                    <svg class="sf-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                </summary>
-                <div class="sf-menu-panel">
-                    <a href="/irrigacao/exportar.pdf" class="sf-menu-link" data-irrigation-export-link data-base-href="/irrigacao/exportar.pdf">Relatório em PDF</a>
-                    <a href="/irrigacao/exportar.xlsx" class="sf-menu-link" data-irrigation-export-link data-base-href="/irrigacao/exportar.xlsx">Planilha Excel (.xlsx)</a>
-                </div>
-            </details>
-            {% if can_write_page %}
-            <button type="button" class="sf-btn sf-btn-primary" data-irrigation-launch-open>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Registrar irrigação
-            </button>
-            {% endif %}
-        </div>
-    </header>
+{% set st = irr.stats %}
+<div class="cw-page" data-cw-page="irrigacao">
+    {% include "partials/cw_head.html" %}
 
-    {{ climate_water_tabs('irrigation', k.total_count, cw_rainfall_count) }}
-
-    <section class="ft-kpis" aria-label="Indicadores de irrigação">
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Volume no período</span>
-            <div class="ft-kpi-val"><strong class="is-info">{{ k.total_m3|decimal_br(1) }}</strong><span>m³</span></div>
-            <p class="ft-kpi-sub">{{ k.total_liters|decimal_br(0) }} litros · {{ k.covered_plots }} talhão(ões)</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Lâmina média aplicada</span>
-            <div class="ft-kpi-val"><strong>{{ k.avg_mm|decimal_br(1) }}</strong><span>mm</span></div>
-            <p class="ft-kpi-sub">Equivalente comparável à chuva</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Tempo bombeado</span>
-            <div class="ft-kpi-val"><strong>{{ k.total_hours|decimal_br(1) }}</strong><span>horas</span></div>
-            <p class="ft-kpi-sub">{{ k.manual_count }} manual(is) · {{ k.from_fert_count }} via fertirrigação</p>
-        </article>
-        <article class="pd-card ft-kpi">
-            <span class="pd-eyebrow">Contexto de chuva</span>
-            <div class="ft-kpi-val"><strong>{{ k.rain_7d_mm|decimal_br(1) }}</strong><span>mm (7d)</span></div>
-            <p class="ft-kpi-sub">Previsto próx. 3d: {{ k.forecast_3d_mm|decimal_br(1) }} mm</p>
-        </article>
-    </section>
-
-    <section class="pd-card ft-stage" aria-label="Histórico de irrigações">
-        <div class="ft-stage-top">
-            <div>
-                <h2>Histórico de irrigações</h2>
-                <p class="ft-stage-sub">Lâmina (mm) e volume por talhão. Registros de fertirrigação têm vínculo direto com Adubação.</p>
+    <section class="cw-card" aria-label="Resumo da irrigação">
+        <div class="cw-strip is-top is-flat">
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-green">{{ icon('drop', 20) }}</span><span class="cw-eyebrow">Água usada</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-green">{{ st.m3|decimal_br(0) }}</strong><span>m³</span></div>
+                <p>{{ st.hours }} de bomba ligada · {{ period.label|lower }}</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-blue">{{ icon('wave', 20) }}</span><span class="cw-eyebrow">Lâmina média</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-blue">{{ st.avg_mm|decimal_br(1) }}</strong><span>mm por turno</span></div>
+                <p>Milímetros de água no solo</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-amber">{{ icon('clock', 20) }}</span><span class="cw-eyebrow">Turnos</span></div>
+                <div class="cw-stat-v"><strong>{{ st.count }}</strong><span>no período</span></div>
+                <p>{{ st.manual }} manua{{ 'l' if st.manual == 1 else 'is' }} · {{ st.fert }} via fertirrigação</p>
+            </div>
+            <div class="cw-stat">
+                <div class="cw-stat-top"><span class="cw-stat-ic is-ok">{{ icon('leaf', 20) }}</span><span class="cw-eyebrow">Via fertirrigação</span></div>
+                <div class="cw-stat-v"><strong class="cw-c-ok">{{ st.fert }}</strong><span>turno{{ '' if st.fert == 1 else 's' }}</span></div>
+                <p>Lançados pela Adubação</p>
             </div>
         </div>
-
-        <div class="module-filter-toolbar" style="margin-top:0;">
-            <form method="get" action="/irrigacao" class="module-filter-toolbar-grid" data-module-period-filter-root data-module-range-default="last_10_days" data-module-range-placeholder="Filtre por período" data-module-custom-auto-apply="false">
-                {% if edit_irrigation %}<input type="hidden" name="edit_id" value="{{ edit_irrigation.id }}">{% endif %}
-                <div class="module-filter-toolbar-main">
-                    <div class="stock-search-field module-filter-search">
-                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75"></circle><path d="M13 13l4 4"></path></svg>
-                        <input type="search" name="search" value="{{ request.query_params.get('search', '') }}" placeholder="Buscar talhão, data, volume ou observação" data-module-history-search>
-                    </div>
-                    <div class="module-filter-date-field !gap-0 min-w-[11rem] flex-1">
-                        <div class="module-filter-plot-select-wrap w-full max-w-full">
-                            <select name="plot_id" class="module-filter-plot-select-control w-full min-w-0" aria-label="Filtrar por talhão" data-irrigation-filter-plot>
-                                <option value="" {% if irrigation_plot_filter_hint %}selected{% endif %}>Filtre por talhão</option>
-                                <option value="all" {% if selected_irrigation_plot_all %}selected{% endif %}>Todos</option>
-                                {% for plot in plots_for_irrigation_filter %}
-                                <option value="{{ plot.id }}" {% if selected_irrigation_plot_id == plot.id %}selected{% endif %}>{{ plot.name }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                    <div class="module-filter-period-row">
-                        {{ module_period_picker_inline(selected_irrigation_range, irrigation_filter_start_date or '', irrigation_filter_end_date or '', 'past', 'Filtre por período') }}
-                    </div>
-                </div>
-                <div class="module-filter-toolbar-actions">
-                    <button type="submit" class="sf-btn sf-btn-secondary sf-btn-sm">Filtrar</button>
-                    {% if irrigation_filters_active %}
-                    <a href="{{ irrigation_filter_clear_url }}" class="sf-btn sf-btn-ghost sf-btn-sm">Limpar</a>
-                    {% endif %}
-                </div>
-            </form>
-        </div>
-
-        <div class="ftw-table-scroll" style="margin-top:.5rem;">
-            <table class="ft-table stock-history-table">
-                <thead>
-                    <tr>
-                        <th>Talhão</th>
-                        <th>Data</th>
-                        <th class="is-r">Lâmina</th>
-                        <th class="is-r">Volume</th>
-                        <th class="is-r">Duração</th>
-                        <th>Origem</th>
-                        <th class="is-r">Ações</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in irrigations %}
-                    {% set mm_val = ctx.mm_by_id.get(item.id, 0) %}
-                    {% set lpp = ctx.l_per_plant_by_id.get(item.id) %}
-                    <tr data-irrigation-row data-irrigation-search-text="{{ item.plot.name if item.plot else '' }} {{ item.irrigation_date }} {{ item.volume_liters }} {{ item.duration_minutes }} {{ item.origin or '' }} {{ item.notes or '' }}">
-                        <td>
-                            <button type="button" class="lv-title-btn" data-history-view-trigger data-history-view-kicker="Irrigação" data-history-view-title="{{ item.plot.name if item.plot else 'Talhão removido' }}" data-history-view-subtitle="{{ item.irrigation_date.strftime('%d/%m/%Y') if item.irrigation_date else '-' }}" data-history-view-source="irrigation-view-{{ item.id }}" data-history-view-edit-url="{{ irrigation_edit_urls[item.id] }}"><strong>{{ item.plot.name if item.plot else "Talhão removido" }}</strong></button>
-                            {% if item.notes %}<small>{{ item.notes[:60] }}{% if item.notes|length > 60 %}…{% endif %}</small>{% endif %}
-                            <template id="irrigation-view-{{ item.id }}">
-                                <div class="grid gap-3 sm:grid-cols-2">
-                                    <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Talhão</p><p class="mt-2 text-sm font-medium text-slate-800">{{ item.plot.name if item.plot else "Talhão removido" }}</p></div>
-                                    <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Data</p><p class="mt-2 text-sm font-medium text-slate-800">{{ item.irrigation_date.strftime('%d/%m/%Y') if item.irrigation_date else "-" }}</p></div>
-                                    <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Lâmina / Volume</p><p class="mt-2 text-sm font-medium text-slate-800">{{ mm_val|decimal_br(1) }} mm · {{ item.volume_liters|decimal_br(0) }} L{% if lpp %} ({{ lpp|decimal_br(2) }} L/pé){% endif %}</p></div>
-                                    <div class="rounded-2xl bg-slate-50 px-4 py-3"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Duração</p><p class="mt-2 text-sm font-medium text-slate-800">{{ item.duration_minutes }} min</p></div>
-                                    <div class="rounded-2xl bg-slate-50 px-4 py-3 sm:col-span-2"><p class="text-xs uppercase tracking-[0.2em] text-slate-400">Origem</p><p class="mt-2 text-sm font-medium text-slate-800">{% if item.origin == 'fertilizacao' %}Fertirrigação (Adubação){% else %}Manual{% endif %}</p></div>
-                                </div>
-                                <div class="rounded-2xl bg-slate-50 px-4 py-4">
-                                    <p class="text-xs uppercase tracking-[0.2em] text-slate-400">Observações</p>
-                                    <p class="mt-2 text-sm text-slate-600">{{ item.notes or "Sem observações." }}</p>
-                                </div>
-                            </template>
-                        </td>
-                        <td class="whitespace-nowrap">{{ item.irrigation_date.strftime('%d/%m/%Y') if item.irrigation_date else "-" }}</td>
-                        <td class="is-r whitespace-nowrap"><strong style="color:#1F5FA8;">{{ mm_val|decimal_br(1) }} mm</strong></td>
-                        <td class="is-r whitespace-nowrap">{{ item.volume_liters|decimal_br(0) }} L{% if lpp %}<small>{{ lpp|decimal_br(1) }} L/pé</small>{% endif %}</td>
-                        <td class="is-r whitespace-nowrap">{{ item.duration_minutes }} min</td>
-                        <td>
-                            {% if item.origin == 'fertilizacao' %}
-                            <a href="{% if item.reference_id %}/fertilizacao/{{ item.reference_id }}/editar{% else %}/fertilizacao{% endif %}" class="pd-chip is-info" title="Abrir aplicação de origem em Adubação">Fertirrigação →</a>
-                            {% else %}
-                            <span class="pd-chip is-muted">Manual</span>
-                            {% endif %}
-                        </td>
-                        <td class="is-r">
-                            {% if item.origin == 'fertilizacao' %}
-                            <a href="{% if item.reference_id %}/fertilizacao/{{ item.reference_id }}/editar{% else %}/fertilizacao{% endif %}" class="sf-btn sf-btn-ghost sf-btn-sm">Ver aplicação</a>
-                            {% elif can_write_page %}
-                            <div style="display:inline-flex; align-items:center; gap:6px;">
-                                <a href="{{ irrigation_edit_urls[item.id] }}" class="sf-btn sf-btn-secondary sf-btn-sm">Editar</a>
-                                <details class="sf-menu" data-sf-dropdown>
-                                    <summary class="sf-icon-btn" aria-label="Mais ações"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></summary>
-                                    <div class="sf-menu-panel">
-                                        <form method="post" action="/irrigacao/{{ item.id }}/excluir" onsubmit="return confirm('Excluir este registro de irrigação?');">
-                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                            <input type="hidden" name="redirect_to" value="{{ current_url or request.url.path }}">
-                                            <button type="submit" class="sf-menu-danger">Excluir</button>
-                                        </form>
-                                    </div>
-                                </details>
-                            </div>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr><td colspan="7"><div class="pd-empty"><strong>Nenhuma irrigação neste período.</strong><span>Registre um turno manual ou conclua uma fertirrigação pela Agenda.</span></div></td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <div class="pd-empty" data-irrigation-search-empty hidden><strong>Nenhum registro corresponde à busca digitada.</strong></div>
-        {% with pagination=irrigations_pagination %}{% include "partials/history_pagination.html" %}{% endwith %}
     </section>
+
+    <section class="cw-card" aria-label="Turnos de irrigação">
+        <div class="cw-pad cw-stack is-tight">
+            <div class="cw-sec-head">
+                <div><h2 class="cw-h2">Turnos de irrigação</h2><p class="cw-sub">Cada turno vira milímetros no balanço do talhão. Os de fertirrigação são editados na Adubação.</p></div>
+                <div class="cw-actions"><a class="cw-btn is-sm" href="/irrigacao/exportar.xlsx{% if irr_export_q %}?{{ irr_export_q }}{% endif %}">{{ icon('download', 16) }}Excel</a><a class="cw-btn is-sm" href="/irrigacao/exportar.pdf{% if irr_export_q %}?{{ irr_export_q }}{% endif %}">{{ icon('download', 16) }}PDF</a></div>
+            </div>
+            <div class="cw-toolbar">
+                <form method="get" class="cw-toolbar-form" data-cw-filters>
+                    {% if period.key != '30' %}<input type="hidden" name="periodo" value="{{ period.key }}">{% endif %}
+                    {% if custom_start %}<input type="hidden" name="start_date" value="{{ custom_start }}"><input type="hidden" name="end_date" value="{{ custom_end }}">{% endif %}
+                    {% if irr_filters.origin %}<input type="hidden" name="origem" value="{{ irr_filters.origin }}">{% endif %}
+                    <div class="cw-search">{{ icon('search', 18) }}<input type="search" name="busca" value="{{ irr_filters.search }}" placeholder="Buscar por talhão, setor ou observação" aria-label="Buscar turnos de irrigação"></div>
+                    <select class="cw-sel" name="talhao" aria-label="Filtrar por talhão" data-cw-autosubmit>
+                        <option value="">Todos os talhões</option>
+                        {% for p in irr_plot_options %}<option value="{{ p.id }}" {% if irr_filters.plot == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+                    </select>
+                </form>
+                {% with keep={'talhao': irr_filters.plot, 'busca': irr_filters.search, 'origem': irr_filters.origin} %}{% include "partials/cw_period.html" %}{% endwith %}
+            </div>
+            <div class="cw-filters is-between">
+                <div class="cw-segc" role="group" aria-label="Origem do turno">
+                    {% for o in origin_links %}<a class="{{ 'is-on' if o.on else '' }}" href="{{ o.href }}" {% if o.on %}aria-current="true"{% endif %}>{{ o.label }}</a>{% endfor %}
+                </div>
+                <div class="cw-filters"><span class="cw-count">{{ st.count }} turno{{ '' if st.count == 1 else 's' }} · {{ st.m3|decimal_br(0) }} m³</span>{% if irr_filtered %}<a class="cw-btn is-sm is-ghost" href="{{ irr_clear_url }}">Limpar filtros</a>{% endif %}</div>
+            </div>
+        </div>
+        {% if irr_items %}
+        <div class="cw-list-head is-irr" aria-hidden="true"><span>Data</span><span>Talhão</span><span class="cw-hide-m">Tempo</span><span class="cw-hide-m">Volume</span><span>Lâmina</span><span class="cw-hide-m">Origem</span><span></span></div>
+        {% for r in irr_items %}
+        <button type="button" class="cw-row is-irr" data-cw-irr="{{ r.id }}">
+            <span><b>{{ r.date_short }}</b><small>{{ r.ago }}</small></span>
+            <span>{{ r.plot }}<small>{{ r.type_label }}</small></span>
+            <span class="cw-hide-m">{{ r.time }}</span>
+            <span class="cw-hide-m">{{ r.m3|decimal_br(1) }} m³</span>
+            <span><b class="cw-c-green">{{ r.mm|decimal_br(1) }} mm</b></span>
+            <span class="cw-hide-m"><span class="cw-chip {{ r.origin_cls }}">{{ r.origin_label }}</span></span>
+            <span class="cw-c-muted">{{ icon('chev-r', 18) }}</span>
+        </button>
+        {% endfor %}
+        {% with pagination=irr_pagination %}{% include "partials/history_pagination.html" %}{% endwith %}
+        {% else %}
+        <div class="cw-empty"><b>Nenhum turno {{ 'com esses filtros' if irr_filtered else 'registrado ainda' }}.</b>Registre um turno manual ou conclua uma fertirrigação na Adubação.{% if can_write_page %}<button type="button" class="cw-btn is-sm" data-cw-open="irr">Registrar irrigação</button>{% endif %}</div>
+        {% endif %}
+    </section>
+
+    {% include "partials/cw_forms.html" %}
 </div>
-
-<dialog id="irrigation-launch-modal" class="ft-dialog is-md">
-    <form method="post" action="{% if edit_irrigation %}/irrigacao/{{ edit_irrigation.id }}/editar{% else %}/irrigacao{% endif %}" class="ft-dialog-shell" id="irrigation-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        {% if edit_irrigation %}<input type="hidden" name="redirect_to" value="{{ irrigation_after_edit_close_url }}">{% endif %}
-        <div class="ft-dialog-head">
-            <div>
-                <p class="pd-eyebrow is-brand">Clima e Água · Irrigação</p>
-                <h2>{% if edit_irrigation %}Editar irrigação{% else %}Registrar turno de irrigação{% endif %}</h2>
-                <p class="ft-dialog-sub">Chuva últimos 7d: <strong>{{ k.rain_7d_mm|decimal_br(1) }} mm</strong> · Previsto próx. 3d: <strong>{{ k.forecast_3d_mm|decimal_br(1) }} mm</strong>.</p>
-            </div>
-            <button type="button" class="ft-x" data-irrigation-launch-close aria-label="Fechar">✕</button>
-        </div>
-
-        <div class="ft-dialog-body">
-            {% if edit_irrigation %}
-            <label class="ft-field">
-                <span>Talhão</span>
-                <select name="plot_id" data-irrigation-plot required>
-                    {% for plot in launch_plots %}
-                    <option value="{{ plot.id }}" {% if edit_irrigation.plot_id == plot.id %}selected{% endif %}>{{ plot.name }}</option>
-                    {% endfor %}
-                </select>
-            </label>
-            {% else %}
-            <div class="ft-field">
-                <span>Talhões irrigados (selecione um ou mais)</span>
-                <div class="lv-plot-checks" data-irrigation-plot-checks>
-                    {% for plot in launch_plots %}
-                    <label class="lv-plot-check">
-                        <input type="checkbox" name="plot_id" value="{{ plot.id }}" data-irr-plot-chk {% if preselect_plot_id == plot.id %}checked{% endif %}>
-                        <span><strong>{{ plot.name }}</strong><small>{{ (plot.area_hectares or 0)|decimal_br(1) }} ha</small></span>
-                    </label>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-
-            <div class="lv-form-grid" style="margin-top: .85rem;">
-                <label class="ft-field">
-                    <span>Data</span>
-                    <input type="date" name="irrigation_date" value="{{ edit_irrigation.irrigation_date.isoformat() if edit_irrigation else today_iso }}" required>
-                </label>
-                <label class="ft-field">
-                    <span>Duração (minutos)</span>
-                    <input type="number" min="1" name="duration_minutes" data-irrigation-duration value="{{ edit_irrigation.duration_minutes if edit_irrigation else '' }}" placeholder="Ex.: 60" required>
-                </label>
-                <label class="ft-field is-span-2">
-                    <span>Volume em litros (calculado automaticamente se o talhão tiver gotejo/aspersor configurado)</span>
-                    <input type="number" step="0.01" min="0" name="volume_liters" data-irrigation-volume value="{{ edit_irrigation.volume_liters if edit_irrigation else '' }}" placeholder="Automático ou informe manualmente">
-                </label>
-            </div>
-
-            <div class="lv-calc-box" data-irrigation-help>Selecione o(s) talhão(ões) e informe a duração em minutos para ver a estimativa de volume e lâmina (mm).</div>
-
-            <label class="ft-field" style="margin-top: .85rem;">
-                <span>Observações (opcional)</span>
-                <textarea name="notes" rows="2" placeholder="Ex.: turno da manhã, pressão da bomba, setor norte...">{{ edit_irrigation.notes if edit_irrigation else '' }}</textarea>
-            </label>
-        </div>
-
-        <div class="ft-dialog-foot">
-            <button type="button" class="sf-btn sf-btn-secondary" data-irrigation-launch-close>Cancelar</button>
-            <button type="submit" class="sf-btn sf-btn-primary">{% if edit_irrigation %}Salvar alterações{% else %}Salvar irrigação{% endif %}</button>
-        </div>
-    </form>
-</dialog>
-
-{% include "partials/history_view_modal.html" %}
-<script src="{{ url_for('static', path='js/module_period_filters.js') }}?v=8"></script>
-<script>
-(() => {
-    const plotSpecs = {{ irrigation_plot_specs|tojson }};
-    const modal = document.getElementById('irrigation-launch-modal');
-    const isEditing = {{ 'true' if edit_irrigation else 'false' }};
-    const autoOpenNew = {{ 'true' if open_new_modal else 'false' }};
-    const afterEditCloseUrl = {{ irrigation_after_edit_close_url|tojson }};
-    const durInput = modal?.querySelector('[data-irrigation-duration]');
-    const volInput = modal?.querySelector('[data-irrigation-volume]');
-    const helpBox = modal?.querySelector('[data-irrigation-help]');
-    const editPlotSel = modal?.querySelector('[data-irrigation-plot]');
-
-    const selectedPlotIds = () => {
-        if (isEditing) return editPlotSel?.value ? [Number(editPlotSel.value)] : [];
-        return Array.from(modal?.querySelectorAll('[data-irr-plot-chk]:checked') || []).map((c) => Number(c.value));
-    };
-
-    const recalc = () => {
-        const ids = selectedPlotIds();
-        const mins = Number(durInput?.value || 0);
-        if (!ids.length || !mins) {
-            if (helpBox) helpBox.textContent = 'Selecione o(s) talhão(ões) e informe a duração em minutos para calcular volume e lâmina (mm).';
-            return;
-        }
-        const summaries = [];
-        let singleVol = null;
-        ids.forEach((id) => {
-            const spec = plotSpecs[String(id)];
-            if (!spec) return;
-            const lph = Number(spec.liters_per_hour || 0);
-            if (lph > 0) {
-                const vol = Math.round((lph * mins) / 60);
-                const mm = spec.area_hectares > 0 ? (vol / (spec.area_hectares * 10000)).toFixed(1) : '0.0';
-                summaries.push(`${spec.name}: ~${vol.toLocaleString('pt-BR')} L (${mm} mm)`);
-                if (ids.length === 1) singleVol = vol;
-            } else {
-                summaries.push(`${spec.name}: sem vazão configurada (informe litros manualmente)`);
-            }
-        });
-        if (singleVol !== null && volInput && (!volInput.value || volInput.dataset.autoFilled === '1')) {
-            volInput.value = String(singleVol);
-            volInput.dataset.autoFilled = '1';
-        }
-        if (helpBox) helpBox.textContent = summaries.join(' · ') || 'Informe o volume em litros.';
-    };
-
-    volInput?.addEventListener('input', () => { volInput.dataset.autoFilled = '0'; });
-    durInput?.addEventListener('input', recalc);
-    editPlotSel?.addEventListener('change', recalc);
-    modal?.querySelectorAll('[data-irr-plot-chk]').forEach((c) => c.addEventListener('change', recalc));
-
-    const closeModal = () => {
-        if (isEditing) { window.location.href = afterEditCloseUrl; return; }
-        modal?.close();
-    };
-    document.querySelectorAll('[data-irrigation-launch-open]').forEach((b) => b.addEventListener('click', () => { recalc(); modal?.showModal(); }));
-    document.querySelectorAll('[data-irrigation-launch-close]').forEach((b) => b.addEventListener('click', closeModal));
-    modal?.addEventListener('cancel', (e) => { e.preventDefault(); closeModal(); });
-    if (isEditing || autoOpenNew) { recalc(); modal?.showModal(); }
-
-    const shell = document.querySelector('[data-irrigation-history-shell]');
-    const searchInput = shell?.querySelector('[data-module-history-search]');
-    const rows = Array.from(shell?.querySelectorAll('[data-irrigation-row]') || []);
-    const emptyEl = document.querySelector('[data-irrigation-search-empty]');
-    const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    searchInput?.addEventListener('input', () => {
-        const q = norm(searchInput.value);
-        let vis = 0;
-        rows.forEach((r) => {
-            const show = !q || norm(r.dataset.irrigationSearchText || r.textContent).includes(q);
-            r.hidden = !show;
-            if (show) vis += 1;
-        });
-        if (emptyEl) emptyEl.hidden = vis > 0 || rows.length === 0;
-    });
-
-    shell?.querySelectorAll('form[data-module-period-filter-root]').forEach((form) => {
-        window.ModulePeriodFilters?.bind(form, {});
-    });
-})();
-</script>
 {% endblock %}

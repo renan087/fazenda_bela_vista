@@ -398,13 +398,23 @@ from app.services.soil_schedule_bridge import (
     build_soil_schedule_preview,
     create_schedules_from_soil_plan,
 )
-from app.services.climate_water import (
-    build_climate_water_context,
-    build_irrigation_page_context,
-    build_rainfall_page_context,
-)
 from app.services.lavoura_overview import build_lavoura_overview_context
 from app.services.climate_water import get_forecast_days_safe
+from app.services.climate_water_hub import (
+    DEFAULT_NEED_MM_DAY,
+    build_decisions,
+    build_forecast,
+    build_form_data,
+    build_history,
+    build_irrigation_page,
+    build_panel_kpis,
+    build_plot_rows,
+    build_rain_page,
+    build_todos,
+    farm_daily_rain,
+    period_options,
+    resolve_period,
+)
 from app.services.pest_monitoring import (
     LOCATIONS,
     PEST_CATALOG,
@@ -20977,6 +20987,110 @@ def lavoura_overview_page(
     )
 
 
+def _cw_form_str(value) -> str | None:
+    """Valor de formulário (ignora padrões do FastAPI quando a rota é chamada direto em testes)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return value if isinstance(value, str) else None
+
+
+def _cw_decimal(value) -> float | None:
+    raw = _cw_form_str(value)
+    if raw is None:
+        return None
+    raw = raw.strip()
+    if "," in raw:
+        raw = raw.replace(".", "").replace(",", ".")
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _cw_redirect(redirect_to, default: str, done: str | None = None) -> RedirectResponse:
+    target = (_cw_form_str(redirect_to) or "").strip()
+    if not target.startswith("/") or target.startswith("//"):
+        target = default
+    if done:
+        target = _cw_strip_param(target, "feito")
+        target += ("&" if "?" in target else "?") + f"feito={done}"
+    return _redirect(target)
+
+
+def _cw_strip_param(url: str, name: str) -> str:
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != name]
+    return urlunsplit(("", "", parts.path, urlencode(query), ""))
+
+
+def _cw_common(request: Request, repo, db: Session, user: User) -> dict:
+    """Dados compartilhados pelas abas de Clima e Água (cabeçalho, formulários e talhões)."""
+    scope = _global_scope_context(request, repo, user)
+    farm = scope.get("active_farm")
+    farm_id = farm.id if farm else None
+    plots = repo.list_plots(farm_ids=[farm_id]) if farm_id else []
+    plot_ids = {p.id for p in plots}
+    rainfalls = repo.list_rainfalls(farm_id=farm_id) if farm_id else []
+    irrigations = [i for i in repo.list_irrigations() if i.plot_id in plot_ids] if plot_ids else []
+    settings = _farm_rain_settings(db, farm_id)
+    today = today_in_app_timezone()
+    need_day = float(settings.get("crop_water_mm_day") or DEFAULT_NEED_MM_DAY)
+    plot_rows = build_plot_rows(plots=plots, rainfalls=rainfalls, irrigations=irrigations, today=today, need_day=need_day)
+    forecast = build_forecast(get_forecast_days_safe(farm), today) if farm else []
+    launch_ids = {p.id for p in _season_launch_plots(plots, scope)}
+    form_data = build_form_data(
+        plot_rows=plot_rows, launch_ids=launch_ids, forecast=forecast, today=today,
+        rain_settings=settings, need_day=need_day,
+    )
+    query = request.query_params
+    preselect = _int_or_none(query.get("plot_id")) if query.get("novo") else None
+    form_data.update(
+        {
+            "open": "irr" if (query.get("novo") and request.url.path.startswith("/irrigacao")) else ("chuva" if query.get("novo") else ""),
+            "preselect": preselect if preselect in plot_ids else None,
+            "done": (query.get("feito") or "")[:20],
+            "csrf": "",
+        }
+    )
+    years = sorted({r.rainfall_date.year for r in rainfalls if r.rainfall_date}) or [today.year]
+    return {
+        "scope": scope, "farm": farm, "plots": plots, "rainfalls": rainfalls, "irrigations": irrigations,
+        "settings": settings, "today": today, "need_day": need_day, "plot_rows": plot_rows, "forecast": forecast,
+        "form_data": form_data, "rain_years": list(range(min(years), today.year + 1)),
+    }
+
+
+def _cw_render(request: Request, user: User, csrf_token: str, repo, page: str, template: str, tab: str, common: dict, **extra):
+    common["form_data"]["csrf"] = csrf_token
+    return templates.TemplateResponse(
+        template,
+        _base_context(
+            request, user, csrf_token, page, _repo=repo, title="Clima e Água",
+            cw_tab=tab, cw=common, rain_settings=common["settings"], cw_form_data=common["form_data"],
+            cw_counts={"rain": len(common["rainfalls"]), "irr": len(common["irrigations"])},
+            cw_return=_cw_strip_param(str(request.url.path) + ("?" + request.url.query if request.url.query else ""), "feito"),
+            **extra,
+        ),
+    )
+
+
+def _cw_period_ctx(request: Request, today) -> dict:
+    query = request.query_params
+    period = resolve_period(query.get("periodo"), query.get("start_date"), query.get("end_date"), today)
+    options = []
+    for opt in period_options(today):
+        options.append({**opt, "on": opt["key"] == period["key"],
+                        "href": _url_with_query(request, periodo=opt["key"], start_date=None, end_date=None, pagina=None, feito=None)})
+    return {
+        "period": period,
+        "period_options": options,
+        "custom_start": period["start"].isoformat() if period["key"] == "custom" and period["start"] else "",
+        "custom_end": period["end"].isoformat() if period["key"] == "custom" and period["end"] else "",
+    }
+
+
 @router.get("/clima-agua")
 def climate_water_overview_page(
     request: Request,
@@ -20985,37 +21099,59 @@ def climate_water_overview_page(
     csrf_token: str = Depends(get_csrf_token),
 ):
     repo = _repository(db)
-    scope = _global_scope_context(request, repo, user)
-    farm = scope.get("active_farm")
-    farm_id = farm.id if farm else None
-    plots = repo.list_plots(farm_ids=[farm_id]) if farm_id else []
-    plot_ids = {p.id for p in plots}
-    rainfalls = repo.list_rainfalls(farm_id=farm_id) if farm_id else []
-    irrigations = [i for i in repo.list_irrigations() if i.plot_id in plot_ids] if plot_ids else []
-    rain_settings = _farm_rain_settings(db, farm_id)
-    cw_ctx = build_climate_water_context(
-        farm=farm,
-        plots=plots,
-        rainfalls=rainfalls,
-        irrigations=irrigations,
-        today=today_in_app_timezone(),
-        rain_settings=rain_settings,
-    )
-    return templates.TemplateResponse(
-        "climate_water.html",
-        _base_context(
-            request,
-            user,
-            csrf_token,
-            "climate_water",
-            _repo=repo,
-            title="Clima e Água",
-            rain_settings=rain_settings,
-            cw_ctx=cw_ctx,
-            cw_irrigation_count=len(irrigations),
-            cw_rainfall_count=len(rainfalls),
+    c = _cw_common(request, repo, db, user)
+    today = c["today"]
+    ids = [p.id for p in c["plots"]]
+    schedules = []
+    if ids:
+        schedules = (
+            db.query(FertilizationSchedule)
+            .filter(
+                FertilizationSchedule.plot_id.in_(ids),
+                FertilizationSchedule.scheduled_date >= today,
+                FertilizationSchedule.scheduled_date <= today + timedelta(days=3),
+                FertilizationSchedule.status == "scheduled",
+            )
+            .order_by(FertilizationSchedule.scheduled_date)
+            .all()
+        )
+    daily = farm_daily_rain(c["rainfalls"])
+    plot_names = {p.id: p.name for p in c["plots"]}
+    recent_irr = sorted(c["irrigations"], key=lambda i: (i.irrigation_date or today, i.id), reverse=True)
+    panel = {
+        "kpi": build_panel_kpis(
+            daily=daily, rainfalls=c["rainfalls"], irrigations=c["irrigations"], plot_rows=c["plot_rows"],
+            today=today, since_year=c["settings"].get("average_since_year"),
         ),
+        "decisions": build_decisions(c["forecast"], c["plot_rows"], c["need_day"]),
+        "todos": build_todos(
+            plot_rows=c["plot_rows"], forecast=c["forecast"], schedules=schedules, irrigations=recent_irr,
+            rainfalls=c["rainfalls"], today=today, plot_names=plot_names,
+        ),
+        "setores": sorted({p["setor"] for p in c["plot_rows"] if p["setor"]}),
+        "today_label": f"{('Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo')[today.weekday()]}, {today.strftime('%d/%m')}",
+    }
+    c["form_data"]["page"] = {
+        "plots": {str(p["id"]): {k: p[k] for k in ("name", "setor", "type_label", "area", "flow_lph", "rain", "irr", "total", "need", "gap", "status", "advice", "series", "last_irr", "irrigated", "variety")} for p in c["plot_rows"]},
+        "days": c["forecast"],
+    }
+    return _cw_render(request, user, csrf_token, repo, "climate_water", "climate_water.html", "painel", c, panel=panel)
+
+
+@router.get("/clima-agua/historico")
+def climate_water_history_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    repo = _repository(db)
+    c = _cw_common(request, repo, db, user)
+    history = build_history(
+        daily=farm_daily_rain(c["rainfalls"]), today=c["today"],
+        rainy_day_mm=float(c["settings"].get("rainy_day_mm") or 1.0), since_year=c["settings"].get("average_since_year"),
     )
+    return _cw_render(request, user, csrf_token, repo, "climate_water", "climate_water_history.html", "historico", c, history=history)
 
 
 @router.get("/irrigacao")
@@ -21027,114 +21163,39 @@ def irrigation_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
+    del edit_id, novo
     repo = _repository(db)
-    data = _irrigation_history_dataset(request, repo, flash_invalid=True)
-    scope = data["scope"]
-    plots = data["plots"]
-    edit_irrigation = repo.get_irrigation(edit_id) if edit_id else None
-    if edit_irrigation and not _plot_matches_scope(edit_irrigation.plot, scope):
-        edit_irrigation = None
-    launch_plots = _season_launch_plots(plots, scope)
-    if edit_irrigation and edit_irrigation.plot and edit_irrigation.plot not in launch_plots:
-        launch_plots = [*launch_plots, edit_irrigation.plot]
-    plots_for_irrigation_filter = data["plots_for_irrigation_filter"]
-    filter_start_str = data["filter_start_str"]
-    filter_end_str = data["filter_end_str"]
-    selected_irrigation_range = data["selected_irrigation_range"]
-    raw_plot = data["raw_plot"]
-    plot_id_filter = data["plot_id_filter"]
-    search_q = data["search_q"]
-    irrigations = data["irrigations_filtered"]
-
-    irrigation_filter_clear_url = _url_with_query(
-        request,
-        start_date=None,
-        end_date=None,
-        schedule_range=None,
-        plot_id=None,
-        irrigations_page=None,
-        search=None,
+    c = _cw_common(request, repo, db, user)
+    query = request.query_params
+    pctx = _cw_period_ctx(request, c["today"])
+    origin = query.get("origem") if query.get("origem") in {"manual", "fert"} else ""
+    plot_filter = _int_or_none(query.get("talhao"))
+    search = (query.get("busca") or "").strip()
+    data = build_irrigation_page(
+        irrigations=c["irrigations"], plots=c["plots"], today=c["today"], period=pctx["period"],
+        origin=origin, plot_filter=plot_filter, search=search,
     )
-    irrigation_after_edit_close_url = _url_with_query(request, edit_id=None)
-
-    irrigations_pagination = _paginate_collection(request, irrigations, "irrigations_page")
-    irrigation_edit_urls = {
-        item.id: _url_with_query(request, edit_id=item.id) for item in irrigations_pagination["items"]
-    }
-    irrigation_filters_active = bool(
-        _period_filter_explicit_in_query(request) or (plot_id_filter is not None) or bool(search_q)
-    )
-    raw_plot_lower = raw_plot.lower()
-    irrigation_plot_filter_hint = raw_plot == ""
-    selected_irrigation_plot_all = bool(raw_plot) and raw_plot_lower in {"all", "todos", "todas"}
-
-    farm = scope.get("active_farm")
-    rainfalls_farm = repo.list_rainfalls(farm_id=farm.id) if farm else []
-    today_val = today_in_app_timezone()
-    irr_ctx = build_irrigation_page_context(
-        irrigations=irrigations,
-        plots=plots,
-        rainfalls=rainfalls_farm,
-        farm=farm,
-        today=today_val,
-    )
-    all_known_plots = list({plot.id: plot for plot in [*plots, *launch_plots]}.values())
-    irrigation_plot_specs = {}
-    for p in all_known_plots:
-        vol_60 = calculate_irrigation_volume(p, 60)
-        irrigation_plot_specs[str(p.id)] = {
-            "id": p.id,
-            "name": p.name,
-            "area_hectares": float(p.area_hectares or 0),
-            "liters_per_hour": float(vol_60) if vol_60 is not None else 0.0,
-        }
-
-    return templates.TemplateResponse(
-        "irrigation.html",
-        _base_context(
-            request,
-            user,
-            csrf_token,
-            "irrigation",
-            _repo=repo,
-            title="Irrigação",
-            plots=plots,
-            launch_plots=launch_plots,
-            plots_for_irrigation_filter=plots_for_irrigation_filter,
-            irrigations=irrigations_pagination["items"],
-            irrigations_pagination=irrigations_pagination,
-            irrigation_filter_start_date=filter_start_str or None,
-            irrigation_filter_end_date=filter_end_str or None,
-            irrigation_filter_clear_url=irrigation_filter_clear_url,
-            irrigation_after_edit_close_url=irrigation_after_edit_close_url,
-            selected_irrigation_range=selected_irrigation_range,
-            selected_irrigation_plot_id=plot_id_filter,
-            irrigation_plot_filter_hint=irrigation_plot_filter_hint,
-            selected_irrigation_plot_all=selected_irrigation_plot_all,
-            irrigation_filters_active=irrigation_filters_active,
-            irrigation_edit_urls=irrigation_edit_urls,
-            edit_irrigation=edit_irrigation,
-            irr_ctx=irr_ctx,
-            cw_rainfall_count=len(rainfalls_farm),
-            today_iso=today_val.isoformat(),
-            open_new_modal=bool(novo),
-            preselect_plot_id=plot_id_filter if novo else None,
-            irrigation_plot_specs=irrigation_plot_specs,
-            plot_irrigation_configs=[
-                {
-                    "id": plot.id,
-                    "name": plot.name,
-                    "type": plot.irrigation_type,
-                    "line_count": plot.irrigation_line_count,
-                    "line_length": float(plot.irrigation_line_length_meters) if plot.irrigation_line_length_meters is not None else None,
-                    "drip_spacing_cm": round(float(plot.drip_spacing_meters) * 100, 2) if plot.drip_spacing_meters is not None else None,
-                    "drip_lph": float(plot.drip_liters_per_hour) if plot.drip_liters_per_hour is not None else None,
-                    "sprinkler_count": plot.sprinkler_count,
-                    "sprinkler_lph": float(plot.sprinkler_liters_per_hour) if plot.sprinkler_liters_per_hour is not None else None,
-                }
-                for plot in all_known_plots
-            ],
-        ),
+    pagination = _paginate_collection(request, data["rows"], "pagina")
+    origin_links = [
+        {"label": label, "on": origin == key, "href": _url_with_query(request, origem=key or None, pagina=None, feito=None)}
+        for key, label in (("", "Todas"), ("manual", "Manuais"), ("fert", "Fertirrigação"))
+    ]
+    period = pctx["period"]
+    export_q = urlencode({k: v for k, v in {
+        "start_date": period["start"].isoformat() if period["start"] else "",
+        "end_date": period["end"].isoformat() if period["end"] else "",
+        "plot_id": plot_filter or "",
+        "search": search,
+    }.items() if v})
+    c["form_data"]["page"] = {"irr": {str(x["id"]): x for x in pagination["items"]}}
+    return _cw_render(
+        request, user, csrf_token, repo, "irrigation", "irrigation.html", "irrigacao", c,
+        irr=data, irr_items=pagination["items"], irr_pagination=pagination, origin_links=origin_links,
+        irr_filters={"origin": origin, "plot": plot_filter, "search": search},
+        irr_filtered=bool(origin or plot_filter or search or not period["is_default"]),
+        irr_clear_url=_url_with_query(request, origem=None, talhao=None, busca=None, periodo=None, start_date=None, end_date=None, pagina=None, feito=None),
+        irr_export_q=export_q, irr_plot_options=[p for p in c["plots"] if (p.irrigation_type or "none") != "none"],
+        **pctx,
     )
 
 
@@ -21237,13 +21298,19 @@ async def create_irrigation_action(
         parsed_plot_id = _int_or_none(raw_plot_id)
         if parsed_plot_id and parsed_plot_id not in selected_plot_ids:
             selected_plot_ids.append(parsed_plot_id)
+    back = str(form.get("redirect_to") or "")
     if not selected_plot_ids:
-        _flash(request, "error", "Selecione ao menos um setor.")
-        return _redirect("/irrigacao")
+        _flash(request, "error", "Selecione ao menos um talhão.")
+        return _cw_redirect(back, "/irrigacao")
+    by_volume = str(form.get("mode") or "") == "volume"
+    volume_m3 = _cw_decimal(str(form.get("volume_m3") or "")) if by_volume else None
     duration_minutes = _int_or_none(form.get("duration_minutes"))
-    if not duration_minutes:
-        _flash(request, "error", "Informe a duracao da irrigacao.")
-        return _redirect("/irrigacao")
+    if by_volume and (volume_m3 is None or volume_m3 <= 0):
+        _flash(request, "error", "Informe o volume do hidrômetro, em m³.")
+        return _cw_redirect(back, "/irrigacao")
+    if not by_volume and not duration_minutes:
+        _flash(request, "error", "Informe quanto tempo a irrigação ficou ligada.")
+        return _cw_redirect(back, "/irrigacao")
     selected_plots = []
     for plot_id in selected_plot_ids:
         plot, scope, denied = _resolve_plot_in_scope(request, repo, plot_id, "/irrigacao")
@@ -21253,6 +21320,25 @@ async def create_irrigation_action(
             _flash(request, "error", "O setor selecionado não está vinculado à safra ativa.")
             return _redirect("/irrigacao")
         selected_plots.append(plot)
+    if by_volume:
+        liters = round(volume_m3 * 1000, 2)
+        for plot in selected_plots:
+            per_hour = calculate_irrigation_volume(plot, 60)
+            minutes = int(round(liters / float(per_hour) * 60)) if per_hour else int(duration_minutes or 0)
+            create_irrigation(
+                repo,
+                {
+                    "plot_id": plot.id,
+                    "irrigation_date": str(form.get("irrigation_date") or ""),
+                    "volume_liters": liters,
+                    "duration_minutes": minutes,
+                    "notes": str(form.get("notes") or "") or None,
+                },
+            )
+        if back:
+            return _cw_redirect(back, "/irrigacao", done="irrigacao")
+        _flash(request, "success", "Irrigacao registrada com sucesso.")
+        return _redirect("/irrigacao")
     manual_volume = _float_or_none(form.get("volume_liters"))
     missing_volume_plots = [
         plot.name
@@ -21263,10 +21349,10 @@ async def create_irrigation_action(
         _flash(
             request,
             "error",
-            "Informe o volume manual em litros ou cadastre os dados de irrigacao no setor: "
-            + ", ".join(missing_volume_plots),
+            "Sem vazão cadastrada em: " + ", ".join(missing_volume_plots)
+            + ". Informe pelo hidrômetro (m³) ou cadastre o sistema de irrigação em Setores.",
         )
-        return _redirect("/irrigacao")
+        return _cw_redirect(back, "/irrigacao")
     for plot in selected_plots:
         calculated_volume = calculate_irrigation_volume(plot, duration_minutes)
         create_irrigation(
@@ -21279,6 +21365,8 @@ async def create_irrigation_action(
                 "notes": str(form.get("notes") or "") or None,
             },
         )
+    if back:
+        return _cw_redirect(back, "/irrigacao", done="irrigacao")
     _flash(
         request,
         "success",
@@ -21344,6 +21432,8 @@ def update_irrigation_action(
             "notes": notes,
         },
     )
+    if _cw_form_str(redirect_to):
+        return _cw_redirect(target_url, "/irrigacao", done="irrigacao-editada")
     _flash(request, "success", "Irrigacao atualizada com sucesso.")
     return _redirect(target_url)
 
@@ -21443,74 +21533,38 @@ def rainfall_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
+    del edit_id, novo
     repo = _repository(db)
-    data = _rainfall_history_dataset(request, repo, flash_invalid=True)
-    scope = data["scope"]
-    filter_start_str = data["filter_start_str"]
-    filter_end_str = data["filter_end_str"]
-    selected_rainfall_range = data["selected_rainfall_range"]
-    search_q = data["search_q"]
-    rainfalls = data["rainfalls_filtered"]
-
-    rainfall_filter_clear_url = _url_with_query(
-        request,
-        start_date=None,
-        end_date=None,
-        schedule_range=None,
-        rainfalls_page=None,
-        search=None,
-        edit_id=None,
+    c = _cw_common(request, repo, db, user)
+    query = request.query_params
+    pctx = _cw_period_ctx(request, c["today"])
+    local = (query.get("local") or "").strip()
+    search = (query.get("busca") or "").strip()
+    daily = farm_daily_rain(c["rainfalls"])
+    data = build_rain_page(
+        daily=daily, rainfalls=c["rainfalls"], irrigations=c["irrigations"], plots=c["plots"], today=c["today"],
+        rain_settings=c["settings"], period=pctx["period"], local=local, search=search,
     )
-    rainfall_after_edit_close_url = _url_with_query(request, edit_id=None)
-
-    rainfalls_pagination = _paginate_collection(request, rainfalls, "rainfalls_page")
-    rainfall_edit_urls = {
-        item.id: _url_with_query(request, edit_id=item.id) for item in rainfalls_pagination["items"]
-    }
-    rainfall_filters_active = bool(
-        _period_filter_explicit_in_query(request) or bool(search_q)
+    kpi = build_panel_kpis(
+        daily=daily, rainfalls=c["rainfalls"], irrigations=c["irrigations"], plot_rows=c["plot_rows"],
+        today=c["today"], since_year=c["settings"].get("average_since_year"),
     )
-    farm = scope.get("active_farm")
-    farm_id = farm.id if farm else None
-    rain_settings = _farm_rain_settings(db, farm_id)
-    rainfalls_all = repo.list_rainfalls(farm_id=farm_id) if farm_id else []
-    farm_plots = repo.list_plots(farm_ids=[farm_id]) if farm_id else []
-    plot_ids = {p.id for p in farm_plots}
-    irrigations_count = sum(1 for i in repo.list_irrigations() if i.plot_id in plot_ids) if plot_ids else 0
-    today_val = today_in_app_timezone()
-    rf_ctx = build_rainfall_page_context(
-        rainfalls_all=rainfalls_all,
-        farm=farm,
-        today=today_val,
-        rain_settings=rain_settings,
-    )
-    return templates.TemplateResponse(
-        "rainfall.html",
-        _base_context(
-            request,
-            user,
-            csrf_token,
-            "rainfall",
-            _repo=repo,
-            title="Chuva e Alertas",
-            rainfalls=rainfalls_pagination["items"],
-            rainfalls_pagination=rainfalls_pagination,
-            rainfall_filter_start_date=filter_start_str or None,
-            rainfall_filter_end_date=filter_end_str or None,
-            rainfall_filter_clear_url=rainfall_filter_clear_url,
-            rainfall_after_edit_close_url=rainfall_after_edit_close_url,
-            selected_rainfall_range=selected_rainfall_range,
-            rainfall_filters_active=rainfall_filters_active,
-            rainfall_edit_urls=rainfall_edit_urls,
-            edit_rainfall=repo.get_rainfall(edit_id) if edit_id else None,
-            rf_ctx=rf_ctx,
-            rain_settings=rain_settings,
-            farm_plots=farm_plots,
-            cw_irrigation_count=irrigations_count,
-            cw_rainfall_count=len(rainfalls_all),
-            today_iso=today_val.isoformat(),
-            open_new_modal=bool(novo),
-        ),
+    pagination = _paginate_collection(request, data["rows"], "pagina")
+    period = pctx["period"]
+    export_q = urlencode({k: v for k, v in {
+        "start_date": period["start"].isoformat() if period["start"] else "",
+        "end_date": period["end"].isoformat() if period["end"] else "",
+        "search": search,
+    }.items() if v})
+    c["form_data"]["page"] = {"rain": {str(x["id"]): x for x in pagination["items"]}}
+    return _cw_render(
+        request, user, csrf_token, repo, "rainfall", "rainfall.html", "chuva", c,
+        rain=data, kpi=kpi, rain_items=pagination["items"], rain_pagination=pagination,
+        rain_filters={"local": local, "search": search},
+        rain_filtered=bool(local or search or not period["is_default"]),
+        rain_clear_url=_url_with_query(request, local=None, busca=None, periodo=None, start_date=None, end_date=None, pagina=None, feito=None),
+        rain_export_q=export_q,
+        **pctx,
     )
 
 
@@ -21522,6 +21576,7 @@ RAIN_SETTINGS_DEFAULTS = {
     "notify_dashboard": True,
     "notify_bell": True,
     "average_since_year": None,
+    "crop_water_mm_day": DEFAULT_NEED_MM_DAY,
 }
 
 
@@ -21540,6 +21595,7 @@ def _farm_rain_settings(db: Session, farm_id: int | None) -> dict:
             notify_dashboard=bool(row.notify_dashboard),
             notify_bell=bool(row.notify_bell),
             average_since_year=row.average_since_year,
+            crop_water_mm_day=float(row.crop_water_mm_day) if row.crop_water_mm_day else DEFAULT_NEED_MM_DAY,
         )
     return settings
 
@@ -21548,13 +21604,14 @@ def _farm_rain_settings(db: Session, farm_id: int | None) -> dict:
 def save_rain_settings_action(
     request: Request,
     csrf_token: str = Form(...),
-    heavy_rain_mm: float = Form(30),
-    rainy_day_mm: float = Form(1),
+    heavy_rain_mm: str = Form("30"),
+    rainy_day_mm: str = Form("1"),
     alert_registered: str | None = Form(None),
     alert_forecast: str | None = Form(None),
     notify_dashboard: str | None = Form(None),
     notify_bell: str | None = Form(None),
     average_since_year: str | None = Form(None),
+    crop_water_mm_day: str | None = Form(None),
     redirect_to: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
@@ -21570,14 +21627,17 @@ def save_rain_settings_action(
     if row is None:
         row = FarmRainSettings(farm_id=farm_id)
         db.add(row)
-    row.heavy_rain_mm = min(max(float(heavy_rain_mm or 30), 1), 500)
-    row.rainy_day_mm = min(max(float(rainy_day_mm or 0), 0), 50)
-    row.alert_registered = alert_registered is not None
-    row.alert_forecast = alert_forecast is not None
-    row.notify_dashboard = notify_dashboard is not None
-    row.notify_bell = notify_bell is not None
-    year = _int_or_none(average_since_year)
+    row.heavy_rain_mm = min(max(_cw_decimal(heavy_rain_mm) or 30, 1), 500)
+    row.rainy_day_mm = min(max(_cw_decimal(rainy_day_mm) or 0, 0), 50)
+    row.alert_registered = _cw_form_str(alert_registered) is not None
+    row.alert_forecast = _cw_form_str(alert_forecast) is not None
+    row.notify_dashboard = _cw_form_str(notify_dashboard) is not None
+    row.notify_bell = _cw_form_str(notify_bell) is not None
+    year = _int_or_none(_cw_form_str(average_since_year))
     row.average_since_year = year if year and 1950 <= year <= today_in_app_timezone().year else None
+    need = _cw_decimal(crop_water_mm_day)
+    if need is not None:
+        row.crop_water_mm_day = min(max(need, 0.5), 15)
     db.commit()
     _flash(request, "success", "Configurações de chuva salvas.")
     target = (redirect_to or "").strip()
@@ -21591,10 +21651,12 @@ def create_rainfall_action(
     request: Request,
     csrf_token: str = Form(...),
     rainfall_date: str = Form(...),
-    millimeters: float = Form(...),
+    millimeters: str = Form(...),
     plot_id: str | None = Form(None),
+    plot_ids: list[str] | None = Form(None),
     source: str | None = Form(None),
     notes: str | None = Form(None),
+    redirect_to: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -21604,22 +21666,44 @@ def create_rainfall_action(
     scope, denied = _launch_scope_or_redirect(request, repo, "/pluviometria", require_season=False)
     if denied:
         return denied
-    parsed_plot_id = _int_or_none(plot_id)
-    if parsed_plot_id:
-        p = repo.get_plot(parsed_plot_id)
-        if not p or p.farm_id != scope["active_farm_id"]:
-            parsed_plot_id = None
-    create_rainfall(
-        repo,
-        {
-            "farm_id": scope["active_farm_id"],
-            "plot_id": parsed_plot_id,
-            "rainfall_date": rainfall_date,
-            "millimeters": millimeters,
-            "source": source,
-            "notes": notes,
-        },
-    )
+    back = _cw_form_str(redirect_to) or "/pluviometria"
+    mm = _cw_decimal(millimeters)
+    if mm is None or mm <= 0 or mm > 500:
+        _flash(request, "error", "Informe quanto choveu, em milímetros (entre 0,01 e 500 mm).")
+        return _cw_redirect(back, "/pluviometria")
+    try:
+        date.fromisoformat(_cw_form_str(rainfall_date) or "")
+    except ValueError:
+        _flash(request, "error", "Informe a data da chuva.")
+        return _cw_redirect(back, "/pluviometria")
+    raw_ids = list(plot_ids) if isinstance(plot_ids, list) else []
+    if _cw_form_str(plot_id):
+        raw_ids.append(_cw_form_str(plot_id))
+    targets: list[int | None] = []
+    for raw in raw_ids:
+        pid = _int_or_none(raw)
+        if not pid or pid in targets:
+            continue
+        p = repo.get_plot(pid)
+        if p and p.farm_id == scope["active_farm_id"]:
+            targets.append(pid)
+    if raw_ids and not targets:
+        _flash(request, "error", "Escolha ao menos um talhão desta fazenda.")
+        return _cw_redirect(back, "/pluviometria")
+    for target in targets or [None]:
+        create_rainfall(
+            repo,
+            {
+                "farm_id": scope["active_farm_id"],
+                "plot_id": target,
+                "rainfall_date": _cw_form_str(rainfall_date),
+                "millimeters": mm,
+                "source": _cw_form_str(source),
+                "notes": _cw_form_str(notes) or None,
+            },
+        )
+    if _cw_form_str(redirect_to):
+        return _cw_redirect(back, "/pluviometria", done="chuva")
     _flash(request, "success", "Chuva registrada com sucesso.")
     return _redirect("/pluviometria")
 
@@ -21630,10 +21714,11 @@ def update_rainfall_action(
     request: Request,
     csrf_token: str = Form(...),
     rainfall_date: str = Form(...),
-    millimeters: float = Form(...),
+    millimeters: str = Form(...),
     plot_id: str | None = Form(None),
     source: str | None = Form(None),
     notes: str | None = Form(None),
+    redirect_to: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -21655,6 +21740,10 @@ def update_rainfall_action(
         p = repo.get_plot(parsed_plot_id)
         if not p or p.farm_id != scope["active_farm_id"]:
             parsed_plot_id = None
+    mm = _cw_decimal(millimeters)
+    if mm is None or mm <= 0 or mm > 500:
+        _flash(request, "error", "Informe quanto choveu, em milímetros (entre 0,01 e 500 mm).")
+        return _cw_redirect(redirect_to, "/pluviometria")
     update_rainfall(
         repo,
         rainfall,
@@ -21662,11 +21751,13 @@ def update_rainfall_action(
             "farm_id": scope["active_farm_id"],
             "plot_id": parsed_plot_id,
             "rainfall_date": rainfall_date,
-            "millimeters": millimeters,
-            "source": source,
-            "notes": notes,
+            "millimeters": mm,
+            "source": _cw_form_str(source),
+            "notes": _cw_form_str(notes),
         },
     )
+    if _cw_form_str(redirect_to):
+        return _cw_redirect(redirect_to, "/pluviometria", done="chuva-editada")
     _flash(request, "success", "Registro de chuva atualizado com sucesso.")
     return _redirect_for_request(request, "/pluviometria")
 
@@ -21676,6 +21767,7 @@ def delete_rainfall_action(
     record_id: int,
     request: Request,
     csrf_token: str = Form(...),
+    redirect_to: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -21686,9 +21778,13 @@ def delete_rainfall_action(
     if not rainfall:
         _flash(request, "error", "Registro de pluviometria nao encontrado.")
         return _redirect("/pluviometria")
+    scope = _global_scope_context(request, repo)
+    if not _farm_matches_scope(rainfall.farm_id, scope):
+        _flash(request, "error", "Este registro de chuva não pertence à fazenda ativa.")
+        return _redirect("/pluviometria")
     repo.delete(rainfall)
-    _flash(request, "success", "Pluviometria excluida com sucesso.")
-    return _redirect("/pluviometria")
+    _flash(request, "success", "Leitura de chuva excluída.")
+    return _cw_redirect(redirect_to, "/pluviometria")
 
 
 @router.get("/pluviometria/exportar.xlsx")

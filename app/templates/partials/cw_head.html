@@ -1,0 +1,22 @@
+{# Cabeçalho e abas do módulo Clima e Água (Painel, Chuva, Irrigação, Histórico). Espera cw_tab e cw_counts. #}
+{% from "partials/cw_icons.html" import icon %}
+{% set mv = menu_visibility or {} %}
+<header class="cw-head">
+    <div class="cw-head-text">
+        <h1>Clima e Água</h1>
+        <p>Previsão do tempo, chuvas e irrigações em um só lugar — para saber quanta água cada talhão recebeu e o que fazer hoje{% if active_farm %} na {{ active_farm.name }}{% endif %}.</p>
+    </div>
+    <div class="cw-actions">
+        <button type="button" class="cw-icon-btn" data-cw-open="alertas" aria-label="Alertas e preferências de chuva" title="Alertas e preferências de chuva">{{ icon('bell', 20) }}</button>
+        {% if can_write_page %}
+        {% if mv.get('nav_rainfall', True) %}<button type="button" class="cw-btn" data-cw-open="chuva"><span class="cw-c-blue">{{ icon('rain', 18) }}</span>Registrar chuva</button>{% endif %}
+        {% if mv.get('nav_irrigation', True) %}<button type="button" class="cw-btn is-primary" data-cw-open="irr">{{ icon('drop', 18) }}Registrar irrigação</button>{% endif %}
+        {% endif %}
+    </div>
+</header>
+<nav class="cw-tabs" aria-label="Seções de Clima e Água">
+    <a class="cw-tab{% if cw_tab == 'painel' %} is-on{% endif %}" href="{{ module_href('/clima-agua') }}" {% if cw_tab == 'painel' %}aria-current="page"{% endif %}>Painel</a>
+    {% if mv.get('nav_rainfall', True) %}<a class="cw-tab{% if cw_tab == 'chuva' %} is-on{% endif %}" href="{{ module_href('/pluviometria') }}" {% if cw_tab == 'chuva' %}aria-current="page"{% endif %}>Chuva <small>{{ cw_counts.rain }}</small></a>{% endif %}
+    {% if mv.get('nav_irrigation', True) %}<a class="cw-tab{% if cw_tab == 'irrigacao' %} is-on{% endif %}" href="{{ module_href('/irrigacao') }}" {% if cw_tab == 'irrigacao' %}aria-current="page"{% endif %}>Irrigação <small>{{ cw_counts.irr }}</small></a>{% endif %}
+    <a class="cw-tab{% if cw_tab == 'historico' %} is-on{% endif %}" href="{{ module_href('/clima-agua/historico') }}" {% if cw_tab == 'historico' %}aria-current="page"{% endif %}>Histórico</a>
+</nav>
