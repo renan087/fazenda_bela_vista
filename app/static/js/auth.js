@@ -139,7 +139,15 @@
     document.querySelectorAll('[data-au-countdown]').forEach((btn) => {
         let left = Number(btn.dataset.auCountdown || 0);
         const base = btn.dataset.auLabel || btn.textContent.trim();
+        // Modo no texto: "Reenviar em 0:42" enquanto conta; depois aparece o botão "Enviar novo código".
+        const wait = 'auInline' in btn.dataset ? btn.parentElement.querySelector('[data-au-wait]') : null;
         const tick = () => {
+            if (wait) {
+                const on = left > 0;
+                wait.hidden = !on; btn.hidden = on; btn.disabled = on;
+                if (on) { wait.textContent = `Reenviar em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; left -= 1; setTimeout(tick, 1000); }
+                return;
+            }
             if (left <= 0) { btn.disabled = false; btn.textContent = base; return; }
             btn.disabled = true;
             btn.textContent = `${base} em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;

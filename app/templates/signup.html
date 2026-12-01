@@ -135,14 +135,17 @@
                         {% for i in range(6) %}{% if i == 3 %}<span class="gap"></span>{% endif %}<input class="au-cd{% if error %} is-err{% endif %}" aria-label="Número {{ i + 1 }}" inputmode="numeric" maxlength="6" {% if i == 0 %}autocomplete="one-time-code" autofocus{% else %}autocomplete="off"{% endif %}>{% endfor %}
                     </div>
                     <input type="hidden" name="code" data-au-code-value>
-                    <p class="au-hint">Dica: dá para colar o código inteiro de uma vez.</p>
+                    {% set wait = resend_wait or 0 %}
+                    <p class="au-hint" aria-live="polite">Não chegou? Olhe nas pastas Spam e Promoções.
+                        <span class="au-hint-strong" data-au-wait {% if wait <= 0 %}hidden{% endif %}>Reenviar em {{ '%d:%02d'|format(wait // 60, wait % 60) }}</span>
+                        <button type="submit" form="su-resend-form" class="au-a au-hint-btn" data-au-countdown="{{ wait }}" data-au-inline {% if wait > 0 %}hidden{% endif %}>Enviar novo código</button>
+                    </p>
                 </fieldset>
                 <button type="submit" class="au-btn au-btn-p" data-au-busy-label="Criando sua conta…">Confirmar e criar conta</button>
             </form>
-            <form method="post" action="/cadastro/reenviar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid #EEF1ED;padding-top:16px">
+            {# "Enviar novo código" fica junto do código e envia este formulário pelo atributo form. #}
+            <form method="post" action="/cadastro/reenviar" id="su-resend-form" hidden>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <span class="au-hint">Não chegou? Olhe nas pastas Spam e Promoções.</span>
-                <button type="submit" class="au-btn au-btn-s au-btn-sm" data-au-countdown="{{ resend_wait }}" data-au-label="Reenviar código">Reenviar código</button>
             </form>
         </div>
     {% endif %}
@@ -151,5 +154,5 @@
 </main>
 {{ au.aside('trial', {1: 'dados', 2: 'fazenda'}.get(n, 'email'), trial_days) }}
 </div>
-<script src="{{ url_for('static', path='js/auth.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/auth.js') }}?v=2" defer></script>
 {% endblock %}
