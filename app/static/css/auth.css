@@ -214,3 +214,19 @@
 .au input.au-in.is-err,.au input.au-cd.is-err{border-color:#B42318;box-shadow:0 0 0 4px #FDECEA}
 .au input.au-in.is-ok{border-color:#1F7A3A}
 .au input.au-in[readonly]{background-color:#FFFFFF}
+
+/* ===== composição centralizada: formulário + foto em retrato, juntos no meio da tela ===== */
+.au-page{align-items:center;justify-content:center;gap:clamp(40px,6vw,96px);padding:32px 24px}
+.au-main{flex:0 1 460px;padding:0;gap:28px;min-height:min(780px,calc(100vh - 64px))}
+.au-center{padding:8px 0}
+.au-form,.au-form.wide{max-width:none}
+.au-aside{position:relative;top:auto;align-self:center;width:440px;min-width:0;max-width:none;height:min(780px,calc(100vh - 64px));min-height:600px;border-radius:28px}
+.ax-fade{left:32px;right:32px;bottom:32px;gap:16px}
+.ax-h2{font-size:30px;line-height:1.15}
+.ax-p{font-size:15px}
+.ax-ul{grid-template-columns:1fr 1fr;gap:10px 14px;font-size:14px}
+.ax-sec{gap:10px 18px;font-size:12.5px}
+.ax-segs{left:32px;right:32px;top:28px}
+.ax-pz{left:32px;right:32px;width:auto;top:52px}
+@media (max-width:1023px){.au-aside{display:none}.au-page{padding:24px}}
+@media (max-width:639px){.au-page{padding:0;align-items:stretch}.au-main{flex:1 1 auto;padding:8px 16px 16px;min-height:100vh}.au-center{align-items:flex-start}}
