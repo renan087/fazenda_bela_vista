@@ -4466,7 +4466,7 @@ def _landing_structured_data(site_url: str, catalog) -> str:
     """JSON-LD da landing (Schema.org), seguro para embutir em <script>."""
     organization = {
         "@type": "Organization", "@id": f"{site_url}/#organization", "name": "SiSFarm",
-        "url": f"{site_url}/", "logo": f"{site_url}/static/images/logo.png",
+        "url": f"{site_url}/", "logo": f"{site_url}/static/images/logo.png?v=20261130",
     }
     software = {
         "@type": "SoftwareApplication", "name": "SiSFarm", "url": f"{site_url}/",
