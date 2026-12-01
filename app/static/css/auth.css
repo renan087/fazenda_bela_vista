@@ -262,3 +262,12 @@
 .au-compact .au-aside{height:calc(100vh - 32px)}
 @media (max-height:760px){.au-compact .au-steps{display:none}}
 @media (max-width:639px){.au-compact .au-main{height:auto;min-height:100vh}.au-sub-sm{white-space:normal}}
+
+/* ===== foto alinhada à coluna: topo junto do logo, base logo depois do rodapé ===== */
+.au-page{--h:min(860px,calc(100vh - 56px));--tail:14px;align-items:flex-start;padding-top:max(16px,calc((100vh - var(--h) - var(--tail)) / 2));padding-bottom:16px}
+.au-page.au-compact{--h:min(860px,calc(100vh - 46px))}
+.au-page .au-main{height:auto;min-height:var(--h);padding-top:0}
+.au-page .au-head{min-height:0;align-items:flex-start}
+.au-page .au-head-link{line-height:48px}
+.au-page .au-aside{position:relative;top:auto;align-self:flex-start;height:calc(var(--h) + var(--tail));min-height:0}
+@media (max-width:639px){.au-page{padding:0}.au-page .au-main{min-height:100vh;padding:8px 16px 16px}.au-page .au-head-link{line-height:40px}}
