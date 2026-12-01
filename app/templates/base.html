@@ -5,7 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% if user %}
     {# Modo escuro: decidido antes de qualquer pintura, para a página não piscar branco. #}
-    <script>try { if (localStorage.getItem('sisfarm.painelTema') === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {}</script>
+    {# Tema guardado por usuário: quem divide o computador entra com a própria escolha. A chave antiga
+       (sem usuário) é aproveitada uma vez, por quem entrar primeiro, e depois apagada. #}
+    <script>window.sfThemeKey = 'sisfarm.painelTema.' + {{ user.id|tojson }};
+    try {
+        let t = localStorage.getItem(window.sfThemeKey);
+        const old = localStorage.getItem('sisfarm.painelTema');
+        if (t === null && old !== null) { t = old; localStorage.setItem(window.sfThemeKey, old); }
+        if (old !== null) localStorage.removeItem('sisfarm.painelTema');
+        if (t === 'escuro') document.documentElement.dataset.sfTheme = 'dark';
+    } catch (e) {}</script>
     <style>html[data-sf-theme="dark"], html[data-sf-theme="dark"] body { background: #0B100E; color-scheme: dark; }</style>
     {% endif %}
     <title>{{ title or "SiSFarm" }}</title>
@@ -1780,7 +1789,7 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
         const started = performance.now();
         await Promise.all([reduced ? Promise.resolve() : wait(200), dark ? darkCss() : Promise.resolve()]);
         if (dark) root.dataset.sfTheme = 'dark'; else delete root.dataset.sfTheme;
-        try { localStorage.setItem('sisfarm.painelTema', dark ? 'escuro' : 'claro'); } catch (e) {}
+        try { localStorage.setItem(window.sfThemeKey || 'sisfarm.painelTema', dark ? 'escuro' : 'claro'); } catch (e) {}
         sync();
         document.dispatchEvent(new CustomEvent('sf:theme'));
         chartTheme();

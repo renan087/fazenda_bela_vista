@@ -120,6 +120,15 @@ def test_single_farm_opens_directly_without_toast(env, client):
     assert "a única cadastrada" not in page.text and "data-cg-toast>" not in page.text
 
 
+def test_dark_theme_choice_is_kept_per_user(env, client):
+    env.farm("Fazenda Água Limpa", [RUNNING])
+    client.post("/test-session")
+    page = client.get("/dashboard")
+    # Cada usuário tem a própria chave do tema no navegador (computador dividido não herda o tema do outro).
+    assert "window.sfThemeKey = 'sisfarm.painelTema.' + " in page.text
+    assert "localStorage.setItem(window.sfThemeKey" in page.text
+
+
 def test_many_farms_ask_inside_the_page(env, client):
     env.farm("Fazenda Água Limpa", [RUNNING])
     env.farm("Sítio Boa Esperança", [RUNNING])
