@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% import "partials/auth_ui.html" as au with context %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=9">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/auth.css') }}?v=10">{% endblock %}
 {% block auth_footer %}{% endblock %}
 {% block auth_content %}
-<div class="au au-page">
+<div class="au au-page au-login">
 <main class="au-main">
     {% call au.head() %}<span class="au-hide-sm">Ainda não tem conta? </span><a class="au-a" href="/cadastro">Teste grátis</a>{% endcall %}
     <div class="au-center">

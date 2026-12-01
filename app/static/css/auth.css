@@ -287,3 +287,5 @@
 .au .au-chk input:checked + .au-switch::after{transform:translateX(16px)}
 .au .au-chk input:focus-visible + .au-switch{box-shadow:0 0 0 4px #DCE8D5}
 @media (prefers-reduced-motion:reduce){.au-switch,.au-switch::after{transition:none}}
+/* Login no celular: logo e conteúdo descem um pouco quando sobra altura (sem criar rolagem em telas baixas). */
+@media (max-width:639px){.au-page.au-login .au-main{padding-top:clamp(8px,calc((100vh - 720px) * .6 + 8px),64px);padding-top:clamp(8px,calc((100svh - 720px) * .6 + 8px),64px)}}
