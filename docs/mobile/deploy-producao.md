@@ -48,7 +48,7 @@ INSERT INTO sync_state (key, value) VALUES ('pruned_before_txid', pg_snapshot_xm
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 ```
 
-## O que foi ensaiado (02/12/2026, PostgreSQL 17 local)
+## O que foi ensaiado (02/12/2026, PostgreSQL 17 local e 16.16 no GitHub Actions)
 
 Banco criado pelo **código da `main`** (esquema legado), com 41 mil registros e fotos. Não foi usado o banco de
 produção: versão do PostgreSQL, volume e particularidades dele ainda precisam ser conferidos no painel.
@@ -62,3 +62,5 @@ produção: versão do PostgreSQL, volume e particularidades dele ainda precisam
 - Corrigido no ensaio: cursor de sincronização à frente do servidor (banco restaurado) agora força carga completa.
 - Corrigido na regressão com o R2 de desenvolvimento: a limpeza de anexos quebrava nas operações de adubação, e a
   varredura de objetos sem registro passou a vir desligada.
+- PostgreSQL 16.16 (mesma versão principal da produção), a partir do commit `90bfd15`: deploy, versão antiga sobre o banco
+  migrado, downgrade, novo deploy e 70 testes mobile. Backup de referência antes do deploy: nº 89 (02/12/2026 13:23, 91,48 MB).
