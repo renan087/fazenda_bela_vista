@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/finance_nav.html" import finance_tabs %}
 {% from "partials/module_history_filter_toolbar.html" import module_period_picker_inline, module_period_picker_payables_inline %}
 {% block content %}
 {% macro finance_bank_avatar(bank, size_classes, text_size_class, fallback_text) -%}
@@ -312,6 +313,7 @@
         </div>
         {% endif %}
     </header>
+    {{ finance_tabs('accounts') }}
 
     {% if not active_farm %}
     <div class="sf-empty">

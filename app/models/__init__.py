@@ -210,3 +210,12 @@ from app.models.signed_document import (
     SigningRevision,
 )
 from app.models.help_center_activity import HelpArticleRating, HelpCenterEvent
+from app.models.rural_financing import (
+    EconomicIndexRate,
+    RuralCreditProgramRate,
+    RuralFinancing,
+    RuralFinancingDisbursement,
+    RuralFinancingDocument,
+    RuralFinancingExtraAmortization,
+    RuralFinancingInstallment,
+)
