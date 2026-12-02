@@ -21,6 +21,7 @@ from app.services.rbac_service import permission_codes_for_user
 MOBILE_MODULES: dict[str, tuple[str, str]] = {
     "rainfall": (perms.PAGE_RAINFALL, perms.WRITE_RAINFALL),
     "productive_unit": (perms.PAGE_PRODUCTIVE_UNIT, perms.WRITE_PRODUCTIVE_UNIT),
+    "pests": (perms.PAGE_PESTS, perms.WRITE_PESTS),
 }
 
 

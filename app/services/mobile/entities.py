@@ -38,6 +38,8 @@ def _int(value) -> int | None:
 
 
 class RainfallHandler:
+    """Chuva: registro completo nos dois sentidos."""
+
     entity = "rainfall"
     module = "rainfall"
     model = RainfallRecord
@@ -91,5 +93,14 @@ class RainfallHandler:
         }
         return current == values
 
+    pullable = True
+    push_actions = ("create", "update", "delete")
 
-HANDLERS: dict[str, RainfallHandler] = {h.entity: h for h in (RainfallHandler(),)}
+
+def _build_handlers() -> dict:
+    from app.services.mobile.pest_entities import PestIncidentHandler, PestObservationHandler, PestRoundHandler
+
+    return {h.entity: h for h in (RainfallHandler(), PestRoundHandler(), PestIncidentHandler(), PestObservationHandler())}
+
+
+HANDLERS: dict = _build_handlers()

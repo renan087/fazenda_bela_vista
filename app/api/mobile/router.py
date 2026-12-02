@@ -387,6 +387,14 @@ def sync_push(body: PushIn, ctx: MobileContext = Depends(get_mobile_context), db
 
 # --- Anexos (R2) ---------------------------------------------------------------------------------
 
+def _record_farm(db: Session, handler, record_uuid: uuid.UUID) -> int | None:
+    """Fazenda dona do registro (direto na tabela ou por regra da entidade, ex.: observação → foco)."""
+    if hasattr(handler, "media_farm"):
+        return handler.media_farm(db, record_uuid)
+    record = db.query(handler.model).filter(handler.model.uuid == record_uuid).first()
+    return record.farm_id if record is not None else None
+
+
 def _media_for(db: Session, ctx: MobileContext, media_id: uuid.UUID) -> MediaObject:
     media = db.get(MediaObject, media_id)
     if not media or media.organization_id != ctx.scope.organization_id or (media.farm_id and media.farm_id not in ctx.scope.farm_ids):
@@ -401,12 +409,12 @@ def reserve_upload(body: UploadIn, ctx: MobileContext = Depends(get_mobile_conte
         raise api_error(403, "forbidden", "Sem permissão para anexar arquivos neste módulo.")
     if ctx.scope.read_only:
         raise api_error(402, "billing", "Assinatura com pagamento pendente: os arquivos ficam guardados no aparelho.")
-    record = db.query(handler.model).filter(handler.model.uuid == body.record_uuid).first()
-    if record is None or record.farm_id not in ctx.scope.farm_ids:
+    farm_id = _record_farm(db, handler, body.record_uuid)
+    if farm_id is None or farm_id not in ctx.scope.farm_ids:
         raise api_error(409, "record_not_synced", "Sincronize o registro antes de enviar os arquivos.")
     try:
         ticket = media_storage.reserve_upload(
-            db, media_id=body.media_id, organization_id=ctx.scope.organization_id, farm_id=record.farm_id,
+            db, media_id=body.media_id, organization_id=ctx.scope.organization_id, farm_id=farm_id,
             user_id=ctx.user.id, device_id=ctx.device.id, entity=body.entity, record_uuid=body.record_uuid,
             content_type=body.content_type, size_bytes=body.size_bytes, sha256=body.sha256,
         )
@@ -437,8 +445,8 @@ def list_media(entity: str = Query(max_length=40), record_uuid: uuid.UUID = Quer
     handler = HANDLERS.get(entity)
     if handler is None or not ctx.scope.can_read(handler.module):
         raise api_error(403, "forbidden", "Sem permissão para ver arquivos neste módulo.")
-    record = db.query(handler.model).filter(handler.model.uuid == record_uuid).first()
-    if record is None or record.farm_id not in ctx.scope.farm_ids:
+    farm_id = _record_farm(db, handler, record_uuid)
+    if farm_id is None or farm_id not in ctx.scope.farm_ids:
         return {"items": []}
     rows = (db.query(MediaObject)
             .filter(MediaObject.organization_id == ctx.scope.organization_id, MediaObject.entity == entity,

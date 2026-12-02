@@ -400,6 +400,7 @@ from app.services.soil_schedule_bridge import (
 )
 from app.services.lavoura_overview import build_lavoura_overview_context
 from app.services import rainfall as rainfall_rules
+from app.services import pest_field
 from app.services.climate_water import get_forecast_days_safe
 from app.services.climate_water_hub import (
     DEFAULT_NEED_MM_DAY,
@@ -26936,8 +26937,6 @@ async def reinspect_pest_action(
     incident, _scope = _pest_scope_incident(request, repo, record_id)
     if not incident:
         return _redirect(PEST_REDIRECT)
-    spec = pest_spec(incident.name, incident.category, float(incident.control_threshold_pct) if incident.control_threshold_pct is not None else None)
-    threshold = float(spec["threshold"])
     sampled = _int_or_none(form.get("sampled_count"))
     affected = _int_or_none(form.get("affected_count"))
     incidence = compute_incidence(sampled, affected)
@@ -26948,30 +26947,12 @@ async def reinspect_pest_action(
         inspection_date = date.fromisoformat(str(form.get("inspection_date") or "").strip())
     except ValueError:
         inspection_date = today_in_app_timezone()
-    decision = str(form.get("decision") or "").strip().lower()
-    if decision not in {"encerrar", "manter", "novo"}:
-        decision = decision_for(incidence, threshold)
     note = str(form.get("note") or "").strip() or None
-    incident.incidence_pct = incidence
-    incident.sampled_count = sampled
-    incident.affected_count = affected
-    incident.severity = classify(incidence, threshold)[1]
-    if decision == "encerrar":
-        incident.status = "controlada"
-        incident.resolved_date = inspection_date
-        incident.reinspection_date = None
-    elif decision == "manter":
-        incident.status = "em_tratamento" if incident.status == "em_tratamento" else "monitoramento"
-        incident.resolved_date = None
-        incident.reinspection_date = inspection_date + timedelta(days=7)
-    else:
-        incident.status = "ativa"
-        incident.resolved_date = None
-        incident.reinspection_date = None
-    incident.inspections.append(PestInspection(
-        inspection_date=inspection_date, kind="reinspecao", incidence_pct=incidence, sampled_count=sampled,
-        affected_count=affected, decision=decision, note=note, created_by=_pest_user_label(user),
-    ))
+    result = pest_field.apply_reinspection(
+        incident, sampled=sampled, affected=affected, day=inspection_date, author=_pest_user_label(user),
+        decision=str(form.get("decision") or ""), note=note,
+    )
+    decision = result.inspection.decision
     repo.db.add(incident)
     repo.db.commit()
     if decision == "encerrar":
@@ -27222,31 +27203,16 @@ async def submit_pest_round_action(
             if raw is None:
                 continue
             level = max(0, min(3, raw))
-            entry = catalog_entry(key)
-            existing = next(
-                (i for i in incidents if i.plot_id == pid and (i.status or "ativa") != "controlada" and (catalog_entry(i.name) or {}).get("key") == key),
-                None,
-            )
-            note = f"Nível {ROUND_LEVELS[level].lower()} na ronda" if level else "Não encontrado na ronda"
-            if existing:
-                existing.inspections.append(PestInspection(inspection_date=today_val, kind="ronda", level=level, note=None if level else note, created_by=author))
-                if level >= 3 and existing.status == "monitoramento":
-                    existing.status = "ativa"
-                    existing.reinspection_date = None
-                    worse_count += 1
-                repo.db.add(existing)
-                reinspect_count += 1
-            elif level > 0:
-                status_db, severity = classify(None, float(entry["threshold"]), level)
-                incident = PestIncident(
-                    plot_id=pid, occurrence_date=today_val, category=entry["category"], name=entry["name"],
-                    severity=severity, status=status_db, control_threshold_pct=float(entry["threshold"]),
-                    reinspection_date=(today_val + timedelta(days=int(entry["days"]))) if status_db == "monitoramento" else None,
-                    created_by=author,
-                )
-                incident.inspections.append(PestInspection(inspection_date=today_val, kind="ronda", level=level, created_by=author))
-                repo.db.add(incident)
+            result = pest_field.apply_round_level(incidents, plot_id=pid, pest_key=key, level=level, day=today_val, author=author)
+            if result.incident is None:
+                continue
+            repo.db.add(result.incident)
+            if result.created:
+                incidents.append(result.incident)
                 new_count += 1
+            else:
+                reinspect_count += 1
+                worse_count += int(result.worsened)
     rnd.status = "concluida"
     rnd.new_count, rnd.reinspect_count, rnd.worse_count = new_count, reinspect_count, worse_count
     rnd.completed_at = app_now()

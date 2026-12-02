@@ -97,6 +97,11 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
             variety_rows = [{"id": v.id, "name": v.name, "species": v.species, "maturation_cycle": v.maturation_cycle}
                             for v in db.query(CoffeeVariety).filter(CoffeeVariety.id.in_(variety_ids)).order_by(CoffeeVariety.name)]
 
+    pests: dict[str, Any] = {}
+    if scope.can_read("pests"):
+        from app.services.mobile.pest_entities import catalog_payload
+
+        pests = catalog_payload()
     active_season = user.active_season_id if any(s["id"] == user.active_season_id for s in season_rows) else None
     return {
         "farms": farm_rows,
@@ -104,6 +109,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
         "seasons": season_rows,
         "varieties": variety_rows,
         "detail": full,
+        **pests,
         "active_farm_id": user.active_farm_id if user.active_farm_id in scope.farm_ids else None,
         "active_season_id": active_season,
     }

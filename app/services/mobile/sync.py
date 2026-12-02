@@ -129,7 +129,7 @@ def push(db: Session, user: User, device: MobileDevice, scope: MobileScope, ops:
 def _push_one(db: Session, user: User, device: MobileDevice, scope: MobileScope, op: OpIn) -> OpResult:
     op_key = str(op.op_id)
     handler = HANDLERS.get(op.entity)
-    if handler is None or op.action not in ACTIONS:
+    if handler is None or op.action not in ACTIONS or op.action not in getattr(handler, "push_actions", ACTIONS):
         return OpResult(op_key, "rejected", "unsupported", "Operação não suportada por esta versão do servidor.")
     digest = payload_hash(op)
     savepoint = db.begin_nested()
@@ -214,8 +214,38 @@ def _authorization(db: Session, user: User, device: MobileDevice, scope: MobileS
     return "quarantine"
 
 
+def _apply_custom(db: Session, user: User, device: MobileDevice, scope: MobileScope, handler, op: OpIn) -> OpResult:
+    """Entidade de envio com regra própria (ex.: observação de praga): valida, autoriza e aplica."""
+    op_key = str(op.op_id)
+    if not isinstance(op.payload, dict):
+        return OpResult(op_key, "rejected", "invalid", "Dados inválidos.")
+    try:
+        values = handler.validate(db, scope, op.payload)
+    except OpRejected as error:
+        if error.code != "farm_not_allowed":
+            return OpResult(op_key, "rejected", error.code, error.message, error.field)
+        target = {int(op.payload.get("farm_id"))} if str(op.payload.get("farm_id", "")).isdigit() else set()
+        verdict = _authorization(db, user, device, scope, handler.module, target, op, False) if target else "forbidden"
+        if verdict == "quarantine":
+            return OpResult(op_key, "quarantined", "access_changed", "Acesso alterado depois do registro: aguarda revisão do administrador.")
+        return OpResult(op_key, "rejected", "forbidden", "Sem permissão para registrar nesta fazenda.")
+    verdict = _authorization(db, user, device, scope, handler.module, {values["farm_id"]}, op, False)
+    if verdict == "quarantine":
+        return OpResult(op_key, "quarantined", "access_changed", "Acesso alterado depois do registro: aguarda revisão do administrador.")
+    if verdict == "forbidden":
+        return OpResult(op_key, "rejected", "forbidden", "Sem permissão para esta operação.")
+    if scope.entitlements.read_only:
+        raise _Held("billing", "Assinatura com pagamento pendente: o registro fica guardado até a regularização.")
+    if scope.user_over_plan_limit:
+        raise _Held("user_limit", "Seu usuário está em modo consulta pelo limite do plano.")
+    extra = handler.apply(db, user, op.record_uuid, values)
+    return OpResult(op_key, "applied", version=1, extra=extra)
+
+
 def _apply(db: Session, user: User, device: MobileDevice, scope: MobileScope, handler, op: OpIn) -> OpResult:
     op_key = str(op.op_id)
+    if getattr(handler, "custom", False):
+        return _apply_custom(db, user, device, scope, handler, op)
     model = handler.model
     record = db.execute(select(model).where(model.uuid == op.record_uuid).with_for_update()).scalar_one_or_none()
 
@@ -259,6 +289,8 @@ def _apply(db: Session, user: User, device: MobileDevice, scope: MobileScope, ha
             return OpResult(op_key, "conflict", "exists", "Já existe um registro com este identificador.",
                             version=record.version, server=handler.to_wire(record))
         record = model(uuid=op.record_uuid, **values)
+        if hasattr(handler, "before_save"):
+            handler.before_save(record, values)
         db.add(record)
         db.flush()
         db.refresh(record)
@@ -278,6 +310,8 @@ def _apply(db: Session, user: User, device: MobileDevice, scope: MobileScope, ha
         db.flush()
         return OpResult(op_key, "applied")
 
+    if hasattr(handler, "before_save"):
+        handler.before_save(record, values)
     for key, value in values.items():
         setattr(record, key, value)
     db.flush()
@@ -297,7 +331,7 @@ def _pruned_before(db: Session) -> int:
 
 
 def readable_entities(scope: MobileScope) -> list[str]:
-    return [name for name, handler in HANDLERS.items() if scope.can_read(handler.module)]
+    return [name for name, handler in HANDLERS.items() if getattr(handler, "pullable", True) and scope.can_read(handler.module)]
 
 
 def snapshot(db: Session, scope: MobileScope, farm_ids: list[int], entity: str, after_id: int, limit: int) -> dict:
