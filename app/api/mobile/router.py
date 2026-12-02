@@ -448,3 +448,18 @@ def media_url(media_id: uuid.UUID, ctx: MobileContext = Depends(get_mobile_conte
     except media_storage.MediaError as error:
         raise api_error(error.status_code, error.code, error.message) from None
 
+
+@router.delete("/media/{media_id}")
+def delete_media(media_id: uuid.UUID, ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(get_db)):
+    media = _media_for(db, ctx, media_id)
+    handler = HANDLERS.get(media.entity)
+    if handler is None or not ctx.scope.can_write(handler.module):
+        raise api_error(403, "forbidden", "Sem permissão para remover arquivos neste módulo.")
+    if ctx.scope.read_only:
+        raise api_error(402, "billing", "Assinatura com pagamento pendente: não é possível remover agora.")
+    try:
+        media_storage.delete_media(db, media)
+    except media_storage.MediaError as error:
+        raise api_error(error.status_code, error.code, error.message) from None
+    db.commit()
+    return {"media_id": str(media.id), "status": "deleted"}

@@ -17,9 +17,38 @@ Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (não mesclada na `
 
 **Ponta a ponta (emulador Android + `scripts/mobile_dev_server.py` + PostgreSQL local):** login, carga inicial, chuva registrada em modo avião e enviada sozinha ao voltar a internet (2 registros, `sync_operations` = `applied`), e registro criado no servidor chegando ao app.
 
+## Integração real com o Cloudflare R2 (02/12/2026)
+
+Validada no bucket `sisfarm-media-dev` (o de produção não foi acessado). Testes reais em
+`tests/mobile/test_mobile_r2_integration.py` — só rodam com `SISFARM_R2_INTEGRATION=1`, recusam
+outro bucket, usam o prefixo `itest/<uuid>/` e apagam tudo no fim (conferido: bucket vazio).
+
+| Cenário | Resultado |
+|---|---|
+| Upload, download íntegro (SHA-256) e exclusão | ok — URL antiga devolve 404 após excluir |
+| URL assinada de envio e de download vencidas | ok — 403; nova reserva gera URL nova |
+| Conteúdo adulterado / outro tipo / sem checksum | ok — R2 recusa (400/403), nada gravado |
+| Tamanho declarado diferente do real | ok — detectado na conclusão e objeto apagado |
+| Tipo proibido e arquivo grande demais | ok — recusados antes da URL |
+| Conexão interrompida no meio do envio | ok — nada fica no bucket; retomada conclui |
+| Duplicidade (reenvio, mesmo conteúdo com outro id) | ok — 1 objeto, 1 linha |
+| Isolamento entre organizações | ok — 404 para URL, conclusão e exclusão; id alheio recusado |
+| Cotas: mensal, diária por usuário, teto global | ok — recusas com mensagem clara |
+| Órfãos: reserva abandonada, anexo de registro excluído, objeto sem linha | ok — os 3 removidos |
+
+Também validado pelo servidor local em execução (`scripts/mobile_dev_server.py`): login → registro →
+foto de 200 KB no R2 → download íntegro → exclusão (404 depois). Nenhuma URL assinada ou credencial nos logs.
+
+**Correção feita durante a validação:** o reaproveitamento por conteúdo devolvia a reserva existente
+antes de validar tipo e tamanho; agora a validação vem primeiro e a duplicidade exige mesmo tipo e tamanho.
+
+Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 testes, 8 deles no R2 real).
+
 ## Pendências e próximos passos
 
-- [ ] **R2 dev:** inserir as credenciais de desenvolvimento no `.env` do backend (bloco `R2_*` já criado) e rodar o teste manual de envio real.
+- [x] R2 dev configurado e validado (ver acima).
+- [ ] Configurar CORS no bucket só se um dia o navegador (web) enviar direto ao R2; o app nativo não precisa.
+- [ ] Antes de usar em produção: rodar os testes de integração uma vez contra um bucket de homologação, se houver.
 - [ ] **Render (quando for publicar):** nenhuma variável nova é obrigatória. Opcional: `MOBILE_GRANT_SIGNING_KEY` (senão deriva do `SECRET_KEY`; trocar o `SECRET_KEY` invalida autorizações offline emitidas).
 - [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
 - [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).

@@ -26,11 +26,14 @@ def run_mobile_maintenance_once() -> dict:
     with SessionLocal() as db:
         pruned = sync.prune_changes(db)
         stale = media_storage.cleanup_stale_uploads(db)
+        detached = media_storage.cleanup_detached_media(db)
+        orphans = media_storage.sweep_orphan_objects(db)
         expired = db.execute(
             delete(MobileRefreshToken).where(MobileRefreshToken.expires_at < utc_now() - timedelta(days=30))
         ).rowcount
         db.commit()
-    return {"sync_changes_pruned": pruned, "stale_uploads": stale, "expired_tokens": expired}
+    return {"sync_changes_pruned": pruned, "stale_uploads": stale, "detached_media": detached,
+            "orphan_objects": orphans, "expired_tokens": expired}
 
 
 async def run_mobile_maintenance_loop() -> None:

@@ -15,6 +15,7 @@ Nunca registrar URLs assinadas nem credenciais em log.
 
 from __future__ import annotations
 
+import base64
 import logging
 import re
 import uuid
@@ -83,7 +84,14 @@ def _month(now=None) -> str:
 
 def _object_key(organization_id: int, entity: str, media_id: uuid.UUID, content_type: str) -> str:
     now = utc_now()
-    return f"org/{organization_id}/{entity}/{now:%Y/%m}/{media_id}.{ALLOWED_TYPES[content_type]}"
+    prefix = (get_settings().media_key_prefix or "").strip("/")
+    base = f"org/{organization_id}/{entity}/{now:%Y/%m}/{media_id}.{ALLOWED_TYPES[content_type]}"
+    return f"{prefix}/{base}" if prefix else base
+
+
+def sha256_b64(hex_digest: str) -> str:
+    """O R2 confere o conteúdo pelo cabeçalho x-amz-checksum-sha256 (base64 do digest)."""
+    return base64.b64encode(bytes.fromhex(hex_digest)).decode("ascii")
 
 
 @dataclass(frozen=True)
@@ -95,8 +103,7 @@ class UploadTicket:
     already_uploaded: bool = False
 
 
-def _check_limits(db: Session, organization_id: int, user_id: int, entity: str, record_uuid: uuid.UUID,
-                  content_type: str, size_bytes: int) -> None:
+def _validate_file(content_type: str, size_bytes: int) -> None:
     s = get_settings()
     if not s.media_uploads_enabled:
         raise MediaError("uploads_disabled", "Envio de arquivos pausado temporariamente. Seus arquivos ficam guardados no aparelho.", 503)
@@ -105,6 +112,11 @@ def _check_limits(db: Session, organization_id: int, user_id: int, entity: str, 
     max_mb = s.media_max_image_mb if content_type in IMAGE_TYPES else s.media_max_file_mb
     if size_bytes <= 0 or size_bytes > max_mb * MB:
         raise MediaError("too_large", f"Arquivo maior que o permitido ({max_mb} MB).")
+
+
+def _check_limits(db: Session, organization_id: int, user_id: int, entity: str, record_uuid: uuid.UUID,
+                  content_type: str, size_bytes: int) -> None:
+    s = get_settings()
 
     per_record = db.execute(
         select(func.count()).select_from(MediaObject).where(
@@ -145,17 +157,32 @@ def reserve_upload(db: Session, *, media_id: uuid.UUID, organization_id: int, fa
     sha256 = (sha256 or "").lower()
     if not SHA256_RE.match(sha256):
         raise MediaError("invalid_checksum", "Arquivo inválido. Tente anexar novamente.")
+    _validate_file(content_type, size_bytes)
     # Serializa reservas da organização: as cotas não estouram com envios simultâneos.
     db.execute(text("SELECT pg_advisory_xact_lock(CAST(:k AS bigint))"), {"k": MEDIA_LOCK_BASE + organization_id})
     existing = db.get(MediaObject, media_id)
     if existing is not None:
         same = (existing.organization_id == organization_id and existing.record_uuid == record_uuid
-                and existing.sha256 == sha256 and existing.size_bytes == size_bytes)
+                and existing.sha256 == sha256 and existing.size_bytes == size_bytes
+                and existing.content_type == content_type)
         if not same:
             raise MediaError("invalid_id", "Identificador de arquivo já utilizado.", 409)
         if existing.status == "ready":
             return UploadTicket(str(media_id), None, {}, 0, already_uploaded=True)
         return _ticket(existing)
+    # Mesmo arquivo (mesmo conteúdo) já anexado a este registro: reaproveita, não duplica.
+    same_content = db.execute(
+        select(MediaObject).where(
+            MediaObject.organization_id == organization_id, MediaObject.entity == entity,
+            MediaObject.record_uuid == record_uuid, MediaObject.sha256 == sha256,
+            MediaObject.size_bytes == size_bytes, MediaObject.content_type == content_type,
+            MediaObject.status.in_(("pending", "ready")),
+        )
+    ).scalars().first()
+    if same_content is not None:
+        if same_content.status == "ready":
+            return UploadTicket(str(same_content.id), None, {}, 0, already_uploaded=True)
+        return _ticket(same_content)
     _check_limits(db, organization_id, user_id, entity, record_uuid, content_type, size_bytes)
     media = MediaObject(
         id=media_id, organization_id=organization_id, farm_id=farm_id, uploaded_by_user_id=user_id,
@@ -170,11 +197,13 @@ def reserve_upload(db: Session, *, media_id: uuid.UUID, organization_id: int, fa
 
 def _ticket(media: MediaObject) -> UploadTicket:
     s = get_settings()
-    headers = {"Content-Type": media.content_type, "x-amz-meta-sha256": media.sha256}
+    checksum = sha256_b64(media.sha256)
+    # Tipo e SHA-256 entram na assinatura: o R2 recusa outro tipo, outro conteúdo ou falta do cabeçalho.
+    headers = {"Content-Type": media.content_type, "x-amz-checksum-sha256": checksum}
     url = _client().generate_presigned_url(
         "put_object",
         Params={"Bucket": s.r2_bucket_name, "Key": media.object_key, "ContentType": media.content_type,
-                "ContentLength": media.size_bytes, "Metadata": {"sha256": media.sha256}},
+                "ChecksumSHA256": checksum},
         ExpiresIn=s.media_presign_seconds,
     )
     return UploadTicket(str(media.id), url, headers, s.media_presign_seconds)
@@ -188,11 +217,11 @@ def complete_upload(db: Session, media: MediaObject) -> MediaObject:
     s = get_settings()
     client = _client()
     try:
-        head = client.head_object(Bucket=s.r2_bucket_name, Key=media.object_key)
+        head = client.head_object(Bucket=s.r2_bucket_name, Key=media.object_key, ChecksumMode="ENABLED")
     except Exception:
         raise MediaError("not_uploaded", "O arquivo ainda não chegou ao servidor. Tente enviar novamente.", 409) from None
     size_ok = int(head.get("ContentLength", -1)) == media.size_bytes
-    sha_ok = (head.get("Metadata") or {}).get("sha256") == media.sha256
+    sha_ok = head.get("ChecksumSHA256") == sha256_b64(media.sha256)
     if not (size_ok and sha_ok):
         client.delete_object(Bucket=s.r2_bucket_name, Key=media.object_key)
         raise MediaError("checksum_mismatch", "O arquivo chegou incompleto. Ele será enviado de novo.", 409)
@@ -243,3 +272,54 @@ def cleanup_stale_uploads(db: Session, limit: int = 200) -> int:
             logger.warning("Falha ao limpar anexo pendente %s", media.id)
     db.commit()
     return len(stale)
+
+
+ORPHAN_GRACE = timedelta(hours=24)
+
+
+def cleanup_detached_media(db: Session, limit: int = 200) -> int:
+    """Anexos cujo registro foi excluído (no web ou no app) somem do armazenamento."""
+    if not r2_configured():
+        return 0
+    from app.services.mobile.entities import HANDLERS
+
+    removed = 0
+    cutoff = utc_now() - ORPHAN_GRACE
+    for entity, handler in HANDLERS.items():
+        exists = select(handler.model.uuid).where(handler.model.uuid == MediaObject.record_uuid).exists()
+        rows = db.execute(
+            select(MediaObject).where(MediaObject.entity == entity, MediaObject.status == "ready",
+                                      MediaObject.created_at < cutoff, ~exists).limit(limit)
+        ).scalars().all()
+        for media in rows:
+            try:
+                delete_media(db, media)
+                removed += 1
+            except Exception:
+                logger.warning("Falha ao remover anexo sem registro %s", media.id)
+    db.commit()
+    return removed
+
+
+def sweep_orphan_objects(db: Session, max_keys: int = 1000) -> int:
+    """Objetos no bucket sem linha viva em media_objects (ex.: envio após a reserva expirar)."""
+    if not r2_configured():
+        return 0
+    s = get_settings()
+    prefix = (s.media_key_prefix or "").strip("/")
+    listing_prefix = f"{prefix}/org/" if prefix else "org/"
+    client = _client()
+    cutoff = utc_now() - ORPHAN_GRACE
+    page = client.list_objects_v2(Bucket=s.r2_bucket_name, Prefix=listing_prefix, MaxKeys=max_keys)
+    candidates = [o["Key"] for o in page.get("Contents", []) if o["LastModified"] < cutoff]
+    if not candidates:
+        return 0
+    alive = set(db.execute(
+        select(MediaObject.object_key).where(MediaObject.object_key.in_(candidates), MediaObject.status.in_(("pending", "ready")))
+    ).scalars())
+    removed = 0
+    for key in candidates:
+        if key not in alive:
+            client.delete_object(Bucket=s.r2_bucket_name, Key=key)
+            removed += 1
+    return removed

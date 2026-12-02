@@ -67,7 +67,18 @@ App (Expo/RN, SQLite cifrado)  ──HTTPS──▶  FastAPI /api/m1  ──▶ 
 | `MEDIA_ORG_STORAGE_MB` | 5120 | Espaço por organização. |
 | `MEDIA_GLOBAL_STORAGE_MB` | 9216 | Teto do bucket (franquia gratuita do R2 é 10 GB). |
 
-Reservas não concluídas em 24 h são apagadas (rotina a cada 6 h). Tipos aceitos: JPG, PNG, WEBP, HEIC, PDF.
+**Integridade:** a URL assinada inclui o tipo e o SHA-256 (`x-amz-checksum-sha256`); o próprio R2
+recusa conteúdo diferente (400), outro tipo ou envio sem o cabeçalho (403). Na conclusão o servidor
+confere tamanho e checksum com `HEAD` e apaga o objeto se não bater.
+
+**Duplicidade:** o mesmo conteúdo (SHA-256 + tipo + tamanho) no mesmo registro reaproveita o anexo
+existente; reenvio do mesmo `media_id` gera nova URL para a mesma chave. Tipo e tamanho são validados
+antes de qualquer reaproveitamento.
+
+**Limpeza (rotina a cada 6 h, carência de 24 h):** reservas não concluídas; anexos de registros
+excluídos; objetos no bucket sem linha viva em `media_objects`. Exclusão pelo app: `DELETE /api/m1/media/{id}`.
+
+Tipos aceitos: JPG, PNG, WEBP, HEIC, PDF. `MEDIA_KEY_PREFIX` (vazio em produção) isola os testes de integração.
 Ambiente local: preencher `R2_*` no `.env` do backend (ver `.env.example`) com o bucket `sisfarm-media-dev`.
 
 ## Migrations: aplicar e reverter

@@ -13,6 +13,7 @@ from app.services import media_storage
 from tests.mobile.conftest import auth, login
 
 SHA = hashlib.sha256(b"foto").hexdigest()
+SHA_B64 = media_storage.sha256_b64(SHA)
 
 
 class FakeR2:
@@ -23,7 +24,7 @@ class FakeR2:
     def generate_presigned_url(self, op, Params, ExpiresIn):
         return f"https://r2.example.test/{Params['Key']}?op={op}&exp={ExpiresIn}"
 
-    def head_object(self, Bucket, Key):
+    def head_object(self, Bucket, Key, **kwargs):
         if Key not in self.objects:
             raise RuntimeError("404")
         return self.objects[Key]
@@ -64,13 +65,13 @@ def test_full_upload_flow_is_idempotent_and_counts_usage(client, world, r2):
     media_id = uuid.uuid4()
     ticket = _reserve(client, s, record, media_id=media_id).json()
     assert ticket["upload_url"].startswith("https://r2.example.test/org/") and "segredo" not in ticket["upload_url"]
-    assert ticket["headers"]["x-amz-meta-sha256"] == SHA
+    assert ticket["headers"]["x-amz-checksum-sha256"] == SHA_B64
     assert _reserve(client, s, record, media_id=media_id).status_code == 200  # reenvio da reserva
     not_yet = client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s))
     assert not_yet.status_code == 409 and not_yet.json()["detail"]["code"] == "not_uploaded"
     with world.session() as db:
         key = db.get(MediaObject, media_id).object_key
-    r2.objects[key] = {"ContentLength": 2048, "Metadata": {"sha256": SHA}}
+    r2.objects[key] = {"ContentLength": 2048, "ChecksumSHA256": SHA_B64}
     done = client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s))
     assert done.json()["status"] == "ready"
     assert client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s)).json()["status"] == "ready"
@@ -89,7 +90,7 @@ def test_corrupted_upload_is_deleted(client, world, r2):
     _reserve(client, s, record, media_id=media_id)
     with world.session() as db:
         key = db.get(MediaObject, media_id).object_key
-    r2.objects[key] = {"ContentLength": 100, "Metadata": {"sha256": SHA}}
+    r2.objects[key] = {"ContentLength": 100, "ChecksumSHA256": SHA_B64}
     r = client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s))
     assert r.json()["detail"]["code"] == "checksum_mismatch" and key in r2.deleted
 
@@ -111,9 +112,11 @@ def test_limits_per_record_and_month_and_kill_switch(client, world, r2, monkeypa
     s = login(client)
     record = _record(client, s, world)
     monkeypatch.setattr(settings, "media_max_files_per_record", 2)
+    other_sha = hashlib.sha256(b"outra").hexdigest()
+    third_sha = hashlib.sha256(b"terceira").hexdigest()
     assert _reserve(client, s, record).status_code == 200
-    assert _reserve(client, s, record).status_code == 200
-    assert _reserve(client, s, record).json()["detail"]["code"] == "too_many_files"
+    assert _reserve(client, s, record, sha=other_sha).status_code == 200
+    assert _reserve(client, s, record, sha=third_sha).json()["detail"]["code"] == "too_many_files"
     other = _record(client, s, world)
     monkeypatch.setattr(settings, "media_org_storage_mb", 0)
     assert _reserve(client, s, other).json()["detail"]["code"] == "storage_limit"
@@ -137,3 +140,22 @@ def test_unconfigured_storage_fails_clearly(client, world, monkeypatch):
     record = _record(client, s, world)
     r = _reserve(client, s, record)
     assert r.status_code == 503 and r.json()["detail"]["code"] == "storage_unavailable"
+
+
+def test_same_content_on_same_record_is_not_duplicated(client, world, r2):
+    s = login(client)
+    record = _record(client, s, world)
+    first = _reserve(client, s, record).json()
+    second = _reserve(client, s, record).json()  # outro media_id, mesmo conteúdo
+    assert second["media_id"] == first["media_id"]
+    with world.session() as db:
+        assert db.query(MediaObject).count() == 1
+
+
+def test_validation_runs_before_reusing_a_reservation(client, world, r2):
+    s = login(client)
+    record = _record(client, s, world)
+    assert _reserve(client, s, record).status_code == 200
+    # Mesmo conteúdo, mas tipo/tamanho inválidos: precisa recusar, não devolver a reserva existente.
+    assert _reserve(client, s, record, content_type="application/x-msdownload").json()["detail"]["code"] == "type_not_allowed"
+    assert _reserve(client, s, record, size=7 * 1024 * 1024).json()["detail"]["code"] == "too_large"

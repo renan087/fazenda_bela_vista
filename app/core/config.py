@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     # Teto global do bucket (protege a franquia gratuita do R2: 10 GB).
     media_global_storage_mb: int = 9216
     media_presign_seconds: int = 300
+    # Prefixo das chaves no bucket (testes de integração usam um prefixo próprio e apagam tudo no fim).
+    media_key_prefix: str = ""
     whatsapp_verify_token: str | None = None
     whatsapp_access_token: str | None = None
     whatsapp_phone_number_id: str | None = None
