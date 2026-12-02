@@ -16242,20 +16242,64 @@ body.sf-welcome .erp-main-shell > .max-w-7xl > *:nth-child(n+5){animation-delay:
 }
 .rf-index-hint[hidden] { display: none; }
 
-.rf-input, .rf-select, .rf-textarea {
+/* Campos rf- vencem o reset do plugin @tailwindcss/forms (carregado via CDN após styles.css) */
+.rf-page .rf-input, .rf-page .rf-select, .rf-page .rf-textarea,
+.rf-modal-backdrop .rf-input, .rf-modal-backdrop .rf-select, .rf-modal-backdrop .rf-textarea,
+.rf-dw .rf-input, .rf-dw .rf-select, .rf-dw .rf-textarea {
   width: 100%; min-height: 42px; padding: 8px 12px; border-radius: 11px;
-  border: 1px solid #D6DDD5; background-color: #FFFFFF; color: #16201A; font-size: 14px;
+  border: 1px solid #D6DDD5; background-color: #FFFFFF; color: #16201A;
+  font-size: 14px; line-height: 1.4; box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000; --tw-ring-offset-shadow: 0 0 #0000;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.rf-select { padding-right: 34px; }
-.rf-select.is-hero { min-height: 46px; }
+.rf-page .rf-input::placeholder, .rf-page .rf-textarea::placeholder,
+.rf-modal-backdrop .rf-input::placeholder, .rf-modal-backdrop .rf-textarea::placeholder,
+.rf-dw .rf-input::placeholder, .rf-dw .rf-textarea::placeholder {
+  color: #7A857E; opacity: 1;
+}
+.rf-page input[type="date"].rf-input,
+.rf-modal-backdrop input[type="date"].rf-input,
+.rf-dw input[type="date"].rf-input {
+  height: 42px; display: flex; align-items: center;
+  -webkit-appearance: none; appearance: none;
+}
+.rf-page input[type="date"].rf-input::-webkit-date-and-time-value,
+.rf-modal-backdrop input[type="date"].rf-input::-webkit-date-and-time-value,
+.rf-dw input[type="date"].rf-input::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.rf-page input[type="date"].rf-input::-webkit-datetime-edit,
+.rf-modal-backdrop input[type="date"].rf-input::-webkit-datetime-edit,
+.rf-dw input[type="date"].rf-input::-webkit-datetime-edit { padding: 0; }
+.rf-page select.rf-select, .rf-modal-backdrop select.rf-select, .rf-dw select.rf-select {
+  padding-right: 36px; height: 42px;
+}
+.rf-page select.rf-select.is-hero, .rf-modal-backdrop select.rf-select.is-hero, .rf-dw select.rf-select.is-hero {
+  min-height: 46px; height: 46px;
+}
 .rf-sum-back { justify-content: flex-start; padding-left: 0; color: #446A36; }
-.rf-input-xs { min-height: 34px; padding: 4px 8px; font-size: 13px; border-radius: 8px; }
-.rf-textarea { min-height: 76px; resize: vertical; }
-.rf-input:focus, .rf-select:focus, .rf-textarea:focus {
+.rf-page .rf-input.rf-input-xs, .rf-modal-backdrop .rf-input.rf-input-xs {
+  min-height: 34px; height: 34px; padding: 4px 8px; font-size: 13px; border-radius: 8px;
+}
+.rf-page textarea.rf-textarea, .rf-modal-backdrop textarea.rf-textarea, .rf-dw textarea.rf-textarea {
+  min-height: 76px; height: auto; resize: vertical;
+}
+.rf-page .rf-input:focus, .rf-page .rf-select:focus, .rf-page .rf-textarea:focus,
+.rf-page .rf-input:focus-visible, .rf-page .rf-select:focus-visible, .rf-page .rf-textarea:focus-visible,
+.rf-modal-backdrop .rf-input:focus, .rf-modal-backdrop .rf-select:focus, .rf-modal-backdrop .rf-textarea:focus,
+.rf-modal-backdrop .rf-input:focus-visible, .rf-modal-backdrop .rf-select:focus-visible, .rf-modal-backdrop .rf-textarea:focus-visible,
+.rf-dw .rf-input:focus, .rf-dw .rf-select:focus, .rf-dw .rf-textarea:focus,
+.rf-dw .rf-input:focus-visible, .rf-dw .rf-select:focus-visible, .rf-dw .rf-textarea:focus-visible {
   outline: none !important;
   border-color: #446A36 !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
   box-shadow: 0 0 0 3px rgba(68, 106, 54, 0.14) !important;
+}
+.rf-page .sl-search input:focus,
+.rf-page .sl-search input:focus-visible {
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  box-shadow: none !important;
 }
 
 /* Campo com prefixo / sufixo (.rf-affix) — SEM linha vertical verde no foco! */
@@ -16272,19 +16316,30 @@ body.sf-welcome .erp-main-shell > .max-w-7xl > *:nth-child(n+5){animation-delay:
   align-self: stretch; display: inline-flex; align-items: center; border-right: 1px solid #EEF1ED; white-space: nowrap;
 }
 .rf-affix.is-end span { border-right: 0; border-left: 1px solid #EEF1ED; }
-.rf-affix input {
+.rf-page .rf-affix input,
+.rf-modal-backdrop .rf-affix input,
+.rf-dw .rf-affix input {
   border: 0 !important; outline: none !important; box-shadow: none !important;
-  flex: 1; min-width: 0; padding: 8px 12px; font-size: 14.5px; font-weight: 600;
-  color: #16201A; background: transparent;
+  --tw-ring-shadow: 0 0 #0000 !important; --tw-ring-offset-shadow: 0 0 #0000 !important;
+  flex: 1; min-width: 0; padding: 8px 12px; font-size: 14.5px; line-height: 1.4; font-weight: 600;
+  color: #16201A; background: transparent; border-radius: 0;
 }
-.rf-affix input:focus,
-.rf-affix input:focus-visible {
+.rf-page .rf-affix input:focus,
+.rf-page .rf-affix input:focus-visible,
+.rf-modal-backdrop .rf-affix input:focus,
+.rf-modal-backdrop .rf-affix input:focus-visible,
+.rf-dw .rf-affix input:focus,
+.rf-dw .rf-affix input:focus-visible {
   outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
   box-shadow: none !important;
   border: 0 !important;
 }
 .rf-affix.is-hero { min-height: 46px; }
-.rf-affix.is-hero input { font-size: 17px; font-weight: 700; }
+.rf-page .rf-affix.is-hero input,
+.rf-modal-backdrop .rf-affix.is-hero input,
+.rf-dw .rf-affix.is-hero input { font-size: 17px; font-weight: 700; }
 
 /* Botão inline de cadastro de conta quando lista vazia */
 .rf-add-account-btn {
@@ -16346,7 +16401,9 @@ body.sf-welcome .erp-main-shell > .max-w-7xl > *:nth-child(n+5){animation-delay:
 .rf-sw-text { min-width: 0; flex: 1; }
 .rf-sw-text strong { display: block; font-size: 13.5px; font-weight: 600; color: #16201A; }
 .rf-sw-text small { display: block; font-size: 12.5px; color: #5B6660; margin-top: 2px; }
-.rf-sw-input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.rf-sw-row input[type="checkbox"].rf-sw-input {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; pointer-events: none;
+}
 .rf-sw-track {
   position: relative; width: 44px; height: 24px; border-radius: 999px;
   background: #D6DDD5; flex: none; transition: background 0.16s ease;
