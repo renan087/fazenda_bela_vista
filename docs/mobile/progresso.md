@@ -53,6 +53,12 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
 - [x] Fotos no app (02/12/2026): captura, compressão, cofre cifrado e envio ao R2 — validado no emulador com o bucket dev. Rota nova: `GET /api/m1/media?entity=&record_uuid=`.
 
 - [x] Fazendas, safras e setores na referência do app (02/12/2026) — `app/services/mobile/reference.py`.
+- [x] Pragas e doenças (02/12/2026): migração Alembic `0002` (uuid/versão/fazenda em `pest_incidents`,
+  uuid em `pest_inspections` e `pest_rounds`, gatilhos de sincronização), entidades `pest_round`
+  (envia/recebe), `pest_incident` (só recebe, com as 10 últimas inspeções) e `pest_observation`
+  (só envia; o servidor aplica as regras e responde o foco). Regras de campo do web movidas para
+  `app/services/pest_field.py` e usadas pelo web e pelo app. `PestIncident.farm_id` é preenchido
+  pelo modelo (qualquer banco) e por gatilho no PostgreSQL. Testes: `tests/mobile/test_mobile_pests_pg.py`.
 
 **Homologação (antes da Google Play):** testes em aparelhos físicos (câmera, biometria real, sinal fraco),
 testes ponta a ponta automatizados e as telas abaixo.
