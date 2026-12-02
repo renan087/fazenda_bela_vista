@@ -208,6 +208,7 @@ def test_quotas_with_real_storage(client, world, r2, monkeypatch):
 def test_orphan_cleanup(client, world, r2, monkeypatch):
     monkeypatch.setattr(media_storage, "ORPHAN_GRACE", timedelta(seconds=-60))
     monkeypatch.setattr(media_storage, "PENDING_TTL", timedelta(seconds=-60))
+    monkeypatch.setattr(get_settings(), "media_orphan_sweep_enabled", True)
     s = login(client)
     prefix = get_settings().media_key_prefix
     # 1) objeto no bucket sem registro no banco

@@ -286,6 +286,8 @@ def cleanup_detached_media(db: Session, limit: int = 200) -> int:
     removed = 0
     cutoff = utc_now() - ORPHAN_GRACE
     for entity, handler in HANDLERS.items():
+        if getattr(handler, "model", None) is None:
+            continue  # operação sem tabela própria (ex.: adubação): não recebe anexos
         exists = select(handler.model.uuid).where(handler.model.uuid == MediaObject.record_uuid).exists()
         rows = db.execute(
             select(MediaObject).where(MediaObject.entity == entity, MediaObject.status == "ready",
@@ -302,10 +304,14 @@ def cleanup_detached_media(db: Session, limit: int = 200) -> int:
 
 
 def sweep_orphan_objects(db: Session, max_keys: int = 1000) -> int:
-    """Objetos no bucket sem linha viva em media_objects (ex.: envio após a reserva expirar)."""
-    if not r2_configured():
-        return 0
+    """Objetos no bucket sem linha viva em media_objects (ex.: envio após a reserva expirar).
+
+    Desligada por padrão (``MEDIA_ORPHAN_SWEEP_ENABLED``): com um backup antigo restaurado, ou um banco
+    apontado para o bucket errado, fotos verdadeiras pareceriam órfãs e seriam apagadas.
+    """
     s = get_settings()
+    if not r2_configured() or not s.media_orphan_sweep_enabled:
+        return 0
     prefix = (s.media_key_prefix or "").strip("/")
     listing_prefix = f"{prefix}/org/" if prefix else "org/"
     client = _client()

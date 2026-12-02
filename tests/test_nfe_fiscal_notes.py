@@ -140,7 +140,7 @@ def test_emission_cancellation_and_status_flow_in_test_environment():
     assert note['status'] == 'cancelada' and note['cancel_reason'] == 'Quantidade informada errada'
     titles = [h['title'] for h in notes.history(db, draft=draft)]
     assert titles[0] == 'Nota cancelada' and 'Enviada e autorizada (teste)' in titles
-    summary = notes.summarize([note], month_prefix='2026-11')
+    summary = notes.summarize([note], month_prefix=note['emission_day'][:7])  # mês da própria nota (emitida agora)
     assert summary['cancelled_month'] == 1
     db.close()
 

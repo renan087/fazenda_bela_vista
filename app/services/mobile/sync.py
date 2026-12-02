@@ -373,9 +373,12 @@ def decode_cursor(value: str) -> dict:
 
 def pull(db: Session, scope: MobileScope, cursor: str, limit: int) -> dict:
     position = decode_cursor(cursor)
-    if position["w"] < _pruned_before(db):
+    watermark = current_watermark(db)
+    # Cursor antigo demais (log podado) ou à frente do servidor (banco restaurado em outra instância,
+    # com contador de transações menor): carga completa, para o aparelho não perder alterações.
+    if position["w"] < _pruned_before(db) or position["w"] > watermark:
         return {"reset": True, "items": [], "cursor": None, "has_more": False}
-    upper = position.get("u") or current_watermark(db)
+    upper = position.get("u") or watermark
     entities = readable_entities(scope)
     farms = sorted(scope.farm_ids)
     if not entities or not farms:

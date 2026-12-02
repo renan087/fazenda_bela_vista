@@ -323,3 +323,16 @@ def test_invalid_cursor_and_unknown_entity(client, world):
     assert client.get("/api/m1/sync/pull", params={"cursor": "abc"}, headers=auth(s)).status_code == 400
     result = _push(client, s, [{**_op(world.ids["f1"]), "entity": "pragas"}])[0]
     assert result["status"] == "rejected" and result["code"] == "unsupported"
+
+
+def test_cursor_ahead_of_server_forces_full_reload(client, world):
+    """Banco restaurado em outra instância: o contador de transações volta e o cursor fica "no futuro"."""
+    from app.services.mobile import sync
+
+    s = login(client)
+    with world.session() as db:
+        now = sync.current_watermark(db)
+    ahead = client.get("/api/m1/sync/pull", params={"cursor": sync.encode_cursor({"w": now + 1_000_000})}, headers=auth(s)).json()
+    assert ahead["reset"] is True and ahead["cursor"] is None
+    valid = client.get("/api/m1/sync/pull", params={"cursor": sync.encode_cursor({"w": now})}, headers=auth(s)).json()
+    assert not valid.get("reset") and valid["cursor"]

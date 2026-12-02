@@ -22,7 +22,7 @@ from app.services.mobile import auth as mobile_auth
 from app.services.mobile import sync, tokens
 from app.services.mobile.entities import HANDLERS
 from app.services.mobile.scope import NoOrganization, compute_scope
-from app.api.mobile.deps import NO_STORE, MobileContext, api_error, get_mobile_context
+from app.api.mobile.deps import NO_STORE, MobileContext, api_error, ensure_app_access, get_mobile_context
 from app.core.security import authenticate_user
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,7 @@ def _session_payload(db: Session, user: User, session: mobile_auth.Session_) -> 
 
 
 def _authenticated(db: Session, request: Request, user: User, device: DeviceIn) -> dict:
+    ensure_app_access(user)
     try:
         session = mobile_auth.complete_login(db, user, _device_info(device))
     except NoOrganization:
@@ -172,6 +173,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         db.commit()
         raise api_error(status.HTTP_401_UNAUTHORIZED, "invalid_credentials", "E-mail ou senha não conferem.")
     login_throttle.register_success(email)
+    ensure_app_access(user)  # só depois da senha certa: não revela quem está na lista
     stage = mobile_auth.first_stage(db, user, _device_info(body.device))
     if stage is None:
         return _authenticated(db, request, user, body.device)
@@ -256,6 +258,9 @@ def refresh(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
     if not user or not user.is_active:
         db.rollback()
         raise api_error(401, "user_inactive", "Usuário desativado. Fale com o administrador da fazenda.")
+    if not mobile_auth.access_allowed(user):
+        db.rollback()  # o refresh token atual continua valendo se a conta for liberada de novo
+        ensure_app_access(user)
     if device.credential_stamp != mobile_auth.credential_stamp(user):
         tokens.revoke_device_tokens(db, device)
         db.commit()
@@ -391,6 +396,8 @@ def _record_farm(db: Session, handler, record_uuid: uuid.UUID) -> int | None:
     """Fazenda dona do registro (direto na tabela ou por regra da entidade, ex.: observação → foco)."""
     if hasattr(handler, "media_farm"):
         return handler.media_farm(db, record_uuid)
+    if getattr(handler, "model", None) is None:
+        return None
     record = db.query(handler.model).filter(handler.model.uuid == record_uuid).first()
     return record.farm_id if record is not None else None
 

@@ -14,6 +14,7 @@ from app.core.session import authenticator_session_version
 from app.core.timezone import utc_now
 from app.db.session import get_db
 from app.models import MobileDevice, User
+from app.services.mobile import auth as mobile_auth
 from app.services.mobile import tokens
 from app.services.mobile.scope import MobileScope, NoOrganization, compute_scope
 
@@ -29,6 +30,12 @@ def _unauthorized(code: str = "unauthorized", message: str = "Sessão expirada. 
     exc = api_error(status.HTTP_401_UNAUTHORIZED, code, message)
     exc.headers = {**NO_STORE, "WWW-Authenticate": "Bearer"}
     return exc
+
+
+def ensure_app_access(user: User) -> None:
+    if not mobile_auth.access_allowed(user):
+        raise api_error(status.HTTP_403_FORBIDDEN, "app_not_enabled",
+                        "O aplicativo ainda não está liberado para a sua conta. Use o SiSFarm pelo navegador.")
 
 
 @dataclass
@@ -55,6 +62,7 @@ def get_mobile_context(
     user = db.get(User, user_id)
     if not user or not user.is_active:
         raise _unauthorized("user_inactive", "Usuário desativado. Fale com o administrador da fazenda.")
+    ensure_app_access(user)
     if int(payload.get("mfa", 0)) != authenticator_session_version(user):
         raise _unauthorized("credentials_changed", "Suas credenciais mudaram. Entre novamente.")
     device = db.get(MobileDevice, device_id)

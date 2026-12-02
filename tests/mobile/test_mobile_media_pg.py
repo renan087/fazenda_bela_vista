@@ -175,3 +175,18 @@ def test_list_media_of_a_record_is_scoped(client, world, r2):
     items = client.get("/api/m1/media", params=params, headers=auth(s1)).json()["items"]
     assert [i["media_id"] for i in items] == [str(media_id)]
     assert client.get("/api/m1/media", params=params, headers=auth(s2)).json()["items"] == []
+
+
+def test_cleanup_covers_every_entity_and_orphan_sweep_is_off_by_default(client, world, monkeypatch):
+    """Roda sem R2 real: a limpeza não pode quebrar em entidade sem tabela, nem varrer o bucket por padrão."""
+    from app.services import media_storage
+
+    monkeypatch.setattr(media_storage, "r2_configured", lambda: True)
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("não deveria falar com o bucket")
+
+    monkeypatch.setattr(media_storage, "_client", no_network)
+    with world.session() as db:
+        assert media_storage.cleanup_detached_media(db) == 0
+        assert media_storage.sweep_orphan_objects(db) == 0

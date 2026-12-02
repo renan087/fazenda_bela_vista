@@ -10,6 +10,7 @@ Regras:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -34,6 +35,18 @@ class DeviceInfo:
     platform: str = "android"
     os_version: str = ""
     app_version: str = ""
+
+
+def access_allowed(user: User) -> bool:
+    """Liberação gradual do app, decidida no servidor a cada acesso (``MOBILE_ALLOWED_EMAILS``).
+
+    Produção sem lista = fechado para todos; fora dela (desenvolvimento e testes), sem lista = aberto.
+    """
+    settings = get_settings()
+    allowed = {e.strip().lower() for e in settings.mobile_allowed_emails.split(",") if e.strip()}
+    if not allowed:
+        return not (settings.is_production or os.environ.get("RENDER"))
+    return "*" in allowed or (user.email or "").strip().lower() in allowed
 
 
 def credential_stamp(user: User) -> str:

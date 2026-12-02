@@ -93,4 +93,4 @@ testes ponta a ponta automatizados e as telas abaixo.
 - [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
 - [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).
 - [ ] Exclusão de conta pelo app e pelo web (exigência da Google Play).
-- [ ] Mesclar `mobile/semana-1` na `main` só com autorização (o deploy no Render é automático pela `main`).
+- [ ] Deploy em produção: manual, pelo Renan, seguindo `docs/mobile/deploy-producao.md` (merge autorizado em 02/12/2026; acesso restrito por `MOBILE_ALLOWED_EMAILS`).

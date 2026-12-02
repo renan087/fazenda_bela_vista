@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     soil_import_max_per_day: int = 100
     soil_import_cache_hours: int = 72
     # --- App mobile (SiSFarm Mobile) ---
+    # Quem pode usar o app: e-mails separados por vírgula ("*" = todos). Em produção, vazio = ninguém.
+    mobile_allowed_emails: str = ""
     mobile_access_token_minutes: int = 15
     mobile_refresh_token_days: int = 60
     # Autorizacao offline: padrao da organizacao e teto absoluto (dias sem conexao).
@@ -63,6 +65,8 @@ class Settings(BaseSettings):
     # Teto global do bucket (protege a franquia gratuita do R2: 10 GB).
     media_global_storage_mb: int = 9216
     media_presign_seconds: int = 300
+    # Apaga do bucket o que não está no banco. Ligar só com o banco íntegro (nunca após restaurar backup).
+    media_orphan_sweep_enabled: bool = False
     # Prefixo das chaves no bucket (testes de integração usam um prefixo próprio e apagam tudo no fim).
     media_key_prefix: str = ""
     whatsapp_verify_token: str | None = None
