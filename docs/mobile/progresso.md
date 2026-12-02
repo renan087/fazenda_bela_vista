@@ -50,8 +50,10 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
 - [ ] Configurar CORS no bucket só se um dia o navegador (web) enviar direto ao R2; o app nativo não precisa.
 - [ ] Antes de usar em produção: rodar os testes de integração uma vez contra um bucket de homologação, se houver.
 - [ ] **Render (quando for publicar):** nenhuma variável nova é obrigatória. Opcional: `MOBILE_GRANT_SIGNING_KEY` (senão deriva do `SECRET_KEY`; trocar o `SECRET_KEY` invalida autorizações offline emitidas).
+- [x] Fotos no app (02/12/2026): captura, compressão, cofre cifrado e envio ao R2 — validado no emulador com o bucket dev. Rota nova: `GET /api/m1/media?entity=&record_uuid=`.
+
+**Adiadas por decisão do Renan (02/12/2026) — obrigatórias antes da publicação na Google Play:**
 - [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
 - [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).
 - [ ] Exclusão de conta pelo app e pelo web (exigência da Google Play).
-- [ ] Fotos da chuva/pragas no app (o backend de anexos já está pronto).
 - [ ] Mesclar `mobile/semana-1` na `main` só com autorização (o deploy no Render é automático pela `main`).
