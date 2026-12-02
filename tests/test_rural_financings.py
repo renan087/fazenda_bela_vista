@@ -594,3 +594,11 @@ def test_web_routes_and_ui_fidelity_against_prototype(rf_db, monkeypatch):
     assert "outline: none !important;" in css_text
     assert ".rf-modal.is-wide { max-width: 1030px; }" in css_text
     assert ".rf-sched-body::-webkit-scrollbar" in css_text
+
+    # 9. Verifica que Financiamentos rurais é página separada no menu Financeiro da sidebar (e não aba no Extrato)
+    sidebar_html = (ROOT / "app" / "templates" / "partials" / "sidebar.html").read_text(encoding="utf-8")
+    assert "'/gestao-financeira/financiamentos'" in sidebar_html
+    assert "'page': 'finance_financings'" in sidebar_html
+    assert "finance_tabs" not in (ROOT / "app" / "templates" / "finance_management.html").read_text(encoding="utf-8")
+    assert "finance_tabs" not in (ROOT / "app" / "templates" / "finance_accounts.html").read_text(encoding="utf-8")
+    assert "finance_tabs" not in html_list

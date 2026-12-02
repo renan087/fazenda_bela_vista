@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "partials/finance_nav.html" import finance_tabs %}
 {% block content %}
 <div
     class="sf-page pd-page ex-page"
@@ -51,7 +50,6 @@
         </div>
         {% endif %}
     </header>
-    {{ finance_tabs('extract') }}
 
     {% if context_selection_required %}
     <div class="pd-alert" role="status">

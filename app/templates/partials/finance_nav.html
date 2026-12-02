@@ -1,8 +1,0 @@
-{# Abas internas do módulo Financeiro. active: 'extract' | 'accounts' | 'financings' #}
-{% macro finance_tabs(active) %}
-<nav class="pd-tabs" aria-label="Seções do módulo Financeiro">
-    <a href="/gestao-financeira" {% if active == 'extract' %}aria-current="page"{% endif %}>Extrato</a>
-    <a href="/gestao-financeira/contas" {% if active == 'accounts' %}aria-current="page"{% endif %}>Contas a pagar e receber</a>
-    <a href="/gestao-financeira/financiamentos" {% if active == 'financings' %}aria-current="page"{% endif %}>Financiamentos rurais</a>
-</nav>
-{% endmacro %}
