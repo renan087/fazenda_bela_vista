@@ -332,19 +332,9 @@ def revoke_device(device_id: uuid.UUID, request: Request, ctx: MobileContext = D
 
 @router.get("/reference")
 def reference(ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(get_db)):
-    farm_ids = sorted(ctx.scope.farm_ids)
-    farms = db.query(Farm).filter(Farm.id.in_(farm_ids)).order_by(Farm.name).all() if farm_ids else []
-    plots = db.query(Plot).filter(Plot.farm_id.in_(farm_ids)).order_by(Plot.name).all() if farm_ids else []
-    seasons = db.query(CropSeason).filter(CropSeason.farm_id.in_(farm_ids)).order_by(CropSeason.start_date.desc()).all() if farm_ids else []
-    return {
-        "farms": [{"id": f.id, "name": f.name, "location": f.location, "total_area": str(f.total_area),
-                   "operations_paused": bool(f.operations_paused)} for f in farms],
-        "plots": [{"id": p.id, "farm_id": p.farm_id, "name": p.name, "area_hectares": str(p.area_hectares)} for p in plots],
-        "seasons": [{"id": s.id, "farm_id": s.farm_id, "name": s.name, "start_date": s.start_date.isoformat(),
-                     "end_date": s.end_date.isoformat(), "status": s.status} for s in seasons],
-        "active_farm_id": ctx.user.active_farm_id if ctx.user.active_farm_id in ctx.scope.farm_ids else None,
-        "server_time": utc_now().isoformat(),
-    }
+    from app.services.mobile.reference import build_reference
+
+    return {**build_reference(db, ctx.user, ctx.scope), "server_time": utc_now().isoformat()}
 
 
 # --- Sincronização -------------------------------------------------------------------------------

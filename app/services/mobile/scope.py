@@ -20,6 +20,7 @@ from app.services.rbac_service import permission_codes_for_user
 # Módulos do app e as permissões que cada um exige (leitura, escrita).
 MOBILE_MODULES: dict[str, tuple[str, str]] = {
     "rainfall": (perms.PAGE_RAINFALL, perms.WRITE_RAINFALL),
+    "productive_unit": (perms.PAGE_PRODUCTIVE_UNIT, perms.WRITE_PRODUCTIVE_UNIT),
 }
 
 

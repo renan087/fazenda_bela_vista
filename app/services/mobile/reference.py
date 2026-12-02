@@ -1,0 +1,109 @@
+"""Dados de referência do app: fazendas, safras, setores (talhões) e variedades.
+
+Vão inteiros a cada sincronização (são poucos e mudam pouco) e ficam no aparelho para consulta
+offline. Quem não tem acesso a "Fazendas, safras e setores" recebe só o mínimo para registrar
+(nome da fazenda e dos setores), como no web.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models import CoffeeVariety, CropSeason, Farm, Plot, User
+from app.models.crop_season import crop_season_plots
+from app.services.mobile.scope import MobileScope
+
+
+def _num(value) -> str | None:
+    return None if value is None else str(value)
+
+
+def _day(value: date | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _current_planting(plot: Plot):
+    for planting in plot.plantings or []:
+        if planting.ended_on is None:
+            return planting
+    return None
+
+
+def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, Any]:
+    farm_ids = sorted(scope.farm_ids)
+    full = scope.can_read("productive_unit")
+    if not farm_ids:
+        return {"farms": [], "plots": [], "seasons": [], "varieties": [], "detail": full,
+                "active_farm_id": None, "active_season_id": None}
+
+    farms = db.query(Farm).filter(Farm.id.in_(farm_ids)).order_by(Farm.name).all()
+    plots = (db.query(Plot).options(selectinload(Plot.plantings), selectinload(Plot.variety))
+             .filter(Plot.farm_id.in_(farm_ids)).order_by(Plot.name).all())
+
+    farm_rows = []
+    for f in farms:
+        row: dict[str, Any] = {"id": f.id, "name": f.name, "location": f.location, "total_area": _num(f.total_area),
+                               "operations_paused": bool(f.operations_paused)}
+        if full:
+            row.update({"car_status": f.car_status, "notes": f.notes})
+        farm_rows.append(row)
+
+    plot_rows = []
+    for p in plots:
+        row = {"id": p.id, "farm_id": p.farm_id, "name": p.name, "area_hectares": _num(p.area_hectares)}
+        if full:
+            planting = _current_planting(p)
+            row.update({
+                "group_name": p.group_name,
+                "variety_id": (planting.variety_id if planting and planting.variety_id else p.variety_id),
+                "planting_date": _day(planting.planting_date if planting and planting.planting_date else p.planting_date),
+                "plant_count": (planting.plant_count if planting and planting.plant_count else p.plant_count),
+                "spacing_row_meters": _num(planting.spacing_row_meters if planting and planting.spacing_row_meters else p.spacing_row_meters),
+                "spacing_plant_meters": _num(planting.spacing_plant_meters if planting and planting.spacing_plant_meters else p.spacing_plant_meters),
+                "estimated_yield_sacks": _num(planting.estimated_yield_sacks if planting and planting.estimated_yield_sacks else p.estimated_yield_sacks),
+                "culture": planting.culture if planting else "Café",
+                "irrigation_type": p.irrigation_type,
+                "soil_texture": p.soil_texture,
+                "map_color": p.map_color,
+                "centroid_lat": _num(p.centroid_lat),
+                "centroid_lng": _num(p.centroid_lng),
+                "field_reference": p.field_reference,
+                "notes": p.notes,
+            })
+        plot_rows.append(row)
+
+    season_rows: list[dict[str, Any]] = []
+    variety_rows: list[dict[str, Any]] = []
+    if full:
+        seasons = db.query(CropSeason).filter(CropSeason.farm_id.in_(farm_ids)).order_by(CropSeason.start_date.desc()).all()
+        links: dict[int, list[int]] = {}
+        if seasons:
+            for season_id, plot_id in db.execute(
+                select(crop_season_plots.c.season_id, crop_season_plots.c.plot_id)
+                .where(crop_season_plots.c.season_id.in_([s.id for s in seasons]))
+            ):
+                links.setdefault(season_id, []).append(plot_id)
+        season_rows = [{
+            "id": s.id, "farm_id": s.farm_id, "name": s.name, "start_date": _day(s.start_date), "end_date": _day(s.end_date),
+            "status": s.status, "culture": s.culture, "variety_id": s.variety_id, "cultivated_area": _num(s.cultivated_area),
+            "area_unit": s.area_unit, "notes": s.notes, "plot_ids": sorted(links.get(s.id, [])),
+        } for s in seasons]
+        variety_ids = {p["variety_id"] for p in plot_rows if p.get("variety_id")} | {s["variety_id"] for s in season_rows if s["variety_id"]}
+        if variety_ids:
+            variety_rows = [{"id": v.id, "name": v.name, "species": v.species, "maturation_cycle": v.maturation_cycle}
+                            for v in db.query(CoffeeVariety).filter(CoffeeVariety.id.in_(variety_ids)).order_by(CoffeeVariety.name)]
+
+    active_season = user.active_season_id if any(s["id"] == user.active_season_id for s in season_rows) else None
+    return {
+        "farms": farm_rows,
+        "plots": plot_rows,
+        "seasons": season_rows,
+        "varieties": variety_rows,
+        "detail": full,
+        "active_farm_id": user.active_farm_id if user.active_farm_id in scope.farm_ids else None,
+        "active_season_id": active_season,
+    }
