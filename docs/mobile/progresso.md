@@ -52,6 +52,11 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
 - [ ] **Render (quando for publicar):** nenhuma variável nova é obrigatória. Opcional: `MOBILE_GRANT_SIGNING_KEY` (senão deriva do `SECRET_KEY`; trocar o `SECRET_KEY` invalida autorizações offline emitidas).
 - [x] Fotos no app (02/12/2026): captura, compressão, cofre cifrado e envio ao R2 — validado no emulador com o bucket dev. Rota nova: `GET /api/m1/media?entity=&record_uuid=`.
 
+- [x] Fazendas, safras e setores na referência do app (02/12/2026) — `app/services/mobile/reference.py`.
+
+**Homologação (antes da Google Play):** testes em aparelhos físicos (câmera, biometria real, sinal fraco),
+testes ponta a ponta automatizados e as telas abaixo.
+
 **Adiadas por decisão do Renan (02/12/2026) — obrigatórias antes da publicação na Google Play:**
 - [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
 - [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).
