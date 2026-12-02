@@ -131,7 +131,7 @@ def test_stock_shortage_is_held_and_nothing_is_written(client, world):
     op = _op("fertilization_execution", {"schedule_id": sched_id, "farm_id": world.ids["f1"], "application_date": TODAY.isoformat(),
                                          "items": [{"input_id": ureia, "name": "Ureia 45%", "unit": "kg", "quantity": 300}]})
     [res] = _push(client, s, [op])
-    assert res["status"] == "held" and res["code"] == "stock" and "Faltam 50.0 kg" in res["message"]
+    assert res["status"] == "held" and res["code"] == "stock" and "Faltam 50 kg." in res["message"]
     with world.session() as db:
         assert db.get(FertilizationSchedule, sched_id).status == "scheduled"
         assert db.query(FertilizationRecord).count() == 0

@@ -13,6 +13,7 @@ aparelho com a explicação, até alguém lançar a entrada no estoque e tentar 
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -103,13 +104,19 @@ def _schedule_in_scope(db: Session, scope: MobileScope, payload: dict) -> Fertil
     return schedule
 
 
+def _br_number(match: re.Match) -> str:
+    value = float(match.group(0))
+    text = f"{value:,.2f}".rstrip("0").rstrip(".") if value % 1 else f"{value:,.0f}"
+    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def _stock_held(error: ValueError) -> None:
     message = str(error)
     if message.startswith("Estoque insuficiente"):
+        message = re.sub(r"\d+(?:\.\d+)?", _br_number, message.replace("Necessario comprar", "Faltam"))
         raise OpHeld(
             "stock",
-            message.replace("Necessario comprar", "Faltam").rstrip(".")
-            + ". O registro fica guardado: lance a entrada no estoque (SiSFarm Web) e toque em Tentar de novo.",
+            message.rstrip(".") + ". O registro fica guardado: lance a entrada no estoque (SiSFarm Web) e toque em Tentar de novo.",
         ) from None
     raise OpRejected("invalid", message) from None
 

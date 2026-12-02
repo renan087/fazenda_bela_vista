@@ -59,7 +59,7 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
   (só envia; o servidor aplica as regras e responde o foco). Regras de campo do web movidas para
   `app/services/pest_field.py` e usadas pelo web e pelo app. `PestIncident.farm_id` é preenchido
   pelo modelo (qualquer banco) e por gatilho no PostgreSQL. Testes: `tests/mobile/test_mobile_pests_pg.py`.
-- [x] Irrigação (03/12/2026): migração `0003` (uuid/versão/fazenda em `irrigation_records`, gatilhos;
+- [x] Irrigação (02/12/2026): migração `0003` (uuid/versão/fazenda em `irrigation_records`, gatilhos;
   função genérica `sisfarm_farm_from_plot`), entidade `irrigation` nos dois sentidos, regra do
   registro em `app/services/irrigation.py` (o web `/irrigacao` passou a usar a mesma regra, com as mesmas
   mensagens), lançamentos da fertirrigação só para consulta (gancho `locked_reason` no motor de
@@ -68,8 +68,23 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
   `tests/mobile/test_mobile_irrigation_pg.py`.
 - [ ] Pendências mantidas de Pragas: mostrar no web as fotos tiradas no app; ronda planejada no web
   (criar sem executar) para o app executar.
-- [ ] Decidir: no web, hidrômetro com vários setores grava o volume total em cada setor (no app é um
-  setor por vez).
+- [x] Hidrômetro com vários setores (02/12/2026): o total é dividido, não copiado — automática pela
+  vazão (mesmo período) ou manual por setor; sem vazão em algum setor, só manual; soma exata (centésimos
+  de litro, maior resto). Regra `distribute_meter` em `app/services/irrigation.py`, usada pela rota
+  `/irrigacao` (formulário com "Automática, pela vazão" / "Informar cada talhão") e pela API (cada
+  registro leva o grupo e o servidor refaz a divisão). Testes: `tests/test_irrigation_distribution.py`,
+  `tests/test_climate_water_hub.py`, `tests/mobile/test_mobile_irrigation_pg.py`.
+- [x] Adubação (02/12/2026): operações `fertilization_execution` (confirma agendamento com ajustes de
+  campo via `conclude_fertilization_schedule`, que ganhou `commit=False`), `fertilization` (aplicação sem
+  agendamento via `_save_fertilization`) e `fertilization_reschedule` (adiar); estoque insuficiente vira
+  `OpHeld` (retida, nada gravado). Módulo `operations` no escopo. Referência com agenda (-30/+14 dias),
+  saldo por insumo e fazenda (lotes válidos do catálogo da própria organização), catálogo e aplicações
+  dos últimos 60 dias (`app/services/mobile/fertilization_reference.py`). Testes:
+  `tests/mobile/test_mobile_fertilization_pg.py`.
+- [ ] Observação: no banco **local** de desenvolvimento (criado pelos modelos), `input_catalog.item_type`
+  e `category` não tinham o default que a produção tem (SQL legado); o `_sync_schema` falhava ao
+  recriar o catálogo a partir das compras. Ajustado só no banco local (`DEFAULT 'insumo_agricola'` e
+  `'Geral'`). Vale alinhar o modelo antes de usar `create_all` num banco novo.
 
 **Homologação (antes da Google Play):** testes em aparelhos físicos (câmera, biometria real, sinal fraco),
 testes ponta a ponta automatizados e as telas abaixo.
