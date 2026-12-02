@@ -1,6 +1,6 @@
 # SiSFarm Mobile — progresso e pendências
 
-Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (não mesclada na `main`; nada em produção).
+Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (mesclada na `main` em `283a9fd` e publicada em 02/12/2026; novos merges só com autorização).
 
 ## Semana 1 — concluído (01/12/2026)
 
@@ -93,4 +93,12 @@ testes ponta a ponta automatizados e as telas abaixo.
 - [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
 - [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).
 - [ ] Exclusão de conta pelo app e pelo web (exigência da Google Play).
-- [ ] Deploy em produção: manual, pelo Renan, seguindo `docs/mobile/deploy-producao.md` (merge autorizado em 02/12/2026; acesso restrito por `MOBILE_ALLOWED_EMAILS`).
+- [x] Deploy em produção (02/12/2026): manual, pelo Renan, seguindo `docs/mobile/deploy-producao.md` (merge autorizado em 02/12/2026; acesso restrito por `MOBILE_ALLOWED_EMAILS`).
+
+## Validação em produção (02/12/2026)
+
+- [x] Verificação pública, sem login: `/health`, página inicial, login, estáticos e redirecionamento das páginas internas; `/api/m1`
+  em `sisfarm.com.br` e `app.sisfarm.com.br` (mesma chave pública); 401 sem token e com token falso.
+- [ ] Com a conta liberada, no celular: login, código por e-mail, carga inicial e envio offline.
+- [ ] Conta fora de `MOBILE_ALLOWED_EMAILS` recusada (403 `app_not_enabled`).
+- [ ] R2 de produção: enviar, ver e excluir uma foto pelo app.
