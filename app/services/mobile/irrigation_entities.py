@@ -41,7 +41,7 @@ class IrrigationHandler:
         try:
             day = rules.validate_date(payload.get("irrigation_date"), today_in_app_timezone())
             if payload.get("mode") == "meter":
-                amount = rules.by_meter(plot, payload.get("volume_m3"), payload.get("duration_minutes"))
+                amount = self._meter_share(db, farm_id, plot, payload)
             else:
                 amount = rules.by_time(plot, payload.get("duration_minutes"), payload.get("volume_liters"))
         except rules.IrrigationValidationError as error:
@@ -54,6 +54,26 @@ class IrrigationHandler:
             "duration_minutes": amount.minutes,
             "notes": rules.clean_notes(payload.get("notes")),
         }
+
+    @staticmethod
+    def _meter_share(db: Session, farm_id: int, plot: Plot, payload: dict[str, Any]) -> rules.Amount:
+        """Hidrômetro com vários setores: cada registro leva o grupo todo e o servidor refaz a divisão
+        (mesma regra do web), ficando com a parte deste setor — a soma do grupo é sempre o total."""
+        group_ids = [i for i in (_int(v) for v in (payload.get("group_plot_ids") or [])) if i is not None]
+        if len(set(group_ids)) <= 1:
+            return rules.by_meter(plot, payload.get("volume_m3"), payload.get("duration_minutes"))
+        group_ids = list(dict.fromkeys(group_ids))
+        if plot.id not in group_ids:
+            raise OpRejected("invalid", rules.MSG_PLOT, "plot_id")
+        plots = db.query(Plot).filter(Plot.id.in_(group_ids)).all()
+        by_id = {p.id: p for p in plots}
+        if len(by_id) != len(group_ids) or any(p.farm_id != farm_id for p in plots):
+            raise OpRejected("invalid", rules.MSG_PLOT, "group_plot_ids")
+        ordered = [by_id[i] for i in group_ids]
+        manual = payload.get("plot_liters") if isinstance(payload.get("plot_liters"), dict) else None
+        shares = rules.distribute_meter(ordered, payload.get("volume_m3"), str(payload.get("distribution") or rules.DIST_AUTO),
+                                        manual, payload.get("duration_minutes"))
+        return next(amount for p, amount in shares if p.id == plot.id)
 
     def locked_reason(self, record: IrrigationRecord) -> str | None:
         return rules.MSG_LOCKED if rules.is_locked(record) else None

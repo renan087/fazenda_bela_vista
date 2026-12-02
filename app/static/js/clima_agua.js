@@ -383,24 +383,98 @@
         if (!modal) return null;
         const w = modal.wrap;
         const form = $('[data-cw-form="irr"]', w);
-        const st = { day: 'hoje', mode: 'tempo', minutes: 120, vol: 0, edit: null, step: 1 };
+        const st = { day: 'hoje', mode: 'tempo', minutes: 120, vol: 0, edit: null, step: 1, dist: 'auto', man: {} };
         const nextBtn = $('[data-cw-act="next"]', w);
         const days = dayChips(w, st, () => render());
         const picker = makePicker($('[data-cw-picker="irr"]', w), () => render());
         const volInput = $('[data-cw-mask="vol"]', w);
         const paintVol = volInput ? bindMask(volInput, () => st.vol, (v) => { st.vol = v; render(); }) : () => {};
 
-        const calc = () => (picker ? picker.selected() : []).map((id) => PLOTS[id]).filter(Boolean).map((p) => {
-            let liters = 0; let minutes = 0; let missing = false;
-            if (st.mode === 'tempo') {
-                if (p.flow_lph) { liters = p.flow_lph * st.minutes / 60; minutes = st.minutes; } else missing = true;
-            } else {
-                liters = st.vol * 1000;
-                minutes = p.flow_lph ? liters / p.flow_lph * 60 : 0;
+        // Hidrômetro com vários talhões: o total é dividido (mesma regra do servidor, em centésimos de litro).
+        const flowOf = (p) => Number(p.flow_lph) || 0;
+        const autoOk = (ps) => ps.length > 0 && ps.every((p) => flowOf(p) > 0);
+        const splitAuto = (ps, liters) => {
+            const total = Math.round(liters * 100);
+            const sum = ps.reduce((a, p) => a + flowOf(p), 0);
+            const raw = ps.map((p) => total * flowOf(p) / sum);
+            const parts = raw.map((r) => Math.floor(r));
+            const rest = total - parts.reduce((a, b) => a + b, 0);
+            raw.map((r, i) => [r - parts[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, rest).forEach(([, i]) => { parts[i] += 1; });
+            return parts.map((c) => c / 100);
+        };
+        const selPlots = () => (picker ? picker.selected() : []).map((id) => PLOTS[id]).filter(Boolean);
+        const distMode = (ps) => (autoOk(ps) ? st.dist : 'manual');
+        const manCents = (ps) => ps.reduce((a, p) => a + Math.round((st.man[p.id] || 0) * 100), 0);
+        const calc = () => {
+            const ps = selPlots();
+            const multi = st.mode === 'volume' && ps.length > 1;
+            const auto = multi && distMode(ps) === 'auto';
+            const autoL = auto ? splitAuto(ps, st.vol * 1000) : null;
+            const flowSum = ps.reduce((a, p) => a + flowOf(p), 0);
+            return ps.map((p, i) => {
+                let liters = 0; let minutes = 0; let missing = false;
+                if (st.mode === 'tempo') {
+                    if (p.flow_lph) { liters = p.flow_lph * st.minutes / 60; minutes = st.minutes; } else missing = true;
+                } else if (!multi) {
+                    liters = st.vol * 1000;
+                    minutes = p.flow_lph ? liters / p.flow_lph * 60 : 0;
+                } else if (auto) {
+                    liters = autoL[i];
+                    minutes = flowSum ? st.vol * 1000 / flowSum * 60 : 0;
+                } else {
+                    liters = (st.man[p.id] || 0) * 1000;
+                    minutes = p.flow_lph ? liters / p.flow_lph * 60 : 0;
+                    missing = !liters;
+                }
+                const mm = p.area > 0 ? liters / (p.area * 10000) : 0;
+                return { p, liters, minutes, mm, missing };
+            });
+        };
+        const renderDist = () => {
+            const box = $('[data-cw-dist]', w);
+            if (!box) return true;
+            const ps = selPlots();
+            const multi = st.mode === 'volume' && ps.length > 1;
+            box.hidden = !multi;
+            if (!multi) return true;
+            const can = autoOk(ps);
+            const mode = distMode(ps);
+            $$('[data-cw-distmode]', w).forEach((b) => {
+                const on = b.dataset.cwDistmode === mode;
+                b.classList.toggle('is-on', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                if (b.dataset.cwDistmode === 'auto') b.disabled = !can;
+            });
+            $('[data-cw-dist-hint]', w).textContent = !can
+                ? 'Algum talhão está sem vazão cadastrada: informe o volume de cada um.'
+                : mode === 'auto'
+                    ? 'Cada talhão recebe uma parte proporcional à vazão, como se todos ficassem ligados o mesmo tempo.'
+                    : 'Informe quanto foi para cada talhão. A soma precisa fechar com o total.';
+            const list = $('[data-cw-dist-list]', w);
+            const sum = $('[data-cw-dist-sum]', w);
+            list.hidden = mode !== 'manual';
+            if (mode !== 'manual') { sum.textContent = ''; return st.vol > 0; }
+            const key = ps.map((p) => p.id).join(',');
+            if (list.dataset.key !== key) {
+                list.dataset.key = key;
+                list.replaceChildren(...ps.map((p) => {
+                    const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '0,00', 'aria-label': `Volume do ${p.name}, em m³` });
+                    const paint = bindMask(input, () => st.man[p.id] || 0, (v) => { st.man[p.id] = v; render(); });
+                    paint(false);
+                    return h('label', { class: 'cw-field' },
+                        h('span', { class: 'cw-label' }, p.name, ' ', h('small', {}, p.flow_lph ? `${fmt(p.flow_lph / 1000, 1)} m³/h` : 'sem vazão')),
+                        h('span', { class: 'cw-big is-sm' }, input, h('span', {}, 'm³')));
+                }));
             }
-            const mm = p.area > 0 ? liters / (p.area * 10000) : 0;
-            return { p, liters, minutes, mm, missing };
-        });
+            const total = Math.round(st.vol * 100);
+            const got = manCents(ps);
+            const gap = total - got;
+            sum.className = gap === 0 && total > 0 ? 'cw-c-green' : 'cw-c-red';
+            sum.textContent = total <= 0 ? 'Informe primeiro o total do hidrômetro.'
+                : gap === 0 ? `Soma confere: ${fmt(total / 100, 2)} m³.`
+                    : `Distribuído ${fmt(got / 100, 2)} de ${fmt(total / 100, 2)} m³ · ${gap > 0 ? 'faltam' : 'sobram'} ${fmt(Math.abs(gap) / 100, 2)} m³.`;
+            return total > 0 && gap === 0 && ps.every((p) => (st.man[p.id] || 0) > 0);
+        };
 
         function render() {
             $$('[data-cw-mode]', w).forEach((b) => { const on = b.dataset.cwMode === st.mode; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
@@ -418,11 +492,13 @@
                     h('span', {}, h('b', {}, x.p.name), h('small', {}, x.missing ? 'Sem vazão cadastrada: informe pelo hidrômetro (m³)' : `${fmt(x.liters / 1000, 1)} m³${x.minutes ? ' · ' + hm(x.minutes) : ''}`)),
                     h('b', { class: x.missing ? 'cw-c-red' : 'cw-c-green' }, x.missing ? '—' : `${fmt(x.mm, 1)} mm`))));
             }
-            const ok = rows.length > 0 && !!days.iso() && (st.mode === 'tempo' ? rows.every((x) => !x.missing) && st.minutes > 0 : st.vol > 0);
+            const distOk = renderDist();
+            const ok = rows.length > 0 && !!days.iso() && (st.mode === 'tempo' ? rows.every((x) => !x.missing) && st.minutes > 0 : st.vol > 0 && distOk);
             nextBtn.disabled = !ok;
         }
 
         $$('[data-cw-mode]', w).forEach((b) => b.addEventListener('click', () => { st.mode = b.dataset.cwMode; render(); if (st.mode === 'volume' && volInput) volInput.focus(); }));
+        $$('[data-cw-distmode]', w).forEach((b) => b.addEventListener('click', () => { if (b.disabled) return; st.dist = b.dataset.cwDistmode; render(); }));
         $$('[data-cw-min]', w).forEach((b) => b.addEventListener('click', () => { st.minutes = Math.min(720, Math.max(15, st.minutes + Number(b.dataset.cwMin))); render(); }));
         const needy = $('[data-cw-needy]', w);
         if (needy && picker) needy.addEventListener('click', () => picker.selectWhere((r) => r.dataset.needy === '1'));
@@ -449,8 +525,14 @@
             const first = rows[0];
             $('[data-cw-h="min"]', w).value = String(Math.max(1, Math.round(st.mode === 'tempo' ? st.minutes : (first && first.minutes) || (st.edit ? st.edit.minutes : 0) || 1)));
             $('[data-cw-h="liters"]', w).value = st.mode === 'volume' && first ? first.liters.toFixed(2) : '';
+            const ps = selPlots();
+            const manual = st.mode === 'volume' && ps.length > 1 && distMode(ps) === 'manual';
+            $('[data-cw-h="dist"]', w).value = manual ? 'manual' : 'auto';
             const box = $('[data-cw-h="plots"]', w);
-            box.replaceChildren(...(picker ? picker.selected() : []).map((id) => h('input', { type: 'hidden', name: 'plot_id', value: String(id) })));
+            box.replaceChildren(
+                ...(picker ? picker.selected() : []).map((id) => h('input', { type: 'hidden', name: 'plot_id', value: String(id) })),
+                ...(manual ? ps.map((p) => h('input', { type: 'hidden', name: `plot_liters_${p.id}`, value: ((st.man[p.id] || 0) * 1000).toFixed(2) })) : []),
+            );
         };
         $('[data-cw-act="next"]', w).addEventListener('click', () => { if (nextBtn.disabled) return; fillReview(); st.step = 2; setStep(modal, 2); });
         $('[data-cw-act="back"]', w).addEventListener('click', () => { st.step = 1; setStep(modal, 1); });
@@ -464,7 +546,9 @@
 
         const api = {
             open(opts = {}) {
-                st.edit = opts.edit || null; st.step = 1; st.vol = 0;
+                st.edit = opts.edit || null; st.step = 1; st.vol = 0; st.dist = 'auto'; st.man = {};
+                const distList = $('[data-cw-dist-list]', w);
+                if (distList) distList.dataset.key = '';
                 st.mode = st.edit && !(PLOTS[st.edit.plot_id] || {}).flow_lph ? 'volume' : 'tempo';
                 st.minutes = st.edit ? Math.max(15, st.edit.minutes || 120) : 120;
                 if (st.edit && st.mode === 'volume') st.vol = st.edit.m3 || 0;

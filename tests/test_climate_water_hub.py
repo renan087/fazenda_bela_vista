@@ -121,3 +121,34 @@ def test_rain_validation_rejects_zero(env):
     assert resp.status_code == 303 and "feito" not in resp.headers["location"]
     assert env.db.query(RainfallRecord).count() == before
 
+
+
+def test_meter_with_many_plots_splits_the_total_instead_of_copying(env):
+    """Hidrômetro com vários talhões: o total é dividido (automática pela vazão ou manual) e a soma fecha."""
+    plot_a, plot_b, _, _ = _seed_stock_and_drip_plot(env)  # A: 8.000 L/h; B: sequeiro (sem vazão)
+    r = env.routes
+    today = r.today_in_app_timezone().isoformat()
+    base = [("plot_id", str(plot_a.id)), ("plot_id", str(plot_b.id)), ("irrigation_date", today), ("mode", "volume"),
+            ("volume_m3", "10.00"), ("redirect_to", "/irrigacao")]
+    count = env.db.query(IrrigationRecord).count
+
+    before = count()
+    _post(env, r.create_irrigation_action, base + [("distribution", "auto")], path="/irrigacao")
+    assert count() == before  # B sem vazão: automática não dá; nada é gravado
+
+    _post(env, r.create_irrigation_action, base + [("distribution", "manual"), (f"plot_liters_{plot_a.id}", "6000.00"),
+                                                   (f"plot_liters_{plot_b.id}", "3999.99")], path="/irrigacao")
+    assert count() == before  # soma não fecha (faltam 0,01 L)
+
+    resp = _post(env, r.create_irrigation_action, base + [("distribution", "manual"), (f"plot_liters_{plot_a.id}", "6000.00"),
+                                                          (f"plot_liters_{plot_b.id}", "4000.00")], path="/irrigacao")
+    assert resp.headers["location"] == "/irrigacao?feito=irrigacao"
+    rows = env.db.query(IrrigationRecord).order_by(IrrigationRecord.id.desc()).limit(2).all()
+    assert sorted(float(x.volume_liters) for x in rows) == [4000.0, 6000.0]
+
+    plot_b.irrigation_type, plot_b.sprinkler_count, plot_b.sprinkler_liters_per_hour = "aspersor", 2, 1000  # 2.000 L/h
+    env.db.commit()
+    _post(env, r.create_irrigation_action, base + [("distribution", "auto")], path="/irrigacao")
+    rows = env.db.query(IrrigationRecord).order_by(IrrigationRecord.id.desc()).limit(2).all()
+    assert {x.plot_id: float(x.volume_liters) for x in rows} == {plot_a.id: 8000.0, plot_b.id: 2000.0}
+    assert all(x.duration_minutes == 60 for x in rows)  # mesmo período: 10 m³ ÷ 10 m³/h

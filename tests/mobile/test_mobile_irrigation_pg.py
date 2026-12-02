@@ -160,3 +160,32 @@ def test_reference_has_flow_data_and_fertigation_schedule(client, world):
     world.permissions[world.ids["u1"]] = {perms.PAGE_IRRIGATION, perms.WRITE_IRRIGATION}  # sem agenda
     s = login(client)
     assert client.get("/api/m1/reference", headers=auth(s)).json()["fertigation_schedule"] == []
+
+
+def test_meter_group_is_split_and_sums_exactly(client, world):
+    s = login(client)
+    drip = _drip_plot(world)  # 4.000 L/h
+    with world.session() as db:
+        spr = Plot(farm_id=world.ids["f1"], name="Aspersão", area_hectares=3, plant_count=900, irrigation_type="aspersor",
+                   sprinkler_count=3, sprinkler_liters_per_hour=1000)  # 3.000 L/h
+        db.add(spr)
+        db.commit()
+        spr_id = spr.id
+    group = {"mode": "meter", "volume_m3": "10,00", "group_plot_ids": [drip, spr_id], "distribution": "auto"}
+    auto = _push(client, s, [_op(_payload(world, drip, **group)), _op(_payload(world, spr_id, **group))])
+    assert [r["status"] for r in auto] == ["applied", "applied"]
+    with world.session() as db:
+        rows = {r.plot_id: r for r in db.query(IrrigationRecord).all()}
+    assert round(float(rows[drip].volume_liters) + float(rows[spr_id].volume_liters), 2) == 10000.0
+    assert float(rows[drip].volume_liters) == 5714.29 and rows[drip].duration_minutes == rows[spr_id].duration_minutes == 86
+
+    plain = world.ids["p1"]  # sem vazão: automática recusada, manual exige soma exata
+    bad = _push(client, s, [_op(_payload(world, plain, mode="meter", volume_m3="5", group_plot_ids=[plain, drip],
+                                         distribution="auto"))])[0]
+    assert bad["status"] == "rejected" and bad["field"] == "distribution"
+    manual = {"mode": "meter", "volume_m3": "5", "group_plot_ids": [plain, drip], "distribution": "manual",
+              "plot_liters": {str(plain): "1500", str(drip): "3500"}}
+    ok = _push(client, s, [_op(_payload(world, plain, **manual)), _op(_payload(world, drip, **manual))])
+    assert [r["status"] for r in ok] == ["applied", "applied"]
+    wrong = dict(manual, plot_liters={str(plain): "1500", str(drip): "3000"})
+    assert _push(client, s, [_op(_payload(world, plain, **wrong))])[0]["status"] == "rejected"

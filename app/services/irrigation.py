@@ -103,6 +103,89 @@ def by_meter(plot, volume_m3, duration_minutes=None) -> Amount:
     return Amount(liters, max(0, min(minutes, MAX_MINUTES)))
 
 
+DIST_AUTO = "auto"
+DIST_MANUAL = "manual"
+MSG_DIST_AUTO = (
+    "Para dividir automaticamente, todos os setores precisam de vazão cadastrada. "
+    "Informe o volume de cada setor (divisão manual)."
+)
+MSG_DIST_SUM = "A soma dos setores precisa ser igual ao total do hidrômetro ({total}): {diff}."
+MSG_DIST_PLOT = "Informe o volume de cada setor escolhido."
+
+
+def _cents(liters) -> int:
+    """Litros → centésimos de litro (inteiro): somas exatas, sem erro de arredondamento."""
+    return int((Decimal(str(liters)) * 100).quantize(Decimal("1")))
+
+
+def _br(value: float, digits: int) -> str:
+    return f"{value:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _volume_br(cents: int) -> str:
+    """Volume legível: m³ quando a diferença é grande, litros quando é pequena."""
+    liters = cents / 100
+    if liters >= 1000 and cents % 100_000 == 0:
+        return f"{_br(liters / 1000, 0)} m³"
+    if liters >= 1000:
+        return f"{_br(liters / 1000, 3)} m³"
+    return f"{_br(liters, 2)} L"
+
+
+def can_distribute_automatically(plots) -> bool:
+    return bool(plots) and all(liters_per_hour(p) for p in plots)
+
+
+def distribute_meter(plots, volume_m3, distribution: str = DIST_AUTO, manual_liters: dict | None = None,
+                     duration_minutes=None) -> list[tuple[object, Amount]]:
+    """Divide o volume total do hidrômetro entre os setores; a soma é sempre exatamente o total.
+
+    - Um setor: recebe o total (como antes).
+    - Automática: proporcional à vazão de cada setor, como se todos ficassem ligados o mesmo tempo
+      (tempo = total ÷ soma das vazões). Sem vazão em algum setor, não dá: use a manual.
+    - Manual: litros de cada setor (``manual_liters[plot.id]``); a soma tem de bater com o total.
+    """
+    if not plots:
+        raise IrrigationValidationError("plot_id", MSG_PLOT)
+    m3 = _decimal(volume_m3)
+    if m3 is None or m3 <= 0 or m3 * 1000 > MAX_LITERS:
+        raise IrrigationValidationError("volume_m3", MSG_METER)
+    total = _cents(m3 * 1000)
+    if len(plots) == 1:
+        return [(plots[0], by_meter(plots[0], m3, duration_minutes))]
+
+    if distribution == DIST_AUTO:
+        if not can_distribute_automatically(plots):
+            raise IrrigationValidationError("distribution", MSG_DIST_AUTO)
+        flows = [Decimal(str(liters_per_hour(p))) for p in plots]
+        flow_sum = sum(flows)
+        raw = [Decimal(total) * f / flow_sum for f in flows]
+        parts = [int(r) for r in raw]  # piso
+        # maior resto: os centésimos que sobraram vão para quem ficou mais perto do próximo
+        for i in sorted(range(len(raw)), key=lambda k: (raw[k] - parts[k], -k), reverse=True)[: total - sum(parts)]:
+            parts[i] += 1
+        minutes = max(0, min(MAX_MINUTES, int(round(float(Decimal(total) / 100 / flow_sum * 60)))))
+        return [(p, Amount(c / 100, minutes)) for p, c in zip(plots, parts)]
+
+    manual_liters = manual_liters or {}
+    parts = []
+    for p in plots:
+        value = _decimal(manual_liters.get(p.id, manual_liters.get(str(p.id))))
+        if value is None or value <= 0:
+            raise IrrigationValidationError("plot_liters", MSG_DIST_PLOT)
+        parts.append(_cents(value))
+    if sum(parts) != total:
+        gap = total - sum(parts)
+        diff = f"faltam {_volume_br(gap)}" if gap > 0 else f"sobram {_volume_br(-gap)}"
+        raise IrrigationValidationError("plot_liters", MSG_DIST_SUM.format(total=_volume_br(total), diff=diff))
+    result = []
+    for p, c in zip(plots, parts):
+        per_hour = liters_per_hour(p)
+        minutes = int(round(c / 100 / float(per_hour) * 60)) if per_hour else (_minutes(duration_minutes) or 0)
+        result.append((p, Amount(c / 100, max(0, min(minutes, MAX_MINUTES)))))
+    return result
+
+
 def validate_date(value, today: date) -> date:
     if isinstance(value, date):
         day = value

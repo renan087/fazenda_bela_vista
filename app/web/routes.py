@@ -21324,8 +21324,17 @@ async def create_irrigation_action(
             return _redirect("/irrigacao")
         selected_plots.append(plot)
     if by_volume:
-        for plot in selected_plots:
-            amount = irrigation_rules.by_meter(plot, volume_m3, duration_minutes)
+        # O total do hidrômetro é dividido entre os setores (automática pela vazão ou manual); a soma bate.
+        manual_liters = {plot.id: _cw_decimal(str(form.get(f"plot_liters_{plot.id}") or "")) for plot in selected_plots}
+        try:
+            distributed = irrigation_rules.distribute_meter(
+                selected_plots, volume_m3, str(form.get("distribution") or irrigation_rules.DIST_AUTO),
+                manual_liters, duration_minutes,
+            )
+        except irrigation_rules.IrrigationValidationError as error:
+            _flash(request, "error", error.message)
+            return _cw_redirect(back, "/irrigacao")
+        for plot, amount in distributed:
             create_irrigation(
                 repo,
                 {
