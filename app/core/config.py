@@ -34,6 +34,35 @@ class Settings(BaseSettings):
     soil_import_max_per_hour: int = 30
     soil_import_max_per_day: int = 100
     soil_import_cache_hours: int = 72
+    # --- App mobile (SiSFarm Mobile) ---
+    mobile_access_token_minutes: int = 15
+    mobile_refresh_token_days: int = 60
+    # Autorizacao offline: padrao da organizacao e teto absoluto (dias sem conexao).
+    mobile_offline_default_days: int = 7
+    mobile_offline_max_days: int = 30
+    # Chave privada Ed25519 (hex, 32 bytes) que assina a autorizacao offline. Sem ela, deriva do SECRET_KEY.
+    mobile_grant_signing_key: str | None = None
+    # Primeiro acesso de um aparelho novo confirma por e-mail (quando há SMTP).
+    mobile_new_device_email_check: bool = True
+    mobile_sync_max_ops_per_push: int = 100
+    mobile_sync_max_payload_kb: int = 512
+    mobile_sync_change_retention_days: int = 120
+    # --- Cloudflare R2 (anexos novos) ---
+    r2_account_id: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
+    r2_endpoint_url: str | None = None
+    r2_bucket_name: str | None = None
+    media_uploads_enabled: bool = True
+    media_max_file_mb: int = 10
+    media_max_image_mb: int = 6
+    media_max_files_per_record: int = 10
+    media_max_uploads_per_user_day: int = 300
+    media_org_monthly_upload_mb: int = 2048
+    media_org_storage_mb: int = 5120
+    # Teto global do bucket (protege a franquia gratuita do R2: 10 GB).
+    media_global_storage_mb: int = 9216
+    media_presign_seconds: int = 300
     whatsapp_verify_token: str | None = None
     whatsapp_access_token: str | None = None
     whatsapp_phone_number_id: str | None = None

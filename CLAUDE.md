@@ -39,6 +39,12 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 - Sem validação de contador: o usuário ativa a operação marcando que conferiu os dados e assume a responsabilidade. Emissão e cancelamento só simulados no ambiente de teste; não habilitar transmissão real sem pedido.
 - DANFE (`nfe_danfe_preview.py`) no padrão retrato; nunca usar o logo do SiSFarm — só o logotipo enviado pelo produtor.
 
+## App mobile (SiSFarm Mobile)
+- App em repositório próprio (`renan087/sisfarm-mobile`, Expo). Aqui fica a API `/api/m1` (`app/api/mobile/`, `app/services/mobile/`). Arquitetura, decisões e pendências: `docs/mobile/arquitetura.md` e `docs/mobile/progresso.md`.
+- Tabelas/colunas novas do app vão por **Alembic** (`migrations/`, tabelas com `info={"managed_by": "alembic"}`); o legado segue em `_sync_schema`. Tabela sincronizada ganha gatilhos de `sync_changes` — nunca usar `TRUNCATE` nela.
+- Regra de negócio usada pelo web e pelo app fica em `app/services/<modulo>.py` (ex.: `rainfall.py`), nunca só na rota.
+- Testes do app usam PostgreSQL real (`tests/mobile/`, banco `sisfarm_test` local); sem Postgres eles são pulados.
+
 ## Assistente Pezinho (IA)
 - Agente em `app/services/stock_assistant.py` (formato chat.completions). Provedor por env: `ASSISTANT_PROVIDER=anthropic|openai`; Anthropic via `app/services/anthropic_adapter.py` (`ANTHROPIC_API_KEY`, `ANTHROPIC_ASSISTANT_MODEL`, padrão `claude-opus-5-5`, `ANTHROPIC_ASSISTANT_EFFORT`). Transcrição de áudio e recomendação de adubação seguem na OpenAI.
 - Mascote: desenho e animações em `app/services/mascot.py`; regerar os SVGs com `python -m app.services.mascot` (há teste que compara). Widget do canto: `partials/pezinho.html` + `static/js/pezinho.js`; estados: acenando, pronto, falando, pensando, alerta (bate na tela), comemorando, dormindo, zangado e espiando (escondido).

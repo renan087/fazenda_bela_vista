@@ -399,6 +399,7 @@ from app.services.soil_schedule_bridge import (
     create_schedules_from_soil_plan,
 )
 from app.services.lavoura_overview import build_lavoura_overview_context
+from app.services import rainfall as rainfall_rules
 from app.services.climate_water import get_forecast_days_safe
 from app.services.climate_water_hub import (
     DEFAULT_NEED_MM_DAY,
@@ -21667,14 +21668,11 @@ def create_rainfall_action(
     if denied:
         return denied
     back = _cw_form_str(redirect_to) or "/pluviometria"
-    mm = _cw_decimal(millimeters)
-    if mm is None or mm <= 0 or mm > 500:
-        _flash(request, "error", "Informe quanto choveu, em milímetros (entre 0,01 e 500 mm).")
-        return _cw_redirect(back, "/pluviometria")
     try:
-        date.fromisoformat(_cw_form_str(rainfall_date) or "")
-    except ValueError:
-        _flash(request, "error", "Informe a data da chuva.")
+        mm = float(rainfall_rules.validate_millimeters(_cw_form_str(millimeters)))
+        rainfall_rules.validate_date(_cw_form_str(rainfall_date))
+    except rainfall_rules.RainfallValidationError as error:
+        _flash(request, "error", error.message)
         return _cw_redirect(back, "/pluviometria")
     raw_ids = list(plot_ids) if isinstance(plot_ids, list) else []
     if _cw_form_str(plot_id):
@@ -21740,9 +21738,11 @@ def update_rainfall_action(
         p = repo.get_plot(parsed_plot_id)
         if not p or p.farm_id != scope["active_farm_id"]:
             parsed_plot_id = None
-    mm = _cw_decimal(millimeters)
-    if mm is None or mm <= 0 or mm > 500:
-        _flash(request, "error", "Informe quanto choveu, em milímetros (entre 0,01 e 500 mm).")
+    try:
+        mm = float(rainfall_rules.validate_millimeters(_cw_form_str(millimeters)))
+        rainfall_rules.validate_date(_cw_form_str(rainfall_date))
+    except rainfall_rules.RainfallValidationError as error:
+        _flash(request, "error", error.message)
         return _cw_redirect(redirect_to, "/pluviometria")
     update_rainfall(
         repo,

@@ -1,0 +1,26 @@
+# SiSFarm Mobile — progresso e pendências
+
+Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (não mesclada na `main`; nada em produção).
+
+## Semana 1 — concluído (01/12/2026)
+
+**Backend**
+- API `/api/m1`: saúde, login com 2FA (e-mail/autenticador/recuperação), confirmação de aparelho novo, refresh rotativo, sair, `me`, aparelhos (listar/revogar), dados de referência (fazendas, talhões, safras), sincronização (watermark, snapshot, pull, push) e anexos (reservar, concluir, baixar).
+- Alembic (revisão `0001`): tabelas do app, log `sync_changes` por gatilhos, colunas de sincronização e backfill em `rainfall_records`.
+- Regras da chuva extraídas para `app/services/rainfall.py` e usadas pelo web (`/pluviometria` criar/editar). Diferença intencional: o web passa a recusar valores abaixo de 0,01 mm (antes aceitava e gravava 0,00) e a editar com data inválida mostra mensagem em vez de erro 500.
+- R2: serviço com URL assinada, conferência de tamanho e sha256, cotas e limpeza periódica.
+- Rotina de manutenção a cada 6 h (poda do log, reservas abandonadas, tokens vencidos).
+
+**Testes**
+- `tests/mobile/` (PostgreSQL 17 real): 41 testes — idempotência (inclusive 6 envios simultâneos do mesmo `op_id`), criação concorrente do mesmo registro, transação que confirma fora de ordem, isolamento entre organizações, conflitos, exclusões, gatilhos (SQL direto, `ON DELETE SET NULL`, bloqueio de `TRUNCATE` e de troca de `uuid`), troca de fazenda, inadimplência (retido sem perda), quarentena após perda de acesso, permissão de exclusão, plano sem módulo, poda do log, migration sobre banco antigo (downgrade/upgrade com backfill), login/2FA/TOTP, rotação e reuso de refresh, troca de senha, revogação de aparelho, cofre, autorização offline assinada, anexos (fluxo completo, arquivo corrompido, cotas, isolamento, R2 não configurado).
+- Suíte completa do web: 1085 passaram; 1 falha **pré-existente na `main`** (`test_nfe_fiscal_notes.py::test_emission_cancellation_and_status_flow_in_test_environment`, falha igual sem estas mudanças).
+
+## Pendências e próximos passos
+
+- [ ] **R2 dev:** inserir as credenciais de desenvolvimento no `.env` do backend (bloco `R2_*` já criado) e rodar o teste manual de envio real.
+- [ ] **Render (quando for publicar):** nenhuma variável nova é obrigatória. Opcional: `MOBILE_GRANT_SIGNING_KEY` (senão deriva do `SECRET_KEY`; trocar o `SECRET_KEY` invalida autorizações offline emitidas).
+- [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
+- [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).
+- [ ] Exclusão de conta pelo app e pelo web (exigência da Google Play).
+- [ ] Fotos da chuva/pragas no app (o backend de anexos já está pronto).
+- [ ] Mesclar `mobile/semana-1` na `main` só com autorização (o deploy no Render é automático pela `main`).

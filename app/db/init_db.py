@@ -1659,7 +1659,11 @@ def _sync_schema() -> None:
     with engine.begin() as connection:
         # Uma migração aguardando acesso exclusivo pode enfileirar consultas da instância ativa.
         connection.execute(text("SET LOCAL lock_timeout = '1s'"))
-        Base.metadata.create_all(bind=connection)
+        # Tabelas marcadas como do Alembic (app mobile, sincronização) são criadas pelas migrations.
+        Base.metadata.create_all(
+            bind=connection,
+            tables=[t for t in Base.metadata.tables.values() if t.info.get("managed_by") != "alembic"],
+        )
         for statement in statements:
             connection.execute(text(statement))
         migration_key = "remove_orphaned_maintenance_finance_expenses_20261112"

@@ -19,6 +19,9 @@ from app.core.admin_access import is_super_admin_email
 from app.core.config import get_settings
 from app.core.seo import CRAWLER_FILES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES
 from app.db.init_db import create_tables
+from app.db.migrations import run_migrations
+from app.api.mobile.router import router as mobile_api_router
+from app.services.mobile.maintenance import run_mobile_maintenance_loop
 from app.db.init_db import seed_admin
 from app.db.init_db import seed_demo_data
 from app.db.session import SessionLocal
@@ -91,6 +94,7 @@ async def lifespan(app: FastAPI):
     from app.services.purchase_note_uploads import upload_cleanup_loop
     from app.services.dorama_assistant import initialize_access
     create_tables()
+    run_migrations()
     with SessionLocal() as db:
         initialize_access(db)
         seed_admin(db)
@@ -106,6 +110,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_backup_repository_monitor_loop()),
         asyncio.create_task(run_billing_notice_loop()),
         asyncio.create_task(run_whatsapp_lifecycle_loop()),
+        asyncio.create_task(run_mobile_maintenance_loop()),
     ]
     if settings.mercadopago_sandbox or settings.mercadopago_live_enabled:
         background_tasks.append(asyncio.create_task(run_mercadopago_loop()))
@@ -388,3 +393,4 @@ app.include_router(web_router)
 app.include_router(digital_documents_router)
 app.include_router(auth_api_router)
 app.include_router(api_router)
+app.include_router(mobile_api_router)

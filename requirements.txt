@@ -28,3 +28,5 @@ lxml==5.4.0
 
 pyHanko==0.35.0
 PyYAML==6.0.3
+alembic==1.14.1
+boto3==1.35.99

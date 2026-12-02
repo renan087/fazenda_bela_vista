@@ -1,0 +1,139 @@
+"""Anexos no R2: cotas, idempotência, conferência do arquivo enviado e isolamento (R2 simulado)."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+
+import pytest
+
+from app.core.config import get_settings
+from app.models import MediaObject, MediaUsageMonthly
+from app.services import media_storage
+from tests.mobile.conftest import auth, login
+
+SHA = hashlib.sha256(b"foto").hexdigest()
+
+
+class FakeR2:
+    def __init__(self):
+        self.objects: dict[str, dict] = {}
+        self.deleted: list[str] = []
+
+    def generate_presigned_url(self, op, Params, ExpiresIn):
+        return f"https://r2.example.test/{Params['Key']}?op={op}&exp={ExpiresIn}"
+
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise RuntimeError("404")
+        return self.objects[Key]
+
+    def delete_object(self, Bucket, Key):
+        self.deleted.append(Key)
+        self.objects.pop(Key, None)
+
+
+@pytest.fixture
+def r2(monkeypatch):
+    fake = FakeR2()
+    settings = get_settings()
+    for key, value in {"r2_access_key_id": "id", "r2_secret_access_key": "segredo", "r2_endpoint_url": "https://r2.example.test",
+                       "r2_bucket_name": "sisfarm-media-dev"}.items():
+        monkeypatch.setattr(settings, key, value)
+    monkeypatch.setattr(media_storage, "_client", lambda: fake)
+    return fake
+
+
+def _record(client, s, world):
+    record = str(uuid.uuid4())
+    op = {"op_id": str(uuid.uuid4()), "entity": "rainfall", "action": "create", "record_uuid": record,
+          "payload": {"farm_id": world.ids["f1"], "rainfall_date": "2026-11-30", "millimeters": "10"}}
+    assert client.post("/api/m1/sync/push", json={"ops": [op]}, headers=auth(s)).json()["results"][0]["status"] == "applied"
+    return record
+
+
+def _reserve(client, s, record, size=2048, content_type="image/jpeg", media_id=None, sha=SHA):
+    return client.post("/api/m1/media/uploads", headers=auth(s), json={
+        "media_id": str(media_id or uuid.uuid4()), "entity": "rainfall", "record_uuid": record,
+        "content_type": content_type, "size_bytes": size, "sha256": sha})
+
+
+def test_full_upload_flow_is_idempotent_and_counts_usage(client, world, r2):
+    s = login(client)
+    record = _record(client, s, world)
+    media_id = uuid.uuid4()
+    ticket = _reserve(client, s, record, media_id=media_id).json()
+    assert ticket["upload_url"].startswith("https://r2.example.test/org/") and "segredo" not in ticket["upload_url"]
+    assert ticket["headers"]["x-amz-meta-sha256"] == SHA
+    assert _reserve(client, s, record, media_id=media_id).status_code == 200  # reenvio da reserva
+    not_yet = client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s))
+    assert not_yet.status_code == 409 and not_yet.json()["detail"]["code"] == "not_uploaded"
+    with world.session() as db:
+        key = db.get(MediaObject, media_id).object_key
+    r2.objects[key] = {"ContentLength": 2048, "Metadata": {"sha256": SHA}}
+    done = client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s))
+    assert done.json()["status"] == "ready"
+    assert client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s)).json()["status"] == "ready"
+    assert _reserve(client, s, record, media_id=media_id).json()["already_uploaded"] is True
+    with world.session() as db:
+        usage = db.query(MediaUsageMonthly).one()
+        assert usage.uploaded_bytes == 2048 and usage.upload_count == 1
+    url = client.get(f"/api/m1/media/{media_id}/url", headers=auth(s)).json()["url"]
+    assert "op=get_object" in url
+
+
+def test_corrupted_upload_is_deleted(client, world, r2):
+    s = login(client)
+    record = _record(client, s, world)
+    media_id = uuid.uuid4()
+    _reserve(client, s, record, media_id=media_id)
+    with world.session() as db:
+        key = db.get(MediaObject, media_id).object_key
+    r2.objects[key] = {"ContentLength": 100, "Metadata": {"sha256": SHA}}
+    r = client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s))
+    assert r.json()["detail"]["code"] == "checksum_mismatch" and key in r2.deleted
+
+
+@pytest.mark.parametrize("kwargs,code", [
+    ({"size": 7 * 1024 * 1024}, "too_large"),
+    ({"content_type": "application/x-msdownload"}, "type_not_allowed"),
+    ({"sha": "x" * 64}, "invalid_checksum"),
+])
+def test_limits_on_each_file(client, world, r2, kwargs, code):
+    s = login(client)
+    record = _record(client, s, world)
+    r = _reserve(client, s, record, **kwargs)
+    assert r.json()["detail"]["code"] == code
+
+
+def test_limits_per_record_and_month_and_kill_switch(client, world, r2, monkeypatch):
+    settings = get_settings()
+    s = login(client)
+    record = _record(client, s, world)
+    monkeypatch.setattr(settings, "media_max_files_per_record", 2)
+    assert _reserve(client, s, record).status_code == 200
+    assert _reserve(client, s, record).status_code == 200
+    assert _reserve(client, s, record).json()["detail"]["code"] == "too_many_files"
+    other = _record(client, s, world)
+    monkeypatch.setattr(settings, "media_org_storage_mb", 0)
+    assert _reserve(client, s, other).json()["detail"]["code"] == "storage_limit"
+    monkeypatch.setattr(settings, "media_uploads_enabled", False)
+    assert _reserve(client, s, other).json()["detail"]["code"] == "uploads_disabled"
+
+
+def test_media_of_other_organization_is_not_found(client, world, r2):
+    s1 = login(client)
+    s2 = login(client, "bia@dois.test", "aparelho-teste-0002")
+    record = _record(client, s1, world)
+    media_id = uuid.uuid4()
+    _reserve(client, s1, record, media_id=media_id)
+    assert client.get(f"/api/m1/media/{media_id}/url", headers=auth(s2)).status_code == 404
+    assert _reserve(client, s2, record).json()["detail"]["code"] == "record_not_synced"
+
+
+def test_unconfigured_storage_fails_clearly(client, world, monkeypatch):
+    monkeypatch.setattr(get_settings(), "r2_bucket_name", None)
+    s = login(client)
+    record = _record(client, s, world)
+    r = _reserve(client, s, record)
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "storage_unavailable"
