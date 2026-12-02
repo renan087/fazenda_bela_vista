@@ -6468,6 +6468,7 @@ html[data-sf-theme="dark"] .rf-qpill[aria-pressed="true"] { background: var(--rf
 html[data-sf-theme="dark"] .rf-label { color: var(--rf-ink, #E8EDE9); }
 html[data-sf-theme="dark"] .rf-label small { color: var(--rf-muted, #A3ADA6); }
 html[data-sf-theme="dark"] .rf-inline-add { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .rf-discount { background: #2A2110; color: #F2BD5C; }
 html[data-sf-theme="dark"] .rf-field-hint { color: var(--rf-muted, #A3ADA6); }
 html[data-sf-theme="dark"] .rf-ps-meta { color: #9BCB6B; }
 html[data-sf-theme="dark"] .rf-index-hint { background: #1A231F; border: 1px solid #222C27; color: #A3ADA6; }

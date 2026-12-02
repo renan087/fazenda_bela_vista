@@ -379,7 +379,9 @@ def create_rural_financing(
         inst_models.append(m)
     db.flush()
 
-    _create_payables_for_financing(db, financing, inst_models)
+    # Sem dinheiro liberado não há dívida: as parcelas ficam como previsão até a 1ª liberação.
+    if any(d.status == "liberado" for d in disbursements):
+        _create_payables_for_financing(db, financing, inst_models)
 
     if uploaded_files:
         doc_category = (payload.get("doc_category") or DOC_CATEGORIES[0]).strip()
@@ -516,6 +518,66 @@ def recalculate_future_financing_installments(
     return next_updated
 
 
+def _has_released_money(financing: RuralFinancing) -> bool:
+    return any(d.status == "liberado" for d in financing.disbursements)
+
+
+def _reschedule_from_first_release(db: Session, financing: RuralFinancing, released_date: date) -> None:
+    """Refaz os juros a partir do dia em que o dinheiro caiu e lança as parcelas no Contas a Pagar.
+
+    Cronograma digitado à mão (personalizado) mantém os valores informados pelo usuário.
+    """
+    installments = (
+        db.query(RuralFinancingInstallment)
+        .filter(RuralFinancingInstallment.financing_id == financing.id)
+        .order_by(RuralFinancingInstallment.sequence_number.asc())
+        .all()
+    )
+    untouched = not financing.extra_amortizations and not any(i.status == "pago" for i in installments)
+    if untouched and financing.amortization != "personalizado":
+        rows = generate_financing_schedule(
+            principal=_f(financing.principal),
+            rate_annual=_f(financing.effective_rate_annual) or _f(financing.rate_annual),
+            frequency=financing.frequency,
+            count=financing.capital_installments_count,
+            first_due_date=financing.first_due_date,
+            amortization=financing.amortization,
+            base_date=released_date,
+            interest_during_grace=financing.interest_during_grace,
+            interest_calc_mode=financing.interest_calc_mode,
+        )
+        by_key = {(r["is_grace"], r["due_date"]): r for r in rows}
+        for inst in installments:
+            row = by_key.get((inst.is_grace, inst.due_date))
+            inst.days_count = row["days_count"] if row else 0
+            inst.principal_amount = row["principal_amount"] if row else 0.0
+            inst.interest_amount = row["interest_amount"] if row else 0.0
+            inst.total_amount = row["total_amount"] if row else 0.0
+            inst.status = row["status"] if row else "sem_cobranca"
+        financing.grace_months = compute_financing_terms(
+            released_date, financing.first_due_date, financing.frequency, financing.capital_installments_count
+        )["grace_months"]
+        db.flush()
+
+    if not financing.payables_transaction_id:
+        _create_payables_for_financing(db, financing, installments)
+        return
+
+    # Contratos antigos já tinham as parcelas no Contas a Pagar antes da liberação: só atualiza os valores.
+    for inst in installments:
+        if inst.finance_installment_id and inst.status != "pago":
+            fin_inst = db.get(FinanceTransactionInstallment, inst.finance_installment_id)
+            if fin_inst and _f(inst.total_amount) > 0:
+                fin_inst.amount = round2(_f(inst.total_amount))
+            elif fin_inst:
+                inst.finance_installment_id = None
+                db.flush()
+                db.delete(fin_inst)
+    pay_tx = db.get(FinanceTransaction, financing.payables_transaction_id)
+    if pay_tx:
+        pay_tx.amount = round2(sum(_f(i.total_amount) for i in installments))
+
+
 def confirm_disbursement_release(
     db: Session,
     financing: RuralFinancing,
@@ -536,10 +598,24 @@ def confirm_disbursement_release(
     if not account:
         raise ValueError("Conta bancária inválida para a fazenda ativa.")
 
+    # Trava a linha para que dois cliques seguidos não lancem o crédito em dobro
+    db.refresh(disbursement, with_for_update=True)
+    if disbursement.status == "liberado":
+        raise ValueError("Esta liberação já foi confirmada. O dinheiro já está no Extrato.")
+    is_first_release = not _has_released_money(financing)
+    if is_first_release and released_date >= financing.first_due_date:
+        raise ValueError(
+            f"A data do crédito precisa ser antes do 1º vencimento ({financing.first_due_date.strftime('%d/%m/%Y')}). Confira a data."
+        )
+
     disbursement.status = "liberado"
     disbursement.released_date = released_date
     disbursement.finance_account_id = account.id
+    if not financing.finance_account_id:
+        financing.finance_account_id = account.id
     _create_disbursement_transactions(db, financing, disbursement)
+    if is_first_release:
+        _reschedule_from_first_release(db, financing, released_date)
     financing.updated_at = app_now()
     db.commit()
     return disbursement
@@ -554,11 +630,31 @@ def settle_financing_installment(
     paid_amount: float | None = None,
     paid_account_id: int | None = None,
     payment_notes: str | None = None,
+    accept_discount: bool = False,
 ) -> dict[str, Any] | None:
+    if not _has_released_money(financing):
+        raise ValueError("O dinheiro deste financiamento ainda não foi liberado. Confirme a liberação antes de dar baixa.")
+    if inst.status == "pago":
+        raise ValueError("Esta parcela já está paga.")
     if inst.status == "sem_cobranca" or (_f(inst.total_amount) <= 0 and inst.is_grace):
         raise ValueError("Período de carência sem cobrança não exige baixa.")
 
-    final_amount = round2(paid_amount) if paid_amount is not None and paid_amount > 0 else round2(_f(inst.total_amount))
+    due_amount = round2(_f(inst.total_amount))
+    final_amount = due_amount if paid_amount is None else round2(paid_amount)
+    if final_amount <= 0:
+        raise ValueError("Informe o valor pago.")
+    if final_amount < due_amount and not accept_discount:
+        raise ValueError(
+            "O valor pago é menor que o da parcela. Corrija o valor ou marque que o banco deu desconto."
+        )
+    if paid_account_id:
+        account = (
+            db.query(FinanceAccount)
+            .filter(FinanceAccount.id == paid_account_id, FinanceAccount.farm_id == financing.farm_id)
+            .first()
+        )
+        if not account:
+            raise ValueError("Conta bancária inválida para a fazenda ativa.")
     inst.status = "pago"
     inst.paid_at = paid_at
     inst.total_amount = final_amount
@@ -654,6 +750,14 @@ def register_extra_amortization(
     amt = round2(amount)
     if amt <= 0:
         raise ValueError("Informe um valor maior que zero para amortização extraordinária.")
+    if not _has_released_money(financing):
+        raise ValueError("O dinheiro deste financiamento ainda não foi liberado. Confirme a liberação antes de amortizar.")
+    open_principal = round2(
+        sum(_f(i.principal_amount) for i in financing.installments if not i.is_grace and i.status != "pago")
+    )
+    if amt > open_principal:
+        limit_fmt = f"{open_principal:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        raise ValueError(f"O valor passa do que falta do financiamento. O máximo é R$ {limit_fmt}, sem contar os juros.")
     account = (
         db.query(FinanceAccount)
         .filter(FinanceAccount.id == account_id, FinanceAccount.farm_id == financing.farm_id)

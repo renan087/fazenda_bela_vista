@@ -1794,12 +1794,28 @@
     const settleAmount = document.getElementById('rf-settle-amount');
     const settleAccount = document.getElementById('rf-settle-account');
 
+    // Valor menor que a parcela só é aceito quando o usuário marca que houve desconto
+    const settleDiscount = document.getElementById('rf-settle-discount');
+    const settleDiscountInput = settleDiscount?.querySelector('input');
+    const toCents = (v) => Number(String(v || '').replace(/\D/g, ''));
+    let settleDue = 0;
+    const syncSettleDiscount = () => {
+      if (!settleDiscount || !settleDiscountInput || !settleAmount) return;
+      const isLess = toCents(settleAmount.value) > 0 && toCents(settleAmount.value) < settleDue;
+      settleDiscount.hidden = !isLess;
+      settleDiscountInput.required = isLess;
+      if (!isLess) settleDiscountInput.checked = false;
+    };
+    settleAmount?.addEventListener('input', () => setTimeout(syncSettleDiscount, 0));
+
     document.querySelectorAll('[data-rf-open-settle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!settleModal || !settleForm) return;
         settleForm.action = btn.dataset.action || '';
         if (settleSub) settleSub.textContent = `${btn.dataset.title || ''} · vencimento ${btn.dataset.due || ''}`;
         if (settleAmount) settleAmount.value = btn.dataset.amount || '0,00';
+        settleDue = toCents(btn.dataset.amount);
+        syncSettleDiscount();
         if (settleAccount && btn.dataset.accountId) settleAccount.value = btn.dataset.accountId;
         settleModal.hidden = false;
         syncBodyScrollLock();

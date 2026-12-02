@@ -39,7 +39,7 @@
                     Confirmar liberação (R$ {{ rf_pending_disb.gross_amount|decimal_br }})
                 </button>
                 {% endif %}
-                {% if can_write_page and st.balance_due > 0 %}
+                {% if can_write_page and st.balance_due > 0 and st.total_released > 0 %}
                 <button type="button" class="sf-btn sf-btn-secondary" data-rf-open-extra>Amortização extra</button>
                 {% endif %}
                 <a class="sf-btn sf-btn-secondary" href="/gestao-financeira/financiamentos">← Voltar à lista</a>
@@ -154,6 +154,8 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <button type="submit" class="sf-btn sf-btn-ghost sf-btn-sm">Estornar</button>
                             </form>
+                            {% elif st.total_released <= 0 %}
+                            <span class="rf-muted">Após a liberação</span>
                             {% else %}
                             <button
                                 type="button"
@@ -398,6 +400,10 @@
                     </span>
                 </label>
             </div>
+            <label class="rf-discount" id="rf-settle-discount" hidden>
+                <span class="dt-chk"><input type="checkbox" class="dt-check" name="accept_discount" value="1"></span>
+                <span>O valor é menor que o da parcela. O banco deu desconto e ela está quitada.</span>
+            </label>
             <label class="rf-field">
                 <span class="rf-label">Conta bancária debitada</span>
                 <select name="paid_account_id" id="rf-settle-account" class="rf-select">
@@ -507,5 +513,5 @@
 </div>
 {% endif %}
 
-<script src="{{ url_for('static', path='js/rural_financings.js') }}?v=20261202rf2"></script>
+<script src="{{ url_for('static', path='js/rural_financings.js') }}?v=20261202rf3"></script>
 {% endblock %}

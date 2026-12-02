@@ -552,6 +552,7 @@ def settle_rural_financing_installment_action(
     paid_amount: str | None = Form(None),
     paid_account_id: int | None = Form(None),
     payment_notes: str | None = Form(None),
+    accept_discount: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -590,6 +591,7 @@ def settle_rural_financing_installment_action(
             paid_amount=amt,
             paid_account_id=paid_account_id,
             payment_notes=payment_notes,
+            accept_discount=accept_discount == "1",
         )
         if recalc:
             val_fmt = f"{recalc['interest']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")

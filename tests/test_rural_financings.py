@@ -437,6 +437,131 @@ def test_tranches_and_net_fee_mode(rf_db):
     assert d2.status == "liberado" and d2.credit_transaction_id is not None
 
 
+def _simple_contract(rf_db, **overrides):
+    payload = {
+        "title": "Contrato simples",
+        "contract_bank_code": "001",
+        "finance_account_id": rf_db.account.id,
+        "contract_date": date(2026, 7, 1),
+        "release_date": date(2026, 7, 1),
+        "release_status": "liberado",
+        "principal": 100000.0,
+        "rate_annual": 8.0,
+        "indexer": "Prefixada",
+        "amortization": "sac",
+        "frequency": "anual",
+        "installments_count": 2,
+        "first_due_date": date(2027, 7, 1),
+    }
+    payload.update(overrides)
+    return create_rural_financing(rf_db.db, farm_id=rf_db.farm.id, season_id=rf_db.season.id, payload=payload)
+
+
+def _balances(rf_db):
+    accounts = rf_db.db.query(FinanceAccount).all()
+    return compute_finance_account_card_balances(accounts, rf_db.db.query(FinanceTransaction).all())[0]
+
+
+def test_payment_debits_the_chosen_account_everywhere(rf_db):
+    from app.repositories.farm import FarmRepository
+    from app.services.dashboard import _build_dashboard_finance_flow
+    from app.services.finance_overview import _collect_finance_transaction_rows
+
+    db = rf_db.db
+    other = FinanceAccount(
+        farm_id=rf_db.farm.id,
+        account_name="Sicoob",
+        bank_code="756",
+        bank_name="Sicoob",
+        initial_balance=80000.0,
+        initial_balance_date=date(2026, 1, 1),
+        is_default=False,
+        display_order=1,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(other)
+    db.commit()
+    rf = _simple_contract(rf_db)
+    settle_financing_installment(db, rf, rf.installments[0], paid_at=date(2027, 7, 1), paid_account_id=other.id)
+
+    assert _balances(rf_db) == {rf_db.account.id: 200000.0, other.id: 22000.0}
+    repo = FarmRepository(db)
+    assert repo.count_finance_transactions_for_account(other.id) == 1
+
+    def extract(account_id):
+        return _collect_finance_transaction_rows(
+            repo, farm_id=rf_db.farm.id, period_start=None, period_end=None, finance_account_id=account_id
+        )
+
+    assert [r["debit"] for r in extract(other.id)] == [58000.0]
+    assert "Sicoob" in extract(other.id)[0]["detail"]
+    assert [r["credit"] for r in extract(rf_db.account.id)] == [100000.0]
+    flow = _build_dashboard_finance_flow(repo, rf_db.farm.id, date(2027, 7, 2))
+    assert flow["balance"] == pytest.approx(222000.0)
+
+    revert_financing_installment(db, rf, rf.installments[0])
+    assert _balances(rf_db)[other.id] == 80000.0
+
+
+def test_waiting_contract_only_reaches_payables_after_release(rf_db):
+    db = rf_db.db
+    rf = _simple_contract(rf_db, release_status="aguardando")
+    assert rf.payables_transaction_id is None
+    assert db.query(FinanceTransactionInstallment).count() == 0
+    with pytest.raises(ValueError, match="ainda não foi liberado"):
+        settle_financing_installment(db, rf, rf.installments[0], paid_at=date(2027, 7, 1))
+    with pytest.raises(ValueError, match="antes do 1º vencimento"):
+        confirm_disbursement_release(
+            db, rf, rf.disbursements[0], released_date=date(2027, 7, 1), account_id=rf_db.account.id
+        )
+
+    disb = rf.disbursements[0]
+    confirm_disbursement_release(db, rf, disb, released_date=date(2026, 12, 1), account_id=rf_db.account.id)
+    # 212 dias em vez de 365: juros contam só a partir do dia em que o dinheiro caiu
+    assert float(rf.installments[0].interest_amount) == pytest.approx(100000 * (1.08 ** (212 / 365) - 1), abs=1)
+    payables = db.query(FinanceTransactionInstallment).order_by(FinanceTransactionInstallment.installment_number).all()
+    assert [float(p.amount) for p in payables] == [float(i.total_amount) for i in rf.installments]
+
+    with pytest.raises(ValueError, match="já foi confirmada"):
+        confirm_disbursement_release(db, rf, disb, released_date=date(2026, 12, 1), account_id=rf_db.account.id)
+    assert _balances(rf_db)[rf_db.account.id] == 200000.0
+    delete_rural_financing(db, rf)
+    assert _balances(rf_db)[rf_db.account.id] == 100000.0
+
+
+def test_late_release_drops_grace_periods_before_the_money(rf_db):
+    db = rf_db.db
+    rf = _simple_contract(rf_db, release_status="aguardando", first_due_date=date(2028, 7, 1))
+    assert [i.is_grace for i in rf.installments] == [True, False, False]
+    confirm_disbursement_release(
+        db, rf, rf.disbursements[0], released_date=date(2027, 8, 1), account_id=rf_db.account.id
+    )
+    assert rf.installments[0].status == "sem_cobranca" and float(rf.installments[0].total_amount) == 0.0
+    assert db.query(FinanceTransactionInstallment).count() == 2
+
+
+def test_partial_payment_and_excess_amortization_are_refused(rf_db):
+    db = rf_db.db
+    rf = _simple_contract(rf_db)
+    first = rf.installments[0]
+    for value in (10000.0, 0.0):
+        with pytest.raises(ValueError):
+            settle_financing_installment(db, rf, first, paid_at=date(2027, 7, 1), paid_amount=value)
+    assert first.status == "pendente"
+    with pytest.raises(ValueError, match="O máximo é R\\$ 100.000,00"):
+        register_extra_amortization(
+            db, rf, payment_date=date(2026, 8, 1), amount=150000.0, account_id=rf_db.account.id
+        )
+    assert _balances(rf_db)[rf_db.account.id] == 200000.0
+
+    settle_financing_installment(
+        db, rf, first, paid_at=date(2027, 7, 1), paid_amount=57000.0, accept_discount=True
+    )
+    assert first.status == "pago" and _balances(rf_db)[rf_db.account.id] == 143000.0
+    with pytest.raises(ValueError, match="já está paga"):
+        settle_financing_installment(db, rf, first, paid_at=date(2027, 7, 1))
+
+
 # =========================================================================
 # 4. ROTAS WEB, RENDERIZAÇÃO HTML E PARIDADE COM O PROTÓTIPO APROVADO
 # =========================================================================

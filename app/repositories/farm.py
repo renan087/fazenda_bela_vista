@@ -427,11 +427,20 @@ class FarmRepository:
         )
 
     def count_finance_transactions_for_account(self, finance_account_id: int) -> int:
-        return (
+        """Lançamentos da conta + parcelas de financiamento rural pagas por ela (a conta pode não ser a do contrato)."""
+        from app.models.rural_financing import RuralFinancingInstallment
+
+        transactions = (
             self.db.query(FinanceTransaction)
             .filter(FinanceTransaction.finance_account_id == finance_account_id)
             .count()
         )
+        financing_payments = (
+            self.db.query(RuralFinancingInstallment)
+            .filter(RuralFinancingInstallment.paid_account_id == finance_account_id)
+            .count()
+        )
+        return transactions + financing_payments
 
     def get_finance_transaction_attachment(self, attachment_id: int) -> FinanceTransactionAttachment | None:
         return (
