@@ -7,13 +7,14 @@ offline. Quem não tem acesso a "Fazendas, safras e setores" recebe só o mínim
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import CoffeeVariety, CropSeason, Farm, Plot, User
+from app.core.timezone import today_in_app_timezone
+from app.models import CoffeeVariety, CropSeason, FertilizationSchedule, Farm, Plot, User
 from app.models.crop_season import crop_season_plots
 from app.services.mobile.scope import MobileScope
 
@@ -24,6 +25,30 @@ def _num(value) -> str | None:
 
 def _day(value: date | None) -> str | None:
     return value.isoformat() if value else None
+
+
+# Agenda de fertirrigação que o app mostra na irrigação: atrasadas até 14 dias e a próxima semana.
+SCHEDULE_PAST_DAYS = 14
+SCHEDULE_NEXT_DAYS = 7
+IRRIGATION_FIELDS = ("irrigation_line_count", "irrigation_line_length_meters", "drip_spacing_meters",
+                     "drip_liters_per_hour", "sprinkler_count", "sprinkler_liters_per_hour")
+
+
+def _fertigation_schedule(db: Session, plot_ids: list[int]) -> list[dict[str, Any]]:
+    if not plot_ids:
+        return []
+    today = today_in_app_timezone()
+    rows = (db.query(FertilizationSchedule).options(selectinload(FertilizationSchedule.items))
+            .filter(FertilizationSchedule.plot_id.in_(plot_ids), FertilizationSchedule.status == "scheduled",
+                    FertilizationSchedule.application_method == "fertirrigacao",
+                    FertilizationSchedule.scheduled_date >= today - timedelta(days=SCHEDULE_PAST_DAYS),
+                    FertilizationSchedule.scheduled_date <= today + timedelta(days=SCHEDULE_NEXT_DAYS))
+            .order_by(FertilizationSchedule.scheduled_date, FertilizationSchedule.id).limit(200).all())
+    return [{
+        "id": r.id, "plot_id": r.plot_id, "date": _day(r.scheduled_date), "duration_minutes": r.duration_minutes,
+        "recipe_name": r.recipe_name, "responsible_name": r.responsible_name, "notes": r.notes,
+        "items": [{"name": i.name, "quantity": _num(i.quantity), "unit": i.unit} for i in r.items],
+    } for r in rows]
 
 
 def _current_planting(plot: Plot):
@@ -37,7 +62,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
     farm_ids = sorted(scope.farm_ids)
     full = scope.can_read("productive_unit")
     if not farm_ids:
-        return {"farms": [], "plots": [], "seasons": [], "varieties": [], "detail": full,
+        return {"farms": [], "plots": [], "seasons": [], "varieties": [], "detail": full, "fertigation_schedule": [],
                 "active_farm_id": None, "active_season_id": None}
 
     farms = db.query(Farm).filter(Farm.id.in_(farm_ids)).order_by(Farm.name).all()
@@ -74,6 +99,9 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
                 "field_reference": p.field_reference,
                 "notes": p.notes,
             })
+        if scope.can_read("irrigation"):
+            row["irrigation_type"] = p.irrigation_type
+            row.update({field: _num(getattr(p, field)) for field in IRRIGATION_FIELDS})
         plot_rows.append(row)
 
     season_rows: list[dict[str, Any]] = []
@@ -110,6 +138,8 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
         "varieties": variety_rows,
         "detail": full,
         **pests,
+        "fertigation_schedule": (_fertigation_schedule(db, [p["id"] for p in plot_rows])
+                                 if scope.can_read("agenda") and scope.can_read("irrigation") else []),
         "active_farm_id": user.active_farm_id if user.active_farm_id in scope.farm_ids else None,
         "active_season_id": active_season,
     }

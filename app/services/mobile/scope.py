@@ -22,6 +22,9 @@ MOBILE_MODULES: dict[str, tuple[str, str]] = {
     "rainfall": (perms.PAGE_RAINFALL, perms.WRITE_RAINFALL),
     "productive_unit": (perms.PAGE_PRODUCTIVE_UNIT, perms.WRITE_PRODUCTIVE_UNIT),
     "pests": (perms.PAGE_PESTS, perms.WRITE_PESTS),
+    "irrigation": (perms.PAGE_IRRIGATION, perms.WRITE_IRRIGATION),
+    # Agenda de fertilização: no app, só a consulta do que está programado (fertirrigação do dia).
+    "agenda": (perms.PAGE_AGENDA, perms.WRITE_AGENDA),
 }
 
 

@@ -301,6 +301,12 @@ def _apply(db: Session, user: User, device: MobileDevice, scope: MobileScope, ha
             return OpResult(op_key, "applied", extra={"already_deleted": True})
         return OpResult(op_key, "conflict", "deleted", "Este registro foi excluído por outra pessoa.")
 
+    locked = getattr(handler, "locked_reason", None)
+    reason = locked(record) if locked else None
+    if reason:
+        # Lançamento de outro módulo (ex.: fertirrigação): só muda lá.
+        return OpResult(op_key, "rejected", "locked", reason, version=record.version, server=handler.to_wire(record))
+
     if op.base_version is None or record.version != op.base_version:
         return OpResult(op_key, "conflict", "version", "Este registro foi alterado por outra pessoa.",
                         version=record.version, server=handler.to_wire(record))

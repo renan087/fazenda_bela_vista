@@ -98,9 +98,11 @@ class RainfallHandler:
 
 
 def _build_handlers() -> dict:
+    from app.services.mobile.irrigation_entities import IrrigationHandler
     from app.services.mobile.pest_entities import PestIncidentHandler, PestObservationHandler, PestRoundHandler
 
-    return {h.entity: h for h in (RainfallHandler(), PestRoundHandler(), PestIncidentHandler(), PestObservationHandler())}
+    handlers = (RainfallHandler(), PestRoundHandler(), PestIncidentHandler(), PestObservationHandler(), IrrigationHandler())
+    return {h.entity: h for h in handlers}
 
 
 HANDLERS: dict = _build_handlers()

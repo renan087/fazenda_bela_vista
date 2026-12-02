@@ -401,6 +401,7 @@ from app.services.soil_schedule_bridge import (
 from app.services.lavoura_overview import build_lavoura_overview_context
 from app.services import rainfall as rainfall_rules
 from app.services import pest_field
+from app.services import irrigation as irrigation_rules
 from app.services.climate_water import get_forecast_days_safe
 from app.services.climate_water_hub import (
     DEFAULT_NEED_MM_DAY,
@@ -21323,17 +21324,15 @@ async def create_irrigation_action(
             return _redirect("/irrigacao")
         selected_plots.append(plot)
     if by_volume:
-        liters = round(volume_m3 * 1000, 2)
         for plot in selected_plots:
-            per_hour = calculate_irrigation_volume(plot, 60)
-            minutes = int(round(liters / float(per_hour) * 60)) if per_hour else int(duration_minutes or 0)
+            amount = irrigation_rules.by_meter(plot, volume_m3, duration_minutes)
             create_irrigation(
                 repo,
                 {
                     "plot_id": plot.id,
                     "irrigation_date": str(form.get("irrigation_date") or ""),
-                    "volume_liters": liters,
-                    "duration_minutes": minutes,
+                    "volume_liters": amount.liters,
+                    "duration_minutes": amount.minutes,
                     "notes": str(form.get("notes") or "") or None,
                 },
             )
@@ -21342,28 +21341,27 @@ async def create_irrigation_action(
         _flash(request, "success", "Irrigacao registrada com sucesso.")
         return _redirect("/irrigacao")
     manual_volume = _float_or_none(form.get("volume_liters"))
-    missing_volume_plots = [
-        plot.name
-        for plot in selected_plots
-        if calculate_irrigation_volume(plot, duration_minutes) is None and manual_volume is None
-    ]
-    if missing_volume_plots:
-        _flash(
-            request,
-            "error",
-            "Sem vazão cadastrada em: " + ", ".join(missing_volume_plots)
-            + ". Informe pelo hidrômetro (m³) ou cadastre o sistema de irrigação em Setores.",
-        )
-        return _cw_redirect(back, "/irrigacao")
+    amounts = []
+    missing_volume_plots = []
     for plot in selected_plots:
-        calculated_volume = calculate_irrigation_volume(plot, duration_minutes)
+        try:
+            amounts.append((plot, irrigation_rules.by_time(plot, duration_minutes, manual_volume)))
+        except irrigation_rules.IrrigationValidationError as error:
+            if error.field != "volume_liters":
+                _flash(request, "error", error.message)
+                return _cw_redirect(back, "/irrigacao")
+            missing_volume_plots.append(plot.name)
+    if missing_volume_plots:
+        _flash(request, "error", irrigation_rules.no_flow_message(missing_volume_plots))
+        return _cw_redirect(back, "/irrigacao")
+    for plot, amount in amounts:
         create_irrigation(
             repo,
             {
                 "plot_id": plot.id,
                 "irrigation_date": str(form.get("irrigation_date") or ""),
-                "volume_liters": calculated_volume if calculated_volume is not None else manual_volume,
-                "duration_minutes": duration_minutes,
+                "volume_liters": amount.liters,
+                "duration_minutes": amount.minutes,
                 "notes": str(form.get("notes") or "") or None,
             },
         )
@@ -21401,12 +21399,8 @@ def update_irrigation_action(
     if not irrigation:
         _flash(request, "error", "Registro de irrigacao nao encontrado.")
         return _redirect(target_url)
-    if (irrigation.origin or "") == "fertilizacao":
-        _flash(
-            request,
-            "info",
-            "Este lancamento foi gerado via Fertilizacao. A alteracao deve ser feita no modulo de origem (Agendamentos/Fertilizacao).",
-        )
+    if irrigation_rules.is_locked(irrigation):
+        _flash(request, "info", irrigation_rules.MSG_LOCKED)
         return _redirect(target_url)
     plot, scope, denied = _resolve_plot_in_scope(request, repo, plot_id, "/irrigacao")
     if denied:
