@@ -445,15 +445,21 @@
                 b.setAttribute('aria-pressed', on ? 'true' : 'false');
                 if (b.dataset.cwDistmode === 'auto') b.disabled = !can;
             });
-            $('[data-cw-dist-hint]', w).textContent = !can
-                ? 'Algum talhão está sem vazão cadastrada: informe o volume de cada um.'
-                : mode === 'auto'
-                    ? 'Cada talhão recebe uma parte proporcional à vazão, como se todos ficassem ligados o mesmo tempo.'
-                    : 'Informe quanto foi para cada talhão. A soma precisa fechar com o total.';
+            const hint = $('[data-cw-dist-hint]', w);
+            const warn = $('[data-cw-dist-warn]', w);
+            const noFlow = ps.filter((p) => !flowOf(p)).map((p) => p.name);
+            // Sem vazão em algum talhão: aviso âmbar com o caminho para cadastrar (em vez da dica cinza).
+            hint.hidden = !can;
+            warn.hidden = can;
+            hint.textContent = mode === 'auto'
+                ? 'Cada talhão recebe uma parte proporcional à vazão, como se todos ficassem ligados o mesmo tempo.'
+                : 'Informe quanto foi para cada talhão. A soma precisa fechar com o total.';
+            $('[data-cw-dist-warn-text]', w).textContent = `${noFlow.join(', ')} ${noFlow.length === 1 ? 'está' : 'estão'} sem vazão cadastrada, então a divisão automática não dá. Informe quanto foi para cada talhão.`;
             const list = $('[data-cw-dist-list]', w);
             const sum = $('[data-cw-dist-sum]', w);
             list.hidden = mode !== 'manual';
-            if (mode !== 'manual') { sum.textContent = ''; return st.vol > 0; }
+            sum.hidden = mode !== 'manual';
+            if (mode !== 'manual') return st.vol > 0;
             const key = ps.map((p) => p.id).join(',');
             if (list.dataset.key !== key) {
                 list.dataset.key = key;
@@ -469,10 +475,14 @@
             const total = Math.round(st.vol * 100);
             const got = manCents(ps);
             const gap = total - got;
-            sum.className = gap === 0 && total > 0 ? 'cw-c-green' : 'cw-c-red';
-            sum.textContent = total <= 0 ? 'Informe primeiro o total do hidrômetro.'
-                : gap === 0 ? `Soma confere: ${fmt(total / 100, 2)} m³.`
-                    : `Distribuído ${fmt(got / 100, 2)} de ${fmt(total / 100, 2)} m³ · ${gap > 0 ? 'faltam' : 'sobram'} ${fmt(Math.abs(gap) / 100, 2)} m³.`;
+            const closed = gap === 0 && total > 0;
+            sum.classList.toggle('is-ok', closed);
+            sum.classList.toggle('is-err', !closed && total > 0);
+            sum.classList.toggle('is-neutral', total <= 0);
+            $('[data-cw-dist-fill]', w).style.width = `${total > 0 ? Math.min(100, (got / total) * 100) : 0}%`;
+            $('[data-cw-dist-sum-text]', w).textContent = total <= 0 ? 'Informe primeiro o total do hidrômetro.'
+                : closed ? `Soma confere: ${fmt(total / 100, 2)} m³`
+                    : `Distribuído ${fmt(got / 100, 2)} de ${fmt(total / 100, 2)} m³ · ${gap > 0 ? 'faltam' : 'sobram'} ${fmt(Math.abs(gap) / 100, 2)} m³`;
             return total > 0 && gap === 0 && ps.every((p) => (st.man[p.id] || 0) > 0);
         };
 

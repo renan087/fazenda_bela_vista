@@ -206,8 +206,13 @@
                             <button type="button" class="cw-chipbtn" data-cw-distmode="manual" aria-pressed="false">Informar cada talhão</button>
                         </div>
                         <small data-cw-dist-hint></small>
+                        <div class="cw-note is-warn" data-cw-dist-warn hidden>{{ icon('alert', 18) }}<p><span data-cw-dist-warn-text></span> <a href="/setores">Cadastrar a vazão em Setores</a></p></div>
                         <div class="cw-two" data-cw-dist-list hidden></div>
-                        <small data-cw-dist-sum></small>
+                        <div class="cw-note cw-dist-sum" data-cw-dist-sum role="status" hidden>
+                            <span class="cw-dist-bar" aria-hidden="true"><i data-cw-dist-fill></i></span>
+                            <span class="cw-dist-ok" aria-hidden="true">{{ icon('check', 18) }}</span>
+                            <b data-cw-dist-sum-text></b>
+                        </div>
                     </div>
                     <div class="cw-impact" data-cw-icalc hidden></div>
                     <label class="cw-field"><span class="cw-label">Observação <small>(opcional)</small></span>
@@ -298,4 +303,4 @@
 
 <script type="application/json" id="cw-data">{{ fd|tojson }}</script>
 <script>window.CW_CAN_WRITE = {{ 'true' if can_write_page else 'false' }};</script>
-<script src="/static/js/clima_agua.js?v=2" defer></script>
+<script src="/static/js/clima_agua.js?v=3" defer></script>

@@ -409,3 +409,19 @@ input[type="checkbox"].dt-check:indeterminate::after { width: 10px; height: 0; b
 @media (prefers-reduced-motion: reduce) {
     .cw-page *, .cw-modal *, .cw-collapse { transition: none !important; }
 }
+
+/* Campo dentro de caixa (.cw-big): o destaque de foco é da caixa (:focus-within). O plugin de
+   formulários do Tailwind desenha um anel no próprio <input> e aparecia uma linha por dentro. */
+.cw-big input:focus, .cw-big input:focus-visible { outline: none; box-shadow: none; }
+
+/* Hidrômetro com vários talhões: soma da divisão manual */
+.cw-dist-sum { align-items: center; margin-top: 4px; }
+.cw-dist-sum b { font-size: 13.5px; }
+.cw-dist-bar { flex: 1 1 auto; height: 8px; border-radius: 999px; background: #fff; overflow: hidden; }
+.cw-dist-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: currentColor; transition: width .2s ease; }
+.cw-dist-ok { display: none; }
+.cw-dist-sum.is-ok .cw-dist-ok { display: inline-flex; }
+.cw-dist-sum.is-ok .cw-dist-bar { display: none; }
+.cw-dist-sum.is-ok b { flex: 1 1 auto; }
+.cw-note p a { color: inherit; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .cw-dist-bar i { transition: none; } }
