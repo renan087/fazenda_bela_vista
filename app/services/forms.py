@@ -2098,7 +2098,12 @@ def conclude_fertilization_schedule(
     responsible_name: str | None = None,
     notes: str | None = None,
     items_override: list[dict] | None = None,
+    commit: bool = True,
 ) -> FertilizationRecord:
+    """Conclui o agendamento: aplicação + baixa do estoque + irrigação (fertirrigação) + restante na agenda.
+
+    ``commit=False`` (app mobile): só ``flush``, para a operação inteira caber na transação de quem chama.
+    """
     locked_schedule = repository.lock_fertilization_schedule(schedule.id)
     if not locked_schedule:
         raise ValueError("Agendamento nao encontrado.")
@@ -2198,9 +2203,12 @@ def conclude_fertilization_schedule(
             items=[FertilizationScheduleItem(**item) for item in leftover],
         )
         repository.db.add(leftover_schedule)
-    repository.db.commit()
-    repository.db.refresh(schedule)
-    repository.db.refresh(record)
+    if commit:
+        repository.db.commit()
+        repository.db.refresh(schedule)
+        repository.db.refresh(record)
+    else:
+        repository.db.flush()
     record.leftover_schedule = leftover_schedule
     return record
 

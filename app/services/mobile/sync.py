@@ -39,7 +39,7 @@ from app.core.timezone import utc_now
 from app.models import MobileDevice, MobileOfflineGrant, SyncOperation, User
 from app.services.data_change_audit import reset_data_change_audit_context, set_data_change_audit_context
 from app.services.farm_plan_guard import FarmPlanRestriction, bind_farm_plan_actor
-from app.services.mobile.entities import HANDLERS, OpRejected
+from app.services.mobile.entities import HANDLERS, OpHeld, OpRejected
 from app.services.mobile.scope import MobileScope
 
 logger = logging.getLogger(__name__)
@@ -173,7 +173,7 @@ def _push_one(db: Session, user: User, device: MobileDevice, scope: MobileScope,
         db.flush()
         savepoint.commit()
         return result
-    except _Held as held:
+    except (_Held, OpHeld) as held:
         savepoint.rollback()
         return OpResult(op_key, "held", held.code, held.message)
     except FarmPlanRestriction as restriction:

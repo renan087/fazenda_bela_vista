@@ -28,6 +28,16 @@ class OpRejected(Exception):
         self.field = field
 
 
+class OpHeld(Exception):
+    """Operação válida que ainda não dá para aplicar (ex.: estoque insuficiente): fica retida no
+    aparelho, sem gravar nada no servidor, até alguém resolver e tentar de novo."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 def _int(value) -> int | None:
     if value is None or isinstance(value, bool):
         return None
@@ -98,10 +108,16 @@ class RainfallHandler:
 
 
 def _build_handlers() -> dict:
+    from app.services.mobile.fertilization_entities import (
+        FertilizationExecutionHandler,
+        FertilizationHandler,
+        FertilizationRescheduleHandler,
+    )
     from app.services.mobile.irrigation_entities import IrrigationHandler
     from app.services.mobile.pest_entities import PestIncidentHandler, PestObservationHandler, PestRoundHandler
 
-    handlers = (RainfallHandler(), PestRoundHandler(), PestIncidentHandler(), PestObservationHandler(), IrrigationHandler())
+    handlers = (RainfallHandler(), PestRoundHandler(), PestIncidentHandler(), PestObservationHandler(), IrrigationHandler(),
+                FertilizationExecutionHandler(), FertilizationHandler(), FertilizationRescheduleHandler())
     return {h.entity: h for h in handlers}
 
 
