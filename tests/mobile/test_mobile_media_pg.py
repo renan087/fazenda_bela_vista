@@ -159,3 +159,19 @@ def test_validation_runs_before_reusing_a_reservation(client, world, r2):
     # Mesmo conteúdo, mas tipo/tamanho inválidos: precisa recusar, não devolver a reserva existente.
     assert _reserve(client, s, record, content_type="application/x-msdownload").json()["detail"]["code"] == "type_not_allowed"
     assert _reserve(client, s, record, size=7 * 1024 * 1024).json()["detail"]["code"] == "too_large"
+
+
+def test_list_media_of_a_record_is_scoped(client, world, r2):
+    s1 = login(client)
+    s2 = login(client, "bia@dois.test", "aparelho-teste-0002")
+    record = _record(client, s1, world)
+    media_id = uuid.uuid4()
+    _reserve(client, s1, record, media_id=media_id)
+    with world.session() as db:
+        key = db.get(MediaObject, media_id).object_key
+    r2.objects[key] = {"ContentLength": 2048, "ChecksumSHA256": SHA_B64}
+    client.post(f"/api/m1/media/uploads/{media_id}/complete", headers=auth(s1))
+    params = {"entity": "rainfall", "record_uuid": record}
+    items = client.get("/api/m1/media", params=params, headers=auth(s1)).json()["items"]
+    assert [i["media_id"] for i in items] == [str(media_id)]
+    assert client.get("/api/m1/media", params=params, headers=auth(s2)).json()["items"] == []

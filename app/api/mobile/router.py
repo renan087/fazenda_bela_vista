@@ -440,6 +440,24 @@ def complete_upload(media_id: uuid.UUID, ctx: MobileContext = Depends(get_mobile
     return {"media_id": str(media.id), "status": media.status}
 
 
+@router.get("/media")
+def list_media(entity: str = Query(max_length=40), record_uuid: uuid.UUID = Query(),
+               ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(get_db)):
+    """Fotos prontas de um registro (inclusive as enviadas por outros aparelhos)."""
+    handler = HANDLERS.get(entity)
+    if handler is None or not ctx.scope.can_read(handler.module):
+        raise api_error(403, "forbidden", "Sem permissão para ver arquivos neste módulo.")
+    record = db.query(handler.model).filter(handler.model.uuid == record_uuid).first()
+    if record is None or record.farm_id not in ctx.scope.farm_ids:
+        return {"items": []}
+    rows = (db.query(MediaObject)
+            .filter(MediaObject.organization_id == ctx.scope.organization_id, MediaObject.entity == entity,
+                    MediaObject.record_uuid == record_uuid, MediaObject.status == "ready")
+            .order_by(MediaObject.created_at).all())
+    return {"items": [{"media_id": str(m.id), "content_type": m.content_type, "size_bytes": m.size_bytes,
+                       "sha256": m.sha256, "created_at": m.created_at.isoformat() if m.created_at else None} for m in rows]}
+
+
 @router.get("/media/{media_id}/url")
 def media_url(media_id: uuid.UUID, ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(get_db)):
     media = _media_for(db, ctx, media_id)
