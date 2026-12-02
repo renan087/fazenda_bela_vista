@@ -144,12 +144,15 @@
     if (!isValidIsoDate(baseDateISO) || !isValidIsoDate(firstDueDateISO) || firstDueDateISO <= baseDateISO) return [];
     if (frequency === 'unica') return [];
     const step = freqStepMonths(frequency);
+    // Exige ao menos meio período (mensal: 25d, trimestral: 45d, semestral: 90d, anual: 180d)
+    // para não contar o próprio mês/ano da contratação como um período de carência.
+    const minDays = Math.max(25, step * 15);
     const dates = [];
     let k = 1;
     while (k <= 60) {
       const candidate = addMonthsISO(firstDueDateISO, -k * step);
       if (candidate <= baseDateISO) break;
-      if (daysDiff(candidate, baseDateISO) >= 28) dates.unshift(candidate);
+      if (daysDiff(candidate, baseDateISO) >= minDays) dates.unshift(candidate);
       k += 1;
     }
     return dates;

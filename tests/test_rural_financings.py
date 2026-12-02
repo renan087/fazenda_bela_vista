@@ -140,6 +140,19 @@ def test_detect_grace_dates_and_terms_bb_case():
     assert terms["grace_label"] == "2 anos"
     assert terms["total_label"] == "8 anos"
 
+    # Contrato anual feito em 12/2026 com 1º pagamento em 12/2029: 2 anos de carência (2027 e 2028), nunca 3!
+    assert detect_grace_dates(date(2026, 12, 1), date(2029, 12, 30), "anual") == [
+        date(2027, 12, 30),
+        date(2028, 12, 30),
+    ]
+    terms_dec = compute_financing_terms(date(2026, 12, 1), date(2029, 12, 30), "anual", 6)
+    assert terms_dec["grace_months"] == 24 and terms_dec["grace_label"] == "2 anos"
+
+    # Contrato anual feito em 12/2026 com 1º pagamento em 12/2027 (mesmo com 29 dias a mais): Sem carência!
+    assert detect_grace_dates(date(2026, 12, 1), date(2027, 12, 30), "anual") == []
+    terms_no_grace = compute_financing_terms(date(2026, 12, 1), date(2027, 12, 30), "anual", 1)
+    assert terms_no_grace["grace_months"] == 0 and terms_no_grace["grace_label"] == "Sem carência"
+
 
 def test_schedule_grace_paid_vs_capitalized_and_proportional():
     # Com juros na carência: 2 linhas de carência com valor > 0 + 6 parcelas de capital

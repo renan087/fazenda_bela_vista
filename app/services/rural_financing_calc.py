@@ -110,13 +110,17 @@ def detect_grace_dates(base_date: date, first_due_date: date, frequency: str) ->
     if freq == "unica":
         return []
     step = freq_step_months(freq)
+    # Exige ao menos meio período entre a contratação/liberação e o 1º vencimento de carência
+    # (mensal: 25d, trimestral: 45d, semestral: 90d, anual: 180d), evitando contar o próprio
+    # mês/ano da contratação como um período inteiro de carência (ex.: 01/12/2026 -> 30/12/2029 = 2 anos).
+    min_days = max(25, step * 15)
     dates: list[date] = []
     k = 1
     while k <= 60:
         candidate = add_months(first_due_date, -k * step)
         if candidate <= base_date:
             break
-        if (candidate - base_date).days >= 28:
+        if (candidate - base_date).days >= min_days:
             dates.insert(0, candidate)
         k += 1
     return dates
