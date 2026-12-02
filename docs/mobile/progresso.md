@@ -59,6 +59,17 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
   (só envia; o servidor aplica as regras e responde o foco). Regras de campo do web movidas para
   `app/services/pest_field.py` e usadas pelo web e pelo app. `PestIncident.farm_id` é preenchido
   pelo modelo (qualquer banco) e por gatilho no PostgreSQL. Testes: `tests/mobile/test_mobile_pests_pg.py`.
+- [x] Irrigação (03/12/2026): migração `0003` (uuid/versão/fazenda em `irrigation_records`, gatilhos;
+  função genérica `sisfarm_farm_from_plot`), entidade `irrigation` nos dois sentidos, regra do
+  registro em `app/services/irrigation.py` (o web `/irrigacao` passou a usar a mesma regra, com as mesmas
+  mensagens), lançamentos da fertirrigação só para consulta (gancho `locked_reason` no motor de
+  sincronização), módulos `irrigation` e `agenda` no escopo e, na referência, a vazão dos setores e a
+  fertirrigação programada (atrasadas até 14 dias e próximos 7). Testes:
+  `tests/mobile/test_mobile_irrigation_pg.py`.
+- [ ] Pendências mantidas de Pragas: mostrar no web as fotos tiradas no app; ronda planejada no web
+  (criar sem executar) para o app executar.
+- [ ] Decidir: no web, hidrômetro com vários setores grava o volume total em cada setor (no app é um
+  setor por vez).
 
 **Homologação (antes da Google Play):** testes em aparelhos físicos (câmera, biometria real, sinal fraco),
 testes ponta a ponta automatizados e as telas abaixo.
