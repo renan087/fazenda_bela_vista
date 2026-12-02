@@ -15,6 +15,8 @@ Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (não mesclada na `
 - `tests/mobile/` (PostgreSQL 17 real): 41 testes — idempotência (inclusive 6 envios simultâneos do mesmo `op_id`), criação concorrente do mesmo registro, transação que confirma fora de ordem, isolamento entre organizações, conflitos, exclusões, gatilhos (SQL direto, `ON DELETE SET NULL`, bloqueio de `TRUNCATE` e de troca de `uuid`), troca de fazenda, inadimplência (retido sem perda), quarentena após perda de acesso, permissão de exclusão, plano sem módulo, poda do log, migration sobre banco antigo (downgrade/upgrade com backfill), login/2FA/TOTP, rotação e reuso de refresh, troca de senha, revogação de aparelho, cofre, autorização offline assinada, anexos (fluxo completo, arquivo corrompido, cotas, isolamento, R2 não configurado).
 - Suíte completa do web: 1085 passaram; 1 falha **pré-existente na `main`** (`test_nfe_fiscal_notes.py::test_emission_cancellation_and_status_flow_in_test_environment`, falha igual sem estas mudanças).
 
+**Ponta a ponta (emulador Android + `scripts/mobile_dev_server.py` + PostgreSQL local):** login, carga inicial, chuva registrada em modo avião e enviada sozinha ao voltar a internet (2 registros, `sync_operations` = `applied`), e registro criado no servidor chegando ao app.
+
 ## Pendências e próximos passos
 
 - [ ] **R2 dev:** inserir as credenciais de desenvolvimento no `.env` do backend (bloco `R2_*` já criado) e rodar o teste manual de envio real.
