@@ -5779,6 +5779,8 @@ def _finance_transaction_source_label(source: str | None) -> str:
         return "Manutenção de Patrimônio"
     if normalized in {"comercialização", "comercializacao"}:
         return "Comercialização"
+    if normalized == "financiamento rural":
+        return "Financiamento Rural"
     return "Contas"
 
 
@@ -5800,6 +5802,8 @@ def _finance_transaction_origin_edit_url(transaction: FinanceTransaction) -> str
     if normalized in {"comercialização", "comercializacao"} and transaction.commercializations:
         sale = sorted(transaction.commercializations, key=lambda item: item.id)[0]
         return _redirect_with_query("/producao/comercializacao", edit_id=sale.id)
+    if normalized in {"financiamento rural", "financiamento", "financiamentos"}:
+        return "/gestao-financeira/financiamentos"
     return f"/gestao-financeira/contas?finance_tab=transactions&transaction_edit_id={transaction.id}"
 
 
@@ -8777,6 +8781,9 @@ def settle_finance_transaction_installment_action(
             "payment_notes": _clean_text(payment_notes),
         },
     )
+    if (installment.transaction.source or "").strip().lower() == "financiamento rural":
+        from app.services.rural_financing_service import sync_financing_installment_from_payable
+        sync_financing_installment_from_payable(db, installment)
     action_label = "recebida" if (installment.transaction.operation_type or "").strip().lower() == "receita" else "paga"
     _flash(request, "success", f"Parcela marcada como {action_label}.")
     return _redirect(back_url)
@@ -8936,6 +8943,9 @@ def revert_finance_transaction_installment_payment_action(
             "payment_notes": None,
         },
     )
+    if (installment.transaction.source or "").strip().lower() == "financiamento rural":
+        from app.services.rural_financing_service import sync_financing_installment_from_payable
+        sync_financing_installment_from_payable(db, installment)
     action_label = "recebimento" if (installment.transaction.operation_type or "").strip().lower() == "receita" else "pagamento"
     _flash(request, "success", f"{action_label.capitalize()} cancelado. A parcela voltou para pendente.")
     safe_redirect = (redirect_to or "").strip()
@@ -21324,7 +21334,7 @@ async def create_irrigation_action(
             return _redirect("/irrigacao")
         selected_plots.append(plot)
     if by_volume:
-        # O total do hidrômetro é dividido entre os setores (automática pela vazão ou manual); a soma bate.
+        # O total do hidrômetro é dividido entre os talhões (automática pela vazão ou manual); a soma bate.
         manual_liters = {plot.id: _cw_decimal(str(form.get(f"plot_liters_{plot.id}") or "")) for plot in selected_plots}
         try:
             distributed = irrigation_rules.distribute_meter(
@@ -32020,3 +32030,8 @@ async def fiscal_draft_save_all(draft_id: str, request: Request, db: Session = D
     if not saved_buyer:
         _flash(request, "success", "Rascunho salvo.")
     return _redirect(back)
+
+
+from app.routers.rural_financings_web import router as _rural_financings_router  # noqa: E402
+
+router.include_router(_rural_financings_router)

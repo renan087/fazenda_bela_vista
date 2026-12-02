@@ -103,6 +103,14 @@ async def lifespan(app: FastAPI):
         seeded_coffee_quotes = seed_cepea_coffee_quotes_from_bundle(FarmRepository(db))
         if seeded_coffee_quotes:
             logger.info("Serie historica CEPEA de cafe sincronizada a partir do bundle: %s registros.", seeded_coffee_quotes)
+        from app.services.rural_financing_rates import seed_rural_financing_reference_tables
+        seeded_financing_refs = seed_rural_financing_reference_tables(db)
+        if seeded_financing_refs["programs"] or seeded_financing_refs["indexes"]:
+            logger.info(
+                "Tabelas de credito rural populadas: %s taxas Plano Safra, %s indices BCB.",
+                seeded_financing_refs["programs"],
+                seeded_financing_refs["indexes"],
+            )
     background_tasks: list[asyncio.Task] = [
         asyncio.create_task(audio_retention_loop()),
         asyncio.create_task(upload_cleanup_loop()),

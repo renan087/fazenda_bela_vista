@@ -185,6 +185,8 @@ def _finance_source_label(transaction) -> str:
         return "Patrimônio"
     if source in {"comercialização", "comercializacao"}:
         return "Comercialização"
+    if source == "financiamento rural":
+        return "Financiamento Rural"
     return "Contas"
 
 

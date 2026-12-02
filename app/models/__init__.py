@@ -211,3 +211,12 @@ from app.models.signed_document import (
 )
 from app.models.help_center_activity import HelpArticleRating, HelpCenterEvent
 from app.models.mobile import MediaObject, MediaUsageMonthly, MobileDevice, MobileOfflineGrant, MobileOrganizationSettings, MobileRefreshToken, SyncOperation
+from app.models.rural_financing import (
+    EconomicIndexRate,
+    RuralCreditProgramRate,
+    RuralFinancing,
+    RuralFinancingDisbursement,
+    RuralFinancingDocument,
+    RuralFinancingExtraAmortization,
+    RuralFinancingInstallment,
+)

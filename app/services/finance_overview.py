@@ -364,6 +364,8 @@ def _finance_transaction_module_label(transaction: FinanceTransaction) -> str:
         return "Patrimônio"
     if source == "comercialização" or source == "comercializacao":
         return "Comercialização"
+    if source == "financiamento rural":
+        return "Financiamento Rural"
     return "Contas"
 
 

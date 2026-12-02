@@ -48,3 +48,4 @@ class Farm(Base):
     finance_accounts = relationship("FinanceAccount", back_populates="farm", cascade="all, delete-orphan")
     finance_credit_cards = relationship("FinanceCreditCard", back_populates="farm", cascade="all, delete-orphan")
     finance_transactions = relationship("FinanceTransaction", back_populates="farm", cascade="all, delete-orphan")
+    rural_financings = relationship("RuralFinancing", back_populates="farm", cascade="all, delete-orphan")

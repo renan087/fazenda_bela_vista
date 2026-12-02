@@ -1,0 +1,552 @@
+{% extends "base.html" %}
+{% block content %}
+<div
+    class="sf-page pd-page rf-page rf-wizard-page"
+    data-rf-page="wizard"
+    data-rf-today="{{ rf_today.isoformat() }}"
+    data-rf-csrf="{{ csrf_token }}"
+    data-rf-accounts='{{ rf_accounts_json }}'
+    data-rf-banks='{{ rf_banks_json }}'
+    data-rf-refs='{{ rf_refs_json }}'
+    data-rf-prefill='{{ rf_prefill_json }}'
+>
+    <div>
+        <nav class="pd-crumbs" aria-label="Caminho">
+            <a href="/gestao-financeira/financiamentos">Financiamentos rurais</a>
+            <span aria-hidden="true">›</span>
+            <span>Novo financiamento</span>
+        </nav>
+        <header class="pd-head rf-wiz-head">
+            <h1 class="sf-page-title">Novo financiamento rural</h1>
+            <ol class="rf-steps" aria-label="Etapas do cadastro" data-rf-steps>
+                <li><button type="button" class="rf-step-pill is-active" data-rf-step-btn="1" aria-current="step"><span class="rf-num">1</span>Contrato</button></li>
+                <li><button type="button" class="rf-step-pill" data-rf-step-btn="2"><span class="rf-num">2</span>Liberação</button></li>
+                <li><button type="button" class="rf-step-pill" data-rf-step-btn="3"><span class="rf-num">3</span>Parcelas</button></li>
+                <li><button type="button" class="rf-step-pill" data-rf-step-btn="4"><span class="rf-num">4</span>Conferir</button></li>
+            </ol>
+        </header>
+    </div>
+
+    {% if not active_farm %}
+    <section class="pd-card pd-empty">
+        <strong>Selecione uma fazenda</strong>
+        <span>Escolha uma fazenda no topo da página para cadastrar financiamentos rurais.</span>
+    </section>
+    {% else %}
+    <form method="post" action="/gestao-financeira/financiamentos" enctype="multipart/form-data" class="rf-wiz-layout" id="rf-wizard-form" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="line_key" id="rf-h-line-key" value="pronamp_custeio">
+        <input type="hidden" name="line_name" id="rf-h-line-name" value="PRONAMP Custeio">
+        <input type="hidden" name="purpose" id="rf-h-purpose" value="Custeio">
+        <input type="hidden" name="release_status" id="rf-h-release-status" value="liberado">
+        <input type="hidden" name="fee_mode" id="rf-h-fee-mode" value="separate">
+        <input type="hidden" name="frequency" id="rf-h-frequency" value="anual">
+        <input type="hidden" name="interest_during_grace" id="rf-h-interest-grace" value="1">
+        <input type="hidden" name="interest_calc_mode" id="rf-h-interest-mode" value="integral">
+        <input type="hidden" name="custom_schedule_json" id="rf-h-custom-json" value="">
+
+        <section class="pd-card rf-wiz-main">
+            <!-- PASSO 1: CONTRATO -->
+            <div class="rf-step-pane" data-rf-step-pane="1">
+                <div class="rf-step-head">
+                    <h2>Qual financiamento você contratou?</h2>
+                    <p>Selecione uma linha para preencher os padrões automaticamente ou digite livremente abaixo.</p>
+                </div>
+
+                <!-- Faixa compacta de preenchimento rápido (Plano Safra pela data de contratação) -->
+                <div class="rf-quickbar" role="region" aria-label="Modelos rápidos de linha de crédito">
+                    <div class="rf-quickbar-head">
+                        <span><strong>Linha de crédito</strong> · Plano Safra <strong data-rf-ps-cycle>—</strong></span>
+                        <span data-rf-ps-meta class="rf-ps-meta">Preenchimento automático</span>
+                    </div>
+                    <div class="rf-quick-pills" role="group" aria-label="Linhas governamentais e livres" data-rf-presets></div>
+                </div>
+
+                <!-- Bloco 1: Identificação, Data, Valor, Taxa (antes!) e Indexador -->
+                <div class="rf-block">
+                    <div class="rf-grid-2">
+                        <label class="rf-field">
+                            <span class="rf-label">Identificação do contrato</span>
+                            <input type="text" name="title" class="rf-input" data-rf-field="title" maxlength="200" placeholder="Ex.: PRONAMP Custeio Safra 2026/27" required>
+                        </label>
+                        <label class="rf-field">
+                            <span class="rf-label">Data da contratação</span>
+                            <input type="date" name="contract_date" class="rf-input" min="1990-01-01" max="2099-12-31" data-rf-field="contract_date" required>
+                        </label>
+                    </div>
+                    <div class="rf-grid-3">
+                        <label class="rf-field">
+                            <span class="rf-label">Valor contratado</span>
+                            <span class="rf-affix is-hero">
+                                <span>R$</span>
+                                <input type="text" name="principal" inputmode="numeric" data-rf-mask="decimal" data-rf-field="principal" class="sf-tabular" value="0,00" placeholder="0,00" autocomplete="off" required>
+                            </span>
+                        </label>
+                        <label class="rf-field">
+                            <span class="rf-label" data-rf-rate-label>Taxa de juros</span>
+                            <span class="rf-affix is-end is-hero">
+                                <input type="text" name="rate_annual" inputmode="numeric" data-rf-mask="decimal" data-rf-field="rate_annual" class="sf-tabular" value="0,00" placeholder="0,00" autocomplete="off">
+                                <span>% a.a.</span>
+                            </span>
+                        </label>
+                        <label class="rf-field">
+                            <span class="rf-label">Indexador do contrato</span>
+                            <select name="indexer" class="rf-select is-hero" data-rf-field="indexer" id="rf-indexer-select"></select>
+                        </label>
+                    </div>
+                    <div class="rf-index-hint" id="rf-step1-index-hint" hidden></div>
+                </div>
+
+                <!-- Bloco 2: Banco do contrato SEPARADO da Conta vinculada no SiSFarm -->
+                <div class="rf-block">
+                    <div class="rf-grid-2">
+                        <label class="rf-field">
+                            <span class="rf-label">Banco / instituição do contrato</span>
+                            <select name="contract_bank_code" class="rf-select" data-rf-field="contract_bank_code">
+                                {% for b in rf_banks %}
+                                <option value="{{ b.code }}">{{ b.code }} · {{ b.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+
+                        <div class="rf-field">
+                            <div class="rf-label-row">
+                                <label class="rf-label" for="rf-account-select">Conta vinculada no SiSFarm</label>
+                                <button type="button" class="rf-inline-add" data-rf-open-account-drawer id="rf-inline-add-account" {% if not rf_accounts %}hidden{% endif %}>+ Nova conta</button>
+                            </div>
+                            <select id="rf-account-select" name="finance_account_id" class="rf-select" data-rf-field="finance_account_id" {% if not rf_accounts %}hidden{% endif %}></select>
+                            <button type="button" class="rf-add-account-btn" data-rf-open-account-drawer id="rf-empty-account-btn" {% if rf_accounts %}hidden{% endif %}>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                                Cadastrar conta bancária
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bloco 3: Finalidade em controle segmentado -->
+                <div class="rf-block">
+                    <span class="rf-label">Finalidade do recurso</span>
+                    <div class="rf-seg" role="group" aria-label="Finalidade do financiamento">
+                        {% for opt in ['Custeio', 'Investimento', 'Comercialização', 'Capital de Giro'] %}
+                        <button type="button" class="rf-seg-btn" data-rf-seg="purpose:{{ opt }}" aria-pressed="{{ 'true' if opt == 'Custeio' else 'false' }}">{{ opt }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Detalhes complementares recolhíveis -->
+                <details class="rf-more">
+                    <summary>
+                        <span>Dados da cédula e enquadramento <small>opcional</small></span>
+                        <span class="rf-more-meta" data-rf-step1-more-meta>CCR · Safra ▾</span>
+                    </summary>
+                    <div class="rf-more-body">
+                        <div class="rf-grid-2">
+                            <label class="rf-field">
+                                <span class="rf-label">Nº do contrato / cédula</span>
+                                <input type="text" name="contract_number" class="rf-input" data-rf-field="contract_number" maxlength="120" placeholder="Ex.: CCR 40/02918-4">
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">Instrumento / título</span>
+                                <select name="instrument" class="rf-select" data-rf-field="instrument">
+                                    {% for opt in rf_instruments %}
+                                    <option value="{{ opt }}">{{ opt }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">Origem dos recursos</span>
+                                <select name="resource_origin" class="rf-select" data-rf-field="resource_origin">
+                                    {% for opt in rf_origins %}
+                                    <option value="{{ opt }}">{{ opt }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">Safra vinculada</span>
+                                <select name="season_label" class="rf-select" data-rf-field="season_label">
+                                    {% for s in rf_seasons %}
+                                    <option value="{{ s.name }}" {% if active_season and active_season.id == s.id %}selected{% endif %}>{{ s.name }}</option>
+                                    {% endfor %}
+                                    <option value="Multissafra (Investimento)">Multissafra (Investimento)</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <!-- PASSO 2: LIBERAÇÃO -->
+            <div class="rf-step-pane" data-rf-step-pane="2" hidden>
+                <div class="rf-step-head">
+                    <h2>O dinheiro já caiu na conta?</h2>
+                    <p>A liberação confirmada gera entrada positiva (+) no extrato da conta <strong data-rf-step2-account-name>vinculada</strong>.</p>
+                </div>
+
+                <div class="rf-block">
+                    <div class="rf-vr-opts" role="group" aria-label="Situação da liberação">
+                        <button type="button" class="rf-vr-opt" data-rf-seg="release_status:liberado" aria-pressed="true">
+                            <span class="rf-vr-rd" aria-hidden="true"></span>
+                            <span><strong>Já liberou tudo</strong><small>Credita agora no extrato</small></span>
+                        </button>
+                        <button type="button" class="rf-vr-opt" data-rf-seg="release_status:tranches" aria-pressed="false">
+                            <span class="rf-vr-rd" aria-hidden="true"></span>
+                            <span><strong>Em tranches</strong><small>Parte agora, parte depois</small></span>
+                        </button>
+                        <button type="button" class="rf-vr-opt" data-rf-seg="release_status:aguardando" aria-pressed="false">
+                            <span class="rf-vr-rd" aria-hidden="true"></span>
+                            <span><strong>Ainda não</strong><small>Só cadastrar por enquanto</small></span>
+                        </button>
+                    </div>
+
+                    <div id="rf-rel-liberado" class="rf-grid-2" style="margin-top: 4px;">
+                        <label class="rf-field">
+                            <span class="rf-label">Data do crédito na conta</span>
+                            <input type="date" name="release_date" id="rf-release-date" class="rf-input" min="1990-01-01" max="2099-12-31" data-rf-field="release_date">
+                            <small class="rf-field-hint" data-rf-release-min-hint></small>
+                        </label>
+                        <div class="rf-field">
+                            <span class="rf-label">Valor creditado (+)</span>
+                            <div class="rf-credit-pill sf-tabular" id="rf-credit-preview">+ R$ 0,00</div>
+                        </div>
+                    </div>
+
+                    <div id="rf-rel-tranches" hidden>
+                        <div class="rf-grid-3" style="margin-top: 4px;">
+                            <label class="rf-field">
+                                <span class="rf-label">Data da 1ª liberação</span>
+                                <input type="date" id="rf-tranche1-date" class="rf-input" min="1990-01-01" max="2099-12-31" data-rf-field="release_date_tranche">
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">1ª tranche agora</span>
+                                <span class="rf-affix is-end">
+                                    <input type="number" name="tranche1_pct" inputmode="numeric" min="10" max="90" value="60" class="sf-tabular" data-rf-field="tranche1_pct">
+                                    <span>%</span>
+                                </span>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">Previsão 2ª tranche</span>
+                                <input type="date" name="tranche2_date" id="rf-tranche2-date" class="rf-input" min="1990-01-01" max="2099-12-31" data-rf-field="tranche2_date">
+                            </label>
+                        </div>
+                        <div class="rf-soft-banner" id="rf-tranches-summary"></div>
+                    </div>
+
+                    <div id="rf-rel-aguardando" class="rf-info-banner" hidden>
+                        O contrato ficará com status <strong>Aguardando liberação</strong>. Assim que o banco creditar o valor, você confirma com 1 clique na ficha do financiamento.
+                    </div>
+                </div>
+
+                <!-- Encargos na contratação com 2 switches mutuamente exclusivos -->
+                <details class="rf-more" id="rf-fees-details">
+                    <summary>
+                        <span>Encargos e seguros na contratação <small>opcional</small></span>
+                        <span class="rf-more-meta sf-tabular" data-rf-fees-summary>Sem encargos ▾</span>
+                    </summary>
+                    <div class="rf-more-body">
+                        <div class="rf-grid-3">
+                            <label class="rf-field">
+                                <span class="rf-label">Seguro / PROAGRO</span>
+                                <span class="rf-affix"><span>R$</span><input type="text" name="fee_proagro" inputmode="numeric" data-rf-mask="decimal" data-rf-field="fee_proagro" class="sf-tabular" value="0,00" autocomplete="off"></span>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">IOF <small>0 se isento</small></span>
+                                <span class="rf-affix"><span>R$</span><input type="text" name="fee_iof" inputmode="numeric" data-rf-mask="decimal" data-rf-field="fee_iof" class="sf-tabular" value="0,00" autocomplete="off"></span>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">TAC / Cartório</span>
+                                <span class="rf-affix"><span>R$</span><input type="text" name="fee_tac" inputmode="numeric" data-rf-mask="decimal" data-rf-field="fee_tac" class="sf-tabular" value="0,00" autocomplete="off"></span>
+                            </label>
+                        </div>
+                        <div class="rf-grid-2 rf-fee-switches" id="rf-fee-mode-box" hidden role="radiogroup" aria-label="Forma de lançamento dos encargos no extrato">
+                            <label class="rf-sw-row is-compact">
+                                <span class="rf-sw-text">
+                                    <strong>Bruto (+) e encargos (-) separados</strong>
+                                    <small>Entra o valor total e os encargos saem em linha própria</small>
+                                </span>
+                                <input type="checkbox" role="switch" class="rf-sw-input" data-rf-fee-switch="separate" checked>
+                                <span class="rf-sw-track" aria-hidden="true"></span>
+                            </label>
+                            <label class="rf-sw-row is-compact">
+                                <span class="rf-sw-text">
+                                    <strong>Apenas o líquido (+) já descontado</strong>
+                                    <small>Entra direto o valor descontando os encargos</small>
+                                </span>
+                                <input type="checkbox" role="switch" class="rf-sw-input" data-rf-fee-switch="net">
+                                <span class="rf-sw-track" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <!-- PASSO 3: PARCELAS (visual limpo e fiel ao protótipo aprovado) -->
+            <div class="rf-step-pane" data-rf-step-pane="3" hidden>
+                <div class="rf-step-head">
+                    <h2>Como você vai pagar esse financiamento?</h2>
+                    <p>Informe o vencimento das parcelas conforme o contrato. Tudo entra automaticamente no Contas a Pagar.</p>
+                </div>
+
+                <div class="rf-block">
+                    <span class="rf-label">De quanto em quanto tempo vence?</span>
+                    <div class="rf-seg" role="group" aria-label="Periodicidade das parcelas">
+                        {% for k, lbl in [('mensal', 'Mensal'), ('trimestral', 'Trimestral'), ('semestral', 'Semestral'), ('anual', 'Anual'), ('unica', 'Única')] %}
+                        <button type="button" class="rf-seg-btn" data-rf-seg="frequency:{{ k }}" aria-pressed="{{ 'true' if k == 'anual' else 'false' }}">{{ lbl }}</button>
+                        {% endfor %}
+                    </div>
+
+                    <div class="rf-grid-3" style="margin-top: 4px;">
+                        <label class="rf-field">
+                            <span class="rf-label">Quantas parcelas</span>
+                            <span class="rf-affix is-end">
+                                <input type="number" name="installments_count" id="rf-installments-count" inputmode="numeric" min="1" max="120" value="1" class="sf-tabular" data-rf-field="installments_count">
+                                <span>x</span>
+                            </span>
+                        </label>
+                        <label class="rf-field">
+                            <span class="rf-label">1º vencimento do valor</span>
+                            <input type="date" name="first_due_date" id="rf-first-due-date" class="rf-input" min="1990-01-01" max="2099-12-31" data-rf-field="first_due_date" required>
+                        </label>
+                        <label class="rf-field">
+                            <div class="rf-label-row">
+                                <span class="rf-label">Taxa do contrato</span>
+                                <button type="button" class="rf-inline-add" data-rf-step-btn="1" title="Alterar taxa e indexador no Passo 1">Alterar</button>
+                            </div>
+                            <span class="rf-affix is-end is-readonly">
+                                <input type="text" readonly tabindex="-1" id="rf-step3-rate-ro" class="sf-tabular" value="0,00" aria-label="Taxa do contrato somente leitura">
+                                <span>% a.a.</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="rf-index-hint" id="rf-step3-index-hint" hidden></div>
+                </div>
+
+                <!-- Switch de carência + Cobrança dos juros -->
+                <div class="rf-block">
+                    <label class="rf-sw-row" id="rf-grace-switch-row" hidden>
+                        <span class="rf-sw-text">
+                            <strong>Pagar juros durante a carência</strong>
+                            <small id="rf-grace-switch-sub"></small>
+                        </span>
+                        <input type="checkbox" role="switch" class="rf-sw-input" id="rf-grace-switch" checked>
+                        <span class="rf-sw-track" aria-hidden="true"></span>
+                    </label>
+
+                    <div class="rf-field">
+                        <span class="rf-label">Como o banco cobra os juros nas parcelas?</span>
+                        <div class="rf-seg" role="group" aria-label="Forma de cobrança dos juros">
+                            <button type="button" class="rf-seg-btn" data-rf-seg="interest_calc_mode:integral" aria-pressed="true">Sobre tudo que falta pagar</button>
+                            <button type="button" class="rf-seg-btn" data-rf-seg="interest_calc_mode:proporcional" aria-pressed="false">Proporcional à parcela</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Opções avançadas recolhíveis -->
+                <details class="rf-more" id="rf-adv-details">
+                    <summary>
+                        <span>Opções avançadas do contrato <small>opcional</small></span>
+                        <span class="rf-more-meta" data-rf-adv-meta>Tabela SAC · Prefixada ▾</span>
+                    </summary>
+                    <div class="rf-more-body">
+                        <div class="rf-grid-2">
+                            <label class="rf-field">
+                                <span class="rf-label">Tipo de cálculo da parcela</span>
+                                <select name="amortization" class="rf-select" data-rf-field="amortization">
+                                    <option value="sac">SAC (parcelas vão diminuindo)</option>
+                                    <option value="price">Tabela Price (parcelas iguais)</option>
+                                    <option value="bullet">Tudo no final (Bullet)</option>
+                                    <option value="personalizado">Personalizado (digitar cada parcela)</option>
+                                </select>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">Indexador (índices BCB atualizados)</span>
+                                <select class="rf-select" id="rf-step3-indexer-mirror" data-rf-field="indexer_mirror"></select>
+                            </label>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- Cronograma: cabeçalho fixo fora do scroll, barra fina só na lista (~10 linhas) -->
+                <div class="rf-block">
+                    <div class="rf-schedule-head">
+                        <strong id="rf-schedule-title">Cronograma</strong>
+                        <span class="sf-tabular rf-schedule-totals" id="rf-schedule-totals"></span>
+                    </div>
+                    <div class="rf-schedule-shell" role="table" aria-label="Cronograma de parcelas">
+                        <div class="rf-sched-grid rf-sched-cols" role="row">
+                            <span role="columnheader">Parcela</span>
+                            <span role="columnheader">Vencimento</span>
+                            <span role="columnheader">Valor financiado</span>
+                            <span role="columnheader">Juros</span>
+                            <span role="columnheader" class="text-right">Total a pagar</span>
+                        </div>
+                        <div class="rf-sched-body" id="rf-schedule-body" role="rowgroup"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PASSO 4: ANEXOS (DRAG & DROP) E CONFERIR -->
+            <div class="rf-step-pane" data-rf-step-pane="4" hidden>
+                <div class="rf-step-head">
+                    <h2>Anexe o contrato e confira antes de salvar</h2>
+                    <p>Arraste o PDF da cédula ou apólice e revise o impacto no extrato e no contas a pagar.</p>
+                </div>
+
+                <div class="rf-block">
+                    <div class="rf-grid-2" style="align-items: end;">
+                        <span class="rf-label">Anexos do contrato firmado <small>opcional</small></span>
+                        <label class="rf-field">
+                            <span class="rf-label">Categoria do anexo</span>
+                            <select name="doc_category" class="rf-select">
+                                {% for cat in rf_doc_categories %}
+                                <option value="{{ cat }}">{{ cat }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                    </div>
+                    <label class="rf-dropzone" id="rf-wizard-dropzone">
+                        <input type="file" name="attachments" id="rf-wizard-file-input" multiple accept=".pdf,image/*,.xlsx,.xls" class="sr-only">
+                        <span class="rf-df-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>
+                        </span>
+                        <span class="rf-df-text">
+                            <strong>Arraste o contrato assinado aqui ou clique para escolher</strong>
+                            <small>Cédula CCR/CCB/CPR, apólice PROAGRO ou planilha do banco · PDF ou imagem (até 15 MB)</small>
+                        </span>
+                    </label>
+                    <div class="rf-file-chips" id="rf-wizard-file-list"></div>
+                </div>
+
+                <details class="rf-more">
+                    <summary>
+                        <span>Garantias e seguro rural <small>opcional</small></span>
+                        <span class="rf-more-meta" data-rf-guarantee-meta>Penhor Agrícola ▾</span>
+                    </summary>
+                    <div class="rf-more-body">
+                        <div class="rf-grid-2">
+                            <label class="rf-field">
+                                <span class="rf-label">Tipo de garantia</span>
+                                <select name="guarantee_type" class="rf-select" data-rf-field="guarantee_type">
+                                    {% for g in rf_guarantees %}
+                                    <option value="{{ g }}">{{ g }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label class="rf-field">
+                                <span class="rf-label">Seguro / PROAGRO</span>
+                                <input type="text" name="insurance_info" class="rf-input" data-rf-field="insurance_info" maxlength="255" placeholder="Ex.: PROAGRO ou nº da apólice">
+                            </label>
+                        </div>
+                        <label class="rf-field">
+                            <span class="rf-label">Descrição da garantia ou observação</span>
+                            <textarea name="guarantee_detail" class="rf-textarea" data-rf-field="guarantee_detail" placeholder="Ex.: Penhor de sacas da safra, matrícula do imóvel ou equipamento alienado"></textarea>
+                        </label>
+                    </div>
+                </details>
+
+                <div class="rf-block">
+                    <dl class="rf-review-grid" id="rf-review-grid"></dl>
+                    <div class="rf-impact-box" id="rf-impact-box" role="region" aria-label="Resumo do impacto financeiro"></div>
+                </div>
+            </div>
+
+            <div class="pd-alert is-error" id="rf-wizard-error" role="alert" hidden></div>
+
+            <footer class="rf-wiz-foot">
+                <a class="sf-btn sf-btn-secondary" href="/gestao-financeira/financiamentos" id="rf-btn-cancel">Cancelar</a>
+                <button type="button" class="sf-btn sf-btn-secondary" id="rf-btn-prev" hidden>← Voltar</button>
+                <button type="button" class="sf-btn sf-btn-primary" id="rf-btn-next">Continuar →</button>
+                <button type="submit" class="sf-btn sf-btn-primary" id="rf-btn-submit" hidden>Confirmar e cadastrar</button>
+            </footer>
+        </section>
+
+        <!-- Resumo lateral sticky (Parcelas / Carência / Prazo total separados) -->
+        <aside class="pd-card rf-wiz-sticky" id="rf-sidebar-summary">
+            <div>
+                <p class="pd-eyebrow">Resumo ao vivo</p>
+                <strong class="rf-sum-title" data-rf-sum="title">Novo financiamento</strong>
+                <span class="rf-sum-sub" data-rf-sum="sub">—</span>
+            </div>
+            <div class="rf-sum-list">
+                <div><span>Conta SiSFarm</span><strong data-rf-sum="account">—</strong></div>
+                <div><span>Contratado</span><strong class="sf-tabular" data-rf-sum="principal">R$ 0,00</strong></div>
+                <div><span>Liberação</span><strong class="sf-tabular" data-rf-sum="release">R$ 0,00</strong></div>
+                <div><span>Encargos</span><strong class="sf-tabular" data-rf-sum="fees">R$ 0,00</strong></div>
+                <div><span>Taxa</span><strong class="sf-tabular" data-rf-sum="rate">0,00% a.a.</strong></div>
+                <div class="rf-sum-divider">
+                    <div><span>Parcelas</span><strong class="sf-tabular" data-rf-sum="parcels">—</strong></div>
+                    <div><span>Carência</span><strong class="sf-tabular" data-rf-sum="grace">Sem carência</strong></div>
+                    <div><span>Prazo total</span><strong class="sf-tabular rf-brand-dark" data-rf-sum="term">—</strong></div>
+                </div>
+            </div>
+            <div class="rf-sum-total">
+                <span>Total a pagar</span>
+                <strong class="sf-tabular" data-rf-sum="total">R$ 0,00</strong>
+            </div>
+            <a class="sf-btn sf-btn-ghost sf-btn-sm rf-sum-back" href="/gestao-financeira/financiamentos">← Ver carteira de financiamentos</a>
+        </aside>
+    </form>
+    {% endif %}
+</div>
+
+<!-- Gaveta lateral deslizante: Nova conta bancária (padrão Estoque) -->
+<div class="rf-dw" id="rf-account-drawer" hidden>
+    <button type="button" class="rf-dw-ov" data-rf-dw-close aria-label="Fechar gaveta"></button>
+    <form class="rf-dw-panel" id="rf-account-drawer-form" role="dialog" aria-modal="true" aria-labelledby="rf-dw-title" novalidate autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="rf-dw-h">
+            <div>
+                <h2 id="rf-dw-title">Nova conta bancária</h2>
+                <p>Fica salva no Financeiro e já entra selecionada no financiamento.</p>
+            </div>
+            <button type="button" class="sf-btn sf-btn-ghost rf-btn-icon" data-rf-dw-close aria-label="Fechar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+        </header>
+        <div class="rf-dw-b">
+            <label class="rf-field">
+                <span class="rf-label">Nome da conta</span>
+                <input type="text" name="nome" id="rf-dw-name" class="rf-input" maxlength="180" required placeholder="Ex.: Sicoob — conta da fazenda" autocomplete="off">
+            </label>
+            <label class="rf-field">
+                <span class="rf-label">Banco</span>
+                <select name="bank_code" id="rf-dw-bank" class="rf-select" required>
+                    <option value="">Escolha o banco</option>
+                    {% for b in rf_banks %}
+                    <option value="{{ b.code }}">{{ b.code }} · {{ b.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <div class="rf-grid-2">
+                <label class="rf-field">
+                    <span class="rf-label">Agência <small>opcional</small></span>
+                    <input type="text" name="agencia" class="rf-input" inputmode="numeric" maxlength="30" placeholder="Ex.: 0412">
+                </label>
+                <label class="rf-field">
+                    <span class="rf-label">Nº da conta <small>opcional</small></span>
+                    <input type="text" name="numero" class="rf-input" inputmode="numeric" maxlength="60" placeholder="Ex.: 18420-5">
+                </label>
+            </div>
+            <div class="rf-grid-2">
+                <label class="rf-field">
+                    <span class="rf-label">Saldo inicial</span>
+                    <span class="rf-affix">
+                        <span>R$</span>
+                        <input type="text" name="saldo" id="rf-dw-balance" inputmode="numeric" data-rf-mask="decimal" class="sf-tabular" value="0,00" autocomplete="off">
+                    </span>
+                </label>
+                <label class="rf-field">
+                    <span class="rf-label">Saldo em</span>
+                    <input type="date" name="saldo_em" class="rf-input" min="1990-01-01" max="2099-12-31" value="{{ rf_today.isoformat() }}">
+                </label>
+            </div>
+            <p class="pd-alert is-error" id="rf-dw-error" role="alert" hidden></p>
+        </div>
+        <footer class="rf-dw-f">
+            <button type="button" class="sf-btn sf-btn-secondary" data-rf-dw-close>Cancelar</button>
+            <button type="submit" class="sf-btn sf-btn-primary" id="rf-dw-submit">Salvar e usar</button>
+        </footer>
+    </form>
+</div>
+
+<script src="{{ url_for('static', path='js/rural_financings.js') }}?v=20261202rf2"></script>
+{% endblock %}
