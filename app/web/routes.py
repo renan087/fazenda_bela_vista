@@ -399,6 +399,7 @@ from app.services.soil_schedule_bridge import (
     create_schedules_from_soil_plan,
 )
 from app.services.lavoura_overview import build_lavoura_overview_context
+from app.services import irrigation as irrigation_rules
 from app.services.climate_water import get_forecast_days_safe
 from app.services.climate_water_hub import (
     DEFAULT_NEED_MM_DAY,
@@ -21321,17 +21322,24 @@ async def create_irrigation_action(
             return _redirect("/irrigacao")
         selected_plots.append(plot)
     if by_volume:
-        liters = round(volume_m3 * 1000, 2)
-        for plot in selected_plots:
-            per_hour = calculate_irrigation_volume(plot, 60)
-            minutes = int(round(liters / float(per_hour) * 60)) if per_hour else int(duration_minutes or 0)
+        # O total do hidrômetro é dividido entre os talhões (automática pela vazão ou manual); a soma bate.
+        manual_liters = {plot.id: _cw_decimal(str(form.get(f"plot_liters_{plot.id}") or "")) for plot in selected_plots}
+        try:
+            distributed = irrigation_rules.distribute_meter(
+                selected_plots, volume_m3, str(form.get("distribution") or irrigation_rules.DIST_AUTO),
+                manual_liters, duration_minutes,
+            )
+        except irrigation_rules.IrrigationValidationError as error:
+            _flash(request, "error", error.message)
+            return _cw_redirect(back, "/irrigacao")
+        for plot, amount in distributed:
             create_irrigation(
                 repo,
                 {
                     "plot_id": plot.id,
                     "irrigation_date": str(form.get("irrigation_date") or ""),
-                    "volume_liters": liters,
-                    "duration_minutes": minutes,
+                    "volume_liters": amount.liters,
+                    "duration_minutes": amount.minutes,
                     "notes": str(form.get("notes") or "") or None,
                 },
             )

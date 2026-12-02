@@ -134,6 +134,7 @@
             <input type="hidden" name="duration_minutes" value="120" data-cw-h="min">
             <input type="hidden" name="volume_m3" value="" data-cw-h="vol">
             <input type="hidden" name="volume_liters" value="" data-cw-h="liters">
+            <input type="hidden" name="distribution" value="auto" data-cw-h="dist">
             <div data-cw-h="plots"></div>
             <div class="cw-m-body">
                 <section data-cw-step="1">
@@ -194,9 +195,24 @@
                         <small>O volume é calculado pela vazão cadastrada de cada talhão.</small>
                     </div>
                     <div class="cw-field" data-cw-mode-box="volume" hidden>
-                        <label class="cw-label" for="cw-vol">Volume no hidrômetro (por talhão)</label>
+                        <label class="cw-label" for="cw-vol">Volume total no hidrômetro</label>
                         <span class="cw-big"><input id="cw-vol" type="text" inputmode="numeric" autocomplete="off" placeholder="0,00" data-cw-mask="vol"><span>m³</span></span>
-                        <small>Digite só os números: 20000 vira 200,00 m³.</small>
+                        <small>Digite só os números: 20000 vira 200,00 m³. Com vários talhões, o total é dividido entre eles.</small>
+                    </div>
+                    <div class="cw-field" data-cw-dist hidden>
+                        <span class="cw-label">Como dividir o total entre os talhões?</span>
+                        <div class="cw-seg" role="group" aria-label="Divisão do volume do hidrômetro">
+                            <button type="button" class="cw-chipbtn is-on" data-cw-distmode="auto" aria-pressed="true">Automática, pela vazão</button>
+                            <button type="button" class="cw-chipbtn" data-cw-distmode="manual" aria-pressed="false">Informar cada talhão</button>
+                        </div>
+                        <small data-cw-dist-hint></small>
+                        <div class="cw-note is-warn" data-cw-dist-warn hidden>{{ icon('alert', 18) }}<p><span data-cw-dist-warn-text></span> <a href="/setores">Cadastrar a vazão em Setores</a></p></div>
+                        <div class="cw-two" data-cw-dist-list hidden></div>
+                        <div class="cw-note cw-dist-sum" data-cw-dist-sum role="status" hidden>
+                            <span class="cw-dist-bar" aria-hidden="true"><i data-cw-dist-fill></i></span>
+                            <span class="cw-dist-ok" aria-hidden="true">{{ icon('check', 18) }}</span>
+                            <b data-cw-dist-sum-text></b>
+                        </div>
                     </div>
                     <div class="cw-impact" data-cw-icalc hidden></div>
                     <label class="cw-field"><span class="cw-label">Observação <small>(opcional)</small></span>
@@ -287,4 +303,4 @@
 
 <script type="application/json" id="cw-data">{{ fd|tojson }}</script>
 <script>window.CW_CAN_WRITE = {{ 'true' if can_write_page else 'false' }};</script>
-<script src="/static/js/clima_agua.js?v=1" defer></script>
+<script src="/static/js/clima_agua.js?v=3" defer></script>

@@ -6726,6 +6726,9 @@ html[data-sf-theme="dark"] .cw-hist > div { border-top: 1px solid #222C27; }
   html[data-sf-theme="dark"] .cw-pop-custom { border-top: 1px solid #222C27; }
   html[data-sf-theme="dark"] .cw-pop-bg { background: rgba(15, 21, 19, .42); }
 }
+html[data-sf-theme="dark"] .cw-dist-bar { background: #121916; }
+html[data-sf-theme="dark"] .cw-dist-bar i { background: currentColor; }
+html[data-sf-theme="dark"] .cw-note p a { color: inherit; }
 /* customer-plan-catalog.css */
 html[data-sf-theme="dark"] .pc-catalog { --pc-ink: #E8EDE9; --pc-sub: #A3ADA6; --pc-brand: #4E7A3E; --pc-brand-soft: #1D2A1D; --pc-border: #222C27; --pc-border-strong: #2A3530; --pc-soft: #1A231F; --pc-highlight: #1D2A1D; color: var(--pc-ink); }
 html[data-sf-theme="dark"] .pc-breadcrumb { color: var(--pc-sub); }
