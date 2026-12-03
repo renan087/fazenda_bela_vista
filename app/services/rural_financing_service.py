@@ -809,7 +809,7 @@ def sync_financing_installment_from_payable(
     if is_paid:
         f_inst.total_amount = round2(_f(finance_installment.amount))
         f_inst.paid_account_id = (
-            finance_installment.transaction.finance_account_id
+            finance_installment.paid_account_id or finance_installment.transaction.finance_account_id
             if finance_installment.transaction
             else f_inst.financing.finance_account_id
         )

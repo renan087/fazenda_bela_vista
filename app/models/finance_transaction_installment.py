@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db.base import Base
 
@@ -17,6 +17,11 @@ class FinanceTransactionInstallment(Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="pendente")
     paid_at: Mapped[date] = mapped_column(Date, nullable=True)
     payment_notes: Mapped[str] = mapped_column(Text, nullable=True)
+    # Conta e valor do pagamento de verdade; vazios = conta do lançamento e valor combinado.
+    paid_account_id: Mapped[int | None] = mapped_column(ForeignKey("finance_accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    paid_amount: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True)
+    is_remainder: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    has_own_amount: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     transaction = relationship("FinanceTransaction", back_populates="installments")
@@ -26,3 +31,12 @@ class FinanceTransactionInstallment(Base):
         viewonly=True,
         uselist=False,
     )
+    paid_account = relationship("FinanceAccount", foreign_keys=[paid_account_id])
+
+    @validates("status")
+    def _clear_payment_when_reopened(self, _key: str, value: str) -> str:
+        """Qualquer módulo que reabra a parcela apaga também a conta e o valor pagos."""
+        if (value or "").strip().lower() != "pago":
+            self.paid_account_id = None
+            self.paid_amount = None
+        return value

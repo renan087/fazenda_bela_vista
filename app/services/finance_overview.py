@@ -126,7 +126,7 @@ def installment_settlement_account(transaction: FinanceTransaction, installment)
         linked = installment.rural_financing_installment
         if linked and linked.paid_account:
             return linked.paid_account
-    return transaction.finance_account
+    return installment.paid_account or transaction.finance_account
 
 
 def installment_settlement_account_id(transaction: FinanceTransaction, installment) -> int | None:
@@ -134,7 +134,13 @@ def installment_settlement_account_id(transaction: FinanceTransaction, installme
         linked = installment.rural_financing_installment
         if linked and linked.paid_account_id:
             return linked.paid_account_id
-    return transaction.finance_account_id
+    return installment.paid_account_id or transaction.finance_account_id
+
+
+def installment_settlement_amount(installment) -> float:
+    """Quanto saiu ou entrou de verdade: com juros ou desconto, difere do valor combinado."""
+    value = installment.paid_amount if installment.paid_amount is not None else installment.amount
+    return round(abs(float(value or 0)), 2)
 
 
 def build_finance_overview_context(
@@ -319,7 +325,7 @@ def _collect_finance_transaction_rows(
                     continue
                 if not _in_extract_period(paid_day, period_start, period_end):
                     continue
-                amt = abs(_f(inst.amount))
+                amt = installment_settlement_amount(inst)
                 if amt <= 0:
                     continue
                 n = int(inst.installment_number or 0)
@@ -587,29 +593,6 @@ def summarize_open_installments_for_extract(
     }
 
 
-def finance_transaction_balance_amount_chunks(transaction: FinanceTransaction) -> list[float]:
-    """
-    Montantes absolutos a aplicar no saldo do card da conta: uma parcela paga por vez se a prazo;
-    valor integral do lançamento se à vista. Alinhado ao extrato (contas).
-    """
-    if _finance_transaction_uses_future_settlement(transaction):
-        chunks: list[float] = []
-        for inst in sorted(
-            transaction.installments or [],
-            key=lambda x: (x.installment_number or 0, x.id),
-        ):
-            if (inst.status or "").strip().lower() != "pago":
-                continue
-            amt = abs(float(inst.amount or 0))
-            if amt > 0:
-                chunks.append(round(amt, 2))
-        return chunks
-    amt = abs(float(transaction.amount or 0))
-    if amt <= 0:
-        return []
-    return [round(amt, 2)]
-
-
 def _account_initial_balance_float(account: FinanceAccount) -> float:
     """Converte saldo inicial (Numeric no ORM) de forma estável para float."""
     raw = account.initial_balance
@@ -642,9 +625,9 @@ def compute_finance_account_card_balances(
             counts[acc_id] = 0
         counts[acc_id] += 1
         is_revenue = (tx.operation_type or "").strip().lower() == "receita"
-        if (tx.source or "").strip().lower() == "financiamento rural" and _finance_transaction_uses_future_settlement(tx):
+        if _finance_transaction_uses_future_settlement(tx):
             for inst in tx.installments or []:
-                amt = round(abs(float(inst.amount or 0)), 2)
+                amt = installment_settlement_amount(inst)
                 if (inst.status or "").strip().lower() != "pago" or amt <= 0:
                     continue
                 paid_id = int(installment_settlement_account_id(tx, inst) or acc_id)
@@ -652,9 +635,6 @@ def compute_finance_account_card_balances(
                 if paid_id != acc_id:
                     counts[paid_id] = counts.get(paid_id, 0) + 1
             continue
-        for chunk in finance_transaction_balance_amount_chunks(tx):
-            if is_revenue:
-                balances[acc_id] = round(balances[acc_id] + chunk, 2)
-            else:
-                balances[acc_id] = round(balances[acc_id] - chunk, 2)
+        amount = round(abs(float(tx.amount or 0)), 2)
+        balances[acc_id] = round(balances[acc_id] + (amount if is_revenue else -amount), 2)
     return balances, counts
