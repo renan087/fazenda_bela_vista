@@ -224,6 +224,16 @@ def _plan_soon(plan) -> tuple[int, float]:
     return days, hours
 
 
+def due_by_meter_only(m: EquipmentMaintenance) -> bool:
+    """Revisão de plano só por horas ou km, sem data marcada por alguém: vence pela leitura, nunca pelo calendário.
+
+    `maintenance_date` é obrigatória no banco e, nesse caso, só guarda o dia em que a revisão foi agendada.
+    """
+    plan = m.plan
+    return bool(m.status == "agendada" and plan and plan.interval_hours and not plan.interval_days
+                and m.next_due_date is None and plan.next_due_date is None)
+
+
 def situation(m: EquipmentMaintenance, meter: float, unit: str, today: date) -> dict:
     status = m.status or "agendada"
     if status == "concluida":
@@ -233,7 +243,7 @@ def situation(m: EquipmentMaintenance, meter: float, unit: str, today: date) -> 
     if status == "em_andamento":
         return {"bucket": "doing", "when": f"Desde {br_date(m.maintenance_date)}", "tone": "blue"}
     warn_days, warn_hours = _plan_soon(m.plan)
-    days_left = (m.maintenance_date - today).days if m.maintenance_date else None
+    days_left = (m.maintenance_date - today).days if m.maintenance_date and not due_by_meter_only(m) else None
     due_meter = _f(m.next_due_hours) if m.next_due_hours else None
     meter_left = round(due_meter - meter, 1) if due_meter and meter else None
     if meter_left is not None and meter_left < 0:
@@ -246,6 +256,8 @@ def situation(m: EquipmentMaintenance, meter: float, unit: str, today: date) -> 
     if days_left is not None and days_left <= max(warn_days, 30):
         when = "Hoje" if days_left == 0 else ("Amanhã" if days_left == 1 else f"Em {days_left} dias")
         return {"bucket": "soon", "when": when, "tone": "amber"}
+    if days_left is None and meter_left is not None:
+        return {"bucket": "todo", "when": f"Em {br_number(meter_left)} {unit}", "tone": "gray"}
     return {"bucket": "todo", "when": f"Em {days_left} dias" if days_left is not None else "Sem data", "tone": "gray"}
 
 
@@ -296,7 +308,8 @@ def build_board(db, *, assets, maintenances, plans, today: date, since: date | N
             "type": m.maintenance_type, "type_label": TYPE_LABELS.get(m.maintenance_type, "Manutenção"),
             "status": m.status, "status_label": STATUS_LABELS.get(m.status, m.status),
             "bucket": sit["bucket"], "when": sit["when"], "tone": sit["tone"],
-            "date": m.maintenance_date.isoformat() if m.maintenance_date else "", "date_label": br_date(m.maintenance_date),
+            "date": m.maintenance_date.isoformat() if m.maintenance_date and not due_by_meter_only(m) else "",
+            "date_label": "" if due_by_meter_only(m) else br_date(m.maintenance_date),
             "service": m.description, "who": who, "contact": m.supplier_contact or "",
             "responsible": m.responsible_name or "", "supplier": m.supplier_name or "",
             "meter": f"{br_number(_f(m.meter_reading_hours))} {unit}" if m.meter_reading_hours else "",
@@ -449,12 +462,17 @@ def create_next_from_plan(db, maintenance: EquipmentMaintenance) -> EquipmentMai
     if existing:
         return existing
 
-    due_date = (
-        maintenance.maintenance_date + timedelta(days=plan.interval_days)
-        if plan.interval_days
-        else plan.next_due_date or maintenance.maintenance_date
-    )
+    if plan.interval_days:
+        due_date = maintenance.maintenance_date + timedelta(days=plan.interval_days)
+    elif plan.interval_hours:
+        due_date = None  # só por horas ou km: a próxima vence pela leitura
+    else:
+        due_date = plan.next_due_date or maintenance.maintenance_date
     current_hours = float(maintenance.meter_reading_hours) if maintenance.meter_reading_hours is not None else None
+    if current_hours is None and plan.interval_hours:
+        # Concluída sem leitura: conta a partir da última conhecida até aquele dia.
+        known = [value for day, value in _ih._meter_points(db, maintenance.asset) if day <= maintenance.maintenance_date]
+        current_hours = max(known + [_f(maintenance.asset.initial_meter)]) or None
     due_hours = (
         current_hours + float(plan.interval_hours)
         if current_hours is not None and plan.interval_hours is not None
@@ -465,7 +483,7 @@ def create_next_from_plan(db, maintenance: EquipmentMaintenance) -> EquipmentMai
     next_maintenance = EquipmentMaintenance(
         asset_id=plan.asset_id,
         plan_id=plan.id,
-        maintenance_date=due_date,
+        maintenance_date=due_date or maintenance.maintenance_date,
         maintenance_type=plan.maintenance_type,
         status="agendada",
         description=plan.description,

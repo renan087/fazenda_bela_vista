@@ -406,6 +406,23 @@ def build_machines(db, assets, maintenances, plans, today: date, since: date | N
     return cards
 
 
+def current_meters(db, assets) -> dict[int, float]:
+    """Última leitura de cada bem, em poucas consultas (usada nos avisos de todas as páginas)."""
+    from sqlalchemy import func as _func
+
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    out = {a.id: _f(getattr(a, "initial_meter", None)) for a in assets}
+    if not out:
+        return out
+    for fueling in list_fuelings(db, set(out)):
+        out[fueling.asset_id] = max(out[fueling.asset_id], _f(fueling.meter_reading))
+    for model, column in ((EquipmentMeterReading, EquipmentMeterReading.reading), (EquipmentMaintenance, EquipmentMaintenance.meter_reading_hours)):
+        for asset_id, top in db.query(model.asset_id, _func.max(column)).filter(model.asset_id.in_(list(out))).group_by(model.asset_id):
+            out[asset_id] = max(out[asset_id], _f(top))
+    return out
+
+
 def current_meter(fuelings, maintenances) -> float:
     readings = [_f(f.meter_reading) for f in fuelings if f.meter_reading is not None]
     readings += [_f(m.meter_reading_hours) for m in maintenances if m.meter_reading_hours is not None]

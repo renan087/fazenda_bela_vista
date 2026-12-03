@@ -262,7 +262,7 @@ class MaintenanceHandler:
             _stock_held(error)
         following = maintenance_board.create_next_from_plan(db, maintenance)
         db.flush()
-        return {"maintenance_id": maintenance.id, "next_date": following.maintenance_date.isoformat() if following else None}
+        return {"maintenance_id": maintenance.id, "next_date": following.next_due_date.isoformat() if following and following.next_due_date else None}
 
 
 def machines_payload(db: Session, scope: MobileScope, farm_ids: list[int]) -> dict[str, Any]:
@@ -304,7 +304,7 @@ def machines_payload(db: Session, scope: MobileScope, farm_ids: list[int]) -> di
                 "type": m.maintenance_type, "status": m.status, "description": m.description, "notes": m.notes,
                 "responsible": m.responsible_name, "workshop": m.supplier_name, "stopped": bool(m.machine_stopped),
                 "due_meter": float(m.next_due_hours) if m.next_due_hours else None, "when": state["when"], "bucket": state["bucket"],
-                "by_meter": bool(m.plan and m.plan.interval_hours), "parts": stock_parts,
+                "by_meter": bool(m.plan and m.plan.interval_hours), "meter_only": maintenance_board.due_by_meter_only(m), "parts": stock_parts,
                 "outside_parts": [p.description for p in m.parts if p.source != "estoque"],
             })
         elif m.status == "concluida" and m.maintenance_date >= since:

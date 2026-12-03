@@ -144,4 +144,7 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
   que já está em produção.
 - Depois do deploy, o app precisa de um **novo APK** para mostrar os módulos. O acesso ao módulo aparece quando a
   autorização renova (minutos, com internet).
-- Aguarda decisão: próxima manutenção de plano só por horas nasce com data de hoje e vira "atrasada" (ver Máquinas).
+- Vencimento por horas ou km corrigido no web e na API (aprovado em 03/12/2026): plano só por uso não cria data de vencimento;
+  a revisão vence pela leitura no quadro, no calendário, no sino e no app. Concluída sem leitura, conta da última conhecida.
+  O formulário do plano aceita ficar sem data quando há uso previsto. Planos que **já** estão com a data errada em produção não
+  são alterados: corrigem-se ao concluir a revisão ou apagando a data no plano.

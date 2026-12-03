@@ -1637,10 +1637,31 @@ def _build_global_notifications(
                     )
 
     if can_view_assets:
-        for plan in repo.list_equipment_maintenance_plans(farm_id=active_farm.id):
-            if not plan.is_active or not plan.next_due_date:
-                continue
+        from app.services import inputs_hub as _ih
+
+        active_plans = [p for p in repo.list_equipment_maintenance_plans(farm_id=active_farm.id) if p.is_active]
+        meters = _ih.current_meters(repo.db, {p.asset for p in active_plans if p.next_due_hours and p.asset})
+        for plan in active_plans:
             asset_name = plan.asset.name if plan.asset else "Patrimônio"
+            by_date = plan.next_due_date and plan.next_due_date <= today + timedelta(days=7)
+            meter = meters.get(plan.asset_id) or 0
+            if plan.next_due_hours and meter and not by_date:
+                left = float(plan.next_due_hours) - meter
+                unit = _ih.meter_unit_for(plan.asset)
+                if left <= float(plan.warn_hours or _ih.DUE_SOON_HOURS):
+                    add_notification(
+                        important if left < 0 else operational,
+                        title="Manutenção preventiva atrasada" if left < 0 else "Manutenção preventiva próxima",
+                        message=f"{asset_name}: {plan.description} " + (f"passou {_ih.br_number(-left)} {unit}." if left < 0 else f"vence em {_ih.br_number(left)} {unit}."),
+                        href="/insumos/patrimonio/manutencoes",
+                        kind="maintenance",
+                        identity=f"maintenance-plan:{plan.id}:{float(plan.next_due_hours):g}:{'late' if left < 0 else 'soon'}",
+                        severity="danger" if left < 0 else "warning",
+                        meta="Patrimônio",
+                    )
+                continue
+            if not plan.next_due_date:
+                continue
             if plan.next_due_date < today:
                 add_notification(
                     important,
@@ -16908,8 +16929,11 @@ def _maintenance_plan_form_values(form: dict, *, user: User) -> dict:
         raise ValueError("O intervalo em dias deve ser maior que zero.")
     if interval_hours is not None and interval_hours <= 0:
         raise ValueError("O intervalo em horas deve ser maior que zero.")
-    if not next_due_date:
-        raise ValueError("Informe a data da primeira manutenção prevista.")
+    if not next_due_date and not (interval_hours and next_due_hours):
+        raise ValueError("Informe a data ou o uso (horas ou km) da próxima revisão."
+                         if interval_hours else "Informe a data da primeira manutenção prevista.")
+    if not next_due_date and interval_days:
+        raise ValueError("Informe a data da próxima revisão: o plano também se repete por dias.")
     if next_due_hours is not None and next_due_hours < 0:
         raise ValueError("O horímetro previsto não pode ser negativo.")
     return {
@@ -17290,7 +17314,7 @@ async def create_equipment_maintenance_plan_action(
         repo.db.add(plan)
         repo.db.flush()
         repo.db.add(EquipmentMaintenance(
-            asset_id=asset.id, plan_id=plan.id, maintenance_date=plan.next_due_date,
+            asset_id=asset.id, plan_id=plan.id, maintenance_date=plan.next_due_date or today_in_app_timezone(),
             maintenance_type=plan.maintenance_type, status="agendada", description=plan.description,
             responsible_name=plan.responsible_name, supplier_name=plan.supplier_name,
             next_due_date=plan.next_due_date, next_due_hours=plan.next_due_hours, notes=plan.notes,
@@ -17327,7 +17351,7 @@ async def update_equipment_maintenance_plan_action(
         plan.default_parts = _plan_default_parts_json(dict(form))
         # A revisão agendada que veio do plano acompanha a mudança (sem criar outra).
         for m in repo.db.query(EquipmentMaintenance).filter(EquipmentMaintenance.plan_id == plan.id, EquipmentMaintenance.status == "agendada"):
-            m.maintenance_date = plan.next_due_date
+            m.maintenance_date = plan.next_due_date or m.maintenance_date
             m.next_due_date = plan.next_due_date
             m.next_due_hours = plan.next_due_hours
             m.description = plan.description
@@ -17447,6 +17471,8 @@ async def _save_maintenance_from_form(request: Request, db: Session, user: User,
         if not maintenance:
             maintenance = EquipmentMaintenance(asset_id=asset.id)
             repo.db.add(maintenance)
+        elif values["status"] == "agendada" and _mb.due_by_meter_only(maintenance) and values["maintenance_date"] == maintenance.maintenance_date:
+            values["next_due_date"] = None  # vence só pela leitura: salvar sem mudar a data não cria um prazo
         maintenance.asset_id = asset.id
         maintenance.asset = asset
         for key, value in values.items():

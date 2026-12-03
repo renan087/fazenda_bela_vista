@@ -244,3 +244,16 @@ def test_photo_belongs_to_maintenance_farm(world, m):
     with world.session() as db:
         assert HANDLERS["maintenance"].media_farm(db, uuid.UUID(m["sched"])) == world.ids["f1"]
         assert HANDLERS["maintenance"].media_farm(db, uuid.uuid4()) is None
+
+
+def test_hours_only_plan_next_revision_has_no_date(client, world, m):
+    s = login(client)
+    with world.session() as db:
+        plan = db.get(EquipmentMaintenancePlan, m["plan"])
+        plan.interval_days = None
+        db.commit()
+    result = _push(client, s, [_maint(world, "done", m["sched"], meter="340", parts=[])])[0]
+    assert result["status"] == "applied" and result["next_date"] is None
+    with world.session() as db:
+        nxt = db.execute(select(EquipmentMaintenance).where(EquipmentMaintenance.status == "agendada")).scalar_one()
+        assert nxt.next_due_date is None and float(nxt.next_due_hours) == 590

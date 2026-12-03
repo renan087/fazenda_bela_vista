@@ -89,8 +89,8 @@
             <div class="vw-f"><span class="vr-t">Última vez feita <small>opcional</small></span>
                 <div class="vr-g2"><input type="date" data-pl-last-date aria-label="Data da última vez"><span class="vw-affix"><input inputmode="numeric" placeholder="0" data-pl-last-meter aria-label="Uso na última vez"><span data-pl-unit2>h</span></span></div></div>
             <div class="vw-f"><span class="vr-t">Próxima revisão</span>
-                <div class="vr-g2"><input type="date" name="next_due_date" required data-pl-f="next_due_date" aria-label="Data da próxima"><span class="vw-affix"><input name="next_due_hours" inputmode="numeric" placeholder="opcional" data-pl-int="next_due_hours" aria-label="Uso na próxima"><span data-pl-unit3>h</span></span></div>
-                <small class="mb-muted" data-pl-next-hint>Calculada pela última vez feita; ajuste se precisar.</small></div>
+                <div class="vr-g2"><input type="date" name="next_due_date" data-pl-f="next_due_date" aria-label="Data da próxima"><span class="vw-affix"><input name="next_due_hours" inputmode="numeric" placeholder="opcional" data-pl-int="next_due_hours" aria-label="Uso na próxima"><span data-pl-unit3>h</span></span></div>
+                <small class="mb-muted" data-pl-next-hint>Plano só por uso: deixe a data em branco e informe o uso.</small></div>
             <div class="vw-f"><span class="vr-t">Peças de costume <small>opcional</small></span>
                 <div class="pl-parts" data-pl-parts></div>
                 {% if stock %}<select data-pl-addstock aria-label="Adicionar peça do estoque"><option value="">+ Peça do estoque</option>{% for o in stock %}<option value="{{ o.input_id }}|{{ o.unit }}" data-name="{{ o.name }}">{{ o.name }} · tem {{ '%g'|format(o.available) }} {{ o.unit }}</option>{% endfor %}</select>{% else %}<small class="mb-muted">Nada com saldo no estoque desta fazenda.</small>{% endif %}
@@ -107,5 +107,5 @@
     </form>
 </div>
 <script type="application/json" data-pl-data>{{ {'groups': groups, 'today': today_iso, 'open': open_plan, 'new_for': new_for}|tojson }}</script>
-<script src="{{ url_for('static', path='js/maintenance_plans.js') }}?v=pl1" defer></script>
+<script src="{{ url_for('static', path='js/maintenance_plans.js') }}?v=pl2" defer></script>
 {% endblock %}
