@@ -659,6 +659,7 @@
                     h('div', {}, h('b', {}, 'Entrou no balanço de'), h('p', { class: 'cw-sub' }, r.plot_id ? r.where : 'Todos os talhões da fazenda')),
                 ];
                 if (r.notes) body.push(h('div', {}, h('b', {}, 'Observação'), h('p', { class: 'cw-sub' }, r.notes)));
+                body.push(h('sf-field-photos', { src: `/pluviometria/${r.id}/fotos`, 'data-title': `${fmt(r.mm, 1)} mm de chuva` }));
                 const foot = [];
                 if (CAN_WRITE) {
                     foot.push(h('button', { type: 'button', class: 'cw-btn is-danger', onclick: () => del(`/pluviometria/${r.id}/excluir`, 'esta leitura de chuva') }, 'Excluir'));

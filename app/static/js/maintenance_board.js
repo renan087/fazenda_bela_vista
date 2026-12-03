@@ -150,6 +150,7 @@
       </div>
       <div>${kv('Tipo', r.type_label)}${kv('Plano', r.plan)}${kv('Quem fez', r.supplier || r.responsible)}${kv('Contato', r.contact)}${r.supplier && r.responsible ? kv('Acompanhou', r.responsible) : ''}${kv('Próxima', r.bucket === 'done' ? r.due : '')}${r.stopped ? kv('Máquina', 'Parada enquanto estiver em conserto') : ''}</div>
       ${notes}${files}
+      <sf-field-photos src="/insumos/patrimonio/manutencoes/${r.id}/fotos" data-title="${esc(r.service)}"></sf-field-photos>
     </div>`;
   }
   function tabParts(r) {

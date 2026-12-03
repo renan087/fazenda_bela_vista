@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261130io33">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/inputs_hub.css') }}?v=20261203io34">{% endblock %}
 {% block content %}
 {% set card = sheet.card %}
 <div class="sf-page io-page" data-io-sheet>
@@ -37,25 +37,30 @@
         <section class="io-card io-card-pad io-main" aria-labelledby="io-hist-title" data-io-filter-scope>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
                 <h2 class="io-h2" id="io-hist-title">Histórico</h2>
-                <div class="io-segmented" role="group" aria-label="Filtrar histórico">
+                <div class="io-segmented mr-filter" role="group" aria-label="Filtrar histórico">
                     <button type="button" class="io-tab is-on" data-io-filter="all" aria-pressed="true">Tudo</button>
                     <button type="button" class="io-tab" data-io-filter="maint" aria-pressed="false">Manutenções</button>
                     <button type="button" class="io-tab" data-io-filter="fuel" aria-pressed="false">Abastecimentos</button>
+                    <button type="button" class="io-tab" data-io-filter="meter" aria-pressed="false">Leituras</button>
                 </div>
             </div>
             {% for t in sheet.timeline %}
             <div class="io-tl" data-io-kind="{{ t.kind }}">
                 {% if t.kind == 'fuel' %}
                 <span class="io-tl-tag io-tone-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M3 21h13M7 8h5"/></svg></span>
+                {% elif t.kind == 'meter' %}
+                <span class="io-tl-tag io-tone-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/></svg></span>
                 {% else %}
                 <span class="io-tl-tag io-tone-muted"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span>
                 {% endif %}
                 <div class="io-tl-body"><strong>{{ t.title }}</strong><span>{{ t.detail }}</span></div>
                 <div class="io-tl-val"><strong>{{ t.value }}</strong><small>{{ t.date.strftime('%d/%m/%Y') if t.date else '' }}</small></div>
+                <div class="mr-act">{% if t.kind == 'meter' %}{% if can_write_page %}<button type="button" class="io-btn" data-mr-open="{{ t.id }}" aria-label="Corrigir leitura de {{ t.value }}">Corrigir</button>{% endif %}{% elif t.href and (t.kind != 'maint' or can_write_page) %}<a class="mr-link" href="{{ t.href }}" aria-label="Ver registro: {{ t.title }}">Ver registro</a>{% endif %}</div>
             </div>
             {% else %}
-            <div class="io-empty"><strong>Sem histórico ainda</strong><span>Abastecimentos e manutenções desta máquina aparecem aqui.</span></div>
+            <div class="io-empty"><strong>Sem histórico ainda</strong><span>Abastecimentos, manutenções e leituras desta máquina aparecem aqui.</span></div>
             {% endfor %}
+            <p class="io-sub io-hidden" data-io-filter-empty>Nada deste tipo no histórico.</p>
         </section>
 
         <div class="io-side">
@@ -96,4 +101,35 @@
     </div>
 </div>
 {% include "partials/io_drawers.html" %}
+{% if can_write_page and sheet.meter_fix.readings %}
+{% set mf = sheet.meter_fix %}
+<script type="application/json" data-mr-data>{{ mf|tojson }}</script>
+<dialog class="io-drawer mr-drawer" data-mr-drawer aria-labelledby="mr-title">
+    <form method="post" data-mr-form data-base="/insumos/patrimonio/{{ asset.id }}/leituras/">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="io-dw-head">
+            <div><strong id="mr-title">Leitura do {{ mf.name }}</strong><span>{{ asset.name }} · <span data-mr-date></span></span></div>
+            <button type="button" class="io-btn" data-mr-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="io-dw-body">
+            {% if 'data.delete' in permission_codes %}
+            <div class="io-segmented mr-seg" role="group" aria-label="O que fazer com a leitura">
+                <button type="button" class="io-tab is-on" data-mr-mode="editar" aria-pressed="true">Corrigir valor</button>
+                <button type="button" class="io-tab" data-mr-mode="excluir" aria-pressed="false">Excluir leitura</button>
+            </div>
+            {% endif %}
+            <label class="io-fld" data-mr-only="editar">Valor certo ({{ 'km' if mf.unit == 'km' else 'horas' }})<input type="text" name="reading" inputmode="numeric" autocomplete="off" data-mr-value><small data-mr-hint></small></label>
+            <p class="mr-text io-hidden" data-mr-only="excluir">A leitura de <strong data-mr-old></strong> sai do histórico. A máquina volta para a maior leitura que ficou.</p>
+            <label class="io-fld"><span>Motivo <em>(opcional)</em></span><input type="text" name="reason" maxlength="240" placeholder="Ex.: número digitado trocado" autocomplete="off"></label>
+            <div class="mr-impact" aria-live="polite" data-mr-impact></div>
+            <p class="io-note io-tone-red io-hidden" role="alert" data-mr-error></p>
+        </div>
+        <div class="io-dw-foot"><div>
+            <button type="button" class="io-btn" data-mr-close>Cancelar</button>
+            <button type="submit" class="io-btn is-primary" data-mr-submit>Confirmar correção</button>
+        </div></div>
+    </form>
+</dialog>
+<script src="{{ url_for('static', path='js/meter_fix.js') }}?v=mr1" defer></script>
+{% endif %}
 {% endblock %}

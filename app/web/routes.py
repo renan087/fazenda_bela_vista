@@ -6,7 +6,7 @@ from functools import partial
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlparse
-from uuid import uuid4
+from uuid import UUID, uuid4
 import calendar
 import time as monotonic_time
 
@@ -30101,7 +30101,8 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
         if fueling.responsible_name:
             parts.append(f"por {fueling.responsible_name}")
         timeline.append({"kind": "fuel", "date": fueling.fueling_date, "title": f"Abasteceu {_ih.br_qty(fueling.liters, 'L')}",
-                         "detail": " · ".join(parts), "value": _ih.br_money(fueling.total_cost) if fueling.total_cost else "—"})
+                         "detail": " · ".join(parts), "value": _ih.br_money(fueling.total_cost) if fueling.total_cost else "—",
+                         "href": f"/insumos/estoque?aba=movimentacoes&periodo=safra&mov=o-{fueling.stock_output_id}" if fueling.stock_output_id else None})
     type_labels = {"preventiva": "Preventiva", "corretiva": "Corretiva", "inspecao": "Inspeção"}
     status_labels = {"agendada": "agendada", "em_andamento": "em andamento", "concluida": "", "cancelada": "cancelada"}
     for maintenance in maintenances:
@@ -30114,7 +30115,19 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
             parts.append(f"{_ih.br_number(maintenance.meter_reading_hours)} {card['meter_unit']}")
         cost = float(maintenance.service_cost or 0) + float(maintenance.parts_cost or 0)
         timeline.append({"kind": "maint", "date": maintenance.maintenance_date, "title": maintenance.description,
-                         "detail": " · ".join(parts), "value": _ih.br_money(cost) if cost else "—", "id": maintenance.id})
+                         "detail": " · ".join(parts), "value": _ih.br_money(cost) if cost else "—", "id": maintenance.id,
+                         "href": f"/insumos/patrimonio/manutencoes/{maintenance.id}/editar"})
+    unit_name = "hodômetro" if card["meter_unit"] == "km" else "horímetro"
+    readings_data = _ih.meter_reading_rows(db, asset)
+    for row in readings_data:
+        timeline.append({"kind": "meter", "date": row["read_on"], "title": f"Leitura do {unit_name}",
+                         "detail": f"por {row['by']}" if row["by"] else "leitura avulsa",
+                         "value": f"{_ih.br_number(row['reading'])} {card['meter_unit']}", "id": row["id"]})
+    meter_fix = {
+        "unit": card["meter_unit"], "name": unit_name,
+        "readings": {row["id"]: {**row, "read_on": row["read_on"].strftime("%d/%m/%Y")} for row in readings_data},
+        "plans": [{"name": p.description, "due": float(p.next_due_hours)} for p in plans if p.is_active and p.next_due_hours],
+    }
     timeline.sort(key=lambda t: t["date"] or date.min, reverse=True)
     in_season = [f for f in fuelings if since is None or f.fueling_date >= since]
     readings = [float(f.meter_reading) for f in in_season if f.meter_reading is not None]
@@ -30135,7 +30148,7 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
         {"label": "Peças", "value": _ih.br_money(parts_cost)},
         {"label": "Serviço de oficina", "value": _ih.br_money(service_cost)},
     ]
-    return {"card": card, "timeline": timeline, "kpis": kpis, "costs": costs, "since": since}
+    return {"card": card, "timeline": timeline, "kpis": kpis, "costs": costs, "since": since, "meter_fix": meter_fix}
 
 
 @router.get("/insumos/patrimonio/{asset_id}/ficha")
@@ -30159,6 +30172,101 @@ def equipment_asset_sheet_page(
         "equipment_sheet.html",
         _base_context(request, user, csrf_token, "assets", _repo=repo, title=asset.name, asset=asset, sheet=sheet, hub=hub),
     )
+
+
+async def _meter_reading_change(request: Request, db: Session, user: User, asset_id: int, reading_id: int, delete: bool):
+    """Correção ou exclusão de leitura avulsa; o valor antigo e o motivo ficam no registro de auditoria."""
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    asset = _scoped_equipment_asset(request, _repository(db), asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    target = f"/insumos/patrimonio/{asset.id}/ficha"
+    row = (db.query(EquipmentMeterReading)
+           .filter(EquipmentMeterReading.id == reading_id, EquipmentMeterReading.asset_id == asset.id).with_for_update().first())
+    if row is None:
+        _flash(request, "error", "Esta leitura não existe mais. Confira o histórico da máquina.")
+        return _redirect(target)
+    old, new = float(row.reading), None
+    try:
+        if delete:
+            db.delete(row)
+        else:
+            try:
+                new = _float_or_none(str(form.get("reading") or ""))
+            except ValueError:
+                raise ValueError("Confira o valor da leitura: use só números.") from None
+            _ih.correct_meter_reading(db, asset, row, new)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(target)
+    append_audit_event(db=db, request=request, actor_user=user, event_type="equipment.meter_reading." + ("deleted" if delete else "corrected"),
+                       metadata={"asset_id": asset.id, "reading_id": reading_id, "de": old, "para": new,
+                                 "motivo": str(form.get("reason") or "").strip()[:240] or None})
+    db.commit()
+    _flash(request, "success", "Leitura excluída. As próximas revisões foram recalculadas." if delete
+           else "Leitura corrigida. As próximas revisões foram recalculadas.")
+    return _redirect(target)
+
+
+@router.post("/insumos/patrimonio/{asset_id}/leituras/{reading_id}/editar")
+async def correct_equipment_meter_reading_action(asset_id: int, reading_id: int, request: Request, db: Session = Depends(get_db),
+                                                 user: User = Depends(get_current_user_web)):
+    return await _meter_reading_change(request, db, user, asset_id, reading_id, delete=False)
+
+
+@router.post("/insumos/patrimonio/{asset_id}/leituras/{reading_id}/excluir")
+async def delete_equipment_meter_reading_action(asset_id: int, reading_id: int, request: Request, db: Session = Depends(get_db),
+                                                user: User = Depends(get_current_user_web)):
+    return await _meter_reading_change(request, db, user, asset_id, reading_id, delete=True)
+
+
+# ---------------------------------------------------------------------------
+# Fotos do campo (tiradas no app): só consulta. O caminho de cada módulo já exige a permissão dele.
+# ---------------------------------------------------------------------------
+def _field_photo_rows(request: Request, db: Session, user: User, kind: str, record_id: int) -> list:
+    from app.services import field_photos
+
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    found = field_photos.record_refs(db, kind, record_id)
+    allowed = {farm.id: farm.organization_id for farm in scope.get("context_farms") or []}
+    if not found or found[0] not in allowed or not _farm_matches_scope(found[0], scope):
+        raise HTTPException(status_code=404, detail="Registro não encontrado.")
+    return field_photos.list_photos(db, allowed[found[0]], found[1])
+
+
+def _add_field_photo_routes(prefix: str, kind: str) -> None:
+    def photo_list(record_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+        from app.services import field_photos
+
+        rows = _field_photo_rows(request, db, user, kind, record_id)
+        return JSONResponse({"photos": field_photos.to_json(db, rows, f"{prefix}/{record_id}/fotos")}, headers={"Cache-Control": "no-store"})
+
+    def photo_file(record_id: int, media_id: UUID, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+        from app.services import media_storage
+
+        media = next((m for m in _field_photo_rows(request, db, user, kind, record_id) if m.id == media_id), None)
+        if media is None:
+            raise HTTPException(status_code=404, detail="Foto não encontrada.")
+        try:
+            url = media_storage.download_url(media)
+        except media_storage.MediaError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.message) from None
+        # O endereço assinado vence em minutos: o navegador só pode reaproveitá-lo por pouco tempo.
+        return RedirectResponse(url, status_code=302, headers={"Cache-Control": "private, max-age=60", "Referrer-Policy": "no-referrer"})
+
+    router.add_api_route(f"{prefix}/{{record_id}}/fotos", photo_list, methods=["GET"], name=f"field_photos_{kind}")
+    router.add_api_route(f"{prefix}/{{record_id}}/fotos/{{media_id}}", photo_file, methods=["GET"], name=f"field_photo_{kind}")
+
+
+for _fp_prefix, _fp_kind in (("/insumos/patrimonio/manutencoes", "maintenance"), ("/pragas", "pest"),
+                             ("/producao/lotes", "harvest"), ("/pluviometria", "rainfall")):
+    _add_field_photo_routes(_fp_prefix, _fp_kind)
 
 
 # ---------------------------------------------------------------------------

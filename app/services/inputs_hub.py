@@ -430,23 +430,27 @@ def current_meter(fuelings, maintenances) -> float:
     return max(readings) if readings else 0.0
 
 
-def _meter_points(db, asset) -> list[tuple[date, float]]:
+def _meter_points(db, asset, skip_id: int | None = None) -> list[tuple[date, float]]:
     from app.models.equipment_meter_reading import EquipmentMeterReading
 
     points = [(f.fueling_date, _f(f.meter_reading)) for f in list_fuelings(db, [asset.id]) if f.meter_reading is not None]
     points += [(m.maintenance_date, _f(m.meter_reading_hours)) for m in db.query(EquipmentMaintenance).filter(
         EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.meter_reading_hours.isnot(None))]
-    points += [(r.read_on, _f(r.reading)) for r in db.query(EquipmentMeterReading).filter(EquipmentMeterReading.asset_id == asset.id)]
+    points += [(r.read_on, _f(r.reading)) for r in db.query(EquipmentMeterReading).filter(EquipmentMeterReading.asset_id == asset.id) if r.id != skip_id]
     return points
 
 
-def check_meter_by_date(db, asset, reading: float, day: date) -> None:
+def meter_limits(asset, points, day: date) -> tuple[float, float | None]:
+    """Menor e maior valor que cabem numa leitura feita em ``day``."""
+    before = max([value for when, value in points if when < day] + [_f(getattr(asset, "initial_meter", None))])
+    return before, min((value for when, value in points if when > day), default=None)
+
+
+def check_meter_by_date(db, asset, reading: float, day: date, skip_id: int | None = None) -> None:
     """Leitura vinda do campo, que pode chegar dias depois: tem de caber entre as de antes e as de depois da data."""
-    points = _meter_points(db, asset)
     unit = meter_unit_for(asset)
     name = "hodômetro" if unit == "km" else "horímetro"
-    before = max([value for when, value in points if when < day] + [_f(getattr(asset, "initial_meter", None))])
-    after = min((value for when, value in points if when > day), default=None)
+    before, after = meter_limits(asset, _meter_points(db, asset, skip_id), day)
     if reading < before:
         raise ValueError(f"O {name} de {asset.name} não pode ser menor que a leitura anterior ({br_number(before, 1)} {unit}).")
     if after is not None and reading > after:
@@ -471,6 +475,40 @@ def register_meter_reading(db, asset, reading: float | None, read_on: date, *, u
     db.add(row)
     db.commit() if commit else db.flush()
     return row
+
+
+def meter_reading_rows(db, asset) -> list[dict]:
+    """Leituras avulsas da máquina, com o que muda se cada uma for corrigida ou excluída."""
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+    from app.models.user import User
+
+    rows = (db.query(EquipmentMeterReading).filter(EquipmentMeterReading.asset_id == asset.id)
+            .order_by(EquipmentMeterReading.read_on.desc(), EquipmentMeterReading.id.desc()).all())
+    if not rows:
+        return []
+    names = dict(db.query(User.id, User.name).filter(User.id.in_({r.created_by for r in rows if r.created_by})).all())
+    initial = _f(getattr(asset, "initial_meter", None))
+    other = [(when, value) for when, value in _meter_points(db, asset)]
+    out = []
+    for row in rows:
+        points = list(other)
+        points.remove((row.read_on, _f(row.reading)))
+        low, high = meter_limits(asset, points, row.read_on)
+        out.append({"id": row.id, "read_on": row.read_on, "reading": _f(row.reading), "by": names.get(row.created_by),
+                    "rest": max([value for _, value in points] + [initial]), "low": low, "high": high})
+    return out
+
+
+def correct_meter_reading(db, asset, row, reading: float | None) -> float:
+    """Troca o valor de uma leitura avulsa (a data continua). Devolve o valor antigo; quem chama confirma."""
+    if not reading or reading <= 0:
+        raise ValueError("Informe o valor certo da leitura.")
+    old = _f(row.reading)
+    if abs(reading - old) < 0.005:
+        raise ValueError("O valor é igual ao que já estava. Informe o valor certo da leitura.")
+    check_meter_by_date(db, asset, reading, row.read_on, skip_id=row.id)
+    row.reading = reading
+    return old
 
 
 def _plan_status(plan, meter: float, today: date, unit: str) -> dict:
