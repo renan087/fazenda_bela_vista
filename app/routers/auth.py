@@ -2,7 +2,7 @@ import logging
 import secrets
 import time
 from typing import Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
@@ -171,6 +171,16 @@ def _complete_web_login(
 def _google_login_enabled() -> bool:
     settings = get_settings()
     return bool(settings.google_client_id and settings.google_client_secret and settings.google_redirect_uri)
+
+
+def _google_login_enabled_for_request(request: Request) -> bool:
+    if not _google_login_enabled():
+        return False
+    redirect_host = urlsplit((get_settings().google_redirect_uri or "").strip()).hostname
+    request_host = request.url.hostname
+    if not redirect_host or not request_host or request_host in {"localhost", "127.0.0.1", "testserver"}:
+        return True
+    return request_host.lower() == redirect_host.lower()
 
 
 def _clear_google_oauth_flow(request: Request) -> tuple[str | None, str | None]:
@@ -370,7 +380,7 @@ def _render_login(
             "error": error,
             "info": info,
             "csrf_token": ensure_csrf_token(request),
-            "google_login_enabled": _google_login_enabled(),
+            "google_login_enabled": _google_login_enabled_for_request(request),
             "page": "login",
             "email": email,
             "password_changed": notice_key == "password-reset-success",
@@ -463,6 +473,8 @@ def login_google_start(request: Request):
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     if not _google_login_enabled():
         return _render_login(request, "O login com Google não está configurado.")
+    if not _google_login_enabled_for_request(request):
+        return _render_login(request, "O login com Google está disponível apenas no domínio principal. Entre com e-mail e senha.")
     return RedirectResponse(url=_build_google_authorization_url(request), status_code=status.HTTP_302_FOUND)
 
 
@@ -485,6 +497,8 @@ def login_google_callback(
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     if not _google_login_enabled():
         return _render_login(request, "O login com Google não está configurado.")
+    if not _google_login_enabled_for_request(request):
+        return _render_login(request, "O login com Google está disponível apenas no domínio principal. Entre com e-mail e senha.")
 
     expected_state, expected_nonce = _clear_google_oauth_flow(request)
     if error:
@@ -1051,7 +1065,7 @@ def _render_signup(request: Request, step: str, error: str | None = None, info: 
         "resend_wait": resend_wait,
         "request": request, "step": step, "error": error, "info": info, "state": state,
         "csrf_token": ensure_csrf_token(request), "page": "login", "trial_days": TRIAL_DAYS,
-        "min_password": MIN_PASSWORD, "google_login_enabled": _google_login_enabled(), **extra,
+        "min_password": MIN_PASSWORD, "google_login_enabled": _google_login_enabled_for_request(request), **extra,
     }
     return templates.TemplateResponse("signup.html", context, status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK)
 
@@ -1169,7 +1183,7 @@ def signup_email_action(
 
 @router.get("/cadastro/google")
 def signup_google_start(request: Request):
-    if not _google_login_enabled():
+    if not _google_login_enabled_for_request(request):
         return RedirectResponse(url="/cadastro", status_code=status.HTTP_303_SEE_OTHER)
     return RedirectResponse(url=_build_google_authorization_url(request), status_code=status.HTTP_302_FOUND)
 

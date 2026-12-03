@@ -73,6 +73,7 @@ def compute_state(db: Session, now: datetime) -> MaintenanceState:
 
 _CACHE_SECONDS = 5
 _cache: tuple[float, MaintenanceState] | None = None
+_render_redirect_cache: tuple[float, bool] | None = None
 _lock = threading.Lock()
 
 
@@ -92,10 +93,42 @@ def current_state(db_factory, now: datetime | None = None) -> MaintenanceState:
     return state
 
 
+def get_render_host_redirect_enabled(db: Session) -> bool:
+    row = db.get(SystemMaintenance, 1)
+    return bool(row and getattr(row, "redirect_render_host", False))
+
+
+def is_render_host_redirect_enabled(db_factory) -> bool:
+    global _render_redirect_cache
+    mono = time.monotonic()
+    with _lock:
+        if _render_redirect_cache and mono - _render_redirect_cache[0] < _CACHE_SECONDS:
+            return _render_redirect_cache[1]
+    try:
+        with db_factory() as db:
+            enabled = get_render_host_redirect_enabled(db)
+    except Exception:
+        enabled = False
+    with _lock:
+        _render_redirect_cache = (mono, enabled)
+    return enabled
+
+
 def invalidate() -> None:
-    global _cache
+    global _cache, _render_redirect_cache
     with _lock:
         _cache = None
+        _render_redirect_cache = None
+
+
+def save_render_host_redirect(db: Session, *, enabled: bool, user_email: str | None) -> SystemMaintenance:
+    row = db.get(SystemMaintenance, 1) or SystemMaintenance(id=1)
+    row.redirect_render_host = bool(enabled)
+    row.updated_by_email = user_email
+    db.add(row)
+    db.commit()
+    invalidate()
+    return row
 
 
 def save_state(db: Session, *, mode: str, message: str | None, announce_at: datetime | None, ends_at: datetime | None,

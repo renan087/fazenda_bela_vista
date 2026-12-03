@@ -88,7 +88,7 @@ from app.core.permissions_catalog import (
 )
 from app.core.path_access import required_permission_for_web_path, required_permissions_for_web_path
 from app.core.csrf import validate_csrf
-from app.core.seo import PUBLIC_PAGES
+from app.core.seo import PUBLIC_PAGES, RENDER_HOST
 from app.core.deps import get_csrf_token, get_current_user_web
 from app.core.security import get_password_hash, verify_password
 from app.core.session import clear_expired_session, touch_session_activity
@@ -97,7 +97,15 @@ from app.models.farm_rain_settings import FarmRainSettings
 from app.models.soil_report_import import SoilReportImport
 from app.models.system_maintenance import SystemMaintenance
 from app.services.audit_log_service import append_audit_event
-from app.services.maintenance import MODES as MAINTENANCE_MODES, MaintenanceError, compute_state as compute_maintenance_state, current_state as current_maintenance_state, save_state as save_maintenance_state
+from app.services.maintenance import (
+    MODES as MAINTENANCE_MODES,
+    MaintenanceError,
+    compute_state as compute_maintenance_state,
+    current_state as current_maintenance_state,
+    get_render_host_redirect_enabled,
+    save_render_host_redirect,
+    save_state as save_maintenance_state,
+)
 from app.core.user_context import persist_user_context, season_in_progress, sync_user_context_from_preferences
 from app.services.plot_wizard import (
     wizard_color_context,
@@ -4935,6 +4943,9 @@ def _render_maintenance_settings(request, db, user, csrf_token, *, error=None, f
         request, user, csrf_token, "maintenance", title="Manutenção", _repo=_repository(db),
         form=defaults, error=error, modes=MAINTENANCE_MODES, state=compute_maintenance_state(db, datetime.now(timezone.utc)),
         row=row, env_forced=bool((get_settings().maintenance_mode or "").strip()),
+        redirect_render_host=get_render_host_redirect_enabled(db),
+        render_host=RENDER_HOST,
+        public_base=app_public_base(),
     ))
     if error:
         response.status_code = 400
@@ -4974,6 +4985,43 @@ def maintenance_settings_action(
               "leitura": "Modo somente leitura ativado. Você (equipe SiSFarm) continua com acesso total.",
               "fora_do_ar": "Sistema fora do ar para os clientes. Você (equipe SiSFarm) continua com acesso total."}
     _flash(request, "success", labels[mode])
+    return _redirect("/manutencao")
+
+
+@router.post("/manutencao/redirecionamento-render")
+def maintenance_render_redirect_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    enabled: str = Form("0"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    validate_csrf(request, csrf_token)
+    previous = get_render_host_redirect_enabled(db)
+    target_enabled = (enabled or "").strip().lower() in {"1", "true", "on", "yes"}
+    save_render_host_redirect(db, enabled=target_enabled, user_email=user.email)
+    append_audit_event(
+        request=request,
+        actor_user=user,
+        event_type="system.render_redirect",
+        outcome="success",
+        metadata={"de": previous, "para": target_enabled, "host": RENDER_HOST},
+    )
+    if target_enabled:
+        _flash(
+            request,
+            "success",
+            f"Redirecionamento ligado: acessos públicos em {RENDER_HOST} serão encaminhados para {app_public_base()}.",
+        )
+    else:
+        _flash(
+            request,
+            "success",
+            f"Redirecionamento desligado: o acesso direto ao SiSFarm em {RENDER_HOST} está liberado.",
+        )
     return _redirect("/manutencao")
 
 

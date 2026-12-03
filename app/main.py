@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.admin_access import is_super_admin_email
 from app.core.config import get_settings
-from app.core.seo import CRAWLER_FILES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES
+from app.core.seo import CRAWLER_FILES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES, RENDER_HOST
 from app.db.init_db import create_tables
 from app.db.migrations import run_migrations
 from app.api.mobile.router import router as mobile_api_router
@@ -40,6 +40,7 @@ from app.routers.auth import router as auth_router
 from app.routers.authenticator import router as authenticator_router
 from app.services.audit_log_service import append_audit_event, client_ip
 from app.services.asaas_environment import app_public_base
+from app.services.maintenance import is_render_host_redirect_enabled
 from app.services.backup_service import run_backup_automation_loop, run_backup_repository_monitor_loop
 from app.services.coffee_quotes import seed_cepea_coffee_quotes_from_bundle
 from app.services.coffee_quote_sync_service import run_coffee_quote_sync_loop
@@ -199,12 +200,12 @@ async def search_engine_indexing(request: Request, call_next):
     method_is_public = request.method in {"GET", "HEAD"}
     public_base = app_public_base()
     public_host = urlsplit(public_base).hostname
-    if (
-        method_is_public and (public_path in PUBLIC_PAGES or public_path in CRAWLER_FILES)
-        and (host in PUBLIC_HOST_ALIASES - {public_host} or (host == public_host and path != public_path))
-    ):
+    if method_is_public and (public_path in PUBLIC_PAGES or public_path in CRAWLER_FILES):
         query = f"?{request.url.query}" if request.url.query else ""
-        return RedirectResponse(f"{public_base}{public_path}{query}", status_code=301)
+        if host in PUBLIC_HOST_ALIASES - {public_host} or (host == public_host and path != public_path):
+            return RedirectResponse(f"{public_base}{public_path}{query}", status_code=301)
+        if host == RENDER_HOST and host != public_host and await run_in_threadpool(is_render_host_redirect_enabled, SessionLocal):
+            return RedirectResponse(f"{public_base}{public_path}{query}", status_code=302, headers={"Cache-Control": "no-store"})
 
     response = await call_next(request)
     public_signup = path != "/cadastro" or getattr(request.state, "public_signup_page", False)
