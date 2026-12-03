@@ -4471,7 +4471,7 @@ def sitemap_xml():
 
 SEO_DESCRIPTION = (
     "Software de gestão agrícola para cafeicultura: talhões no mapa, adubação com recomendação por IA, "
-    "estoque, colheita, financeiro e cotação do café em um só sistema para sua fazenda de café."
+    "estoque, colheita, nota fiscal, financeiro e cotação do café em um só sistema para sua fazenda de café."
 )
 
 
