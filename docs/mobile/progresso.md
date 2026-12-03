@@ -169,6 +169,8 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
 conectados, `min_app_version` ignorado pelo app, cópia de segurança da chave de assinatura do APK (`~/.sisfarm-android`).
 
 **Merge autorizado e feito em 03/12/2026:** `main` em `d516a26` (inclui a landing nova, sem alteração nossa). 1207 testes passando.
-Aguardando o Renan confirmar backup e deploy manual (migrações 0004 e 0005). Auto-Deploy do Render desligado. Roteiro de testes:
+Backup e deploy manual confirmados pelo Renan em 03/12/2026. Conferido em produção sem login: páginas, API (401) e arquivos
+estáticos iguais ao commit; migrações 0004 e 0005 só inferidas pela partida do servidor. APK 0.2.0 gerado (`docs/PROGRESSO.md` do app);
+falta o Renan validar nos aparelhos. Auto-Deploy do Render desligado. Roteiro de testes:
 `docs/mobile/roteiro-testes-0.2.0.md`. Depois da validação em produção: remodelagem visual completa do app (animações, transições,
 gestos e microinterações inspiradas na Apple).
