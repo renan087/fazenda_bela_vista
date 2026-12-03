@@ -1,5 +1,7 @@
 # SiSFarm Mobile — progresso e pendências
 
+**Retomando o projeto? Comece por `docs/CONTINUIDADE.md`, no repositório do app (`~/Documents/sisfarm-mobile`).**
+
 Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (mesclada na `main` em `283a9fd` e publicada em 02/12/2026; novos merges só com autorização).
 
 ## Semana 1 — concluído (01/12/2026)
