@@ -212,3 +212,26 @@ def test_sidebar_groups_inputs_with_maintenance():
     assert [label for label in labels if label in block] == list(labels)
     assert "'/insumos/patrimonio/manutencoes'" in block and "'asset_maintenance'" in block
     assert "'Compras'" not in block and "Suprimentos" not in block
+
+
+def test_asset_sheet_undoes_station_and_tank_fuelings(hub, monkeypatch):
+    env, x = hub
+    audits = []
+    monkeypatch.setattr(env.routes, "append_audit_event", lambda **kw: audits.append(kw["event_type"]))
+    from app.models.equipment_fueling import EquipmentFueling
+    repo = env.routes._repository(env.db)
+    farm, season = env.scope["active_farm_id"], env.scope["active_season_id"]
+    [posto] = ih.register_fuelings(repo, env.db, [{"asset_id": str(x["trator"].id), "source": "posto", "liters": "50", "price": "6,10", "date": "2026-11-20"}],
+                                   assets={x["trator"].id: x["trator"]}, farm_id=farm, season_id=season)
+    [tanque] = ih.register_fuelings(repo, env.db, [{"asset_id": str(x["trator"].id), "source": "estoque", "input_id": str(x["diesel"].id), "liters": "30", "date": "2026-11-21"}],
+                                    assets={x["trator"].id: x["trator"]}, farm_id=farm, season_id=season)
+    posto_id, tanque_id = posto.id, tanque.id
+    html = env.routes.equipment_asset_sheet_page(x["trator"].id, env.request(f"/insumos/patrimonio/{x['trator'].id}/ficha"), db=env.db, user=env.user, csrf_token="x").body.decode()
+    assert f"/insumos/patrimonio/abastecimentos/{posto_id}/desfazer" in html and "Ele sai do histórico e do custo da máquina." in html
+    resp = env.routes.undo_fueling_action(posto_id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    assert env.session["flash"]["kind"] == "success" and "no posto desfeito" in env.session["flash"]["message"]
+    assert resp.headers["location"] == f"/insumos/patrimonio/{x['trator'].id}/ficha"
+    assert env.db.get(EquipmentFueling, posto_id) is None
+    env.routes.undo_fueling_action(tanque_id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    assert "Abastecimento desfeito" in env.session["flash"]["message"] and env.db.get(EquipmentFueling, tanque_id) is None
+    assert audits == ["equipment.fueling.undone"] * 2

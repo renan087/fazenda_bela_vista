@@ -940,6 +940,24 @@ def undo_movement(repo, db, output, farm_id) -> str:
     return f"Uso desfeito: {qty} de {name} voltaram para o estoque."
 
 
+def undo_fueling(repo, db, fueling, farm_id) -> str:
+    """Desfaz um abastecimento: do tanque, o diesel volta ao estoque; do posto, só sai do histórico."""
+    if not fueling or (farm_id and fueling.farm_id not in (None, farm_id)):
+        raise ValueError("Abastecimento não encontrado nesta fazenda.")
+    if fueling.stock_output_id:
+        output = repo.get_stock_output(fueling.stock_output_id)
+        if output is not None:
+            return undo_movement(repo, db, output, farm_id)
+    qty = br_qty(fueling.liters, "L")
+    try:
+        db.delete(fueling)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return f"Abastecimento de {qty} no posto desfeito. Ele saiu do histórico e do custo da máquina."
+
+
 def _unlink_count(db, *, output_id: int | None = None, entry_id: int | None = None) -> None:
     """Solta o ajuste desfeito da linha da contagem (a contagem continua no histórico)."""
     from app.models.stock_inventory_item import StockInventoryItem

@@ -27709,7 +27709,8 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
             parts.append(f"por {fueling.responsible_name}")
         timeline.append({"kind": "fuel", "date": fueling.fueling_date, "title": f"Abasteceu {_ih.br_qty(fueling.liters, 'L')}",
                          "detail": " · ".join(parts), "value": _ih.br_money(fueling.total_cost) if fueling.total_cost else "—",
-                         "href": f"/insumos/estoque?aba=movimentacoes&periodo=safra&mov=o-{fueling.stock_output_id}" if fueling.stock_output_id else None})
+                         "href": f"/insumos/estoque?aba=movimentacoes&periodo=safra&mov=o-{fueling.stock_output_id}" if fueling.stock_output_id else None,
+                         "id": fueling.id, "posto": fueling.source == "posto", "liters": _ih.br_qty(fueling.liters, "L")})
     type_labels = {"preventiva": "Preventiva", "corretiva": "Corretiva", "inspecao": "Inspeção"}
     status_labels = {"agendada": "agendada", "em_andamento": "em andamento", "concluida": "", "cancelada": "cancelada"}
     for maintenance in maintenances:
@@ -27756,6 +27757,36 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
         {"label": "Serviço de oficina", "value": _ih.br_money(service_cost)},
     ]
     return {"card": card, "timeline": timeline, "kpis": kpis, "costs": costs, "since": since, "meter_fix": meter_fix}
+
+
+@router.post("/insumos/patrimonio/abastecimentos/{fueling_id}/desfazer")
+def undo_fueling_action(
+    fueling_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.models.equipment_fueling import EquipmentFueling
+
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    fueling = db.get(EquipmentFueling, fueling_id)
+    target = f"/insumos/patrimonio/{fueling.asset_id}/ficha" if fueling else "/insumos/patrimonio"
+    scope, denied = _launch_scope_or_redirect(request, repo, target, require_season=False)
+    if denied:
+        return denied
+    info = {"fueling_id": fueling_id, "asset_id": getattr(fueling, "asset_id", None), "litros": float(fueling.liters or 0) if fueling else None,
+            "origem": getattr(fueling, "source", None)}
+    try:
+        message = _ih.undo_fueling(repo, db, fueling, scope["active_farm_id"])
+    except ValueError as exc:
+        _flash(request, "error", str(exc))
+        return _redirect(target)
+    append_audit_event(db=db, request=request, actor_user=user, event_type="equipment.fueling.undone", metadata=info)
+    db.commit()
+    _flash(request, "success", message)
+    return _redirect(target)
 
 
 @router.get("/insumos/patrimonio/{asset_id}/ficha")
