@@ -20,7 +20,7 @@ from app.services.finance_overview import (
     installment_settlement_account_id,
     installment_settlement_amount,
 )
-from app.services.finance_payables import category_label, is_financing, is_income, is_own, is_paid, money, settles_later
+from app.services.finance_payables import category_label, is_financing, is_income, is_own, is_paid, money, orphan_ids, settles_later
 
 SOURCE_LABELS = {
     "insumos": "Compra de insumos",
@@ -80,7 +80,7 @@ def _rows(tx: FinanceTransaction) -> list[dict[str, Any]]:
     return rows
 
 
-def _entry(txs: list[FinanceTransaction]) -> dict[str, Any]:
+def _entry(txs: list[FinanceTransaction], orphans: set[int]) -> dict[str, Any]:
     """Um lançamento da tela. Conta que se repete junta todas as cobranças em um só."""
     txs = sorted(txs, key=lambda t: (t.recurrence_seq or 0, t.id))
     first, last, rec = txs[0], txs[-1], txs[0].recurrence
@@ -103,6 +103,8 @@ def _entry(txs: list[FinanceTransaction]) -> dict[str, Any]:
         "files": [{"id": a.id, "n": a.filename} for t in txs for a in sorted(t.attachments, key=lambda a: a.id)],
         "fix": is_financing(first),
     }
+    if first.id in orphans:
+        data["lost"] = True
     if not rec:
         data["rows"] = _rows(first)
         return data
@@ -162,6 +164,7 @@ def build_payables_state(db: Session, farm_id: int, builtin_banks: set[str]) -> 
         .all()
     )
     transactions = load_transactions(db, farm_id)
+    orphans = orphan_ids(db, transactions)
     balances, _ = compute_finance_account_card_balances(accounts, transactions)
     groups: dict[Any, list[FinanceTransaction]] = {}
     for tx in transactions:
@@ -199,5 +202,5 @@ def build_payables_state(db: Session, farm_id: int, builtin_banks: set[str]) -> 
             }
             for c in cards
         ],
-        "tx": [_entry(group) for group in groups.values()],
+        "tx": [_entry(group, orphans) for group in groups.values()],
     }

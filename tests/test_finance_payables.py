@@ -19,7 +19,8 @@ from app.core.timezone import app_now, today_in_app_timezone
 from app.db.base import Base
 from app.db.session import get_db
 from app.models import (
-    CropSeason, Farm, FinanceAccount, FinanceCreditCard, FinanceRecurrence, FinanceTransaction, FinanceTransactionAttachment,
+    AgriculturalOperation, CoffeeCommercializationRecord, InputCatalog, PurchasedInput,
+    CropSeason, EquipmentAsset, EquipmentMaintenance, Farm, FinanceAccount, FinanceCreditCard, FinanceRecurrence, FinanceTransaction, FinanceTransactionAttachment,
     FinanceTransactionInstallment, Organization, Plot, User,
 )
 from app.services import finance_payables as fp
@@ -272,14 +273,30 @@ def test_editar_sem_pagamento_refaz_e_com_pagamento_trava_valores(db):
 
 def test_o_que_veio_de_outro_modulo_so_muda_na_origem(db):
     tx = create(db, when="paid")
-    tx.source = "Comercialização"
+    tx.source = "Patrimônio"
+    db.add(EquipmentAsset(farm_id=1, name="Trator", category="Máquina", finance_transaction_id=tx.id))
     db.commit()
     data = entry()
     for action in (lambda: fp.delete_entry(db, 1, tx.id, aware=True), lambda: fp.update_entry(db, 1, tx.id, data, **opts(data)), lambda: fp.undo(db, 1, -tx.id)):
         with pytest.raises(ValueError, match="outro módulo"):
             action()
         db.rollback()
-    assert state(db)["tx"][0]["src"] == "Vendas"
+    t = state(db)["tx"][0]
+    assert t["src"] == "Patrimônio" and "lost" not in t
+
+
+def test_lancamento_sem_cadastro_de_origem_pode_ser_excluido(db):
+    lost, entrada, venda = (create(db, when="card", card_id=1), create(db), create(db))
+    for tx in (lost, entrada, venda):
+        tx.source = "Patrimônio"
+    # Entrada do financiamento e venda do bem têm dono: não são sobra.
+    db.add(EquipmentAsset(farm_id=1, name="Trator", category="Máquina", down_payment_transaction_id=entrada.id, disposal_transaction_id=venda.id))
+    db.commit()
+    assert [t["id"] for t in state(db)["tx"] if t.get("lost")] == [lost.id]
+    with pytest.raises(ValueError, match="outro módulo"):
+        fp.delete_entry(db, 1, entrada.id)
+    fp.delete_entry(db, 1, lost.id)
+    assert {t["id"] for t in state(db)["tx"]} == {entrada.id, venda.id}
 
 
 def test_grafias_antigas_de_categoria_continuam_valendo(db):
@@ -355,6 +372,36 @@ def test_fluxo_completo_pela_tela(client, sessions):
         assert not any(str(c.value).startswith("=") for s in book for r in s.iter_rows() for c in r if c.value is not None)
     assert send(client, "/desfazer", row_id=row).json()["state"]["accs"][1]["bal"] == 1000
     assert send(client, f"/lancamentos/{t['id']}/excluir").json()["state"]["tx"] == []
+
+
+def test_abrir_origem_leva_ao_cadastro_de_cada_modulo(client, sessions):
+    with sessions() as db:
+        ids = {}
+        for source in ("Patrimônio", "Insumos", "Manutenção de Patrimônio", "Comercialização", "Operações Agrícolas", "Sobra"):
+            tx = create(db, when="paid")
+            tx.source = "Patrimônio" if source == "Sobra" else source
+            ids[source] = tx.id
+        asset = EquipmentAsset(farm_id=1, name="Semeadora", category="Máquina", subtype="adubadeira", finance_transaction_id=ids["Patrimônio"])
+        catalog = InputCatalog(organization_id=1, name="Ureia", normalized_name="ureia", item_type="insumo_agricola", default_unit="kg")
+        db.add_all([asset, catalog])
+        db.flush()
+        item = PurchasedInput(farm_id=1, input_id=catalog.id, name="Ureia", quantity_purchased=1, package_size=1, package_unit="kg", unit_price=1,
+                              total_quantity=1, total_cost=1, purchase_date=T, finance_transaction_id=ids["Insumos"])
+        fix = EquipmentMaintenance(asset_id=asset.id, finance_transaction_id=ids["Manutenção de Patrimônio"], maintenance_type="corretiva",
+                                   maintenance_date=T, description="Troca")
+        op = AgriculturalOperation(plot_id=1, operation_type="capina", operation_date=T, responsible_name="Zé", finance_transaction_id=ids["Operações Agrícolas"])
+        sale = CoffeeCommercializationRecord(farm_id=1, sale_date=T, buyer_name="Coop", lot_label="L1", quantity_sold=1, unit_price=1, total_value=1,
+                                             sale_unit="sc_60", equivalent_sacks=1, finance_transaction_id=ids["Comercialização"])
+        db.add_all([item, fix, op, sale])
+        db.commit()
+        want = {"Patrimônio": f"/insumos/patrimonio?bem={asset.id}", "Insumos": f"&mov=c-{item.id}", "Manutenção de Patrimônio": f"manutencoes?id={fix.id}",
+                "Comercialização": f"comercializacao?edit_id={sale.id}", "Operações Agrícolas": f"/operacoes?edit_id={op.id}",
+                "Sobra": f"payables_transaction_id={ids['Sobra']}"}
+    for source, part in want.items():
+        answer = client.get(f"{URL}/lancamentos/{ids[source]}/origem")
+        assert answer.status_code == 303 and answer.headers["location"].endswith(part), (source, answer.headers.get("location"))
+        if source != "Comercialização":
+            assert client.get(answer.headers["location"]).status_code == 200, source
 
 
 def test_protecoes_da_tela(client):

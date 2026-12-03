@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/finance_payables.css') }}?v=5">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/finance_payables.css') }}?v=6">{% endblock %}
 {% block content %}
 {% if cp_data %}
 <div class="cp" id="cp-app"><div class="cp-wrap" id="cp-page-root"></div></div>
@@ -7,7 +7,7 @@
 {% include "partials/finance_payables_view.html" %}
 <script type="application/json" id="cp-data">{{ dict(cp_data, csrf=csrf_token, can=can_write_page)|tojson }}</script>
 <script>document.body.appendChild(document.getElementById('cp-layer-root'));</script>
-<script src="{{ url_for('static', path='js/finance_payables.js') }}?v=20261203cp3"></script>
+<script src="{{ url_for('static', path='js/finance_payables.js') }}?v=20261203cp4"></script>
 <noscript>Ative o JavaScript do navegador para ver suas contas.</noscript>
 {% else %}
 <div class="cp"><div class="cp-wrap">

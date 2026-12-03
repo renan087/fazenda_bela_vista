@@ -35,7 +35,7 @@ from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Image, KeepInFrame, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, defer, load_only, object_session, selectinload
 from app.models.coffee_classification import CoffeeClassification, CoffeeClassificationAttachment
@@ -5765,29 +5765,38 @@ def _finance_builtin_bank_codes() -> set[str]:
     return {str(item["code"]).strip() for item in FINANCE_BANK_OPTIONS}
 
 
-def _finance_transaction_origin_edit_url(transaction: FinanceTransaction) -> str:
+def _finance_transaction_origin_edit_url(transaction: FinanceTransaction) -> str | None:
+    """Endereço do cadastro que gerou o lançamento, ou None se nasceu em Contas ou se o cadastro não existe mais."""
+    db = object_session(transaction)
     normalized = (transaction.source or "").strip().lower()
-    if normalized == "insumos" and transaction.purchased_inputs:
-        entry = sorted(transaction.purchased_inputs, key=lambda item: item.id)[0]
-        item_type = entry.input_catalog.item_type if entry.input_catalog and entry.input_catalog.item_type in {"insumo_agricola", "combustivel"} else None
-        return _redirect_with_query("/insumos/comprados", edit_id=entry.id, item_type=item_type)
-    if normalized == "suprimentos" and transaction.purchased_inputs:
-        entry = sorted(transaction.purchased_inputs, key=lambda item: item.id)[0]
-        return _redirect_with_query("/insumos/suprimentos", farm_id=entry.farm_id, edit_id=entry.id)
-    if normalized in {"patrimônio", "patrimonio"} and transaction.equipment_assets:
-        asset = sorted(transaction.equipment_assets, key=lambda item: item.id)[0]
-        return _redirect_with_query("/insumos/patrimonio", edit_id=asset.id)
+    if normalized in {"insumos", "suprimentos"} and transaction.purchased_inputs:
+        entry = min(transaction.purchased_inputs, key=lambda item: item.id)
+        day = entry.purchase_date.isoformat() if entry.purchase_date else ""
+        period = f"periodo=personalizado&de={day}&ate={day}" if day else "periodo=safra"
+        return f"/insumos/estoque?aba=movimentacoes&tipo=compra&{period}&mov=c-{entry.id}"
+    if normalized in {"patrimônio", "patrimonio"}:
+        # Compra, entrada do financiamento ou venda do bem.
+        asset = db.query(EquipmentAsset.id, EquipmentAsset.disposed_at).filter(or_(
+            EquipmentAsset.finance_transaction_id == transaction.id,
+            EquipmentAsset.down_payment_transaction_id == transaction.id,
+            EquipmentAsset.disposal_transaction_id == transaction.id,
+        )).order_by(EquipmentAsset.id).first()
+        if asset:
+            return f"/insumos/patrimonio/{asset.id}/ficha" if asset.disposed_at else f"/insumos/patrimonio?bem={asset.id}"
     if normalized in {"manutenção de patrimônio", "manutencao de patrimonio"} and transaction.maintenance_records:
-        maintenance = sorted(transaction.maintenance_records, key=lambda item: item.id)[0]
-        return _redirect_with_query("/insumos/patrimonio/manutencoes", edit_id=maintenance.id)
+        return f"/insumos/patrimonio/manutencoes?id={min(item.id for item in transaction.maintenance_records)}"
     if normalized in {"comercialização", "comercializacao"} and transaction.commercializations:
-        sale = sorted(transaction.commercializations, key=lambda item: item.id)[0]
-        return _redirect_with_query("/producao/comercializacao", edit_id=sale.id)
+        return f"/producao/comercializacao?edit_id={min(item.id for item in transaction.commercializations)}"
+    if normalized in {"operações agrícolas", "operacoes agricolas"}:
+        operation_id = db.query(func.min(AgriculturalOperation.id)).filter(
+            AgriculturalOperation.finance_transaction_id == transaction.id).scalar()
+        if operation_id:
+            return f"/operacoes?edit_id={operation_id}"
     if normalized in {"financiamento rural", "financiamento", "financiamentos"}:
         from app.services.rural_financing_state import financing_url_for_transaction
 
-        return financing_url_for_transaction(object_session(transaction), transaction.id)
-    return f"/gestao-financeira/contas?finance_tab=transactions&transaction_edit_id={transaction.id}"
+        return financing_url_for_transaction(db, transaction.id)
+    return None
 
 
 def _finance_transaction_category_options(operation_type: str | None) -> list[str]:
@@ -16617,7 +16626,7 @@ async def dispose_equipment_asset_action(
         _replace_installments(repo, tx, _build_installments(
             amount=value, payment_condition="a_vista", reference_date=disposed_at, installment_count=1,
             installment_frequency=None, first_installment_date=disposed_at,
-        ))
+        ), commit=False)
         asset.disposal_transaction_id = tx.id
     db.commit()
     if attachments:

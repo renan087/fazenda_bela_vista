@@ -7949,6 +7949,7 @@ html[data-sf-theme="dark"] .cp .cp-zkl p { color: #A3ADA6; }
   html[data-sf-theme="dark"] .cp .cp-zks { background: #1A231F; }
 }
 html[data-sf-theme="dark"] .cp .cp-tipb { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .cp .cp-tipb.am { background: #2A2110; color: #F2BD5C; }
 html[data-sf-theme="dark"] .cp .cp-plist { border: 1px solid #222C27; }
 html[data-sf-theme="dark"] .cp .cp-plist .cp-kv+.cp-kv { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .cp .cp-prl { border-top: 1px solid #222C27; }

@@ -204,7 +204,10 @@ def finance_entry_origin(
     if not farm or not tx or tx.farm_id != farm.id:
         web._flash(request, "error", "Lançamento não encontrado nesta fazenda.")
         return web._redirect(BASE_URL)
-    return web._redirect(web._finance_transaction_origin_edit_url(tx).replace("transaction_edit_id", "payables_transaction_id"))
+    url = web._finance_transaction_origin_edit_url(tx)
+    if not url:
+        web._flash(request, "error", "Não achamos o cadastro que gerou este lançamento. Ele pode ter sido excluído.")
+    return web._redirect(url or f"{BASE_URL}?payables_transaction_id={tx.id}")
 
 
 # ---------------------------------------------------------------- lançamentos

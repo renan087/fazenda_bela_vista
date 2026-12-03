@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Iterable
 
+from sqlalchemy import union_all
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.timezone import app_now
 from app.models import (
     CropSeason,
+    EquipmentAsset,
     FinanceAccount,
     FinanceCreditCard,
     FinanceRecurrence,
@@ -87,6 +89,26 @@ def is_financing(tx: FinanceTransaction) -> bool:
 def is_own(tx: FinanceTransaction) -> bool:
     """Só o que nasceu em Contas é editado aqui; o resto muda na origem."""
     return (tx.source or OWN_SOURCE).strip().lower() == OWN_SOURCE.lower()
+
+
+def orphan_ids(db: Session, txs: Iterable[FinanceTransaction]) -> set[int]:
+    """Lançamentos de outro módulo cujo cadastro de origem não existe (mais). Só estes podem ser excluídos em Contas."""
+    ids = {tx.id for tx in txs if not is_own(tx) and not is_financing(tx)}
+    if not ids:
+        return set()
+    main = FinanceTransaction.__table__
+    parts = {FinanceTransactionInstallment.__tablename__, FinanceTransactionAttachment.__tablename__}
+    columns = [
+        fk.parent
+        for table in main.metadata.tables.values()
+        if table.name not in parts
+        for fk in table.foreign_keys
+        if fk.column is main.c.id
+    ]
+    # Entrada do financiamento e venda do bem são guardadas sem chave estrangeira.
+    columns += [EquipmentAsset.__table__.c.down_payment_transaction_id, EquipmentAsset.__table__.c.disposal_transaction_id]
+    rows = db.execute(union_all(*(column.table.select().with_only_columns(column).where(column.in_(ids)) for column in columns)))
+    return ids - {row[0] for row in rows}
 
 
 def settles_later(tx: FinanceTransaction) -> bool:
@@ -502,7 +524,7 @@ def update_entry(
 
 def delete_entry(db: Session, farm_id: int, transaction_id: int, *, aware: bool = False) -> None:
     tx = get_entry(db, farm_id, transaction_id)
-    if not is_own(tx):
+    if not is_own(tx) and not orphan_ids(db, [tx]):
         raise ValueError("Este lançamento veio de outro módulo. Exclua por lá.")
     rec_id = tx.recurrence_id
     if rec_id:

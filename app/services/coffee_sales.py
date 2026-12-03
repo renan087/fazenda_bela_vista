@@ -199,7 +199,7 @@ def save_sale(repo, *, farm_id: int, lines: list[dict], data: dict, existing: li
         repo.db.flush()
         _replace_installments(repo, tx, _build_installments(
             amount=values["net"], payment_condition=payment_condition, installment_count=installment_count,
-            installment_frequency=installment_frequency, first_installment_date=first_installment_date))
+            installment_frequency=installment_frequency, first_installment_date=first_installment_date), commit=False)
         if mode and data.get("paid_count") is not None:
             # As primeiras N parcelas já foram recebidas; as demais ficam pendentes.
             repo.db.flush()
