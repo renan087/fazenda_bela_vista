@@ -231,7 +231,10 @@ def _replace_installments(
     repo: FarmRepository,
     transaction: FinanceTransaction,
     installment_rows: list[dict],
+    *,
+    commit: bool = True,
 ) -> None:
+    """Com ``commit=False`` nada é confirmado aqui: o lançamento só vale junto com o cadastro que o gerou."""
     paid_snapshot = {
         installment.installment_number: {
             "status": installment.status,
@@ -257,9 +260,10 @@ def _replace_installments(
             row["payment_notes"] = paid_state["payment_notes"]
 
     for installment in list(transaction.installments or []):
-        repo.delete(installment)
+        repo.db.delete(installment)
+    repo.db.flush()
     for row in installment_rows:
-        repo.create(
+        repo.db.add(
             FinanceTransactionInstallment(
                 finance_transaction_id=transaction.id,
                 installment_number=row["installment_number"],
@@ -270,6 +274,10 @@ def _replace_installments(
                 payment_notes=row.get("payment_notes"),
             )
         )
+    repo.db.flush()
+    repo.db.expire(transaction, ["installments"])
+    if commit:
+        repo.db.commit()
 
 
 def _resolve_credit_card(repository: FarmRepository, form: dict):
@@ -893,6 +901,7 @@ def create_purchased_input(repository: FarmRepository, form: dict) -> PurchasedI
                 installment_frequency=installment_frequency,
                 first_installment_date=first_installment_date,
             ),
+            commit=False,
         )
 
     repository.db.add(item)
@@ -1068,6 +1077,7 @@ def refresh_shared_purchase_transaction(repository: FarmRepository, tx: FinanceT
             installment_frequency=tx.installment_frequency,
             first_installment_date=tx.first_installment_date,
         ),
+        commit=False,
     )
     repository.db.add(tx)
     repository.db.commit()
@@ -1139,6 +1149,7 @@ def create_equipment_asset(repository: FarmRepository, form: dict) -> EquipmentA
                 installment_frequency=installment_frequency,
                 first_installment_date=first_installment_date,
             ),
+            commit=False,
         )
     return repository.create(asset)
 
@@ -1338,6 +1349,7 @@ def create_coffee_commercialization(
                 installment_frequency=installment_frequency,
                 first_installment_date=first_installment_date,
             ),
+            commit=False,
         )
     return repository.create(record)
 

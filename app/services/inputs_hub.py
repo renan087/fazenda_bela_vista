@@ -920,6 +920,15 @@ def undo_movement(repo, db, output, farm_id) -> str:
             db.rollback()
             raise
         return f"Abastecimento desfeito: {qty} de {name} voltaram para o estoque."
+    if output.reference_type == STOCK_ADJUSTMENT_OUTPUT_REFERENCE:
+        try:
+            _unlink_count(db, output_id=output.id)
+            restore_output(repo, output)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        return f"Ajuste de contagem desfeito: {qty} de {name} voltaram para o estoque."
     if output.reference_type != MANUAL_REFERENCE:
         raise ValueError("Este uso veio da Adubação. Corrija por lá para manter tudo ligado.")
     try:
@@ -929,6 +938,53 @@ def undo_movement(repo, db, output, farm_id) -> str:
         db.rollback()
         raise
     return f"Uso desfeito: {qty} de {name} voltaram para o estoque."
+
+
+def undo_fueling(repo, db, fueling, farm_id) -> str:
+    """Desfaz um abastecimento: do tanque, o diesel volta ao estoque; do posto, só sai do histórico."""
+    if not fueling or (farm_id and fueling.farm_id not in (None, farm_id)):
+        raise ValueError("Abastecimento não encontrado nesta fazenda.")
+    if fueling.stock_output_id:
+        output = repo.get_stock_output(fueling.stock_output_id)
+        if output is not None:
+            return undo_movement(repo, db, output, farm_id)
+    qty = br_qty(fueling.liters, "L")
+    try:
+        db.delete(fueling)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return f"Abastecimento de {qty} no posto desfeito. Ele saiu do histórico e do custo da máquina."
+
+
+def _unlink_count(db, *, output_id: int | None = None, entry_id: int | None = None) -> None:
+    """Solta o ajuste desfeito da linha da contagem (a contagem continua no histórico)."""
+    from app.models.stock_inventory_item import StockInventoryItem
+    if output_id:
+        for item in db.query(StockInventoryItem).filter(StockInventoryItem.adjustment_output_id == output_id).all():
+            item.adjustment_output_id = None
+    if entry_id:
+        for item in db.query(StockInventoryItem).filter(StockInventoryItem.adjustment_entry_id == entry_id).all():
+            item.adjustment_entry_id = None
+
+
+def undo_adjustment_entry(repo, db, entry, farm_id) -> str:
+    """Desfaz um ajuste que aumentou o estoque (sobra na contagem), se nada dele foi usado."""
+    if not entry or entry.entry_origin != "stock_adjustment_entry" or (farm_id and entry.farm_id not in (None, farm_id)):
+        raise ValueError("Ajuste não encontrado nesta fazenda.")
+    qty = br_qty(entry.total_quantity, entry.package_unit)
+    lock_stock(db, [entry.input_id])
+    if _f(entry.available_quantity) + 1e-9 < _f(entry.total_quantity):
+        raise ValueError("Parte desta sobra já foi usada. Desfaça antes os usos desse item em Movimentações.")
+    try:
+        _unlink_count(db, entry_id=entry.id)
+        db.delete(entry)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return f"Ajuste de contagem desfeito: {qty} de {entry.name} saíram do estoque."
 
 
 def build_movements(repo, db, farm_id, *, today: date, start: date | None, end: date | None, kind: str = "todos", search: str = "",
@@ -960,7 +1016,8 @@ def build_movements(repo, db, farm_id, *, today: date, start: date | None, end: 
                 "kind": "ajuste", "date": e.purchase_date, "stamp": str(e.id), "id": f"ae-{e.id}",
                 "title": e.name, "where": reason[:120], "qty": "+ " + br_qty(e.total_quantity, e.package_unit), "tone": "green",
                 "after": br_qty(after.get(("e", e.id), 0), e.package_unit), "value": None, "value_num": 0.0,
-                "rows": [("Item", e.name), ("Motivo", reason)], "undo": None, "fix": None,
+                "rows": [("Item", e.name), ("Motivo", reason)], "fix": None, "item_id": e.input_id,
+                "undo": e.id, "undo_url": f"/insumos/estoque/ajustes/{e.id}/desfazer",
             })
         else:
             groups[e.finance_transaction_id or f"e{e.id}"].append(e)
@@ -994,7 +1051,7 @@ def build_movements(repo, db, farm_id, *, today: date, start: date | None, end: 
             reason = o.notes or o.adjustment_reason or "Ajuste de saldo"
             moves.append({**base, "kind": "ajuste", "id": f"ao-{o.id}", "title": name, "where": reason[:120],
                           "qty": "− " + br_qty(o.quantity, o.unit), "tone": "red", "value": None, "value_num": 0.0,
-                          "rows": [("Item", name), ("Motivo", reason)], "undo": None, "fix": None})
+                          "rows": [("Item", name), ("Motivo", reason)], "undo": o.id, "fix": None})
             continue
         if o.reference_type == FUELING_REFERENCE:
             f = fuelings.get(o.id)

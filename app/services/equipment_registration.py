@@ -185,7 +185,7 @@ def apply_payment(repo, db, *, farm, payment: dict, total: float, purchase_date:
         tx.launch_date = purchase_date
         tx.amount = round(amount, 2)
         tx.category = category
-        tx.product_service = product
+        tx.product_service = product[:180]
         tx.description = description
         tx.payment_condition = condition
         tx.payment_method = method
@@ -196,7 +196,7 @@ def apply_payment(repo, db, *, farm, payment: dict, total: float, purchase_date:
         _replace_installments(repo, tx, _build_installments(
             amount=round(amount, 2), payment_condition=condition, payment_method=method, credit_card=card,
             reference_date=purchase_date, installment_count=count, installment_frequency="mensal", first_installment_date=first_due,
-        ))
+        ), commit=False)
         return tx
 
     fin_meta = {"financing_bank": None, "financing_line": None, "interest_rate": None, "down_payment": None}
@@ -357,7 +357,11 @@ def delete_asset(repo, db, asset) -> None:
             amount=remaining, payment_condition=tx.payment_condition or "a_vista", payment_method=tx.payment_method, credit_card=card,
             reference_date=tx.launch_date, installment_count=tx.installment_count or 1, installment_frequency=tx.installment_frequency,
             first_installment_date=tx.first_installment_date,
-        ))
+        ), commit=False)
+        if asset.name and asset.name in (tx.product_service or ""):
+            # O nome do bem excluído sai também do título da compra.
+            prefix = "Financiamento · " if tx.product_service.startswith("Financiamento · ") else ""
+            tx.product_service = f"{prefix}Aquisição de {', '.join(o.name for o in others)}"[:180]
         tx = None
     db.delete(asset)  # planos, manutenções, abastecimentos, documentos e anexos saem junto
     db.flush()

@@ -25,7 +25,7 @@ import urllib.request
 from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from pydantic.fields import FieldInfo
 from openpyxl import Workbook
@@ -35,7 +35,7 @@ from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Image, KeepInFrame, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, defer, load_only, object_session, selectinload
 from app.models.coffee_classification import CoffeeClassification, CoffeeClassificationAttachment
@@ -88,7 +88,7 @@ from app.core.permissions_catalog import (
 )
 from app.core.path_access import required_permission_for_web_path, required_permissions_for_web_path
 from app.core.csrf import validate_csrf
-from app.core.seo import PUBLIC_PAGES
+from app.core.seo import PUBLIC_PAGES, RENDER_HOST
 from app.core.deps import get_csrf_token, get_current_user_web
 from app.core.security import get_password_hash, verify_password
 from app.core.session import clear_expired_session, touch_session_activity
@@ -97,7 +97,15 @@ from app.models.farm_rain_settings import FarmRainSettings
 from app.models.soil_report_import import SoilReportImport
 from app.models.system_maintenance import SystemMaintenance
 from app.services.audit_log_service import append_audit_event
-from app.services.maintenance import MODES as MAINTENANCE_MODES, MaintenanceError, compute_state as compute_maintenance_state, current_state as current_maintenance_state, save_state as save_maintenance_state
+from app.services.maintenance import (
+    MODES as MAINTENANCE_MODES,
+    MaintenanceError,
+    compute_state as compute_maintenance_state,
+    current_state as current_maintenance_state,
+    get_render_host_redirect_enabled,
+    save_render_host_redirect,
+    save_state as save_maintenance_state,
+)
 from app.core.user_context import persist_user_context, season_in_progress, sync_user_context_from_preferences
 from app.services.plot_wizard import (
     wizard_color_context,
@@ -286,12 +294,12 @@ from app.services.dashboard_map_preview import (
 )
 from app.services.car_public_lookup import CarPublicLookupError, lookup_public_car, normalize_car_number
 from app.services.farm_kml_export import farm_boundary_to_kml
+from app.services.finance_payables import roll_recurrences
 from app.services.finance_overview import (
     _in_extract_period,
     build_finance_extract_rows,
     summarize_open_installments_for_extract,
     build_finance_overview_context,
-    compute_finance_account_card_balances,
 )
 from app.services.farm_preview_image import (
     cached_preview_hashes,
@@ -904,6 +912,7 @@ PURCHASE_INPUT_CATEGORY_PROFILES = {
     },
 }
 FINANCE_BANK_OPTIONS = [
+    {"code": "000", "name": "Dinheiro em caixa", "mark": "R$", "bg": "#EEF3EB", "fg": "#446A36"},
     {"code": "001", "name": "Banco do Brasil S.A.", "mark": "BB", "bg": "#fde047", "fg": "#1d4ed8", "logo": "images/finance-banks/001.svg"},
     {"code": "237", "name": "Banco Bradesco S.A.", "mark": "B", "bg": "#e11d48", "fg": "#ffffff", "logo": "images/finance-banks/237.svg"},
     {"code": "341", "name": "Itaú Unibanco S.A.", "mark": "I", "bg": "#f97316", "fg": "#ffffff", "logo": "images/finance-banks/341.svg"},
@@ -939,22 +948,22 @@ FINANCE_CREDIT_CARD_BRAND_OPTIONS = ["Visa", "Mastercard", "Elo", "American Expr
 FINANCE_TRANSACTION_EXPENSE_CATEGORIES = [
     "Acaricida",
     "Adjuvante",
-    "Amortizaçao de Empréstimos",
-    "Aquisiçao de Imóveis",
-    "Aquisiçao de Máquinas e Implementos",
-    "Aquisiçao de Veículos",
+    "Amortização de Empréstimos",
+    "Aquisição de Imóveis",
+    "Aquisição de Máquinas e Implementos",
+    "Aquisição de Veículos",
     "Arrendamento de Terra",
     "Combustíveis",
-    "Comercializaçao",
+    "Comercialização",
     "Compra de Água",
     "Compra de Animais",
-    "Comunicação (Telefone, Intenert)",
+    "Comunicação (Telefone, Internet)",
     "Construção de Benfeitorias",
     "Corretivos de Solo",
     "Dedução de Receita de Venda",
     "Despesas com Viagens",
     "Despesas Diversas",
-    "Devoluçao/Cancelamento de Venda",
+    "Devolução/Cancelamento de Venda",
     "Encargos Financeiros (Juros, Taxas e Multas)",
     "Encargos Sociais",
     "Energia Elétrica",
@@ -988,7 +997,7 @@ FINANCE_TRANSACTION_EXPENSE_CATEGORIES = [
 FINANCE_TRANSACTION_REVENUE_CATEGORIES = [
     "Outras Receitas Operacionais",
     "Receita de Aluguel ou Arrendamento",
-    "Recita de Juros, Dividendos e Lucros",
+    "Receita de Juros, Dividendos e Lucros",
     "Receitas de Estoque",
     "Venda Agrícola",
     "Venda Pecuária",
@@ -1023,20 +1032,6 @@ AGRICULTURAL_OPERATION_TYPES = (
     ("servico_terceirizado", "Serviço terceirizado", "Serviços Terceirizados"),
     ("outro", "Outra operação", "Outros Itens"),
 )
-FINANCE_TRANSACTION_PAYMENT_METHODS = [
-    "PIX",
-    "TED",
-    "DOC",
-    "Boleto",
-    "Cartão de crédito",
-    "Cartão de débito",
-    "Dinheiro",
-    "Depósito",
-    "Transferência",
-    "Débito automático",
-    "Cheque",
-    "Outro",
-]
 FINANCE_TRANSACTION_EXPENSE_PAYMENT_METHODS = [
     "PIX",
     "TED",
@@ -4948,6 +4943,9 @@ def _render_maintenance_settings(request, db, user, csrf_token, *, error=None, f
         request, user, csrf_token, "maintenance", title="Manutenção", _repo=_repository(db),
         form=defaults, error=error, modes=MAINTENANCE_MODES, state=compute_maintenance_state(db, datetime.now(timezone.utc)),
         row=row, env_forced=bool((get_settings().maintenance_mode or "").strip()),
+        redirect_render_host=get_render_host_redirect_enabled(db),
+        render_host=RENDER_HOST,
+        public_base=app_public_base(),
     ))
     if error:
         response.status_code = 400
@@ -4987,6 +4985,43 @@ def maintenance_settings_action(
               "leitura": "Modo somente leitura ativado. Você (equipe SiSFarm) continua com acesso total.",
               "fora_do_ar": "Sistema fora do ar para os clientes. Você (equipe SiSFarm) continua com acesso total."}
     _flash(request, "success", labels[mode])
+    return _redirect("/manutencao")
+
+
+@router.post("/manutencao/redirecionamento-render")
+def maintenance_render_redirect_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    enabled: str = Form("0"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    validate_csrf(request, csrf_token)
+    previous = get_render_host_redirect_enabled(db)
+    target_enabled = (enabled or "").strip().lower() in {"1", "true", "on", "yes"}
+    save_render_host_redirect(db, enabled=target_enabled, user_email=user.email)
+    append_audit_event(
+        request=request,
+        actor_user=user,
+        event_type="system.render_redirect",
+        outcome="success",
+        metadata={"de": previous, "para": target_enabled, "host": RENDER_HOST},
+    )
+    if target_enabled:
+        _flash(
+            request,
+            "success",
+            f"Redirecionamento ligado: acessos públicos em {RENDER_HOST} serão encaminhados para {app_public_base()}.",
+        )
+    else:
+        _flash(
+            request,
+            "success",
+            f"Redirecionamento desligado: o acesso direto ao SiSFarm em {RENDER_HOST} está liberado.",
+        )
     return _redirect("/manutencao")
 
 
@@ -5094,6 +5129,16 @@ def onboarding_action(
     return _redirect("/dashboard")
 
 
+def _roll_finance_recurrences(db: Session, farm_id: int | None) -> None:
+    """Mantém as próximas cobranças das contas que se repetem, sem nunca impedir a tela de abrir."""
+    if not farm_id:
+        return
+    try:
+        roll_recurrences(db, farm_id, today_in_app_timezone())
+    except IntegrityError:
+        db.rollback()
+
+
 @router.get("/dashboard")
 def dashboard(
     request: Request,
@@ -5113,6 +5158,7 @@ def dashboard(
 ):
     repo = _repository(db)
     scope = _global_scope_context(request, repo)
+    _roll_finance_recurrences(db, scope["active_farm_id"])
     rain_settings = _farm_rain_settings(db, scope["active_farm_id"])
     data = build_dashboard_context(
         repo,
@@ -5719,343 +5765,38 @@ def _finance_builtin_bank_codes() -> set[str]:
     return {str(item["code"]).strip() for item in FINANCE_BANK_OPTIONS}
 
 
-def _finance_bank_choice_options(repo: FarmRepository) -> list[dict]:
-    options = [dict(item, source="builtin") for item in FINANCE_BANK_OPTIONS]
-    for custom in repo.list_finance_custom_banks():
-        options.append(
-            {
-                "code": custom.bank_code,
-                "name": custom.bank_name,
-                "mark": "OT",
-                "bg": "#94a3b8",
-                "fg": "#ffffff",
-                "source": "custom",
-                "custom_id": custom.id,
-            }
-        )
-    options.append({"code": "__other__", "name": "Outro banco", "mark": "+", "bg": "#e2e8f0", "fg": "#334155", "source": "other"})
-    return options
-
-
-def _finance_accounts_modal_query(request: Request, *, edit_id: int | None = None, launch: bool | None = None) -> str:
-    params = dict(request.query_params)
-    if edit_id is None:
-        params.pop("edit_id", None)
-    else:
-        params["edit_id"] = str(edit_id)
-    if launch:
-        params["launch"] = "1"
-    else:
-        params.pop("launch", None)
-    if params:
-        return f"/gestao-financeira/contas?{urlencode(params)}"
-    return "/gestao-financeira/contas"
-
-
-def _finance_credit_cards_modal_query(request: Request, *, edit_id: int | None = None, launch: bool | None = None) -> str:
-    params = dict(request.query_params)
-    if edit_id is None:
-        params.pop("card_edit_id", None)
-    else:
-        params["card_edit_id"] = str(edit_id)
-    if launch:
-        params["card_launch"] = "1"
-    else:
-        params.pop("card_launch", None)
-    params["finance_tab"] = "cards"
-    if params:
-        return f"/gestao-financeira/contas?{urlencode(params)}"
-    return "/gestao-financeira/contas?finance_tab=cards"
-
-
-def _finance_transactions_modal_query(
-    request: Request,
-    *,
-    edit_id: int | None = None,
-    launch: bool | None = None,
-) -> str:
-    params = dict(request.query_params)
-    if edit_id is None:
-        params.pop("transaction_edit_id", None)
-    else:
-        params["transaction_edit_id"] = str(edit_id)
-    if launch:
-        params["transaction_launch"] = "1"
-    else:
-        params.pop("transaction_launch", None)
-    if params:
-        return f"/gestao-financeira/contas?{urlencode(params)}"
-    return "/gestao-financeira/contas"
-
-
-def _finance_transaction_source_label(source: str | None) -> str:
-    normalized = (source or "").strip().lower()
-    if normalized == "insumos":
-        return "Compra de Insumos"
-    if normalized == "suprimentos":
-        return "Suprimentos"
-    if normalized in {"patrimônio", "patrimonio"}:
-        return "Patrimônio"
-    if normalized in {"manutenção de patrimônio", "manutencao de patrimonio"}:
-        return "Manutenção de Patrimônio"
-    if normalized in {"comercialização", "comercializacao"}:
-        return "Comercialização"
-    if normalized == "financiamento rural":
-        return "Financiamento Rural"
-    return "Contas"
-
-
-def _finance_transaction_origin_edit_url(transaction: FinanceTransaction) -> str:
+def _finance_transaction_origin_edit_url(transaction: FinanceTransaction) -> str | None:
+    """Endereço do cadastro que gerou o lançamento, ou None se nasceu em Contas ou se o cadastro não existe mais."""
+    db = object_session(transaction)
     normalized = (transaction.source or "").strip().lower()
-    if normalized == "insumos" and transaction.purchased_inputs:
-        entry = sorted(transaction.purchased_inputs, key=lambda item: item.id)[0]
-        item_type = entry.input_catalog.item_type if entry.input_catalog and entry.input_catalog.item_type in {"insumo_agricola", "combustivel"} else None
-        return _redirect_with_query("/insumos/comprados", edit_id=entry.id, item_type=item_type)
-    if normalized == "suprimentos" and transaction.purchased_inputs:
-        entry = sorted(transaction.purchased_inputs, key=lambda item: item.id)[0]
-        return _redirect_with_query("/insumos/suprimentos", farm_id=entry.farm_id, edit_id=entry.id)
-    if normalized in {"patrimônio", "patrimonio"} and transaction.equipment_assets:
-        asset = sorted(transaction.equipment_assets, key=lambda item: item.id)[0]
-        return _redirect_with_query("/insumos/patrimonio", edit_id=asset.id)
+    if normalized in {"insumos", "suprimentos"} and transaction.purchased_inputs:
+        entry = min(transaction.purchased_inputs, key=lambda item: item.id)
+        day = entry.purchase_date.isoformat() if entry.purchase_date else ""
+        period = f"periodo=personalizado&de={day}&ate={day}" if day else "periodo=safra"
+        return f"/insumos/estoque?aba=movimentacoes&tipo=compra&{period}&mov=c-{entry.id}"
+    if normalized in {"patrimônio", "patrimonio"}:
+        # Compra, entrada do financiamento ou venda do bem.
+        asset = db.query(EquipmentAsset.id, EquipmentAsset.disposed_at).filter(or_(
+            EquipmentAsset.finance_transaction_id == transaction.id,
+            EquipmentAsset.down_payment_transaction_id == transaction.id,
+            EquipmentAsset.disposal_transaction_id == transaction.id,
+        )).order_by(EquipmentAsset.id).first()
+        if asset:
+            return f"/insumos/patrimonio/{asset.id}/ficha" if asset.disposed_at else f"/insumos/patrimonio?bem={asset.id}"
     if normalized in {"manutenção de patrimônio", "manutencao de patrimonio"} and transaction.maintenance_records:
-        maintenance = sorted(transaction.maintenance_records, key=lambda item: item.id)[0]
-        return _redirect_with_query("/insumos/patrimonio/manutencoes", edit_id=maintenance.id)
+        return f"/insumos/patrimonio/manutencoes?id={min(item.id for item in transaction.maintenance_records)}"
     if normalized in {"comercialização", "comercializacao"} and transaction.commercializations:
-        sale = sorted(transaction.commercializations, key=lambda item: item.id)[0]
-        return _redirect_with_query("/producao/comercializacao", edit_id=sale.id)
+        return f"/producao/comercializacao?edit_id={min(item.id for item in transaction.commercializations)}"
+    if normalized in {"operações agrícolas", "operacoes agricolas"}:
+        operation_id = db.query(func.min(AgriculturalOperation.id)).filter(
+            AgriculturalOperation.finance_transaction_id == transaction.id).scalar()
+        if operation_id:
+            return f"/operacoes?edit_id={operation_id}"
     if normalized in {"financiamento rural", "financiamento", "financiamentos"}:
         from app.services.rural_financing_state import financing_url_for_transaction
 
-        return financing_url_for_transaction(object_session(transaction), transaction.id)
-    return f"/gestao-financeira/contas?finance_tab=transactions&transaction_edit_id={transaction.id}"
-
-
-def _finance_accounts_set_default(repo: FarmRepository, farm_id: int, keep_id: int | None = None) -> None:
-    for account in repo.list_finance_accounts(farm_id=farm_id):
-        if keep_id is not None and account.id == keep_id:
-            continue
-        if account.is_default:
-            account.is_default = False
-            repo.db.add(account)
-
-
-def _finance_credit_cards_set_default(repo: FarmRepository, farm_id: int, keep_id: int | None = None) -> None:
-    for card in repo.list_finance_credit_cards(farm_id=farm_id):
-        if keep_id is not None and card.id == keep_id:
-            continue
-        if card.is_default:
-            card.is_default = False
-            repo.db.add(card)
-
-
-def _finance_card_order_payload_ids(payload: dict) -> list[int]:
-    raw_ids = payload.get("ordered_ids")
-    if not isinstance(raw_ids, list):
-        raise ValueError("Ordem inválida.")
-    ordered_ids: list[int] = []
-    for raw_id in raw_ids:
-        try:
-            item_id = int(raw_id)
-        except (TypeError, ValueError):
-            raise ValueError("Ordem inválida.") from None
-        if item_id not in ordered_ids:
-            ordered_ids.append(item_id)
-    return ordered_ids
-
-
-def _finance_credit_card_invoice_reference_label(due_date: date | None) -> str:
-    if not due_date:
-        return "Sem vencimento definido"
-    month_names = (
-        "janeiro",
-        "fevereiro",
-        "março",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    )
-    return f"{month_names[due_date.month - 1].capitalize()}/{due_date.year}"
-
-
-def _build_finance_credit_card_overviews(
-    cards: list[FinanceCreditCard],
-    transactions: list[FinanceTransaction],
-    *,
-    today: date,
-) -> dict[int, dict]:
-    transactions_by_card: dict[int, list[FinanceTransaction]] = defaultdict(list)
-    for transaction in transactions:
-        if not transaction.credit_card_id:
-            continue
-        if (transaction.operation_type or "").strip().lower() != "despesa":
-            continue
-        transactions_by_card[int(transaction.credit_card_id)].append(transaction)
-
-    overviews: dict[int, dict] = {}
-    for card in cards:
-        card_transactions = transactions_by_card.get(int(card.id), [])
-        grouped_invoices: dict[str, dict] = {}
-        open_total = 0.0
-        overdue_total = 0.0
-        due_today_total = 0.0
-        paid_total = 0.0
-        installments_total = 0
-        open_installments = 0
-        paid_installments = 0
-
-        for transaction in card_transactions:
-            for installment in sorted(
-                transaction.installments or [],
-                key=lambda item: (item.due_date or date.max, item.installment_number or 0, item.id or 0),
-            ):
-                amount = round(float(installment.amount or 0), 2)
-                due_date = installment.due_date
-                status = (installment.status or "pendente").strip().lower()
-                is_paid = status == "pago"
-                installments_total += 1
-                invoice_key = due_date.isoformat() if due_date else f"undated-{transaction.id}-{installment.id}"
-                invoice_group = grouped_invoices.setdefault(
-                    invoice_key,
-                    {
-                        "reference_label": _finance_credit_card_invoice_reference_label(due_date),
-                        "due_date": due_date,
-                        "due_date_label": due_date.strftime("%d/%m/%Y") if due_date else "-",
-                        "total": 0.0,
-                        "open_total": 0.0,
-                        "paid_total": 0.0,
-                        "installment_count": 0,
-                        "open_count": 0,
-                        "paid_count": 0,
-                        "line_items": [],
-                    },
-                )
-                invoice_group["total"] = round(invoice_group["total"] + amount, 2)
-                invoice_group["installment_count"] += 1
-                installment_label = f"{int(installment.installment_number or 0)}/{int(transaction.installment_count or 0) or 1}"
-                invoice_group["line_items"].append(
-                    {
-                        "transaction_id": transaction.id,
-                        "installment_id": installment.id,
-                        "launch_date": transaction.launch_date,
-                        "launch_date_label": transaction.launch_date.strftime("%d/%m/%Y") if transaction.launch_date else "-",
-                        "product_service": transaction.product_service,
-                        "category": transaction.category or "-",
-                        "source_label": _finance_transaction_source_label(transaction.source),
-                        "amount": amount,
-                        "status": "paid" if is_paid else "open",
-                        "status_label": "Pago" if is_paid else "Em aberto",
-                        "status_chip_class": "stock-movement-chip-entry" if is_paid else "stock-movement-chip-info",
-                        "installment_label": installment_label,
-                        "payment_method": transaction.payment_method or "-",
-                    }
-                )
-
-                if is_paid:
-                    paid_total = round(paid_total + amount, 2)
-                    paid_installments += 1
-                    invoice_group["paid_total"] = round(invoice_group["paid_total"] + amount, 2)
-                    invoice_group["paid_count"] += 1
-                    continue
-
-                open_total = round(open_total + amount, 2)
-                open_installments += 1
-                invoice_group["open_total"] = round(invoice_group["open_total"] + amount, 2)
-                invoice_group["open_count"] += 1
-                if due_date and due_date < today:
-                    overdue_total = round(overdue_total + amount, 2)
-                elif due_date and due_date == today:
-                    due_today_total = round(due_today_total + amount, 2)
-
-        invoice_groups = sorted(
-            grouped_invoices.values(),
-            key=lambda row: (row["due_date"] or date.max, row["reference_label"]),
-        )
-        for invoice_group in invoice_groups:
-            invoice_group["line_items"].sort(
-                key=lambda item: (
-                    item["launch_date"] or date.max,
-                    item["transaction_id"],
-                    item["installment_id"],
-                )
-            )
-            due_date = invoice_group["due_date"]
-            if invoice_group["open_total"] <= 0:
-                status_key = "paid"
-                status_label = "Pago"
-            elif due_date and due_date < today:
-                status_key = "overdue"
-                status_label = "Atrasada"
-            elif due_date and due_date == today:
-                status_key = "today"
-                status_label = "Vence hoje"
-            else:
-                status_key = "open"
-                status_label = "Em aberto"
-            invoice_group["status_key"] = status_key
-            invoice_group["status_label"] = status_label
-            invoice_group["status_chip_class"] = {
-                "paid": "stock-movement-chip-entry",
-                "overdue": "stock-movement-chip-output",
-                "today": "stock-movement-chip-warning",
-                "open": "stock-movement-chip-info",
-            }.get(status_key, "stock-movement-chip-info")
-
-        next_open_invoice = next((item for item in invoice_groups if item["open_total"] > 0), None)
-        credit_limit = float(card.credit_limit) if card.credit_limit is not None else None
-        available_limit = round(credit_limit - open_total, 2) if credit_limit is not None else None
-        usage_percent = None
-        if credit_limit and credit_limit > 0:
-            usage_percent = max(0.0, min(round((open_total / credit_limit) * 100, 1), 100.0))
-
-        overviews[int(card.id)] = {
-            "open_total": open_total,
-            "overdue_total": overdue_total,
-            "due_today_total": due_today_total,
-            "paid_total": paid_total,
-            "credit_limit": credit_limit,
-            "available_limit": available_limit,
-            "usage_percent": usage_percent,
-            "installments_total": installments_total,
-            "open_installments": open_installments,
-            "paid_installments": paid_installments,
-            "transaction_count": len(card_transactions),
-            "next_open_invoice": next_open_invoice,
-            "invoice_groups": invoice_groups,
-        }
-    return overviews
-
-
-def _save_finance_transaction_attachments(
-    repo: FarmRepository,
-    transaction: FinanceTransaction,
-    attachments: list[tuple[str, str, bytes]],
-) -> int:
-    if not attachments:
-        return 0
-    repo.db.add_all(
-        [
-            FinanceTransactionAttachment(
-                finance_transaction_id=transaction.id,
-                filename=filename,
-                content_type=content_type,
-                file_data=payload,
-            )
-            for filename, content_type, payload in attachments
-        ]
-    )
-    try:
-        repo.db.commit()
-    except Exception:
-        repo.db.rollback()
-        raise
-    repo.db.refresh(transaction)
-    return len(attachments)
+        return financing_url_for_transaction(db, transaction.id)
+    return None
 
 
 def _finance_transaction_category_options(operation_type: str | None) -> list[str]:
@@ -6637,480 +6378,6 @@ def _replace_finance_transaction_installments(
         )
 
 
-def _finance_payables_period_ui_mode(payables_status: str) -> str:
-    """Modo do picker de período na aba A pagar: past | future | custom_only."""
-    if payables_status == "open":
-        return "future"
-    if payables_status == "all":
-        return "custom_only"
-    return "past"
-
-
-def _payables_redirect_url(request: Request) -> str:
-    """URL atual sem payables_partial (redirect após POST de cancelar pagamento)."""
-    items = [(k, v) for k, v in request.query_params.multi_items() if k != "payables_partial"]
-    path = str(request.url.path)
-    if not items:
-        return path
-    return f"{path}?{urlencode(items)}"
-
-
-def _receivables_redirect_url(request: Request) -> str:
-    """URL atual sem receivables_partial (redirect após POST de cancelar recebimento)."""
-    items = [(k, v) for k, v in request.query_params.multi_items() if k != "receivables_partial"]
-    path = str(request.url.path)
-    if not items:
-        return path
-    return f"{path}?{urlencode(items)}"
-
-
-FINANCE_ACCOUNTS_EXPORT_DROP_KEYS = frozenset(
-    {
-        "edit_id",
-        "launch",
-        "transaction_edit_id",
-        "transaction_launch",
-        "card_edit_id",
-        "card_launch",
-        "payables_partial",
-        "receivables_partial",
-        "transactions_page",
-        "payables_page",
-        "receivables_page",
-    }
-)
-
-
-def _finance_accounts_export_query_string(request: Request) -> str:
-    items = [(k, v) for k, v in request.query_params.multi_items() if k not in FINANCE_ACCOUNTS_EXPORT_DROP_KEYS]
-    return urlencode(items, doseq=True)
-
-
-def _ensure_finance_tab_in_url(url: str, finance_tab: str) -> str:
-    parsed = urlparse(url)
-    pairs = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "finance_tab"]
-    pairs.append(("finance_tab", finance_tab))
-    q = urlencode(pairs, doseq=True)
-    return f"{parsed.path}?{q}" if q else parsed.path
-
-
-def _finance_accounts_pagination_with_tab(pagination: dict, finance_tab: str) -> dict:
-    return {
-        **pagination,
-        "first_url": _ensure_finance_tab_in_url(pagination["first_url"], finance_tab),
-        "prev_url": _ensure_finance_tab_in_url(pagination["prev_url"], finance_tab),
-        "next_url": _ensure_finance_tab_in_url(pagination["next_url"], finance_tab),
-        "last_url": _ensure_finance_tab_in_url(pagination["last_url"], finance_tab),
-    }
-
-
-def _finance_transactions_period_bounds(request: Request) -> tuple[date | None, date | None, str, str, str]:
-    """Intervalo por data de lançamento (filtro da aba Lançamentos). Vazio = sem filtro de período."""
-    qp = request.query_params
-    selected_range = (qp.get("transactions_schedule_range") or qp.get("schedule_range") or "").strip()
-    raw_start = (qp.get("transactions_start_date") or qp.get("start_date") or "").strip()
-    raw_end = (qp.get("transactions_end_date") or qp.get("end_date") or "").strip()
-    today = today_in_app_timezone()
-    if selected_range == "all":
-        return None, None, "", "", "all"
-    if not selected_range and not raw_start and not raw_end:
-        return None, None, "", "", ""
-
-    if selected_range == "current_month":
-        month_end = date(today.year + (1 if today.month == 12 else 0), 1 if today.month == 12 else today.month + 1, 1) - timedelta(days=1)
-        return date(today.year, today.month, 1), month_end, "", "", "current_month"
-    if selected_range == "last_10_days":
-        return today - timedelta(days=10), today, "", "", "last_10_days"
-    if selected_range == "last_20_days":
-        return today - timedelta(days=20), today, "", "", "last_20_days"
-    if selected_range == "last_month":
-        current_month_start = date(today.year, today.month, 1)
-        previous_month_end = current_month_start - timedelta(days=1)
-        previous_month_start = date(previous_month_end.year, previous_month_end.month, 1)
-        return previous_month_start, previous_month_end, "", "", "last_month"
-    if selected_range == "next_10_days":
-        return today, today + timedelta(days=10), "", "", "next_10_days"
-    if selected_range == "next_20_days":
-        return today, today + timedelta(days=20), "", "", "next_20_days"
-    if selected_range == "next_month":
-        if today.month == 12:
-            nm_start = date(today.year + 1, 1, 1)
-        else:
-            nm_start = date(today.year, today.month + 1, 1)
-        nm_end = date(nm_start.year + (1 if nm_start.month == 12 else 0), 1 if nm_start.month == 12 else nm_start.month + 1, 1) - timedelta(days=1)
-        return nm_start, nm_end, "", "", "next_month"
-
-    user_start: date | None = None
-    user_end: date | None = None
-    if raw_start:
-        try:
-            user_start = date.fromisoformat(raw_start)
-        except ValueError:
-            raw_start = ""
-    if raw_end:
-        try:
-            user_end = date.fromisoformat(raw_end)
-        except ValueError:
-            raw_end = ""
-    if user_start and user_end and user_start > user_end:
-        return None, None, "", "", "custom"
-    return user_start, user_end, raw_start, raw_end, (selected_range or "custom")
-
-
-def _filtered_finance_transactions_for_accounts(
-    repo: FarmRepository,
-    *,
-    active_farm: Farm,
-    request: Request,
-    transactions: list,
-    period_start: date | None,
-    period_end: date | None,
-) -> list:
-    tx_search = (request.query_params.get("transactions_search") or "").strip()
-    tx_op = (request.query_params.get("transactions_operation") or "").strip().lower()
-    if tx_op not in {"", "receita", "despesa"}:
-        tx_op = ""
-    raw_acc = (request.query_params.get("transactions_account_id") or "").strip()
-    tx_account_id: int | None = None
-    if raw_acc:
-        try:
-            tx_account_id = int(raw_acc)
-        except ValueError:
-            tx_account_id = None
-    valid_account_ids = {a.id for a in repo.list_finance_accounts(farm_id=active_farm.id)}
-    if tx_account_id is not None and tx_account_id not in valid_account_ids:
-        tx_account_id = None
-
-    needle = _normalize_search_value(tx_search) if tx_search else ""
-    filtered: list = []
-    for transaction in transactions:
-        if tx_op and (transaction.operation_type or "").strip().lower() != tx_op:
-            continue
-        if tx_account_id is not None and transaction.finance_account_id != tx_account_id:
-            continue
-        ld = transaction.launch_date
-        if period_start and ld and ld < period_start:
-            continue
-        if period_end and ld and ld > period_end:
-            continue
-        if needle:
-            searchable = " ".join(
-                [
-                    transaction.finance_account.account_name if transaction.finance_account else "",
-                    transaction.credit_card.card_name if transaction.credit_card else "",
-                    transaction.category or "",
-                    transaction.product_service or "",
-                    transaction.description or "",
-                    transaction.source or "",
-                    transaction.counterparty_name or "",
-                    transaction.document_number or "",
-                    ld.strftime("%d/%m/%Y") if ld else "",
-                ]
-            ).strip()
-            if needle not in _normalize_search_value(searchable):
-                continue
-        filtered.append(transaction)
-    return filtered
-
-
-def _collect_finance_installment_rows(
-    repo: FarmRepository,
-    *,
-    active_farm: Farm,
-    request: Request,
-    today: date,
-    operation_type: str,
-    search_param: str,
-    status_param: str,
-    range_prefix: str = "",
-    paid_label: str = "Pago",
-) -> tuple[list[dict], date | None, date | None, str, str, str, str, str]:
-    """Lógica compartilhada entre as abas A pagar e A receber (filtros + linhas)."""
-    transactions = repo.list_finance_transactions(farm_id=active_farm.id)
-    filter_start_date, filter_end_date, raw_filter_start_date, raw_filter_end_date, selected_range = (
-        _finance_installments_period_bounds(request, status_param=status_param, range_prefix=range_prefix)
-    )
-    search_term = (request.query_params.get(search_param) or "").strip()
-    linked_transaction_id = _int_or_none(request.query_params.get("payables_transaction_id")) if operation_type == "despesa" else None
-    selected_status = (request.query_params.get(status_param) or "").strip().lower()
-    if selected_status not in {"", "open", "paid", "overdue", "all"}:
-        selected_status = ""
-    installment_rows: list[dict] = []
-    for transaction in transactions:
-        if linked_transaction_id and transaction.id != linked_transaction_id:
-            continue
-        if (transaction.operation_type or "").strip().lower() != operation_type:
-            continue
-        for installment in sorted(transaction.installments or [], key=lambda item: (item.due_date or date.max, item.installment_number or 0)):
-            status = (installment.status or "pendente").strip().lower()
-            due_date = installment.due_date
-            installment_status = "open"
-            installment_label = "Em aberto"
-            if status == "pago":
-                installment_status = "paid"
-                installment_label = paid_label
-            elif due_date and due_date < today:
-                installment_status = "overdue"
-                installment_label = "Atrasado"
-            elif due_date and due_date == today:
-                installment_status = "today"
-                installment_label = "Vence hoje"
-            if not selected_status and installment_status == "paid":
-                continue
-            if selected_status == "open" and installment_status not in {"open", "today"}:
-                continue
-            if selected_status == "paid" and installment_status != "paid":
-                continue
-            if selected_status == "overdue" and installment_status != "overdue":
-                continue
-            if filter_start_date and due_date and due_date < filter_start_date:
-                continue
-            if filter_end_date and due_date and due_date > filter_end_date:
-                continue
-            searchable = " ".join(
-                [
-                    transaction.finance_account.account_name if transaction.finance_account else "",
-                    transaction.category or "",
-                    transaction.product_service or "",
-                    transaction.description or "",
-                    installment.due_date.strftime("%d/%m/%Y") if installment.due_date else "",
-                    installment_label,
-                    _finance_transaction_source_label(transaction.source),
-                ]
-            ).strip()
-            if search_term and _normalize_search_value(search_term) not in _normalize_search_value(searchable):
-                continue
-            installment_rows.append(
-                {
-                    "transaction": transaction,
-                    "installment": installment,
-                    "source_label": _finance_transaction_source_label(transaction.source),
-                    "edit_url": _finance_transaction_origin_edit_url(transaction),
-                    "status": installment_status,
-                    "status_label": installment_label,
-                    "status_chip_class": {
-                        "paid": "stock-movement-chip-entry",
-                        "overdue": "stock-movement-chip-output",
-                        "today": "stock-movement-chip-warning",
-                        "open": "stock-movement-chip-info",
-                    }.get(installment_status, "stock-movement-chip-info"),
-                    "row_kind": {
-                        "paid": "entrada",
-                        "overdue": "saida",
-                        "today": "warning",
-                        "open": "info",
-                    }.get(installment_status, "info"),
-                    "installment_label": f"{installment.installment_number}/{transaction.installment_count or 1}",
-                    "search_text": searchable,
-                }
-            )
-    installment_rows.sort(key=lambda row: (row["installment"].due_date or date.max, row["transaction"].id))
-    return (
-        installment_rows,
-        filter_start_date,
-        filter_end_date,
-        raw_filter_start_date,
-        raw_filter_end_date,
-        selected_range,
-        search_term,
-        selected_status,
-    )
-
-
-def _finance_accounts_summary(
-    transactions,
-    *,
-    today: date,
-    account_balances: dict,
-    card_overviews: dict,
-    horizon_days: int = 30,
-) -> dict:
-    """Numeros do resumo da pagina Contas: saldo, a pagar/receber no horizonte e faturas de cartao."""
-    horizon = today + timedelta(days=horizon_days)
-    summary = {
-        "balance_total": round(sum(float(value or 0) for value in account_balances.values()), 2),
-        "payables_total": 0.0,
-        "payables_overdue": 0,
-        "receivables_total": 0.0,
-        "receivables_overdue": 0,
-        "receivables_next_due": None,
-        "cards_open_total": 0.0,
-        "cards_next_due": None,
-        "horizon_days": horizon_days,
-    }
-    for transaction in transactions:
-        operation = (transaction.operation_type or "").strip().lower()
-        if operation not in {"despesa", "receita"}:
-            continue
-        if operation == "despesa" and transaction.credit_card_id:
-            continue  # compras no cartao entram no total das faturas
-        prefix = "payables" if operation == "despesa" else "receivables"
-        for installment in transaction.installments or []:
-            if (installment.status or "pendente").strip().lower() == "pago" or not installment.due_date:
-                continue
-            if installment.due_date > horizon:
-                continue
-            summary[f"{prefix}_total"] = round(summary[f"{prefix}_total"] + float(installment.amount or 0), 2)
-            if installment.due_date < today:
-                summary[f"{prefix}_overdue"] += 1
-            elif prefix == "receivables" and (
-                summary["receivables_next_due"] is None or installment.due_date < summary["receivables_next_due"]
-            ):
-                summary["receivables_next_due"] = installment.due_date
-    for overview in card_overviews.values():
-        summary["cards_open_total"] = round(summary["cards_open_total"] + float(overview.get("open_total") or 0), 2)
-        next_invoice = overview.get("next_open_invoice")
-        due = next_invoice.get("due_date") if next_invoice else None
-        if due and (summary["cards_next_due"] is None or due < summary["cards_next_due"]):
-            summary["cards_next_due"] = due
-    return summary
-
-
-def _safe_finance_accounts_return_url(candidate: str | None, *, default: str) -> str:
-    """Aceita apenas path+query sob /gestao-financeira/contas (evita open redirect)."""
-    raw = (candidate or "").strip()
-    if not raw.startswith("/") or raw.startswith("//"):
-        return default
-    if len(raw) > 4096:
-        return default
-    path = raw.split("?", 1)[0].split("#", 1)[0]
-    if ".." in path or not path.startswith("/gestao-financeira/contas"):
-        return default
-    return raw
-
-
-def _collect_finance_payable_rows(
-    repo: FarmRepository,
-    *,
-    active_farm: Farm,
-    request: Request,
-    today: date,
-) -> tuple[list[dict], date | None, date | None, str, str, str, str, str]:
-    return _collect_finance_installment_rows(
-        repo,
-        active_farm=active_farm,
-        request=request,
-        today=today,
-        operation_type="despesa",
-        search_param="payables_search",
-        status_param="payables_status",
-        range_prefix="",
-        paid_label="Pago",
-    )
-
-
-def _collect_finance_receivable_rows(
-    repo: FarmRepository,
-    *,
-    active_farm: Farm,
-    request: Request,
-    today: date,
-) -> tuple[list[dict], date | None, date | None, str, str, str, str, str]:
-    return _collect_finance_installment_rows(
-        repo,
-        active_farm=active_farm,
-        request=request,
-        today=today,
-        operation_type="receita",
-        search_param="receivables_search",
-        status_param="receivables_status",
-        range_prefix="receivables_",
-        paid_label="Recebido",
-    )
-
-
-def _parse_prefixed_finance_period(raw_start: str, raw_end: str) -> tuple[date | None, date | None, str, str]:
-    start_value = (raw_start or "").strip()
-    end_value = (raw_end or "").strip()
-    user_start: date | None = None
-    user_end: date | None = None
-    if start_value:
-        try:
-            user_start = date.fromisoformat(start_value)
-        except ValueError:
-            start_value = ""
-    if end_value:
-        try:
-            user_end = date.fromisoformat(end_value)
-        except ValueError:
-            end_value = ""
-    if user_start and user_end and user_start > user_end:
-        return None, None, "", ""
-    return user_start, user_end, start_value, end_value
-
-
-def _finance_installments_period_bounds(
-    request: Request,
-    *,
-    status_param: str,
-    range_prefix: str = "",
-) -> tuple[date | None, date | None, str, str, str]:
-    """Retorna (start, end, raw_start, raw_end, selected_range) para filtros de vencimento em contas."""
-    qp = request.query_params
-    selected_range = (qp.get(f"{range_prefix}schedule_range") or "").strip()
-    raw_start = (qp.get(f"{range_prefix}start_date") or "").strip()
-    raw_end = (qp.get(f"{range_prefix}end_date") or "").strip()
-    current_status = (qp.get(status_param) or "").strip().lower()
-    if current_status not in {"", "open", "paid", "overdue", "all"}:
-        current_status = ""
-    today = today_in_app_timezone()
-
-    past_only = {"last_10_days", "last_20_days", "last_month"}
-    future_only = {"next_10_days", "next_20_days", "next_month"}
-    if current_status == "open" and selected_range in past_only:
-        selected_range = "current_month"
-    if current_status in ("paid", "overdue", "") and selected_range in future_only:
-        selected_range = "current_month"
-    if current_status == "all" and selected_range and selected_range != "custom":
-        selected_range = "custom"
-        raw_start, raw_end = "", ""
-
-    if current_status == "all":
-        if not selected_range and not raw_start and not raw_end:
-            return None, None, "", "", "custom"
-        if selected_range == "custom" or raw_start or raw_end:
-            start_date, end_date, raw_start, raw_end = _parse_prefixed_finance_period(raw_start, raw_end)
-            return start_date, end_date, raw_start, raw_end, "custom"
-        return None, None, "", "", "custom"
-
-    if not selected_range and not raw_start and not raw_end:
-        month_end = date(today.year + (1 if today.month == 12 else 0), 1 if today.month == 12 else today.month + 1, 1) - timedelta(days=1)
-        return date(today.year, today.month, 1), month_end, "", "", "current_month"
-    if selected_range == "current_month":
-        month_end = date(today.year + (1 if today.month == 12 else 0), 1 if today.month == 12 else today.month + 1, 1) - timedelta(days=1)
-        return date(today.year, today.month, 1), month_end, "", "", "current_month"
-    if selected_range == "last_10_days":
-        return today - timedelta(days=10), today, "", "", "last_10_days"
-    if selected_range == "last_20_days":
-        return today - timedelta(days=20), today, "", "", "last_20_days"
-    if selected_range == "last_month":
-        current_month_start = date(today.year, today.month, 1)
-        previous_month_end = current_month_start - timedelta(days=1)
-        previous_month_start = date(previous_month_end.year, previous_month_end.month, 1)
-        return previous_month_start, previous_month_end, "", "", "last_month"
-    if selected_range == "next_10_days":
-        return today, today + timedelta(days=10), "", "", "next_10_days"
-    if selected_range == "next_20_days":
-        return today, today + timedelta(days=20), "", "", "next_20_days"
-    if selected_range == "next_month":
-        if today.month == 12:
-            nm_start = date(today.year + 1, 1, 1)
-        else:
-            nm_start = date(today.year, today.month + 1, 1)
-        nm_end = date(nm_start.year + (1 if nm_start.month == 12 else 0), 1 if nm_start.month == 12 else nm_start.month + 1, 1) - timedelta(days=1)
-        return nm_start, nm_end, "", "", "next_month"
-    start_date, end_date, raw_start, raw_end = _parse_prefixed_finance_period(raw_start, raw_end)
-    return start_date, end_date, raw_start, raw_end, (selected_range or ("custom" if raw_start or raw_end else "current_month"))
-
-
-def _finance_payables_period_bounds(request: Request) -> tuple[date | None, date | None, str, str, str]:
-    return _finance_installments_period_bounds(request, status_param="payables_status", range_prefix="")
-
-
-def _finance_receivables_period_bounds(request: Request) -> tuple[date | None, date | None, str, str, str]:
-    return _finance_installments_period_bounds(request, status_param="receivables_status", range_prefix="receivables_")
-
-
 def _cleanup_custom_bank_if_unused(repo: FarmRepository, custom_bank_id: int | None) -> None:
     if not custom_bank_id:
         return
@@ -7311,6 +6578,7 @@ def finance_management_page(
     csrf_token: str = Depends(get_csrf_token),
 ):
     repo = _repository(db)
+    _roll_finance_recurrences(db, _global_scope_context(request, repo).get("active_farm_id"))
     finance_data = _finance_management_dataset(request, repo, flash_invalid=True)
     return templates.TemplateResponse(
         "finance_management.html",
@@ -7400,1640 +6668,6 @@ def export_finance_management_pdf(
                     headers={"Content-Disposition": 'attachment; filename="gestao_financeira.pdf"'})
 
 
-@router.get("/gestao-financeira/contas")
-def finance_accounts_page(
-    request: Request,
-    edit_id: int | None = None,
-    launch: int | None = None,
-    card_edit_id: int | None = None,
-    card_launch: int | None = None,
-    transaction_edit_id: int | None = None,
-    transaction_launch: int | None = None,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-    csrf_token: str = Depends(get_csrf_token),
-):
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    finance_plot_options = _season_launch_plots(repo.list_plots(farm_ids=[active_farm.id]), scope) if active_farm else []
-    accounts = repo.list_finance_accounts(farm_id=active_farm.id) if active_farm else []
-    credit_cards = repo.list_finance_credit_cards(farm_id=active_farm.id) if active_farm else []
-    transactions_all = repo.list_finance_transactions(farm_id=active_farm.id) if active_farm else []
-    tx_period_start, tx_period_end, tx_filter_start_date, tx_filter_end_date, tx_selected_range = (
-        _finance_transactions_period_bounds(request) if active_farm else (None, None, "", "", "")
-    )
-    transactions_filtered = (
-        _filtered_finance_transactions_for_accounts(
-            repo,
-            active_farm=active_farm,
-            request=request,
-            transactions=transactions_all,
-            period_start=tx_period_start,
-            period_end=tx_period_end,
-        )
-        if active_farm
-        else []
-    )
-    transactions_pagination = _finance_accounts_pagination_with_tab(
-        _paginate_collection(request, transactions_filtered, "transactions_page"),
-        "transactions",
-    ) if active_farm else _finance_accounts_pagination_with_tab(_paginate_collection(request, [], "transactions_page"), "transactions")
-    tx_search = (request.query_params.get("transactions_search") or "").strip()
-    tx_op = (request.query_params.get("transactions_operation") or "").strip().lower()
-    if tx_op not in {"", "receita", "despesa"}:
-        tx_op = ""
-    raw_tx_acc = (request.query_params.get("transactions_account_id") or "").strip()
-    finance_transactions_filters_active = bool(
-        tx_search
-        or tx_op
-        or raw_tx_acc
-        or request.query_params.get("transactions_schedule_range")
-        or request.query_params.get("transactions_start_date")
-        or request.query_params.get("transactions_end_date")
-        or request.query_params.get("schedule_range")
-        or request.query_params.get("start_date")
-        or request.query_params.get("end_date")
-    )
-    transactions_clear_params = dict(request.query_params)
-    for key in (
-        "transactions_search",
-        "transactions_operation",
-        "transactions_account_id",
-        "transactions_schedule_range",
-        "transactions_start_date",
-        "transactions_end_date",
-        "schedule_range",
-        "start_date",
-        "end_date",
-        "transactions_page",
-    ):
-        transactions_clear_params.pop(key, None)
-    transactions_clear_params["finance_tab"] = "transactions"
-    finance_transactions_clear_url = (
-        f"/gestao-financeira/contas?{urlencode(transactions_clear_params)}"
-        if transactions_clear_params
-        else "/gestao-financeira/contas?finance_tab=transactions"
-    )
-    export_q = _finance_accounts_export_query_string(request)
-    finance_transactions_export_xlsx_url = (
-        f"/gestao-financeira/contas/exportar/lancamentos.xlsx?{export_q}" if export_q else "/gestao-financeira/contas/exportar/lancamentos.xlsx"
-    )
-    finance_transactions_export_pdf_url = (
-        f"/gestao-financeira/contas/exportar/lancamentos.pdf?{export_q}" if export_q else "/gestao-financeira/contas/exportar/lancamentos.pdf"
-    )
-    finance_payables_export_xlsx_url = (
-        f"/gestao-financeira/contas/exportar/a-pagar.xlsx?{export_q}" if export_q else "/gestao-financeira/contas/exportar/a-pagar.xlsx"
-    )
-    finance_payables_export_pdf_url = (
-        f"/gestao-financeira/contas/exportar/a-pagar.pdf?{export_q}" if export_q else "/gestao-financeira/contas/exportar/a-pagar.pdf"
-    )
-    finance_receivables_export_xlsx_url = (
-        f"/gestao-financeira/contas/exportar/a-receber.xlsx?{export_q}" if export_q else "/gestao-financeira/contas/exportar/a-receber.xlsx"
-    )
-    finance_receivables_export_pdf_url = (
-        f"/gestao-financeira/contas/exportar/a-receber.pdf?{export_q}" if export_q else "/gestao-financeira/contas/exportar/a-receber.pdf"
-    )
-    today = today_in_app_timezone()
-    (
-        payable_rows,
-        payables_start_date,
-        payables_end_date,
-        payables_filter_start_date,
-        payables_filter_end_date,
-        selected_payables_range,
-        payables_search,
-        payables_status,
-    ) = (
-        _collect_finance_payable_rows(repo, active_farm=active_farm, request=request, today=today)
-        if active_farm
-        else ([], None, None, "", "", "", "", "")
-    )
-    finance_payables_filters_active = bool(
-        payables_search
-        or request.query_params.get("schedule_range")
-        or request.query_params.get("start_date")
-        or request.query_params.get("end_date")
-        or bool(payables_status)
-        or bool(request.query_params.get("payables_transaction_id"))
-    )
-    payables_clear_params = dict(request.query_params)
-    for key in ("payables_search", "schedule_range", "start_date", "end_date", "payables_page", "payables_status", "payables_transaction_id"):
-        payables_clear_params.pop(key, None)
-    payables_clear_params["finance_tab"] = "payables"
-    finance_payables_clear_url = f"/gestao-financeira/contas?{urlencode(payables_clear_params)}" if payables_clear_params else "/gestao-financeira/contas?finance_tab=payables"
-    payables_pagination = _finance_accounts_pagination_with_tab(
-        _paginate_collection(request, payable_rows, "payables_page"),
-        "payables",
-    ) if active_farm else _finance_accounts_pagination_with_tab(_paginate_collection(request, [], "payables_page"), "payables")
-    (
-        receivable_rows,
-        receivables_start_date,
-        receivables_end_date,
-        receivables_filter_start_date,
-        receivables_filter_end_date,
-        selected_receivables_range,
-        receivables_search,
-        receivables_status,
-    ) = (
-        _collect_finance_receivable_rows(repo, active_farm=active_farm, request=request, today=today)
-        if active_farm
-        else ([], None, None, "", "", "", "", "")
-    )
-    finance_receivables_filters_active = bool(
-        receivables_search
-        or request.query_params.get("receivables_schedule_range")
-        or request.query_params.get("receivables_start_date")
-        or request.query_params.get("receivables_end_date")
-        or bool(receivables_status)
-    )
-    receivables_clear_params = dict(request.query_params)
-    for key in ("receivables_search", "receivables_schedule_range", "receivables_start_date", "receivables_end_date", "receivables_page", "receivables_status"):
-        receivables_clear_params.pop(key, None)
-    receivables_clear_params["finance_tab"] = "receivables"
-    finance_receivables_clear_url = f"/gestao-financeira/contas?{urlencode(receivables_clear_params)}" if receivables_clear_params else "/gestao-financeira/contas?finance_tab=receivables"
-    receivables_pagination = _finance_accounts_pagination_with_tab(
-        _paginate_collection(request, receivable_rows, "receivables_page"),
-        "receivables",
-    ) if active_farm else _finance_accounts_pagination_with_tab(_paginate_collection(request, [], "receivables_page"), "receivables")
-    if (request.query_params.get("payables_partial") or "").strip() == "1":
-        if not active_farm:
-            return HTMLResponse(content="", status_code=204)
-        tab = (request.query_params.get("finance_tab") or "").strip()
-        if tab not in ("", "payables"):
-            return HTMLResponse(content="Invalid tab", status_code=400)
-        return templates.TemplateResponse(
-            "partials/finance_payables_list.html",
-            _base_context(
-                request,
-                user,
-                csrf_token,
-                "finance_accounts",
-                title="Contas",
-                _repo=repo,
-                finance_payables=payables_pagination["items"],
-                finance_payables_pagination=payables_pagination,
-                finance_payables_redirect_to=_payables_redirect_url(request),
-                today=today,
-            ),
-        )
-    if (request.query_params.get("receivables_partial") or "").strip() == "1":
-        if not active_farm:
-            return HTMLResponse(content="", status_code=204)
-        tab = (request.query_params.get("finance_tab") or "").strip()
-        if tab not in ("", "receivables"):
-            return HTMLResponse(content="Invalid tab", status_code=400)
-        return templates.TemplateResponse(
-            "partials/finance_receivables_list.html",
-            _base_context(
-                request,
-                user,
-                csrf_token,
-                "finance_accounts",
-                title="Contas",
-                _repo=repo,
-                finance_receivables=receivables_pagination["items"],
-                finance_receivables_pagination=receivables_pagination,
-                finance_receivables_redirect_to=_receivables_redirect_url(request),
-                today=today,
-            ),
-        )
-    edit_account = repo.get_finance_account(edit_id) if edit_id else None
-    edit_credit_card = repo.get_finance_credit_card(card_edit_id) if card_edit_id else None
-    edit_transaction = repo.get_finance_transaction(transaction_edit_id) if transaction_edit_id else None
-    if edit_transaction and active_farm and edit_transaction.farm_id == active_farm.id and edit_transaction.plot and all(plot.id != edit_transaction.plot_id for plot in finance_plot_options):
-        finance_plot_options = [*finance_plot_options, edit_transaction.plot]
-    bank_options = _finance_bank_choice_options(repo)
-    if edit_account and (not active_farm or edit_account.farm_id != active_farm.id):
-        _flash(request, "error", "Esta conta não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    if edit_credit_card and (not active_farm or edit_credit_card.farm_id != active_farm.id):
-        _flash(request, "error", "Este cartão não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    if edit_transaction and (not active_farm or edit_transaction.farm_id != active_farm.id):
-        _flash(request, "error", "Este lançamento não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    account_balances, finance_account_transaction_counts = compute_finance_account_card_balances(accounts, transactions_all)
-    finance_credit_card_overviews = _build_finance_credit_card_overviews(
-        credit_cards,
-        transactions_all,
-        today=today,
-    )
-    response = templates.TemplateResponse(
-        "finance_accounts.html",
-        _base_context(
-            request,
-            user,
-            csrf_token,
-            "finance_accounts",
-            title="Contas",
-            _repo=repo,
-            active_farm=active_farm,
-            finance_accounts=accounts,
-            finance_account_total=len(accounts),
-            finance_account_default=next((item for item in accounts if item.is_default), None),
-            finance_credit_cards=credit_cards,
-            finance_credit_card_total=len(credit_cards),
-            finance_credit_card_default=next((item for item in credit_cards if item.is_default), None),
-            edit_finance_account=edit_account,
-            edit_finance_credit_card=edit_credit_card,
-            finance_transactions=transactions_pagination["items"],
-            finance_transaction_total=len(transactions_filtered),
-            finance_transactions_pagination=transactions_pagination,
-            finance_transactions_search=tx_search,
-            finance_transactions_operation=tx_op,
-            finance_transactions_account_id=raw_tx_acc,
-            finance_transactions_filter_start_date=tx_filter_start_date,
-            finance_transactions_filter_end_date=tx_filter_end_date,
-            finance_transactions_selected_range=tx_selected_range,
-            finance_transactions_filters_active=finance_transactions_filters_active,
-            finance_transactions_clear_url=finance_transactions_clear_url,
-            finance_transactions_export_xlsx_url=finance_transactions_export_xlsx_url,
-            finance_transactions_export_pdf_url=finance_transactions_export_pdf_url,
-            finance_payables_export_xlsx_url=finance_payables_export_xlsx_url,
-            finance_payables_export_pdf_url=finance_payables_export_pdf_url,
-            finance_receivables_export_xlsx_url=finance_receivables_export_xlsx_url,
-            finance_receivables_export_pdf_url=finance_receivables_export_pdf_url,
-            finance_payables=payables_pagination["items"],
-            finance_payables_total=len(payable_rows),
-            finance_payables_pagination=payables_pagination,
-            finance_payables_filter_start_date=payables_filter_start_date,
-            finance_payables_filter_end_date=payables_filter_end_date,
-            finance_payables_selected_range=selected_payables_range,
-            finance_payables_period_ui_mode=_finance_payables_period_ui_mode(payables_status),
-            finance_payables_search=payables_search,
-            finance_payables_status=payables_status,
-            finance_payables_transaction_id=_int_or_none(request.query_params.get("payables_transaction_id")),
-            finance_payables_transaction_label=next((row["transaction"].product_service for row in payable_rows if row["transaction"].id == _int_or_none(request.query_params.get("payables_transaction_id"))), None),
-            finance_payables_filters_active=finance_payables_filters_active,
-            finance_payables_clear_url=finance_payables_clear_url,
-            finance_payables_redirect_to=_payables_redirect_url(request),
-            finance_receivables=receivables_pagination["items"],
-            finance_receivables_total=len(receivable_rows),
-            finance_receivables_pagination=receivables_pagination,
-            finance_receivables_filter_start_date=receivables_filter_start_date,
-            finance_receivables_filter_end_date=receivables_filter_end_date,
-            finance_receivables_selected_range=selected_receivables_range,
-            finance_receivables_period_ui_mode=_finance_payables_period_ui_mode(receivables_status),
-            finance_receivables_search=receivables_search,
-            finance_receivables_status=receivables_status,
-            finance_receivables_filters_active=finance_receivables_filters_active,
-            finance_receivables_clear_url=finance_receivables_clear_url,
-            finance_receivables_redirect_to=_receivables_redirect_url(request),
-            edit_finance_transaction=edit_transaction,
-            finance_bank_options=bank_options,
-            finance_open_launch_modal=bool(launch or edit_account),
-            finance_open_credit_card_modal=bool(card_launch or edit_credit_card),
-            finance_open_transaction_modal=bool(transaction_launch or edit_transaction),
-            finance_transaction_expense_categories=FINANCE_TRANSACTION_EXPENSE_CATEGORIES,
-            finance_transaction_revenue_categories=FINANCE_TRANSACTION_REVENUE_CATEGORIES,
-            finance_transaction_payment_methods=FINANCE_TRANSACTION_PAYMENT_METHODS,
-            finance_transaction_expense_payment_methods=FINANCE_TRANSACTION_EXPENSE_PAYMENT_METHODS,
-            finance_transaction_revenue_payment_methods=FINANCE_TRANSACTION_REVENUE_PAYMENT_METHODS,
-            finance_credit_card_issuer_options=FINANCE_CREDIT_CARD_ISSUER_OPTIONS,
-            finance_credit_card_brand_options=FINANCE_CREDIT_CARD_BRAND_OPTIONS,
-            finance_account_balances=account_balances,
-            finance_account_transaction_counts=finance_account_transaction_counts,
-            finance_credit_card_overviews=finance_credit_card_overviews,
-            finance_summary=_finance_accounts_summary(
-                transactions_all if active_farm else [],
-                today=today,
-                account_balances=account_balances,
-                card_overviews=finance_credit_card_overviews,
-            ),
-            finance_plot_options=finance_plot_options,
-            finance_operational_expense_categories=sorted(FINANCE_TRANSACTION_OPERATIONAL_EXPENSE_CATEGORIES),
-            today=today,
-        ),
-    )
-    response.headers["Cache-Control"] = "no-store, max-age=0, must-revalidate"
-    response.headers["Pragma"] = "no-cache"
-    return response
-
-
-def _finance_accounts_export_transactions_rows(repo: FarmRepository, *, active_farm: Farm, request: Request) -> list:
-    transactions_all = repo.list_finance_transactions(farm_id=active_farm.id)
-    tx_period_start, tx_period_end, _, _, _ = _finance_transactions_period_bounds(request)
-    return _filtered_finance_transactions_for_accounts(
-        repo,
-        active_farm=active_farm,
-        request=request,
-        transactions=transactions_all,
-        period_start=tx_period_start,
-        period_end=tx_period_end,
-    )
-
-
-def _finance_accounts_export_payables_rows(repo: FarmRepository, *, active_farm: Farm, request: Request) -> list[dict]:
-    today = today_in_app_timezone()
-    payable_rows, *_rest = _collect_finance_payable_rows(repo, active_farm=active_farm, request=request, today=today)
-    return payable_rows
-
-
-def _finance_accounts_export_receivables_rows(repo: FarmRepository, *, active_farm: Farm, request: Request) -> list[dict]:
-    today = today_in_app_timezone()
-    receivable_rows, *_rest = _collect_finance_receivable_rows(repo, active_farm=active_farm, request=request, today=today)
-    return receivable_rows
-
-
-def _finance_transactions_pdf_filter_summary(request: Request) -> str:
-    tx_start, tx_end, _, _, tx_sr = _finance_transactions_period_bounds(request)
-    parts: list[str] = []
-    tx_op = (request.query_params.get("transactions_operation") or "").strip().lower()
-    if tx_op == "receita":
-        parts.append("Somente receitas")
-    elif tx_op == "despesa":
-        parts.append("Somente despesas")
-    raw_acc = (request.query_params.get("transactions_account_id") or "").strip()
-    if raw_acc:
-        parts.append("Conta filtrada")
-    tx_search = (request.query_params.get("transactions_search") or "").strip()
-    if tx_search:
-        q = tx_search if len(tx_search) <= 48 else f"{tx_search[:48]}…"
-        parts.append(f"Busca: {q}")
-    if tx_start and tx_end:
-        parts.append(f"Período: {tx_start.strftime('%d/%m/%Y')} a {tx_end.strftime('%d/%m/%Y')}")
-    elif tx_sr:
-        parts.append(f"Preset: {tx_sr}")
-    else:
-        parts.append("Período: todos")
-    return " · ".join(parts)
-
-
-def _finance_payables_pdf_filter_summary(request: Request) -> str:
-    ps, pe, _, _, _ = _finance_payables_period_bounds(request)
-    payables_search = (request.query_params.get("payables_search") or "").strip()
-    payables_status = (request.query_params.get("payables_status") or "").strip().lower()
-    if payables_status not in {"", "open", "paid", "overdue", "all"}:
-        payables_status = ""
-    status_labels = {"open": "Em aberto", "paid": "Pagos", "overdue": "Atrasados", "all": "Todos"}
-    parts: list[str] = []
-    if payables_status:
-        parts.append(status_labels.get(payables_status, payables_status))
-    else:
-        parts.append("Status: em aberto (padrão)")
-    if ps and pe:
-        parts.append(f"Vencimento: {ps.strftime('%d/%m/%Y')} a {pe.strftime('%d/%m/%Y')}")
-    if payables_search:
-        q = payables_search if len(payables_search) <= 48 else f"{payables_search[:48]}…"
-        parts.append(f"Busca: {q}")
-    return " · ".join(parts)
-
-
-def _finance_receivables_pdf_filter_summary(request: Request) -> str:
-    rs, re, _, _, _ = _finance_receivables_period_bounds(request)
-    receivables_search = (request.query_params.get("receivables_search") or "").strip()
-    receivables_status = (request.query_params.get("receivables_status") or "").strip().lower()
-    if receivables_status not in {"", "open", "paid", "overdue", "all"}:
-        receivables_status = ""
-    status_labels = {"open": "Em aberto", "paid": "Recebidos", "overdue": "Atrasados", "all": "Todos"}
-    parts: list[str] = []
-    if receivables_status:
-        parts.append(status_labels.get(receivables_status, receivables_status))
-    else:
-        parts.append("Status: em aberto (padrão)")
-    if rs and re:
-        parts.append(f"Vencimento: {rs.strftime('%d/%m/%Y')} a {re.strftime('%d/%m/%Y')}")
-    if receivables_search:
-        q = receivables_search if len(receivables_search) <= 48 else f"{receivables_search[:48]}…"
-        parts.append(f"Busca: {q}")
-    return " · ".join(parts)
-
-
-@router.get("/gestao-financeira/contas/exportar/lancamentos.xlsx")
-def export_finance_accounts_transactions_xlsx(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
-    rows = _finance_accounts_export_transactions_rows(repo, active_farm=active_farm, request=request)
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "Lançamentos"
-    sheet.append(["Data", "Tipo", "Origem", "Conta", "Categoria", "Produto/serviço", "Valor (R$)"])
-    for tx in rows:
-        sheet.append(
-            [
-                tx.launch_date.isoformat() if tx.launch_date else "",
-                "Receita" if (tx.operation_type or "").strip().lower() == "receita" else "Despesa",
-                tx.source or "Contas",
-                tx.finance_account.account_name if tx.finance_account else "",
-                tx.category or "",
-                tx.product_service or "",
-                float(tx.amount or 0),
-            ]
-        )
-    for index, width in enumerate([14, 12, 18, 24, 22, 36, 14], start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = width
-    output = BytesIO()
-    workbook.save(output)
-    output.seek(0)
-    return StreamingResponse(
-        output,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="contas_lancamentos.xlsx"'},
-    )
-
-
-@router.get("/gestao-financeira/contas/exportar/lancamentos.pdf")
-def export_finance_accounts_transactions_pdf(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    from app.services.finance_report_pdf import FinanceHeader, TransactionRow, build_finance_transactions_pdf
-
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
-    rows = _finance_accounts_export_transactions_rows(repo, active_farm=active_farm, request=request)
-    header = FinanceHeader(property_name=active_farm.name, issued_by=user.display_name or user.name or user.email,
-                           issued_at=app_now(), period_label=_finance_transactions_pdf_filter_summary(request))
-    pdf = build_finance_transactions_pdf(header, [
-        TransactionRow(
-            day=tx.launch_date, income=(tx.operation_type or "").strip().lower() == "receita",
-            amount=float(tx.amount or 0), account=tx.finance_account.account_name if tx.finance_account else "",
-            source=tx.source or "Contas", category=tx.category or "", product=tx.product_service or "",
-        )
-        for tx in rows
-    ])
-    return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="contas_lancamentos.pdf"'})
-
-
-@router.get("/gestao-financeira/contas/exportar/a-pagar.xlsx")
-def export_finance_accounts_payables_xlsx(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
-    rows = _finance_accounts_export_payables_rows(repo, active_farm=active_farm, request=request)
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "A pagar"
-    sheet.append(
-        ["Status", "Vencimento", "Origem", "Conta", "Categoria", "Produto/serviço", "Parcela", "Valor (R$)", "Situação"]
-    )
-    for row in rows:
-        tx = row["transaction"]
-        inst = row["installment"]
-        paid = (inst.status or "").strip().lower() == "pago"
-        sheet.append(
-            [
-                row["status_label"],
-                inst.due_date.isoformat() if inst.due_date else "",
-                row["source_label"],
-                tx.finance_account.account_name if tx.finance_account else "",
-                tx.category or "",
-                tx.product_service or "",
-                row["installment_label"],
-                float(inst.amount or 0),
-                "Pago" if paid else "Em aberto",
-            ]
-        )
-    for index, width in enumerate([14, 14, 16, 22, 20, 32, 12, 14, 12], start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = width
-    output = BytesIO()
-    workbook.save(output)
-    output.seek(0)
-    return StreamingResponse(
-        output,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="contas_a_pagar.xlsx"'},
-    )
-
-
-def _finance_installment_report_rows(rows: list[dict]) -> list:
-    """Converte as parcelas da tela de Contas a pagar/receber para o relatório em PDF."""
-    from app.services.finance_report_pdf import InstallmentRow
-
-    result = []
-    for row in rows:
-        tx, inst = row["transaction"], row["installment"]
-        result.append(InstallmentRow(
-            due=inst.due_date, status=row.get("status") or "open", amount=float(inst.amount or 0),
-            description=tx.product_service or tx.description or "", category=tx.category or "",
-            account=tx.finance_account.account_name if tx.finance_account else "", source=row.get("source_label") or "",
-            installment=row.get("installment_label") or "",
-        ))
-    return result
-
-
-@router.get("/gestao-financeira/contas/exportar/a-pagar.pdf")
-def export_finance_accounts_payables_pdf(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    from app.services.finance_report_pdf import FinanceHeader, build_finance_installments_pdf
-
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
-    rows = _finance_accounts_export_payables_rows(repo, active_farm=active_farm, request=request)
-    header = FinanceHeader(property_name=active_farm.name, issued_by=user.display_name or user.name or user.email,
-                           issued_at=app_now(), filters=_finance_payables_pdf_filter_summary(request))
-    pdf = build_finance_installments_pdf(header, _finance_installment_report_rows(rows), payable=True,
-                                         today=today_in_app_timezone())
-    return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="contas_a_pagar.pdf"'})
-
-
-@router.get("/gestao-financeira/contas/exportar/a-receber.xlsx")
-def export_finance_accounts_receivables_xlsx(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
-    rows = _finance_accounts_export_receivables_rows(repo, active_farm=active_farm, request=request)
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "A receber"
-    sheet.append(
-        ["Status", "Vencimento", "Origem", "Conta", "Categoria", "Produto/serviço", "Parcela", "Valor (R$)", "Situação"]
-    )
-    for row in rows:
-        tx = row["transaction"]
-        inst = row["installment"]
-        paid = (inst.status or "").strip().lower() == "pago"
-        sheet.append(
-            [
-                row["status_label"],
-                inst.due_date.isoformat() if inst.due_date else "",
-                row["source_label"],
-                tx.finance_account.account_name if tx.finance_account else "",
-                tx.category or "",
-                tx.product_service or "",
-                row["installment_label"],
-                float(inst.amount or 0),
-                "Recebido" if paid else "Em aberto",
-            ]
-        )
-    for index, width in enumerate([14, 14, 18, 22, 20, 32, 12, 14, 12], start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = width
-    output = BytesIO()
-    workbook.save(output)
-    output.seek(0)
-    return StreamingResponse(
-        output,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="contas_a_receber.xlsx"'},
-    )
-
-
-@router.get("/gestao-financeira/contas/exportar/a-receber.pdf")
-def export_finance_accounts_receivables_pdf(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    from app.services.finance_report_pdf import FinanceHeader, build_finance_installments_pdf
-
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        raise HTTPException(status_code=400, detail="Selecione uma fazenda ativa.")
-    rows = _finance_accounts_export_receivables_rows(repo, active_farm=active_farm, request=request)
-    header = FinanceHeader(property_name=active_farm.name, issued_by=user.display_name or user.name or user.email,
-                           issued_at=app_now(), filters=_finance_receivables_pdf_filter_summary(request))
-    pdf = build_finance_installments_pdf(header, _finance_installment_report_rows(rows), payable=False,
-                                         today=today_in_app_timezone())
-    return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="contas_a_receber.pdf"'})
-
-
-@router.post("/gestao-financeira/contas")
-def create_finance_account_action(
-    request: Request,
-    csrf_token: str = Form(...),
-    account_name: str = Form(...),
-    initial_balance_date: str = Form(...),
-    initial_balance: str = Form("0"),
-    bank_code: str = Form(...),
-    bank_name: str = Form(""),
-    custom_bank_code: str | None = Form(None),
-    custom_bank_name: str | None = Form(None),
-    branch_number: str | None = Form(None),
-    account_number: str | None = Form(None),
-    is_default: bool = Form(False),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        _flash(request, "error", "Selecione uma fazenda ativa antes de cadastrar uma conta.")
-        return _redirect("/gestao-financeira/contas")
-    try:
-        payload = _finance_accounts_parse_form(
-            account_name,
-            initial_balance_date,
-            initial_balance,
-            bank_code,
-            bank_name,
-            custom_bank_code,
-            custom_bank_name,
-            branch_number,
-            account_number,
-            is_default,
-            repo,
-        )
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_accounts_modal_query(request, launch=True))
-    try:
-        _validate_finance_account_uniqueness(
-            repo,
-            farm_id=active_farm.id,
-            branch_number=payload["branch_number"],
-            account_number=payload["account_number"],
-        )
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_accounts_modal_query(request, launch=True))
-
-    if payload["is_default"]:
-        _finance_accounts_set_default(repo, active_farm.id)
-
-    custom_bank = payload.get("custom_bank")
-    custom_bank_id = None
-    if isinstance(custom_bank, dict):
-        custom_bank_record = FinanceCustomBank(
-            bank_code=custom_bank["bank_code"],
-            bank_name=custom_bank["bank_name"],
-            created_at=app_now(),
-        )
-        repo.create(custom_bank_record)
-        custom_bank_id = custom_bank_record.id
-
-    account = FinanceAccount(
-        farm_id=active_farm.id,
-        account_name=payload["account_name"],
-        initial_balance_date=payload["initial_balance_date"],
-        initial_balance=payload["initial_balance"],
-        bank_code=payload["bank_code"],
-        bank_name=payload["bank_name"],
-        custom_bank_id=custom_bank_id if isinstance(custom_bank, dict) else (custom_bank.id if custom_bank else None),
-        branch_number=payload["branch_number"],
-        account_number=payload["account_number"],
-        is_default=payload["is_default"],
-        display_order=(max((int(item.display_order or 0) for item in repo.list_finance_accounts(farm_id=active_farm.id)), default=-1) + 1),
-        created_at=app_now(),
-    )
-    repo.db.add(account)
-    repo.db.commit()
-    _flash(request, "success", "Conta bancária cadastrada com sucesso.")
-    return _redirect("/gestao-financeira/contas")
-
-
-@router.post("/gestao-financeira/contas/{account_id}/editar")
-def update_finance_account_action(
-    request: Request,
-    account_id: int,
-    csrf_token: str = Form(...),
-    account_name: str = Form(...),
-    initial_balance_date: str = Form(...),
-    initial_balance: str = Form("0"),
-    bank_code: str = Form(...),
-    bank_name: str = Form(""),
-    custom_bank_code: str | None = Form(None),
-    custom_bank_name: str | None = Form(None),
-    branch_number: str | None = Form(None),
-    account_number: str | None = Form(None),
-    is_default: bool = Form(False),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    account = repo.get_finance_account(account_id)
-    if not account:
-        _flash(request, "error", "Conta bancária não encontrada.")
-        return _redirect("/gestao-financeira/contas")
-    if not active_farm or account.farm_id != active_farm.id:
-        _flash(request, "error", "Esta conta não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    try:
-        payload = _finance_accounts_parse_form(
-            account_name,
-            initial_balance_date,
-            initial_balance,
-            bank_code,
-            bank_name,
-            custom_bank_code,
-            custom_bank_name,
-            branch_number,
-            account_number,
-            is_default,
-            repo,
-        )
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_accounts_modal_query(request, edit_id=account_id))
-    try:
-        _validate_finance_account_uniqueness(
-            repo,
-            farm_id=active_farm.id,
-            branch_number=payload["branch_number"],
-            account_number=payload["account_number"],
-            ignore_id=account.id,
-        )
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_accounts_modal_query(request, edit_id=account_id))
-
-    if payload["is_default"]:
-        _finance_accounts_set_default(repo, active_farm.id, keep_id=account.id)
-
-    previous_custom_bank_id = account.custom_bank_id
-    custom_bank = payload.get("custom_bank")
-    next_custom_bank_id = None
-    if isinstance(custom_bank, dict):
-        custom_bank_record = FinanceCustomBank(
-            bank_code=custom_bank["bank_code"],
-            bank_name=custom_bank["bank_name"],
-            created_at=app_now(),
-        )
-        repo.create(custom_bank_record)
-        next_custom_bank_id = custom_bank_record.id
-    elif custom_bank:
-        next_custom_bank_id = custom_bank.id
-
-    repo.update(
-        account,
-        {
-            "account_name": payload["account_name"],
-            "initial_balance_date": payload["initial_balance_date"],
-            "initial_balance": payload["initial_balance"],
-            "bank_code": payload["bank_code"],
-            "bank_name": payload["bank_name"],
-            "custom_bank_id": next_custom_bank_id,
-            "branch_number": payload["branch_number"],
-            "account_number": payload["account_number"],
-            "is_default": payload["is_default"],
-        },
-    )
-    if previous_custom_bank_id and previous_custom_bank_id != next_custom_bank_id:
-        _cleanup_custom_bank_if_unused(repo, previous_custom_bank_id)
-    _flash(request, "success", "Conta bancária atualizada com sucesso.")
-    return _redirect("/gestao-financeira/contas")
-
-
-@router.post("/gestao-financeira/contas/{account_id}/excluir")
-def delete_finance_account_action(
-    request: Request,
-    account_id: int,
-    csrf_token: str = Form(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    account = repo.get_finance_account(account_id)
-    if not account:
-        _flash(request, "error", "Conta bancária não encontrada.")
-        return _redirect("/gestao-financeira/contas")
-    if not active_farm or account.farm_id != active_farm.id:
-        _flash(request, "error", "Esta conta não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    if repo.count_finance_transactions_for_account(account_id) > 0:
-        _flash(
-            request,
-            "error",
-            "Não é possível excluir a conta enquanto houver lançamentos financeiros vinculados a ela.",
-        )
-        return _redirect("/gestao-financeira/contas")
-    previous_custom_bank_id = account.custom_bank_id
-    repo.delete(account)
-    _cleanup_custom_bank_if_unused(repo, previous_custom_bank_id)
-    _flash(request, "success", "Conta bancária excluída com sucesso.")
-    return _redirect("/gestao-financeira/contas")
-
-
-@router.post("/gestao-financeira/contas/{account_id}/definir-padrao")
-def set_default_finance_account_action(
-    request: Request,
-    account_id: int,
-    csrf_token: str = Form(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    account = repo.get_finance_account(account_id)
-    if not account:
-        _flash(request, "error", "Conta bancária não encontrada.")
-        return _redirect("/gestao-financeira/contas")
-    if not active_farm or account.farm_id != active_farm.id:
-        _flash(request, "error", "Esta conta não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    if account.is_default:
-        return _redirect("/gestao-financeira/contas")
-    _finance_accounts_set_default(repo, active_farm.id, keep_id=account.id)
-    repo.update(account, {"is_default": True})
-    _flash(request, "success", f"{account.account_name} definida como conta padrão.")
-    return _redirect("/gestao-financeira/contas")
-
-
-@router.post("/gestao-financeira/contas/reordenar")
-async def reorder_finance_accounts_action(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    payload = await request.json()
-    validate_csrf(request, str(payload.get("csrf_token") or ""))
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        return JSONResponse({"ok": False, "message": "Selecione uma fazenda ativa."}, status_code=400)
-    try:
-        ordered_ids = _finance_card_order_payload_ids(payload)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
-    accounts = repo.list_finance_accounts(farm_id=active_farm.id)
-    account_by_id = {account.id: account for account in accounts}
-    if any(account_id not in account_by_id for account_id in ordered_ids):
-        return JSONResponse({"ok": False, "message": "A ordem enviada contém contas inválidas."}, status_code=400)
-    final_ids = ordered_ids + [account.id for account in accounts if account.id not in ordered_ids]
-    for index, account_id in enumerate(final_ids):
-        account_by_id[account_id].display_order = index
-        repo.db.add(account_by_id[account_id])
-    repo.db.commit()
-    return JSONResponse({"ok": True})
-
-
-@router.post("/gestao-financeira/cartoes")
-def create_finance_credit_card_action(
-    request: Request,
-    csrf_token: str = Form(...),
-    card_name: str = Form(...),
-    issuer: str = Form(...),
-    brand: str | None = Form(None),
-    closing_day: str = Form(...),
-    due_day: str = Form(...),
-    credit_limit: str | None = Form(None),
-    payment_account_id: str | None = Form(None),
-    is_default: bool = Form(False),
-    is_active: bool = Form(True),
-    notes: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        _flash(request, "error", "Selecione uma fazenda ativa antes de cadastrar um cartão.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    try:
-        payload = _finance_credit_cards_parse_form(
-            repo=repo,
-            active_farm=active_farm,
-            card_name=card_name,
-            issuer=issuer,
-            brand=brand,
-            closing_day=closing_day,
-            due_day=due_day,
-            credit_limit=credit_limit,
-            payment_account_id=payment_account_id,
-            is_default=is_default,
-            is_active=is_active,
-            notes=notes,
-        )
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_credit_cards_modal_query(request, launch=True))
-    if payload["is_default"]:
-        _finance_credit_cards_set_default(repo, active_farm.id)
-    repo.db.add(
-        FinanceCreditCard(
-            farm_id=active_farm.id,
-            card_name=payload["card_name"],
-            issuer=payload["issuer"],
-            brand=payload["brand"],
-            closing_day=payload["closing_day"],
-            due_day=payload["due_day"],
-            credit_limit=payload["credit_limit"],
-            payment_account_id=payload["payment_account_id"],
-            is_default=payload["is_default"],
-            is_active=payload["is_active"],
-            display_order=(max((int(item.display_order or 0) for item in repo.list_finance_credit_cards(farm_id=active_farm.id)), default=-1) + 1),
-            notes=payload["notes"],
-            created_at=app_now(),
-        )
-    )
-    repo.db.commit()
-    _flash(request, "success", "Cartão de crédito cadastrado com sucesso.")
-    return _redirect("/gestao-financeira/contas?finance_tab=cards")
-
-
-@router.post("/gestao-financeira/cartoes/{card_id}/editar")
-def update_finance_credit_card_action(
-    request: Request,
-    card_id: int,
-    csrf_token: str = Form(...),
-    card_name: str = Form(...),
-    issuer: str = Form(...),
-    brand: str | None = Form(None),
-    closing_day: str = Form(...),
-    due_day: str = Form(...),
-    credit_limit: str | None = Form(None),
-    payment_account_id: str | None = Form(None),
-    is_default: bool = Form(False),
-    is_active: bool = Form(True),
-    notes: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    card = repo.get_finance_credit_card(card_id)
-    if not card:
-        _flash(request, "error", "Cartão não encontrado.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    if not active_farm or card.farm_id != active_farm.id:
-        _flash(request, "error", "Este cartão não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    try:
-        payload = _finance_credit_cards_parse_form(
-            repo=repo,
-            active_farm=active_farm,
-            card_name=card_name,
-            issuer=issuer,
-            brand=brand,
-            closing_day=closing_day,
-            due_day=due_day,
-            credit_limit=credit_limit,
-            payment_account_id=payment_account_id,
-            is_default=is_default,
-            is_active=is_active,
-            notes=notes,
-        )
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_credit_cards_modal_query(request, edit_id=card_id))
-    if payload["is_default"]:
-        _finance_credit_cards_set_default(repo, active_farm.id, keep_id=card.id)
-    repo.update(
-        card,
-        {
-            "card_name": payload["card_name"],
-            "issuer": payload["issuer"],
-            "brand": payload["brand"],
-            "closing_day": payload["closing_day"],
-            "due_day": payload["due_day"],
-            "credit_limit": payload["credit_limit"],
-            "payment_account_id": payload["payment_account_id"],
-            "is_default": payload["is_default"],
-            "is_active": payload["is_active"],
-            "notes": payload["notes"],
-        },
-    )
-    _flash(request, "success", "Cartão de crédito atualizado com sucesso.")
-    return _redirect("/gestao-financeira/contas?finance_tab=cards")
-
-
-@router.post("/gestao-financeira/cartoes/{card_id}/excluir")
-def delete_finance_credit_card_action(
-    request: Request,
-    card_id: int,
-    csrf_token: str = Form(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    card = repo.get_finance_credit_card(card_id)
-    if not card:
-        _flash(request, "error", "Cartão não encontrado.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    if not active_farm or card.farm_id != active_farm.id:
-        _flash(request, "error", "Este cartão não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    repo.delete(card)
-    _flash(request, "success", "Cartão de crédito excluído com sucesso.")
-    return _redirect("/gestao-financeira/contas?finance_tab=cards")
-
-
-@router.post("/gestao-financeira/cartoes/{card_id}/definir-padrao")
-def set_default_finance_credit_card_action(
-    request: Request,
-    card_id: int,
-    csrf_token: str = Form(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    card = repo.get_finance_credit_card(card_id)
-    if not card:
-        _flash(request, "error", "Cartão não encontrado.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    if not active_farm or card.farm_id != active_farm.id:
-        _flash(request, "error", "Este cartão não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    if card.is_default:
-        return _redirect("/gestao-financeira/contas?finance_tab=cards")
-    _finance_credit_cards_set_default(repo, active_farm.id, keep_id=card.id)
-    repo.update(card, {"is_default": True})
-    _flash(request, "success", f"{card.card_name} definido como cartão padrão.")
-    return _redirect("/gestao-financeira/contas?finance_tab=cards")
-
-
-@router.post("/gestao-financeira/cartoes/reordenar")
-async def reorder_finance_credit_cards_action(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    payload = await request.json()
-    validate_csrf(request, str(payload.get("csrf_token") or ""))
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        return JSONResponse({"ok": False, "message": "Selecione uma fazenda ativa."}, status_code=400)
-    try:
-        ordered_ids = _finance_card_order_payload_ids(payload)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
-    cards = repo.list_finance_credit_cards(farm_id=active_farm.id)
-    card_by_id = {card.id: card for card in cards}
-    if any(card_id not in card_by_id for card_id in ordered_ids):
-        return JSONResponse({"ok": False, "message": "A ordem enviada contém cartões inválidos."}, status_code=400)
-    final_ids = ordered_ids + [card.id for card in cards if card.id not in ordered_ids]
-    for index, card_id in enumerate(final_ids):
-        card_by_id[card_id].display_order = index
-        repo.db.add(card_by_id[card_id])
-    repo.db.commit()
-    return JSONResponse({"ok": True})
-
-
-@router.post("/gestao-financeira/contas/lancamentos")
-async def create_finance_transaction_action(
-    request: Request,
-    csrf_token: str = Form(...),
-    operation_type: str = Form(...),
-    launch_date: str = Form(...),
-    amount: str = Form(...),
-    finance_account_id: str | None = Form(None),
-    credit_card_id: str | None = Form(None),
-    payment_condition: str | None = Form("a_vista"),
-    installment_count: str | None = Form(None),
-    installment_frequency: str | None = Form(None),
-    first_installment_date: str | None = Form(None),
-    category: str = Form(...),
-    product_service: str = Form(...),
-    description: str | None = Form(None),
-    counterparty_name: str | None = Form(None),
-    document_number: str | None = Form(None),
-    payment_method: str | None = Form(None),
-    notes: str | None = Form(None),
-    plot_id: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        _flash(request, "error", "Selecione uma fazenda ativa antes de cadastrar um lançamento.")
-        return _redirect("/gestao-financeira/contas")
-    try:
-        selected_plot = repo.get_plot(_int_or_none(plot_id)) if _int_or_none(plot_id) else None
-        if selected_plot and not _plot_allowed_for_season_launch(selected_plot, scope):
-            raise ValueError("O setor selecionado não está vinculado à safra ativa.")
-        payload = _finance_transaction_payload(
-            repo,
-            active_farm=active_farm,
-            operation_type=operation_type,
-            launch_date=launch_date,
-            amount=amount,
-            finance_account_id=finance_account_id,
-            credit_card_id=credit_card_id,
-            payment_condition=payment_condition,
-            installment_count=installment_count,
-            installment_frequency=installment_frequency,
-            first_installment_date=first_installment_date,
-            category=category,
-            product_service=product_service,
-            description=description,
-            counterparty_name=counterparty_name,
-            document_number=document_number,
-            payment_method=payment_method,
-            notes=notes,
-            plot_id=plot_id,
-            season_id=scope.get("active_season_id"),
-        )
-        attachment_payloads = _read_attachments(await _request_attachments(request))
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_transactions_modal_query(request, launch=True))
-
-    transaction = repo.create(
-        FinanceTransaction(
-            farm_id=payload["farm_id"],
-            plot_id=payload["plot_id"],
-            season_id=payload["season_id"],
-            finance_account_id=payload["finance_account_id"],
-            credit_card_id=payload["credit_card_id"],
-            operation_type=payload["operation_type"],
-            launch_date=payload["launch_date"],
-            amount=payload["amount"],
-            category=payload["category"],
-            product_service=payload["product_service"],
-            description=payload["description"],
-            counterparty_name=payload["counterparty_name"],
-            document_number=payload["document_number"],
-            payment_method=payload["payment_method"],
-            payment_condition=payload["payment_condition"],
-            installment_count=payload["installment_count"],
-            installment_frequency=payload["installment_frequency"],
-            first_installment_date=payload["first_installment_date"],
-            notes=payload["notes"],
-            source="Contas",
-            created_at=app_now(),
-        )
-    )
-    _replace_finance_transaction_installments(
-        repo,
-        transaction,
-        _build_finance_transaction_installments(
-            amount=payload["amount"],
-            payment_condition=payload["payment_condition"],
-            payment_method=payload["payment_method"],
-            credit_card=payload["credit_card"],
-            reference_date=payload["launch_date"],
-            installment_count=payload["installment_count"],
-            installment_frequency=payload["installment_frequency"],
-            first_installment_date=payload["first_installment_date"],
-        ),
-    )
-    try:
-        saved_attachments = _save_finance_transaction_attachments(repo, transaction, attachment_payloads)
-    except Exception:
-        _flash(request, "error", "O lançamento foi salvo, mas não foi possível gravar os anexos agora.")
-        return _redirect(_finance_transactions_modal_query(request, edit_id=transaction.id))
-    if saved_attachments:
-        _flash(request, "success", f"Lançamento salvo com sucesso. {saved_attachments} anexo(s) salvo(s).")
-        return _redirect("/gestao-financeira/contas?finance_tab=transactions")
-    _flash(request, "success", "Lançamento salvo com sucesso.")
-    return _redirect("/gestao-financeira/contas?finance_tab=transactions")
-
-
-@router.post("/gestao-financeira/contas/lancamentos/{transaction_id}/editar")
-async def update_finance_transaction_action(
-    request: Request,
-    transaction_id: int,
-    csrf_token: str = Form(...),
-    operation_type: str = Form(...),
-    launch_date: str = Form(...),
-    amount: str = Form(...),
-    finance_account_id: str | None = Form(None),
-    credit_card_id: str | None = Form(None),
-    payment_condition: str | None = Form("a_vista"),
-    installment_count: str | None = Form(None),
-    installment_frequency: str | None = Form(None),
-    first_installment_date: str | None = Form(None),
-    category: str = Form(...),
-    product_service: str = Form(...),
-    description: str | None = Form(None),
-    counterparty_name: str | None = Form(None),
-    document_number: str | None = Form(None),
-    payment_method: str | None = Form(None),
-    notes: str | None = Form(None),
-    plot_id: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    transaction = repo.get_finance_transaction(transaction_id)
-    if not transaction:
-        _flash(request, "error", "Lançamento não encontrado.")
-        return _redirect("/gestao-financeira/contas")
-    if not active_farm or transaction.farm_id != active_farm.id:
-        _flash(request, "error", "Este lançamento não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    prior_installment_snapshot = _snapshot_finance_installments_for_edit(transaction)
-    try:
-        selected_plot_id = _int_or_none(plot_id)
-        selected_plot = repo.get_plot(selected_plot_id) if selected_plot_id else None
-        if selected_plot and selected_plot_id != transaction.plot_id and not _plot_allowed_for_season_launch(selected_plot, scope):
-            raise ValueError("O setor selecionado não está vinculado à safra ativa.")
-        payload = _finance_transaction_payload(
-            repo,
-            active_farm=active_farm,
-            operation_type=operation_type,
-            launch_date=launch_date,
-            amount=amount,
-            finance_account_id=finance_account_id,
-            credit_card_id=credit_card_id,
-            payment_condition=payment_condition,
-            installment_count=installment_count,
-            installment_frequency=installment_frequency,
-            first_installment_date=first_installment_date,
-            category=category,
-            product_service=product_service,
-            description=description,
-            counterparty_name=counterparty_name,
-            document_number=document_number,
-            payment_method=payment_method,
-            notes=notes,
-            plot_id=plot_id,
-            season_id=(transaction.season_id or scope.get("active_season_id")) if selected_plot_id == transaction.plot_id and transaction.plot_id else scope.get("active_season_id"),
-        )
-        if selected_plot_id == transaction.plot_id and transaction.plot_id:
-            payload["season_id"] = transaction.season_id
-        _reject_finance_schedule_change_if_installment_paid(transaction, payload)
-        attachment_payloads = _read_attachments(await _request_attachments(request))
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_transactions_modal_query(request, edit_id=transaction_id))
-
-    update_payload = {key: value for key, value in payload.items() if key != "credit_card"}
-    repo.update(transaction, update_payload)
-    new_installment_rows = _build_finance_transaction_installments(
-        amount=payload["amount"],
-        payment_condition=payload["payment_condition"],
-        payment_method=payload["payment_method"],
-        credit_card=payload["credit_card"],
-        reference_date=payload["launch_date"],
-        installment_count=payload["installment_count"],
-        installment_frequency=payload["installment_frequency"],
-        first_installment_date=payload["first_installment_date"],
-    )
-    try:
-        _validate_installment_edit_against_prior(new_installment_rows, prior_installment_snapshot)
-        _merge_paid_installment_state_into_rows(new_installment_rows, prior_installment_snapshot)
-    except ValueError as exc:
-        _flash(request, "error", str(exc))
-        return _redirect(_finance_transactions_modal_query(request, edit_id=transaction_id))
-
-    _replace_finance_transaction_installments(repo, transaction, new_installment_rows)
-    try:
-        saved_attachments = _save_finance_transaction_attachments(repo, transaction, attachment_payloads)
-    except Exception:
-        _flash(request, "error", "As alterações foram salvas, mas não foi possível incluir os novos anexos.")
-        return _redirect(_finance_transactions_modal_query(request, edit_id=transaction_id))
-    if saved_attachments:
-        _flash(request, "success", f"Lançamento atualizado com sucesso. {saved_attachments} novo(s) anexo(s) adicionado(s).")
-        return _redirect("/gestao-financeira/contas?finance_tab=transactions")
-    _flash(request, "success", "Lançamento atualizado com sucesso.")
-    return _redirect("/gestao-financeira/contas?finance_tab=transactions")
-
-
-@router.post("/gestao-financeira/contas/lancamentos/{transaction_id}/excluir")
-def delete_finance_transaction_action(
-    request: Request,
-    transaction_id: int,
-    csrf_token: str = Form(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    transaction = repo.get_finance_transaction(transaction_id)
-    if not transaction:
-        _flash(request, "error", "Lançamento não encontrado.")
-        return _redirect("/gestao-financeira/contas")
-    if not active_farm or transaction.farm_id != active_farm.id:
-        _flash(request, "error", "Este lançamento não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas")
-    repo.delete(transaction)
-    _flash(request, "success", "Lançamento excluído com sucesso.")
-    return _redirect("/gestao-financeira/contas?finance_tab=transactions")
-
-
-@router.post("/gestao-financeira/contas/parcelas/{installment_id}/quitar")
-def settle_finance_transaction_installment_action(
-    request: Request,
-    installment_id: int,
-    csrf_token: str = Form(...),
-    paid_at: str = Form(...),
-    payment_notes: str | None = Form(None),
-    redirect_to: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    default_payables = "/gestao-financeira/contas?finance_tab=payables"
-    back_url = _safe_finance_accounts_return_url(redirect_to, default=default_payables)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    installment = repo.db.query(FinanceTransactionInstallment).options(joinedload(FinanceTransactionInstallment.transaction)).filter(FinanceTransactionInstallment.id == installment_id).first()
-    if not installment or not installment.transaction:
-        _flash(request, "error", "Parcela não encontrada.")
-        return _redirect(back_url)
-    if not active_farm or installment.transaction.farm_id != active_farm.id:
-        _flash(request, "error", "Esta parcela não pertence à fazenda ativa.")
-        return _redirect(back_url)
-    if installment.transaction.is_reversed:
-        _flash(request, "error", "Esta despesa foi estornada pela manutenção e não pode ser quitada.")
-        return _redirect(back_url)
-    try:
-        paid_date = date.fromisoformat((paid_at or "").strip())
-    except ValueError:
-        _flash(request, "error", "Informe uma data válida para o pagamento.")
-        return _redirect(back_url)
-    repo.update(
-        installment,
-        {
-            "status": "pago",
-            "paid_at": paid_date,
-            "payment_notes": _clean_text(payment_notes),
-        },
-    )
-    if (installment.transaction.source or "").strip().lower() == "financiamento rural":
-        from app.services.rural_financing_service import sync_financing_installment_from_payable
-        sync_financing_installment_from_payable(db, installment)
-    action_label = "recebida" if (installment.transaction.operation_type or "").strip().lower() == "receita" else "paga"
-    _flash(request, "success", f"Parcela marcada como {action_label}.")
-    return _redirect(back_url)
-
-
-@router.post("/gestao-financeira/cartoes/{card_id}/faturas/quitar")
-def settle_finance_credit_card_invoice_action(
-    request: Request,
-    card_id: int,
-    csrf_token: str = Form(...),
-    due_date: str = Form(...),
-    paid_at: str = Form(...),
-    payment_notes: str | None = Form(None),
-    redirect_to: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    default_cards = "/gestao-financeira/contas?finance_tab=cards"
-    back_url = _safe_finance_accounts_return_url(redirect_to, default=default_cards)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    card = repo.get_finance_credit_card(card_id)
-    if not card:
-        _flash(request, "error", "Cartão não encontrado.")
-        return _redirect(back_url)
-    if not active_farm or card.farm_id != active_farm.id:
-        _flash(request, "error", "Este cartão não pertence à fazenda ativa.")
-        return _redirect(back_url)
-    try:
-        invoice_due_date = date.fromisoformat((due_date or "").strip())
-        paid_date = date.fromisoformat((paid_at or "").strip())
-    except ValueError:
-        _flash(request, "error", "Informe datas válidas para quitar a fatura.")
-        return _redirect(back_url)
-
-    installments = (
-        repo.db.query(FinanceTransactionInstallment)
-        .join(FinanceTransactionInstallment.transaction)
-        .options(joinedload(FinanceTransactionInstallment.transaction))
-        .filter(
-            FinanceTransaction.credit_card_id == card.id,
-            FinanceTransaction.farm_id == active_farm.id,
-            FinanceTransaction.operation_type == "despesa",
-            FinanceTransaction.is_reversed.is_(False),
-            FinanceTransactionInstallment.due_date == invoice_due_date,
-            FinanceTransactionInstallment.status != "pago",
-        )
-        .all()
-    )
-    if not installments:
-        _flash(request, "info", "Não existem parcelas em aberto para esta fatura.")
-        return _redirect(back_url)
-
-    cleaned_notes = _clean_text(payment_notes)
-    for installment in installments:
-        installment.status = "pago"
-        installment.paid_at = paid_date
-        installment.payment_notes = cleaned_notes
-        repo.db.add(installment)
-    repo.db.commit()
-    _flash(request, "success", f"Fatura do cartão {card.card_name} quitada com sucesso ({len(installments)} parcela(s)).")
-    return _redirect(back_url)
-
-
-@router.post("/gestao-financeira/cartoes/{card_id}/faturas/estornar")
-def revert_finance_credit_card_invoice_payment_action(
-    request: Request,
-    card_id: int,
-    csrf_token: str = Form(...),
-    due_date: str = Form(...),
-    redirect_to: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    default_cards = "/gestao-financeira/contas?finance_tab=cards"
-    back_url = _safe_finance_accounts_return_url(redirect_to, default=default_cards)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    card = repo.get_finance_credit_card(card_id)
-    if not card:
-        _flash(request, "error", "Cartão não encontrado.")
-        return _redirect(back_url)
-    if not active_farm or card.farm_id != active_farm.id:
-        _flash(request, "error", "Este cartão não pertence à fazenda ativa.")
-        return _redirect(back_url)
-    try:
-        invoice_due_date = date.fromisoformat((due_date or "").strip())
-    except ValueError:
-        _flash(request, "error", "Informe uma data válida para estornar a fatura.")
-        return _redirect(back_url)
-
-    installments = (
-        repo.db.query(FinanceTransactionInstallment)
-        .join(FinanceTransactionInstallment.transaction)
-        .options(joinedload(FinanceTransactionInstallment.transaction))
-        .filter(
-            FinanceTransaction.credit_card_id == card.id,
-            FinanceTransaction.farm_id == active_farm.id,
-            FinanceTransaction.operation_type == "despesa",
-            FinanceTransaction.is_reversed.is_(False),
-            FinanceTransactionInstallment.due_date == invoice_due_date,
-            FinanceTransactionInstallment.status == "pago",
-        )
-        .all()
-    )
-    if not installments:
-        _flash(request, "info", "Não existem parcelas pagas para estornar nesta fatura.")
-        return _redirect(back_url)
-
-    for installment in installments:
-        installment.status = "pendente"
-        installment.paid_at = None
-        installment.payment_notes = None
-        repo.db.add(installment)
-    repo.db.commit()
-    _flash(request, "success", f"Pagamento da fatura do cartão {card.card_name} estornado com sucesso ({len(installments)} parcela(s)).")
-    return _redirect(back_url)
-
-
-@router.post("/gestao-financeira/contas/parcelas/{installment_id}/cancelar-pagamento")
-def revert_finance_transaction_installment_payment_action(
-    request: Request,
-    installment_id: int,
-    csrf_token: str = Form(...),
-    redirect_to: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    installment = (
-        repo.db.query(FinanceTransactionInstallment)
-        .options(joinedload(FinanceTransactionInstallment.transaction))
-        .filter(FinanceTransactionInstallment.id == installment_id)
-        .first()
-    )
-    if not installment or not installment.transaction:
-        _flash(request, "error", "Parcela não encontrada.")
-        return _redirect("/gestao-financeira/contas?finance_tab=payables")
-    if not active_farm or installment.transaction.farm_id != active_farm.id:
-        _flash(request, "error", "Esta parcela não pertence à fazenda ativa.")
-        return _redirect("/gestao-financeira/contas?finance_tab=payables")
-    repo.update(
-        installment,
-        {
-            "status": "pendente",
-            "paid_at": None,
-            "payment_notes": None,
-        },
-    )
-    if (installment.transaction.source or "").strip().lower() == "financiamento rural":
-        from app.services.rural_financing_service import sync_financing_installment_from_payable
-        sync_financing_installment_from_payable(db, installment)
-    action_label = "recebimento" if (installment.transaction.operation_type or "").strip().lower() == "receita" else "pagamento"
-    _flash(request, "success", f"{action_label.capitalize()} cancelado. A parcela voltou para pendente.")
-    safe_redirect = (redirect_to or "").strip()
-    if safe_redirect.startswith("/"):
-        return _redirect(safe_redirect)
-    return _redirect("/gestao-financeira/contas?finance_tab=payables")
-
-
-@router.get("/gestao-financeira/contas/parcelas/{installment_id}/observacao-pagamento")
-def read_installment_payment_notes(
-    request: Request,
-    installment_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    installment = (
-        repo.db.query(FinanceTransactionInstallment)
-        .options(joinedload(FinanceTransactionInstallment.transaction))
-        .filter(FinanceTransactionInstallment.id == installment_id)
-        .first()
-    )
-    if not installment or not installment.transaction:
-        return JSONResponse({"ok": False, "error": "Parcela não encontrada."}, status_code=404)
-    if not active_farm or installment.transaction.farm_id != active_farm.id:
-        return JSONResponse({"ok": False, "error": "Acesso negado."}, status_code=403)
-    if (installment.status or "").strip().lower() != "pago":
-        return JSONResponse({"ok": False, "error": "Somente parcelas pagas possuem observações de pagamento."}, status_code=400)
-    return JSONResponse({"ok": True, "payment_notes": installment.payment_notes or ""})
-
-
-@router.post("/gestao-financeira/contas/parcelas/{installment_id}/observacao-pagamento")
-def update_installment_payment_notes_action(
-    request: Request,
-    installment_id: int,
-    csrf_token: str = Form(...),
-    payment_notes: str | None = Form(None),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    scope = _global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    installment = (
-        repo.db.query(FinanceTransactionInstallment)
-        .options(joinedload(FinanceTransactionInstallment.transaction))
-        .filter(FinanceTransactionInstallment.id == installment_id)
-        .first()
-    )
-    if not installment or not installment.transaction:
-        return JSONResponse({"ok": False, "error": "Parcela não encontrada."}, status_code=404)
-    if not active_farm or installment.transaction.farm_id != active_farm.id:
-        return JSONResponse({"ok": False, "error": "Acesso negado."}, status_code=403)
-    if (installment.status or "").strip().lower() != "pago":
-        return JSONResponse({"ok": False, "error": "Observações só podem ser editadas em parcelas já pagas."}, status_code=400)
-    cleaned = _clean_text(payment_notes)
-    repo.update(installment, {"payment_notes": cleaned})
-    return JSONResponse({"ok": True, "payment_notes": cleaned or ""})
-
-
 @router.get("/gestao-financeira/contas/lancamentos/anexos/{attachment_id}")
 def open_finance_transaction_attachment(
     request: Request,
@@ -9052,35 +6686,6 @@ def open_finance_transaction_attachment(
         _flash(request, "error", "Este anexo não pertence ao contexto ativo.")
         return _redirect("/gestao-financeira/contas")
     return _attachment_response(attachment.filename, attachment.content_type, attachment.file_data)
-
-
-@router.post("/gestao-financeira/contas/lancamentos/{transaction_id}/anexos/{attachment_id}/excluir")
-def delete_finance_transaction_attachment_action(
-    request: Request,
-    transaction_id: int,
-    attachment_id: int,
-    csrf_token: str = Form(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-):
-    del user
-    validate_csrf(request, csrf_token)
-    repo = _repository(db)
-    transaction = repo.get_finance_transaction(transaction_id)
-    if not transaction:
-        _flash(request, "error", "Lançamento não encontrado.")
-        return _redirect("/gestao-financeira/contas")
-    scope = _global_scope_context(request, repo)
-    if not _farm_matches_scope(transaction.farm_id, scope):
-        _flash(request, "error", "Este lançamento não pertence ao contexto ativo.")
-        return _redirect(_finance_transactions_modal_query(request))
-    attachment = repo.get_finance_transaction_attachment(attachment_id)
-    if not attachment or attachment.finance_transaction_id != transaction.id:
-        _flash(request, "error", "Anexo não encontrado.")
-        return _redirect(_finance_transactions_modal_query(request, edit_id=transaction_id))
-    repo.delete(attachment)
-    _flash(request, "success", "Anexo excluído com sucesso.")
-    return _redirect(_finance_transactions_modal_query(request, edit_id=transaction_id))
 
 
 @router.get("/talhoes", include_in_schema=False)
@@ -17601,9 +15206,10 @@ def delete_equipment_maintenance_action(
     transaction = repo.get_finance_transaction(maintenance.finance_transaction_id) if maintenance.finance_transaction_id else None
     is_maintenance_expense = (transaction.source or "").strip().lower() in {"manutenção de patrimônio", "manutencao de patrimonio"} if transaction else False
     try:
-        from app.services.maintenance_board import restore_parts
+        from app.services.maintenance_board import release_asset_on_delete, restore_parts
 
         restore_parts(repo.db, maintenance)
+        release_asset_on_delete(repo.db, maintenance)
         if is_maintenance_expense:
             repo.db.delete(transaction)
         repo.db.delete(maintenance)
@@ -18491,6 +16097,36 @@ def delete_equipment_asset_action(
     return _redirect("/insumos/patrimonio")
 
 
+@router.post("/insumos/patrimonio/{asset_id}/operacional")
+def mark_equipment_operational_action(
+    asset_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Tira a máquina de "em manutenção" quando ela já voltou a trabalhar."""
+    from app.services.maintenance_board import mark_operational
+
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    try:
+        mark_operational(db, asset)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(f"/insumos/patrimonio?bem={asset_id}")
+    append_audit_event(db=db, request=request, actor_user=user, event_type="equipment.status.operational",
+                       metadata={"asset_id": asset.id, "de": "em_manutencao", "para": "ativo"})
+    db.commit()
+    _flash(request, "success", f"{asset.name} voltou a ficar em uso.")
+    return _redirect(f"/insumos/patrimonio?bem={asset_id}")
+
+
 @router.get("/insumos/patrimonio/anexos/{attachment_id}")
 def open_equipment_asset_attachment(
     attachment_id: int,
@@ -19021,7 +16657,7 @@ async def dispose_equipment_asset_action(
         _replace_installments(repo, tx, _build_installments(
             amount=value, payment_condition="a_vista", reference_date=disposed_at, installment_count=1,
             installment_frequency=None, first_installment_date=disposed_at,
-        ))
+        ), commit=False)
         asset.disposal_transaction_id = tx.id
     db.commit()
     if attachments:
@@ -30104,7 +27740,8 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
             parts.append(f"por {fueling.responsible_name}")
         timeline.append({"kind": "fuel", "date": fueling.fueling_date, "title": f"Abasteceu {_ih.br_qty(fueling.liters, 'L')}",
                          "detail": " · ".join(parts), "value": _ih.br_money(fueling.total_cost) if fueling.total_cost else "—",
-                         "href": f"/insumos/estoque?aba=movimentacoes&periodo=safra&mov=o-{fueling.stock_output_id}" if fueling.stock_output_id else None})
+                         "href": f"/insumos/estoque?aba=movimentacoes&periodo=safra&mov=o-{fueling.stock_output_id}" if fueling.stock_output_id else None,
+                         "id": fueling.id, "posto": fueling.source == "posto", "liters": _ih.br_qty(fueling.liters, "L")})
     type_labels = {"preventiva": "Preventiva", "corretiva": "Corretiva", "inspecao": "Inspeção"}
     status_labels = {"agendada": "agendada", "em_andamento": "em andamento", "concluida": "", "cancelada": "cancelada"}
     for maintenance in maintenances:
@@ -30151,6 +27788,36 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
         {"label": "Serviço de oficina", "value": _ih.br_money(service_cost)},
     ]
     return {"card": card, "timeline": timeline, "kpis": kpis, "costs": costs, "since": since, "meter_fix": meter_fix}
+
+
+@router.post("/insumos/patrimonio/abastecimentos/{fueling_id}/desfazer")
+def undo_fueling_action(
+    fueling_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.models.equipment_fueling import EquipmentFueling
+
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    fueling = db.get(EquipmentFueling, fueling_id)
+    target = f"/insumos/patrimonio/{fueling.asset_id}/ficha" if fueling else "/insumos/patrimonio"
+    scope, denied = _launch_scope_or_redirect(request, repo, target, require_season=False)
+    if denied:
+        return denied
+    info = {"fueling_id": fueling_id, "asset_id": getattr(fueling, "asset_id", None), "litros": float(fueling.liters or 0) if fueling else None,
+            "origem": getattr(fueling, "source", None)}
+    try:
+        message = _ih.undo_fueling(repo, db, fueling, scope["active_farm_id"])
+    except ValueError as exc:
+        _flash(request, "error", str(exc))
+        return _redirect(target)
+    append_audit_event(db=db, request=request, actor_user=user, event_type="equipment.fueling.undone", metadata=info)
+    db.commit()
+    _flash(request, "success", message)
+    return _redirect(target)
 
 
 @router.get("/insumos/patrimonio/{asset_id}/ficha")
@@ -30954,6 +28621,29 @@ def undo_stock_movement_action(
         return denied
     try:
         message = _ih.undo_movement(repo, db, repo.get_stock_output(output_id), scope["active_farm_id"])
+    except ValueError as exc:
+        _flash(request, "error", str(exc))
+    else:
+        _flash(request, "success", message)
+    return _redirect("/insumos/estoque?aba=movimentacoes")
+
+
+@router.post("/insumos/estoque/ajustes/{entry_id}/desfazer")
+def undo_stock_adjustment_entry_action(
+    entry_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    del user
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    scope, denied = _launch_scope_or_redirect(request, repo, "/insumos/estoque?aba=movimentacoes", require_season=False)
+    if denied:
+        return denied
+    try:
+        message = _ih.undo_adjustment_entry(repo, db, repo.get_purchased_input(entry_id), scope["active_farm_id"])
     except ValueError as exc:
         _flash(request, "error", str(exc))
     else:
@@ -32072,3 +29762,7 @@ async def fiscal_draft_save_all(draft_id: str, request: Request, db: Session = D
 from app.routers.rural_financings_web import router as _rural_financings_router  # noqa: E402
 
 router.include_router(_rural_financings_router)
+
+from app.routers.finance_payables_web import router as _finance_payables_router  # noqa: E402
+
+router.include_router(_finance_payables_router)

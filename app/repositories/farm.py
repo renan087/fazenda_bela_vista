@@ -25,6 +25,7 @@ from app.models import (
     FinanceCustomBank,
     FinanceTransaction,
     FinanceTransactionAttachment,
+    FinanceTransactionInstallment,
     FertilizationItem,
     FertilizationSchedule,
     FertilizationScheduleItem,
@@ -440,7 +441,12 @@ class FarmRepository:
             .filter(RuralFinancingInstallment.paid_account_id == finance_account_id)
             .count()
         )
-        return transactions + financing_payments
+        payments = (
+            self.db.query(FinanceTransactionInstallment)
+            .filter(FinanceTransactionInstallment.paid_account_id == finance_account_id)
+            .count()
+        )
+        return transactions + financing_payments + payments
 
     def get_finance_transaction_attachment(self, attachment_id: int) -> FinanceTransactionAttachment | None:
         return (

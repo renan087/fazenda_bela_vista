@@ -314,6 +314,37 @@ def test_delete_single_asset_removes_its_purchase(mb):
     assert env.db.get(FinanceTransaction, tx_id) is None
 
 
+def test_failed_registration_on_card_leaves_no_purchase_behind(mb, monkeypatch):
+    """A compra no cartão só existe junto com o bem: falhou o cadastro, nada fica no Financeiro."""
+    from app.core.timezone import app_now
+    from app.models.finance_credit_card import FinanceCreditCard
+    from app.services import equipment_registration as er
+
+    env, x, farm, account = mb
+    card = FinanceCreditCard(farm_id=farm.id, card_name="Agro", issuer="Nubank", closing_day=3, due_day=10, credit_limit=5000,
+                             payment_account_id=account.id, is_default=True, is_active=True, created_at=app_now())
+    env.db.add(card)
+    env.db.commit()
+    before = env.db.query(FinanceTransaction).count()
+    payload = {"note": {"date": date.today().isoformat()}, "assets": [_asset("Semeadora", 5000)],
+               "payment": {"mode": "cartao", "card_id": str(card.id), "count": "3"}}
+
+    def boom(**_):
+        raise RuntimeError("banco fora")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(er, "EquipmentMaintenancePlan", boom)
+        _register(env, payload)
+    assert "Nada foi gravado" in env.session["flash"]["message"]
+    assert env.db.query(FinanceTransaction).count() == before
+    _register(env, payload)
+    asset = env.db.query(EquipmentAsset).filter_by(name="Semeadora").one()
+    assert env.db.query(FinanceTransaction).count() == before + 1
+    assert len(env.db.get(FinanceTransaction, asset.finance_transaction_id).installments) == 3
+    _delete(env, asset.id)
+    assert env.db.query(FinanceTransaction).count() == before
+
+
 def test_delete_one_asset_of_shared_note_keeps_the_others(mb):
     env, x, farm, account = mb
     _register(env, {"note": {"date": date.today().isoformat()}, "assets": [_asset("Fica", 3000), _asset("Sai", 1000)],
@@ -324,7 +355,7 @@ def test_delete_one_asset_of_shared_note_keeps_the_others(mb):
     env.db.expire_all()
     assert env.db.get(EquipmentAsset, fica.id) is not None
     tx = env.db.get(FinanceTransaction, fica.finance_transaction_id)
-    assert tx is not None and float(tx.amount) == 3000
+    assert tx is not None and float(tx.amount) == 3000 and tx.product_service == "Aquisição de Fica"
 
 
 def test_delete_blocked_when_purchase_has_paid_installments(mb):

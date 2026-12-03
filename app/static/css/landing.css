@@ -25,7 +25,7 @@ html{scroll-behavior:smooth}
 /* topo */
 .nav{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.86);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px)}
 .nav .w{display:flex;align-items:center;gap:32px;height:64px}
-.logo{display:flex;align-items:center;min-height:44px}.lp .logo{color:#16201A}.word{height:29px;width:auto;display:block}
+.logo{display:flex;align-items:center;min-height:44px}.lp .logo{color:#16201A}.word{height:29px;width:auto;display:block}.logo{gap:10px}.simb{width:40px;height:40px;flex:none;display:block}
 .nav nav{display:flex;gap:30px;margin:0 auto}.lp .nav nav a,.lp .ent{color:#3B4640;font-size:15px;display:flex;align-items:center;min-height:44px}.lp .nav nav a:hover,.lp .ent:hover{color:#16201A}
 .nav .btn{min-height:44px;padding:0 20px;font-size:15px}.nav .r{display:flex;gap:22px;align-items:center}
 /* abertura */
@@ -208,3 +208,6 @@ html{scroll-behavior:smooth}
 .ce{display:grid;place-items:center;position:relative}.ce i{width:14px;height:2px;border-radius:2px;background:#B7C2B3}.oc{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .mb2{padding:4px 24px 26px 46px;color:#5B6660;font-size:16px}.mg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px 28px;margin-top:18px}.mg h4{margin:0 0 6px;font-size:16px;color:#16201A;font-weight:600}.mg li{padding:3px 0;line-height:1.4}.mt .fine{text-align:center;margin-top:20px}
 @container (max-width:760px){.mth,.mt summary{grid-template-columns:minmax(0,1fr) repeat(var(--cols),minmax(0,66px));gap:0 4px}.mth{padding:10px 12px;font-size:12px;line-height:1.2}.mt summary{padding:10px 12px;font-size:15px}.mn:before{margin-right:9px}.mb2{padding:4px 16px 22px}.mt{margin-top:72px}.lp .pr{font-size:42px}}
+/* topo com símbolo e nome em celular estreito */
+.nav .btn,.nav .ent{white-space:nowrap}
+@container (max-width:480px){.nav .w{gap:10px;padding:0 14px}.nav .logo{gap:7px}.nav .simb{width:34px;height:34px}.nav .word{height:22px}.nav .r{gap:10px}.nav .btn{padding:0 14px;font-size:14px}}

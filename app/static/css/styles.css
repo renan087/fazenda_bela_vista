@@ -6932,7 +6932,7 @@ body .coffee-classification-page .cc-header { padding: 0 0 20px; border-radius: 
 body .coffee-classification-page .stock-page-header.cc-header { background: #fff; }
 .hd:has(.hd-new[open]) { z-index: 1000; }
 .hd-row { display: flex; align-items: center; gap: 12px; height: 68px; padding: 0 24px; }
-.hd-title { min-width: 0; flex: 0 0 auto; max-width: 280px; }
+.hd-title { min-width: 0; flex: 0 1 auto; max-width: 280px; }
 .hd-title small { display: block; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #8a948e; }
 .hd-title h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; color: #16201a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hd-search { flex: 1 1 320px; max-width: 440px; margin: 0 auto; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 8px 0 14px; border: 1px solid #e3e8e2; border-radius: 12px; background: #f6f8f5; color: #7a857e; font-size: 13.5px; cursor: pointer; text-align: left; transition: background .15s, border-color .15s; }

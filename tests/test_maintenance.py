@@ -82,3 +82,67 @@ def test_login_throttle_blocks_after_failures_and_resets_on_success():
     for i in range(lt.MAX_PER_IP):
         lt.register_failure(f'u{i}@x.com', '9.9.9.9', now=1000)
     assert lt.blocked_for('novo@x.com', '9.9.9.9', now=1001) > 0  # muitas contas a partir do mesmo IP
+
+
+def test_render_host_redirect_toggle_persists_without_changing_maintenance_mode():
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine('sqlite:///:memory:')
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine)
+    svc.invalidate()
+
+    with factory() as db:
+        assert svc.get_render_host_redirect_enabled(db) is False
+        assert svc.is_render_host_redirect_enabled(factory) is False
+        svc.save_state(db, mode='leitura', message='Deploy', announce_at=None, ends_at=NOW + timedelta(minutes=15), user_email='eq@x', now=NOW)
+        svc.save_render_host_redirect(db, enabled=True, user_email='super@x')
+        assert svc.get_render_host_redirect_enabled(db) is True
+        assert svc.is_render_host_redirect_enabled(factory) is True
+        assert svc.compute_state(db, NOW).mode == 'leitura'
+        svc.save_render_host_redirect(db, enabled=False, user_email='super@x')
+        assert svc.get_render_host_redirect_enabled(db) is False
+        assert svc.is_render_host_redirect_enabled(factory) is False
+        assert svc.compute_state(db, NOW).mode == 'leitura'
+
+
+def test_render_redirect_route_requires_super_admin(monkeypatch):
+    from types import SimpleNamespace
+    from app.web import routes
+
+    db = _db()
+    monkeypatch.setattr(routes, 'validate_csrf', lambda _req, _tok: None)
+    monkeypatch.setattr(routes, 'append_audit_event', lambda **_kwargs: None)
+    monkeypatch.setattr(routes, 'is_super_admin_email', lambda email: email == 'super@sisfarm.com.br')
+
+    req = Request({'type': 'http', 'method': 'POST', 'path': '/manutencao/redirecionamento-render',
+                   'headers': [], 'query_string': b'', 'session': {}})
+    normal_user = SimpleNamespace(email='cliente@fazenda.com', is_admin=True)
+    denied = routes.maintenance_render_redirect_action(req, csrf_token='ok', enabled='1', db=db, user=normal_user)
+    assert denied.status_code == 303 and denied.headers['location'] == '/dashboard'
+    assert svc.get_render_host_redirect_enabled(db) is False
+
+    super_user = SimpleNamespace(email='super@sisfarm.com.br', is_admin=True)
+    ok = routes.maintenance_render_redirect_action(req, csrf_token='ok', enabled='1', db=db, user=super_user)
+    assert ok.status_code == 303 and ok.headers['location'] == '/manutencao'
+    assert svc.get_render_host_redirect_enabled(db) is True
+
+
+def test_google_login_respects_request_host_for_render(monkeypatch):
+    from types import SimpleNamespace
+    from app.routers import auth
+
+    monkeypatch.setattr(auth, 'get_settings', lambda: SimpleNamespace(
+        google_client_id='cid',
+        google_client_secret='csec',
+        google_redirect_uri='https://app.sisfarm.com.br/auth/google/callback',
+    ))
+    req_main = Request({'type': 'http', 'scheme': 'https', 'method': 'GET', 'path': '/login',
+                        'headers': [(b'host', b'app.sisfarm.com.br')], 'query_string': b''})
+    req_render = Request({'type': 'http', 'scheme': 'https', 'method': 'GET', 'path': '/login',
+                          'headers': [(b'host', b'fazenda-bela-vista-web.onrender.com')], 'query_string': b''})
+    req_local = Request({'type': 'http', 'scheme': 'http', 'method': 'GET', 'path': '/login',
+                         'headers': [(b'host', b'localhost:8000')], 'query_string': b''})
+    assert auth._google_login_enabled_for_request(req_main) is True
+    assert auth._google_login_enabled_for_request(req_render) is False
+    assert auth._google_login_enabled_for_request(req_local) is True

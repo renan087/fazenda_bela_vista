@@ -89,9 +89,9 @@ def test_rotas_de_pdf_do_financeiro_usam_o_novo_padrao():
         extrato = client.get("/gestao-financeira/exportar.pdf")
         assert extrato.status_code == 200 and extrato.headers["content-type"] == "application/pdf"
         assert "Extrato financeiro" in _text(extrato.content)
-        lanc = _text(client.get("/gestao-financeira/contas/exportar/lancamentos.pdf").content)
-        assert "Receitas e despesas" in lanc and "Adubo NPK" in lanc and "Lote 14" in lanc
-        pagar = _text(client.get("/gestao-financeira/contas/exportar/a-pagar.pdf?payables_status=all").content)
-        assert "Contas a pagar" in pagar and "Atrasadas" in pagar and "1/2" in pagar
-        receber = _text(client.get("/gestao-financeira/contas/exportar/a-receber.pdf?receivables_status=all").content)
+        lanc = _text(client.get("/gestao-financeira/contas/relatorio.pdf?m=lan&p=all").content)
+        assert "Adubo NPK" in lanc and "Lote 14" in lanc
+        pagar = _text(client.get("/gestao-financeira/contas/relatorio.pdf?m=out&p=all").content)
+        assert "Contas a pagar" in pagar and "1/2" in pagar
+        receber = _text(client.get("/gestao-financeira/contas/relatorio.pdf?m=in&p=all").content)
         assert "Contas a receber" in receber and "Lote 14" in receber

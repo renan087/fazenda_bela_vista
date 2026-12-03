@@ -60,7 +60,7 @@ CATEGORY_MAP = {
     "irrigacao": "energia", "energia eletrica": "energia", "compra de agua": "energia",
     "secagem de graos": "secagem", "encargos sociais": "encargos",
     "seguros": "administrativo", "taxas": "administrativo", "impostos iptu itr etc.": "administrativo",
-    "comunicacao telefone intenert": "administrativo", "outras despesas administrativas": "administrativo",
+    "comunicacao telefone intenert": "administrativo", "comunicacao telefone internet": "administrativo", "outras despesas administrativas": "administrativo",
     "despesas com viagens": "administrativo", "arrendamento de terra": "administrativo",
     "manutencao de benfeitorias": "manutencao", "comercializacao": "administrativo",
 }

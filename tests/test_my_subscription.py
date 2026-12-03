@@ -262,7 +262,7 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
     assert 'Trimestral' not in html and 'Semestral' not in html and 'trimestral' not in html and 'semestral' not in html
 
 
-def test_seo_robots_sitemap_and_noindex_outside_landing():
+def test_seo_robots_sitemap_and_noindex_outside_landing(monkeypatch):
     import asyncio
     from xml.etree import ElementTree
     from starlette.requests import Request
@@ -293,10 +293,21 @@ def test_seo_robots_sitemap_and_noindex_outside_landing():
         assert "X-Robots-Tag" not in response_for(path).headers
     assert "X-Robots-Tag" not in response_for("/cadastro", signup=True).headers
     assert "noindex" in response_for("/cadastro", method="POST").headers["X-Robots-Tag"]
-    for alias in ("sisfarm.com.br", "www.sisfarm.com.br", "fazenda-bela-vista-web.onrender.com"):
+    for alias in ("sisfarm.com.br", "www.sisfarm.com.br"):
         result = response_for("/cadastro", host=alias, query=b"plano=3")
         assert result.status_code == 301 and result.headers["Location"] == f"{base}/cadastro?plano=3"
         assert response_for("/health", host=alias).status_code == 200
+    import app.main as app_main
+    monkeypatch.setattr(app_main, "is_render_host_redirect_enabled", lambda _factory: False)
+    render_home = response_for("/", host="fazenda-bela-vista-web.onrender.com")
+    assert render_home.status_code == 200 and render_home.headers["X-Robots-Tag"] == "noindex, nofollow"
+    render_signup = response_for("/cadastro", host="fazenda-bela-vista-web.onrender.com", query=b"plano=3", signup=True)
+    assert render_signup.status_code == 200 and render_signup.headers["X-Robots-Tag"] == "noindex, nofollow"
+    monkeypatch.setattr(app_main, "is_render_host_redirect_enabled", lambda _factory: True)
+    render_redirect = response_for("/cadastro", host="fazenda-bela-vista-web.onrender.com", query=b"plano=3")
+    assert render_redirect.status_code == 302 and render_redirect.headers["Location"] == f"{base}/cadastro?plano=3"
+    assert render_redirect.headers["Cache-Control"] == "no-store"
+    assert response_for("/health", host="fazenda-bela-vista-web.onrender.com").status_code == 200
     result = response_for("/termos/")
     assert result.status_code == 301 and result.headers["Location"] == f"{base}/termos"
 

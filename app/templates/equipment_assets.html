@@ -133,6 +133,19 @@
         <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn mb-btn-danger" type="submit" data-mb-del-submit>Excluir bem</button></footer>
     </form>
 </div>
+<div class="sv-dw" hidden data-mb-drawer="ok">
+    <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
+    <form method="post" class="sv-dw-panel" role="alertdialog" aria-modal="true" aria-labelledby="mb-ok-t" data-mb-form="ok">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <header class="sv-dw-h"><div><h2 id="mb-ok-t">Marcar como operacional?</h2><p data-mb-dw-sub></p></div>
+            <button type="button" class="sv-x" data-mb-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+        <div class="sv-dw-b qh-body">
+            <p style="margin:0">A máquina sai de “Em manutenção” e volta a aparecer como em uso.</p>
+            <p class="mb-muted" style="margin:0">Manutenções em aberto continuam na lista. Para registrar o conserto, conclua a manutenção.</p>
+        </div>
+        <footer class="sv-dw-f"><button type="button" class="sf-btn sf-btn-secondary" data-mb-close>Cancelar</button><button class="sf-btn sf-btn-primary" type="submit">Marcar como operacional</button></footer>
+    </form>
+</div>
 <div class="sv-dw" hidden data-mb-drawer="meter">
     <button type="button" class="sv-dw-ov" data-mb-close aria-label="Fechar"></button>
     <form method="post" class="sv-dw-panel" role="dialog" aria-modal="true" aria-labelledby="mb-meter-t" data-mb-form="meter">
@@ -779,7 +792,7 @@
     })();
 </script>
 {% include "partials/io_drawers.html" %}
-<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261130mb10" defer></script>
+<script src="{{ url_for('static', path='js/equipment_assets.js') }}?v=20261203mb11" defer></script>
 {% if asset_wizard_done %}<script>
 (() => {
   // Cadastro confirmado: apaga o rascunho e leva os itens de estoque da nota para a Nova compra.

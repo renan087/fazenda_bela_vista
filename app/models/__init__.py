@@ -28,6 +28,7 @@ from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.finance_account import FinanceAccount
 from app.models.finance_credit_card import FinanceCreditCard
 from app.models.finance_custom_bank import FinanceCustomBank
+from app.models.finance_recurrence import FinanceRecurrence
 from app.models.finance_transaction import FinanceTransaction
 from app.models.finance_transaction_attachment import FinanceTransactionAttachment
 from app.models.finance_transaction_installment import FinanceTransactionInstallment
@@ -132,6 +133,7 @@ __all__ = [
     "FinanceAccount",
     "FinanceCreditCard",
     "FinanceCustomBank",
+    "FinanceRecurrence",
     "FinanceTransaction",
     "FinanceTransactionAttachment",
     "FinanceTransactionInstallment",

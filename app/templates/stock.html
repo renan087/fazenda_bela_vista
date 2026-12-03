@@ -430,7 +430,7 @@
                 {% if n.uses %}
                 <div class="io-modal-box">
                     <div class="io-modal-box-title">O que já foi usado</div>
-                    {% for u in n.uses %}<div class="io-modal-row"><span><strong>{{ u.label }}</strong><small>{{ u.where }}</small></span>{% if not u.adjustment %}<a href="/insumos/estoque?aba=movimentacoes&amp;periodo=safra&amp;mov=o-{{ u.output_id }}">Ver uso</a>{% endif %}</div>{% endfor %}
+                    {% for u in n.uses %}<div class="io-modal-row"><span><strong>{{ u.label }}</strong><small>{{ u.where }}</small></span><a href="/insumos/estoque?aba=movimentacoes&amp;periodo=safra&amp;mov={{ 'ao' if u.adjustment else 'o' }}-{{ u.output_id }}">{{ 'Ver ajuste' if u.adjustment else 'Ver uso' }}</a></div>{% endfor %}
                     {% if n.more_uses %}<div class="io-modal-row"><span class="io-sub" style="margin:0">e mais {{ n.more_uses }}</span></div>{% endif %}
                 </div>
                 {% endif %}
@@ -438,7 +438,7 @@
                     <strong>Como resolver</strong>
                     <span><b>1</b><span>Se a compra foi lançada errada, use <strong>Corrigir compra</strong>: dá para mudar preço, quantidade e pagamento sem perder os usos.</span></span>
                     {% if n.paid %}<span><b>2</b><span>Para excluir, estorne antes a parcela paga em Contas a pagar e receber.</span></span>
-                    {% else %}<span><b>2</b><span>Se a compra não aconteceu, desfaça os usos acima em Movimentações e depois exclua.</span></span>{% endif %}
+                    {% else %}<span><b>2</b><span>Se a compra não aconteceu, desfaça os usos e ajustes de contagem acima em Movimentações e depois exclua.</span></span>{% endif %}
                     <small>Ao excluir, os itens saem do estoque e as parcelas saem do Financeiro.</small>
                 </div>
                 <div class="io-modal-foot">
@@ -474,9 +474,9 @@
                 {% if m.kind == 'uso' and not m.undo %}<p class="io-note io-tone-blue">Este uso veio da Adubação. Para corrigir, abra a aplicação por lá.</p>{% endif %}
                 {% if m.undo %}
                 <div class="io-note io-tone-red io-hidden" data-io-undo-box>
-                    <strong style="display:block;margin-bottom:6px">Desfazer {{ 'este abastecimento' if m.kind == 'abast' else 'este uso' }}?</strong>
-                    <span style="font-weight:500;color:#16201A">{{ m.qty|replace('− ', '') }} {{ 'voltam' }} para o estoque{% if m.kind == 'uso' %} e o custo sai do setor{% endif %}.</span>
-                    <form method="post" action="/insumos/estoque/movimentos/{{ m.undo }}/desfazer" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+                    <strong style="display:block;margin-bottom:6px">Desfazer {{ {'abast': 'este abastecimento', 'ajuste': 'este ajuste de contagem'}.get(m.kind, 'este uso') }}?</strong>
+                    <span style="font-weight:500;color:#16201A">{% if m.undo_url %}{{ m.qty|replace('+ ', '') }} saem do estoque{% else %}{{ m.qty|replace('− ', '') }} voltam para o estoque{% endif %}{% if m.kind == 'uso' %} e o custo sai do setor{% endif %}.{% if m.kind == 'ajuste' %} A contagem continua no histórico.{% endif %}</span>
+                    <form method="post" action="{{ m.undo_url or '/insumos/estoque/movimentos/' ~ m.undo ~ '/desfazer' }}" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="button" class="io-btn" data-io-undo-cancel>Manter</button>
                         <button type="submit" class="io-btn io-btn-danger-solid">Sim, desfazer</button>

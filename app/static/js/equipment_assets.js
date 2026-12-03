@@ -191,6 +191,7 @@
           <div class="mb-menu" role="menu" hidden data-mb-menu>
             <a role="menuitem" href="/insumos/patrimonio/${r.id}/ficha">Abrir ficha completa</a>
             ${r.disposed ? '' : `<a role="menuitem" href="/insumos/patrimonio/${r.id}/editar">Editar cadastro</a>`}
+            ${r.stopped ? '<button type="button" role="menuitem" data-mb-open="ok">Marcar como operacional</button>' : ''}
             ${r.disposed ? '' : '<button type="button" role="menuitem" data-mb-open="doc">Adicionar documento</button><button type="button" role="menuitem" data-mb-open="sale">Vender ou dar baixa</button>'}
             <button type="button" role="menuitem" class="is-danger" data-mb-open="delete">Excluir bem</button>
           </div>
@@ -283,7 +284,7 @@
     const r = byId[selected];
     if (!dw || !r) return;
     const form = $('form', dw);
-    form.action = { doc: `/insumos/patrimonio/${r.id}/documentos`, sale: `/insumos/patrimonio/${r.id}/baixa`, meter: `/insumos/patrimonio/${r.id}/horimetro`, delete: `/insumos/patrimonio/${r.id}/excluir` }[kind];
+    form.action = { doc: `/insumos/patrimonio/${r.id}/documentos`, sale: `/insumos/patrimonio/${r.id}/baixa`, meter: `/insumos/patrimonio/${r.id}/horimetro`, ok: `/insumos/patrimonio/${r.id}/operacional`, delete: `/insumos/patrimonio/${r.id}/excluir` }[kind];
     resetDrops(dw);
     if (kind === 'delete') {
       const del = r.delete || { items: [] };
