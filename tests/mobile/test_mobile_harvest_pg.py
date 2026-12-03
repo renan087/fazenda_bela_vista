@@ -82,6 +82,26 @@ def test_plot_outside_season_is_held_until_included(client, world, h):
     assert _push(client, s, [op])[0]["status"] == "applied"
 
 
+def test_active_season_decides_even_when_another_season_would_accept(client, world, h):
+    """BUG-005: uma safra sem setores cobria a data e recebia a colheita do setor que estava fora da ativa."""
+    with world.session() as db:
+        loose = CropSeason(farm_id=world.ids["f1"], name="Safra solta", start_date=TODAY - timedelta(days=30),
+                           end_date=TODAY + timedelta(days=30), status="ativa", cultivated_area=1)
+        db.add(loose)
+        db.commit()
+        loose_id = loose.id
+    s = login(client)
+    # o aparelho manda a safra escolhida: o setor não está nela, então fica retido com o nome da safra
+    held = _push(client, s, [_harvest(world, plot_id=h["out"], season_id=h["season"])])[0]
+    assert held["status"] == "held" and "Safra 26/27" in held["message"], held
+    with world.session() as db:
+        assert db.query(HarvestRecord).count() == 0
+    # escolhendo a safra que aceita o setor, grava nela
+    assert _push(client, s, [_harvest(world, plot_id=h["out"], season_id=loose_id)])[0]["status"] == "applied"
+    with world.session() as db:
+        assert db.query(HarvestRecord).one().season_id == loose_id
+
+
 @pytest.mark.parametrize("extra", [
     {"quantity": "0"}, {"quantity": "nan"}, {"quantity": "-3"}, {"quantity": "inf"}, {"quantity": "0.5", "yield_factor": "9999"},
     {"unit": "caixas"}, {"destination": "Lua"}, {"yield_factor": "nan"}, {"date": (TODAY + timedelta(days=3)).isoformat()}, {"date": "x"},

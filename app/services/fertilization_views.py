@@ -443,7 +443,36 @@ def serialize_schedule_for_client(
             else None
         ),
         "completed_cost": float(sch.fertilization_record.cost or 0) if sch.fertilization_record else None,
+        **_applied_vs_planned(sch, items_list),
     }
+
+
+def _applied_vs_planned(sch: FertilizationSchedule, planned_items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Concluído: o que foi aplicado de fato (da aplicação vinculada), sem perder o planejado do agendamento.
+
+    A conclusão pelo app ou pelo web pode ajustar a dose; o agendamento guarda o planejado (histórico) e a
+    aplicação guarda o realizado — é o realizado que movimentou o estoque.
+    """
+    record = sch.fertilization_record
+    if record is None:
+        return {"applied_items": [], "quantity_changed": False}
+
+    def key(input_id, name):
+        return ("id", input_id) if input_id else ("nome", (name or "").strip().lower())
+
+    planned = {key(i["input_id"], i["name"]): i["quantity"] for i in planned_items}
+    applied = []
+    for it in record.items:
+        name = it.input_catalog.name if getattr(it, "input_catalog", None) else it.name
+        qty = round(float(it.total_quantity or 0), 2)
+        plan = planned.pop(key(it.input_id, name), None)
+        applied.append({"name": name, "unit": it.unit, "quantity": qty, "planned": plan,
+                        "changed": plan is None or abs(plan - qty) >= 0.005})
+    # Planejado que não entrou na aplicação: aparece como não aplicado (zero), sem sumir do histórico.
+    for item in planned_items:
+        if key(item["input_id"], item["name"]) in planned and item["quantity"] > 0:
+            applied.append({"name": item["name"], "unit": item["unit"], "quantity": 0.0, "planned": item["quantity"], "changed": True})
+    return {"applied_items": applied, "quantity_changed": any(i["changed"] for i in applied)}
 
 
 def build_schedules_page_context(

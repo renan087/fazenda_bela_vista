@@ -60,7 +60,13 @@ def _accepts(season: CropSeason, plot: Plot) -> bool:
 
 
 def _season_for(seasons: list[CropSeason], plot: Plot, day, active_id: int | None) -> CropSeason | None:
-    found = [s for s in seasons if s.farm_id == plot.farm_id and s.start_date <= day <= s.end_date and _accepts(s, plot)]
+    """Safra que recebe a colheita. Se a safra ativa (do aparelho ou do usuário) é desta fazenda e cobre a
+    data, só ela vale: setor fora dela fica retido, nunca cai em outra safra que por acaso o aceite."""
+    covering = [s for s in seasons if s.farm_id == plot.farm_id and s.start_date <= day <= s.end_date]
+    active = next((s for s in covering if s.id == active_id), None)
+    if active is not None:
+        return active if _accepts(active, plot) else None
+    found = [s for s in covering if _accepts(s, plot)]
     # A safra ativa do usuário vence; depois, a que lista o setor; depois, a mais recente.
     found.sort(key=lambda s: (s.id == active_id, bool(s.plots), s.start_date, s.id), reverse=True)
     return found[0] if found else None
@@ -102,7 +108,7 @@ class HarvestHandler:
             raise OpRejected("invalid", str(error), "quantity") from None
         if sacks > MAX_SACKS:
             raise OpRejected("invalid", "Confira: quantidade colhida.", "quantity")
-        return {"farm_id": farm_id, "plot": plot, "day": day, "form": {
+        return {"farm_id": farm_id, "plot": plot, "day": day, "season_id": _int(payload.get("season_id")), "form": {
             "plot_id": plot.id, "harvest_date": day.isoformat(), "sacks_produced": sacks, **extra,
             "lot_code": _text(payload.get("lot_code"), 40),
             "harvest_type": _choice(payload.get("harvest_type"), HARVEST_TYPES, "harvest_type"),
@@ -116,9 +122,14 @@ class HarvestHandler:
         plot, day = values["plot"], values["day"]
         if db.query(HarvestRecord.id).filter(HarvestRecord.uuid == record_uuid).first():
             raise OpRejected("already_done", "Esta colheita já foi registrada.")
-        season = _season_for(_seasons(db, [plot.farm_id], day), plot, day, user.active_season_id)
+        seasons = _seasons(db, [plot.farm_id], day)
+        # Safra escolhida no aparelho (app 0.2.1+); apps antigos não mandam e vale a ativa do usuário no web.
+        wanted = values.get("season_id") or user.active_season_id
+        season = _season_for(seasons, plot, day, wanted)
         if not season:
-            raise OpHeld("season", f"{plot.name} não está em nenhuma safra em {day:%d/%m/%Y}. O registro fica guardado: inclua o "
+            active = next((s for s in seasons if s.id == wanted), None)
+            where = f"na safra {active.name}" if active else f"em nenhuma safra em {day:%d/%m/%Y}"
+            raise OpHeld("season", f"{plot.name} não está {where}. O registro fica guardado: inclua o "
                                    "setor na safra (SiSFarm Web) e toque em Tentar agora.")
         harvest = create_harvest(FarmRepository(db), {**values["form"], "season_id": season.id, "uuid": record_uuid},
                                  float(plot.area_hectares or 0), commit=False)

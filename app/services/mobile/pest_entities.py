@@ -71,7 +71,17 @@ class PestRoundHandler:
     module = "pests"
     model = PestRound
     pullable = True
-    push_actions = ("create", "update")
+    push_actions = ("create", "update", "delete")
+    # Descartar a própria ronda em andamento não é "excluir dados": não exige a permissão de exclusão.
+    delete_needs_permission = False
+
+    def delete_blocked(self, record: PestRound) -> str | None:
+        """Só some a ronda que ainda não registrou nada; ocorrências já gravadas nunca são afetadas."""
+        if record.status == "concluida":
+            return "Esta ronda já foi concluída. Se precisar, o escritório ajusta no SiSFarm Web."
+        if record.new_count or record.reinspect_count:
+            return "Esta ronda já registrou ocorrências. Conclua a ronda; o escritório pode ajustar no SiSFarm Web."
+        return None
 
     def validate(self, db: Session, scope: MobileScope, payload: dict[str, Any]) -> dict[str, Any]:
         farm_id = _farm_in_scope(scope, payload)

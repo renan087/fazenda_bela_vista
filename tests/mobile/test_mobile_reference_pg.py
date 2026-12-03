@@ -53,6 +53,10 @@ def test_without_productive_unit_permission_only_minimum_is_sent(client, world):
     s = login(client)
     world.permissions[world.ids["u1"]] = {perms.PAGE_RAINFALL, perms.WRITE_RAINFALL}
     data = client.get("/api/m1/reference", headers=auth(s)).json()
-    assert data["detail"] is False and data["seasons"] == [] and data["varieties"] == []
+    assert data["detail"] is False and data["varieties"] == []
+    # a safra vai sem detalhes, só com os setores: o app oferece só os setores da safra (BUG-001)
+    [season] = data["seasons"]
+    assert set(season) == {"id", "farm_id", "name", "start_date", "end_date", "status", "variety_id", "plot_ids"}
+    assert season["plot_ids"] == [world.ids["p1"]]
     plot = next(p for p in data["plots"] if p["id"] == world.ids["p1"])
     assert set(plot) == {"id", "farm_id", "name", "area_hectares"}

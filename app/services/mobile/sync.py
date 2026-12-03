@@ -276,7 +276,8 @@ def _apply(db: Session, user: User, device: MobileDevice, scope: MobileScope, ha
     target_farms = {values["farm_id"]} if values else set()
     if record is not None:
         target_farms.add(record.farm_id)
-    verdict = _authorization(db, user, device, scope, handler.module, target_farms, op, op.action == "delete")
+    needs_delete = op.action == "delete" and getattr(handler, "delete_needs_permission", True)
+    verdict = _authorization(db, user, device, scope, handler.module, target_farms, op, needs_delete)
     if verdict == "quarantine":
         return OpResult(op_key, "quarantined", "access_changed", "Acesso alterado depois do registro: aguarda revisão do administrador.")
     if verdict == "forbidden":
@@ -309,6 +310,11 @@ def _apply(db: Session, user: User, device: MobileDevice, scope: MobileScope, ha
     reason = locked(record) if locked else None
     if reason:
         # Lançamento de outro módulo (ex.: fertirrigação): só muda lá.
+        return OpResult(op_key, "rejected", "locked", reason, version=record.version, server=handler.to_wire(record))
+    blocked = getattr(handler, "delete_blocked", None) if op.action == "delete" else None
+    reason = blocked(record) if blocked else None
+    if reason:
+        # Antes da versão: a ronda que já registrou ocorrências mudou de versão, mas o motivo certo é este.
         return OpResult(op_key, "rejected", "locked", reason, version=record.version, server=handler.to_wire(record))
 
     if op.base_version is None or record.version != op.base_version:

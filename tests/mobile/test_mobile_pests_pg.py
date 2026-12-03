@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy import text
 
 from app.core.timezone import today_in_app_timezone
+from app.core import permissions_catalog as perms
 from app.models import PestIncident, PestInspection, PestRound, Plot
 from tests.mobile.conftest import auth, login
 
@@ -155,6 +156,37 @@ def test_round_planned_on_web_appears_and_is_concluded_in_the_app(client, world)
     done = _push(client, s, [_op("pest_round", {**item["data"], "status": "concluida"}, action="update",
                                  record=round_uuid, base_version=item["version"])])[0]
     assert done["status"] == "applied"
+
+
+def test_round_in_progress_can_be_discarded_even_after_sent(client, world):
+    """BUG-002: a ronda sobe logo ao começar; descartar precisa funcionar no servidor, sem tocar em ocorrências."""
+    # equipe de campo: escreve em pragas, mas não tem a permissão de excluir dados
+    world.permissions[world.ids["u1"]] = {perms.PAGE_PESTS, perms.WRITE_PESTS}
+    s = login(client)
+    round_uuid = uuid.uuid4()
+    payload = {"farm_id": world.ids["f1"], "round_date": TODAY, "plot_ids": [world.ids["p1"]], "pest_keys": ["ferrugem"],
+               "status": "em_andamento"}
+    created = _push(client, s, [_op("pest_round", payload, record=round_uuid)])[0]
+    assert created["status"] == "applied"
+    gone = _push(client, s, [_op("pest_round", {}, action="delete", record=round_uuid, base_version=created["version"])])[0]
+    assert gone["status"] == "applied", gone
+    with world.session() as db:
+        assert db.query(PestRound).filter(PestRound.uuid == round_uuid).count() == 0
+    # reenvio do descarte (resposta perdida) não falha
+    again = _push(client, s, [_op("pest_round", {}, action="delete", record=round_uuid, base_version=created["version"])])[0]
+    assert again["status"] == "applied"
+
+    # ronda que já registrou ocorrência: não some, e a ocorrência fica intacta
+    other = uuid.uuid4()
+    _push(client, s, [_op("pest_round", payload, record=other), _obs(world, world.ids["p1"], "ferrugem", level=3, round_uuid=str(other))])
+    with world.session() as db:
+        version = db.query(PestRound).filter(PestRound.uuid == other).one().version
+        incidents = db.query(PestIncident).count()
+    kept = _push(client, s, [_op("pest_round", {}, action="delete", record=other, base_version=version)])[0]
+    assert kept["status"] == "rejected" and "ocorrências" in kept["message"], kept
+    with world.session() as db:
+        assert db.query(PestRound).filter(PestRound.uuid == other).count() == 1
+        assert db.query(PestIncident).count() == incidents >= 1
 
 
 def test_reference_brings_pest_catalog(client, world):

@@ -193,6 +193,14 @@ def test_conclude_with_field_adjustments_syncs_stock_irrigation_and_revert_on_de
     assert float(fert.items[0].total_quantity) == 90.0
     assert float(compra.available_quantity) == 160.0  # 250 - 90
 
+    # BUG-004: a página Agendamentos mostra o aplicado (90) e mantém o planejado (100) como histórico
+    from app.services.fertilization_views import serialize_schedule_for_client
+    row = serialize_schedule_for_client(sch, {}, {}, date(2026, 11, 21))
+    assert row["items"][0]["quantity"] == 100.0
+    assert row["applied_items"] == [{"name": ureia.name, "unit": "kg", "quantity": 90.0, "planned": 100.0, "changed": True}]
+    assert row["quantity_changed"] is True
+    assert row["completed_date_br"] == "21/11/2026"
+
     # Irrigação automática gerada pelo gotejo
     irr = env.db.query(IrrigationRecord).filter_by(reference_type="fertilization_record", reference_id=fert.id).one()
     assert float(irr.volume_liters) == 8000.0  # 20 linhas * (100/0.5=200) * 2 L/h * 1h

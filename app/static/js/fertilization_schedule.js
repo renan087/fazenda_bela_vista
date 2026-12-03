@@ -559,6 +559,7 @@
                                                             <button type="button" class="ft-row-title" data-ft-detail="${s.id}">${esc(s.plot_name)}</button>
                                                             <span class="ft-row-area">${fmtNum(s.plot_area, 1)} ha</span>
                                                             ${dateDiffers ? `<span class="ft-row-prev">· Previsto ${esc(s.scheduled_date_br)}</span>` : ''}
+                                                            ${s.quantity_changed ? '<span class="ft-row-prev">· Quantidade ajustada na aplicação</span>' : ''}
                                                         </div>
                                                         <div class="ft-row-sub">
                                                             <span class="ft-row-method"><i style="background:${esc(s.method_dot)}"></i>${esc(s.method_short)}${s.duration_minutes ? ` · ${s.duration_minutes} min` : ''}</span>
@@ -856,12 +857,27 @@
             </div>
             <div class="ft-dialog-body">
                 <div class="ft-detail-kpis">
-                    <div><span>Custo estimado</span><strong>${fmtBRL(s.est_cost)}</strong></div>
+                    ${s.status === 'completed' && s.completed_cost != null
+                        ? `<div><span>Custo da aplicação</span><strong>${fmtBRL(s.completed_cost)}</strong></div>`
+                        : `<div><span>Custo estimado</span><strong>${fmtBRL(s.est_cost)}</strong></div>`}
                     <div><span>Responsável</span><strong>${esc(s.responsible_name || 'Não definido')}</strong></div>
                 </div>
                 ${s.recipe_name ? `<div class="ft-detail-note"><span>Receita</span><strong>${esc(s.recipe_name)}</strong></div>` : ''}
+                ${s.status === 'completed' && (s.applied_items || []).length ? `
+                    <div class="ft-detail-sec">
+                        <p class="pd-eyebrow">Aplicado${s.completed_date_br ? ` em ${esc(s.completed_date_br)}` : ''}</p>
+                        <div class="ft-detail-items">
+                            ${s.applied_items.map((it) => `
+                                <div class="ft-detail-item">
+                                    <div><strong>${esc(it.name)}</strong>${it.changed && it.planned != null ? `<small>Planejado: ${fmtQty(it.planned)} ${esc(it.unit)}</small>` : ''}</div>
+                                    <strong class="ft-num">${it.quantity > 0 ? `${fmtQty(it.quantity)} ${esc(it.unit)}` : 'Não aplicado'}</strong>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : ''}
                 <div class="ft-detail-sec">
-                    <p class="pd-eyebrow">Insumos programados</p>
+                    <p class="pd-eyebrow">${s.status === 'completed' ? 'Planejado no agendamento' : 'Insumos programados'}</p>
                     <div class="ft-detail-items">
                         ${(s.items || []).map((it) => `
                             <div class="ft-detail-item">

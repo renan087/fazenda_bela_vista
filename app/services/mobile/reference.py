@@ -110,20 +110,23 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
 
     season_rows: list[dict[str, Any]] = []
     variety_rows: list[dict[str, Any]] = []
+    # Safras e seus setores vão para todos: cada módulo do app só oferece os setores da safra escolhida
+    # (mesma regra do web). Os detalhes da safra só para quem vê a unidade produtiva.
+    seasons = db.query(CropSeason).filter(CropSeason.farm_id.in_(farm_ids)).order_by(CropSeason.start_date.desc()).all()
+    links: dict[int, list[int]] = {}
+    if seasons:
+        for season_id, plot_id in db.execute(
+            select(crop_season_plots.c.season_id, crop_season_plots.c.plot_id)
+            .where(crop_season_plots.c.season_id.in_([s.id for s in seasons]))
+        ):
+            links.setdefault(season_id, []).append(plot_id)
+    for s in seasons:
+        row = {"id": s.id, "farm_id": s.farm_id, "name": s.name, "start_date": _day(s.start_date), "end_date": _day(s.end_date),
+               "status": s.status, "variety_id": s.variety_id, "plot_ids": sorted(links.get(s.id, []))}
+        if full:
+            row.update({"culture": s.culture, "cultivated_area": _num(s.cultivated_area), "area_unit": s.area_unit, "notes": s.notes})
+        season_rows.append(row)
     if full:
-        seasons = db.query(CropSeason).filter(CropSeason.farm_id.in_(farm_ids)).order_by(CropSeason.start_date.desc()).all()
-        links: dict[int, list[int]] = {}
-        if seasons:
-            for season_id, plot_id in db.execute(
-                select(crop_season_plots.c.season_id, crop_season_plots.c.plot_id)
-                .where(crop_season_plots.c.season_id.in_([s.id for s in seasons]))
-            ):
-                links.setdefault(season_id, []).append(plot_id)
-        season_rows = [{
-            "id": s.id, "farm_id": s.farm_id, "name": s.name, "start_date": _day(s.start_date), "end_date": _day(s.end_date),
-            "status": s.status, "culture": s.culture, "variety_id": s.variety_id, "cultivated_area": _num(s.cultivated_area),
-            "area_unit": s.area_unit, "notes": s.notes, "plot_ids": sorted(links.get(s.id, [])),
-        } for s in seasons]
         variety_ids = {p["variety_id"] for p in plot_rows if p.get("variety_id")} | {s["variety_id"] for s in season_rows if s["variety_id"]}
         if variety_ids:
             variety_rows = [{"id": v.id, "name": v.name, "species": v.species, "maturation_cycle": v.maturation_cycle}

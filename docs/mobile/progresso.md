@@ -176,3 +176,14 @@ estáticos iguais ao commit; migrações 0004 e 0005 só inferidas pela partida 
 falta o Renan validar nos aparelhos. Auto-Deploy do Render desligado. Roteiro de testes:
 `docs/mobile/roteiro-testes-0.2.0.md`. Depois da validação em produção: remodelagem visual completa do app (animações, transições,
 gestos e microinterações inspiradas na Apple).
+
+## Falhas do teste em produção do 0.2.0 (03/12/2026) — corrigidas no ramo, sem deploy
+
+- **BUG-001:** a referência manda as safras com os setores (`plot_ids`) para todos; detalhes só com a unidade produtiva. O app oferece só os setores da safra.
+- **BUG-002:** `pest_round` aceita `delete` sem a permissão de excluir dados (`delete_needs_permission = False`), só se a ronda não foi concluída
+  nem registrou ocorrências (`delete_blocked`, checado antes da versão). Ocorrências nunca são tocadas.
+- **BUG-004:** `serialize_schedule_for_client` traz `applied_items` (da aplicação vinculada) e `quantity_changed`; a página Agendamentos mostra
+  aplicado e planejado. O agendamento continua guardando o planejado; estoque e aplicação já usavam o realizado.
+- **BUG-005:** `_season_for` — se a safra ativa (a do aparelho, `season_id`, ou a do usuário no web) é da fazenda e cobre a data, só ela vale;
+  setor fora dela fica retido (`season`) com o nome da safra.
+- **BUG-003** era do app (fila do `syncNow`); a API não mudou.
