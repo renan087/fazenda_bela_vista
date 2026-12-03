@@ -159,7 +159,8 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
 - [x] Colheita: código do lote por organização, a partir do maior usado, com trava (`next_lot_code`). Códigos antigos não mudam.
 - [x] Ronda de pragas: avançar e conferir esperam a foto ficar pronta (testado no emulador; a foto chegou ao foco).
 - [x] Máquinas: a ficha lista as leituras avulsas e permite corrigir ou excluir, com o efeito nas revisões; valor antigo e motivo vão
-  para a auditoria (`equipment.meter_reading.*`). Abastecimento já se desfaz em Movimentações.
+  para a auditoria (`equipment.meter_reading.*`). Abastecimento pelo tanque já se desfaz em Movimentações.
+- [ ] Abastecimento **do posto** não tem como corrigir nem excluir no web (não gera movimentação de estoque); a leitura dele também fica.
 - [x] Fotos do app no web: `<sf-field-photos>` (manutenção, foco de praga, lote e chuva), `app/services/field_photos.py`. Só consulta.
 - [x] `main` trazida para o ramo (financiamentos e landing): 1207 testes passando, 8 do R2 pulados por padrão.
 - [ ] `test_nfe_conformity_suite` falhou 1 vez na suíte completa e não se repetiu (outra suíte completa e 150 repetições isoladas). Causa desconhecida.
@@ -167,5 +168,7 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
 **Depois do deploy, antes de ampliar o acesso:** tela de quarentena (hoje a operação fica guardada sem forma de aplicar), aparelhos
 conectados, `min_app_version` ignorado pelo app, cópia de segurança da chave de assinatura do APK (`~/.sisfarm-android`).
 
-**Merge:** a `main` tem 3 commits novos (financiamentos e landing); o merge simulado não deu conflito, e a suíte ainda não rodou
-sobre o resultado.
+**Merge autorizado e feito em 03/12/2026:** `main` em `d516a26` (inclui a landing nova, sem alteração nossa). 1207 testes passando.
+Aguardando o Renan confirmar backup e deploy manual (migrações 0004 e 0005). Auto-Deploy do Render desligado. Roteiro de testes:
+`docs/mobile/roteiro-testes-0.2.0.md`. Depois da validação em produção: remodelagem visual completa do app (animações, transições,
+gestos e microinterações inspiradas na Apple).
