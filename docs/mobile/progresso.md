@@ -99,6 +99,20 @@ testes ponta a ponta automatizados e as telas abaixo.
 
 - [x] Verificação pública, sem login: `/health`, página inicial, login, estáticos e redirecionamento das páginas internas; `/api/m1`
   em `sisfarm.com.br` e `app.sisfarm.com.br` (mesma chave pública); 401 sem token e com token falso.
-- [ ] Com a conta liberada, no celular: login, código por e-mail, carga inicial e envio offline.
-- [ ] Conta fora de `MOBILE_ALLOWED_EMAILS` recusada (403 `app_not_enabled`).
-- [ ] R2 de produção: enviar, ver e excluir uma foto pelo app.
+- [x] APK 0.1.0 instalado e testado com sucesso pelo Renan em smartphone e tablet Android, no ambiente de produção
+  (relato geral). Ressalva: demora ao entrar com o PIN, corrigida no app 0.1.1.
+- [ ] Confirmar item a item (o relato não detalhou): conta fora de `MOBILE_ALLOWED_EMAILS` recusada (403
+  `app_not_enabled`) e foto no R2 de produção (enviar, ver e excluir).
+
+## Próximos módulos — o que o backend precisa (levantado em 02/12/2026)
+
+Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE_MODULES` e testes em PostgreSQL real.
+
+1. **Estoque** (`page.inputs`): uso de insumo em setor (`register_uses` em `inputs_hub.py`) e contagem do galpão
+   (`register_stock_inventory` em `forms.py`; rascunho único por fazenda em `stock_count_drafts`). Sem saldo, a
+   operação fica retida, como na adubação. Conferir o que muda no saldo entre contar offline e aplicar.
+2. **Máquinas e manutenções** (`page.assets`): abastecimento (`register_fuelings`, baixa o diesel do estoque), leitura
+   de horímetro (a regra está na rota `/insumos/patrimonio/{id}/horimetro`: levar para um serviço), defeito com
+   foto e manutenções a fazer (`maintenance_board.py`).
+3. **Colheita** (`page.production`): apontamento do dia por setor (`harvest_lots.py`; parte da regra está na rota
+   `create_harvest_action`), estimativa de sacas e código do lote.
