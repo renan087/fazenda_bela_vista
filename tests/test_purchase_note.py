@@ -367,3 +367,49 @@ def test_rejected_note_keeps_uploaded_file_available(wiz):
     assert "soma das parcelas" in env.session["flash"]["message"]
     scope = up.UploadScope(env.routes._scope_organization_id(env.scope), env.scope["active_farm_id"], env.user.id)
     assert up.claim_upload(env.db, token, scope)
+
+
+def test_count_adjustment_blocks_delete_until_undone(wiz):
+    env, x, account = wiz
+    _post(env, _payload(account))
+    entries = _note(env)
+    repo = env.routes._repository(env.db)
+    from app.services import inputs_hub as ih
+    from app.services.forms import register_stock_inventory
+    from app.models.stock_inventory_item import StockInventoryItem
+    farm_id = env.scope["active_farm_id"]
+    item_id = entries[1].input_id
+    available = ih._f(sum(e.available_quantity for e in env.db.query(PurchasedInput).filter(PurchasedInput.input_id == item_id).all()))
+    register_stock_inventory(repo, {"farm_id": farm_id, "items": [{"input_id": item_id, "counted_quantity": available - 1}]})
+    html = env.routes.stock_page(env.request("/insumos/estoque"), aba="movimentacoes", periodo="safra", tipo="compra",
+                                 db=env.db, user=env.user, csrf_token="x").body.decode()
+    adj = env.db.query(StockOutput).filter(StockOutput.reference_type == "stock_adjustment_output").one()
+    assert "Esta compra ainda não pode ser excluída" in html and "Ajuste de contagem" in html and f"mov=ao-{adj.id}" in html
+    html = env.routes.stock_page(env.request("/insumos/estoque"), aba="movimentacoes", periodo="safra", tipo="ajuste",
+                                 db=env.db, user=env.user, csrf_token="x").body.decode()
+    assert f"/insumos/estoque/movimentos/{adj.id}/desfazer" in html and "Desfazer este ajuste de contagem?" in html
+    msg = ih.undo_movement(repo, env.db, adj, farm_id)
+    assert "Ajuste de contagem desfeito" in msg
+    assert env.db.query(StockInventoryItem).filter(StockInventoryItem.adjustment_output_id.isnot(None)).count() == 0
+    env.routes.delete_purchase_note_action(_note(env)[0].id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    assert env.session["flash"]["kind"] == "success" and _note(env) == []
+
+
+def test_count_surplus_adjustment_can_be_undone(wiz):
+    env, x, account = wiz
+    _post(env, _payload(account))
+    entries = _note(env)
+    repo = env.routes._repository(env.db)
+    from app.services import inputs_hub as ih
+    from app.services.forms import register_stock_inventory
+    farm_id = env.scope["active_farm_id"]
+    item_id = entries[1].input_id
+    available = ih._f(sum(e.available_quantity for e in env.db.query(PurchasedInput).filter(PurchasedInput.input_id == item_id).all()))
+    register_stock_inventory(repo, {"farm_id": farm_id, "items": [{"input_id": item_id, "counted_quantity": available + 2}]})
+    extra = env.db.query(PurchasedInput).filter(PurchasedInput.entry_origin == "stock_adjustment_entry").one()
+    html = env.routes.stock_page(env.request("/insumos/estoque"), aba="movimentacoes", periodo="safra", tipo="ajuste",
+                                 db=env.db, user=env.user, csrf_token="x").body.decode()
+    assert f"/insumos/estoque/ajustes/{extra.id}/desfazer" in html
+    env.routes.undo_stock_adjustment_entry_action(extra.id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    assert env.session["flash"]["kind"] == "success"
+    assert env.db.query(PurchasedInput).filter(PurchasedInput.entry_origin == "stock_adjustment_entry").count() == 0

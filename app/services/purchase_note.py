@@ -308,12 +308,15 @@ def note_uses(db, entries) -> list[dict]:
     names = {e.id: e.name for e in entries}
     units = {e.id: e.package_unit for e in entries}
     uses = []
+    parent_ids = [r.reference_id for r in rows if r.reference_type == "manual_stock_output_allocation" and r.reference_id]
+    parents = {o.id: o for o in db.query(StockOutput).filter(StockOutput.id.in_(parent_ids)).all()} if parent_ids else {}
     for row in rows:
+        source = parents.get(row.reference_id, row) if row.reference_type == "manual_stock_output_allocation" else row
         uses.append({
             "name": names.get(row.purchased_input_id, "item"), "quantity": float(row.quantity or 0),
             "unit": row.unit or units.get(row.purchased_input_id), "plot": row.plot.name if row.plot else None,
             "date": row.movement_date, "output_id": row.reference_id if row.reference_type == "manual_stock_output_allocation" else row.id,
-            "adjustment": (row.reference_type or "").startswith("stock_adjustment"),
+            "adjustment": (source.reference_type or "").startswith("stock_adjustment"),
         })
     return uses
 

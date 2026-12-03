@@ -28566,6 +28566,29 @@ def undo_stock_movement_action(
     return _redirect("/insumos/estoque?aba=movimentacoes")
 
 
+@router.post("/insumos/estoque/ajustes/{entry_id}/desfazer")
+def undo_stock_adjustment_entry_action(
+    entry_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    del user
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    scope, denied = _launch_scope_or_redirect(request, repo, "/insumos/estoque?aba=movimentacoes", require_season=False)
+    if denied:
+        return denied
+    try:
+        message = _ih.undo_adjustment_entry(repo, db, repo.get_purchased_input(entry_id), scope["active_farm_id"])
+    except ValueError as exc:
+        _flash(request, "error", str(exc))
+    else:
+        _flash(request, "success", message)
+    return _redirect("/insumos/estoque?aba=movimentacoes")
+
+
 @router.post("/insumos/estoque/contagem")
 async def stock_count_action(
     request: Request,
