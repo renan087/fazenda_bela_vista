@@ -149,21 +149,17 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
   O formulário do plano aceita ficar sem data quando há uso previsto. Planos que **já** estão com a data errada em produção não
   são alterados: corrigem-se ao concluir a revisão ou apagando a data no plano.
 
-## Avaliação antes do próximo merge (03/12/2026) — aguarda aprovação
+## Avaliação antes do próximo merge (03/12/2026) — correções aprovadas
 
-Achados pela leitura do código, não reproduzidos em teste. Nada abaixo foi corrigido.
-
-**Antes do deploy**
-1. App: depois de uma falha no envio, a operação espera até 15 min (`next_attempt_at`), e nem "Sincronizar agora" nem a volta da
-   internet antecipam (`engine.ts`, `nextBatch`).
-2. App: a referência é baixada antes do envio (`runOnce`). Se ela falhar ou passar de 20 s, nada sobe.
-3. Estoque: a baixa da adubação (`_deduct_stock`) e as devoluções não usam a trava de `create_manual_stock_output`. Duas baixas
-   simultâneas do mesmo insumo podem deixar o saldo errado.
-4. Colheita: o código automático do lote conta os lotes do ano de **todas** as organizações; pode repetir após exclusão ou em
-   envios simultâneos (`create_harvest`, já era assim no web).
-5. Máquinas: leitura avulsa errada (para mais) não tem correção nem exclusão no web e bloqueia as seguintes.
-6. Fotos do app não aparecem em nenhuma tela do web (nenhuma rota web consulta `media_objects`).
-7. Ronda de pragas: concluir com a foto ainda sendo preparada deixa a foto presa como rascunho.
+- [x] App: fila que esperava até 15 min. Registro novo, botão e volta da internet tentam na hora; o resto acorda no horário marcado.
+- [x] App: o envio vem antes da referência (que ganhou 60 s). Operação aceita fica `accepted` até a referência trazer o efeito, para
+  não sumir da tela nem contar duas vezes.
+- [x] Estoque: trava única `app/services/stock_lock.py` em todas as baixas, devoluções, contagem e correção de compra. Antes, 10
+  baixas simultâneas de 10 kg deixavam 240 kg em vez de 150 (reproduzido). Quem mexer em saldo passa por `lock_stock`.
+- [x] Colheita: código do lote por organização, a partir do maior usado, com trava (`next_lot_code`). Códigos antigos não mudam.
+- [x] Ronda de pragas: avançar e conferir esperam a foto ficar pronta (não testado no emulador).
+- [ ] Máquinas: leitura avulsa errada não tem correção no web (desenho no canvas). Abastecimento já se desfaz em Movimentações.
+- [ ] Fotos do app não aparecem em nenhuma tela do web (desenho no canvas).
 
 **Depois do deploy, antes de ampliar o acesso:** tela de quarentena (hoje a operação fica guardada sem forma de aplicar), aparelhos
 conectados, `min_app_version` ignorado pelo app, cópia de segurança da chave de assinatura do APK (`~/.sisfarm-android`).

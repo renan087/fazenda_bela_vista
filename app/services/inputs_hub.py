@@ -16,6 +16,7 @@ from app.core.timezone import today_in_app_timezone
 from app.models.equipment_fueling import EquipmentFueling
 from app.models.equipment_maintenance import EquipmentMaintenance
 from app.services.forms import STOCK_ADJUSTMENT_OUTPUT_REFERENCE, create_manual_stock_output
+from app.services.stock_lock import lock_stock
 
 STOCK_TYPES = ("insumo_agricola", "combustivel", "suprimento")
 FUELING_REFERENCE = "equipment_fueling"
@@ -644,6 +645,7 @@ def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict, c
         raise ValueError("Adicione pelo menos um item para registrar o uso.")
     outputs = []
     try:
+        lock_stock(repo.db, [int(line["input_id"]) for line in lines if str(line.get("input_id") or "").isdigit()])
         for number, line in enumerate(lines, start=1):
             prefix = f"Linha {number}: " if len(lines) > 1 else ""
             try:
@@ -845,6 +847,7 @@ def _origin_label(output) -> str | None:
 def restore_output(repo, output) -> None:
     """Devolve ao estoque o que uma saída manual tirou dos lotes (sem gravar ainda)."""
     db = repo.db
+    lock_stock(db, [output.input_id])
     allocations = (
         db.query(type(output))
         .filter(type(output).reference_type == ALLOCATION_REFERENCE, type(output).reference_id == output.id)

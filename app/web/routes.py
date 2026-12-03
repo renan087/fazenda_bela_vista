@@ -19721,12 +19721,14 @@ def sector_costs_page(
 
 def _restore_operation_stock_outputs(repo: FarmRepository, operation_id: int) -> None:
     from app.models.stock_output import StockOutput
+    from app.services.stock_lock import lock_stock
 
     outputs = (
         repo.db.query(StockOutput)
         .filter(StockOutput.reference_type == "agricultural_operation", StockOutput.reference_id == operation_id)
         .all()
     )
+    lock_stock(repo.db, [out.input_id for out in outputs])
     for out in outputs:
         allocations = (
             repo.db.query(StockOutput)
@@ -23302,7 +23304,7 @@ def harvest_form_page(
             hv_last_by_plot=last_by_plot, hv_units=MEASURE_UNITS, hv_unit_hints=MEASURE_HINTS, hv_yields=yields,
             hv_yields_learned=yields_learned, hv_types=HARVEST_TYPES, hv_destinations=DESTINATIONS,
             hv_coffee_stages=COFFEE_STAGES, hv_season=season,
-            hv_next_code=harvest.lot_code if harvest else _suggest_next_harvest_lot_code(repo),
+            hv_next_code=harvest.lot_code if harvest else _suggest_next_harvest_lot_code(repo, user.organization_id),
             hv_today=today_in_app_timezone(),
             hv_totals={"produced": sum(float(h.sacks_produced or 0) for h in repo.list_harvests()
                                        if h.plot_id in plot_ids and harvest_matches_season(h, season))},
@@ -23456,16 +23458,10 @@ def _validate_harvest_date_for_season(raw_date: str, season: CropSeason | None) 
     return harvest_day
 
 
-def _suggest_next_harvest_lot_code(repo: FarmRepository, reference_date: date | None = None) -> str:
-    base_date = reference_date or today_in_app_timezone()
-    year_start = date(base_date.year, 1, 1)
-    year_end = date(base_date.year, 12, 31)
-    seq = (
-        repo.db.query(HarvestRecord)
-        .filter(HarvestRecord.harvest_date >= year_start, HarvestRecord.harvest_date <= year_end)
-        .count()
-    ) + 1
-    return f"{base_date.year}-L{seq:03d}"
+def _suggest_next_harvest_lot_code(repo: FarmRepository, organization_id: int | None, reference_date: date | None = None) -> str:
+    from app.services.harvest_lots import suggest_lot_code
+
+    return suggest_lot_code(repo.db, organization_id, (reference_date or today_in_app_timezone()).year)
 
 
 def _sale_quick_harvest(request: Request, repo, scope: dict) -> dict | None:

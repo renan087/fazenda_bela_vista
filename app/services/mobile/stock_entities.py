@@ -25,6 +25,7 @@ from app.services.forms import _catalog_available_stock, _resolve_season_for_plo
 from app.services.mobile.entities import OpRejected, _int
 from app.services.mobile.fertilization_entities import NOTES_MAX, _day, _stock_held, _text
 from app.services.mobile.scope import MobileScope
+from app.services.stock_lock import lock_stock
 
 MAX_USE_ITEMS = 30
 MAX_COUNT_ITEMS = 500
@@ -153,9 +154,8 @@ class StockCountHandler:
     def apply(self, db: Session, user, record_uuid, values: dict[str, Any]) -> dict[str, Any]:
         del record_uuid
         repo = FarmRepository(db)
-        ids = sorted(i["input_id"] for i in values["items"])
-        # Mesma trava da saída manual: ninguém baixa estes itens entre a comparação e o ajuste.
-        db.query(InputCatalog.id).filter(InputCatalog.id.in_(ids)).order_by(InputCatalog.id).with_for_update().all()
+        # Ninguém baixa estes itens entre a comparação e o ajuste.
+        lock_stock(db, [i["input_id"] for i in values["items"]])
         changed = []
         for item in values["items"]:
             current = _catalog_available_stock(repo, item["input_id"], values["farm_id"], item["unit"])

@@ -121,3 +121,21 @@ def test_reference_has_withdrawal_and_learned_yield(client, world, h):
     yields = {y["unit"]: y for y in ref["harvest_yields"] if y["farm_id"] == world.ids["f1"]}
     assert (yields["litros"]["factor"], yields["litros"]["learned"], yields["sacos_roca"]["learned"]) == (500.0, True, False)
     assert "price" not in str(ref["harvest_recent"])
+
+
+def test_lot_code_is_per_organization_and_never_repeats(client, world, h):
+    import threading
+
+    with world.session() as db:  # outra organização não interfere na numeração
+        db.add(HarvestRecord(plot_id=world.ids["p2"], harvest_date=TODAY, lot_code=f"{TODAY.year}-L090", sacks_produced=1, productivity_per_hectare=1))
+        db.commit()
+    s = login(client)
+    results = []
+    threads = [threading.Thread(target=lambda: results.extend(_push(client, s, [_harvest(world)]))) for _ in range(5)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(r["lot_code"] for r in results) == [f"{TODAY.year}-L{n:03d}" for n in range(1, 6)], results
+    with world.session() as db:
+        db.delete(db.query(HarvestRecord).filter_by(lot_code=f"{TODAY.year}-L002").one())
+        db.commit()
+    assert _push(client, s, [_harvest(world)])[0]["lot_code"] == f"{TODAY.year}-L006"

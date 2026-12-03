@@ -41,6 +41,8 @@ from app.models import (
     User,
 )
 from app.repositories.farm import FarmRepository
+from app.services.harvest_lots import next_lot_code
+from app.services.stock_lock import lock_stock
 
 MANUAL_STOCK_OUTPUT_REFERENCE = "manual_stock_output"
 MANUAL_STOCK_OUTPUT_ALLOCATION = "manual_stock_output_allocation"
@@ -900,6 +902,7 @@ def create_purchased_input(repository: FarmRepository, form: dict) -> PurchasedI
 
 
 def update_purchased_input(repository: FarmRepository, item: PurchasedInput, form: dict) -> PurchasedInput:
+    lock_stock(repository.db, [item.input_id])
     quantity_purchased = float(form["quantity_purchased"])
     package_size = float(form["package_size"])
     unit_price = float(form["unit_price"])
@@ -1483,8 +1486,7 @@ def create_manual_stock_output(repository: FarmRepository, form: dict, *, commit
     if quantity <= 0:
         raise ValueError("Informe uma quantidade valida para a saida manual.")
 
-    # Serialize manual withdrawals for the same product before loading lot balances.
-    repository.db.query(InputCatalog.id).filter_by(id=input_id).with_for_update().first()
+    lock_stock(repository.db, [input_id])
     input_catalog = repository.get_input_catalog(input_id)
     if not input_catalog:
         raise ValueError("Insumo nao encontrado para a saida manual.")
@@ -1669,6 +1671,7 @@ def register_stock_inventory(repository: FarmRepository, form: dict, *, commit: 
     )
     repository.db.add(session)
     repository.db.flush()
+    lock_stock(repository.db, [_int_or_none(item.get("input_id")) for item in counted_items])
     adjustments = 0
     processed_input_ids: set[int] = set()
 
@@ -1755,6 +1758,7 @@ def update_manual_stock_output(repository: FarmRepository, output: StockOutput, 
     if target_plot and target_plot.farm_id:
         target_farm_id = target_plot.farm_id
 
+    lock_stock(repository.db, [output.input_id])
     allocations = _manual_stock_output_allocations(repository, output.id)
     if allocations:
         for allocation in allocations:
@@ -1846,6 +1850,7 @@ def update_manual_stock_output(repository: FarmRepository, output: StockOutput, 
 def delete_manual_stock_output(repository: FarmRepository, output: StockOutput) -> None:
     if output.reference_type != MANUAL_STOCK_OUTPUT_REFERENCE:
         raise ValueError("Este lancamento esta vinculado a outro modulo e nao pode ser excluido por aqui.")
+    lock_stock(repository.db, [output.input_id])
     allocations = _manual_stock_output_allocations(repository, output.id)
     if allocations:
         for allocation in allocations:
@@ -2305,14 +2310,7 @@ def create_harvest(repository: FarmRepository, form: dict, area_hectares: float,
     harvest_date_value = date.fromisoformat(form["harvest_date"])
     sacks = float(form["sacks_produced"])
     productivity = sacks / area_hectares if area_hectares else 0
-    year_start = date(harvest_date_value.year, 1, 1)
-    year_end = date(harvest_date_value.year, 12, 31)
-    seq = (
-        repository.db.query(HarvestRecord)
-        .filter(HarvestRecord.harvest_date >= year_start, HarvestRecord.harvest_date <= year_end)
-        .count()
-    ) + 1
-    lot_code = (str(form.get("lot_code") or "").strip() or f"{harvest_date_value.year}-L{seq:03d}")
+    lot_code = str(form.get("lot_code") or "").strip() or next_lot_code(repository.db, form["plot_id"], harvest_date_value.year)
     harvest = HarvestRecord(
         plot_id=form["plot_id"],
         season_id=form.get("season_id"),
@@ -2650,6 +2648,9 @@ def _deduct_stock(repository: FarmRepository, fertilization_item: FertilizationI
         fertilization_item.unit,
         farm_id,
     )
+    if not fertilization_item.input_id and candidate_lots:  # item antigo, achado pelo nome ou pelo lote
+        lock_stock(repository.db, [candidate_lots[0].input_id])
+        candidate_lots = [lot for lot in candidate_lots if _available_stock_for_input(lot) > 0]
     candidate_lots = sorted(candidate_lots, key=lambda item: (item.expiration_date or date.max, item.purchase_date or date.max, item.id))
     total_available = sum(_available_stock_for_input(item) for item in candidate_lots)
     if requested_quantity > total_available:
@@ -2707,6 +2708,7 @@ def _deduct_stock(repository: FarmRepository, fertilization_item: FertilizationI
 
 def _restore_fertilization_stock(repository: FarmRepository, fertilization: FertilizationRecord) -> None:
     item_ids = [item.id for item in fertilization.items if item.id]
+    lock_stock(repository.db, [a.purchased_input.input_id for item in fertilization.items for a in item.stock_allocations if a.purchased_input])
     for item in fertilization.items:
         for allocation in item.stock_allocations:
             if allocation.purchased_input:
@@ -2767,6 +2769,7 @@ def _save_fertilization(repository: FarmRepository, fertilization: Fertilization
     repository.db.flush()
 
     total_cost = Decimal("0")
+    lock_stock(repository.db, [item.get("input_id") for item in items])
     for item in items:
         if item.get("input_id"):
             input_catalog = repository.get_input_catalog(item["input_id"])

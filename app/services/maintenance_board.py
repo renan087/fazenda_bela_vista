@@ -17,6 +17,7 @@ from app.models.purchased_input import PurchasedInput
 from app.models.stock_output import StockOutput
 from app.services import inputs_hub as _ih
 from app.services.inputs_hub import DUE_SOON_DAYS, DUE_SOON_HOURS, br_money, br_number
+from app.services.stock_lock import lock_stock
 
 STATUS_LABELS = {"agendada": "Agendada", "em_andamento": "Em andamento", "concluida": "Feita", "cancelada": "Cancelada"}
 TYPE_LABELS = {"preventiva": "Preventiva", "corretiva": "Corretiva", "inspecao": "Inspeção"}
@@ -109,6 +110,7 @@ def _restore_stock_output(db, output_id: int | None) -> None:
 
 
 def restore_parts(db, maintenance: EquipmentMaintenance) -> None:
+    lock_stock(db, [part.input_id for part in maintenance.parts or [] if part.stock_output_id])
     for part in list(maintenance.parts or []):
         if part.stock_output_id:
             _restore_stock_output(db, part.stock_output_id)
@@ -178,6 +180,8 @@ def apply_parts(repo, maintenance: EquipmentMaintenance, parts: list[dict], *, f
     if _signature(current) == _signature(parts) and (has_outputs == (deduct and stock_parts)):
         maintenance.parts_cost = round(sum(_f(p.total_cost) for p in maintenance.parts), 2) if maintenance.parts else maintenance.parts_cost
         return
+    if deduct or has_outputs:
+        lock_stock(db, [p["input_id"] for p in parts if p["source"] == "estoque"] + [p.input_id for p in maintenance.parts or [] if p.stock_output_id])
     restore_parts(db, maintenance)
     maintenance.parts.clear()
     db.flush()

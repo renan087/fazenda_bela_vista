@@ -23,6 +23,7 @@ from app.services.forms import (
     _resolve_organization_id_for_farm,
 )
 from app.services.inputs_hub import parse_br_number
+from app.services.stock_lock import lock_stock
 
 NOTE_PREFIX = "Nota fiscal"
 CARD_METHOD = "Cartão de crédito"
@@ -379,6 +380,7 @@ def update_purchase_note(
     kept_ids = set()
     result: list[PurchasedInput] = []
     try:
+        lock_stock(db, [e.input_id for e in current])
         for n, line in enumerate(items, start=1):
             prefix = f"Item {n}: " if len(items) > 1 else ""
             raw_id = line.get("entry_id")

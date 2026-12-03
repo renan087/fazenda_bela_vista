@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
+from app.models.farm import Farm
 from app.models.harvest import HarvestLotEvent, HarvestRecord
+from app.models.organization import Organization
+from app.models.plot import Plot
 
 # unidade: (rótulo, sigla, rendimento padrão em "unidades por saca de 60 kg", explicação do rendimento)
 MEASURE_UNITS = {
@@ -24,6 +28,21 @@ STAGE_HINTS = {
 DESTINATIONS = [("Terreiro", "Terreiro"), ("Lavador", "Lavador"), ("Secador", "Secador"), ("Tulha", "Tulha")]
 HARVEST_TYPES = [("Manual", "Manual"), ("Semimecanizada", "Semimec."), ("Mecanizada", "Mecanizada")]
 COFFEE_STAGES = [("Cereja", "Cereja"), ("Verde", "Verde"), ("Boia", "Boia"), ("Mistura", "Mistura")]
+
+
+def suggest_lot_code(db, organization_id: int | None, year: int) -> str:
+    """Próximo código da organização no ano: continua do maior já usado, então excluir um lote não repete outro."""
+    codes = (db.query(HarvestRecord.lot_code).join(Plot, Plot.id == HarvestRecord.plot_id).join(Farm, Farm.id == Plot.farm_id)
+             .filter(Farm.organization_id == organization_id, HarvestRecord.lot_code.like(f"{year}-L%")))
+    used = [int(m.group(1)) for (code,) in codes if (m := re.fullmatch(rf"{year}-L(\d{{1,6}})", (code or "").strip()))]
+    return f"{year}-L{max(used, default=0) + 1:03d}"
+
+
+def next_lot_code(db, plot_id: int, year: int) -> str:
+    """Código para gravar: a trava na organização impede dois registros simultâneos com o mesmo número."""
+    organization_id = db.query(Farm.organization_id).join(Plot, Plot.farm_id == Farm.id).filter(Plot.id == plot_id).scalar()
+    db.query(Organization.id).filter(Organization.id == organization_id).with_for_update(key_share=True).first()
+    return suggest_lot_code(db, organization_id, year)
 
 
 def _num(value) -> float:
