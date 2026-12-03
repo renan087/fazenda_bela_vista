@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import date, datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -53,6 +54,7 @@ from app.services.rural_financing_service import (
     revert_financing_installment,
     settle_financing_installment,
     sync_financing_installment_from_payable,
+    update_rural_financing,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -565,24 +567,117 @@ def test_partial_payment_and_excess_amortization_are_refused(rf_db):
 # =========================================================================
 # 4. ROTAS WEB, RENDERIZAÇÃO HTML E PARIDADE COM O PROTÓTIPO APROVADO
 # =========================================================================
-def test_web_routes_and_ui_fidelity_against_prototype(rf_db, monkeypatch):
+def _edit_payload(rf, **overrides):
+    payload = {
+        "title": rf.title,
+        "line_key": rf.line_key,
+        "line_name": rf.line_name,
+        "contract_bank_code": rf.contract_bank_code,
+        "finance_account_id": rf.finance_account_id,
+        "contract_date": rf.contract_date,
+        "principal": float(rf.principal),
+        "rate_annual": float(rf.rate_annual),
+        "indexer": rf.indexer,
+        "release_status": "liberado",
+        "release_date": date(2026, 7, 1),
+        "frequency": rf.frequency,
+        "installments_count": rf.capital_installments_count,
+        "first_due_date": rf.first_due_date,
+        "amortization": rf.amortization,
+        "interest_during_grace": rf.interest_during_grace,
+        "interest_calc_mode": rf.interest_calc_mode,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _second_account(rf_db):
+    other = FinanceAccount(
+        farm_id=rf_db.farm.id,
+        account_name="Sicoob",
+        bank_code="756",
+        bank_name="Sicoob",
+        initial_balance=0.0,
+        initial_balance_date=date(2026, 1, 1),
+        display_order=1,
+        created_at=datetime.now(timezone.utc),
+    )
+    rf_db.db.add(other)
+    rf_db.db.commit()
+    return other
+
+
+def test_edit_without_payment_rebuilds_schedule_extract_and_payables(rf_db):
+    db = rf_db.db
+    rf = _simple_contract(rf_db)
+    assert update_rural_financing(db, rf, _edit_payload(rf, principal=150000.0, installments_count=3)) is True
+    db.refresh(rf)
+    paying = [i for i in rf.installments if float(i.principal_amount) > 0]
+    assert len(paying) == 3
+    assert sum(float(i.principal_amount) for i in rf.installments) == pytest.approx(150000.0, abs=0.01)
+    assert _balances(rf_db)[rf_db.account.id] == 250000.0
+    payables = db.query(FinanceTransactionInstallment).order_by(FinanceTransactionInstallment.installment_number).all()
+    assert [float(p.amount) for p in payables] == [float(i.total_amount) for i in rf.installments]
+
+
+def test_edit_after_payment_locks_money_but_allows_account_change(rf_db):
+    db = rf_db.db
+    other = _second_account(rf_db)
+    rf = _simple_contract(rf_db)
+    first = rf.installments[0]
+    settle_financing_installment(db, rf, first, paid_at=date(2027, 7, 1))
+    db.commit()
+    before = _balances(rf_db)
+
+    for change in (
+        {"principal": 90000.0},
+        {"rate_annual": 9.0},
+        {"indexer": "IPCA"},
+        {"contract_date": date(2026, 6, 30)},
+        {"first_due_date": date(2027, 8, 1)},
+        {"installments_count": 4},
+        {"interest_during_grace": not rf.interest_during_grace},
+    ):
+        with pytest.raises(ValueError, match="pagamento registrado"):
+            update_rural_financing(db, rf, _edit_payload(rf, **change))
+        db.rollback()
+
+    assert update_rural_financing(db, rf, _edit_payload(rf, title="Novo nome", finance_account_id=other.id)) is False
+    db.commit()
+    db.refresh(rf)
+    assert rf.title == "Novo nome" and rf.finance_account_id == other.id
+    # O que já foi pago e recebido continua na conta de origem
+    assert _balances(rf_db) == before
+    settle_financing_installment(db, rf, rf.installments[1], paid_at=date(2028, 7, 1))
+    db.commit()
+    after = _balances(rf_db)
+    assert after[rf_db.account.id] == before[rf_db.account.id]
+    assert after[other.id] == pytest.approx(before[other.id] - float(rf.installments[1].total_amount), abs=0.01)
+
+
+def test_create_rejects_inconsistent_contracts(rf_db):
+    for change in (
+        {"first_due_date": date(2026, 7, 1)},
+        {"fee_tac": 100000.0, "fee_mode": "net"},
+        {"release_status": "tranches", "tranche1_amount": 100000.0, "tranche2_date": date(2026, 10, 1)},
+    ):
+        with pytest.raises(ValueError):
+            _simple_contract(rf_db, **change)
+        rf_db.db.rollback()
+    assert rf_db.db.query(RuralFinancing).count() == 0
+
+
+def _web_env(rf_db, monkeypatch):
     from app.web import routes as web_routes
 
-    db = rf_db.db
-    farm = rf_db.farm
-    season = rf_db.season
-    user = rf_db.user
-    acc = rf_db.account
-
     scope = {
-        "active_farm": farm,
-        "active_farm_id": farm.id,
-        "active_season": season,
-        "active_season_id": season.id,
-        "farms": [farm],
-        "seasons": [season],
+        "active_farm": rf_db.farm,
+        "active_farm_id": rf_db.farm.id,
+        "active_season": rf_db.season,
+        "active_season_id": rf_db.season.id,
+        "farms": [rf_db.farm],
+        "seasons": [rf_db.season],
     }
-
     monkeypatch.setattr(web_routes, "_global_scope_context", lambda request, repo: scope)
     monkeypatch.setattr(rf_web, "validate_csrf", lambda request, token: None)
 
@@ -614,10 +709,12 @@ def test_web_routes_and_ui_fidelity_against_prototype(rf_db, monkeypatch):
 
     monkeypatch.setattr(web_routes, "templates", _FakeTemplates())
 
-    def make_req(path="/gestao-financeira/financiamentos", form_items=None):
+    def make_req(path="/gestao-financeira/financiamentos", form_items=None, query=None, fetch=False):
         req = SimpleNamespace(
             url=SimpleNamespace(path=path),
             session={"csrf_token": "tok"},
+            headers={"x-requested-with": "fetch"} if fetch else {},
+            query_params=query or {},
             url_for=lambda name, **kw: f"/static/{kw.get('path', '')}",
         )
         if form_items is not None:
@@ -626,38 +723,32 @@ def test_web_routes_and_ui_fidelity_against_prototype(rf_db, monkeypatch):
             req.form = _get_form
         return req
 
-    # 1. GET Visão Geral + Simulador (verifica estrutura fiel ao protótipo)
-    resp_list = rf_web.rural_financings_list_page(make_req(), db=db, user=user, csrf_token="tok")
-    html_list = resp_list.body.decode("utf-8")
-    assert "Financiamentos rurais" in html_list
-    assert "Simular parcelas" in html_list
-    assert 'class="rf-modal is-wide"' in html_list
-    assert 'id="rf-sim-sched-backdrop"' in html_list
-    # Sem subtítulo explicativo no modal do simulador (pedido explícito do usuário)
-    assert "Cálculo real padrão MCR" not in html_list
+    return make_req
 
-    # 2. GET API Referências pela data de contratação
-    resp_ref = rf_web.rural_financing_references_api(make_req(), data="2020-08-10", db=db, user=user)
-    ref_data = json.loads(resp_ref.body.decode("utf-8"))
-    assert ref_data["plano_safra"]["cycle"] == "2020/21"
-    assert any(ix["id"] == "IRP" and ix["rate_annual"] == 2.11 for ix in ref_data["indexes"])
 
-    # 3. GET Wizard Novo Financiamento — valida ordem Taxa antes de Indexador, min/max datas, switches e gaveta
-    resp_new = rf_web.rural_financing_new_page(make_req("/gestao-financeira/financiamentos/novo"), db=db, user=user, csrf_token="tok")
-    html_new = resp_new.body.decode("utf-8")
-    assert html_new.index('name="rate_annual"') < html_new.index('name="indexer"')
-    assert 'min="1990-01-01" max="2099-12-31"' in html_new
-    assert 'data-rf-fee-switch="separate"' in html_new and 'data-rf-fee-switch="net"' in html_new
-    assert 'id="rf-step3-rate-ro"' in html_new
-    assert 'id="rf-account-drawer"' in html_new
-    assert "Gera vencimento só de juros nos períodos anteriores" not in html_new
+def _page_state(resp):
+    html = resp.body.decode("utf-8")
+    raw = re.search(r'<script[^>]*id="fr-data"[^>]*>(.*?)</script>', html, re.S).group(1)
+    return html, json.loads(raw)
 
-    # 4. POST Conta rápida via gaveta lateral
+
+def test_web_pages_create_documents_and_delete(rf_db, monkeypatch):
+    db, user = rf_db.db, rf_db.user
+    make_req = _web_env(rf_db, monkeypatch)
+
+    html, data = _page_state(rf_web.rural_financings_list_page(make_req(), db=db, user=user, csrf_token="tok"))
+    assert 'id="fr-page"' in html and 'id="fr-layer"' in html
+    assert "Simular parcelas" in html and "Novo financiamento" in html
+    assert "CET (Custo Efetivo Total)" in json.dumps(data, ensure_ascii=False)
+
+    ref = json.loads(rf_web.rural_financing_references_api(make_req(), data="2020-08-10", db=db, user=user).body)
+    assert ref["plano_safra"]["cycle"] == "2020/21"
+    assert any(ix["id"] == "IRP" and ix["rate_annual"] == 2.11 for ix in ref["indexes"])
+
     resp_acc = asyncio.run(
         rf_web.rural_financing_quick_account_action(
             make_req(
-                "/gestao-financeira/financiamentos/conta-rapida",
-                [("nome", "Sicoob Fazenda"), ("bank_code", "756"), ("saldo", "15.000,00"), ("saldo_em", "2026-11-01")],
+                form_items=[("nome", "Sicoob Fazenda"), ("bank_code", "756"), ("saldo", "15.000,00"), ("saldo_em", "2026-11-01")]
             ),
             db=db,
             user=user,
@@ -666,77 +757,104 @@ def test_web_routes_and_ui_fidelity_against_prototype(rf_db, monkeypatch):
     new_acc = json.loads(resp_acc.body.decode("utf-8"))
     assert new_acc["name"] == "Sicoob Fazenda" and new_acc["code"] == "756" and new_acc["balance"] == 15000.0
 
-    # 5. POST Criar financiamento com anexo multipart real
-    pdf_upload = UploadFile(file=BytesIO(b"%PDF-1.4 contrato"), filename="contrato_sicoob.pdf")
-    resp_create = asyncio.run(
-        rf_web.create_rural_financing_action(
-            make_req(
-                "/gestao-financeira/financiamentos",
-                [
-                    ("title", "PRONAMP Teste Rota"),
-                    ("line_key", "pronamp_custeio"),
-                    ("line_name", "PRONAMP Custeio"),
-                    ("purpose", "Custeio"),
-                    ("contract_bank_code", "756"),
-                    ("finance_account_id", str(new_acc["id"])),
-                    ("contract_date", "2026-11-05"),
-                    ("principal", "250.000,00"),
-                    ("rate_annual", "8,00"),
-                    ("indexer", "IRP"),
-                    ("release_status", "liberado"),
-                    ("release_date", "2026-11-05"),
-                    ("frequency", "anual"),
-                    ("installments_count", "3"),
-                    ("first_due_date", "2028-10-15"),
-                    ("amortization", "sac"),
-                    ("interest_during_grace", "1"),
-                    ("interest_calc_mode", "integral"),
-                    ("doc_category", "Cédula / Contrato Assinado (CCR/CCB/CPR)"),
-                    ("attachments", pdf_upload),
-                ],
-            ),
-            db=db,
-            user=user,
-        )
+    form = [
+        ("title", "PRONAMP Teste Rota"),
+        ("line_key", "pronamp_custeio"),
+        ("purpose", "Custeio"),
+        ("contract_bank_code", "756"),
+        ("finance_account_id", str(new_acc["id"])),
+        ("contract_date", "2026-11-05"),
+        ("principal", "250.000,00"),
+        ("rate_annual", "8,00"),
+        ("indexer", "IRP"),
+        ("release_status", "liberado"),
+        ("release_date", "2026-11-05"),
+        ("frequency", "anual"),
+        ("installments_count", "3"),
+        ("first_due_date", "2028-10-15"),
+        ("amortization", "sac"),
+        ("interest_during_grace", "1"),
+        ("interest_calc_mode", "integral"),
+    ]
+    files = [
+        ("doc_categories_json", json.dumps(["CET (Custo Efetivo Total)", "Carta do gerente"])),
+        ("attachments", UploadFile(file=BytesIO(b"%PDF-1.4 contrato"), filename="cet.pdf")),
+        ("attachments", UploadFile(file=BytesIO(b"%PDF-1.4 carta"), filename="carta.pdf")),
+    ]
+    resp = asyncio.run(
+        rf_web.create_rural_financing_action(make_req(form_items=form + files, fetch=True), db=db, user=user)
     )
-    created = db.query(RuralFinancing).order_by(RuralFinancing.id.desc()).first()
-    assert created is not None
-    assert resp_create.headers["location"] == f"/gestao-financeira/financiamentos/{created.id}"
-    assert created.indexer == "IRP"
+    body = json.loads(resp.body)
+    assert body["ok"] is True
+    created = db.query(RuralFinancing).one()
     assert float(created.effective_rate_annual) == pytest.approx(16.55, abs=0.02)
-    assert len(created.documents) == 1
+    assert {d.filename: d.category for d in created.documents} == {
+        "cet.pdf": "CET (Custo Efetivo Total)",
+        "carta.pdf": "Carta do gerente",
+    }
 
-    # 6. GET Ficha do contrato em todas as 4 abas
-    for tab in ("parcelas", "liberacoes", "documentos", "cadastro"):
-        resp_det = rf_web.rural_financing_detail_page(
-            make_req(f"/gestao-financeira/financiamentos/{created.id}"),
-            created.id,
-            tab=tab,
-            db=db,
-            user=user,
-            csrf_token="tok",
-        )
-        html_det = resp_det.body.decode("utf-8")
-        assert "PRONAMP Teste Rota" in html_det
-        if tab == "documentos":
-            assert "contrato_sicoob.pdf" in html_det
+    for page in (rf_web.rural_financing_detail_page, rf_web.rural_financing_edit_page):
+        kwargs = {"tab": "documentos"} if page is rf_web.rural_financing_detail_page else {}
+        html, _ = _page_state(page(make_req(), created.id, db=db, user=user, csrf_token="tok", **kwargs))
+        assert "PRONAMP Teste Rota" in html and "cet.pdf" in html
+    _page_state(rf_web.rural_financing_new_page(make_req(), db=db, user=user, csrf_token="tok"))
 
-    # 7. Download do documento anexado
-    doc_id = created.documents[0].id
-    resp_dl = rf_web.download_rural_financing_document(make_req(), doc_id, db=db, user=user)
-    assert resp_dl.status_code == 200 and resp_dl.body == b"%PDF-1.4 contrato"
+    doc = next(d for d in created.documents if d.filename == "cet.pdf")
+    dl = rf_web.download_rural_financing_document(make_req(), doc.id, db=db, user=user)
+    assert dl.status_code == 200 and dl.body == b"%PDF-1.4 contrato"
 
-    # 8. Verifica correções de CSS obrigatórias no styles.css (sem linha vertical verde e sem spinners)
-    css_text = (ROOT / "app" / "static" / "css" / "styles.css").read_text(encoding="utf-8")
-    assert ".rf-affix input:focus-visible" in css_text
-    assert "outline: none !important;" in css_text
-    assert ".rf-modal.is-wide { max-width: 1030px; }" in css_text
-    assert ".rf-sched-body::-webkit-scrollbar" in css_text
+    edited = [("title", "Nome novo") if k == "title" else (k, v) for k, v in form]
+    resp = asyncio.run(
+        rf_web.update_rural_financing_action(make_req(form_items=edited, fetch=True), created.id, db=db, user=user)
+    )
+    assert json.loads(resp.body)["ok"] is True
+    db.refresh(created)
+    assert created.title == "Nome novo"
 
-    # 9. Verifica que Financiamentos rurais é página separada no menu Financeiro da sidebar (e não aba no Extrato)
-    sidebar_html = (ROOT / "app" / "templates" / "partials" / "sidebar.html").read_text(encoding="utf-8")
-    assert "'/gestao-financeira/financiamentos'" in sidebar_html
-    assert "'page': 'finance_financings'" in sidebar_html
-    assert "finance_tabs" not in (ROOT / "app" / "templates" / "finance_management.html").read_text(encoding="utf-8")
-    assert "finance_tabs" not in (ROOT / "app" / "templates" / "finance_accounts.html").read_text(encoding="utf-8")
-    assert "finance_tabs" not in html_list
+    # Contrato com lançamentos no Extrato só sai com a ciência marcada
+    args = {"csrf_token": "tok", "db": db, "user": user}
+    cid = created.id
+    refused = rf_web.delete_rural_financing_action(make_req(fetch=True), cid, ciente=None, **args)
+    assert refused.status_code == 422 and db.get(RuralFinancing, cid) is not None
+    accepted = rf_web.delete_rural_financing_action(make_req(fetch=True), cid, ciente="1", **args)
+    assert json.loads(accepted.body)["ok"] is True
+    assert db.query(RuralFinancing).count() == 0
+    assert db.query(FinanceTransaction).count() == 0
+    missing = rf_web.delete_rural_financing_action(make_req(fetch=True), cid, ciente="1", **args)
+    assert missing.status_code == 404
+
+
+def test_reports_pdf_xlsx_and_preview(rf_db, monkeypatch):
+    from openpyxl import load_workbook
+
+    db, user = rf_db.db, rf_db.user
+    make_req = _web_env(rf_db, monkeypatch)
+    empty = rf_web.rural_financings_report_preview(make_req(query={"modelo": "div"}), db=db, user=user)
+    assert "error" in json.loads(empty.body)
+
+    rf = _simple_contract(rf_db, title="=1+1")
+    _simple_contract(rf_db, title="Outro contrato")
+    settle_financing_installment(db, rf, rf.installments[0], paid_at=date(2027, 7, 1))
+    db.commit()
+    for model in ("div", "par", "pag", "con", "all"):
+        query = {"modelo": model, "contratos": "tudo", "periodo": "tudo", "separar": "1"}
+        preview = json.loads(rf_web.rural_financings_report_preview(make_req(query=query), db=db, user=user).body)
+        assert "error" not in preview, model
+        pdf = rf_web.rural_financings_report_pdf(make_req(query=query), db=db, user=user)
+        assert pdf.body.startswith(b"%PDF"), model
+        xlsx = rf_web.rural_financings_report_xlsx(make_req(query=query), db=db, user=user)
+        book = load_workbook(BytesIO(xlsx.body))
+        assert all(c.data_type != "f" for ws in book for row in ws.iter_rows() for c in row), model
+
+    single = {"modelo": "con", "contrato": str(rf.id), "unico": "1"}
+    xlsx = rf_web.rural_financings_report_xlsx(make_req(query=single), db=db, user=user)
+    cells = [str(c.value) for ws in load_workbook(BytesIO(xlsx.body)) for row in ws.iter_rows() for c in row]
+    assert any("1+1" in c for c in cells) and not any("Outro contrato" in c for c in cells)
+
+
+def test_old_screens_are_gone_and_menu_entry_remains():
+    templates = ROOT / "app" / "templates"
+    assert not (templates / "rural_financing_detail.html").exists()
+    assert not (templates / "rural_financing_form.html").exists()
+    sidebar = (templates / "partials" / "sidebar.html").read_text(encoding="utf-8")
+    assert "'/gestao-financeira/financiamentos'" in sidebar and "'page': 'finance_financings'" in sidebar

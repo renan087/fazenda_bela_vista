@@ -37,7 +37,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Image, KeepInFrame, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, defer, load_only, selectinload
+from sqlalchemy.orm import Session, joinedload, defer, load_only, object_session, selectinload
 from app.models.coffee_classification import CoffeeClassification, CoffeeClassificationAttachment
 from app.models.coffee_buyer import CoffeeBuyer
 from app.models.coffee_sensory_profile import CoffeeSensoryProfile
@@ -5803,7 +5803,9 @@ def _finance_transaction_origin_edit_url(transaction: FinanceTransaction) -> str
         sale = sorted(transaction.commercializations, key=lambda item: item.id)[0]
         return _redirect_with_query("/producao/comercializacao", edit_id=sale.id)
     if normalized in {"financiamento rural", "financiamento", "financiamentos"}:
-        return "/gestao-financeira/financiamentos"
+        from app.services.rural_financing_state import financing_url_for_transaction
+
+        return financing_url_for_transaction(object_session(transaction), transaction.id)
     return f"/gestao-financeira/contas?finance_tab=transactions&transaction_edit_id={transaction.id}"
 
 

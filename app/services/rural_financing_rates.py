@@ -39,6 +39,7 @@ RURAL_BANKS: list[dict[str, str]] = [
 
 DOC_CATEGORIES: list[str] = [
     "Cédula / Contrato Assinado (CCR/CCB/CPR)",
+    "CET (Custo Efetivo Total)",
     "Planilha de Amortização do Banco",
     "Apólice de Seguro / PROAGRO",
     "Registro de Garantia / Matrícula",

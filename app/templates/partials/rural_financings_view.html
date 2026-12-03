@@ -1,0 +1,335 @@
+{# Moldes da tela: preenchidos por static/js/rural_financings.js #}
+{% raw %}<template id="fr-page">
+<sc-if value="{{ is.list }}">
+  <header class="fr-head fr-hd">
+    <div><h1>Financiamentos rurais</h1><p>Quanto você deve, quando vence e o que o banco ainda vai liberar.</p></div>
+    <div class="fr-acts"><button type="button" class="fr-btn" @click="{{ openSim }}">Simular parcelas</button><sc-if value="{{ can }}"><button type="button" class="fr-btn p" @click="{{ newW }}">Novo financiamento</button></sc-if>
+      <div class="fr-menu"><button type="button" class="fr-btn" style="width: 44px; padding: 0" aria-label="Mais opções" title="Mais opções" aria-expanded="{{ menu }}" @click="{{ tgMenu }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"></circle><circle cx="12" cy="12" r="1.9"></circle><circle cx="19" cy="12" r="1.9"></circle></svg></button>
+        <sc-if value="{{ menu }}"><div class="fr-pop lg2" @keydown="{{ escMenu }}"><button type="button" @click="{{ pf.open }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9.5 14.5L12 17l2.5-2.5"></path></svg>Exportar PDF…</button><button type="button" @click="{{ pf.sheet }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14"></path></svg>Exportar planilha…</button><hr><button type="button" @click="{{ goPag }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v15H4zM4 10h16M8.5 3v4M15.5 3v4"></path></svg>Ver no Contas a pagar</button><button type="button" @click="{{ goExt }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4M3.5 7.5 7 4l3.5 3.5M17 4v16M13.5 16.5 17 20l3.5-3.5"></path></svg>Ver no Extrato</button></div></sc-if></div></div>
+  </header>
+  <section class="fr-card fr-sum" aria-label="Resumo">
+    <div><span class="fr-mut">Falta pagar aos bancos</span><span class="fr-big fr-num">{{ k.owe }}</span>
+      <div class="fr-bar" style="margin: 8px 0 2px"><i style="width: {{ k.pct }}%"></i></div>
+      <span class="fr-sm fr-mut">Você já pagou {{ k.paid }}, {{ k.pct }}% do total</span></div>
+    <div><span class="fr-mut">Próxima parcela</span>
+      <sc-if value="{{ k.hasNext }}"><span class="fr-mid fr-num">{{ k.nextVal }}</span><span class="fr-sm"><b class="fr-b">{{ k.nextWhen }}</b> <span class="fr-mut">{{ k.nextName }}</span></span>
+      <sc-if value="{{ can }}"><div style="margin-top: 6px"><button type="button" class="fr-btn p" @click="{{ k.nextPay }}">Registrar pagamento</button></div></sc-if></sc-if>
+      <sc-if value="{{ k.noNext }}"><span class="fr-mid">Nenhuma em aberto</span></sc-if></div>
+    <div style="position: relative"><button type="button" class="fr-x fr-yx" aria-label="Ampliar o gráfico" ref="{{ yrBtn }}" @click="{{ k.yr.open }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"></path></svg></button><div ref="{{ yrRef }}"><span class="fr-mut">{{ k.yr.y }}</span><span class="fr-mid fr-num" style="display: block">{{ k.yr.t }}</span>
+      <div class="fr-lg fr-num" style="margin-top: 6px"><span><i class="fr-k1"></i>Capital {{ k.yr.a }}</span><span><i class="fr-k2"></i>Juros {{ k.yr.b }}</span></div></div>
+      <sc-if value="{{ k.yr.has }}"><div class="fr-yw fr-num"><div class="fr-yc" @pointerdown="{{ k.yr.move }}" @pointermove="{{ k.yr.move }}" @click="{{ k.yr.open }}"><sc-for list="{{ k.years }}" as="y"><span class="fr-yb {{ y.on }}"><i class="fr-k2" style="height: {{ y.b }}%"></i><i class="fr-k1" style="height: {{ y.a }}%"></i></span></sc-for></div>
+        <div class="fr-ya"><sc-for list="{{ k.yr.ticks }}" as="x"><span style="left: {{ x.pos }}">{{ x.y }}</span></sc-for><b style="left: {{ k.yr.pos }}">{{ k.yr.n }}</b></div>
+        <input type="range" aria-label="Escolher o ano" aria-valuetext="{{ k.yr.say }}" min="0" max="{{ k.yr.max }}" step="1" value="{{ k.yr.i }}" @input="{{ k.yr.key }}" @keydown="{{ k.yr.enter }}"></div></sc-if></div>
+    <sc-for list="{{ k.wait }}" as="a"><div class="fr-warn"><span><b class="fr-b">{{ a.amt }} para liberar.</b> {{ a.title }}, previsto para {{ a.date }}. O dinheiro já caiu?</span><sc-if value="{{ can }}"><button type="button" class="fr-btn" @click="{{ a.go }}">Sim, confirmar</button></sc-if></div></sc-for>
+  </section>
+  <section class="fr-card" aria-label="Contratos">
+    <sc-if value="{{ hasAny }}"><div class="fr-tools">
+      <div class="fr-seg"><sc-for list="{{ filters }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }} {{ x.n }}</button></sc-for></div>
+      <div class="fr-find">
+        <select class="fr-in" aria-label="Filtrar por finalidade" value="{{ purp }}" @change="{{ setPurp }}"><option value="">Toda finalidade</option><option>Custeio</option><option>Investimento</option><option>Comercialização</option><option>Capital de Giro</option></select>
+        <input class="fr-in" type="search" aria-label="Buscar contrato" placeholder="Buscar banco ou contrato" value="{{ q }}" @input="{{ setQ }}">
+      </div>
+    </div></sc-if>
+    <ul><sc-for list="{{ rows }}" as="c"><li><button type="button" class="fr-row {{ c.sel }}" @click="{{ c.peek }}">
+      <span class="fr-who fr-c1"><span class="fr-bk">{{ c.code }}</span><span><span class="fr-t">{{ c.title }}</span><span class="fr-s">{{ c.sub }}</span></span></span>
+      <span class="fr-c2"><span class="fr-t fr-num">{{ c.nextVal }}</span><span class="fr-s">{{ c.nextWhen }}</span></span>
+      <span class="fr-c3"><span class="fr-kv fr-num" style="margin-bottom: 6px"><b>{{ c.oweLabel }}</b><span>{{ c.prog }}</span></span><span class="fr-bar" style="display: block"><i style="width: {{ c.pct }}%"></i></span></span>
+      <span class="fr-c4"><span class="fr-chip {{ c.tone }}">{{ c.status }}</span></span>
+      <svg class="fr-c5" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6660" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+    </button></li></sc-for></ul>
+    <sc-if value="{{ noneYet }}"><div class="fr-start"><h2>Nenhum financiamento ainda</h2><p>Cadastre a cédula do banco e acompanhe quanto falta pagar e quando vence.</p><sc-if value="{{ can }}"><button type="button" class="fr-btn p" @click="{{ newW }}">Novo financiamento</button></sc-if></div></sc-if>
+    <sc-if value="{{ noRows }}"><div class="fr-empty"><p class="fr-b">Nenhum contrato encontrado</p><p>Mude o filtro ou apague a busca.</p><button type="button" class="fr-lnk" @click="{{ clearF }}">Ver todos</button></div></sc-if>
+    <sc-if value="{{ pgr.has }}"><nav class="fr-pg" aria-label="Páginas de contratos">
+      <span class="fr-inf fr-num" aria-live="polite">Mostrando <b>{{ pgr.range }}</b> de <b>{{ pgr.total }}</b></span>
+      <sc-if value="{{ pgr.many }}"><div class="fr-pgn"><button type="button" aria-label="Página anterior" disabled="{{ pgr.first }}" @click="{{ pgr.prev }}">‹</button><sc-for list="{{ pgr.nums }}" as="x"><sc-if value="{{ x.gap }}"><span class="fr-gap" aria-hidden="true">…</span></sc-if><sc-if value="{{ x.btn }}"><button type="button" class="{{ x.cls }}" aria-label="{{ x.say }}" aria-current="{{ x.cur }}" @click="{{ x.pick }}">{{ x.n }}</button></sc-if></sc-for><button type="button" aria-label="Próxima página" disabled="{{ pgr.last }}" @click="{{ pgr.next }}">›</button></div></sc-if>
+      <label class="fr-pgs"><span>Por página</span><select aria-label="Contratos por página" value="{{ pgr.size }}" @change="{{ pgr.setSize }}"><option value="10">10</option><option value="30">30</option><option value="50">50</option><option value="100">100</option></select></label>
+    </nav></sc-if>
+  </section>
+</sc-if>
+
+<sc-if value="{{ is.det }}">
+  <nav class="fr-crumb" aria-label="Caminho"><button type="button" class="fr-lnk" @click="{{ goList }}">Financiamentos rurais</button><span>/</span><span>{{ d.title }}</span></nav>
+  <header class="fr-head fr-hd">
+    <div><div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center"><h1>{{ d.title }}</h1><span class="fr-chip {{ d.tone }}">{{ d.status }}</span></div><p>{{ d.sub }}</p></div>
+    <div class="fr-acts">
+      <sc-if value="{{ d.canRel }}"><button type="button" class="fr-btn p" @click="{{ d.rel }}">Confirmar dinheiro na conta</button></sc-if>
+      <sc-if value="{{ d.canPay }}"><button type="button" class="fr-btn p" @click="{{ d.pay }}">Registrar pagamento</button></sc-if>
+      <div class="fr-menu"><button type="button" class="fr-btn" style="width: 44px; padding: 0" aria-label="Mais ações" title="Mais ações" aria-expanded="{{ menu }}" @click="{{ tgMenu }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"></circle><circle cx="12" cy="12" r="1.9"></circle><circle cx="19" cy="12" r="1.9"></circle></svg></button>
+        <sc-if value="{{ menu }}"><div class="fr-pop lg2" @keydown="{{ escMenu }}"><sc-if value="{{ can }}"><button type="button" @click="{{ d.extra }}" disabled="{{ d.noExtra }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8M21 11v6h-6"></path></svg>Adiantar parte da dívida</button><button type="button" @click="{{ ed.open }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"></path></svg>Editar contrato</button><hr></sc-if><button type="button" @click="{{ pf.openC }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9.5 14.5L12 17l2.5-2.5"></path></svg>Exportar PDF…</button><button type="button" @click="{{ pf.sheetC }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14"></path></svg>Exportar planilha…</button><sc-if value="{{ can }}"><hr><button type="button" class="fr-del" @click="{{ d.del }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5h16M9 6.5V4h6v2.5M6 9.5l1 10.5h10l1-10.5"></path></svg>Excluir contrato</button></sc-if></div></sc-if></div>
+    </div>
+  </header>
+  <section class="fr-card fr-sum" aria-label="Resumo do contrato">
+    <div><span class="fr-mut">{{ d.oweT }}</span><span class="fr-big fr-num">{{ d.owe }}</span><div class="fr-bar" style="margin: 8px 0 2px"><i style="width: {{ d.pct }}%"></i></div><span class="fr-sm fr-mut">{{ d.prog }}</span></div>
+    <div><span class="fr-mut">Próxima parcela</span><span class="fr-mid fr-num">{{ d.nextVal }}</span><span class="fr-sm fr-mut">{{ d.nextWhen }}</span></div>
+    <div><div class="fr-kv fr-num"><span>Valor contratado</span><b>{{ d.principal }}</b></div><div class="fr-kv fr-num"><span>Já caiu na conta</span><b>{{ d.released }}</b></div><div class="fr-kv fr-num"><span>Juros do contrato inteiro</span><b>{{ d.interest }}</b></div><div class="fr-kv fr-num"><span>Taxa</span><b>{{ d.rate }}</b></div><div class="fr-kv fr-num"><span>Carência</span><b>{{ d.grace }}</b></div></div>
+  </section>
+  <div class="fr-tabs"><sc-for list="{{ tabs }}" as="t"><button type="button" aria-pressed="{{ t.on }}" @click="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+  <sc-if value="{{ tab.par }}">
+    <section class="fr-card">
+      <div class="fr-pr fr-h"><span>Parcela</span><span>Vencimento</span><span class="r">Capital</span><span class="r">Juros</span><span class="r">Total</span><span class="r">Saldo restante</span><span></span></div>
+      <sc-for list="{{ d.rows }}" as="r"><div class="fr-pr fr-num {{ r.cls }}"><span class="fr-b">{{ r.label }}</span><span data-l="Vencimento">{{ r.due }}</span><span class="r" data-l="Capital">{{ r.prin }}</span><span class="r" data-l="Juros">{{ r.int }}</span><span class="r fr-b" data-l="Total">{{ r.total }}</span><span class="r" data-l="Saldo restante">{{ r.bal }}</span>
+        <span class="fr-ac"><sc-if value="{{ r.canPay }}"><button type="button" class="fr-btn" @click="{{ r.pay }}">Pagar</button></sc-if><sc-if value="{{ r.paid }}"><span class="fr-chip done">Paga {{ r.paidAt }}</span><sc-if value="{{ can }}"><br><button type="button" class="fr-lnk fr-sm" @click="{{ r.undo }}">Desfazer</button></sc-if></sc-if><sc-if value="{{ r.info }}"><span class="fr-chip">{{ r.info }}</span></sc-if></span></div></sc-for>
+    </section>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center"><span class="fr-mut fr-sm">{{ d.payNote }}</span><button type="button" class="fr-lnk" @click="{{ goPag }}">Ver no Contas a pagar</button></div>
+  </sc-if>
+  <sc-if value="{{ tab.din }}">
+    <section class="fr-card"><ul><sc-for list="{{ d.disb }}" as="x"><li class="fr-tools"><div><span class="fr-t">{{ x.label }}</span><span class="fr-s">{{ x.when }}</span></div><div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: center" class="fr-num"><span><span class="fr-s">Valor liberado</span><b class="fr-b">{{ x.amt }}</b></span><span><span class="fr-s">Taxas e seguro</span><b class="fr-b">{{ x.fee }}</b></span><span><span class="fr-s">Sobra na conta</span><b class="fr-b">{{ x.net }}</b></span><sc-if value="{{ x.wait }}"><button type="button" class="fr-btn p" @click="{{ x.go }}">Confirmar dinheiro na conta</button></sc-if></div></li></sc-for></ul></section>
+    <section class="fr-card"><div class="fr-tools"><h2 style="font-size: 16px">Movimentos deste contrato no Extrato</h2><button type="button" class="fr-lnk" @click="{{ goExt }}">Abrir Extrato</button></div>
+      <ul><sc-for list="{{ d.ext }}" as="x"><li class="fr-tools"><div><span class="fr-t">{{ x.title }}</span><span class="fr-s">{{ x.sub }}</span></div><b class="fr-b fr-num">{{ x.val }}</b></li></sc-for></ul>
+      <sc-if value="{{ d.noExt }}"><p class="fr-empty">Nada no Extrato ainda. Aparece quando o dinheiro cair na conta.</p></sc-if></section>
+  </sc-if>
+  <sc-if value="{{ tab.doc }}">
+    <section class="fr-card"><sc-if value="{{ can }}"><div style="padding: 20px; display: flex; flex-direction: column; gap: 16px"><label class="fr-f"><span>O que é este documento?</span><select class="fr-in" value="{{ cat }}" @change="{{ setCat }}"><option x-for="cats" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+      <sc-if value="{{ catOther }}"><label class="fr-f"><span>Do que se trata o documento?</span><input class="fr-in" maxlength="120" placeholder="Ex.: laudo técnico, orçamento do trator" value="{{ catO }}" @input="{{ setCatO }}"><sc-if value="{{ catErr }}"><span class="fr-e" role="alert">{{ catErr }}</span></sc-if></label></sc-if>
+      <label class="fr-dz {{ dzc }}" @dragover="{{ dzOver }}" @dragleave="{{ dzOut }}" @drop="{{ addDoc }}"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#446A36" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"></path></svg><b class="fr-b">Arraste o documento para cá</b><small>Ou toque para escolher. PDF, foto ou Excel, até 15 MB cada.</small><input type="file" multiple="{{ true }}" accept=".pdf,image/*,.xlsx,.xls" @change="{{ addDoc }}"></label></div></sc-if>
+    <ul><sc-for list="{{ d.docs }}" as="x"><li class="fr-tools"><div style="min-width: 0; overflow-wrap: anywhere"><span class="fr-t">{{ x.n }}</span><span class="fr-s">{{ x.cat }}</span></div><div><a class="fr-lnk" href="{{ x.href }}" target="_blank" rel="noopener">Abrir</a><sc-if value="{{ can }}"><button type="button" class="fr-lnk" @click="{{ x.rm }}">Remover</button></sc-if></div></li></sc-for></ul>
+    <sc-if value="{{ d.noDocs }}"><p class="fr-empty">Nenhum documento. Guarde aqui a cédula assinada para achar fácil depois.</p></sc-if></section>
+  </sc-if>
+  <sc-if value="{{ tab.dad }}"><section class="fr-card fr-dl"><sc-for list="{{ d.info }}" as="x"><div><span class="fr-s">{{ x.l }}</span><span class="fr-t">{{ x.v }}</span></div></sc-for></section></sc-if>
+</sc-if>
+
+<sc-if value="{{ is.wiz }}">
+  <nav class="fr-crumb" aria-label="Caminho"><button type="button" class="fr-lnk" @click="{{ goList }}">Financiamentos rurais</button><span>/</span><span>Novo</span></nav>
+  <header class="fr-head"><div><h1>Novo financiamento</h1><p>Deixe a cédula do banco por perto. Nada é lançado antes de você confirmar no final.</p></div></header>
+  <div class="fr-steps"><sc-for list="{{ steps }}" as="s"><button type="button" class="{{ s.cls }}" @click="{{ s.go }}"><i>{{ s.n }}</i>{{ s.label }}</button></sc-for></div>
+  <div class="fr-mini fr-wz fr-num"><span><span class="fr-s">Parcelas</span><b>{{ pv.capN }}</b></span><span><span class="fr-s">Carência</span><b>{{ pv.grace }}</b></span><span><span class="fr-s">Total a pagar</span><b>{{ pv.total }}</b></span></div>
+  <div class="fr-wiz">
+  <section class="fr-card fr-pane">
+    <sc-if value="{{ st.s1 }}">
+      <h2>Qual financiamento você fez?</h2>
+      <div class="fr-f"><span>Linha de crédito</span><div class="fr-ops"><sc-for list="{{ lines }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.label }}</b><small>{{ x.hint }}</small></button></sc-for></div><span class="fr-h">{{ ps }}</span></div>
+      <div class="fr-g2">
+        <label class="fr-f"><span>Dê um nome para achar fácil</span><input class="fr-in" maxlength="200" placeholder="{{ autoName }}" value="{{ w.title }}" @input="{{ on.title }}" @blur="{{ nameBlur }}"></label>
+        <label class="fr-f"><span>Dia em que assinou</span><input class="fr-in" type="date" min="1990-01-01" max="2099-12-31" value="{{ w.date }}" @input="{{ on.date }}"><sc-if value="{{ er.date }}"><span class="fr-e">{{ er.date }}</span></sc-if></label>
+        <label class="fr-f"><span>Quanto você financiou?</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.principal }}" @input="{{ on.principal }}"></span><sc-if value="{{ er.principal }}"><span class="fr-e">{{ er.principal }}</span></sc-if></label>
+        <label class="fr-f"><span>Banco que emprestou</span><select class="fr-in" value="{{ w.bank }}" @change="{{ on.bank }}"><option x-for="banks" x-as="b" value="{{ b.id }}">{{ b.name }}</option></select></label>
+        <label class="fr-f"><span>Juros por ano</span><span class="fr-mon pc"><input class="fr-in fr-num" inputmode="numeric" value="{{ w.rate }}" @input="{{ on.rate }}"><i>% ao ano</i></span><span class="fr-h">Confira na cédula do banco.</span></label>
+        <label class="fr-f"><span>Índice somado aos juros</span><select class="fr-in" value="{{ w.idx }}" @change="{{ on.idx }}"><option value="">Nenhum, taxa fixa</option><option x-for="idxs" x-as="x" value="{{ x.id }}">{{ x.label }}</option></select><span class="fr-h">{{ pv.eff }}</span></label>
+      </div>
+      <div class="fr-f"><span>Em qual conta o dinheiro entra e as parcelas saem?</span><div class="fr-ops"><sc-for list="{{ wAccs }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.name }}</b><small class="fr-num">Saldo {{ x.bal }}</small></button></sc-for><button type="button" class="fr-op" @click="{{ openAcc }}"><b>Cadastrar outra conta</b><small>Leva um minuto</small></button></div><sc-if value="{{ er.acc }}"><span class="fr-e">{{ er.acc }}</span></sc-if></div>
+      <div class="fr-f"><span>Para que é o dinheiro?</span><div class="fr-seg" style="align-self: flex-start"><sc-for list="{{ purps }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div></div>
+      <div class="fr-grp"><h3>Dados da cédula <span>opcional</span></h3><div class="fr-g2">
+        <label class="fr-f"><span>Número do contrato</span><input class="fr-in" placeholder="Ex.: CCR 40/02918-4" value="{{ w.number }}" @input="{{ on.number }}"></label>
+        <label class="fr-f"><span>Tipo de documento</span><select class="fr-in" value="{{ w.instr }}" @change="{{ on.instr }}"><option x-for="instrs" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+        <label class="fr-f"><span>Safra</span><select class="fr-in" value="{{ w.season }}" @change="{{ on.season }}"><option x-for="seasons" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+        <label class="fr-f"><span>Origem dos recursos</span><select class="fr-in" value="{{ w.origin }}" @change="{{ on.origin }}"><option x-for="origins" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+      </div></div>
+    </sc-if>
+    <sc-if value="{{ st.s2 }}">
+      <h2>O dinheiro já caiu na conta?</h2>
+      <div class="fr-ops"><sc-for list="{{ rels }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.label }}</b><small>{{ x.hint }}</small></button></sc-for></div>
+      <sc-if value="{{ rl.paid }}"><div class="fr-g2"><label class="fr-f"><span>Dia em que caiu</span><input class="fr-in" type="date" value="{{ w.relDate }}" @input="{{ on.relDate }}"><sc-if value="{{ er.relDate }}"><span class="fr-e">{{ er.relDate }}</span></sc-if></label>
+        <sc-if value="{{ rl.part }}"><label class="fr-f"><span>Quanto já caiu?</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.part }}" @input="{{ on.part }}"></span><span class="fr-h">{{ pv.part }}</span><sc-if value="{{ er.part }}"><span class="fr-e">{{ er.part }}</span></sc-if></label></sc-if></div></sc-if>
+      <sc-if value="{{ rl.later }}"><label class="fr-f" style="max-width: 340px"><span>Quando o banco deve liberar o resto?</span><input class="fr-in" type="date" value="{{ w.nextDate }}" @input="{{ on.nextDate }}"></label></sc-if>
+      <sc-if value="{{ rl.none }}"><p class="fr-imp">Seu saldo não muda agora, e as parcelas ficam só como previsão. Quando o dinheiro cair, você confirma e elas entram no Contas a pagar.</p></sc-if>
+      <div class="fr-grp"><h3>O banco cobrou taxa ou seguro? <span>opcional</span></h3><div class="fr-g2">
+        <label class="fr-f"><span>Seguro ou Proagro</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.pro }}" @input="{{ on.pro }}"></span></label>
+        <label class="fr-f"><span>IOF (zero se for isento)</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.iof }}" @input="{{ on.iof }}"></span></label>
+        <label class="fr-f"><span>Tarifa e cartório</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.tac }}" @input="{{ on.tac }}"></span></label></div>
+        <div class="fr-f"><span>Como o banco cobrou essas taxas?</span><div class="fr-ops"><sc-for list="{{ feeModes }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.label }}</b><small>{{ x.hint }}</small></button></sc-for></div><span class="fr-h">O saldo final é o mesmo. Muda só o que aparece no Extrato.</span></div></div>
+      <sc-if value="{{ er.fee }}"><span class="fr-e">{{ er.fee }}</span></sc-if>
+    </sc-if>
+    <sc-if value="{{ st.s3 }}">
+      <h2>Como você vai pagar?</h2>
+      <div class="fr-f"><span>De quanto em quanto tempo vence?</span><div class="fr-seg one"><sc-for list="{{ freqs }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div></div>
+      <div class="fr-g2">
+        <sc-if value="{{ multi }}"><label class="fr-f"><span>Quantas parcelas</span><input class="fr-in fr-num" inputmode="numeric" value="{{ w.n }}" @input="{{ on.n }}"><sc-if value="{{ er.n }}"><span class="fr-e">{{ er.n }}</span></sc-if></label></sc-if>
+        <div class="fr-f"><span>Vencimento da primeira parcela<button type="button" class="fr-q" aria-label="O que é: vencimento da primeira parcela">?<span class="fr-tip">É a primeira que devolve o valor emprestado, não a que cobra só juros.</span></button></span><input class="fr-in" type="date" aria-label="Vencimento da primeira parcela" value="{{ w.first }}" @input="{{ on.first }}"><sc-if value="{{ er.first }}"><span class="fr-e">{{ er.first }}</span></sc-if></div>
+      </div>
+      <sc-if value="{{ hasGrace }}"><div class="fr-swr"><span class="fr-b">Juros durante a carência?<button type="button" class="fr-q" aria-label="O que é: juros durante a carência">?<span class="fr-tip">Carência é o tempo antes de você começar a devolver o dinheiro. Ligado: paga só os juros nesse tempo. Desligado: eles ficam para as parcelas.</span></button></span><label class="fr-sw"><input type="checkbox" role="switch" aria-label="Juros durante a carência" checked="{{ w.payGrace }}" @change="{{ tgGrace }}"><i></i></label></div></sc-if>
+      <div class="fr-f"><span>Como o banco cobra os juros?</span><div class="fr-ops"><sc-for list="{{ modes }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.label }}</b><small>{{ x.hint }}</small></button></sc-for></div></div>
+      <div class="fr-f"><span>Como são as parcelas?</span><div class="fr-ops"><sc-for list="{{ amorts }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.label }}</b><small>{{ x.hint }}</small></button></sc-for></div></div>
+      <label class="fr-f" style="max-width: 340px"><span>Índice somado aos juros</span><select class="fr-in" value="{{ w.idx }}" @change="{{ on.idx }}"><option value="">Nenhum, taxa fixa</option><option x-for="idxs" x-as="x" value="{{ x.id }}">{{ x.label }}</option></select><span class="fr-h">{{ pv.eff }}</span></label>
+      <div><h3 style="font-size: 15px; margin-bottom: 10px">Confira com a cédula</h3><div class="fr-card {{ pv.ed }}"><div class="fr-pr fr-w fr-h"><span>Parcela</span><span>Vencimento</span><span class="r">Capital</span><span class="r">Juros</span><span class="r">Total</span><span class="r">Saldo restante</span></div><div class="fr-scr fr-sb" ref="{{ sbar }}" tabindex="0" aria-label="Parcelas">
+        <sc-for list="{{ pv.rows }}" as="r"><div class="fr-pr fr-w fr-num"><span class="fr-b">{{ r.label }}</span><span data-l="Vencimento"><sc-if value="{{ r.edit }}"><input class="fr-in" style="padding: 8px" type="date" aria-label="Vencimento da parcela" value="{{ r.rawD }}" @input="{{ r.setD }}"></sc-if><sc-if value="{{ r.fix }}">{{ r.due }}</sc-if></span><span class="r" data-l="Capital">{{ r.prin }}</span><span class="r" data-l="Juros">{{ r.int }}</span><span class="r fr-b" data-l="Total"><sc-if value="{{ r.edit }}"><input class="fr-in fr-num" inputmode="numeric" aria-label="Total da parcela" value="{{ r.raw }}" @input="{{ r.set }}"></sc-if><sc-if value="{{ r.fix }}">{{ r.total }}</sc-if></span><span class="r" data-l="Saldo restante">{{ r.bal }}</span></div></sc-for></div></div>
+        <sc-if value="{{ er.sum }}"><p class="fr-e" style="margin-top: 8px">{{ er.sum }}</p></sc-if></div>
+    </sc-if>
+    <sc-if value="{{ st.s4 }}">
+      <h2>Confira e confirme</h2>
+      <div class="fr-ok1 fr-num"><div class="fr-top"><div><span class="fr-s">Saldo hoje</span><span class="fr-mid">{{ pv.before }}</span></div><svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg><div><span class="fr-s">{{ pv.afterL }}</span><span class="fr-mid">{{ pv.after }}</span></div></div>
+        <div class="fr-bot"><div><span class="fr-s">Entra na conta</span><b style="color: #1C6B34">{{ pv.inV }}</b><span class="fr-s">{{ pv.inS }}</span></div><div><span class="fr-s">Taxas e seguro</span><b>{{ pv.fees }}</b><span class="fr-s">{{ pv.feeS }}</span></div><div><span class="fr-s">Contas a pagar</span><b>{{ pv.payV }}</b><span class="fr-s">{{ pv.payS }}</span></div></div></div>
+      <div class="fr-grp"><h3>Documentos do contrato <span>opcional</span></h3>
+      <label class="fr-f"><span>O que é este documento?</span><select class="fr-in" value="{{ cat }}" @change="{{ setCat }}"><option x-for="cats" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+      <sc-if value="{{ catOther }}"><label class="fr-f"><span>Do que se trata o documento?</span><input class="fr-in" maxlength="120" placeholder="Ex.: laudo técnico, orçamento do trator" value="{{ catO }}" @input="{{ setCatO }}"><sc-if value="{{ catErr }}"><span class="fr-e" role="alert">{{ catErr }}</span></sc-if></label></sc-if>
+      <label class="fr-dz {{ dzc }}" @dragover="{{ dzOver }}" @dragleave="{{ dzOut }}" @drop="{{ wDoc }}"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#446A36" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"></path></svg><b class="fr-b">Arraste a cédula assinada para cá</b><small>Ou toque para escolher. PDF, foto ou Excel, até 15 MB cada.</small><input type="file" multiple="{{ true }}" accept=".pdf,image/*,.xlsx,.xls" @change="{{ wDoc }}"></label>
+      <sc-for list="{{ wFiles }}" as="x"><div class="fr-kv" style="align-items: center"><div style="min-width: 0; overflow-wrap: anywhere"><span class="fr-t">{{ x.n }}</span><span class="fr-s">{{ x.cat }}</span></div><button type="button" class="fr-lnk" @click="{{ x.rm }}">Remover</button></div></sc-for></div>
+      <div class="fr-grp"><h3>Garantia e seguro <span>opcional</span></h3><div class="fr-g2"><label class="fr-f"><span>Garantia dada ao banco</span><select class="fr-in" value="{{ w.guar }}" @change="{{ on.guar }}"><option x-for="guars" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label><label class="fr-f"><span>Seguro ou Proagro</span><input class="fr-in" maxlength="255" placeholder="Ex.: Proagro ou nº da apólice" value="{{ w.ins }}" @input="{{ on.ins }}"></label></div><label class="fr-f"><span>Descrição da garantia ou observação</span><textarea class="fr-in" placeholder="Ex.: sacas da safra, matrícula do imóvel ou máquina" value="{{ w.obs }}" @input="{{ on.obs }}"></textarea></label></div>
+    </sc-if>
+    <sc-if value="{{ er.save }}"><p class="fr-e" role="alert">{{ er.save }}</p></sc-if>
+    <div class="fr-foot"><button type="button" class="fr-btn" @click="{{ back }}">{{ backL }}</button><button type="button" class="fr-btn p" @click="{{ next }}">{{ nextL }}</button></div>
+  </section>
+  <aside class="fr-card fr-live" aria-label="Resumo do que você preencheu"><span class="fr-mut">Resumo</span><span class="fr-b" style="font-size: 16px">{{ pv.title }}</span><div class="fr-hr"></div>
+    <div class="fr-kv fr-num"><span>Conta</span><b>{{ pv.acc }}</b></div><div class="fr-kv fr-num"><span>Financiado</span><b>{{ pv.principal }}</b></div><div class="fr-kv fr-num"><span>Cai na conta agora</span><b>{{ pv.now }}</b></div><div class="fr-kv fr-num"><span>Taxas e seguro</span><b>{{ pv.fees }}</b></div><div class="fr-kv fr-num"><span>Taxa</span><b>{{ pv.rate }}</b></div><div class="fr-kv fr-num"><span>Parcelas</span><b>{{ pv.nTxt }}</b></div><div class="fr-kv fr-num"><span>Carência</span><b>{{ pv.grace }}</b></div><div class="fr-kv fr-num"><span>Prazo total</span><b>{{ pv.term }}</b></div><div class="fr-kv fr-num"><span>Última parcela</span><b>{{ pv.last }}</b></div><div class="fr-kv fr-num"><span>Juros</span><b>{{ pv.int }}</b></div><div class="fr-hr"></div>
+    <div><span class="fr-mut fr-sm">Total a pagar ao banco</span><div class="fr-mid fr-num">{{ pv.total }}</div></div></aside>
+  </div>
+</sc-if>
+
+<sc-if value="{{ is.edit }}">
+  <nav class="fr-crumb" aria-label="Caminho"><button type="button" class="fr-lnk" @click="{{ goList }}">Financiamentos rurais</button><span>/</span><button type="button" class="fr-lnk" @click="{{ ed.cancel }}">{{ d.title }}</button><span>/</span><span>Editar</span></nav>
+  <header class="fr-head"><div><h1>Editar contrato</h1><p>Nada muda antes de você conferir e confirmar.</p></div></header>
+  <div class="fr-wiz"><section class="fr-card fr-pane">
+    <h2>Dados do contrato</h2>
+    <div class="fr-g2"><label class="fr-f"><span>Dê um nome para achar fácil</span><input class="fr-in" maxlength="200" placeholder="{{ autoName }}" value="{{ w.title }}" @input="{{ on.title }}" @blur="{{ nameBlur }}"></label><label class="fr-f"><span>Banco que emprestou</span><select class="fr-in" value="{{ w.bank }}" @change="{{ on.bank }}"><option x-for="banks" x-as="b" value="{{ b.id }}">{{ b.name }}</option></select></label><label class="fr-f"><span>Linha de crédito</span><select class="fr-in" value="{{ w.line }}" @change="{{ on.line }}"><option x-for="lines" x-as="x" value="{{ x.i }}">{{ x.label }}</option></select></label></div>
+    <div class="fr-f"><span>Para que é o dinheiro?</span><div class="fr-seg" style="align-self: flex-start"><sc-for list="{{ purps }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div></div>
+    <div class="fr-grp"><h3>Dados da cédula</h3><div class="fr-g2">
+        <label class="fr-f"><span>Número do contrato</span><input class="fr-in" placeholder="Ex.: CCR 40/02918-4" value="{{ w.number }}" @input="{{ on.number }}"></label>
+        <label class="fr-f"><span>Tipo de documento</span><select class="fr-in" value="{{ w.instr }}" @change="{{ on.instr }}"><option x-for="instrs" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+        <label class="fr-f"><span>Safra</span><select class="fr-in" value="{{ w.season }}" @change="{{ on.season }}"><option x-for="seasons" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+        <label class="fr-f"><span>Origem dos recursos</span><select class="fr-in" value="{{ w.origin }}" @change="{{ on.origin }}"><option x-for="origins" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label>
+      </div></div>
+    <div class="fr-grp"><h3>Conta</h3><div class="fr-f"><span>De qual conta saem as próximas parcelas?</span><div class="fr-ops"><sc-for list="{{ wAccs }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.name }}</b><small class="fr-num">Saldo {{ x.bal }}</small></button></sc-for><button type="button" class="fr-op" @click="{{ openAcc }}"><b>Cadastrar outra conta</b><small>Leva um minuto</small></button></div></div><span class="fr-h">O que já foi pago ou recebido continua na conta de origem.</span></div>
+    <div class="fr-grp"><h3>Valores e parcelas</h3>
+      <sc-if value="{{ ed.lock }}"><div class="fr-lk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"></rect><path d="M8 11V8a4 4 0 018 0v3"></path></svg><span><b class="fr-b">Já existe pagamento registrado.</b> {{ ed.why }}</span></div></sc-if>
+      <fieldset class="fr-fs" disabled="{{ ed.lock }}" aria-label="Valores e parcelas">
+        <div class="fr-g2"><label class="fr-f"><span>Quanto você financiou?</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.principal }}" @input="{{ on.principal }}"></span><sc-if value="{{ er.principal }}"><span class="fr-e">{{ er.principal }}</span></sc-if></label><label class="fr-f"><span>Dia em que assinou</span><input class="fr-in" type="date" min="1990-01-01" max="2099-12-31" value="{{ w.date }}" @input="{{ on.date }}"><sc-if value="{{ er.date }}"><span class="fr-e">{{ er.date }}</span></sc-if></label><label class="fr-f"><span>Juros por ano</span><span class="fr-mon pc"><input class="fr-in fr-num" inputmode="numeric" value="{{ w.rate }}" @input="{{ on.rate }}"><i>% ao ano</i></span></label><label class="fr-f"><span>Índice somado aos juros</span><select class="fr-in" value="{{ w.idx }}" @change="{{ on.idx }}"><option value="">Nenhum, taxa fixa</option><option x-for="idxs" x-as="x" value="{{ x.id }}">{{ x.label }}</option></select><span class="fr-h">{{ pv.eff }}</span></label></div>
+        <div class="fr-f"><span>De quanto em quanto tempo vence?</span><div class="fr-seg one"><sc-for list="{{ freqs }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div></div>
+      <div class="fr-g2">
+        <sc-if value="{{ multi }}"><label class="fr-f"><span>Quantas parcelas</span><input class="fr-in fr-num" inputmode="numeric" value="{{ w.n }}" @input="{{ on.n }}"><sc-if value="{{ er.n }}"><span class="fr-e">{{ er.n }}</span></sc-if></label></sc-if>
+        <div class="fr-f"><span>Vencimento da primeira parcela<button type="button" class="fr-q" aria-label="O que é: vencimento da primeira parcela">?<span class="fr-tip">É a primeira que devolve o valor emprestado, não a que cobra só juros.</span></button></span><input class="fr-in" type="date" aria-label="Vencimento da primeira parcela" value="{{ w.first }}" @input="{{ on.first }}"><sc-if value="{{ er.first }}"><span class="fr-e">{{ er.first }}</span></sc-if></div>
+      </div>
+      <sc-if value="{{ hasGrace }}"><div class="fr-swr"><span class="fr-b">Juros durante a carência?<button type="button" class="fr-q" aria-label="O que é: juros durante a carência">?<span class="fr-tip">Carência é o tempo antes de você começar a devolver o dinheiro. Ligado: paga só os juros nesse tempo. Desligado: eles ficam para as parcelas.</span></button></span><label class="fr-sw"><input type="checkbox" role="switch" aria-label="Juros durante a carência" checked="{{ w.payGrace }}" @change="{{ tgGrace }}"><i></i></label></div></sc-if>
+        <div class="fr-g2"><label class="fr-f"><span>Como o banco cobra os juros</span><select class="fr-in" value="{{ w.mode }}" @change="{{ on.mode }}"><option value="integral">Sobre tudo que falta pagar</option><option value="proporcional">Proporcional à parcela</option></select></label><label class="fr-f"><span>Como são as parcelas</span><select class="fr-in" value="{{ w.amort }}" @change="{{ on.amort }}"><option value="sac">Vão diminuindo (SAC)</option><option value="price">Quase iguais (Price)</option><option value="bullet">Tudo no final</option><option value="custom">Digitar cada uma</option></select></label></div>
+      </fieldset>
+      <sc-if value="{{ ed.free }}">      <div><h3 style="font-size: 15px; margin-bottom: 10px">Confira com a cédula</h3><div class="fr-card {{ pv.ed }}"><div class="fr-pr fr-w fr-h"><span>Parcela</span><span>Vencimento</span><span class="r">Capital</span><span class="r">Juros</span><span class="r">Total</span><span class="r">Saldo restante</span></div><div class="fr-scr fr-sb" ref="{{ sbar }}" tabindex="0" aria-label="Parcelas">
+        <sc-for list="{{ pv.rows }}" as="r"><div class="fr-pr fr-w fr-num"><span class="fr-b">{{ r.label }}</span><span data-l="Vencimento"><sc-if value="{{ r.edit }}"><input class="fr-in" style="padding: 8px" type="date" aria-label="Vencimento da parcela" value="{{ r.rawD }}" @input="{{ r.setD }}"></sc-if><sc-if value="{{ r.fix }}">{{ r.due }}</sc-if></span><span class="r" data-l="Capital">{{ r.prin }}</span><span class="r" data-l="Juros">{{ r.int }}</span><span class="r fr-b" data-l="Total"><sc-if value="{{ r.edit }}"><input class="fr-in fr-num" inputmode="numeric" aria-label="Total da parcela" value="{{ r.raw }}" @input="{{ r.set }}"></sc-if><sc-if value="{{ r.fix }}">{{ r.total }}</sc-if></span><span class="r" data-l="Saldo restante">{{ r.bal }}</span></div></sc-for></div></div>
+        <sc-if value="{{ er.sum }}"><p class="fr-e" style="margin-top: 8px">{{ er.sum }}</p></sc-if></div>
+</sc-if>
+    </div>
+    <div class="fr-grp"><h3>Garantia e seguro <span>opcional</span></h3><div class="fr-g2"><label class="fr-f"><span>Garantia dada ao banco</span><select class="fr-in" value="{{ w.guar }}" @change="{{ on.guar }}"><option x-for="guars" x-as="x" value="{{ x.v }}">{{ x.t }}</option></select></label><label class="fr-f"><span>Seguro ou Proagro</span><input class="fr-in" maxlength="255" placeholder="Ex.: Proagro ou nº da apólice" value="{{ w.ins }}" @input="{{ on.ins }}"></label></div><label class="fr-f"><span>Descrição da garantia ou observação</span><textarea class="fr-in" placeholder="Ex.: sacas da safra, matrícula do imóvel ou máquina" value="{{ w.obs }}" @input="{{ on.obs }}"></textarea></label></div>
+    <div class="fr-foot"><button type="button" class="fr-btn" @click="{{ ed.cancel }}">Cancelar</button><button type="button" class="fr-btn p" @click="{{ ed.save }}">Conferir alterações</button></div>
+  </section>
+  <aside class="fr-card fr-live" aria-label="O que vai mudar" style="max-height: calc(100vh - 108px); overflow-y: auto"><span class="fr-b" style="font-size: 16px">O que vai mudar</span><div class="fr-hr"></div>
+    <sc-if value="{{ ed.none }}"><span class="fr-mut">Nada por enquanto. O que você alterar aparece aqui.</span></sc-if>
+    <sc-for list="{{ ed.imp }}" as="x"><div><span class="fr-s">{{ x.l }}</span><span class="fr-ar fr-num"><span>{{ x.a }}</span><span class="fr-mut">passa para</span><span>{{ x.b }}</span></span></div></sc-for></aside></div>
+</sc-if>
+</template>
+<template id="fr-layer">
+<sc-if value="{{ dr.open }}">
+  <button type="button" class="fr-scrim" aria-label="Fechar painel" @click="{{ close }}"></button>
+  <section class="fr-dw {{ dr.wide }}" role="dialog" aria-modal="true" aria-label="{{ dr.title }}" tabindex="-1" ref="{{ foc }}" @keydown="{{ esc }}">
+    <div class="fr-dh"><div><h2>{{ dr.title }}</h2><p class="fr-mut fr-sm">{{ dr.sub }}</p></div><button type="button" class="fr-x" aria-label="Fechar" @click="{{ close }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="fr-db fr-sb" ref="{{ sbar }}">
+      <sc-if value="{{ dr.peek }}">
+        <div><span class="fr-chip {{ d.tone }}">{{ d.status }}</span></div>
+        <div><span class="fr-mut">{{ d.oweT }}</span><div class="fr-big fr-num">{{ d.owe }}</div><div class="fr-bar" style="margin: 10px 0 6px"><i style="width: {{ d.pct }}%"></i></div><span class="fr-sm fr-mut">{{ d.prog }}</span></div>
+        <div class="fr-imp"><div class="fr-kv fr-num"><span>Próxima parcela</span><b>{{ d.nextVal }}</b></div><div class="fr-kv fr-num"><span>Vencimento</span><b>{{ d.nextWhen }}</b></div><div class="fr-kv fr-num"><span>Conta</span><b>{{ d.acc }}</b></div><div class="fr-kv fr-num"><span>Taxa</span><b>{{ d.rate }}</b></div><div class="fr-kv fr-num"><span>Carência</span><b>{{ d.grace }}</b></div><div class="fr-kv fr-num"><span>Já caiu na conta</span><b>{{ d.released }}</b></div></div>
+        <button type="button" class="fr-btn" @click="{{ d.full }}">Ver todas as parcelas e documentos</button>
+      </sc-if>
+      <sc-if value="{{ dr.sim }}">
+        <div class="fr-seg two" role="group" aria-label="Tipo de simulação"><button type="button" aria-pressed="{{ sim.simple }}" @click="{{ sim.toSimple }}">Simples</button><button type="button" aria-pressed="{{ sim.full }}" @click="{{ sim.toFull }}">Completa</button></div>
+        <sc-if value="{{ sim.full }}"><div class="fr-mini fr-num"><span><span class="fr-s">Parcelas</span><b>{{ pv.capN }}</b></span><span><span class="fr-s">Carência</span><b>{{ pv.grace }}</b></span><span><span class="fr-s">Total a pagar</span><b>{{ pv.total }}</b></span></div></sc-if>
+        <div class="fr-simg {{ sim.cols }}"><div class="fr-simf">
+        <div class="fr-g2"><label class="fr-f"><span>Quanto quer financiar?</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ w.principal }}" @input="{{ on.principal }}"></span></label>
+        <sc-if value="{{ sim.full }}"><label class="fr-f"><span>Dia da contratação</span><input class="fr-in" type="date" min="1990-01-01" max="2099-12-31" value="{{ w.date }}" @input="{{ on.date }}"></label></sc-if></div>
+        <div class="fr-g2"><label class="fr-f"><span>Juros por ano</span><span class="fr-mon pc"><input class="fr-in fr-num" inputmode="numeric" value="{{ w.rate }}" @input="{{ on.rate }}"><i>% ao ano</i></span></label>
+        <sc-if value="{{ sim.full }}"><label class="fr-f"><span>Índice somado aos juros</span><select class="fr-in" value="{{ w.idx }}" @change="{{ on.idx }}"><option value="">Nenhum, taxa fixa</option><option x-for="idxs" x-as="x" value="{{ x.id }}">{{ x.label }}</option></select></label></sc-if></div>
+        <div class="fr-f"><span>Vence de quanto em quanto tempo?</span><div class="fr-seg one"><sc-for list="{{ freqs }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div></div>
+        <div class="fr-g2"><sc-if value="{{ multi }}"><label class="fr-f"><span>Quantas parcelas</span><input class="fr-in fr-num" inputmode="numeric" value="{{ w.n }}" @input="{{ on.n }}"></label></sc-if><label class="fr-f"><span>Primeira parcela</span><input class="fr-in" type="date" min="1990-01-01" max="2099-12-31" value="{{ w.first }}" @input="{{ on.first }}"></label></div>
+        <div class="fr-swr"><span class="fr-b">Juros durante a carência?<button type="button" class="fr-q" aria-label="O que é: juros durante a carência">?<span class="fr-tip">Carência é o tempo antes de você começar a devolver o dinheiro. Ligado: paga só os juros nesse tempo. Desligado: eles ficam para as parcelas.</span></button></span><label class="fr-sw"><input type="checkbox" role="switch" aria-label="Juros durante a carência" checked="{{ w.payGrace }}" @change="{{ tgGrace }}"><i></i></label></div>
+        <sc-if value="{{ sim.full }}">
+          <div class="fr-g2"><label class="fr-f"><span>Como o banco cobra os juros</span><select class="fr-in" value="{{ w.mode }}" @change="{{ on.mode }}"><option value="integral">Sobre tudo que falta pagar</option><option value="proporcional">Proporcional à parcela</option></select></label><label class="fr-f"><span>Como são as parcelas</span><select class="fr-in" value="{{ w.amort }}" @change="{{ on.amort }}"><option value="sac">Vão diminuindo (SAC)</option><option value="price">Quase iguais (Price)</option><option value="bullet">Tudo no final</option></select></label></div>
+        </sc-if>
+        </div><div class="fr-imp">
+          <div><span class="fr-s">Primeira parcela que devolve o valor</span><b class="fr-mid fr-num">{{ pv.cap1 }}</b><span class="fr-s">{{ pv.cap1s }}</span></div>
+          <div><span class="fr-s">Total pago ao banco</span><b class="fr-mid fr-num">{{ pv.total }}</b><span class="fr-s">{{ pv.intS }}</span></div>
+          <span class="fr-yt"><i class="fr-k1" style="width: {{ pv.pa }}%"></i><i class="fr-k2" style="width: {{ pv.pb }}%"></i></span><div class="fr-lg"><span><i class="fr-k1"></i>Valor emprestado</span><span><i class="fr-k2"></i>Juros</span></div>
+          <div class="fr-kv fr-num"><span>Parcelas</span><b>{{ pv.capN }}</b></div><div class="fr-kv fr-num"><span>Carência</span><b>{{ pv.grace }}</b></div><div class="fr-kv fr-num"><span>Prazo total</span><b>{{ pv.term }}</b></div>
+          <sc-if value="{{ pv.g1 }}"><div class="fr-kv fr-num"><span>Primeiros juros na carência</span><b>{{ pv.g1 }}</b></div></sc-if>
+          <sc-if value="{{ sim.full }}"><div class="fr-kv fr-num"><span>Taxa com o índice</span><b>{{ pv.effR }}</b></div></sc-if>
+          <button type="button" class="fr-btn" @click="{{ sim.tgList }}">{{ sim.listL }}</button>
+          <span class="fr-sm fr-mut">É uma estimativa. Quem define o valor final é o banco.</span>
+        </div></div>
+      </sc-if>
+      <sc-if value="{{ dr.conta }}"><label class="fr-f"><span>Nome da conta</span><input class="fr-in" placeholder="Ex.: Sicredi da fazenda" value="{{ f.name }}" @input="{{ onF.name }}"></label><label class="fr-f"><span>Banco</span><select class="fr-in" value="{{ f.bank }}" @change="{{ onF.bank }}"><option value="">Escolha o banco</option><option x-for="banks" x-as="b" value="{{ b.id }}">{{ b.name }}</option></select></label><div class="fr-g2" style="grid-template-columns: 1fr 1fr"><label class="fr-f"><span>Agência (opcional)</span><input class="fr-in" inputmode="numeric" value="{{ f.ag }}" @input="{{ onF.ag }}"></label><label class="fr-f"><span>Conta (opcional)</span><input class="fr-in" inputmode="numeric" value="{{ f.num }}" @input="{{ onF.num }}"></label></div><label class="fr-f"><span>Saldo inicial</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ f.val }}" @input="{{ onF.val }}"></span></label><label class="fr-f"><span>Saldo em</span><input class="fr-in" type="date" value="{{ f.date }}" @input="{{ onF.date }}"></label></sc-if>
+      <sc-if value="{{ dr.form }}">
+        <sc-if value="{{ dr.hasVal }}"><label class="fr-f"><span>{{ dr.valL }}</span><span class="fr-mon"><i>R$</i><input class="fr-in fr-num" inputmode="numeric" value="{{ f.val }}" @input="{{ onF.val }}"></span></label></sc-if>
+        <sc-if value="{{ dr.less }}"><div class="fr-imp" style="background: #FFF6E5"><span><b class="fr-b">O valor é menor que a parcela.</b> Confira o comprovante.</span><label class="fr-ck"><input type="checkbox" checked="{{ f.desc }}" @change="{{ tgDesc }}"><span>O banco deu desconto e a parcela está quitada</span></label></div></sc-if>
+        <label class="fr-f"><span>{{ dr.dateL }}</span><input class="fr-in" type="date" value="{{ f.date }}" @input="{{ onF.date }}"></label>
+        <div class="fr-f"><span>{{ dr.accL }}</span><div class="fr-ops"><sc-for list="{{ fAccs }}" as="x"><button type="button" class="fr-op" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><b>{{ x.name }}</b><small class="fr-num">Saldo {{ x.bal }}</small></button></sc-for></div></div>
+        <sc-if value="{{ dr.hasVal }}"><label class="fr-f"><span>Observação (opcional)</span><input class="fr-in" placeholder="Ex.: pago no aplicativo do banco" value="{{ f.obs }}" @input="{{ onF.obs }}"></label></sc-if>
+      </sc-if>
+      <sc-if value="{{ dr.hasImp }}"><div class="fr-imp"><span class="fr-b">O que vai mudar</span><sc-for list="{{ dr.imp }}" as="x"><div><span class="fr-s">{{ x.l }}</span><span class="fr-ar fr-num"><span>{{ x.a }}</span><span class="fr-mut">passa para</span><span>{{ x.b }}</span></span></div></sc-for></div></sc-if>
+      <sc-if value="{{ dr.note }}"><p class="fr-mut fr-sm">{{ dr.note }}</p></sc-if>
+      <sc-if value="{{ dr.err }}"><p class="fr-e" role="alert">{{ dr.err }}</p></sc-if>
+    </div>
+    <sc-if value="{{ dr.ok }}"><div class="fr-df"><button type="button" class="fr-btn" @click="{{ close }}">{{ dr.noL }}</button><button type="button" class="fr-btn {{ dr.okC }}" @click="{{ dr.go }}">{{ dr.ok }}</button></div></sc-if>
+  </section>
+</sc-if>
+<sc-if value="{{ dx.open }}">
+  <button type="button" class="fr-scrim up" ref="{{ scM }}" aria-label="Fechar sem excluir" @click="{{ close }}"></button>
+  <section class="fr-dx fr-sb" ref="{{ sbar }}" role="dialog" aria-modal="true" aria-label="Excluir contrato" @keydown="{{ esc }}">
+    <sc-if value="{{ dx.one }}"><div class="fr-dxs {{ dx.back }}" tabindex="-1" ref="{{ focM2 }}">
+      <div class="fr-dxd" role="img" aria-label="Confirmação 1 de 2"><i class="on"></i><i></i></div>
+      <div class="fr-dxh"><div class="fr-dxi"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="fr-lid"><path d="M4 6.5h16M9 6.5V4.2h6v2.3"></path></g><path d="M6 9.5l.9 10.3h10.2L18 9.5M10 12.5v4.5M14 12.5v4.5"></path></svg></div><h2>Excluir este contrato?</h2><p class="fr-mut">{{ dx.name }}</p></div>
+      <div class="fr-dxt fr-num"><div class="{{ dx.z1 }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h18v11H3z"></path><circle cx="12" cy="12" r="2.5"></circle></svg><b>{{ dx.n1 }}</b>{{ dx.l1 }}</div><div class="{{ dx.z2 }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v15H4zM4 10h16M8.5 3v4M15.5 3v4"></path></svg><b>{{ dx.n2 }}</b>{{ dx.l2 }}</div><div class="{{ dx.z3 }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"></path></svg><b>{{ dx.n3 }}</b>{{ dx.l3 }}</div></div>
+      <sc-if value="{{ dx.hasAcc }}"><div class="fr-dxa fr-num"><sc-for list="{{ dx.accs }}" as="a"><div><span class="fr-s">Saldo, {{ a.name }}</span><span class="fr-v"><s>{{ a.a }}</s><span aria-label="passa para">→</span><b class="{{ a.cls }}">{{ a.b }}</b></span></div></sc-for></div></sc-if>
+      <sc-if value="{{ dx.need }}"><label class="fr-dxw {{ dx.wc }}"><span><b>Estou ciente</b><span class="fr-sm">{{ dx.say }}</span></span><span class="fr-sw"><input type="checkbox" role="switch" aria-label="Estou ciente do que será apagado" checked="{{ dx.ok }}" @change="{{ dx.tg }}"><i></i></span></label></sc-if>
+      <div class="fr-dxf"><button type="button" class="fr-btn" @click="{{ close }}">Cancelar</button><button type="button" class="fr-btn d" disabled="{{ dx.lock }}" @click="{{ dx.next }}">Continuar</button></div>
+    </div></sc-if>
+    <sc-if value="{{ dx.two }}"><div class="fr-dxs" tabindex="-1" ref="{{ focM2 }}">
+      <div class="fr-dxd" role="img" aria-label="Confirmação 2 de 2"><i></i><i class="on"></i></div>
+      <div class="fr-dxh"><div class="fr-dxi fr-f"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="fr-lid"><path d="M4 6.5h16M9 6.5V4.2h6v2.3"></path></g><path d="M6 9.5l.9 10.3h10.2L18 9.5M10 12.5v4.5M14 12.5v4.5"></path></svg></div><h2>Tem certeza mesmo?</h2><p class="fr-mut">{{ dx.name }} some para sempre.</p></div>
+      <div class="fr-dxf"><button type="button" class="fr-btn d" @click="{{ dx.go }}">Sim, excluir</button><button type="button" class="fr-btn" @click="{{ close }}">Manter contrato</button></div>
+      <button type="button" class="fr-lnk" style="align-self: center; min-height: 44px" @click="{{ dx.prev }}">Voltar</button>
+    </div></sc-if>
+  </section>
+</sc-if>
+<sc-if value="{{ pf.on }}">
+  <button type="button" class="fr-scrim up" ref="{{ scM }}" aria-label="Fechar" @click="{{ pf.close }}"></button>
+  <section class="fr-pf" role="dialog" aria-modal="true" aria-label="{{ pf.head }}" tabindex="-1" ref="{{ focM2 }}" @keydown="{{ pf.esc }}">
+    <header class="fr-pfh"><div><h2>{{ pf.head }}</h2><p>{{ pf.lead }}</p></div><button type="button" class="fr-x" aria-label="Fechar" @click="{{ pf.close }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></header>
+    <div class="fr-pfb fr-sb" ref="{{ sbar }}">
+      <div class="fr-pfo" role="group" aria-label="Tipo de relatório"><sc-for list="{{ pf.mods }}" as="m"><button type="button" class="fr-pfx" aria-pressed="{{ m.on }}" @click="{{ m.pick }}"><i></i><span class="fr-pfi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ m.icon }}"></path></svg></span><span class="fr-pft"><b>{{ m.title }}</b><span>{{ m.desc }}</span></span><span class="fr-pfm">{{ m.who }}</span></button></sc-for></div>
+      <aside class="fr-pfs"><div><span class="fr-s">Ajustes</span><h3>{{ pf.title }}</h3></div>
+        <sc-if value="{{ pf.fix }}"><div><span class="fr-lb">Contrato</span><div class="fr-pfk"><span class="fr-bk">{{ d.code }}</span><span><b class="fr-b">{{ d.title }}</b><span class="fr-s">{{ d.sub }}</span></span></div></div></sc-if>
+        <sc-if value="{{ pf.hasScope }}"><div><span class="fr-lb">Quais contratos</span><div class="fr-pfg" role="group" aria-label="{{ pf.scopesL }}"><sc-for list="{{ pf.scopes }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div></div></sc-if>
+        <sc-if value="{{ pf.hasCon }}"><div><span class="fr-lb">Qual contrato</span><div class="fr-pfc fr-sb" ref="{{ sbar }}"><sc-for list="{{ pf.cons }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}"><span>{{ x.label }}</span><span class="fr-s">{{ x.st }}</span></button></sc-for></div></div></sc-if>
+        <sc-if value="{{ pf.hasPer }}"><div><span class="fr-lb">Período</span><div class="fr-pfg" role="group" aria-label="{{ pf.persL }}"><sc-for list="{{ pf.pers }}" as="x"><button type="button" aria-pressed="{{ x.on }}" @click="{{ x.pick }}">{{ x.label }}</button></sc-for></div>
+          <sc-if value="{{ pf.dates }}"><div class="fr-g2" style="grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px"><label class="fr-f"><span>De</span><input class="fr-in" type="date" value="{{ pf.de }}" @input="{{ pf.setDe }}"></label><label class="fr-f"><span>Até</span><input class="fr-in" type="date" value="{{ pf.ate }}" @input="{{ pf.setAte }}"></label></div></sc-if></div></sc-if>
+        <sc-if value="{{ pf.hasSplit }}"><label class="fr-pfw"><span><b>Separar capital e juros</b><span class="fr-s">Mostra as duas colunas em cada parcela.</span></span><span class="fr-sw"><input type="checkbox" role="switch" aria-label="Separar capital e juros" checked="{{ pf.split }}" @change="{{ pf.tgsplit }}"><i></i></span></label></sc-if>
+        <sc-if value="{{ pf.isPdf }}"><label class="fr-pfw"><span><b>Espaço para assinatura</b><span class="fr-s">Duas linhas no fim do documento.</span></span><span class="fr-sw"><input type="checkbox" role="switch" aria-label="Espaço para assinatura" checked="{{ pf.sig }}" @change="{{ pf.tgsig }}"><i></i></span></label></sc-if>
+        <sc-if value="{{ pf.isPdf }}"><div class="fr-pfp"><div class="fr-pfn" aria-hidden="true" data-load="{{ pf.load }}"><div><sc-for list="{{ pf.thumb }}" as="g"><article class="fr-pp fr-num"><div class="fr-ppt"><img src="/static/images/logo-icon.svg" alt="" width="20" height="20"><b><em>SiS</em>Farm</b><span>{{ g.kind }}</span></div>
+<div class="fr-ppk">{{ g.eye }}</div><h2>{{ g.title }}</h2><div class="fr-sb">{{ g.sub }}</div>
+<div class="fr-ppm"><sc-for list="{{ g.metas }}" as="m"><div><span>{{ m.l }}</span><b>{{ m.v }}</b></div></sc-for></div>
+<div class="fr-ppq"><sc-for list="{{ g.kpis }}" as="m"><div><span>{{ m.l }}</span><b>{{ m.v }}</b></div></sc-for></div>
+<sc-if value="{{ g.chart }}"><div class="fr-ppy"><h3>Quanto vence em cada ano</h3><div class="fr-bars"><sc-for list="{{ g.bars }}" as="y"><span><i class="fr-k2" style="height: {{ y.b }}%"></i><i class="fr-k1" style="height: {{ y.a }}%"></i></span></sc-for></div><div class="fr-yy"><sc-for list="{{ g.bars }}" as="y"><span>{{ y.y }}</span></sc-for></div><div class="fr-lg"><span><i class="fr-k1"></i>Valor emprestado</span><span><i class="fr-k2"></i>Juros</span></div></div></sc-if>
+<sc-for list="{{ g.rows }}" as="r"><div class="fr-ppr {{ r.cls }}" style="grid-template-columns: {{ r.cols }}; height: {{ r.h }}px"><sc-for list="{{ r.cells }}" as="x"><span class="{{ x.c }}">{{ x.t }}<sc-if value="{{ x.s }}"><small>{{ x.s }}</small></sc-if></span></sc-for></div></sc-for>
+<div class="fr-ppf"><span>Emitido pelo SiSFarm em {{ g.day }}</span><span>{{ g.code }}</span><b>Página 1 de {{ g.of }}</b></div></article></sc-for></div></div><div class="fr-sm fr-mut"><b style="color: #16201A">1ª página</b>{{ pf.pages }}, A4 em pé</div></div></sc-if>
+        <sc-if value="{{ pf.isXls }}"><div class="fr-pfl fr-sm fr-mut" data-load="{{ pf.load }}"><div aria-hidden="true"><div class="fr-in2 fr-num"><sc-for list="{{ pf.grid }}" as="r"><div class="fr-ppr {{ r.cls }}" style="grid-template-columns: {{ r.cols }}; height: 32px"><sc-for list="{{ r.cells }}" as="x"><span class="{{ x.c }}">{{ x.t }}</span></sc-for></div></sc-for></div></div><b style="color: #16201A">Prévia da planilha</b><br>{{ pf.lines }}</div></sc-if>
+      </aside>
+    </div>
+    <footer class="fr-pff"><sc-if value="{{ pf.err }}"><p class="fr-e" role="alert">{{ pf.err }}</p></sc-if><sc-if value="{{ pf.ok }}"><p class="fr-inf">{{ farm }}, posição de {{ pf.day }}</p></sc-if><button type="button" class="fr-btn no" @click="{{ pf.close }}">Cancelar</button><button type="button" class="fr-btn p" disabled="{{ pf.bad }}" @click="{{ pf.gen }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>{{ pf.btn }}</button></footer>
+  </section>
+</sc-if>
+<sc-if value="{{ sim.list }}">
+  <button type="button" class="fr-scrim up" ref="{{ scM }}" aria-label="Fechar parcelas" @click="{{ sim.tgList }}"></button>
+  <section class="fr-md" role="dialog" aria-modal="true" aria-label="Parcelas simuladas" tabindex="-1" ref="{{ focM }}" @keydown="{{ sim.esc }}">
+    <div class="fr-dh"><div><h2>Parcelas simuladas</h2><p class="fr-mut fr-sm fr-num">{{ pv.capN }}, total de {{ pv.total }}</p></div><button type="button" class="fr-x" aria-label="Fechar" @click="{{ sim.tgList }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="fr-pr fr-w fr-h"><span>Parcela</span><span>Vencimento</span><span class="r">Capital</span><span class="r">Juros</span><span class="r">Total</span><span class="r">Saldo restante</span></div><div class="fr-scr fr-sb" ref="{{ sbar }}" tabindex="0" aria-label="Lista de parcelas"><sc-for list="{{ pv.rows }}" as="r"><div class="fr-pr fr-w fr-num"><span class="fr-b">{{ r.label }}</span><span data-l="Vencimento">{{ r.due }}</span><span class="r" data-l="Capital">{{ r.prin }}</span><span class="r" data-l="Juros">{{ r.int }}</span><span class="r fr-b" data-l="Total">{{ r.total }}</span><span class="r" data-l="Saldo restante">{{ r.bal }}</span></div></sc-for></div>
+  </section>
+</sc-if>
+<sc-if value="{{ yBig }}">
+  <button type="button" class="fr-scrim up" ref="{{ scM }}" aria-label="Voltar ao resumo" @click="{{ k.yr.shut }}"></button>
+  <section class="fr-md" role="dialog" aria-modal="true" aria-label="Quanto vence em cada ano" tabindex="-1" ref="{{ focM }}" @keydown="{{ k.yr.esc }}">
+    <div class="fr-dh" style="align-items: center; justify-content: flex-start; padding-bottom: 10px"><button type="button" class="fr-btn" style="padding: 0 14px 0 10px" @click="{{ k.yr.shut }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>Resumo</button><h2>Quanto vence em cada ano</h2></div>
+    <div class="fr-scr fr-sb" ref="{{ sbar }}" style="max-height: none; flex: 1; padding: 10px 22px 22px; display: flex; flex-direction: column; gap: 20px">
+      <div class="fr-yw fr-num" style="margin-top: 0"><div class="fr-yc xl" @pointerdown="{{ k.yr.move }}" @pointermove="{{ k.yr.drag }}"><sc-for list="{{ k.years }}" as="y"><span class="fr-yb {{ y.on }}"><i class="fr-k2" style="height: {{ y.b }}%"></i><i class="fr-k1" style="height: {{ y.a }}%"></i></span></sc-for></div>
+        <div class="fr-ya"><sc-for list="{{ k.yr.ticks }}" as="x"><span style="left: {{ x.pos }}">{{ x.y }}</span></sc-for><b style="left: {{ k.yr.pos }}">{{ k.yr.n }}</b></div>
+        <input type="range" aria-label="Escolher o ano" aria-valuetext="{{ k.yr.say }}" min="0" max="{{ k.yr.max }}" step="1" value="{{ k.yr.i }}" @input="{{ k.yr.key }}"></div>
+      <div ref="{{ yrRef2 }}" style="display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between"><div><span class="fr-mut">{{ k.yr.y }}</span><span class="fr-big fr-num" style="display: block">{{ k.yr.t }}</span></div><span class="fr-chip am">{{ k.yr.peak }}</span></div>
+        <div class="fr-yg fr-num"><div><span class="fr-lg"><i class="fr-k1"></i>Capital</span><b>{{ k.yr.a }}</b></div><div><span class="fr-lg"><i class="fr-k2"></i>Juros</span><b>{{ k.yr.b }}</b></div><div><span class="fr-s">Parte da dívida</span><b>{{ k.yr.share }}</b></div><div><span class="fr-s">Capital que sobra depois</span><b>{{ k.yr.left }}</b></div></div>
+        <div><h3 style="font-size: 15px; padding-bottom: 10px">{{ k.yr.listT }}</h3><sc-for list="{{ k.yr.list }}" as="p"><button type="button" class="fr-yl fr-num" @click="{{ p.open }}"><span class="fr-bk">{{ p.code }}</span><span><span class="fr-t">{{ p.title }}</span><span class="fr-s">{{ p.sub }}</span></span><b class="fr-b">{{ p.val }}</b><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6660" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-for></div>
+      </div>
+    </div>
+  </section>
+</sc-if>
+<sc-if value="{{ sv.open }}">
+  <section class="fr-sv {{ sv.cls }}" role="dialog" aria-modal="true" aria-label="Cadastro do financiamento" tabindex="-1" ref="{{ focM2 }}"><div class="fr-svc">
+    <svg class="fr-svr" viewBox="0 0 96 96" aria-hidden="true"><circle class="fr-g" cx="48" cy="48" r="42"></circle><circle class="fr-v" cx="48" cy="48" r="42" style="stroke-dashoffset: {{ sv.ring }}"></circle><circle class="fr-f" cx="48" cy="48" r="44"></circle><path d="M31 49l12 12 23-25"></path></svg>
+    <div role="status"><h2>{{ sv.title }}</h2><p class="fr-mut" style="margin-top: 4px">{{ sv.name }}</p></div>
+    <ul class="fr-svl"><sc-for list="{{ sv.steps }}" as="x"><li class="{{ x.cls }}"><i><svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l5 5 9-11"></path></svg></i>{{ x.t }}</li></sc-for></ul>
+  </div></section>
+</sc-if>
+<sc-if value="{{ toast }}"><div class="fr-toast" role="status">{{ toast }}</div></sc-if>
+</template>{% endraw %}
