@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SiSFarm — Software de gestão agrícola para cafeicultura</title>
 <meta name="description" content="{{ seo_description }}">
-<meta name="theme-color" content="#050f0a">
+<meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
 <meta property="og:title" content="SiSFarm — Software de gestão agrícola para cafeicultura">
 <meta property="og:description" content="Do plantio à venda, em um só lugar: mapa, fertilização com IA, estoque, financeiro, nota fiscal, colheita e cotação do café.">
@@ -24,234 +24,101 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261130">
 <link rel="icon" type="image/png" sizes="512x512" href="/static/favicon.png">
 <link rel="apple-touch-icon" href="/static/favicon.png?v=20261130">
-<link rel="preload" as="image" href="/static/images/planos-hero.webp" fetchpriority="high">
+<link rel="preload" as="image" href="/static/images/landing/foto.webp?v=20261203lc1" fetchpriority="high">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/css/landing.css?v=20261130lg1">
-<script>document.documentElement.classList.add('js')</script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/landing.css?v=20261203lc1">
 <script type="application/ld+json">{{ structured_data|safe }}</script>
 {% include "_google_tag.html" %}
 </head>
-{% set check %}<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>{% endset %}
-{% set arrow %}<svg class="ico arr" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>{% endset %}
+{% set check %}<svg class="ck" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{% endset %}
 {% set cta_label = ('Teste grátis por ' ~ trial_days ~ ' dias') if trial_days else 'Solicitar demonstração' %}
 {% set nav_cta_label = 'Teste grátis' if trial_days else 'Solicitar demonstração' %}
 <body>
-<a class="skip" href="#conteudo">Pular para o conteúdo</a>
-<div class="sf">
+<div class="lp" id="topo">
+<header class="nav"><div class="w">
+<a class="logo" href="#topo" aria-label="SiSFarm, início">{{ brand.word('word') }}</a>
+<nav aria-label="Seções"><a href="#sistema">O sistema</a><a href="#aplicativo">Aplicativo</a><a href="#pezinho">Pezinho</a>{% if plans_catalog %}<a href="#planos">Planos</a>{% endif %}<a href="#duvidas">Dúvidas</a></nav>
+<div class="r"><a class="ent" href="/login">Entrar</a><a class="btn" href="{{ signup_href }}">{{ nav_cta_label }}</a></div>
+</div></header>
 
-<nav class="nav" aria-label="Principal">
-  <div class="wrap nav-in">
-    <a href="#topo" class="logo" aria-label="SiSFarm — início"><img class="logo-mark" src="/static/images/logo-icon.svg?v=20261130" alt="" width="48" height="48">{{ brand.word('logo-word') }}</a>
-    <ul class="nav-links">
-      <li><a href="#funcionalidades">Funcionalidades</a></li>
-      <li><a href="#ia">IA agronômica</a></li>
-      <li><a href="#como-funciona">Como funciona</a></li>
-      {% if plans_catalog %}<li><a href="#planos">Planos</a></li>{% endif %}
-      <li><a href="#duvidas">Dúvidas</a></li>
-    </ul>
-    <div class="nav-cta">
-      <a href="/login" class="btn btn-ghost ghost-hide">Entrar</a>
-      <a href="{{ signup_href }}" class="btn btn-pri">{{ nav_cta_label }}</a>
-    </div>
-  </div>
-</nav>
-
-<header class="hero" id="topo">
-  <img class="hero-img" src="/static/images/planos-hero.webp" alt="" fetchpriority="high" decoding="async">
-  <div class="hero-shade"></div>
-  <div class="hero-grid"></div>
-  <div class="orb orb-a"></div>
-  <div class="orb orb-b"></div>
-  <div class="wrap hero-in">
-    <div>
-      <p class="pill glass fade-in" style="margin:0"><span class="pill-tag">NOVO</span>Recomendação de adubação com IA</p>
-      <h1 class="h1"><span class="line"><span>Sua fazenda de café,</span></span><span class="line"><span class="grad">do plantio à venda,</span></span><span class="line"><span>em um só lugar.</span></span></h1>
-      <p class="lead fade-in" style="max-width:540px;font-size:19px">Talhões no mapa, adubação, estoque, colheita, notas fiscais, financeiro e cotação do café. Decisões melhores com dados da sua própria lavoura — no computador ou no celular.</p>
-      <div class="fade-in" style="display:flex;flex-wrap:wrap;gap:14px;margin-top:36px">
-        <a href="{{ signup_href }}" class="btn btn-pri" style="min-height:58px;padding:0 30px;font-size:16px">{{ cta_label }} {{ arrow }}</a>
-        <a href="#funcionalidades" class="btn btn-ghost" style="min-height:58px;padding:0 28px;font-size:16px">Conhecer o sistema</a>
-      </div>
-      <ul class="checks fade-in">
-        {% if trial_days %}<li>{{ check }}{{ trial_days }} dias grátis, tudo liberado</li>{% endif %}
-        <li>{{ check }}Computador e celular</li>
-        <li>{{ check }}Nuvem com backup</li>
-        <li>{{ check }}Suporte em português</li>
-      </ul>
-    </div>
-
-    <div class="stage" aria-hidden="true">
-      <div class="dash glass" style="background:linear-gradient(160deg,rgba(14,40,27,.88),rgba(6,18,12,.92))">
-        <div class="dash-top"><p style="margin:0;font-weight:700">Painel da fazenda</p><span class="chip"><span class="dot"></span>Safra 2026/2027</span></div>
-        <div class="kpis">
-          <div class="kpi"><p class="k">Produtividade</p><p class="v">38,4 <small>sc/ha</small></p></div>
-          <div class="kpi"><p class="k">Café arábica</p><p class="v" style="color:#f3c969">R$ 1.637</p></div>
-          <div class="kpi"><p class="k">Chuva no mês</p><p class="v">142 <small>mm</small></p></div>
-        </div>
-        <div class="kpi" style="margin-top:10px;padding:16px">
-          <p class="k">Produção por setor (sacas)</p>
-          <div class="bars"><div class="bar" style="height:62%"></div><div class="bar" style="height:86%"></div><div class="bar hi" style="height:100%"></div><div class="bar" style="height:70%"></div><div class="bar" style="height:52%"></div><div class="bar" style="height:78%"></div></div>
-          <div class="mono" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;font-size:10px;color:#7c9a8b;margin-top:8px"><span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span><span>S6</span></div>
-        </div>
-      </div>
-      <div class="float glass f2" style="background:rgba(10,28,19,.85)">
-        <svg class="ico" viewBox="0 0 24 24" style="color:#f3c969"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
-        <div><p style="font-size:11px;color:#a3bfb0">CEPEA hoje</p><p style="font-weight:800">Arábica em alta</p></div>
-      </div>
-      <div class="float glass f1" style="background:rgba(10,28,19,.9)">
-        <span class="ai-badge"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6.3 6.3l2 2M15.7 15.7l2 2M6.3 17.7l2-2M15.7 8.3l2-2"/><circle cx="12" cy="12" r="3"/></svg></span>
-        <div><p style="font-weight:700">Recomendação pronta</p><p style="font-size:12px;color:#a3bfb0;margin-top:2px">Setor 3 · adubação de cobertura</p></div>
-      </div>
-    </div>
-  </div>
-</header>
-
-<main id="conteudo">
-<div class="marquee" aria-hidden="true"><div class="track">
-  {% for _ in range(2) %}<span>Talhões e mapa</span><span>Fertilização</span><span>Análise de solo</span><span>Estoque de insumos</span><span>Financeiro</span><span>Colheita e venda</span><span>Cotação CEPEA</span><span>Máquinas</span><span>Campo mobile</span><span>Recomendação com IA</span>{% endfor %}
-</div></div>
-
-<section class="wrap" aria-label="O SiSFarm em números">
-  <div class="stats glass reveal" style="background:linear-gradient(180deg,rgba(16,40,28,.9),rgba(8,22,15,.9));margin-top:72px">
-    <div class="stat"><p class="n grad">+{{ plan_modules_catalog|length }}</p><p class="l">módulos integrados</p></div>
-    <div class="stat"><p class="n grad">100%</p><p class="l">na nuvem, com backup</p></div>
-    <div class="stat"><p class="n grad">CEPEA</p><p class="l">cotação do café diária</p></div>
-    <div class="stat"><p class="n grad">Mobile</p><p class="l">registro direto do campo</p></div>
-  </div>
+<main>
+<section class="hero">
+<div class="w mid">
+<h1 aria-label="Sua fazenda de café, inteira na sua mão."><span style="--i:0">Sua</span> <span style="--i:1">fazenda</span> <span style="--i:2">de</span> <span style="--i:3">café,</span> <span style="--i:4">inteira</span> <span style="--i:5">na</span> <span style="--i:6">sua</span> <span style="--i:7">mão.</span></h1>
+<p class="lead">Lavoura, estoque, colheita, vendas e dinheiro no mesmo lugar. Você abre o SiSFarm e sabe como a fazenda está.</p>
+<div class="acts"><a class="btn" href="{{ signup_href }}">{{ cta_label }}</a><a class="lnk" href="#demonstracao">Ver funcionando</a></div>
+<p class="fine">{% if trial_days %}Sem cartão de crédito. {% endif %}Com aplicativo para Android que funciona offline.</p>
+</div>
+<div class="stage" data-p="palco">
+<div class="photo"><img fetchpriority="high" src="/static/images/landing/foto.webp?v=20261203lc1" alt="Lavoura de café ao nascer do sol, com frutos maduros em primeiro plano"></div>
+<div class="nb"><div class="tam"><img src="/static/images/landing/painel.webp?v=20261203lc1" alt="Painel do SiSFarm com sobra prevista da safra, colheita estimada, cotação do café e mapa de produtividade dos setores" width="2000" height="1250"></div><i class="bs"></i></div>
+<div class="ip ini" role="img" aria-label="Tela inicial ilustrativa do aplicativo SiSFarm, com chuva, adubação, pragas e preço do café"><div class="vi"><div class="stb"><span>7:12</span><i class="isl"></i><svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true"><path d="M0 8h3v4H0zM4.500 5.500h3V12h-3zM9 3h3v9H9zM13.500 0h3v12h-3z" fill="currentColor"></path><rect x="22.500" y=".5" width="20" height="11" rx="3.500" fill="none" stroke="currentColor" opacity=".5"></rect><rect x="24" y="2" width="17" height="8" rx="2" fill="currentColor"></rect><path d="M44 4v4c1.600-.5 1.600-3.500 0-4z" fill="currentColor" opacity=".5"></path></svg></div><svg class="cen" viewBox="0 0 320 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="ceua" x2="0" y2="1"><stop stop-color="#1D4A38"></stop><stop offset=".62" stop-color="#7FA768"></stop><stop offset="1" stop-color="#F3D58C"></stop></linearGradient></defs><rect width="320" height="250" fill="url(#ceua)"></rect><circle class="sol" cx="232" cy="158" r="30" fill="#FFE9AE"></circle><circle cx="232" cy="158" r="54" fill="#FFE9AE" opacity=".22"></circle><path d="M0 176C70 138 130 160 190 170S290 150 320 160V250H0z" fill="#4E7F45"></path><path d="M0 200C80 168 150 190 220 188S300 178 320 182V250H0z" fill="#2F5E33"></path><path d="M106 192Q28 215 -116 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M115 192Q50 215 -70 252" stroke="#1C4325" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M124 192Q72 215 -24 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M133 192Q94 215 22 252" stroke="#1C4325" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M142 192Q116 215 68 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M151 192Q138 215 114 252" stroke="#1C4325" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M160 192Q160 215 160 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M169 192Q182 215 206 252" stroke="#1C4325" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M178 192Q204 215 252 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M187 192Q226 215 298 252" stroke="#1C4325" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M196 192Q248 215 344 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M205 192Q270 215 390 252" stroke="#1C4325" stroke-width="7" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path><path d="M214 192Q292 215 436 252" stroke="#1C4325" stroke-width="6" stroke-dasharray="2 5" stroke-linecap="round" fill="none"></path></svg><div class="cab"><small>Fazenda Boa Esperança</small><b>Bom dia, José</b></div>
+<div class="wg"><div class="q az"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 15a4 4 0 0 1-.4-8A5.500 5.500 0 0 1 17 8.500a3.300 3.300 0 0 1 .5 6.500z"></path><path d="M9 18l-.8 2M13 18l-.8 2M17 18l-.8 2"></path></svg><small>Chuva hoje</small><strong><span data-n="18">18</span> mm</strong><div class="mb"><i style="height:24%"></i><i style="height:40%"></i><i style="height:30%"></i><i style="height:74%"></i><i style="height:52%"></i><i style="height:100%"></i></div></div>
+<div class="q"><svg class="rg" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"></circle><circle class="v" cx="32" cy="32" r="26" pathLength="100"></circle><text x="32" y="38" text-anchor="middle">4/7</text></svg><small>Setores adubados</small><strong>57%</strong></div>
+<div class="q lg"><span class="bo"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19C4 10 10 5 20 5c0 10-5 15-13 13"></path><path d="M5 20c2-5 5-8 9-10"></path></svg></span><span><b>Adubar o Setor 3</b><small>837 kg de 20-05-20, hoje</small></span><em></em></div>
+<div class="q lg"><span class="bo am"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="14" rx="4.500" ry="6"></ellipse><path d="M12 8v12M9 5l1.500 3M15 5l-1.500 3M7.500 12L4 10M7.500 15H4M8 18l-3 2M16.500 12l3.500-2M16.500 15H20M16 18l3 2"></path></svg></span><span><b>Ver a ferrugem</b><small>Setor 1, inspeção de hoje</small></span><em></em></div>
+<div class="q lg pc2"><span><small>Café arábica, a saca</small><strong>R$ 1.637,40</strong></span><svg viewBox="0 0 90 36" aria-hidden="true"><path class="tr" pathLength="100" d="M2 27L18 31 36 29 58 5 88 14"></path></svg></div></div><div class="tab"><span class="on"><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path></svg>Início</span><span><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6.5v13L9 17l6 3 6-2.500v-13L15 7z"></path><path d="M9 4v13M15 7v13"></path></svg>Fazenda</span><b class="add"><svg class="ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></b><span><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19C4 10 10 5 20 5c0 10-5 15-13 13"></path><path d="M5 20c2-5 5-8 9-10"></path></svg>Lavoura</span><span><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.600"></circle><path d="M5 20c.6-4 3.400-6 7-6s6.400 2 7 6"></path></svg>Conta</span></div><i class="hm"></i></div></div>
+</div>
+<p class="ilu">As telas do computador são do próprio SiSFarm, com dados de exemplo. As telas do celular são ilustrativas. Imagens de satélite: Esri.</p>
 </section>
 
-<section class="sec">
-  <div class="wrap center">
-    <p class="eyebrow reveal">Por que SiSFarm</p>
-    <h2 class="h2 reveal" style="max-width:900px;margin-left:auto;margin-right:auto">Chega de planilhas soltas, cadernos de campo e <span class="grad">custos sem origem.</span></h2>
-    <div class="cards3" style="text-align:left">
-      <article class="card glass reveal"><span class="num mono">01</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg></span><h3>Custo real por setor</h3><p>Insumos, operações e máquinas rateados por talhão e por safra, com custo por hectare e por saca.</p></article>
-      <article class="card glass reveal"><span class="num mono">02</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-4 3-7 8-7 0 4-3 7-8 7Z"/><path d="M12 14c0-3-2.5-5.5-7-5.5 0 3 2.5 5.5 7 5.5Z"/></svg></span><h3>Lavoura sob controle</h3><p>Adubação agendada, análise de solo, pragas e chuva registrados no histórico de cada setor.</p></article>
-      <article class="card glass reveal"><span class="num mono">03</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c0-1.2-1.1-2-2.5-2s-2.5.8-2.5 2 1.1 1.8 2.5 2.2 2.5 1 2.5 2.3-1.1 2-2.5 2-2.5-.8-2.5-2M12 6v1.5M12 16.5V18"/></svg></span><h3>Venda na hora certa</h3><p>Acompanhe a cotação do café, sua produção e a comercialização, e emita a nota fiscal da venda sem sair do sistema.</p></article>
-    </div>
-  </div>
-</section>
+<section class="sec"><div class="w"><div class="ask">
+<p class="luz " data-p="luz" style="--n:4"><span style="--i:0">Quanto</span> <span style="--i:1">custou</span> <span style="--i:2">cada</span> <span style="--i:3">talhão?</span></p><p class="luz " data-p="luz" style="--n:6"><span style="--i:0">Quanto</span> <span style="--i:1">adubo</span> <span style="--i:2">ainda</span> <span style="--i:3">tem</span> <span style="--i:4">no</span> <span style="--i:5">galpão?</span></p><p class="luz " data-p="luz" style="--n:5"><span style="--i:0">Quanto</span> <span style="--i:1">sobrou</span> <span style="--i:2">da</span> <span style="--i:3">última</span> <span style="--i:4">venda?</span></p><p class="luz k" data-p="luz" style="--n:19"><span style="--i:0">Se</span> <span style="--i:1">a</span> <span style="--i:2">resposta</span> <span style="--i:3">está</span> <span style="--i:4">no</span> <span style="--i:5">caderno,</span> <span style="--i:6">na</span> <span style="--i:7">planilha</span> <span style="--i:8">e</span> <span style="--i:9">na</span> <span style="--i:10">memória,</span> <span style="--i:11">ela</span> <span style="--i:12">demora.</span> <span style="--i:13">No</span> <span style="--i:14">SiSFarm,</span> <span style="--i:15">ela</span> <span style="--i:16">está</span> <span style="--i:17">na</span> <span style="--i:18">tela.</span></p>
+</div></div></section>
 
-{% set features = [
-  ('Talhões e mapa', 'Setores desenhados no mapa, com área e imagem de satélite.', ['Importação do CAR, GeoJSON e KML', 'Área calculada automaticamente', 'Histórico completo por setor'], 'Setor 3 · Catuaí', '12,4 ha', 'Custo/ha', 'R$ 8.420'),
-  ('Fertilização', 'Recomendações, agenda e aplicações por setor.', ['Recomendação com IA a partir da análise de solo', 'Agenda de adubação com lembretes', 'Aplicações registradas por setor'], 'Próxima aplicação', 'Amanhã', 'Setores agendados', '4 de 6'),
-  ('Estoque de insumos', 'Lotes, validades e inventário com baixa automática.', ['Controle por lote e validade', 'Baixa automática a cada aplicação', 'Inventário e conferência de saldo'], 'Em estoque', '12 sacas', 'Lotes a vencer', '2'),
-  ('Financeiro', 'Tudo o que entra e sai da fazenda, sem planilha.', ['Contas, cartões e parcelas', 'Contas a pagar e a receber', 'Financiamentos rurais com simulador', 'Relatórios em PDF e Excel para o contador'], 'Custo por saca', 'R$ 642', 'Parcelas no mês', '7'),
-  ('Colheita e venda', 'Produtividade por hectare e comercialização do café.', ['Produção por setor e por safra', 'Produtividade em sacas por hectare', 'Registro das vendas por lote'], 'Produtividade', '38,4 sc/ha', 'Safra', '2026/2027'),
-  ('Notas fiscais', 'Emita a nota da venda do seu café sem sair do sistema.', ['Nota preenchida a partir da venda', 'Impressão da nota e arquivo para o comprador', 'Cancelamento e correção quando precisar', 'Todas as notas guardadas num só lugar'], 'Notas no mês', '6', 'Última nota', 'Venda de café'),
-  ('Cotação CEPEA', 'Arábica e robusta atualizados todos os dias.', ['Indicador CEPEA diário', 'Arábica e robusta lado a lado', 'Histórico para decidir a venda'], 'Café arábica', 'R$ 1.637', 'Atualização', 'Diária'),
-  ('Máquinas', 'Patrimônio e manutenção preventiva com alertas.', ['Cadastro do patrimônio', 'Manutenção preventiva programada', 'Indicadores de custo por equipamento'], 'Máquinas', '9', 'Revisões próximas', '2'),
-  ('Campo mobile', 'Registro rápido direto da lavoura, pelo celular.', ['Tela de registro rápido', 'Pensado para uso no campo', 'Sincroniza com todo o sistema'], 'Registro', 'Em segundos', 'Dispositivo', 'Celular'),
-] %}
-<section class="sec" id="funcionalidades" style="padding-top:40px">
-  <div class="wrap">
-    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:32px">
-      <div><p class="eyebrow reveal">Funcionalidades</p><h2 class="h2 reveal" style="max-width:640px">Tudo o que a fazenda precisa, <span class="grad">conectado.</span></h2></div>
-      <p class="lead reveal" style="max-width:400px;margin:0">Cada registro alimenta os demais: a adubação baixa o estoque, que entra no custo, que aparece no financeiro.</p>
-    </div>
-    <div class="feat reveal" data-tabs>
-      <div class="tabs" role="tablist" aria-label="Módulos do SiSFarm">
-        {% for f in features %}
-        <button class="tab{{ ' on' if loop.first }}" type="button" role="tab" id="tab-{{ loop.index }}" aria-controls="painel-{{ loop.index }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ '0' if loop.first else '-1' }}"><span class="idx mono">{{ '%02d' % loop.index }}</span>{{ f[0] }}<span class="bar-r"></span></button>
-        {% endfor %}
-      </div>
-      <div class="panel glass" style="background:linear-gradient(160deg,rgba(16,48,32,.75),rgba(6,18,12,.9))">
-        <div class="panel-glow"></div>
-        {% for f in features %}
-        <div class="panel-swap" role="tabpanel" id="painel-{{ loop.index }}" aria-labelledby="tab-{{ loop.index }}" style="display:flex;flex-direction:column;flex:1;position:relative"{{ ' hidden' if not loop.first }}>
-          <p class="mono" style="margin:0;font-size:13px;color:#bef264">MÓDULO {{ '%02d' % loop.index }} / {{ '%02d' % features|length }}</p>
-          <h3>{{ f[0] }}</h3>
-          <p class="lead" style="margin-top:12px;max-width:520px">{{ f[1] }}</p>
-          <ul class="blist">{% for b in f[2] %}<li>{{ check }}{{ b }}</li>{% endfor %}</ul>
-          <div class="metrics" aria-hidden="true"><div class="metric"><p class="k">{{ f[3] }}</p><p class="v">{{ f[4] }}</p></div><div class="metric"><p class="k">{{ f[5] }}</p><p class="v">{{ f[6] }}</p></div></div>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
-  </div>
-</section>
+<section class="sec soft" id="demonstracao"><div class="w">
+<div class="mid"><h2>Anote uma vez. O&nbsp;resto se atualiza.</h2><p class="lead">Experimente. Confirme a adubação no celular e veja o que muda na fazenda.</p></div>
+<div class="demo" data-demo="nao" data-v>
+<div class="ip adu"><div class="vi"><div class="stb"><span>10:30</span><i class="isl"></i><svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true"><path d="M0 8h3v4H0zM4.500 5.500h3V12h-3zM9 3h3v9H9zM13.500 0h3v12h-3z" fill="currentColor"></path><rect x="22.500" y=".5" width="20" height="11" rx="3.500" fill="none" stroke="currentColor" opacity=".5"></rect><rect x="24" y="2" width="17" height="8" rx="2" fill="currentColor"></rect><path d="M44 4v4c1.600-.5 1.600-3.500 0-4z" fill="currentColor" opacity=".5"></path></svg></div><div class="ti"><small>Adubação de hoje</small><b>Setor 3</b></div>
+<div class="q saco"><svg viewBox="0 0 120 130" aria-hidden="true"><path d="M22 18C44 26 76 26 98 18L104 30C98 60 100 90 106 116C76 126 44 126 14 116C20 90 22 60 16 30z" fill="#F7F4E9"></path><path d="M16 30C44 38 76 38 104 30" stroke="#C9C2A6" stroke-width="2" stroke-dasharray="4 4" fill="none"></path><path d="M19 56H101V94H17z" fill="#446A36"></path><text x="60" y="81" text-anchor="middle" font-size="16" font-weight="700" fill="#fff">20-05-20</text></svg><span><small>Quantidade</small><strong>837 kg</strong><small>em 9,3 hectares</small></span></div>
+<div class="q dd"><span><small>Estoque</small><b>12.570 → 11.733 kg</b></span><span><small>Responsável</small><b>José Almeida</b></span><span><small>Quando</small><b>Hoje</b></span></div>
+<p class="av nf">Confira os dados. Nada é registrado sem a sua confirmação.</p><div class="sim ff"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27" pathLength="100"></circle><path pathLength="100" d="M18 31l8.500 8.500L43 22"></path></svg><b>Aplicação registrada</b></div>
+<button class="pbt nf" type="button" data-a="confirmar">Confirmar aplicação</button><button class="pbt s ff" type="button" data-a="refazer">Ver de novo</button><i class="hm"></i></div></div>
+<ul class="res num" aria-live="polite">
+<li><h3>Estoque</h3><p>O adubo usado já sai do galpão.</p><span class="v"><span data-nao="12570" data-sim="11733">12.570</span> <small>kg</small></span><span class="bar"><i class="b1"></i></span></li>
+<li><h3>Custo do Setor 3</h3><p>O valor do adubo entra na conta do talhão.</p><span class="v"><small>R$</small> <span data-nao="18291" data-sim="18558">18.291</span><small>/ha</small></span><span class="bar"><i class="b2"></i></span></li>
+<li><h3>Agenda</h3><p class="nf">Setor 3 está marcado para hoje.</p><p class="ff">O próximo é o Setor 5, amanhã.</p><span class="v nf">Hoje</span><span class="v ff">Feito</span></li>
+</ul>
+</div></div></section>
 
-<section class="sec ai" id="ia">
-  <div class="wrap ai-grid">
-    <div>
-      <p class="eyebrow reveal">Inteligência agronômica</p>
-      <h2 class="h2 reveal">A análise de solo vira <span class="grad">recomendação de adubação</span> em segundos.</h2>
-      <p class="lead reveal">A IA do SiSFarm cruza o laudo do laboratório com o perfil agronômico da fazenda — cultivar, fase da lavoura, irrigação, espaçamento, altitude e meta de produtividade — e entrega uma recomendação para o agrônomo revisar e aplicar.</p>
-      <ol class="flow reveal">
-        <li><span class="st mono">01</span><div><b>Envie a análise de solo</b><span>pH, V%, fósforo, potássio, cálcio, magnésio e matéria orgânica.</span></div></li>
-        <li><span class="st mono">02</span><div><b>A IA lê o contexto da fazenda</b><span>Histórico de manejo e perfil agronômico de cada setor.</span></div></li>
-        <li><span class="st mono">03</span><div><b>Receba doses e parcelamento</b><span>Transforme em agenda de fertilização com um clique.</span></div></li>
-      </ol>
-    </div>
-    <div class="console glass reveal" style="background:linear-gradient(160deg,rgba(12,34,23,.92),rgba(4,12,8,.96))" data-ai>
-      <div class="con-head">
-        <span style="display:flex;align-items:center;gap:10px"><span class="ai-badge" style="width:30px;height:30px;border-radius:9px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" style="width:18px;height:18px"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="3.5"/></svg></span><b style="color:#ecfdf5">SiSFarm IA</b> · Setor 3 · Catuaí</span>
-        <span class="mono" style="font-size:11px">EXEMPLO ILUSTRATIVO</span>
-      </div>
-      <div class="con-body">
-        <p class="mono" style="margin:0 0 12px;font-size:12px;color:#7c9a8b">ANÁLISE DE SOLO · 0–20 cm</p>
-        <div class="soil">
-          <div><p class="k">pH (CaCl₂)</p><p class="v">5,1</p></div><div><p class="k">V%</p><p class="v">48</p></div><div><p class="k">P (mg/dm³)</p><p class="v">9,4</p></div><div><p class="k">K (mg/dm³)</p><p class="v">86</p></div>
-          <div><p class="k">Ca (cmol)</p><p class="v">2,3</p></div><div><p class="k">Mg (cmol)</p><p class="v">0,7</p></div><div><p class="k">M.O. (dag/kg)</p><p class="v">2,6</p></div><div><p class="k">Meta</p><p class="v">45 sc/ha</p></div>
-        </div>
-        <div data-ai-step="idle">
-          <button class="btn btn-pri" type="button" style="width:100%;margin-top:20px" data-ai-run><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg>Gerar recomendação com IA</button>
-        </div>
-        <div data-ai-step="busy" hidden>
-          <div class="scan"><i></i></div>
-          <p class="typing mono">Cruzando laudo com perfil agronômico da fazenda<span class="caret"></span></p>
-        </div>
-        <div data-ai-step="done" hidden aria-live="polite">
-          <div class="rec">
-            <div class="rec-row"><div><p class="t">Calagem</p><p class="s">Elevar V% para 60 · aplicar antes das chuvas</p></div><p class="d mono">1,8 t/ha</p></div>
-            <div class="rec-row"><div><p class="t">Nitrogênio (N)</p><p class="s">Parcelar em 3 aplicações, out → fev</p></div><p class="d mono">350 kg/ha</p></div>
-            <div class="rec-row"><div><p class="t">Fósforo (P₂O₅)</p><p class="s">Aplicação única no início das águas</p></div><p class="d mono">80 kg/ha</p></div>
-            <div class="rec-row"><div><p class="t">Potássio (K₂O)</p><p class="s">Junto ao N nas 3 parcelas</p></div><p class="d mono">300 kg/ha</p></div>
-          </div>
-          <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
-            <a href="{{ signup_href }}" class="btn btn-pri" style="flex:1;min-height:46px;font-size:14px">{{ cta_label }}</a>
-            <button class="btn btn-ghost" type="button" style="min-height:46px;font-size:14px" data-ai-reset>Refazer</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
+<section class="sis" id="sistema"><div class="w mid"><h2>Do solo até o dinheiro na conta.</h2><p class="lead">O SiSFarm foi feito só para café. Por isso ele fala em talhão, terreiro, peneira e saca.</p></div>
+<div class="cena" data-at="0"><div class="palco">
+<div class="tri" role="group" aria-label="Partes do sistema"><button type="button" data-ir="0">Mapa</button><button type="button" data-ir="1">Lavoura</button><button type="button" data-ir="2">Clima</button><button type="button" data-ir="3">Solo</button><button type="button" data-ir="4">Lote</button></div>
+<article class="cap" style="--c:#DFEAD3"><div class="x"><h3>Veja a fazenda inteira de cima.</h3><p>Traga o desenho pelo número do CAR ou desenhe no mapa. Cada setor guarda variedade, área e estimativa de colheita.</p></div><div class="tela"><img loading="lazy" decoding="async" src="/static/images/landing/mapa.webp?v=20261203lc1" alt="Mapa de satélite do SiSFarm com sete setores coloridos" width="1800" height="1125"></div></article>
+<article class="cap" style="--c:#F8E9CC"><div class="x"><h3>Saiba onde agir primeiro.</h3><p>Nutrição, pragas, água e solo de cada talhão em uma linha. O que pede atenção aparece no alto.</p></div><div class="tela"><img loading="lazy" decoding="async" src="/static/images/landing/lavoura.webp?v=20261203lc1" alt="Lista de talhões do SiSFarm com as pendências de cada um" width="1800" height="1125"></div></article>
+<article class="cap" style="--c:#D9E8F6"><div class="x"><h3>Trabalhe com o tempo a favor.</h3><p>A previsão é do ponto da sua fazenda. O SiSFarm avisa se o dia está bom para pulverizar, irrigar ou adubar.</p></div><div class="tela"><img loading="lazy" decoding="async" src="/static/images/landing/clima.webp?v=20261203lc1" alt="Tela Clima e Água com a previsão de sete dias" width="1800" height="1125"></div></article>
+<article class="cap" style="--c:#EFDFCF"><div class="x"><h3>Mande a análise. Receba o plano de adubação.</h3><p>O cálculo segue as referências do café. Seu agrônomo revisa e você leva direto para a agenda.</p></div><div class="tela"><img loading="lazy" decoding="async" src="/static/images/landing/solo.webp?v=20261203lc1" alt="Tela de análise de solo com os resultados de cada setor" width="1800" height="1125"></div></article>
+<article class="cap" style="--c:#E3DDD0"><div class="x"><h3>Siga o lote do pé ao comprador.</h3><p>Colheita, classificação e venda ficam na mesma ficha. Quem compra café bom quer conhecer essa história.</p></div><div class="tela"><img loading="lazy" decoding="async" src="/static/images/landing/lote.webp?v=20261203lc1" alt="Ficha do lote 2026-L005 com colheita, classificação e venda" width="1800" height="1125"></div></article>
+</div></div></section>
+<section class="sis2"><div class="w"><div class="bento">
+<article class="tl vd ap" data-v><div class="x"><h3>Descubra onde o dinheiro está indo.</h3><p>Insumo, máquina e serviço somados em cada setor. Aqui, o Setor 4 é o que pede atenção.</p></div>
+<div class="vz num"><small>Custo por hectare, em reais</small><div class="sl hi" style="--i:0"><span>Setor 4</span><i style="--w:100.0%"></i><b data-n="21153">21.153</b></div><div class="sl" style="--i:1"><span>Setor 3</span><i style="--w:87.7%"></i><b data-n="18558">18.558</b></div><div class="sl" style="--i:2"><span>Setor 6</span><i style="--w:85.8%"></i><b data-n="18159">18.159</b></div><div class="sl" style="--i:3"><span>Setor 7</span><i style="--w:84.0%"></i><b data-n="17775">17.775</b></div><div class="sl" style="--i:4"><span>Setor 5</span><i style="--w:81.1%"></i><b data-n="17161">17.161</b></div></div></article>
+<article class="tl am2 ap" data-v style="--i:1"><div class="x"><h3>Saiba quanto sobra antes de fechar a venda.</h3><p>A cotação do café CEPEA chega todo dia útil. O SiSFarm desconta o que sai e mostra o valor líquido.</p></div>
+<div class="vz num"><div class="liq"><span>Você recebe</span><b>R$ <span data-n="253484.31">253.484,31</span></b></div><div class="rec"><div class="row"><span>150 sacas a R$&nbsp;1.742</span><b>R$ 261.300,00</b></div><div class="row"><span>Funrural</span><b>− R$ 4.259,19</b></div><div class="row"><span>Corretagem</span><b>− R$ 1.306,50</b></div><div class="row"><span>Frete</span><b>− R$ 2.250,00</b></div></div></div></article>
+</div>
+<ul class="mais"><li class="ap" style="--c:#FBE7DF;--t:#A43A1E;--i:0"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="14" rx="4.500" ry="6"></ellipse><path d="M12 8v12M9 5l1.500 3M15 5l-1.500 3M7.500 12L4 10M7.500 15H4M8 18l-3 2M16.500 12l3.500-2M16.500 15H20M16 18l3 2"></path></svg><b>Pragas e doenças</b><span>Rondas com foto e aviso de carência depois da pulverização.</span></li><li class="ap" style="--c:#F6ECD2;--t:#7A5407;--i:1"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"></path><path d="M4 8l8 4 8-4M12 12v8"></path></svg><b>Insumos</b><span>Saldo por lote e aviso de vencimento.</span></li><li class="ap" style="--c:#E9E7DE;--t:#4A4632;--i:2"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="16" r="4"></circle><circle cx="18.500" cy="17.500" r="2.500"></circle><path d="M6 12V6h6l2 5h5v4M12 16h4"></path></svg><b>Máquinas</b><span>Abastecimento e revisão lembrada antes da hora.</span></li><li class="ap" style="--c:#E0EEDD;--t:#24603A;--i:3"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.500" y="6" width="17" height="13" rx="3"></rect><path d="M3.500 10.500h17M15 15h2.500"></path></svg><b>Contas e cartões</b><span>O que vence, o que entra e o que já foi pago.</span></li><li class="ap" style="--c:#E1ECF7;--t:#1F5FA8;--i:0"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l8-5 8 5zM6 10v7M10 10v7M14 10v7M18 10v7M4 19.500h16"></path></svg><b>Financiamento rural</b><span>Parcelas organizadas e simulador.</span></li><li class="ap" style="--c:#EEE1D6;--t:#6B3F22;--i:1"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="6.500" ry="8.500" transform="rotate(28 12 12)"></ellipse><path d="M8.500 5c5 4-1 8 7 14"></path></svg><b>Classificação do café</b><span>Prova de xícara, peneira e defeitos por lote.</span></li><li class="ap" style="--c:#E8EFD9;--t:#446A36;--i:2"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500h8l4 4v13H6z"></path><path d="M14 3.500v4h4M9 12h6M9 16h6"></path></svg><b>Notas fiscais</b><span>Emitidas já com os dados da venda.</span></li><li class="ap" style="--c:#E3EBE8;--t:#225349;--i:3"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"></path></svg><b>Relatórios</b><span>PDF e Excel para o contador, o banco ou o sócio.</span></li></ul>
+</div></section>
 
-<section class="sec">
-  <div class="wrap map-grid">
-    <div class="map reveal">
-      <img class="map-img" src="/static/images/planos-hero.webp" alt="" loading="lazy" decoding="async">
-      <svg class="plots" viewBox="0 0 500 400" role="img" aria-label="Mapa com cinco talhões desenhados, Setor 3 selecionado">
-        <path class="plot" d="M40 70 L170 45 L190 140 L60 170 Z"/><path class="plot sel" d="M200 60 L330 80 L320 190 L205 175 Z"/><path class="plot" d="M345 70 L460 95 L450 200 L338 190 Z"/><path class="plot" d="M55 185 L190 158 L200 250 L70 270 Z"/><path class="plot" d="M212 192 L330 205 L340 260 L215 262 Z"/>
-      </svg>
-      <span class="map-pin glass" style="background:rgba(6,18,12,.8)" aria-hidden="true"><span class="dot" style="background:#bef264"></span>Setor 3</span>
-      <div class="map-card glass" style="background:rgba(6,18,12,.78)">
-        <div><p class="k">Setor 3 · Catuaí</p><p class="v">12,4 ha</p></div><div><p class="k">Custo/ha</p><p class="v">R$ 8.420</p></div><div><p class="k">Última adubação</p><p class="v">há 18 dias</p></div>
-      </div>
-    </div>
-    <div>
-      <p class="eyebrow reveal">Mapa da fazenda</p>
-      <h2 class="h2 reveal">Enxergue cada talhão <span class="grad">como ele é.</span></h2>
-      <p class="lead reveal">Importe o CAR ou desenhe os setores. Cada área guarda variedade, histórico de adubação, pragas, chuvas e produção.</p>
-      <ul class="blist reveal" style="margin-top:30px"><li>{{ check }}Importação do CAR e de arquivos GeoJSON/KML</li><li>{{ check }}Custos e produtividade por setor e por safra</li><li>{{ check }}Histórico completo para auditoria e certificações</li></ul>
-    </div>
-  </div>
-</section>
+<section class="apl" id="aplicativo" data-rede="nao"><div class="w mid"><h2>No meio do cafezal não tem sinal. O&nbsp;aplicativo funciona.</h2>
+<p class="lead">O SiSFarm tem aplicativo próprio para Android. Você registra o trabalho no campo, mesmo sem internet. Quando o sinal volta, tudo é enviado sozinho.</p>
+<div class="sg" role="group" aria-label="Simular a internet do celular"><button type="button" data-a="desligar" aria-pressed="true">Sem internet</button><button type="button" data-a="ligar" aria-pressed="false">Sinal voltou</button></div></div>
+<div class="leque" data-p="leque"><div class="ip set" role="img" aria-label="Tela ilustrativa do aplicativo com o mapa de satélite e a ficha do Setor 4"><div class="vi"><div class="stb"><span>9:40</span><i class="isl"></i><svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true"><path d="M0 8h3v4H0zM4.500 5.500h3V12h-3zM9 3h3v9H9zM13.500 0h3v12h-3z" fill="currentColor"></path><rect x="22.500" y=".5" width="20" height="11" rx="3.500" fill="none" stroke="currentColor" opacity=".5"></rect><rect x="24" y="2" width="17" height="8" rx="2" fill="currentColor"></rect><path d="M44 4v4c1.600-.5 1.600-3.500 0-4z" fill="currentColor" opacity=".5"></path></svg></div><img loading="lazy" decoding="async" class="sat" src="/static/images/landing/sat.webp?v=20261203lc1" alt=""><div class="pop"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6.5v13L9 17l6 3 6-2.500v-13L15 7z"></path><path d="M9 4v13M15 7v13"></path></svg>Boa Esperança</div><div class="sh"><i></i><div class="shh"><span><b>Setor 4</b><small>Arara, 16,3 hectares</small></span><em class="ch">Em dia</em></div><div class="g3"><span><small>Adubado</small><b>há 11 dias</b></span><span><small>Chuva</small><b>94 mm</b></span><span><small>Solo V%</small><b>54</b></span></div><div class="ac"><span><svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19C4 10 10 5 20 5c0 10-5 15-13 13"></path><path d="M5 20c2-5 5-8 9-10"></path></svg>Adubar</span><span><svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500s6 6.400 6 10.500a6 6 0 0 1-12 0c0-4.100 6-10.500 6-10.500z"></path></svg>Irrigar</span><span><svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="14" rx="4.500" ry="6"></ellipse><path d="M12 8v12M9 5l1.500 3M15 5l-1.500 3M7.500 12L4 10M7.500 15H4M8 18l-3 2M16.500 12l3.500-2M16.500 15H20M16 18l3 2"></path></svg>Praga</span></div></div><i class="hm"></i></div></div><div class="ip off" role="img" aria-label="Tela ilustrativa do aplicativo mostrando quatro registros feitos sem internet"><div class="vi"><div class="stb s0"><span>16:06</span><i class="isl"></i><svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true"><path d="M0 8h3v4H0zM4.500 5.500h3V12h-3zM9 3h3v9H9zM13.500 0h3v12h-3z" fill="currentColor" opacity=".25"></path><rect x="22.500" y=".5" width="20" height="11" rx="3.500" fill="none" stroke="currentColor" opacity=".5"></rect><rect x="24" y="2" width="17" height="8" rx="2" fill="currentColor"></rect><path d="M44 4v4c1.600-.5 1.600-3.500 0-4z" fill="currentColor" opacity=".5"></path></svg></div><div class="stb s1"><span>16:20</span><i class="isl"></i><svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true"><path d="M0 8h3v4H0zM4.500 5.500h3V12h-3zM9 3h3v9H9zM13.500 0h3v12h-3z" fill="currentColor"></path><rect x="22.500" y=".5" width="20" height="11" rx="3.500" fill="none" stroke="currentColor" opacity=".5"></rect><rect x="24" y="2" width="17" height="8" rx="2" fill="currentColor"></rect><path d="M44 4v4c1.600-.5 1.600-3.500 0-4z" fill="currentColor" opacity=".5"></path></svg></div><div class="syn"><span class="orb"><svg class="ic" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.200 4.200 0 0 1-.4-8.400A6 6 0 0 1 18 11a3.600 3.600 0 0 1 .3 7z"></path><path d="M4 4l16 16"></path></svg><svg class="ic" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.200 4.200 0 0 1-.4-8.400A6 6 0 0 1 18 11a3.600 3.600 0 0 1 .3 7z"></path><path d="M9.500 13.500l2 2 3.500-4"></path></svg></span><b class="s0">Guardado no celular</b><b class="s1">Tudo enviado</b><small class="s0">4 registros esperando o sinal</small><small class="s1">A fazenda já está atualizada</small></div><div class="ls"><div class="q lg" style="--i:0"><span class="bo az"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 15a4 4 0 0 1-.4-8A5.500 5.500 0 0 1 17 8.500a3.300 3.300 0 0 1 .5 6.500z"></path><path d="M9 18l-.8 2M13 18l-.8 2M17 18l-.8 2"></path></svg></span><span><b>Chuva, 20 mm</b><small>Fazenda toda, 6h40</small></span><em class="ck2"></em></div><div class="q lg" style="--i:1"><span class="bo am"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="14" rx="4.500" ry="6"></ellipse><path d="M12 8v12M9 5l1.500 3M15 5l-1.500 3M7.500 12L4 10M7.500 15H4M8 18l-3 2M16.500 12l3.500-2M16.500 15H20M16 18l3 2"></path></svg></span><span><b>Ferrugem, 2 fotos</b><small>Setor 1, 8h15</small></span><em class="ck2"></em></div><div class="q lg" style="--i:2"><span class="bo "><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19C4 10 10 5 20 5c0 10-5 15-13 13"></path><path d="M5 20c2-5 5-8 9-10"></path></svg></span><span><b>Adubação feita</b><small>Setor 3, 10h30</small></span><em class="ck2"></em></div><div class="q lg" style="--i:3"><span class="bo ma"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="6.500" ry="8.500" transform="rotate(28 12 12)"></ellipse><path d="M8.500 5c5 4-1 8 7 14"></path></svg></span><span><b>Colheita, 96 sacos</b><small>Setor 2, 16h05</small></span><em class="ck2"></em></div></div><div class="tab"><span class="on"><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"></path></svg>Início</span><span><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6.5v13L9 17l6 3 6-2.500v-13L15 7z"></path><path d="M9 4v13M15 7v13"></path></svg>Fazenda</span><b class="add"><svg class="ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></b><span><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19C4 10 10 5 20 5c0 10-5 15-13 13"></path><path d="M5 20c2-5 5-8 9-10"></path></svg>Lavoura</span><span><svg class="ic" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.600"></circle><path d="M5 20c.6-4 3.400-6 7-6s6.400 2 7 6"></path></svg>Conta</span></div><i class="hm"></i></div></div><div class="ip pra" role="img" aria-label="Tela ilustrativa do aplicativo com uma ronda de ferrugem"><div class="vi"><div class="stb"><span>8:15</span><i class="isl"></i><svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true"><path d="M0 8h3v4H0zM4.500 5.500h3V12h-3zM9 3h3v9H9zM13.500 0h3v12h-3z" fill="currentColor"></path><rect x="22.500" y=".5" width="20" height="11" rx="3.500" fill="none" stroke="currentColor" opacity=".5"></rect><rect x="24" y="2" width="17" height="8" rx="2" fill="currentColor"></rect><path d="M44 4v4c1.600-.5 1.600-3.500 0-4z" fill="currentColor" opacity=".5"></path></svg></div><div class="ti"><small>Ronda de hoje, Setor 1</small><b>Ferrugem</b></div><svg class="fl" viewBox="0 0 290 190" aria-hidden="true"><defs><linearGradient id="fol" x2="1" y2="1"><stop stop-color="#5E9A46"></stop><stop offset="1" stop-color="#1F5130"></stop></linearGradient></defs><rect width="290" height="190" rx="26" fill="#DCE8CF"></rect><path d="M28 152C42 62 138 12 262 34C256 132 154 190 28 152z" fill="url(#fol)"></path><path d="M28 152C104 128 180 88 262 34" stroke="#A9CF85" stroke-width="3" fill="none"></path><path d="M84 132C92 108 94 92 90 76M128 112C138 88 140 66 134 46M176 88C184 70 186 52 182 34M98 126C122 138 136 146 152 162M146 102C170 112 186 120 204 132M190 78C210 84 226 88 244 92" stroke="#A9CF85" stroke-width="1.800" opacity=".7" fill="none"></path><g class="fer" fill="#E8912D"><circle cx="112" cy="84" r="11"></circle><circle cx="158" cy="66" r="8"></circle><circle cx="140" cy="134" r="12"></circle><circle cx="206" cy="102" r="9"></circle></g><path class="mira" d="M78 78V56H100M236 56h-0M214 46h22v22M236 138v22h-22M100 166H78v-22" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<div class="q nv"><div class="shh"><span><small>Folhas com ferrugem</small><strong><span data-n="8">8</span>%</strong></span><em class="ch r">Precisa de controle</em></div><div class="esc"><i></i></div><div class="esl"><small>0%</small><small>Agir a partir de 5%</small><small>12%</small></div></div><div class="q lg"><span class="bo"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19C4 10 10 5 20 5c0 10-5 15-13 13"></path><path d="M5 20c2-5 5-8 9-10"></path></svg></span><span><b>Plano de controle</b><small>Ver com o agrônomo</small></span></div><span class="pbt">Salvar no celular</span><i class="hm"></i></div></div></div>
+<div class="w"><ul class="cols"><li>Chuva e irrigação</li><li>Adubação</li><li>Pragas, com foto</li><li>Colheita</li><li>Uso de insumos</li><li>Máquinas</li></ul>
+<div class="lojas"><div><svg viewBox="0 0 24 24" role="img" aria-label="Google Play"><path fill="#4285F4" d="M1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924z"></path><path fill="#EA4335" d="M13.544 10.989l3.258-3.238L3.450.195a1.466 1.466 0 0 0-.946-.179l11.040 10.973z"></path><path fill="#FBBC04" d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.490 1.490 0 0 1 0 2.594z"></path><path fill="#34A853" d="M13.544 13.056l-11 10.933c.298.036.612-.016.906-.183l13.324-7.540-3.230-3.210z"></path></svg><span><b>Na Play Store</b>Para celulares Android</span></div><div><svg viewBox="0 0 48 48" role="img" aria-label="App Store"><defs><linearGradient id="apst" x2="0" y2="1"><stop stop-color="#1AC8FC"></stop><stop offset="1" stop-color="#1D6FF2"></stop></linearGradient></defs><rect width="48" height="48" rx="11" fill="url(#apst)"></rect><g stroke="#fff" stroke-width="3.600" stroke-linecap="round" fill="none"><path d="M26.300 11.200L15.200 30.400M21.700 11.200L24 15.200M27.200 20.600L36.200 36.200M9.600 30.400H26.200M33 30.400H38.400M13.600 33.800L12.200 36.200"></path></g></svg><span><b>Em breve na App Store</b>Para iPhone</span></div></div></div></section>
 
-<section class="sec" id="como-funciona" style="background:linear-gradient(180deg,transparent,#08170f 30%,#08170f 70%,transparent)">
-  <div class="wrap center">
-    <p class="eyebrow reveal">Como funciona</p>
-    <h2 class="h2 reveal">Comece a usar <span class="grad">em uma tarde.</span></h2>
-    <ol class="steps" style="list-style:none;padding:0">
-      <li class="steps-line" aria-hidden="true"></li>
-      <li class="step reveal"><span class="step-n" aria-hidden="true">1</span><h3>Cadastre a fazenda</h3><p>Importe o CAR, defina os setores e as variedades plantadas.</p></li>
-      <li class="step reveal"><span class="step-n" aria-hidden="true">2</span><h3>Registre o dia a dia</h3><p>Compras, adubações, chuvas e colheitas, do escritório ou do campo.</p></li>
-      <li class="step reveal"><span class="step-n" aria-hidden="true">3</span><h3>Decida com dados</h3><p>Painéis de custo, produtividade e previsão de produção prontos.</p></li>
-    </ol>
-  </div>
-</section>
+<section class="sec" id="pezinho"><div class="w pz">
+<div class="chat" data-v><div class="me"><small><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"></path></svg>Áudio de 4 segundos</small>Usei dois sacos de adubo no Setor 1 hoje.</div>
+<div class="pe"><span class="pts" aria-hidden="true"><i></i><i></i><i></i></span><img loading="lazy" decoding="async" src="/static/img/pezinho/acenando.svg?v=20261203lc1" alt="Pezinho, o mascote do SiSFarm, acenando"><div class="dr num"><b style="font-weight: 600">Posso registrar assim?</b><div style="margin-top: 8px"><div class="row"><span class="g">Produto</span><b>20-05-20</b></div><div class="row"><span class="g">Saída</span><b>2 sacos</b></div><div class="row"><span class="g">Estoque</span><b>88 → 86</b></div></div><div class="bt"><span class="pb s">Descartar</span><span class="pb">Confirmar</span></div></div></div></div>
+<div><h2>Prefere falar? Fale&nbsp;com o Pezinho.</h2><p class="lead">O Pezinho é o assistente do SiSFarm. Mande um áudio, uma foto da nota ou uma pergunta, no sistema ou no WhatsApp. Ele responde com os dados da sua fazenda e só registra depois do seu sim.</p></div>
+</div></section>
+
+<section class="sec soft"><div class="w">
+<div class="mid"><h2>Dá para começar em uma tarde.</h2></div>
+<ol class="ps" data-v><li><span>Passo 1</span><h3>Cadastre a fazenda</h3><p>Informe o CAR ou desenhe os setores no mapa. O Pezinho acompanha você nos primeiros passos.</p></li><li><span>Passo 2</span><h3>Anote o dia a dia</h3><p>Uma chuva, uma compra, uma adubação. Cada registro leva poucos toques, no campo ou no escritório.</p></li><li><span>Passo 3</span><h3>Decida com clareza</h3><p>Custos, estoque e colheita já aparecem organizados por setor e por safra.</p></li></ol>
+</div></section>
 
 {% if plans_catalog %}
 {% set ns = namespace(cycles=[], mods={}) %}
@@ -260,194 +127,73 @@
 {% set default_cycle = 'MONTHLY' if 'MONTHLY' in ns.cycles else (ns.cycles[0] if ns.cycles else '') %}
 {% for plan in plans_catalog %}{% set _ = ns.mods.update({plan.id: plan_modules_of(plan)}) %}{% endfor %}
 {% set total_modules = plan_modules_catalog|length %}
-<section class="sec plans-bg" id="planos">
-  <div class="wrap center">
-    <p class="eyebrow reveal">Planos</p>
-    <h2 class="h2 reveal">Um plano para cada <span class="grad">tamanho de fazenda.</span></h2>
-    <p class="lead reveal">Escolha a periodicidade que combina com o seu caixa. Mude de plano quando quiser.</p>
-    {% if ns.cycles|length > 1 %}
-    <div class="cycle glass" role="group" aria-label="Periodicidade da cobrança" data-cycles>
-      {% for code in ns.cycles %}<button class="cy{{ ' on' if code == default_cycle }}" type="button" aria-pressed="{{ 'true' if code == default_cycle else 'false' }}" data-cycle-btn="{{ code }}">{{ subscription_cycles[code][0] }}</button>{% endfor %}
-    </div>
-    {% endif %}
-
-    <div class="plans" style="text-align:left;--plans:{{ [plans_catalog|length, 3]|min }}">
-      {% for plan in plans_catalog %}
-      {% set prices = plan_prices_of(plan) %}
-      {% set variant = 'featured' if plan.is_featured else ('premium' if plan.id == premium_plan_id else 'light') %}
-      {% set n_mods = ns.mods[plan.id]|length %}
-      <article class="plan reveal {{ {'featured': 'p-pro', 'premium': 'glass p-gold', 'light': 'glass p-base'}[variant] }}">
-        {% if variant == 'featured' %}<span class="badge">Mais escolhido</span>{% elif variant == 'premium' %}<span class="badge">Plano mais completo</span>{% endif %}
-        <h3><span style="color:{{ {'featured': '#bef264', 'premium': '#f3c969', 'light': '#34d399'}[variant] }}">{{ plan_icon(plan.icon, 'ico') }}</span>{{ plan.name }}</h3>
-        {% if plan.description %}<p class="desc"{% if variant == 'featured' %} style="color:#b9d6c6"{% endif %}>{{ plan.description }}</p>{% endif %}
-        <div class="price">
-          {% for code in ns.cycles %}
-          <span data-cycle="{{ code }}"{{ ' hidden' if code != default_cycle }}>
-            {% if code in prices %}<b>R$ {{ prices[code]|decimal_br }}</b><span{% if variant == 'featured' %} style="color:#b9d6c6"{% endif %}> /{{ cycle_unit_labels[code] }}</span>
-            {% else %}<span class="price-na">Indisponível no plano {{ subscription_cycles[code][0]|lower }}</span>{% endif %}
-          </span>
-          {% endfor %}
-        </div>
-        <ul class="pl">
-          <li>{{ check }}{{ plan.max_farms ~ (' fazenda' if plan.max_farms == 1 else ' fazendas') if plan.max_farms else 'Fazendas ilimitadas' }} · {{ ('até ' ~ (plan.max_hectares|decimal_br(0)) ~ ' ha') if plan.max_hectares else 'área ilimitada' }}</li>
-          <li>{{ check }}{{ plan.max_users ~ (' usuário' if plan.max_users == 1 else ' usuários') if plan.max_users else 'Usuários ilimitados' }}</li>
-          <li>{{ check }}<a class="mod-link" href="#modulos">{{ ('Todos os ' ~ total_modules ~ ' módulos') if n_mods >= total_modules else (n_mods ~ ' de ' ~ total_modules ~ ' módulos') }} · ver detalhes</a></li>
-        </ul>
-        {% if plan.trial_days %}<p class="trial-note">{{ plan.trial_days }} dias grátis para testar</p>{% endif %}
-        <a href="{{ signup_href }}?plano={{ plan.id }}" class="btn {{ {'featured': 'btn-pri', 'premium': 'btn-gold', 'light': 'btn-out'}[variant] }}">Quero o {{ plan.name }}{% if variant == 'featured' %} {{ arrow }}{% endif %}</a>
-        {% if variant == 'premium' %}<p class="excl"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px;color:#f3c969"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6Z"/></svg>Para operações que exigem o máximo</p>{% endif %}
-      </article>
-      {% endfor %}
-    </div>
-
-    <div class="mods" id="modulos">
-      <div style="text-align:center">
-        <p class="eyebrow reveal">Módulos</p>
-        <h3 class="h2 reveal" style="font-size:clamp(28px,3.2vw,40px)">O que cada plano inclui</h3>
-        <p class="lead reveal" style="margin-bottom:40px">Toque em um módulo para ver tudo o que ele oferece.</p>
-      </div>
-      <div class="mods-scroll" style="--cols:{{ plans_catalog|length }}">
-        <div>
-          <div class="mods-head" aria-hidden="true">
-            <p class="mh-t">Módulo</p>
-            {% for plan in plans_catalog %}{% set variant = 'featured' if plan.is_featured else ('premium' if plan.id == premium_plan_id else 'light') %}<p style="color:{{ {'featured': '#bef264', 'premium': '#f3c969', 'light': '#34d399'}[variant] }}">{{ plan.name }}</p>{% endfor %}
-          </div>
-          {% for code, label in plan_modules_catalog %}
-          <details class="mod glass">
-            <summary>
-              <span class="mod-name"><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>{{ label }}</span>
-              {% for plan in plans_catalog %}
-              {% set premium = plan.id == premium_plan_id %}
-              {% if code in ns.mods[plan.id] %}<span class="cell"><span class="yes{{ ' g' if premium }}">{{ check }}</span><span class="visually-hidden">Incluído no {{ plan.name }}</span></span>
-              {% else %}<span class="cell"><span class="no"></span><span class="visually-hidden">Não incluído no {{ plan.name }}</span></span>{% endif %}
-              {% endfor %}
-            </summary>
-            <div class="mod-body">
-              {% if module_pitch.get(code) %}<p class="md">{{ module_pitch[code] }}</p>{% endif %}
-              {% if module_details.get(code) %}
-              <div class="groups">
-                {% for title, items in module_details[code] %}
-                <div class="grp"><h4>{{ title }}</h4><ul>{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul></div>
-                {% endfor %}
-              </div>
-              {% endif %}
-            </div>
-          </details>
-          {% endfor %}
-        </div>
-      </div>
-      <p class="mods-note">Painel da fazenda e perfil de usuário estão disponíveis em todos os planos.</p>
-    </div>
-  </div>
-</section>
-{% endif %}
-
-{% set plan_names = plans_catalog|map(attribute='name')|list %}
-<section class="sec" id="duvidas" style="padding-top:60px">
-  <div class="wrap center">
-    <p class="eyebrow reveal">Dúvidas</p>
-    <h2 class="h2 reveal">Perguntas frequentes</h2>
-    <div class="faq" style="text-align:left">
-      {% if trial_days %}<details class="glass" open><summary>O SiSFarm oferece teste gratuito? Como funciona?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! Você pode experimentar o SiSFarm gratuitamente por {{ trial_days }} dias, com acesso liberado a todas as funcionalidades do sistema. Durante esse período, você poderá conhecer as ferramentas, cadastrar sua fazenda e testar os recursos disponíveis, incluindo as funcionalidades mais avançadas da plataforma.</p></details>{% endif %}
-      <details class="glass"{% if not trial_days %} open{% endif %}><summary>É difícil começar a utilizar o SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Não! O SiSFarm foi desenvolvido para facilitar a gestão da sua propriedade rural. Basta criar sua conta, cadastrar sua fazenda e começar a utilizar as ferramentas disponíveis. Tudo de maneira simples, rápida e intuitiva.</p></details>
-      <details class="glass"><summary>Preciso ter conhecimentos avançados de tecnologia para usar o SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>De forma alguma! O SiSFarm possui uma interface intuitiva e organizada, desenvolvida para facilitar o dia a dia do produtor rural. Mesmo quem tem pouca experiência com sistemas de gestão consegue utilizar as funcionalidades da plataforma.</p></details>
-      <details class="glass"><summary>O SiSFarm atende propriedades rurais de todos os tamanhos?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! O SiSFarm oferece planos para diferentes necessidades, desde pequenos produtores até propriedades com múltiplas fazendas. Você escolhe o plano mais adequado à sua operação e pode ampliá-lo conforme seu negócio cresce.</p></details>
-      <details class="glass"><summary>Quais tipos de culturas agrícolas posso gerenciar no SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>O SiSFarm foi desenvolvido especialmente para a cafeicultura, oferecendo ferramentas específicas para acompanhar todas as etapas da produção de café, do plantio à comercialização. Com a plataforma, você gerencia safras, talhões, fertilização, irrigação, estoque, custos e muito mais, tudo em um só lugar.</p></details>
-      <details class="glass"><summary>Como funciona a recomendação agronômica com inteligência artificial?<span class="pm" aria-hidden="true">+</span></summary><p>O SiSFarm utiliza inteligência artificial para gerar recomendações personalizadas com base nas informações da sua propriedade. Após configurar o perfil agronômico e cadastrar a análise química do solo, você poderá gerar uma recomendação considerando as características da sua lavoura, auxiliando no planejamento do manejo e da fertilização.</p></details>
-      <details class="glass"><summary>Preciso instalar algum programa?<span class="pm" aria-hidden="true">+</span></summary><p>Não. O SiSFarm funciona no navegador, no computador ou no celular, sem instalação.</p></details>
-      <details class="glass"><summary>Funciona no celular, no meio da lavoura?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Há uma tela de registro rápido para o campo, pensada para o celular.</p></details>
-      <details class="glass"><summary>Posso utilizar o SiSFarm sem conexão com a internet?<span class="pm" aria-hidden="true">+</span></summary><p>O SiSFarm é uma plataforma online e necessita de conexão com a internet para acessar e sincronizar as informações. Você pode utilizá-lo pelo computador ou celular, de onde estiver, desde que tenha acesso à internet.</p></details>
-      <details class="glass"><summary>Meus dados ficam seguros?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Os dados ficam na nuvem, com acesso por usuário, verificação em duas etapas e backup automático.</p></details>
-      <details class="glass"><summary>Posso exportar relatórios e informações do SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! O SiSFarm permite exportar informações e relatórios em formatos como PDF e Excel, facilitando o acompanhamento dos dados, a organização dos registros e o compartilhamento de informações da propriedade.</p></details>
-      <details class="glass"><summary>O SiSFarm emite nota fiscal?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Você emite a nota fiscal da venda do seu café direto no sistema, já com os dados da venda preenchidos. Dá para imprimir a nota, enviar o arquivo ao comprador, cancelar ou corrigir quando precisar, e todas as notas ficam guardadas num só lugar. A emissão de notas está disponível nos planos Profissional e Gestão Completa.</p></details>
-      <details class="glass"><summary>O SiSFarm ajuda na parte financeira e com o meu contador?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Você controla contas, cartões, contas a pagar e a receber e financiamentos rurais, e anexa notas e comprovantes a cada lançamento. Os relatórios saem em PDF e Excel, prontos para você guardar ou mandar ao seu contador. O SiSFarm não faz folha de pagamento nem contabilidade completa, mas organiza tudo o que o contador precisa receber.</p></details>
-      <details class="glass"><summary>Posso mudar de plano depois de contratar o SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! {% if plan_names|length > 1 %}Você pode escolher entre os planos {{ plan_names[:-1]|join(', ') }} e {{ plan_names[-1] }}, de acordo com as necessidades da sua propriedade. {% endif %}Caso precise de mais recursos ou capacidade, poderá solicitar a mudança para outro plano, conforme as condições da assinatura.</p></details>
-      <details class="glass"><summary>Quais formas de pagamento são aceitas?<span class="pm" aria-hidden="true">+</span></summary><p>Pix, boleto ou cartão de crédito, em cobrança mensal ou anual.</p></details>
-    </div>
-  </div>
-</section>
-
-<section class="wrap" style="padding-bottom:120px" aria-labelledby="cta-titulo">
-  <div class="cta reveal">
-    <img class="cta-img" src="/static/images/planos-hero.webp" alt="" loading="lazy" decoding="async">
-    <div class="cta-shade"></div>
-    <div style="max-width:600px">
-      <h2 class="h2" id="cta-titulo" style="margin:0">Pronto para colher <span class="grad">mais resultado?</span></h2>
-      {% if trial_days %}<p class="lead" style="color:#d6e7dd">Experimente o SiSFarm grátis por {{ trial_days }} dias, com todas as funcionalidades liberadas, e cadastre sua fazenda hoje mesmo.</p>
-      {% else %}<p class="lead" style="color:#d6e7dd">Fale com a equipe e veja o SiSFarm funcionando com os dados da sua fazenda.</p>{% endif %}
-      <a href="{{ signup_href }}" class="btn btn-pri" style="margin-top:34px;min-height:58px;padding:0 30px;font-size:16px">{{ cta_label }} {{ arrow }}</a>
-    </div>
-  </div>
-</section>
-</main>
-
-<footer class="foot">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div>
-        <p class="logo" style="margin:0"><img class="logo-mark" src="/static/images/logo-icon.svg?v=20261130" alt="" width="48" height="48" loading="lazy">{{ brand.word('logo-word') }}</p>
-        <p style="margin:16px 0 0;max-width:280px;line-height:1.6">Gestão agrícola para fazendas de café.</p>
-      </div>
-      <div><h4>Produto</h4><ul><li><a href="#funcionalidades">Funcionalidades</a></li><li><a href="#ia">IA agronômica</a></li>{% if plans_catalog %}<li><a href="#planos">Planos</a></li>{% endif %}<li><a href="/cadastro">Criar conta</a></li><li><a href="/login">Entrar</a></li></ul></div>
-      <div><h4>Empresa</h4><ul><li><a href="{{ contact_href }}">Contato</a></li><li><a href="{{ contact_href }}">Suporte</a></li></ul></div>
-      <div><h4>Legal</h4><ul><li><a href="/termos">Termos de uso</a></li><li><a href="/privacidade">Privacidade (LGPD)</a></li></ul></div>
-    </div>
-    <div class="copy"><span>© {{ current_year }} SiSFarm. Todos os direitos reservados.</span><span class="mono">Feito para o café brasileiro</span></div>
-  </div>
-</footer>
+<section class="sec soft" id="planos" style="padding-top:0"><div class="w">
+<div class="mid"><h2>Escolha pelo tamanho da sua fazenda.</h2>{% if trial_days %}<p class="lead">Todo plano começa com {{ trial_days }} dias grátis e o sistema completo liberado. Se não continuar, seus dados ficam guardados para consulta.</p>{% endif %}</div>
+{% if ns.cycles|length > 1 %}<div class="ciclo"><div class="sg" role="group" aria-label="Forma de cobrança">{% for code in ns.cycles %}<button type="button" data-cycle-btn="{{ code }}" aria-pressed="{{ 'true' if code == default_cycle else 'false' }}">{{ subscription_cycles[code][0] }}</button>{% endfor %}</div></div>{% endif %}
+<div class="pl num" data-v style="--planos:{{ [plans_catalog|length, 3]|min }}">
+{% for plan in plans_catalog %}
+{% set prices = plan_prices_of(plan) %}
+{% set variant = 'e2' if plan.is_featured else ('e3' if plan.id == premium_plan_id else 'e1') %}
+{% set n_mods = ns.mods[plan.id]|length %}
+<article class="pn {{ variant }}"><i class="bri"></i>
+{% if variant == 'e2' %}<svg class="il" viewBox="0 0 320 190" aria-hidden="true"><g class="pt" style="--d:0s"><g transform="translate(29 137) rotate(-62)"><g class="fo" style="--d:0.10s"><path d="M0 0C23 -28 69 -28 104 0C69 28 23 28 0 0z" fill="#7DBB58"></path><path d="M4 0H94" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(29 137) rotate(48)"><g class="fo" style="--d:0.10s"><path d="M0 0C23 -28 69 -28 104 0C69 28 23 28 0 0z" fill="#4F9445"></path><path d="M4 0H94" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(94 121) rotate(-59)"><g class="fo" style="--d:0.23s"><path d="M0 0C21 -26 63 -26 95 0C63 26 21 26 0 0z" fill="#7DBB58"></path><path d="M4 0H86" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(94 121) rotate(44)"><g class="fo" style="--d:0.23s"><path d="M0 0C21 -26 63 -26 95 0C63 26 21 26 0 0z" fill="#4F9445"></path><path d="M4 0H86" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(163 105) rotate(-56)"><g class="fo" style="--d:0.36s"><path d="M0 0C19 -23 57 -23 86 0C57 23 19 23 0 0z" fill="#7DBB58"></path><path d="M4 0H77" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(163 105) rotate(40)"><g class="fo" style="--d:0.36s"><path d="M0 0C19 -23 57 -23 86 0C57 23 19 23 0 0z" fill="#4F9445"></path><path d="M4 0H77" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(236 86) rotate(-53)"><g class="fo" style="--d:0.49s"><path d="M0 0C17 -21 51 -21 77 0C51 21 17 21 0 0z" fill="#7DBB58"></path><path d="M4 0H69" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(236 86) rotate(36)"><g class="fo" style="--d:0.49s"><path d="M0 0C17 -21 51 -21 77 0C51 21 17 21 0 0z" fill="#4F9445"></path><path d="M4 0H69" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(307 62) rotate(-50)"><g class="fo" style="--d:0.62s"><path d="M0 0C15 -18 45 -18 68 0C45 18 15 18 0 0z" fill="#7DBB58"></path><path d="M4 0H61" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><g transform="translate(307 62) rotate(32)"><g class="fo" style="--d:0.62s"><path d="M0 0C15 -18 45 -18 68 0C45 18 15 18 0 0z" fill="#4F9445"></path><path d="M4 0H61" stroke="#D3EDB4" stroke-opacity=".55" stroke-width="1.6"></path></g></g><path class="cau" pathLength="100" d="M-14 150C84 118 206 104 334 52" stroke="#8A6A3E" stroke-width="6" fill="none"></path><g transform="translate(18 132)"><g class="fr" style="--d:0.45s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(32 126)"><g class="fr" style="--d:0.50s"><circle r="8.500" fill="#C42B26"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(42 136)"><g class="fr" style="--d:0.55s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(24 145)"><g class="fr" style="--d:0.60s"><circle r="8.500" fill="#F0B23D"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(37 148)"><g class="fr" style="--d:0.65s"><circle r="8.500" fill="#D4352B"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(83 116)"><g class="fr" style="--d:0.58s"><circle r="8.500" fill="#C42B26"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(97 110)"><g class="fr" style="--d:0.63s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(107 120)"><g class="fr" style="--d:0.68s"><circle r="8.500" fill="#F0B23D"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(89 129)"><g class="fr" style="--d:0.73s"><circle r="8.500" fill="#D4352B"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(102 132)"><g class="fr" style="--d:0.78s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(152 100)"><g class="fr" style="--d:0.71s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(166 94)"><g class="fr" style="--d:0.76s"><circle r="8.500" fill="#F0B23D"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(176 104)"><g class="fr" style="--d:0.81s"><circle r="8.500" fill="#D4352B"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(158 113)"><g class="fr" style="--d:0.86s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(171 116)"><g class="fr" style="--d:0.91s"><circle r="8.500" fill="#C42B26"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(225 81)"><g class="fr" style="--d:0.84s"><circle r="8.500" fill="#F0B23D"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(239 75)"><g class="fr" style="--d:0.89s"><circle r="8.500" fill="#D4352B"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(249 85)"><g class="fr" style="--d:0.94s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(231 94)"><g class="fr" style="--d:0.99s"><circle r="8.500" fill="#C42B26"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(244 97)"><g class="fr" style="--d:1.04s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(296 57)"><g class="fr" style="--d:0.97s"><circle r="8.500" fill="#D4352B"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(310 51)"><g class="fr" style="--d:1.02s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(320 61)"><g class="fr" style="--d:1.07s"><circle r="8.500" fill="#C42B26"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(302 70)"><g class="fr" style="--d:1.12s"><circle r="8.500" fill="#E2402F"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g><g transform="translate(315 73)"><g class="fr" style="--d:1.17s"><circle r="8.500" fill="#F0B23D"></circle><circle cx="-2.800" cy="-3" r="2.200" fill="#fff" opacity=".55"></circle></g></g></g></svg><span class="tag">Mais escolhido</span>{% elif variant == 'e3' %}<svg class="il" viewBox="0 0 320 190" aria-hidden="true"><circle class="solp" cx="226" cy="66" r="34" fill="#F3C765"></circle><circle cx="226" cy="66" r="58" fill="#F3C765" opacity=".16"></circle><path d="M0 112C60 74 120 78 178 104S280 108 320 88V190H0z" fill="#8A5E34"></path><path class="cau" style="--d:0s" pathLength="100" d="M52 94.0Q7 122 -28 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M60 92.4Q24 121 -4 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M68 90.8Q41 120 20 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M76 89.2Q58 120 44 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M84 87.6Q75 119 68 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M92 86.0Q92 118 92 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M100 87.6Q109 119 116 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M108 89.2Q126 120 140 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M116 90.8Q143 120 164 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M124 92.4Q160 121 188 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M132 94.0Q177 122 212 150" stroke="#D6A24C" stroke-width="3.5" stroke-linecap="round" fill="none"></path><path d="M0 146C80 112 150 138 214 128S300 104 320 112V190H0z" fill="#63401F"></path><path class="cau" style="--d:0s" pathLength="100" d="M208 126.4Q144 159 56 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M215 125.5Q161 159 86 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M222 124.6Q178 158 116 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M229 123.7Q195 158 146 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M236 122.8Q212 157 176 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M243 121.9Q229 157 206 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M250 121.0Q246 156 236 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M257 120.1Q263 156 266 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M264 119.2Q280 156 296 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M271 118.3Q297 155 326 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M278 117.4Q314 155 356 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M285 116.5Q331 154 386 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M292 115.6Q348 154 416 192" stroke="#E9BC5C" stroke-width="4.5" stroke-linecap="round" fill="none"></path><path d="M0 168C60 142 130 152 196 190H0z" fill="#3F2716"></path><path class="cau" style="--d:0s" pathLength="100" d="M30 158.4Q-8 176 -52 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M39 156.8Q9 175 -26 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M48 155.2Q26 175 0 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M57 153.6Q43 174 26 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M66 152.0Q60 173 52 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M75 153.6Q77 174 78 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M84 155.2Q94 175 104 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M93 156.8Q111 175 130 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path><path class="cau" style="--d:0s" pathLength="100" d="M102 158.4Q128 176 156 194" stroke="#B98A3C" stroke-width="5" stroke-linecap="round" fill="none"></path></svg>{% else %}<svg class="il" viewBox="0 0 320 190" aria-hidden="true"><ellipse cx="160" cy="172" rx="92" ry="12" fill="#8DB56F" opacity=".35"></ellipse><path d="M112 172C126 152 194 152 208 172z" fill="#7B5236"></path><g class="pt" style="--d:0s"><path class="cau" pathLength="100" d="M160 160V94" stroke="#3F7A36" stroke-width="4" stroke-linecap="round" fill="none"></path><g transform="translate(160 129.3) scale(-1 1) rotate(-22)"><path class="fo" style="--d:0.00s" d="M0 0C10.8 -18.2 34.6 -15.6 43.2 0C34.6 11.2 10.8 12.1 0 0z" fill="#3F7A36"></path></g><g transform="translate(160 129.3) scale(1 1) rotate(-22)"><path class="fo" style="--d:0.00s" d="M0 0C10.8 -18.2 34.6 -15.6 43.2 0C34.6 11.2 10.8 12.1 0 0z" fill="#5E9A46"></path></g><g transform="translate(160 98.6) scale(-1 1) rotate(-31)"><path class="fo" style="--d:0.07s" d="M0 0C7.1 -11.9 22.6 -10.2 28.2 0C22.6 7.3 7.1 7.9 0 0z" fill="#5E9A46"></path></g><g transform="translate(160 98.6) scale(1 1) rotate(-31)"><path class="fo" style="--d:0.07s" d="M0 0C7.1 -11.9 22.6 -10.2 28.2 0C22.6 7.3 7.1 7.9 0 0z" fill="#3F7A36"></path></g><g transform="translate(160 94)"><path class="fo" style="--d:0.14s" d="M0 2C-9 -8 -6 -20 0 -27C6 -20 9 -8 0 2z" fill="#5E9A46"></path></g></g></svg>{% endif %}
+<h3>{{ plan.name }}</h3>
+<p>{{ plan.description or '' }}</p>
+{% for code in ns.cycles %}
+<div class="pr" data-cycle="{{ code }}"{{ ' hidden' if code != default_cycle }}>{% if code in prices %}<span>R$ {{ prices[code]|decimal_br }}</span><small>/{{ cycle_unit_labels[code] }}</small>{% else %}<small>Indisponível no plano {{ subscription_cycles[code][0]|lower }}</small>{% endif %}</div>
+{% endfor %}
+<ul>
+<li>{{ check }}<span>{{ plan.max_farms ~ (' fazenda' if plan.max_farms == 1 else ' fazendas') if plan.max_farms else 'Fazendas ilimitadas' }}, {{ ('até ' ~ (plan.max_hectares|decimal_br(0)) ~ ' hectares') if plan.max_hectares else 'área ilimitada' }}</span></li>
+<li>{{ check }}<span>{{ plan.max_users ~ (' usuário' if plan.max_users == 1 else ' usuários') if plan.max_users else 'Usuários ilimitados' }}</span></li>
+<li>{{ check }}<a href="#modulos">{{ ('Todos os ' ~ total_modules ~ ' módulos') if n_mods >= total_modules else (n_mods ~ ' de ' ~ total_modules ~ ' módulos') }}</a></li>
+{% if plan.trial_days %}<li>{{ check }}<span>{{ plan.trial_days }} dias grátis para testar</span></li>{% endif %}
+</ul>
+<a class="btn" href="{{ signup_href }}?plano={{ plan.id }}">{{ 'Testar o' if plan.trial_days else 'Quero o' }} {{ plan.name }}</a></article>
+{% endfor %}
 </div>
+<div class="mt" id="modulos" style="--cols:{{ plans_catalog|length }}">
+<h3>O que cada plano inclui</h3><p class="lead">Toque em um módulo para ver tudo o que ele oferece.</p>
+<div class="mth" aria-hidden="true"><span>Módulo</span>{% for plan in plans_catalog %}<span>{{ plan.name }}</span>{% endfor %}</div>
+{% for code, label in plan_modules_catalog %}
+<details><summary><span class="mn">{{ label }}</span>
+{% for plan in plans_catalog %}<span class="ce">{% if code in ns.mods[plan.id] %}{{ check }}<span class="oc">Incluído no {{ plan.name }}</span>{% else %}<i></i><span class="oc">Não incluído no {{ plan.name }}</span>{% endif %}</span>{% endfor %}
+</summary><div class="mb2">{% if module_pitch.get(code) %}<p>{{ module_pitch[code] }}</p>{% endif %}
+{% if module_details.get(code) %}<div class="mg">{% for title, items in module_details[code] %}<div><h4>{{ title }}</h4><ul>{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endfor %}</div>{% endif %}</div></details>
+{% endfor %}
+<p class="fine">Painel da fazenda e perfil de usuário estão disponíveis em todos os planos.</p>
+</div>
+</div></section>
+{% endif %}
+{% set plan_names = plans_catalog|map(attribute='name')|list %}
 
-<script>
-(function () {
-  var reveals = document.querySelectorAll('.reveal');
-  if ('IntersectionObserver' in window) {
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-    }, { rootMargin: '0px 0px -8% 0px' });
-    reveals.forEach(function (el) { io.observe(el); });
-  } else {
-    reveals.forEach(function (el) { el.classList.add('in'); });
-  }
+<section class="sec" id="duvidas"><div class="w fq">
+<h2>Antes de começar.</h2>
+<div>
+{% if trial_days %}<details open><summary>Como funciona o teste grátis?</summary><p>Você usa o SiSFarm por {{ trial_days }} dias, com todas as funções liberadas e sem informar cartão. Cadastre sua fazenda e experimente com os seus próprios dados. Só escolhe um plano se quiser continuar.</p></details>{% endif %}
+<details><summary>Preciso entender de computador?</summary><p>Não. As telas usam as palavras do dia a dia da fazenda. Mesmo quem tem pouca experiência consegue usar, e o Pezinho ajuda quando surgir uma dúvida.</p></details>
+<details><summary>Funciona na lavoura, sem internet?</summary><p>Sim, no aplicativo para Android. Ele guarda os registros de campo no celular e envia quando a conexão volta. É preciso conectar de tempos em tempos para manter o acesso. No navegador, o SiSFarm precisa de internet e tem uma tela de registro rápido para o campo.</p></details>
+<details><summary>O SiSFarm emite nota fiscal?</summary><p>Sim. Você emite a nota fiscal da venda do seu café direto no sistema, já com os dados da venda preenchidos. Dá para imprimir a nota, enviar o arquivo ao comprador, cancelar ou corrigir quando precisar, e todas as notas ficam guardadas num só lugar. A emissão está disponível nos planos Profissional e Gestão Completa.</p></details>
+<details><summary>Ajuda na parte financeira e com o meu contador?</summary><p>Sim. Você controla contas, cartões, contas a pagar e a receber e financiamentos rurais, e anexa notas e comprovantes a cada lançamento. O SiSFarm não faz folha de pagamento nem contabilidade completa, mas organiza tudo o que o contador precisa receber.</p></details>
+<details><summary>Meus dados ficam seguros?</summary><p>Sim. Ficam na nuvem, com cópia de segurança automática e verificação em duas etapas. Você decide o que cada pessoa da equipe pode ver e alterar.</p></details>
+<details><summary>Quais formas de pagamento são aceitas?</summary><p>Pix, boleto ou cartão de crédito, em cobrança mensal ou anual.</p></details>
+<details><summary>Posso mudar de plano ou cancelar?</summary><p>Sim. {% if plan_names|length > 1 %}Você escolhe entre {{ plan_names[:-1]|join(', ') }} e {{ plan_names[-1] }}. {% endif %}Pode pedir a mudança quando precisar de mais recursos, conforme as condições da assinatura. O cancelamento é feito na própria conta e não apaga os dados da fazenda.</p></details>
+<div class="mf" id="mais-perguntas">
+<details><summary>É difícil começar?</summary><p>Não. Crie sua conta, cadastre a fazenda e comece a usar. O Pezinho acompanha você nos primeiros passos.</p></details>
+<details><summary>Atende fazendas de todos os tamanhos?</summary><p>Sim. Há planos para o pequeno produtor e para quem cuida de várias fazendas. Você começa com o que precisa e amplia conforme o negócio cresce.</p></details>
+<details><summary>Quais culturas posso gerenciar?</summary><p>O SiSFarm foi feito especialmente para o café, do plantio à comercialização. Você cuida de safras, talhões, adubação, irrigação, estoque e custos no mesmo lugar.</p></details>
+<details><summary>Tem para iPhone?</summary><p>O aplicativo para iPhone chega em breve. Enquanto isso, você usa o SiSFarm pelo navegador do iPhone, com internet.</p></details>
+<details><summary>Como funciona a recomendação com inteligência artificial?</summary><p>Você preenche o perfil agronômico e cadastra a análise química do solo. O SiSFarm gera uma recomendação para as características da sua lavoura. Ela poupa tempo, mas não substitui o agrônomo: a decisão é sua e do seu responsável técnico.</p></details>
+<details><summary>Preciso instalar algum programa?</summary><p>Não. O SiSFarm funciona no navegador, no computador ou no celular. O aplicativo para Android é opcional, para quem quer registrar o trabalho sem internet.</p></details>
+<details><summary>Posso exportar relatórios?</summary><p>Sim. Informações e relatórios saem em PDF e Excel, prontos para guardar ou enviar ao contador, ao banco ou ao sócio.</p></details>
+{% if trial_days %}<details><summary>O que acontece quando o teste termina?</summary><p>Se você não assinar, a conta passa para o modo consulta. Nada do que você cadastrou é apagado.</p></details>{% endif %}
+</div>
+<button class="vt" type="button" data-a="perguntas" aria-expanded="false" aria-controls="mais-perguntas">Ver todas as perguntas</button>
+</div></div></section>
 
-  var tabs = document.querySelectorAll('[data-tabs] [role="tab"]');
-  function select(tab) {
-    tabs.forEach(function (t) {
-      var on = t === tab;
-      t.classList.toggle('on', on);
-      t.setAttribute('aria-selected', on ? 'true' : 'false');
-      t.tabIndex = on ? 0 : -1;
-      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
-    });
-  }
-  tabs.forEach(function (tab, i) {
-    tab.addEventListener('click', function () { select(tab); });
-    tab.addEventListener('keydown', function (e) {
-      var d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
-      if (!d) return;
-      e.preventDefault();
-      var next = tabs[(i + d + tabs.length) % tabs.length];
-      select(next); next.focus();
-    });
-  });
-
-  document.querySelectorAll('[data-cycle-btn]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var code = btn.getAttribute('data-cycle-btn');
-      document.querySelectorAll('[data-cycle-btn]').forEach(function (b) {
-        var on = b === btn; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      document.querySelectorAll('[data-cycle]').forEach(function (el) { el.hidden = el.getAttribute('data-cycle') !== code; });
-    });
-  });
-
-  var ai = document.querySelector('[data-ai]');
-  if (ai) {
-    var timer;
-    var show = function (step) { ai.querySelectorAll('[data-ai-step]').forEach(function (el) { el.hidden = el.getAttribute('data-ai-step') !== step; }); };
-    ai.querySelector('[data-ai-run]').addEventListener('click', function () { show('busy'); clearTimeout(timer); timer = setTimeout(function () { show('done'); }, 1800); });
-    ai.querySelector('[data-ai-reset]').addEventListener('click', function () { clearTimeout(timer); show('idle'); });
-  }
-})();
-</script>
+<section class="end" data-p="fim"><div class="photo"><img loading="lazy" decoding="async" src="/static/images/landing/foto.webp?v=20261203lc1" alt=""><div class="fx"><h2>A próxima safra pode começar mais organizada.</h2><p class="lead">{% if trial_days %}Cadastre sua fazenda hoje e veja o SiSFarm com os seus próprios números.{% else %}Fale com a equipe e veja o SiSFarm funcionando com os dados da sua fazenda.{% endif %}</p><div class="acts"><a class="btn" href="{{ signup_href }}">{{ cta_label }}</a></div></div></div></section>
+</main>
+<footer class="ft"><div class="w"><a class="logo" href="#topo" aria-label="SiSFarm, início">{{ brand.word('word') }}</a><a href="{{ contact_href }}">Contato</a><a href="{{ contact_href }}">Suporte</a><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade (LGPD)</a><a href="/login">Entrar</a><span>© {{ current_year }} SiSFarm</span></div></footer>
+</div>
+<script src="/static/js/landing.js?v=20261203lc1"></script>
 </body>
 </html>

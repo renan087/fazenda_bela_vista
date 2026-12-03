@@ -256,7 +256,7 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
         monkeypatch.setattr(routes.templates, 'TemplateResponse', lambda name, context: (name, context))
         name, ctx = routes.home(request=NS(session={}), db=db)
         html = routes.templates.env.get_template(name).render(**ctx)
-    assert 'Teste grátis por 14 dias' in html and 'O SiSFarm oferece teste gratuito?' in html
+    assert 'Teste grátis por 14 dias' in html and 'Como funciona o teste grátis?' in html
     assert 'Todos os 20 módulos' in html and 'data-cycle-btn="MONTHLY"' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
     assert 'data-cycle-btn="QUARTERLY"' not in html and 'data-cycle-btn="SEMIANNUALLY"' not in html
     assert 'Trimestral' not in html and 'Semestral' not in html and 'trimestral' not in html and 'semestral' not in html
