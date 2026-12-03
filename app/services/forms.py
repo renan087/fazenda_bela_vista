@@ -1651,7 +1651,7 @@ def create_stock_adjustment(
     return direction, output
 
 
-def register_stock_inventory(repository: FarmRepository, form: dict) -> tuple[StockInventorySession, int]:
+def register_stock_inventory(repository: FarmRepository, form: dict, *, commit: bool = True) -> tuple[StockInventorySession, int]:
     farm_id = _int_or_none(form.get("farm_id"))
     if not farm_id:
         raise ValueError("Selecione uma fazenda ativa para iniciar o inventário.")
@@ -1726,8 +1726,11 @@ def register_stock_inventory(repository: FarmRepository, form: dict) -> tuple[St
             inventory_item.adjustment_output_id = adjustment.id
         adjustments += 1
 
-    repository.db.commit()
-    repository.db.refresh(session)
+    if commit:
+        repository.db.commit()
+        repository.db.refresh(session)
+    else:
+        repository.db.flush()
     return session, adjustments
 
 

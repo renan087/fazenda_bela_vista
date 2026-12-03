@@ -116,7 +116,7 @@ def _stock_held(error: ValueError) -> None:
         message = re.sub(r"\d+(?:\.\d+)?", _br_number, message.replace("Necessario comprar", "Faltam"))
         raise OpHeld(
             "stock",
-            message.rstrip(".") + ". O registro fica guardado: lance a entrada no estoque (SiSFarm Web) e toque em Tentar de novo.",
+            message.rstrip(".") + ". O registro fica guardado: lance a entrada no estoque (SiSFarm Web) e toque em Tentar agora.",
         ) from None
     raise OpRejected("invalid", message) from None
 

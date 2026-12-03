@@ -108,9 +108,14 @@ testes ponta a ponta automatizados e as telas abaixo.
 
 Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE_MODULES` e testes em PostgreSQL real.
 
-1. **Estoque** (`page.inputs`): uso de insumo em setor (`register_uses` em `inputs_hub.py`) e contagem do galpão
-   (`register_stock_inventory` em `forms.py`; rascunho único por fazenda em `stock_count_drafts`). Sem saldo, a
-   operação fica retida, como na adubação. Conferir o que muda no saldo entre contar offline e aplicar.
+1. **Estoque** (`page.inputs`): **feito no ramo `mobile/semana-1` em 02/12/2026, sem merge nem deploy.** Sem migração.
+   - Entidades `stock_use` e `stock_count` em `app/services/mobile/stock_entities.py`, com a regra do web (`register_uses` e
+     `register_stock_inventory`, agora com `commit=False` para a sincronização). Referências `stock_items` e `stock_recent`.
+   - Uso sem saldo fica retido. Contagem leva o saldo visto ao contar (`expected`): se mudou, recusa com `stock_changed` e
+     nada é ajustado. O rascunho da contagem do app é do aparelho, não usa `stock_count_drafts` do web.
+   - `sync.py`: recusa (`OpRejected`) durante a aplicação agora volta como recusa; antes virava nova tentativa sem fim. Vale
+     também para a Adubação **já em produção**, que só recebe a correção no próximo deploy.
+   - Testes: `tests/mobile/test_mobile_stock_pg.py`; suíte completa com 1144 passando (8 de R2 pulados por padrão).
 2. **Máquinas e manutenções** (`page.assets`): abastecimento (`register_fuelings`, baixa o diesel do estoque), leitura
    de horímetro (a regra está na rota `/insumos/patrimonio/{id}/horimetro`: levar para um serviço), defeito com
    foto e manutenções a fazer (`maintenance_board.py`).

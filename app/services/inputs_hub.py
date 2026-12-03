@@ -576,8 +576,10 @@ def build_overview(repo, db, *, farm_id, farm_ids, season, today: date) -> dict:
 
 
 # ---------------------------------------------------------------- gravação
-def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict) -> list:
-    """Grava vários usos numa transação só. `plots` = setores permitidos {id: plot}."""
+def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict, commit: bool = True) -> list:
+    """Grava vários usos numa transação só. `plots` = setores permitidos {id: plot}.
+
+    ``commit=False``: quem chama controla a transação (sincronização do app)."""
     if not lines:
         raise ValueError("Adicione pelo menos um item para registrar o uso.")
     outputs = []
@@ -607,9 +609,11 @@ def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict) -
                 }, commit=False))
             except ValueError as exc:
                 raise ValueError(prefix + str(exc))
-        repo.db.commit()
+        if commit:
+            repo.db.commit()
     except Exception:
-        repo.db.rollback()
+        if commit:
+            repo.db.rollback()
         raise
     return outputs
 
