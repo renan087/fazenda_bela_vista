@@ -116,8 +116,17 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
    - `sync.py`: recusa (`OpRejected`) durante a aplicação agora volta como recusa; antes virava nova tentativa sem fim. Vale
      também para a Adubação **já em produção**, que só recebe a correção no próximo deploy.
    - Testes: `tests/mobile/test_mobile_stock_pg.py`; suíte completa com 1144 passando (8 de R2 pulados por padrão).
-2. **Máquinas e manutenções** (`page.assets`): abastecimento (`register_fuelings`, baixa o diesel do estoque), leitura
-   de horímetro (a regra está na rota `/insumos/patrimonio/{id}/horimetro`: levar para um serviço), defeito com
-   foto e manutenções a fazer (`maintenance_board.py`).
+2. **Máquinas e manutenções** (`page.assets`): **feito no ramo `mobile/semana-1` em 02/12/2026, sem merge nem deploy.**
+   - Migração `0004` (só adiciona `uuid` com índice único em `equipment_maintenances`).
+   - Entidades só de envio em `app/services/mobile/machine_entities.py`: `machine_fueling`, `machine_reading` e `maintenance`
+     (`kind`: `defect`, `done`, `postpone`). Referências `machines`, `maintenances`, `machine_history` e `machine_stock`, sem custos.
+   - Regras saídas das rotas do web para os serviços, com o mesmo comportamento: `register_meter_reading`,
+     `create_next_from_plan`, `sync_asset_status`, `reschedule`.
+   - Pelo app, a leitura é conferida pela data (entre a anterior e a seguinte), porque os registros chegam fora de ordem.
+   - Sem saldo, abastecimento e conclusão ficam retidos no aparelho; nada é gravado.
+   - Testes: `tests/mobile/test_mobile_machines_pg.py`; suíte completa com 1158 passando (8 de R2 pulados por padrão).
+   - **Falha que já existia no web, não alterada:** em plano só por horas/km (sem intervalo em dias), ao concluir, a próxima
+     nasce com a data de hoje (ou a data antiga do plano) e no dia seguinte aparece como atrasada, mesmo longe das horas
+     (`create_next_from_plan`). Correção sugerida: sem intervalo em dias, deixar `next_due_date` vazio. Aguarda decisão.
 3. **Colheita** (`page.production`): apontamento do dia por setor (`harvest_lots.py`; parte da regra está na rota
    `create_harvest_action`), estimativa de sacas e código do lote.

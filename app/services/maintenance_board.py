@@ -427,3 +427,78 @@ def next_from_plan_preview(plan, done_on: date, meter: float | None) -> dict:
     due_date = done_on + timedelta(days=plan.interval_days) if plan.interval_days else None
     due_meter = (meter + _f(plan.interval_hours)) if (meter and plan.interval_hours) else None
     return {"date": due_date, "meter": due_meter}
+
+
+# ---------------------------------------------------------------- execução (web e app)
+
+def create_next_from_plan(db, maintenance: EquipmentMaintenance) -> EquipmentMaintenance | None:
+    """Manutenção de plano concluída: agenda a próxima (sem commit)."""
+    plan = maintenance.plan
+    if not plan or not plan.is_active:
+        return None
+
+    existing = (
+        db.query(EquipmentMaintenance)
+        .filter(
+            EquipmentMaintenance.plan_id == plan.id,
+            EquipmentMaintenance.id != maintenance.id,
+            EquipmentMaintenance.status.in_(["agendada", "em_andamento"]),
+        )
+        .first()
+    )
+    if existing:
+        return existing
+
+    due_date = (
+        maintenance.maintenance_date + timedelta(days=plan.interval_days)
+        if plan.interval_days
+        else plan.next_due_date or maintenance.maintenance_date
+    )
+    current_hours = float(maintenance.meter_reading_hours) if maintenance.meter_reading_hours is not None else None
+    due_hours = (
+        current_hours + float(plan.interval_hours)
+        if current_hours is not None and plan.interval_hours is not None
+        else plan.next_due_hours
+    )
+    plan.next_due_date = due_date
+    plan.next_due_hours = due_hours
+    next_maintenance = EquipmentMaintenance(
+        asset_id=plan.asset_id,
+        plan_id=plan.id,
+        maintenance_date=due_date,
+        maintenance_type=plan.maintenance_type,
+        status="agendada",
+        description=plan.description,
+        responsible_name=plan.responsible_name,
+        supplier_name=plan.supplier_name,
+        next_due_date=due_date,
+        next_due_hours=due_hours,
+        notes=plan.notes,
+    )
+    db.add_all([plan, next_maintenance])
+    return next_maintenance
+
+
+def sync_asset_status(db, maintenance: EquipmentMaintenance, asset) -> None:
+    """Máquina parada fica "em manutenção" até concluir; se não parou, continua trabalhando (sem commit)."""
+    if maintenance.status == "em_andamento":
+        if maintenance.machine_stopped and asset.status == "ativo":
+            asset.status = "em_manutencao"
+    elif maintenance.status in {"concluida", "cancelada"} and asset.status == "em_manutencao":
+        other_open = db.query(EquipmentMaintenance.id).filter(
+            EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.status == "em_andamento",
+            EquipmentMaintenance.id != (maintenance.id or 0)).first()
+        if not other_open:
+            asset.status = "ativo"
+    db.add(asset)
+
+
+def reschedule(db, maintenance: EquipmentMaintenance, day: date) -> None:
+    """Muda a data de uma manutenção ainda não feita (sem commit)."""
+    maintenance.maintenance_date = day
+    if maintenance.status == "agendada":
+        maintenance.next_due_date = day
+        if maintenance.plan:
+            maintenance.plan.next_due_date = day
+            db.add(maintenance.plan)
+    db.add(maintenance)

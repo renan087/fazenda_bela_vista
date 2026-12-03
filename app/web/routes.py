@@ -16806,13 +16806,6 @@ def _maintenance_total_cost(maintenance: EquipmentMaintenance) -> float:
     return round(float(maintenance.service_cost or 0) + float(maintenance.parts_cost or 0), 2)
 
 
-def _sync_asset_maintenance_status(asset: EquipmentAsset, maintenance_status: str) -> None:
-    if maintenance_status == "em_andamento" and asset.status == "ativo":
-        asset.status = "em_manutencao"
-    elif maintenance_status == "concluida" and asset.status == "em_manutencao":
-        asset.status = "ativo"
-
-
 def _maintenance_plan_label(plan: EquipmentMaintenancePlan) -> str:
     parts: list[str] = []
     if plan.interval_days:
@@ -16896,56 +16889,6 @@ def _build_asset_maintenance_indicators(
             item["asset"].name.lower(),
         ),
     )
-
-
-def _create_next_maintenance_from_plan(
-    repo: FarmRepository,
-    maintenance: EquipmentMaintenance,
-) -> EquipmentMaintenance | None:
-    plan = maintenance.plan
-    if not plan or not plan.is_active:
-        return None
-
-    existing = (
-        repo.db.query(EquipmentMaintenance)
-        .filter(
-            EquipmentMaintenance.plan_id == plan.id,
-            EquipmentMaintenance.id != maintenance.id,
-            EquipmentMaintenance.status.in_(["agendada", "em_andamento"]),
-        )
-        .first()
-    )
-    if existing:
-        return existing
-
-    due_date = (
-        maintenance.maintenance_date + timedelta(days=plan.interval_days)
-        if plan.interval_days
-        else plan.next_due_date or maintenance.maintenance_date
-    )
-    current_hours = float(maintenance.meter_reading_hours) if maintenance.meter_reading_hours is not None else None
-    due_hours = (
-        current_hours + float(plan.interval_hours)
-        if current_hours is not None and plan.interval_hours is not None
-        else plan.next_due_hours
-    )
-    plan.next_due_date = due_date
-    plan.next_due_hours = due_hours
-    next_maintenance = EquipmentMaintenance(
-        asset_id=plan.asset_id,
-        plan_id=plan.id,
-        maintenance_date=due_date,
-        maintenance_type=plan.maintenance_type,
-        status="agendada",
-        description=plan.description,
-        responsible_name=plan.responsible_name,
-        supplier_name=plan.supplier_name,
-        next_due_date=due_date,
-        next_due_hours=due_hours,
-        notes=plan.notes,
-    )
-    repo.db.add_all([plan, next_maintenance])
-    return next_maintenance
 
 
 def _maintenance_plan_form_values(form: dict, *, user: User) -> dict:
@@ -17516,21 +17459,11 @@ async def _save_maintenance_from_form(request: Request, db: Session, user: User,
         maintenance.supplier_contact = _clean_text(form.get("supplier_contact")) if who == "oficina" else None
         stopped = str(form.get("machine_stopped") or "").strip() in {"1", "true", "on"}
         maintenance.machine_stopped = stopped
-        # Máquina parada fica "em manutenção" até concluir; se não parou, continua trabalhando.
-        if maintenance.status == "em_andamento":
-            if stopped and asset.status == "ativo":
-                asset.status = "em_manutencao"
-        elif maintenance.status in {"concluida", "cancelada"} and asset.status == "em_manutencao":
-            other_open = repo.db.query(EquipmentMaintenance.id).filter(
-                EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.status == "em_andamento",
-                EquipmentMaintenance.id != (maintenance.id or 0)).first()
-            if not other_open:
-                asset.status = "ativo"
-        repo.db.add(asset)
+        _mb.sync_asset_status(repo.db, maintenance, asset)
         repo.db.flush()
         _mb.apply_parts(repo, maintenance, parts, farm_id=asset.farm_id)
         if maintenance.status == "concluida" and not was_completed:
-            _create_next_maintenance_from_plan(repo, maintenance)
+            _mb.create_next_from_plan(repo.db, maintenance)
         repo.db.commit()
     except ValueError as exc:
         repo.db.rollback()
@@ -17614,12 +17547,9 @@ def reschedule_equipment_maintenance_action(
     if maintenance.status not in {"agendada", "em_andamento"}:
         _flash(request, "error", "Só dá para reagendar manutenções que ainda não foram feitas.")
         return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
-    maintenance.maintenance_date = day
-    if maintenance.plan and maintenance.status == "agendada":
-        maintenance.plan.next_due_date = day
-        repo.db.add(maintenance.plan)
-    maintenance.next_due_date = day if maintenance.status == "agendada" else maintenance.next_due_date
-    repo.db.add(maintenance)
+    from app.services import maintenance_board as _mb
+
+    _mb.reschedule(repo.db, maintenance, day)
     repo.db.commit()
     _flash(request, "success", f"Manutenção reagendada para {day.strftime('%d/%m/%Y')}.")
     return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
@@ -18741,8 +18671,6 @@ async def update_equipment_meter_action(
     user: User = Depends(get_current_user_web),
 ):
     """Leitura avulsa do horímetro/hodômetro: atualiza o uso e os avisos de manutenção por horas."""
-    from app.models.equipment_meter_reading import EquipmentMeterReading
-
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
     repo = _repository(db)
@@ -18756,19 +18684,12 @@ async def update_equipment_meter_action(
     except ValueError:
         _flash(request, "error", "Confira a leitura e a data.")
         return _redirect("/insumos/patrimonio")
-    if not reading or reading <= 0:
-        _flash(request, "error", "Informe a leitura atual.")
+    try:
+        _ih.register_meter_reading(db, asset, reading, read_on, user_id=user.id)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
         return _redirect("/insumos/patrimonio")
-    if read_on > today_in_app_timezone():
-        _flash(request, "error", "A data não pode ser no futuro.")
-        return _redirect("/insumos/patrimonio")
-    current = _ih.build_machines(db, [asset], [m for m in repo.list_equipment_maintenances() if m.asset_id == asset.id],
-                                 [], today_in_app_timezone(), None)[0]["meter"]
-    if reading < current:
-        _flash(request, "error", f"A leitura não pode ser menor que a última ({_ih.br_number(current)}).")
-        return _redirect("/insumos/patrimonio")
-    db.add(EquipmentMeterReading(asset_id=asset.id, reading=reading, read_on=read_on, created_by=user.id))
-    db.commit()
     _flash(request, "success", "Leitura atualizada.")
     return _redirect("/insumos/patrimonio")
 

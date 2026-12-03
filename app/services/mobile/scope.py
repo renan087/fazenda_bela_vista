@@ -29,6 +29,8 @@ MOBILE_MODULES: dict[str, tuple[str, str]] = {
     "operations": (perms.PAGE_OPERATIONS, perms.WRITE_OPERATIONS),
     # Estoque: saldo, uso de insumos e contagem do galpão.
     "inputs": (perms.PAGE_INPUTS, perms.WRITE_INPUTS),
+    # Máquinas: abastecer, leitura, defeito e manutenção feita.
+    "assets": (perms.PAGE_ASSETS, perms.WRITE_ASSETS),
 }
 
 
