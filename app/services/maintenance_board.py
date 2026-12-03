@@ -515,6 +515,23 @@ def sync_asset_status(db, maintenance: EquipmentMaintenance, asset) -> None:
     db.add(asset)
 
 
+def release_asset_on_delete(db, maintenance: EquipmentMaintenance) -> None:
+    """Ao excluir a manutenção que parou a máquina, ela volta a trabalhar (se nada mais a segura). Sem commit."""
+    asset = maintenance.asset
+    if asset is None or maintenance.status != "em_andamento" or not maintenance.machine_stopped:
+        return
+    maintenance.status = "cancelada"
+    sync_asset_status(db, maintenance, asset)
+
+
+def mark_operational(db, asset) -> None:
+    """Volta a máquina para "em uso" pela mão do usuário. Manutenções abertas continuam na lista. Sem commit."""
+    if asset.status != "em_manutencao":
+        raise ValueError("Esta máquina já está em uso.")
+    asset.status = "ativo"
+    db.add(asset)
+
+
 def reschedule(db, maintenance: EquipmentMaintenance, day: date) -> None:
     """Muda a data de uma manutenção ainda não feita (sem commit)."""
     maintenance.maintenance_date = day

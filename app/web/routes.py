@@ -15206,9 +15206,10 @@ def delete_equipment_maintenance_action(
     transaction = repo.get_finance_transaction(maintenance.finance_transaction_id) if maintenance.finance_transaction_id else None
     is_maintenance_expense = (transaction.source or "").strip().lower() in {"manutenção de patrimônio", "manutencao de patrimonio"} if transaction else False
     try:
-        from app.services.maintenance_board import restore_parts
+        from app.services.maintenance_board import release_asset_on_delete, restore_parts
 
         restore_parts(repo.db, maintenance)
+        release_asset_on_delete(repo.db, maintenance)
         if is_maintenance_expense:
             repo.db.delete(transaction)
         repo.db.delete(maintenance)
@@ -16094,6 +16095,36 @@ def delete_equipment_asset_action(
         return _redirect(f"/insumos/patrimonio?bem={asset_id}")
     _flash(request, "success", f"{name} foi excluído.")
     return _redirect("/insumos/patrimonio")
+
+
+@router.post("/insumos/patrimonio/{asset_id}/operacional")
+def mark_equipment_operational_action(
+    asset_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Tira a máquina de "em manutenção" quando ela já voltou a trabalhar."""
+    from app.services.maintenance_board import mark_operational
+
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    asset = _scoped_equipment_asset(request, repo, asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    try:
+        mark_operational(db, asset)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(f"/insumos/patrimonio?bem={asset_id}")
+    append_audit_event(db=db, request=request, actor_user=user, event_type="equipment.status.operational",
+                       metadata={"asset_id": asset.id, "de": "em_manutencao", "para": "ativo"})
+    db.commit()
+    _flash(request, "success", f"{asset.name} voltou a ficar em uso.")
+    return _redirect(f"/insumos/patrimonio?bem={asset_id}")
 
 
 @router.get("/insumos/patrimonio/anexos/{attachment_id}")

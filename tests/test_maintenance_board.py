@@ -303,3 +303,30 @@ def test_bell_warns_plan_due_by_meter(mt):
     plan.next_due_hours = known + 900
     env.db.commit()
     assert "Revisão de 250 h" not in _notifications(env, farm)
+
+
+def test_deleting_stopping_maintenance_frees_machine_and_menu_marks_operational(mt, monkeypatch):
+    env, x, farm, account = mt
+    monkeypatch.setattr(env.routes, "append_audit_event", lambda **kw: None)
+    from app.services import maintenance_board
+    trator = x["trator"]
+    m = EquipmentMaintenance(asset_id=trator.id, maintenance_type="corretiva", description="Pneu furado", status="em_andamento",
+                             machine_stopped=True, maintenance_date=date(2026, 12, 3))
+    env.db.add(m)
+    env.db.flush()
+    maintenance_board.sync_asset_status(env.db, m, trator)
+    env.db.commit()
+    assert trator.status == "em_manutencao"
+    env.routes.delete_equipment_maintenance_action(m.id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    env.db.refresh(trator)
+    assert trator.status == "ativo"
+    # parada sem manutenção ligada: o menu "…" volta para em uso
+    trator.status = "em_manutencao"
+    env.db.commit()
+    html = env.routes.equipment_assets_page(env.request("/insumos/patrimonio"), edit_id=None, farm_id=None, status=None, db=env.db, user=env.user, csrf_token="x").body.decode()
+    assert 'data-mb-drawer="ok"' in html and '"stopped": true' in html
+    resp = env.routes.mark_equipment_operational_action(trator.id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    env.db.refresh(trator)
+    assert trator.status == "ativo" and resp.headers["location"] == f"/insumos/patrimonio?bem={trator.id}"
+    env.routes.mark_equipment_operational_action(trator.id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
+    assert env.session["flash"]["kind"] == "error"

@@ -304,6 +304,7 @@ def build_portfolio(repo, db, *, farm_id, farm_ids, season, today: date, plot_na
             "code": asset.asset_code or "",
             "status": "Vendido" if asset.disposal_reason == "venda" else ("Baixado" if disposed else card.get("status_label", "Em uso")),
             "status_tone": "mut" if disposed else {"man": "am", "obra": "blue"}.get(card.get("status_key"), "ok"),
+            "stopped": not disposed and asset.status == "em_manutencao",
             "is_machine": bool(card.get("is_machine")),
             "uses_fuel": bool(card.get("uses_fuel")),
             "use": f"{_ih.br_number(meter)} {unit}" if meter else "—",
