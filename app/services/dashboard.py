@@ -1084,10 +1084,12 @@ def _dashboard_agenda(repository: FarmRepository, farm_id: int | None, plot_ids:
                 })
         farm_maintenances = repository.list_equipment_maintenances(farm_id=farm_id)
         # Plano com manutenção agendada aberta já aparece por ela: não repetir o vencimento do plano.
+        from app.services.maintenance_board import due_by_meter_only
+
         plans_with_open = {m.plan_id for m in farm_maintenances if m.plan_id and (m.status or "") in {"agendada", "em_andamento"}}
         for maintenance in farm_maintenances:
             day = maintenance.maintenance_date
-            if not day or not (start <= day <= end) or (maintenance.status or "") == "cancelada":
+            if not day or not (start <= day <= end) or (maintenance.status or "") == "cancelada" or due_by_meter_only(maintenance):
                 continue
             done = (maintenance.status or "") == "concluida"
             asset = getattr(maintenance, "asset", None)

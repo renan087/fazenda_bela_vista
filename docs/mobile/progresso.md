@@ -1,6 +1,6 @@
 # SiSFarm Mobile — progresso e pendências
 
-Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (não mesclada na `main`; nada em produção).
+Atualizar a cada etapa. Branch do backend: `mobile/semana-1` (mesclada na `main` em `283a9fd` e publicada em 02/12/2026; novos merges só com autorização).
 
 ## Semana 1 — concluído (01/12/2026)
 
@@ -93,4 +93,79 @@ testes ponta a ponta automatizados e as telas abaixo.
 - [ ] Tela no web para o administrador revisar operações em **quarentena** e configurar dias offline da organização.
 - [ ] Tela no web "Aparelhos conectados" (revogar aparelho pelo web).
 - [ ] Exclusão de conta pelo app e pelo web (exigência da Google Play).
-- [ ] Deploy em produção: manual, pelo Renan, seguindo `docs/mobile/deploy-producao.md` (merge autorizado em 02/12/2026; acesso restrito por `MOBILE_ALLOWED_EMAILS`).
+- [x] Deploy em produção (02/12/2026): manual, pelo Renan, seguindo `docs/mobile/deploy-producao.md` (merge autorizado em 02/12/2026; acesso restrito por `MOBILE_ALLOWED_EMAILS`).
+
+## Validação em produção (02/12/2026)
+
+- [x] Verificação pública, sem login: `/health`, página inicial, login, estáticos e redirecionamento das páginas internas; `/api/m1`
+  em `sisfarm.com.br` e `app.sisfarm.com.br` (mesma chave pública); 401 sem token e com token falso.
+- [x] APK 0.1.0 instalado e testado com sucesso pelo Renan em smartphone e tablet Android, no ambiente de produção
+  (relato geral). Ressalva: demora ao entrar com o PIN, corrigida no app 0.1.1.
+- [ ] Confirmar item a item (o relato não detalhou): conta fora de `MOBILE_ALLOWED_EMAILS` recusada (403
+  `app_not_enabled`) e foto no R2 de produção (enviar, ver e excluir).
+
+## Próximos módulos — o que o backend precisa (levantado em 02/12/2026)
+
+Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE_MODULES` e testes em PostgreSQL real.
+
+1. **Estoque** (`page.inputs`): **feito no ramo `mobile/semana-1` em 02/12/2026, sem merge nem deploy.** Sem migração.
+   - Entidades `stock_use` e `stock_count` em `app/services/mobile/stock_entities.py`, com a regra do web (`register_uses` e
+     `register_stock_inventory`, agora com `commit=False` para a sincronização). Referências `stock_items` e `stock_recent`.
+   - Uso sem saldo fica retido. Contagem leva o saldo visto ao contar (`expected`): se mudou, recusa com `stock_changed` e
+     nada é ajustado. O rascunho da contagem do app é do aparelho, não usa `stock_count_drafts` do web.
+   - `sync.py`: recusa (`OpRejected`) durante a aplicação agora volta como recusa; antes virava nova tentativa sem fim. Vale
+     também para a Adubação **já em produção**, que só recebe a correção no próximo deploy.
+   - Testes: `tests/mobile/test_mobile_stock_pg.py`; suíte completa com 1144 passando (8 de R2 pulados por padrão).
+2. **Máquinas e manutenções** (`page.assets`): **feito no ramo `mobile/semana-1` em 02/12/2026, sem merge nem deploy.**
+   - Migração `0004` (só adiciona `uuid` com índice único em `equipment_maintenances`).
+   - Entidades só de envio em `app/services/mobile/machine_entities.py`: `machine_fueling`, `machine_reading` e `maintenance`
+     (`kind`: `defect`, `done`, `postpone`). Referências `machines`, `maintenances`, `machine_history` e `machine_stock`, sem custos.
+   - Regras saídas das rotas do web para os serviços, com o mesmo comportamento: `register_meter_reading`,
+     `create_next_from_plan`, `sync_asset_status`, `reschedule`.
+   - Pelo app, a leitura é conferida pela data (entre a anterior e a seguinte), porque os registros chegam fora de ordem.
+   - Sem saldo, abastecimento e conclusão ficam retidos no aparelho; nada é gravado.
+   - Testes: `tests/mobile/test_mobile_machines_pg.py`; suíte completa com 1158 passando (8 de R2 pulados por padrão).
+   - **Falha que já existia no web, não alterada:** em plano só por horas/km (sem intervalo em dias), ao concluir, a próxima
+     nasce com a data de hoje (ou a data antiga do plano) e no dia seguinte aparece como atrasada, mesmo longe das horas
+     (`create_next_from_plan`). Correção sugerida: sem intervalo em dias, deixar `next_due_date` vazio. Aguarda decisão.
+3. **Colheita** (`page.production`): **feita no ramo `mobile/semana-1` em 03/12/2026, sem merge nem deploy.**
+   - Migração `0005` (só adiciona `uuid` com índice único em `harvest_records`).
+   - Entidade só de envio `harvest` em `app/services/mobile/harvest_entities.py`; referências `harvest_plots`,
+     `harvest_yields` e `harvest_recent`, sem preços nem vendas.
+   - `lot_measure` saiu da rota para `harvest_lots.py`, com o mesmo comportamento; `create_harvest` aceita `commit=False`.
+   - Safra: a que cobre a data e inclui o setor. Sem ela, o registro fica retido no aparelho (código `season`).
+   - Código do lote criado no servidor (regra do web), ou o que a pessoa digitar.
+   - Testes: `tests/mobile/test_mobile_harvest_pg.py`; suíte completa com 1173 passando (8 de R2 pulados por padrão).
+
+## Preparado para o próximo deploy (nada disso está em produção)
+
+- Módulos Estoque, Máquinas e Colheita na API; migrações `0004` e `0005` (só adicionam).
+- Correção de `sync.py`: recusa durante a aplicação volta como recusa, e não como nova tentativa sem fim. Afeta a Adubação
+  que já está em produção.
+- Depois do deploy, o app precisa de um **novo APK** para mostrar os módulos. O acesso ao módulo aparece quando a
+  autorização renova (minutos, com internet).
+- Vencimento por horas ou km corrigido no web e na API (aprovado em 03/12/2026): plano só por uso não cria data de vencimento;
+  a revisão vence pela leitura no quadro, no calendário, no sino e no app. Concluída sem leitura, conta da última conhecida.
+  O formulário do plano aceita ficar sem data quando há uso previsto. Planos que **já** estão com a data errada em produção não
+  são alterados: corrigem-se ao concluir a revisão ou apagando a data no plano.
+
+## Avaliação antes do próximo merge (03/12/2026) — correções aprovadas
+
+- [x] App: fila que esperava até 15 min. Registro novo, botão e volta da internet tentam na hora; o resto acorda no horário marcado.
+- [x] App: o envio vem antes da referência (que ganhou 60 s). Operação aceita fica `accepted` até a referência trazer o efeito, para
+  não sumir da tela nem contar duas vezes.
+- [x] Estoque: trava única `app/services/stock_lock.py` em todas as baixas, devoluções, contagem e correção de compra. Antes, 10
+  baixas simultâneas de 10 kg deixavam 240 kg em vez de 150 (reproduzido). Quem mexer em saldo passa por `lock_stock`.
+- [x] Colheita: código do lote por organização, a partir do maior usado, com trava (`next_lot_code`). Códigos antigos não mudam.
+- [x] Ronda de pragas: avançar e conferir esperam a foto ficar pronta (testado no emulador; a foto chegou ao foco).
+- [x] Máquinas: a ficha lista as leituras avulsas e permite corrigir ou excluir, com o efeito nas revisões; valor antigo e motivo vão
+  para a auditoria (`equipment.meter_reading.*`). Abastecimento já se desfaz em Movimentações.
+- [x] Fotos do app no web: `<sf-field-photos>` (manutenção, foco de praga, lote e chuva), `app/services/field_photos.py`. Só consulta.
+- [x] `main` trazida para o ramo (financiamentos e landing): 1207 testes passando, 8 do R2 pulados por padrão.
+- [ ] `test_nfe_conformity_suite` falhou 1 vez na suíte completa e não se repetiu (outra suíte completa e 150 repetições isoladas). Causa desconhecida.
+
+**Depois do deploy, antes de ampliar o acesso:** tela de quarentena (hoje a operação fica guardada sem forma de aplicar), aparelhos
+conectados, `min_app_version` ignorado pelo app, cópia de segurança da chave de assinatura do APK (`~/.sisfarm-android`).
+
+**Merge:** a `main` tem 3 commits novos (financiamentos e landing); o merge simulado não deu conflito, e a suíte ainda não rodou
+sobre o resultado.

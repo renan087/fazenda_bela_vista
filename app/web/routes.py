@@ -6,7 +6,7 @@ from functools import partial
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urlparse
-from uuid import uuid4
+from uuid import UUID, uuid4
 import calendar
 import time as monotonic_time
 
@@ -1624,10 +1624,31 @@ def _build_global_notifications(
                     )
 
     if can_view_assets:
-        for plan in repo.list_equipment_maintenance_plans(farm_id=active_farm.id):
-            if not plan.is_active or not plan.next_due_date:
-                continue
+        from app.services import inputs_hub as _ih
+
+        active_plans = [p for p in repo.list_equipment_maintenance_plans(farm_id=active_farm.id) if p.is_active]
+        meters = _ih.current_meters(repo.db, {p.asset for p in active_plans if p.next_due_hours and p.asset})
+        for plan in active_plans:
             asset_name = plan.asset.name if plan.asset else "Patrimônio"
+            by_date = plan.next_due_date and plan.next_due_date <= today + timedelta(days=7)
+            meter = meters.get(plan.asset_id) or 0
+            if plan.next_due_hours and meter and not by_date:
+                left = float(plan.next_due_hours) - meter
+                unit = _ih.meter_unit_for(plan.asset)
+                if left <= float(plan.warn_hours or _ih.DUE_SOON_HOURS):
+                    add_notification(
+                        important if left < 0 else operational,
+                        title="Manutenção preventiva atrasada" if left < 0 else "Manutenção preventiva próxima",
+                        message=f"{asset_name}: {plan.description} " + (f"passou {_ih.br_number(-left)} {unit}." if left < 0 else f"vence em {_ih.br_number(left)} {unit}."),
+                        href="/insumos/patrimonio/manutencoes",
+                        kind="maintenance",
+                        identity=f"maintenance-plan:{plan.id}:{float(plan.next_due_hours):g}:{'late' if left < 0 else 'soon'}",
+                        severity="danger" if left < 0 else "warning",
+                        meta="Patrimônio",
+                    )
+                continue
+            if not plan.next_due_date:
+                continue
             if plan.next_due_date < today:
                 add_notification(
                     important,
@@ -14356,13 +14377,6 @@ def _maintenance_total_cost(maintenance: EquipmentMaintenance) -> float:
     return round(float(maintenance.service_cost or 0) + float(maintenance.parts_cost or 0), 2)
 
 
-def _sync_asset_maintenance_status(asset: EquipmentAsset, maintenance_status: str) -> None:
-    if maintenance_status == "em_andamento" and asset.status == "ativo":
-        asset.status = "em_manutencao"
-    elif maintenance_status == "concluida" and asset.status == "em_manutencao":
-        asset.status = "ativo"
-
-
 def _maintenance_plan_label(plan: EquipmentMaintenancePlan) -> str:
     parts: list[str] = []
     if plan.interval_days:
@@ -14448,56 +14462,6 @@ def _build_asset_maintenance_indicators(
     )
 
 
-def _create_next_maintenance_from_plan(
-    repo: FarmRepository,
-    maintenance: EquipmentMaintenance,
-) -> EquipmentMaintenance | None:
-    plan = maintenance.plan
-    if not plan or not plan.is_active:
-        return None
-
-    existing = (
-        repo.db.query(EquipmentMaintenance)
-        .filter(
-            EquipmentMaintenance.plan_id == plan.id,
-            EquipmentMaintenance.id != maintenance.id,
-            EquipmentMaintenance.status.in_(["agendada", "em_andamento"]),
-        )
-        .first()
-    )
-    if existing:
-        return existing
-
-    due_date = (
-        maintenance.maintenance_date + timedelta(days=plan.interval_days)
-        if plan.interval_days
-        else plan.next_due_date or maintenance.maintenance_date
-    )
-    current_hours = float(maintenance.meter_reading_hours) if maintenance.meter_reading_hours is not None else None
-    due_hours = (
-        current_hours + float(plan.interval_hours)
-        if current_hours is not None and plan.interval_hours is not None
-        else plan.next_due_hours
-    )
-    plan.next_due_date = due_date
-    plan.next_due_hours = due_hours
-    next_maintenance = EquipmentMaintenance(
-        asset_id=plan.asset_id,
-        plan_id=plan.id,
-        maintenance_date=due_date,
-        maintenance_type=plan.maintenance_type,
-        status="agendada",
-        description=plan.description,
-        responsible_name=plan.responsible_name,
-        supplier_name=plan.supplier_name,
-        next_due_date=due_date,
-        next_due_hours=due_hours,
-        notes=plan.notes,
-    )
-    repo.db.add_all([plan, next_maintenance])
-    return next_maintenance
-
-
 def _maintenance_plan_form_values(form: dict, *, user: User) -> dict:
     maintenance_type = (form.get("maintenance_type") or "preventiva").strip().lower()
     if maintenance_type not in EQUIPMENT_MAINTENANCE_TYPE_OPTIONS:
@@ -14515,8 +14479,11 @@ def _maintenance_plan_form_values(form: dict, *, user: User) -> dict:
         raise ValueError("O intervalo em dias deve ser maior que zero.")
     if interval_hours is not None and interval_hours <= 0:
         raise ValueError("O intervalo em horas deve ser maior que zero.")
-    if not next_due_date:
-        raise ValueError("Informe a data da primeira manutenção prevista.")
+    if not next_due_date and not (interval_hours and next_due_hours):
+        raise ValueError("Informe a data ou o uso (horas ou km) da próxima revisão."
+                         if interval_hours else "Informe a data da primeira manutenção prevista.")
+    if not next_due_date and interval_days:
+        raise ValueError("Informe a data da próxima revisão: o plano também se repete por dias.")
     if next_due_hours is not None and next_due_hours < 0:
         raise ValueError("O horímetro previsto não pode ser negativo.")
     return {
@@ -14897,7 +14864,7 @@ async def create_equipment_maintenance_plan_action(
         repo.db.add(plan)
         repo.db.flush()
         repo.db.add(EquipmentMaintenance(
-            asset_id=asset.id, plan_id=plan.id, maintenance_date=plan.next_due_date,
+            asset_id=asset.id, plan_id=plan.id, maintenance_date=plan.next_due_date or today_in_app_timezone(),
             maintenance_type=plan.maintenance_type, status="agendada", description=plan.description,
             responsible_name=plan.responsible_name, supplier_name=plan.supplier_name,
             next_due_date=plan.next_due_date, next_due_hours=plan.next_due_hours, notes=plan.notes,
@@ -14934,7 +14901,7 @@ async def update_equipment_maintenance_plan_action(
         plan.default_parts = _plan_default_parts_json(dict(form))
         # A revisão agendada que veio do plano acompanha a mudança (sem criar outra).
         for m in repo.db.query(EquipmentMaintenance).filter(EquipmentMaintenance.plan_id == plan.id, EquipmentMaintenance.status == "agendada"):
-            m.maintenance_date = plan.next_due_date
+            m.maintenance_date = plan.next_due_date or m.maintenance_date
             m.next_due_date = plan.next_due_date
             m.next_due_hours = plan.next_due_hours
             m.description = plan.description
@@ -15054,6 +15021,8 @@ async def _save_maintenance_from_form(request: Request, db: Session, user: User,
         if not maintenance:
             maintenance = EquipmentMaintenance(asset_id=asset.id)
             repo.db.add(maintenance)
+        elif values["status"] == "agendada" and _mb.due_by_meter_only(maintenance) and values["maintenance_date"] == maintenance.maintenance_date:
+            values["next_due_date"] = None  # vence só pela leitura: salvar sem mudar a data não cria um prazo
         maintenance.asset_id = asset.id
         maintenance.asset = asset
         for key, value in values.items():
@@ -15066,21 +15035,11 @@ async def _save_maintenance_from_form(request: Request, db: Session, user: User,
         maintenance.supplier_contact = _clean_text(form.get("supplier_contact")) if who == "oficina" else None
         stopped = str(form.get("machine_stopped") or "").strip() in {"1", "true", "on"}
         maintenance.machine_stopped = stopped
-        # Máquina parada fica "em manutenção" até concluir; se não parou, continua trabalhando.
-        if maintenance.status == "em_andamento":
-            if stopped and asset.status == "ativo":
-                asset.status = "em_manutencao"
-        elif maintenance.status in {"concluida", "cancelada"} and asset.status == "em_manutencao":
-            other_open = repo.db.query(EquipmentMaintenance.id).filter(
-                EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.status == "em_andamento",
-                EquipmentMaintenance.id != (maintenance.id or 0)).first()
-            if not other_open:
-                asset.status = "ativo"
-        repo.db.add(asset)
+        _mb.sync_asset_status(repo.db, maintenance, asset)
         repo.db.flush()
         _mb.apply_parts(repo, maintenance, parts, farm_id=asset.farm_id)
         if maintenance.status == "concluida" and not was_completed:
-            _create_next_maintenance_from_plan(repo, maintenance)
+            _mb.create_next_from_plan(repo.db, maintenance)
         repo.db.commit()
     except ValueError as exc:
         repo.db.rollback()
@@ -15164,12 +15123,9 @@ def reschedule_equipment_maintenance_action(
     if maintenance.status not in {"agendada", "em_andamento"}:
         _flash(request, "error", "Só dá para reagendar manutenções que ainda não foram feitas.")
         return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
-    maintenance.maintenance_date = day
-    if maintenance.plan and maintenance.status == "agendada":
-        maintenance.plan.next_due_date = day
-        repo.db.add(maintenance.plan)
-    maintenance.next_due_date = day if maintenance.status == "agendada" else maintenance.next_due_date
-    repo.db.add(maintenance)
+    from app.services import maintenance_board as _mb
+
+    _mb.reschedule(repo.db, maintenance, day)
     repo.db.commit()
     _flash(request, "success", f"Manutenção reagendada para {day.strftime('%d/%m/%Y')}.")
     return _redirect(f"/insumos/patrimonio/manutencoes?id={maintenance_id}")
@@ -16291,8 +16247,6 @@ async def update_equipment_meter_action(
     user: User = Depends(get_current_user_web),
 ):
     """Leitura avulsa do horímetro/hodômetro: atualiza o uso e os avisos de manutenção por horas."""
-    from app.models.equipment_meter_reading import EquipmentMeterReading
-
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
     repo = _repository(db)
@@ -16306,19 +16260,12 @@ async def update_equipment_meter_action(
     except ValueError:
         _flash(request, "error", "Confira a leitura e a data.")
         return _redirect("/insumos/patrimonio")
-    if not reading or reading <= 0:
-        _flash(request, "error", "Informe a leitura atual.")
+    try:
+        _ih.register_meter_reading(db, asset, reading, read_on, user_id=user.id)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
         return _redirect("/insumos/patrimonio")
-    if read_on > today_in_app_timezone():
-        _flash(request, "error", "A data não pode ser no futuro.")
-        return _redirect("/insumos/patrimonio")
-    current = _ih.build_machines(db, [asset], [m for m in repo.list_equipment_maintenances() if m.asset_id == asset.id],
-                                 [], today_in_app_timezone(), None)[0]["meter"]
-    if reading < current:
-        _flash(request, "error", f"A leitura não pode ser menor que a última ({_ih.br_number(current)}).")
-        return _redirect("/insumos/patrimonio")
-    db.add(EquipmentMeterReading(asset_id=asset.id, reading=reading, read_on=read_on, created_by=user.id))
-    db.commit()
     _flash(request, "success", "Leitura atualizada.")
     return _redirect("/insumos/patrimonio")
 
@@ -17324,12 +17271,14 @@ def sector_costs_page(
 
 def _restore_operation_stock_outputs(repo: FarmRepository, operation_id: int) -> None:
     from app.models.stock_output import StockOutput
+    from app.services.stock_lock import lock_stock
 
     outputs = (
         repo.db.query(StockOutput)
         .filter(StockOutput.reference_type == "agricultural_operation", StockOutput.reference_id == operation_id)
         .all()
     )
+    lock_stock(repo.db, [out.input_id for out in outputs])
     for out in outputs:
         allocations = (
             repo.db.query(StockOutput)
@@ -20905,7 +20854,7 @@ def harvest_form_page(
             hv_last_by_plot=last_by_plot, hv_units=MEASURE_UNITS, hv_unit_hints=MEASURE_HINTS, hv_yields=yields,
             hv_yields_learned=yields_learned, hv_types=HARVEST_TYPES, hv_destinations=DESTINATIONS,
             hv_coffee_stages=COFFEE_STAGES, hv_season=season,
-            hv_next_code=harvest.lot_code if harvest else _suggest_next_harvest_lot_code(repo),
+            hv_next_code=harvest.lot_code if harvest else _suggest_next_harvest_lot_code(repo, user.organization_id),
             hv_today=today_in_app_timezone(),
             hv_totals={"produced": sum(float(h.sacks_produced or 0) for h in repo.list_harvests()
                                        if h.plot_id in plot_ids and harvest_matches_season(h, season))},
@@ -21022,7 +20971,7 @@ def lot_processing_action(
 def _harvest_measure(measure_unit, measured_quantity, yield_factor, sacks_produced, destination, current=None):
     """Converte a medida da roça em sacas de 60 kg. Devolve (sacas, campos extras do lote)."""
     from app.services.coffee_sales import parse_decimal
-    from app.services.harvest_lots import MEASURE_UNITS, estimate_sacks, initial_stage
+    from app.services.harvest_lots import MEASURE_UNITS, lot_measure
 
     unit = (measure_unit or "").strip() if isinstance(measure_unit, str) else ""
     if unit not in MEASURE_UNITS:
@@ -21033,24 +20982,8 @@ def _harvest_measure(measure_unit, measured_quantity, yield_factor, sacks_produc
             raise ValueError("Informe quanto foi colhido.")
         return sacks, {}
     quantity = parse_decimal(measured_quantity) if isinstance(measured_quantity, str) else None
-    if not quantity or quantity <= 0:
-        raise ValueError("Informe quanto foi colhido.")
     factor = parse_decimal(yield_factor) if isinstance(yield_factor, str) else None
-    if unit != "sc_60" and (not factor or factor <= 0):
-        factor = MEASURE_UNITS[unit][2]
-    sacks = estimate_sacks(unit, quantity, factor)
-    if sacks <= 0:
-        raise ValueError("A quantidade colhida resultou em zero sacas. Confira o rendimento.")
-    extra = {"measure_unit": unit, "measured_quantity": quantity, "yield_factor": factor if unit != "sc_60" else None}
-    if current is not None and not current.sacks_estimated and current.measure_unit and current.measure_unit != "sc_60":
-        # lote já beneficiado: a medida da roça muda, mas as sacas reais continuam
-        return float(current.sacks_produced or 0), extra
-    extra["sacks_estimated"] = unit != "sc_60"
-    if current is None:
-        extra["lot_stage"] = initial_stage(unit, destination if isinstance(destination, str) else None)
-    elif unit == "sc_60":
-        extra["lot_stage"] = current.lot_stage or "beneficiado"
-    return sacks, extra
+    return lot_measure(unit, quantity, factor, destination if isinstance(destination, str) else None, current)
 
 
 def _validate_harvest_percentage(value: str | None, label: str) -> float | None:
@@ -21075,16 +21008,10 @@ def _validate_harvest_date_for_season(raw_date: str, season: CropSeason | None) 
     return harvest_day
 
 
-def _suggest_next_harvest_lot_code(repo: FarmRepository, reference_date: date | None = None) -> str:
-    base_date = reference_date or today_in_app_timezone()
-    year_start = date(base_date.year, 1, 1)
-    year_end = date(base_date.year, 12, 31)
-    seq = (
-        repo.db.query(HarvestRecord)
-        .filter(HarvestRecord.harvest_date >= year_start, HarvestRecord.harvest_date <= year_end)
-        .count()
-    ) + 1
-    return f"{base_date.year}-L{seq:03d}"
+def _suggest_next_harvest_lot_code(repo: FarmRepository, organization_id: int | None, reference_date: date | None = None) -> str:
+    from app.services.harvest_lots import suggest_lot_code
+
+    return suggest_lot_code(repo.db, organization_id, (reference_date or today_in_app_timezone()).year)
 
 
 def _sale_quick_harvest(request: Request, repo, scope: dict) -> dict | None:
@@ -27724,7 +27651,8 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
         if fueling.responsible_name:
             parts.append(f"por {fueling.responsible_name}")
         timeline.append({"kind": "fuel", "date": fueling.fueling_date, "title": f"Abasteceu {_ih.br_qty(fueling.liters, 'L')}",
-                         "detail": " · ".join(parts), "value": _ih.br_money(fueling.total_cost) if fueling.total_cost else "—"})
+                         "detail": " · ".join(parts), "value": _ih.br_money(fueling.total_cost) if fueling.total_cost else "—",
+                         "href": f"/insumos/estoque?aba=movimentacoes&periodo=safra&mov=o-{fueling.stock_output_id}" if fueling.stock_output_id else None})
     type_labels = {"preventiva": "Preventiva", "corretiva": "Corretiva", "inspecao": "Inspeção"}
     status_labels = {"agendada": "agendada", "em_andamento": "em andamento", "concluida": "", "cancelada": "cancelada"}
     for maintenance in maintenances:
@@ -27737,7 +27665,19 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
             parts.append(f"{_ih.br_number(maintenance.meter_reading_hours)} {card['meter_unit']}")
         cost = float(maintenance.service_cost or 0) + float(maintenance.parts_cost or 0)
         timeline.append({"kind": "maint", "date": maintenance.maintenance_date, "title": maintenance.description,
-                         "detail": " · ".join(parts), "value": _ih.br_money(cost) if cost else "—", "id": maintenance.id})
+                         "detail": " · ".join(parts), "value": _ih.br_money(cost) if cost else "—", "id": maintenance.id,
+                         "href": f"/insumos/patrimonio/manutencoes/{maintenance.id}/editar"})
+    unit_name = "hodômetro" if card["meter_unit"] == "km" else "horímetro"
+    readings_data = _ih.meter_reading_rows(db, asset)
+    for row in readings_data:
+        timeline.append({"kind": "meter", "date": row["read_on"], "title": f"Leitura do {unit_name}",
+                         "detail": f"por {row['by']}" if row["by"] else "leitura avulsa",
+                         "value": f"{_ih.br_number(row['reading'])} {card['meter_unit']}", "id": row["id"]})
+    meter_fix = {
+        "unit": card["meter_unit"], "name": unit_name,
+        "readings": {row["id"]: {**row, "read_on": row["read_on"].strftime("%d/%m/%Y")} for row in readings_data},
+        "plans": [{"name": p.description, "due": float(p.next_due_hours)} for p in plans if p.is_active and p.next_due_hours],
+    }
     timeline.sort(key=lambda t: t["date"] or date.min, reverse=True)
     in_season = [f for f in fuelings if since is None or f.fueling_date >= since]
     readings = [float(f.meter_reading) for f in in_season if f.meter_reading is not None]
@@ -27758,7 +27698,7 @@ def _asset_sheet(db: Session, repo: FarmRepository, asset, scope: dict, today: d
         {"label": "Peças", "value": _ih.br_money(parts_cost)},
         {"label": "Serviço de oficina", "value": _ih.br_money(service_cost)},
     ]
-    return {"card": card, "timeline": timeline, "kpis": kpis, "costs": costs, "since": since}
+    return {"card": card, "timeline": timeline, "kpis": kpis, "costs": costs, "since": since, "meter_fix": meter_fix}
 
 
 @router.get("/insumos/patrimonio/{asset_id}/ficha")
@@ -27782,6 +27722,101 @@ def equipment_asset_sheet_page(
         "equipment_sheet.html",
         _base_context(request, user, csrf_token, "assets", _repo=repo, title=asset.name, asset=asset, sheet=sheet, hub=hub),
     )
+
+
+async def _meter_reading_change(request: Request, db: Session, user: User, asset_id: int, reading_id: int, delete: bool):
+    """Correção ou exclusão de leitura avulsa; o valor antigo e o motivo ficam no registro de auditoria."""
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    asset = _scoped_equipment_asset(request, _repository(db), asset_id)
+    if asset is None:
+        _flash(request, "error", "Máquina ou bem não encontrado.")
+        return _redirect("/insumos/patrimonio")
+    target = f"/insumos/patrimonio/{asset.id}/ficha"
+    row = (db.query(EquipmentMeterReading)
+           .filter(EquipmentMeterReading.id == reading_id, EquipmentMeterReading.asset_id == asset.id).with_for_update().first())
+    if row is None:
+        _flash(request, "error", "Esta leitura não existe mais. Confira o histórico da máquina.")
+        return _redirect(target)
+    old, new = float(row.reading), None
+    try:
+        if delete:
+            db.delete(row)
+        else:
+            try:
+                new = _float_or_none(str(form.get("reading") or ""))
+            except ValueError:
+                raise ValueError("Confira o valor da leitura: use só números.") from None
+            _ih.correct_meter_reading(db, asset, row, new)
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(target)
+    append_audit_event(db=db, request=request, actor_user=user, event_type="equipment.meter_reading." + ("deleted" if delete else "corrected"),
+                       metadata={"asset_id": asset.id, "reading_id": reading_id, "de": old, "para": new,
+                                 "motivo": str(form.get("reason") or "").strip()[:240] or None})
+    db.commit()
+    _flash(request, "success", "Leitura excluída. As próximas revisões foram recalculadas." if delete
+           else "Leitura corrigida. As próximas revisões foram recalculadas.")
+    return _redirect(target)
+
+
+@router.post("/insumos/patrimonio/{asset_id}/leituras/{reading_id}/editar")
+async def correct_equipment_meter_reading_action(asset_id: int, reading_id: int, request: Request, db: Session = Depends(get_db),
+                                                 user: User = Depends(get_current_user_web)):
+    return await _meter_reading_change(request, db, user, asset_id, reading_id, delete=False)
+
+
+@router.post("/insumos/patrimonio/{asset_id}/leituras/{reading_id}/excluir")
+async def delete_equipment_meter_reading_action(asset_id: int, reading_id: int, request: Request, db: Session = Depends(get_db),
+                                                user: User = Depends(get_current_user_web)):
+    return await _meter_reading_change(request, db, user, asset_id, reading_id, delete=True)
+
+
+# ---------------------------------------------------------------------------
+# Fotos do campo (tiradas no app): só consulta. O caminho de cada módulo já exige a permissão dele.
+# ---------------------------------------------------------------------------
+def _field_photo_rows(request: Request, db: Session, user: User, kind: str, record_id: int) -> list:
+    from app.services import field_photos
+
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    found = field_photos.record_refs(db, kind, record_id)
+    allowed = {farm.id: farm.organization_id for farm in scope.get("context_farms") or []}
+    if not found or found[0] not in allowed or not _farm_matches_scope(found[0], scope):
+        raise HTTPException(status_code=404, detail="Registro não encontrado.")
+    return field_photos.list_photos(db, allowed[found[0]], found[1])
+
+
+def _add_field_photo_routes(prefix: str, kind: str) -> None:
+    def photo_list(record_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+        from app.services import field_photos
+
+        rows = _field_photo_rows(request, db, user, kind, record_id)
+        return JSONResponse({"photos": field_photos.to_json(db, rows, f"{prefix}/{record_id}/fotos")}, headers={"Cache-Control": "no-store"})
+
+    def photo_file(record_id: int, media_id: UUID, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+        from app.services import media_storage
+
+        media = next((m for m in _field_photo_rows(request, db, user, kind, record_id) if m.id == media_id), None)
+        if media is None:
+            raise HTTPException(status_code=404, detail="Foto não encontrada.")
+        try:
+            url = media_storage.download_url(media)
+        except media_storage.MediaError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.message) from None
+        # O endereço assinado vence em minutos: o navegador só pode reaproveitá-lo por pouco tempo.
+        return RedirectResponse(url, status_code=302, headers={"Cache-Control": "private, max-age=60", "Referrer-Policy": "no-referrer"})
+
+    router.add_api_route(f"{prefix}/{{record_id}}/fotos", photo_list, methods=["GET"], name=f"field_photos_{kind}")
+    router.add_api_route(f"{prefix}/{{record_id}}/fotos/{{media_id}}", photo_file, methods=["GET"], name=f"field_photo_{kind}")
+
+
+for _fp_prefix, _fp_kind in (("/insumos/patrimonio/manutencoes", "maintenance"), ("/pragas", "pest"),
+                             ("/producao/lotes", "harvest"), ("/pluviometria", "rainfall")):
+    _add_field_photo_routes(_fp_prefix, _fp_kind)
 
 
 # ---------------------------------------------------------------------------

@@ -303,4 +303,5 @@
 
 <script type="application/json" id="cw-data">{{ fd|tojson }}</script>
 <script>window.CW_CAN_WRITE = {{ 'true' if can_write_page else 'false' }};</script>
-<script src="/static/js/clima_agua.js?v=3" defer></script>
+{% include "partials/field_photos.html" %}
+<script src="/static/js/clima_agua.js?v=4" defer></script>

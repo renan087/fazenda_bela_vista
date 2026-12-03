@@ -153,6 +153,7 @@
       (p.has_photo ? '<img class="pz-photo" src="/pragas/' + p.id + '/foto" alt="Foto de ' + esc(p.name) + ' no ' + esc(p.plot) + '" loading="lazy">' : '') +
       '<dl class="pz-kv pz-small"><dt>Onde</dt><dd>' + esc(p.location) + '</dd><dt>Visto em</dt><dd>' + esc(p.since) + '</dd><dt>Registrado por</dt><dd>' + esc(p.by) + '</dd>' +
       (p.notes ? '<dt>Observação</dt><dd style="white-space:pre-line">' + esc(p.notes) + '</dd>' : '') + '</dl></div>';
+    h += '<div class="pz-sec"><sf-field-photos src="/pragas/' + p.id + '/fotos" data-title="' + esc(p.name) + '"></sf-field-photos></div>';
     return h;
   }
 

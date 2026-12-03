@@ -1,6 +1,7 @@
+import uuid as uuid_lib
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -8,6 +9,7 @@ from app.db.base import Base
 
 class EquipmentMaintenance(Base):
     __tablename__ = "equipment_maintenances"
+    __table_args__ = (Index("ux_equipment_maintenances_uuid", "uuid", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("equipment_assets.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -27,6 +29,8 @@ class EquipmentMaintenance(Base):
     notes: Mapped[str] = mapped_column(Text, nullable=True)
     machine_stopped: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     supplier_contact: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Identidade no app (registro feito sem internet e fotos); no PostgreSQL vem da migração 0004.
+    uuid: Mapped[uuid_lib.UUID] = mapped_column(Uuid, nullable=False, default=uuid_lib.uuid4)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     asset = relationship("EquipmentAsset", back_populates="maintenance_records")

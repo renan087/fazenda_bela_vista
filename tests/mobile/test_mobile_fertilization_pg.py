@@ -187,3 +187,23 @@ def test_isolation_and_permissions(client, world):
                                                                  "application_date": TODAY.isoformat()})])[0]
     assert denied["status"] == "rejected" and denied["code"] == "forbidden"
     assert _available(world, ureia) == 250.0
+
+
+def test_refusal_found_while_applying_is_final_and_saves_nothing(client, world, monkeypatch):
+    """Erro de regra (que não é falta de estoque) ao aplicar: recusa definitiva, e não "tente de novo" sem fim."""
+    sched_id, ureia, _ = _setup(world)
+    s = login(client)
+
+    def refuse(repo, schedule, *_args, **_kwargs):
+        schedule.notes = "não pode ficar"
+        repo.db.flush()
+        raise ValueError("Regra recusou.")
+
+    monkeypatch.setattr("app.services.mobile.fertilization_entities.conclude_fertilization_schedule", refuse)
+    op = _op("fertilization_execution", {"schedule_id": sched_id, "farm_id": world.ids["f1"], "application_date": TODAY.isoformat()})
+    for _ in range(2):
+        r = _push(client, s, [op])[0]
+        assert r["status"] == "rejected" and r["message"] == "Regra recusou."
+    assert _available(world, ureia) == 250.0
+    with world.session() as db:
+        assert db.get(FertilizationSchedule, sched_id).notes is None

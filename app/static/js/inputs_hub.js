@@ -475,6 +475,8 @@
       const kind = b.dataset.ioFilter;
       buttons.forEach((x) => { x.classList.toggle('is-on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       scope.querySelectorAll('[data-io-kind]').forEach((el) => el.classList.toggle('io-hidden', kind !== 'all' && el.dataset.ioKind !== kind));
+      const none = scope.querySelector('[data-io-filter-empty]');
+      if (none) none.classList.toggle('io-hidden', !scope.querySelector('[data-io-kind]') || !!scope.querySelector('[data-io-kind]:not(.io-hidden)'));
     }));
   });
 

@@ -419,5 +419,6 @@
 </div>
 <script type="application/json" id="pz-data">{{ pest_json|tojson }}</script>
 <script type="application/json" id="pz-open">{{ {"drawer": open_drawer, "selected": selected_id}|tojson }}</script>
-<script src="{{ url_for('static', path='js/pests.js') }}?v=20261128pz2"></script>
+{% include "partials/field_photos.html" %}
+<script src="{{ url_for('static', path='js/pests.js') }}?v=20261203pz3"></script>
 {% endblock %}

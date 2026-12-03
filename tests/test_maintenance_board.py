@@ -211,3 +211,95 @@ def test_maintenance_from_sheet_returns_to_sheet(mt):
     page = env.routes.maintenance_form_new_page(env.request(f"/insumos/patrimonio/manutencoes/nova?bem={x['trator'].id}&voltar=ficha"), db=env.db, user=env.user, csrf_token="x")
     html = page.body.decode()
     assert 'name="voltar" value="ficha"' in html and f"/insumos/patrimonio/{x['trator'].id}/ficha" in html
+
+
+def _notifications(env, farm):
+    from app.core.permissions_catalog import PAGE_ASSETS
+
+    data = env.routes._build_global_notifications(env.request("/"), env.routes._repository(env.db), {"active_farm": farm}, frozenset({PAGE_ASSETS}))
+    return " | ".join(n["message"] for n in data["important"] + data["operational"])
+
+
+def _hours_only(env, x):
+    plan = env.db.query(EquipmentMaintenancePlan).filter_by(asset_id=x["trator"].id).one()
+    x["trator"].initial_meter = 800
+    plan.interval_days, plan.interval_hours, plan.next_due_hours, plan.next_due_date = None, 250, 1000, date.today()
+    m = EquipmentMaintenance(asset_id=x["trator"].id, plan_id=plan.id, maintenance_date=date.today(), maintenance_type="preventiva",
+                             status="agendada", description="Revisão de 250 h", next_due_date=date.today(), next_due_hours=1000)
+    env.db.add(m)
+    env.db.commit()
+    return plan, m
+
+
+def _finish(env, x, account, plan, m, **over):
+    _save(env, _form(x, account, plan_id=str(plan.id), maintenance_type="preventiva", description="Revisão de 250 h",
+                     parts_json="[]", create_finance_expense="", service_cost="", **over), maintenance_id=m.id)
+    return env.db.query(EquipmentMaintenance).filter_by(plan_id=plan.id, status="agendada").one()
+
+
+def test_hours_only_plan_is_due_by_meter_and_never_by_calendar(mt):
+    from app.services import dashboard
+
+    env, x, farm, account = mt
+    plan, m = _hours_only(env, x)
+    nxt = _finish(env, x, account, plan, m)
+    assert nxt.next_due_date is None and plan.next_due_date is None and float(nxt.next_due_hours) == 1260
+    later = date.today() + timedelta(days=40)
+    assert mbs.situation(nxt, 1010, "h", later) == {"bucket": "todo", "when": "Em 250 h", "tone": "gray"}
+    assert mbs.situation(nxt, 1250, "h", later)["bucket"] == "soon"
+    assert mbs.situation(nxt, 1270, "h", later)["bucket"] == "late"
+    events = dashboard._dashboard_agenda(env.routes._repository(env.db), farm.id, set(), date.today())
+    assert not [e for e in events if e["id"] in {f"mnt-{nxt.id}", f"plan-{plan.id}"}]
+    # Salvar a revisão sem mudar a data não cria prazo; marcar outra data cria.
+    base = dict(plan_id=str(plan.id), maintenance_type="preventiva", description="Revisão de 250 h", parts_json="[]", status="agendada",
+                create_finance_expense="", service_cost="", meter_reading_hours="", next_due_hours="1.260,00")
+    same = nxt.maintenance_date.isoformat()
+    _save(env, _form(x, account, maintenance_date=same, next_due_date=same, **base), maintenance_id=nxt.id)
+    env.db.refresh(nxt)
+    assert nxt.next_due_date is None and mbs.due_by_meter_only(nxt)
+    other = (date.today() + timedelta(days=9)).isoformat()
+    _save(env, _form(x, account, maintenance_date=other, next_due_date=other, **base), maintenance_id=nxt.id)
+    env.db.refresh(nxt)
+    assert nxt.next_due_date.isoformat() == other and not mbs.due_by_meter_only(nxt)
+
+
+def test_hours_plan_done_without_reading_counts_from_last_known(mt):
+    env, x, farm, account = mt
+    plan, m = _hours_only(env, x)
+    from app.services import inputs_hub as ih
+
+    known = ih.current_meters(env.db, [x["trator"]])[x["trator"].id]
+    assert known > 0
+    nxt = _finish(env, x, account, plan, m, meter_reading_hours="")
+    assert float(nxt.next_due_hours) == known + 250
+
+
+def test_plan_by_hours_can_be_saved_without_date(mt):
+    env, x, farm, account = mt
+    form = [("asset_id", str(x["trator"].id)), ("description", "Graxa"), ("maintenance_type", "preventiva"), ("interval_hours", "50"),
+            ("next_due_date", ""), ("next_due_hours", "5000"), ("parts_json", "[]")]
+    _run(env.routes.create_equipment_maintenance_plan_action(env.request("/p", form=form), db=env.db, user=env.user))
+    plan = env.db.query(EquipmentMaintenancePlan).filter_by(description="Graxa").one()
+    m = env.db.query(EquipmentMaintenance).filter_by(plan_id=plan.id).one()
+    assert plan.next_due_date is None and mbs.due_by_meter_only(m)
+    for extra in ([("interval_days", "30")], [("next_due_hours", "")]):
+        bad = [f for f in form if f[0] not in {k for k, _ in extra}] + extra
+        bad = [("description", "Recusado") if f[0] == "description" else f for f in bad]
+        _run(env.routes.create_equipment_maintenance_plan_action(env.request("/p", form=bad), db=env.db, user=env.user))
+    assert env.db.query(EquipmentMaintenancePlan).filter_by(description="Recusado").count() == 0
+
+
+def test_bell_warns_plan_due_by_meter(mt):
+    env, x, farm, account = mt
+    plan, m = _hours_only(env, x)
+    from app.services import inputs_hub as ih
+
+    plan.next_due_date, m.next_due_date = None, None
+    known = ih.current_meters(env.db, [x["trator"]])[x["trator"].id]
+    plan.next_due_hours = known - 5
+    env.db.commit()
+    _bell = _notifications(env, farm)
+    assert "passou 5 h" in _bell, _bell
+    plan.next_due_hours = known + 900
+    env.db.commit()
+    assert "Revisão de 250 h" not in _notifications(env, farm)

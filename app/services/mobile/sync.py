@@ -238,7 +238,11 @@ def _apply_custom(db: Session, user: User, device: MobileDevice, scope: MobileSc
         raise _Held("billing", "Assinatura com pagamento pendente: o registro fica guardado até a regularização.")
     if scope.user_over_plan_limit:
         raise _Held("user_limit", "Seu usuário está em modo consulta pelo limite do plano.")
-    extra = handler.apply(db, user, op.record_uuid, values)
+    try:
+        with db.begin_nested():  # recusa descoberta só ao aplicar: desfaz tudo, mas guarda o resultado
+            extra = handler.apply(db, user, op.record_uuid, values)
+    except OpRejected as error:
+        return OpResult(op_key, "rejected", error.code, error.message, error.field)
     return OpResult(op_key, "applied", version=1, extra=extra)
 
 

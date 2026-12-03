@@ -17,6 +17,7 @@ from app.models.purchased_input import PurchasedInput
 from app.models.stock_output import StockOutput
 from app.services import inputs_hub as _ih
 from app.services.inputs_hub import DUE_SOON_DAYS, DUE_SOON_HOURS, br_money, br_number
+from app.services.stock_lock import lock_stock
 
 STATUS_LABELS = {"agendada": "Agendada", "em_andamento": "Em andamento", "concluida": "Feita", "cancelada": "Cancelada"}
 TYPE_LABELS = {"preventiva": "Preventiva", "corretiva": "Corretiva", "inspecao": "Inspeção"}
@@ -109,6 +110,7 @@ def _restore_stock_output(db, output_id: int | None) -> None:
 
 
 def restore_parts(db, maintenance: EquipmentMaintenance) -> None:
+    lock_stock(db, [part.input_id for part in maintenance.parts or [] if part.stock_output_id])
     for part in list(maintenance.parts or []):
         if part.stock_output_id:
             _restore_stock_output(db, part.stock_output_id)
@@ -178,6 +180,8 @@ def apply_parts(repo, maintenance: EquipmentMaintenance, parts: list[dict], *, f
     if _signature(current) == _signature(parts) and (has_outputs == (deduct and stock_parts)):
         maintenance.parts_cost = round(sum(_f(p.total_cost) for p in maintenance.parts), 2) if maintenance.parts else maintenance.parts_cost
         return
+    if deduct or has_outputs:
+        lock_stock(db, [p["input_id"] for p in parts if p["source"] == "estoque"] + [p.input_id for p in maintenance.parts or [] if p.stock_output_id])
     restore_parts(db, maintenance)
     maintenance.parts.clear()
     db.flush()
@@ -224,6 +228,16 @@ def _plan_soon(plan) -> tuple[int, float]:
     return days, hours
 
 
+def due_by_meter_only(m: EquipmentMaintenance) -> bool:
+    """Revisão de plano só por horas ou km, sem data marcada por alguém: vence pela leitura, nunca pelo calendário.
+
+    `maintenance_date` é obrigatória no banco e, nesse caso, só guarda o dia em que a revisão foi agendada.
+    """
+    plan = m.plan
+    return bool(m.status == "agendada" and plan and plan.interval_hours and not plan.interval_days
+                and m.next_due_date is None and plan.next_due_date is None)
+
+
 def situation(m: EquipmentMaintenance, meter: float, unit: str, today: date) -> dict:
     status = m.status or "agendada"
     if status == "concluida":
@@ -233,7 +247,7 @@ def situation(m: EquipmentMaintenance, meter: float, unit: str, today: date) -> 
     if status == "em_andamento":
         return {"bucket": "doing", "when": f"Desde {br_date(m.maintenance_date)}", "tone": "blue"}
     warn_days, warn_hours = _plan_soon(m.plan)
-    days_left = (m.maintenance_date - today).days if m.maintenance_date else None
+    days_left = (m.maintenance_date - today).days if m.maintenance_date and not due_by_meter_only(m) else None
     due_meter = _f(m.next_due_hours) if m.next_due_hours else None
     meter_left = round(due_meter - meter, 1) if due_meter and meter else None
     if meter_left is not None and meter_left < 0:
@@ -246,6 +260,8 @@ def situation(m: EquipmentMaintenance, meter: float, unit: str, today: date) -> 
     if days_left is not None and days_left <= max(warn_days, 30):
         when = "Hoje" if days_left == 0 else ("Amanhã" if days_left == 1 else f"Em {days_left} dias")
         return {"bucket": "soon", "when": when, "tone": "amber"}
+    if days_left is None and meter_left is not None:
+        return {"bucket": "todo", "when": f"Em {br_number(meter_left)} {unit}", "tone": "gray"}
     return {"bucket": "todo", "when": f"Em {days_left} dias" if days_left is not None else "Sem data", "tone": "gray"}
 
 
@@ -296,7 +312,8 @@ def build_board(db, *, assets, maintenances, plans, today: date, since: date | N
             "type": m.maintenance_type, "type_label": TYPE_LABELS.get(m.maintenance_type, "Manutenção"),
             "status": m.status, "status_label": STATUS_LABELS.get(m.status, m.status),
             "bucket": sit["bucket"], "when": sit["when"], "tone": sit["tone"],
-            "date": m.maintenance_date.isoformat() if m.maintenance_date else "", "date_label": br_date(m.maintenance_date),
+            "date": m.maintenance_date.isoformat() if m.maintenance_date and not due_by_meter_only(m) else "",
+            "date_label": "" if due_by_meter_only(m) else br_date(m.maintenance_date),
             "service": m.description, "who": who, "contact": m.supplier_contact or "",
             "responsible": m.responsible_name or "", "supplier": m.supplier_name or "",
             "meter": f"{br_number(_f(m.meter_reading_hours))} {unit}" if m.meter_reading_hours else "",
@@ -427,3 +444,83 @@ def next_from_plan_preview(plan, done_on: date, meter: float | None) -> dict:
     due_date = done_on + timedelta(days=plan.interval_days) if plan.interval_days else None
     due_meter = (meter + _f(plan.interval_hours)) if (meter and plan.interval_hours) else None
     return {"date": due_date, "meter": due_meter}
+
+
+# ---------------------------------------------------------------- execução (web e app)
+
+def create_next_from_plan(db, maintenance: EquipmentMaintenance) -> EquipmentMaintenance | None:
+    """Manutenção de plano concluída: agenda a próxima (sem commit)."""
+    plan = maintenance.plan
+    if not plan or not plan.is_active:
+        return None
+
+    existing = (
+        db.query(EquipmentMaintenance)
+        .filter(
+            EquipmentMaintenance.plan_id == plan.id,
+            EquipmentMaintenance.id != maintenance.id,
+            EquipmentMaintenance.status.in_(["agendada", "em_andamento"]),
+        )
+        .first()
+    )
+    if existing:
+        return existing
+
+    if plan.interval_days:
+        due_date = maintenance.maintenance_date + timedelta(days=plan.interval_days)
+    elif plan.interval_hours:
+        due_date = None  # só por horas ou km: a próxima vence pela leitura
+    else:
+        due_date = plan.next_due_date or maintenance.maintenance_date
+    current_hours = float(maintenance.meter_reading_hours) if maintenance.meter_reading_hours is not None else None
+    if current_hours is None and plan.interval_hours:
+        # Concluída sem leitura: conta a partir da última conhecida até aquele dia.
+        known = [value for day, value in _ih._meter_points(db, maintenance.asset) if day <= maintenance.maintenance_date]
+        current_hours = max(known + [_f(maintenance.asset.initial_meter)]) or None
+    due_hours = (
+        current_hours + float(plan.interval_hours)
+        if current_hours is not None and plan.interval_hours is not None
+        else plan.next_due_hours
+    )
+    plan.next_due_date = due_date
+    plan.next_due_hours = due_hours
+    next_maintenance = EquipmentMaintenance(
+        asset_id=plan.asset_id,
+        plan_id=plan.id,
+        maintenance_date=due_date or maintenance.maintenance_date,
+        maintenance_type=plan.maintenance_type,
+        status="agendada",
+        description=plan.description,
+        responsible_name=plan.responsible_name,
+        supplier_name=plan.supplier_name,
+        next_due_date=due_date,
+        next_due_hours=due_hours,
+        notes=plan.notes,
+    )
+    db.add_all([plan, next_maintenance])
+    return next_maintenance
+
+
+def sync_asset_status(db, maintenance: EquipmentMaintenance, asset) -> None:
+    """Máquina parada fica "em manutenção" até concluir; se não parou, continua trabalhando (sem commit)."""
+    if maintenance.status == "em_andamento":
+        if maintenance.machine_stopped and asset.status == "ativo":
+            asset.status = "em_manutencao"
+    elif maintenance.status in {"concluida", "cancelada"} and asset.status == "em_manutencao":
+        other_open = db.query(EquipmentMaintenance.id).filter(
+            EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.status == "em_andamento",
+            EquipmentMaintenance.id != (maintenance.id or 0)).first()
+        if not other_open:
+            asset.status = "ativo"
+    db.add(asset)
+
+
+def reschedule(db, maintenance: EquipmentMaintenance, day: date) -> None:
+    """Muda a data de uma manutenção ainda não feita (sem commit)."""
+    maintenance.maintenance_date = day
+    if maintenance.status == "agendada":
+        maintenance.next_due_date = day
+        if maintenance.plan:
+            maintenance.plan.next_due_date = day
+            db.add(maintenance.plan)
+    db.add(maintenance)

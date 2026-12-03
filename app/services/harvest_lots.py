@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
+from app.models.farm import Farm
 from app.models.harvest import HarvestLotEvent, HarvestRecord
+from app.models.organization import Organization
+from app.models.plot import Plot
 
 # unidade: (rótulo, sigla, rendimento padrão em "unidades por saca de 60 kg", explicação do rendimento)
 MEASURE_UNITS = {
@@ -26,6 +30,21 @@ HARVEST_TYPES = [("Manual", "Manual"), ("Semimecanizada", "Semimec."), ("Mecaniz
 COFFEE_STAGES = [("Cereja", "Cereja"), ("Verde", "Verde"), ("Boia", "Boia"), ("Mistura", "Mistura")]
 
 
+def suggest_lot_code(db, organization_id: int | None, year: int) -> str:
+    """Próximo código da organização no ano: continua do maior já usado, então excluir um lote não repete outro."""
+    codes = (db.query(HarvestRecord.lot_code).join(Plot, Plot.id == HarvestRecord.plot_id).join(Farm, Farm.id == Plot.farm_id)
+             .filter(Farm.organization_id == organization_id, HarvestRecord.lot_code.like(f"{year}-L%")))
+    used = [int(m.group(1)) for (code,) in codes if (m := re.fullmatch(rf"{year}-L(\d{{1,6}})", (code or "").strip()))]
+    return f"{year}-L{max(used, default=0) + 1:03d}"
+
+
+def next_lot_code(db, plot_id: int, year: int) -> str:
+    """Código para gravar: a trava na organização impede dois registros simultâneos com o mesmo número."""
+    organization_id = db.query(Farm.organization_id).join(Plot, Plot.farm_id == Farm.id).filter(Plot.id == plot_id).scalar()
+    db.query(Organization.id).filter(Organization.id == organization_id).with_for_update(key_share=True).first()
+    return suggest_lot_code(db, organization_id, year)
+
+
 def _num(value) -> float:
     try:
         return float(value or 0)
@@ -44,6 +63,28 @@ def initial_stage(unit: str | None, destination: str | None) -> str:
     if unit == "sc_60":
         return "beneficiado"
     return "tulha" if (destination or "").strip().lower() == "tulha" else "secagem"
+
+
+def lot_measure(unit: str, quantity: float | None, factor: float | None, destination: str | None,
+                current: HarvestRecord | None = None) -> tuple[float, dict]:
+    """Converte a medida da roça em sacas de 60 kg. Devolve (sacas, campos extras do lote)."""
+    if not quantity or quantity <= 0:
+        raise ValueError("Informe quanto foi colhido.")
+    if unit != "sc_60" and (not factor or factor <= 0):
+        factor = MEASURE_UNITS[unit][2]
+    sacks = estimate_sacks(unit, quantity, factor)
+    if sacks <= 0:
+        raise ValueError("A quantidade colhida resultou em zero sacas. Confira o rendimento.")
+    extra = {"measure_unit": unit, "measured_quantity": quantity, "yield_factor": factor if unit != "sc_60" else None}
+    if current is not None and not current.sacks_estimated and current.measure_unit and current.measure_unit != "sc_60":
+        # lote já beneficiado: a medida da roça muda, mas as sacas reais continuam
+        return float(current.sacks_produced or 0), extra
+    extra["sacks_estimated"] = unit != "sc_60"
+    if current is None:
+        extra["lot_stage"] = initial_stage(unit, destination)
+    elif unit == "sc_60":
+        extra["lot_stage"] = current.lot_stage or "beneficiado"
+    return sacks, extra
 
 
 def farm_yield_average(db, plot_ids: list[int], unit: str) -> float | None:

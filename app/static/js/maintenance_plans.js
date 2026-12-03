@@ -99,12 +99,16 @@
     $('[data-pl-parts]', form).innerHTML = parts.map((p, i) => `<div class="pl-part"><span>${esc(p.description)}</span><span class="vw-affix"><input inputmode="numeric" value="${esc(p.quantity)}" aria-label="Quantidade de ${esc(p.description)}" data-pl-pq="${i}"><span>${esc(p.unit)}</span></span><button type="button" class="mf-x" aria-label="Remover ${esc(p.description)}" data-pl-prm="${i}">✕</button></div>`).join('');
     preview();
   }
+  let suggested = '';
   function compute() {
     const lastDate = $('[data-pl-last-date]', form).value;
     const lastMeter = Number(intOnly($('[data-pl-last-meter]', form).value) || 0);
     const days = Number(intOnly(form.interval_days.value) || 0);
     const hours = Number(intOnly(form.interval_hours.value) || 0);
     if (lastDate && days) form.next_due_date.value = addDays(lastDate, days);
+    // A data sugerida ao abrir só vale para plano por dias.
+    if (suggested && form.next_due_date.value === suggested && hours && !days) form.next_due_date.value = '';
+    if (suggested && !form.next_due_date.value && days) form.next_due_date.value = suggested;
     if (lastMeter && hours) form.next_due_hours.value = String(lastMeter + hours);
     preview();
   }
@@ -118,6 +122,7 @@
     const p = planId ? plansById[planId] : null;
     const e = p ? p.edit : null;
     form.reset();
+    suggested = '';
     form.action = p ? `/insumos/patrimonio/manutencoes/planos/${p.id}/editar` : '/insumos/patrimonio/manutencoes/planos';
     $('[data-pl-title]', form).textContent = p ? 'Editar plano preventivo' : 'Novo plano preventivo';
     if (e) {
@@ -130,7 +135,8 @@
     } else {
       assetSel.disabled = false;
       if (D.new_for) assetSel.value = String(D.new_for);
-      form.next_due_date.value = addDays(D.today, 180);
+      suggested = addDays(D.today, 180);
+      form.next_due_date.value = suggested;
       parts = [];
     }
     syncUnit();
@@ -170,7 +176,8 @@
     const fail = (m) => { e.preventDefault(); errEl.textContent = m; errEl.classList.remove('io-hidden'); };
     if (!form.description.value.trim()) return fail('Informe o serviço.');
     if (!form.interval_days.value && !form.interval_hours.value) return fail('Informe de quanto em quanto tempo ou uso repetir.');
-    if (!form.next_due_date.value) return fail('Informe a data da próxima revisão.');
+    if (!form.next_due_date.value && form.interval_days.value) return fail('Informe a data da próxima revisão.');
+    if (!form.next_due_date.value && !form.next_due_hours.value) return fail('Informe a data ou o uso da próxima revisão.');
     if (parts.some((p) => !(Number(String(p.quantity).replace(',', '.')) > 0))) return fail('Informe a quantidade de cada peça.');
     assetSel.disabled = false;
     $('[data-pl-parts-json]', form).value = JSON.stringify(parts.map((p) => ({ ...p, quantity: Number(String(p.quantity).replace(',', '.')) })));

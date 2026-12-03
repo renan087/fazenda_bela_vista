@@ -95,6 +95,10 @@
                     {% endfor %}
                 </ol>
             </section>
+
+            <section class="pd-card" aria-label="Fotos do campo">
+                <sf-field-photos src="/producao/lotes/{{ lot.id }}/fotos" data-title="Lote {{ lot_code }}"></sf-field-photos>
+            </section>
         </div>
 
         <aside class="lt-side">
@@ -193,6 +197,7 @@
     </form>
 </dialog>
 {% endif %}
+{% include "partials/field_photos.html" %}
 <script src="/static/js/commercialization.js?v=20261123sv5" defer></script>
 <script>
 (function () {

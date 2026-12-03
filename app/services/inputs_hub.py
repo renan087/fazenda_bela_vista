@@ -16,6 +16,7 @@ from app.core.timezone import today_in_app_timezone
 from app.models.equipment_fueling import EquipmentFueling
 from app.models.equipment_maintenance import EquipmentMaintenance
 from app.services.forms import STOCK_ADJUSTMENT_OUTPUT_REFERENCE, create_manual_stock_output
+from app.services.stock_lock import lock_stock
 
 STOCK_TYPES = ("insumo_agricola", "combustivel", "suprimento")
 FUELING_REFERENCE = "equipment_fueling"
@@ -406,10 +407,108 @@ def build_machines(db, assets, maintenances, plans, today: date, since: date | N
     return cards
 
 
+def current_meters(db, assets) -> dict[int, float]:
+    """Última leitura de cada bem, em poucas consultas (usada nos avisos de todas as páginas)."""
+    from sqlalchemy import func as _func
+
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    out = {a.id: _f(getattr(a, "initial_meter", None)) for a in assets}
+    if not out:
+        return out
+    for fueling in list_fuelings(db, set(out)):
+        out[fueling.asset_id] = max(out[fueling.asset_id], _f(fueling.meter_reading))
+    for model, column in ((EquipmentMeterReading, EquipmentMeterReading.reading), (EquipmentMaintenance, EquipmentMaintenance.meter_reading_hours)):
+        for asset_id, top in db.query(model.asset_id, _func.max(column)).filter(model.asset_id.in_(list(out))).group_by(model.asset_id):
+            out[asset_id] = max(out[asset_id], _f(top))
+    return out
+
+
 def current_meter(fuelings, maintenances) -> float:
     readings = [_f(f.meter_reading) for f in fuelings if f.meter_reading is not None]
     readings += [_f(m.meter_reading_hours) for m in maintenances if m.meter_reading_hours is not None]
     return max(readings) if readings else 0.0
+
+
+def _meter_points(db, asset, skip_id: int | None = None) -> list[tuple[date, float]]:
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    points = [(f.fueling_date, _f(f.meter_reading)) for f in list_fuelings(db, [asset.id]) if f.meter_reading is not None]
+    points += [(m.maintenance_date, _f(m.meter_reading_hours)) for m in db.query(EquipmentMaintenance).filter(
+        EquipmentMaintenance.asset_id == asset.id, EquipmentMaintenance.meter_reading_hours.isnot(None))]
+    points += [(r.read_on, _f(r.reading)) for r in db.query(EquipmentMeterReading).filter(EquipmentMeterReading.asset_id == asset.id) if r.id != skip_id]
+    return points
+
+
+def meter_limits(asset, points, day: date) -> tuple[float, float | None]:
+    """Menor e maior valor que cabem numa leitura feita em ``day``."""
+    before = max([value for when, value in points if when < day] + [_f(getattr(asset, "initial_meter", None))])
+    return before, min((value for when, value in points if when > day), default=None)
+
+
+def check_meter_by_date(db, asset, reading: float, day: date, skip_id: int | None = None) -> None:
+    """Leitura vinda do campo, que pode chegar dias depois: tem de caber entre as de antes e as de depois da data."""
+    unit = meter_unit_for(asset)
+    name = "hodômetro" if unit == "km" else "horímetro"
+    before, after = meter_limits(asset, _meter_points(db, asset, skip_id), day)
+    if reading < before:
+        raise ValueError(f"O {name} de {asset.name} não pode ser menor que a leitura anterior ({br_number(before, 1)} {unit}).")
+    if after is not None and reading > after:
+        raise ValueError(f"O {name} de {asset.name} não pode ser maior que uma leitura feita depois ({br_number(after, 1)} {unit}).")
+
+
+def register_meter_reading(db, asset, reading: float | None, read_on: date, *, user_id=None, by_date: bool = False, commit: bool = True):
+    """Leitura avulsa do horímetro/hodômetro: atualiza o uso e os avisos de manutenção por horas ou km."""
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+
+    if not reading or reading <= 0:
+        raise ValueError("Informe a leitura atual.")
+    if read_on > today_in_app_timezone():
+        raise ValueError("A data não pode ser no futuro.")
+    if by_date:
+        check_meter_by_date(db, asset, reading, read_on)
+    else:
+        current = max([value for _, value in _meter_points(db, asset)] + [_f(getattr(asset, "initial_meter", None))])
+        if reading < current:
+            raise ValueError(f"A leitura não pode ser menor que a última ({br_number(current)}).")
+    row = EquipmentMeterReading(asset_id=asset.id, reading=reading, read_on=read_on, created_by=user_id)
+    db.add(row)
+    db.commit() if commit else db.flush()
+    return row
+
+
+def meter_reading_rows(db, asset) -> list[dict]:
+    """Leituras avulsas da máquina, com o que muda se cada uma for corrigida ou excluída."""
+    from app.models.equipment_meter_reading import EquipmentMeterReading
+    from app.models.user import User
+
+    rows = (db.query(EquipmentMeterReading).filter(EquipmentMeterReading.asset_id == asset.id)
+            .order_by(EquipmentMeterReading.read_on.desc(), EquipmentMeterReading.id.desc()).all())
+    if not rows:
+        return []
+    names = dict(db.query(User.id, User.name).filter(User.id.in_({r.created_by for r in rows if r.created_by})).all())
+    initial = _f(getattr(asset, "initial_meter", None))
+    other = [(when, value) for when, value in _meter_points(db, asset)]
+    out = []
+    for row in rows:
+        points = list(other)
+        points.remove((row.read_on, _f(row.reading)))
+        low, high = meter_limits(asset, points, row.read_on)
+        out.append({"id": row.id, "read_on": row.read_on, "reading": _f(row.reading), "by": names.get(row.created_by),
+                    "rest": max([value for _, value in points] + [initial]), "low": low, "high": high})
+    return out
+
+
+def correct_meter_reading(db, asset, row, reading: float | None) -> float:
+    """Troca o valor de uma leitura avulsa (a data continua). Devolve o valor antigo; quem chama confirma."""
+    if not reading or reading <= 0:
+        raise ValueError("Informe o valor certo da leitura.")
+    old = _f(row.reading)
+    if abs(reading - old) < 0.005:
+        raise ValueError("O valor é igual ao que já estava. Informe o valor certo da leitura.")
+    check_meter_by_date(db, asset, reading, row.read_on, skip_id=row.id)
+    row.reading = reading
+    return old
 
 
 def _plan_status(plan, meter: float, today: date, unit: str) -> dict:
@@ -576,12 +675,15 @@ def build_overview(repo, db, *, farm_id, farm_ids, season, today: date) -> dict:
 
 
 # ---------------------------------------------------------------- gravação
-def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict) -> list:
-    """Grava vários usos numa transação só. `plots` = setores permitidos {id: plot}."""
+def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict, commit: bool = True) -> list:
+    """Grava vários usos numa transação só. `plots` = setores permitidos {id: plot}.
+
+    ``commit=False``: quem chama controla a transação (sincronização do app)."""
     if not lines:
         raise ValueError("Adicione pelo menos um item para registrar o uso.")
     outputs = []
     try:
+        lock_stock(repo.db, [int(line["input_id"]) for line in lines if str(line.get("input_id") or "").isdigit()])
         for number, line in enumerate(lines, start=1):
             prefix = f"Linha {number}: " if len(lines) > 1 else ""
             try:
@@ -607,9 +709,11 @@ def register_uses(repo, lines: list[dict], *, farm_id, season_id, plots: dict) -
                 }, commit=False))
             except ValueError as exc:
                 raise ValueError(prefix + str(exc))
-        repo.db.commit()
+        if commit:
+            repo.db.commit()
     except Exception:
-        repo.db.rollback()
+        if commit:
+            repo.db.rollback()
         raise
     return outputs
 
@@ -625,8 +729,13 @@ def _display_unit(catalog) -> str:
     return entries[0].package_unit if entries else (catalog.default_unit or "kg")
 
 
-def register_fuelings(repo, db, lines: list[dict], *, assets: dict, farm_id, season_id, user_id=None) -> list[EquipmentFueling]:
-    """Grava abastecimentos: baixa o combustível do estoque e atualiza o horímetro."""
+def register_fuelings(repo, db, lines: list[dict], *, assets: dict, farm_id, season_id, user_id=None,
+                      by_date: bool = False, commit: bool = True) -> list[EquipmentFueling]:
+    """Grava abastecimentos: baixa o combustível do estoque e atualiza o horímetro.
+
+    ``by_date``: confere a leitura pela data (registro do campo que chega depois de outros).
+    ``commit=False``: quem chamou cuida da transação.
+    """
     if not lines:
         raise ValueError("Adicione pelo menos um abastecimento.")
     created = []
@@ -650,7 +759,10 @@ def register_fuelings(repo, db, lines: list[dict], *, assets: dict, farm_id, sea
                 maints = db.query(EquipmentMaintenance).filter(EquipmentMaintenance.asset_id == asset.id).all()
                 last_meter[asset.id] = current_meter(list_fuelings(db, [asset.id]), maints)
             unit = meter_unit_for(asset)
-            if meter is not None and last_meter[asset.id] and meter < last_meter[asset.id]:
+            if by_date:
+                if meter is not None:
+                    check_meter_by_date(db, asset, meter, fueling_date)
+            elif meter is not None and last_meter[asset.id] and meter < last_meter[asset.id]:
                 raise ValueError(
                     prefix + f"o {'hodômetro' if unit == 'km' else 'horímetro'} de {asset.name} não pode ser menor que o último "
                     f"registro ({br_number(last_meter[asset.id])} {unit})."
@@ -694,9 +806,10 @@ def register_fuelings(repo, db, lines: list[dict], *, assets: dict, farm_id, sea
         for fueling, output in created:
             if output is not None:
                 output.reference_id = fueling.id
-        db.commit()
+        db.commit() if commit else db.flush()
     except Exception:
-        db.rollback()
+        if commit:
+            db.rollback()
         raise
     return [fueling for fueling, _ in created]
 
@@ -772,6 +885,7 @@ def _origin_label(output) -> str | None:
 def restore_output(repo, output) -> None:
     """Devolve ao estoque o que uma saída manual tirou dos lotes (sem gravar ainda)."""
     db = repo.db
+    lock_stock(db, [output.input_id])
     allocations = (
         db.query(type(output))
         .filter(type(output).reference_type == ALLOCATION_REFERENCE, type(output).reference_id == output.id)

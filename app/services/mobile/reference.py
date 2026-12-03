@@ -17,7 +17,10 @@ from app.core.timezone import today_in_app_timezone
 from app.models import CoffeeVariety, CropSeason, FertilizationSchedule, Farm, Plot, User
 from app.models.crop_season import crop_season_plots
 from app.services.mobile.fertilization_reference import fertilization_payload
+from app.services.mobile.harvest_entities import harvest_payload
+from app.services.mobile.machine_entities import machines_payload
 from app.services.mobile.scope import MobileScope
+from app.services.mobile.stock_entities import stock_payload
 
 
 def _num(value) -> str | None:
@@ -142,6 +145,9 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
         "fertigation_schedule": (_fertigation_schedule(db, [p["id"] for p in plot_rows])
                                  if scope.can_read("agenda") and scope.can_read("irrigation") else []),
         **fertilization_payload(db, scope, farm_ids, [p["id"] for p in plot_rows]),
+        **stock_payload(db, scope, farm_ids),
+        **machines_payload(db, scope, farm_ids),
+        **harvest_payload(db, user, scope, farm_ids),
         "active_farm_id": user.active_farm_id if user.active_farm_id in scope.farm_ids else None,
         "active_season_id": active_season,
     }

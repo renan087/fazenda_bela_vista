@@ -27,6 +27,12 @@ MOBILE_MODULES: dict[str, tuple[str, str]] = {
     "agenda": (perms.PAGE_AGENDA, perms.WRITE_AGENDA),
     # Operações (Fertilização): histórico de aplicações e aplicação sem agendamento.
     "operations": (perms.PAGE_OPERATIONS, perms.WRITE_OPERATIONS),
+    # Estoque: saldo, uso de insumos e contagem do galpão.
+    "inputs": (perms.PAGE_INPUTS, perms.WRITE_INPUTS),
+    # Máquinas: abastecer, leitura, defeito e manutenção feita.
+    "assets": (perms.PAGE_ASSETS, perms.WRITE_ASSETS),
+    # Colheita: apontamento do dia e total da safra.
+    "production": (perms.PAGE_PRODUCTION, perms.WRITE_PRODUCTION),
 }
 
 

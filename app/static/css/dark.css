@@ -7687,6 +7687,20 @@ html[data-sf-theme="dark"] .ds-otp-wait { color: #E8EDE9; }
 html[data-sf-theme="dark"] .ds-otp-resend-link { background: none; color: #9BCB6B; }
 html[data-sf-theme="dark"] .ds-otp-resend-link:hover { color: #9BCB6B; }
 html[data-sf-theme="dark"] .ds-otp-resend-link:focus-visible { box-shadow: 0 0 0 3px #2A4626; }
+/* field_photos.css */
+html[data-sf-theme="dark"] .fp-title { color: #E8EDE9; }
+html[data-sf-theme="dark"] .fp-thumb { border: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] .fp-thumb.is-bad { color: #A3ADA6; }
+html[data-sf-theme="dark"] .fp-thumb:focus-visible, html[data-sf-theme="dark"] .fp-view button:focus-visible { outline: 3px solid #3F6634; }
+html[data-sf-theme="dark"] .fp-note { color: #A3ADA6; }
+html[data-sf-theme="dark"] .fp-empty { border: 1px dashed #3A4740; color: #A3ADA6; }
+html[data-sf-theme="dark"] .fp-retry { border: 1px solid #2A3530; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .fp-view { background: #0F1513; color: #fff; }
+html[data-sf-theme="dark"] .fp-view::backdrop { background: #0F1513; }
+html[data-sf-theme="dark"] .fp-view h2 { color: #fff; }
+html[data-sf-theme="dark"] .fp-view p { color: #B9C3BC; }
+html[data-sf-theme="dark"] .fp-view footer strong { color: #fff; }
+html[data-sf-theme="dark"] .fp-view button { background: #26302A; color: #fff; }
 /* finance_payables.css */
 html[data-sf-theme="dark"] .cp { color: #E8EDE9; }
 html[data-sf-theme="dark"] .cp button, html[data-sf-theme="dark"] .cp input, html[data-sf-theme="dark"] .cp select, html[data-sf-theme="dark"] .cp textarea { color: inherit; }
@@ -8663,6 +8677,13 @@ html[data-sf-theme="dark"] .pl-t small, html[data-sf-theme="dark"] .pl-prog smal
 html[data-sf-theme="dark"] .pl-who { color: #A3ADA6; }
 html[data-sf-theme="dark"] .pl-dw select[data-pl-addstock] { border: 1px dashed #3F6634; color: #9BCB6B; background: #121916; }
 html[data-sf-theme="dark"] .pl-preview { background: #1D2A1D; }
+html[data-sf-theme="dark"] .mr-link { color: #9BCB6B; }
+html[data-sf-theme="dark"] .io-tl.is-fixing { background: #2A2110; }
+html[data-sf-theme="dark"] .mr-impact { border: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] .mr-impact p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mr-impact span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mr-impact span strong { color: #E8EDE9; }
+html[data-sf-theme="dark"] .mr-drawer .io-btn.is-danger { background: #B42318; border-color: #B42318; color: #fff; }
 /* lavoura.css */
 html[data-sf-theme="dark"] .lv-page { --lv-line: #222C27; --lv-line-2: #222C27; --lv-soft: #1A231F; --lv-muted: #A3ADA6; }
 html[data-sf-theme="dark"] .lv-muted { color: var(--lv-muted); }
