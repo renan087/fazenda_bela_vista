@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.timezone import app_now, today_in_app_timezone
+from app.core.timezone import app_now
 from app.models.finance_account import FinanceAccount
 from app.models.finance_transaction import FinanceTransaction
 from app.models.finance_transaction_installment import FinanceTransactionInstallment
@@ -19,7 +19,6 @@ from app.models.rural_financing import (
     RuralFinancingInstallment,
 )
 from app.services.rural_financing_calc import (
-    amort_label,
     compute_financing_terms,
     effective_annual_rate,
     freq_label,
@@ -39,6 +38,55 @@ MAX_DOC_SIZE_BYTES = 15 * 1024 * 1024  # 15 MB
 
 def _f(value: Any) -> float:
     return float(value or 0.0)
+
+
+def _brl(value: float) -> str:
+    return "R$ " + f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def auto_financing_title(contract_date: date) -> str:
+    """Nome sugerido pelo Plano Safra (julho a junho)."""
+    start = contract_date.year if contract_date.month >= 7 else contract_date.year - 1
+    return f"Financiamento {start}/{start + 1}"
+
+
+def _check_schedule_input(
+    *,
+    principal: float,
+    eff_rate: float,
+    frequency: str,
+    count: int,
+    first_due_date: date,
+    amortization: str,
+    base_date: date,
+    interest_during_grace: bool,
+    interest_calc_mode: str,
+    rows: list[dict[str, Any]],
+) -> None:
+    """Confere o cronograma antes de gravar: 1º vencimento depois do dinheiro e, se digitado à mão, total fechado."""
+    if first_due_date <= base_date:
+        raise ValueError(f"A primeira parcela precisa vencer depois de {base_date.strftime('%d/%m/%Y')}.")
+    if amortization != "personalizado" or frequency == "unica":
+        return
+    reference = generate_financing_schedule(
+        principal=principal,
+        rate_annual=eff_rate,
+        frequency=frequency,
+        count=count,
+        first_due_date=first_due_date,
+        amortization="sac",
+        base_date=base_date,
+        interest_during_grace=interest_during_grace,
+        interest_calc_mode=interest_calc_mode,
+    )
+    diff = round2(sum(r["principal_amount"] for r in reference) - sum(r["principal_amount"] for r in rows))
+    if abs(diff) >= 0.01:
+        raise ValueError(
+            f"{'Faltam' if diff > 0 else 'Sobram'} {_brl(abs(diff))} para fechar o valor financiado. Ajuste os totais das parcelas."
+        )
+    dues = [r["due_date"] for r in rows]
+    if any(b <= a for a, b in zip(dues, dues[1:])):
+        raise ValueError("Cada parcela precisa vencer depois da anterior. Confira as datas.")
 
 
 def _create_disbursement_transactions(
@@ -188,6 +236,31 @@ def _create_payables_for_financing(
         f_inst.finance_installment_id = p_inst.id
 
 
+def _add_installments(
+    db: Session, financing: RuralFinancing, schedule_rows: list[dict[str, Any]]
+) -> list[RuralFinancingInstallment]:
+    now = app_now()
+    models = [
+        RuralFinancingInstallment(
+            financing_id=financing.id,
+            sequence_number=r["sequence_number"],
+            amort_index=r["amort_index"],
+            is_grace=r["is_grace"],
+            due_date=r["due_date"],
+            days_count=r["days_count"],
+            principal_amount=r["principal_amount"],
+            interest_amount=r["interest_amount"],
+            total_amount=r["total_amount"],
+            status=r["status"],
+            created_at=now,
+        )
+        for r in schedule_rows
+    ]
+    db.add_all(models)
+    db.flush()
+    return models
+
+
 def create_rural_financing(
     db: Session,
     *,
@@ -234,8 +307,6 @@ def create_rural_financing(
     amortization = (payload.get("amortization") or "sac").strip().lower()
     capital_count = 1 if frequency == "unica" else max(1, min(120, int(payload.get("installments_count") or 1)))
     first_due_date: date = payload["first_due_date"]
-    if first_due_date < contract_date:
-        raise ValueError("A data do 1º vencimento não pode ser anterior à contratação.")
 
     base_calc_date = release_date if (release_status != "aguardando" and release_date) else contract_date
     terms = compute_financing_terms(base_calc_date, first_due_date, frequency, capital_count)
@@ -244,12 +315,54 @@ def create_rural_financing(
     if interest_calc_mode not in {"integral", "proporcional"}:
         interest_calc_mode = "integral"
 
+    fee_proagro = round2(max(0.0, float(payload.get("fee_proagro") or 0.0)))
+    fee_iof = round2(max(0.0, float(payload.get("fee_iof") or 0.0)))
+    fee_tac = round2(max(0.0, float(payload.get("fee_tac") or 0.0)))
+    fee_mode = "net" if (payload.get("fee_mode") or "").strip().lower() == "net" else "separate"
+    total_fees = round2(fee_proagro + fee_iof + fee_tac)
+
+    first_part = principal
+    if release_status == "tranches":
+        if payload.get("tranche1_amount"):
+            first_part = round2(float(payload["tranche1_amount"]))
+        else:
+            first_part = round2(principal * max(10, min(90, int(payload.get("tranche1_pct") or 60))) / 100.0)
+        if not 0 < first_part < principal:
+            raise ValueError("O valor que já caiu precisa ser menor que o total financiado.")
+    if total_fees > 0 and total_fees >= first_part:
+        raise ValueError("As taxas não podem passar do valor liberado.")
+
+    schedule_rows = generate_financing_schedule(
+        principal=principal,
+        rate_annual=eff_rate,
+        frequency=frequency,
+        count=capital_count,
+        first_due_date=first_due_date,
+        amortization=amortization,
+        base_date=base_calc_date,
+        interest_during_grace=interest_during_grace,
+        interest_calc_mode=interest_calc_mode,
+        custom_rows=payload.get("custom_rows"),
+    )
+    _check_schedule_input(
+        principal=principal,
+        eff_rate=eff_rate,
+        frequency=frequency,
+        count=capital_count,
+        first_due_date=first_due_date,
+        amortization=amortization,
+        base_date=base_calc_date,
+        interest_during_grace=interest_during_grace,
+        interest_calc_mode=interest_calc_mode,
+        rows=schedule_rows,
+    )
+
     now = app_now()
     financing = RuralFinancing(
         farm_id=farm_id,
         season_id=season_id,
         finance_account_id=account.id,
-        title=(payload.get("title") or "").strip() or f"{payload.get('line_name') or 'Financiamento Rural'}",
+        title=((payload.get("title") or "").strip() or auto_financing_title(contract_date))[:200],
         line_key=(payload.get("line_key") or "outro").strip(),
         line_name=(payload.get("line_name") or "Personalizado / Outro").strip(),
         resource_origin=(payload.get("resource_origin") or "Controlados (Plano Safra)").strip(),
@@ -283,20 +396,14 @@ def create_rural_financing(
     db.add(financing)
     db.flush()
 
-    fee_proagro = round2(max(0.0, float(payload.get("fee_proagro") or 0.0)))
-    fee_iof = round2(max(0.0, float(payload.get("fee_iof") or 0.0)))
-    fee_tac = round2(max(0.0, float(payload.get("fee_tac") or 0.0)))
-    fee_mode = "net" if (payload.get("fee_mode") or "").strip().lower() == "net" else "separate"
-
     disbursements: list[RuralFinancingDisbursement] = []
     if release_status == "tranches":
-        pct1 = max(10, min(90, int(payload.get("tranche1_pct") or 60)))
-        amt1 = round2(principal * (pct1 / 100.0))
+        amt1 = first_part
         amt2 = round2(principal - amt1)
         d1 = RuralFinancingDisbursement(
             financing_id=financing.id,
             finance_account_id=account.id,
-            label=f"1ª Tranche ({pct1}%)",
+            label="Primeira parte",
             scheduled_date=release_date or contract_date,
             released_date=release_date or contract_date,
             gross_amount=amt1,
@@ -310,7 +417,7 @@ def create_rural_financing(
         d2 = RuralFinancingDisbursement(
             financing_id=financing.id,
             finance_account_id=account.id,
-            label=f"2ª Tranche ({100 - pct1}%)",
+            label="Segunda parte",
             scheduled_date=tranche2_date or contract_date,
             released_date=None,
             gross_amount=amt2,
@@ -328,7 +435,7 @@ def create_rural_financing(
         d1 = RuralFinancingDisbursement(
             financing_id=financing.id,
             finance_account_id=account.id,
-            label="Liberação integral do contrato",
+            label="Valor total",
             scheduled_date=release_date or contract_date,
             released_date=(release_date or contract_date) if release_status == "liberado" else None,
             gross_amount=principal,
@@ -347,51 +454,25 @@ def create_rural_financing(
         if disb.status == "liberado":
             _create_disbursement_transactions(db, financing, disb)
 
-    schedule_rows = generate_financing_schedule(
-        principal=principal,
-        rate_annual=eff_rate,
-        frequency=frequency,
-        count=capital_count,
-        first_due_date=first_due_date,
-        amortization=amortization,
-        base_date=base_calc_date,
-        interest_during_grace=interest_during_grace,
-        interest_calc_mode=interest_calc_mode,
-        custom_rows=payload.get("custom_rows"),
-    )
+    inst_models = _add_installments(db, financing, schedule_rows)
 
-    inst_models: list[RuralFinancingInstallment] = []
-    for r in schedule_rows:
-        m = RuralFinancingInstallment(
-            financing_id=financing.id,
-            sequence_number=r["sequence_number"],
-            amort_index=r["amort_index"],
-            is_grace=r["is_grace"],
-            due_date=r["due_date"],
-            days_count=r["days_count"],
-            principal_amount=r["principal_amount"],
-            interest_amount=r["interest_amount"],
-            total_amount=r["total_amount"],
-            status=r["status"],
-            created_at=now,
-        )
-        db.add(m)
-        inst_models.append(m)
-    db.flush()
-
-    _create_payables_for_financing(db, financing, inst_models)
+    # Sem dinheiro liberado não há dívida: as parcelas ficam como previsão até a 1ª liberação.
+    if any(d.status == "liberado" for d in disbursements):
+        _create_payables_for_financing(db, financing, inst_models)
 
     if uploaded_files:
         doc_category = (payload.get("doc_category") or DOC_CATEGORIES[0]).strip()
-        for filename, content_type, data in uploaded_files:
+        doc_categories = payload.get("doc_categories") or []
+        for pos, (filename, content_type, data) in enumerate(uploaded_files):
             if not data or len(data) > MAX_DOC_SIZE_BYTES:
                 continue
+            category = (str(doc_categories[pos]).strip() if pos < len(doc_categories) else "") or doc_category
             db.add(
                 RuralFinancingDocument(
                     financing_id=financing.id,
                     filename=filename[:255],
                     content_type=(content_type or "application/octet-stream")[:120],
-                    category=doc_category[:120],
+                    category=category[:120],
                     size_bytes=len(data),
                     file_data=data,
                     created_at=now,
@@ -441,6 +522,9 @@ def recalculate_future_financing_installments(
     eff_rate = _f(financing.effective_rate_annual) or _f(financing.rate_annual)
     mode = (financing.interest_calc_mode or "integral").strip().lower()
     rem_principal = max(0.0, round2(_f(financing.principal) - extra_paid))
+    if not financing.interest_during_grace and mode == "integral" and any(i.is_grace for i in installments):
+        # Juros da carência foram somados ao capital das parcelas: o saldo devedor é a soma delas.
+        rem_principal = round2(sum(_f(i.principal_amount) for i in installments))
     cursor_date = base_date
     last_grace_paid_date = base_date
     next_updated: dict[str, Any] | None = None
@@ -516,6 +600,66 @@ def recalculate_future_financing_installments(
     return next_updated
 
 
+def _has_released_money(financing: RuralFinancing) -> bool:
+    return any(d.status == "liberado" for d in financing.disbursements)
+
+
+def _reschedule_from_first_release(db: Session, financing: RuralFinancing, released_date: date) -> None:
+    """Refaz os juros a partir do dia em que o dinheiro caiu e lança as parcelas no Contas a Pagar.
+
+    Cronograma digitado à mão (personalizado) mantém os valores informados pelo usuário.
+    """
+    installments = (
+        db.query(RuralFinancingInstallment)
+        .filter(RuralFinancingInstallment.financing_id == financing.id)
+        .order_by(RuralFinancingInstallment.sequence_number.asc())
+        .all()
+    )
+    untouched = not financing.extra_amortizations and not any(i.status == "pago" for i in installments)
+    if untouched and financing.amortization != "personalizado":
+        rows = generate_financing_schedule(
+            principal=_f(financing.principal),
+            rate_annual=_f(financing.effective_rate_annual) or _f(financing.rate_annual),
+            frequency=financing.frequency,
+            count=financing.capital_installments_count,
+            first_due_date=financing.first_due_date,
+            amortization=financing.amortization,
+            base_date=released_date,
+            interest_during_grace=financing.interest_during_grace,
+            interest_calc_mode=financing.interest_calc_mode,
+        )
+        by_key = {(r["is_grace"], r["due_date"]): r for r in rows}
+        for inst in installments:
+            row = by_key.get((inst.is_grace, inst.due_date))
+            inst.days_count = row["days_count"] if row else 0
+            inst.principal_amount = row["principal_amount"] if row else 0.0
+            inst.interest_amount = row["interest_amount"] if row else 0.0
+            inst.total_amount = row["total_amount"] if row else 0.0
+            inst.status = row["status"] if row else "sem_cobranca"
+        financing.grace_months = compute_financing_terms(
+            released_date, financing.first_due_date, financing.frequency, financing.capital_installments_count
+        )["grace_months"]
+        db.flush()
+
+    if not financing.payables_transaction_id:
+        _create_payables_for_financing(db, financing, installments)
+        return
+
+    # Contratos antigos já tinham as parcelas no Contas a Pagar antes da liberação: só atualiza os valores.
+    for inst in installments:
+        if inst.finance_installment_id and inst.status != "pago":
+            fin_inst = db.get(FinanceTransactionInstallment, inst.finance_installment_id)
+            if fin_inst and _f(inst.total_amount) > 0:
+                fin_inst.amount = round2(_f(inst.total_amount))
+            elif fin_inst:
+                inst.finance_installment_id = None
+                db.flush()
+                db.delete(fin_inst)
+    pay_tx = db.get(FinanceTransaction, financing.payables_transaction_id)
+    if pay_tx:
+        pay_tx.amount = round2(sum(_f(i.total_amount) for i in installments))
+
+
 def confirm_disbursement_release(
     db: Session,
     financing: RuralFinancing,
@@ -536,10 +680,24 @@ def confirm_disbursement_release(
     if not account:
         raise ValueError("Conta bancária inválida para a fazenda ativa.")
 
+    # Trava a linha para que dois cliques seguidos não lancem o crédito em dobro
+    db.refresh(disbursement, with_for_update=True)
+    if disbursement.status == "liberado":
+        raise ValueError("Esta liberação já foi confirmada. O dinheiro já está no Extrato.")
+    is_first_release = not _has_released_money(financing)
+    if is_first_release and released_date >= financing.first_due_date:
+        raise ValueError(
+            f"A data do crédito precisa ser antes do 1º vencimento ({financing.first_due_date.strftime('%d/%m/%Y')}). Confira a data."
+        )
+
     disbursement.status = "liberado"
     disbursement.released_date = released_date
     disbursement.finance_account_id = account.id
+    if not financing.finance_account_id:
+        financing.finance_account_id = account.id
     _create_disbursement_transactions(db, financing, disbursement)
+    if is_first_release:
+        _reschedule_from_first_release(db, financing, released_date)
     financing.updated_at = app_now()
     db.commit()
     return disbursement
@@ -554,11 +712,31 @@ def settle_financing_installment(
     paid_amount: float | None = None,
     paid_account_id: int | None = None,
     payment_notes: str | None = None,
+    accept_discount: bool = False,
 ) -> dict[str, Any] | None:
+    if not _has_released_money(financing):
+        raise ValueError("O dinheiro deste financiamento ainda não foi liberado. Confirme a liberação antes de dar baixa.")
+    if inst.status == "pago":
+        raise ValueError("Esta parcela já está paga.")
     if inst.status == "sem_cobranca" or (_f(inst.total_amount) <= 0 and inst.is_grace):
         raise ValueError("Período de carência sem cobrança não exige baixa.")
 
-    final_amount = round2(paid_amount) if paid_amount is not None and paid_amount > 0 else round2(_f(inst.total_amount))
+    due_amount = round2(_f(inst.total_amount))
+    final_amount = due_amount if paid_amount is None else round2(paid_amount)
+    if final_amount <= 0:
+        raise ValueError("Informe o valor pago.")
+    if final_amount < due_amount and not accept_discount:
+        raise ValueError(
+            "O valor pago é menor que o da parcela. Corrija o valor ou marque que o banco deu desconto."
+        )
+    if paid_account_id:
+        account = (
+            db.query(FinanceAccount)
+            .filter(FinanceAccount.id == paid_account_id, FinanceAccount.farm_id == financing.farm_id)
+            .first()
+        )
+        if not account:
+            raise ValueError("Conta bancária inválida para a fazenda ativa.")
     inst.status = "pago"
     inst.paid_at = paid_at
     inst.total_amount = final_amount
@@ -654,6 +832,14 @@ def register_extra_amortization(
     amt = round2(amount)
     if amt <= 0:
         raise ValueError("Informe um valor maior que zero para amortização extraordinária.")
+    if not _has_released_money(financing):
+        raise ValueError("O dinheiro deste financiamento ainda não foi liberado. Confirme a liberação antes de amortizar.")
+    open_principal = round2(
+        sum(_f(i.principal_amount) for i in financing.installments if not i.is_grace and i.status != "pago")
+    )
+    if amt > open_principal:
+        limit_fmt = f"{open_principal:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        raise ValueError(f"O valor passa do que falta do financiamento. O máximo é R$ {limit_fmt}, sem contar os juros.")
     account = (
         db.query(FinanceAccount)
         .filter(FinanceAccount.id == account_id, FinanceAccount.farm_id == financing.farm_id)
@@ -768,6 +954,214 @@ def add_financing_documents(
     return added
 
 
+def has_registered_payment(financing: RuralFinancing) -> bool:
+    """Com pagamento registrado, valor, datas, juros e parcelas do contrato não podem mais mudar."""
+    return bool(financing.extra_amortizations) or any(i.status == "pago" for i in financing.installments)
+
+
+def has_extract_entries(financing: RuralFinancing) -> bool:
+    """Dinheiro que entrou ou saiu por este contrato: excluir muda o saldo das contas."""
+    return has_registered_payment(financing) or _has_released_money(financing)
+
+
+MONEY_FIELDS = (
+    "principal", "contract_date", "rate_annual", "indexer", "frequency", "installments_count",
+    "first_due_date", "interest_during_grace", "interest_calc_mode", "amortization",
+)
+
+
+def _money_changed(financing: RuralFinancing, payload: dict[str, Any]) -> bool:
+    current = {
+        "principal": round2(_f(financing.principal)),
+        "contract_date": financing.contract_date,
+        "rate_annual": round(_f(financing.rate_annual), 4),
+        "indexer": financing.indexer,
+        "frequency": financing.frequency,
+        "installments_count": financing.capital_installments_count,
+        "first_due_date": financing.first_due_date,
+        "interest_during_grace": bool(financing.interest_during_grace),
+        "interest_calc_mode": financing.interest_calc_mode,
+        "amortization": financing.amortization,
+    }
+    if any(payload[key] != current[key] for key in MONEY_FIELDS):
+        return True
+    custom = payload.get("custom_rows")
+    if payload["amortization"] != "personalizado" or not custom:
+        return False
+    capital = [i for i in financing.installments if not i.is_grace]
+    return len(custom) != len(capital) or any(
+        (row.get("due_date") or inst.due_date) != inst.due_date
+        or abs(round2(_f(row.get("amount"))) - round2(_f(inst.total_amount))) >= 0.01
+        for row, inst in zip(custom, capital)
+    )
+
+
+def _apply_money_changes(db: Session, financing: RuralFinancing, payload: dict[str, Any]) -> None:
+    principal = round2(_f(payload["principal"]))
+    contract_date: date = payload["contract_date"]
+    released = [d for d in financing.disbursements if d.status == "liberado"]
+    pending = [d for d in financing.disbursements if d.status != "liberado"]
+    first_release = min((d.released_date for d in released if d.released_date), default=None)
+    last = (pending or released)[-1]
+    if principal <= 0:
+        raise ValueError("Digite o valor que está na cédula.")
+    last_fees = _f(last.fee_proagro) + _f(last.fee_iof) + _f(last.fee_tac)
+    committed = round2(_f(financing.principal) - _f(last.gross_amount) + last_fees)
+    if principal <= committed:
+        raise ValueError(
+            f"O valor precisa ser maior que {_brl(committed)}, já comprometido com o que foi liberado e com taxas."
+        )
+    if first_release and contract_date > first_release:
+        raise ValueError(
+            f"A assinatura não pode ser depois do dia em que o dinheiro caiu ({first_release.strftime('%d/%m/%Y')})."
+        )
+
+    rate = round(max(0.0, _f(payload["rate_annual"])), 4)
+    index_rate = round(_f(financing.indexer_rate_snapshot), 4)
+    indexer = financing.indexer
+    if payload["indexer"] != financing.indexer or contract_date != financing.contract_date:
+        indexes = get_economic_indexes_for_date(db, contract_date, allow_remote=True)
+        meta = next((i for i in indexes if i["id"].upper() == payload["indexer"].upper()), indexes[0])
+        indexer, index_rate = meta["id"], round(float(meta["rate_annual"]), 4)
+    eff_rate = effective_annual_rate(rate, index_rate)
+    base_date = first_release or contract_date
+    frequency = payload["frequency"]
+    count = 1 if frequency == "unica" else max(1, min(120, int(payload["installments_count"] or 1)))
+    args = {
+        "frequency": frequency,
+        "count": count,
+        "first_due_date": payload["first_due_date"],
+        "amortization": payload["amortization"],
+        "base_date": base_date,
+        "interest_during_grace": payload["interest_during_grace"],
+        "interest_calc_mode": payload["interest_calc_mode"],
+    }
+    rows = generate_financing_schedule(
+        principal=principal, rate_annual=eff_rate, custom_rows=payload.get("custom_rows"), **args
+    )
+    _check_schedule_input(principal=principal, eff_rate=eff_rate, rows=rows, **args)
+
+    diff = round2(principal - _f(financing.principal))
+    if diff:
+        last.gross_amount = round2(_f(last.gross_amount) + diff)
+        if last.status == "liberado" and last.credit_transaction_id:
+            credit_tx = db.get(FinanceTransaction, last.credit_transaction_id)
+            if credit_tx:
+                credit_tx.amount = round2(_f(credit_tx.amount) + diff)
+    for disb in pending:
+        disb.scheduled_date = max(disb.scheduled_date, contract_date)
+
+    financing.principal = principal
+    financing.contract_date = contract_date
+    financing.rate_annual = rate
+    financing.indexer = indexer
+    financing.indexer_rate_snapshot = index_rate
+    financing.effective_rate_annual = eff_rate
+    financing.frequency = frequency
+    financing.capital_installments_count = count
+    financing.first_due_date = payload["first_due_date"]
+    financing.interest_during_grace = payload["interest_during_grace"]
+    financing.interest_calc_mode = payload["interest_calc_mode"]
+    financing.amortization = payload["amortization"]
+    financing.grace_months = compute_financing_terms(
+        base_date, payload["first_due_date"], frequency, count
+    )["grace_months"]
+
+    payables = financing.payables_transaction
+    had_payables = payables is not None
+    financing.payables_transaction_id = None
+    for inst in list(financing.installments):
+        inst.finance_installment_id = None
+    db.flush()
+    if payables is not None:
+        db.delete(payables)
+    for inst in list(financing.installments):
+        db.delete(inst)
+    db.flush()
+    db.expire(financing, ["installments", "payables_transaction"])
+    models = _add_installments(db, financing, rows)
+    if released or had_payables:
+        _create_payables_for_financing(db, financing, models)
+
+
+def update_rural_financing(db: Session, financing: RuralFinancing, payload: dict[str, Any]) -> bool:
+    """Altera o contrato. Valores, datas e parcelas só mudam enquanto não houver pagamento registrado.
+
+    Trocar a conta vale para as próximas parcelas: o que já foi pago ou recebido continua na conta de origem.
+    Retorna True quando valores ou parcelas foram refeitos.
+    """
+    account = (
+        db.query(FinanceAccount)
+        .filter(FinanceAccount.id == payload.get("finance_account_id"), FinanceAccount.farm_id == financing.farm_id)
+        .first()
+    )
+    if not account:
+        raise ValueError("Escolha uma conta desta fazenda.")
+    # Trava o contrato para que um pagamento registrado ao mesmo tempo não seja perdido.
+    db.query(RuralFinancing.id).filter(RuralFinancing.id == financing.id).with_for_update().first()
+    db.expire(financing, ["installments", "extra_amortizations"])
+    money = _money_changed(financing, payload)
+    if money and has_registered_payment(financing):
+        raise ValueError("Já existe pagamento registrado. O valor, as datas, os juros e as parcelas não podem mudar.")
+
+    bank_meta = get_bank_meta(payload.get("contract_bank_code"))
+    financing.title = ((payload.get("title") or "").strip() or auto_financing_title(payload["contract_date"]))[:200]
+    financing.contract_bank_code = bank_meta["code"]
+    financing.contract_bank_name = bank_meta["name"]
+    for key in ("line_key", "line_name", "resource_origin", "purpose", "instrument"):
+        if (payload.get(key) or "").strip():
+            setattr(financing, key, payload[key].strip())
+    for key in ("contract_number", "season_label", "guarantee_type", "guarantee_detail", "insurance_info"):
+        setattr(financing, key, (payload.get(key) or "").strip() or None)
+
+    if financing.finance_account_id != account.id:
+        origin_id = financing.finance_account_id
+        for inst in financing.installments:
+            if inst.status == "pago" and not inst.paid_account_id:
+                inst.paid_account_id = origin_id
+        financing.finance_account_id = account.id
+        if financing.payables_transaction:
+            financing.payables_transaction.finance_account_id = account.id
+        for disb in financing.disbursements:
+            if disb.status != "liberado":
+                disb.finance_account_id = account.id
+
+    if money:
+        _apply_money_changes(db, financing, payload)
+    _sync_linked_transactions(db, financing)
+    financing.updated_at = app_now()
+    db.commit()
+    return money
+
+
+def _sync_linked_transactions(db: Session, financing: RuralFinancing) -> None:
+    """Leva nome, banco e número do contrato para os lançamentos dele no Extrato e no Contas a pagar."""
+    titles: dict[int, str] = {}
+    if financing.payables_transaction_id:
+        titles[financing.payables_transaction_id] = financing.title
+    for d in financing.disbursements:
+        if d.credit_transaction_id:
+            prefix = "Liberação líquida" if d.fee_mode == "net" and (_f(d.fee_proagro) + _f(d.fee_iof) + _f(d.fee_tac)) > 0 else "Liberação de crédito"
+            titles[d.credit_transaction_id] = f"{prefix} · {financing.title}"
+        if d.fee_transaction_id:
+            titles[d.fee_transaction_id] = f"Encargos na contratação · {financing.title}"
+    for e in financing.extra_amortizations:
+        if e.finance_transaction_id:
+            titles[e.finance_transaction_id] = f"Amortização extra · {financing.title}"
+    if not titles:
+        return
+    doc_ref = financing.contract_number or f"FIN-{financing.id}"
+    for tx in db.query(FinanceTransaction).filter(FinanceTransaction.id.in_(titles)).all():
+        tx.product_service = titles[tx.id][:180]
+        tx.counterparty_name = financing.contract_bank_name
+        tx.document_number = doc_ref
+        if tx.id == financing.payables_transaction_id:
+            tx.category = f"Financiamento Rural · {financing.purpose}"[:160]
+            tx.description = (
+                f"{financing.contract_bank_name} · {financing.line_name} · {doc_ref} ({freq_label(financing.frequency)})"
+            )
+
+
 def delete_rural_financing(db: Session, financing: RuralFinancing) -> None:
     """Exclui o financiamento e limpa todos os lançamentos vinculados no Extrato e Contas a Pagar."""
     tx_ids: set[int] = set()
@@ -788,231 +1182,3 @@ def delete_rural_financing(db: Session, financing: RuralFinancing) -> None:
         for tx in db.query(FinanceTransaction).filter(FinanceTransaction.id.in_(tx_ids)).all():
             db.delete(tx)
     db.commit()
-
-
-def compute_contract_stats(financing: RuralFinancing, today: date | None = None) -> dict[str, Any]:
-    ref_today = today or today_in_app_timezone()
-    disbursements = financing.disbursements or []
-    installments = financing.installments or []
-    extras = financing.extra_amortizations or []
-
-    total_released = round2(sum(_f(d.gross_amount) for d in disbursements if d.status == "liberado"))
-    total_pending_release = round2(sum(_f(d.gross_amount) for d in disbursements if d.status != "liberado"))
-    total_fees = round2(sum(_f(d.fee_proagro) + _f(d.fee_iof) + _f(d.fee_tac) for d in disbursements))
-
-    payable_insts = [i for i in installments if _f(i.total_amount) > 0 or i.status == "pago"]
-    paid_insts = [i for i in payable_insts if i.status == "pago"]
-    open_insts = [i for i in payable_insts if i.status != "pago"]
-
-    extra_paid = round2(sum(_f(e.amount) for e in extras))
-    total_paid = round2(sum(_f(i.total_amount) for i in paid_insts) + extra_paid)
-    balance_due = round2(sum(_f(i.total_amount) for i in open_insts))
-    principal_due = round2(sum(_f(i.principal_amount) for i in open_insts))
-    total_interest = round2(sum(_f(i.interest_amount) for i in installments))
-    total_scheduled = round2(sum(_f(i.total_amount) for i in installments))
-    denom = total_paid + balance_due
-    paid_pct = round(min(100.0, (total_paid / denom) * 100.0), 1) if denom > 0 else 100.0
-
-    overdue = [i for i in open_insts if i.due_date < ref_today]
-    next_due = min(open_insts, key=lambda i: i.due_date) if open_insts else None
-
-    if not open_insts and total_pending_release <= 0:
-        status_code, status_label, status_tone = "quitado", "Quitado", "is-done"
-    elif total_released <= 0 and total_pending_release > 0:
-        status_code, status_label, status_tone = "aguardando", "Aguardando liberação", "is-info"
-    elif overdue:
-        status_code, status_label, status_tone = "atraso", f"{len(overdue)} parcela em atraso", "is-err"
-    elif total_pending_release > 0:
-        status_code, status_label, status_tone = "parcial", "Liberação parcial", "is-warn"
-    else:
-        status_code, status_label, status_tone = "ativo", "Ativo", "is-ok"
-
-    base_dt = next((d.released_date for d in disbursements if d.status == "liberado" and d.released_date), financing.contract_date)
-    terms = compute_financing_terms(base_dt, financing.first_due_date, financing.frequency, financing.capital_installments_count)
-
-    return {
-        "total_released": total_released,
-        "total_pending_release": total_pending_release,
-        "total_fees": total_fees,
-        "total_paid": total_paid,
-        "balance_due": balance_due,
-        "principal_due": principal_due,
-        "total_interest": total_interest,
-        "total_scheduled": total_scheduled,
-        "paid_pct": paid_pct,
-        "paid_count": len(paid_insts),
-        "total_count": len(payable_insts),
-        "overdue_count": len(overdue),
-        "next_due": next_due,
-        "status_code": status_code,
-        "status_label": status_label,
-        "status_tone": status_tone,
-        "terms": terms,
-        "bank_meta": get_bank_meta(financing.contract_bank_code),
-        "freq_label": freq_label(financing.frequency),
-        "amort_label": amort_label(financing.amortization),
-    }
-
-
-def build_financings_overview(
-    db: Session,
-    *,
-    farm_id: int,
-    status_filter: str = "todos",
-    search_query: str = "",
-) -> dict[str, Any]:
-    today = today_in_app_timezone()
-    contracts = (
-        db.query(RuralFinancing)
-        .options(
-            joinedload(RuralFinancing.finance_account),
-            joinedload(RuralFinancing.disbursements),
-            joinedload(RuralFinancing.installments),
-            joinedload(RuralFinancing.documents),
-            joinedload(RuralFinancing.extra_amortizations),
-        )
-        .filter(RuralFinancing.farm_id == farm_id)
-        .order_by(RuralFinancing.created_at.desc(), RuralFinancing.id.desc())
-        .all()
-    )
-
-    items = [{"contract": c, "stats": compute_contract_stats(c, today)} for c in contracts]
-
-    total_contracted = round2(sum(_f(x["contract"].principal) for x in items))
-    total_released = round2(sum(x["stats"]["total_released"] for x in items))
-    total_pending_rel = round2(sum(x["stats"]["total_pending_release"] for x in items))
-    total_balance_due = round2(sum(x["stats"]["balance_due"] for x in items))
-    total_principal_due = round2(sum(x["stats"]["principal_due"] for x in items))
-    total_paid = round2(sum(x["stats"]["total_paid"] for x in items))
-    avg_rate = (
-        round(
-            sum((_f(x["contract"].effective_rate_annual) or _f(x["contract"].rate_annual)) * x["stats"]["principal_due"] for x in items)
-            / total_principal_due,
-            2,
-        )
-        if total_principal_due > 0
-        else 0.0
-    )
-    denom = total_paid + total_balance_due
-    paid_bar_pct = round((total_paid / denom) * 100) if denom > 0 else 0
-
-    all_open: list[tuple[RuralFinancing, RuralFinancingInstallment]] = []
-    for x in items:
-        c = x["contract"]
-        for inst in c.installments:
-            if inst.status != "pago" and _f(inst.total_amount) > 0:
-                all_open.append((c, inst))
-    all_open.sort(key=lambda pair: pair[1].due_date)
-    next_pair = all_open[0] if all_open else None
-    overdue_pairs = [pair for pair in all_open if pair[1].due_date < today]
-
-    # Compromissos futuros por ano (Principal x Juros)
-    by_year_map: dict[int, dict[str, float]] = {}
-    for _, inst in all_open:
-        yr = inst.due_date.year
-        bucket = by_year_map.setdefault(yr, {"principal": 0.0, "interest": 0.0})
-        bucket["principal"] += _f(inst.principal_amount)
-        bucket["interest"] += _f(inst.interest_amount)
-    max_year = max((v["principal"] + v["interest"] for v in by_year_map.values()), default=1.0) or 1.0
-    yearly_bars = [
-        {
-            "year": yr,
-            "principal": round2(v["principal"]),
-            "interest": round2(v["interest"]),
-            "total": round2(v["principal"] + v["interest"]),
-            "principal_pct": round(max(2.0, (v["principal"] / max_year) * 100.0), 1) if v["principal"] > 0 else 0.0,
-            "interest_pct": round(max(1.5, (v["interest"] / max_year) * 100.0), 1) if v["interest"] > 0 else 0.0,
-        }
-        for yr, v in sorted(by_year_map.items())
-    ]
-
-    # Alertas acionáveis ("Precisa de atenção")
-    alerts: list[dict[str, Any]] = []
-    for c, inst in overdue_pairs:
-        alerts.append(
-            {
-                "tone": "err",
-                "title": f"Parcela em atraso · {c.title}",
-                "detail": f"Venceu em {inst.due_date.strftime('%d/%m/%Y')} · R$ {_f(inst.total_amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
-                "href": f"/gestao-financeira/financiamentos/{c.id}?tab=parcelas",
-            }
-        )
-    for c, inst in all_open:
-        days_left = (inst.due_date - today).days
-        if 0 <= days_left <= 30:
-            val_fmt = f"{_f(inst.total_amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            alerts.append(
-                {
-                    "tone": "warn",
-                    "title": f"Vence em {days_left} dia{'s' if days_left != 1 else ''} · {c.title}",
-                    "detail": f"{inst.due_date.strftime('%d/%m/%Y')} ({freq_label(c.frequency)}) · R$ {val_fmt}",
-                    "href": f"/gestao-financeira/financiamentos/{c.id}?tab=parcelas",
-                }
-            )
-    for x in items:
-        c = x["contract"]
-        for d in c.disbursements:
-            if d.status != "liberado":
-                val_fmt = f"{_f(d.gross_amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-                alerts.append(
-                    {
-                        "tone": "info",
-                        "title": f"Liberação pendente · {c.title}",
-                        "detail": f"R$ {val_fmt} ({d.label}) · Confirmar crédito no extrato",
-                        "href": f"/gestao-financeira/financiamentos/{c.id}?tab=liberacoes",
-                    }
-                )
-
-    filter_counts = {
-        "todos": len(items),
-        "ativos": sum(1 for x in items if x["stats"]["status_code"] != "quitado"),
-        "aguardando": sum(1 for x in items if x["stats"]["total_pending_release"] > 0),
-        "custeio": sum(1 for x in items if x["contract"].purpose == "Custeio"),
-        "investimento": sum(1 for x in items if x["contract"].purpose == "Investimento"),
-        "quitados": sum(1 for x in items if x["stats"]["status_code"] == "quitado"),
-    }
-
-    q = (search_query or "").strip().lower()
-    st_f = (status_filter or "todos").strip().lower()
-    filtered_items = []
-    for x in items:
-        c, st = x["contract"], x["stats"]
-        if st_f == "ativos" and st["status_code"] == "quitado":
-            continue
-        if st_f == "aguardando" and st["total_pending_release"] <= 0:
-            continue
-        if st_f == "custeio" and c.purpose != "Custeio":
-            continue
-        if st_f == "investimento" and c.purpose != "Investimento":
-            continue
-        if st_f == "quitados" and st["status_code"] != "quitado":
-            continue
-        if q:
-            hay = f"{c.title} {c.contract_bank_name} {c.line_name} {c.contract_number or ''} {c.purpose} {st['freq_label']}".lower()
-            if q not in hay:
-                continue
-        filtered_items.append(x)
-
-    return {
-        "items": filtered_items,
-        "total_contracts": len(items),
-        "filter_counts": filter_counts,
-        "status_filter": st_f,
-        "search_query": search_query,
-        "kpi": {
-            "total_contracted": total_contracted,
-            "total_released": total_released,
-            "total_pending_release": total_pending_rel,
-            "total_balance_due": total_balance_due,
-            "total_principal_due": total_principal_due,
-            "total_paid": total_paid,
-            "avg_rate": avg_rate,
-            "paid_bar_pct": paid_bar_pct,
-            "open_bar_pct": 100 - paid_bar_pct if denom > 0 else 0,
-            "overdue_count": len(overdue_pairs),
-            "next_due_contract": next_pair[0] if next_pair else None,
-            "next_due_installment": next_pair[1] if next_pair else None,
-        },
-        "yearly_bars": yearly_bars,
-        "alerts": alerts[:5],
-    }

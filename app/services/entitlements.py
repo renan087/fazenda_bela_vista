@@ -238,7 +238,7 @@ MODULE_PITCH: dict[str, str] = {
     "page.agenda": "Agende as aplicações de fertilização e receba alertas do que vence na semana.",
     "page.inputs": "Controle compras, estoque, lotes e validades dos insumos, com baixa automática nas aplicações.",
     "page.assets": "Cadastre máquinas e equipamentos, planeje manutenções preventivas e controle seus custos.",
-    "page.finance": "Contas a pagar e a receber, cartões e extrato da fazenda em um só lugar.",
+    "page.finance": "Saiba quanto entra, quanto sai e o que falta pagar: contas, cartões, financiamentos e extrato da fazenda em um só lugar.",
     "page.production": "Registre a colheita e a comercialização do café e acompanhe a produtividade por hectare.",
     "page.varieties": "Cadastre as variedades de café e compare o desempenho de cada uma.",
     "page.irrigation": "Registre a irrigação por setor e acompanhe o volume aplicado.",
@@ -247,7 +247,7 @@ MODULE_PITCH: dict[str, str] = {
     "page.soil": "Guarde as análises de solo e use os resultados nas recomendações de adubação.",
     "page.agronomic": "Monte o perfil agronômico da fazenda com sugestões automáticas.",
     "page.mobile": "Registre as atividades direto do campo pelo celular.",
-    "plan.nfe": "Prepare a nota fiscal da venda de café a partir da própria venda, com DANFE e carta de correção.",
+    "plan.nfe": "Emita a nota fiscal da venda do seu café direto no sistema, sem digitar tudo de novo, e guarde todas as notas num só lugar.",
     "plan.documents": "Assine contratos, recibos e termos com certificado digital ou código no WhatsApp, com validação pública.",
     "plan.certificates": "Guarde os certificados digitais A1 da fazenda com segurança e defina quem pode usar cada um.",
     "plan.assistant": "Pergunte e lance pelo Pezinho no SiSFarm, por texto ou áudio, sempre conferindo antes de gravar.",
@@ -281,6 +281,8 @@ MODULE_DETAILS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "page.finance": (
         ("Extrato", ("Todas as receitas e despesas da fazenda", "Filtros por período, conta e categoria", "Exportação em PDF e Excel")),
         ("Contas", ("Contas bancárias com saldo atualizado", "Cartões de crédito com faturas e parcelas", "Contas a pagar, com marcação de pagamento", "Contas a receber", "Organização por categorias")),
+        ("Financiamentos rurais", ("Cadastre seus financiamentos e veja as parcelas", "Simule antes de contratar", "As parcelas entram sozinhas nas contas a pagar", "Relatórios para conferir quanto falta pagar")),
+        ("Comprovantes e relatórios", ("Anexe nota, boleto ou foto ao lançamento", "Relatórios em PDF e Excel para guardar ou mandar ao contador")),
     ),
     "page.production": (
         ("Colheita", ("Registro da colheita por setor e por lote", "Produtividade em sacas por hectare")),
@@ -309,8 +311,9 @@ MODULE_DETAILS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ("No campo", ("Tela de registro rápido pensada para o celular", "Lançamentos feitos na lavoura entram no sistema na hora")),
     ),
     "plan.nfe": (
-        ("Nota da venda", ("Rascunho da NF-e criado a partir da venda de café", "DANFE e carta de correção em PDF")),
-        ("Configuração fiscal", ("Produtos e operações fiscais da fazenda", "Certificado A1 guardado com segurança")),
+        ("Nota da venda", ("Emita a nota a partir da venda de café, com os dados já preenchidos", "Imprima a nota (DANFE) e envie o arquivo ao comprador", "Cancele ou corrija a nota quando precisar")),
+        ("Suas notas", ("Lista com a situação de cada nota", "Copie uma nota anterior para fazer outra mais rápido", "Notas de compra lidas pelo sistema, sem digitar item por item")),
+        ("Cadastro da fazenda", ("Dados da fazenda e seu logotipo na nota", "Certificado digital guardado com segurança")),
     ),
     "plan.documents": (
         ("Assinatura", ("Certificado digital ICP-Brasil (A1) ou código por WhatsApp e e-mail", "Quem assina não precisa ter conta no SiSFarm")),

@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#050f0a">
 <meta property="og:type" content="website">
 <meta property="og:title" content="SiSFarm — Software de gestão agrícola para cafeicultura">
-<meta property="og:description" content="Do plantio à venda, em um só lugar: mapa, fertilização com IA, estoque, financeiro, colheita e cotação do café.">
+<meta property="og:description" content="Do plantio à venda, em um só lugar: mapa, fertilização com IA, estoque, financeiro, nota fiscal, colheita e cotação do café.">
 <link rel="canonical" href="{{ site_url }}/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta property="og:url" content="{{ site_url }}/">
@@ -68,7 +68,7 @@
     <div>
       <p class="pill glass fade-in" style="margin:0"><span class="pill-tag">NOVO</span>Recomendação de adubação com IA</p>
       <h1 class="h1"><span class="line"><span>Sua fazenda de café,</span></span><span class="line"><span class="grad">do plantio à venda,</span></span><span class="line"><span>em um só lugar.</span></span></h1>
-      <p class="lead fade-in" style="max-width:540px;font-size:19px">Talhões no mapa, adubação, estoque, colheita, financeiro e cotação do café. Decisões melhores com dados da sua própria lavoura — no computador ou no celular.</p>
+      <p class="lead fade-in" style="max-width:540px;font-size:19px">Talhões no mapa, adubação, estoque, colheita, notas fiscais, financeiro e cotação do café. Decisões melhores com dados da sua própria lavoura — no computador ou no celular.</p>
       <div class="fade-in" style="display:flex;flex-wrap:wrap;gap:14px;margin-top:36px">
         <a href="{{ signup_href }}" class="btn btn-pri" style="min-height:58px;padding:0 30px;font-size:16px">{{ cta_label }} {{ arrow }}</a>
         <a href="#funcionalidades" class="btn btn-ghost" style="min-height:58px;padding:0 28px;font-size:16px">Conhecer o sistema</a>
@@ -128,7 +128,7 @@
     <div class="cards3" style="text-align:left">
       <article class="card glass reveal"><span class="num mono">01</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg></span><h3>Custo real por setor</h3><p>Insumos, operações e máquinas rateados por talhão e por safra, com custo por hectare e por saca.</p></article>
       <article class="card glass reveal"><span class="num mono">02</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-4 3-7 8-7 0 4-3 7-8 7Z"/><path d="M12 14c0-3-2.5-5.5-7-5.5 0 3 2.5 5.5 7 5.5Z"/></svg></span><h3>Lavoura sob controle</h3><p>Adubação agendada, análise de solo, pragas e chuva registrados no histórico de cada setor.</p></article>
-      <article class="card glass reveal"><span class="num mono">03</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c0-1.2-1.1-2-2.5-2s-2.5.8-2.5 2 1.1 1.8 2.5 2.2 2.5 1 2.5 2.3-1.1 2-2.5 2-2.5-.8-2.5-2M12 6v1.5M12 16.5V18"/></svg></span><h3>Venda na hora certa</h3><p>Acompanhe a cotação do café, sua produção e a comercialização para negociar com segurança.</p></article>
+      <article class="card glass reveal"><span class="num mono">03</span><span class="icon-box"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c0-1.2-1.1-2-2.5-2s-2.5.8-2.5 2 1.1 1.8 2.5 2.2 2.5 1 2.5 2.3-1.1 2-2.5 2-2.5-.8-2.5-2M12 6v1.5M12 16.5V18"/></svg></span><h3>Venda na hora certa</h3><p>Acompanhe a cotação do café, sua produção e a comercialização, e emita a nota fiscal da venda sem sair do sistema.</p></article>
     </div>
   </div>
 </section>
@@ -137,8 +137,9 @@
   ('Talhões e mapa', 'Setores desenhados no mapa, com área e imagem de satélite.', ['Importação do CAR, GeoJSON e KML', 'Área calculada automaticamente', 'Histórico completo por setor'], 'Setor 3 · Catuaí', '12,4 ha', 'Custo/ha', 'R$ 8.420'),
   ('Fertilização', 'Recomendações, agenda e aplicações por setor.', ['Recomendação com IA a partir da análise de solo', 'Agenda de adubação com lembretes', 'Aplicações registradas por setor'], 'Próxima aplicação', 'Amanhã', 'Setores agendados', '4 de 6'),
   ('Estoque de insumos', 'Lotes, validades e inventário com baixa automática.', ['Controle por lote e validade', 'Baixa automática a cada aplicação', 'Inventário e conferência de saldo'], 'Em estoque', '12 sacas', 'Lotes a vencer', '2'),
-  ('Financeiro', 'Contas, cartões, parcelas e extrato da fazenda.', ['Contas bancárias e cartões', 'Contas a pagar e a receber', 'Custos integrados ao campo'], 'Custo por saca', 'R$ 642', 'Parcelas no mês', '7'),
+  ('Financeiro', 'Tudo o que entra e sai da fazenda, sem planilha.', ['Contas, cartões e parcelas', 'Contas a pagar e a receber', 'Financiamentos rurais com simulador', 'Relatórios em PDF e Excel para o contador'], 'Custo por saca', 'R$ 642', 'Parcelas no mês', '7'),
   ('Colheita e venda', 'Produtividade por hectare e comercialização do café.', ['Produção por setor e por safra', 'Produtividade em sacas por hectare', 'Registro das vendas por lote'], 'Produtividade', '38,4 sc/ha', 'Safra', '2026/2027'),
+  ('Notas fiscais', 'Emita a nota da venda do seu café sem sair do sistema.', ['Nota preenchida a partir da venda', 'Impressão da nota e arquivo para o comprador', 'Cancelamento e correção quando precisar', 'Todas as notas guardadas num só lugar'], 'Notas no mês', '6', 'Última nota', 'Venda de café'),
   ('Cotação CEPEA', 'Arábica e robusta atualizados todos os dias.', ['Indicador CEPEA diário', 'Arábica e robusta lado a lado', 'Histórico para decidir a venda'], 'Café arábica', 'R$ 1.637', 'Atualização', 'Diária'),
   ('Máquinas', 'Patrimônio e manutenção preventiva com alertas.', ['Cadastro do patrimônio', 'Manutenção preventiva programada', 'Indicadores de custo por equipamento'], 'Máquinas', '9', 'Revisões próximas', '2'),
   ('Campo mobile', 'Registro rápido direto da lavoura, pelo celular.', ['Tela de registro rápido', 'Pensado para uso no campo', 'Sincroniza com todo o sistema'], 'Registro', 'Em segundos', 'Dispositivo', 'Celular'),
@@ -358,7 +359,8 @@
       <details class="glass"><summary>Posso utilizar o SiSFarm sem conexão com a internet?<span class="pm" aria-hidden="true">+</span></summary><p>O SiSFarm é uma plataforma online e necessita de conexão com a internet para acessar e sincronizar as informações. Você pode utilizá-lo pelo computador ou celular, de onde estiver, desde que tenha acesso à internet.</p></details>
       <details class="glass"><summary>Meus dados ficam seguros?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Os dados ficam na nuvem, com acesso por usuário, verificação em duas etapas e backup automático.</p></details>
       <details class="glass"><summary>Posso exportar relatórios e informações do SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! O SiSFarm permite exportar informações e relatórios em formatos como PDF e Excel, facilitando o acompanhamento dos dados, a organização dos registros e o compartilhamento de informações da propriedade.</p></details>
-      <details class="glass"><summary>O SiSFarm pode ser integrado ao meu sistema de contabilidade?<span class="pm" aria-hidden="true">+</span></summary><p>O SiSFarm possui ferramentas de gestão financeira que ajudam a organizar receitas, despesas e custos da produção. A integração direta com sistemas contábeis depende da disponibilidade de integrações específicas.</p></details>
+      <details class="glass"><summary>O SiSFarm emite nota fiscal?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Você emite a nota fiscal da venda do seu café direto no sistema, já com os dados da venda preenchidos. Dá para imprimir a nota, enviar o arquivo ao comprador, cancelar ou corrigir quando precisar, e todas as notas ficam guardadas num só lugar. A emissão de notas está disponível nos planos Profissional e Gestão Completa.</p></details>
+      <details class="glass"><summary>O SiSFarm ajuda na parte financeira e com o meu contador?<span class="pm" aria-hidden="true">+</span></summary><p>Sim. Você controla contas, cartões, contas a pagar e a receber e financiamentos rurais, e anexa notas e comprovantes a cada lançamento. Os relatórios saem em PDF e Excel, prontos para você guardar ou mandar ao seu contador. O SiSFarm não faz folha de pagamento nem contabilidade completa, mas organiza tudo o que o contador precisa receber.</p></details>
       <details class="glass"><summary>Posso mudar de plano depois de contratar o SiSFarm?<span class="pm" aria-hidden="true">+</span></summary><p>Sim! {% if plan_names|length > 1 %}Você pode escolher entre os planos {{ plan_names[:-1]|join(', ') }} e {{ plan_names[-1] }}, de acordo com as necessidades da sua propriedade. {% endif %}Caso precise de mais recursos ou capacidade, poderá solicitar a mudança para outro plano, conforme as condições da assinatura.</p></details>
       <details class="glass"><summary>Quais formas de pagamento são aceitas?<span class="pm" aria-hidden="true">+</span></summary><p>Pix, boleto ou cartão de crédito, em cobrança mensal ou anual.</p></details>
     </div>

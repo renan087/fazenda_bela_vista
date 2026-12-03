@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from app.core.timezone import today_in_app_timezone
 from app.repositories.farm import FarmRepository
 from app.services.coffee_quotes import latest_coffee_quote_context
-from app.services.finance_overview import build_finance_overview_context
+from app.services.finance_overview import build_finance_overview_context, installment_settlement_account_id
 from app.services.forms import fertilization_application_method_label
 from app.services.sector_costs import build_sector_cost_context
 from app.services.harvest_scope import harvest_matches_season
@@ -320,11 +320,12 @@ def _build_dashboard_finance_flow(repository: FarmRepository, farm_id: int | Non
                 due_date = installment.due_date
                 paid_at = installment.paid_at
                 if status == "pago":
-                    if account_id in account_balances and paid_at and paid_at <= today:
+                    paid_account_id = installment_settlement_account_id(transaction, installment)
+                    if paid_account_id in account_balances and paid_at and paid_at <= today:
                         if is_revenue:
-                            account_balances[account_id] = round(account_balances[account_id] + installment_amount, 2)
+                            account_balances[paid_account_id] = round(account_balances[paid_account_id] + installment_amount, 2)
                         else:
-                            account_balances[account_id] = round(account_balances[account_id] - installment_amount, 2)
+                            account_balances[paid_account_id] = round(account_balances[paid_account_id] - installment_amount, 2)
                     if paid_at and month_start <= paid_at <= today:
                         if is_revenue:
                             totals["realized_credit_month"] += installment_amount

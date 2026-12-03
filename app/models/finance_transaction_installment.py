@@ -20,3 +20,9 @@ class FinanceTransactionInstallment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     transaction = relationship("FinanceTransaction", back_populates="installments")
+    rural_financing_installment = relationship(
+        "RuralFinancingInstallment",
+        primaryjoin="FinanceTransactionInstallment.id == foreign(RuralFinancingInstallment.finance_installment_id)",
+        viewonly=True,
+        uselist=False,
+    )

@@ -120,6 +120,23 @@ def _finance_transaction_uses_future_settlement(transaction: FinanceTransaction)
     return False
 
 
+def installment_settlement_account(transaction: FinanceTransaction, installment) -> FinanceAccount | None:
+    """Conta que de fato pagou a parcela: em financiamento rural pode ser diferente da conta do contrato."""
+    if (transaction.source or "").strip().lower() == "financiamento rural":
+        linked = installment.rural_financing_installment
+        if linked and linked.paid_account:
+            return linked.paid_account
+    return transaction.finance_account
+
+
+def installment_settlement_account_id(transaction: FinanceTransaction, installment) -> int | None:
+    if (transaction.source or "").strip().lower() == "financiamento rural":
+        linked = installment.rural_financing_installment
+        if linked and linked.paid_account_id:
+            return linked.paid_account_id
+    return transaction.finance_account_id
+
+
 def build_finance_overview_context(
     repo: FarmRepository,
     *,
@@ -261,7 +278,8 @@ def _collect_finance_transaction_rows(
 ) -> list[dict]:
     raw: list[dict] = []
     for transaction in repo.list_finance_transactions(farm_id=farm_id):
-        if finance_account_id and transaction.finance_account_id != finance_account_id:
+        uses_future_settlement = _finance_transaction_uses_future_settlement(transaction)
+        if finance_account_id and not uses_future_settlement and transaction.finance_account_id != finance_account_id:
             continue
         operation_type = (transaction.operation_type or "").lower()
         is_revenue = operation_type == "receita"
@@ -271,21 +289,23 @@ def _collect_finance_transaction_rows(
                 continue
         elif item_type_filter and transaction_item_type != item_type_filter:
             continue
-        detail_parts = []
-        if transaction.category:
-            detail_parts.append(transaction.category)
-        if transaction.finance_account:
-            detail_parts.append(transaction.finance_account.account_name)
-        if transaction.counterparty_name:
-            detail_parts.append(transaction.counterparty_name)
-        if transaction.document_number:
-            detail_parts.append(f"Doc. {transaction.document_number}")
-        if transaction.payment_method:
-            detail_parts.append(transaction.payment_method)
-        detail = " • ".join(detail_parts)
+
+        def _detail_for(account: FinanceAccount | None) -> str:
+            return " • ".join(
+                part
+                for part in (
+                    transaction.category,
+                    account.account_name if account else None,
+                    transaction.counterparty_name,
+                    f"Doc. {transaction.document_number}" if transaction.document_number else None,
+                    transaction.payment_method,
+                )
+                if part
+            )
+
         source_label = _finance_transaction_module_label(transaction)
 
-        if _finance_transaction_uses_future_settlement(transaction):
+        if uses_future_settlement:
             installments = sorted(
                 transaction.installments or [],
                 key=lambda inst: (inst.installment_number or 0, inst.id),
@@ -304,6 +324,8 @@ def _collect_finance_transaction_rows(
                     continue
                 n = int(inst.installment_number or 0)
                 parcel_label = f"Parcela {n}/{total_parts}"
+                if finance_account_id and installment_settlement_account_id(transaction, inst) != finance_account_id:
+                    continue
                 raw.append(
                     {
                         "date": paid_day,
@@ -311,7 +333,7 @@ def _collect_finance_transaction_rows(
                         "ref_id": inst.id,
                         "module": source_label,
                         "description": f"{'Receita' if is_revenue else 'Despesa'} — {transaction.product_service} ({parcel_label})",
-                        "detail": detail,
+                        "detail": _detail_for(installment_settlement_account(transaction, inst)),
                         "debit": amt if not is_revenue else None,
                         "credit": amt if is_revenue else None,
                     }
@@ -330,7 +352,7 @@ def _collect_finance_transaction_rows(
                 "ref_id": transaction.id,
                 "module": source_label,
                 "description": f"{'Receita' if is_revenue else 'Despesa'} — {transaction.product_service}",
-                "detail": detail,
+                "detail": _detail_for(transaction.finance_account),
                 "debit": amount if not is_revenue else None,
                 "credit": amount if is_revenue else None,
             }
@@ -620,6 +642,16 @@ def compute_finance_account_card_balances(
             counts[acc_id] = 0
         counts[acc_id] += 1
         is_revenue = (tx.operation_type or "").strip().lower() == "receita"
+        if (tx.source or "").strip().lower() == "financiamento rural" and _finance_transaction_uses_future_settlement(tx):
+            for inst in tx.installments or []:
+                amt = round(abs(float(inst.amount or 0)), 2)
+                if (inst.status or "").strip().lower() != "pago" or amt <= 0:
+                    continue
+                paid_id = int(installment_settlement_account_id(tx, inst) or acc_id)
+                balances[paid_id] = round(balances.get(paid_id, 0.0) + (amt if is_revenue else -amt), 2)
+                if paid_id != acc_id:
+                    counts[paid_id] = counts.get(paid_id, 0) + 1
+            continue
         for chunk in finance_transaction_balance_amount_chunks(tx):
             if is_revenue:
                 balances[acc_id] = round(balances[acc_id] + chunk, 2)

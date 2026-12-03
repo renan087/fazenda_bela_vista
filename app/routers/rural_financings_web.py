@@ -16,7 +16,6 @@ from app.core.timezone import app_now, today_in_app_timezone
 from app.db.session import get_db
 from app.models import (
     FinanceAccount,
-    FinanceTransaction,
     RuralFinancing,
     RuralFinancingDisbursement,
     RuralFinancingDocument,
@@ -28,6 +27,7 @@ from app.services.rural_financing_rates import (
     DOC_CATEGORIES,
     GUARANTEE_TYPE_OPTIONS,
     INSTRUMENT_OPTIONS,
+    PROGRAM_PRESETS_META,
     RESOURCE_ORIGIN_OPTIONS,
     RURAL_BANKS,
     get_bank_meta,
@@ -36,17 +36,30 @@ from app.services.rural_financing_rates import (
 )
 from app.services.rural_financing_service import (
     add_financing_documents,
-    build_financings_overview,
-    compute_contract_stats,
     confirm_disbursement_release,
     create_rural_financing,
     delete_rural_financing,
+    has_extract_entries,
     register_extra_amortization,
     revert_financing_installment,
     settle_financing_installment,
+    update_rural_financing,
 )
+from app.services.rural_financing_report import (
+    MODELS,
+    build_report,
+    count_pdf_pages,
+    report_pdf,
+    report_preview,
+    report_xlsx,
+    resolve_options,
+)
+from app.services.rural_financing_state import build_financings_state
 
 router = APIRouter(tags=["financiamentos-rurais-web"])
+
+BASE_URL = "/gestao-financeira/financiamentos"
+MULTI_SEASON = "Multissafra (Investimento)"
 
 
 def _web():
@@ -112,55 +125,67 @@ def _get_scoped_financing(db: Session, financing_id: int, farm_id: int) -> Rural
     )
 
 
-def _contract_extract_rows(db: Session, financing: RuralFinancing) -> list[dict[str, Any]]:
-    """Lista todas as movimentações reais geradas por este financiamento no Extrato financeiro."""
-    tx_ids: set[int] = set()
-    for d in financing.disbursements:
-        if d.credit_transaction_id:
-            tx_ids.add(d.credit_transaction_id)
-        if d.fee_transaction_id:
-            tx_ids.add(d.fee_transaction_id)
-    for e in financing.extra_amortizations:
-        if e.finance_transaction_id:
-            tx_ids.add(e.finance_transaction_id)
+def _wants_json(request: Request) -> bool:
+    return getattr(request, "headers", {}).get("x-requested-with") == "fetch"
 
-    rows: list[dict[str, Any]] = []
-    if tx_ids:
-        txs = (
-            db.query(FinanceTransaction)
-            .options(joinedload(FinanceTransaction.finance_account))
-            .filter(FinanceTransaction.id.in_(tx_ids))
-            .all()
-        )
-        for tx in txs:
-            is_credit = (tx.operation_type or "").lower() == "receita"
-            rows.append(
-                {
-                    "date": tx.launch_date,
-                    "title": tx.product_service,
-                    "detail": tx.description or tx.category,
-                    "account": tx.finance_account.account_name if tx.finance_account else "—",
-                    "credit": float(tx.amount or 0) if is_credit else 0.0,
-                    "debit": 0.0 if is_credit else float(tx.amount or 0),
-                }
-            )
 
-    for inst in financing.installments:
-        if inst.status == "pago" and inst.paid_at and float(inst.total_amount or 0) > 0:
-            lbl = "Carência · só juros" if inst.is_grace else f"Parcela {inst.amort_index or inst.sequence_number}/{financing.capital_installments_count}"
-            rows.append(
-                {
-                    "date": inst.paid_at,
-                    "title": f"{lbl} · {financing.title}",
-                    "detail": inst.payment_notes or f"{financing.contract_bank_name} · {financing.contract_number or ''}".strip(" ·"),
-                    "account": inst.paid_account.account_name if inst.paid_account else (financing.finance_account.account_name if financing.finance_account else "—"),
-                    "credit": 0.0,
-                    "debit": float(inst.total_amount or 0),
-                }
-            )
+def _finish(
+    request: Request, db: Session, repo, farm_id: int, url: str, *, message: str = "", error: str = "", **extra: Any
+):
+    """Resposta de uma ação: dados atualizados para a tela, ou aviso e volta para a página."""
+    if _wants_json(request):
+        if error:
+            return JSONResponse({"ok": False, "error": error}, status_code=422)
+        state = build_financings_state(db, farm_id=farm_id, accounts=_farm_accounts_payload(repo, farm_id))
+        return JSONResponse({"ok": True, "message": message, "state": state, **extra})
+    web = _web()
+    web._flash(request, "error" if error else "success", error or message)
+    return web._redirect(url)
 
-    rows.sort(key=lambda r: r["date"], reverse=True)
-    return rows
+
+def _page_data(db: Session, repo, scope: dict[str, Any], today: date) -> dict[str, Any]:
+    farm, season = scope["active_farm"], scope.get("active_season")
+    seasons = [s.name for s in repo.list_crop_seasons(farm_id=farm.id)]
+    if season:
+        seasons = [season.name] + [n for n in seasons if n != season.name]
+    return {
+        **build_financings_state(db, farm_id=farm.id, accounts=_farm_accounts_payload(repo, farm.id)),
+        "today": today.isoformat(),
+        "farm": farm.name,
+        "banks": [{"id": b["code"], "name": b["name"]} for b in RURAL_BANKS],
+        "refs": get_reference_rates_bundle(db, today, allow_remote=False),
+        "seasons": seasons + [MULTI_SEASON],
+        "cats": DOC_CATEGORIES,
+        "instrs": INSTRUMENT_OPTIONS,
+        "origins": RESOURCE_ORIGIN_OPTIONS,
+        "guars": GUARANTEE_TYPE_OPTIONS,
+    }
+
+
+def _render_app(
+    request: Request, db: Session, user: User, csrf_token: str, *, title: str, boot: dict[str, Any], financing_id: int | None = None
+):
+    web = _web()
+    repo = web._repository(db)
+    scope = web._global_scope_context(request, repo)
+    farm = scope.get("active_farm")
+    data = None
+    if farm:
+        seed_rural_financing_reference_tables(db)
+        data = {**_page_data(db, repo, scope, today_in_app_timezone()), "boot": boot}
+        if financing_id is not None:
+            contract = next((c for c in data["cs"] if c["id"] == financing_id), None)
+            if not contract:
+                web._flash(request, "error", "Financiamento não encontrado nesta fazenda.")
+                return web._redirect(BASE_URL)
+            title = contract["title"] if boot["scr"] == "det" else title
+    elif boot["scr"] != "list":
+        web._flash(request, "error", "Selecione uma fazenda ativa.")
+        return web._redirect(BASE_URL)
+    return web.templates.TemplateResponse(
+        "rural_financings.html",
+        web._base_context(request, user, csrf_token, "finance_financings", title=title, _repo=repo, fr_data=data),
+    )
 
 
 @router.get("/gestao-financeira/financiamentos")
@@ -172,105 +197,84 @@ def rural_financings_list_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
-    web = _web()
-    repo = web._repository(db)
-    scope = web._global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    today = today_in_app_timezone()
-
-    seed_rural_financing_reference_tables(db)
-    overview = (
-        build_financings_overview(db, farm_id=active_farm.id, status_filter=filtro, search_query=busca)
-        if active_farm
-        else None
-    )
-    refs_bundle = get_reference_rates_bundle(db, today, allow_remote=False)
-
-    return web.templates.TemplateResponse(
-        "rural_financings.html",
-        web._base_context(
-            request,
-            user,
-            csrf_token,
-            "finance_financings",
-            title="Financiamentos rurais",
-            _repo=repo,
-            rf_overview=overview,
-            rf_today=today,
-            rf_refs_json=json.dumps(refs_bundle, ensure_ascii=False),
-            rf_banks=RURAL_BANKS,
-        ),
-    )
+    boot = {"scr": "list", "filter": {"ativos": "and", "aguardando": "lib", "quitados": "qui"}.get(filtro, "todos"), "q": busca}
+    return _render_app(request, db, user, csrf_token, title="Financiamentos rurais", boot=boot)
 
 
 @router.get("/gestao-financeira/financiamentos/novo")
 def rural_financing_new_page(
     request: Request,
-    sim_principal: str | None = None,
-    sim_base: str | None = None,
-    sim_first: str | None = None,
-    sim_indexer: str | None = None,
-    sim_rate: str | None = None,
-    sim_freq: str | None = None,
-    sim_count: str | None = None,
-    sim_amort: str | None = None,
-    sim_grace: str | None = None,
-    sim_mode: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
+    return _render_app(request, db, user, csrf_token, title="Novo financiamento", boot={"scr": "wiz"})
+
+
+def _report(request: Request, db: Session) -> tuple[dict[str, Any], date]:
     web = _web()
     repo = web._repository(db)
-    scope = web._global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    active_season = scope.get("active_season")
+    farm = web._global_scope_context(request, repo).get("active_farm")
+    if not farm:
+        raise ValueError("Selecione uma fazenda ativa.")
     today = today_in_app_timezone()
+    state = build_financings_state(db, farm_id=farm.id, accounts=_farm_accounts_payload(repo, farm.id))
+    options = resolve_options(dict(request.query_params), state, today)
+    report = build_report(state, options, farm_name=farm.name, today=today)
+    if not report["count"]:
+        raise ValueError("Não há nada para mostrar nesta escolha.")
+    return report, today
 
-    seed_rural_financing_reference_tables(db)
-    initial_date = _parse_iso_date(sim_base, today) or today
-    refs_bundle = get_reference_rates_bundle(db, initial_date, allow_remote=False)
-    accounts = _farm_accounts_payload(repo, active_farm.id) if active_farm else []
-    seasons = repo.list_crop_seasons(farm_id=active_farm.id) if active_farm else []
 
-    prefill = {
-        "has_sim": bool(sim_principal),
-        "principal": _parse_br_decimal(sim_principal, 0.0) if sim_principal else 0.0,
-        "contract_date": initial_date.isoformat(),
-        "first_due_date": (_parse_iso_date(sim_first) or date(initial_date.year + 1, initial_date.month, min(initial_date.day, 28))).isoformat(),
-        "indexer": (sim_indexer or "Prefixada").strip(),
-        "rate_annual": _parse_br_decimal(sim_rate, None) if sim_rate is not None else None,
-        "frequency": (sim_freq or "anual").strip().lower(),
-        "installments_count": int(sim_count) if (sim_count and sim_count.isdigit()) else 1,
-        "amortization": (sim_amort or "sac").strip().lower(),
-        "interest_during_grace": (sim_grace != "0"),
-        "interest_calc_mode": (sim_mode or "integral").strip().lower(),
-        "active_season_name": active_season.name if active_season else "",
-    }
+def _issuer(user: User) -> str:
+    return user.display_name or user.name or user.email
 
-    return web.templates.TemplateResponse(
-        "rural_financing_form.html",
-        web._base_context(
-            request,
-            user,
-            csrf_token,
-            "finance_financings",
-            title="Novo financiamento rural",
-            _repo=repo,
-            rf_today=today,
-            rf_accounts=accounts,
-            rf_accounts_json=json.dumps(accounts, ensure_ascii=False),
-            rf_banks=RURAL_BANKS,
-            rf_banks_json=json.dumps(RURAL_BANKS, ensure_ascii=False),
-            rf_instruments=INSTRUMENT_OPTIONS,
-            rf_origins=RESOURCE_ORIGIN_OPTIONS,
-            rf_guarantees=GUARANTEE_TYPE_OPTIONS,
-            rf_doc_categories=DOC_CATEGORIES,
-            rf_seasons=seasons,
-            rf_refs_json=json.dumps(refs_bundle, ensure_ascii=False),
-            rf_prefill_json=json.dumps(prefill, ensure_ascii=False),
-        ),
+
+@router.get("/gestao-financeira/financiamentos/relatorio/previa")
+def rural_financings_report_preview(
+    request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)
+):
+    try:
+        report, _ = _report(request, db)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)})
+    pdf = report_pdf(report, issued_at=app_now(), issued_by=_issuer(user))
+    return JSONResponse(report_preview(report, count_pdf_pages(pdf)), headers={"Cache-Control": "no-store"})
+
+
+def _report_file(request: Request, db: Session, user: User, kind: str):
+    try:
+        report, today = _report(request, db)
+    except ValueError as exc:
+        web = _web()
+        web._flash(request, "error", str(exc))
+        return web._redirect(BASE_URL)
+    name = f"{MODELS[report['model']][2]}-{today:%Y-%m-%d}.{kind}"
+    if kind == "pdf":
+        content = report_pdf(report, issued_at=app_now(), issued_by=_issuer(user))
+        media, disposition = "application/pdf", "inline"
+    else:
+        content = report_xlsx(report)
+        media, disposition = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "attachment"
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f'{disposition}; filename="{name}"', "Cache-Control": "no-store"},
     )
+
+
+@router.get("/gestao-financeira/financiamentos/relatorio.pdf")
+def rural_financings_report_pdf(
+    request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)
+):
+    return _report_file(request, db, user, "pdf")
+
+
+@router.get("/gestao-financeira/financiamentos/relatorio.xlsx")
+def rural_financings_report_xlsx(
+    request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)
+):
+    return _report_file(request, db, user, "xlsx")
 
 
 @router.get("/gestao-financeira/financiamentos/api/referencias")
@@ -343,6 +347,77 @@ async def rural_financing_quick_account_action(
     )
 
 
+def _missing(request: Request, text: str = "Financiamento não encontrado nesta fazenda."):
+    if _wants_json(request):
+        return JSONResponse({"ok": False, "error": text}, status_code=404)
+    web = _web()
+    web._flash(request, "error", text)
+    return web._redirect(BASE_URL)
+
+
+def _contract_payload(form, season) -> dict[str, Any]:
+    """Campos do cadastro e da edição do contrato."""
+    text = lambda k, d="": str(form.get(k) or d).strip()  # noqa: E731
+    number = lambda k, d: int(text(k)) if text(k).isdigit() else d  # noqa: E731
+    today = today_in_app_timezone()
+    contract_date = _parse_iso_date(text("contract_date"), today) or today
+    custom_rows, categories = None, []
+    try:
+        parsed = json.loads(text("custom_schedule_json") or "null")
+        if isinstance(parsed, list):
+            custom_rows = [
+                {"due_date": _parse_iso_date(r.get("due_date")), "amount": _parse_br_decimal(r.get("amount"), 0.0)}
+                for r in parsed
+                if isinstance(r, dict)
+            ]
+        parsed = json.loads(text("doc_categories_json") or "[]")
+        categories = [str(c) for c in parsed] if isinstance(parsed, list) else []
+    except ValueError:
+        pass
+    line_key = text("line_key", "outro")
+    preset = next((p for p in PROGRAM_PRESETS_META if p["key"] == line_key), None)
+    indexer = text("indexer", "Prefixada")
+    return {
+        "title": text("title"),
+        "line_key": line_key if preset else "outro",
+        "line_name": preset["name"] if preset else text("line_name", "Outra linha"),
+        "resource_origin": text("resource_origin", RESOURCE_ORIGIN_OPTIONS[0]),
+        "purpose": text("purpose", "Custeio"),
+        "instrument": text("instrument", INSTRUMENT_OPTIONS[0]),
+        "contract_number": text("contract_number"),
+        "contract_bank_code": text("contract_bank_code", "001"),
+        "contract_branch": text("contract_branch"),
+        "finance_account_id": number("finance_account_id", None),
+        "season_label": text("season_label") or (season.name if season else ""),
+        "contract_date": contract_date,
+        "principal": round(_parse_br_decimal(text("principal"), 0.0), 2),
+        "rate_annual": round(_parse_br_decimal(text("rate_annual"), 0.0), 4),
+        "indexer": indexer,
+        "release_status": text("release_status", "liberado"),
+        "release_date": _parse_iso_date(text("release_date"), contract_date),
+        "tranche1_pct": number("tranche1_pct", 60),
+        "tranche1_amount": _parse_br_decimal(text("tranche1_amount"), 0.0),
+        "tranche2_date": _parse_iso_date(text("tranche2_date")),
+        "fee_proagro": _parse_br_decimal(text("fee_proagro"), 0.0),
+        "fee_iof": _parse_br_decimal(text("fee_iof"), 0.0),
+        "fee_tac": _parse_br_decimal(text("fee_tac"), 0.0),
+        "fee_mode": text("fee_mode", "separate"),
+        "frequency": text("frequency", "anual"),
+        "installments_count": number("installments_count", 1),
+        "first_due_date": _parse_iso_date(text("first_due_date")),
+        "amortization": text("amortization", "sac"),
+        "interest_during_grace": text("interest_during_grace") in {"1", "true", "on", "sim"},
+        "interest_calc_mode": text("interest_calc_mode", "integral"),
+        "guarantee_type": text("guarantee_type"),
+        "guarantee_detail": text("guarantee_detail"),
+        "insurance_info": text("insurance_info"),
+        "notes": text("notes"),
+        "doc_category": text("doc_category", DOC_CATEGORIES[0]),
+        "doc_categories": categories,
+        "custom_rows": custom_rows,
+    }
+
+
 @router.post("/gestao-financeira/financiamentos")
 async def create_rural_financing_action(
     request: Request,
@@ -358,33 +433,7 @@ async def create_rural_financing_action(
     active_farm = scope.get("active_farm")
     active_season = scope.get("active_season")
     if not active_farm:
-        web._flash(request, "error", "Selecione uma fazenda ativa para cadastrar financiamentos.")
-        return web._redirect("/gestao-financeira/financiamentos")
-
-    text = lambda k, d="": str(form.get(k) or d).strip()  # noqa: E731
-    today = today_in_app_timezone()
-    contract_date = _parse_iso_date(text("contract_date"), today) or today
-    first_due_date = _parse_iso_date(text("first_due_date"))
-    if not first_due_date:
-        web._flash(request, "error", "Informe a data do 1º vencimento do valor financiado.")
-        return web._redirect("/gestao-financeira/financiamentos/novo")
-
-    custom_rows = None
-    raw_custom = text("custom_schedule_json")
-    if raw_custom:
-        try:
-            parsed = json.loads(raw_custom)
-            if isinstance(parsed, list):
-                custom_rows = [
-                    {
-                        "due_date": _parse_iso_date(r.get("due_date")),
-                        "amount": _parse_br_decimal(r.get("amount"), 0.0),
-                    }
-                    for r in parsed
-                    if isinstance(r, dict)
-                ]
-        except Exception:
-            custom_rows = None
+        return _missing(request, "Selecione uma fazenda ativa para cadastrar financiamentos.")
 
     uploaded_files: list[tuple[str, str, bytes]] = []
     for item in form.getlist("attachments"):
@@ -393,43 +442,9 @@ async def create_rural_financing_action(
             if data:
                 uploaded_files.append((item.filename, getattr(item, "content_type", "application/octet-stream") or "application/octet-stream", data))
 
-    payload = {
-        "title": text("title"),
-        "line_key": text("line_key", "outro"),
-        "line_name": text("line_name", "Personalizado / Outro"),
-        "resource_origin": text("resource_origin", "Controlados (Plano Safra)"),
-        "purpose": text("purpose", "Custeio"),
-        "instrument": text("instrument", INSTRUMENT_OPTIONS[0]),
-        "contract_number": text("contract_number"),
-        "contract_bank_code": text("contract_bank_code", "001"),
-        "contract_branch": text("contract_branch"),
-        "finance_account_id": int(text("finance_account_id")) if text("finance_account_id").isdigit() else None,
-        "season_label": text("season_label") or (active_season.name if active_season else ""),
-        "contract_date": contract_date,
-        "principal": _parse_br_decimal(text("principal"), 0.0),
-        "rate_annual": _parse_br_decimal(text("rate_annual"), 0.0),
-        "indexer": text("indexer", "Prefixada"),
-        "release_status": text("release_status", "liberado"),
-        "release_date": _parse_iso_date(text("release_date"), contract_date),
-        "tranche1_pct": int(text("tranche1_pct")) if text("tranche1_pct").isdigit() else 60,
-        "tranche2_date": _parse_iso_date(text("tranche2_date")),
-        "fee_proagro": _parse_br_decimal(text("fee_proagro"), 0.0),
-        "fee_iof": _parse_br_decimal(text("fee_iof"), 0.0),
-        "fee_tac": _parse_br_decimal(text("fee_tac"), 0.0),
-        "fee_mode": text("fee_mode", "separate"),
-        "frequency": text("frequency", "anual"),
-        "installments_count": int(text("installments_count")) if text("installments_count").isdigit() else 1,
-        "first_due_date": first_due_date,
-        "amortization": text("amortization", "sac"),
-        "interest_during_grace": text("interest_during_grace") in {"1", "true", "on", "sim"},
-        "interest_calc_mode": text("interest_calc_mode", "integral"),
-        "guarantee_type": text("guarantee_type"),
-        "guarantee_detail": text("guarantee_detail"),
-        "insurance_info": text("insurance_info"),
-        "notes": text("notes"),
-        "doc_category": text("doc_category", DOC_CATEGORIES[0]),
-        "custom_rows": custom_rows,
-    }
+    payload = _contract_payload(form, active_season)
+    if not payload["first_due_date"]:
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/novo", error="Informe a data da primeira parcela.")
 
     try:
         financing = create_rural_financing(
@@ -440,11 +455,13 @@ async def create_rural_financing_action(
             uploaded_files=uploaded_files,
         )
     except ValueError as exc:
-        web._flash(request, "error", str(exc))
-        return web._redirect("/gestao-financeira/financiamentos/novo")
+        db.rollback()
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/novo", error=str(exc))
 
-    web._flash(request, "success", f'Financiamento "{financing.title}" cadastrado e integrado ao Financeiro!')
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing.id}")
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing.id}",
+        message=f'Financiamento "{financing.title}" cadastrado.', id=financing.id,
+    )
 
 
 @router.get("/gestao-financeira/financiamentos/{financing_id}")
@@ -456,46 +473,50 @@ def rural_financing_detail_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
+    boot = {"scr": "det", "cid": financing_id, "tab": tab}
+    return _render_app(request, db, user, csrf_token, title="Financiamento", boot=boot, financing_id=financing_id)
+
+
+@router.get("/gestao-financeira/financiamentos/{financing_id}/editar")
+def rural_financing_edit_page(
+    request: Request,
+    financing_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    boot = {"scr": "edit", "cid": financing_id}
+    return _render_app(request, db, user, csrf_token, title="Editar contrato", boot=boot, financing_id=financing_id)
+
+
+@router.post("/gestao-financeira/financiamentos/{financing_id}/editar")
+async def update_rural_financing_action(
+    request: Request,
+    financing_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    del user
     web = _web()
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
     repo = web._repository(db)
-    scope = web._global_scope_context(request, repo)
-    active_farm = scope.get("active_farm")
-    if not active_farm:
-        web._flash(request, "error", "Selecione uma fazenda ativa.")
-        return web._redirect("/gestao-financeira/financiamentos")
-
-    financing = _get_scoped_financing(db, financing_id, active_farm.id)
+    active_farm = web._global_scope_context(request, repo).get("active_farm")
+    financing = _get_scoped_financing(db, financing_id, active_farm.id) if active_farm else None
     if not financing:
-        web._flash(request, "error", "Financiamento não encontrado nesta fazenda.")
-        return web._redirect("/gestao-financeira/financiamentos")
-
-    today = today_in_app_timezone()
-    stats = compute_contract_stats(financing, today)
-    extract_rows = _contract_extract_rows(db, financing)
-    accounts = _farm_accounts_payload(repo, active_farm.id)
-    pending_disb = next((d for d in financing.disbursements if d.status != "liberado"), None)
-    active_tab = tab if tab in {"parcelas", "liberacoes", "documentos", "cadastro"} else "parcelas"
-
-    return web.templates.TemplateResponse(
-        "rural_financing_detail.html",
-        web._base_context(
-            request,
-            user,
-            csrf_token,
-            "finance_financings",
-            title=financing.title,
-            _repo=repo,
-            rf=financing,
-            rf_stats=stats,
-            rf_extract_rows=extract_rows,
-            rf_accounts=accounts,
-            rf_accounts_json=json.dumps(accounts, ensure_ascii=False),
-            rf_pending_disb=pending_disb,
-            rf_tab=active_tab,
-            rf_today=today,
-            rf_doc_categories=DOC_CATEGORIES,
-        ),
-    )
+        return _missing(request)
+    payload = _contract_payload(form, None)
+    url = f"{BASE_URL}/{financing_id}"
+    if not payload["first_due_date"] or not _parse_iso_date(form.get("contract_date")):
+        return _finish(request, db, repo, active_farm.id, f"{url}/editar", error="Informe as datas do contrato.")
+    if payload["line_key"] == financing.line_key and financing.line_key == "outro":
+        payload["line_name"] = financing.line_name
+    try:
+        update_rural_financing(db, financing, payload)
+    except ValueError as exc:
+        db.rollback()
+        return _finish(request, db, repo, active_farm.id, f"{url}/editar", error=str(exc))
+    return _finish(request, db, repo, active_farm.id, f"{url}?tab=cadastro", message="Contrato atualizado.")
 
 
 @router.post("/gestao-financeira/financiamentos/{financing_id}/liberacoes/{disb_id}/confirmar")
@@ -515,7 +536,7 @@ def confirm_rural_financing_release_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     financing = _get_scoped_financing(db, financing_id, active_farm.id)
     disb = (
@@ -526,20 +547,21 @@ def confirm_rural_financing_release_action(
         else None
     )
     if not financing or not disb:
-        web._flash(request, "error", "Liberação não encontrada.")
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Liberação não encontrada.")
 
     rel_dt = _parse_iso_date(released_date)
     if not rel_dt:
-        web._flash(request, "error", "Informe uma data válida para o crédito na conta.")
-        return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=liberacoes")
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=liberacoes", error="Informe uma data válida para o crédito na conta.")
 
     try:
         confirm_disbursement_release(db, financing, disb, released_date=rel_dt, account_id=account_id)
-        web._flash(request, "success", "Liberação confirmada e lançada no Extrato financeiro!")
     except ValueError as exc:
-        web._flash(request, "error", str(exc))
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=liberacoes")
+        db.rollback()
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=liberacoes", error=str(exc))
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=liberacoes",
+        message="Dinheiro no Extrato e parcelas no Contas a pagar.",
+    )
 
 
 @router.post("/gestao-financeira/financiamentos/{financing_id}/parcelas/{inst_id}/quitar")
@@ -552,6 +574,7 @@ def settle_rural_financing_installment_action(
     paid_amount: str | None = Form(None),
     paid_account_id: int | None = Form(None),
     payment_notes: str | None = Form(None),
+    accept_discount: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -561,7 +584,7 @@ def settle_rural_financing_installment_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     financing = _get_scoped_financing(db, financing_id, active_farm.id)
     inst = (
@@ -572,17 +595,15 @@ def settle_rural_financing_installment_action(
         else None
     )
     if not financing or not inst:
-        web._flash(request, "error", "Parcela não encontrada.")
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Parcela não encontrada.")
 
     paid_dt = _parse_iso_date(paid_at)
     if not paid_dt:
-        web._flash(request, "error", "Informe uma data válida para o pagamento.")
-        return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=parcelas")
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas", error="Informe uma data válida para o pagamento.")
 
     amt = _parse_br_decimal(paid_amount, float(inst.total_amount or 0.0))
     try:
-        recalc = settle_financing_installment(
+        settle_financing_installment(
             db,
             financing,
             inst,
@@ -590,19 +611,15 @@ def settle_rural_financing_installment_action(
             paid_amount=amt,
             paid_account_id=paid_account_id,
             payment_notes=payment_notes,
+            accept_discount=accept_discount == "1",
         )
-        if recalc:
-            val_fmt = f"{recalc['interest']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            web._flash(
-                request,
-                "success",
-                f"Parcela paga e debitada no Extrato! Próximo juros ({recalc['due_date'].strftime('%d/%m/%Y')}) recalculado para R$ {val_fmt}.",
-            )
-        else:
-            web._flash(request, "success", "Parcela paga, baixada no Contas a Pagar e debitada no Extrato!")
     except ValueError as exc:
-        web._flash(request, "error", str(exc))
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=parcelas")
+        db.rollback()
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas", error=str(exc))
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas",
+        message="Pagamento registrado no Extrato e no Contas a pagar.",
+    )
 
 
 @router.post("/gestao-financeira/financiamentos/{financing_id}/parcelas/{inst_id}/estornar")
@@ -620,7 +637,7 @@ def revert_rural_financing_installment_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     financing = _get_scoped_financing(db, financing_id, active_farm.id)
     inst = (
@@ -631,12 +648,12 @@ def revert_rural_financing_installment_action(
         else None
     )
     if not financing or not inst:
-        web._flash(request, "error", "Parcela não encontrada.")
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Parcela não encontrada.")
 
     revert_financing_installment(db, financing, inst)
-    web._flash(request, "success", "Pagamento estornado, Contas a Pagar sincronizado e juros futuros recalculados.")
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=parcelas")
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas", message="Pagamento desfeito."
+    )
 
 
 @router.post("/gestao-financeira/financiamentos/{financing_id}/amortizacao-extra")
@@ -657,17 +674,15 @@ def extra_amortization_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     financing = _get_scoped_financing(db, financing_id, active_farm.id)
     if not financing:
-        web._flash(request, "error", "Financiamento não encontrado.")
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Financiamento não encontrado.")
 
     pay_dt = _parse_iso_date(payment_date)
     if not pay_dt:
-        web._flash(request, "error", "Informe uma data válida.")
-        return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=parcelas")
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas", error="Informe uma data válida.")
 
     try:
         register_extra_amortization(
@@ -678,10 +693,13 @@ def extra_amortization_action(
             account_id=account_id,
             notes=notes,
         )
-        web._flash(request, "success", "Amortização extraordinária lançada no Extrato e abatida das últimas parcelas!")
     except ValueError as exc:
-        web._flash(request, "error", str(exc))
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=parcelas")
+        db.rollback()
+        return _finish(request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas", error=str(exc))
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=parcelas",
+        message="Adiantamento registrado. Juros recalculados.",
+    )
 
 
 @router.post("/gestao-financeira/financiamentos/{financing_id}/documentos")
@@ -698,14 +716,18 @@ async def upload_rural_financing_documents_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     financing = _get_scoped_financing(db, financing_id, active_farm.id)
     if not financing:
-        web._flash(request, "error", "Financiamento não encontrado.")
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Financiamento não encontrado.")
 
     category = str(form.get("category") or DOC_CATEGORIES[0]).strip()
+    if category == "Outro":
+        return _finish(
+            request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=documentos",
+            error="Escreva do que se trata o documento.",
+        )
     files: list[tuple[str, str, bytes]] = []
     for item in form.getlist("attachments"):
         if hasattr(item, "read") and getattr(item, "filename", ""):
@@ -714,11 +736,11 @@ async def upload_rural_financing_documents_action(
                 files.append((item.filename, getattr(item, "content_type", "application/octet-stream") or "application/octet-stream", data))
 
     added = add_financing_documents(db, financing, files, category)
-    if added:
-        web._flash(request, "success", f"{added} documento(s) anexado(s) ao contrato.")
-    else:
-        web._flash(request, "error", "Selecione ao menos um arquivo válido (até 15 MB).")
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=documentos")
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=documentos",
+        message="Documento guardado." if added == 1 else f"{added} documentos guardados.",
+        error="" if added else "Escolha ao menos um arquivo de até 15 MB.",
+    )
 
 
 @router.get("/gestao-financeira/financiamentos/documentos/{doc_id}")
@@ -767,7 +789,7 @@ def delete_rural_financing_document_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     doc = (
         db.query(RuralFinancingDocument)
@@ -778,8 +800,9 @@ def delete_rural_financing_document_action(
     if doc and doc.financing and doc.financing.farm_id == active_farm.id:
         db.delete(doc)
         db.commit()
-        web._flash(request, "success", "Documento removido do contrato.")
-    return web._redirect(f"/gestao-financeira/financiamentos/{financing_id}?tab=documentos")
+    return _finish(
+        request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}?tab=documentos", message="Documento removido."
+    )
 
 
 @router.post("/gestao-financeira/financiamentos/{financing_id}/excluir")
@@ -787,6 +810,7 @@ def delete_rural_financing_action(
     request: Request,
     financing_id: int,
     csrf_token: str = Form(...),
+    ciente: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -796,14 +820,16 @@ def delete_rural_financing_action(
     repo = web._repository(db)
     active_farm = web._global_scope_context(request, repo).get("active_farm")
     if not active_farm:
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Selecione uma fazenda ativa.")
 
     financing = _get_scoped_financing(db, financing_id, active_farm.id)
     if not financing:
-        web._flash(request, "error", "Financiamento não encontrado.")
-        return web._redirect("/gestao-financeira/financiamentos")
+        return _missing(request, "Financiamento não encontrado.")
 
-    title = financing.title
+    if has_extract_entries(financing) and ciente != "1":
+        return _finish(
+            request, db, repo, active_farm.id, f"{BASE_URL}/{financing_id}",
+            error="Este contrato tem lançamentos no Extrato. Marque que está ciente para excluir.",
+        )
     delete_rural_financing(db, financing)
-    web._flash(request, "success", f'Financiamento "{title}" excluído junto aos lançamentos vinculados.')
-    return web._redirect("/gestao-financeira/financiamentos")
+    return _finish(request, db, repo, active_farm.id, BASE_URL, message="Contrato excluído.")
