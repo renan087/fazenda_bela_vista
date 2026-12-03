@@ -23393,7 +23393,7 @@ def lot_processing_action(
 def _harvest_measure(measure_unit, measured_quantity, yield_factor, sacks_produced, destination, current=None):
     """Converte a medida da roça em sacas de 60 kg. Devolve (sacas, campos extras do lote)."""
     from app.services.coffee_sales import parse_decimal
-    from app.services.harvest_lots import MEASURE_UNITS, estimate_sacks, initial_stage
+    from app.services.harvest_lots import MEASURE_UNITS, lot_measure
 
     unit = (measure_unit or "").strip() if isinstance(measure_unit, str) else ""
     if unit not in MEASURE_UNITS:
@@ -23404,24 +23404,8 @@ def _harvest_measure(measure_unit, measured_quantity, yield_factor, sacks_produc
             raise ValueError("Informe quanto foi colhido.")
         return sacks, {}
     quantity = parse_decimal(measured_quantity) if isinstance(measured_quantity, str) else None
-    if not quantity or quantity <= 0:
-        raise ValueError("Informe quanto foi colhido.")
     factor = parse_decimal(yield_factor) if isinstance(yield_factor, str) else None
-    if unit != "sc_60" and (not factor or factor <= 0):
-        factor = MEASURE_UNITS[unit][2]
-    sacks = estimate_sacks(unit, quantity, factor)
-    if sacks <= 0:
-        raise ValueError("A quantidade colhida resultou em zero sacas. Confira o rendimento.")
-    extra = {"measure_unit": unit, "measured_quantity": quantity, "yield_factor": factor if unit != "sc_60" else None}
-    if current is not None and not current.sacks_estimated and current.measure_unit and current.measure_unit != "sc_60":
-        # lote já beneficiado: a medida da roça muda, mas as sacas reais continuam
-        return float(current.sacks_produced or 0), extra
-    extra["sacks_estimated"] = unit != "sc_60"
-    if current is None:
-        extra["lot_stage"] = initial_stage(unit, destination if isinstance(destination, str) else None)
-    elif unit == "sc_60":
-        extra["lot_stage"] = current.lot_stage or "beneficiado"
-    return sacks, extra
+    return lot_measure(unit, quantity, factor, destination if isinstance(destination, str) else None, current)
 
 
 def _validate_harvest_percentage(value: str | None, label: str) -> float | None:

@@ -1,6 +1,6 @@
 # Primeiro deploy da API mobile em produção — roteiro e rollback
 
-O deploy é manual, feito pelo responsável no painel do Render. As migrations do Alembic (0001–0004) rodam
+O deploy é manual, feito pelo responsável no painel do Render. As migrations do Alembic (0001–0005; a produção está na 0003) rodam
 sozinhas no arranque, depois do `create_tables()` legado, com trava consultiva e em transação.
 
 ## Antes do merge na `main`

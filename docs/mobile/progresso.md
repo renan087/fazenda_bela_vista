@@ -128,5 +128,20 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
    - **Falha que já existia no web, não alterada:** em plano só por horas/km (sem intervalo em dias), ao concluir, a próxima
      nasce com a data de hoje (ou a data antiga do plano) e no dia seguinte aparece como atrasada, mesmo longe das horas
      (`create_next_from_plan`). Correção sugerida: sem intervalo em dias, deixar `next_due_date` vazio. Aguarda decisão.
-3. **Colheita** (`page.production`): apontamento do dia por setor (`harvest_lots.py`; parte da regra está na rota
-   `create_harvest_action`), estimativa de sacas e código do lote.
+3. **Colheita** (`page.production`): **feita no ramo `mobile/semana-1` em 03/12/2026, sem merge nem deploy.**
+   - Migração `0005` (só adiciona `uuid` com índice único em `harvest_records`).
+   - Entidade só de envio `harvest` em `app/services/mobile/harvest_entities.py`; referências `harvest_plots`,
+     `harvest_yields` e `harvest_recent`, sem preços nem vendas.
+   - `lot_measure` saiu da rota para `harvest_lots.py`, com o mesmo comportamento; `create_harvest` aceita `commit=False`.
+   - Safra: a que cobre a data e inclui o setor. Sem ela, o registro fica retido no aparelho (código `season`).
+   - Código do lote criado no servidor (regra do web), ou o que a pessoa digitar.
+   - Testes: `tests/mobile/test_mobile_harvest_pg.py`; suíte completa com 1173 passando (8 de R2 pulados por padrão).
+
+## Preparado para o próximo deploy (nada disso está em produção)
+
+- Módulos Estoque, Máquinas e Colheita na API; migrações `0004` e `0005` (só adicionam).
+- Correção de `sync.py`: recusa durante a aplicação volta como recusa, e não como nova tentativa sem fim. Afeta a Adubação
+  que já está em produção.
+- Depois do deploy, o app precisa de um **novo APK** para mostrar os módulos. O acesso ao módulo aparece quando a
+  autorização renova (minutos, com internet).
+- Aguarda decisão: próxima manutenção de plano só por horas nasce com data de hoje e vira "atrasada" (ver Máquinas).

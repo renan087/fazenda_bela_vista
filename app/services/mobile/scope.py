@@ -31,6 +31,8 @@ MOBILE_MODULES: dict[str, tuple[str, str]] = {
     "inputs": (perms.PAGE_INPUTS, perms.WRITE_INPUTS),
     # Máquinas: abastecer, leitura, defeito e manutenção feita.
     "assets": (perms.PAGE_ASSETS, perms.WRITE_ASSETS),
+    # Colheita: apontamento do dia e total da safra.
+    "production": (perms.PAGE_PRODUCTION, perms.WRITE_PRODUCTION),
 }
 
 

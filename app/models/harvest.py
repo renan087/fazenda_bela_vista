@@ -1,6 +1,7 @@
+import uuid as uuid_lib
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -8,6 +9,7 @@ from app.db.base import Base
 
 class HarvestRecord(Base):
     __tablename__ = "harvest_records"
+    __table_args__ = (Index("ux_harvest_records_uuid", "uuid", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     plot_id: Mapped[int] = mapped_column(ForeignKey("plots.id"), nullable=False)
@@ -34,6 +36,8 @@ class HarvestRecord(Base):
     storage_location: Mapped[str | None] = mapped_column(String(120), nullable=True)
     warehouse_receipt: Mapped[str | None] = mapped_column(String(60), nullable=True)
     processed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Identidade no app (registro feito sem internet e fotos); no PostgreSQL vem da migração 0005.
+    uuid: Mapped[uuid_lib.UUID] = mapped_column(Uuid, nullable=False, default=uuid_lib.uuid4)
 
     plot = relationship("Plot", back_populates="harvests")
     events = relationship("HarvestLotEvent", back_populates="harvest", cascade="all, delete-orphan",

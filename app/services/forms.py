@@ -2301,7 +2301,7 @@ def delete_fertilization_schedule(repository: FarmRepository, schedule: Fertiliz
     repository.db.commit()
 
 
-def create_harvest(repository: FarmRepository, form: dict, area_hectares: float) -> HarvestRecord:
+def create_harvest(repository: FarmRepository, form: dict, area_hectares: float, *, commit: bool = True) -> HarvestRecord:
     harvest_date_value = date.fromisoformat(form["harvest_date"])
     sacks = float(form["sacks_produced"])
     productivity = sacks / area_hectares if area_hectares else 0
@@ -2313,31 +2313,36 @@ def create_harvest(repository: FarmRepository, form: dict, area_hectares: float)
         .count()
     ) + 1
     lot_code = (str(form.get("lot_code") or "").strip() or f"{harvest_date_value.year}-L{seq:03d}")
-    return repository.create(
-        HarvestRecord(
-            plot_id=form["plot_id"],
-            season_id=form.get("season_id"),
-            harvest_date=harvest_date_value,
-            lot_code=lot_code,
-            sacks_produced=sacks,
-            productivity_per_hectare=round(productivity, 2),
-            harvest_type=form.get("harvest_type"),
-            coffee_stage=form.get("coffee_stage"),
-            initial_destination=form.get("initial_destination"),
-            responsible_name=form.get("responsible_name"),
-            work_shift=form.get("work_shift"),
-            maturation_percentage=form.get("maturation_percentage"),
-            impurity_percentage=form.get("impurity_percentage"),
-            input_moisture_percentage=form.get("input_moisture_percentage"),
-            volume_count=form.get("volume_count"),
-            notes=form.get("notes"),
-            measure_unit=form.get("measure_unit"),
-            measured_quantity=form.get("measured_quantity"),
-            yield_factor=form.get("yield_factor"),
-            sacks_estimated=bool(form.get("sacks_estimated")),
-            lot_stage=form.get("lot_stage") or "beneficiado",
-        )
+    harvest = HarvestRecord(
+        plot_id=form["plot_id"],
+        season_id=form.get("season_id"),
+        harvest_date=harvest_date_value,
+        lot_code=lot_code,
+        sacks_produced=sacks,
+        productivity_per_hectare=round(productivity, 2),
+        harvest_type=form.get("harvest_type"),
+        coffee_stage=form.get("coffee_stage"),
+        initial_destination=form.get("initial_destination"),
+        responsible_name=form.get("responsible_name"),
+        work_shift=form.get("work_shift"),
+        maturation_percentage=form.get("maturation_percentage"),
+        impurity_percentage=form.get("impurity_percentage"),
+        input_moisture_percentage=form.get("input_moisture_percentage"),
+        volume_count=form.get("volume_count"),
+        notes=form.get("notes"),
+        measure_unit=form.get("measure_unit"),
+        measured_quantity=form.get("measured_quantity"),
+        yield_factor=form.get("yield_factor"),
+        sacks_estimated=bool(form.get("sacks_estimated")),
+        lot_stage=form.get("lot_stage") or "beneficiado",
     )
+    if form.get("uuid"):
+        harvest.uuid = form["uuid"]  # registro feito no app
+    if commit:
+        return repository.create(harvest)
+    repository.db.add(harvest)
+    repository.db.flush()
+    return harvest
 
 
 def _harvest_submission_unchanged(harvest: HarvestRecord, form: dict) -> bool:

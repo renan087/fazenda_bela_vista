@@ -46,6 +46,28 @@ def initial_stage(unit: str | None, destination: str | None) -> str:
     return "tulha" if (destination or "").strip().lower() == "tulha" else "secagem"
 
 
+def lot_measure(unit: str, quantity: float | None, factor: float | None, destination: str | None,
+                current: HarvestRecord | None = None) -> tuple[float, dict]:
+    """Converte a medida da roça em sacas de 60 kg. Devolve (sacas, campos extras do lote)."""
+    if not quantity or quantity <= 0:
+        raise ValueError("Informe quanto foi colhido.")
+    if unit != "sc_60" and (not factor or factor <= 0):
+        factor = MEASURE_UNITS[unit][2]
+    sacks = estimate_sacks(unit, quantity, factor)
+    if sacks <= 0:
+        raise ValueError("A quantidade colhida resultou em zero sacas. Confira o rendimento.")
+    extra = {"measure_unit": unit, "measured_quantity": quantity, "yield_factor": factor if unit != "sc_60" else None}
+    if current is not None and not current.sacks_estimated and current.measure_unit and current.measure_unit != "sc_60":
+        # lote já beneficiado: a medida da roça muda, mas as sacas reais continuam
+        return float(current.sacks_produced or 0), extra
+    extra["sacks_estimated"] = unit != "sc_60"
+    if current is None:
+        extra["lot_stage"] = initial_stage(unit, destination)
+    elif unit == "sc_60":
+        extra["lot_stage"] = current.lot_stage or "beneficiado"
+    return sacks, extra
+
+
 def farm_yield_average(db, plot_ids: list[int], unit: str) -> float | None:
     """Rendimento médio real (unidades por saca) dos lotes já beneficiados destes talhões."""
     if unit not in {"litros", "sacos_roca"} or not plot_ids:
