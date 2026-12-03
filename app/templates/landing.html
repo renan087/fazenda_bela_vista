@@ -28,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/css/landing.css?v=20261203lc1">
+<link rel="stylesheet" href="/static/css/landing.css?v=20261203lc2">
 <script type="application/ld+json">{{ structured_data|safe }}</script>
 {% include "_google_tag.html" %}
 </head>
@@ -38,7 +38,7 @@
 <body>
 <div class="lp" id="topo">
 <header class="nav"><div class="w">
-<a class="logo" href="#topo" aria-label="SiSFarm, início">{{ brand.word('word') }}</a>
+<a class="logo" href="#topo" aria-label="SiSFarm, início"><img class="simb" src="/static/images/logo-icon.svg?v=20261130" alt="" width="40" height="40">{{ brand.word('word') }}</a>
 <nav aria-label="Seções"><a href="#sistema">O sistema</a><a href="#aplicativo">Aplicativo</a><a href="#pezinho">Pezinho</a>{% if plans_catalog %}<a href="#planos">Planos</a>{% endif %}<a href="#duvidas">Dúvidas</a></nav>
 <div class="r"><a class="ent" href="/login">Entrar</a><a class="btn" href="{{ signup_href }}">{{ nav_cta_label }}</a></div>
 </div></header>
@@ -192,7 +192,7 @@
 
 <section class="end" data-p="fim"><div class="photo"><img loading="lazy" decoding="async" src="/static/images/landing/foto.webp?v=20261203lc1" alt=""><div class="fx"><h2>A próxima safra pode começar mais organizada.</h2><p class="lead">{% if trial_days %}Cadastre sua fazenda hoje e veja o SiSFarm com os seus próprios números.{% else %}Fale com a equipe e veja o SiSFarm funcionando com os dados da sua fazenda.{% endif %}</p><div class="acts"><a class="btn" href="{{ signup_href }}">{{ cta_label }}</a></div></div></div></section>
 </main>
-<footer class="ft"><div class="w"><a class="logo" href="#topo" aria-label="SiSFarm, início">{{ brand.word('word') }}</a><a href="{{ contact_href }}">Contato</a><a href="{{ contact_href }}">Suporte</a><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade (LGPD)</a><a href="/login">Entrar</a><span>© {{ current_year }} SiSFarm</span></div></footer>
+<footer class="ft"><div class="w"><a class="logo" href="#topo" aria-label="SiSFarm, início"><img class="simb" src="/static/images/logo-icon.svg?v=20261130" alt="" width="40" height="40">{{ brand.word('word') }}</a><a href="{{ contact_href }}">Contato</a><a href="{{ contact_href }}">Suporte</a><a href="/termos">Termos de uso</a><a href="/privacidade">Privacidade (LGPD)</a><a href="/login">Entrar</a><span>© {{ current_year }} SiSFarm</span></div></footer>
 </div>
 <script src="/static/js/landing.js?v=20261203lc1"></script>
 </body>
