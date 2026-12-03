@@ -157,9 +157,12 @@ Cada um com migração Alembic quando sincronizar tabela, permissões em `MOBILE
 - [x] Estoque: trava única `app/services/stock_lock.py` em todas as baixas, devoluções, contagem e correção de compra. Antes, 10
   baixas simultâneas de 10 kg deixavam 240 kg em vez de 150 (reproduzido). Quem mexer em saldo passa por `lock_stock`.
 - [x] Colheita: código do lote por organização, a partir do maior usado, com trava (`next_lot_code`). Códigos antigos não mudam.
-- [x] Ronda de pragas: avançar e conferir esperam a foto ficar pronta (não testado no emulador).
-- [ ] Máquinas: leitura avulsa errada não tem correção no web (desenho no canvas). Abastecimento já se desfaz em Movimentações.
-- [ ] Fotos do app não aparecem em nenhuma tela do web (desenho no canvas).
+- [x] Ronda de pragas: avançar e conferir esperam a foto ficar pronta (testado no emulador; a foto chegou ao foco).
+- [x] Máquinas: a ficha lista as leituras avulsas e permite corrigir ou excluir, com o efeito nas revisões; valor antigo e motivo vão
+  para a auditoria (`equipment.meter_reading.*`). Abastecimento já se desfaz em Movimentações.
+- [x] Fotos do app no web: `<sf-field-photos>` (manutenção, foco de praga, lote e chuva), `app/services/field_photos.py`. Só consulta.
+- [x] `main` trazida para o ramo (financiamentos e landing): 1207 testes passando, 8 do R2 pulados por padrão.
+- [ ] `test_nfe_conformity_suite` falhou 1 vez na suíte completa e não se repetiu (outra suíte completa e 150 repetições isoladas). Causa desconhecida.
 
 **Depois do deploy, antes de ampliar o acesso:** tela de quarentena (hoje a operação fica guardada sem forma de aplicar), aparelhos
 conectados, `min_app_version` ignorado pelo app, cópia de segurança da chave de assinatura do APK (`~/.sisfarm-android`).
