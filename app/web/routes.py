@@ -6704,15 +6704,21 @@ def plots_page(
     scope = _global_scope_context(request, repo)
     context_farm_ids = [farm.id for farm in scope.get("context_farms", [])]
     farm_ids = _int_list(request.query_params.getlist("farm_id"))
-    variety_ids = _int_list(request.query_params.getlist("variety_id"))
+    raw_variety_ids = request.query_params.getlist("variety_id")
+    # "Todas as variedades" (variety_id=all) tira o filtro padrão da safra.
+    show_all_varieties = any((value or "").strip().lower() == "all" for value in raw_variety_ids)
+    variety_ids = [] if show_all_varieties else _int_list(raw_variety_ids)
     if farm_ids:
         farm_ids = [farm_id for farm_id in farm_ids if farm_id in context_farm_ids]
     if not farm_ids and scope["active_farm_id"]:
         farm_ids = [scope["active_farm_id"]]
     elif not farm_ids:
         farm_ids = context_farm_ids
-    if not variety_ids and scope["active_season"] and scope["active_season"].variety_id:
+    # Padrão da safra: a variedade dela e também os setores ainda sem variedade (ex.: criados pelo app).
+    season_variety_default = False
+    if not variety_ids and not show_all_varieties and scope["active_season"] and scope["active_season"].variety_id:
         variety_ids = [scope["active_season"].variety_id]
+        season_variety_default = True
     edit_plot = repo.get_plot(edit_id) if edit_id else None
     if edit_plot and edit_plot.farm_id not in context_farm_ids:
         edit_plot = None
@@ -6725,7 +6731,9 @@ def plots_page(
     # Para o cadastro/edição do setor, a lista de variedades não deve ser limitada pelo filtro da página.
     # Caso contrário, o select "Variedade" fica preso à variedade da safra ativa (ex.: apenas 1 opção).
     form_varieties = repo.list_varieties(organization_id=scope.get("active_organization_id"))
-    plots_list = repo.list_plots(search=q, farm_ids=farm_ids, variety_ids=variety_ids, sort=sort)
+    plots_list = repo.list_plots(
+        search=q, farm_ids=farm_ids, variety_ids=variety_ids, sort=sort, include_without_variety=season_variety_default
+    )
     plot_preview_ready: dict[int, bool] = {}
     plot_preview_fingerprint: dict[int, str] = {}
     for plot in plots_list:
@@ -6850,6 +6858,14 @@ def plots_page(
             varieties=varieties,
             form_varieties=form_varieties,
             filters={"q": q or "", "farm_ids": farm_ids, "variety_ids": variety_ids, "sort": sort},
+            plots_season_variety_name=(
+                scope["active_season"].variety.name
+                if (season_variety_default or show_all_varieties)
+                and scope["active_season"]
+                and scope["active_season"].variety
+                else None
+            ),
+            plots_show_all_varieties=show_all_varieties,
             plots_filters_active=plots_filters_active,
             plots_farm_scope_locked=plots_farm_scope_locked,
             plots_scope_active_farm_id=plots_scope_active_farm_id,
@@ -6878,7 +6894,9 @@ def plots_page(
             plots_farm_preview_urls=plots_farm_preview_urls,
             filter_links=[
                 {"farm_id": plot.farm_id, "variety_id": plot.variety_id}
-                for plot in repo.list_plots(farm_ids=farm_ids, variety_ids=variety_ids or None)
+                for plot in repo.list_plots(
+                    farm_ids=farm_ids, variety_ids=variety_ids or None, include_without_variety=season_variety_default
+                )
                 if plot.farm_id or plot.variety_id
             ],
             _repo=repo,

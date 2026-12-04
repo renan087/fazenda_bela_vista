@@ -183,7 +183,13 @@
             {% endif %}
 
             <select class="pl-select" aria-label="Filtrar por variedade" data-pl-filter-variety>
+                {% if plots_season_variety_name and not plots_show_all_varieties %}
+                <option value="">Da safra ({{ plots_season_variety_name }}) e sem variedade</option>
+                <option value="all">Todas as variedades</option>
+                {% else %}
                 <option value="">Todas as variedades</option>
+                {% if plots_season_variety_name %}<option value="season">Só da safra ({{ plots_season_variety_name }}) e sem variedade</option>{% endif %}
+                {% endif %}
                 {% for variety_name in ov.varieties_in_list %}
                 <option value="{{ variety_name }}">{{ variety_name }}</option>
                 {% endfor %}
@@ -628,7 +634,7 @@
 {% include "partials/attachment_manager_script.html" %}
 <script src="{{ url_for('static', path='js/farm_boundary_editor.js') }}?v=20261130fz3"></script>
 <script src="{{ url_for('static', path='js/plot_wizard.js') }}?v=20261129pw3" defer></script>
-<script src="{{ url_for('static', path='js/plots_page.js') }}?v=20261130pl2" defer></script>
+<script src="{{ url_for('static', path='js/plots_page.js') }}?v=20261204pl3" defer></script>
 <script>
     (() => {
         window.__GOOGLE_MAPS_API_KEY = {{ google_maps_web_key | tojson }};

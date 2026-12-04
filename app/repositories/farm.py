@@ -191,12 +191,16 @@ class FarmRepository:
         farm_ids: list[int] | None = None,
         variety_ids: list[int] | None = None,
         sort: str = "name",
+        include_without_variety: bool = False,
     ) -> list[Plot]:
         query = self.db.query(Plot).options(joinedload(Plot.variety), joinedload(Plot.farm))
         if farm_ids is not None:
             query = query.filter(Plot.farm_id.in_(farm_ids or [-1]))
         if variety_ids:
-            query = query.filter(Plot.variety_id.in_(variety_ids))
+            condition = Plot.variety_id.in_(variety_ids)
+            if include_without_variety:
+                condition = or_(condition, Plot.variety_id.is_(None))
+            query = query.filter(condition)
         order_map = {
             "name": Plot.name.asc(),
             "area_desc": Plot.area_hectares.desc(),

@@ -610,6 +610,14 @@
         render();
     });
     varietySelect?.addEventListener('change', () => {
+        // "Todas as variedades" / "Só da safra" trocam o que o servidor lista (o padrão segue a variedade da safra).
+        if (varietySelect.value === 'all' || varietySelect.value === 'season') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('variety_id');
+            if (varietySelect.value === 'all') url.searchParams.set('variety_id', 'all');
+            window.location.assign(url.toString());
+            return;
+        }
         state.variety = varietySelect.value || '';
         render();
     });

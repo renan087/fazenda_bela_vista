@@ -176,3 +176,41 @@ def test_plots_page_renders_redesign_and_modern_delete_modal(plot_env):
     assert "data-plot-wizard" in html
     assert "id=\"plots-map-preview-modal\"" in html
     assert "confirm('Excluir o setor" not in html
+
+
+def _plots_html(env, url):
+    resp = env.routes.plots_page(
+        env.request(url), BackgroundTasks(), q=None, sort="name", edit_id=None, plot_map=None,
+        selected_farm_id=None, db=env.db, user=env.user, csrf_token="tok-123",
+    )
+    assert resp.status_code == 200
+    return resp.body.decode("utf-8")
+
+
+def test_plots_page_season_filter_keeps_plots_without_variety_and_all_shows_everything(plot_env):
+    """Setor criado sem variedade (ex.: pelo app) aparece no padrão da safra; "Todas as variedades" mostra todos."""
+    env, db, farm = plot_env.env, plot_env.env.db, plot_env.farm
+    season = db.query(CropSeason).get(env.scope["active_season_id"])
+    catuai = CoffeeVariety(organization_id=farm.organization_id, name="Catuaí Vermelho", species="Arábica")
+    arara = CoffeeVariety(organization_id=farm.organization_id, name="Arara", species="Arábica")
+    db.add_all([catuai, arara])
+    db.flush()
+    season.variety_id = catuai.id
+    for name, variety in (("Setor Catuai", catuai), ("Teste App", None), ("Setor Arara", arara)):
+        db.add(Plot(farm_id=farm.id, variety_id=variety.id if variety else None, name=name,
+                    area_hectares=1.0, plant_count=1000))
+    db.commit()
+
+    html = _plots_html(env, "/setores")
+    cards = html.split('id="pl-drawer-backdrop"')[0]
+    assert "Setor Catuai" in cards and "Teste App" in cards and "Setor Arara" not in cards
+    assert "Da safra (Catuaí Vermelho) e sem variedade" in html and '<option value="all">Todas as variedades</option>' in html
+
+    html = _plots_html(env, "/setores?variety_id=all")
+    cards = html.split('id="pl-drawer-backdrop"')[0]
+    assert "Setor Catuai" in cards and "Teste App" in cards and "Setor Arara" in cards
+    assert '<option value="season">Só da safra (Catuaí Vermelho) e sem variedade</option>' in html
+
+    html = _plots_html(env, f"/setores?variety_id={arara.id}")
+    cards = html.split('id="pl-drawer-backdrop"')[0]
+    assert "Setor Arara" in cards and "Teste App" not in cards and "Setor Catuai" not in cards
