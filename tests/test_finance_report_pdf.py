@@ -92,6 +92,6 @@ def test_rotas_de_pdf_do_financeiro_usam_o_novo_padrao():
         lanc = _text(client.get("/gestao-financeira/contas/relatorio.pdf?m=lan&p=all").content)
         assert "Adubo NPK" in lanc and "Lote 14" in lanc
         pagar = _text(client.get("/gestao-financeira/contas/relatorio.pdf?m=out&p=all").content)
-        assert "Contas a pagar" in pagar and "1/2" in pagar
+        assert "Contas a pagar" in pagar and "parcela 1 de 2" in pagar and "parcela 2 de 2" in pagar
         receber = _text(client.get("/gestao-financeira/contas/relatorio.pdf?m=in&p=all").content)
         assert "Contas a receber" in receber and "Lote 14" in receber
