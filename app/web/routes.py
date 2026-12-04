@@ -1012,26 +1012,16 @@ FINANCE_TRANSACTION_OPERATIONAL_EXPENSE_CATEGORIES = frozenset(
         "Serviços Terceirizados", "Transportes Internos",
     }
 )
-SPRAY_OPERATION_TYPES = (
-    ("pulverizacao", "Pulverização fitossanitária", "Outros Defensivos"),
-    ("manejo_mato", "Controle de mato / Herbicida", "Herbicida"),
-)
-CULTURAL_TREATMENT_TYPES = (
-    ("poda", "Poda", "Serviços Terceirizados"),
-    ("rocagem", "Roçagem", "Serviços Terceirizados"),
-    ("arruacao", "Arruação / Esquiamento", "Serviços Terceirizados"),
-    ("preparo_solo", "Preparo do solo", "Preparo do Solo"),
-)
-SPRAY_OPERATION_LABELS = {label for _, label, _ in SPRAY_OPERATION_TYPES} | {"Pulverização", "Pulverizacao", "Manejo de mato", "Herbicida"}
-CULTURAL_TREATMENT_LABELS = {label for _, label, _ in CULTURAL_TREATMENT_TYPES}
-
-AGRICULTURAL_OPERATION_TYPES = (
-    *SPRAY_OPERATION_TYPES,
-    *CULTURAL_TREATMENT_TYPES,
-    ("calagem_gessagem", "Calagem / Gessagem", "Corretivos de Solo"),
-    ("colheita", "Apoio à colheita (serviço)", "Serviços Terceirizados"),
-    ("servico_terceirizado", "Serviço terceirizado", "Serviços Terceirizados"),
-    ("outro", "Outra operação", "Outros Itens"),
+from app.services.agricultural_operations import (  # noqa: E402
+    AGRICULTURAL_OPERATION_TYPES,
+    CULTURAL_TREATMENT_LABELS,
+    CULTURAL_TREATMENT_TYPES,
+    SPRAY_OPERATION_LABELS,
+    SPRAY_OPERATION_TYPES,
+    conclude_operation,
+    create_operations,
+    is_spray_operation as _is_spray_operation,
+    sync_operation_side_effects as _sync_operation_side_effects,
 )
 FINANCE_TRANSACTION_EXPENSE_PAYMENT_METHODS = [
     "PIX",
@@ -17409,58 +17399,6 @@ def _restore_operation_stock_outputs(repo: FarmRepository, operation_id: int) ->
         repo.db.flush()
 
 
-def _sync_operation_side_effects(
-    repo: FarmRepository,
-    *,
-    farm_id: int | None,
-    operation: AgriculturalOperation,
-    op_key: str,
-) -> None:
-    """Atualiza horímetro de máquina, status da ocorrência fitossanitária e histórico agronômico."""
-    if (operation.status or "realizada") != "realizada":
-        return
-    # 1. Horímetro de máquina (se mede em horas)
-    if operation.equipment_asset_id and operation.equipment_hours and float(operation.equipment_hours) > 0:
-        eq = repo.db.get(EquipmentAsset, operation.equipment_asset_id)
-        if eq and (eq.measurement_unit or "").strip().lower() in {"h", "hora", "horas", "hr", "hrs", ""}:
-            eq.measurement_value = round(float(eq.measurement_value or 0) + float(operation.equipment_hours), 2)
-            repo.db.add(eq)
-    # 2. Ocorrência fitossanitária -> em_tratamento
-    if operation.pest_incident_id:
-        inc = repo.get_pest_incident(operation.pest_incident_id)
-        if inc and (inc.status or "ativa") != "controlada":
-            inc.status = "em_tratamento"
-            treat_txt = f"{operation.operation_type} em {operation.operation_date.strftime('%d/%m/%Y')}"
-            if operation.target_pest:
-                treat_txt += f" ({operation.target_pest})"
-            inc.treatment = treat_txt[:180]
-            repo.db.add(inc)
-    # 3. Histórico agronômico (calagem/gessagem e poda)
-    if farm_id:
-        prof = repo.get_agronomic_profile_by_farm(farm_id)
-        if prof:
-            low_notes = _normalize_search_value(f"{operation.operation_type} {operation.notes or ''}")
-            if op_key == "calagem_gessagem" or "calcario" in low_notes or "calagem" in low_notes:
-                if not prof.last_liming_date or operation.operation_date > prof.last_liming_date:
-                    prof.last_liming_date = operation.operation_date
-                    repo.db.add(prof)
-            if "gesso" in low_notes or "gessagem" in low_notes:
-                if not prof.last_gypsum_date or operation.operation_date > prof.last_gypsum_date:
-                    prof.last_gypsum_date = operation.operation_date
-                    repo.db.add(prof)
-            if op_key == "poda":
-                entry = f"{operation.operation_date.strftime('%d/%m/%Y')}: {operation.pruning_subtype or 'Poda'} — {operation.plot.name if operation.plot else ''}".strip(" —")
-                if not prof.pruning_history or entry not in prof.pruning_history:
-                    prof.pruning_history = f"{prof.pruning_history}\n{entry}".strip() if prof.pruning_history else entry
-                    repo.db.add(prof)
-
-
-def _is_spray_operation(op: AgriculturalOperation) -> bool:
-    label = (getattr(op, "operation_type", None) or "").strip()
-    low = _normalize_search_value(label)
-    return label in SPRAY_OPERATION_LABELS or "pulveriz" in low or "herbicid" in low or "mato" in low
-
-
 def _safe_op_redirect(next_url: str | None, *, fallback: str = "/pragas/pulverizacoes") -> str:
     candidate = (next_url or "").strip()
     if candidate in {"/pragas/pulverizacoes", "/pragas/tratos", "/operacoes"}:
@@ -17660,100 +17598,52 @@ async def create_agricultural_operation_action(
         if iid and qty and qty > 0:
             op_items.append((iid, qty))
 
-    total_area = sum(max(float(p.area_hectares or 0), 0.01) for p in selected_plots)
     total_expense_val = _float_or_none(expense_amount) if generate_expense else None
-    created_ops = 0
-    try:
-        for idx, plot in enumerate(selected_plots):
-            share = max(float(plot.area_hectares or 0), 0.01) / total_area if total_area > 0 else (1.0 / len(selected_plots))
-            transaction = None
-            if generate_expense and total_expense_val and total_expense_val > 0:
-                plot_amount = round(total_expense_val * share, 2)
-                payload = _finance_transaction_payload(
-                    repo, active_farm=scope["active_farm"], operation_type="despesa", launch_date=operation_date,
-                    amount=f"{plot_amount:.2f}", finance_account_id=finance_account_id, credit_card_id=credit_card_id,
-                    payment_condition=payment_condition, installment_count=installment_count, installment_frequency=installment_frequency,
-                    first_installment_date=first_installment_date, category=category, product_service=f"{label} · {plot.name}",
-                    description=notes, counterparty_name=None, document_number=None, payment_method=payment_method,
-                    notes=notes, plot_id=plot.id, season_id=scope.get("active_season_id"),
-                )
-                transaction = repo.create(FinanceTransaction(
-                    farm_id=payload["farm_id"], plot_id=payload["plot_id"], season_id=payload["season_id"],
-                    finance_account_id=payload["finance_account_id"], credit_card_id=payload["credit_card_id"], operation_type="despesa",
-                    launch_date=payload["launch_date"], amount=payload["amount"], category=category,
-                    product_service=payload["product_service"], description=payload["description"],
-                    counterparty_name=None, document_number=None, payment_method=payload["payment_method"],
-                    payment_condition=payload["payment_condition"], installment_count=payload["installment_count"], installment_frequency=payload["installment_frequency"],
-                    first_installment_date=payload["first_installment_date"], notes=payload["notes"],
-                    source="Operações Agrícolas", created_at=app_now(),
-                ))
-                _replace_finance_transaction_installments(
-                    repo,
-                    transaction,
-                    _build_finance_transaction_installments(
-                        amount=payload["amount"], payment_condition=payload["payment_condition"],
-                        payment_method=payload["payment_method"], credit_card=payload["credit_card"],
-                        reference_date=payload["launch_date"], installment_count=payload["installment_count"],
-                        installment_frequency=payload["installment_frequency"], first_installment_date=payload["first_installment_date"],
-                    ),
-                )
 
-            plot_hours = round(equipment_hours * share, 2) if equipment_hours else None
-            plot_spray = round(spray_volume_liters * share, 2) if spray_volume_liters else None
-            operation = repo.create(AgriculturalOperation(
-                plot_id=plot.id,
-                season_id=scope.get("active_season_id"),
-                finance_transaction_id=transaction.id if transaction else None,
-                equipment_asset_id=equipment_asset_id,
-                pest_incident_id=pest_incident_id if (idx == 0 or (pest_incident_id and repo.get_pest_incident(pest_incident_id) and repo.get_pest_incident(pest_incident_id).plot_id == plot.id)) else None,
-                operation_date=parsed_date,
-                operation_type=label,
-                status=status_val,
-                responsible_name=responsible_name,
-                equipment_hours=plot_hours,
-                spray_volume_liters=plot_spray,
-                withdrawal_days=withdrawal_days,
-                target_pest=target_pest,
-                pruning_subtype=pruning_subtype if operation_type == "poda" else None,
-                inputs_cost=0.0,
-                notes=_clean_text(notes),
-            ))
-
-            # Baixa FIFO de defensivos/insumos quando operação já foi realizada
-            op_inputs_cost = 0.0
-            if status_val == "realizada" and op_items:
-                for iid, total_qty in op_items:
-                    plot_qty = round(total_qty * share, 2)
-                    if plot_qty <= 0:
-                        continue
-                    out = create_manual_stock_output(
-                        repo,
-                        {
-                            "input_id": iid,
-                            "quantity": plot_qty,
-                            "farm_id": scope["active_farm_id"],
-                            "plot_id": plot.id,
-                            "season_id": scope.get("active_season_id"),
-                            "movement_date": operation_date,
-                            "notes": f"{label} ({target_pest})" if target_pest else label,
-                        },
-                        commit=False,
-                    )
-                    out.origin = "Operações Agrícolas"
-                    out.reference_type = "agricultural_operation"
-                    out.reference_id = operation.id
-                    repo.db.add(out)
-                    op_inputs_cost += float(out.total_cost or 0)
-                operation.inputs_cost = round(op_inputs_cost, 2)
-                repo.db.add(operation)
-
-            _sync_operation_side_effects(
-                repo,
-                farm_id=scope.get("active_farm_id"),
-                operation=operation,
-                op_key=operation_type,
+    def _expense_for(plot, share):
+        transaction = None
+        if generate_expense and total_expense_val and total_expense_val > 0:
+            plot_amount = round(total_expense_val * share, 2)
+            payload = _finance_transaction_payload(
+                repo, active_farm=scope["active_farm"], operation_type="despesa", launch_date=operation_date,
+                amount=f"{plot_amount:.2f}", finance_account_id=finance_account_id, credit_card_id=credit_card_id,
+                payment_condition=payment_condition, installment_count=installment_count, installment_frequency=installment_frequency,
+                first_installment_date=first_installment_date, category=category, product_service=f"{label} · {plot.name}",
+                description=notes, counterparty_name=None, document_number=None, payment_method=payment_method,
+                notes=notes, plot_id=plot.id, season_id=scope.get("active_season_id"),
             )
-            created_ops += 1
+            transaction = repo.create(FinanceTransaction(
+                farm_id=payload["farm_id"], plot_id=payload["plot_id"], season_id=payload["season_id"],
+                finance_account_id=payload["finance_account_id"], credit_card_id=payload["credit_card_id"], operation_type="despesa",
+                launch_date=payload["launch_date"], amount=payload["amount"], category=category,
+                product_service=payload["product_service"], description=payload["description"],
+                counterparty_name=None, document_number=None, payment_method=payload["payment_method"],
+                payment_condition=payload["payment_condition"], installment_count=payload["installment_count"], installment_frequency=payload["installment_frequency"],
+                first_installment_date=payload["first_installment_date"], notes=payload["notes"],
+                source="Operações Agrícolas", created_at=app_now(),
+            ))
+            _replace_finance_transaction_installments(
+                repo,
+                transaction,
+                _build_finance_transaction_installments(
+                    amount=payload["amount"], payment_condition=payload["payment_condition"],
+                    payment_method=payload["payment_method"], credit_card=payload["credit_card"],
+                    reference_date=payload["launch_date"], installment_count=payload["installment_count"],
+                    installment_frequency=payload["installment_frequency"], first_installment_date=payload["first_installment_date"],
+                ),
+            )
+
+        return transaction
+
+    try:
+        created = create_operations(
+            repo, plots=selected_plots, op_key=operation_type, operation_date=parsed_date, status=status_val,
+            responsible_name=responsible_name, farm_id=scope["active_farm_id"], season_id=scope.get("active_season_id"),
+            items=op_items, notes=_clean_text(notes), equipment_asset_id=equipment_asset_id, equipment_hours=equipment_hours,
+            pest_incident_id=pest_incident_id, spray_volume_liters=spray_volume_liters, withdrawal_days=withdrawal_days,
+            target_pest=target_pest, pruning_subtype=pruning_subtype, transaction_for=_expense_for,
+        )
+        created_ops = len(created)
         repo.db.commit()
     except ValueError as exc:
         repo.db.rollback()
@@ -17783,35 +17673,12 @@ def conclude_agricultural_operation_action(
     if not operation or not _plot_matches_scope(operation.plot, scope):
         _flash(request, "error", "Operação não encontrada no contexto ativo.")
         return _redirect("/pragas/pulverizacoes")
-    was_planned = (operation.status or "realizada") == "planejada"
-    operation.status = "realizada"
-    repo.db.add(operation)
-    if was_planned and operation.planned_input_id and operation.planned_input_qty and float(operation.planned_input_qty) > 0:
-        try:
-            out = create_manual_stock_output(
-                repo,
-                {
-                    "input_id": int(operation.planned_input_id),
-                    "quantity": float(operation.planned_input_qty),
-                    "farm_id": scope.get("active_farm_id"),
-                    "plot_id": operation.plot_id,
-                    "season_id": operation.season_id or scope.get("active_season_id"),
-                    "movement_date": operation.operation_date.isoformat(),
-                    "notes": f"{operation.operation_type} ({operation.target_pest})" if operation.target_pest else operation.operation_type,
-                },
-                commit=False,
-            )
-        except ValueError as exc:
-            repo.db.rollback()
-            _flash(request, "error", f"Não foi possível dar baixa no estoque: {exc}")
-            return _redirect("/pragas/pulverizacoes")
-        out.origin = "Operações Agrícolas"
-        out.reference_type = "agricultural_operation"
-        out.reference_id = operation.id
-        repo.db.add(out)
-        operation.inputs_cost = round(float(out.total_cost or 0), 2)
-    op_key = next((k for k, lbl, _ in AGRICULTURAL_OPERATION_TYPES if lbl == operation.operation_type), "outro")
-    _sync_operation_side_effects(repo, farm_id=scope.get("active_farm_id"), operation=operation, op_key=op_key)
+    try:
+        conclude_operation(repo, operation, farm_id=scope.get("active_farm_id"), season_id=scope.get("active_season_id"))
+    except ValueError as exc:
+        repo.db.rollback()
+        _flash(request, "error", f"Não foi possível dar baixa no estoque: {exc}")
+        return _redirect("/pragas/pulverizacoes")
     repo.db.commit()
     _flash(request, "success", "Registro marcado como realizado.")
     return _redirect("/pragas/pulverizacoes" if _is_spray_operation(operation) else "/pragas/tratos")

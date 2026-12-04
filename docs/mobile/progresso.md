@@ -206,3 +206,18 @@ gestos e microinterações inspiradas na Apple).
 - **Teste instável fora do escopo:** `tests/test_finance_report_pdf.py::test_rotas_de_pdf_do_financeiro_usam_o_novo_padrao` falhou em
   04/12/2026 às 00h50 (não acha "1/2" no PDF de contas a pagar) e falha igual no commit anterior ao dos setores; em 03/12 passava.
   Depende da data do dia. Não foi alterado aqui: é do financeiro do web.
+
+## Pulverização e rondas pedidas (04/12/2026) — pronto no ramo, sem merge nem deploy
+
+- **Regra única** em `app/services/agricultural_operations.py`: tipos de operação, `create_operations` (um registro por setor, calda,
+  horas e produto rateados pela área; realizada baixa o estoque por lote) e `conclude_operation` (planejada → realizada com o que foi
+  aplicado de verdade). O web (`/operacoes`) passou a chamar o mesmo serviço. Correção: planejada com um produto agora guarda o programado.
+  Concluir no web com estoque insuficiente mostra a mensagem em vez de erro.
+- **Referência** (`app/services/mobile/spray_entities.py`, só com acesso a Pragas): `spray_schedule` (planejadas até 14 dias à frente,
+  atrasadas incluídas), `spray_recent` (últimos 60 dias), `spray_withholding` (setor em carência, de `active_withdrawals_by_plot`) e
+  `spray_withdrawal_hints` (carência usada por produto no último ano). `input_stock` também vai para quem tem Pragas.
+- **Envio:** `spray_execution` (confirma a planejada; recusa `gone`/`done`) e `spray` (feita no campo, vários setores, praga exige alvo,
+  carência obrigatória 0–365). Estoque insuficiente fica retido (`stock`). Foco vinculado passa a "em tratamento".
+- **Rondas pedidas:** já vinham como `pest_round` planejada; o app agora as mostra à parte e, ao começar, envia "em andamento" com a data do dia.
+- Testes: `tests/mobile/test_mobile_spray_pg.py` (5). Suíte completa: 1265 passam; só a falha antiga do PDF financeiro.
+- **Deploy:** sem migração (usa colunas existentes de `agricultural_operations`).

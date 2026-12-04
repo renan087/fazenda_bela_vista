@@ -20,6 +20,7 @@ from app.services.mobile.fertilization_reference import fertilization_payload
 from app.services.mobile.harvest_entities import harvest_payload
 from app.services.mobile.machine_entities import machines_payload
 from app.services.mobile.scope import MobileScope
+from app.services.mobile.spray_entities import spray_payload
 from app.services.mobile.stock_entities import stock_payload
 
 
@@ -65,6 +66,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
     full = scope.can_read("productive_unit")
     if not farm_ids:
         return {"farms": [], "plots": [], "seasons": [], "varieties": [], "detail": full, "fertigation_schedule": [],
+                "spray_schedule": [], "spray_recent": [], "spray_withholding": [], "spray_withdrawal_hints": [],
                 "active_farm_id": None, "active_season_id": None}
 
     farms = db.query(Farm).filter(Farm.id.in_(farm_ids)).order_by(Farm.name).all()
@@ -151,6 +153,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
         **stock_payload(db, scope, farm_ids),
         **machines_payload(db, scope, farm_ids),
         **harvest_payload(db, user, scope, farm_ids),
+        **spray_payload(db, scope, [p["id"] for p in plot_rows]),
         "active_farm_id": user.active_farm_id if user.active_farm_id in scope.farm_ids else None,
         "active_season_id": active_season,
     }

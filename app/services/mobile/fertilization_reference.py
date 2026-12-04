@@ -86,7 +86,9 @@ def _recent(db: Session, plot_ids: list[int]) -> list[dict[str, Any]]:
 
 def fertilization_payload(db: Session, scope: MobileScope, farm_ids: list[int], plot_ids: list[int]) -> dict[str, Any]:
     agenda, operations = scope.can_read("agenda"), scope.can_read("operations")
-    if not (agenda or operations) or not plot_ids:
+    # O saldo também serve à pulverização (módulo Pragas).
+    sprays = scope.can_read("pests")
+    if not (agenda or operations or sprays) or not plot_ids:
         return {"fertilization_schedule": [], "input_stock": [], "input_catalog": [], "fertilization_recent": []}
     return {
         "fertilization_schedule": _schedules(db, plot_ids) if agenda else [],

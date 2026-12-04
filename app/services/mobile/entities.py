@@ -118,12 +118,14 @@ def _build_handlers() -> dict:
     from app.services.mobile.machine_entities import MachineFuelingHandler, MachineReadingHandler, MaintenanceHandler
     from app.services.mobile.plot_entities import PlotHandler
     from app.services.mobile.pest_entities import PestIncidentHandler, PestObservationHandler, PestRoundHandler
+    from app.services.mobile.spray_entities import SprayExecutionHandler, SprayHandler
     from app.services.mobile.stock_entities import StockCountHandler, StockUseHandler
 
     handlers = (RainfallHandler(), PestRoundHandler(), PestIncidentHandler(), PestObservationHandler(), IrrigationHandler(),
                 FertilizationExecutionHandler(), FertilizationHandler(), FertilizationRescheduleHandler(),
                 StockUseHandler(), StockCountHandler(),
-                MachineFuelingHandler(), MachineReadingHandler(), MaintenanceHandler(), HarvestHandler(), PlotHandler())
+                MachineFuelingHandler(), MachineReadingHandler(), MaintenanceHandler(), HarvestHandler(), PlotHandler(),
+                SprayExecutionHandler(), SprayHandler())
     return {h.entity: h for h in handlers}
 
 
