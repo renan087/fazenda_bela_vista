@@ -53,6 +53,7 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
 - [ ] Antes de usar em produção: rodar os testes de integração uma vez contra um bucket de homologação, se houver.
 - [ ] **Render (quando for publicar):** nenhuma variável nova é obrigatória. Opcional: `MOBILE_GRANT_SIGNING_KEY` (senão deriva do `SECRET_KEY`; trocar o `SECRET_KEY` invalida autorizações offline emitidas).
 - [x] Fotos no app (02/12/2026): captura, compressão, cofre cifrado e envio ao R2 — validado no emulador com o bucket dev. Rota nova: `GET /api/m1/media?entity=&record_uuid=`.
+- [x] Foto de perfil (04/12/2026): `GET/PUT/DELETE /api/m1/me/avatar` usam as colunas `users.avatar_*` do web (sem tabela nova); `/me` devolve `user.avatar` (marca do conteúdo) e `GET ?known=<marca>` responde 204 quando o aparelho já tem a foto. Limite de 2 MB, JPG/PNG/WebP.
 
 - [x] Fazendas, safras e setores na referência do app (02/12/2026) — `app/services/mobile/reference.py`.
 - [x] Pragas e doenças (02/12/2026): migração Alembic `0002` (uuid/versão/fazenda em `pest_incidents`,
