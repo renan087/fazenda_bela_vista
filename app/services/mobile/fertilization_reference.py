@@ -16,7 +16,6 @@ from app.core.timezone import today_in_app_timezone
 from app.models import FertilizationRecord, FertilizationSchedule, InputCatalog, PurchasedInput
 from app.services.mobile.scope import MobileScope
 
-SCHEDULE_PAST_DAYS = 30
 SCHEDULE_NEXT_DAYS = 14
 RECENT_DAYS = 60
 MAX_ROWS = 300
@@ -30,7 +29,7 @@ def _schedules(db: Session, plot_ids: list[int]) -> list[dict[str, Any]]:
     today = today_in_app_timezone()
     rows = (db.query(FertilizationSchedule).options(selectinload(FertilizationSchedule.items))
             .filter(FertilizationSchedule.plot_id.in_(plot_ids), FertilizationSchedule.status == "scheduled",
-                    FertilizationSchedule.scheduled_date >= today - timedelta(days=SCHEDULE_PAST_DAYS),
+                    # Atrasadas entram todas, como no "Atenção imediata" do web.
                     FertilizationSchedule.scheduled_date <= today + timedelta(days=SCHEDULE_NEXT_DAYS))
             .order_by(FertilizationSchedule.scheduled_date, FertilizationSchedule.id).limit(MAX_ROWS).all())
     return [{

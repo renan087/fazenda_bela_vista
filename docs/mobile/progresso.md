@@ -67,7 +67,7 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
   registro em `app/services/irrigation.py` (o web `/irrigacao` passou a usar a mesma regra, com as mesmas
   mensagens), lançamentos da fertirrigação só para consulta (gancho `locked_reason` no motor de
   sincronização), módulos `irrigation` e `agenda` no escopo e, na referência, a vazão dos setores e a
-  fertirrigação programada (atrasadas até 14 dias e próximos 7). Testes:
+  fertirrigação programada (todas as atrasadas e próximos 7). Testes:
   `tests/mobile/test_mobile_irrigation_pg.py`.
 - [ ] Pendências mantidas de Pragas: mostrar no web as fotos tiradas no app; ronda planejada no web
   (criar sem executar) para o app executar.
@@ -80,7 +80,7 @@ Comando: `SISFARM_R2_INTEGRATION=1 .venv/bin/python -m pytest tests/mobile` (51 
 - [x] Adubação (02/12/2026): operações `fertilization_execution` (confirma agendamento com ajustes de
   campo via `conclude_fertilization_schedule`, que ganhou `commit=False`), `fertilization` (aplicação sem
   agendamento via `_save_fertilization`) e `fertilization_reschedule` (adiar); estoque insuficiente vira
-  `OpHeld` (retida, nada gravado). Módulo `operations` no escopo. Referência com agenda (-30/+14 dias),
+  `OpHeld` (retida, nada gravado). Módulo `operations` no escopo. Referência com agenda (todas as atrasadas e +14 dias),
   saldo por insumo e fazenda (lotes válidos do catálogo da própria organização), catálogo e aplicações
   dos últimos 60 dias (`app/services/mobile/fertilization_reference.py`). Testes:
   `tests/mobile/test_mobile_fertilization_pg.py`.

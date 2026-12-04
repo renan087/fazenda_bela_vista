@@ -98,6 +98,23 @@ def test_reference_has_schedule_stock_catalog_and_recent(client, world):
     assert other["fertilization_schedule"] == [] and other["input_stock"] == [] and other["input_catalog"] == []
 
 
+
+def test_reference_sends_every_overdue_schedule(client, world):
+    """Atrasadas há mais de um mês (como no "Atenção imediata" do web) também vão para as tarefas do app."""
+    sched_id, _, _ = _setup(world)
+    with world.session() as db:
+        old = FertilizationSchedule(plot_id=world.ids["p1"], scheduled_date=TODAY - timedelta(days=54), status="scheduled",
+                                    application_method="fertilizacao_foliar", recipe_name="Foliar atrasada")
+        far = FertilizationSchedule(plot_id=world.ids["p1"], scheduled_date=TODAY + timedelta(days=60), status="scheduled",
+                                    application_method="fertilizacao_foliar")
+        db.add_all([old, far])
+        db.commit()
+        old_id = old.id
+    s = login(client)
+    ref = client.get("/api/m1/reference", headers=auth(s)).json()
+    assert [x["id"] for x in ref["fertilization_schedule"]] == [old_id, sched_id]
+
+
 def test_execute_schedule_with_field_adjustments(client, world):
     sched_id, ureia, nitrato = _setup(world)
     s = login(client)

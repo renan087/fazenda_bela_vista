@@ -31,8 +31,7 @@ def _day(value: date | None) -> str | None:
     return value.isoformat() if value else None
 
 
-# Agenda de fertirrigação que o app mostra na irrigação: atrasadas até 14 dias e a próxima semana.
-SCHEDULE_PAST_DAYS = 14
+# Agenda de fertirrigação que o app mostra na irrigação: todas as atrasadas e a próxima semana.
 SCHEDULE_NEXT_DAYS = 7
 IRRIGATION_FIELDS = ("irrigation_line_count", "irrigation_line_length_meters", "drip_spacing_meters",
                      "drip_liters_per_hour", "sprinkler_count", "sprinkler_liters_per_hour")
@@ -45,7 +44,6 @@ def _fertigation_schedule(db: Session, plot_ids: list[int]) -> list[dict[str, An
     rows = (db.query(FertilizationSchedule).options(selectinload(FertilizationSchedule.items))
             .filter(FertilizationSchedule.plot_id.in_(plot_ids), FertilizationSchedule.status == "scheduled",
                     FertilizationSchedule.application_method == "fertirrigacao",
-                    FertilizationSchedule.scheduled_date >= today - timedelta(days=SCHEDULE_PAST_DAYS),
                     FertilizationSchedule.scheduled_date <= today + timedelta(days=SCHEDULE_NEXT_DAYS))
             .order_by(FertilizationSchedule.scheduled_date, FertilizationSchedule.id).limit(200).all())
     return [{

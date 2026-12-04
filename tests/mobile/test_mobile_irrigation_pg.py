@@ -148,14 +148,16 @@ def test_reference_has_flow_data_and_fertigation_schedule(client, world):
             FertilizationSchedule(plot_id=drip, scheduled_date=TODAY, status="scheduled", application_method="adubacao_solida"),
             FertilizationSchedule(plot_id=drip, scheduled_date=TODAY + timedelta(days=30), status="scheduled",
                                   application_method="fertirrigacao"),
+            FertilizationSchedule(plot_id=drip, scheduled_date=TODAY - timedelta(days=90), status="scheduled",
+                                  application_method="fertirrigacao", recipe_name="Atrasada"),
         ])
         db.commit()
     s = login(client)
     ref = client.get("/api/m1/reference", headers=auth(s)).json()
     plot = next(p for p in ref["plots"] if p["id"] == drip)
     assert plot["irrigation_type"] == "gotejo" and plot["drip_liters_per_hour"] == "2.00"
-    assert [x["recipe_name"] for x in ref["fertigation_schedule"]] == ["Pós-florada"]
-    assert ref["fertigation_schedule"][0]["items"] == [{"name": "Nitrato de cálcio", "quantity": "25.00", "unit": "kg"}]
+    assert [x["recipe_name"] for x in ref["fertigation_schedule"]] == ["Atrasada", "Pós-florada"]
+    assert ref["fertigation_schedule"][1]["items"] == [{"name": "Nitrato de cálcio", "quantity": "25.00", "unit": "kg"}]
 
     world.permissions[world.ids["u1"]] = {perms.PAGE_IRRIGATION, perms.WRITE_IRRIGATION}  # sem agenda
     s = login(client)
