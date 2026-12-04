@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -295,7 +296,8 @@ def me(ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(g
     db.commit()
     e = ctx.scope.entitlements
     return {
-        "user": {"id": ctx.user.id, "name": ctx.user.display_name or ctx.user.name, "email": ctx.user.email},
+        "user": {"id": ctx.user.id, "name": ctx.user.display_name or ctx.user.name, "email": ctx.user.email,
+                 "avatar": _avatar_tag(ctx.user)},
         "organization_id": ctx.scope.organization_id,
         "modules": ctx.scope.modules(),
         "read_only": ctx.scope.read_only,
@@ -400,6 +402,57 @@ def _record_farm(db: Session, handler, record_uuid: uuid.UUID) -> int | None:
         return None
     record = db.query(handler.model).filter(handler.model.uuid == record_uuid).first()
     return record.farm_id if record is not None else None
+
+
+AVATAR_TYPES = {"image/jpeg", "image/png", "image/webp"}
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _avatar_tag(user: User) -> str | None:
+    """Marca curta do conteúdo da foto: o app só baixa de novo quando ela muda."""
+    return hashlib.sha256(user.avatar_data).hexdigest()[:16] if user.avatar_data else None
+
+
+@router.get("/me/avatar")
+def get_avatar(known: str | None = Query(default=None, max_length=32), ctx: MobileContext = Depends(get_mobile_context)):
+    """Com `known` igual à marca atual, responde 204: o aparelho já tem essa foto."""
+    tag = _avatar_tag(ctx.user)
+    if tag is None:
+        raise api_error(404, "not_found", "Você ainda não tem foto de perfil.")
+    if known == tag:
+        return Response(status_code=204, headers={**NO_STORE, "X-Avatar-Tag": tag})
+    return Response(content=ctx.user.avatar_data, media_type=ctx.user.avatar_content_type or "image/jpeg",
+                    headers={**NO_STORE, "X-Avatar-Tag": tag})
+
+
+@router.put("/me/avatar")
+async def put_avatar(request: Request, ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(get_db)):
+    """A mesma foto de perfil do SiSFarm Web; o corpo da requisição é a imagem."""
+    content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if content_type not in AVATAR_TYPES:
+        raise api_error(415, "invalid_image", "Envie uma foto em JPG, PNG ou WebP.")
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > AVATAR_MAX_BYTES:
+        raise api_error(413, "too_large", "A foto é grande demais. Escolha uma menor.")
+    data = await request.body()
+    if not data:
+        raise api_error(422, "invalid_image", "A foto veio vazia. Tente de novo.")
+    if len(data) > AVATAR_MAX_BYTES:
+        raise api_error(413, "too_large", "A foto é grande demais. Escolha uma menor.")
+    ctx.user.avatar_data = data
+    ctx.user.avatar_content_type = content_type
+    ctx.user.avatar_filename = f"perfil.{content_type.split('/')[1].replace('jpeg', 'jpg')}"
+    db.commit()
+    return {"avatar": _avatar_tag(ctx.user)}
+
+
+@router.delete("/me/avatar")
+def delete_avatar(ctx: MobileContext = Depends(get_mobile_context), db: Session = Depends(get_db)):
+    ctx.user.avatar_data = None
+    ctx.user.avatar_content_type = None
+    ctx.user.avatar_filename = None
+    db.commit()
+    return {"avatar": None}
 
 
 def _media_for(db: Session, ctx: MobileContext, media_id: uuid.UUID) -> MediaObject:

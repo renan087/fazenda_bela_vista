@@ -154,3 +154,25 @@ def test_device_rows_are_unique_per_installation(client, world):
     login(client)
     with world.session() as db:
         assert db.query(MobileDevice).count() == 1
+
+
+def test_profile_photo_is_shared_with_the_web_and_private_to_the_user(client, world):
+    s = login(client)
+    assert client.get("/api/m1/me", headers=auth(s)).json()["user"]["avatar"] is None
+    assert client.get("/api/m1/me/avatar", headers=auth(s)).status_code == 404
+    assert client.put("/api/m1/me/avatar", content=b"x", headers={**auth(s), "Content-Type": "text/plain"}).status_code == 415
+    assert client.put("/api/m1/me/avatar", content=b"", headers={**auth(s), "Content-Type": "image/jpeg"}).status_code == 422
+    big = b"0" * (2 * 1024 * 1024 + 1)
+    assert client.put("/api/m1/me/avatar", content=big, headers={**auth(s), "Content-Type": "image/jpeg"}).status_code == 413
+    r = client.put("/api/m1/me/avatar", content=b"\xff\xd8foto", headers={**auth(s), "Content-Type": "image/jpeg"})
+    assert r.status_code == 200 and r.json()["avatar"]
+    assert client.get("/api/m1/me", headers=auth(s)).json()["user"]["avatar"] == r.json()["avatar"]
+    got = client.get("/api/m1/me/avatar", headers=auth(s))
+    assert got.content == b"\xff\xd8foto" and got.headers["content-type"] == "image/jpeg"
+    assert got.headers["x-avatar-tag"] == r.json()["avatar"]
+    assert client.get(f"/api/m1/me/avatar?known={r.json()['avatar']}", headers=auth(s)).status_code == 204
+    with world.session() as db:
+        assert db.get(User, world.ids["u1"]).avatar_data == b"\xff\xd8foto"  # a mesma coluna que o web usa
+    assert client.put("/api/m1/me/avatar", content=b"x", headers={"Content-Type": "image/jpeg"}).status_code == 401
+    assert client.delete("/api/m1/me/avatar", headers=auth(s)).json() == {"avatar": None}
+    assert client.get("/api/m1/me/avatar", headers=auth(s)).status_code == 404
