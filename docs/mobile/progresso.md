@@ -187,3 +187,21 @@ gestos e microinterações inspiradas na Apple).
 - **BUG-005:** `_season_for` — se a safra ativa (a do aparelho, `season_id`, ou a do usuário no web) é da fazenda e cobre a data, só ela vale;
   setor fora dela fica retido (`season`) com o nome da safra.
 - **BUG-003** era do app (fila do `syncNow`); a API não mudou.
+
+## Setores com contorno no mapa (04/12/2026) — pronto no ramo, sem merge nem deploy
+
+- **Entidade `plot` no envio** (`app/services/mobile/plot_entities.py`): `kind: create` (nome, contorno, cor, variedade, ano de plantio,
+  plantas, safra) e `kind: redraw` (troca o contorno). Exige a permissão de alterar a unidade produtiva (`productive_unit`).
+  Recusas com mensagem pronta para o usuário: `name_taken`, `invalid_boundary`, `area_over_farm`, `outside_farm`, `invalid_id`, `forbidden`.
+- **Regras compartilhadas** em `app/services/plots.py` (nome repetido, limpeza e validação do contorno, entrada na safra); o web passou
+  a chamar o mesmo serviço, sem mudar de comportamento. A área e o centro são calculados no servidor, com a conta que o web já usava.
+- **`plots.uuid`** (migração Alembic `0006`): identifica o setor criado no aparelho e torna o reenvio seguro (não duplica).
+- **Referência:** setores e fazendas levam `boundary_geojson`; setores levam `uuid` (só com acesso completo à unidade produtiva).
+- **Plantas:** o app pode mandar sem valor; grava 0, como o web já aceitava.
+- **Não gera** a imagem de satélite do setor na sincronização.
+- Testes: `tests/mobile/test_mobile_plots_pg.py` (criar com contorno, redesenhar, nome repetido, sem permissão, reenvio duplicado,
+  contornos inválidos). Conferido também com o app no emulador e no `/mapa` do web local.
+- **Deploy:** roda a migração `0006` (coluna nova com valor padrão; sem `TRUNCATE`). O APK 0.3.0 só cadastra setores depois dele.
+- **Teste instável fora do escopo:** `tests/test_finance_report_pdf.py::test_rotas_de_pdf_do_financeiro_usam_o_novo_padrao` falhou em
+  04/12/2026 às 00h50 (não acha "1/2" no PDF de contas a pagar) e falha igual no commit anterior ao dos setores; em 03/12 passava.
+  Depende da data do dia. Não foi alterado aqui: é do financeiro do web.
