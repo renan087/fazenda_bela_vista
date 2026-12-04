@@ -1,6 +1,7 @@
+import uuid as uuid_lib
 from datetime import date
 
-from sqlalchemy import Date, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -9,7 +10,8 @@ from app.db.base import Base
 class Plot(Base):
     __tablename__ = "plots"
     # Nome unico dentro da fazenda (outras fazendas e contas podem repetir "Talhao 1").
-    __table_args__ = (UniqueConstraint("farm_id", "name", name="uq_plots_farm_name"),)
+    __table_args__ = (UniqueConstraint("farm_id", "name", name="uq_plots_farm_name"),
+                      Index("ux_plots_uuid", "uuid", unique=True))
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -36,6 +38,8 @@ class Plot(Base):
     soil_texture: Mapped[str] = mapped_column(String(20), nullable=True)
     field_reference: Mapped[str] = mapped_column(String(160), nullable=True)
     farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"), nullable=True)
+    # Identidade usada pelo app (setor criado ou redesenhado no aparelho, sem internet).
+    uuid: Mapped[uuid_lib.UUID] = mapped_column(Uuid, nullable=False, default=uuid_lib.uuid4)
     variety_id: Mapped[int] = mapped_column(ForeignKey("coffee_varieties.id"), nullable=True)
 
     farm = relationship("Farm", back_populates="plots")

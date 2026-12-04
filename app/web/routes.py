@@ -107,6 +107,7 @@ from app.services.maintenance import (
     save_state as save_maintenance_state,
 )
 from app.core.user_context import persist_user_context, season_in_progress, sync_user_context_from_preferences
+from app.services.plots import SEASON_AREA_UNITS, plot_name_taken, season_area_from_plots
 from app.services.plot_wizard import (
     wizard_color_context,
     PLOT_COLORS,
@@ -1110,10 +1111,7 @@ def _farm_name_taken(db: Session, organization_id: int | None, name: str, exclud
 
 
 def _plot_name_taken(db: Session, farm_id: int, name: str, exclude_id: int | None = None) -> bool:
-    query = db.query(Plot.id).filter(Plot.farm_id == farm_id, func.lower(Plot.name) == (name or "").strip().lower())
-    if exclude_id:
-        query = query.filter(Plot.id != exclude_id)
-    return query.first() is not None
+    return plot_name_taken(db, farm_id, name, exclude_id)
 
 
 def _redirect(url: str) -> RedirectResponse:
@@ -18063,12 +18061,10 @@ def update_agricultural_operation_action(
 
 
 # Unidades de area da safra: hectares por unidade. Setores sao cadastrados em hectares.
-SEASON_AREA_UNITS = {"ha": ("Hectares (ha)", 1.0), "m2": ("Metros quadrados (m²)", 0.0001), "alq": ("Alqueire mineiro (4,84 ha)", 4.84), "alq_sp": ("Alqueire paulista (2,42 ha)", 2.42)}
 
 
 def _season_area_from_plots(plots, unit: str) -> float:
-    hectares = sum(float(plot.area_hectares or 0) for plot in plots)
-    return round(hectares / SEASON_AREA_UNITS.get(unit, SEASON_AREA_UNITS["ha"])[1], 2)
+    return season_area_from_plots(plots, unit)
 
 
 def _season_timing(season, today: date) -> dict:

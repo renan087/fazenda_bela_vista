@@ -339,7 +339,8 @@ def create_farm(repository: FarmRepository, form: dict) -> Farm:
     )
 
 
-def create_plot(repository: FarmRepository, form: dict) -> Plot:
+def build_plot(form: dict) -> Plot:
+    """Monta o setor com o plantio ativo, sem gravar (o app grava dentro da transação do envio)."""
     plot = Plot(
         name=form["name"],
         area_hectares=form["area_hectares"],
@@ -364,7 +365,11 @@ def create_plot(repository: FarmRepository, form: dict) -> Plot:
         variety_id=form.get("variety_id"),
     )
     plot.plantings.append(PlotPlanting(culture="Café", **_planting_values(plot)))
-    return repository.create(plot)
+    return plot
+
+
+def create_plot(repository: FarmRepository, form: dict) -> Plot:
+    return repository.create(build_plot(form))
 
 
 PLANTING_FIELDS = ("variety_id", "planting_date", "plant_count", "spacing_row_meters", "spacing_plant_meters", "estimated_yield_sacks")

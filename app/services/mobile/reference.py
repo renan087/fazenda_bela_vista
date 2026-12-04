@@ -78,7 +78,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
         row: dict[str, Any] = {"id": f.id, "name": f.name, "location": f.location, "total_area": _num(f.total_area),
                                "operations_paused": bool(f.operations_paused)}
         if full:
-            row.update({"car_status": f.car_status, "notes": f.notes})
+            row.update({"car_status": f.car_status, "notes": f.notes, "boundary_geojson": f.boundary_geojson})
         farm_rows.append(row)
 
     plot_rows = []
@@ -87,6 +87,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
         if full:
             planting = _current_planting(p)
             row.update({
+                "uuid": str(p.uuid),
                 "group_name": p.group_name,
                 "variety_id": (planting.variety_id if planting and planting.variety_id else p.variety_id),
                 "planting_date": _day(planting.planting_date if planting and planting.planting_date else p.planting_date),
@@ -101,6 +102,7 @@ def build_reference(db: Session, user: User, scope: MobileScope) -> dict[str, An
                 "centroid_lat": _num(p.centroid_lat),
                 "centroid_lng": _num(p.centroid_lng),
                 "field_reference": p.field_reference,
+                "boundary_geojson": p.boundary_geojson,
                 "notes": p.notes,
             })
         if scope.can_read("irrigation"):
