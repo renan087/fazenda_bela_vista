@@ -12,316 +12,310 @@
 {% set hero = ov.hero %}
 {% set quotes = coffee_market.quotes %}
 
-<div class="stock-page-shell sf-page db-page">
-    <header class="dt-head">
-        <div class="dt-head-text">
-            <p class="db-muted">{{ ov.weekday }}, {{ ov.date_label }}{% if active_farm %} · {{ active_farm.name }}{% endif %}</p>
-            <h1 class="db-title"><span data-db-greeting>Olá</span>, {{ (((user.display_name or user.name or '')|string|trim).split(' ')[0]) or 'bem-vindo' }}.</h1>
-        </div>
-        <div class="dt-chips">
-            {% if can_rainfall and ov.rain and ov.rain.month_total is not none %}
-            <a href="/pluviometria" class="dt-chip is-rain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/></svg>{{ ov.rain.month_total|decimal_br(0) }} mm em {{ ov.rain.month_label }}</a>
-            {% endif %}
-            {% if hero.ready %}
-            <span class="dt-chip {{ 'is-good' if hero.margin >= 0 else 'is-bad' }}"><i aria-hidden="true"></i>{{ 'Safra no positivo' if hero.margin >= 0 else 'Safra no negativo' }}</span>
-            {% endif %}
-        </div>
+<div class="stock-page-shell sf-page db-page dh-page">
+    <header class="dh-head">
+        <p class="dh-kicker">{{ ov.weekday }}, {{ ov.date_label }}{% if active_farm %} · {{ active_farm.name }}{% endif %}{% if hero.season_name %} · {{ hero.season_name }}{% endif %}{% if hero.plot_count %} · {{ hero.area|decimal_br }} ha · {{ hero.plot_count }} setor{{ '' if hero.plot_count == 1 else 'es' }}{% endif %}</p>
+        <h1 class="dh-title"><span data-db-greeting>Olá</span>, {{ (((user.display_name or user.name or '')|string|trim).split(' ')[0]) or 'bem-vindo' }}. <span>Sua fazenda hoje.</span></h1>
     </header>
 
-    <div class="dt-grid">
-        {% if can_production or can_finance %}
-        {% set tl = hero.timeline %}
-        <section class="dt-card dt-season" aria-label="Resumo da safra" data-dt-season
-            data-sacks="{{ hero.sacks }}" data-cost="{{ hero.cost }}" data-price="{{ hero.price }}">
-            <div class="dt-season-head">
-                <div class="dt-season-id">
-                    <span class="dt-leaf" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21c-4.4-1.5-7-5.4-7-10 0-3.6 3.1-7 7-8 3.9 1 7 4.4 7 8 0 4.6-2.6 8.5-7 10Z"/><path d="M12 3c-1.8 3.5-1.8 13.5 0 18"/></svg></span>
-                    <div class="min-w-0"><strong>{{ hero.season_name or 'Nenhuma safra ativa' }}</strong><span>{{ hero.area|decimal_br }} ha · {{ hero.plot_count }} setor{{ '' if hero.plot_count == 1 else 'es' }}</span></div>
-                </div>
-                {% if can_production %}<a href="/producao" class="dt-link">Ver safra →</a>{% endif %}
-            </div>
-
-            {% if hero.ready %}
-            <div class="dt-split">
-                <div class="dt-block">
-                    <span class="dt-label">Sobra prevista no fim da safra</span>
-                    <div class="dt-margin-row">
-                        <span class="dt-big {{ 'is-bad' if hero.margin < 0 else '' }}" data-dt-margin data-count="{{ hero.margin }}">{{ hero.margin|money_br }}</span>
-                        <span class="dt-badge {{ 'is-bad' if hero.margin < 0 else '' }}" title="Sobra em relação à receita" data-dt-margin-pct>{{ hero.margin_pct }}%</span>
-                    </div>
-                </div>
-                <div class="dt-block">
-                    <span class="dt-label">Colheita estimada · <strong>{{ hero.sacks|decimal_br(0) }} saca{{ '' if (hero.sacks|round|int) == 1 else 's' }}</strong></span>
-                    <div class="dt-sacks" role="img" aria-label="{{ hero.sacks|decimal_br(0) }} sacas estimadas">
-                        {% for i in hero.sack_icons %}<span class="dt-sack" style="animation-delay: {{ 250 + i * 90 }}ms"><svg width="34" height="40" viewBox="0 0 34 40" aria-hidden="true"><path d="M11 4h12l-3 6h-6z" fill="#294127"/><path d="M9 11h16c5 6 7 13 6 20-.5 4-3 6-7 6H10c-4 0-6.5-2-7-6-1-7 1-14 6-20Z" fill="#446A36"/><path d="M12 22c2.5-3 7.5-3 10 0M12 27c2.5-3 7.5-3 10 0" stroke="#9BCB6B" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>{% endfor %}
-                        {% if hero.sack_more %}<span class="dt-sack-more">+</span>{% endif %}
-                    </div>
+    {% if can_production or can_finance %}
+    {% if hero.ready %}
+    {% set cost_pct = [hero.cost / ([hero.revenue, hero.cost]|max) * 100 if ([hero.revenue, hero.cost]|max) else 100, 100]|min %}
+    {% set p_min = ((([hero.cost_per_sack * 0.6, hero.price * 0.3]|min) // 10) * 10)|int %}
+    {% set p_max = ((hero.price * 1.6) // 10 * 10)|int %}
+    <section class="dh-hero no-dark" aria-label="Resultado previsto da safra" data-dt-season
+        data-sacks="{{ hero.sacks }}" data-cost="{{ hero.cost }}" data-price="{{ hero.price }}">
+        <div class="dh-hero-main">
+            <div class="dh-hero-top">
+                <span class="dh-hero-label" data-dh-hero-label>Sobra prevista no fim da safra</span>
+                <div class="dh-hero-value">
+                    <strong class="{{ 'is-bad' if hero.margin < 0 else '' }}" data-dt-margin data-count="{{ hero.margin }}">{{ hero.margin|money_br }}</strong>
+                    <span class="dh-hero-pill {{ 'is-bad' if hero.margin < 0 else '' }}" title="Sobra em relação à receita" data-dt-margin-pct>{{ hero.margin_pct }}% da receita</span>
                 </div>
             </div>
-
-            {% set cost_pct = [hero.cost / ([hero.revenue, hero.cost]|max) * 100 if ([hero.revenue, hero.cost]|max) else 100, 100]|min %}
-            <div class="dt-mix">
-                <div class="dt-mix-bar" role="img" aria-label="Custo {{ hero.cost|money_br }} de uma receita de {{ hero.revenue|money_br }}">
-                    <div class="dt-mix-grow"><span class="is-cost" data-dt-cost-bar style="width: {{ cost_pct|round(1) }}%"></span><span class="is-margin" data-dt-margin-bar style="width: {{ (100 - cost_pct)|round(1) if hero.margin >= 0 else 0 }}%"></span></div>
+            <div class="dh-hero-mix">
+                <div class="dh-hero-bar" role="img" aria-label="Custo {{ hero.cost|money_br }} de uma receita de {{ hero.revenue|money_br }}">
+                    <span class="is-cost" data-dt-cost-bar style="width: {{ cost_pct|round(1) }}%"></span>
+                    <span class="is-margin" data-dt-margin-bar style="width: {{ (100 - cost_pct)|round(1) if hero.margin >= 0 else 0 }}%"></span>
                 </div>
-                <div class="dt-mix-legend">
-                    <span><i class="is-cost"></i>Custo <strong>{{ hero.cost|money_br }}</strong>{% if can_finance and hero.cost_groups %} <button type="button" class="dt-mini-link" data-db-cost-open>Detalhar</button>{% endif %}</span>
-                    <span><i class="is-margin"></i>Sobra <strong data-dt-margin-short>{{ ([hero.margin, 0]|max)|money_br }}</strong></span>
-                    <span>Receita <strong data-dt-revenue>{{ hero.revenue|money_br }}</strong></span>
+                <div class="dh-hero-legend">
+                    <span><i class="is-cost" aria-hidden="true"></i>Custo <b>{{ hero.cost|money_br }}</b>{% if can_finance and hero.cost_groups %} · <button type="button" class="dh-hero-link" data-db-cost-open>Detalhar</button>{% endif %}</span>
+                    <span><i class="is-margin" aria-hidden="true"></i>Receita <b data-dt-revenue>{{ hero.revenue|money_br }}</b></span>
+                    <span>Colheita <b>{{ hero.sacks|decimal_br(0) }} saca{{ '' if (hero.sacks|round|int) == 1 else 's' }}</b></span>
                 </div>
             </div>
+        </div>
+        <div class="dh-sim">
+            <div class="dh-sim-head"><label for="dt-price">E se a saca valer…</label><b data-dt-price-label>{{ hero.price|money_br }}</b></div>
+            <input id="dt-price" class="dh-range" type="range" min="{{ p_min }}" max="{{ p_max }}" step="1" value="{{ hero.price|round|int }}" data-dt-price data-min="{{ p_min }}" data-max="{{ p_max }}">
+            <div class="dh-sim-foot">
+                <span>Você empata em <b>{{ hero.cost_per_sack|money_br }}</b></span>
+                <button type="button" class="dh-sim-reset" data-dt-price-reset data-value="{{ hero.price }}">Voltar ao preço de hoje</button>
+            </div>
+        </div>
+    </section>
+    {% else %}
+    {# Primeiro acesso: o caminho até o resultado da safra #}
+    {% set steps = [
+        {'done': 'Fazenda cadastrada', 'todo': 'Cadastrar a fazenda', 'ok': active_farm is defined and active_farm, 'href': '/fazendas', 'cta': 'Cadastrar minha fazenda', 'can': true},
+        {'done': 'Safra criada', 'todo': 'Criar a safra', 'ok': hero.season_name, 'href': '/safras', 'cta': 'Criar minha safra', 'can': can_production},
+        {'done': 'Setores cadastrados', 'todo': 'Cadastrar os setores', 'ok': hero.plot_count > 0, 'href': '/setores', 'cta': 'Cadastrar meus setores', 'can': can_productive_unit},
+        {'done': 'Estimativa informada', 'todo': 'Estimativa de colheita', 'ok': hero.sacks > 0, 'href': '/setores', 'cta': 'Informar a estimativa', 'can': can_productive_unit},
+        {'done': 'Custo lançado', 'todo': 'Primeiro custo', 'ok': hero.cost > 0, 'href': '/gestao-financeira/contas?finance_tab=payables', 'cta': 'Lançar o primeiro custo', 'can': can_finance},
+    ] %}
+    {% set ns = namespace(left=0, next=none) %}
+    {% for s in steps %}{% if not s.ok %}{% set ns.left = ns.left + 1 %}{% if ns.next is none %}{% set ns.next = loop.index0 %}{% endif %}{% endif %}{% endfor %}
+    <section class="dh-hero dh-setup no-dark" aria-label="Primeiros passos">
+        <div class="dh-setup-top">
+            <div class="dh-setup-text">
+                {% if ns.left %}
+                <h2>{{ 'Falta 1 passo' if ns.left == 1 else 'Faltam ' ~ ns.left ~ ' passos' }} para saber quanto vai sobrar no fim da safra.</h2>
+                <p>Com os setores, a estimativa de colheita e os custos, o SiSFarm calcula a sobra e simula o preço da saca.</p>
+                {% else %}
+                <h2>Tudo pronto. Falta só a cotação do café.</h2>
+                <p>Assim que a cotação do dia chegar, a sobra prevista da safra aparece aqui.</p>
+                {% endif %}
+            </div>
+            {% if ns.next is not none and steps[ns.next].can %}
+            <a href="{{ steps[ns.next].href }}" class="dh-setup-cta">{{ steps[ns.next].cta }} <span aria-hidden="true">→</span></a>
+            {% endif %}
+        </div>
+        <ol class="dh-steps">
+            {% for s in steps %}
+            <li class="{{ 'is-done' if s.ok else ('is-next' if loop.index0 == ns.next else '') }}">
+                <span class="dh-step-dot" aria-hidden="true">{% if s.ok %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{% else %}{{ loop.index }}{% endif %}</span>
+                <span class="dh-step-text">{{ s.done if s.ok else s.todo }}<span class="sr-only">{{ ' (feito)' if s.ok else (' (próximo passo)' if loop.index0 == ns.next else ' (pendente)') }}</span></span>
+            </li>
+            {% endfor %}
+        </ol>
+    </section>
+    {% endif %}
+    {% endif %}
 
-            {% set p_min = ((([hero.cost_per_sack * 0.6, hero.price * 0.3]|min) // 10) * 10)|int %}
-            {% set p_max = ((hero.price * 1.6) // 10 * 10)|int %}
-            {% set p_span = [p_max - p_min, 1]|max %}
-            <div class="dt-sim">
-                <div class="dt-sim-main">
-                    <div class="dt-sim-head"><label for="dt-price">E se a saca valer…</label><strong data-dt-price-label>{{ hero.price|money_br }}</strong></div>
-                    <div class="dt-range-wrap" style="--p: {{ ((hero.price - p_min) / p_span * 100)|round(1) }}%">
-                        <div class="dt-range-track"><span></span></div>
-                        <i class="dt-mark is-eq" style="--x: {{ ([[(hero.cost_per_sack - p_min) / p_span, 0]|max, 1]|min)|round(4) }}" aria-hidden="true"></i>
-                        <i class="dt-mark is-now" style="--x: {{ ((hero.price - p_min) / p_span)|round(4) }}" aria-hidden="true"></i>
-                        <input id="dt-price" class="dt-range" type="range" min="{{ p_min }}" max="{{ p_max }}" step="10" value="{{ hero.price|int }}" data-dt-price data-min="{{ p_min }}" data-max="{{ p_max }}">
-                    </div>
-                    <div class="dt-sim-keys">
-                        <span><i class="is-eq"></i>Empata em {{ hero.cost_per_sack|money_br }}</span>
-                        <button type="button" data-dt-price-reset data-value="{{ hero.price|int }}"><i class="is-now"></i>CEPEA hoje {{ hero.price|money_br }}</button>
-                    </div>
+    <div class="dh-row is-2-3">
+        {% set at = ov.attention %}
+        <section class="dh-card dh-pend" aria-label="Precisa de você" data-dt-pend>
+            <div class="dh-card-head is-tight"><h2>Precisa de você</h2>{% if at.count %}<span class="dh-count" data-count="{{ at.count }}">{{ at.count }}</span>{% endif %}</div>
+            {% if at.count %}
+            <div class="dh-todos">
+                {% set shown = namespace(n=0) %}
+                {% for sec in at.sections if sec.key != 'next' %}{% for r in sec.rows %}{% if shown.n < 4 %}{% set shown.n = shown.n + 1 %}
+                <a class="dh-todo" href="{{ r.link }}" style="animation-delay: {{ 150 + shown.n * 70 }}ms">
+                    <span class="dh-todo-dot {{ 'is-late' if r.section == 'late' else ('is-field' if r.kind != 'bill' else '') }}" aria-hidden="true"></span>
+                    <span class="dh-todo-text"><b title="{{ r.title }}">{{ r.title }}</b><span title="{{ r.meta }}">{% if r.kind == 'bill' %}{{ r.amount|money_br }} · {% endif %}{{ r.meta }}</span></span>
+                    <span class="dh-go" aria-hidden="true">→</span>
+                </a>
+                {% endif %}{% endfor %}{% endfor %}
+            </div>
+            {% else %}
+            <div class="dh-empty">
+                <span class="dh-empty-ico is-good" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+                <strong>Nada pendente por enquanto</strong>
+                <span>Quando uma conta vencer ou uma aplicação atrasar, ela aparece aqui.</span>
+            </div>
+            {% endif %}
+            <div class="dh-spacer"></div>
+            {% if hero.cycle_pct is not none %}
+            <div class="dh-cycle">
+                <div><b>Ciclo da safra</b>{% if hero.days_left is not none %}<span>{{ 'termina hoje' if hero.days_left == 0 else ('falta 1 dia' if hero.days_left == 1 else 'faltam ' ~ hero.days_left ~ ' dias') }}</span>{% endif %}</div>
+                <div class="dh-track" role="img" aria-label="{{ hero.cycle_pct }}% do ciclo da safra já passou"><span style="width: {{ hero.cycle_pct }}%"></span></div>
+            </div>
+            {% endif %}
+            {% if at.count or at.sections[2].rows %}
+            <button type="button" class="dh-link" data-dt-pend-open>{% if at.count %}Ver todas as {{ at.count }} pendências{% else %}Ver o que vence nos próximos dias{% endif %} <span class="dh-go" aria-hidden="true">→</span></button>
+            {% endif %}
+        </section>
+
+        {% if can_production %}
+        {% set stock_sacks = ov.market.available_sacks.total|default(0) %}
+        <section class="dh-card" aria-label="Mercado do café" data-db-market data-sacks="{{ hero.sacks if hero.sacks else 0 }}">
+            <div class="dh-card-head"><h2>Mercado do café</h2>
+                <div class="db-seg" role="group" aria-label="Tipo de café"><button type="button" aria-pressed="true" data-db-coffee="arabica">Arábica</button><button type="button" aria-pressed="false" data-db-coffee="robusta">Robusta</button></div>
+            </div>
+            <div class="dh-mkt-top">
+                <div>
+                    <p class="dh-sub"><span data-db-coffee-name>Arábica</span> · saca de 60 kg · CEPEA/ESALQ</p>
+                    <p class="dh-mkt-price"><span data-db-coffee-price>{% if quotes.get('arabica') %}{{ quotes.get('arabica').price_brl|money_br }}{% else %}—{% endif %}</span><small data-db-coffee-date>{% if quotes.get('arabica') %}em {{ quotes.get('arabica').quote_date.strftime('%d/%m') }}{% endif %}</small></p>
                 </div>
-                {% if hero.spark %}
-                <div class="dt-spark">
-                    <div class="dt-spark-head"><span>CEPEA 12 meses</span><strong class="{{ 'is-up' if hero.spark.change >= 0 else 'is-down' }}">{{ '+' if hero.spark.change >= 0 else '' }}{{ hero.spark.change|decimal_br(1) }}%</strong></div>
-                    <svg viewBox="0 0 168 56" role="img" aria-label="Preço CEPEA variou {{ hero.spark.change|decimal_br(1) }}% em 12 meses">
-                        <path d="{{ hero.spark.area }}" fill="#EEF3EB"/>
-                        <path class="dt-spark-line" d="{{ hero.spark.line }}" fill="none" stroke="#446A36" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-                        <circle class="dt-ping" cx="{{ hero.spark.x }}" cy="{{ hero.spark.y }}" r="3.5" fill="#446A36"/>
-                        <circle cx="{{ hero.spark.x }}" cy="{{ hero.spark.y }}" r="3.5" fill="#446A36"/>
-                    </svg>
+                <span class="dh-pill" data-db-var hidden></span>
+            </div>
+            <div class="dh-spark" data-db-spark>
+                <svg viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Cotação dos últimos 12 meses"><path class="dh-spark-area" data-db-spark-area d=""/><path class="dh-spark-line" data-db-spark-line d="" vector-effect="non-scaling-stroke"/></svg>
+                <span class="dh-spark-veil" data-db-spark-veil aria-hidden="true"></span>
+                <span class="dh-spark-guide" data-db-spark-guide aria-hidden="true"></span>
+                <span class="dh-spark-dot" data-db-spark-dot aria-hidden="true"></span>
+                <p class="dh-sub dh-spark-empty" data-db-spark-empty hidden>O gráfico aparece depois das primeiras cotações salvas.</p>
+            </div>
+            <div class="dh-spark-axis" data-db-spark-axis aria-hidden="true"></div>
+            <dl class="dh-tiles">
+                <div><dt>Mín. 12 meses</dt><dd data-db-min>—</dd><dd class="dh-sub" data-db-min-when></dd></div>
+                <div><dt>Máx. 12 meses</dt><dd data-db-max>—</dd><dd class="dh-sub" data-db-max-when></dd></div>
+                {% if hero.sacks %}
+                <div><dt>Seu café hoje</dt><dd data-db-own>—</dd><dd class="dh-sub">{{ hero.sacks|decimal_br(0) }} saca{{ '' if (hero.sacks|round|int) == 1 else 's' }} estimada{{ '' if (hero.sacks|round|int) == 1 else 's' }}</dd></div>
+                {% elif stock_sacks %}
+                <div><dt>Seu café hoje</dt><dd>{{ ov.market.estimated_value.total|default(0)|money_br }}</dd><dd class="dh-sub">{{ stock_sacks|decimal_br(0) }} sc em estoque</dd></div>
+                {% else %}
+                <div class="is-ghost"><dt>Seu café hoje</dt><dd>{% if can_productive_unit %}<a href="/setores">Informar estimativa →</a>{% else %}—{% endif %}</dd><dd class="dh-sub">para ver quanto vale</dd></div>
+                {% endif %}
+            </dl>
+            <button type="button" class="dh-link" data-db-history-open>Ver histórico completo <span class="dh-go" aria-hidden="true">→</span></button>
+        </section>
+        {% endif %}
+    </div>
+
+    <div class="dh-row">
+        {% if can_productive_unit %}
+        <section class="dh-card" aria-label="Mapa dos setores" data-db-tiles>
+            <div class="dh-card-head">
+                <div><h2>Mapa vivo dos setores</h2><p class="dh-sub" data-db-metric-label>Do setor que mais produz ao que menos produz</p></div>
+                {% if ov.tiles %}
+                <div class="db-seg" role="group" aria-label="O que comparar">
+                    <button type="button" aria-pressed="true" data-db-metric="prod">Produtividade</button>
+                    <button type="button" aria-pressed="false" data-db-metric="cost">Custo</button>
+                    <button type="button" aria-pressed="false" data-db-metric="health">Sanidade</button>
                 </div>
                 {% endif %}
             </div>
-            {% else %}
-            <div class="dt-empty">
-                <strong>Resultado previsto da safra</strong>
-                <span>{% if not hero.season_name %}Selecione uma safra no topo para ver a previsão.{% elif not hero.sacks %}Informe a estimativa de produção dos setores para calcular a sobra.{% else %}Aguardando a cotação do café para calcular a receita.{% endif %}</span>
-            </div>
-            {% endif %}
-
-            {% if tl %}
-            <div class="dt-cycle">
-                <div class="dt-cycle-head">
-                    <strong>Ciclo da safra</strong>
-                    <div class="dt-tags">
-                        {% if tl.done %}<span class="dt-tag is-good">{{ tl.done }} feita{{ 's' if tl.done > 1 else '' }}</span>{% endif %}
-                        {% if tl.late %}<span class="dt-tag is-warn">{{ tl.late }} atrasada{{ 's' if tl.late > 1 else '' }}</span>{% endif %}
-                        {% if hero.days_left is not none %}<span class="dt-tag">faltam {{ hero.days_left }} dia{{ '' if hero.days_left == 1 else 's' }}</span>{% endif %}
-                        {% if not tl.total %}<span class="dt-tag">Nenhuma aplicação programada</span>{% endif %}
-                    </div>
-                </div>
-                <div class="dt-cycle-track">
-                    <span class="dt-cycle-line"></span>
-                    <span class="dt-cycle-fill" style="width: {{ hero.cycle_pct }}%"></span>
-                    {% for m in tl.marks %}
-                    <a class="dt-dotw" href="{{ m.link or '/fertilizacao/agendamentos' }}" style="left: {{ m.pos }}%" aria-label="Abrir aplicação: {{ m.title }}">
-                        <span class="dt-dot is-{{ m.status }}" style="animation-delay: {{ 300 + loop.index0 * 40 }}ms"></span>
-                        <span class="dt-tip">{{ {'done': 'Feita', 'late': 'Atrasada'}.get(m.status, 'Programada') }} · {{ m.title }} · abrir →</span>
-                    </a>
-                    {% endfor %}
-                    <span class="dt-today" style="left: {{ hero.cycle_pct }}%" aria-hidden="true"><b>Hoje</b></span>
-                </div>
-                <div class="dt-cycle-labels"><span>{{ tl.start }}</span><span>{{ tl.end }}</span></div>
-            </div>
-            {% endif %}
-        </section>
-        {% endif %}
-
-        {% set at = ov.attention %}
-        <section class="dt-card dt-pend" aria-label="Precisa de você" data-dt-pend>
-            <div class="dt-pend-head"><h2>Precisa de você</h2><span class="dt-count {% if not at.count %}is-zero{% endif %}" data-count="{{ at.count }}">{{ at.count }}</span></div>
-            {% if at.count %}
-            {% if can_finance %}
-            <div class="dt-due">
-                <div class="dt-due-total"><strong data-count="{{ at.overdue_total }}" data-money>{{ at.overdue_total|money_br }}</strong><span>vencidos</span></div>
-                <div class="dt-days" role="img" aria-label="Contas a pagar dos últimos 7 dias e dos próximos 7 dias">
-                    {% for d in at.days %}
-                    <div class="dt-colw"><span class="dt-tip">{{ d.label }} · {{ d.value|money_br if d.value else 'nada vence' }}</span><span class="dt-col {{ 'is-past' if d.offset < 0 else ('is-today' if d.offset == 0 else 'is-next') }}" style="height: {{ d.pct }}%; animation-delay: {{ 200 + loop.index0 * 40 }}ms"></span></div>
-                    {% endfor %}
-                </div>
-                <div class="dt-days-axis"><span>7 dias atrás</span><strong>Hoje</strong><span>Próx. 7 dias · {{ at.next_total|money_br }}</span></div>
-            </div>
-            {% endif %}
-            <div class="dt-tabs" role="tablist" aria-label="Filtrar pendências">
-                <button type="button" role="tab" aria-selected="true" data-dt-tab="all">Tudo <span>{{ at.count }}</span></button>
-                {% if at.bill_count %}<button type="button" role="tab" aria-selected="false" data-dt-tab="bill">Contas <span>{{ at.bill_count }}</span></button>{% endif %}
-                {% if at.field_count %}<button type="button" role="tab" aria-selected="false" data-dt-tab="field">Campo <span>{{ at.field_count }}</span></button>{% endif %}
-            </div>
-            <div class="dt-list" data-dt-list>
-                {% for sec in at.sections if sec.key != 'next' %}{% for r in sec.rows %}
-                {% include "partials/dashboard_pend_row.html" %}
-                {% endfor %}{% endfor %}
-            </div>
-            <button type="button" class="dt-link dt-more" data-dt-pend-open>Ver todas as {{ at.count }} pendências →</button>
-            {% else %}
-            <div class="db-empty-ok"><strong>Tudo em dia</strong><span>Nada pendente por hoje.</span></div>
-            {% endif %}
-        </section>
-    </div>
-
-    <div class="db-row">
-        {% if can_productive_unit %}
-        <section class="db-card" aria-label="Mapa dos setores" data-db-tiles>
-            <div class="db-card-head">
-                <div><h2>Mapa vivo dos setores</h2><p class="db-muted">Tamanho = área · cor = <span data-db-metric-label>produtividade (sc/ha)</span></p></div>
-                <div class="db-seg" role="group" aria-label="Cor do mapa">
-                    <button type="button" aria-pressed="true" data-db-metric="prod">Produtividade</button>
-                    <button type="button" aria-pressed="false" data-db-metric="cost">Custo/ha</button>
-                    <button type="button" aria-pressed="false" data-db-metric="health">Sanidade</button>
-                </div>
-            </div>
             {% if ov.tiles %}
-            <div class="db-tiles">
+            <div class="dh-sectors" data-db-sector-list>
                 {% for t in ov.tiles %}
-                <button type="button" class="db-tile" data-db-tile data-prod="{{ t.prod }}" data-cost="{{ t.cost }}" data-health="{{ t.health }}"
-                    data-name="{{ t.name }}" data-variety="{{ t.variety }}" data-area="{{ t.area|decimal_br }}" data-health-detail="{{ t.health_detail }}" data-link="{{ t.link }}"
-                    data-cost-label="{{ t.cost|money_br }}/ha" data-health-label="{{ t.health_label }}"
-                    style="flex-grow: {{ [t.area, 0.5]|max }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
-                    <span class="db-tile-name">{{ t.name }}</span>
-                    <span><strong class="db-tile-value" data-db-tile-value>{{ t.prod|decimal_br(1) }} sc/ha</strong><small>{{ t.area|decimal_br }} ha · {{ t.variety }}</small></span>
-                </button>
+                <a class="dh-sector" href="{{ t.link }}" data-db-tile data-prod="{{ t.prod }}" data-cost="{{ t.cost }}" data-health="{{ t.health }}"
+                    data-cost-label="{{ t.cost|money_br }}/ha" data-health-label="{{ t.health_label }}" title="{{ t.health_detail }}">
+                    <span class="dh-sector-top">
+                        <span class="dh-sector-name"><b>{{ t.name }}</b> <span>· {{ t.area|decimal_br }} ha · {{ t.variety }}</span></span>
+                        <b class="dh-sector-value" data-db-tile-value>{{ t.prod|decimal_br(1) }} sc/ha</b>
+                    </span>
+                    <span class="dh-track is-lg"><span class="is-prod" data-db-tile-bar style="width: 0%"></span></span>
+                </a>
                 {% endfor %}
             </div>
-            <div class="db-tile-detail">
-                <div class="min-w-0 flex-1"><p class="db-inbox-title" data-db-sel-name>{{ ov.tiles[0].name }} · {{ ov.tiles[0].variety }}</p><p class="db-muted" data-db-sel-detail></p></div>
-                <a href="{{ ov.tiles[0].link }}" class="sf-btn sf-btn-secondary db-btn-sm" data-db-sel-link>Abrir setor</a>
-            </div>
+            <a href="/mapa" class="dh-link">{% if ov.tiles|length > 5 %}Ver os {{ ov.tiles|length }} setores no mapa{% else %}Ver no mapa{% endif %} <span class="dh-go" aria-hidden="true">→</span></a>
             {% else %}
-            <p class="sf-empty">Nenhum setor no contexto ativo.</p>
+            <div class="dh-empty">
+                <div class="dh-ghost-rows" aria-hidden="true"><span style="width: 86%"></span><span style="width: 62%"></span><span style="width: 44%"></span></div>
+                <strong>Nenhum setor cadastrado</strong>
+                <span>Cadastre os setores para comparar produtividade, custo e sanidade.</span>
+                <a href="/setores" class="sf-btn sf-btn-primary dh-btn">Cadastrar primeiro setor</a>
+            </div>
             {% endif %}
         </section>
         {% endif %}
 
-        {% if can_production %}
-        <section class="db-card" aria-label="Mercado do café" data-db-market>
-            <div class="db-card-head"><h2>Mercado do café</h2>
-                <div class="db-seg" role="group" aria-label="Tipo de café"><button type="button" aria-pressed="true" data-db-coffee="arabica">Arábica</button><button type="button" aria-pressed="false" data-db-coffee="robusta">Robusta</button></div>
+        {% if can_finance %}
+        <section class="dh-card" aria-label="Caixa das próximas semanas">
+            <div class="dh-card-head"><div><h2>Caixa das próximas semanas</h2><p class="dh-sub">Quanto fica no caixa ao fim de cada semana</p></div></div>
+            {% if ov.cash_has_data %}
+            <div class="dh-cash-top">
+                <div><span>Saldo hoje</span><b class="{{ 'is-bad' if ov.cash_balance < 0 else '' }}">{{ ov.cash_balance|money_br }}</b></div>
+                <span class="dh-cash-arrow" aria-hidden="true">→</span>
+                <div><span>Em 5 semanas</span><b class="{{ 'is-good' if ov.cash_projected >= 0 else 'is-bad' }}">{{ ov.cash_projected|money_br }}</b></div>
             </div>
-            <div>
-                <p class="db-muted"><span data-db-coffee-name>Arábica</span> · saca de 60 kg · CEPEA/ESALQ</p>
-                <p class="db-price"><span data-db-coffee-price>{% if quotes.get('arabica') %}{{ quotes.get('arabica').price_brl|money_br }}{% else %}—{% endif %}</span><small data-db-coffee-date>{% if quotes.get('arabica') %}em {{ quotes.get('arabica').quote_date.strftime('%d/%m') }}{% endif %}</small></p>
+            <div class="dh-cash">
+                {% for c in ov.cash %}
+                <div class="dh-cash-col" title="Entradas {{ c['in']|money_br }} · Saídas {{ c['out']|money_br }}">
+                    <b>{{ c.balance_label }}</b>
+                    <div class="dh-cash-bar"><span class="{{ 'is-bad' if c.balance < 0 else ('is-now' if loop.first else '') }}" style="height: {{ c.balance_pct }}%; animation-delay: {{ 150 + loop.index0 * 80 }}ms"></span></div>
+                    <span class="dh-cash-label">{{ c.label }}</span>
+                    <span class="dh-cash-net {{ 'is-good' if c.net > 0 else ('is-bad' if c.net < 0 else '') }}">{% if c.net == 0 %}sem movimento{% else %}{{ '+' if c.net > 0 else '−' }} R$ {{ (c.net|abs)|decimal_br(0) }}{% endif %}</span>
+                </div>
+                {% endfor %}
             </div>
-            <div class="db-spark" data-db-spark>
-                <svg viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Cotação dos últimos 12 meses"><polygon data-db-spark-area fill="rgba(68,106,54,.08)"/><polyline data-db-spark-line fill="none" stroke="#446a36" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
-                <div class="db-spark-guide" data-db-spark-guide hidden></div>
-                <div class="db-spark-tip" data-db-spark-tip hidden></div>
-                <p class="db-muted db-spark-empty" data-db-spark-empty hidden>A série aparece após as primeiras atualizações do CEPEA.</p>
+            {% if ov.cash_tight %}
+            <p class="dh-note"><i aria-hidden="true"></i><span>Semana mais apertada: <b>{{ ov.cash_tight.span }}</b>, com {{ ov.cash_tight.out|money_br }} a pagar.</span></p>
+            {% endif %}
+            {% else %}
+            <div class="dh-empty">
+                <div class="dh-ghost-cols" aria-hidden="true"><span style="height: 46%"></span><span style="height: 70%"></span><span style="height: 58%"></span><span style="height: 82%"></span><span style="height: 64%"></span></div>
+                <strong>Sem contas lançadas</strong>
+                <span>Lance as contas a pagar e a receber para ver o caixa das próximas semanas.</span>
+                <a href="/gestao-financeira/contas?finance_tab=payables" class="sf-btn sf-btn-primary dh-btn">Lançar primeira conta</a>
             </div>
-            <div class="db-spark-axis" data-db-spark-axis></div>
-            <dl class="db-mini-stats">
-                <div><dt>Mín. 12 meses</dt><dd data-db-min>—</dd><dd class="db-muted" data-db-min-when></dd></div>
-                <div><dt>Máx. 12 meses</dt><dd data-db-max>—</dd><dd class="db-muted" data-db-max-when></dd></div>
-                <div><dt>Variação</dt><dd data-db-var>—</dd><dd class="db-muted">em 12 meses</dd></div>
-            </dl>
-            <div class="db-card-foot">
-                <span class="db-muted">{% if ov.market.available_sacks.total %}Seu estoque ({{ ov.market.available_sacks.total|decimal_br(0) }} sc) vale <strong class="text-slate-900">{{ ov.market.estimated_value.total|money_br }}</strong>{% else %}Sem café em estoque{% endif %}</span>
-                <button type="button" class="db-link" data-db-history-open>Ver histórico completo →</button>
-            </div>
+            {% endif %}
         </section>
         {% endif %}
     </div>
 
-    <div class="db-row">
-        {% if can_finance %}
-        <section class="db-card" aria-label="Caixa das próximas semanas">
-            <div class="db-card-head">
-                <div><h2>Caixa das próximas semanas</h2><p class="db-muted">Saldo hoje {{ ov.cash_balance|money_br }} · previsão em 5 semanas <strong class="{{ 'text-emerald-700' if ov.cash_projected >= 0 else 'text-rose-700' }}">{{ ov.cash_projected|money_br }}</strong></p></div>
-                <div class="db-legend"><span><i style="background:#446a36"></i>Entradas</span><span><i style="background:#e2a84b"></i>Saídas</span></div>
-            </div>
-            <div class="db-bars">
-                {% for c in ov.cash %}
-                <div class="db-bar-col">
-                    <div class="db-bar-pair">
-                        <span class="db-bar" style="height: {{ [c['in'] / ov.cash_max * 100, 2]|max }}%; background:#446a36" title="Entradas {{ c['in']|money_br }}"></span>
-                        <span class="db-bar" style="height: {{ [c['out'] / ov.cash_max * 100, 2]|max }}%; background:#e2a84b" title="Saídas {{ c['out']|money_br }}"></span>
-                    </div>
-                    <p class="db-bar-label">{{ c.label }}</p>
-                    <p class="db-muted db-bar-net">{{ '+' if c.net >= 0 else '−' }} {{ (c.net|abs)|money_br }}</p>
-                </div>
-                {% endfor %}
-            </div>
-        </section>
-        {% endif %}
-
+    <div class="dh-row is-2-3">
         {% if can_rainfall %}
         {% set rain = ov.rain %}
-        <section class="db-card db-wxcard" aria-label="Clima e chuva">
-            <div class="db-card-head">
-                <div class="min-w-0"><h2>Clima e chuva</h2><p class="db-wx-total" data-db-wx-meta>Previsão para os próximos 7 dias</p></div>
-                <span class="db-wx-src" data-db-wx-src hidden></span>
+        <section class="dh-card dh-wxcard" aria-label="Clima e chuva">
+            <div class="dh-card-head is-top">
+                <div class="min-w-0"><h2>Clima e chuva</h2><p class="dh-sub" data-db-wx-meta>Previsão para os próximos 7 dias</p></div>
+                <span class="dh-wx-src" data-db-wx-src hidden></span>
             </div>
-            <div class="db-wx" data-db-weather data-heavy="{{ (rain_settings.heavy_rain_mm if rain_settings else 30)|float }}" aria-live="polite">
-                <div class="db-wx-days" aria-hidden="true">{% for _ in range(7) %}<div class="db-wx-day is-skel"></div>{% endfor %}</div>
+            <div class="dh-wx" data-db-weather data-heavy="{{ (rain_settings.heavy_rain_mm if rain_settings else 30)|float }}" aria-live="polite">
+                <div class="dh-wx-days" aria-hidden="true">{% for _ in range(7) %}<div class="dh-wx-day is-skel"></div>{% endfor %}</div>
             </div>
-            <button type="button" class="db-farmrain" data-db-rain-open aria-label="Ver pluviometria da fazenda">
-                <span class="db-farmrain-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/></svg></span>
-                <span class="db-farmrain-body">
-                    <span class="db-farmrain-row"><span class="db-farmrain-title">Na fazenda em {{ rain.month_label }}</span><strong>{{ rain.month_total|decimal_br(0) }} mm</strong></span>
-                    {% if rain.average is not none %}<span class="db-farmrain-track"><span style="width: {{ rain.pct }}%"></span></span>{% endif %}
-                    <span class="db-farmrain-row db-farmrain-sub"><span>{% if rain.latest %}Último registro {% if rain.latest_days == 0 %}hoje{% elif rain.latest_days == 1 %}ontem{% else %}em {{ rain.latest.rainfall_date.strftime('%d/%m') }}{% endif %}, {{ rain.latest.millimeters|decimal_br(0) }} mm{% else %}Nenhuma chuva registrada ainda{% endif %}</span>{% if rain.average is not none %}<span>de {{ rain.average|decimal_br(0) }} mm da média</span>{% endif %}</span>
-                </span>
-                <svg class="db-farmrain-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            {% if rain.latest or rain.month_total %}
+            <button type="button" class="dh-farmrain" data-db-rain-open aria-label="Ver pluviometria da fazenda">
+                <span class="dh-farmrain-row"><b>Na fazenda em {{ rain.month_label }}</b><b>{{ rain.month_total|decimal_br(0) }} mm <span class="dh-go" aria-hidden="true">→</span></b></span>
+                {% if rain.average is not none %}<span class="dh-track is-rain"><span style="width: {{ rain.pct }}%"></span></span>{% endif %}
+                <span class="dh-farmrain-row is-sub"><span>{% if rain.latest %}Último registro {% if rain.latest_days == 0 %}hoje{% elif rain.latest_days == 1 %}ontem{% else %}em {{ rain.latest.rainfall_date.strftime('%d/%m') }}{% endif %}, {{ rain.latest.millimeters|decimal_br(0) }} mm{% else %}Nenhuma chuva registrada neste mês{% endif %}</span>{% if rain.average is not none %}<span>de {{ rain.average|decimal_br(0) }} mm da média</span>{% endif %}</span>
             </button>
+            {% else %}
+            <div class="dh-farmrain is-empty">
+                <span class="dh-empty-ico is-rain" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/></svg></span>
+                <span class="dh-farmrain-text"><b>Nenhuma chuva registrada ainda</b><span>Anote o que o pluviômetro marcar para comparar com a média.</span></span>
+                <a href="/pluviometria" class="sf-btn sf-btn-secondary dh-btn">Registrar chuva</a>
+            </div>
+            {% endif %}
         </section>
         {% endif %}
-    </div>
 
-    <div class="db-row">
         {% if can_agenda %}
-        <section class="db-card" aria-label="Calendário de aplicações" data-db-calendar>
-            <div class="db-card-head">
-                <div><h2>Calendário de aplicações</h2><p class="db-muted" data-db-cal-summary></p></div>
-                <button type="button" class="sf-btn sf-btn-secondary db-btn-sm" data-db-agenda-open>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
-                    Abrir agenda
-                </button>
+        <section class="dh-card" aria-label="Calendário de aplicações" data-db-calendar>
+            <div class="dh-card-head">
+                <div><h2>Calendário de aplicações</h2><p class="dh-sub" data-db-cal-summary></p></div>
+                <button type="button" class="sf-btn sf-btn-secondary dh-btn" data-db-agenda-open>Abrir agenda</button>
             </div>
-            <div class="db-cal">
-                <div>
+            <div class="dh-cal">
+                <div class="dh-cal-month">
                     <div class="db-cal-nav">
                         <button type="button" class="sf-icon-btn" data-db-cal-prev aria-label="Mês anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
                         <strong data-db-cal-title></strong>
                         <button type="button" class="sf-icon-btn" data-db-cal-next aria-label="Próximo mês"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
                     </div>
-                    <div class="db-cal-week"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+                    <div class="db-cal-week" aria-hidden="true"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
                     <div class="db-cal-grid" data-db-cal-grid></div>
-                    <div class="db-legend db-cal-legend"><span><i style="background:#446a36"></i>Programada</span><span><i style="background:#d9480f"></i>Atrasada</span><span><i style="background:#a3ada6"></i>Concluída</span></div>
+                    <div class="db-legend db-cal-legend"><span><i class="dh-dot is-plan"></i>Programada</span><span><i class="dh-dot is-late"></i>Atrasada</span><span><i class="dh-dot is-done"></i>Concluída</span></div>
                 </div>
-                <div class="db-cal-day">
-                    <p class="db-cal-day-title" data-db-cal-day-title></p>
+                <div class="dh-cal-day">
+                    <p class="dh-cal-day-title" data-db-cal-day-title></p>
                     <div data-db-cal-day-list></div>
                 </div>
             </div>
         </section>
         {% endif %}
-
-        {% if can_operations or can_production %}
-        <section class="db-card" aria-label="Atividade recente">
-            <div class="db-card-head"><h2>Atividade recente</h2></div>
-            {% for item in ov.activity %}
-            <a href="{{ item.link }}" class="db-activity">
-                <span class="db-activity-icon">{{ item.title[:1] }}</span>
-                <span class="min-w-0"><span class="db-inbox-title">{{ item.title }} · {{ item.subtitle }}</span><span class="db-muted block">{{ item.detail }} · {{ item.date[8:10] }}/{{ item.date[5:7] }}</span></span>
-            </a>
-            {% else %}
-            <p class="db-muted">Sem atividades registradas nesta safra.</p>
-            {% endfor %}
-        </section>
-        {% endif %}
     </div>
+
+    {% if can_operations or can_production %}
+    <section class="dh-card dh-act" aria-label="Atividade recente" data-dh-act>
+        <button type="button" class="dh-act-toggle" aria-expanded="false" aria-controls="dh-act-body" data-dh-act-toggle>
+            <span>Atividade recente <small>· {% if ov.activity %}{{ ov.activity|length }} {{ 'registro' if ov.activity|length == 1 else 'registros' }} mais recentes{% else %}nada registrado ainda{% endif %}</small></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="dh-act-wrap" id="dh-act-body">
+            <div class="dh-act-clip">
+                <div class="dh-act-list">
+                    {% for item in ov.activity %}
+                    <a href="{{ item.link }}" class="dh-act-item">
+                        <span class="dh-act-ico" aria-hidden="true">{{ item.title[:1] }}</span>
+                        <span class="dh-act-text"><b>{{ item.title }} · {{ item.subtitle }}</b><span>{{ item.detail }}</span></span>
+                        <span class="dh-act-date">{{ item.date[8:10] }}/{{ item.date[5:7] }}</span>
+                    </a>
+                    {% else %}
+                    <p class="dh-sub dh-act-none">Tudo o que for registrado na safra (aplicações, compras, colheita) aparece aqui.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
 </div>
 
 {% set at = ov.attention %}
 {% if at.count or at.sections[2].rows %}
-<dialog id="dt-pend-modal" class="dt-modal" aria-labelledby="dt-pend-title" data-dt-modal>
+<dialog id="dt-pend-modal" class="dt-modal dh-modal" aria-labelledby="dt-pend-title" data-dt-modal>
     <div class="dt-modal-shell">
         <span class="dt-handle" aria-hidden="true"></span>
         <div class="dt-modal-head">
@@ -373,7 +367,7 @@
 {% endif %}
 
 {% if can_production %}
-<dialog id="db-history-modal" class="app-modal db-history" aria-labelledby="db-history-title">
+<dialog id="db-history-modal" class="app-modal db-history dh-modal dh-hist" aria-labelledby="db-history-title">
     <div class="db-history-shell">
         <div class="db-history-head">
             <div class="min-w-0 flex-1"><h2 id="db-history-title">Preços do café</h2><p class="db-muted">Indicador CEPEA/ESALQ · saca de 60 kg{% if quotes.get('arabica') %} · atualizado em {{ quotes.get('arabica').quote_date.strftime('%d/%m/%Y') }}{% endif %}</p></div>
@@ -382,29 +376,37 @@
         <div class="db-history-controls">
             <div class="db-seg" role="group" aria-label="Tipo"><button type="button" aria-pressed="true" data-db-h-type="arabica">Arábica</button><button type="button" aria-pressed="false" data-db-h-type="robusta">Robusta</button><button type="button" aria-pressed="false" data-db-h-type="both">Comparar</button></div>
             <div class="db-seg" role="group" aria-label="Período"><button type="button" aria-pressed="false" data-db-h-range="30d">30 dias</button><button type="button" aria-pressed="false" data-db-h-range="60d">60 dias</button><button type="button" aria-pressed="false" data-db-h-range="6m">6 meses</button><button type="button" aria-pressed="true" data-db-h-range="12m">12 meses</button><button type="button" aria-pressed="false" data-db-h-range="24m">2 anos</button></div>
-            {% if hero.cost_per_sack %}<label class="db-check"><input type="checkbox" checked data-db-h-cost> Mostrar meu custo por saca ({{ hero.cost_per_sack|money_br }})</label>{% endif %}
+            {% if hero.cost_per_sack %}<label class="dh-switch-label"><input type="checkbox" class="db-switch dh-switch" role="switch" checked data-db-h-cost> Mostrar meu custo por saca ({{ hero.cost_per_sack|money_br }})</label>{% endif %}
         </div>
-        <div class="db-history-body">
-            <div class="db-history-main">
-                <dl class="db-history-stats" data-db-h-stats></dl>
-                <div class="db-history-chart" data-db-h-chart>
-                    <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Histórico de preços"><g data-db-h-grid></g><line data-db-h-costline stroke="#d9480f" stroke-width="1.5" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/><polyline data-db-h-line-b fill="none" stroke="#8a6d3b" stroke-width="2" vector-effect="non-scaling-stroke"/><polyline data-db-h-line-a fill="none" stroke="#446a36" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
-                    <div class="db-spark-guide" data-db-h-guide hidden></div>
-                    <div class="db-spark-tip" data-db-h-tip hidden></div>
-                    <p class="db-muted db-spark-empty" data-db-h-empty hidden>Sem cotações salvas para este período.</p>
+        <div class="db-history-body dh-h-body">
+            <div class="dh-h-main">
+                <dl class="dh-stats is-5" data-db-h-stats></dl>
+                <div class="dh-h-legend" data-db-h-legend></div>
+                <div class="dh-h-chart">
+                    <div class="dh-h-grid" data-db-h-grid aria-hidden="true"></div>
+                    <div class="dh-h-plot" data-db-h-chart>
+                        <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Histórico de preços do café no período escolhido"><path class="dh-h-line is-b" data-db-h-line-b d="" vector-effect="non-scaling-stroke"/><path class="dh-h-line is-a" data-db-h-line-a d="" vector-effect="non-scaling-stroke"/></svg>
+                        <span class="dh-h-cost" data-db-h-costline hidden aria-hidden="true"><span>Seu custo · {{ hero.cost_per_sack|money_br }}</span></span>
+                        <span class="dh-h-veil" data-db-h-veil aria-hidden="true"></span>
+                        <span class="dh-h-cursor" data-db-h-guide aria-hidden="true"></span>
+                        <span class="dh-h-halo is-a" data-db-h-halo-a aria-hidden="true"></span><span class="dh-h-dot is-a" data-db-h-dot-a aria-hidden="true"></span>
+                        <span class="dh-h-halo is-b" data-db-h-halo-b aria-hidden="true"></span><span class="dh-h-dot is-b" data-db-h-dot-b aria-hidden="true"></span>
+                        <div class="dh-h-tip" data-db-h-tip aria-hidden="true"></div>
+                        <p class="dh-sub dh-spark-empty" data-db-h-empty hidden>Sem cotações salvas para este período.</p>
+                    </div>
                 </div>
-                <div class="db-spark-axis" data-db-h-axis></div>
+                <div class="dh-h-axis" data-db-h-axis aria-hidden="true"></div>
             </div>
-            <aside class="db-history-side">
-                <div class="db-history-own">
-                    <h3>O seu café ao preço de hoje</h3>
-                    <p><span>Estoque ({{ ov.market.available_sacks.total|default(0)|decimal_br(0) }} sc)</span><strong>{{ ov.market.estimated_value.total|default(0)|money_br }}</strong></p>
-                    {% if hero.ready %}<p><span>Safra prevista ({{ hero.sacks|decimal_br(0) }} sc)</span><strong>{{ hero.revenue|money_br }}</strong></p>
-                    <p><span>Margem sobre o custo</span><strong class="text-emerald-700">{{ (hero.price - hero.cost_per_sack)|money_br }}/sc</strong></p>{% endif %}
-                </div>
-                <h3 class="db-history-table-title">Média mensal · <span data-db-h-table-name>Arábica</span></h3>
-                <div class="db-history-table" data-db-h-table></div>
+            <aside class="dh-h-side">
+                <h3>Média mensal · <span data-db-h-table-name>Arábica</span></h3>
+                <div class="dh-h-table" data-db-h-table></div>
             </aside>
+            <div class="dh-h-own">
+                <h3>O seu café ao preço de hoje</h3>
+                <p><span>Estoque ({{ ov.market.available_sacks.total|default(0)|decimal_br(0) }} sc)</span><strong>{{ ov.market.estimated_value.total|default(0)|money_br }}</strong></p>
+                {% if hero.ready %}<p><span>Safra prevista ({{ hero.sacks|decimal_br(0) }} sc)</span><strong>{{ hero.revenue|money_br }}</strong></p>
+                <p><span>Margem sobre o custo</span><strong class="{{ 'is-good' if hero.price >= hero.cost_per_sack else 'is-bad' }}">{{ (hero.price - hero.cost_per_sack)|money_br }}/sc</strong></p>{% endif %}
+            </div>
         </div>
     </div>
 </dialog>
@@ -413,7 +415,7 @@
 
 {% if can_rainfall %}
 {% set rs = rain_settings %}
-<dialog id="db-rain-modal" class="app-modal db-history db-rain-modal" aria-labelledby="db-rain-title">
+<dialog id="db-rain-modal" class="app-modal db-history db-rain-modal dh-modal" aria-labelledby="db-rain-title">
     <div class="db-history-shell">
         <div class="db-history-head">
             <div class="min-w-0 flex-1"><h2 id="db-rain-title">Pluviometria da fazenda</h2><p class="db-muted">Chuva registrada nos pluviômetros{% if active_farm %} da {{ active_farm.name }}{% endif %} · não inclui previsão</p></div>
@@ -437,11 +439,11 @@
                 <button type="button" aria-pressed="false" data-db-r-cmp="none">Nada</button>
             </div></div>
         </div>
-        <div class="db-history-body">
+        <dl class="dh-stats is-6 is-rain" data-db-r-stats></dl>
+        <div class="db-history-body dh-r-body">
             <div class="db-history-main">
-                <dl class="db-history-stats db-rain-stats" data-db-r-stats></dl>
                 <div class="db-rain-chart" data-db-r-chart></div>
-                <div class="db-legend"><span><i style="background:#3b7bc8"></i>Chuva registrada</span><span><i style="background:#f08c2e"></i>Acima de {{ rs.heavy_rain_mm|decimal_br(0) }} mm (no dia)</span><span data-db-r-cmp-legend><i style="background:#16201a;height:3px"></i><b data-db-r-cmp-name>Média histórica</b></span></div>
+                <div class="db-legend"><span><i class="dh-sw is-rain"></i>Chuva registrada</span><span><i class="dh-sw is-heavy"></i>Acima de {{ rs.heavy_rain_mm|decimal_br(0) }} mm (no dia)</span><span data-db-r-cmp-legend><i class="dh-sw is-ghost"></i><b data-db-r-cmp-name>Média histórica</b> (barra clara ao fundo)</span></div>
             </div>
             <aside class="db-history-side">
                 <div data-db-r-main-side>
@@ -476,7 +478,7 @@
 {% endif %}
 
 {% if can_agenda or can_finance %}
-<dialog id="db-agenda-modal" class="app-modal db-history db-agenda" aria-labelledby="db-agenda-title">
+<dialog id="db-agenda-modal" class="app-modal db-history db-agenda dh-modal" aria-labelledby="db-agenda-title">
     <div class="db-history-shell">
         <div class="db-history-head db-agenda-head">
             <div class="min-w-0 flex-1"><h2 id="db-agenda-title">Agenda</h2><p class="db-muted">{% if active_farm %}{{ active_farm.name }} · {% endif %}atividades com data marcada</p></div>
@@ -490,7 +492,7 @@
             <button type="button" class="modal-close-button" aria-label="Fechar" data-db-agenda-close><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
         <div class="db-agenda-filters" role="group" aria-label="Tipos de atividade" data-db-a-filters></div>
-        <div class="db-history-body">
+        <div class="db-history-body dh-a-body">
             <div class="db-agenda-month">
                 <div class="db-agenda-week"><span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span></div>
                 <div class="db-agenda-grid" data-db-a-grid></div>
@@ -525,7 +527,7 @@
     "redirectTo": current_url or request.url.path,
 }|tojson }}</script>
 {% if can_finance %}
-<dialog id="db-cost-modal" class="app-modal db-history db-cost" aria-labelledby="db-cost-title">
+<dialog id="db-cost-modal" class="app-modal db-history db-cost dh-modal" aria-labelledby="db-cost-title">
     <div class="db-history-shell">
         <div class="db-history-head">
             <div class="min-w-0 flex-1">
@@ -540,7 +542,7 @@
 </dialog>
 <script src="{{ url_for('static', path='js/dashboard_costs.js') }}?v=1" defer></script>
 {% endif %}
-<script src="{{ url_for('static', path='js/dashboard.js') }}?v=5"></script>
-<script src="{{ url_for('static', path='js/dashboard_top.js') }}?v=2"></script>
-{% if can_rainfall %}<script src="{{ url_for('static', path='js/dashboard_weather.js') }}?v=6"></script>{% endif %}
+<script src="{{ url_for('static', path='js/dashboard.js') }}?v=6"></script>
+<script src="{{ url_for('static', path='js/dashboard_top.js') }}?v=3"></script>
+{% if can_rainfall %}<script src="{{ url_for('static', path='js/dashboard_weather.js') }}?v=7"></script>{% endif %}
 {% endblock %}

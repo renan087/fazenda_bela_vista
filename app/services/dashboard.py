@@ -1288,8 +1288,19 @@ def build_dashboard_overview(
     for index, bucket in enumerate(weeks):
         running += bucket["in"] - bucket["out"]
         label = "Esta semana" if index == 0 else f"{bucket['start'].strftime('%d/%m')}–{bucket['end'].strftime('%d/%m')}"
-        cash.append({"label": label, "in": round(bucket["in"], 2), "out": round(bucket["out"], 2), "net": round(bucket["in"] - bucket["out"], 2)})
+        if bucket["start"].month == bucket["end"].month:
+            span = f"{bucket['start'].day} a {bucket['end'].day} de {_MONTHS_LONG[bucket['end'].month - 1]}"
+        else:
+            span = f"{bucket['start'].day} de {_MONTHS_LONG[bucket['start'].month - 1]} a {bucket['end'].day} de {_MONTHS_LONG[bucket['end'].month - 1]}"
+        cash.append({"label": label, "span": span, "in": round(bucket["in"], 2), "out": round(bucket["out"], 2), "net": round(bucket["in"] - bucket["out"], 2),
+                     "balance": round(running, 2), "balance_label": _compact_currency_label(running)})
     cash_max = max([c["in"] for c in cash] + [c["out"] for c in cash] + [1])
+    # Colunas do cartão: saldo ao fim de cada semana (altura proporcional ao maior saldo, em módulo)
+    cash_balance_max = max([abs(c["balance"]) for c in cash] + [abs(balance), 1])
+    for c in cash:
+        c["balance_pct"] = max(round(abs(c["balance"]) / cash_balance_max * 100), 4)
+    cash_tight = max(cash, key=lambda c: c["out"]) if any(c["out"] > 0 for c in cash) else None
+    cash_has_data = bool(balance) or any(c["in"] or c["out"] for c in cash)
 
     hero["spark"] = _spark_path([v for v in (history_12m.get("arabica") or []) if v])
     sacks_whole = int(round(_float(hero["sacks"])))
@@ -1315,6 +1326,8 @@ def build_dashboard_overview(
         "cash_max": cash_max,
         "cash_balance": round(balance, 2),
         "cash_projected": round(running, 2),
+        "cash_tight": cash_tight,
+        "cash_has_data": cash_has_data,
         "rain": rain,
         "calendar": calendar_items,
         "agenda": _dashboard_agenda(repository, farm_id, {p.id for p in plots}, today),

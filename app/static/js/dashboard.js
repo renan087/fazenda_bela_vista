@@ -26,132 +26,166 @@
     const greet = $('[data-db-greeting]');
     if (greet) { const h = new Date().getHours(); greet.textContent = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
 
-    // Simulador de preço
-    const hero = $('[data-db-hero]');
-    const priceInput = $('[data-db-price]');
-    if (hero && priceInput) {
-        const sacks = Number(hero.dataset.sacks) || 0, cost = Number(hero.dataset.cost) || 0;
-        priceInput.addEventListener('input', () => {
-            const p = Number(priceInput.value) || 0, revenue = sacks * p, margin = revenue - cost;
-            $$('[data-db-price-label]', hero).forEach((el) => { el.textContent = brl(p); });
-            $$('[data-db-revenue]', hero).forEach((el) => { el.textContent = compact(revenue); });
-            $$('[data-db-margin]', hero).forEach((el) => { el.textContent = compact(margin); });
-            $$('[data-db-margin-pct]', hero).forEach((el) => { el.textContent = revenue ? Math.round(margin / revenue * 100) + '%' : '—'; });
+    // Modais: abrem e fecham com animação, travam a rolagem do fundo e crescem/encolhem com suavidade
+    const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const root = document.documentElement;
+    $$('dialog.dh-modal').forEach((dlg) => {
+        const nativeShow = dlg.showModal.bind(dlg), nativeClose = dlg.close.bind(dlg);
+        let closing = false;
+        dlg.showModal = () => {
+            if (dlg.open) return;
+            const gap = window.innerWidth - root.clientWidth;
+            if (gap > 0) document.body.style.paddingRight = gap + 'px';
+            root.classList.add('dh-lock');
+            nativeShow();
+        };
+        dlg.close = () => {
+            if (!dlg.open || closing) return;
+            if (reduce) { nativeClose(); return; }
+            closing = true;
+            dlg.classList.add('is-closing');
+            window.setTimeout(() => { dlg.classList.remove('is-closing'); closing = false; nativeClose(); }, 300);
+        };
+        dlg.addEventListener('cancel', (e) => { e.preventDefault(); dlg.close(); });
+        dlg.addEventListener('close', () => {
+            if ($$('dialog.dh-modal[open]').length) return;
+            root.classList.remove('dh-lock');
+            document.body.style.paddingRight = '';
         });
-    }
-
-    // Mapa vivo dos setores
-    const tilesRoot = $('[data-db-tiles]');
-    if (tilesRoot) {
-        const tiles = $$('[data-db-tile]', tilesRoot);
-        const green = ['#E3F1DF', '#BFDDB3', '#8FC27C', '#5E9A4C', '#3A6E2E', '#22461B'];
-        const warm = ['#FFF4E0', '#FBE0B4', '#F4C27E', '#E59A4C', '#C8692E', '#9B3D1C'];
-        const greenDk = ['#1D2A1D', '#2A4626', '#3A6E2E', '#5E9A4C', '#8FC27C', '#BFDDB3'];
-        const warmDk = ['#2A2110', '#4A3214', '#7A4A1A', '#C8692E', '#E59A4C', '#F4C27E'];
-        const darkSet = new Set(['#5E9A4C', '#3A6E2E', '#22461B', '#C8692E', '#9B3D1C', '#E59A4C', '#B42318', '#1D2A1D', '#2A4626', '#2A2110', '#4A3214', '#7A4A1A']);
-        const themed = (light, dark) => (document.documentElement.dataset.sfTheme === 'dark' ? dark : light);
-        const scale = (arr, t) => arr[Math.max(0, Math.min(arr.length - 1, Math.round(t * (arr.length - 1))))];
-        const labels = { prod: 'produtividade (sc/ha)', cost: 'custo por hectare', health: 'sanidade' };
-        const range = (key) => { const vals = tiles.map((t) => Number(t.dataset[key]) || 0); const lo = Math.min(...vals), hi = Math.max(...vals); return [lo, hi === lo ? lo + 1 : hi]; };
-        let metric = 'prod';
-        const paint = () => {
-            const [lo, hi] = metric === 'health' ? [0, 1] : range(metric);
-            tiles.forEach((t) => {
-                let bg;
-                if (metric === 'prod') bg = scale(themed(green, greenDk), ((Number(t.dataset.prod) || 0) - lo) / (hi - lo));
-                else if (metric === 'cost') bg = scale(themed(warm, warmDk), ((Number(t.dataset.cost) || 0) - lo) / (hi - lo));
-                else bg = t.dataset.health === 'critico' ? '#B42318' : t.dataset.health === 'atencao' ? '#E59A4C' : '#5E9A4C';
-                t.style.background = bg;
-                t.style.color = darkSet.has(bg) ? '#fff' : '#16201A';
-                const value = $('[data-db-tile-value]', t);
-                if (value) value.textContent = metric === 'prod' ? (Number(t.dataset.prod) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' sc/ha' : metric === 'cost' ? t.dataset.costLabel : t.dataset.healthLabel;
-            });
-            const lbl = $('[data-db-metric-label]', tilesRoot);
-            if (lbl) lbl.textContent = labels[metric];
-        };
-        const select = (t) => {
-            tiles.forEach((x) => x.setAttribute('aria-pressed', x === t ? 'true' : 'false'));
-            $('[data-db-sel-name]', tilesRoot).textContent = `${t.dataset.name} · ${t.dataset.variety}`;
-            $('[data-db-sel-detail]', tilesRoot).textContent = `${(Number(t.dataset.prod) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} sc/ha estimadas · ${t.dataset.costLabel} de custo · ${t.dataset.healthDetail} · ${t.dataset.area} ha`;
-            $('[data-db-sel-link]', tilesRoot).href = t.dataset.link;
-        };
-        $$('[data-db-metric]', tilesRoot).forEach((b) => b.addEventListener('click', () => {
-            metric = b.dataset.dbMetric;
-            $$('[data-db-metric]', tilesRoot).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
-            paint();
-        }));
-        tiles.forEach((t) => t.addEventListener('click', () => select(t)));
-        paint();
-        document.addEventListener('sf:theme', paint);
-        if (tiles[0]) select(tiles[0]);
-    }
-
-    // Gráfico de linha reutilizável (cartão e janela)
-    const drawLine = ({ root, svgW, svgH, series, labels, lineEls, guide, tip, empty, axis, costLine, costValue, nameOf }) => {
-        const all = series.flatMap((s) => s.values.filter((v) => v != null));
-        const show = all.length >= 2;
-        if (empty) empty.hidden = show;
-        lineEls.forEach((el) => el && el.setAttribute('points', ''));
-        if (!show) { if (axis) axis.innerHTML = ''; return; }
-        if (costValue) all.push(costValue);
-        const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.1 || hi * 0.05 || 1;
-        const n = labels.length;
-        const X = (i) => (n <= 1 ? 0 : i / (n - 1) * svgW);
-        const Y = (v) => svgH - (v - lo + pad) / (hi - lo + 2 * pad) * svgH;
-        series.forEach((s, k) => {
-            const pts = s.values.map((v, i) => (v == null ? null : `${X(i).toFixed(1)},${Y(v).toFixed(1)}`)).filter(Boolean).join(' ');
-            if (lineEls[k]) lineEls[k].setAttribute('points', pts);
-            if (s.area) s.area.setAttribute('points', pts ? `${pts} ${svgW},${svgH} 0,${svgH}` : '');
-        });
-        if (costLine) {
-            if (costValue) { costLine.setAttribute('x1', 0); costLine.setAttribute('x2', svgW); costLine.setAttribute('y1', Y(costValue)); costLine.setAttribute('y2', Y(costValue)); costLine.style.display = ''; } else costLine.style.display = 'none';
-        }
-        if (axis) {
-            const idx = n > 5 ? [0, Math.round((n - 1) * 0.25), Math.round((n - 1) * 0.5), Math.round((n - 1) * 0.75), n - 1] : labels.map((_, i) => i);
-            axis.innerHTML = idx.map((i) => `<span>${esc(labels[i])}</span>`).join('');
-        }
-        const move = (clientX) => {
-            const r = root.getBoundingClientRect();
-            const i = Math.max(0, Math.min(n - 1, Math.round((clientX - r.left) / r.width * (n - 1))));
-            const pct = n <= 1 ? 0 : i / (n - 1) * 100;
-            guide.hidden = false; tip.hidden = false;
-            guide.style.left = pct + '%';
-            tip.style.left = Math.max(12, Math.min(88, pct)) + '%';
-            tip.innerHTML = `<span class="db-tip-date">${esc(labels[i])}</span>` + series.map((s) => `<span>${series.length > 1 ? esc(nameOf(s)) + ': ' : ''}<strong>${s.values[i] == null ? '—' : brl(s.values[i])}</strong></span>`).join('');
-        };
-        root.onmousemove = (e) => move(e.clientX);
-        root.ontouchstart = root.ontouchmove = (e) => { if (e.touches[0]) move(e.touches[0].clientX); };
-        root.onmouseleave = root.ontouchend = () => { guide.hidden = true; tip.hidden = true; };
+    });
+    const smooth = (dlg, fn) => {
+        if (reduce || !dlg.open) { fn(); return; }
+        const from = dlg.offsetHeight;
+        dlg.style.transition = ''; dlg.style.height = '';
+        fn();
+        const to = dlg.offsetHeight;
+        if (Math.abs(to - from) < 2) return;
+        dlg.style.height = from + 'px';
+        dlg.getBoundingClientRect();
+        dlg.style.transition = 'height .5s cubic-bezier(.32,.72,0,1)';
+        dlg.style.height = to + 'px';
+        window.clearTimeout(dlg._dhTimer);
+        dlg._dhTimer = window.setTimeout(() => { dlg.style.transition = ''; dlg.style.height = ''; }, 520);
     };
+
+    // Atividade recente: lista que abre e fecha
+    const act = $('[data-dh-act]');
+    if (act) {
+        const toggle = $('[data-dh-act-toggle]', act);
+        toggle.addEventListener('click', () => {
+            const open = !act.classList.contains('is-open');
+            act.classList.toggle('is-open', open);
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) window.setTimeout(() => act.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' }), 380);
+        });
+    }
+
+    // Mapa vivo dos setores: lista ordenada pelo que está sendo comparado
+    const secRoot = $('[data-db-tiles]');
+    const secList = secRoot && $('[data-db-sector-list]', secRoot);
+    if (secList) {
+        const rows = $$('[data-db-tile]', secList);
+        const hints = { prod: 'Do setor que mais produz ao que menos produz', cost: 'Do setor que mais custa ao que menos custa, por hectare', health: 'Setores com pragas ou doenças aparecem primeiro' };
+        const rank = { critico: 2, atencao: 1, ok: 0 };
+        const num = (el, key) => Number(el.dataset[key]) || 0;
+        const paint = (metric, first) => {
+            const max = Math.max(1e-9, ...rows.map((r) => num(r, metric === 'cost' ? 'cost' : 'prod')));
+            const sorted = rows.slice().sort((a, b) => (metric === 'health' ? (rank[b.dataset.health] || 0) - (rank[a.dataset.health] || 0) : num(b, metric) - num(a, metric)));
+            sorted.forEach((r, i) => {
+                secList.appendChild(r);
+                r.hidden = i >= 5;
+                const bar = $('[data-db-tile-bar]', r), val = $('[data-db-tile-value]', r), h = r.dataset.health;
+                const tone = h === 'critico' ? 'is-bad' : h === 'atencao' ? 'is-warn' : 'is-ok';
+                let width, cls, text;
+                if (metric === 'prod') { width = num(r, 'prod') / max * 100; cls = h === 'ok' ? 'is-prod' : 'is-warn'; text = num(r, 'prod').toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' sc/ha'; }
+                else if (metric === 'cost') { width = num(r, 'cost') / max * 100; cls = 'is-cost'; text = r.dataset.costLabel; }
+                else { width = h === 'atencao' ? 66 : 100; cls = tone; text = r.dataset.healthLabel; }
+                bar.className = cls;
+                val.className = 'dh-sector-value' + (metric === 'health' ? ' ' + tone : '');
+                val.textContent = text;
+                const apply = () => { bar.style.width = Math.max(width, 2).toFixed(1) + '%'; };
+                if (first && !reduce) window.setTimeout(apply, 250 + i * 70); else apply();
+            });
+            const hint = $('[data-db-metric-label]', secRoot);
+            if (hint) hint.textContent = hints[metric];
+        };
+        $$('[data-db-metric]', secRoot).forEach((b) => b.addEventListener('click', () => {
+            $$('[data-db-metric]', secRoot).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+            paint(b.dataset.dbMetric, false);
+        }));
+        paint('prod', true);
+    }
+
     const history = D.history || {};
     const names = { arabica: 'Arábica', robusta: 'Robusta' };
+    const pct1 = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+    const pathOf = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
 
     // Cartão Mercado do café
     const market = $('[data-db-market]');
     if (market) {
-        let type = 'arabica';
+        let type = 'arabica', pts = [], quote = null;
+        const spark = $('[data-db-spark]', market), line = $('[data-db-spark-line]', market), area = $('[data-db-spark-area]', market);
+        const veil = $('[data-db-spark-veil]', market), guide = $('[data-db-spark-guide]', market), dot = $('[data-db-spark-dot]', market);
+        const axis = $('[data-db-spark-axis]', market), priceEl = $('[data-db-coffee-price]', market), dateEl = $('[data-db-coffee-date]', market);
+        const sacks = Number(market.dataset.sacks) || 0;
+        const point = (p, hovering) => {
+            if (!p) return;
+            dot.style.left = guide.style.left = veil.style.left = p.x + '%';
+            dot.style.top = p.y + '%';
+            spark.classList.toggle('is-hover', hovering);
+            priceEl.textContent = hovering ? brl(p.v) : (quote ? brl(quote.price) : '—');
+            dateEl.textContent = hovering ? 'em ' + p.label : (quote ? 'em ' + quote.date : '');
+            $$('span', axis).forEach((s, i) => s.classList.toggle('is-on', hovering ? i === p.i : i === axis.children.length - 1));
+        };
+        const rest = () => point(pts[pts.length - 1], false);
         const render = () => {
             const h = history['12m'] || { labels: [], arabica: [], robusta: [] };
-            const vals = h[type] || [];
-            drawLine({ root: $('[data-db-spark]', market), svgW: 300, svgH: 96, labels: h.labels || [],
-                series: [{ values: vals, area: $('[data-db-spark-area]', market), key: type }],
-                lineEls: [$('[data-db-spark-line]', market)], guide: $('[data-db-spark-guide]', market), tip: $('[data-db-spark-tip]', market),
-                empty: $('[data-db-spark-empty]', market), axis: $('[data-db-spark-axis]', market), nameOf: (s) => names[s.key] });
+            const labels = h.labels || [], vals = h[type] || [], n = labels.length;
             const valid = vals.map((v, i) => [v, i]).filter(([v]) => v != null);
-            const q = (D.quotes || {})[type];
+            const ok = valid.length >= 2;
+            quote = (D.quotes || {})[type];
             $('[data-db-coffee-name]', market).textContent = names[type];
-            $('[data-db-coffee-price]', market).textContent = q ? brl(q.price) : '—';
-            $('[data-db-coffee-date]', market).textContent = q ? 'em ' + q.date : '';
-            if (valid.length >= 2) {
+            $('[data-db-spark-empty]', market).hidden = ok;
+            spark.classList.toggle('is-ready', ok);
+            const pill = $('[data-db-var]', market);
+            pts = [];
+            if (ok) {
+                const all = valid.map(([v]) => v), lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.12 || hi * 0.05 || 1;
+                pts = valid.map(([v, i]) => ({ i, v, label: labels[i], x: n <= 1 ? 0 : i / (n - 1) * 100, y: (1 - (v - lo + pad) / (hi - lo + 2 * pad)) * 100 }));
+                const d = pathOf(pts.map((p) => [p.x * 3, p.y * 0.96]));
+                line.setAttribute('d', d);
+                area.setAttribute('d', `${d} L${(pts[pts.length - 1].x * 3).toFixed(1)} 96 L${(pts[0].x * 3).toFixed(1)} 96 Z`);
+                const svg = line.ownerSVGElement; svg.style.animation = 'none'; svg.getBoundingClientRect(); svg.style.animation = '';
                 const min = valid.reduce((a, b) => (b[0] < a[0] ? b : a)), max = valid.reduce((a, b) => (b[0] > a[0] ? b : a));
                 const change = (valid[valid.length - 1][0] / valid[0][0] - 1) * 100;
-                $('[data-db-min]', market).textContent = brl(min[0]); $('[data-db-min-when]', market).textContent = h.labels[min[1]];
-                $('[data-db-max]', market).textContent = brl(max[0]); $('[data-db-max-when]', market).textContent = h.labels[max[1]];
-                const v = $('[data-db-var]', market);
-                v.textContent = (change >= 0 ? '+' : '') + change.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
-                v.style.color = change >= 0 ? '#1f7a3a' : '#b42318';
+                $('[data-db-min]', market).textContent = brl(min[0]); $('[data-db-min-when]', market).textContent = labels[min[1]];
+                $('[data-db-max]', market).textContent = brl(max[0]); $('[data-db-max-when]', market).textContent = labels[max[1]];
+                pill.textContent = `${change >= 0 ? '+' : '−'}${pct1(Math.abs(change))}% em 12 meses`;
+                pill.classList.toggle('is-down', change < 0);
+                pill.hidden = false;
+            } else {
+                line.setAttribute('d', ''); area.setAttribute('d', '');
+                ['min', 'max'].forEach((k) => { $(`[data-db-${k}]`, market).textContent = '—'; $(`[data-db-${k}-when]`, market).textContent = ''; });
+                pill.hidden = true;
             }
+            axis.innerHTML = ok ? labels.map((l) => `<span>${esc(String(l).split('/')[0])}</span>`).join('') : '';
+            const own = $('[data-db-own]', market);
+            if (own) own.textContent = quote && sacks ? brl(sacks * quote.price) : '—';
+            priceEl.textContent = quote ? brl(quote.price) : '—';
+            dateEl.textContent = quote ? 'em ' + quote.date : '';
+            rest();
         };
+        const move = (clientX) => {
+            if (!pts.length) return;
+            const r = spark.getBoundingClientRect(), x = (clientX - r.left) / r.width * 100;
+            point(pts.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a)), true);
+        };
+        spark.addEventListener('mousemove', (e) => move(e.clientX));
+        spark.addEventListener('touchstart', (e) => { if (e.touches[0]) move(e.touches[0].clientX); }, { passive: true });
+        spark.addEventListener('touchmove', (e) => { if (e.touches[0]) move(e.touches[0].clientX); }, { passive: true });
+        spark.addEventListener('mouseleave', rest);
+        spark.addEventListener('touchend', rest);
         $$('[data-db-coffee]', market).forEach((b) => b.addEventListener('click', () => {
             type = b.dataset.dbCoffee;
             $$('[data-db-coffee]', market).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
@@ -163,41 +197,127 @@
     // Janela de histórico de preços
     const modal = document.getElementById('db-history-modal');
     if (modal) {
-        let type = 'arabica', range = '12m', showCost = true;
+        let type = 'arabica', range = '12m', showCost = true, G = null, cur = null, target = 0, raf = null;
+        const plot = $('[data-db-h-chart]', modal), tip = $('[data-db-h-tip]', modal);
+        const veil = $('[data-db-h-veil]', modal), cursor = $('[data-db-h-guide]', modal);
+        const marks = { arabica: [$('[data-db-h-dot-a]', modal), $('[data-db-h-halo-a]', modal)], robusta: [$('[data-db-h-dot-b]', modal), $('[data-db-h-halo-b]', modal)] };
+        const lines = { arabica: $('[data-db-h-line-a]', modal), robusta: $('[data-db-h-line-b]', modal) };
+        const leave = () => { plot.classList.remove('is-hover'); window.cancelAnimationFrame(raf); raf = null; cur = null; };
+        const valueAt = (values, f) => {
+            const i0 = Math.floor(f), i1 = Math.min(values.length - 1, i0 + 1), a = values[i0], b = values[i1];
+            if (a == null && b == null) return null;
+            if (a == null) return b;
+            if (b == null) return a;
+            return a + (b - a) * (f - i0);
+        };
+        const paintHover = (f) => {
+            if (!G) return;
+            const x = G.n <= 1 ? 0 : f / (G.n - 1) * 100;
+            cursor.style.left = veil.style.left = tip.style.left = x + '%';
+            tip.classList.toggle('is-flip', x > 56);
+            const rows = [];
+            Object.keys(marks).forEach((key) => {
+                const s = G.series.find((it) => it.key === key), v = s ? valueAt(s.values, f) : null;
+                marks[key].forEach((el) => {
+                    el.classList.toggle('is-on', v != null);
+                    if (v != null) { el.style.left = x + '%'; el.style.top = G.Y(v) + '%'; }
+                });
+                if (s) rows.push([key, v]);
+            });
+            const [mainKey, mainV] = rows[0];
+            let html = `<small>${esc(G.labels[Math.round(f)])}</small><b>${G.series.length > 1 ? names[mainKey] + ' ' : ''}${mainV == null ? '—' : brl(mainV)}</b>`;
+            if (rows[1]) html += `<span class="is-b">${names[rows[1][0]]} ${rows[1][1] == null ? '—' : brl(rows[1][1])}</span>`;
+            if (mainV != null && G.first) {
+                const d = (mainV / G.first - 1) * 100;
+                html += `<span class="is-delta${d < 0 ? ' is-down' : ''}">${d >= 0 ? '▲' : '▼'} ${pct1(Math.abs(d))}% desde ${esc(G.firstLabel)}</span>`;
+            }
+            tip.innerHTML = html;
+        };
+        const scrub = (t) => {
+            if (!G) return;
+            target = t;
+            plot.classList.add('is-hover');
+            if (reduce || cur == null) { cur = t; paintHover(cur); return; }
+            if (raf) return;
+            const step = () => {
+                const d = target - cur;
+                if (Math.abs(d) < 0.01) { cur = target; paintHover(cur); raf = null; return; }
+                cur += d * 0.2;
+                paintHover(cur);
+                raf = window.requestAnimationFrame(step);
+            };
+            raf = window.requestAnimationFrame(step);
+        };
+        const fromX = (clientX) => { const r = plot.getBoundingClientRect(); return Math.max(0, Math.min(G.n - 1, (clientX - r.left) / r.width * (G.n - 1))); };
+        plot.addEventListener('mousemove', (e) => { if (G) scrub(fromX(e.clientX)); });
+        plot.addEventListener('touchstart', (e) => { if (G && e.touches[0]) scrub(fromX(e.touches[0].clientX)); }, { passive: true });
+        plot.addEventListener('touchmove', (e) => { if (G && e.touches[0]) scrub(fromX(e.touches[0].clientX)); }, { passive: true });
+        plot.addEventListener('mouseleave', leave);
+        plot.addEventListener('touchend', leave);
         const render = () => {
+            leave();
             const h = history[range] || { labels: [], arabica: [], robusta: [] };
             const types = type === 'both' ? ['arabica', 'robusta'] : [type];
-            const main = h[types[0]] || [];
-            drawLine({ root: $('[data-db-h-chart]', modal), svgW: 1000, svgH: 300, labels: h.labels || [],
-                series: types.map((k) => ({ values: h[k] || [], key: k })),
-                lineEls: type === 'robusta' ? [$('[data-db-h-line-b]', modal)] : [$('[data-db-h-line-a]', modal), $('[data-db-h-line-b]', modal)],
-                guide: $('[data-db-h-guide]', modal), tip: $('[data-db-h-tip]', modal), empty: $('[data-db-h-empty]', modal), axis: $('[data-db-h-axis]', modal),
-                costLine: $('[data-db-h-costline]', modal), costValue: showCost && type !== 'robusta' ? D.costPerSack : 0, nameOf: (s) => names[s.key] });
-            if (type === 'robusta') $('[data-db-h-line-a]', modal).setAttribute('points', '');
+            const labels = h.labels || [], n = labels.length;
+            const series = types.map((key) => ({ key, values: h[key] || [] }));
+            const main = series[0].values;
+            const all = series.flatMap((s) => s.values.filter((v) => v != null));
+            const ok = all.length >= 2;
+            const cost = ok && showCost && type !== 'robusta' && D.costPerSack ? Number(D.costPerSack) : 0;
+            const costEl = $('[data-db-h-costline]', modal);
+            $('[data-db-h-empty]', modal).hidden = ok;
+            Object.values(lines).forEach((el) => el.setAttribute('d', ''));
+            G = null;
+            if (ok) {
+                if (cost) all.push(cost);
+                const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.1 || hi * 0.05 || 1, span = hi - lo + 2 * pad;
+                const Y = (v) => (1 - (v - lo + pad) / span) * 100;
+                series.forEach((s) => lines[s.key].setAttribute('d', pathOf(s.values.map((v, i) => (v == null ? null : [n <= 1 ? 0 : i / (n - 1) * 1000, Y(v) * 3])).filter(Boolean))));
+                $('[data-db-h-grid]', modal).innerHTML = [0, 25, 50, 75, 100].map((t) => `<span style="top:${t}%"><span>${brl(hi + pad - span * t / 100, 0)}</span></span>`).join('');
+                const idx = n > 6 ? [0, 1, 2, 3, 4, 5].map((k) => Math.round((n - 1) * k / 5)) : labels.map((_, i) => i);
+                $('[data-db-h-axis]', modal).innerHTML = idx.map((i) => `<span>${esc(labels[i])}</span>`).join('');
+                const firstIdx = main.findIndex((v) => v != null);
+                G = { labels, n, series, Y, first: firstIdx >= 0 ? main[firstIdx] : 0, firstLabel: firstIdx >= 0 ? labels[firstIdx] : '' };
+                if (cost) costEl.style.top = Y(cost) + '%';
+            } else {
+                $('[data-db-h-grid]', modal).innerHTML = '';
+                $('[data-db-h-axis]', modal).innerHTML = '';
+            }
+            costEl.hidden = !cost;
+            $('[data-db-h-legend]', modal).innerHTML = types.map((k) => `<span><i class="is-${k === 'arabica' ? 'a' : 'b'}"></i>${names[k]}</span>`).join('') + (cost ? '<span><i class="is-cost"></i>Seu custo por saca</span>' : '');
             const valid = main.filter((v) => v != null);
             const q = (D.quotes || {})[types[0]];
-            const stat = (l, v, s = '', style = '') => `<div><dt>${l}</dt><dd style="${style}">${v}</dd><dd class="db-muted">${s}</dd></div>`;
-            let html = stat('Preço atual', q ? brl(q.price) : '—', names[types[0]]);
+            const stat = (l, v, s = '', cls = '', box = '') => `<div class="${box}"><dt>${l}</dt><dd class="${cls}">${v}</dd><dd class="dh-sub">${esc(s)}</dd></div>`;
+            let html = stat('Preço atual', q ? brl(q.price) : '—', names[types[0]], '', 'is-main');
             if (valid.length) {
                 const min = Math.min(...valid), max = Math.max(...valid), avg = valid.reduce((a, b) => a + b, 0) / valid.length;
                 const ch = valid.length >= 2 ? (valid[valid.length - 1] / valid[0] - 1) * 100 : 0;
-                html += stat('Mínima', brl(min), h.labels[main.indexOf(min)]) + stat('Máxima', brl(max), h.labels[main.indexOf(max)]) + stat('Média', brl(avg), 'no período')
-                    + stat('Variação', (ch >= 0 ? '+' : '') + ch.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%', 'no período', 'color:' + (ch >= 0 ? '#1f7a3a' : '#b42318'));
+                html += stat('Mínima', brl(min), labels[main.indexOf(min)]) + stat('Máxima', brl(max), labels[main.indexOf(max)]) + stat('Média', brl(avg), 'no período')
+                    + stat('Variação', `${ch >= 0 ? '+' : '−'}${pct1(Math.abs(ch))}%`, 'no período', ch >= 0 ? 'is-up' : 'is-down');
+            } else {
+                html += stat('Mínima', '—') + stat('Máxima', '—') + stat('Média', '—') + stat('Variação', '—');
             }
             $('[data-db-h-stats]', modal).innerHTML = html;
             const tableType = type === 'robusta' ? 'robusta' : 'arabica';
             const t = history['12m'] || { labels: [], arabica: [], robusta: [] };
             const tv = t[tableType] || [];
             $('[data-db-h-table-name]', modal).textContent = names[tableType];
-            $('[data-db-h-table]', modal).innerHTML = (t.labels || []).map((label, i) => {
+            const rowsHtml = (t.labels || []).map((label, i) => {
                 const v = tv[i], prev = i ? tv[i - 1] : null;
                 const d = v != null && prev ? (v / prev - 1) * 100 : null;
-                return `<div><span>${esc(label)}</span><strong>${v == null ? '—' : brl(v)}</strong><span style="color:${d == null ? 'var(--sf-muted)' : d >= 0 ? (document.documentElement.dataset.sfTheme === 'dark' ? '#7FD69B' : '#1f7a3a') : (document.documentElement.dataset.sfTheme === 'dark' ? '#F4A097' : '#b42318')}">${d == null ? '—' : (d >= 0 ? '+' : '') + d.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'}</span></div>`;
-            }).reverse().join('') || '<p class="db-muted">Sem cotações salvas.</p>';
+                return `<div><span>${esc(label)}</span><b>${v == null ? '—' : brl(v)}</b><span class="${d == null ? '' : d >= 0 ? 'is-up' : 'is-down'}">${d == null ? '—' : `${d >= 0 ? '+' : '−'}${pct1(Math.abs(d))}%`}</span></div>`;
+            }).reverse();
+            if (rowsHtml.length) rowsHtml[0] = rowsHtml[0].replace('<div>', '<div class="is-now">');
+            $('[data-db-h-table]', modal).innerHTML = rowsHtml.join('') || '<p class="dh-sub">Sem cotações salvas.</p>';
         };
-        $$('[data-db-h-type]', modal).forEach((b) => b.addEventListener('click', () => { type = b.dataset.dbHType; $$('[data-db-h-type]', modal).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); render(); }));
-        $$('[data-db-h-range]', modal).forEach((b) => b.addEventListener('click', () => { range = b.dataset.dbHRange; $$('[data-db-h-range]', modal).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); render(); }));
-        $('[data-db-h-cost]', modal)?.addEventListener('change', (e) => { showCost = e.target.checked; render(); });
+        const pick = (attr, set) => $$(`[${attr}]`, modal).forEach((b) => b.addEventListener('click', () => {
+            $$(`[${attr}]`, modal).forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+            set(b.getAttribute(attr));
+            smooth(modal, render);
+        }));
+        pick('data-db-h-type', (v) => { type = v; });
+        pick('data-db-h-range', (v) => { range = v; });
+        $('[data-db-h-cost]', modal)?.addEventListener('change', (e) => { showCost = e.target.checked; smooth(modal, render); });
         $$('[data-db-history-open]').forEach((b) => b.addEventListener('click', () => { modal.showModal(); render(); }));
         $$('[data-db-history-close]', modal).forEach((b) => b.addEventListener('click', () => modal.close()));
         modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
@@ -221,7 +341,8 @@
             $('[data-db-cal-title]', cal).textContent = `${monthsLong[m][0].toUpperCase()}${monthsLong[m].slice(1)} de ${y}`;
             const monthItems = items.filter((i) => i.date.startsWith(`${y}-${String(m + 1).padStart(2, '0')}`));
             const late = monthItems.filter((i) => i.status === 'late').length, plan = monthItems.filter((i) => i.status === 'plan').length;
-            $('[data-db-cal-summary]', cal).textContent = monthItems.length ? `${monthItems.length} aplicação(ões) no mês · ${late} atrasada(s) · ${plan} programada(s)` : 'Nenhuma aplicação neste mês';
+            const pl = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+            $('[data-db-cal-summary]', cal).textContent = monthItems.length ? [plan ? pl(plan, 'programada', 'programadas') : '', late ? pl(late, 'atrasada', 'atrasadas') : '', monthItems.length - plan - late ? pl(monthItems.length - plan - late, 'concluída', 'concluídas') : ''].filter(Boolean).join(' · ') : 'Nenhuma aplicação neste mês';
             const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
             let html = '';
             for (let i = 0; i < first; i++) html += '<span></span>';
@@ -245,7 +366,8 @@
                         ${e.status !== 'done' ? `<form method="post" action="/fertilizacao/agendamentos/${e.id}/concluir"><input type="hidden" name="csrf_token" value="${esc(D.csrf)}"><input type="hidden" name="redirect_to" value="${esc(D.redirectTo)}"><button class="sf-btn sf-btn-primary db-btn-sm">Concluir</button></form>` : ''}
                         <a class="sf-btn sf-btn-secondary db-btn-sm" href="${esc(e.link)}">${e.status === 'done' ? 'Ver' : 'Reagendar'}</a>
                     </div>
-                </article>`).join('') : '<p class="db-cal-empty">Nenhuma aplicação neste dia.</p>';
+                </article>`).join('') : items.length ? '<p class="db-cal-empty">Nada programado para este dia.</p>'
+                : '<div class="dh-cal-none"><b>Nenhuma aplicação programada</b><span>Programe a primeira e acompanhe as datas por aqui.</span><a class="sf-btn sf-btn-secondary dh-btn" href="/fertilizacao/agendamentos">Programar aplicação</a></div>';
         };
         $('[data-db-cal-prev]', cal).addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); });
         $('[data-db-cal-next]', cal).addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); });
@@ -262,7 +384,7 @@
         const mShort = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
         const mLong = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
         const mmFmt = (v) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mm';
-        let gauge = '', period = '12m', cmp = 'avg', hov = null;
+        let gauge = '', period = '12m', cmp = 'avg';
         const gaugeSel = $('[data-db-r-gauge]', rainModal);
         [...new Set(R.records.map((r) => r.src).filter(Boolean))].sort().forEach((src) => { const o = document.createElement('option'); o.value = src; o.textContent = src; gaugeSel.appendChild(o); });
         const sinceSel = $('[data-db-r-since]', rainModal);
@@ -328,13 +450,26 @@
             chart.innerHTML = `<div class="db-rain-yaxis">${[1, .75, .5, .25, 0].map((t) => `<span>${Math.round(top * t)}</span>`).join('')}</div><div class="db-rain-plot">${bars.map((x, i) => {
                 const c = cmpVals ? cmpVals[i] : null;
                 const isHeavy = x.day && x.v >= heavy;
-                return `<div class="db-rain-col${hov === i ? ' is-hov' : ''}" data-i="${i}"><span class="db-rain-bar${isHeavy ? ' is-heavy' : ''}" style="height:${Math.max(0.5, x.v / top * 100)}%"></span>${c != null ? `<span class="db-rain-cmp" style="bottom:${c / top * 100}%"></span>` : ''}${hov === i ? `<span class="db-rain-tip"><span class="db-tip-date">${esc(x.label)}</span><strong>${mmFmt(x.v)}</strong>${c != null ? `<span>${cmp === 'avg' ? 'Média' : 'Ano anterior'}: ${mmFmt(c)}</span>` : ''}</span>` : ''}<span class="db-rain-x">${esc(x.x)}</span></div>`;
-            }).join('')}</div>`;
+                return `<div class="db-rain-col" data-i="${i}">${c != null && c > 0 ? `<span class="dh-r-ghost" style="height:${c / top * 100}%"></span>` : ''}<span class="db-rain-bar${isHeavy ? ' is-heavy' : ''}" style="height:${Math.max(0.5, x.v / top * 100)}%;animation-delay:${Math.min(i, 30) * 18}ms"></span><span class="db-rain-x">${esc(x.x)}</span></div>`;
+            }).join('')}</div><div class="dh-r-tip" aria-hidden="true"></div>`;
+            const plotEl = $('.db-rain-plot', chart), tipEl = $('.dh-r-tip', chart);
+            const showTip = (col) => {
+                const i = Number(col.dataset.i), x = bars[i], c = cmpVals ? cmpVals[i] : null;
+                $$('.db-rain-col', chart).forEach((el) => el.classList.toggle('is-hov', el === col));
+                plotEl.classList.add('is-hover');
+                tipEl.innerHTML = `<small>${esc(x.label)}</small><b>${mmFmt(x.v)}</b>${c != null ? `<span>${cmp === 'avg' ? 'Média' : 'Ano anterior'}: ${mmFmt(c)}</span>` : ''}`;
+                const cr = chart.getBoundingClientRect(), r = col.getBoundingClientRect();
+                const tallest = Math.max(x.v, c || 0) / top * r.height;
+                const half = tipEl.offsetWidth / 2;
+                tipEl.style.left = Math.max(half, Math.min(cr.width - half, r.left - cr.left + r.width / 2)) + 'px';
+                tipEl.style.top = Math.max(0, r.bottom - cr.top - tallest - tipEl.offsetHeight - 10) + 'px';
+                tipEl.classList.add('is-on');
+            };
             $$('.db-rain-col', chart).forEach((col) => {
-                col.addEventListener('mouseenter', () => { hov = Number(col.dataset.i); render(); });
-                col.addEventListener('click', () => { hov = Number(col.dataset.i); render(); });
+                col.addEventListener('mouseenter', () => showTip(col));
+                col.addEventListener('click', () => showTip(col));
             });
-            chart.onmouseleave = () => { if (hov !== null) { hov = null; render(); } };
+            chart.onmouseleave = () => { plotEl.classList.remove('is-hover'); tipEl.classList.remove('is-on'); $$('.db-rain-col.is-hov', chart).forEach((el) => el.classList.remove('is-hov')); };
             const total = bars.reduce((t, x) => t + x.v, 0);
             const cmpTotal = cmpVals && cmpVals.some((v) => v != null) ? cmpVals.reduce((t, v) => t + (v || 0), 0) : null;
             const diff = cmpTotal ? (total / cmpTotal - 1) * 100 : null;
@@ -344,29 +479,29 @@
             const lastRain = Object.entries(days).filter(([d, v]) => v >= Math.max(rainyMin, 0.01) && d <= iso(today)).map(([d]) => d).sort().pop();
             const sinceDays = lastRain ? Math.round((today - new Date(lastRain + 'T12:00:00')) / 864e5) : null;
             const fmtDate = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—');
-            const stat = (l, v, s = '', style = '') => `<div><dt>${l}</dt><dd style="${style}">${v}</dd><dd class="db-muted">${s}</dd></div>`;
-            $('[data-db-r-stats]', rainModal).innerHTML = stat('Total no período', mmFmt(total), '', 'color:#1f4e86')
+            const stat = (l, v, s = '', cls = '', box = '') => `<div class="${box}"><dt>${l}</dt><dd class="${cls}">${v}</dd><dd class="dh-sub">${s || '&nbsp;'}</dd></div>`;
+            $('[data-db-r-stats]', rainModal).innerHTML = stat('Total no período', mmFmt(total), `${bars.length} ${bars[0] && bars[0].day ? 'dias' : period === '5y' ? 'anos' : 'meses'}`, '', 'is-main')
                 + stat(cmp === 'prev' ? 'Ano anterior' : 'Média histórica', cmpTotal == null ? '—' : mmFmt(cmpTotal), cmp === 'none' ? 'sem comparação' : 'mesmo período')
-                + stat('Diferença', diff == null ? '—' : (diff >= 0 ? '+' : '') + Math.round(diff) + '%', diff == null ? '' : diff >= 0 ? 'acima' : 'abaixo', diff == null ? '' : 'color:' + (diff >= 0 ? '#1f7a3a' : '#b43c0b'))
+                + stat('Diferença', diff == null ? '—' : (diff >= 0 ? '+' : '') + Math.round(diff) + '%', diff == null ? '' : diff >= 0 ? 'acima' : 'abaixo', diff == null ? '' : diff >= 0 ? 'is-up' : 'is-down')
                 + stat('Dias com chuva', String(rainy), `≥ ${rainyMin.toLocaleString('pt-BR')} mm`)
                 + stat('Maior chuva', maxDay[1] ? mmFmt(maxDay[1]) : '—', fmtDate(maxDay[0]))
                 + stat('Sem chuva há', sinceDays == null ? '—' : sinceDays === 0 ? 'hoje choveu' : `${sinceDays} dia(s)`, lastRain ? 'último: ' + fmtDate(lastRain) : '');
             $('[data-db-r-cmp-legend]', rainModal).hidden = cmp === 'none';
             $('[data-db-r-cmp-name]', rainModal).textContent = cmp === 'avg' ? 'Média histórica' : 'Ano anterior';
-            const list = recs().slice().sort((x, y) => (x.d < y.d ? 1 : -1)).slice(0, 8);
+            const list = recs().slice().sort((x, y) => (x.d < y.d ? 1 : -1)).slice(0, 5);
             $('[data-db-r-records]', rainModal).innerHTML = list.length ? list.map((r) => `<div class="db-rain-rec"><span class="db-rain-rec-mm"><strong>${Number(r.mm).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}</strong><small>mm</small></span><span class="min-w-0"><span class="db-inbox-title">${fmtDate(r.d)}</span><span class="db-muted block">${esc([r.src, r.notes].filter(Boolean).join(' · ') || 'Registro manual')}</span></span></div>`).join('') : '<p class="db-muted">Nenhum registro de chuva.</p>';
         };
         const pick = (attr, setter) => $$(`[${attr}]`, rainModal).forEach((btn) => btn.addEventListener('click', () => {
             $$(`[${attr}]`, rainModal).forEach((x) => x.setAttribute('aria-pressed', x === btn ? 'true' : 'false'));
-            setter(btn.getAttribute(attr)); hov = null; render();
+            smooth(rainModal, () => { setter(btn.getAttribute(attr)); render(); });
         }));
         pick('data-db-r-period', (v) => { period = v; $('[data-db-r-custom]', rainModal).hidden = v !== 'custom'; });
         pick('data-db-r-cmp', (v) => { cmp = v; });
         gaugeSel.addEventListener('change', () => { gauge = gaugeSel.value; render(); });
         [fromInput, toInput].forEach((el) => el.addEventListener('change', render));
         const settingsForm = $('[data-db-r-settings]', rainModal), mainSide = $('[data-db-r-main-side]', rainModal);
-        $('[data-db-r-settings-open]', rainModal)?.addEventListener('click', () => { settingsForm.hidden = false; mainSide.hidden = true; });
-        $$('[data-db-r-settings-close]', rainModal).forEach((b2) => b2.addEventListener('click', () => { settingsForm.hidden = true; mainSide.hidden = false; settingsForm.reset(); }));
+        $('[data-db-r-settings-open]', rainModal)?.addEventListener('click', () => smooth(rainModal, () => { settingsForm.hidden = false; mainSide.hidden = true; }));
+        $$('[data-db-r-settings-close]', rainModal).forEach((b2) => b2.addEventListener('click', () => smooth(rainModal, () => { settingsForm.hidden = true; mainSide.hidden = false; settingsForm.reset(); })));
         $$('[data-db-rain-open]').forEach((b2) => b2.addEventListener('click', () => { rainModal.showModal(); render(); }));
         $$('[data-db-rain-close]', rainModal).forEach((b2) => b2.addEventListener('click', () => rainModal.close()));
         rainModal.addEventListener('click', (e) => { if (e.target === rainModal) rainModal.close(); });
@@ -387,7 +522,7 @@
         const wd = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
         let view = new Date(today.getFullYear(), today.getMonth(), 1), sel = iso(today), type = 'all';
         const filtered = () => events.filter((e) => type === 'all' || e.type === type);
-        const render = () => {
+        const render = (dir) => {
             const y = view.getFullYear(), m = view.getMonth();
             $('[data-db-a-title]', agendaModal).textContent = `${mLong[m][0].toUpperCase()}${mLong[m].slice(1)} de ${y}`;
             const types = ['all', ...Object.keys(T).filter((k) => allowed.has(k))];
@@ -396,7 +531,7 @@
                 const color = k === 'all' ? (isDark() ? '#E8EDE9' : '#16201a') : T[k][2];
                 return `<button type="button" class="db-a-chip" aria-pressed="${type === k}" data-type="${k}"><i style="background:${type === k ? '#fff' : color}"></i>${k === 'all' ? 'Todas' : T[k][0]} <span>${n}</span></button>`;
             }).join('');
-            $$('[data-type]', agendaModal).forEach((b2) => b2.addEventListener('click', () => { type = b2.dataset.type; render(); }));
+            $$('[data-type]', agendaModal).forEach((b2) => b2.addEventListener('click', () => { type = b2.dataset.type; smooth(agendaModal, () => render()); }));
             const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
             const list = filtered();
             let html = '';
@@ -404,12 +539,14 @@
             for (let d = 1; d <= days; d++) {
                 const key = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 const evs = list.filter((e) => e.date === key);
-                const chips = evs.slice(0, 3).map((e) => { const t = T[e.type]; const late = e.status === 'late'; const dk = isDark(); return `<span class="db-a-ev${e.status === 'done' ? ' is-done' : ''}" style="background:${late ? (dk ? '#2A2110' : '#fff0e8') : (dk ? TD[e.type][0] : t[3])};color:${late ? (dk ? '#F2BD5C' : '#b43c0b') : (dk ? TD[e.type][1] : t[4])};border-left-color:${late ? '#d9480f' : t[2]}">${esc(e.title)}</span>`; }).join('');
-                html += `<button type="button" class="db-a-cell${key === sel ? ' is-selected' : ''}${key < iso(today) ? ' is-past' : ''}" data-day="${key}" aria-label="${d} de ${mLong[m]}, ${evs.length} atividade(s)"><span class="db-a-num${key === iso(today) ? ' is-today' : ''}">${d}</span>${chips}${evs.length > 3 ? `<span class="db-a-more">+${evs.length - 3} mais</span>` : ''}</button>`;
+                const chips = evs.slice(0, 2).map((e) => { const t = T[e.type]; const late = e.status === 'late'; const dk = isDark(); return `<span class="db-a-ev${e.status === 'done' ? ' is-done' : ''}" style="background:${late ? (dk ? '#2A2110' : '#fff0e8') : (dk ? TD[e.type][0] : t[3])};color:${late ? (dk ? '#F2BD5C' : '#b43c0b') : (dk ? TD[e.type][1] : t[4])}"><i style="background:${late ? '#d9480f' : t[2]}"></i><span>${esc(e.title)}</span></span>`; }).join('');
+                html += `<button type="button" class="db-a-cell${key === sel ? ' is-selected' : ''}${key < iso(today) ? ' is-past' : ''}" data-day="${key}" aria-label="${d} de ${mLong[m]}, ${evs.length} atividade(s)"><span class="db-a-num${key === iso(today) ? ' is-today' : ''}">${d}</span>${chips}${evs.length > 2 ? `<span class="db-a-more">+${evs.length - 2}</span>` : ''}</button>`;
             }
             const grid = $('[data-db-a-grid]', agendaModal);
             grid.innerHTML = html;
-            $$('[data-day]', grid).forEach((b2) => b2.addEventListener('click', () => { sel = b2.dataset.day; render(); }));
+            grid.classList.remove('is-slide-l', 'is-slide-r');
+            if (dir && !reduce) { grid.getBoundingClientRect(); grid.classList.add(dir > 0 ? 'is-slide-r' : 'is-slide-l'); }
+            $$('[data-day]', grid).forEach((b2) => b2.addEventListener('click', () => { sel = b2.dataset.day; smooth(agendaModal, () => render()); }));
             const sd = new Date(sel + 'T12:00:00');
             $('[data-db-a-weekday]', agendaModal).textContent = wd[sd.getDay()] + (sel === iso(today) ? ' · hoje' : '');
             $('[data-db-a-day-title]', agendaModal).textContent = `${sd.getDate()} de ${mLong[sd.getMonth()]}`;
@@ -422,9 +559,9 @@
                 return `<article class="db-a-item${e.status === 'late' ? ' is-late' : ''}"><div class="db-a-item-type"><i style="background:${t[2]}"></i>${t[1]}<span class="db-cal-pill is-${e.status}">${statusLabel[e.status]}</span></div><p class="db-inbox-title">${esc(e.title)}</p><p class="db-muted">${esc(e.meta)}</p><div class="db-cal-actions">${action}<a class="sf-btn sf-btn-secondary db-btn-sm" href="${esc(e.link)}">Abrir</a></div></article>`;
             }).join('') : '<p class="db-cal-empty">Nada programado neste dia.</p>';
         };
-        $('[data-db-a-prev]', agendaModal).addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); });
-        $('[data-db-a-next]', agendaModal).addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); });
-        $('[data-db-a-today]', agendaModal).addEventListener('click', () => { view = new Date(today.getFullYear(), today.getMonth(), 1); sel = iso(today); render(); });
+        $('[data-db-a-prev]', agendaModal).addEventListener('click', () => smooth(agendaModal, () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(-1); }));
+        $('[data-db-a-next]', agendaModal).addEventListener('click', () => smooth(agendaModal, () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(1); }));
+        $('[data-db-a-today]', agendaModal).addEventListener('click', () => { view = new Date(today.getFullYear(), today.getMonth(), 1); sel = iso(today); smooth(agendaModal, () => render()); });
         $$('[data-db-agenda-open]').forEach((b2) => b2.addEventListener('click', () => { agendaModal.showModal(); render(); }));
         $$('[data-db-agenda-close]', agendaModal).forEach((b2) => b2.addEventListener('click', () => agendaModal.close()));
         agendaModal.addEventListener('click', (e) => { if (e.target === agendaModal) agendaModal.close(); });
