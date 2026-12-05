@@ -37,11 +37,34 @@ class DeviceInfo:
     app_version: str = ""
 
 
+REVIEW_ORGANIZATION_SLUG = "demonstracao-google-play"
+
+
+def _email_list(raw: str) -> set[str]:
+    return {e.strip().lower() for e in (raw or "").split(",") if e.strip()}
+
+
+def is_review_account(user: User) -> bool:
+    """Conta de demonstração da Google Play (``MOBILE_REVIEW_EMAILS``).
+
+    Só vale para a organização de demonstração, sem dados reais: um e-mail real posto na lista por engano
+    não perde a confirmação de aparelho novo. Super admin nunca é conta de demonstração.
+    """
+    email = (user.email or "").strip().lower()
+    if not email or email not in _email_list(get_settings().mobile_review_emails) or is_super_admin_email(email):
+        return False
+    organization = user.organization
+    return organization is not None and organization.slug == REVIEW_ORGANIZATION_SLUG
+
+
 def access_allowed(user: User) -> bool:
     """Liberação gradual do app, decidida no servidor a cada acesso (``MOBILE_ALLOWED_EMAILS``).
 
     Produção sem lista = fechado para todos; fora dela (desenvolvimento e testes), sem lista = aberto.
+    A conta de demonstração da Google Play entra sempre (``is_review_account``).
     """
+    if is_review_account(user):
+        return True
     settings = get_settings()
     allowed = {e.strip().lower() for e in settings.mobile_allowed_emails.split(",") if e.strip()}
     if not allowed:
@@ -69,7 +92,7 @@ def first_stage(db: Session, user: User, device: DeviceInfo) -> str | None:
         return "email"
     existing = known_device(db, user, device.installation_id)
     trusted = existing is not None and existing.revoked_at is None and existing.vault_key_encrypted is not None
-    if not trusted and new_device_check_enabled():
+    if not trusted and new_device_check_enabled() and not is_review_account(user):
         return "email"
     return None
 

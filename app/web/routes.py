@@ -4501,11 +4501,14 @@ def _landing_structured_data(site_url: str, catalog) -> str:
     return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
 
 
-def _legal_page(request: Request, page: str):
+_LEGAL_UPDATED_ON = {"termos": "25/11/2026", "privacidade": "05/12/2026", "excluir_conta": "05/12/2026"}
+
+
+def _legal_page(request: Request, page: str, **extra):
     support = (get_settings().support_email or "").strip()
     return templates.TemplateResponse(f"legal_{page}.html", {
         "request": request, "support_email": support or "contato@sisfarm.com.br",
-        "updated_on": "25/11/2026", "site_url": app_public_base(),
+        "updated_on": _LEGAL_UPDATED_ON[page], "site_url": app_public_base(), **extra,
     })
 
 
@@ -4517,6 +4520,57 @@ def terms_page(request: Request):
 @router.api_route("/privacidade", methods=["GET", "HEAD"])
 def privacy_page(request: Request):
     return _legal_page(request, "privacidade")
+
+
+def _optional_web_user(request: Request, db: Session) -> User | None:
+    try:
+        return get_current_user_web(request, db)
+    except HTTPException:
+        return None
+
+
+@router.api_route("/excluir-conta", methods=["GET", "HEAD"])
+def account_deletion_page(request: Request, db: Session = Depends(get_db)):
+    """Página pública (exigida pela Google Play): explica e, com o usuário logado, recebe o pedido de exclusão."""
+    from app.services import account_deletion
+
+    user = _optional_web_user(request, db)
+    pending = account_deletion.pending_request(db, user) if user else None
+    return _legal_page(
+        request, "excluir_conta", user=user, pending=pending, deadline_days=account_deletion.DEADLINE_DAYS,
+        csrf_token=get_csrf_token(request) if user else "", sent=request.query_params.get("enviado") == "1",
+        error=request.query_params.get("erro") == "confirmar",
+    )
+
+
+@router.post("/excluir-conta")
+def account_deletion_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    confirm: str | None = Form(None),
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    from app.services import account_deletion
+
+    validate_csrf(request, csrf_token)
+    if confirm != "1":
+        return _redirect("/excluir-conta?erro=confirmar")
+    item, created = account_deletion.request_deletion(db, user, reason)
+    db.commit()
+    if created:
+        append_audit_event(request=request, actor_user=user, event_type="account.deletion_requested", outcome="success",
+                           metadata={"request_id": item.id, "organization_id": item.organization_id})
+        support = (get_settings().support_email or "").strip()
+        for recipient, (subject, body) in ((support, account_deletion.team_email(item)), (user.email, account_deletion.user_email(item))):
+            if not recipient:
+                continue
+            try:
+                send_plain_email(recipient, subject, body, "pedido de exclusão de conta")
+            except Exception:  # o pedido já está gravado; o e-mail é só aviso
+                logger.exception("Falha ao enviar e-mail do pedido de exclusão %s", item.id)
+    return _redirect("/excluir-conta?enviado=1")
 
 
 @router.api_route("/", methods=["GET", "HEAD"])

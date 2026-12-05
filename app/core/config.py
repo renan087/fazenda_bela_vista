@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     mobile_grant_signing_key: str | None = None
     # Primeiro acesso de um aparelho novo confirma por e-mail (quando há SMTP).
     mobile_new_device_email_check: bool = True
+    # Contas de demonstração para a revisão e o teste fechado da Google Play (e-mails separados por vírgula).
+    # Só valem se a conta for da organização de demonstração; entram sem o código de aparelho novo.
+    mobile_review_emails: str = ""
     mobile_sync_max_ops_per_push: int = 100
     mobile_sync_max_payload_kb: int = 512
     mobile_sync_change_retention_days: int = 120

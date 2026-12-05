@@ -1,0 +1,66 @@
+{% extends "legal_base.html" %}
+{% block title %}Excluir conta{% endblock %}
+{% block description %}Como pedir a exclusão da sua conta do SiSFarm e do aplicativo SiSFarm Mobile, e quais dados são apagados.{% endblock %}
+{% block content %}
+<style>
+.ec-box{border:1px solid var(--line);border-radius:16px;padding:20px;margin:24px 0;background:#f6f8f5}
+.ec-box h2{margin-top:0}
+.ec-ok{border-color:#bfe0c4;background:#e6f4e2}.ec-err{color:#b42318;font-weight:600}
+.ec-chk{display:flex;gap:10px;align-items:flex-start;margin:14px 0;min-height:44px}
+.ec-chk input{width:22px;height:22px;margin-top:3px;accent-color:#446a36;flex:none}
+.ec-box textarea{width:100%;box-sizing:border-box;min-height:84px;border:1px solid #c9d2c6;border-radius:10px;padding:10px;font:inherit}
+.ec-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:0;border-radius:12px;background:#b42318;color:#fff;font:600 16px system-ui,sans-serif;cursor:pointer}
+.ec-btn:focus-visible,.ec-box textarea:focus-visible{outline:3px solid #9bcb6b;outline-offset:2px}
+.ec-link{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;background:#446a36;color:#fff;font-weight:600;text-decoration:none}
+</style>
+
+<p>Você pode pedir a exclusão da sua conta do SiSFarm a qualquer momento, pelo site ou pelo aplicativo <strong>SiSFarm Mobile</strong> (menu <em>Tudo → Meu perfil → Excluir minha conta</em>, que abre esta página). A conta é a mesma no site e no aplicativo.</p>
+
+{% if sent %}
+<div class="ec-box ec-ok" role="status">
+  <h2>Pedido recebido</h2>
+  <p>Enviamos a confirmação para o seu e-mail. A exclusão será concluída em até {{ deadline_days }} dias, e avisaremos quando terminar.</p>
+</div>
+{% elif user and pending %}
+<div class="ec-box ec-ok" role="status">
+  <h2>Seu pedido já está em andamento</h2>
+  <p>Pedido nº {{ pending.id }}, para {{ pending.user_email }}. A exclusão será concluída em até {{ deadline_days }} dias a partir do pedido.</p>
+</div>
+{% elif user %}
+<form class="ec-box" method="post" action="/excluir-conta">
+  <h2>Pedir a exclusão da conta {{ user.email }}</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="ec-reason">Motivo (opcional)</label>
+  <textarea id="ec-reason" name="reason" maxlength="500" placeholder="Se quiser, conte por que está saindo."></textarea>
+  <label class="ec-chk"><input type="checkbox" name="confirm" value="1" required> <span>Entendo que meus dados serão excluídos e que isso não pode ser desfeito depois de concluído.</span></label>
+  {% if error %}<p class="ec-err" role="alert">Marque a confirmação acima para enviar o pedido.</p>{% endif %}
+  <button class="ec-btn" type="submit">Pedir exclusão da conta</button>
+</form>
+{% else %}
+<div class="ec-box">
+  <h2>Como pedir</h2>
+  <ol>
+    <li>Entre no SiSFarm com o e-mail e a senha da conta.</li>
+    <li>Volte a esta página ({{ site_url }}/excluir-conta) e confirme o pedido.</li>
+  </ol>
+  <p><a class="ec-link" href="/login">Entrar no SiSFarm</a></p>
+  <p>Se não consegue entrar, escreva para <strong>{{ support_email }}</strong> a partir do e-mail da conta, com o assunto “Excluir conta”.</p>
+</div>
+{% endif %}
+
+<h2>O que é excluído</h2>
+<ul>
+  <li>Seus dados pessoais: nome, e-mail, telefone, foto do perfil e senha.</li>
+  <li>Os aparelhos conectados ao aplicativo: o acesso deles é encerrado e os dados guardados neles deixam de poder ser lidos.</li>
+  <li>Se você é o responsável pela conta da fazenda: os registros da fazenda (setores, chuvas, pragas, estoque, máquinas, colheitas e demais lançamentos), as fotos enviadas e os usuários da equipe.</li>
+  <li>Se você é membro da equipe de outra pessoa: só o seu acesso e os seus dados pessoais. Os registros da fazenda continuam com o responsável, sem o seu nome.</li>
+</ul>
+
+<h2>O que fica guardado e por quanto tempo</h2>
+<ul>
+  <li>Documentos fiscais (como notas fiscais) e dados de cobrança: pelo prazo exigido pela legislação fiscal, em geral 5 anos.</li>
+  <li>Registros de acesso (data, hora e endereço IP): 6 meses, como exige o Marco Civil da Internet.</li>
+  <li>Cópias de segurança feitas antes da exclusão: usadas só para recuperação em caso de falha, com acesso restrito, até serem descartadas.</li>
+</ul>
+<p>Depois desses prazos, os dados são apagados ou anonimizados. Mais detalhes na <a href="/privacidade">Política de Privacidade</a>.</p>
+{% endblock %}

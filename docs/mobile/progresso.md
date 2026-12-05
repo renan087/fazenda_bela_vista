@@ -221,3 +221,13 @@ gestos e microinterações inspiradas na Apple).
 - **Rondas pedidas:** já vinham como `pest_round` planejada; o app agora as mostra à parte e, ao começar, envia "em andamento" com a data do dia.
 - Testes: `tests/mobile/test_mobile_spray_pg.py` (5). Suíte completa: 1265 passam; só a falha antiga do PDF financeiro.
 - **Deploy:** sem migração (usa colunas existentes de `agricultural_operations`).
+
+## Preparação da Google Play (05/12/2026, ramo `mobile/semana-1`, sem deploy)
+
+- **Exclusão de conta:** `/excluir-conta` (pública; com login recebe o pedido), `app/services/account_deletion.py`,
+  modelo `AccountDeletionRequest` (`create_all`, tabela do web). Avisa a equipe (`SUPPORT_EMAIL`) e o usuário. Prazo 15 dias.
+  Conclusão do pedido é manual pela equipe (ainda sem tela no admin).
+- **Política de privacidade:** seção do app e link para a exclusão; data 05/12/2026 (`_LEGAL_UPDATED_ON`).
+- **Conta de demonstração:** `MOBILE_REVIEW_EMAILS` + organização `demonstracao-google-play` (`is_review_account`).
+  Script `scripts/conta_demo_play.py`. Testes: `tests/mobile/test_mobile_review_account_pg.py`, `tests/test_account_deletion.py`.
+- **Deploy:** sem migração Alembic; a tabela nova sai pelo `create_all`. Variável nova opcional `MOBILE_REVIEW_EMAILS`.
