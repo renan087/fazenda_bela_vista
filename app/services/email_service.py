@@ -583,6 +583,58 @@ def build_document_signing_internal_invite_email(
     return subject, text_body, html_body
 
 
+def build_document_signing_owner_notice_email(
+    *,
+    owner_name: str,
+    signer_name: str,
+    doc_title: str,
+    doc_url: str,
+    pending: int,
+    base_url: str | None = None,
+) -> tuple[str, str, str]:
+    """Aviso ao criador: alguém assinou ou o documento foi concluído por todos."""
+    env = _resolve_email_env(base_url=base_url)
+    completed = pending <= 0
+    if completed:
+        subject = f"Documento assinado por todos: {doc_title}"
+        title = "Todas as assinaturas foram concluídas"
+        intro = (f"Olá, {owner_name}. O documento \"{doc_title}\" foi assinado por todos. "
+                 "O arquivo final já está disponível para conferência e download.")
+        cta_label = "Conferir e baixar o documento →"
+    else:
+        remaining = "Falta 1 assinatura" if pending == 1 else f"Faltam {pending} assinaturas"
+        subject = f"{signer_name} assinou: {doc_title}"
+        title = "Nova assinatura no seu documento"
+        intro = f"Olá, {owner_name}. {signer_name} acabou de assinar o documento \"{doc_title}\". {remaining}."
+        cta_label = "Acompanhar assinaturas →"
+    text_body = (
+        f"{intro}\n\nAcesse pelo link abaixo:\n{doc_url}\n\n"
+        "SiSFarm · Gestão agrícola inteligente\n"
+        f"{env['base_url']}\n"
+    )
+    details = [{"label": "Documento", "value": doc_title, "bold": True},
+               {"label": "Última assinatura", "value": signer_name}]
+    if not completed:
+        details.append({"label": "Pendentes", "value": str(pending)})
+    html_body = _render_transactional_html(
+        subject=subject,
+        preheader=intro,
+        badge_label="Assinatura digital",
+        badge_tone="success" if completed else "info",
+        eyebrow="Documento concluído" if completed else "Acompanhamento",
+        title=title,
+        intro_paragraphs=[intro],
+        details=details,
+        cta={"label": cta_label, "url": doc_url},
+        cta_tone="brand",
+        fallback_url=doc_url,
+        footnotes=["Você recebe este aviso porque criou o documento e pediu avisos por e-mail."],
+        show_support=False,
+        base_url=base_url,
+    )
+    return subject, text_body, html_body
+
+
 def build_document_signing_external_invite_email(
     *,
     signer_name: str,

@@ -2038,3 +2038,95 @@ def test_in_app_browser_detection_android_ios_and_server_side_otp_resumption(web
     assert json.loads(
         re.search(r'<script type="application/json" data-ds-active-challenge>(.*?)</script>', after_done.text).group(1)
     ) is None
+
+
+def test_owner_notices_by_email_and_notification_center_only_for_owner(web_db, monkeypatch):
+    from app.services import email_service
+    from app.services.document_signing import electronic, owner_notices
+
+    sessions, _ = web_db
+    emails = []
+    monkeypatch.setattr(electronic, "send_plain_email", lambda *args: emails.append(args))
+    owner_emails = []
+    monkeypatch.setattr(email_service, "send_plain_email", lambda *args, **kw: owner_emails.append(args))
+
+    web = _make_signing_app(sessions)
+    client = LocalTestClient(web)
+    headers = {"X-CSRF-Token": client.get("/test-login", params={"user_id": 1, "farm_id": 1}).json()["csrf"]}
+    created = client.post("/assinatura-digital/documentos", content=_original(), headers={
+        **headers,
+        "Content-Type": "application/pdf",
+        "X-Document-Name": "contrato_aviso.pdf",
+        "X-Document-Title": "Contrato com aviso",
+        "X-Document-Owner-Signs": "0",
+        "X-Document-Signing-Policy": "electronic",
+        "X-Document-Notify-App": "1",
+        "X-Document-Notify-Email": "1",
+    })
+    assert created.status_code == 201, created.text
+    endpoint, doc_id = created.json()["url"], created.json()["id"]
+    with sessions() as db:
+        doc = db.get(SigningDocument, doc_id)
+        assert doc.notify_owner_app is True and doc.notify_owner_email is True
+
+    tokens = []
+    for name, email in (("Ana Compradora", "ana@compradora.test"), ("Beto Testemunha", "beto@testemunha.test")):
+        res = client.post(endpoint + "/externos", headers=headers, json={
+            "name": name, "role_label": "Signatário", "channel": "email", "email": email,
+        })
+        assert res.status_code == 201, res.text
+        tokens.append((name, res.json()["sign_url"].rsplit("/assinar/", 1)[1]))
+
+    def sign_external(name, token):
+        ext = LocalTestClient(web)
+        page = ext.get(f"/assinar/{token}")
+        csrf = re.search(r'data-csrf="([^"]+)"', page.text).group(1)
+        auth = ext.post(f"/assinar/{token}/autorizar", headers={"X-CSRF-Token": csrf}, json={
+            "signer_name": name, "cpf": "111.444.777-35", "channel": "email",
+            "appearance": {"visible": False}, "consent": True,
+        })
+        assert auth.status_code == 201, auth.text
+        otp = re.search(r"Código de autorização: (\d{8})", emails[-1][2]).group(1)
+        done = ext.post(f"/assinar/{token}/assinar", headers={"X-CSRF-Token": csrf}, json={
+            "consent": True, "challenge_id": auth.json()["challenge_id"], "code": otp,
+        })
+        assert done.status_code == 200, done.text
+        return done.json()
+
+    first = sign_external(*tokens[0])
+    assert first["remaining"] == 1
+    assert len(owner_emails) == 1
+    assert owner_emails[0][0] == "conta1@example.test"
+    assert "Ana Compradora assinou" in owner_emails[0][1]
+    assert "Falta 1 assinatura" in owner_emails[0][2]
+
+    second = sign_external(*tokens[1])
+    assert second["remaining"] == 0
+    assert len(owner_emails) == 2
+    assert owner_emails[1][1].startswith("Documento assinado por todos")
+    assert "download" in owner_emails[1][2]
+
+    with sessions() as db:
+        owner = db.get(User, 1)
+        colleague = db.get(User, 2)
+        items = owner_notices.owner_inbox_notifications(db, owner, 1)
+        titles = [item["title"] for item in items]
+        assert "Ana Compradora assinou" in titles and "Beto Testemunha assinou" in titles
+        assert "Documento assinado por todos" in titles
+        assert all(item["href"].startswith(endpoint) for item in items)
+        # Outro usuário da mesma fazenda não recebe avisos de um documento que não criou.
+        assert owner_notices.owner_inbox_notifications(db, colleague, 1) == []
+        # Sem o aviso na central, nada aparece para o criador.
+        db.get(SigningDocument, doc_id).notify_owner_app = False
+        db.commit()
+        assert owner_notices.owner_inbox_notifications(db, owner, 1) == []
+
+
+def test_new_document_wizard_has_send_review_step_with_notice_switches(web_db):
+    sessions, _ = web_db
+    client = LocalTestClient(_make_signing_app(sessions))
+    client.get("/test-login", params={"user_id": 1, "farm_id": 1})
+    page = client.get("/assinatura-digital/novo")
+    assert page.status_code == 200, page.text
+    assert 'data-ds-wiz-pane="3"' in page.text
+    assert "data-ds-notify-app" in page.text and "data-ds-notify-email" in page.text

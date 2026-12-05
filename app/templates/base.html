@@ -84,7 +84,7 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=36">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=37">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -701,6 +701,7 @@
                     {%- elif k in ['payable', 'receivable'] %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>
                     {%- elif k == 'rainfall' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>
                     {%- elif k == 'schedule' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+                    {%- elif k == 'signing' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 15l2 2 4-4"/></svg>
                     {%- elif k == 'maintenance' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
                     {%- else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/></svg>{% endif -%}
                 </span>
@@ -715,6 +716,7 @@
                         {% elif k == 'rainfall' %}<a class="nf-btn is-primary" href="{{ item.href }}" data-nf-act>Registrar chuva</a>
                         {% elif k == 'schedule' %}<a class="nf-btn is-primary" href="{{ item.href }}" data-nf-act>Ver agendamento</a>
                         {% elif k == 'maintenance' %}<a class="nf-btn is-primary" href="{{ item.href }}" data-nf-act>Ver manutenção</a>
+                        {% elif k == 'signing' %}<a class="nf-btn is-primary" href="{{ item.href }}" data-nf-act>Ver documento</a>
                         {% elif k == 'reminder' %}<button type="button" class="nf-btn is-primary" data-reminders-open>Gerenciar lembretes</button>
                         {% else %}<a class="nf-btn is-primary" href="{{ item.href }}" data-nf-act>Abrir</a>{% endif %}
                         <button type="button" class="nf-btn nf-ghost" data-nf-read>Marcar como lida</button>
@@ -1741,7 +1743,7 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=36";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=37";
             document.head.appendChild(css);
         }
         css.addEventListener('load', resolve, { once: true });

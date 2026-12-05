@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/digital_signing_ui.html" import icon %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=20">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=21">{% endblock %}
 {% block content %}
 <main class="sf-page pd-page ds-page ds-wizard-page" data-ds-wizard data-csrf="{{ csrf_token }}">
   <script type="application/json" data-ds-colleagues-data>{{ (colleagues_payload or [])|tojson }}</script>
@@ -267,6 +267,59 @@
         </div>
       </div>
 
+      <!-- PASSO 3 (só outras pessoas assinam): CONFERIR E ENVIAR -->
+      <div class="ds-wiz-pane" data-ds-wiz-pane="3" hidden>
+        <div class="ds-wiz-pane-head ds-wiz-pane-head--row">
+          <div>
+            <h2>Conferir e enviar</h2>
+            <p>Confira os dados antes de enviar. Nenhum convite sai até você confirmar.</p>
+          </div>
+          <button type="button" class="ds-link-back" data-ds-goto-step="2">← Voltar para Quem assina</button>
+        </div>
+
+        <div class="ds-rv-block">
+          <div class="ds-rv-head">
+            <span class="ds-eyebrow">Documento</span>
+            <button type="button" class="ds-inline-link" data-ds-goto-step="1">Alterar</button>
+          </div>
+          <dl class="ds-rv-rows">
+            <div><dt>Título</dt><dd class="ds-safe-wrap" data-ds-rv-title>—</dd></div>
+            <div><dt>Categoria</dt><dd data-ds-rv-cat>—</dd></div>
+            <div><dt>Arquivo PDF</dt><dd class="ds-safe-wrap" data-ds-rv-file>—</dd></div>
+            <div><dt>Modalidade</dt><dd data-ds-rv-policy>—</dd></div>
+          </dl>
+        </div>
+
+        <div class="ds-rv-block">
+          <div class="ds-rv-head">
+            <span class="ds-eyebrow" data-ds-rv-signers-title>Quem vai assinar</span>
+            <button type="button" class="ds-inline-link" data-ds-goto-step="2">Alterar</button>
+          </div>
+          <ul class="ds-rv-people" data-ds-rv-people></ul>
+        </div>
+
+        <div class="ds-rv-block ds-notify-block" data-ds-notify-block>
+          <div class="ds-rv-head">
+            <span class="ds-eyebrow">Avisos para você</span>
+          </div>
+          <p class="ds-rv-note">Saiba quando cada pessoa assinar e quando o documento final estiver pronto para conferir e baixar.</p>
+          <label class="ds-switch-row ds-notify-row">
+            <span>
+              <strong>Avisar na central de notificações</strong>
+              <small>Aparece só para você, no sino do SiSFarm.</small>
+            </span>
+            <input type="checkbox" class="ds-switch-input" role="switch" data-ds-notify-app checked>
+          </label>
+          <label class="ds-switch-row ds-notify-row">
+            <span>
+              <strong>Avisar por e-mail</strong>
+              <small data-ds-notify-email-hint>Enviamos para o seu e-mail de acesso.</small>
+            </span>
+            <input type="checkbox" class="ds-switch-input" role="switch" data-ds-notify-email>
+          </label>
+        </div>
+      </div>
+
       <p class="ds-feedback" data-ds-wiz-status role="status" aria-live="polite" hidden></p>
 
       <!-- Rodapé do Wizard (Desktop) -->
@@ -474,5 +527,5 @@
   </dialog>
   {% endif %}
 </main>
-<script type="module" src="/static/js/digital_signing.js?v=25"></script>
+<script type="module" src="/static/js/digital_signing.js?v=26"></script>
 {% endblock %}

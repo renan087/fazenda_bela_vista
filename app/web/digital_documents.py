@@ -491,6 +491,8 @@ async def document_import(request: Request, db: Session = Depends(get_db), user:
         owner_signs_raw = (request.headers.get("X-Document-Owner-Signs", "1") or "1").strip().lower()
         owner_signs = owner_signs_raw not in {"0", "false", "no"}
         signing_policy = (request.headers.get("X-Document-Signing-Policy", "flexible") or "flexible").strip().lower()
+        notify_app = (request.headers.get("X-Document-Notify-App", "1") or "1").strip().lower() not in {"0", "false", "no"}
+        notify_email = (request.headers.get("X-Document-Notify-Email", "0") or "0").strip().lower() in {"1", "true", "yes"}
         doc_id = await run_in_threadpool(
             _limited,
             workflow.import_pdf,
@@ -503,6 +505,8 @@ async def document_import(request: Request, db: Session = Depends(get_db), user:
             category=category,
             owner_signs=owner_signs,
             signing_policy=signing_policy,
+            notify_owner_app=notify_app,
+            notify_owner_email=notify_email,
         )
         monthly_quotas.register(db, user.organization_id, monthly_quotas.DOCUMENTS)
         db.commit()
@@ -712,6 +716,13 @@ async def request_signing_code(document_id: str, request: Request, db: Session =
         return _error(exc)
 
 
+async def _notify_owner(db: Session, document_id: str, request: Request) -> None:
+    """Aviso por e-mail ao criador (se pediu). Falha no envio nunca desfaz a assinatura."""
+    from app.services.document_signing import owner_notices
+
+    await run_in_threadpool(owner_notices.notify_owner_by_email, db, document_id, _public_base_url(request))
+
+
 @router.post("/assinatura-digital/documentos/{document_id}/assinar")
 async def apply_signature(document_id: str, request: Request, db: Session = Depends(get_db),
                           user: User = Depends(get_current_user_web)):
@@ -740,6 +751,7 @@ async def apply_signature(document_id: str, request: Request, db: Session = Depe
             farm_name=farm.name,
             base_url=_public_base_url(request),
         )
+        await _notify_owner(db, document_id, request)
         return _json(result)
     except (ValueError, workflow.WorkflowError, IntegrityError) as exc:
         db.rollback()
@@ -812,6 +824,7 @@ async def apply_electronic_signature(document_id: str, request: Request, db: Ses
             base_url=_public_base_url(request),
             store_revision_fn=workflow._store_revision,
         )
+        await _notify_owner(db, doc.id, request)
         return _json(result)
     except (ValueError, PermissionError, workflow.WorkflowError, IntegrityError) as exc:
         db.rollback()
@@ -1454,6 +1467,7 @@ async def external_confirm_signature(token: str, request: Request, db: Session =
             base_url=_public_base_url(request),
             store_revision_fn=workflow._store_revision,
         )
+        await _notify_owner(db, doc.id, request)
         return _json(result)
     except (ValueError, PermissionError, workflow.WorkflowError, IntegrityError) as exc:
         db.rollback()

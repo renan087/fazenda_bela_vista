@@ -19,6 +19,8 @@ class SigningDocument(Base):
     category: Mapped[str | None] = mapped_column(String(48), nullable=True)
     verification_code: Mapped[str | None] = mapped_column(String(24), unique=True, index=True, nullable=True)
     signing_policy: Mapped[str] = mapped_column(String(24), default="flexible", server_default=text("'flexible'"))
+    notify_owner_app: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    notify_owner_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     original_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     sealed_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     seal_mode: Mapped[str | None] = mapped_column(String(24), nullable=True)

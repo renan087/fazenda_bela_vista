@@ -1766,6 +1766,8 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS sealed_sha256 VARCHAR(64)"))
         connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS seal_mode VARCHAR(24)"))
         connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS sealed_at TIMESTAMPTZ"))
+        connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS notify_owner_app BOOLEAN NOT NULL DEFAULT TRUE"))
+        connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS notify_owner_email BOOLEAN NOT NULL DEFAULT FALSE"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_signing_documents_verification_code ON signing_documents (verification_code)"))
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS cpf_masked VARCHAR(24)"))
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS cpf_encrypted TEXT"))

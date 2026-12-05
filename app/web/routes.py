@@ -1725,6 +1725,18 @@ def _build_global_notifications(
                              href="/mobile/assistente", kind="reminder", severity="info",
                              identity=f"assistant-reminder:{reminder.id}:{int(due.timestamp())}", meta="Lembrete pessoal")
 
+    if user:
+        from app.services.document_signing.owner_notices import owner_inbox_notifications
+        try:
+            signing_items = owner_inbox_notifications(repo.db, user, active_farm.id)
+        except Exception:
+            logging.getLogger(__name__).exception("Falha ao montar avisos de assinatura")
+            signing_items = []
+        for item in signing_items:
+            add_notification(operational, title=item["title"], message=item["message"], href=item["href"],
+                             kind="signing", severity=item["severity"], identity=item["identity"],
+                             meta="Assinatura de documentos")
+
     important.sort(key=lambda item: (item["severity"] != "danger", item["title"]))
     operational.sort(key=lambda item: item["title"])
     return {

@@ -4760,3 +4760,21 @@ body.dd-no-scroll { overflow: hidden; }
 .ds-otp-resend-link { appearance: none; display: inline-flex; align-items: center; min-height: 2rem; margin: -0.4rem 0; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: #446A36; cursor: pointer; border-radius: 0.35rem; }
 .ds-otp-resend-link:hover { color: #294127; text-decoration: underline; text-underline-offset: 3px; }
 .ds-otp-resend-link:focus-visible { outline: none; box-shadow: 0 0 0 3px #C9DDBE; }
+
+/* Passo 3: Conferir e enviar + avisos ao criador */
+.ds-rv-block { border: 1px solid var(--ds-line, #E3E8E2); border-radius: 16px; padding: 0.9rem 1rem; margin-top: 0.85rem; background: #FFFFFF; }
+.ds-rv-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.55rem; }
+.ds-rv-rows { display: grid; gap: 0.45rem; margin: 0; }
+.ds-rv-rows > div { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.84rem; }
+.ds-rv-rows dt { color: #5B6660; flex-shrink: 0; }
+.ds-rv-rows dd { margin: 0; color: #16201A; font-weight: 600; text-align: right; min-width: 0; }
+.ds-rv-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.ds-rv-people li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0.7rem; border-radius: 12px; background: #F6F8F5; font-size: 0.84rem; }
+.ds-rv-people li strong { color: #16201A; overflow-wrap: anywhere; }
+.ds-rv-people li span { color: #5B6660; text-align: right; overflow-wrap: anywhere; }
+.ds-rv-note { margin: 0 0 0.5rem; font-size: 0.8rem; color: #5B6660; }
+.ds-notify-row { min-height: 44px; padding: 0.45rem 0; border-top: 1px solid #EEF1ED; }
+@media (max-width: 639px) {
+  .ds-rv-rows > div, .ds-rv-people li { flex-direction: column; gap: 0.15rem; }
+  .ds-rv-rows dd, .ds-rv-people li span { text-align: left; }
+}

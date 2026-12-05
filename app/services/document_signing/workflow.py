@@ -149,6 +149,8 @@ def import_pdf(
     category: str | None = None,
     owner_signs: bool = True,
     signing_policy: str = "flexible",
+    notify_owner_app: bool = True,
+    notify_owner_email: bool = False,
 ):
     if len(data) > MAX_UPLOAD_BYTES:
         raise WorkflowError("O PDF ultrapassa o limite de 12 MB.", 413)
@@ -161,6 +163,7 @@ def import_pdf(
     doc = SigningDocument(
         id=uuid4().hex, organization_id=user.organization_id, farm_id=farm_id,
         owner_id=user.id, owner_signs=bool(owner_signs), signing_policy=safe_policy,
+        notify_owner_app=bool(notify_owner_app), notify_owner_email=bool(notify_owner_email),
         filename=safe_filename, title=safe_title, category=safe_category,
         current_revision=1, validation=validation,
     )
