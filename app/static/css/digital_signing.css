@@ -4789,3 +4789,20 @@ body:has(.sf-bn:not(.is-off):not(.is-hidden)) .ds-mob-sticky-bar { bottom: var(-
 @media (max-width: 639px) {
   body:has(.sf-bn:not(.is-off)):has(.ds-mob-sticky-bar) .pzw { bottom: calc(var(--sf-bn-h, 62px) + 104px); }
 }
+
+/* Quadro resumo: nomes longos não alargam o painel; cortam com reticências */
+.ds-wiz-summary,
+.ds-summary-doc,
+.ds-summary-rows { grid-template-columns: minmax(0, 1fr); }
+.ds-summary-rows > div { min-width: 0; }
+.ds-summary-rows dt { flex: 0 0 auto; }
+.ds-summary-rows dd { flex: 0 1 auto; min-width: 0; }
+.ds-summary-doc strong[data-ds-sum-title],
+.ds-summary-rows dd[data-ds-sum-file] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}

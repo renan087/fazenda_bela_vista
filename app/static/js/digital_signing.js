@@ -1629,9 +1629,9 @@ function initWizard(root) {
     // Summary sidebar
     if (sumStep) sumStep.textContent = `Passo ${currentStep} de ${totalSteps}`;
     const docName = (titleInput?.value || "").trim() || (selectedFile ? selectedFile.name.replace(/\.pdf$/i, "") : "Nenhum arquivo selecionado");
-    if (sumTitle) sumTitle.textContent = docName;
+    if (sumTitle) { sumTitle.textContent = docName; sumTitle.title = docName; }
     if (sumCat) sumCat.textContent = catSelect?.value || "Outros";
-    if (sumFile) sumFile.textContent = selectedFile ? selectedFile.name : "Aguardando envio";
+    if (sumFile) { sumFile.textContent = selectedFile ? selectedFile.name : "Aguardando envio"; sumFile.title = selectedFile ? selectedFile.name : ""; }
     if (sumPolicy) sumPolicy.textContent = pMeta.label;
     const picked = colleagues.filter((m) => m.selected);
     const activeExternals = allowExternal ? externalSigners : [];

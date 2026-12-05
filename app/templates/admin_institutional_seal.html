@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/digital_signing_ui.html" import icon %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=23">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=24">{% endblock %}
 {% block content %}
 <main class="sf-page pd-page ds-page" data-ds-admin-seal data-csrf="{{ csrf_token }}">
   <nav class="pd-crumbs" aria-label="Caminho">
@@ -138,5 +138,5 @@
     </section>
   </div>
 </main>
-<script type="module" src="/static/js/digital_signing.js?v=27"></script>
+<script type="module" src="/static/js/digital_signing.js?v=28"></script>
 {% endblock %}
