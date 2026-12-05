@@ -4778,3 +4778,10 @@ body.dd-no-scroll { overflow: hidden; }
   .ds-rv-rows > div, .ds-rv-people li { flex-direction: column; gap: 0.15rem; }
   .ds-rv-rows dd, .ds-rv-people li span { text-align: left; }
 }
+/* Barra fixa do assistente fica acima do menu inferior do celular (quando ele está visível). */
+.ds-mob-sticky-bar { transition: bottom .4s cubic-bezier(.2,.8,.2,1); }
+body:has(.sf-bn:not(.is-off):not(.is-hidden)) .ds-mob-sticky-bar { bottom: var(--sf-bn-h, 62px); padding-bottom: 0.75rem; }
+@media (prefers-reduced-motion: reduce) { .ds-mob-sticky-bar { transition: none; } }
+@media (max-width: 639px) {
+  body:has(.sf-bn:not(.is-off)):has(.ds-mob-sticky-bar) .pzw { bottom: calc(var(--sf-bn-h, 62px) + 104px); }
+}
