@@ -6505,6 +6505,12 @@ html[data-sf-theme="dark"] .dh-cash-net { color: #A3ADA6; }
 html[data-sf-theme="dark"] .dh-cash-net.is-good { color: #7FD69B; }
 html[data-sf-theme="dark"] .dh-cash-net.is-bad { color: #F4A097; }
 html[data-sf-theme="dark"] .dh-wx-src { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .dh-wx-track { background: #1A231F; }
+html[data-sf-theme="dark"] .dh-wx-track i { background: linear-gradient(#e9a21b, #f3cc7a 55%, #8db8e6); }
+html[data-sf-theme="dark"] .dh-wx-t.is-min { color: #A3ADA6; }
+html[data-sf-theme="dark"] .dh-wx-prob { color: #8C978F; }
+html[data-sf-theme="dark"] .dh-wx-prob svg { fill: #2A3530; }
+html[data-sf-theme="dark"] .dh-wx-prob.is-likely svg { fill: #1f5fa8; }
 html[data-sf-theme="dark"] .dh-wx-day.is-today { background: #1A231F; }
 html[data-sf-theme="dark"] .dh-wx-day:hover, html[data-sf-theme="dark"] .dh-wx-day:focus-visible { background: #1A231F; }
 html[data-sf-theme="dark"] .dh-wx-day.is-skel { background: linear-gradient(90deg, #1A231F 25%, #1A231F 50%, #1A231F 75%); background-size: 200% 100%; }

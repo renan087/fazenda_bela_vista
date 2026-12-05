@@ -35,15 +35,22 @@
 
     const FULL = { Seg: 'na segunda', Ter: 'na terça', Qua: 'na quarta', Qui: 'na quinta', Sex: 'na sexta', 'Sáb': 'no sábado', Dom: 'no domingo' };
     function renderForecast() {
-                const days = data.days.map((d, i) => {
+        // Escala da semana: a barra de cada dia fica entre a mínima e a máxima.
+        const his = data.days.map((d) => d.tmax).filter((v) => v != null), los = data.days.map((d) => d.tmin).filter((v) => v != null);
+        const hi = his.length ? Math.max(...his) : 0, lo = los.length ? Math.min(...los) : 0, span = (hi - lo) || 1;
+        const days = data.days.map((d, i) => {
             const p = d.precip, isToday = d.date === today, wd = isToday ? 'Hoje' : esc(d.weekday);
             const hv = p != null && p >= heavy, wet = p != null && p >= 0.5;
             const tip = `<b>${wd}</b> · ${p == null ? '—' : `${mm(p)} mm`}${d.prob == null ? '' : ` · ${num(d.prob)}% de chance`}${d.tmax == null ? '' : `<br><span>Máx. ${num(d.tmax)}°${d.tmin == null ? '' : ` · Mín. ${num(d.tmin)}°`}</span>`}`;
+            const range = d.tmax == null || d.tmin == null ? '' : `<i style="top:${((hi - d.tmax) / span * 100).toFixed(1)}%;height:${Math.max(6, (d.tmax - d.tmin) / span * 100).toFixed(1)}%"></i>`;
             const pos = i === 0 ? ' is-start' : i === data.days.length - 1 ? ' is-end' : '';
             return `<div class="dh-wx-day${isToday ? ' is-today' : ''}${pos}" tabindex="0" style="animation-delay:${i * 60}ms">
                 <span class="dh-wx-wd">${wd}</span>${icon(d)}
-                <span class="dh-wx-t">${d.tmax == null ? '—' : `${num(d.tmax)}°`}${d.tmin == null ? '' : ` <small>${num(d.tmin)}°</small>`}</span>
+                <span class="dh-wx-t">${d.tmax == null ? '—' : `${num(d.tmax)}°`}</span>
+                <span class="dh-wx-track" aria-hidden="true">${range}</span>
+                <span class="dh-wx-t is-min">${d.tmin == null ? '—' : `${num(d.tmin)}°`}</span>
                 <span class="dh-wx-mm${hv ? ' is-heavy' : wet ? '' : ' is-dry'}">${wet ? `${mm(p)} mm` : '—'}</span>
+                ${d.prob == null ? '' : `<span class="dh-wx-prob${d.prob >= 45 ? ' is-likely' : ''}"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M4 .6C2.4 2.9.8 4.6.8 6.4a3.2 3.2 0 0 0 6.4 0C7.2 4.6 5.6 2.9 4 .6Z"/></svg>${num(d.prob)}%</span>`}
                 <span class="dh-wx-tip" role="tooltip">${tip}</span></div>`;
         }).join('');
         const first = data.days.find((d) => (d.precip ?? 0) >= heavy);

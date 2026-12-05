@@ -16259,11 +16259,20 @@ body.sf-welcome .erp-main-shell > .max-w-7xl > *:nth-child(n+5){animation-delay:
 /* Clima e chuva */
 .dh-wx-src { flex: none; padding: .1875rem .5rem; border-radius: 999px; background: #f6f8f5; font-size: .6875rem; color: #5b6660; white-space: nowrap; }
 .dh-wx-src[hidden] { display: none; }
-.dh-wx-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dh-wx { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.dh-wx-days { flex: 1 1 auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dh-wx-track { position: relative; flex: 1 1 auto; min-height: 2rem; width: 6px; border-radius: 999px; background: #eef1ed; overflow: hidden; }
+.dh-wx-track i { position: absolute; left: 0; right: 0; border-radius: 999px; background: linear-gradient(#e9a21b, #f3cc7a 55%, #8db8e6); }
+.dh-wx-t.is-min { font-weight: 500; color: #5b6660; }
+.dh-wx-mm { margin-top: .25rem; }
+.dh-wx-prob { display: inline-flex; align-items: center; gap: 3px; font-size: .6875rem; font-weight: 500; color: #7a857e; white-space: nowrap; }
+.dh-wx-prob svg { flex: none; width: 8px; height: 10px; fill: #c9d2c6; }
+.dh-wx-prob.is-likely svg { fill: #1f5fa8; }
+@media (max-width: 639px) { .dh-wx-prob { display: none; } }
 .dh-wx-day { position: relative; display: flex; flex-direction: column; align-items: center; gap: .375rem; padding: .75rem 0; border-radius: 14px; text-align: center; font-variant-numeric: tabular-nums; outline: none; animation: dhRise .5s cubic-bezier(.2,.8,.2,1) both; }
 .dh-wx-day.is-today { background: #f6f8f5; }
 .dh-wx-day:hover, .dh-wx-day:focus-visible { background: #eef1ed; }
-.dh-wx-day.is-skel { height: 8.25rem; background: linear-gradient(90deg, #f3f5f2 25%, #e9ede8 50%, #f3f5f2 75%); background-size: 200% 100%; animation: dhSkel 1.2s infinite linear; }
+.dh-wx-day.is-skel { min-height: 12rem; background: linear-gradient(90deg, #f3f5f2 25%, #e9ede8 50%, #f3f5f2 75%); background-size: 200% 100%; animation: dhSkel 1.2s infinite linear; }
 .dh-wx-wd { font-size: .71875rem; font-weight: 600; color: #16201a; }
 .dh-wx-ico { width: 36px; height: 36px; overflow: visible; }
 .dh-wx-t { font-size: .78125rem; font-weight: 700; color: #16201a; white-space: nowrap; }
