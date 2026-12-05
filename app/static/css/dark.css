@@ -7918,6 +7918,9 @@ html[data-sf-theme="dark"] .ds-rv-people li { background: #1A231F; }
 html[data-sf-theme="dark"] .ds-rv-people li strong { color: #E8EDE9; }
 html[data-sf-theme="dark"] .ds-rv-people li span { color: #A3ADA6; }
 html[data-sf-theme="dark"] .ds-rv-note { color: #A3ADA6; }
+html[data-sf-theme="dark"] .ds-rv-choice { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ds-notify-block { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] [data-ds-notify-slot-pane] .ds-notify-block { border: 1px solid #222C27; background: #121916; }
 html[data-sf-theme="dark"] .ds-notify-row { border-top: 1px solid #222C27; }
 /* field_photos.css */
 html[data-sf-theme="dark"] .fp-title { color: #E8EDE9; }

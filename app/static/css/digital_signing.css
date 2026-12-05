@@ -4772,7 +4772,11 @@ body.dd-no-scroll { overflow: hidden; }
 .ds-rv-people li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0.7rem; border-radius: 12px; background: #F6F8F5; font-size: 0.84rem; }
 .ds-rv-people li strong { color: #16201A; overflow-wrap: anywhere; }
 .ds-rv-people li span { color: #5B6660; text-align: right; overflow-wrap: anywhere; }
-.ds-rv-note { margin: 0 0 0.5rem; font-size: 0.8rem; color: #5B6660; }
+.ds-rv-note { margin: 0.2rem 0 0.35rem; font-size: 0.78rem; color: #5B6660; }
+.ds-summary-rows dd[data-ds-sum-notify] { white-space: normal; }
+.ds-rv-choice { margin: 0; font-size: 0.84rem; font-weight: 600; color: #16201A; }
+.ds-notify-block { padding-top: 0.75rem; border-top: 1px solid #EEF1ED; display: grid; }
+[data-ds-notify-slot-pane] .ds-notify-block { border: 1px solid #E3E8E2; border-radius: 16px; padding: 0.9rem 1rem; margin-top: 0.85rem; background: #FFFFFF; }
 .ds-notify-row { min-height: 44px; padding: 0.45rem 0; border-top: 1px solid #EEF1ED; }
 @media (max-width: 639px) {
   .ds-rv-rows > div, .ds-rv-people li { flex-direction: column; gap: 0.15rem; }

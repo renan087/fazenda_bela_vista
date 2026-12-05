@@ -2130,3 +2130,7 @@ def test_new_document_wizard_has_send_review_step_with_notice_switches(web_db):
     assert page.status_code == 200, page.text
     assert 'data-ds-wiz-pane="3"' in page.text
     assert "data-ds-notify-app" in page.text and "data-ds-notify-email" in page.text
+    # As chaves ficam no quadro resumo; o passo 3 mostra só o que foi escolhido.
+    side = page.text.split("data-ds-notify-slot-side", 1)[1]
+    assert side.index("data-ds-notify-app") < side.index("ds-summary-shield")
+    assert "data-ds-rv-notify" in page.text and "data-ds-sum-notify" in page.text

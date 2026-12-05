@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/digital_signing_ui.html" import icon %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=22">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=23">{% endblock %}
 {% block content %}
 <main class="sf-page pd-page ds-page ds-wizard-page" data-ds-wizard data-csrf="{{ csrf_token }}">
   <script type="application/json" data-ds-colleagues-data>{{ (colleagues_payload or [])|tojson }}</script>
@@ -261,6 +261,8 @@
           <div class="ds-selected-list" data-ds-selected-list></div>
         </div>
 
+        <div data-ds-notify-slot-pane></div>
+
         <div class="ds-banner is-ok ds-banner--sm" data-ds-manifesto-note>
           {{ icon('shield', 16) }}
           <span><strong>Manifesto automático com privacidade (LGPD):</strong> ao concluir documentos com assinatura eletrônica, o SiSFarm anexa automaticamente a página final de Manifesto de Assinaturas com QR Code e selo criptográfico de integridade.</span>
@@ -298,25 +300,12 @@
           <ul class="ds-rv-people" data-ds-rv-people></ul>
         </div>
 
-        <div class="ds-rv-block ds-notify-block" data-ds-notify-block>
+        <div class="ds-rv-block">
           <div class="ds-rv-head">
             <span class="ds-eyebrow">Avisos para você</span>
+            <button type="button" class="ds-inline-link" data-ds-goto-step="2">Alterar</button>
           </div>
-          <p class="ds-rv-note">Saiba quando cada pessoa assinar e quando o documento final estiver pronto para conferir e baixar.</p>
-          <label class="ds-switch-row ds-notify-row">
-            <span>
-              <strong>Avisar na central de notificações</strong>
-              <small>Aparece só para você, no sino do SiSFarm.</small>
-            </span>
-            <input type="checkbox" class="ds-switch-input" role="switch" data-ds-notify-app checked>
-          </label>
-          <label class="ds-switch-row ds-notify-row">
-            <span>
-              <strong>Avisar por e-mail</strong>
-              <small data-ds-notify-email-hint>Enviamos para o seu e-mail de acesso.</small>
-            </span>
-            <input type="checkbox" class="ds-switch-input" role="switch" data-ds-notify-email>
-          </label>
+          <p class="ds-rv-choice" data-ds-rv-notify>Central de notificações</p>
         </div>
       </div>
 
@@ -357,6 +346,10 @@
           <dt>Modalidade</dt>
           <dd data-ds-sum-policy>Livre escolha</dd>
         </div>
+        <div data-ds-sum-notify-row hidden>
+          <dt>Avisos</dt>
+          <dd data-ds-sum-notify>Central de notificações</dd>
+        </div>
         <div>
           <dt>Próxima etapa</dt>
           <dd data-ds-sum-next>Revisar e assinar</dd>
@@ -366,6 +359,27 @@
       <div class="ds-summary-people" data-ds-sum-people-wrap hidden>
         <span class="ds-summary-label">Signatários selecionados</span>
         <ul data-ds-sum-people></ul>
+      </div>
+
+      <div data-ds-notify-slot-side>
+      <div class="ds-notify-block" data-ds-notify-block>
+        <span class="ds-eyebrow">Avisos para você</span>
+        <p class="ds-rv-note">Saiba quando cada pessoa assinar e quando o documento final estiver pronto para conferir e baixar.</p>
+        <label class="ds-switch-row ds-notify-row">
+          <span>
+            <strong>Avisar na central de notificações</strong>
+            <small>Aparece só para você, no sino do SiSFarm.</small>
+          </span>
+          <input type="checkbox" class="ds-switch-input" role="switch" data-ds-notify-app checked>
+        </label>
+        <label class="ds-switch-row ds-notify-row">
+          <span>
+            <strong>Avisar por e-mail</strong>
+            <small data-ds-notify-email-hint>Enviamos para o seu e-mail de acesso.</small>
+          </span>
+          <input type="checkbox" class="ds-switch-input" role="switch" data-ds-notify-email>
+        </label>
+      </div>
       </div>
 
       <div class="ds-summary-shield">
@@ -527,5 +541,5 @@
   </dialog>
   {% endif %}
 </main>
-<script type="module" src="/static/js/digital_signing.js?v=26"></script>
+<script type="module" src="/static/js/digital_signing.js?v=27"></script>
 {% endblock %}

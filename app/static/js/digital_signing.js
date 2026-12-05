@@ -1043,6 +1043,12 @@ function initWizard(root) {
   const notifyAppInput = root.querySelector("[data-ds-notify-app]");
   const notifyEmailInput = root.querySelector("[data-ds-notify-email]");
   const notifyEmailHint = root.querySelector("[data-ds-notify-email-hint]");
+  const notifySlotSide = root.querySelector("[data-ds-notify-slot-side]");
+  const notifySlotPane = root.querySelector("[data-ds-notify-slot-pane]");
+  const sumNotifyRow = root.querySelector("[data-ds-sum-notify-row]");
+  const sumNotify = root.querySelector("[data-ds-sum-notify]");
+  const rvNotify = root.querySelector("[data-ds-rv-notify]");
+  const mobileMq = window.matchMedia("(max-width: 639px)");
   const rvTitle = root.querySelector("[data-ds-rv-title]");
   const rvCat = root.querySelector("[data-ds-rv-cat]");
   const rvFile = root.querySelector("[data-ds-rv-file]");
@@ -1544,12 +1550,22 @@ function initWizard(root) {
     if (pane3) pane3.hidden = currentStep !== 3;
     if (cancelBtn) cancelBtn.hidden = currentStep !== 1;
     if (backBtn) backBtn.hidden = currentStep === 1;
-    // Avisos ao criador: no passo 3 quando só outras pessoas assinam; no passo 2 quando você também assina.
+    // Avisos ao criador: escolhidos no passo 2 (no quadro resumo; no celular, dentro do passo).
+    // Nos passos seguintes aparece só o que foi escolhido.
     if (notifyBlock) {
-      notifyBlock.hidden = !needsStep2;
-      const home = whoSigns === "me_and_others" ? pane2 : pane3;
+      notifyBlock.hidden = !(needsStep2 && currentStep === 2);
+      const home = mobileMq.matches ? notifySlotPane : notifySlotSide;
       if (home && notifyBlock.parentElement !== home) home.appendChild(notifyBlock);
     }
+    const notifyChoices = [];
+    if (notifyAppInput?.checked) notifyChoices.push("Central de notificações");
+    if (notifyEmailInput?.checked) notifyChoices.push(notifyChoices.length ? "e-mail" : "E-mail");
+    const notifyText = notifyChoices.length ? notifyChoices.join(" e ") : "Nenhum aviso";
+    if (sumNotifyRow) sumNotifyRow.hidden = currentStep !== 3;
+    const notifyShort = [notifyAppInput?.checked ? "Notificações" : "", notifyEmailInput?.checked ? "e-mail" : ""]
+      .filter(Boolean).join(" e ").replace(/^e-mail/, "E-mail") || "Nenhum";
+    if (sumNotify) sumNotify.textContent = notifyShort;
+    if (rvNotify) rvNotify.textContent = notifyText;
     if (notifyEmailHint && selfUser.email) notifyEmailHint.textContent = `Enviamos para ${selfUser.email}.`;
     if (nextBtn) nextBtn.hidden = !(currentStep === 1 && needsStep2);
     if (submitBtn) submitBtn.hidden = currentStep === 1 && needsStep2;
@@ -1965,6 +1981,9 @@ function initWizard(root) {
   });
 
   titleInput?.addEventListener("input", syncUI);
+  notifyAppInput?.addEventListener("change", syncUI);
+  notifyEmailInput?.addEventListener("change", syncUI);
+  mobileMq.addEventListener?.("change", syncUI);
   catSelect?.addEventListener("change", syncUI);
 
   const goStep2 = () => {
