@@ -28,27 +28,41 @@
         if (marginEl) { countUp(marginEl); fit(marginEl); }
         const input = $('[data-dt-price]', season);
         if (input) {
-            const sacks = Number(season.dataset.sacks) || 0, cost = Number(season.dataset.cost) || 0;
-            const min = Number(input.dataset.min), max = Number(input.dataset.max);
-            const wrap = input.closest('.dt-range-wrap');
+            // Simulador: arrastar o preço da saca recalcula a sobra na hora.
+            const sacks = Number(season.dataset.sacks) || 0, cost = Number(season.dataset.cost) || 0, base = Number(season.dataset.price) || 0;
+            const label = $('[data-dh-hero-label]', season), reset = $('[data-dt-price-reset]', season), pct = $('[data-dt-margin-pct]', season);
+            let price = base, raf = null;
             const update = () => {
-                const p = Number(input.value) || 0, revenue = sacks * p, margin = revenue - cost;
-                const base = Math.max(revenue, cost) || 1, costPct = Math.min(100, cost / base * 100);
-                wrap.style.setProperty('--p', ((p - min) / ((max - min) || 1) * 100).toFixed(1) + '%');
-                $('[data-dt-price-label]', season).textContent = money(p);
+                const revenue = sacks * price, margin = revenue - cost;
+                const top = Math.max(revenue, cost) || 1, costPct = Math.min(100, cost / top * 100);
+                const atBase = Math.abs(price - base) < 0.5;
+                $('[data-dt-price-label]', season).textContent = money(price);
                 $('[data-dt-revenue]', season).textContent = money(revenue);
-                $('[data-dt-margin-short]', season).textContent = money(Math.max(margin, 0));
                 $('[data-dt-cost-bar]', season).style.width = costPct.toFixed(1) + '%';
                 $('[data-dt-margin-bar]', season).style.width = (margin >= 0 ? 100 - costPct : 0).toFixed(1) + '%';
                 marginEl.textContent = money(margin);
                 fit(marginEl);
-                const pct = $('[data-dt-margin-pct]', season);
-                pct.textContent = revenue ? Math.round(margin / revenue * 100) + '%' : '—';
+                pct.textContent = revenue ? Math.round(margin / revenue * 100) + '% da receita' : '—';
                 [marginEl, pct].forEach((el) => el.classList.toggle('is-bad', margin < 0));
-                input.setAttribute('aria-valuetext', money(p) + ' por saca');
+                label.textContent = atBase ? (margin < 0 ? 'Prejuízo previsto no fim da safra' : 'Sobra prevista no fim da safra') : `${margin < 0 ? 'Prejuízo' : 'Sobra'} se a saca valer ${money(price)}`;
+                reset.disabled = atBase;
+                input.setAttribute('aria-valuetext', money(price) + ' por saca');
             };
-            input.addEventListener('input', update);
-            $('[data-dt-price-reset]', season)?.addEventListener('click', (e) => { input.value = e.currentTarget.dataset.value; update(); });
+            input.addEventListener('input', () => { cancelAnimationFrame(raf); price = Number(input.value) || 0; update(); });
+            reset.addEventListener('click', () => {
+                cancelAnimationFrame(raf);
+                const from = price, start = performance.now();
+                if (reduce) { price = base; input.value = Math.round(base); update(); return; }
+                const step = (now) => {
+                    const k = Math.min(1, (now - start) / 600);
+                    price = k === 1 ? base : from + (base - from) * (1 - Math.pow(1 - k, 3));
+                    input.value = Math.round(price);
+                    update();
+                    if (k < 1) raf = requestAnimationFrame(step);
+                };
+                raf = requestAnimationFrame(step);
+            });
+            reset.disabled = true;
         }
     }
 

@@ -2,7 +2,7 @@
 (() => {
     const root = document.querySelector('[data-db-weather]');
     if (!root) return;
-    const card = root.closest('.db-card');
+    const card = root.closest('.dh-card');
     const meta = card.querySelector('[data-db-wx-meta]');
     const src = card.querySelector('[data-db-wx-src]');
     const heavy = Number(root.dataset.heavy) || 30;
@@ -14,42 +14,48 @@
     const mm = (v) => (v == null ? '—' : num(v, v > 0 && v < 10 ? 1 : 0));
     const today = new Date().toLocaleDateString('sv-SE');
 
+    // Ícones animados (as cores e os movimentos ficam no styles.css, classes dh-wx-*)
+    const RAYS = 'M16 2.5v3.5M16 26v3.5M2.5 16H6M26 16h3.5M6.5 6.5 9 9M23 23l2.5 2.5M6.5 25.5 9 23M23 9l2.5-2.5';
+    const CLOUD = 'M9 25a5 5 0 0 1 .6-9.96A7 7 0 0 1 23 14.5 5.2 5.2 0 0 1 23 25Z';
     const ICONS = {
-        sun: '<circle cx="12" cy="12" r="4" fill="#f5b83d" stroke="#e39b16"/><path stroke="#e39b16" d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-        cloud: '<path fill="#e8edf2" stroke="#8a99a8" d="M7 18a4 4 0 0 1-.6-8 5.5 5.5 0 0 1 10.6 1.5A3.3 3.3 0 0 1 16.7 18Z"/><circle cx="17" cy="6" r="2.4" fill="#f5b83d" stroke="#e39b16"/>',
-        rain: '<path fill="#dfe8f3" stroke="#6f8aa6" d="M7 14a4 4 0 0 1-.6-8 5.5 5.5 0 0 1 10.6 1.5A3.3 3.3 0 0 1 16.7 14Z"/><path stroke="#3b7bc8" d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/>',
-        storm: '<path fill="#d3dbe6" stroke="#5c6f86" d="M7 13a4 4 0 0 1-.6-8 5.5 5.5 0 0 1 10.6 1.5A3.3 3.3 0 0 1 16.7 13Z"/><path stroke="#f08c2e" fill="#f5b83d" d="m12.5 14-2.5 4h3l-1.5 4"/><path stroke="#3b7bc8" d="M7.5 16l-1 3M17 16l-1 3"/>',
+        sun: `<path class="dh-wx-ray" d="${RAYS}"/><circle class="dh-wx-sun is-pulse" cx="16" cy="16" r="6"/>`,
+        partly: `<g transform="translate(1 -1) scale(.72)"><path class="dh-wx-ray" d="${RAYS}"/><circle class="dh-wx-sun" cx="16" cy="16" r="6"/></g><g transform="translate(3 3)"><path class="dh-wx-cloud" d="${CLOUD}"/></g>`,
+        cloudy: `<g transform="translate(6 -5) scale(.8)"><path class="dh-wx-cloud is-back" d="${CLOUD}"/></g><g transform="translate(-1 2)"><path class="dh-wx-cloud" d="${CLOUD}"/></g>`,
+        rain: `<g transform="translate(0 -5)"><path class="dh-wx-cloud is-rain" d="${CLOUD}"/></g><path class="dh-wx-drop" d="M10.5 23l-1.2 3.5"/><path class="dh-wx-drop" style="animation-delay:.35s" d="M16.5 23l-1.2 3.5"/><path class="dh-wx-drop" style="animation-delay:.7s" d="M22.5 23l-1.2 3.5"/>`,
+        storm: `<g transform="translate(0 -5)"><path class="dh-wx-cloud is-storm" d="${CLOUD}"/></g><path class="dh-wx-bolt" d="M17.5 19.5l-4.5 6h3.5l-1.5 5 5.5-7h-3.5l2-4z"/><path class="dh-wx-drop" d="M9.5 23l-1.2 3.5"/><path class="dh-wx-drop" style="animation-delay:.5s" d="M24 23l-1.2 3.5"/>`,
     };
     const icon = (d) => {
         const p = d.precip ?? 0, prob = d.prob ?? 0;
-        const kind = p >= heavy ? 'storm' : (p >= 1 || prob >= 60) ? 'rain' : (p > 0 || prob >= 30) ? 'cloud' : 'sun';
-        const label = { storm: 'Chuva forte', rain: 'Chuva', cloud: 'Nublado / pancadas', sun: 'Tempo firme' }[kind];
-        return `<svg class="db-wx-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${label}">${ICONS[kind]}</svg>`;
+        const kind = p >= heavy ? 'storm' : (p >= 1 || prob >= 60) ? 'rain' : prob >= 45 ? 'cloudy' : (p > 0 || prob >= 30) ? 'partly' : 'sun';
+        const label = { storm: 'Chuva forte', rain: 'Chuva', cloudy: 'Nublado', partly: 'Sol entre nuvens', sun: 'Tempo firme' }[kind];
+        return `<svg class="dh-wx-ico" viewBox="0 0 32 32" role="img" aria-label="${label}">${ICONS[kind]}</svg>`;
     };
-    const empty = (html, iconPath) => `<div class="db-wx-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${iconPath}</svg><div>${html}</div></div>`;
+    const empty = (html, iconPath) => `<div class="dh-wx-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${iconPath}</svg><div>${html}</div></div>`;
     const INFO = '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/>';
 
     const FULL = { Seg: 'na segunda', Ter: 'na terça', Qua: 'na quarta', Qui: 'na quinta', Sex: 'na sexta', 'Sáb': 'no sábado', Dom: 'no domingo' };
     function renderForecast() {
-        const vals = data.days.map((d) => d.precip ?? 0);
-        const max = Math.max(heavy * 0.6, ...vals);
+        // Escala da semana: a barra de cada dia fica entre a mínima e a máxima.
+        const his = data.days.map((d) => d.tmax).filter((v) => v != null), los = data.days.map((d) => d.tmin).filter((v) => v != null);
+        const hi = his.length ? Math.max(...his) : 0, lo = los.length ? Math.min(...los) : 0, span = (hi - lo) || 1;
         const days = data.days.map((d, i) => {
             const p = d.precip, isToday = d.date === today, wd = isToday ? 'Hoje' : esc(d.weekday);
             const hv = p != null && p >= heavy, wet = p != null && p >= 0.5;
-            const h = wet ? Math.max(3, Math.round((p / max) * 100)) : 0;
-            const op = (0.45 + (d.prob ?? 50) / 180).toFixed(2);
             const tip = `<b>${wd}</b> · ${p == null ? '—' : `${mm(p)} mm`}${d.prob == null ? '' : ` · ${num(d.prob)}% de chance`}${d.tmax == null ? '' : `<br><span>Máx. ${num(d.tmax)}°${d.tmin == null ? '' : ` · Mín. ${num(d.tmin)}°`}</span>`}`;
+            const range = d.tmax == null || d.tmin == null ? '' : `<i style="top:${((hi - d.tmax) / span * 100).toFixed(1)}%;height:${Math.max(6, (d.tmax - d.tmin) / span * 100).toFixed(1)}%"></i>`;
             const pos = i === 0 ? ' is-start' : i === data.days.length - 1 ? ' is-end' : '';
-            return `<div class="db-wx-day${isToday ? ' is-today' : ''}${pos}" tabindex="0">
-                <span class="db-wx-wd">${wd}</span>${icon(d)}
-                <span class="db-wx-t">${d.tmax == null ? '—' : `${num(d.tmax)}°`}</span>
-                <span class="db-wx-bar">${wet ? `<span class="${hv ? 'is-heavy' : ''}" style="height:${h}%;opacity:${op}"></span>` : '<span class="is-dry"></span>'}</span>
-                <span class="db-wx-mm${hv ? ' is-heavy' : wet ? '' : ' is-dry'}">${wet ? mm(p) : '—'}</span>
-                <span class="db-wx-tip" role="tooltip">${tip}</span></div>`;
+            return `<div class="dh-wx-day${isToday ? ' is-today' : ''}${pos}" tabindex="0" style="animation-delay:${i * 60}ms">
+                <span class="dh-wx-wd">${wd}</span>${icon(d)}
+                <span class="dh-wx-t">${d.tmax == null ? '—' : `${num(d.tmax)}°`}</span>
+                <span class="dh-wx-track" aria-hidden="true">${range}</span>
+                <span class="dh-wx-t is-min">${d.tmin == null ? '—' : `${num(d.tmin)}°`}</span>
+                <span class="dh-wx-mm${hv ? ' is-heavy' : wet ? '' : ' is-dry'}">${wet ? `${mm(p)} mm` : '—'}</span>
+                ${d.prob == null ? '' : `<span class="dh-wx-prob${d.prob >= 45 ? ' is-likely' : ''}"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M4 .6C2.4 2.9.8 4.6.8 6.4a3.2 3.2 0 0 0 6.4 0C7.2 4.6 5.6 2.9 4 .6Z"/></svg>${num(d.prob)}%</span>`}
+                <span class="dh-wx-tip" role="tooltip">${tip}</span></div>`;
         }).join('');
         const first = data.days.find((d) => (d.precip ?? 0) >= heavy);
-        const alert = first ? `<div class="db-wx-alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4M12 17h.01"/></svg><span><b>Chuva forte ${first.date === today ? 'hoje' : `${FULL[first.weekday] || `na ${esc(first.weekday)}`}`}</b> · ${mm(first.precip)} mm previstos</span></div>` : '';
-        return `${alert}<div class="db-wx-days">${days}</div>`;
+        const alert = first ? `<div class="dh-wx-alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4M12 17h.01"/></svg><span><b>Chuva forte ${first.date === today ? 'hoje' : `${FULL[first.weekday] || `na ${esc(first.weekday)}`}`}</b> · ${mm(first.precip)} mm previstos</span></div>` : '';
+        return `${alert}<div class="dh-wx-days">${days}</div>`;
     }
 
     function render() {
@@ -63,13 +69,13 @@
             else root.innerHTML = empty('Previsão do tempo indisponível no momento. Tentaremos de novo em alguns minutos. <button type="button" data-db-wx-retry>Tentar agora</button>', INFO);
             return;
         }
-        meta.innerHTML = `<strong>${mm(data.total_precip)} mm</strong> previstos nos próximos 7 dias`;
+        meta.innerHTML = `Próximos 7 dias · <strong>${mm(data.total_precip)} mm</strong> previstos`;
         const hour = String(data.updated_at || '').split('às ')[1] || '';
         src.textContent = `Open-Meteo${hour ? ` · ${hour}` : ''}`;
         src.title = `Previsão Open-Meteo para ${data.farm || 'a fazenda'} · atualizada em ${data.updated_at || '—'}`;
         src.hidden = false;
         root.innerHTML = renderForecast()
-            + (data.status === 'stale' ? '<p class="db-wx-stale">Não foi possível atualizar agora; exibindo a última previsão disponível.</p>' : '');
+            + (data.status === 'stale' ? '<p class="dh-wx-stale">Não foi possível atualizar agora; exibindo a última previsão disponível.</p>' : '');
     }
 
     async function load() {
