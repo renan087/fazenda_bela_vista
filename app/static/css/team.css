@@ -416,3 +416,5 @@
   .rt-line .rt-rm { width: 28px; }
   .rt-body > div { padding: 0 .5rem .625rem; }
 }
+.rt-head .rt-off { flex: 0 0 36px; width: 36px; height: 36px; }
+.rt-card.is-leaving { opacity: 0; transform: translateX(16px); transition: opacity .2s ease, transform .2s ease; }

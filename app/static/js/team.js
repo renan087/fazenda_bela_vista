@@ -512,7 +512,7 @@
       lines += lineHtml(id, i + 1, '<div class="rt-cbx"><input class="eq-in rt-xin" data-rt-x="' + key + '" value="' + esc(x.what) + '" placeholder="O que mais fez?" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rt-xd-' + key.replace(':', '-') + '" aria-label="Outro serviço de ' + esc(w.display_name) + '"><div class="rt-drop sf-scroll" id="rt-xd-' + key.replace(':', '-') + '" data-rt-xdrop="' + key + '" role="listbox" hidden></div></div>');
     });
     return '<div class="rt-card' + (p.open ? '' : ' is-closed') + '" data-rt-card="' + id + '">' +
-      '<div class="rt-head"><span class="dt-chk"><input type="checkbox" class="dt-check" checked data-rt-off="' + id + '" aria-label="Tirar ' + esc(w.display_name) + ' do registro"></span>' +
+      '<div class="rt-head"><button type="button" class="rt-rm rt-off" data-rt-off="' + id + '" aria-label="Tirar ' + esc(w.display_name) + ' do registro" title="Tirar do registro">' + ICONS.trash + '</button>' +
       '<button type="button" class="rt-hd" data-rt-toggle="' + id + '" aria-expanded="' + p.open + '"><span class="rt-name">' + esc(w.display_name) + (p.fresh ? ' <span class="eq-pill is-ok">Nova</span>' : '') + '</span><span class="rt-sub" data-rt-sub="' + id + '">' + esc(subTxt(id)) + '</span></button>' +
       (V ? '<strong class="eq-num rt-sum" data-rt-sum="' + id + '"></strong>' : '') +
       '<button type="button" class="rt-chev" data-rt-toggle="' + id + '" aria-label="' + (p.open ? 'Recolher ' : 'Abrir ') + esc(w.display_name) + '">' + CHEV + '</button></div>' +
@@ -745,6 +745,11 @@
       Object.keys(day.people).forEach(function (k) { day.people[k].open = open; var c = dBody.querySelector('[data-rt-card="' + k + '"]'); if (c) c.classList.toggle('is-closed', !open); });
       updateTotals(); syncAll(); return true;
     }
+    if (d.rtOff) {  // a lixeira tira a pessoa do registro, com a saída animada
+      var gone = dBody.querySelector('[data-rt-card="' + d.rtOff + '"]'), drop = function () { delete day.people[d.rtOff]; drawApontar(); scheduleLive(); };
+      if (gone && !reduceMotion()) { gone.classList.add('is-leaving'); setTimeout(drop, 220); } else drop();
+      return true;
+    }
     if (d.rtAdd) {
       var pp = day.people[d.rtAdd]; pp.open = true;
       pp.extras.push({ what: '', service_id: null, mode: 'tab', value: 0 });
@@ -795,7 +800,6 @@
   }
   function rtChange(t) {
     if (t.matches('[data-rt-plot]')) { togglePlot(t.dataset.rtPlot, t.checked); day.pOpen = true; drawApontar(); scheduleLive(); return true; }
-    if (t.matches('[data-rt-off]')) { delete day.people[t.dataset.rtOff]; drawApontar(); scheduleLive(); return true; }
     if (t.matches('[data-rt-kind]')) { var p = day.people[t.dataset.rtKind]; p.kind = t.value; if (p.kind === 'empreita') p.mode = 'tab'; drawApontar(); scheduleLive(); return true; }
     return false;
   }
