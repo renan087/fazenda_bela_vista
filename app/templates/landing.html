@@ -145,7 +145,7 @@
 <li>{{ check }}<a href="#modulos">{{ ('Todos os ' ~ total_modules ~ ' módulos') if n_mods >= total_modules else (n_mods ~ ' de ' ~ total_modules ~ ' módulos') }}</a></li>
 {% if plan.trial_days %}<li>{{ check }}<span>{{ plan.trial_days }} dias grátis para testar</span></li>{% endif %}
 </ul>
-<a class="btn" href="{{ signup_href }}?plano={{ plan.id }}">{{ 'Testar o' if plan.trial_days else 'Quero o' }} {{ plan.name }}</a></article>
+<a class="btn" href="{{ signup_href }}?plano={{ plan.id }}" aria-label="{{ 'Testar grátis o plano' if plan.trial_days else 'Assinar o plano' }} {{ plan.name }}">{{ 'Testar grátis' if plan.trial_days else 'Assinar' }}</a></article>
 {% endfor %}
 </div>
 <div class="mt" id="modulos" style="--cols:{{ plans_catalog|length }}">
