@@ -34,8 +34,65 @@
     R.dataset.mov = calmo ? 'nao' : 'sim';
     R.dataset.pin = pin ? 'sim' : 'nao';
     R.style.setProperty('--alt', alt + 'px');
+    /* Abertura: o palco cabe inteiro na tela e fica preso no meio dela. */
+    const fit = Math.min(1, (alt - 96) / 860);
+    R.style.setProperty('--fit', fit.toFixed(4));
+    R.style.setProperty('--st', Math.round(Math.max(64, (alt - 860 * fit) / 2 + 30)) + 'px');
   };
   mede();
+  const abre = R.querySelector('.abre'), palco1 = R.querySelector('.stage');
+  /* Os valores seguem a rolagem com um pequeno atraso: cada giro do mouse vira um deslize. */
+  const alvo = { a: 0, b: 0 }, agora = { a: 0, b: 0 };
+  let desliza = 0;
+  const segue = () => {
+    desliza = 0;
+    let falta = false;
+    for (const k of ['a', 'b']) {
+      const d = alvo[k] - agora[k];
+      agora[k] = Math.abs(d) < 0.0015 ? alvo[k] : agora[k] + d * 0.085;
+      if (agora[k] !== alvo[k]) falta = true;
+    }
+    palco1.style.setProperty('--a', agora.a.toFixed(4));
+    palco1.style.setProperty('--f', lim((0.5 - agora.a) / 0.5).toFixed(4));
+    palco1.style.setProperty('--b', agora.b.toFixed(4));
+    palco1.toggleAttribute('data-pronto', agora.a > 0.997);
+    if (agora.a > 0.997) toca();
+    palco1.toggleAttribute('data-pronto2', agora.b > 0.997);
+    if (agora.b > 0.997) tocaApp();
+    if (falta) desliza = requestAnimationFrame(segue);
+  };
+  /* Painel ao vivo: carrega só na cena presa e começa a animar quando o computador termina de chegar. */
+  const viva = palco1 && palco1.querySelector('.viva');
+  let tocou = false, pronta = false;
+  const toca = () => { if (tocou || !pronta) return; tocou = true; viva.contentWindow.postMessage('sisfarm:play', '*'); };
+  /* O painel é desenhado em 1600 px (como num computador de verdade) e reduzido para caber na tela do notebook. */
+  const encaixa = () => { if (viva && viva.src) viva.style.zoom = (viva.previousElementSibling.offsetWidth / 1600).toFixed(4); };
+  window.addEventListener('resize', encaixa);
+  /* Celular ao vivo: o app carrega junto com o painel e o guia começa quando o celular termina de subir. */
+  const appv = palco1 && palco1.querySelector('.appv');
+  let tocouApp = false, prontoApp = false;
+  const tocaApp = () => { if (tocouApp || !prontoApp) return; tocouApp = true; appv.contentWindow.postMessage('sisfarm:play', '*'); };
+  const encaixaApp = () => {
+    if (!appv || !appv.src) return;
+    const vi = appv.parentNode, z = vi.offsetWidth / 393;
+    appv.style.zoom = z.toFixed(4); appv.style.height = Math.round(vi.offsetHeight / z) + 'px';
+  };
+  window.addEventListener('resize', encaixaApp);
+  const ligaApp = () => {
+    if (!appv || appv.src) return;
+    appv.hidden = false;
+    appv.addEventListener('load', () => { prontoApp = true; setTimeout(() => appv.classList.add('ok'), 400); if (palco1.hasAttribute('data-pronto2')) tocaApp(); }, { once: true });
+    appv.src = appv.dataset.src; encaixaApp();
+  };
+  const ligaViva = () => {
+    if (!viva || !pin || viva.src) return;
+    viva.hidden = false;
+    viva.addEventListener('load', () => { pronta = true; viva.classList.add('ok'); if (palco1.hasAttribute('data-pronto')) toca(); }, { once: true });
+    viva.src = viva.dataset.src;
+    encaixa();
+    ligaApp();
+  };
+  const suave = (v) => { v = lim(v); return v * v * (3 - 2 * v); };
   const ps = todos('[data-p]'), cena = R.querySelector('.cena'), caps = todos('.cap'), tri = todos('[data-ir]');
   const faixa = { palco: [0.92, 0.12], luz: [0.88, 0.42], leque: [0.95, 0.3], fim: [1, 0.15] };
   const topo = () => (rol ? rol.getBoundingClientRect().top : 0);
@@ -46,13 +103,36 @@
       const f = faixa[e.dataset.p], y = (e.getBoundingClientRect().top - t0) / alt;
       e.style.setProperty('--p', lim((f[0] - y) / (f[0] - f[1])).toFixed(4));
     });
+    if (pin && abre) {
+      ligaViva();
+      /* q vai de 0 (palco acabou de prender) a 1 (vai soltar). Primeiro o computador; uma pausa para o visitante mexer no painel; só então o celular, e outra pausa para registrar a chuva no app. */
+      const st = parseFloat(getComputedStyle(R).getPropertyValue('--st')) || 64;
+      const fit = parseFloat(getComputedStyle(R).getPropertyValue('--fit')) || 1, m = 40 * fit;
+      const r = abre.getBoundingClientRect(), h = palco1.getBoundingClientRect().height;
+      const q = (st - m - (r.top - t0)) / Math.max(1, r.height - h - m);
+      alvo.a = suave((q + 0.03) / 0.27); alvo.b = suave((q - 0.47) / 0.24);
+      if (!desliza) desliza = requestAnimationFrame(segue);
+    }
     if (pin && cena) {
       const r = cena.getBoundingClientRect(), q = lim((t0 - r.top) / (r.height - alt)) * caps.length;
       const at = Math.min(caps.length - 1, Math.floor(q));
       mostra(at);
-      caps.forEach((c, i) => c.style.setProperty('--z', lim(q - i).toFixed(4)));
+      caps.forEach((c, i) => {
+        const z = lim(q - i), e = suave((z - 0.1) / 0.38), t = telas[i];
+        c.style.setProperty('--z', z.toFixed(4));
+        if (t) { t.style.setProperty('--e', e.toFixed(4)); t.toggleAttribute('data-nota', i === at && e > 0.82); }
+        if (tri[i]) tri[i].style.setProperty('--k', z.toFixed(4));
+      });
     }
   };
+  /* Cada tela guarda o ponto de interesse (x, y em fração) e o zoom final; o ponto vai para perto do centro sem mostrar bordas vazias. */
+  const telas = caps.map((c) => c.querySelector('.tela[data-f]'));
+  telas.forEach((t) => {
+    if (!t) return;
+    const [fx, fy, s, bw, bh] = t.dataset.f.split(' ').map(Number);
+    const meio = (f) => Math.min(Math.max(0.5, 1 - s * (1 - f)), s * f);
+    [['--fx', fx], ['--fy', fy], ['--s', s], ['--bw', bw], ['--bh', bh], ['--px', meio(fx)], ['--py', meio(fy)]].forEach(([k, v]) => t.style.setProperty(k, v));
+  });
   const mostra = (at) => {
     caps.forEach((c, i) => { c.dataset.e = i === at ? 'on' : i < at ? 'foi' : 'vem'; });
     tri.forEach((b, i) => b.setAttribute('aria-pressed', i === at ? 'true' : 'false'));
