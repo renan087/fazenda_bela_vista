@@ -453,3 +453,28 @@ async def settlement_sign(request: Request, db: Session = Depends(get_db), user:
             channel=channel, base_url=_public_base_url(request),
         )
     return await _action(request, db, user, run, threaded=True)
+
+
+@router.get("/equipe/exportar.{fmt}")
+def team_export(fmt: str, request: Request, de: str | None = None, ate: str | None = None, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user_web)):
+    from fastapi.responses import Response
+
+    from app.services.team import export
+
+    if fmt not in ("pdf", "xlsx"):
+        return _json({"ok": False, "error": "Formato inválido."}, 404)
+    try:
+        access, farm = _ctx(request, db, user)
+        today = today_in_app_timezone()
+        start = _day(de, "a data inicial") if de else today.replace(day=1)
+        end = _day(ate, "a data final") if ate else today
+        data = export.collect(db, access, farm, start, end)
+        content = export.build_pdf(data) if fmt == "pdf" else export.build_xlsx(data)
+    except TeamPermissionError as exc:
+        return _json({"ok": False, "error": str(exc)}, 403)
+    except ValueError as exc:
+        return _json({"ok": False, "error": str(exc)}, 400)
+    media = "application/pdf" if fmt == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    name = f"equipe-{start:%Y%m%d}-{end:%Y%m%d}.{fmt}"
+    return Response(content, media_type=media, headers={**PRIVATE, "Content-Disposition": f'attachment; filename="{name}"'})

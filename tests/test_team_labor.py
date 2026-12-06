@@ -397,3 +397,37 @@ def test_receipt_pdf_and_external_signature_link(web, db, monkeypatch):
     # sem telefone/e-mail: mensagem clara
     r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "email"})
     assert r.status_code == 400 and "e-mail" in r.json()["error"]
+
+
+def test_team_export_pdf_and_excel_respect_permissions(web):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    client, codes, page = web
+    assert 'data-format="xlsx"' in page.text and "Nova pessoa" in page.text and "Novo serviço" in page.text
+    svc = client.post("/equipe/servicos", json={"name": "Capina", "unit": "diaria"}).json()
+    state = client.get("/equipe/dados").json()
+    svc_id = state["services"][0]["id"]
+    w = client.post("/equipe/pessoas", json={"name": "Beto", "cpf": "111.222.333-44"}).json()
+    assert svc["ok"] and w["ok"]
+    client.post("/equipe/valores", json={"service_id": svc_id, "unit": "diaria", "amount": 150, "valid_from": "2026-01-01"})
+    draft = {"day": "2026-12-03", "service_id": svc_id, "plots": {"1": {"id": 1, "area": 8.1}}, "method": "igual",
+             "people": [{"worker_id": w["worker_id"], "kind": "diaria"}]}
+    assert client.post("/equipe/apontar", json={**draft, "expected_total": 150}).json()["ok"]
+    q = "?de=2026-12-01&ate=2026-12-05"
+    pdf = client.get("/equipe/exportar.pdf" + q)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and "attachment" in pdf.headers["content-disposition"]
+    xlsx = client.get("/equipe/exportar.xlsx" + q)
+    wb = load_workbook(BytesIO(xlsx.content))
+    assert {"Apontamentos", "Pessoas", "Vales", "Acertos", "Custo por setor"} <= set(wb.sheetnames)
+    assert wb["Apontamentos"]["G2"].value == 150 and wb["Pessoas"]["H1"].value == "CPF"
+    # encarregado: exporta dias e quantidades, sem R$ e sem dados pessoais
+    codes["now"] = frozenset({perms.PAGE_TEAM, perms.WRITE_TEAM})
+    wb = load_workbook(BytesIO(client.get("/equipe/exportar.xlsx" + q).content))
+    assert wb.sheetnames == ["Apontamentos", "Resumo por pessoa", "Pessoas"]
+    cells = [c.value for row in wb["Apontamentos"].iter_rows() for c in row] + [c.value for row in wb["Pessoas"].iter_rows() for c in row]
+    assert 150 not in cells and "111.222.333-44" not in cells and "Valor" not in cells
+    assert client.get("/equipe/exportar.pdf" + q).status_code == 200
+    assert client.get("/equipe/exportar.xlsx?de=2026-12-05&ate=2026-12-01").status_code == 400
+    assert client.get("/equipe/exportar.csv").status_code == 404

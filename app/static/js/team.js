@@ -139,7 +139,7 @@
     var head = '<input type="search" class="eq-search" placeholder="Buscar pessoa ou equipe" value="' + esc(ui.q) + '" data-search aria-label="Buscar pessoa ou equipe">' +
       '<div class="eq-chips">' + [['ativos', 'Ativos'], ['inativos', 'Inativos'], ['todos', 'Todos']].map(function (f) {
         return '<button type="button" class="eq-chip" aria-pressed="' + (ui.filter === f[0]) + '" data-filter="' + f[0] + '">' + f[1] + '</button>';
-      }).join('') + '</div>' + (S.access.write ? '<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="pessoa">Nova pessoa</button>' : '');
+      }).join('') + '</div>';
     var rows = list.map(function (w) {
       var end = S.access.values ? (w.debt > 0 ? '<span class="eq-pill is-err">Deve ' + brl(w.debt) + '</span>' : '<div class="eq-row-end eq-num">' + brl(w.to_receive) + '</div>') : (w.is_active ? '' : '<span class="eq-pill">Inativo</span>');
       var sub = [S.worker_kinds[w.kind], w.crew, w.last_day ? 'último dia ' + dmy(w.last_day).slice(0, 5) : 'sem apontamento'].filter(Boolean).join(' · ');
@@ -177,8 +177,7 @@
       return '<div class="eq-row"><div class="min-w-0"><div class="eq-row-title">' + esc(s.name) + '</div><div class="eq-row-sub">' + esc(unit) + '</div></div>' +
         (S.access.write ? '<button type="button" class="eq-link" data-edit-service="' + s.id + '">Editar</button>' : '') + '</div>';
     });
-    var head = S.access.write ? '<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="servico">Novo serviço</button>' : '';
-    return listCard('Serviços', head, rows, 'Cadastre os serviços que a equipe faz: roçagem, capina, colheita...');
+    return listCard('Serviços', '', rows, 'Cadastre os serviços que a equipe faz: roçagem, capina, colheita...');
   }
 
   function currentRates(serviceId) {
@@ -195,8 +194,7 @@
         esc(general ? 'desde ' + dmy(general.valid_from) + (special ? ' · ' + plural(special, 'valor especial', 'valores especiais') : '') : 'Sem valor: o apontamento fica com custo zero') + '</div></div>' +
         '<div class="eq-row-end eq-num">' + (general ? brl(general.amount) + ' <span class="eq-muted">' + esc(unitTxt) + '</span>' : '<span class="eq-pill is-warn">Definir</span>') + '</div></div>';
     });
-    var head = '<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="servico">Novo serviço</button>';
-    return listCard('Serviços e valores', head, rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + valoresSide();
+    return listCard('Serviços e valores', '', rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + valoresSide();
   }
 
   function valoresSide() {
@@ -228,8 +226,7 @@
       return '<div class="eq-row is-click' + (ui.settlement === s.id ? ' is-on' : '') + '" data-settlement="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + dmy(s.start).slice(0, 5) + ' a ' + dmy(s.end) + '</div><div class="eq-row-sub">' + plural(s.people, 'pessoa', 'pessoas') + '</div></div>' +
         '<div style="display:flex;align-items:center;gap:.75rem"><div class="eq-row-end eq-num">' + brl(s.total) + '</div>' + pill + '</div></div>';
     });
-    var head = S.access.settle ? '<button type="button" class="sf-btn sf-btn-primary" data-eq-open="acerto">Fazer acerto</button>' : '';
-    return listCard('Acertos', head, rows, 'Nenhum acerto ainda. O acerto junta os dias apontados, abate os vales e manda para o Financeiro.') + settlementSide();
+    return listCard('Acertos', '', rows, 'Nenhum acerto ainda. O acerto junta os dias apontados, abate os vales e manda para o Financeiro.') + settlementSide();
   }
 
   function settlementSide() {
@@ -265,12 +262,12 @@
         '<div style="display:flex;align-items:center;gap:.75rem"><div class="eq-row-end eq-num">' + brl(a.amount) + '</div>' + pill +
         (S.access.advances && a.status === 'ativo' ? '<button type="button" class="eq-link is-danger" data-cancel-advance="' + a.id + '">Estornar</button>' : '') + '</div></div>';
     });
-    var head = S.access.advances ? '<button type="button" class="sf-btn sf-btn-primary" data-eq-open="vale">Lançar vale</button>' : '';
+
     var debts = S.workers.filter(function (w) { return w.debt > 0; });
     var side = '<aside class="eq-card eq-side"><h3>Quem está devendo</h3>' + (debts.length ? '<div>' + debts.map(function (w) {
       return '<div class="eq-kv"><span>' + esc(w.display_name) + '</span><strong class="eq-num eq-neg">' + brl(w.debt) + '</strong></div>';
     }).join('') + '</div><p class="eq-muted">A dívida é abatida nos próximos acertos, no todo ou em parte.</p>' : '<p class="eq-muted">Ninguém com vale maior que o saldo.</p>') + '</aside>';
-    return listCard('Vales', head, rows, 'Nenhum vale lançado. O vale sai do caixa na hora e é abatido no acerto.') + side;
+    return listCard('Vales', '', rows, 'Nenhum vale lançado. O vale sai do caixa na hora e é abatido no acerto.') + side;
   }
 
   function render() {
@@ -543,6 +540,39 @@
     });
   }
 
+  /* --- equipe --- */
+  function openEquipe() {
+    var h = field('Nome da equipe', '<input class="eq-in" name="name" maxlength="120" placeholder="Ex.: Turma do Zé, Equipe fixa">') +
+      field('Encarregado ou responsável (opcional)', '<input class="eq-in" name="leader" maxlength="120">') +
+      '<p class="eq-muted">Com a equipe cadastrada, dá para marcar todo mundo de uma vez ao apontar o dia.</p>';
+    openDrawer('Nova equipe', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-crew>Salvar</button>');
+  }
+  function saveEquipe(btn) {
+    if (!val('name').trim()) return err('Dê um nome à equipe.');
+    busy(btn, true);
+    api('/equipe/equipes', { name: val('name'), leader: val('leader') }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast('Equipe cadastrada'); reload(S.day);
+    });
+  }
+
+  /* --- exportar --- */
+  function openExport(format) {
+    var first = S.today.slice(0, 8) + '01';
+    var h = '<div class="eq-grid2">' + field('De', '<input type="date" class="eq-in" name="start" value="' + first + '" max="' + esc(S.today) + '">') +
+      field('Até', '<input type="date" class="eq-in" name="end" value="' + esc(S.today) + '" max="' + esc(S.today) + '">') + '</div>' +
+      '<p class="eq-muted">' + (format === 'pdf' ? 'Relatório com o resumo por pessoa e por setor e os dias apontados no período.' : 'Planilha com os dias apontados' + (S.access.values ? ', os vales e os acertos' : '') + ' no período, uma aba para cada.') +
+      (S.access.values ? '' : ' Sem valores em R$, conforme a sua permissão.') + '</p>';
+    openDrawer(format === 'pdf' ? 'Exportar PDF' : 'Exportar Excel', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-export="' + format + '">Baixar ' + (format === 'pdf' ? 'PDF' : 'Excel') + '</button>');
+  }
+  function doExport(btn) {
+    var s = val('start'), e = val('end');
+    if (!s || !e || e < s) return err('Confira o período.');
+    window.location.href = '/equipe/exportar.' + btn.dataset.export + '?de=' + encodeURIComponent(s) + '&ate=' + encodeURIComponent(e);
+    closeDrawer();
+  }
+
   /* --- vale --- */
   function openVale(workerId) {
     var h = field('Pessoa', '<select class="eq-in" name="worker_id">' + options(S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; }), workerId || '', 'Escolha') + '</select>') +
@@ -693,6 +723,9 @@
     if (d.eqOpen === 'vale') return openVale(null);
     if (d.eqOpen === 'acerto') return openAcerto();
     if (d.eqOpen === 'servico') return openServico(null);
+    if (d.eqOpen === 'equipe') return openEquipe();
+    if (d.eqOpen === 'custo-fixo') { ui.tab = 'valores'; history.replaceState(null, '', '?aba=valores'); render(); var fx = body.querySelector('[data-fix-chips]'); if (fx) { fx.scrollIntoView({ block: 'center' }); var on = fx.querySelector('[aria-pressed="true"]'); if (on) on.focus(); } return; }
+    if (d.eqOpen === 'exportar') return openExport(d.format);
     if (d.person) { ui.person = Number(d.person); return render(); }
     if (d.gotoDay) return reload(d.gotoDay);
     if (d.dayStep) return reload(addDays(S.day, Number(d.dayStep)));
@@ -732,6 +765,8 @@
     if (t.hasAttribute('data-acerto-confirm')) return confirmAcerto(t);
     if (d.when) { readAcerto(); acerto.when = d.when; return drawAcerto(); }
     if (d.sign) return openSign(d.sign);
+    if (t.hasAttribute('data-save-crew')) return saveEquipe(t);
+    if (d.export) return doExport(t);
     if (d.signCh) { dBody.querySelectorAll('[data-sign-ch]').forEach(function (b) { b.setAttribute('aria-pressed', b === t ? 'true' : 'false'); }); return; }
     if (d.signSend) return sendSign(t);
   });

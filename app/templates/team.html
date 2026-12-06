@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/team.css?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/team.css?v=4">{% endblock %}
 {% block content %}
 <div class="sf-page eq-page" data-eq-page data-csrf="{{ csrf_token }}">
   <header class="sf-page-header eq-head">
@@ -8,9 +8,34 @@
       <p class="sf-page-subtitle" data-eq-context>{% if team_state %}{{ team_state.farm.name }}{% endif %}</p>
     </div>
     {% if team_state %}
-    <div class="eq-head-actions">
-      {% if team_state.access.advances %}<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="vale">Lançar vale</button>{% endif %}
-      {% if team_state.access.settle %}<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="acerto">Fazer acerto</button>{% endif %}
+    <div class="sf-header-actions eq-head-actions">
+      <details class="sf-menu" data-sf-dropdown>
+        <summary class="sf-btn sf-btn-secondary eq-more" aria-label="Mais ações" title="Mais ações">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </summary>
+        <div class="sf-menu-panel eq-menu" role="menu">
+          {% if team_state.access.write %}
+          <p class="sf-menu-label">Cadastrar</p>
+          <button type="button" role="menuitem" data-eq-open="pessoa">Nova pessoa</button>
+          <button type="button" role="menuitem" data-eq-open="equipe">Nova equipe</button>
+          <button type="button" role="menuitem" data-eq-open="servico">Novo serviço</button>
+          {% endif %}
+          {% if team_state.access.advances or team_state.access.settle or team_state.access['values'] %}
+          <p class="sf-menu-label">Pagamentos</p>
+          {% if team_state.access.advances %}<button type="button" role="menuitem" data-eq-open="vale">Lançar vale</button>{% endif %}
+          {% if team_state.access.settle %}<button type="button" role="menuitem" data-eq-open="acerto">Fazer acerto</button>{% endif %}
+          {% if team_state.access['values'] %}<button type="button" role="menuitem" data-eq-open="custo-fixo">Custo do dia dos fixos</button>{% endif %}
+          {% endif %}
+          <p class="sf-menu-label">Exportar</p>
+          <button type="button" role="menuitem" data-eq-open="exportar" data-format="pdf">Exportar PDF</button>
+          <button type="button" role="menuitem" data-eq-open="exportar" data-format="xlsx">Exportar Excel</button>
+          {% if team_state.access['values'] %}
+          <p class="sf-menu-label">Ver também</p>
+          <a role="menuitem" href="/custos-por-setor">Custos por setor</a>
+          <a role="menuitem" href="/gestao-financeira/contas">Contas a pagar</a>
+          {% endif %}
+        </div>
+      </details>
       {% if team_state.access.write %}<button type="button" class="sf-btn sf-btn-primary" data-eq-open="apontar">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         Apontar o dia</button>{% endif %}
@@ -57,5 +82,5 @@
   <script type="application/json" id="eq-state">{{ team_state|tojson }}</script>
   {% endif %}
 </div>
-{% if team_state %}<script src="/static/js/team.js?v=2" defer></script>{% endif %}
+{% if team_state %}<script src="/static/js/team.js?v=4" defer></script>{% endif %}
 {% endblock %}
