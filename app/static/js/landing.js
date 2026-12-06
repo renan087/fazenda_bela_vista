@@ -267,3 +267,54 @@
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', cabe);
   if (me && 'IntersectionObserver' in window) new IntersectionObserver((es) => { if (es[0].isIntersecting) cabe(); }).observe(me);
 }());
+
+/* Pezinho de mentirinha: o visitante confirma ou descarta e o Pezinho responde. */
+(function () {
+  const dr = document.querySelector('.chat .dr'), im = document.querySelector('.chat .pz-im');
+  if (!dr || !im) return;
+  const base = im.getAttribute('src'), cara = (n) => base.replace(/[^/]*\.svg/, n + '.svg');
+  ['comemorando', 'pensando', 'pronto', 'falando'].forEach((n) => { const i = new Image(); i.src = cara(n); });
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches, EST = 88;
+  let qtd = 2, ocupado = false;
+  const sacos = (n) => n + (n === 1 ? ' saco' : ' sacos');
+  const poe = (n, alt) => { im.src = cara(n); im.alt = 'Pezinho, o mascote do SiSFarm, ' + alt; im.classList.remove('pula'); void im.offsetWidth; if (!calmo) im.classList.add('pula'); };
+  const troca = (html, e) => new Promise((ok) => {
+    const c = dr.querySelector('.pzc');
+    c.classList.add('sai');
+    setTimeout(() => { c.innerHTML = html; dr.dataset.e = e; requestAnimationFrame(() => c.classList.remove('sai')); ok(); }, calmo ? 0 : 220);
+  });
+  const btns = '<div class="bt"><button type="button" class="pb s" data-pz="nao">Descartar</button><button type="button" class="pb" data-pz="sim">Confirmar</button></div>';
+  const rascunho = (eu) => (eu ? '<span class="pz-eu">' + eu + '</span>' : '') + '<b class="pz-t">' + (eu ? 'Corrigi. Posso registrar assim?' : 'Posso registrar assim?') + '</b><div class="pz-l"><div class="row"><span class="g">Produto</span><b>20-05-20</b></div><div class="row"><span class="g">Saída</span><b>' + sacos(qtd) + '</b></div><div class="row"><span class="g">Estoque</span><b>' + EST + ' → ' + (EST - qtd) + '</b></div></div>' + btns;
+  const festa = () => {
+    if (calmo) return;
+    const fx = document.createElement('span'); fx.className = 'pz-fx'; const cores = ['#9BCB6B', '#446A36', '#F0B33E', '#5DB33F', '#D5E8C6'];
+    for (let k = 0; k < 14; k++) { const i = document.createElement('i'), a = Math.PI * 2 * k / 14, r = 70 + Math.random() * 50; i.style.background = cores[k % 5]; i.style.setProperty('--x', Math.cos(a) * r + 'px'); i.style.setProperty('--y', Math.sin(a) * r - 30 + 'px'); i.style.animationDelay = Math.random() * 0.12 + 's'; fx.append(i); }
+    im.parentNode.append(fx); setTimeout(() => fx.remove(), 1200);
+  };
+  const conta = (b, de, ate) => { if (calmo) { b.textContent = ate; return; } const t0 = performance.now(); const f = (t) => { const p = Math.min(1, (t - t0) / 700); b.textContent = Math.round(de + (ate - de) * p); if (p < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); };
+  dr.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b || ocupado) return;
+    ocupado = true;
+    const q = b.dataset.pz;
+    if (q === 'sim') {
+      poe('comemorando', 'comemorando');
+      await troca('<div class="pz-ok"><i><svg viewBox="0 0 24 24" fill="none" stroke="#1F7A3A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><b>Pronto, registrei!</b></div><p class="pz-s">Saída de ' + sacos(qtd) + ' de 20-05-20 no Setor 1, hoje.</p><div class="pz-est"><s>' + EST + '</s><b>' + EST + '</b> sacos<span>no estoque</span></div><button type="button" class="pz-mais" data-pz="de-novo">Fazer de novo</button>', 'ok');
+      festa(); conta(dr.querySelector('.pz-est b'), EST, EST - qtd);
+    } else if (q === 'nao') {
+      poe('pronto', 'tranquilo');
+      await troca('<b>Tudo bem, não registrei nada.</b><div class="pz-est igual"><b>' + EST + '</b> sacos<span>o estoque não mudou</span></div><p class="pz-q">O que estava errado?</p><div class="pz-chs"><button type="button" class="pz-ch" data-pz="3">Foram 3 sacos</button><button type="button" class="pz-ch" data-pz="1">Foi só 1 saco</button></div>', 'nao');
+    } else if (q === '1' || q === '3') {
+      qtd = +q; const eu = q === '1' ? 'Foi só 1 saco' : 'Foram 3 sacos';
+      poe('pensando', 'pensando');
+      await troca('<span class="pz-eu">' + eu + '</span><div class="pz-pen" aria-label="Pezinho está pensando"><i></i><i></i><i></i></div>', 'pen');
+      await new Promise((r) => setTimeout(r, calmo ? 300 : 1100));
+      poe('falando', 'falando');
+      await troca(rascunho(eu), 'ras');
+    } else if (q === 'de-novo') {
+      qtd = 2; poe('acenando', 'acenando');
+      await troca(rascunho(''), 'ras');
+    }
+    ocupado = false;
+    const f = dr.querySelector('button'); if (f && e.detail === 0) f.focus();
+  });
+}());

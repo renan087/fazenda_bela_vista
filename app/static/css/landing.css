@@ -331,3 +331,25 @@ html{scroll-behavior:smooth}
 .ft a:not(.logo)+a:not(.logo):before{content:"·";margin:0 8px;color:#A8B2AB}
 .ft .ft-c{width:100%;margin-top:10px;padding-top:16px;border-top:1px solid #E3E8E2;font-size:13px;color:#7A857E;text-align:center}
 }
+
+/* Pezinho: o visitante confirma ou descarta e ele responde */
+.dr .pb{border:0;font:inherit;cursor:pointer;width:100%;transition:transform .15s,background .2s}.dr .pb:active{transform:scale(.97)}.dr .pb:hover{background:#3A5C2E}.dr .pb.s:hover{background:#E1EBDB}
+.dr .pb:focus-visible,.pz-ch:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
+.pz-l{margin-top:8px}.dr{position:relative}
+.pzc{transition:opacity .22s,transform .22s}.pzc.sai{opacity:0;transform:translateY(8px)}
+.pz-dica{margin:10px 0 0;text-align:center;font-size:13px;color:#5B6660}.pz-dica:before{content:"👆 "}.dr[data-e] .pz-dica{display:none}
+.pz-ok{display:flex;align-items:center;gap:10px}.pz-ok i{flex:none;width:34px;height:34px;border-radius:50%;background:#E6F4E2;display:grid;place-items:center}.pz-ok i svg{width:20px;height:20px}
+.pz-ok i path{stroke-dasharray:24;stroke-dashoffset:24;animation:pzv .5s .15s ease-out forwards}@keyframes pzv{to{stroke-dashoffset:0}}
+.pz-s{margin:6px 0 0;color:#5B6660;font-size:15px;line-height:1.4}
+.pz-est{display:flex;align-items:baseline;gap:8px;margin-top:12px;padding:12px 14px;border-radius:14px;background:#F6F8F5}.pz-est s{color:#7A857E}.pz-est b{font-size:22px;color:#1F7A3A}.pz-est span{margin-left:auto;font-size:13px;color:#5B6660}
+.pz-est.igual b{color:#16201A}
+.pz-q{margin:14px 0 8px;font-size:14px;font-weight:600}
+.pz-chs{display:flex;flex-wrap:wrap;gap:8px}.pz-ch{border:1px solid #C9D6C2;background:#fff;color:#294127;font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 16px;border-radius:22px;cursor:pointer}.pz-ch:hover{background:#EEF3EB}
+.pz-eu{display:table;margin:0 0 10px auto;padding:7px 12px;border-radius:14px 14px 4px 14px;background:#446A36;color:#fff;font-size:14px}
+.pz-mais{margin-top:12px;width:100%;min-height:44px;border:0;background:none;color:#446A36;font:inherit;font-size:14px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.pz-pen{display:flex;gap:6px;padding:8px 0}.pz-pen i{width:9px;height:9px;border-radius:50%;background:#7FA768;animation:pul .6s ease-in-out infinite alternate}.pz-pen i:nth-child(2){animation-delay:.2s}.pz-pen i:nth-child(3){animation-delay:.4s}
+.chat .pe>img.pz-im{object-fit:contain;object-position:50% 100%;aspect-ratio:760/1450}
+.pz-im.pula{animation:pzp .6s var(--mola,cubic-bezier(.3,1.5,.5,1))}@keyframes pzp{0%{transform:translateY(0) scale(1)}35%{transform:translateY(-14px) scale(1.04)}100%{transform:none}}
+.pz-fx{position:absolute;left:50%;top:30%;width:0;height:0;pointer-events:none}.pz-fx i{position:absolute;width:9px;height:9px;border-radius:2px;opacity:0;animation:pzf .9s ease-out forwards}
+@keyframes pzf{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(220deg)}}
+@media (prefers-reduced-motion:reduce){.pzc,.pz-im.pula,.pz-fx i,.pz-ok i path{animation:none!important;transition:none!important}.pz-ok i path{stroke-dashoffset:0}}
