@@ -1,0 +1,52 @@
+{# Caixa de confirmação padrão do SiSFarm (substitui confirm() do navegador).
+   Uso em formulário: <form data-confirm="Excluir a safra X?" data-confirm-text="..." data-confirm-ok="Excluir safra"
+   data-confirm-tone="danger" data-confirm-impact='[["Setores ligados","12"]]'>. Por JS: window.sfConfirm({...}) -> Promise<bool>. #}
+<style>
+.sfc-dialog{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100%;height:100%;margin:0;inset:0}
+.sfc-dialog::backdrop{background:rgba(15,21,19,.42)}
+.sfc-wrap{min-height:100%;display:flex;align-items:flex-start;justify-content:center;padding:18vh 16px 24px}
+.sfc-box{width:460px;max-width:100%;background:#FFFFFF;border-radius:18px;box-shadow:0 24px 60px rgba(15,21,19,.28);padding:24px;display:flex;flex-direction:column;gap:16px;color:#16201A;font-family:Inter,system-ui,sans-serif}
+.sfc-top{display:flex;gap:14px;align-items:flex-start}
+.sfc-ico{width:40px;height:40px;border-radius:12px;flex:none;display:inline-flex;align-items:center;justify-content:center;background:#FFF6E5;color:#D18A00}
+.sfc-ico svg{width:20px;height:20px}
+.sfc-box[data-tone="danger"] .sfc-ico{background:#FDECEA;color:#B42318}
+.sfc-title{margin:0;font-size:18px;font-weight:700;line-height:1.3}
+.sfc-text{margin:6px 0 0;font-size:14px;color:#5B6660;line-height:1.45}
+.sfc-impact{background:#F6F8F5;border:1px solid #EEF1ED;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.sfc-impact div{display:flex;justify-content:space-between;gap:12px}
+.sfc-impact span{color:#5B6660}
+.sfc-impact strong{font-variant-numeric:tabular-nums;text-align:right}
+.sfc-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.sfc-btn{min-height:42px;padding:0 16px;border-radius:10px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;border:1px solid #D6DDD4;background:#FFFFFF;color:#16201A}
+.sfc-btn:hover{background:#F6F8F5}
+.sfc-btn:focus-visible{outline:2px solid #9BCB6B;outline-offset:2px}
+.sfc-ok{background:#446A36;border-color:#446A36;color:#FFFFFF}
+.sfc-ok:hover{background:#3A5C2E;border-color:#3A5C2E}
+.sfc-box[data-tone="danger"] .sfc-ok{background:#B42318;border-color:#B42318}
+.sfc-box[data-tone="danger"] .sfc-ok:hover{background:#912018;border-color:#912018}
+@media (max-width:639px){
+  .sfc-wrap{align-items:flex-end;padding:0}
+  .sfc-box{width:100%;border-radius:20px 20px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+  .sfc-actions{flex-direction:column-reverse}
+  .sfc-btn{width:100%;min-height:46px}
+}
+</style>
+<dialog class="sfc-dialog" data-sf-confirm aria-labelledby="sfc-title" aria-describedby="sfc-text">
+  <div class="sfc-wrap" data-sfc-backdrop>
+    <div class="sfc-box" data-tone="danger">
+      <div class="sfc-top">
+        <span class="sfc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg></span>
+        <div>
+          <h2 class="sfc-title" id="sfc-title" data-sfc-title></h2>
+          <p class="sfc-text" id="sfc-text" data-sfc-text></p>
+        </div>
+      </div>
+      <div class="sfc-impact" data-sfc-impact hidden></div>
+      <div class="sfc-actions">
+        <button type="button" class="sfc-btn" data-sfc-cancel>Cancelar</button>
+        <button type="button" class="sfc-btn sfc-ok" data-sfc-ok>Confirmar</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+<script src="{{ url_for('static', path='js/sf-confirm.js') }}?v=1" defer></script>

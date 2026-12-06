@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "partials/season_ui.html" import ico, season_menu %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=3">
+{% set status_labels = {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"} %}
+{% set area_units = {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"} %}
+{% set spent = costs.get('operational_total', 0) %}
+{% set links = season.planting_by_plot %}
+<div class="sf-page psf-page">
+    <nav class="psf-crumb" aria-label="Trilha"><a href="/safras">Safras</a><span aria-hidden="true">›</span><span>{{ season.name }}</span></nav>
+
+    <header class="psf-head">
+        <div style="min-width:0">
+            <div class="psf-titlerow">
+                <h1 class="psf-title">Safra {{ season.name }}</h1>
+                <span class="sfz-st sfz-st-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span>
+                {% if is_active_season %}<span class="sfz-tag">Em uso nos lançamentos</span>{% endif %}
+            </div>
+            <p class="psf-sub">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}{% if season.start_date and season.end_date %} · {{ season.start_date.strftime('%d/%m/%Y') }} a {{ season.end_date.strftime('%d/%m/%Y') }}{% endif %}</p>
+        </div>
+        <div class="psf-actions">
+            <a class="sfz-btn" href="/safras/{{ season.id }}/editar">{{ ico('edit') }}Editar</a>
+            {{ season_menu(season, costs, csrf_token, in_panel=True) }}
+        </div>
+    </header>
+
+    {% if panel.months %}
+    <section class="sfz-card psf-sec" aria-label="Ciclo da safra">
+        <div class="psf-sec-head"><h2 class="psf-h2">Ciclo</h2><span class="psf-sub" style="margin:0"><strong class="sfz-ink">{{ timing.label }}</strong></span></div>
+        <div>
+            <div class="psf-timeline">
+                <span class="psf-tl-done" style="width:{{ timing.pct }}%"></span>
+                {% if panel.harvest %}<span class="psf-tl-harvest" style="left:{{ panel.harvest.left }}%;width:{{ panel.harvest.width }}%"><span>Colheita prevista</span></span>{% endif %}
+                {% if panel.today_pct is not none %}<span class="psf-tl-today" style="left:{{ panel.today_pct }}%"><span>Hoje, {{ panel.today_label }}</span></span>{% endif %}
+            </div>
+            <div class="psf-months" style="grid-template-columns:repeat({{ panel.months|length }}, minmax(0, 1fr))" aria-hidden="true">{% for m in panel.months %}<span>{{ m }}</span>{% endfor %}</div>
+        </div>
+        {% if panel.harvest %}<p class="psf-sub" style="margin:0">Colheita prevista de {{ panel.harvest.label }}. Planeje equipe, terreiro e secagem com antecedência.</p>{% endif %}
+    </section>
+    {% endif %}
+
+    <section class="sfz-card psf-kpis" aria-label="Resumo da safra">
+        <div class="psf-kpi"><span>Custo lançado</span><strong>{{ spent|money_br }}</strong><span class="psf-muted">{% if panel.pace %}{{ panel.pace.used }}% do orçamento de {{ panel.pace.budget|money_br }}{% else %}insumos e aplicações{% endif %}</span></div>
+        <div class="psf-kpi"><span>Custo por hectare</span><strong>{{ costs.get('cost_per_hectare', 0)|money_br if spent else '—' }}</strong><span class="psf-muted">{% if goals and goals.budget_per_ha %}meta para a safra: {{ goals.budget_per_ha|money_br }}{% else %}em {{ area_ha|decimal_br(1) }} ha{% endif %}</span></div>
+        <div class="psf-kpi"><span>Produção prevista</span><strong>{% if goals and goals.sacks %}{{ goals.sacks|decimal_br(0) }} sc{% else %}—{% endif %}</strong><span class="psf-muted">{% if panel.sacks_per_ha %}{{ panel.sacks_per_ha|decimal_br(1) }} sc/ha em {{ area_ha|decimal_br(1) }} ha{% else %}defina em Editar › Metas{% endif %}</span></div>
+        <div class="psf-kpi"><span>Ponto de equilíbrio</span><strong>{% if goals and goals.breakeven %}{{ goals.breakeven|decimal_br(1) }} sc/ha{% else %}—{% endif %}</strong><span class="psf-muted">{% if goals and goals.breakeven %}abaixo disso a safra não se paga{% else %}precisa de orçamento e preço da saca{% endif %}</span></div>
+    </section>
+
+    <div class="psf-grid">
+        <div class="psf-col">
+            <section class="sfz-card psf-sec" aria-label="Orçado x realizado">
+                <div class="psf-sec-head"><h2 class="psf-h2">{% if panel.pace %}Orçado x realizado{% else %}Custos da safra{% endif %}</h2><a class="sfz-link" href="/custos-por-setor?season_id={{ season.id }}">Ver custos por setor →</a></div>
+                {% if panel.pace %}
+                <div>
+                    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center" class="psf-sub"><span><strong class="psf-num sfz-ink">{{ spent|money_br }}</strong> de {{ panel.pace.budget|money_br }}</span><span class="psf-pill is-{{ panel.pace.tone }}">{{ panel.pace.label }}</span></div>
+                    <span class="psf-bar psf-pace" role="progressbar" aria-label="Orçamento usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ panel.pace.bar }}"><span style="width:{{ panel.pace.bar }}%"></span>{% if season.status == 'ativa' %}<i class="psf-pace-mark" style="left:{{ panel.pace.cycle }}%"></i>{% endif %}</span>
+                    {% if season.status == 'ativa' %}<p class="psf-muted" style="margin:6px 0 0">A linha tracejada marca onde o gasto estaria se seguisse o ritmo do ciclo ({{ panel.pace.cycle }}%).</p>{% endif %}
+                </div>
+                {% else %}
+                <p class="psf-empty">Sem orçamento definido. Em <a class="sfz-link" href="/safras/{{ season.id }}/editar">Editar safra</a> você coloca as metas e passa a comparar o gasto com o planejado.</p>
+                {% endif %}
+                <div class="psf-tiles">
+                    <div class="psf-tile"><span class="psf-muted">Insumos consumidos</span><strong>{{ costs.get('consumed_inputs_cost', 0)|money_br }}</strong><span class="psf-muted">{% if spent %}{{ (costs.get('consumed_inputs_cost', 0) * 100 / spent)|round|int }}% do custo{% else %}estoque e combustível{% endif %}</span></div>
+                    <div class="psf-tile"><span class="psf-muted">Aplicações</span><strong>{{ costs.get('application_cost', 0)|money_br }}</strong><span class="psf-muted">{% if spent %}{{ (costs.get('application_cost', 0) * 100 / spent)|round|int }}% do custo{% else %}adubações e pulverizações{% endif %}</span></div>
+                    <div class="psf-tile"><span class="psf-muted">Despesas no Financeiro</span><strong>{{ finance_total|money_br }}</strong><span class="psf-muted">contas ligadas à safra</span></div>
+                </div>
+            </section>
+
+            <section class="sfz-card" aria-label="Setores e plantios" style="overflow:hidden">
+                <div class="psf-sec" style="padding-bottom:12px">
+                    <div class="psf-sec-head"><h2 class="psf-h2">Setores e plantios<small>{{ season.plots|length }} setor{{ 'es' if season.plots|length != 1 }} · {{ area_ha|decimal_br(1) }} ha</small></h2><a class="sfz-link" href="/setores">Gerenciar setores →</a></div>
+                </div>
+                {% if season.plots %}
+                <div class="psf-table-wrap">
+                    <table class="psf-table">
+                        <thead><tr><th>Setor</th><th>Variedade</th><th class="is-r">Área</th><th class="is-r">Plantas</th><th>Plantio</th><th>Situação</th></tr></thead>
+                        <tbody>
+                        {% for plot in season.plots %}{% set pl = links.get(plot.id) %}
+                        <tr>
+                            <td style="font-weight:600">{{ plot.name }}</td>
+                            <td>{% if pl %}<span class="psf-var"><span class="psf-sw" {% if pl.variety and pl.variety.map_color %}style="background:{{ pl.variety.map_color }}"{% endif %}></span>{% if pl.culture|lower != season.culture|lower %}{{ pl.culture }} · {% endif %}{{ pl.variety.name if pl.variety else 'Sem variedade' }}</span>{% else %}—{% endif %}</td>
+                            <td class="is-r psf-num">{{ plot.area_hectares|decimal_br(1) }} ha</td>
+                            <td class="is-r psf-num">{{ '{:,}'.format(pl.plant_count).replace(',', '.') if pl and pl.plant_count else '—' }}</td>
+                            <td class="psf-num">{{ pl.planting_date.strftime('%m/%Y') if pl and pl.planting_date else '—' }}</td>
+                            <td>{% if pl and pl.ended_on %}<span class="psf-pill is-neutral">Renovado em {{ pl.ended_on.strftime('%m/%Y') }}</span>{% elif pl %}<span class="psf-pill is-ok">Vigente</span>{% else %}—{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <ul class="psf-plots-m">
+                    {% for plot in season.plots %}{% set pl = links.get(plot.id) %}
+                    <li><span><span class="psf-sw" {% if pl and pl.variety and pl.variety.map_color %}style="background:{{ pl.variety.map_color }}"{% endif %}></span><span><strong style="font-weight:600">{{ plot.name }}</strong> <span class="psf-muted">{{ pl.variety.name if pl and pl.variety else '' }}</span></span></span><span class="psf-num psf-sub" style="margin:0;white-space:nowrap">{{ plot.area_hectares|decimal_br(1) }} ha</span></li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="psf-empty" style="padding:0 22px 20px">Nenhum setor nesta safra. Use “Editar” para escolher os setores.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <div class="psf-col">
+            <section class="sfz-card psf-sec" aria-label="Insumos previstos e estoque" id="insumos">
+                <div class="psf-sec-head"><h2 class="psf-h2">Insumos previstos x estoque</h2></div>
+                {% if planned_inputs %}
+                <p class="psf-sub" style="margin:-6px 0 0">Do que está agendado e ainda não foi aplicado.</p>
+                <div>
+                    {% for row in planned_inputs %}
+                    {% set cover = ((row.stock * 100 / row.planned) if row.planned else 100)|round|int %}
+                    <div class="psf-inp">
+                        <div class="psf-inp-top"><strong style="font-weight:600;min-width:0">{{ row.name }}</strong>{% if row.missing > 0 %}<span class="psf-pill is-warn">Faltam {{ row.missing|decimal_br(0) }} {{ row.unit }}</span>{% else %}<span class="psf-pill is-ok">Estoque cobre</span>{% endif %}</div>
+                        <span class="psf-bar"><span class="{{ 'is-short' if row.missing > 0 }}" style="width:{{ [cover, 100]|min }}%"></span></span>
+                        <span class="psf-muted psf-num">em estoque {{ row.stock|decimal_br(0) }} {{ row.unit }} · previsto {{ row.planned|decimal_br(0) }} {{ row.unit }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% if planned_inputs|selectattr('missing', 'gt', 0)|list %}<a class="sfz-btn" href="/insumos/comprados/nova" style="width:100%">Lançar compra do que falta</a>{% endif %}
+                {% else %}
+                <p class="psf-empty">Nenhuma aplicação agendada com insumos nesta safra. <a class="sfz-link" href="/fertilizacao/agendamentos">Ver agendamentos →</a></p>
+                {% endif %}
+            </section>
+
+            <section class="sfz-card psf-sec" aria-label="Observações">
+                <div class="psf-sec-head"><h2 class="psf-h2">Observações</h2><a class="sfz-link" href="/safras/{{ season.id }}/editar">Editar</a></div>
+                <p class="sfz-soft" style="margin:0;font-size:14px;overflow-wrap:anywhere">{{ season.notes or 'Sem observações.' }}</p>
+            </section>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', path='js/seasons.js') }}?v=3" defer></script>
+{% endblock %}

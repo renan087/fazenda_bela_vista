@@ -16,775 +16,161 @@
 {%- for key, d in paths.items() if key in n %}{% set ns.d = d %}{% endfor -%}
 <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ ns.d|safe }}</svg>
 {%- endmacro %}
+{% from "partials/season_ui.html" import ico, season_menu %}
 {% block content %}
-{% set area_units = {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"} %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=3">
 {% set status_labels = {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"} %}
-<div class="sf-page" data-modal-single-pane>
-    <header class="sf-page-header">
-        <div class="min-w-0">
-            <h1 class="sf-page-title">Safras</h1>
-            <p class="sf-page-subtitle">Planeje ciclos produtivos e acompanhe área, setores e custos de cada safra.</p>
+{% set area_units = {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"} %}
+{% set closed = crop_seasons|selectattr('status', 'equalto', 'encerrada')|selectattr('end_date')|sort(attribute='end_date', reverse=True)|list %}
+{% set last_closed = closed[0] if closed else none %}
+{% set first_id = (crop_seasons|selectattr('id', 'equalto', active_season_id)|list or crop_seasons)[0].id if crop_seasons else none %}
+<div class="sf-page sfz-page" data-sfz-page>
+    <header class="sfz-head">
+        <div>
+            <h1 class="sfz-title">Safras</h1>
+            <p class="sfz-sub">Os ciclos da fazenda: área, setores e quanto cada safra está custando.</p>
         </div>
-        <a href="{% if active_farm_id %}/safras/nova{% else %}#{% endif %}" class="sf-btn sf-btn-primary hidden sm:inline-flex" {% if not active_farm_id %}aria-disabled="true" title="Selecione uma fazenda no topo da página"{% endif %}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Nova safra
-        </a>
+        <a class="sfz-btn sfz-btn-primary" href="{% if active_farm_id %}/safras/nova{% else %}#{% endif %}" {% if not active_farm_id %}aria-disabled="true" title="Selecione uma fazenda no topo da página"{% endif %}>{{ ico('plus') }}Nova safra</a>
     </header>
 
-    <section class="sf-kpis" aria-label="Resumo das safras">
-        <div class="sf-kpi">
-            <span class="sf-kpi-label">Safras em andamento</span>
-            <span class="sf-kpi-value">{{ season_summary.counts.ativa }}</span>
-            <span class="sf-kpi-hint">{% if season_summary.counts.planejada %}{{ season_summary.counts.planejada }} planejada(s){% else %}de {{ season_summary.total }} cadastrada(s){% endif %}</span>
-        </div>
-        <div class="sf-kpi">
-            <span class="sf-kpi-label">Setores em produção</span>
-            <span class="sf-kpi-value">{{ season_summary.running_plots }}</span>
-            <span class="sf-kpi-hint">{{ season_summary.running_area|decimal_br }} ha nas safras em andamento</span>
-        </div>
-        <div class="sf-kpi">
-            <span class="sf-kpi-label">Custo operacional</span>
-            <span class="sf-kpi-value">{{ season_summary.running_cost|money_br }}</span>
-            <span class="sf-kpi-hint">insumos e aplicações</span>
-        </div>
-        <div class="sf-kpi">
-            <span class="sf-kpi-label">Custo médio por hectare</span>
-            <span class="sf-kpi-value">{{ season_summary.running_cost_per_ha|money_br }}</span>
-            <span class="sf-kpi-hint">safras em andamento</span>
-        </div>
+    <section class="sfz-card sfz-kpis" aria-label="Resumo das safras">
+        <div class="sfz-kpi"><span>Safras em andamento</span><strong>{{ season_summary.counts.ativa }}</strong><span class="sfz-muted">{% if season_summary.counts.planejada %}{{ season_summary.counts.planejada }} planejada{{ 's' if season_summary.counts.planejada > 1 }}{% else %}de {{ season_summary.total }} cadastrada{{ 's' if season_summary.total != 1 }}{% endif %}</span></div>
+        <div class="sfz-kpi"><span>Setores em produção</span><strong>{{ season_summary.running_plots }}</strong><span class="sfz-muted">{{ season_summary.running_area|decimal_br(1) }} ha nas safras em andamento</span></div>
+        <div class="sfz-kpi"><span>Custo das safras em andamento</span><strong>{{ season_summary.running_cost|money_br }}</strong><span class="sfz-muted">insumos e aplicações</span></div>
+        <div class="sfz-kpi"><span>Custo por hectare</span><strong>{{ season_summary.running_cost_per_ha|money_br }}</strong><span class="sfz-muted">{% if last_closed %}a safra {{ last_closed.name }} fechou em {{ season_costs.get(last_closed.id, {}).get('cost_per_hectare', 0)|money_br }}{% else %}nas safras em andamento{% endif %}</span></div>
     </section>
 
-    <section class="sf-toolbar" aria-label="Busca e filtros">
-        <label class="sf-search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <span class="sr-only">Buscar safras</span>
-            <input type="search" placeholder="Buscar safra, cultura, variedade ou observação" data-seasons-search>
-        </label>
-        <div class="sf-chips" role="group" aria-label="Filtrar por situação">
-            <button type="button" class="sf-chip" aria-pressed="true" data-seasons-filter="">Todas <span>{{ season_summary.total }}</span></button>
-            {% for key in ["ativa", "planejada", "encerrada"] %}
-            <button type="button" class="sf-chip" aria-pressed="false" data-seasons-filter="{{ key }}">{{ {"ativa": "Em andamento", "planejada": "Planejadas", "encerrada": "Encerradas"}[key] }} <span>{{ season_summary.counts[key] }}</span></button>
-            {% endfor %}
-        </div>
-        <label class="sf-sort">
-            <span class="sr-only">Ordenar safras</span>
-            <select data-seasons-sort>
-                <option value="recentes">Mais recentes</option>
-                <option value="antigas">Mais antigas</option>
-                <option value="nome">Nome (A–Z)</option>
-                <option value="area">Maior área</option>
-            </select>
-        </label>
-    </section>
-
-    <section class="sf-list" aria-label="Safras cadastradas" data-seasons-list>
-        {% for season in crop_seasons %}
-        {% set costs = season_costs.get(season.id, {}) %}
-        {% set timing = season_timing.get(season.id, {"pct": 0, "label": ""}) %}
-        {% set unit = area_units.get(season.area_unit, season.area_unit) %}
-        <article class="sf-card" data-seasons-row
-            data-status="{{ season.status }}"
-            data-name="{{ season.name|lower }}"
-            data-start="{{ season.start_date.isoformat() if season.start_date else '' }}"
-            data-area="{{ season.cultivated_area or 0 }}"
-            data-seasons-search-text="{{ season.name }} {{ season.farm.name if season.farm else '' }} {{ season.culture }} {{ season.variety.name if season.variety else '' }} {{ status_labels.get(season.status, season.status) }} {{ season.notes or '' }}">
-            <div class="sf-card-main">
-                <div class="sf-card-id">
-                    <span class="sf-card-icon">{{ culture_icon(season.culture) }}</span>
-                    <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="sf-card-title"><a href="/safras?view_id={{ season.id }}">{{ season.name }}</a></h2>
-                            <span class="sf-pill sf-pill-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span>
-                            {% if active_season_id == season.id %}<span class="sf-pill sf-pill-current">Em uso</span>{% endif %}
-                        </div>
-                        <p class="sf-card-sub">{{ season.farm.name if season.farm else "Fazenda não informada" }} · {{ season.culture }}{% if season.variety %} · {{ season.variety.name }}{% endif %}</p>
-                    </div>
-                </div>
-
-                <div class="sf-card-cycle">
-                    <div class="sf-card-cycle-text">
-                        <span>{{ season.start_date.strftime('%d/%m/%Y') if season.start_date else '—' }} – {{ season.end_date.strftime('%d/%m/%Y') if season.end_date else '—' }}</span>
-                        <strong>{{ timing.label }}</strong>
-                    </div>
-                    <div class="sf-progress" role="progressbar" aria-label="Andamento do ciclo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ timing.pct }}"><span style="width: {{ timing.pct }}%"></span></div>
-                </div>
-
-                <dl class="sf-metrics">
-                    <div><dt>Área</dt><dd>{{ season.cultivated_area|decimal_br }} {{ unit }}</dd></div>
-                    <div><dt>Setores</dt><dd>{{ season.plots|length }}</dd></div>
-                    <div class="sf-metric-total"><dt>Custo total</dt><dd>{{ costs.get('operational_total', 0)|money_br }}</dd></div>
-                    <div><dt>Custo/ha</dt><dd>{{ costs.get('cost_per_hectare', 0)|money_br }}</dd></div>
-                </dl>
-
-                <div class="sf-card-actions">
-                    <button type="button" class="sf-btn sf-btn-secondary sf-card-toggle" data-seasons-detail-toggle aria-expanded="false" aria-controls="season-detail-{{ season.id }}">
-                        <span data-seasons-detail-toggle-label>Detalhes</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                    </button>
-                    <a href="/safras?edit_id={{ season.id }}" class="sf-icon-btn hidden md:inline-flex" aria-label="Editar {{ season.name }}" title="Editar">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                    </a>
-                    <details class="sf-menu" data-seasons-menu>
-                        <summary class="sf-icon-btn" aria-label="Mais ações para {{ season.name }}" title="Mais ações">
-                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
-                        </summary>
-                        <div class="sf-menu-panel">
-                            <a href="/safras?view_id={{ season.id }}">Abrir painel da safra</a>
-                            <a href="/safras?edit_id={{ season.id }}">Editar</a>
-                            {% if season.status != 'encerrada' %}<a href="/safras/{{ season.id }}/encerrar">Encerrar safra</a>{% else %}<a href="/safras/{{ season.id }}/encerrar">Ver fechamento</a>{% endif %}
-                            <form method="post" action="/safras/{{ season.id }}/excluir" onsubmit="return confirm('Excluir a safra {{ season.name }}? Esta ação não pode ser desfeita.');">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                <button type="submit" class="sf-menu-danger">Excluir safra</button>
-                            </form>
-                        </div>
-                    </details>
-                </div>
-            </div>
-
-            <div class="sf-card-detail" id="season-detail-{{ season.id }}" data-seasons-detail-collapse hidden>
-                <div class="sf-detail-grid">
-                    <div class="sf-detail-box">
-                        <div class="sf-detail-head">
-                            <h3>Setores vinculados</h3>
-                            <a href="/setores">Gerenciar setores</a>
-                        </div>
-                        {% if season.plots %}
-                        {% set links = season.planting_by_plot %}
-                        <div class="hidden overflow-x-auto md:block">
-                            <table class="sf-table">
-                                <thead><tr><th>Setor</th><th>Área</th><th>Variedade</th><th>Plantio</th><th>Situação</th></tr></thead>
-                                <tbody>
-                                    {% for plot in season.plots %}{% set pl = links.get(plot.id) %}
-                                    <tr>
-                                        <td class="font-semibold text-slate-900">{{ plot.name }}</td>
-                                        <td>{{ plot.area_hectares|decimal_br }} ha</td>
-                                        <td>{% if pl %}{% if pl.culture|lower != season.culture|lower %}{{ pl.culture }} · {% endif %}{{ pl.variety.name if pl.variety else 'Sem variedade' }}{% else %}—{% endif %}</td>
-                                        <td>{{ pl.planting_date.strftime('%m/%Y') if pl and pl.planting_date else '—' }}</td>
-                                        <td>{% if pl and pl.ended_on %}<span class="sf-pill sf-pill-renewed">Renovado em {{ pl.ended_on.strftime('%m/%Y') }}</span>{% elif pl %}<span class="sf-pill sf-pill-ativa">Vigente</span>{% else %}—{% endif %}</td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                        <ul class="sf-plot-list md:hidden">
-                            {% for plot in season.plots %}{% set pl = links.get(plot.id) %}
-                            <li>
-                                <div class="min-w-0 flex-1">
-                                    <p class="font-semibold text-slate-900">{{ plot.name }}</p>
-                                    <p class="text-xs text-slate-500">{{ plot.area_hectares|decimal_br }} ha{% if pl %} · {{ pl.variety.name if pl.variety else 'Sem variedade' }}{% if pl.planting_date %} · plantio {{ pl.planting_date.strftime('%m/%Y') }}{% endif %}{% endif %}</p>
-                                </div>
-                                {% if pl and pl.ended_on %}<span class="sf-pill sf-pill-renewed">Renovado</span>{% elif pl %}<span class="sf-pill sf-pill-ativa">Vigente</span>{% endif %}
-                            </li>
-                            {% endfor %}
-                        </ul>
-                        {% else %}
-                        <p class="px-4 pb-4 text-sm text-slate-500">Nenhum setor vinculado a esta safra.</p>
-                        {% endif %}
-                    </div>
-                    <div class="flex flex-col gap-3">
-                        <div class="sf-detail-box p-4">
-                            <h3 class="mb-3 text-sm font-semibold text-slate-900">Composição de custos</h3>
-                            <dl class="sf-metrics sf-metrics-2">
-                                <div><dt>Insumos consumidos</dt><dd>{{ costs.get('consumed_inputs_cost', 0)|money_br }}</dd></div>
-                                <div><dt>Aplicações</dt><dd>{{ costs.get('application_cost', 0)|money_br }}</dd></div>
-                                <div><dt>Combustível</dt><dd>{{ costs.get('fuel_cost', 0)|money_br }}</dd></div>
-                                <div><dt>Total</dt><dd>{{ costs.get('operational_total', 0)|money_br }}</dd></div>
-                            </dl>
-                        </div>
-                        {% if season.notes %}
-                        <div class="sf-detail-box p-4">
-                            <h3 class="mb-1 text-sm font-semibold text-slate-900">Observações</h3>
-                            <p class="whitespace-pre-line text-sm text-slate-600">{{ season.notes }}</p>
-                        </div>
-                        {% endif %}
-                        <a href="/safras?view_id={{ season.id }}" class="sf-btn sf-btn-primary justify-center">
-                            Abrir painel da safra
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </article>
-        {% else %}
-        <div class="sf-empty">
-            <span class="sf-card-icon">{{ culture_icon('') }}</span>
-            <p class="font-semibold text-slate-900">Nenhuma safra cadastrada</p>
-            <p class="text-sm text-slate-500">{% if active_farm_id %}Cadastre a primeira safra desta fazenda para acompanhar setores e custos.{% else %}Selecione uma fazenda no topo da página para cadastrar safras.{% endif %}</p>
-        </div>
-        {% endfor %}
-    </section>
-    <p class="sf-empty hidden" data-seasons-search-empty>Nenhuma safra corresponde à busca ou ao filtro escolhido.</p>
-    {% if crop_seasons %}<p class="text-center text-sm text-slate-500" data-seasons-count>{{ crop_seasons|length }} safra(s)</p>{% endif %}
-
-    <a href="{% if active_farm_id %}/safras/nova{% else %}#{% endif %}" class="sf-fab sm:hidden" {% if not active_farm_id %}aria-disabled="true"{% endif %}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        Nova safra
-    </a>
-</div>
-
-{% set sm = edit_season or view_season %}
-{% set season_readonly = view_season is not none and edit_season is none %}
-{% if view_season %}
-<dialog id="seasons-launch-modal" class="app-modal rounded-[2rem] p-0 shadow-2xl w-full {% if season_readonly %}max-w-4xl{% else %}max-w-6xl{% endif %} overflow-hidden">
-    <div class="bg-white p-6 sm:p-8">
-        <div class="flex items-start justify-between gap-4 {% if view_season and not edit_season %}-mx-6 -mt-6 rounded-t-[2rem] bg-gradient-to-br from-emerald-50 via-emerald-50/40 to-white px-6 pb-4 pt-6 sm:-mx-8 sm:-mt-8 sm:px-8 sm:pt-8{% endif %}">
-            {% if view_season and not edit_season %}<span class="hidden h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white text-brand-700 shadow-sm ring-1 ring-emerald-100 sm:grid [&_svg]:h-7 [&_svg]:w-7">{{ culture_icon(view_season.culture) }}</span>{% endif %}
-            <div class="min-w-0 flex-1">
-                <p class="text-xs uppercase tracking-[0.35em] text-slate-400">{% if edit_season %}Editar safra{% elif view_season %}Visualizar safra{% else %}Nova safra{% endif %}</p>
-                <h3 class="mt-2 text-2xl font-semibold purchased-modal-heading">{% if edit_season %}Editar safra{% elif view_season %}{{ view_season.name }}{% else %}Cadastrar nova safra{% endif %}</h3>
-                <p class="mt-2 text-sm text-slate-500 purchased-modal-subtitle">{% if season_readonly %}Resumo da safra com setores, plantios e custos. Use Editar para alterar.{% else %}Em 5 passos: período, setores, metas e o que preparar junto. Nada é gravado antes de confirmar.{% endif %}</p>
-            </div>
-            <button type="button" class="modal-close-button" aria-label="Fechar" data-seasons-launch-close>
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M18 6 6 18"/>
-                    <path d="m6 6 12 12"/>
-                </svg>
-            </button>
-        </div>
-
-        <div class="mt-6 max-h-[72vh] overflow-y-auto pr-1" data-modal-scroll>
-            <form method="post" action="{% if edit_season %}/safras/{{ edit_season.id }}/editar{% else %}/safras{% endif %}" class="grid gap-4" id="seasons-form" data-season-form {% if season_readonly %}data-season-readonly="true"{% endif %}>
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-                <div class="{% if not season_readonly %}sticky top-0 z-10 {% endif %}-mx-1 bg-white/95 px-1 py-1 backdrop-blur">
-                    <div class="flex flex-wrap justify-end gap-3 rounded-[1.5rem] px-2 py-2 sm:px-3">
-                        {% if season_readonly %}
-                        {% set vs = view_season %}
-                        <div class="mr-auto flex flex-wrap items-center gap-1.5 text-xs sm:gap-2 sm:text-sm">
-                            <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 sm:px-3 sm:py-1.5 font-semibold {% if vs.status == 'ativa' %}bg-emerald-50 text-emerald-700{% elif vs.status == 'encerrada' %}bg-slate-100 text-slate-600{% else %}bg-amber-50 text-amber-700{% endif %}"><span class="h-2 w-2 rounded-full bg-current"></span>{{ vs.status|capitalize }}</span>
-                            <span class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 sm:px-3 sm:py-1.5 text-slate-700 ring-1 ring-slate-200"><svg class="h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>{{ vs.start_date.strftime('%d/%m/%Y') }} a {{ vs.end_date.strftime('%d/%m/%Y') }}</span>
-                            <span class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 sm:px-3 sm:py-1.5 text-slate-700 ring-1 ring-slate-200"><svg class="h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{{ vs.farm.name if vs.farm else 'Fazenda não informada' }}</span>
-                        </div>
-                        <a href="/safras?edit_id={{ vs.id }}" class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 px-4 py-2.5 font-semibold text-white hover:bg-brand-700 sm:w-auto"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>Editar</a>
-                        {% if vs.status != 'encerrada' %}<a href="/safras/{{ vs.id }}/encerrar" class="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Encerrar safra</a>
-                        {% else %}<form method="post" action="/safras/{{ vs.id }}/reabrir" class="w-full sm:w-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Reabrir safra</button></form>{% endif %}
-                        {% else %}
-                        <button type="button" class="rounded-2xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200" data-seasons-launch-close>Cancelar</button>
-                        <button type="submit" class="rounded-2xl px-4 py-3 font-semibold text-white {% if active_farm_id %}bg-brand-500 hover:bg-brand-700{% else %}cursor-not-allowed bg-slate-300{% endif %}" {% if not active_farm_id %}disabled{% endif %}>{% if edit_season %}Salvar alterações{% else %}Salvar safra{% endif %}</button>
-                        {% endif %}
-                    </div>
-                </div>
-
-                {% if season_readonly %}
-                {% set vs = view_season %}{% set vc = season_costs.get(vs.id, {}) %}{% set links = vs.planting_by_plot %}
-                <section class="grid gap-4" data-season-detail>
-                    <dl class="grid gap-3 sm:grid-cols-3">
-                        <div class="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
-                            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 ring-1 ring-emerald-100">{{ culture_icon(vs.culture) }}</span>
-                            <div class="min-w-0"><dt class="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-700/70">Cultura</dt><dd class="text-lg font-semibold text-slate-900">{{ vs.culture }}</dd><dd class="truncate text-sm text-slate-500">{{ vs.variety.name if vs.variety else 'Sem variedade' }}</dd></div>
-                        </div>
-                        <div class="flex items-start gap-3 rounded-2xl border border-sky-100 bg-sky-50/50 p-4">
-                            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-sky-700 ring-1 ring-sky-100"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M5 16c3-6 7-9 14-10M5 12c2.5-4 6-6.5 11-7.5M9 20c2-5 5-8 10-9.5"/></svg></span>
-                            <div class="min-w-0"><dt class="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-700/70">Área cultivada</dt><dd class="text-lg font-semibold text-slate-900">{{ vs.cultivated_area|decimal_br }} {{ {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"}.get(vs.area_unit, vs.area_unit) }}</dd><dd class="text-sm text-slate-500">{{ vs.plots|length }} setor(es)</dd></div>
-                        </div>
-                        <div class="flex items-start gap-3 rounded-2xl border border-amber-100 bg-amber-50/50 p-4">
-                            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-amber-700 ring-1 ring-amber-100"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg></span>
-                            <div class="min-w-0"><dt class="text-[11px] font-semibold uppercase tracking-[0.2em] text-amber-700/70">Custo por hectare</dt><dd class="text-lg font-semibold text-slate-900">R$ {{ '%.2f'|format(vc.get('cost_per_hectare', 0))|replace('.', ',') }}/ha</dd><dd class="text-sm text-slate-500">Total R$ {{ '%.2f'|format(vc.get('operational_total', 0))|replace('.', ',') }}</dd></div>
-                        </div>
-                    </dl>
-                    <div class="rounded-2xl border border-slate-200 p-4 sm:p-5">
-                        <h4 class="flex items-center gap-2 font-semibold text-slate-900"><svg class="h-5 w-5 text-brand-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg>Setores e plantios da safra</h4>
-                        {% if vs.plots %}
-                        <div class="mt-3 hidden overflow-hidden rounded-xl ring-1 ring-slate-100 md:block">
-                            <table class="w-full text-sm">
-                                <thead class="bg-emerald-50/60 text-left text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500">
-                                    <tr><th class="px-4 py-2.5">Setor</th><th class="px-4 py-2.5">Área</th><th class="px-4 py-2.5">Variedade</th><th class="px-4 py-2.5">Plantio</th><th class="px-4 py-2.5 text-right">Plantas</th></tr>
-                                </thead>
-                                <tbody class="divide-y divide-slate-100">
-                                    {% for plot in vs.plots %}{% set pl = links.get(plot.id) %}
-                                    <tr class="even:bg-slate-50/60">
-                                        <td class="px-4 py-3 font-semibold text-slate-900">{{ plot.name }}</td>
-                                        <td class="px-4 py-3 text-slate-600">{{ plot.area_hectares|decimal_br }} ha</td>
-                                        <td class="px-4 py-3 text-slate-700">{% if pl %}{% if pl.culture|lower != vs.culture|lower %}{{ pl.culture }} · {% endif %}{{ pl.variety.name if pl.variety else 'Sem variedade' }}{% if pl.ended_on %}<span class="mt-1 flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Renovado em {{ pl.ended_on.strftime('%m/%Y') }}</span>{% endif %}{% else %}—{% endif %}</td>
-                                        <td class="px-4 py-3 text-slate-600">{{ pl.planting_date.strftime('%m/%Y') if pl and pl.planting_date else '—' }}</td>
-                                        <td class="px-4 py-3 text-right text-slate-600">{{ '{:,}'.format(pl.plant_count).replace(',', '.') if pl and pl.plant_count else '—' }}</td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                        <ul class="mt-3 space-y-2 md:hidden">
-                            {% for plot in vs.plots %}{% set pl = links.get(plot.id) %}
-                            <li class="rounded-xl bg-slate-50 p-3 text-sm">
-                                <div class="flex items-center justify-between gap-2"><strong class="text-slate-900">{{ plot.name }}</strong><span class="text-slate-500">{{ plot.area_hectares|decimal_br }} ha</span></div>
-                                {% if pl %}<p class="mt-1 text-slate-600">{% if pl.culture|lower != vs.culture|lower %}{{ pl.culture }} · {% endif %}{{ pl.variety.name if pl.variety else 'Sem variedade' }}</p>
-                                <p class="text-xs text-slate-500">Plantio {{ pl.planting_date.strftime('%m/%Y') if pl.planting_date else '—' }} · {{ '{:,}'.format(pl.plant_count).replace(',', '.') if pl.plant_count else '—' }} plantas</p>
-                                {% if pl.ended_on %}<span class="mt-1.5 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Renovado em {{ pl.ended_on.strftime('%m/%Y') }}</span>{% endif %}{% endif %}
-                            </li>
-                            {% endfor %}
-                        </ul>
-                        {% else %}<p class="mt-2 text-sm text-slate-500">Nenhum setor vinculado a esta safra.</p>{% endif %}
-                    </div>
-                    <div class="grid gap-3 md:grid-cols-2">
-                        <div class="flex items-start gap-3 rounded-2xl border border-slate-200 p-4">
-                            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h2M12 18h2"/></svg></span>
-                            <div class="grid flex-1 grid-cols-2 gap-3">
-                                <div><p class="text-sm text-slate-500">Insumos consumidos</p><p class="mt-1 text-xl font-semibold text-brand-700">R$ {{ '%.2f'|format(vc.get('consumed_inputs_cost', 0))|replace('.', ',') }}</p></div>
-                                <div class="border-l border-slate-200 pl-3"><p class="text-sm text-slate-500">Aplicações</p><p class="mt-1 text-xl font-semibold text-brand-700">R$ {{ '%.2f'|format(vc.get('application_cost', 0))|replace('.', ',') }}</p></div>
-                            </div>
-                        </div>
-                        <div class="flex items-start gap-3 rounded-2xl border border-slate-200 p-4">
-                            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg></span>
-                            <div class="min-w-0"><p class="font-semibold text-slate-900">Observações</p><p class="mt-1 whitespace-pre-line text-sm text-slate-600">{{ vs.notes or 'Sem observações.' }}</p></div>
-                        </div>
-                        {% set vx = view_extras or {} %}
-                        {% if vx.window and vx.integrations.colh %}
-                        <div class="rounded-2xl border border-slate-200 p-4 md:col-span-2"><p class="font-semibold text-slate-900">Colheita prevista</p><p class="mt-1 text-sm text-slate-600">De {{ vx.window.label }}. Planeje equipe, terreiro e secagem.</p></div>
-                        {% endif %}
-                        {% set vg = season_goal_summaries.get(vs.id) %}
-                        {% if vg and vg.budget_total and vx.integrations.fin %}
-                        {% set used = (vx.spent / vg.budget_total * 100) if vg.budget_total else 0 %}
-                        <div class="rounded-2xl border border-slate-200 p-4 md:col-span-2">
-                            <p class="font-semibold text-slate-900">Orçado x realizado</p>
-                            <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                <div><p class="text-sm text-slate-500">Orçado</p><p class="mt-1 text-lg font-semibold text-slate-900">{{ vg.budget_total|money_br }}</p></div>
-                                <div><p class="text-sm text-slate-500">Custo lançado</p><p class="mt-1 text-lg font-semibold {% if used >= 100 %}text-red-700{% elif used >= 80 %}text-amber-700{% else %}text-brand-700{% endif %}">{{ vx.spent|money_br }}</p></div>
-                                <div><p class="text-sm text-slate-500">Despesas no Financeiro</p><p class="mt-1 text-lg font-semibold text-slate-900">{{ vx.finance|money_br }}</p></div>
-                                <div><p class="text-sm text-slate-500">Usado do orçamento</p><p class="mt-1 text-lg font-semibold {% if used >= 100 %}text-red-700{% elif used >= 80 %}text-amber-700{% else %}text-slate-900{% endif %}">{{ used|round|int }}%</p></div>
-                            </div>
-                        </div>
-                        {% endif %}
-                        {% if vx.integrations.est %}
-                        <div class="rounded-2xl border border-slate-200 p-4 md:col-span-2" id="insumos">
-                            <p class="font-semibold text-slate-900">Insumos previstos x estoque</p>
-                            {% if vx.inputs %}
-                            <ul class="mt-3 divide-y divide-slate-100 text-sm">
-                                {% for row in vx.inputs %}<li class="flex flex-wrap items-center justify-between gap-2 py-2"><span class="font-medium text-slate-800">{{ row.name }}</span><span class="text-slate-500">previsto {{ row.planned|decimal_br }} {{ row.unit }} · em estoque {{ row.stock|decimal_br }} {{ row.unit }}</span>{% if row.missing %}<span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Falta comprar {{ row.missing|decimal_br }} {{ row.unit }}</span>{% else %}<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">Tem em estoque</span>{% endif %}</li>{% endfor %}
-                            </ul>
-                            {% else %}<p class="mt-1 text-sm text-slate-500">Nenhuma aplicação programada com insumos nesta safra.</p>{% endif %}
-                        </div>
-                        {% endif %}
-                        {% if vg %}
-                        <div class="rounded-2xl border border-slate-200 p-4 md:col-span-2">
-                            <p class="font-semibold text-slate-900">Metas da safra</p>
-                            <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                <div><p class="text-sm text-slate-500">Produção prevista</p><p class="mt-1 text-lg font-semibold text-brand-700">{{ vg.sacks|decimal_br }} sc</p></div>
-                                <div><p class="text-sm text-slate-500">Orçamento</p><p class="mt-1 text-lg font-semibold text-brand-700">{{ vg.budget_total|money_br }}</p></div>
-                                <div><p class="text-sm text-slate-500">Custo por hectare</p><p class="mt-1 text-lg font-semibold text-brand-700">{{ vg.budget_per_ha|money_br }}</p></div>
-                                <div><p class="text-sm text-slate-500">Ponto de equilíbrio</p><p class="mt-1 text-lg font-semibold text-brand-700">{% if vg.breakeven %}{{ vg.breakeven|decimal_br }} sc/ha{% else %}—{% endif %}</p></div>
-                            </div>
-                        </div>
-                        {% endif %}
-                    </div>
-                </section>
-                {% endif %}
-                <div class="grid gap-4 {% if season_readonly %}hidden{% endif %}">
-                <div class="rounded-[1.5rem] border border-brand-100 bg-brand-50/50 p-4">
-                    <div class="flex flex-wrap items-start justify-between gap-4">
-                        <div class="min-w-0">
-                            <p class="text-xs uppercase tracking-[0.3em] text-slate-400">Contexto do lançamento</p>
-                            <p class="mt-2 text-sm text-slate-500">Use este bloco para confirmar a fazenda e a safra ativas antes de salvar.</p>
-                        </div>
-                        <button type="button" class="stock-summary-toggle" data-seasons-context-toggle aria-expanded="false">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <path d="M5 12h14"/>
-                                <path d="M12 5v14" data-seasons-context-toggle-plus></path>
-                            </svg>
-                            <span data-seasons-context-toggle-label>Expandir</span>
-                        </button>
-                    </div>
-                    <div class="stock-summary-collapse" data-seasons-context-collapse>
-                        <div class="stock-summary-collapse-inner">
-                            <div class="mt-4">
-                                {% with launch_context_class='' %}{% include "partials/launch_context.html" %}{% endwith %}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="grid gap-4 md:grid-cols-2">
-                    <label>
-                        <span class="mb-2 block text-sm font-medium">Data inicial</span>
-                        <input type="date" name="start_date" value="{{ sm.start_date.isoformat() if sm and sm.start_date else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if not season_readonly %}required{% endif %} data-season-start {% if season_readonly %}readonly tabindex="-1"{% endif %}>
-                    </label>
-                    <label>
-                        <span class="mb-2 block text-sm font-medium">Data final</span>
-                        <input type="date" name="end_date" value="{{ sm.end_date.isoformat() if sm and sm.end_date else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if not season_readonly %}required{% endif %} data-season-end {% if season_readonly %}readonly tabindex="-1"{% endif %}>
-                    </label>
-                </div>
-
-                <label>
-                    <span class="mb-2 block text-sm font-medium">Nome/identificação</span>
-                    <input name="name" value="{{ sm.name if sm else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" placeholder="Safra 2026/2027" data-season-name {% if season_readonly %}readonly tabindex="-1"{% endif %}>
-                    {% if not season_readonly %}
-                    <span class="mt-2 block text-xs text-slate-500">O sistema sugere automaticamente o nome com base nas datas, mas você pode editar manualmente.</span>
-                    {% endif %}
+    <div class="sfz-layout">
+        <section class="sfz-card sfz-list" aria-label="Lista de safras">
+            <div class="sfz-tools">
+                <label class="sfz-search">
+                    <span class="sr-only">Buscar safra</span>
+                    {{ ico('search') }}
+                    <input type="search" placeholder="Buscar safra ou variedade" title="Buscar safra, cultura ou variedade" data-sfz-search>
                 </label>
-
-                <div class="grid gap-4 md:grid-cols-2">
-                    <div class="relative" data-culture-combo>
-                        <label for="season-culture" class="mb-2 block text-sm font-medium">Cultura</label>
-                        <div class="relative">
-                            <span class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" data-culture-icon>{{ culture_icon(sm.culture if sm else 'Café') }}</span>
-                            <input id="season-culture" name="culture" value="{{ sm.culture if sm else 'Café' }}" maxlength="80" autocomplete="off" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 pl-12 pr-10 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if not season_readonly %}required role="combobox" aria-expanded="false" aria-controls="season-culture-list" aria-autocomplete="list" data-culture-input{% else %}readonly tabindex="-1"{% endif %} placeholder="Escolha ou digite a cultura">
-                            {% if not season_readonly %}<svg class="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>{% endif %}
-                        </div>
-                        {% if not season_readonly %}
-                        <ul id="season-culture-list" role="listbox" class="absolute z-30 mt-2 hidden max-h-72 w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl" data-culture-list>
-                            {% for label in ['Café', 'Milho', 'Soja', 'Feijão', 'Arroz', 'Trigo', 'Cana-de-açúcar', 'Algodão', 'Laranja', 'Eucalipto'] %}
-                            <li role="option" data-value="{{ label }}" class="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 aria-selected:bg-emerald-50 aria-selected:text-brand-700"><span class="h-5 w-5 shrink-0 text-slate-500">{{ culture_icon(label) }}</span>{{ label }}</li>
-                            {% endfor %}
-                            <li role="option" class="hidden cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 aria-selected:bg-emerald-50" data-culture-custom><span class="h-5 w-5 shrink-0 text-slate-500">{{ culture_icon('') }}</span><span>Usar “<strong data-culture-custom-text></strong>”</span></li>
-                        </ul>
-                        {% endif %}
-                    </div>
-                    <label>
-                        <span class="mb-2 block text-sm font-medium">Variedade</span>
-                        <select name="variety_id" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if season_readonly %}disabled tabindex="-1"{% endif %}>
-                            <option value="">Não informar</option>
-                            {% for variety in varieties %}
-                            <option value="{{ variety.id }}" {% if sm and sm.variety_id == variety.id %}selected{% endif %}>{{ variety.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
+                <div class="sfz-chips" role="group" aria-label="Filtrar por situação">
+                    <button type="button" class="sfz-chip" aria-pressed="true" data-sfz-filter="">Todas <span>{{ season_summary.total }}</span></button>
+                    {% for key, label in [("ativa", "Em andamento"), ("planejada", "Planejadas"), ("encerrada", "Encerradas")] %}
+                    <button type="button" class="sfz-chip" aria-pressed="false" data-sfz-filter="{{ key }}">{{ label }} <span>{{ season_summary.counts[key] }}</span></button>
+                    {% endfor %}
                 </div>
-
-                <fieldset class="grid gap-4 rounded-[1.5rem] border border-slate-200 p-4">
-                    <legend class="px-1 text-sm font-semibold text-slate-800">Área cultivada</legend>
-                {% if not season_readonly and not season_plots and not (sm and sm.plots) %}
-                <div class="flex flex-col gap-3 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <p class="text-sm text-slate-600">Nenhum setor cadastrado nesta fazenda. Cadastre os setores para vincular à safra e calcular a área.</p>
-                    <a href="/setores?novo=1&voltar=safra" class="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">+ Cadastrar setor</a>
-                </div>
-                {% else %}
-                <div data-season-plot-picker>
-                                        {% if not season_readonly %}<select class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-season-plot-select><option value="">Adicionar setor…</option>{% for plot in season_plots %}<option value="{{ plot.id }}" data-name="{{ plot.name }}" data-farm="{{ plot.area_hectares|decimal_br }} ha" data-area="{{ plot.area_hectares }}" {% if sm and plot in sm.plots %}hidden disabled{% endif %}>{{ plot.name }} — {{ plot.area_hectares|decimal_br }} ha</option>{% endfor %}<option value="__novo__" data-href="/setores?novo=1&voltar=safra">+ Cadastrar novo setor</option></select>{% endif %}
-                    <div class="schedule-plot-selected mt-3" data-season-plot-selected>
-                        {% if sm %}{% for plot in sm.plots %}<div class="schedule-plot-chip" data-plot-id="{{ plot.id }}" data-area="{{ plot.area_hectares }}"><div class="schedule-plot-chip-body"><span class="schedule-plot-chip-title">{{ plot.name }}</span><span class="schedule-plot-chip-meta">{{ plot.area_hectares|decimal_br }} ha{% set pl = sm.planting_by_plot.get(plot.id) %}{% if pl and pl.planting_date %} · plantio {{ pl.planting_date.strftime('%m/%Y') }}{% if pl.ended_on %} (anterior){% endif %}{% endif %}</span></div>{% if not season_readonly %}<input type="hidden" name="plot_ids" value="{{ plot.id }}"><button type="button" class="schedule-plot-chip-remove" data-season-plot-remove aria-label="Remover {{ plot.name }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>{% endif %}</div>{% endfor %}{% endif %}
-                        <p class="schedule-plot-selected-empty text-sm text-slate-500 {% if sm and sm.plots %}hidden{% endif %}" data-season-plot-empty>Nenhum setor selecionado.</p>
-                    </div>
-                    {% if not season_readonly %}<p class="mt-2 text-xs text-slate-500">Selecione os setores plantados nesta safra. A área total é a soma das áreas dos setores.</p>{% endif %}
-                </div>
-
-                {% endif %}
-                <div class="grid gap-4 md:grid-cols-3">
-                    <label class="md:col-span-2">
-                        <span class="mb-2 block text-sm font-medium">Área total</span>
-                        <input type="text" name="cultivated_area" data-season-area-input value="{{ sm.cultivated_area if sm else '' }}" readonly tabindex="-1" placeholder="Selecione os setores" class="min-h-[3.25rem] w-full cursor-default rounded-2xl border-slate-200 bg-slate-100 font-semibold text-slate-800">
-                    </label>
-                    <label>
-                        <span class="mb-2 block text-sm font-medium">Exibir em</span>
-                        <select name="area_unit" data-season-area-unit class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if season_readonly %}disabled tabindex="-1"{% endif %}>
-                            {% set selected_area_unit = sm.area_unit if sm else 'ha' %}
-                            {% for unit, info in season_area_units.items() %}
-                            <option value="{{ unit }}" data-factor="{{ info[1] }}" {% if selected_area_unit == unit %}selected{% endif %}>{{ info[0] }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </div>
-                    <p class="hidden text-xs text-slate-500" data-season-area-hint></p>
-                </fieldset>
-
-                <label>
-                    <span class="mb-2 block text-sm font-medium">Status</span>
-                    {% set selected_status = sm.status if sm else 'planejada' %}
-                    <select name="status" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if not season_readonly %}required{% endif %} {% if season_readonly %}disabled tabindex="-1"{% endif %}>
-                        <option value="planejada" {% if selected_status == 'planejada' %}selected{% endif %}>planejada</option>
-                        <option value="ativa" {% if selected_status == 'ativa' %}selected{% endif %}>ativa</option>
-                        <option value="encerrada" {% if selected_status == 'encerrada' %}selected{% endif %}>encerrada</option>
+                <label class="sfz-sort">Ordenar
+                    <select data-sfz-sort>
+                        <option value="recentes">Mais recentes</option>
+                        <option value="antigas">Mais antigas</option>
+                        <option value="nome">Nome (A–Z)</option>
+                        <option value="area">Maior área</option>
                     </select>
                 </label>
+            </div>
+            <div class="sfz-cols sfz-colhead" aria-hidden="true">
+                <span>Safra</span><span>Período</span><span class="sfz-r sfz-c-area">Área</span><span class="sfz-r sfz-c-plots">Setores</span><span class="sfz-r sfz-c-cost">Custo/ha</span><span>Situação</span>
+            </div>
+            <div data-sfz-rows>
+            {% for season in crop_seasons %}
+            {% set costs = season_costs.get(season.id, {}) %}
+            {% set timing = season_timing.get(season.id, {"pct": 0, "label": ""}) %}
+            <button type="button" class="sfz-row" aria-pressed="{{ 'true' if season.id == first_id else 'false' }}" aria-controls="sfz-detail-{{ season.id }}"
+                    data-sfz-row="{{ season.id }}" data-status="{{ season.status }}" data-name="{{ season.name|lower }}"
+                    data-start="{{ season.start_date.isoformat() if season.start_date else '' }}" data-area="{{ season.cultivated_area or 0 }}"
+                    data-search="{{ season.name }} {{ season.farm.name if season.farm else '' }} {{ season.culture }} {{ season.variety.name if season.variety else '' }} {{ status_labels.get(season.status, season.status) }} {{ season.notes or '' }}">
+                <span class="sfz-cols">
+                    <span>
+                        <span class="sfz-name"><strong>{{ season.name }}</strong>{% if active_season_id == season.id %}<span class="sfz-tag">Em uso</span>{% endif %}</span>
+                        <span class="sfz-muted" style="display:block;margin-top:2px">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}</span>
+                    </span>
+                    <span class="sfz-c-period">
+                        <span class="sfz-num sfz-soft">{{ season.start_date.strftime('%d/%m/%Y') if season.start_date else '—' }} – {{ season.end_date.strftime('%d/%m/%Y') if season.end_date else '—' }}</span>
+                        <span class="sfz-bar{{ ' is-done' if season.status == 'encerrada' }}" style="margin:6px 0 4px" role="progressbar" aria-label="Andamento do ciclo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ timing.pct }}"><span style="width:{{ timing.pct }}%"></span></span>
+                        <span class="sfz-muted">{{ timing.label }}</span>
+                    </span>
+                    <span class="sfz-r sfz-num sfz-c-area">{{ season.cultivated_area|decimal_br(1) }} {{ area_units.get(season.area_unit, season.area_unit) }}</span>
+                    <span class="sfz-r sfz-num sfz-c-plots">{{ season.plots|length }}</span>
+                    <span class="sfz-r sfz-num sfz-c-cost" style="font-weight:600">{{ costs.get('cost_per_hectare', 0)|money_br if costs.get('operational_total') else '—' }}</span>
+                    <span class="sfz-c-status"><span class="sfz-st sfz-st-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span></span>
+                </span>
+            </button>
+            {% else %}
+            <p class="sfz-empty">{% if active_farm_id %}Nenhuma safra cadastrada. Use “Nova safra” para cadastrar a primeira e acompanhar setores e custos.{% else %}Selecione uma fazenda no topo da página para ver e cadastrar safras.{% endif %}</p>
+            {% endfor %}
+            </div>
+            <p class="sfz-empty" hidden data-sfz-none>Nenhuma safra com esse filtro ou busca. Troque o filtro ou limpe a busca.</p>
+            {% if crop_seasons %}<p class="sfz-count" data-sfz-count>{{ crop_seasons|length }} safra{{ 's' if crop_seasons|length != 1 }}</p>{% endif %}
+        </section>
 
-                <label>
-                    <span class="mb-2 block text-sm font-medium">Observações</span>
-                    <textarea name="notes" rows="4" class="w-full rounded-2xl border-slate-200 bg-slate-50 {% if season_readonly %}cursor-default bg-slate-100 text-slate-700{% endif %}" {% if season_readonly %}readonly tabindex="-1"{% endif %}>{{ sm.notes if sm else '' }}</textarea>
-                </label>
+        {% if crop_seasons %}
+        <div class="sfz-scrim" data-sfz-scrim></div>
+        <aside class="sfz-card sfz-panel" aria-label="Detalhes da safra" data-sfz-panel>
+            <div class="sfz-drawer-head"><button type="button" aria-label="Fechar detalhes" data-sfz-close><span></span></button></div>
+            {% for season in crop_seasons %}
+            {% set costs = season_costs.get(season.id, {}) %}
+            {% set timing = season_timing.get(season.id, {"pct": 0, "label": ""}) %}
+            {% set links = season.planting_by_plot %}
+            <div class="sfz-detail" id="sfz-detail-{{ season.id }}" data-sfz-detail="{{ season.id }}" {% if season.id != first_id %}hidden{% endif %}>
+                <div class="sfz-dhead">
+                    <div style="min-width:0">
+                        <div class="sfz-name"><h2>Safra {{ season.name }}</h2><span class="sfz-st sfz-st-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span></div>
+                        <p class="sfz-sub">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}</p>
+                        {% if active_season_id == season.id %}<p class="sfz-muted" style="margin:2px 0 0;white-space:nowrap">Em uso nos lançamentos</p>{% endif %}
+                    </div>
+                    {{ season_menu(season, costs, csrf_token) }}
                 </div>
-            </form>
-
-        </div>
+                <a class="sfz-btn sfz-btn-primary" href="/safras/{{ season.id }}">Abrir painel da safra</a>
+                <div>
+                    <div class="sfz-soft" style="display:flex;justify-content:space-between;gap:12px"><span class="sfz-num">{{ season.start_date.strftime('%d/%m/%Y') if season.start_date else '—' }} – {{ season.end_date.strftime('%d/%m/%Y') if season.end_date else '—' }}</span><strong class="sfz-ink">{{ timing.label }}</strong></div>
+                    <span class="sfz-bar{{ ' is-done' if season.status == 'encerrada' }}" style="margin-top:6px;height:8px"><span style="width:{{ timing.pct }}%"></span></span>
+                </div>
+                <div class="sfz-tabs" role="tablist">
+                    <button type="button" class="sfz-tab" role="tab" aria-selected="true" data-sfz-tab="resumo">Resumo</button>
+                    <button type="button" class="sfz-tab" role="tab" aria-selected="false" data-sfz-tab="setores">Setores ({{ season.plots|length }})</button>
+                    <button type="button" class="sfz-tab" role="tab" aria-selected="false" data-sfz-tab="custos">Custos</button>
+                </div>
+                <div role="tabpanel" data-sfz-pane="resumo">
+                    <dl class="sfz-dl">
+                        <dt>Cultura</dt><dd>{{ season.culture }}</dd>
+                        <dt>Variedade principal</dt><dd>{% if season.variety %}<span style="display:inline-flex;align-items:center;gap:8px"><span class="sfz-sw" {% if season.variety.map_color %}style="background:{{ season.variety.map_color }}"{% endif %}></span>{{ season.variety.name }}</span>{% else %}—{% endif %}</dd>
+                        <dt>Área</dt><dd class="sfz-num">{{ season.cultivated_area|decimal_br(1) }} {{ area_units.get(season.area_unit, season.area_unit) }}</dd>
+                        <dt>Setores</dt><dd class="sfz-num">{{ season.plots|length }}</dd>
+                        <dt>Custo total</dt><dd class="sfz-num">{{ costs.get('operational_total', 0)|money_br }}</dd>
+                        <dt>Custo por hectare</dt><dd class="sfz-num">{{ costs.get('cost_per_hectare', 0)|money_br if costs.get('operational_total') else '—' }}</dd>
+                        <dt>Observações</dt><dd class="is-note">{{ season.notes or 'Sem observações.' }}</dd>
+                    </dl>
+                </div>
+                <div role="tabpanel" data-sfz-pane="setores" hidden>
+                    {% for plot in season.plots %}{% set pl = links.get(plot.id) %}
+                    <div class="sfz-plot">
+                        <span><strong style="font-weight:600">{{ plot.name }}</strong>{% if pl and pl.variety %}<span class="sfz-sw" {% if pl.variety.map_color %}style="background:{{ pl.variety.map_color }}"{% endif %}></span><span class="sfz-muted">{{ pl.variety.name }}</span>{% endif %}</span>
+                        <span class="sfz-num sfz-soft" style="white-space:nowrap">{{ plot.area_hectares|decimal_br(1) }} ha</span>
+                    </div>
+                    {% else %}
+                    <p class="sfz-sub" style="margin:0">Nenhum setor nesta safra. Use “Editar safra” para escolher os setores.</p>
+                    {% endfor %}
+                    <a class="sfz-link" href="/setores" style="display:inline-block;margin-top:12px">Gerenciar setores →</a>
+                </div>
+                <div role="tabpanel" data-sfz-pane="custos" hidden>
+                    {% set total = costs.get('operational_total', 0) %}
+                    {% if total %}
+                    <div style="display:flex;flex-direction:column;gap:12px">
+                        {% for label, key in [("Insumos", "input_cost"), ("Combustível", "fuel_cost"), ("Aplicações", "application_cost")] %}
+                        {% set value = costs.get(key, 0) %}
+                        <div class="sfz-cost">
+                            <div><span>{{ label }}</span><span class="sfz-num"><strong>{{ value|money_br }}</strong> <span class="sfz-muted">{{ (value * 100 / total)|round|int }}%</span></span></div>
+                            <span class="sfz-bar"><span style="width:{{ (value * 100 / total)|round|int }}%"></span></span>
+                        </div>
+                        {% endfor %}
+                        <a class="sfz-link" href="/custos-por-setor?season_id={{ season.id }}">Ver custos por setor →</a>
+                    </div>
+                    {% else %}
+                    <p class="sfz-sub" style="margin:0">Ainda não há custos nesta safra. Eles aparecem aqui quando você lançar adubações, pulverizações ou saídas de estoque.</p>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </aside>
+        {% endif %}
     </div>
-</dialog>
-{% endif %}
 
-<script>
-    (() => {
-        const launchModal = document.getElementById('seasons-launch-modal');
-        const openButtons = Array.from(document.querySelectorAll('[data-seasons-launch-open]'));
-        const closeButtons = Array.from(document.querySelectorAll('[data-seasons-launch-close]'));
-        const isEditing = {{ 'true' if edit_season else 'false' }};
-        const isViewing = {{ 'true' if view_season and not edit_season else 'false' }};
-
-        const closeModal = () => {
-            if (isEditing || isViewing) {
-                window.location.href = '/safras';
-                return;
-            }
-            launchModal?.close();
-        };
-
-        openButtons.forEach((button) => {
-            button.addEventListener('click', (event) => {
-                if (button.disabled) return;
-                if (isEditing || isViewing) {
-                    event.preventDefault();
-                    window.location.href = '/safras';
-                    return;
-                }
-                launchModal?.showModal();
-            });
-        });
-        closeButtons.forEach((button) => button.addEventListener('click', () => closeModal()));
-        launchModal?.addEventListener('cancel', (event) => {
-            event.preventDefault();
-            closeModal();
-        });
-        if (isEditing || isViewing) launchModal?.showModal();
-
-        // Lista: detalhes, menu de acoes, busca, filtro por situacao e ordenacao.
-        const list = document.querySelector('[data-seasons-list]');
-        const rows = Array.from(document.querySelectorAll('[data-seasons-row]'));
-        const searchInput = document.querySelector('[data-seasons-search]');
-        const filterButtons = Array.from(document.querySelectorAll('[data-seasons-filter]'));
-        const sortSelect = document.querySelector('[data-seasons-sort]');
-        const emptyState = document.querySelector('[data-seasons-search-empty]');
-        const countLabel = document.querySelector('[data-seasons-count]');
-        let statusFilter = '';
-
-        list?.addEventListener('click', (event) => {
-            const toggle = event.target instanceof Element ? event.target.closest('[data-seasons-detail-toggle]') : null;
-            if (!toggle) return;
-            const article = toggle.closest('[data-seasons-row]');
-            const detail = article?.querySelector('[data-seasons-detail-collapse]');
-            if (!detail) return;
-            const expanded = detail.hidden;
-            detail.hidden = !expanded;
-            article.classList.toggle('is-open', expanded);
-            toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            const label = toggle.querySelector('[data-seasons-detail-toggle-label]');
-            if (label) label.textContent = expanded ? 'Recolher' : 'Detalhes';
-        });
-
-        const menus = Array.from(document.querySelectorAll('[data-seasons-menu]'));
-        menus.forEach((menu) => menu.addEventListener('toggle', () => {
-            if (menu.open) menus.forEach((other) => { if (other !== menu) other.open = false; });
-        }));
-        document.addEventListener('click', (event) => {
-            menus.forEach((menu) => { if (menu.open && !menu.contains(event.target)) menu.open = false; });
-        });
-        document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape') return;
-            menus.forEach((menu) => { if (menu.open) { menu.open = false; menu.querySelector('summary')?.focus(); } });
-        });
-
-        const normalizeText = (value) => (value || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-        const applyFilters = () => {
-            const query = normalizeText(searchInput?.value || '');
-            let visible = 0;
-            rows.forEach((row) => {
-                const haystack = normalizeText(row.dataset.seasonsSearchText || row.textContent);
-                const matches = (!query || haystack.includes(query)) && (!statusFilter || row.dataset.status === statusFilter);
-                row.classList.toggle('hidden', !matches);
-                if (matches) visible += 1;
-            });
-            emptyState?.classList.toggle('hidden', !rows.length || visible !== 0);
-            if (countLabel) countLabel.textContent = visible === rows.length ? `${rows.length} safra(s)` : `Mostrando ${visible} de ${rows.length} safra(s)`;
-        };
-        const applySort = () => {
-            if (!list || !sortSelect) return;
-            const mode = sortSelect.value;
-            const sorted = [...rows].sort((a, b) => {
-                if (mode === 'nome') return a.dataset.name.localeCompare(b.dataset.name, 'pt-BR');
-                if (mode === 'area') return (parseFloat(b.dataset.area) || 0) - (parseFloat(a.dataset.area) || 0);
-                const diff = (a.dataset.start || '').localeCompare(b.dataset.start || '');
-                return mode === 'antigas' ? diff : -diff;
-            });
-            sorted.forEach((row) => list.appendChild(row));
-        };
-        filterButtons.forEach((button) => button.addEventListener('click', () => {
-            statusFilter = button.dataset.seasonsFilter || '';
-            filterButtons.forEach((other) => other.setAttribute('aria-pressed', other === button ? 'true' : 'false'));
-            applyFilters();
-        }));
-        searchInput?.addEventListener('input', applyFilters);
-        sortSelect?.addEventListener('change', applySort);
-        applySort();
-        applyFilters();
-    })();
-</script>
-<script>
-(() => {
-    const picker = document.querySelector('[data-season-plot-picker]');
-    const select = picker?.querySelector('[data-season-plot-select]');
-    const selected = picker?.querySelector('[data-season-plot-selected]');
-    const empty = picker?.querySelector('[data-season-plot-empty]');
-    if (!select || !selected) return;
-    const initialSelected = selected.innerHTML;
-    const initialOptions = select.innerHTML;
-    picker.closest('form')?.addEventListener('reset', () => {
-        selected.innerHTML = initialSelected;
-        select.innerHTML = initialOptions;
-    });
-    const sync = () => { if (empty) empty.classList.toggle('hidden', Boolean(selected.querySelector('[data-plot-id]'))); };
-    selected.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-season-plot-remove]');
-        const chip = button?.closest('[data-plot-id]');
-        if (!chip) return;
-        const option = Array.from(select.options).find((item) => item.value === chip.dataset.plotId);
-        if (option) { option.hidden = false; option.disabled = false; }
-        chip.remove();
-        sync();
-    });
-    select.addEventListener('change', () => {
-        const option = select.selectedOptions[0];
-        if (!option?.value) return;
-        if (option.value === '__novo__') {
-            select.value = '';
-            window.saveSeasonDraft?.();
-            window.showPageLoader?.('Abrindo cadastro de setor', 'Os dados desta safra ficam guardados.');
-            window.location.href = option.dataset.href;
-            return;
-        }
-        const chip = document.createElement('div');
-        chip.className = 'schedule-plot-chip';
-        chip.dataset.plotId = option.value;
-        const body = document.createElement('div');
-        body.className = 'schedule-plot-chip-body';
-        const name = document.createElement('span'); name.className = 'schedule-plot-chip-title'; name.textContent = option.dataset.name;
-        const farm = document.createElement('span'); farm.className = 'schedule-plot-chip-meta'; farm.textContent = option.dataset.farm;
-        body.append(name, farm);
-        const input = document.createElement('input'); input.type = 'hidden'; input.name = 'plot_ids'; input.value = option.value;
-        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'schedule-plot-chip-remove'; remove.dataset.seasonPlotRemove = ''; remove.setAttribute('aria-label', `Remover ${option.dataset.name}`); remove.textContent = '×';
-        chip.append(body, input, remove); selected.appendChild(chip);
-        option.hidden = true; option.disabled = true; select.value = ''; sync();
-    });
-    sync();
-})();
-</script>
-<script>
-(() => {
-    const form = document.querySelector('[data-season-form]');
-    if (!form || form.dataset.seasonReadonly) return;
-    // Cultura: lista com busca; aceita texto livre.
-    const combo = form.querySelector('[data-culture-combo]');
-    const input = combo?.querySelector('[data-culture-input]');
-    const list = combo?.querySelector('[data-culture-list]');
-    if (input && list) {
-        const iconSlot = combo.querySelector('[data-culture-icon]');
-        const options = [...list.querySelectorAll('[data-value]')];
-        const custom = list.querySelector('[data-culture-custom]');
-        const fallbackIcon = custom.querySelector('svg').outerHTML;
-        const plain = (v) => (v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-        let active = -1;
-        const visible = () => [...list.querySelectorAll('[role="option"]')].filter((o) => !o.classList.contains('hidden'));
-        const setIcon = () => {
-            const match = options.find((o) => plain(o.dataset.value) === plain(input.value));
-            iconSlot.innerHTML = match ? match.querySelector('svg').outerHTML : fallbackIcon;
-        };
-        const highlight = (index) => {
-            const items = visible();
-            items.forEach((o, i) => o.setAttribute('aria-selected', i === index ? 'true' : 'false'));
-            active = index;
-            items[index]?.scrollIntoView({ block: 'nearest' });
-        };
-        const filter = () => {
-            const q = plain(input.value);
-            let exact = false;
-            options.forEach((o) => { const v = plain(o.dataset.value); o.classList.toggle('hidden', q && !v.includes(q)); if (v === q) exact = true; });
-            custom.classList.toggle('hidden', !q || exact);
-            custom.classList.toggle('flex', Boolean(q) && !exact);
-            custom.querySelector('[data-culture-custom-text]').textContent = input.value.trim();
-            highlight(visible().length ? 0 : -1);
-        };
-        const open = (all) => {
-            if (all) { options.forEach((o) => o.classList.remove('hidden')); custom.classList.add('hidden'); custom.classList.remove('flex'); highlight(-1); }
-            list.classList.remove('hidden'); input.setAttribute('aria-expanded', 'true');
-        };
-        const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); };
-        const choose = (option) => {
-            input.value = option.dataset.value || input.value.trim();
-            setIcon(); close();
-        };
-        input.addEventListener('focus', () => open(true));
-        input.addEventListener('click', () => open(true));
-        input.addEventListener('input', () => { open(false); filter(); setIcon(); });
-        input.addEventListener('keydown', (event) => {
-            const items = visible();
-            if (event.key === 'ArrowDown') { event.preventDefault(); open(false); highlight(Math.min(active + 1, items.length - 1)); }
-            else if (event.key === 'ArrowUp') { event.preventDefault(); highlight(Math.max(active - 1, 0)); }
-            else if (event.key === 'Enter' && !list.classList.contains('hidden') && items[active]) { event.preventDefault(); choose(items[active]); }
-            else if (event.key === 'Escape' && !list.classList.contains('hidden')) { event.preventDefault(); event.stopPropagation(); close(); }
-        });
-        list.addEventListener('mousedown', (event) => {
-            const option = event.target.closest('[role="option"]');
-            if (option) { event.preventDefault(); choose(option); }
-        });
-        input.addEventListener('blur', () => { input.value = input.value.trim(); const m = options.find((o) => plain(o.dataset.value) === plain(input.value)); if (m) input.value = m.dataset.value; setIcon(); close(); });
-        setIcon();
-    }
-    // Area cultivada: soma os setores selecionados.
-    const areaInput = form.querySelector('[data-season-area-input]');
-    const unit = form.querySelector('[data-season-area-unit]');
-    const hint = form.querySelector('[data-season-area-hint]');
-    const selected = form.querySelector('[data-season-plot-selected]');
-    const select = form.querySelector('[data-season-plot-select]');
-    const recalc = () => {
-        const chips = selected ? [...selected.querySelectorAll('[data-plot-id]')] : [];
-        if (!chips.length || !areaInput) {
-            if (areaInput && selected) areaInput.value = '';
-            hint?.classList.add('hidden');
-            return;
-        }
-        const hectares = chips.reduce((sum, chip) => {
-            const id = chip.dataset.plotId;
-            const area = chip.dataset.area || [...(select?.options || [])].find((o) => o.value === id)?.dataset.area;
-            return sum + (parseFloat(area) || 0);
-        }, 0);
-        const factor = parseFloat(unit?.selectedOptions[0]?.dataset.factor) || 1;
-        const value = hectares / factor;
-        const fmt = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        areaInput.value = value.toFixed(2).replace('.', ',');
-        const label = unit?.selectedOptions[0]?.textContent.trim() || 'ha';
-        hint.textContent = factor === 1
-            ? `Soma de ${chips.length} setor(es).`
-            : `Soma de ${chips.length} setor(es): ${fmt(hectares)} ha = ${fmt(value)} em ${label.toLowerCase()}.`;
-        hint.classList.remove('hidden');
-    };
-    unit?.addEventListener('change', recalc);
-    if (selected) new MutationObserver(recalc).observe(selected, { childList: true });
-    recalc();
-    // Retorno do cadastro de setor: reabre a nova safra com o setor ja escolhido.
-    // Rascunho: guarda o que ja foi preenchido ao sair para cadastrar um setor.
-    const DRAFT_KEY = 'sisfarm.seasonDraft';
-    const draftFields = ['start_date', 'end_date', 'name', 'culture', 'variety_id', 'area_unit', 'status', 'notes'];
-    const editId = (form.getAttribute('action').match(/^\/safras\/(\d+)\/editar/) || [])[1] || '';
-    const newPlotOption = select ? [...select.options].find((o) => o.value === '__novo__') : null;
-    if (newPlotOption && editId) newPlotOption.dataset.href = `/setores?novo=1&voltar=safra&safra=${editId}`;
-    const chipIds = () => [...form.querySelectorAll('[data-season-plot-selected] [data-plot-id]')].map((c) => c.dataset.plotId);
-    window.saveSeasonDraft = () => {
-        const data = { season: editId, plots: chipIds() };
-        draftFields.forEach((name) => { const field = form.elements[name]; if (field) data[name] = field.value; });
-        try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(data)); } catch (error) { /* sem armazenamento: segue sem rascunho */ }
-    };
-    const addPlot = (id) => {
-        if (select && [...select.options].some((o) => o.value === id && !o.disabled)) { select.value = id; select.dispatchEvent(new Event('change')); }
-    };
-    const restoreDraft = () => {
-        let data = null;
-        try { data = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); sessionStorage.removeItem(DRAFT_KEY); } catch (error) { data = null; }
-        if (!data || (data.season || '') !== editId) return;
-        draftFields.forEach((name) => {
-            const field = form.elements[name];
-            if (field && data[name] !== undefined) { field.value = data[name]; field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true })); }
-        });
-        const wanted = data.plots || [];
-        form.querySelectorAll('[data-season-plot-selected] [data-plot-id]').forEach((chip) => {
-            if (!wanted.includes(chip.dataset.plotId)) chip.querySelector('[data-season-plot-remove]')?.click();
-        });
-        wanted.forEach(addPlot);
-        if (input) input.dispatchEvent(new Event('blur'));
-    };
-    // Retorno do cadastro de setor: reabre a safra (nova ou em edicao) com o que ja estava preenchido.
-    const query = new URLSearchParams(window.location.search);
-    const backFromPlot = query.get('novo') === '1' || (editId && query.get('rascunho') === '1');
-    if (backFromPlot) {
-        const modal = document.getElementById('seasons-launch-modal');
-        if (modal && !modal.open) modal.showModal();
-        restoreDraft();
-        const plotId = query.get('setor');
-        if (plotId) addPlot(plotId);
-        window.history.replaceState(null, '', editId ? `/safras?edit_id=${editId}` : '/safras');
-    }
-})();
-</script>
+    <a class="sfz-btn sfz-btn-primary sfz-fab" href="{% if active_farm_id %}/safras/nova{% else %}#{% endif %}" {% if not active_farm_id %}aria-disabled="true"{% endif %}>{{ ico('plus') }}Nova safra</a>
+</div>
+<script src="{{ url_for('static', path='js/seasons.js') }}?v=3" defer></script>
 {% endblock %}

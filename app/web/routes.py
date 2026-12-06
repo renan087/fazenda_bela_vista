@@ -138,6 +138,7 @@ from app.services.season_goals import (
     closing_rows,
     copy_fertilization_program,
     harvest_window,
+    season_panel_data,
     integrations_of,
     parse_integrations,
     planned_inputs_vs_stock,
@@ -1708,7 +1709,7 @@ def _build_global_notifications(
                     important,
                     title="Custo da safra passou de 80% do orçado" if percent < 100 else "Custo da safra passou do orçado",
                     message=f"{active_season.name}: R$ {spent:,.0f} de R$ {budget:,.0f} ({percent}%).".replace(",", "."),
-                    href=f"/safras?view_id={active_season.id}",
+                    href=f"/safras/{active_season.id}",
                     kind="season_budget",
                     identity=f"season-budget:{active_season.id}:{min(percent // 10, 10)}",
                     severity="warning" if percent < 100 else "danger",
@@ -17254,6 +17255,41 @@ def _season_wizard_payload(repo: FarmRepository, db: Session, scope: dict, crop_
     }
 
 
+def _season_cost_breakdown(season, season_outputs, season_fertilizations) -> dict:
+    """Custo operacional da safra (insumos, combustível e aplicações), igual na lista e no painel."""
+    input_cost = round(
+        sum(
+            float(output.total_cost or 0)
+            for output in season_outputs
+            if output.input_catalog and output.input_catalog.item_type != "combustivel"
+        ),
+        2,
+    )
+    fuel_cost = round(
+        sum(
+            float(output.total_cost or 0)
+            for output in season_outputs
+            if output.input_catalog and output.input_catalog.item_type == "combustivel"
+        ),
+        2,
+    )
+    application_cost = round(sum(float(record.cost or 0) for record in season_fertilizations), 2)
+    consumed_inputs_cost = round(input_cost + fuel_cost, 2)
+    operational_total = round(consumed_inputs_cost + application_cost, 2)
+    cultivated_area = _season_area_hectares(season)
+    return {
+        "input_cost": input_cost,
+        "fuel_cost": fuel_cost,
+        "application_cost": application_cost,
+        "consumed_inputs_cost": consumed_inputs_cost,
+        "operational_total": operational_total,
+        "cost_per_hectare": round(operational_total / cultivated_area, 2) if cultivated_area else 0,
+        "farm_cost": operational_total,
+        "culture_cost": operational_total,
+        "variety_cost": operational_total if season.variety_id else 0,
+    }
+
+
 @router.get("/safras")
 def crop_seasons_page(
     request: Request,
@@ -17266,6 +17302,8 @@ def crop_seasons_page(
     extra = {key: request.query_params.get(key) for key in ("rascunho", "setor") if request.query_params.get(key)}
     if edit_id:
         return _redirect_with_query(f"/safras/{edit_id}/editar", **extra)
+    if view_id:
+        return _redirect(f"/safras/{view_id}")
     if request.query_params.get("novo") == "1":
         return _redirect_with_query("/safras/nova", rascunho="1", **({"setor": extra["setor"]} if "setor" in extra else {}))
     repo = _repository(db)
@@ -17285,47 +17323,11 @@ def crop_seasons_page(
     if edit_season and not _farm_matches_scope(edit_season.farm_id, scope):
         _flash(request, "error", "Esta safra nao pertence ao contexto ativo.")
         edit_season = None
-    view_season = None
-    if not edit_season and view_id:
-        view_season = repo.get_crop_season(view_id)
-        if view_season and not _farm_matches_scope(view_season.farm_id, scope):
-            _flash(request, "error", "Esta safra nao pertence ao contexto ativo.")
-            view_season = None
     season_costs: dict[int, dict] = {}
     for season in crop_seasons:
         season_outputs = [output for output in stock_outputs if output.season_id == season.id]
         season_fertilizations = [record for record in fertilizations if record.season_id == season.id]
-        input_cost = round(
-            sum(
-                float(output.total_cost or 0)
-                for output in season_outputs
-                if output.input_catalog and output.input_catalog.item_type != "combustivel"
-            ),
-            2,
-        )
-        fuel_cost = round(
-            sum(
-                float(output.total_cost or 0)
-                for output in season_outputs
-                if output.input_catalog and output.input_catalog.item_type == "combustivel"
-            ),
-            2,
-        )
-        application_cost = round(sum(float(record.cost or 0) for record in season_fertilizations), 2)
-        consumed_inputs_cost = round(input_cost + fuel_cost, 2)
-        operational_total = round(consumed_inputs_cost + application_cost, 2)
-        cultivated_area = _season_area_hectares(season)
-        season_costs[season.id] = {
-            "input_cost": input_cost,
-            "fuel_cost": fuel_cost,
-            "application_cost": application_cost,
-            "consumed_inputs_cost": consumed_inputs_cost,
-            "operational_total": operational_total,
-            "cost_per_hectare": round(operational_total / cultivated_area, 2) if cultivated_area else 0,
-            "farm_cost": operational_total,
-            "culture_cost": operational_total,
-            "variety_cost": operational_total if season.variety_id else 0,
-        }
+        season_costs[season.id] = _season_cost_breakdown(season, season_outputs, season_fertilizations)
     today = date.today()
     season_timing = {season.id: _season_timing(season, today) for season in crop_seasons}
     running = [season for season in crop_seasons if season.status == "ativa"]
@@ -17344,16 +17346,6 @@ def crop_seasons_page(
     }
     season_wizard = _season_wizard_payload(repo, db, scope, crop_seasons, edit_season, effective_farm_id, today)
     season_goal_summaries = {season.id: goals_summary(season) for season in crop_seasons}
-    view_extras = None
-    if view_season:
-        view_integrations = integrations_of(view_season)
-        view_extras = {
-            "integrations": view_integrations,
-            "window": harvest_window(view_season),
-            "spent": season_costs.get(view_season.id, {}).get("operational_total", 0) if view_season.id in season_costs else season_cost_total(repo, view_season),
-            "finance": season_finance_expenses(repo, view_season) if view_integrations.get("fin") else 0,
-            "inputs": planned_inputs_vs_stock(repo, view_season) if view_integrations.get("est") else [],
-        }
     return templates.TemplateResponse(
         "seasons.html",
         _base_context(
@@ -17372,10 +17364,61 @@ def crop_seasons_page(
             season_timing=season_timing,
             season_summary=season_summary,
             edit_season=edit_season,
-            view_season=view_season,
             season_wizard=season_wizard,
             season_goal_summaries=season_goal_summaries,
-            view_extras=view_extras,
+        ),
+    )
+
+
+@router.get("/safras/{season_id:int}")
+def crop_season_panel_page(
+    season_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    """Painel da safra: ciclo, custos x orçamento, setores e insumos previstos."""
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo)
+    season = repo.get_crop_season(season_id)
+    if not season or not _farm_matches_scope(season.farm_id, scope):
+        _flash(request, "error", "Esta safra não pertence à fazenda selecionada.")
+        return _redirect("/safras")
+    outputs = [output for output in repo.list_stock_outputs(farm_id=season.farm_id) if output.season_id == season.id]
+    fertilizations = [record for record in repo.list_fertilizations(farm_ids=[season.farm_id]) if record.season_id == season.id]
+    costs = _season_cost_breakdown(season, outputs, fertilizations)
+    today = date.today()
+    timing = _season_timing(season, today)
+    goals = goals_summary(season)
+    area = _season_area_hectares(season)
+    panel = season_panel_data(
+        season,
+        today=today,
+        costs=costs,
+        cycle_pct=timing["pct"],
+        goals=goals,
+        area_ha=area,
+        window=harvest_window(season),
+    )
+    return templates.TemplateResponse(
+        "season_panel.html",
+        _base_context(
+            request,
+            user,
+            csrf_token,
+            "seasons",
+            _repo=repo,
+            title=f"Safra {season.name}",
+            season=season,
+            costs=costs,
+            timing=timing,
+            goals=goals,
+            area_ha=area,
+            panel=panel,
+            finance_total=season_finance_expenses(repo, season),
+            planned_inputs=planned_inputs_vs_stock(repo, season),
+            is_active_season=scope.get("active_season_id") == season.id,
         ),
     )
 
@@ -18194,7 +18237,7 @@ def season_reopen_action(season_id: int, request: Request, csrf_token: str = For
     status = status_from_dates(season.start_date, season.end_date, date.today())
     repo.update(season, {"status": "ativa" if status == "encerrada" else status, "goals_json": json.dumps(goals, ensure_ascii=False) if goals else None})
     _flash(request, "success", f"{season.name} reaberta. Lembre de encerrar de novo depois de corrigir.")
-    return _redirect_with_query("/safras", view_id=season.id)
+    return _redirect(f"/safras/{season.id}")
 
 
 @router.post("/safras")
@@ -18397,7 +18440,7 @@ def update_crop_season_action(
     back = _pop_return(request, "/safras/")
     if back:
         return _redirect(back)
-    return _redirect_with_query("/safras", view_id=crop_season.id)
+    return _redirect(f"/safras/{crop_season.id}")
 
 
 @router.post("/safras/{season_id}/excluir")

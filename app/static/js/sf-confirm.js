@@ -1,0 +1,79 @@
+// Caixa de confirmação padrão do SiSFarm. Ver partials/confirm_dialog.html.
+(() => {
+  const dialog = document.querySelector('[data-sf-confirm]');
+  if (!dialog) return;
+  const box = dialog.querySelector('.sfc-box');
+  const title = dialog.querySelector('[data-sfc-title]');
+  const text = dialog.querySelector('[data-sfc-text]');
+  const impact = dialog.querySelector('[data-sfc-impact]');
+  const ok = dialog.querySelector('[data-sfc-ok]');
+  const cancel = dialog.querySelector('[data-sfc-cancel]');
+  let resolver = null;
+  let returnFocus = null;
+
+  const finish = (value) => {
+    if (dialog.open) dialog.close();
+    const done = resolver;
+    resolver = null;
+    if (returnFocus && typeof returnFocus.focus === 'function') returnFocus.focus();
+    if (done) done(value);
+  };
+
+  const parseImpact = (raw) => {
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    try { const list = JSON.parse(raw); return Array.isArray(list) ? list : []; } catch (e) { return []; }
+  };
+
+  window.sfConfirm = (opts = {}) => new Promise((resolve) => {
+    if (resolver) resolver(false);
+    resolver = resolve;
+    returnFocus = document.activeElement;
+    box.dataset.tone = opts.tone === 'neutral' ? 'neutral' : 'danger';
+    title.textContent = opts.title || 'Tem certeza?';
+    text.textContent = opts.text || '';
+    text.hidden = !opts.text;
+    ok.textContent = opts.ok || 'Confirmar';
+    const rows = parseImpact(opts.impact);
+    impact.replaceChildren(...rows.map(([k, v]) => {
+      const row = document.createElement('div');
+      const key = document.createElement('span');
+      const val = document.createElement('strong');
+      key.textContent = k;
+      val.textContent = v;
+      row.append(key, val);
+      return row;
+    }));
+    impact.hidden = rows.length === 0;
+    dialog.showModal();
+    cancel.focus();
+  });
+
+  ok.addEventListener('click', () => finish(true));
+  cancel.addEventListener('click', () => finish(false));
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); finish(false); });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog || event.target.hasAttribute('data-sfc-backdrop')) finish(false);
+  });
+
+  // Formulários com data-confirm pedem confirmação antes de enviar.
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-confirm')) return;
+    if (form.dataset.sfcConfirmed === '1') { delete form.dataset.sfcConfirmed; return; }
+    event.preventDefault();
+    const submitter = event.submitter || null;
+    window.sfConfirm({
+      title: form.dataset.confirm,
+      text: form.dataset.confirmText,
+      ok: form.dataset.confirmOk,
+      tone: form.dataset.confirmTone,
+      impact: form.dataset.confirmImpact,
+    }).then((yes) => {
+      if (!yes) return;
+      form.dataset.sfcConfirmed = '1';
+      if (typeof form.requestSubmit === 'function') form.requestSubmit(submitter || undefined);
+      else form.submit();
+    });
+  }, true);
+})();
