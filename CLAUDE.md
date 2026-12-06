@@ -10,6 +10,7 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 - Deploy no Render (`render.yaml`); variáveis de ambiente no painel do Render.
 
 ## Fluxo de trabalho
+- **Idioma: conversar sempre em português (pt-BR)** com o usuário — respostas, relatórios, tabelas, perguntas, botões, resumos e pedidos de aprovação. Nunca em inglês, nem em sessões continuadas, resumidas ou abertas a partir de outra.
 - Commits direto na `main`, sem PR. Ao terminar uma implementação com testes passando: commit (mensagem em pt-BR) + push sem perguntar. Design só no canvas não gera commit.
 - Testes: `source .venv/bin/activate && python -m pytest -q` (todos devem passar). JS sem node: `jsc` para checar sintaxe.
 - Ajustes pequenos só de visual (CSS, textos, JS de tela): rodar só os testes do módulo (ex.: `tests/test_team_labor.py`) e, se mudou cor, o do tema escuro; pode commitar assim. A suíte inteira fica para o fim de um conjunto de mudanças ou quando mexer em regra, rota, modelo ou permissão.
