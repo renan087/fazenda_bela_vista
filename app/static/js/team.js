@@ -78,12 +78,12 @@
   function renderSummary() {
     var s = S.summary, el = root.querySelector('[data-eq-summary]');
     var k = [];
-    k.push(['Apontados hoje', s.today_people == null ? '—' : plural(s.today_people, 'pessoa', 'pessoas'), s.today_people ? 'em ' + dmy(S.today).slice(0, 5) : 'Ninguém apontado ainda', !s.today_people && S.access.write]);
+    k.push(['Trabalhando hoje', s.today_people == null ? '—' : plural(s.today_people, 'pessoa', 'pessoas'), s.today_people ? 'em ' + dmy(S.today).slice(0, 5) : 'Ninguém registrado ainda', !s.today_people && S.access.write]);
     if (S.access.values) {
       k.push(['Custo da semana', brl(s.week_cost), 'desde ' + dmy(S.week_start).slice(0, 5)]);
       k.push(['A acertar', brl(s.open_total), s.open_since ? 'dias desde ' + dmy(s.open_since).slice(0, 5) : 'Tudo acertado', !!s.open_since]);
     } else {
-      k.push(['Dias apontados', String(S.recent_days.length), 'nos últimos 30 dias']);
+      k.push(['Dias registrados', String(S.recent_days.length), 'nos últimos 30 dias']);
       k.push(['Equipes', String(S.crews.length), S.crews.length ? S.crews.map(function (c) { return c.name; }).slice(0, 2).join(', ') : 'Nenhuma cadastrada']);
     }
     k.push(['Pessoas ativas', String(s.active_people), plural(S.workers.length - s.active_people, 'inativa', 'inativas')]);
@@ -115,13 +115,13 @@
       '<input type="date" class="eq-in is-sm" style="width:auto" value="' + esc(S.day) + '" max="' + esc(S.today) + '" data-day-pick aria-label="Escolher o dia">' +
       '<button type="button" class="eq-icon-btn" data-day-step="1" aria-label="Próximo dia"' + (S.day >= S.today ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>';
     var total = S.day_entries.reduce(function (a, e) { return a + (e.amount || 0); }, 0);
-    var empty = S.access.write ? 'Ninguém apontado neste dia. Use “Apontar o dia” para marcar quem trabalhou.' : 'Ninguém apontado neste dia.';
+    var empty = S.access.write ? 'Ninguém registrado neste dia. Use “Registrar trabalho” para marcar quem trabalhou.' : 'Ninguém registrado neste dia.';
     var main = listCard(dayLabel(S.day) + (S.day_entries.length ? ' · ' + plural(S.day_entries.length, 'lançamento', 'lançamentos') + (S.access.values ? ' · ' + brl(total) : '') : ''), head, rows, empty);
     var recent = S.recent_days.map(function (d) {
       return '<div class="eq-row is-click' + (d.date === S.day ? ' is-on' : '') + '" data-goto-day="' + d.date + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(dayLabel(d.date)) + '</div><div class="eq-row-sub">' + plural(d.people, 'lançamento', 'lançamentos') + '</div></div>' +
         (S.access.values ? '<div class="eq-row-end eq-num">' + brl(d.total) + '</div>' : '') + '</div>';
     });
-    var side = '<aside class="eq-card eq-side"><h3>Últimos 30 dias</h3>' + (recent.length ? '<div style="margin:0 -1.125rem">' + recent.join('') + '</div>' : '<p class="eq-muted">Os dias apontados aparecem aqui.</p>') + '</aside>';
+    var side = '<aside class="eq-card eq-side"><h3>Últimos 30 dias</h3>' + (recent.length ? '<div style="margin:0 -1.125rem">' + recent.join('') + '</div>' : '<p class="eq-muted">Os dias registrados aparecem aqui.</p>') + '</aside>';
     return main + side;
   }
 
@@ -142,7 +142,7 @@
       }).join('') + '</div>';
     var rows = list.map(function (w) {
       var end = S.access.values ? (w.debt > 0 ? '<span class="eq-pill is-err">Deve ' + brl(w.debt) + '</span>' : '<div class="eq-row-end eq-num">' + brl(w.to_receive) + '</div>') : (w.is_active ? '' : '<span class="eq-pill">Inativo</span>');
-      var sub = [S.worker_kinds[w.kind], w.crew, w.last_day ? 'último dia ' + dmy(w.last_day).slice(0, 5) : 'sem apontamento'].filter(Boolean).join(' · ');
+      var sub = [S.worker_kinds[w.kind], w.crew, w.last_day ? 'último dia ' + dmy(w.last_day).slice(0, 5) : 'sem trabalho registrado'].filter(Boolean).join(' · ');
       return '<div class="eq-row is-click' + (ui.person === w.id ? ' is-on' : '') + '" data-person="' + w.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc(sub) + '</div></div>' + end + '</div>';
     });
     var empty = S.workers.length ? 'Ninguém encontrado com esse filtro.' : 'Cadastre a primeira pessoa. Só o nome é obrigatório.';
@@ -191,7 +191,7 @@
       var special = cur.length - (general ? 1 : 0);
       var unitTxt = { diaria: 'por dia', hora: 'por hora', producao: 'por ' + (s.unit_label || 'unidade') }[general ? general.unit : 'diaria'];
       return '<div class="eq-row is-click' + (ui.service === s.id ? ' is-on' : '') + '" data-service="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(s.name) + '</div><div class="eq-row-sub">' +
-        esc(general ? 'desde ' + dmy(general.valid_from) + (special ? ' · ' + plural(special, 'valor especial', 'valores especiais') : '') : 'Sem valor: o apontamento fica com custo zero') + '</div></div>' +
+        esc(general ? 'desde ' + dmy(general.valid_from) + (special ? ' · ' + plural(special, 'valor especial', 'valores especiais') : '') : 'Sem valor: o trabalho registrado fica com custo zero') + '</div></div>' +
         '<div class="eq-row-end eq-num">' + (general ? brl(general.amount) + ' <span class="eq-muted">' + esc(unitTxt) + '</span>' : '<span class="eq-pill is-warn">Definir</span>') + '</div></div>';
     });
     return listCard('Serviços e valores', '', rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + valoresSide();
@@ -207,7 +207,7 @@
         return '<div class="eq-kv"><span>' + esc(who) + ' · ' + dmy(r.valid_from) + (r.valid_until ? ' a ' + dmy(r.valid_until) : ' em diante') + '</span><strong class="eq-num">' + brl(r.amount) + '</strong></div>';
       }).join('') : '<p class="eq-muted">Ainda sem valor.</p>') + '</div>' +
         '<div style="display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="sf-btn sf-btn-primary" data-new-rate="' + s.id + '">Novo valor</button><button type="button" class="eq-link" data-edit-service="' + s.id + '">Editar serviço</button></div>' +
-        '<p class="eq-muted">Um valor novo vale da data de início em diante. Os dias já apontados guardam o valor da época.</p><hr class="eq-hr">';
+        '<p class="eq-muted">Um valor novo vale da data de início em diante. Os dias já registrados guardam o valor da época.</p><hr class="eq-hr">';
     }
     var f = S.fixed_rule;
     h += '<h3>Custo do dia dos fixos</h3><div class="eq-chips" data-fix-chips>' + ORDER.criteria.map(function (k) {
@@ -226,7 +226,7 @@
       return '<div class="eq-row is-click' + (ui.settlement === s.id ? ' is-on' : '') + '" data-settlement="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + dmy(s.start).slice(0, 5) + ' a ' + dmy(s.end) + '</div><div class="eq-row-sub">' + plural(s.people, 'pessoa', 'pessoas') + '</div></div>' +
         '<div style="display:flex;align-items:center;gap:.75rem"><div class="eq-row-end eq-num">' + brl(s.total) + '</div>' + pill + '</div></div>';
     });
-    return listCard('Acertos', '', rows, 'Nenhum acerto ainda. O acerto junta os dias apontados, abate os vales e manda para o Financeiro.') + settlementSide();
+    return listCard('Acertos', '', rows, 'Nenhum acerto ainda. O acerto junta os dias registrados, abate os vales e manda para o Financeiro.') + settlementSide();
   }
 
   function settlementSide() {
@@ -368,7 +368,7 @@
         return '<div class="eq-person"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-w-' + w.id + '" data-worker="' + w.id + '"' + (p ? ' checked' : '') + '></span><label for="eq-w-' + w.id + '" class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc([S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ')) + '</div></label>' + sel + qtyIn + '</div>';
       }).join('') : '<div class="eq-empty"><p>' + (active.length ? 'Ninguém com esse nome.' : 'Cadastre as pessoas em Pessoas.') + '</p></div>') + '</div></div>';
     h += field('Observação (opcional)', '<input class="eq-in" name="notes" maxlength="300" value="' + esc(day.notes || '') + '">');
-    openDrawer('Apontar o dia', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir ' + plural(n, 'pessoa', 'pessoas') + '</button>');
+    openDrawer('Registrar trabalho', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir ' + plural(n, 'pessoa', 'pessoas') + '</button>');
   }
   function dayPayload() {
     var plots = {};
@@ -413,7 +413,7 @@
       h += '</div>';
     }
     h += '<p class="eq-muted">O custo entra nos setores na hora. O pagamento acontece no acerto; nada vai para o Financeiro agora.</p>';
-    openDrawer('Conferir apontamento', h, '<button type="button" class="sf-btn sf-btn-secondary" data-day-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-day-confirm>Confirmar apontamento</button>', function () {
+    openDrawer('Conferir o trabalho do dia', h, '<button type="button" class="sf-btn sf-btn-secondary" data-day-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-day-confirm>Confirmar</button>', function () {
       dBody.querySelectorAll('[data-manual]').forEach(maskMoney);
     });
   }
@@ -436,7 +436,7 @@
     api('/equipe/apontar', payload).then(function (r) {
       busy(btn, false);
       if (!r.ok) return err(r.error);
-      closeDrawer(); toast(plural(r.saved, 'pessoa apontada', 'pessoas apontadas') + ' em ' + dmy(day.day).slice(0, 5));
+      closeDrawer(); toast(plural(r.saved, 'pessoa registrada', 'pessoas registradas') + ' em ' + dmy(day.day).slice(0, 5));
       ui.tab = 'dias'; reload(day.day);
     });
   }
@@ -510,7 +510,7 @@
       '<div class="eq-grid2">' + field('Valor', '<input class="eq-in eq-num" name="amount" inputmode="numeric" placeholder="0,00">') +
       field('Vale a partir de', '<input type="date" class="eq-in" name="valid_from" value="' + esc(S.today) + '">') + '</div>' +
       field('Para quem', '<select class="eq-in" name="worker_id">' + options(S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; }), '', 'Todos (valor padrão do serviço)') + '</select>') +
-      '<p class="eq-muted">O valor anterior fica guardado até a véspera. Os dias já apontados não mudam.</p>';
+      '<p class="eq-muted">O valor anterior fica guardado até a véspera. Os dias já registrados não mudam.</p>';
     openDrawer('Novo valor', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-rate="' + serviceId + '" data-unit="' + unit + '">Salvar valor</button>', function () { maskMoney(dBody.querySelector('[name=amount]')); });
   }
   function saveValor(btn) {
@@ -528,7 +528,7 @@
       (criterion === 'custom' ? field('Dividir o salário por quantos dias', '<input class="eq-in eq-num" name="divisor" inputmode="numeric" value="26">') : '') +
       (criterion === 'horas' ? field('Horas no mês', '<input class="eq-in eq-num" name="divisor" inputmode="numeric" value="220">') : '') +
       field('Vale a partir de', '<input type="date" class="eq-in" name="valid_from" value="' + first.toISOString().slice(0, 10) + '">') +
-      '<p class="eq-muted">Os dias já apontados continuam com o custo calculado na época. Só os novos usam o critério novo.</p>';
+      '<p class="eq-muted">Os dias já registrados continuam com o custo calculado na época. Só os novos usam o critério novo.</p>';
     openDrawer('Custo do dia dos fixos', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-fix="' + criterion + '">Salvar critério</button>');
   }
   function saveFixo(btn) {
@@ -544,7 +544,7 @@
   function openEquipe() {
     var h = field('Nome da equipe', '<input class="eq-in" name="name" maxlength="120" placeholder="Ex.: Turma do Zé, Equipe fixa">') +
       field('Encarregado ou responsável (opcional)', '<input class="eq-in" name="leader" maxlength="120">') +
-      '<p class="eq-muted">Com a equipe cadastrada, dá para marcar todo mundo de uma vez ao apontar o dia.</p>';
+      '<p class="eq-muted">Com a equipe cadastrada, dá para marcar todo mundo de uma vez ao registrar o trabalho.</p>';
     openDrawer('Nova equipe', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-crew>Salvar</button>');
   }
   function saveEquipe(btn) {
@@ -562,7 +562,7 @@
     var first = S.today.slice(0, 8) + '01';
     var h = '<div class="eq-grid2">' + field('De', '<input type="date" class="eq-in" name="start" value="' + first + '" max="' + esc(S.today) + '">') +
       field('Até', '<input type="date" class="eq-in" name="end" value="' + esc(S.today) + '" max="' + esc(S.today) + '">') + '</div>' +
-      '<p class="eq-muted">' + (format === 'pdf' ? 'Relatório com o resumo por pessoa e por setor e os dias apontados no período.' : 'Planilha com os dias apontados' + (S.access.values ? ', os vales e os acertos' : '') + ' no período, uma aba para cada.') +
+      '<p class="eq-muted">' + (format === 'pdf' ? 'Relatório com o resumo por pessoa e por setor e os dias registrados no período.' : 'Planilha com os dias registrados' + (S.access.values ? ', os vales e os acertos' : '') + ' no período, uma aba para cada.') +
       (S.access.values ? '' : ' Sem valores em R$, conforme a sua permissão.') + '</p>';
     openDrawer(format === 'pdf' ? 'Exportar PDF' : 'Exportar Excel', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-export="' + format + '">Baixar ' + (format === 'pdf' ? 'PDF' : 'Excel') + '</button>');
   }
@@ -629,7 +629,7 @@
     var a = acerto, pv = a.preview;
     var h = '<div class="eq-grid2">' + field('De', '<input type="date" class="eq-in" name="start" value="' + esc(a.start) + '">') + field('Até', '<input type="date" class="eq-in" name="end" value="' + esc(a.end) + '" max="' + esc(S.today) + '">') + '</div>';
     if (!pv) {
-      h += '<p class="eq-muted">Escolha o período e calcule. Só entram dias apontados que ainda não foram acertados.</p>';
+      h += '<p class="eq-muted">Escolha o período e calcule. Só entram dias registrados que ainda não foram acertados.</p>';
       return openDrawer('Fazer acerto', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-acerto-calc>Calcular</button>');
     }
     if (!pv.items.length) {
@@ -647,7 +647,7 @@
       (S.access.pay ? '<button type="button" class="eq-chip" aria-pressed="' + (a.when === 'paid') + '" data-when="paid">Pago agora</button>' : '') + '</div>' +
       '<div class="eq-grid2">' + (a.when === 'due' ? field('Vence em', '<input type="date" class="eq-in" name="due" value="' + esc(a.due) + '">') : '') +
       field('Conta', '<select class="eq-in" name="account_id">' + options((S.accounts || []).map(function (x) { return [x.id, x.name]; }), a.account_id) + '</select>') + '</div>' +
-      '<p class="eq-muted">Cada pessoa vira um lançamento no Financeiro (origem Equipe e diárias). Ele não soma de novo nos custos: o custo já veio do apontamento. Os dias acertados ficam travados.</p>';
+      '<p class="eq-muted">Cada pessoa vira um lançamento no Financeiro (origem Equipe e diárias). Ele não soma de novo nos custos: o custo já veio do trabalho registrado. Os dias acertados ficam travados.</p>';
     openDrawer('Conferir acerto', h, '<button type="button" class="sf-btn sf-btn-secondary" data-acerto-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-acerto-confirm>Confirmar acerto de ' + brl(pv.total_net) + '</button>', function () {
       dBody.querySelectorAll('[data-deduct]').forEach(function (el) {
         maskMoney(el);
@@ -737,8 +737,8 @@
     if (d.editService) return openServico(Number(d.editService));
     if (d.newRate) return openValor(Number(d.newRate));
     if (d.fix) { if (d.fix === S.fixed_rule.criterion && d.fix !== 'custom' && d.fix !== 'horas') return; return openFixo(d.fix); }
-    if (d.toggleActive) { var w = byId(S.workers, Number(d.toggleActive)); return confirmBox(w.is_active ? 'Inativar pessoa' : 'Reativar pessoa', w.is_active ? w.display_name + ' sai da lista do apontamento. O histórico continua guardado.' : w.display_name + ' volta para a lista do apontamento.', w.is_active ? 'Inativar' : 'Reativar', w.is_active, simple('/equipe/pessoas/situacao', { id: w.id, active: !w.is_active }, w.is_active ? 'Pessoa inativada' : 'Pessoa reativada')); }
-    if (d.cancelEntry) return confirmBox('Cancelar apontamento', 'O dia desta pessoa deixa de contar no custo dos setores. O registro fica no histórico como cancelado.', 'Cancelar apontamento', true, simple('/equipe/apontamentos/cancelar', { id: Number(d.cancelEntry) }, 'Apontamento cancelado'));
+    if (d.toggleActive) { var w = byId(S.workers, Number(d.toggleActive)); return confirmBox(w.is_active ? 'Inativar pessoa' : 'Reativar pessoa', w.is_active ? w.display_name + ' sai da lista do registro de trabalho. O histórico continua guardado.' : w.display_name + ' volta para a lista do registro de trabalho.', w.is_active ? 'Inativar' : 'Reativar', w.is_active, simple('/equipe/pessoas/situacao', { id: w.id, active: !w.is_active }, w.is_active ? 'Pessoa inativada' : 'Pessoa reativada')); }
+    if (d.cancelEntry) return confirmBox('Cancelar este dia', 'O dia desta pessoa deixa de contar no custo dos setores. O registro fica no histórico como cancelado.', 'Cancelar o dia', true, simple('/equipe/apontamentos/cancelar', { id: Number(d.cancelEntry) }, 'Dia cancelado'));
     if (d.cancelAdvance) return confirmBox('Estornar vale', 'O vale é estornado no Financeiro e sai do saldo da pessoa.', 'Estornar vale', true, simple('/equipe/vales/cancelar', { id: Number(d.cancelAdvance) }, 'Vale estornado'));
     if (d.cancelSettlement) return confirmBox('Cancelar acerto', 'Os dias voltam a ficar em aberto e os lançamentos do Financeiro são estornados. Só é possível antes de qualquer pagamento.', 'Cancelar acerto', true, simple('/equipe/acertos/cancelar', { id: Number(d.cancelSettlement) }, 'Acerto cancelado'));
     if (d.paySettlement) { var st = byId(S.settlements, Number(d.paySettlement)); var tot = st.items.filter(function (i) { return !i.paid; }).reduce(function (a, i) { return a + i.net; }, 0); return confirmBox('Confirmar pagamento', 'Registra hoje o pagamento de ' + brl(tot) + ' deste acerto, na conta escolhida no acerto. Dá para desfazer em Contas a pagar.', 'Confirmar pagamento', false, simple('/equipe/acertos/pagar', { id: st.id }, 'Pagamento registrado')); }
@@ -786,12 +786,12 @@
       var diff = Math.round((day.preview.total - sum) * 100) / 100, box = dBody.querySelector('.eq-split-sum');
       if (box) { box.className = 'eq-split-sum ' + (Math.abs(diff) < 0.005 ? 'is-ok' : 'is-err'); box.textContent = Math.abs(diff) < 0.005 ? 'Soma ' + brl(sum) + ' · igual ao total' : (diff > 0 ? 'Faltam ' : 'Sobram ') + brl(Math.abs(diff)) + ' para fechar ' + brl(day.preview.total); }
     }
-    if (t.name === 'notes' && day && !drawer.hidden && dTitle.textContent === 'Apontar o dia') day.notes = t.value;
+    if (t.name === 'notes' && day && !drawer.hidden && dTitle.textContent === 'Registrar trabalho') day.notes = t.value;
   });
   root.addEventListener('change', function (ev) {
     var t = ev.target;
     if (t.matches('[data-day-pick]') && t.value) return reload(t.value);
-    if (drawer.hidden || !day || dTitle.textContent !== 'Apontar o dia') return;
+    if (drawer.hidden || !day || dTitle.textContent !== 'Registrar trabalho') return;
     if (t.name === 'day') day.day = t.value;
     if (t.name === 'service_id') { day.service_id = t.value; var svc = svcOf(); Object.keys(day.people).forEach(function (id) { day.people[id].kind = defaultKind(byId(S.workers, Number(id)), svc); }); if (day.method === 'producao' && !(svc && svc.unit === 'producao')) day.method = 'igual'; return drawApontar(); }
     if (t.matches('[data-plot]')) { if (t.checked) day.plots[t.dataset.plot] = {}; else delete day.plots[t.dataset.plot]; return drawApontar(); }

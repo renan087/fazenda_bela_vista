@@ -11,7 +11,7 @@
     <div class="sf-header-actions eq-head-actions">
       {% if team_state.access.write %}<button type="button" class="sf-btn sf-btn-primary" data-eq-open="apontar">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        Apontar o dia</button>{% endif %}
+        Registrar trabalho</button>{% endif %}
       <details class="sf-menu eq-menu-wrap" data-sf-dropdown>
         <summary class="sf-btn sf-btn-secondary eq-more" aria-label="Mais ações" title="Mais ações">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
@@ -52,13 +52,13 @@
   {% if not team_state %}
   <section class="eq-card eq-empty">
     <strong>Selecione uma fazenda</strong>
-    <p>Equipe e diárias trabalha por fazenda. Escolha a fazenda no topo da página para ver e apontar a equipe.</p>
+    <p>Equipe e diárias trabalha por fazenda. Escolha a fazenda no topo da página para ver e registrar o trabalho da equipe.</p>
   </section>
   {% else %}
   <section class="eq-card eq-summary" data-eq-summary aria-label="Resumo"></section>
 
   <nav class="eq-tabs" role="tablist" aria-label="Seções de Equipe e diárias" data-eq-tabs>
-    <button type="button" role="tab" data-tab="dias">Apontamentos</button>
+    <button type="button" role="tab" data-tab="dias">Dias de trabalho</button>
     <button type="button" role="tab" data-tab="pessoas">Pessoas</button>
     {% if team_state.access['values'] %}
     <button type="button" role="tab" data-tab="acertos">Acertos</button>
@@ -88,5 +88,5 @@
   <script type="application/json" id="eq-state">{{ team_state|tojson }}</script>
   {% endif %}
 </div>
-{% if team_state %}<script src="/static/js/team.js?v=4" defer></script>{% endif %}
+{% if team_state %}<script src="/static/js/team.js?v=5" defer></script>{% endif %}
 {% endblock %}

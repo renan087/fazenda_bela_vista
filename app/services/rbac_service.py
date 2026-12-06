@@ -448,7 +448,7 @@ def _assignable_role_groups_definition() -> tuple[tuple[str, str, tuple[str, ...
         ),
         (
             "Equipe e diárias",
-            "Quem aponta não vê valores. Libere cada passo com dinheiro à parte.",
+            "Quem registra o trabalho não vê valores. Libere cada passo com dinheiro à parte.",
             ("equipe-valores", "equipe-dados-pessoais", "equipe-vales", "equipe-acertos", "equipe-pagamentos"),
         ),
         (

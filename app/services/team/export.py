@@ -115,7 +115,7 @@ def build_xlsx(data: dict) -> bytes:
 
     v = data["values"]
     h = ["Data", "Pessoa", "Serviço", "Quantidade", "Medida", "Setores"] + (["Valor"] if v else [])
-    sheet(wb.active, "Apontamentos", h,
+    sheet(wb.active, "Dias de trabalho", h,
           [[e["date"], e["name"], e["service"], e["quantity"], e["unit"], e["plots"]] + ([e["amount"]] if v else []) for e in data["entries"]],
           money_cols=(7,) if v else (), date_cols=(1,))
     h = ["Pessoa", "Dias trabalhados"] + (["Valor trabalhado"] if v else [])
@@ -215,7 +215,7 @@ def build_pdf(data: dict) -> bytes:
     total_days = sum(p["days"] for p in data["people"])
     c.setFillColor(ink)
     c.setFont("Helvetica", 10)
-    resumo = f"{len(data['people'])} pessoas · {total_days} dias apontados"
+    resumo = f"{len(data['people'])} pessoas · {total_days} dias registrados"
     if v:
         resumo += f" · {_brl(sum(p['amount'] for p in data['people']))} de mão de obra"
     c.drawString(40, state["y"], resumo)
@@ -227,7 +227,7 @@ def build_pdf(data: dict) -> bytes:
     if v:
         title("Custo por setor")
         table([("Setor", 40, "l"), ("Mão de obra", w - 40, "r")], [[k, _brl(val)] for k, val in data["plots"]])
-    title("Dias apontados")
+    title("Dias de trabalho")
     cols = [("Data", 40, "l"), ("Pessoa", 100, "l"), ("Serviço", 240, "l"), ("Qtd.", 380, "r"), ("Setores", 392, "l")]
     if v:
         cols.append(("Valor", w - 40, "r"))

@@ -95,7 +95,7 @@ def test_foreman_points_the_day_without_seeing_values(db):
 def test_same_person_cannot_be_pointed_twice_the_same_day(db):
     svc, a, _ = _setup(db)
     entries.confirm_day(db, OWNER, 1, _day(svc, [a]))
-    with pytest.raises(ValueError, match="já está apontado"):
+    with pytest.raises(ValueError, match="já tem trabalho registrado"):
         entries.preview_day(db, OWNER, 1, _day(svc, [a]))
 
 
@@ -304,7 +304,7 @@ def test_team_page_and_full_day_flow_over_http(web):
     assert pv["ok"] and pv["preview"]["total"] == 140 and sum(p["amount"] for p in pv["preview"]["per_plot"]) == 140
     assert client.post("/equipe/apontar", json={**draft, "expected_total": 140}).json()["saved"] == 1
     again = client.post("/equipe/apontar", json=draft)
-    assert again.status_code == 400 and "já está apontado" in again.json()["error"]
+    assert again.status_code == 400 and "já tem trabalho registrado" in again.json()["error"]
     over = client.post("/equipe/vales", json={"worker_id": w["worker_id"], "amount": 200, "day": "2026-12-04"})
     assert over.status_code == 409 and over.json()["debt"] == 60
     assert client.post("/equipe/vales", json={"worker_id": w["worker_id"], "amount": 200, "day": "2026-12-04", "confirm_over_balance": True}).json()["ok"]
@@ -320,7 +320,7 @@ def test_team_page_and_full_day_flow_over_http(web):
     assert denied.status_code == 403
     assert client.post("/equipe/valores", json={"service_id": svc, "unit": "diaria", "amount": 1, "valid_from": "2026-12-05"}).status_code == 403
     html = client.get("/equipe").text
-    assert "Fazer acerto" not in html and "Lançar vale" not in html and "Apontar o dia" in html
+    assert "Fazer acerto" not in html and "Lançar vale" not in html and "Registrar trabalho" in html
     assert 'data-tab="acertos"' not in html and 'data-tab="servicos"' in html
 
 
@@ -420,13 +420,13 @@ def test_team_export_pdf_and_excel_respect_permissions(web):
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and "attachment" in pdf.headers["content-disposition"]
     xlsx = client.get("/equipe/exportar.xlsx" + q)
     wb = load_workbook(BytesIO(xlsx.content))
-    assert {"Apontamentos", "Pessoas", "Vales", "Acertos", "Custo por setor"} <= set(wb.sheetnames)
-    assert wb["Apontamentos"]["G2"].value == 150 and wb["Pessoas"]["H1"].value == "CPF"
+    assert {"Dias de trabalho", "Pessoas", "Vales", "Acertos", "Custo por setor"} <= set(wb.sheetnames)
+    assert wb["Dias de trabalho"]["G2"].value == 150 and wb["Pessoas"]["H1"].value == "CPF"
     # encarregado: exporta dias e quantidades, sem R$ e sem dados pessoais
     codes["now"] = frozenset({perms.PAGE_TEAM, perms.WRITE_TEAM})
     wb = load_workbook(BytesIO(client.get("/equipe/exportar.xlsx" + q).content))
-    assert wb.sheetnames == ["Apontamentos", "Resumo por pessoa", "Pessoas"]
-    cells = [c.value for row in wb["Apontamentos"].iter_rows() for c in row] + [c.value for row in wb["Pessoas"].iter_rows() for c in row]
+    assert wb.sheetnames == ["Dias de trabalho", "Resumo por pessoa", "Pessoas"]
+    cells = [c.value for row in wb["Dias de trabalho"].iter_rows() for c in row] + [c.value for row in wb["Pessoas"].iter_rows() for c in row]
     assert 150 not in cells and "111.222.333-44" not in cells and "Valor" not in cells
     assert client.get("/equipe/exportar.pdf" + q).status_code == 200
     assert client.get("/equipe/exportar.xlsx?de=2026-12-05&ate=2026-12-01").status_code == 400

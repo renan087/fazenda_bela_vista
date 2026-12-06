@@ -42,7 +42,7 @@ class TeamAccess:
 
 MESSAGES = {
     "view": "Você não tem acesso a Equipe e diárias.",
-    "write": "Você não tem permissão para cadastrar ou apontar.",
+    "write": "Você não tem permissão para cadastrar pessoas ou registrar trabalho.",
     "values": "Você não tem permissão para ver ou mudar valores.",
     "personal": "Você não tem permissão para ver dados pessoais.",
     "advances": "Você não tem permissão para lançar vales.",

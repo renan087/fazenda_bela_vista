@@ -216,7 +216,7 @@ def classify_entries(entries: list[dict], overrides: list) -> None:
             why = "Você confirmou esta categoria."
         elif entry.get("fixed_sub") in SUB_INDEX:
             sub, conf, source = entry["fixed_sub"], 100, "module"
-            why = "Veio do apontamento em Equipe e diárias."
+            why = "Veio do trabalho registrado em Equipe e diárias."
         elif entry["learn_key"] in learned:
             sub = learned[entry["learn_key"]].most_common(1)[0][0]
             conf, source = 92, "learned"

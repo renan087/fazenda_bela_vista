@@ -145,7 +145,7 @@ def _validate(db: Session, organization_id: int, draft: DayDraft) -> tuple[Labor
     if not draft.people:
         raise ValueError("Marque quem trabalhou.")
     if len(draft.people) > MAX_PEOPLE:
-        raise ValueError(f"Aponte até {MAX_PEOPLE} pessoas de uma vez.")
+        raise ValueError(f"Registre até {MAX_PEOPLE} pessoas de uma vez.")
     if len({p.worker_id for p in draft.people}) != len(draft.people):
         raise ValueError("A mesma pessoa foi marcada duas vezes.")
     service = None
@@ -167,7 +167,7 @@ def _validate(db: Session, organization_id: int, draft: DayDraft) -> tuple[Labor
         raise ValueError("Uma das pessoas não foi encontrada. Atualize a página.")
     inactive = [w.display_name for w in workers.values() if not w.is_active]
     if inactive:
-        raise ValueError(f"{inactive[0]} está inativo. Reative a pessoa antes de apontar.")
+        raise ValueError(f"{inactive[0]} está inativo. Reative a pessoa antes de registrar o trabalho.")
     for p in draft.people:
         if p.kind not in KINDS:
             raise ValueError("Escolha como cada pessoa trabalhou.")
@@ -224,7 +224,7 @@ def preview_day(db: Session, access: TeamAccess, organization_id: int, draft: Da
     for p in draft.people:
         w = workers[p.worker_id]
         if p.kind in DAY_FRACTION_KINDS and _already(db, w.id, draft.day) + _day_fraction(p.kind, p.quantity) > 1.0001:
-            raise ValueError(f"{w.display_name} já está apontado em {draft.day:%d/%m/%Y}. Confira antes de lançar de novo.")
+            raise ValueError(f"{w.display_name} já tem trabalho registrado em {draft.day:%d/%m/%Y}. Confira antes de lançar de novo.")
         unit_value, label, warn = _unit_value(db, organization_id, draft, service, w, p, access)
         qty = float(p.quantity)
         amount = round(unit_value * qty, 2)
@@ -279,9 +279,9 @@ def cancel_entry(db: Session, access: TeamAccess, organization_id: int, entry_id
     require(access, "write")
     entry = db.get(LaborEntry, entry_id)
     if not entry or entry.organization_id != organization_id:
-        raise ValueError("Apontamento não encontrado.")
+        raise ValueError("Registro não encontrado.")
     if entry.status == "acertado":
-        raise ValueError("Este dia já entrou num acerto. Cancele o acerto antes de mudar o apontamento.")
+        raise ValueError("Este dia já entrou num acerto. Cancele o acerto antes de mudar este dia.")
     entry.status = "cancelado"
     entry.updated_at = app_now()
     db.flush()
