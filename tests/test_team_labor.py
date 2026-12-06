@@ -394,6 +394,15 @@ def test_receipt_pdf_and_external_signature_link(web, db, monkeypatch):
     doc = db.get(SigningDocument, r["document_id"])
     assert doc.category == "Recibos" and doc.signing_policy == "electronic" and not doc.owner_signs
     assert sent["channel"] == "whatsapp" and sent["name"] == "Adriano" and sent["role_label"] == "Recebedor"
+    # carimbo completo já posicionado logo acima da linha de assinatura (aplicado só quando a pessoa assina)
+    from app.services.team import receipts
+
+    ap = sent["appearance"]
+    assert ap["visible"] and ap["style"] == "full" and ap["page"] == 0
+    item = s.items[0]
+    line_y = receipts._layout(item, a)["line_y"]
+    assert ap["box"][0] == receipts.SIGN_X and line_y < ap["box"][1] <= line_y + 6
+    assert receipts.stamp_size("Joaquim Barbosa de Albuquerque Figueiredo Neto")[0] > receipts.stamp_size("Zé")[0] == 230.0
     # documento sem ninguém para assinar não aparece como "enviado" no acerto
     item_state = client.get("/equipe/dados").json()["settlements"][0]["items"][0]
     assert item_state["signing_document_id"] is None

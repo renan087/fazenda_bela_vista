@@ -11,6 +11,7 @@ from io import BytesIO
 
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 from sqlalchemy.orm import Session
 
@@ -38,19 +39,30 @@ def find_item(db: Session, organization_id: int, settlement_id: int, worker_id: 
     return s, item
 
 
-def build_receipt_pdf(farm: Farm, settlement: LaborSettlement, item: LaborSettlementItem, worker: TeamWorker) -> bytes:
-    buf = BytesIO()
-    c = canvas.Canvas(buf, pagesize=A4)
-    w, h = A4
-    ink, sub, line = HexColor("#16201A"), HexColor("#5B6660"), HexColor("#E3E8E2")
-    y = h - 64
-    c.setFillColor(ink)
-    c.setFont("Helvetica-Bold", 18)
-    c.drawString(56, y, "Recibo de pagamento")
-    c.setFont("Helvetica", 10)
-    c.setFillColor(sub)
-    c.drawString(56, y - 18, f"{farm.name} · período de {settlement.period_start:%d/%m/%Y} a {settlement.period_end:%d/%m/%Y}")
-    y -= 56
+SIGN_X = 56
+STAMP_H = 80.0
+
+
+def stamp_size(signer_name: str) -> tuple[float, float]:
+    """Largura do carimbo completo para o nome caber inteiro no tamanho normal (8,6 pt), sem encolher.
+
+    Mesma conta do desenho do carimbo: texto à esquerda, QR Code à direita (até 46 pt nesta altura).
+    """
+    name_w = stringWidth((signer_name or "").strip().upper(), "Helvetica-Bold", 8.6)
+    other_w = stringWidth("CPF •••.000.000-•• · Via WhatsApp", "Helvetica", 6.6)
+    need = max(name_w, other_w) + 4
+    width = need + 2 * 10 + 46 + 6
+    return round(min(max(width, 230.0), 440.0), 2), STAMP_H
+
+
+def stamp_box(settlement: LaborSettlement, item: LaborSettlementItem, worker: TeamWorker) -> list[float]:
+    """Retângulo do carimbo (pontos do PDF, origem embaixo à esquerda), apoiado logo acima da linha de assinatura."""
+    w, h = stamp_size(worker.name)
+    line_y = _layout(item, worker)["line_y"]
+    return [SIGN_X, round(line_y + 4, 2), round(SIGN_X + w, 2), round(line_y + 4 + h, 2)]
+
+
+def _rows(item: LaborSettlementItem, worker: TeamWorker) -> list[tuple[str, str]]:
     rows = [("Nome", worker.name + (f" ({worker.nickname})" if worker.nickname else ""))]
     if worker.cpf:
         rows.append(("CPF", worker.cpf))
@@ -63,7 +75,33 @@ def build_receipt_pdf(farm: Farm, settlement: LaborSettlement, item: LaborSettle
     if float(item.advances_deducted or 0):
         rows.append(("Vales descontados", "-" + _brl(item.advances_deducted)))
     rows.append(("Valor recebido", _brl(item.net_amount)))
-    for label, value in rows:
+    return rows
+
+
+def _layout(item: LaborSettlementItem, worker: TeamWorker) -> dict:
+    h = A4[1]
+    rows_y = h - 64 - 56
+    text_y = rows_y - 26 * len(_rows(item, worker)) - 18
+    # espaço para o carimbo completo entre a declaração e a linha
+    line_y = text_y - 32 - 18 - STAMP_H - 4
+    return {"rows_y": rows_y, "text_y": text_y, "line_y": line_y}
+
+
+def build_receipt_pdf(farm: Farm, settlement: LaborSettlement, item: LaborSettlementItem, worker: TeamWorker) -> bytes:
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    w, h = A4
+    ink, sub, line = HexColor("#16201A"), HexColor("#5B6660"), HexColor("#E3E8E2")
+    y = h - 64
+    c.setFillColor(ink)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(56, y, "Recibo de pagamento")
+    c.setFont("Helvetica", 10)
+    c.setFillColor(sub)
+    c.drawString(56, y - 18, f"{farm.name} · período de {settlement.period_start:%d/%m/%Y} a {settlement.period_end:%d/%m/%Y}")
+    lay = _layout(item, worker)
+    y = lay["rows_y"]
+    for label, value in _rows(item, worker):
         c.setStrokeColor(line)
         c.line(56, y - 6, w - 56, y - 6)
         c.setFillColor(sub)
@@ -73,7 +111,7 @@ def build_receipt_pdf(farm: Farm, settlement: LaborSettlement, item: LaborSettle
         c.setFont("Helvetica-Bold" if label == "Valor recebido" else "Helvetica", 11)
         c.drawRightString(w - 56, y, value)
         y -= 26
-    y -= 18
+    y = lay["text_y"]
     c.setFont("Helvetica", 11)
     c.setFillColor(ink)
     text = c.beginText(56, y)
@@ -85,9 +123,9 @@ def build_receipt_pdf(farm: Farm, settlement: LaborSettlement, item: LaborSettle
     ):
         text.textLine(part)
     c.drawText(text)
-    y -= 110
+    y = lay["line_y"]
     c.setStrokeColor(ink)
-    c.line(56, y, 320, y)
+    c.line(SIGN_X, y, SIGN_X + max(264.0, stamp_size(worker.name)[0]), y)
     c.setFont("Helvetica", 10)
     c.drawString(56, y - 14, worker.name)
     c.setFillColor(sub)
@@ -145,6 +183,7 @@ def send_for_signature(
         _signer, sign_url, sent, err, share = electronic.create_external_signer(
             db, doc=doc, farm=farm, sender=user, name=worker.name, email=worker.email, phone=worker.phone,
             channel=channel, role_label="Recebedor", base_url=base_url, cpf_raw=worker.cpf or None,
+            appearance={"visible": True, "style": "full", "page": 0, "box": stamp_box(s, item, worker)},
         )
     except Exception:
         # nada foi enviado: não deixa um documento órfão na Assinatura de documentos
