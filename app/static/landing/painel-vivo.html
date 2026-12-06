@@ -832,6 +832,15 @@ html.cel body{margin:0;padding:0}
 html.cel .dh-hero{margin:0!important;border-radius:26px}
 html.cel .lpv-dica:after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:#fff}
 html.cel .lpv-dica{translate:0 -8px}html.cel .lpv-dica.on{translate:0 0}
+/* No celular, cada informação na sua linha: o cartão não muda de altura enquanto o preço é arrastado */
+html.cel .dh-hero-value{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;text-align:left!important;flex-wrap:nowrap!important;gap:8px!important}
+html.cel .dh-hero-value strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+html.cel .dh-hero-label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.cel .dh-sim-head{flex-direction:column!important;align-items:flex-start!important;flex-wrap:nowrap!important;gap:4px!important;text-align:left!important}
+html.cel .dh-sim-head b{white-space:nowrap}
+html.cel .dh-sim-foot{flex-direction:column!important;align-items:flex-start!important;flex-wrap:nowrap!important;text-align:left!important}
+html.cel .dh-sim-foot span{white-space:nowrap}
+html.cel .lpv-dica:after{left:calc(50% + var(--ax,0px))}
 </style><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap"></head><body class="bg-slate-100 text-slate-800" data-modal-mode="0" data-can-write-page="1" data-ui-density="comfortable">
     
     
@@ -1508,6 +1517,7 @@ html.cel .lpv-dica{translate:0 -8px}html.cel .lpv-dica.on{translate:0 0}
     H.classList.add('cel');
     document.body.replaceChildren(document.querySelector('.dh-hero'));
     addEventListener('resize', altura); addEventListener('load', altura); setTimeout(altura, 50);
+    if ('ResizeObserver' in window) new ResizeObserver(altura).observe(document.querySelector('.dh-hero'));
   } else {
     const ajusta = () => { H.style.zoom = (innerWidth / 1600).toFixed(4); };
     ajusta(); addEventListener('resize', ajusta);
@@ -1527,7 +1537,7 @@ html.cel .lpv-dica{translate:0 -8px}html.cel .lpv-dica.on{translate:0 0}
     const a = inp.getBoundingClientRect(), s = sim.getBoundingClientRect(), z = parseFloat(H.style.zoom) || 1;
     const k = (inp.value - inp.min) / (inp.max - inp.min), t = 22;
     const x = (a.left - s.left) / z + t / 2 + k * (a.width / z - t), y = (a.top - s.top + a.height / 2) / z;
-    dica.style.left = x + 'px'; dica.style.bottom = 'auto'; dica.style.top = (cel ? y + 28 : y - 62) + 'px';
+    const sw = s.width / z, dw = dica.offsetWidth || 230; dica.style.left = (cel ? Math.max(dw / 2 + 4, Math.min(sw - dw / 2 - 4, x)) : x) + 'px'; dica.style.setProperty('--ax', (cel ? x - Math.max(dw / 2 + 4, Math.min(sw - dw / 2 - 4, x)) : 0) + 'px'); dica.style.bottom = 'auto'; dica.style.top = (cel ? y + 28 : y - 62) + 'px';
     anel.style.left = x + 'px'; anel.style.top = y + 'px';
   };
   const some = () => { mexeu = true; dica.classList.remove('on'); anel.classList.remove('on'); };

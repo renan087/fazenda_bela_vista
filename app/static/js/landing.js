@@ -65,8 +65,9 @@
   const viva = palco1 && palco1.querySelector('.viva');
   let tocou = false, pronta = false;
   const toca = () => { if (tocou || !pronta) return; tocou = true; viva.contentWindow.postMessage('sisfarm:play', '*'); };
-  /* O painel é desenhado em 1600 px (como num computador de verdade) e reduzido para caber na tela do notebook. */
-  const encaixa = () => { if (viva && viva.src) viva.style.zoom = (viva.previousElementSibling.offsetWidth / 1600).toFixed(4); };
+  /* O painel é desenhado em 1600 px (como num computador de verdade) e reduzido para caber na tela do notebook.
+     Reduz com transform, não com zoom: o Safari do iPhone aplica o zoom do quadro de outro jeito e a tela sai menor que a moldura. */
+  const encaixa = () => { if (viva && viva.src) viva.style.transform = 'scale(' + (viva.previousElementSibling.offsetWidth / 1600).toFixed(4) + ')'; };
   window.addEventListener('resize', encaixa);
   /* Celular ao vivo: o app carrega junto com o painel e o guia começa quando o celular termina de subir. */
   const appv = palco1 && palco1.querySelector('.appv');
@@ -75,7 +76,7 @@
   const encaixaApp = () => {
     if (!appv || !appv.src) return;
     const vi = appv.parentNode, z = vi.offsetWidth / 393;
-    appv.style.zoom = z.toFixed(4); appv.style.height = Math.round(vi.offsetHeight / z) + 'px';
+    appv.style.transform = 'scale(' + z.toFixed(4) + ')'; appv.style.height = Math.round(vi.offsetHeight / z) + 'px';
   };
   window.addEventListener('resize', encaixaApp);
   const ligaApp = () => {
