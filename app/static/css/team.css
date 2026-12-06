@@ -213,3 +213,24 @@
   .eq-pm-why { position: static; width: auto; margin: .375rem .25rem .25rem; box-shadow: none; }
   .eq-pm-why::after { display: none; }
 }
+
+/* campo com sugestões e chave liga/desliga */
+.eq-combo { position: relative; }
+.eq-combo-list { position: absolute; left: 0; right: 0; top: calc(100% + .25rem); z-index: 5; max-height: 248px; overflow-y: auto; margin: 0; padding: .25rem; list-style: none;
+  background: #fff; border: 1px solid var(--eq-line); border-radius: 12px; box-shadow: 0 16px 36px rgba(22, 32, 26, .14); }
+.eq-combo-list li { display: block; min-height: 40px; padding: .625rem .75rem; line-height: 1.25; border-radius: 8px; font-size: .875rem; color: var(--eq-ink); cursor: pointer; }
+.eq-combo-list li:hover, .eq-combo-list li.is-on { background: var(--eq-brand-l); }
+.eq-combo-list mark { background: none; color: var(--eq-brand-d); font-weight: 700; }
+.eq-combo-list .eq-combo-keep { border-top: 1px solid var(--eq-line2); margin-top: .25rem; color: var(--eq-brand); font-weight: 600; }
+.eq-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 56px; padding: .75rem .875rem; border: 1px solid var(--eq-line); border-radius: 12px; cursor: pointer; }
+.eq-switch-row > span { display: flex; flex-direction: column; min-width: 0; }
+.eq-switch-row strong { font-size: .875rem; font-weight: 600; }
+.eq-switch-row small { font-size: .75rem; color: var(--eq-mut); }
+.eq-page input[type="checkbox"].eq-switch { appearance: none; -webkit-appearance: none; flex: 0 0 auto; position: relative; width: 44px; height: 26px; margin: 0; padding: 0; border: 0;
+  border-radius: 999px; background: #C9D2C6; background-image: none; box-shadow: none; color: transparent; cursor: pointer; transition: background-color .18s; }
+.eq-page input[type="checkbox"].eq-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 21, 19, .25); transition: transform .18s; }
+.eq-page input[type="checkbox"].eq-switch:checked { background-color: var(--eq-brand); }
+.eq-page input[type="checkbox"].eq-switch:checked::after { transform: translateX(18px); }
+.eq-page input[type="checkbox"].eq-switch:focus { box-shadow: none; outline: none; }
+.eq-page input[type="checkbox"].eq-switch:focus-visible { outline: 2px solid var(--eq-brand); outline-offset: 2px; }

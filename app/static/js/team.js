@@ -532,11 +532,74 @@
   /* --- serviço e valor --- */
   function openServico(id) {
     var s = id ? byId(S.services, id) : { unit: 'diaria' };
-    var h = field('Nome do serviço', '<input class="eq-in" name="name" maxlength="120" value="' + esc(s.name || '') + '" placeholder="Ex.: Roçagem, Capina, Colheita">') +
+    var h = field('Nome do serviço', combo('name', 120, s.name, 'Digite para buscar: roçagem, capina…')) +
       '<div class="eq-grid2">' + field('Como é pago', '<select class="eq-in" name="unit">' + options(ORDER.service_units.map(function (k) { return [k, S.service_units[k]]; }), s.unit) + '</select>') +
-      field('Medida da produção', '<input class="eq-in" name="unit_label" maxlength="40" value="' + esc(s.unit_label || '') + '" placeholder="litro, lata, balaio, saco…">') + '</div>' +
-      '<div class="eq-check-row"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-harv" name="is_harvest"' + (s.is_harvest ? ' checked' : '') + '></span><label for="eq-harv">É serviço de colheita</label></div>';
-    openDrawer(id ? 'Editar serviço' : 'Novo serviço', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-service="' + (id || '') + '">Salvar</button>');
+      field('Medida da produção', combo('unit_label', 40, s.unit_label, 'litro, lata, balaio…')) + '</div>' +
+      '<label class="eq-switch-row" for="eq-harv"><span><strong>É serviço de colheita</strong><small>Entra no custo da colheita, separado dos outros serviços.</small></span>' +
+      '<input type="checkbox" class="eq-switch" role="switch" id="eq-harv" name="is_harvest"' + (s.is_harvest ? ' checked' : '') + '></label>';
+    openDrawer(id ? 'Editar serviço' : 'Novo serviço', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-service="' + (id || '') + '">Salvar</button>', function () {
+      dBody.querySelectorAll('[data-combo]').forEach(initCombo);
+      var nm = dBody.querySelector('[name=name]'), harv = dBody.querySelector('[name=is_harvest]');
+      nm.addEventListener('combo-pick', function () {
+        if (!id && /colheita|derri[cç]a|cata[cç][aã]o|abana[cç][aã]o|panha/i.test(nm.value)) harv.checked = true;
+      });
+    });
+  }
+  /* --- campo com sugestões: digita para buscar, mas pode manter o que digitou --- */
+  var SUGGEST = {
+    name: ['Roçagem', 'Roçada manual', 'Roçada mecanizada', 'Capina manual', 'Capina química', 'Trincha', 'Arruação', 'Esparramação', 'Varrição',
+      'Colheita manual (derriça no pano)', 'Colheita mecanizada', 'Colheita semimecanizada', 'Repasse da colheita', 'Catação de café', 'Abanação',
+      'Panha', 'Secagem no terreiro', 'Revolvimento no terreiro', 'Carregamento de café', 'Ensacamento', 'Beneficiamento',
+      'Adubação manual', 'Adubação foliar', 'Calagem', 'Gessagem', 'Aplicação de defensivo', 'Pulverização costal', 'Pulverização tratorizada',
+      'Controle de formiga', 'Desbrota', 'Poda', 'Recepa', 'Esqueletamento', 'Decote', 'Desponte', 'Arranquio de pés',
+      'Plantio', 'Replantio', 'Coveamento', 'Sulcamento', 'Abertura de covas', 'Produção de mudas', 'Viveiro',
+      'Irrigação', 'Manutenção da irrigação', 'Limpeza de canal', 'Conservação de curvas de nível', 'Terraceamento',
+      'Cerca e manutenção de cerca', 'Construção', 'Manutenção de estradas', 'Limpeza de pasto', 'Ordenha', 'Trato de animais', 'Vaqueiro',
+      'Operador de máquinas', 'Tratorista', 'Motorista', 'Serviços gerais', 'Vigia', 'Cozinheira', 'Diária de ajudante'],
+    unit_label: ['litro', 'lata (20 litros)', 'balaio (60 litros)', 'medida (60 litros)', 'saco (60 kg)', 'saca beneficiada (60 kg)', 'quilo (kg)', 'arroba (15 kg)',
+      'tonelada', 'caixa', 'bag', 'carreta', 'carga', 'cova', 'pé de café', 'muda', 'bandeja', 'metro', 'metro linear', 'rua', 'linha', 'hectare', 'alqueire', 'tarefa', 'hora']
+  };
+  function plain(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function combo(name, max, value, ph) {
+    return '<div class="eq-combo" data-combo="' + name + '"><input class="eq-in" name="' + name + '" maxlength="' + max + '" value="' + esc(value || '') + '" placeholder="' + esc(ph) + '"' +
+      ' role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="eq-cb-' + name + '" autocomplete="off">' +
+      '<ul class="eq-combo-list" id="eq-cb-' + name + '" role="listbox" hidden></ul></div>';
+  }
+  function initCombo(box) {
+    var input = box.querySelector('input'), list = box.querySelector('ul'), all = SUGGEST[box.dataset.combo] || [], items = [], cur = -1;
+    function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); cur = -1; }
+    function mark(i) {
+      cur = i;
+      list.querySelectorAll('[role=option]').forEach(function (li, k) { li.classList.toggle('is-on', k === i); li.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
+      var on = list.querySelector('.is-on'); if (on) { input.setAttribute('aria-activedescendant', on.id); on.scrollIntoView({ block: 'nearest' }); }
+    }
+    function draw() {
+      var q = plain(input.value).trim();
+      items = all.filter(function (t) { return !q || plain(t).indexOf(q) >= 0; });
+      items.sort(function (a, b) { return (plain(b).indexOf(q) === 0) - (plain(a).indexOf(q) === 0); });
+      var typed = input.value.trim(), exact = items.some(function (t) { return plain(t) === plain(typed); });
+      var html = items.slice(0, 40).map(function (t, i) {
+        var lo = plain(t), at = q ? lo.indexOf(q) : -1;
+        var label = at < 0 ? esc(t) : esc(t.slice(0, at)) + '<mark>' + esc(t.slice(at, at + q.length)) + '</mark>' + esc(t.slice(at + q.length));
+        return '<li role="option" id="eq-cb-' + box.dataset.combo + '-' + i + '" data-v="' + esc(t) + '">' + label + '</li>';
+      }).join('');
+      if (typed && !exact) html += '<li class="eq-combo-keep" role="option" id="eq-cb-' + box.dataset.combo + '-k" data-v="' + esc(typed) + '">Usar “' + esc(typed) + '”</li>';
+      if (!html) return close();
+      list.innerHTML = html; list.hidden = false; input.setAttribute('aria-expanded', 'true'); mark(-1);
+    }
+    function pick(v) { input.value = v; close(); input.dispatchEvent(new Event('combo-pick')); }
+    input.addEventListener('focus', draw);
+    input.addEventListener('input', draw);
+    input.addEventListener('keydown', function (ev) {
+      var n = list.querySelectorAll('[role=option]').length;
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); if (list.hidden) draw(); else mark(Math.min(cur + 1, n - 1)); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); mark(Math.max(cur - 1, 0)); }
+      else if (ev.key === 'Enter' && !list.hidden && cur >= 0) { ev.preventDefault(); pick(list.querySelectorAll('[role=option]')[cur].dataset.v); }
+      else if (ev.key === 'Escape' && !list.hidden) { ev.preventDefault(); ev.stopPropagation(); close(); }
+      else if (ev.key === 'Tab') close();
+    });
+    list.addEventListener('mousedown', function (ev) { ev.preventDefault(); var li = ev.target.closest('[role=option]'); if (li) pick(li.dataset.v); });
+    input.addEventListener('blur', function () { setTimeout(close, 120); });
   }
   function saveServico(btn, id) {
     busy(btn, true);

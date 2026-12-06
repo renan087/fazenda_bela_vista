@@ -9448,6 +9448,15 @@ html[data-sf-theme="dark"] .eq-page .eq-copy { background: none; color: var(--eq
 html[data-sf-theme="dark"] .eq-page .eq-copy:hover { background: var(--eq-brand-l); color: #9BCB6B; }
 html[data-sf-theme="dark"] .eq-page .eq-copy.is-done { color: var(--eq-ok); }
 html[data-sf-theme="dark"] .eq-money > span { color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-combo-list { background: #121916; box-shadow: 0 16px 36px rgba(0, 0, 0, 0.31); }
+html[data-sf-theme="dark"] .eq-combo-list li { color: var(--eq-ink); }
+html[data-sf-theme="dark"] .eq-combo-list li:hover, html[data-sf-theme="dark"] .eq-combo-list li.is-on { background: var(--eq-brand-l); }
+html[data-sf-theme="dark"] .eq-combo-list mark { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .eq-combo-list .eq-combo-keep { color: #9BCB6B; }
+html[data-sf-theme="dark"] .eq-switch-row small { color: var(--eq-mut); }
+html[data-sf-theme="dark"] .eq-page input[type="checkbox"].eq-switch { background: #2A3530; background-image: none; color: transparent; }
+html[data-sf-theme="dark"] .eq-page input[type="checkbox"].eq-switch::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+html[data-sf-theme="dark"] .eq-page input[type="checkbox"].eq-switch:checked { background-color: var(--eq-brand); }
 /* varieties.css */
 html[data-sf-theme="dark"] .vr-page { --vr-soft: #1A231F; --vr-line: #222C27; --vr-line-2: #222C27; --vr-muted: #A3ADA6; }
 html[data-sf-theme="dark"] .vr-good { color: #7FD69B; }
