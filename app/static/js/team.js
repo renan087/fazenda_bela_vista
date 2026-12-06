@@ -535,11 +535,11 @@
     var key = id + ':' + k;
     var rm = k ? '<button type="button" class="rt-rm" data-rt-rm="' + key + '" aria-label="Tirar este serviço">' + ICONS.trash + '</button>' : '<span></span>';
     if (!S.access.values) return '<div class="rt-line" data-rt-line="' + key + '"><div class="rt-desc">' + desc + '</div>' + rm + '</div>';
-    return '<div class="rt-line" data-rt-line="' + key + '"><div class="rt-desc">' + desc + '</div><div class="rt-seg" role="group" aria-label="Pagar por" data-rt-seg="' + key + '">' + segHtml(id, k) + '</div><div data-rt-vcell="' + key + '">' + valHtml(id, k) + '</div>' + rm + '</div>';
+    return '<div class="rt-line' + (lineOf(id, k).mode === 'comb' ? ' is-cb' : '') + '" data-rt-line="' + key + '"><div class="rt-desc">' + desc + '</div><div class="rt-seg" role="group" aria-label="Pagar por" data-rt-seg="' + key + '">' + segHtml(id, k) + '</div><div data-rt-vcell="' + key + '">' + valHtml(id, k) + '</div>' + rm + '</div>';
   }
   function refreshLine(id, k) {
     var key = id + ':' + k, seg = dBody.querySelector('[data-rt-seg="' + key + '"]'), cell = dBody.querySelector('[data-rt-vcell="' + key + '"]');
-    if (seg) seg.innerHTML = segHtml(id, k);
+    if (seg) { seg.innerHTML = segHtml(id, k); seg.parentNode.classList.toggle('is-cb', lineOf(id, k).mode === 'comb'); }
     if (cell) { cell.innerHTML = valHtml(id, k); var vi = cell.querySelector('[data-rt-val]'); if (vi) maskMoney(vi); }
     updateTotals();
   }

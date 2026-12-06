@@ -398,3 +398,21 @@
 .rt-line .rt-drop { right: auto; width: max(100%, 340px); max-width: calc(100vw - 3rem); }
 .rt-svc.is-empty { font-weight: 500; color: #8A5A00; white-space: normal; }
 .rt-kfix { display: inline-flex; align-items: center; height: 36px; padding: 0 .75rem; border-radius: 10px; background: var(--eq-soft); border: 1px solid var(--eq-line2); font-size: .8125rem; font-weight: 600; color: var(--eq-sub); white-space: nowrap; }
+
+/* cada serviço num bloco colorido: verde = pela tabela, âmbar = combinado; campos alinhados pela base */
+.rt-head { gap: .5rem; padding: .375rem .375rem .375rem .75rem; }
+.rt-body > div { padding: 0 .75rem .75rem; }
+.rt-line { align-items: end; margin-top: .5rem; padding: .625rem .625rem .625rem .75rem; border: 1px solid #DCE7D5; border-left: 4px solid var(--eq-brand); border-radius: 12px; background: #F4F8F1; transition: background-color .2s, border-color .2s; }
+.rt-line.is-cb { background: #FFF9EC; border-color: #F1DDB2; border-left-color: var(--eq-amber); }
+.rt-line.rt-colh { margin-top: 0; padding: 0 .625rem .125rem .75rem; border: 0; border-left: 4px solid transparent; background: none; align-items: center; }
+.rt-line .rt-seg { background: rgba(22, 32, 26, .05); border-color: transparent; }
+.rt-line .rt-seg button { height: 28px; }
+.rt-line .rt-box { background: #fff; border-color: var(--eq-line); }
+.rt-line .rt-kind, .rt-line .rt-kfix { background-color: #fff; border-color: var(--eq-line); }
+.rt-line .rt-rm { height: 36px; }
+.rt-add { margin-top: .625rem; }
+@media (max-width: 639px) {
+  .rt-line { padding: .5rem .5rem .5rem .625rem; grid-template-columns: minmax(0, 1fr) 92px 28px; }
+  .rt-line .rt-rm { width: 28px; }
+  .rt-body > div { padding: 0 .5rem .625rem; }
+}

@@ -9516,6 +9516,12 @@ html[data-sf-theme="dark"] .rt-kchip { background: #121916; color: var(--eq-sub)
 html[data-sf-theme="dark"] .rt-kchip.is-on { background: var(--eq-brand-l); border-color: var(--eq-brand); color: #9BCB6B; }
 html[data-sf-theme="dark"] .rt-svc.is-empty { color: #F2BD5C; }
 html[data-sf-theme="dark"] .rt-kfix { background: var(--eq-soft); color: var(--eq-sub); }
+html[data-sf-theme="dark"] .rt-line { border: 1px solid #2A4626; background: #1A231F; }
+html[data-sf-theme="dark"] .rt-line.is-cb { background: #2A2110; border-color: #47371A; }
+html[data-sf-theme="dark"] .rt-line.rt-colh { background: none; }
+html[data-sf-theme="dark"] .rt-line .rt-seg { background: rgba(22, 32, 26, .05); border-color: transparent; }
+html[data-sf-theme="dark"] .rt-line .rt-box { background: #121916; border-color: var(--eq-line); }
+html[data-sf-theme="dark"] .rt-line .rt-kind, html[data-sf-theme="dark"] .rt-line .rt-kfix { background-color: #121916; border-color: var(--eq-line); }
 /* varieties.css */
 html[data-sf-theme="dark"] .vr-page { --vr-soft: #1A231F; --vr-line: #222C27; --vr-line-2: #222C27; --vr-muted: #A3ADA6; }
 html[data-sf-theme="dark"] .vr-good { color: #7FD69B; }
