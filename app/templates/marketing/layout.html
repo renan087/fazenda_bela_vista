@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <script>try { if (localStorage.getItem('sisfarm.painelTema.' + {{ user.id|tojson }}) === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {}</script>
+    <title>{% block title %}Marketing{% endblock %} · SiSFarm Marketing</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261130">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/marketing.css') }}?v=2">
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=55">');</script>
+</head>
+<body class="mk-body">
+<a class="mk-skip" href="#mk-conteudo">Pular para o conteúdo</a>
+<div class="mk-app" data-mk-app data-csrf="{{ csrf_token }}">
+    <aside class="mk-side" aria-label="Menu do Marketing" data-mk-side>
+        <div class="mk-brand">
+            <span class="mk-brand-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10ZM2 21c0-3 1.85-5.36 5.08-6"/></svg></span>
+            <span class="mk-brand-tx"><strong>SiSFarm</strong><small>Marketing</small></span>
+            <button type="button" class="mk-side-toggle" aria-label="Abrir o menu" aria-expanded="false" data-mk-menu>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+        </div>
+        <nav class="mk-nav" data-mk-nav>
+            <p class="mk-nav-label">Atrair e vender</p>
+            {% set icons = {
+                'painel': 'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 9h8V3h-8z',
+                'leads': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+                'reguas': 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 9a9 9 0 0 1-9 9',
+                'links': 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+                'ia': 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z',
+            } %}
+            {% for key, label, href in mk_nav %}
+            <a class="mk-nav-item{% if key == mk_active %} is-on{% endif %}" href="{{ href }}"{% if key == mk_active %} aria-current="page"{% endif %}>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ icons[key] }}"/></svg>
+                <span>{{ label }}</span>
+                {% if key == 'ia' and mk_pending %}<span class="mk-count" aria-label="{{ mk_pending }} aguardando você">{{ mk_pending }}</span>{% endif %}
+            </a>
+            {% endfor %}
+            {% for label in mk_soon %}
+            <span class="mk-nav-item is-soon" aria-disabled="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="{% if loop.first %}M22 2 11 13M22 2l-7 20-4-9-9-4z{% else %}M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6{% endif %}"/></svg>
+                <span>{{ label }}</span><span class="mk-soon">Em breve</span>
+            </span>
+            {% endfor %}
+        </nav>
+        <div class="mk-side-foot">
+            <div class="mk-ai-state{% if mk_paused %} is-paused{% endif %}">
+                <strong>{% if mk_paused %}IA pausada{% else %}IA no modo Sugere{% endif %}</strong>
+                <span>{% if mk_paused %}Nada é preparado nem enviado.{% else %}Prepara as mensagens e espera você aprovar. Envio simulado nesta fase.{% endif %}</span>
+            </div>
+            <a class="mk-back" href="/dashboard">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                Voltar ao SiSFarm
+            </a>
+        </div>
+    </aside>
+    <main class="mk-main" id="mk-conteudo" tabindex="-1">
+        {% block content %}{% endblock %}
+    </main>
+</div>
+<div class="mk-toast" role="status" aria-live="polite" data-mk-toast hidden></div>
+{% include "partials/confirm_dialog.html" %}
+<script src="{{ url_for('static', path='js/marketing.js') }}?v=1" defer></script>
+</body>
+</html>

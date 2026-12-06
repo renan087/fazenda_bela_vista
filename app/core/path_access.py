@@ -82,6 +82,9 @@ WEB_PATH_PUBLIC_PREFIXES: frozenset[str] = frozenset(
         "/redoc",
         "/openapi",
         "/favicon",
+        # Marketing: link rastreável, abertura, clique e saída da lista (públicos por natureza)
+        "/l/",
+        "/m/",
     }
 )
 

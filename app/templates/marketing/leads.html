@@ -1,0 +1,136 @@
+{% extends "marketing/layout.html" %}
+{% block title %}Leads{% endblock %}
+{% block content %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow">Marketing do SiSFarm</p>
+        <h1 class="mk-title">Leads</h1>
+    </div>
+    <div class="mk-head-actions">
+        <button type="button" class="mk-btn" data-mk-new-lead>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Novo lead
+        </button>
+    </div>
+</header>
+
+<section class="mk-card mk-summary" aria-label="Resumo">
+    {% for item in summary %}
+    <div><span>{{ item.label }}</span><strong class="{% if item.tone %}is-{{ item.tone }}{% endif %}">{{ item.value }}</strong></div>
+    {% endfor %}
+</section>
+
+<div class="mk-split">
+    <section class="mk-card mk-list" aria-label="Lista de leads">
+        <form class="mk-filters" method="get" action="/marketing/leads">
+            <div class="mk-filter-row">
+                <label class="mk-search">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <span class="mk-sr">Buscar lead</span>
+                    <input type="search" name="q" value="{{ q }}" placeholder="Buscar nome, e-mail ou fazenda" autocomplete="off">
+                </label>
+                <label class="mk-sr" for="mk-origem">Origem</label>
+                <select id="mk-origem" name="origem" class="mk-input mk-select-sm" data-mk-autosubmit>
+                    <option value="">Origem: todas</option>
+                    {% for key, label in SOURCES.items() %}<option value="{{ key }}"{% if key == source %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                {% if stage %}<input type="hidden" name="etapa" value="{{ stage }}">{% endif %}
+            </div>
+            <nav class="mk-chips" aria-label="Etapa">
+                {% set base_q = ('&q=' ~ q|urlencode if q else '') ~ ('&origem=' ~ source if source else '') %}
+                <a class="mk-chip{% if not stage %} is-on{% endif %}" href="/marketing/leads?etapa={{ base_q }}">Todos <span>{{ counts.get('todos', 0) }}</span></a>
+                {% for key, label in STAGES.items() %}
+                <a class="mk-chip{% if stage == key %} is-on{% endif %}" href="/marketing/leads?etapa={{ key }}{{ base_q }}">{{ label }} <span>{{ counts.get(key, 0) }}</span></a>
+                {% endfor %}
+            </nav>
+        </form>
+
+        <div class="mk-bulk" data-mk-bulk hidden>
+            <strong data-mk-bulk-count>0 selecionados</strong>
+            <button type="button" class="mk-btn mk-btn-sm" data-mk-bulk-action="pausar">Pausar automações</button>
+            <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-bulk-action="retomar">Retomar</button>
+            <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-bulk-clear>Limpar</button>
+        </div>
+
+        {% if rows %}
+        <div class="mk-grid mk-grid-head" aria-hidden="true">
+            <span></span><span></span><span>Pessoa</span><span class="mk-sig">Último sinal</span><span>Etapa</span><span class="n">Nota</span>
+        </div>
+        <ul class="mk-rows">
+            {% for lead in rows %}
+            <li class="mk-grid mk-lead-row{% if ficha and ficha.lead.id == lead.id %} is-open{% endif %}" data-mk-row="{{ lead.id }}">
+                <label class="dt-chk"><input type="checkbox" class="dt-check" data-mk-check value="{{ lead.id }}" aria-label="Selecionar {{ lead.name }}"></label>
+                <span class="mk-avatar">{{ initials(lead.name) }}</span>
+                <a class="mk-row-link" href="/marketing/leads?lead={{ lead.id }}{{ base_q }}{% if stage %}&etapa={{ stage }}{% endif %}" data-mk-open="{{ lead.id }}">
+                    <strong title="{{ lead.name }}">{{ lead.name }}{% if lead.automations_paused %} <span class="mk-mini">pausado</span>{% endif %}</strong>
+                    <small title="{{ lead.farm_name or lead.email or '' }}">{{ lead.farm_name or lead.email or lead.phone or '—' }}{% if lead.city %} · {{ lead.city }}{% endif %}</small>
+                </a>
+                <span class="mk-sig mk-ellipsis" title="{{ lead.last_signal or '' }}">{{ lead.last_signal or '—' }}{% if lead.last_signal_at %} · {{ relative(aware(lead.last_signal_at)) }}{% endif %}</span>
+                <span><span class="mk-pill is-{{ STAGE_TONES[lead.stage] }}">{{ STAGES[lead.stage] }}</span></span>
+                <span class="mk-score-col"><strong class="is-{{ 'ok' if lead.score >= 75 else ('warn' if lead.score >= 45 else 'low') }}">{{ lead.score }}</strong><span class="mk-bar is-thin" aria-hidden="true"><span style="width: {{ lead.score }}%"></span></span></span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% if pages > 1 %}
+        <nav class="mk-pager" aria-label="Páginas">
+            {% if page > 1 %}<a class="mk-btn mk-btn-2 mk-btn-sm" href="/marketing/leads?pagina={{ page - 1 }}{{ base_q }}{% if stage %}&etapa={{ stage }}{% endif %}">Anterior</a>{% endif %}
+            <span class="mk-muted">Página {{ page }} de {{ pages }} · {{ total }} leads</span>
+            {% if page < pages %}<a class="mk-btn mk-btn-2 mk-btn-sm" href="/marketing/leads?pagina={{ page + 1 }}{{ base_q }}{% if stage %}&etapa={{ stage }}{% endif %}">Próxima</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <div class="mk-empty">
+            {% if q or stage or source %}
+            <strong>Nenhum lead com esse filtro.</strong>
+            <span>Tente outra etapa ou limpe a busca.</span>
+            <a class="mk-btn mk-btn-2" href="/marketing/leads">Limpar filtros</a>
+            {% else %}
+            <strong>Ainda não há leads.</strong>
+            <span>Os clientes do SiSFarm entram sozinhos na próxima rodada. Você também pode cadastrar um contato de feira ou indicação.</span>
+            <button type="button" class="mk-btn" data-mk-new-lead>Novo lead</button>
+            {% endif %}
+        </div>
+        {% endif %}
+    </section>
+
+    <aside class="mk-card mk-panel mk-ficha-panel" aria-label="Ficha do lead" data-mk-ficha-panel>
+        {% if ficha %}
+        {% with lead=ficha.lead, events=ficha.events, next=ficha.next %}{% include "marketing/_ficha.html" %}{% endwith %}
+        {% else %}
+        <div class="mk-empty"><strong>Escolha um lead</strong><span>A ficha mostra contato, etapa, próximo passo e tudo o que a pessoa fez.</span></div>
+        {% endif %}
+    </aside>
+</div>
+
+<dialog class="mk-drawer" data-mk-lead-dialog aria-labelledby="mk-lead-dialog-title">
+    <form class="mk-drawer-box" data-mk-lead-form novalidate>
+        <header class="mk-drawer-head">
+            <h2 id="mk-lead-dialog-title" data-mk-lead-title>Novo lead</h2>
+            <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div class="mk-drawer-body">
+            <label class="mk-field">Nome<input class="mk-input" name="name" required autocomplete="off" maxlength="120"></label>
+            <div class="mk-two">
+                <label class="mk-field">E-mail<input class="mk-input" name="email" type="email" autocomplete="off" maxlength="254"></label>
+                <label class="mk-field">Telefone (WhatsApp)<input class="mk-input" name="phone" inputmode="tel" autocomplete="off" placeholder="(35) 99999-0000"></label>
+            </div>
+            <label class="mk-field">Fazenda<input class="mk-input" name="farm_name" autocomplete="off" maxlength="160"></label>
+            <div class="mk-two">
+                <label class="mk-field">Cidade<input class="mk-input" name="city" autocomplete="off" maxlength="120"></label>
+                <label class="mk-field">UF<select class="mk-input" name="state"><option value="">—</option>{% for uf in ufs %}<option>{{ uf }}</option>{% endfor %}</select></label>
+            </div>
+            <div class="mk-two">
+                <label class="mk-field">Café<select class="mk-input" name="coffee_type"><option value="">Não sei</option>{% for item in coffee_types %}<option>{{ item }}</option>{% endfor %}</select></label>
+                <label class="mk-field">Área (ha)<input class="mk-input" name="area_ha" inputmode="decimal" autocomplete="off" placeholder="0,00" data-mk-decimal></label>
+            </div>
+            <label class="mk-field">Origem<select class="mk-input" name="source">{% for key, label in SOURCES.items() %}{% if key not in ('cadastro', 'direto') %}<option value="{{ key }}"{% if key == 'manual' %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select></label>
+            <label class="mk-field">Anotações<textarea class="mk-input" name="notes" rows="3" maxlength="2000"></textarea></label>
+            <p class="mk-form-error" data-mk-form-error role="alert" hidden></p>
+        </div>
+        <footer class="mk-drawer-foot">
+            <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
+            <button type="submit" class="mk-btn">Salvar</button>
+        </footer>
+    </form>
+</dialog>
+{% endblock %}

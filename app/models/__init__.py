@@ -239,3 +239,13 @@ from app.models.team import (
     TeamWorker,
     TeamWorkerFarm,
 )
+from app.models.marketing import (
+    MarketingEnrollment,
+    MarketingEvent,
+    MarketingFlow,
+    MarketingLead,
+    MarketingLink,
+    MarketingLinkClick,
+    MarketingMessage,
+    MarketingSetting,
+)

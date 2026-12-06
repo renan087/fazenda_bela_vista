@@ -1,0 +1,109 @@
+{% extends "marketing/layout.html" %}
+{% block title %}Relatório da IA{% endblock %}
+{% block content %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow">Marketing do SiSFarm</p>
+        <h1 class="mk-title">Relatório da IA</h1>
+    </div>
+    <div class="mk-head-actions">
+        <span class="mk-pill is-{{ 'danger' if mk_paused else 'ok' }}">{{ 'IA pausada' if mk_paused else 'IA ligada · modo Sugere' }}</span>
+        <button type="button" class="mk-btn mk-btn-2" data-mk-ai-pause="{{ 0 if mk_paused else 1 }}"
+                {% if not mk_paused %}data-confirm-title="Pausar toda a IA?" data-confirm-text="Nenhuma régua prepara nem envia mensagens até você ligar de novo."{% endif %}>{{ 'Ligar a IA' if mk_paused else 'Pausar toda a IA' }}</button>
+    </div>
+</header>
+
+<section class="mk-card mk-summary" aria-label="Resumo de hoje">
+    <div><span>Envios simulados hoje</span><strong>{{ sent_today }}</strong></div>
+    <div><span>Aguardam você</span><strong class="is-warn">{{ pending|length }}</strong></div>
+    <div><span>Seguradas ou canceladas</span><strong>{{ held|length }}</strong></div>
+    <div><span>Passar para a equipe</span><strong>{{ pending|selectattr('channel', 'equalto', 'equipe')|list|length }}</strong></div>
+</section>
+
+<div class="mk-split">
+    <section class="mk-card mk-list" aria-label="Relatório">
+        <nav class="mk-tabs" aria-label="Relatório">
+            <a class="mk-tab{% if tab == 'pendentes' %} is-on{% endif %}" href="/marketing/ia"{% if tab == 'pendentes' %} aria-current="page"{% endif %}>Aguardam você{% if pending %} <span class="mk-count">{{ pending|length }}</span>{% endif %}</a>
+            <a class="mk-tab{% if tab == 'feito' %} is-on{% endif %}" href="/marketing/ia?aba=feito"{% if tab == 'feito' %} aria-current="page"{% endif %}>O que a IA fez</a>
+            <a class="mk-tab{% if tab == 'seguradas' %} is-on{% endif %}" href="/marketing/ia?aba=seguradas"{% if tab == 'seguradas' %} aria-current="page"{% endif %}>Seguradas pelos limites</a>
+        </nav>
+
+        {% if tab == 'pendentes' %}
+        {% if pending %}
+        <ul class="mk-approvals">
+            {% for message in pending %}
+            {% set lead = message.lead %}
+            <li class="mk-approval" data-mk-message="{{ message.id }}" data-channel="{{ message.channel }}">
+                <div class="mk-approval-head">
+                    <span class="mk-pill is-{{ {'email': 'info', 'whatsapp': 'ok', 'equipe': 'danger'}[message.channel] }}">{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Passar para a equipe'}[message.channel] }}</span>
+                    <a class="mk-approval-who mk-ellipsis" href="/marketing/leads?lead={{ lead.id }}">{{ lead.name }}{% if lead.farm_name %} · {{ lead.farm_name }}{% endif %}</a>
+                    <span class="mk-small">{{ flow_names.get(message.flow.key, '') if message.flow else '' }}</span>
+                </div>
+                {% if message.channel == 'email' %}
+                <label class="mk-field">Assunto<input class="mk-input" data-mk-subject value="{{ message.subject }}" maxlength="200"></label>
+                {% elif message.channel == 'equipe' %}
+                <strong class="mk-approval-title">{{ message.subject }}</strong>
+                {% endif %}
+                {% if message.channel == 'equipe' %}
+                <p class="mk-muted">{{ message.body }}</p>
+                {% else %}
+                <label class="mk-field">Mensagem<textarea class="mk-input" data-mk-body rows="4" maxlength="4000">{{ message.body }}</textarea></label>
+                {% if message.cta_label %}<p class="mk-small">Botão: “{{ message.cta_label }}” com link rastreável · {% if message.channel == 'email' %}e-mail com link para sair da lista{% else %}modelo de mensagem do WhatsApp{% endif %}</p>{% endif %}
+                {% endif %}
+                <div class="mk-approval-actions">
+                    <button type="button" class="mk-btn" data-mk-approve>{{ 'Marcar como feito' if message.channel == 'equipe' else 'Aprovar' }}</button>
+                    {% if message.channel != 'equipe' %}<a class="mk-btn mk-btn-2" href="/marketing/mensagens/{{ message.id }}/previa" target="_blank" rel="noopener">Ver como fica</a>{% endif %}
+                    <button type="button" class="mk-btn mk-btn-2" data-mk-discard>Descartar</button>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="mk-empty"><strong>Nada esperando você.</strong><span>Quando uma régua ligada preparar uma mensagem, ela aparece aqui para você conferir, ajustar e aprovar.</span><a class="mk-btn mk-btn-2" href="/marketing/reguas">Ver réguas</a></div>
+        {% endif %}
+
+        {% elif tab == 'feito' %}
+        {% if activity %}
+        <ol class="mk-log">
+            {% for event in activity %}
+            <li><time>{{ relative(aware(event.created_at)) }}</time><span><strong>{{ event.title }}</strong><small>{{ event.lead.name }}{% if event.detail %} · {{ event.detail }}{% endif %}</small></span></li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <div class="mk-empty"><strong>A IA ainda não fez nada.</strong><span>Ligue uma régua e use “Rodar agora” no painel para a primeira rodada.</span></div>
+        {% endif %}
+
+        {% else %}
+        {% if held %}
+        <ol class="mk-log">
+            {% for message in held %}
+            <li><time>{{ relative(aware(message.created_at)) }}</time><span><strong>{{ message.lead.name }} · {{ 'Segurada' if message.status == 'segurada' else 'Cancelada' }}</strong><small>{{ message.hold_reason or '' }}{% if message.status == 'segurada' and message.scheduled_for %} · tenta de novo {{ when_label(aware(message.scheduled_for)) }}{% endif %}</small></span></li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <div class="mk-empty"><strong>Nenhuma mensagem segurada.</strong><span>Quando alguém já recebeu {{ 3 }} mensagens na semana ou pediu para sair, a mensagem fica aqui.</span></div>
+        {% endif %}
+        {% endif %}
+    </section>
+
+    <aside class="mk-card mk-panel" aria-labelledby="mk-canais">
+        <h2 class="mk-h2" id="mk-canais">Resultados por canal · 30 dias</h2>
+        {% for item in channels %}
+        <div class="mk-channel">
+            <strong>{{ item.label }}</strong>
+            <div class="mk-mini-grid is-3">
+                <div><span>Enviadas</span><strong>{{ item.sent }}</strong></div>
+                <div><span>Abertura provável</span><strong>{{ item.open }}</strong></div>
+                <div><span>Cliques</span><strong>{{ item.click }}</strong></div>
+            </div>
+        </div>
+        {% endfor %}
+        <p class="mk-small">Abertura é “provável”: alguns celulares abrem o e-mail sozinhos. O clique é o sinal que vale.</p>
+        <div class="mk-divider"></div>
+        <div class="mk-soon-card">
+            <strong>O que a IA aprendeu <span class="mk-soon is-light">Em breve</span></strong>
+            <small>Na próxima fase a IA compara assuntos, canais e horários e sugere ajustes nas réguas.</small>
+        </div>
+    </aside>
+</div>
+{% endblock %}

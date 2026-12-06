@@ -1,0 +1,102 @@
+{% extends "marketing/layout.html" %}
+{% block title %}Painel{% endblock %}
+{% block content %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow">Marketing do SiSFarm</p>
+        <h1 class="mk-title">Painel</h1>
+    </div>
+    <div class="mk-head-actions">
+        <nav class="mk-seg" aria-label="Período">
+            {% for key, label in (('7', '7 dias'), ('30', '30 dias'), ('90', '90 dias')) %}
+            <a href="/marketing?periodo={{ key }}" class="mk-seg-item{% if period == key %} is-on{% endif %}"{% if period == key %} aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        <button type="button" class="mk-btn mk-btn-2" data-mk-run>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>
+            Rodar agora
+        </button>
+    </div>
+</header>
+
+<section class="mk-card mk-pad" aria-labelledby="mk-funil">
+    <div class="mk-row-between">
+        <h2 class="mk-h2" id="mk-funil">Do link até a assinatura · últimos {{ data.days }} dias</h2>
+        {% if mk_last_run %}<span class="mk-muted">Última rodada {{ mk_last_run }}</span>{% endif %}
+    </div>
+    <div class="mk-funnel">
+        {% for item in data.funnel %}
+        <div class="mk-funnel-step">
+            <span class="mk-funnel-label">{{ item.label }}</span>
+            <strong class="mk-funnel-value">{{ item.value }}</strong>
+            <span class="mk-bar" aria-hidden="true"><span style="width: {{ item.width }}%"></span></span>
+            <span class="mk-small">{{ item.note }}</span>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<div class="mk-split">
+    <section class="mk-card mk-list" aria-labelledby="mk-origens">
+        <div class="mk-list-head">
+            <div>
+                <h2 class="mk-h2" id="mk-origens">De onde vêm os clientes</h2>
+                <p class="mk-muted">Pelos links rastreáveis e pela origem de cada lead</p>
+            </div>
+            <a class="mk-btn mk-btn-2" href="/marketing/links">Ver links</a>
+        </div>
+        {% if data.sources %}
+        <div class="mk-scroll">
+            <table class="mk-table">
+                <thead><tr><th>Origem</th><th class="n">Cliques</th><th class="n">Leads</th><th class="n">Testes</th><th class="n">Assinantes</th><th class="n">Lead → assinante</th></tr></thead>
+                <tbody>
+                {% for row in data.sources %}
+                <tr><td class="mk-strong">{{ row.label }}</td><td class="n">{{ row.clicks }}</td><td class="n">{{ row.leads }}</td><td class="n">{{ row.trials }}</td><td class="n mk-strong">{{ row.subs }}</td><td class="n">{{ row.rate }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="mk-empty">
+            <strong>Ainda não há dados neste período.</strong>
+            <span>Crie um link rastreável para cada lugar onde o SiSFarm aparece (anúncio, Instagram, feira). Os cliques e cadastros passam a aparecer aqui.</span>
+            <a class="mk-btn" href="/marketing/links">Criar link</a>
+        </div>
+        {% endif %}
+    </section>
+
+    <aside class="mk-card mk-panel" aria-labelledby="mk-hoje">
+        <div class="mk-row-between">
+            <h2 class="mk-h2" id="mk-hoje">Hoje com a IA</h2>
+            {% if mk_paused %}<span class="mk-pill is-danger">Pausada</span>{% else %}<span class="mk-pill is-ok">Ligada</span>{% endif %}
+        </div>
+        <a class="mk-callout{% if not mk_pending %} is-calm{% endif %}" href="/marketing/ia">
+            <span class="mk-callout-n">{{ mk_pending }}</span>
+            <span class="mk-callout-tx"><strong>{% if mk_pending %}Aguardam você{% else %}Nada esperando você{% endif %}</strong>
+                <small>{% if mk_pending %}Mensagens das réguas para aprovar{% else %}Ligue uma régua para a IA começar a preparar mensagens{% endif %}</small></span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+        </a>
+        {% if data.feed %}
+        <ol class="mk-feed">
+            {% for event in data.feed %}
+            <li><span class="mk-dot is-{{ event.kind }}" aria-hidden="true"></span>
+                <span class="mk-feed-tx"><strong>{{ event.title }}</strong><small>{{ event.lead.name }}{% if event.detail %} · {{ event.detail }}{% endif %}</small></span>
+                <time class="mk-feed-time">{{ relative(aware(event.created_at)) }}</time></li>
+            {% endfor %}
+        </ol>
+        {% endif %}
+        {% if data.hot %}
+        <div class="mk-hot">
+            <h3 class="mk-h3">Leads mais quentes</h3>
+            {% for lead in data.hot %}
+            <a class="mk-hot-item" href="/marketing/leads?lead={{ lead.id }}">
+                <span class="mk-avatar">{{ initials(lead.name) }}</span>
+                <span class="mk-hot-tx"><strong>{{ lead.name }}</strong><small>{{ lead.last_signal or STAGES[lead.stage] }}</small></span>
+                <span class="mk-score">{{ lead.score }}</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}
