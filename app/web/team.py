@@ -15,6 +15,7 @@ from app.core.deps import get_current_user_web
 from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import Farm, FinanceAccount, FinanceTransaction, Plot, User
+from app.models.signed_document import SigningExternalSigner
 from app.models.team import LaborAdvance, LaborEntry, LaborService, LaborSettlement, TeamCrew, TeamWorker
 from app.services import finance_payables
 from app.services.rbac_service import permission_codes_for_user
@@ -186,6 +187,12 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
             tx.id: (not finance_payables.settles_later(tx) or all(finance_payables.is_paid(i) for i in tx.installments)) and not tx.is_reversed
             for tx in db.query(FinanceTransaction).filter(FinanceTransaction.farm_id == farm.id, FinanceTransaction.source == FINANCE_SOURCE)
         }
+        rows = db.query(LaborSettlement).filter(LaborSettlement.farm_id == farm.id).order_by(
+            LaborSettlement.period_end.desc(), LaborSettlement.id.desc()).limit(60).all()
+        doc_ids = {i.signing_document_id for r in rows for i in r.items if i.signing_document_id}
+        # só conta como enviado o documento que ainda existe e tem quem assinar
+        sent_docs = {d for (d,) in db.query(SigningExternalSigner.document_id).filter(
+            SigningExternalSigner.document_id.in_(doc_ids)).distinct()} if doc_ids else set()
         state["settlements"] = [
             {"id": s.id, "start": s.period_start.isoformat(), "end": s.period_end.isoformat(), "status": s.status,
              "payment_when": s.payment_when, "due_date": s.due_date.isoformat() if s.due_date else None,
@@ -193,9 +200,9 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
              "items": [{"worker_id": i.worker_id, "name": i.worker.display_name if i.worker else "", "days": float(i.days),
                         "worked": float(i.worked_amount), "adjust": float(i.fixed_adjustment),
                         "deducted": float(i.advances_deducted), "net": float(i.net_amount),
-                        "paid": paid_tx.get(i.finance_transaction_id, True), "signing_document_id": i.signing_document_id,
+                        "paid": paid_tx.get(i.finance_transaction_id, True), "signing_document_id": i.signing_document_id if i.signing_document_id in sent_docs else None,
                         "phone": bool(i.worker and i.worker.phone), "email": bool(i.worker and i.worker.email)} for i in s.items]}
-            for s in db.query(LaborSettlement).filter(LaborSettlement.farm_id == farm.id).order_by(LaborSettlement.period_end.desc(), LaborSettlement.id.desc()).limit(60)
+            for s in rows
         ]
         state["accounts"] = [
             {"id": a.id, "name": a.account_name}

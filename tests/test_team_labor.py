@@ -394,6 +394,9 @@ def test_receipt_pdf_and_external_signature_link(web, db, monkeypatch):
     doc = db.get(SigningDocument, r["document_id"])
     assert doc.category == "Recibos" and doc.signing_policy == "electronic" and not doc.owner_signs
     assert sent["channel"] == "whatsapp" and sent["name"] == "Adriano" and sent["role_label"] == "Recebedor"
+    # documento sem ninguém para assinar não aparece como "enviado" no acerto
+    item_state = client.get("/equipe/dados").json()["settlements"][0]["items"][0]
+    assert item_state["signing_document_id"] is None
     # sem telefone/e-mail: mensagem clara
     r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "email"})
     assert r.status_code == 400 and "e-mail" in r.json()["error"]
