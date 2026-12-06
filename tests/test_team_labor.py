@@ -302,6 +302,7 @@ def test_team_page_and_full_day_flow_over_http(web):
              "method": "area", "people": [{"worker_id": w["worker_id"], "kind": "diaria"}]}
     pv = client.post("/equipe/apontar/previa", json=draft).json()
     assert pv["ok"] and pv["preview"]["total"] == 140 and sum(p["amount"] for p in pv["preview"]["per_plot"]) == 140
+    assert sorted(p["plot_id"] for p in pv["preview"]["per_plot"]) == [1, 2]
     assert client.post("/equipe/apontar", json={**draft, "expected_total": 140}).json()["saved"] == 1
     again = client.post("/equipe/apontar", json=draft)
     assert again.status_code == 400 and "já tem trabalho registrado" in again.json()["error"]
@@ -497,3 +498,55 @@ def test_delete_worker_only_without_records(web):
     other = client.post("/equipe/pessoas", json={"name": "Outro"}).json()["worker_id"]
     codes["now"] = frozenset({perms.PAGE_TEAM})
     assert client.post("/equipe/pessoas/excluir", json={"id": other}).status_code == 403
+
+
+def test_combined_value_work_is_quick_and_stays_out_of_the_day(db):
+    svc, a, _ = _setup(db)
+    entries.confirm_day(db, OWNER, 1, _day(svc, [a]))  # diária de 140 no T3
+    draft = entries.CombinedDraft(farm_id=1, day=T, worker_id=a.id, plot_id=1,
+                                  items=[("Conserto de cerca", 80.0), ("roçagem", 50.0)])
+    pv = entries.preview_combined(db, OWNER, 1, draft)
+    assert pv["total"] == 130 and pv["balance_before"] == 140 and pv["balance_after"] == 270
+    assert pv["plot_before"] == 140 and pv["plot_after"] == 270
+    assert pv["warnings"] and "já tem trabalho" in pv["warnings"][0]  # só avisa, não impede
+    saved = entries.confirm_combined(db, OWNER, 1, draft, expected_total=130)
+    assert [(e.kind, float(e.amount), e.notes) for e in saved] == [("combinado", 80, "Conserto de cerca"), ("combinado", 50, "roçagem")]
+    assert saved[1].service_id == svc.id and saved[0].service_id is None  # casa com o serviço cadastrado pelo nome
+    assert entries.entry_title(saved[0]) == "Conserto de cerca"
+    assert balance(db, 1, a.id).worked_open == 270
+    assert entries.labor_cost_by_plot(db, 1)[1] == 270
+    # não ocupa o dia: ainda dá para registrar outro valor combinado
+    entries.confirm_combined(db, OWNER, 1, entries.CombinedDraft(1, T, a.id, None, [("Frete", 30.0)]))
+    # preço padrão do serviço não muda
+    assert float(rates.resolve_rate(db, organization_id=1, unit="diaria", day=T, service_id=svc.id, worker_id=a.id, plot_id=1).amount) == 140
+    with pytest.raises(TeamPermissionError):
+        entries.preview_combined(db, FOREMAN, 1, draft)
+    for items, msg in (([("", 10.0)], "Escreva o que a pessoa fez"), ([("Cerca", None)], "Informe o valor"), ([], "Escreva o que")):
+        with pytest.raises(ValueError, match=msg):
+            entries.preview_combined(db, OWNER, 1, entries.CombinedDraft(1, T, a.id, None, items))
+    with pytest.raises(ValueError, match="mudaram"):
+        entries.confirm_combined(db, OWNER, 1, draft, expected_total=100)
+
+
+def test_combined_value_over_http_and_custom_day_value(web):
+    client, codes, page = web
+    assert "Trabalho com valor combinado" in page.text
+    svc = client.post("/equipe/servicos", json={"name": "Roçagem", "unit": "diaria"}).json()
+    w = client.post("/equipe/pessoas", json={"name": "Jão"}).json()["worker_id"]
+    state = client.get("/equipe/dados").json()
+    sid = state["services"][0]["id"]
+    client.post("/equipe/valores", json={"service_id": sid, "unit": "diaria", "amount": 110, "valid_from": "2026-01-01"})
+    body = {"worker_id": w, "day": "2026-12-04", "plot_id": 1, "items": [{"what": "Conserto de cerca", "value": "80,00"}]}
+    pv = client.post("/equipe/combinado/previa", json=body).json()
+    assert pv["ok"] and pv["preview"]["total"] == 80
+    assert client.post("/equipe/combinado", json={**body, "expected_total": 80}).json()["saved"] == 1
+    # trocar valor no registrar trabalho: diária combinada de 130 só para este dia
+    draft = {"day": "2026-12-04", "service_id": sid, "plots": {"1": {"id": 1}},
+             "people": [{"worker_id": w, "kind": "diaria", "unit_value": "130,00"}]}
+    assert client.post("/equipe/apontar", json=draft).json()["saved"] == 1
+    day = client.get("/equipe/dados?dia=2026-12-04").json()["day_entries"]
+    assert sorted((e["kind"], e["service"], e["amount"]) for e in day) == [("combinado", "Conserto de cerca", 80), ("diaria", "Roçagem", 130)]
+    assert sorted(e["plots"] for e in day) == [["T3"], ["T3"]]  # o setor escolhido na tela é respeitado
+    codes["now"] = frozenset({perms.PAGE_TEAM, perms.WRITE_TEAM})
+    assert client.post("/equipe/combinado/previa", json=body).status_code == 403
+    assert "Trabalho com valor combinado" not in client.get("/equipe").text

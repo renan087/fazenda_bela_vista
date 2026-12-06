@@ -15,10 +15,11 @@ from sqlalchemy.orm import Session
 from app.models import Farm, Plot
 from app.models.team import LaborAdvance, LaborEntry, LaborSettlement, TeamWorker
 from app.services.team.access import TeamAccess, require
+from app.services.team import entries as entries_mod
 
 KIND_LABEL = {"fixo": "Fixo", "diarista": "Diarista", "producao": "Por produção", "empreiteiro": "Empreiteiro"}
 MAX_DAYS = 400
-UNIT = {"diaria": "dia", "meia": "dia", "fixo": "dia", "hora": "h", "empreita": "empreita"}
+UNIT = {"combinado": "combinado", "diaria": "dia", "meia": "dia", "fixo": "dia", "hora": "h", "empreita": "empreita"}
 
 
 def _brl(value) -> str:
@@ -50,7 +51,7 @@ def collect(db: Session, access: TeamAccess, farm: Farm, start: date, end: date)
     for e in rows:
         name = e.worker.display_name if e.worker else ""
         plots = [plot_names.get(a.plot_id, "Geral da fazenda") for a in e.allocations] or ["Geral da fazenda"]
-        service = e.service.name if e.service else "Fixo"
+        service = entries_mod.entry_title(e)
         entries.append({"date": e.work_date, "name": name, "service": service, "quantity": float(e.quantity),
                         "unit": e.unit_label or UNIT.get(e.kind, ""),
                         "plots": ", ".join(plots), "amount": float(e.amount)})

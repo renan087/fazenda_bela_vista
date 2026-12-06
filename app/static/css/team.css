@@ -234,3 +234,16 @@
 .eq-page input[type="checkbox"].eq-switch:checked::after { transform: translateX(18px); }
 .eq-page input[type="checkbox"].eq-switch:focus { box-shadow: none; outline: none; }
 .eq-page input[type="checkbox"].eq-switch:focus-visible { outline: 2px solid var(--eq-brand); outline-offset: 2px; }
+
+/* valor combinado */
+.eq-swap { grid-column: 2 / -1; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding-bottom: .25rem; }
+.eq-swap .eq-money { width: 9rem; }
+.eq-swap .eq-link { min-height: 36px; }
+.eq-comb-lines { display: flex; flex-direction: column; gap: .5rem; }
+.eq-comb-line { display: grid; grid-template-columns: minmax(0, 1fr) 9.5rem 44px; gap: .5rem; align-items: end; }
+.eq-comb-rm { height: 44px; width: 44px; }
+.eq-kv-total { font-weight: 700; font-size: .9375rem; border-top-width: 1.5px; border-top-color: var(--eq-line); }
+@media (max-width: 639px) {
+  .eq-comb-line { grid-template-columns: minmax(0, 1fr) 44px; }
+  .eq-comb-line > .eq-field:first-child { grid-column: 1 / -1; }
+}

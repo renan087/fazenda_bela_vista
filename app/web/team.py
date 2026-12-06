@@ -114,7 +114,7 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
     def entry_row(e: LaborEntry) -> dict:
         return {
             "id": e.id, "date": e.work_date.isoformat(), "worker_id": e.worker_id, "name": e.worker.display_name if e.worker else "",
-            "service": e.service.name if e.service else ("Ajuste do fixo" if e.kind == "ajuste_fixo" else "Fixo"),
+            "service": entries.entry_title(e),
             "kind": e.kind, "quantity": float(e.quantity), "unit_label": e.unit_label, "status": e.status,
             "unit_value": m(e.unit_value), "amount": m(e.amount),
             "plots": [plot_names.get(a.plot_id, "Geral da fazenda") for a in e.allocations],
@@ -154,7 +154,7 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
         "services": [{"id": s.id, "name": s.name, "unit": s.unit, "unit_label": s.unit_label, "is_harvest": s.is_harvest} for s in services],
         "crews": [{"id": c.id, "name": c.name, "leader": c.leader_name} for c in crews],
         "workers": [worker_row(w) for w in all_workers],
-        "kinds": entries.KINDS, "worker_kinds": workers.WORKER_KINDS, "service_units": workers.SERVICE_UNITS,
+        "kinds": {**entries.KINDS, entries.COMBINED: entries.COMBINED_LABEL}, "worker_kinds": workers.WORKER_KINDS, "service_units": workers.SERVICE_UNITS,
         "methods": allocation.METHODS, "default_method": entries.default_method(db, org),
         "day_entries": [entry_row(e) for e in day_entries],
         "recent_days": [{"date": d.isoformat(), "people": n, "total": m(t)} for d, n, t in recent],
@@ -307,7 +307,10 @@ async def save_fixed_rule(request: Request, db: Session = Depends(get_db), user:
 
 
 def _draft(p: dict, farm: Farm) -> entries.DayDraft:
-    plots = {pl["id"]: pl for pl in (p.get("plots") or []) if isinstance(pl, dict)}
+    raw = p.get("plots") or []
+    if isinstance(raw, dict):  # a tela manda {id: {...}}
+        raw = list(raw.values())
+    plots = {pl.get("id"): pl for pl in raw if isinstance(pl, dict)}
     targets = [
         allocation.Target(
             int(pid) if pid not in (None, "", "geral") else None,
@@ -340,6 +343,30 @@ async def day_confirm(request: Request, db: Session = Depends(get_db), user: Use
     def run(p, access, farm):
         saved = entries.confirm_day(db, access, farm.organization_id, _draft(p, farm), user_id=user.id,
                                     expected_total=_num(p.get("expected_total")))
+        return {"saved": len(saved)}
+    return await _action(request, db, user, run)
+
+
+def _combined(p: dict, farm: Farm) -> entries.CombinedDraft:
+    plot = p.get("plot_id")
+    items = [(str(x.get("what") or ""), _num(x.get("value"))) for x in (p.get("items") or []) if isinstance(x, dict)]
+    return entries.CombinedDraft(
+        farm_id=farm.id, day=_day(p.get("day")), worker_id=int(p.get("worker_id") or 0),
+        plot_id=int(plot) if plot not in (None, "", "geral") else None, items=items,
+    )
+
+
+@router.post("/equipe/combinado/previa")
+async def combined_preview(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, access, farm: {
+        "preview": entries.preview_combined(db, access, farm.organization_id, _combined(p, farm))})
+
+
+@router.post("/equipe/combinado")
+async def combined_confirm(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, access, farm):
+        saved = entries.confirm_combined(db, access, farm.organization_id, _combined(p, farm), user_id=user.id,
+                                         expected_total=_num(p.get("expected_total")))
         return {"saved": len(saved)}
     return await _action(request, db, user, run)
 

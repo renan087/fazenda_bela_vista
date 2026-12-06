@@ -130,8 +130,10 @@
     var rows = S.day_entries.map(function (e) {
       var end = S.access.values ? '<div class="eq-row-end eq-num">' + brl(e.amount) + '</div>' : '';
       var cancel = S.access.write && e.status === 'apontado' ? '<button type="button" class="eq-link is-danger" data-cancel-entry="' + e.id + '">Cancelar</button>' : (e.status === 'acertado' ? '<span class="eq-pill is-ok">Acertado</span>' : '');
-      var how = S.kinds[e.kind] + (e.kind === 'hora' || e.kind === 'producao' ? ' · ' + qty(e.quantity) + ' ' + (e.unit_label || '') : (e.kind === 'meia' ? '' : ''));
-      return '<div class="eq-row"><div class="min-w-0"><div class="eq-row-title">' + esc(e.name) + '</div><div class="eq-row-sub">' + esc(e.service) + ' · ' + esc(how) + ' · ' + esc(e.plots.join(', ')) + '</div></div>' +
+      var comb = e.kind === 'combinado';
+      var how = comb ? '' : S.kinds[e.kind] + (e.kind === 'hora' || e.kind === 'producao' ? ' · ' + qty(e.quantity) + ' ' + (e.unit_label || '') : '');
+      var tag = comb ? ' <span class="eq-pill is-warn">Combinado</span>' : '';
+      return '<div class="eq-row"><div class="min-w-0"><div class="eq-row-title">' + esc(e.name) + tag + '</div><div class="eq-row-sub">' + [e.service, how, e.plots.join(', ')].filter(Boolean).map(esc).join(' · ') + '</div></div>' +
         '<div style="display:flex;align-items:center;gap:.75rem">' + end + cancel + '</div></div>';
     });
     var head = '<button type="button" class="eq-icon-btn" data-day-step="-1" aria-label="Dia anterior"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>' +
@@ -182,6 +184,7 @@
     trash: SV('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
     info: '<svg class="eq-pm-info" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>',
     copy: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
+    coin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M14.6 9.3c-.4-.9-1.4-1.4-2.6-1.4-1.5 0-2.6.8-2.6 1.9 0 2.6 5.4 1.4 5.4 4.2 0 1.1-1.2 2-2.8 2-1.3 0-2.4-.6-2.8-1.6M12 6.4v1.5M12 16.6v1.4"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>'
   };
   function personSide() {
@@ -193,6 +196,7 @@
       menu = '<details class="eq-pmenu" data-eq-pmenu><summary class="eq-icon-btn eq-pmenu-btn" aria-label="Ações de ' + esc(w.display_name) + '" title="Ações">' + ICONS.dots + '</summary><div class="eq-pmenu-panel" role="menu">';
       if (S.access.write) menu += it('data-edit-person="' + w.id + '"', 'edit', 'Editar');
       if (S.access.advances && w.is_active) menu += it('data-vale-for="' + w.id + '"', 'cash', 'Lançar vale');
+      if (S.access.write && S.access.values && w.is_active) menu += it('data-comb-for="' + w.id + '"', 'coin', 'Valor combinado');
       if (S.access.write) {
         menu += it('data-toggle-active="' + w.id + '"', w.is_active ? 'pause' : 'play', w.is_active ? 'Inativar' : 'Reativar');
       }
@@ -416,15 +420,27 @@
         var kinds = ORDER.kinds.filter(function (k) { return k !== 'fixo' || w.kind === 'fixo'; });
         var sel = p ? '<select data-kind="' + w.id + '" aria-label="Como ' + esc(w.display_name) + ' trabalhou">' + options(kinds.map(function (k) { return [k, S.kinds[k]]; }), p.kind) + '</select>' : '<span></span>';
         var qtyIn = p && (p.kind === 'hora' || p.kind === 'producao') ? '<input class="eq-in is-sm eq-num" style="grid-column:2/-1" inputmode="decimal" placeholder="' + (p.kind === 'hora' ? 'Horas' : 'Quantidade (' + esc((svc && svc.unit_label) || 'medida') + ')') + '" data-qty="' + w.id + '" value="' + esc(p.quantity || '') + '" aria-label="Quantidade de ' + esc(w.display_name) + '">' : '';
-        return '<div class="eq-person"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-w-' + w.id + '" data-worker="' + w.id + '"' + (p ? ' checked' : '') + '></span><label for="eq-w-' + w.id + '" class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc([S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ')) + '</div></label>' + sel + qtyIn + '</div>';
+        var swap = '';
+        if (p && S.access.values && p.kind !== 'empreita') {
+          swap = p.custom != null
+            ? '<div class="eq-swap"><div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in is-sm eq-num" inputmode="numeric" placeholder="0,00" data-custom="' + w.id + '" value="' + esc(p.custom) + '" aria-label="Valor combinado ' + (p.kind === 'hora' ? 'por hora' : p.kind === 'producao' ? 'por medida' : 'do dia') + ' de ' + esc(w.display_name) + '"></div><span class="eq-pill is-warn">Combinado</span><button type="button" class="eq-link" data-custom-for="' + w.id + '">Voltar ao padrão</button></div>'
+            : '<div class="eq-swap"><button type="button" class="eq-link" data-custom-for="' + w.id + '">Trocar valor</button></div>';
+        }
+        return '<div class="eq-person"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-w-' + w.id + '" data-worker="' + w.id + '"' + (p ? ' checked' : '') + '></span><label for="eq-w-' + w.id + '" class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc([S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ')) + '</div></label>' + sel + qtyIn + swap + '</div>';
       }).join('') : '<div class="eq-empty"><p>' + (active.length ? 'Ninguém com esse nome.' : 'Cadastre as pessoas em Pessoas.') + '</p></div>') + '</div></div>';
     h += field('Observação (opcional)', '<input class="eq-in" name="notes" maxlength="300" value="' + esc(day.notes || '') + '">');
-    openDrawer('Registrar trabalho', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir ' + plural(n, 'pessoa', 'pessoas') + '</button>');
+    openDrawer('Registrar trabalho', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir ' + plural(n, 'pessoa', 'pessoas') + '</button>', function () {
+      dBody.querySelectorAll('[data-custom]').forEach(maskMoney);
+    });
   }
   function dayPayload() {
     var plots = {};
     Object.keys(day.plots).forEach(function (id) { plots[id] = { id: id === 'geral' ? null : Number(id), area: id === 'geral' ? 0 : (byId(S.plots, Number(id)) || {}).area, hours: day.plots[id].hours, quantity: day.plots[id].quantity }; });
-    var people = Object.keys(day.people).map(function (id) { var p = day.people[id]; return { worker_id: Number(id), kind: p.kind, quantity: p.kind === 'meia' ? 0.5 : (p.kind === 'hora' || p.kind === 'producao' ? String(p.quantity || '').replace(',', '.') : 1) }; });
+    var people = Object.keys(day.people).map(function (id) {
+      var p = day.people[id], row = { worker_id: Number(id), kind: p.kind, quantity: p.kind === 'meia' ? 0.5 : (p.kind === 'hora' || p.kind === 'producao' ? String(p.quantity || '').replace(',', '.') : 1) };
+      if (p.custom != null && p.kind !== 'empreita') row.unit_value = parseMoney(p.custom);
+      return row;
+    });
     var manual = {};
     Object.keys(day.manual).forEach(function (k) { manual[k] = parseMoney(day.manual[k]); });
     var list = Object.keys(plots).map(function (k) { return plots[k]; });
@@ -439,7 +455,8 @@
     pv.warnings.forEach(function (w) { h += '<div class="eq-info is-warn">' + esc(w) + '</div>'; });
     h += '<div>' + pv.lines.map(function (l) {
       var how = S.kinds[l.kind] + (l.kind === 'hora' || l.kind === 'producao' ? ' · ' + qty(l.quantity) + ' ' + (l.unit_label || '') : '');
-      return '<div class="eq-kv"><span>' + esc(l.name) + ' <span class="eq-muted">' + esc(how) + '</span></span><strong class="eq-num">' + (S.access.values ? brl(l.amount) : '') + '</strong></div>';
+      var sw = day.people[l.worker_id] && day.people[l.worker_id].custom != null ? ' <span class="eq-pill is-warn">Combinado</span>' : '';
+      return '<div class="eq-kv"><span>' + esc(l.name) + ' <span class="eq-muted">' + esc(how) + '</span>' + sw + '</span><strong class="eq-num">' + (S.access.values ? brl(l.amount) : '') + '</strong></div>';
     }).join('') + '</div>';
     var plotIds = Object.keys(day.plots);
     if (plotIds.length > 1) {
@@ -571,13 +588,13 @@
       'tonelada', 'caixa', 'bag', 'carreta', 'carga', 'cova', 'pé de café', 'muda', 'bandeja', 'metro', 'metro linear', 'rua', 'linha', 'hectare', 'alqueire', 'tarefa', 'hora']
   };
   function plain(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
-  function combo(name, max, value, ph) {
-    return '<div class="eq-combo" data-combo="' + name + '"><input class="eq-in" name="' + name + '" maxlength="' + max + '" value="' + esc(value || '') + '" placeholder="' + esc(ph) + '"' +
+  function combo(name, max, value, ph, src) {
+    return '<div class="eq-combo" data-combo="' + name + '"' + (src ? ' data-src="' + src + '"' : '') + '><input class="eq-in" name="' + name + '" maxlength="' + max + '" value="' + esc(value || '') + '" placeholder="' + esc(ph) + '"' +
       ' role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="eq-cb-' + name + '" autocomplete="off">' +
       '<ul class="eq-combo-list" id="eq-cb-' + name + '" role="listbox" hidden></ul></div>';
   }
   function initCombo(box) {
-    var input = box.querySelector('input'), list = box.querySelector('ul'), all = SUGGEST[box.dataset.combo] || [], items = [], cur = -1;
+    var input = box.querySelector('input'), list = box.querySelector('ul'), all = SUGGEST[box.dataset.src || box.dataset.combo] || [], items = [], cur = -1;
     function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); cur = -1; }
     function mark(i) {
       cur = i;
@@ -691,6 +708,79 @@
   }
 
   /* --- vale --- */
+  /* --- trabalho com valor combinado --- */
+  var comb = null;
+  function openCombinado(workerId) {
+    var names = S.services.map(function (s) { return s.name; });
+    SUGGEST.what = names.concat(SUGGEST.name.filter(function (n) { return names.indexOf(n) < 0; }));
+    comb = { worker_id: workerId || '', day: S.day && S.day <= S.today ? S.day : S.today, plot_id: '', items: [{ what: '', value: '' }], preview: null };
+    drawComb();
+  }
+  function readComb() {
+    if (!comb || comb.preview) return;
+    comb.worker_id = val('worker_id'); comb.day = val('day'); comb.plot_id = val('plot_id');
+    comb.items = comb.items.map(function (it, i) { return { what: val('what' + i), value: val('value' + i) }; });
+  }
+  function combTotal() { return comb.items.reduce(function (a, it) { return a + (parseMoney(it.value) || 0); }, 0); }
+  function drawComb() {
+    var steps = '<div class="eq-steps"><span' + (comb.preview ? '' : ' class="is-on"') + '>1. Lançar</span><span>›</span><span' + (comb.preview ? ' class="is-on"' : '') + '>2. Conferir</span></div>';
+    var title = 'Trabalho com valor combinado';
+    if (comb.preview) {
+      var pv = comb.preview, plot = pv.plot_id ? byId(S.plots, pv.plot_id) : null;
+      var h = steps + '<div class="eq-info is-info"><strong>' + esc(pv.name) + '</strong><br>' + esc(dayLabel(pv.day)) + ' · ' + esc(plot ? plot.name : 'Geral da fazenda') + '</div>';
+      pv.warnings.forEach(function (w) { h += '<div class="eq-info is-warn">' + esc(w) + '</div>'; });
+      h += '<div>' + pv.items.map(function (it) { return '<div class="eq-kv"><span>' + esc(it.what) + '</span><strong class="eq-num">' + brl(it.amount) + '</strong></div>'; }).join('') +
+        '<div class="eq-kv eq-kv-total"><span>Total</span><strong class="eq-num">' + brl(pv.total) + '</strong></div></div>';
+      h += '<div><div class="eq-section-title">O que muda</div>' +
+        '<div class="eq-kv"><span>Saldo a acertar de ' + esc(pv.name) + '</span><strong class="eq-num">' + brl(pv.balance_before) + ' → ' + brl(pv.balance_after) + '</strong></div>' +
+        (pv.plot_before != null ? '<div class="eq-kv"><span>Custo de ' + esc(plot ? plot.name : 'Geral da fazenda') + ' na safra</span><strong class="eq-num">' + brl(pv.plot_before) + ' → ' + brl(pv.plot_after) + '</strong></div>' : '') + '</div>';
+      h += '<p class="eq-muted">O valor vale só para este lançamento; o preço padrão dos serviços não muda. O pagamento acontece no acerto.</p>';
+      return openDrawer(title, h, '<button type="button" class="sf-btn sf-btn-secondary" data-comb-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-comb-confirm>Confirmar e gravar</button>');
+    }
+    var people = S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; });
+    var h2 = '<p class="eq-muted" style="margin-top:-.25rem">Para o que foi acertado só com essa pessoa, fora do preço de sempre.</p>' + steps +
+      '<div class="eq-grid2">' + field('Pessoa', '<select class="eq-in" name="worker_id">' + options(people, comb.worker_id, 'Escolha') + '</select>') +
+      field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(comb.day) + '" max="' + esc(S.today) + '">') + '</div>';
+    h2 += '<div class="eq-comb-lines">' + comb.items.map(function (it, i) {
+      return '<div class="eq-comb-line">' + field(i ? 'Serviço ' + (i + 1) : 'O que fez', combo('what' + i, 120, it.what, 'Digite: conserto de cerca, limpeza…', 'what')) +
+        field('Valor', '<div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in eq-num" name="value' + i + '" inputmode="numeric" placeholder="0,00" value="' + esc(it.value) + '"></div>') +
+        (comb.items.length > 1 ? '<button type="button" class="eq-icon-btn eq-comb-rm" data-comb-rm="' + i + '" aria-label="Tirar este serviço">' + ICONS.trash + '</button>' : '<span class="eq-comb-rm"></span>') + '</div>';
+    }).join('') + '</div>' +
+      (comb.items.length < 10 ? '<button type="button" class="eq-link" data-comb-add>+ Outro serviço no mesmo dia</button>' : '');
+    h2 += field('Setor (opcional, entra no custo do talhão)', '<select class="eq-in" name="plot_id">' + options(S.plots.map(function (p) { return [p.id, p.name]; }), comb.plot_id, 'Geral da fazenda') + '</select>');
+    h2 += '<div class="eq-kv eq-kv-total"><span>Total do dia</span><strong class="eq-num" data-comb-total>' + brl(combTotal()) + '</strong></div>';
+    openDrawer(title, h2, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-comb-check>Conferir</button>', function () {
+      dBody.querySelectorAll('[data-combo]').forEach(initCombo);
+      dBody.querySelectorAll('[name^=value]').forEach(function (el) {
+        maskMoney(el);
+        el.addEventListener('input', function () { readComb(); var tt = dBody.querySelector('[data-comb-total]'); if (tt) tt.textContent = brl(combTotal()); });
+      });
+    });
+  }
+  function combPayload() {
+    return { worker_id: Number(comb.worker_id) || null, day: comb.day, plot_id: comb.plot_id ? Number(comb.plot_id) : null,
+      items: comb.items.map(function (it) { return { what: it.what, value: parseMoney(it.value) }; }) };
+  }
+  function checkComb(btn) {
+    readComb();
+    if (!comb.worker_id) return err('Escolha a pessoa.');
+    busy(btn, true);
+    api('/equipe/combinado/previa', combPayload()).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      comb.preview = r.preview; drawComb();
+    });
+  }
+  function confirmComb(btn) {
+    var p = combPayload(); p.expected_total = comb.preview.total;
+    busy(btn, true);
+    api('/equipe/combinado', p).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      var d0 = comb.day; closeDrawer(); toast('Trabalho registrado'); reload(d0);
+    });
+  }
+
   function openVale(workerId) {
     var h = field('Pessoa', '<select class="eq-in" name="worker_id">' + options(S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; }), workerId || '', 'Escolha') + '</select>') +
       '<div data-vale-balance></div>' +
@@ -859,6 +949,7 @@
     if (d.eqOpen === 'apontar') return openApontar();
     if (d.eqOpen === 'pessoa') return openPessoa(null);
     if (d.eqOpen === 'vale') return openVale(null);
+    if (d.eqOpen === 'combinado') return openCombinado(null);
     if (d.eqOpen === 'acerto') return openAcerto();
     if (d.eqOpen === 'servico') return openServico(null);
     if (d.eqOpen === 'equipe') return openEquipe();
@@ -876,9 +967,16 @@
       busy(btn, true);
       api('/equipe/pessoas/excluir', { id: dw.id }).then(function (r) { busy(btn, false); if (!r.ok) return err(r.error); closeDrawer(); toast(dw.display_name + ' foi excluído'); ui.person = null; reload(S.day); });
     }); }
-    if (d.toggleActive || d.editPerson || d.valeFor) closePMenus();
+    if (d.toggleActive || d.editPerson || d.valeFor || d.combFor) closePMenus();
     if (d.editPerson) return openPessoa(Number(d.editPerson));
     if (d.valeFor) return openVale(Number(d.valeFor));
+    if (d.combFor) return openCombinado(Number(d.combFor));
+    if (t.hasAttribute('data-comb-add')) { readComb(); comb.items.push({ what: '', value: '' }); return drawComb(); }
+    if (d.combRm) { readComb(); comb.items.splice(Number(d.combRm), 1); return drawComb(); }
+    if (t.hasAttribute('data-comb-check')) return checkComb(t);
+    if (t.hasAttribute('data-comb-back')) { comb.preview = null; return drawComb(); }
+    if (t.hasAttribute('data-comb-confirm')) return confirmComb(t);
+    if (d.customFor) { var cp = day.people[d.customFor]; if (cp.custom != null) delete cp.custom; else cp.custom = ''; drawApontar(); if (cp.custom != null) { var ci = dBody.querySelector('[data-custom="' + d.customFor + '"]'); if (ci) ci.focus(); } return; }
     if (d.editService) return openServico(Number(d.editService));
     if (d.newRate) return openValor(Number(d.newRate));
     if (d.fix) { if (d.fix === S.fixed_rule.criterion && d.fix !== 'custom' && d.fix !== 'horas') return; return openFixo(d.fix); }
@@ -924,6 +1022,7 @@
     if (t.matches('[data-search]')) { ui.q = t.value; var pos = t.selectionStart; render(); var n = root.querySelector('[data-search]'); n.focus(); n.setSelectionRange(pos, pos); }
     if (t.matches('[data-day-q]')) { day.q = t.value; var p2 = t.selectionStart; drawApontar(); var m = dBody.querySelector('[data-day-q]'); m.focus(); m.setSelectionRange(p2, p2); }
     if (t.matches('[data-qty]')) day.people[t.dataset.qty].quantity = t.value;
+    if (t.matches('[data-custom]')) day.people[t.dataset.custom].custom = t.value;
     if (t.matches('[data-plot-w]')) day.plots[t.dataset.plotW][t.dataset.key] = t.value.replace(',', '.');
     if (t.matches('[data-manual]')) {
       day.manual[t.dataset.manual] = t.value;
