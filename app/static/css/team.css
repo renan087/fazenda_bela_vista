@@ -472,7 +472,11 @@
 .fx-rv { font-weight: 600; white-space: nowrap; }
 .fx-cnt { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 .4375rem; border-radius: 999px; background: var(--eq-line2); color: var(--eq-sub); font-size: .71875rem; font-weight: 700; }
 .fx-none { padding: .625rem .125rem; }
-.fx-next { margin: 0; }
+.fx-next { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; }
+.fx-next > span { flex: 1 1 180px; }
+.fx-nact { display: flex; gap: .5rem; margin-left: auto; }
+.fx-nact .sf-btn { height: 36px; min-height: 36px; padding: 0 .75rem; }
+.fx-lnk { border: 0; background: none; padding: 0 .25rem; min-height: 32px; font: 700 .8125rem Inter, sans-serif; color: inherit; text-decoration: underline; cursor: pointer; }
 .fx-change { border-top: 1px solid var(--eq-line2); padding-top: .75rem; display: flex; flex-direction: column; gap: .5rem; }
 .fx-change .eq-field { margin: 0; }
 .fx-act { display: flex; gap: .5rem; justify-content: flex-end; }

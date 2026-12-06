@@ -319,7 +319,15 @@ async def save_rate(request: Request, db: Session = Depends(get_db), user: User 
 async def save_fixed_rule(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     def run(p, access, farm):
         fixed_cost.set_rule(db, access, organization_id=farm.organization_id, criterion=p.get("criterion", ""),
-                            valid_from=_day(p.get("valid_from"), "a data de início"), divisor=_num(p.get("divisor")), user_id=user.id)
+                            valid_from=_day(p.get("valid_from"), "a data de início"), divisor=_num(p.get("divisor")), user_id=user.id,
+                            today=today_in_app_timezone())
+    return await _action(request, db, user, run)
+
+
+@router.post("/equipe/custo-fixo/desfazer")
+async def cancel_fixed_rule(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, access, farm):
+        fixed_cost.cancel_scheduled(db, access, organization_id=farm.organization_id, today=today_in_app_timezone())
     return await _action(request, db, user, run)
 
 

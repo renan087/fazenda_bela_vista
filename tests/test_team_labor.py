@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import create_engine, event
@@ -155,7 +155,7 @@ def test_fixed_day_cost_uses_business_days_and_criterion_has_validity(db):
     e2 = entries.confirm_day(db, OWNER, 1, dec2)[0]
     db.refresh(e1)
     assert float(e2.amount) == round(3800 / 30, 2) and float(e1.amount) == round(3800 / 22, 2)
-    with pytest.raises(ValueError, match="Use uma data depois"):
+    with pytest.raises(ValueError, match="Use essa data ou uma depois"):
         fixed_cost.set_rule(db, OWNER, organization_id=1, criterion="uteis", valid_from=date(2026, 12, 1))
     horas = fixed_cost.Rule("horas", 220)
     assert round(fixed_cost.day_cost(2200, horas, T, hours=4), 2) == 40.0
@@ -585,3 +585,27 @@ def test_scheduled_fixed_rule_shows_on_state(web):
     st = client.get("/equipe/dados").json()["fixed_rule"]
     assert st["criterion"] == "uteis"  # hoje ainda vale a forma antiga
     assert st["next"] == {"criterion": "custom", "divisor": 25.0, "valid_from": nxt.isoformat()}
+
+
+def test_scheduled_fixed_rule_can_be_changed_and_undone(web):
+    client, _, _ = web
+    today = date.fromisoformat(client.get("/equipe/dados").json()["today"])
+    jan, mar = date(today.year + 1, 1, 1), date(today.year + 1, 3, 1)
+    post = lambda body: client.post("/equipe/custo-fixo", json=body).json()
+    assert post({"criterion": "d30", "valid_from": jan.isoformat()})["ok"]
+    # alterar a agendada: a nova substitui a antiga, mesmo com data antes dela
+    assert post({"criterion": "custom", "divisor": 25, "valid_from": mar.isoformat()})["ok"]
+    assert client.get("/equipe/dados").json()["fixed_rule"]["next"] == {"criterion": "custom", "divisor": 25.0, "valid_from": mar.isoformat()}
+    # desfazer a agendada: hoje continua igual e o aviso some
+    assert client.post("/equipe/custo-fixo/desfazer", json={}).json()["ok"]
+    st = client.get("/equipe/dados").json()["fixed_rule"]
+    assert st["criterion"] == "uteis" and "next" not in st
+    assert not client.post("/equipe/custo-fixo/desfazer", json={}).json()["ok"]
+    # a partir de hoje vale na hora; trocar de novo no mesmo dia corrige a forma em vez de dar erro
+    assert post({"criterion": "d22", "valid_from": today.isoformat()})["ok"]
+    assert post({"criterion": "d30", "valid_from": today.isoformat()})["ok"]
+    st = client.get("/equipe/dados").json()["fixed_rule"]
+    assert st["criterion"] == "d30" and st["valid_from"] == today.isoformat() and "next" not in st
+    # antes da forma atual não pode
+    r = post({"criterion": "d22", "valid_from": (today - timedelta(days=1)).isoformat()})
+    assert not r["ok"] and "Use essa data ou uma depois" in r["error"]

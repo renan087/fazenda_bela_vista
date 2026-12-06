@@ -349,19 +349,21 @@
     }).join('') + '</div>';
   }
   function fixosSide() {
-    var f = S.fixed_rule, P = fxPeople();
-    var first = new Date((f.next ? f.next.valid_from : S.today) + 'T12:00:00'); first.setMonth(first.getMonth() + 1); first.setDate(1);
+    var f = S.fixed_rule, P = fxPeople(), nx = f.next;
+    var nextHtml = !nx ? '' : ui.fxUndo
+      ? '<div class="eq-info is-warn fx-next"><span>Desfazer a mudança de <strong>' + dmy(nx.valid_from) + '</strong>? A forma de hoje continua valendo.</span><div class="fx-nact"><button type="button" class="sf-btn sf-btn-secondary" data-fx-undo-no>Manter</button><button type="button" class="sf-btn sf-btn-primary" data-fx-undo-yes>Desfazer</button></div></div>'
+      : '<div class="eq-info is-info fx-next"><span><strong>A partir de ' + dmy(nx.valid_from) + ':</strong> ' + esc(fxTitle({ k: nx.criterion, n: nx.divisor })) + '</span><div class="fx-nact"><button type="button" class="fx-lnk" data-fx-next-edit>Alterar</button><button type="button" class="fx-lnk" data-fx-undo>Desfazer</button></div></div>';
     return '<aside class="eq-card eq-side fx-side">' +
       '<div class="fx-head"><h3>Custo do dia dos fixos</h3><button type="button" class="fx-help" data-fx-help aria-label="O que é isso?" aria-expanded="' + !!ui.fxHelp + '">?</button></div>' +
       (ui.fxHelp ? '<p class="fx-tip">Não muda o que você paga. Só decide quanto do salário entra em cada setor nos dias trabalhados. No acerto do mês, a diferença vai para <strong>Geral da fazenda</strong>.</p>' : '') +
       (ui.fxList ? fxOptsHtml() : fxRuleHtml()) +
-      (f.next ? '<div class="eq-info is-info fx-next"><strong>A partir de ' + dmy(f.next.valid_from) + ':</strong> ' + esc(fxTitle({ k: f.next.criterion, n: f.next.divisor })) + '</div>' : '') +
+      nextHtml +
       '<div class="fx-tot" data-fx-totals>' + fxTotalsHtml() + '</div>' +
       (P.missing.length ? '<div class="fx-warn"><span>' + plural(P.missing.length, 'fixo sem salário', 'fixos sem salário') + '</span><button type="button" data-fx-missing>Completar</button></div>' : '') +
       (P.paid.length > 12 ? '<input type="search" class="eq-search fx-find" placeholder="Achar um fixo" value="' + esc(ui.fxQ || '') + '" data-fx-q aria-label="Achar um fixo">' : '') +
       '<div class="fx-list sf-scroll" data-fx-bands>' + fxListHtml() + '</div>' +
-      '<div class="fx-change" data-fx-change' + (fxChanged() ? '' : ' hidden') + '>' + field('Vale a partir de', '<input type="date" class="eq-in" data-fx-from value="' + first.toISOString().slice(0, 10) + '">') +
-      '<p class="eq-muted">Dias já registrados não mudam.</p><div class="fx-act"><button type="button" class="sf-btn sf-btn-secondary" data-fx-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-fx-save' + (fxBad() ? ' disabled' : '') + '>Usar esta</button></div></div>' +
+      '<div class="fx-change" data-fx-change' + (fxChanged() ? '' : ' hidden') + '>' + field('Vale a partir de', '<input type="date" class="eq-in" data-fx-from value="' + (ui.fxFrom || S.today) + '">') +
+      '<p class="eq-muted">Dias já registrados não mudam.' + (nx ? ' Substitui a mudança agendada para ' + dmy(nx.valid_from) + '.' : '') + '</p><div class="fx-act"><button type="button" class="sf-btn sf-btn-secondary" data-fx-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-fx-save' + (fxBad() ? ' disabled' : '') + '>Usar esta</button></div></div>' +
       '</aside>';
   }
   function fxSave(btn) {
@@ -371,7 +373,7 @@
     api('/equipe/custo-fixo', { criterion: p.k, valid_from: from ? from.value : '', divisor: FX_LIM[p.k] ? fxN(p) : null }).then(function (r) {
       busy(btn, false);
       if (!r.ok) { toast(r.error); return; }
-      ui.fxPick = null; ui.fxList = false; toast('Forma do custo dos fixos salva'); reload(S.day);
+      ui.fxPick = null; ui.fxList = false; ui.fxFrom = null; toast(from && from.value > S.today ? 'Mudança agendada para ' + dmy(from.value) : 'Forma do custo dos fixos salva'); reload(S.day);
     });
   }
   function fxLive() {  // ao mudar o número: atualiza a frase, o total e a lista sem redesenhar o painel (o campo não perde o foco)
@@ -1509,7 +1511,20 @@
       ui.fxPick = { k: pk.k, n: nv }; var ni = body.querySelector('[data-fx-n]'); if (ni) ni.value = nv; return fxLive();
     }
     if (t.hasAttribute('data-fx-missing')) { ui.tab = 'pessoas'; ui.kind = 'fixo'; ui.filter = 'ativos'; ui.q = ''; history.replaceState(null, '', '?aba=pessoas'); return render(); }
-    if (t.hasAttribute('data-fx-cancel')) { ui.fxPick = null; ui.fxList = false; return render(); }
+    if (t.hasAttribute('data-fx-cancel')) { ui.fxPick = null; ui.fxList = false; ui.fxFrom = null; return render(); }
+    if (t.hasAttribute('data-fx-next-edit')) {
+      var nx = S.fixed_rule.next; ui.fxPick = { k: nx.criterion, n: nx.divisor }; ui.fxFrom = nx.valid_from; ui.fxList = false; ui.fxUndo = false; render();
+      var nf2 = body.querySelector('[data-fx-n]') || body.querySelector('[data-fx-from]'); if (nf2) nf2.focus(); return;
+    }
+    if (t.hasAttribute('data-fx-undo')) { ui.fxUndo = true; render(); var un = body.querySelector('[data-fx-undo-no]'); if (un) un.focus(); return; }
+    if (t.hasAttribute('data-fx-undo-no')) { ui.fxUndo = false; return render(); }
+    if (t.hasAttribute('data-fx-undo-yes')) {
+      busy(t, true);
+      return api('/equipe/custo-fixo/desfazer', {}).then(function (r) {
+        busy(t, false); if (!r.ok) { toast(r.error); return; }
+        ui.fxUndo = false; ui.fxPick = null; ui.fxFrom = null; toast('Mudança agendada desfeita'); reload(S.day);
+      });
+    }
     if (t.hasAttribute('data-save-vale')) return saveVale(t);
     if (t.hasAttribute('data-acerto-calc')) return calcAcerto(t);
     if (t.hasAttribute('data-acerto-back')) { acerto.preview = null; return drawAcerto(); }

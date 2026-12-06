@@ -105,8 +105,10 @@ def day_cost(salary: float, rule: Rule, day: date, hours: float | None = None) -
 
 def set_rule(
     db: Session, access: TeamAccess, *, organization_id: int, criterion: str, valid_from: date,
-    divisor: float | None = None, user_id: int | None = None,
+    divisor: float | None = None, user_id: int | None = None, today: date | None = None,
 ) -> TeamFixedCostRule:
+    """Grava a forma a partir de `valid_from`. Só existe uma mudança agendada por vez: a nova substitui a que
+    ainda não começou. Trocar de novo no mesmo dia em que a forma atual começou corrige essa forma."""
     require(access, "values")
     if criterion not in CRITERIA:
         raise ValueError("Escolha como calcular o custo do dia.")
@@ -114,14 +116,22 @@ def set_rule(
         raise ValueError("Use um número de dias entre 1 e 31.")
     if criterion == "horas" and divisor is not None and not 1 <= float(divisor) <= 400:
         raise ValueError("Use um número de horas no mês entre 1 e 400.")
+    today = today or app_now().date()
+    _drop_scheduled(db, organization_id, today)
     last = (
         db.query(TeamFixedCostRule)
         .filter(TeamFixedCostRule.organization_id == organization_id)
-        .order_by(TeamFixedCostRule.valid_from.desc())
+        .order_by(TeamFixedCostRule.valid_from.desc(), TeamFixedCostRule.id.desc())
         .first()
     )
-    if last and last.valid_from >= valid_from:
-        raise ValueError(f"Já há um critério desde {last.valid_from:%d/%m/%Y}. Use uma data depois dessa.")
+    if last and last.valid_from > valid_from:
+        raise ValueError(f"A forma atual vale desde {last.valid_from:%d/%m/%Y}. Use essa data ou uma depois.")
+    if last and last.valid_from == valid_from:  # mesma data: corrige a forma em vez de criar outra
+        last.criterion = criterion
+        last.divisor = float(divisor) if divisor is not None and criterion in {"custom", "horas"} else None
+        last.created_by_user_id = user_id
+        db.flush()
+        return last
     row = TeamFixedCostRule(
         organization_id=organization_id, criterion=criterion,
         divisor=float(divisor) if divisor is not None and criterion in {"custom", "horas"} else None,
@@ -130,3 +140,21 @@ def set_rule(
     db.add(row)
     db.flush()
     return row
+
+
+def _drop_scheduled(db: Session, organization_id: int, today: date) -> int:
+    return (
+        db.query(TeamFixedCostRule)
+        .filter(TeamFixedCostRule.organization_id == organization_id, TeamFixedCostRule.valid_from > today)
+        .delete(synchronize_session=False)
+    )
+
+
+def cancel_scheduled(db: Session, access: TeamAccess, *, organization_id: int, today: date | None = None) -> int:
+    """Desfaz a mudança agendada (a que ainda não começou). A forma de hoje continua valendo."""
+    require(access, "values")
+    n = _drop_scheduled(db, organization_id, today or app_now().date())
+    if not n:
+        raise ValueError("Não há mudança agendada para desfazer.")
+    db.flush()
+    return n

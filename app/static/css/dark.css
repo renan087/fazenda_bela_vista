@@ -9551,6 +9551,7 @@ html[data-sf-theme="dark"] .fx-warn button { background: none; color: #F2BD5C; }
 html[data-sf-theme="dark"] .fx-lh { color: var(--eq-mut); }
 html[data-sf-theme="dark"] .fx-rn small { color: var(--eq-mut); }
 html[data-sf-theme="dark"] .fx-cnt { background: var(--eq-line2); color: var(--eq-sub); }
+html[data-sf-theme="dark"] .fx-lnk { background: none; color: inherit; }
 html[data-sf-theme="dark"] .eq-kchip { background: #121916; color: var(--eq-ink); }
 html[data-sf-theme="dark"] .eq-kchip:hover { border-color: #3A4740; }
 html[data-sf-theme="dark"] .eq-kchip[aria-pressed="true"] { background: #294127; border-color: #3A5C2E; color: #fff; }
