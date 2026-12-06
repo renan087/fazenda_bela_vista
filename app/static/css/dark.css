@@ -9308,6 +9308,15 @@ html[data-sf-theme="dark"] .mk-ed-step.is-esperar { background: #1A231F; }
 html[data-sf-theme="dark"] .mk-ed-n { background: #1A231F; color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-ed-branch { background: #1A231F; }
 html[data-sf-theme="dark"] .mk-stage-chk { color: #E8EDE9; }
+html[data-sf-theme="dark"] .mk-try-pick { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .mk-try-pick:hover { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-try-pick small, html[data-sf-theme="dark"] .mk-try-who small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mk-try-step { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .mk-try-step.is-esperar, html[data-sf-theme="dark"] .mk-try-step.is-se { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-try-step.is-stop { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-try-when { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mk-try-msg { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-try-cta { color: #9BCB6B; }
 /* rural_financings.css */
 html[data-sf-theme="dark"] .fr { color: #E8EDE9; }
 html[data-sf-theme="dark"] .fr button, html[data-sf-theme="dark"] .fr input, html[data-sf-theme="dark"] .fr select, html[data-sf-theme="dark"] .fr textarea { color: inherit; }

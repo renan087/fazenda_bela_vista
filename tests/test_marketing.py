@@ -23,7 +23,9 @@ from app.models import Organization, OrganizationAccessGrant, User
 from app.models.marketing import (
     MarketingCampaign, MarketingEnrollment, MarketingEvent, MarketingLead, MarketingMessage, MarketingSuggestion,
 )
-from app.services.marketing import campaigns, checks, custom, customers, flows, links, messages, pilot, runner, writer
+from app.services.marketing import (
+    campaigns, checks, custom, customers, flows, links, messages, pilot, runner, trial, writer,
+)
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import aware, in_window, next_window, now
 
@@ -491,6 +493,33 @@ def test_ai_proposes_a_flow_that_waits_for_approval(db, monkeypatch):
         custom.propose(db, "oi", by_email=ADMIN)
 
 
+def test_try_flow_with_a_lead_writes_nothing(db):
+    from app.models.marketing import MarketingEnrollment as Enr
+
+    org, user = _customer(db)
+    customers.sync(db)
+    lead = db.scalar(select(MarketingLead).where(MarketingLead.organization_id == org.id))
+    row = flows.ensure(db)["teste_gratis"]
+    before = (db.query(MarketingMessage).count(), db.query(Enr).count())
+    result = trial.run(db, row, lead)
+    assert result["entry"][0] == "ok" and "desligada" in result["notes"][0]
+    kinds = [s["kind"] for s in result["steps"]]
+    assert kinds[0] == "email" and "esperar" in kinds
+    first = result["steps"][0]
+    assert first["subject"].startswith("Bem-vindo ao SiSFarm, Maria") and "Sítio Boa Vista" not in first["subject"]
+    assert "aprovação" in first["note"]
+    branch = next(s for s in result["steps"] if s.get("branch"))
+    assert "Hoje: sim" in branch["branch"] and branch["kind"] == "whatsapp"  # ainda sem talhão
+    assert (db.query(MarketingMessage).count(), db.query(Enr).count()) == before
+    nobody = _lead(db, name="Sem contato", email="sc@x.test", phone=None)
+    other = trial.run(db, flows.ensure(db)["boas_vindas"], nobody)
+    skipped = [s for s in other["steps"] if s.get("skip")]
+    assert other["entry"][0] == "ok" and skipped and "telefone" in skipped[0]["note"]
+    messages.unsubscribe(db, nobody)
+    assert trial.run(db, flows.ensure(db)["boas_vindas"], nobody)["entry"][0] == "err"
+    assert [l.name for l in trial.search_leads(db, "maria")] == ["Maria Souza"]
+
+
 # ---------- web ----------
 
 @pytest.fixture
@@ -650,3 +679,17 @@ def test_flow_editor_screens(client, monkeypatch):
     monkeypatch.setattr(writer, "available", lambda: False)
     asked = client.post("/marketing/reguas/pedir-ia", headers=headers, json={"request": "Régua para quem cancelou há pouco"})
     assert asked.status_code == 400 and "IA" in asked.json()["error"]
+
+
+def test_try_flow_screen(client):
+    headers = _login(client)
+    made = client.post("/marketing/leads", headers=headers, json={"name": "Ana Paula Ribeiro", "email": "ana@x.test",
+                                                                  "farm_name": "Sítio Pedra Branca"}).json()
+    assert "Testar com um lead" in client.get("/marketing/reguas").text
+    found = client.get("/marketing/leads/busca", params={"q": "pedra"}).json()
+    assert found["leads"][0]["id"] == made["id"] and "Sítio Pedra Branca" in found["leads"][0]["detail"]
+    page = client.get(f"/marketing/reguas/boas_vindas/testar?lead={made['id']}")
+    assert page.status_code == 200 and "Ana, o SiSFarm em 3 minutos" in page.text and "nada foi gravado" in page.text
+    assert client.get("/marketing/reguas/boas_vindas/testar?lead=999").status_code == 404
+    _login(client, 2)
+    assert client.get("/marketing/leads/busca").status_code == 403

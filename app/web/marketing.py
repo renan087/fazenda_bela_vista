@@ -22,7 +22,7 @@ from app.models.marketing import (
     MarketingCampaign, MarketingEnrollment, MarketingLead, MarketingLink, MarketingMessage, MarketingSuggestion,
 )
 from app.services.marketing import (
-    campaigns, checks, custom, customers, flows, links, messages, pilot, reports, runner, writer,
+    campaigns, checks, custom, customers, flows, links, messages, pilot, reports, runner, trial, writer,
 )
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import (
@@ -186,6 +186,32 @@ def _editor(request: Request, db: Session, user: User, row=None):
                  dest_options=[[k, v[0]] for k, v in DESTINATIONS.items()], months=custom.MONTHS, stages=STAGES,
                  max_steps=custom.MAX_STEPS)
 
+
+@router.get("/marketing/leads/busca")
+def marketing_lead_search(q: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _json({"ok": False, "error": "Só o super administrador usa o Marketing."}, 403)
+    rows = trial.search_leads(db, q)
+    return _json({"ok": True, "leads": [
+        {"id": lead.id, "name": lead.name, "detail": " · ".join(x for x in (
+            STAGES.get(lead.stage, ""), lead.farm_name, f"{lead.city}-{lead.state}" if lead.city and lead.state else lead.city) if x)}
+        for lead in rows]})
+
+
+@router.get("/marketing/reguas/{key}/testar", response_class=HTMLResponse)
+def marketing_flow_try(key: str, request: Request, lead: int = 0, db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return Response(status_code=403)
+    row = flows.ensure(db).get(key)
+    person = db.get(MarketingLead, lead) if lead else None
+    if row is None or person is None:
+        return HTMLResponse("<p class='mk-form-error'>Régua ou pessoa não encontrada. Atualize a página.</p>",
+                            status_code=404, headers=PRIVATE)
+    result = trial.run(db, row, person, runner.settings(db).weekly_limit)
+    db.rollback()  # o teste não grava nada
+    return templates.TemplateResponse("marketing/_teste_regua.html", {"request": request, "t": result},
+                                      headers=PRIVATE)
 
 @router.get("/marketing/reguas/nova", response_class=HTMLResponse)
 def marketing_flow_new(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):

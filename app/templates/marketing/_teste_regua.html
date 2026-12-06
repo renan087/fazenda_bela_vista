@@ -1,0 +1,30 @@
+{# Resultado do “Testar com um lead”: nada aqui foi gravado nem enviado. #}
+<div class="mk-try" data-mk-try-result>
+    <div class="mk-try-who">
+        <strong>{{ t.lead.name }}</strong>
+        <small>{{ t.lead.email or 'sem e-mail' }} · {{ t.lead.phone or 'sem telefone' }} · nível {{ t.level }}</small>
+    </div>
+    <p class="mk-alert is-{{ t.entry[0] }}">{{ t.entry[1] }}</p>
+    {% for note in t.notes %}<p class="mk-alert is-warn">{{ note }}</p>{% endfor %}
+    <ol class="mk-try-steps">
+        {% for s in t.steps %}
+        <li class="mk-try-step is-{{ s.kind }}{% if s.skip %} is-skip{% endif %}">
+            <div class="mk-try-head">
+                <span class="mk-try-when">{{ s.when }}</span>
+                <strong>{% if s.kind in ('esperar', 'se') %}{{ s.title }}{% else %}{{ s.channel }}{% endif %}</strong>
+            </div>
+            {% if s.branch %}<p class="mk-small">{{ s.branch }}</p>{% endif %}
+            {% if s.kind not in ('esperar', 'se') %}
+            <div class="mk-try-msg">
+                {% if s.subject %}<b>{{ s.subject }}</b>{% endif %}
+                <span>{{ s.body }}</span>
+                {% if s.cta %}<span class="mk-try-cta">{{ s.cta }} → {{ s.cta_to }}</span>{% endif %}
+            </div>
+            {% endif %}
+            {% if s.note %}<p class="mk-small{% if s.warn or s.skip %} is-warn{% endif %}">{{ s.note }}</p>{% endif %}
+        </li>
+        {% endfor %}
+        <li class="mk-try-step is-stop"><div class="mk-try-head"><span class="mk-try-when">Para quando</span><strong>{{ t.stop_label }}</strong></div></li>
+    </ol>
+    <p class="mk-small">Simulação com os dados de hoje: nada foi gravado nem enviado. Se a pessoa fizer algo no meio do caminho (clicar, cadastrar talhão, assinar), o caminho real muda.</p>
+</div>

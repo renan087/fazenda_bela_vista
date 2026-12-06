@@ -480,3 +480,27 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
 .mk-ed-branch { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: #F6F8F5; min-width: 0; }
 .mk-stage-chk { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 500; color: #16201A; cursor: pointer; padding-right: 8px; }
 @media (max-width: 639px) { .mk-hide-sm { display: none; } .mk-ed-step { padding: 12px; } }
+
+/* ---------- testar com um lead ---------- */
+.mk-try-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mk-try-pick { width: 100%; min-height: 52px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid #E3E8E2; background: #FFFFFF; text-align: left; cursor: pointer; }
+.mk-try-pick:hover { background: #F6F8F5; }
+.mk-try-pick:focus-visible { outline: 2px solid #446A36; outline-offset: 2px; }
+.mk-try-pick strong { font-size: 14px; }
+.mk-try-pick small, .mk-try-who small { font-size: 12px; color: #5B6660; }
+.mk-try { display: flex; flex-direction: column; gap: 12px; }
+.mk-try-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.mk-try .mk-alert { margin: 0; }
+.mk-try-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.mk-try-step { border: 1px solid #E3E8E2; border-left: 4px solid #1F5FA8; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.mk-try-step.is-whatsapp { border-left-color: #1F7A3A; }
+.mk-try-step.is-esperar, .mk-try-step.is-se { border-left-color: #7A857E; background: #F6F8F5; }
+.mk-try-step.is-equipe { border-left-color: #B42318; }
+.mk-try-step.is-stop { border-left-color: #B42318; background: #F6F8F5; }
+.mk-try-step.is-skip { opacity: .7; }
+.mk-try-step p { margin: 0; }
+.mk-try-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.mk-try-when { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #5B6660; }
+.mk-try-msg { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; background: #F6F8F5; border-radius: 10px; padding: 10px 12px; }
+.mk-try-cta { color: #446A36; font-weight: 600; }
+.mk-drawer.is-wide { width: min(560px, 100vw); }

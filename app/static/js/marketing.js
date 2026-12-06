@@ -631,4 +631,64 @@
     });
     render();
   }
+  // ---------- testar a régua com um lead (só simulação) ----------
+  const tryDialog = $('[data-mk-try-dialog]');
+  if (tryDialog) {
+    let flowKey = '';
+    let timer = null;
+    const q = $('[data-mk-try-q]', tryDialog);
+    const listEl = $('[data-mk-try-list]', tryDialog);
+    const pick = $('[data-mk-try-pick]', tryDialog);
+    const out = $('[data-mk-try-out]', tryDialog);
+    const again = $('[data-mk-try-again]', tryDialog);
+    const get = async (url) => {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Não deu certo. Atualize a página e tente de novo.');
+      return res;
+    };
+    const showPick = () => { pick.hidden = false; out.hidden = true; again.hidden = true; q.focus(); };
+    const search = async () => {
+      try {
+        const data = await (await get(`/marketing/leads/busca?q=${encodeURIComponent(q.value)}`)).json();
+        listEl.replaceChildren(...data.leads.map((l) => {
+          const li = document.createElement('li');
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'mk-try-pick';
+          b.dataset.id = l.id;
+          const n = document.createElement('strong'); n.textContent = l.name;
+          const d = document.createElement('small'); d.textContent = l.detail;
+          b.append(n, d);
+          li.append(b);
+          return li;
+        }));
+        if (!data.leads.length) {
+          const li = document.createElement('li');
+          li.className = 'mk-small';
+          li.textContent = 'Ninguém encontrado. Tente outro nome.';
+          listEl.replaceChildren(li);
+        }
+      } catch (err) { toast(err.message, true); }
+    };
+    $$('[data-mk-try]').forEach((btn) => btn.addEventListener('click', () => {
+      flowKey = btn.dataset.mkTry;
+      q.value = '';
+      showPick();
+      tryDialog.showModal();
+      search();
+    }));
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 250); });
+    listEl.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-id]');
+      if (!b) return;
+      busy(b, true);
+      try {
+        out.innerHTML = await (await get(`/marketing/reguas/${flowKey}/testar?lead=${b.dataset.id}`)).text();
+        pick.hidden = true; out.hidden = false; again.hidden = false;
+      } catch (err) { toast(err.message, true); }
+      busy(b, false);
+    });
+    again.addEventListener('click', showPick);
+    tryDialog.addEventListener('click', (e) => { if (e.target === tryDialog || e.target.closest('[data-mk-close]')) tryDialog.close(); });
+  }
 })();
