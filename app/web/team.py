@@ -189,6 +189,9 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
             "valid_from": rule.valid_from.isoformat() if rule.valid_from else None,
             "business_days": fixed_cost.business_days(today.year, today.month), "criteria": fixed_cost.CRITERIA,
         }
+        nxt = fixed_cost.next_rule(db, org, today)
+        if nxt:
+            state["fixed_rule"]["next"] = {"criterion": nxt.criterion, "divisor": nxt.divisor, "valid_from": nxt.valid_from.isoformat()}
         state["rates"] = [
             {"id": r.id, "service_id": r.service_id, "worker_id": r.worker_id, "plot_id": r.plot_id, "unit": r.unit,
              "amount": float(r.amount), "valid_from": r.valid_from.isoformat(),

@@ -79,6 +79,17 @@ def rule_for(db: Session, organization_id: int, day: date) -> Rule:
     return Rule(row.criterion, float(row.divisor) if row.divisor is not None else None, row.valid_from)
 
 
+def next_rule(db: Session, organization_id: int, day: date) -> Rule | None:
+    """Forma já agendada para depois de `day` (a primeira), para a tela avisar a troca."""
+    row = (
+        db.query(TeamFixedCostRule)
+        .filter(TeamFixedCostRule.organization_id == organization_id, TeamFixedCostRule.valid_from > day)
+        .order_by(TeamFixedCostRule.valid_from.asc())
+        .first()
+    )
+    return Rule(row.criterion, float(row.divisor) if row.divisor is not None else None, row.valid_from) if row else None
+
+
 def day_cost(salary: float, rule: Rule, day: date, hours: float | None = None) -> float:
     """Custo de um dia (ou das horas informadas, no critério por horas). Sem arredondar: quem grava arredonda."""
     salary = float(salary or 0)

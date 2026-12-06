@@ -573,3 +573,15 @@ def test_kind_must_match_the_service_unit(db):
     draft = entries.DayDraft(farm_id=1, day=T, service_id=hora.id, targets=[Target(1)], people=[entries.Person(a.id, "diaria")])
     with pytest.raises(ValueError, match="Trator é pago por hora"):
         entries.preview_day(db, OWNER, 1, draft)
+
+
+def test_scheduled_fixed_rule_shows_on_state(web):
+    client, _, _ = web
+    st = client.get("/equipe/dados").json()["fixed_rule"]
+    assert st["criterion"] == "uteis" and "next" not in st
+    today = date.fromisoformat(client.get("/equipe/dados").json()["today"])
+    nxt = date(today.year + 1, 1, 1)
+    assert client.post("/equipe/custo-fixo", json={"criterion": "custom", "divisor": 25, "valid_from": nxt.isoformat()}).json()["ok"]
+    st = client.get("/equipe/dados").json()["fixed_rule"]
+    assert st["criterion"] == "uteis"  # hoje ainda vale a forma antiga
+    assert st["next"] == {"criterion": "custom", "divisor": 25.0, "valid_from": nxt.isoformat()}

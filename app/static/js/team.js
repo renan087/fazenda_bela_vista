@@ -240,21 +240,98 @@
   }
 
   function tabValores() {
+    var fixSel = isFixSel();
     var rows = S.services.map(function (s) {
       var cur = currentRates(s.id);
       var general = cur.filter(function (r) { return !r.worker_id && !r.plot_id; })[0];
       var special = cur.length - (general ? 1 : 0);
       var unitTxt = { diaria: 'por dia', hora: 'por hora', producao: 'por ' + (s.unit_label || 'unidade') }[general ? general.unit : 'diaria'];
-      return '<div class="eq-row is-click' + (ui.service === s.id ? ' is-on' : '') + '" data-service="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(s.name) + '</div><div class="eq-row-sub">' +
+      return '<div class="eq-row is-click' + (!fixSel && ui.service === s.id ? ' is-on' : '') + '" data-service="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(s.name) + '</div><div class="eq-row-sub">' +
         esc(general ? 'desde ' + dmy(general.valid_from) + (special ? ' · ' + plural(special, 'valor especial', 'valores especiais') : '') : 'Sem valor: o trabalho registrado fica com custo zero') + '</div></div>' +
         '<div class="eq-row-end eq-num">' + (general ? brl(general.amount) + ' <span class="eq-muted">' + esc(unitTxt) + '</span>' : '<span class="eq-pill is-warn">Definir</span>') + '</div></div>';
     });
-    return listCard('Serviços e valores', '', rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + valoresSide();
+    if (S.fixed_rule) {
+      var f = S.fixed_rule, ex = fxExample(), cur = { k: f.criterion, n: f.divisor };
+      var fixRow = '<div class="eq-row is-click' + (fixSel ? ' is-on' : '') + '" data-fx-open tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">Custo do dia dos fixos</div><div class="eq-row-sub">' +
+        esc(fxTitle(cur) + ' · ' + (ex.count ? plural(ex.count, 'fixo', 'fixos') : 'nenhum fixo com salário')) + '</div></div>' +
+        '<div class="eq-row-end eq-num">' + brl(fxDay(cur, ex.salary)) + ' <span class="eq-muted">por dia</span><div class="eq-muted">' + (ex.name ? esc(ex.name) + ', ' : 'ex.: salário de ') + brl(ex.salary) + '</div></div></div>';
+      rows = ['<div class="eq-group">Quem é fixo</div>', fixRow].concat(rows.length ? ['<div class="eq-group">Diaristas e produção</div>'].concat(rows) : []);
+    }
+    return listCard('Serviços e valores', '', rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + (fixSel ? fixosSide() : valoresSide());
+  }
+
+  /* custo do dia dos fixos: lista de formas com o valor do dia ao lado, troca no próprio painel */
+  var FX = {
+    uteis: ['Dias úteis do mês', function (f) { return 'Segunda a sexta, sem feriados. ' + monthName() + ' tem ' + f.business_days + '.'; }],
+    d22: ['22 dias, todo mês', function () { return 'O mesmo valor em todos os meses.'; }],
+    d30: ['30 dias', function () { return 'Conta todos os dias, até domingo. O dia fica mais barato.'; }],
+    horas: ['Por hora', function () { return 'Salário ÷ horas no mês, vezes as horas do dia.'; }],
+    custom: ['Outro número de dias', function () { return 'Você escolhe por quantos dias dividir.'; }]
+  };
+  function isFixSel() { return !!S.fixed_rule && (ui.service === 'fixos' || ui.service == null); }
+  function monthName() { return new Date(S.today + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long' }).replace(/^./, function (c) { return c.toUpperCase(); }); }
+  function fxExample() {
+    var fixos = S.workers.filter(function (w) { return w.is_active && w.kind === 'fixo' && w.monthly_salary; });
+    return fixos.length ? { name: fixos[0].nickname || fixos[0].name.split(' ')[0], salary: fixos[0].monthly_salary, count: fixos.length } : { name: '', salary: 2200, count: 0 };
+  }
+  function fxN(c) { return Number(c.n) || (c.k === 'horas' ? 220 : 26); }
+  function fxPerUnit(c, sal) {  // mesmo cálculo de fixed_cost.day_cost
+    if (c.k === 'horas') return sal / fxN(c);
+    return sal / ({ uteis: S.fixed_rule.business_days, d22: 22, d30: 30 }[c.k] || fxN(c));
+  }
+  function fxDay(c, sal) { return c.k === 'horas' ? fxPerUnit(c, sal) * 8 : fxPerUnit(c, sal); }
+  function fxTitle(c) {
+    return { uteis: 'Salário ÷ ' + S.fixed_rule.business_days + ' dias úteis de ' + monthName().toLowerCase(), d22: 'Salário ÷ 22 dias', d30: 'Salário ÷ 30 dias',
+      horas: 'Salário ÷ ' + fxN(c) + ' horas no mês', custom: 'Salário ÷ ' + fxN(c) + ' dias' }[c.k];
+  }
+  function fxPick() { var f = S.fixed_rule; return ui.fxPick || { k: f.criterion, n: f.divisor }; }
+  function fxChanged() {
+    var f = S.fixed_rule, p = fxPick();
+    return p.k !== f.criterion || ((p.k === 'custom' || p.k === 'horas') && fxN(p) !== fxN({ k: f.criterion, n: f.divisor }));
+  }
+  function fixosSide() {
+    var f = S.fixed_rule, ex = fxExample(), cur = { k: f.criterion, n: f.divisor }, pick = fxPick();
+    var first = new Date((f.next ? f.next.valid_from : S.today) + 'T12:00:00'); first.setMonth(first.getMonth() + 1); first.setDate(1);
+    var opts = ORDER.criteria.map(function (k) {
+      var on = pick.k === k, c = on ? pick : { k: k }, edit = on && (k === 'custom' || k === 'horas');
+      return '<label class="fx-opt' + (on ? ' is-on' : '') + '"><input type="radio" class="fx-radio" name="fx-crit" value="' + k + '"' + (on ? ' checked' : '') + ' data-fx-pick>' +
+        '<span class="fx-dot" aria-hidden="true"></span><span class="fx-tx"><span class="fx-t">' + esc(FX[k][0]) +
+        (k === 'uteis' ? ' <span class="eq-pill is-ok">Recomendado</span>' : '') + (k === f.criterion ? ' <span class="eq-pill fx-cur">Em uso</span>' : '') + '</span>' +
+        '<span class="fx-d">' + esc(FX[k][1](f)) + '</span>' +
+        (edit ? '<span class="fx-n"><input class="eq-in is-sm eq-num" inputmode="numeric" maxlength="3" data-fx-n value="' + fxN(pick) + '" aria-label="' + (k === 'horas' ? 'Horas no mês' : 'Número de dias') + '">' + (k === 'horas' ? 'horas no mês' : 'dias') + '</span>' : '') +
+        '</span><span class="fx-v eq-num"><strong data-fx-val="' + k + '">' + brl(fxPerUnit(c, ex.salary)) + '</strong><small>' + (k === 'horas' ? 'por hora' : 'por dia') + '</small></span></label>';
+    }).join('');
+    return '<aside class="eq-card eq-side fx-side">' +
+      '<div><h3>Custo do dia dos fixos</h3><p class="eq-muted">Como o salário de quem é fixo vira custo nos setores.</p></div>' +
+      '<div class="fx-hero"><div class="fx-hk">Em uso ' + (f.valid_from ? 'desde ' + dmy(f.valid_from) : 'desde o início') + '</div><div class="fx-ht">' + esc(fxTitle(cur)) + '</div>' +
+      '<div class="fx-hx">Ex.: ' + (ex.name ? '<strong>' + esc(ex.name) + '</strong>, salário ' : 'salário de ') + '<strong>' + brl(ex.salary) + '</strong> → <strong>' + brl(fxDay(cur, ex.salary)) + '</strong> ' + (cur.k === 'horas' ? 'por dia de 8 h' : 'por dia trabalhado') + '</div></div>' +
+      (f.next ? '<div class="eq-info is-info fx-next"><strong>A partir de ' + dmy(f.next.valid_from) + ':</strong> ' + esc(fxTitle({ k: f.next.criterion, n: f.next.divisor })) + ' → ' + brl(fxDay({ k: f.next.criterion, n: f.next.divisor }, ex.salary)) + ' por dia</div>' : '') +
+      '<div class="fx-lbl" id="fx-lbl">Dividir o salário por…</div><div class="fx-opts" role="radiogroup" aria-labelledby="fx-lbl">' + opts + '</div>' +
+      '<div class="fx-change" data-fx-change' + (fxChanged() ? '' : ' hidden') + '><div class="fx-row">' + field('Vale a partir de', '<input type="date" class="eq-in" data-fx-from value="' + first.toISOString().slice(0, 10) + '">') +
+      '<button type="button" class="sf-btn sf-btn-secondary" data-fx-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-fx-save>Usar esta</button></div>' +
+      '<p class="eq-muted">Os dias já registrados continuam com o custo da época. Só os próximos usam a forma nova.</p></div>' +
+      '<details class="fx-why"><summary>Isso muda o que eu pago?</summary><p class="eq-muted">Não. O salário continua o mesmo. Isso só decide quanto do salário entra em cada setor nos dias trabalhados. No acerto do mês, a diferença vai para <strong>Geral da fazenda</strong>, e o total fecha igual ao salário.</p></details>' +
+      '</aside>';
+  }
+  function fxSave(btn) {
+    var p = fxPick(), from = body.querySelector('[data-fx-from]');
+    busy(btn, true);
+    api('/equipe/custo-fixo', { criterion: p.k, valid_from: from ? from.value : '', divisor: p.k === 'custom' || p.k === 'horas' ? fxN(p) : null }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) { toast(r.error); return; }
+      ui.fxPick = null; toast('Forma do custo dos fixos salva'); reload(S.day);
+    });
+  }
+  function fxLive() {  // ao digitar o número: atualiza o valor e o aviso sem redesenhar (o campo não perde o foco)
+    var p = fxPick(), el = body.querySelector('[data-fx-val="' + p.k + '"]'), ch = body.querySelector('[data-fx-change]');
+    if (el) el.textContent = brl(fxPerUnit(p, fxExample().salary));
+    if (ch) ch.hidden = !fxChanged();
   }
 
   function valoresSide() {
     var s = ui.service && byId(S.services, ui.service);
     var h = '<aside class="eq-card eq-side">';
+    if (!s) return h + '<h3>Serviço</h3><p class="eq-muted">Escolha um serviço na lista para ver os valores e o histórico.</p></aside>';
     if (s) {
       var hist = (S.rates || []).filter(function (r) { return r.service_id === s.id; });
       h += '<h3>' + esc(s.name) + '</h3><div>' + (hist.length ? hist.map(function (r) {
@@ -262,15 +339,8 @@
         return '<div class="eq-kv"><span>' + esc(who) + ' · ' + dmy(r.valid_from) + (r.valid_until ? ' a ' + dmy(r.valid_until) : ' em diante') + '</span><strong class="eq-num">' + brl(r.amount) + '</strong></div>';
       }).join('') : '<p class="eq-muted">Ainda sem valor.</p>') + '</div>' +
         '<div style="display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="sf-btn sf-btn-primary" data-new-rate="' + s.id + '">Novo valor</button><button type="button" class="eq-link" data-edit-service="' + s.id + '">Editar serviço</button></div>' +
-        '<p class="eq-muted">Um valor novo vale da data de início em diante. Os dias já registrados guardam o valor da época.</p><hr class="eq-hr">';
+        '<p class="eq-muted">Um valor novo vale da data de início em diante. Os dias já registrados guardam o valor da época.</p>';
     }
-    var f = S.fixed_rule;
-    h += '<h3>Custo do dia dos fixos</h3><div class="eq-chips" data-fix-chips>' + ORDER.criteria.map(function (k) {
-      return '<button type="button" class="eq-chip" aria-pressed="' + (f.criterion === k) + '" data-fix="' + k + '">' + esc(f.criteria[k]) + (k === 'uteis' ? ' · padrão' : '') + '</button>';
-    }).join('') + '</div>' +
-      '<div class="eq-kv"><span>Em uso desde</span><strong>' + (f.valid_from ? dmy(f.valid_from) : 'sempre (padrão)') + '</strong></div>' +
-      '<div class="eq-kv"><span>Este mês</span><strong>' + f.business_days + ' dias úteis</strong></div>' +
-      '<p class="eq-muted">É só para o custo de cada setor, não é folha. No acerto do mês, o que sobrar do salário vai para Geral da fazenda: o total fica igual ao salário, nunca duas vezes.</p>';
     return h + '</aside>';
   }
 
@@ -1119,24 +1189,6 @@
       closeDrawer(); toast('Valor salvo'); reload(S.day);
     });
   }
-  function openFixo(criterion) {
-    var f = S.fixed_rule;
-    var first = new Date(S.today + 'T12:00:00'); first.setMonth(first.getMonth() + 1); first.setDate(1);
-    var h = '<div class="eq-info is-info">Novo critério: <strong>' + esc(f.criteria[criterion]) + '</strong></div>' +
-      (criterion === 'custom' ? field('Dividir o salário por quantos dias', '<input class="eq-in eq-num" name="divisor" inputmode="numeric" value="26">') : '') +
-      (criterion === 'horas' ? field('Horas no mês', '<input class="eq-in eq-num" name="divisor" inputmode="numeric" value="220">') : '') +
-      field('Vale a partir de', '<input type="date" class="eq-in" name="valid_from" value="' + first.toISOString().slice(0, 10) + '">') +
-      '<p class="eq-muted">Os dias já registrados continuam com o custo calculado na época. Só os novos usam o critério novo.</p>';
-    openDrawer('Custo do dia dos fixos', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-fix="' + criterion + '">Salvar critério</button>');
-  }
-  function saveFixo(btn) {
-    busy(btn, true);
-    api('/equipe/custo-fixo', { criterion: btn.dataset.saveFix, valid_from: val('valid_from'), divisor: val('divisor') || null }).then(function (r) {
-      busy(btn, false);
-      if (!r.ok) return err(r.error);
-      closeDrawer(); toast('Critério salvo'); reload(S.day);
-    });
-  }
 
   /* --- equipe --- */
   function openEquipe() {
@@ -1332,7 +1384,7 @@
 
   /* ---------- eventos ---------- */
   root.addEventListener('click', function (ev) {
-    var t = ev.target.closest('button,[data-person],[data-goto-day],[data-settlement],[data-service]');
+    var t = ev.target.closest('button,[data-person],[data-goto-day],[data-settlement],[data-service],[data-fx-open]');
     if (!t || !root.contains(t)) return;
     var d = t.dataset;
     if (t.hasAttribute('data-eq-close')) return closeDrawer();
@@ -1344,13 +1396,14 @@
     if (d.eqOpen === 'acerto') return openAcerto();
     if (d.eqOpen === 'servico') return openServico(null);
     if (d.eqOpen === 'equipe') return openEquipe();
-    if (d.eqOpen === 'custo-fixo') { ui.tab = 'valores'; history.replaceState(null, '', '?aba=valores'); render(); var fx = body.querySelector('[data-fix-chips]'); if (fx) { fx.scrollIntoView({ block: 'center' }); var on = fx.querySelector('[aria-pressed="true"]'); if (on) on.focus(); } return; }
+    if (d.eqOpen === 'custo-fixo') { ui.tab = 'valores'; ui.service = 'fixos'; history.replaceState(null, '', '?aba=valores'); render(); var fx = body.querySelector('.fx-side'); if (fx) fx.scrollIntoView({ block: 'nearest' }); return; }
     if (d.eqOpen === 'exportar') return openExport(d.format);
     if (d.person) { ui.person = Number(d.person); return render(); }
     if (d.gotoDay) return reload(d.gotoDay);
     if (d.dayStep) return reload(addDays(S.day, Number(d.dayStep)));
     if (d.filter) { ui.filter = d.filter; return render(); }
     if (d.settlement) { ui.settlement = Number(d.settlement); return render(); }
+    if (t.hasAttribute('data-fx-open')) { ui.service = 'fixos'; return render(); }
     if (d.service && !d.editService) { ui.service = Number(d.service); return render(); }
     if (d.copy != null) return copyText(t, d.copy, d.copyLabel);
     if (t.hasAttribute('data-del-why')) { t.parentNode.classList.toggle('is-why'); return; }
@@ -1364,7 +1417,6 @@
     if (d.rtFor) return openApontar(Number(d.rtFor));
     if (d.editService) return openServico(Number(d.editService));
     if (d.newRate) return openValor(Number(d.newRate));
-    if (d.fix) { if (d.fix === S.fixed_rule.criterion && d.fix !== 'custom' && d.fix !== 'horas') return; return openFixo(d.fix); }
     if (d.toggleActive) { var w = byId(S.workers, Number(d.toggleActive)); return confirmBox(w.is_active ? 'Inativar pessoa' : 'Reativar pessoa', w.is_active ? w.display_name + ' sai da lista do registro de trabalho. O histórico continua guardado.' : w.display_name + ' volta para a lista do registro de trabalho.', w.is_active ? 'Inativar' : 'Reativar', w.is_active, simple('/equipe/pessoas/situacao', { id: w.id, active: !w.is_active }, w.is_active ? 'Pessoa inativada' : 'Pessoa reativada')); }
     if (d.cancelEntry) return confirmBox('Cancelar este dia', 'O dia desta pessoa deixa de contar no custo dos setores. O registro fica no histórico como cancelado.', 'Cancelar o dia', true, simple('/equipe/apontamentos/cancelar', { id: Number(d.cancelEntry) }, 'Dia cancelado'));
     if (d.cancelAdvance) return confirmBox('Estornar vale', 'O vale é estornado no Financeiro e sai do saldo da pessoa.', 'Estornar vale', true, simple('/equipe/vales/cancelar', { id: Number(d.cancelAdvance) }, 'Vale estornado'));
@@ -1386,7 +1438,8 @@
     if (d.savePerson !== undefined) return savePessoa(t, d.savePerson ? Number(d.savePerson) : null);
     if (d.saveService !== undefined) return saveServico(t, d.saveService ? Number(d.saveService) : null);
     if (d.saveRate) return saveValor(t);
-    if (d.saveFix) return saveFixo(t);
+    if (t.hasAttribute('data-fx-save')) return fxSave(t);
+    if (t.hasAttribute('data-fx-cancel')) { ui.fxPick = null; return render(); }
     if (t.hasAttribute('data-save-vale')) return saveVale(t);
     if (t.hasAttribute('data-acerto-calc')) return calcAcerto(t);
     if (t.hasAttribute('data-acerto-back')) { acerto.preview = null; return drawAcerto(); }
@@ -1410,6 +1463,7 @@
   dBody.addEventListener('scroll', function () { dBody.classList.add('is-scrolling'); clearTimeout(dBody._sb); dBody._sb = setTimeout(function () { dBody.classList.remove('is-scrolling'); }, 1200); }, { passive: true });
   root.addEventListener('input', function (ev) {
     var t = ev.target;
+    if (t.matches('[data-fx-n]')) { t.value = t.value.replace(/\D/g, '').slice(0, 3); ui.fxPick = { k: fxPick().k, n: Number(t.value) || null }; return fxLive(); }
     if (t.matches('[data-search]')) { ui.q = t.value; var pos = t.selectionStart; render(); var n = root.querySelector('[data-search]'); n.focus(); n.setSelectionRange(pos, pos); }
     if (day && !drawer.hidden && rtInput(t)) return;
     if (t.matches('[data-plot-w]')) day.plots[t.dataset.plotW][t.dataset.key] = t.value.replace(',', '.');
@@ -1425,6 +1479,12 @@
   });
   root.addEventListener('change', function (ev) {
     var t = ev.target;
+    if (t.matches('[data-fx-pick]')) {
+      var f = S.fixed_rule, k = t.value;
+      ui.fxPick = { k: k, n: k === f.criterion ? f.divisor : null }; render();
+      var r = body.querySelector('[data-fx-pick][value="' + k + '"]'); if (r) r.focus();
+      return;
+    }
     if (t.matches('[data-day-pick]') && t.value) return reload(t.value);
     if (drawer.hidden || !day || dTitle.textContent !== 'Registrar trabalho') return;
     if (rtChange(t)) return;
