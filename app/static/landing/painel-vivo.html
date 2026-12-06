@@ -826,6 +826,12 @@ html.espera .dh-head,html.espera .dh-hero,html.espera .dh-card{opacity:0}
 .lpv-anel.on{opacity:1;animation:lpvPulso 1.6s ease-out infinite}
 @keyframes lpvPulso{0%{box-shadow:0 0 0 0 rgba(155,203,107,.75)}100%{box-shadow:0 0 0 22px rgba(155,203,107,0)}}
 @media (prefers-reduced-motion:reduce){.lpv-anel.on{animation:none;box-shadow:0 0 0 4px rgba(155,203,107,.6)}}
+
+html.cel,html.cel body{height:auto;overflow:hidden;background:transparent}
+html.cel body{margin:0;padding:0}
+html.cel .dh-hero{margin:0!important;border-radius:26px}
+html.cel .lpv-dica:after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:#fff}
+html.cel .lpv-dica{translate:0 -8px}html.cel .lpv-dica.on{translate:0 0}
 </style><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap"></head><body class="bg-slate-100 text-slate-800" data-modal-mode="0" data-can-write-page="1" data-ui-density="comfortable">
     
     
@@ -1495,8 +1501,17 @@ html.espera .dh-head,html.espera .dh-hero,html.espera .dh-card{opacity:0}
 
 })();};(() => {
   const H = document.documentElement, reduz = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ajusta = () => { H.style.zoom = (innerWidth / 1600).toFixed(4); };
-  ajusta(); addEventListener('resize', ajusta);
+  /* #cel: no celular da página, só o cartão da sobra, no tamanho real do painel no celular. */
+  const cel = location.hash === '#cel';
+  const altura = () => { if (parent !== window) parent.postMessage({ sisfarm: 'altura', h: Math.ceil(document.querySelector('.dh-hero').getBoundingClientRect().bottom) + 2 }, '*'); };
+  if (cel) {
+    H.classList.add('cel');
+    document.body.replaceChildren(document.querySelector('.dh-hero'));
+    addEventListener('resize', altura); addEventListener('load', altura); setTimeout(altura, 50);
+  } else {
+    const ajusta = () => { H.style.zoom = (innerWidth / 1600).toFixed(4); };
+    ajusta(); addEventListener('resize', ajusta);
+  }
   H.classList.add('espera');
   [...document.querySelectorAll('.dh-head,.dh-hero,.dh-row>*')].forEach((e, i) => { e.style.animationDelay = (i * 0.11).toFixed(2) + 's'; });
   const marg = document.querySelector('[data-dt-margin]');
@@ -1512,7 +1527,7 @@ html.espera .dh-head,html.espera .dh-hero,html.espera .dh-card{opacity:0}
     const a = inp.getBoundingClientRect(), s = sim.getBoundingClientRect(), z = parseFloat(H.style.zoom) || 1;
     const k = (inp.value - inp.min) / (inp.max - inp.min), t = 22;
     const x = (a.left - s.left) / z + t / 2 + k * (a.width / z - t), y = (a.top - s.top + a.height / 2) / z;
-    dica.style.left = x + 'px'; dica.style.bottom = 'auto'; dica.style.top = (y - 62) + 'px';
+    dica.style.left = x + 'px'; dica.style.bottom = 'auto'; dica.style.top = (cel ? y + 28 : y - 62) + 'px';
     anel.style.left = x + 'px'; anel.style.top = y + 'px';
   };
   const some = () => { mexeu = true; dica.classList.remove('on'); anel.classList.remove('on'); };

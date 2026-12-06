@@ -132,6 +132,9 @@
     const [fx, fy, s, bw, bh] = t.dataset.f.split(' ').map(Number);
     const meio = (f) => Math.min(Math.max(0.5, 1 - s * (1 - f)), s * f);
     [['--fx', fx], ['--fy', fy], ['--s', s], ['--bw', bw], ['--bh', bh], ['--px', meio(fx)], ['--py', meio(fy)]].forEach(([k, v]) => t.style.setProperty(k, v));
+    /* No celular a tela é pequena: a câmera chega bem mais perto, até o detalhe ficar legível. */
+    const sm = Math.min(4.6, 0.84 / bw, 0.62 / bh), meioM = (f) => Math.min(Math.max(0.5, 1 - sm * (1 - f)), sm * f);
+    [['--sm', sm.toFixed(3)], ['--pxm', meioM(fx).toFixed(4)], ['--pym', Math.max(0.36, Math.min(meioM(fy), 0.42 + (meioM(fy) - 0.5)))]].forEach(([k, v]) => t.style.setProperty(k, v));
   });
   const mostra = (at) => {
     caps.forEach((c, i) => { c.dataset.e = i === at ? 'on' : i < at ? 'foi' : 'vem'; });
@@ -184,6 +187,7 @@
     const b = ev.target.closest('[data-a]'), t = ev.target.closest('[data-ir]'), k = ev.target.closest('[data-cycle-btn]');
     if (k) ciclo(k.dataset.cycleBtn);
     if (b) acoes[b.dataset.a]();
+    if (t && !pin && cel) { const c = caps[+t.dataset.ir]; palco2.scrollTo({ left: c.offsetLeft - palco2.offsetLeft - 20, behavior: calmo ? 'auto' : 'smooth' }); }
     if (t && pin) {
       const r = cena.getBoundingClientRect(), y = r.top - topo() + (r.height - alt) * ((+t.dataset.ir + 0.45) / caps.length);
       (rol || window).scrollBy({ top: y, behavior: 'smooth' });
@@ -199,5 +203,66 @@
     });
     c.addEventListener('pointerleave', () => { c.style.setProperty('--rx', '0deg'); c.style.setProperty('--ry', '0deg'); });
   });
+  /* ---------- Celular ---------- */
+  let cel = false;
+  const palco2 = cena && cena.querySelector('.palco'), triBox = cena && cena.querySelector('.tri');
+  const telaDe = (c) => c.querySelector('.tela[data-f]');
+  let ativo = -1, notaT = 0;
+  const ativa = (i) => {
+    if (i === ativo) return; ativo = i; clearTimeout(notaT);
+    caps.forEach((c, j) => { const t = telaDe(c); if (!t) return; t.style.setProperty('--e', j === i ? 1 : 0); t.removeAttribute('data-nota'); });
+    tri.forEach((b, j) => b.setAttribute('aria-pressed', j === i ? 'true' : 'false'));
+    const t = caps[i] && telaDe(caps[i]); if (t) notaT = setTimeout(() => t.setAttribute('data-nota', ''), calmo ? 0 : 1900);
+  };
+  const olhoCena = palco2 && 'IntersectionObserver' in window && new IntersectionObserver((es) => es.forEach((e) => { if (cel && e.isIntersecting && e.intersectionRatio > 0.6) ativa(caps.indexOf(e.target)); }), { root: palco2, threshold: [0.6] });
+  /* O carrossel só começa quando aparece na tela, para a pessoa ver a aproximação. */
+  const olhoPalco = palco2 && 'IntersectionObserver' in window && new IntersectionObserver((es) => es.forEach((e) => {
+    if (!cel) return;
+    if (e.isIntersecting && e.intersectionRatio > 0.35) { if (ativo < 0) { const i = Math.round(palco2.scrollLeft / (caps[0].offsetWidth + 12)); ativa(Math.min(caps.length - 1, i)); } }
+    else if (!e.isIntersecting) { ativo = -1; caps.forEach((c) => { const t = telaDe(c); if (t) { t.style.setProperty('--e', 0); t.removeAttribute('data-nota'); } }); }
+  }), { threshold: [0, 0.35] });
+  /* Painel do bolso e app: carregam perto da tela e começam quando estão à vista. */
+  const pmv = R.querySelector('.pmv');
+  let pmPronto = false, pmTocou = false;
+  const pmToca = () => { if (pmTocou || !pmPronto) return; pmTocou = true; pmv.contentWindow.postMessage('sisfarm:play', '*'); };
+  addEventListener('message', (e) => { if (pmv && e.source === pmv.contentWindow && e.data && e.data.sisfarm === 'altura') pmv.style.height = e.data.h + 'px'; });
+  const olhoPm = pmv && 'IntersectionObserver' in window && new IntersectionObserver((es) => es.forEach((e) => {
+    if (!cel) return;
+    if (e.isIntersecting && !pmv.src) { pmv.hidden = false; pmv.addEventListener('load', () => { pmPronto = true; pmv.classList.add('ok'); if (pmVisto) pmToca(); }, { once: true }); pmv.src = pmv.dataset.src; }
+    pmVisto = e.intersectionRatio > 0.55; if (pmVisto) pmToca();
+  }), { rootMargin: '500px 0px', threshold: [0, 0.55] });
+  let pmVisto = false, appVisto = false;
+  const ipIni = R.querySelector('.ip.ini');
+  const olhoApp = appv && 'IntersectionObserver' in window && new IntersectionObserver((es) => es.forEach((e) => {
+    if (!cel) return;
+    if (e.isIntersecting) ligaApp();
+    appVisto = e.intersectionRatio > 0.6; if (appVisto) tocaApp();
+  }), { rootMargin: '400px 0px', threshold: [0, 0.6] });
+  if (appv) appv.addEventListener('load', () => { if (cel && appVisto) setTimeout(tocaApp, 50); });
+  const celMuda = () => {
+    const era = cel; cel = !pin && R.clientWidth <= 760;
+    if (cel === era) return;
+    if (cel) {
+      if (triBox && palco2 && triBox.parentNode === palco2) cena.insertBefore(triBox, palco2);
+      caps.forEach((c) => olhoCena && olhoCena.observe(c)); olhoPalco && olhoPalco.observe(palco2);
+      olhoPm && olhoPm.observe(R.querySelector('.pm-c')); olhoApp && ipIni && olhoApp.observe(ipIni);
+    } else if (triBox && palco2 && triBox.parentNode !== palco2) palco2.prepend(triBox);
+  };
+  /* O áudio do Pezinho cabe em uma linha: a letra diminui só o necessário (até 12 px). */
+  const me = R.querySelector('.chat .me');
+  const cabe = () => {
+    if (!me) return;
+    me.style.removeProperty('--fme');
+    if (!cel) return;
+    const pad = 24, sobra = me.scrollWidth - me.clientWidth;
+    if (sobra > 0) me.style.setProperty('--fme', Math.max(12, 15 * (me.clientWidth - pad) / (me.scrollWidth - pad) - 0.1).toFixed(2) + 'px');
+  };
+  window.addEventListener('resize', () => { celMuda(); cabe(); });
   muda();
+  celMuda();
+  cabe();
+  if (document.fonts) document.fonts.ready.then(cabe);
+  addEventListener('load', cabe);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', cabe);
+  if (me && 'IntersectionObserver' in window) new IntersectionObserver((es) => { if (es[0].isIntersecting) cabe(); }).observe(me);
 }());
