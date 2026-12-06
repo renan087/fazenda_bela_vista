@@ -489,7 +489,7 @@
       field('Tipo', '<select class="eq-in" name="kind">' + options(ORDER.worker_kinds.map(function (k) { return [k, S.worker_kinds[k]]; }), w.kind) + '</select>') + '</div>' +
       '<div class="eq-grid2">' + field('Função (opcional)', '<input class="eq-in" name="role_title" maxlength="80" value="' + esc(w.role_title || '') + '">') +
       field('Equipe', '<select class="eq-in" name="crew_id">' + options(S.crews.map(function (c) { return [c.id, c.name]; }), w.crew_id, 'Sem equipe') + '<option value="__new">+ Nova equipe…</option></select>') + '</div>';
-    if (S.access.values) h += field('Salário mensal (só para fixos)', '<div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in eq-num" name="monthly_salary" inputmode="numeric" placeholder="0,00" value="' + esc(w.monthly_salary ? dec(w.monthly_salary) : '') + '"></div>');
+    if (S.access.values) h += '<div data-salary' + (w.kind === 'fixo' ? '' : ' hidden') + '>' + field('Salário mensal', '<div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in eq-num" name="monthly_salary" inputmode="numeric" placeholder="0,00" value="' + esc(w.monthly_salary ? dec(w.monthly_salary) : '') + '"></div>') + '</div>';
     if (S.access.personal) {
       h += '<div class="eq-section-title">Dados pessoais (opcional)</div><div class="eq-grid2">' + field('CPF', '<input class="eq-in eq-num" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off" value="' + esc(w.cpf || '') + '">') +
         field('Telefone', '<input class="eq-in eq-num" name="phone" inputmode="tel" maxlength="15" placeholder="(00) 00000-0000" autocomplete="off" value="' + esc(w.phone || '') + '">') + '</div>' +
@@ -501,6 +501,8 @@
     h += field('Observações (opcional)', '<textarea class="eq-in" name="notes" maxlength="2000">' + esc(w.notes || '') + '</textarea>');
     openDrawer(id ? 'Editar pessoa' : 'Nova pessoa', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-person="' + (id || '') + '">Salvar</button>', function () {
       var s = dBody.querySelector('[name=monthly_salary]'); if (s) maskMoney(s);
+      var sal = dBody.querySelector('[data-salary]');
+      if (sal) dBody.querySelector('[name=kind]').addEventListener('change', function (e) { sal.hidden = e.target.value !== 'fixo'; if (!sal.hidden) sal.querySelector('input').focus(); });
       maskWith(dBody.querySelector('[name=cpf]'), fmtCpf); maskWith(dBody.querySelector('[name=phone]'), fmtPhone);
       dBody.querySelector('[name=crew_id]').addEventListener('change', function (e) {
         if (e.target.value !== '__new') return;
@@ -516,7 +518,7 @@
   }
   function savePessoa(btn, id) {
     var p = { id: id || null, name: val('name'), nickname: val('nickname'), kind: val('kind'), role_title: val('role_title'), crew_id: val('crew_id') === '__new' ? null : val('crew_id') || null, notes: val('notes') };
-    if (S.access.values) p.monthly_salary = parseMoney(val('monthly_salary'));
+    if (S.access.values) p.monthly_salary = p.kind === 'fixo' ? parseMoney(val('monthly_salary')) : null;
     if (S.access.personal) { if (val('cpf') && digits(val('cpf')).length !== 11) return err('O CPF precisa ter 11 números.'); if (val('phone') && digits(val('phone')).length < 10) return err('Confira o telefone: DDD e número.'); p.cpf = val('cpf'); p.phone = val('phone'); p.email = val('email'); p.pix_key = val('pix_key'); }
     if (!p.name.trim()) return err('Escreva o nome da pessoa.');
     busy(btn, true);
