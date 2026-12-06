@@ -265,14 +265,15 @@
     return listCard('Serviços e valores', '', rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + (fixSel ? fixosSide() : valoresSide());
   }
 
-  /* custo do dia dos fixos: a regra no topo, o efeito em 3 números e as pessoas agrupadas pelo salário (aguenta 100+ fixos) */
+  /* custo do dia dos fixos: a regra numa frase (Trocar abre as formas), um total e a lista curta de quem é fixo */
   var FX = {
-    uteis: ['Dias úteis do mês', function (f) { return monthName() + ': ' + f.business_days + ' dias'; }],
-    d22: ['22 dias', function () { return 'Igual todo mês'; }],
-    d30: ['30 dias', function () { return 'Conta até domingo'; }],
-    horas: ['Por hora', function () { return '÷ horas no mês, vezes as horas'; }],
-    custom: ['Outro número de dias', function () { return 'Você escolhe por quantos dias dividir'; }]
+    uteis: ['Dias úteis do mês', function (f) { return monthName() + ' tem ' + f.business_days + ' dias úteis. Recomendado.'; }],
+    d22: ['22 dias', function () { return 'O mesmo número todo mês.'; }],
+    d30: ['30 dias', function () { return 'Conta também sábado e domingo.'; }],
+    horas: ['Por hora', function () { return 'Salário ÷ horas no mês, vezes 8 horas.'; }],
+    custom: ['Outro número de dias', function () { return 'Você escolhe por quantos dias dividir.'; }]
   };
+  var FX_LIM = { custom: [1, 31], horas: [100, 300] };
   function isFixSel() { return !!S.fixed_rule && (ui.service === 'fixos' || ui.service == null); }
   function monthName() { return new Date(S.today + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long' }).replace(/^./, function (c) { return c.toUpperCase(); }); }
   function fxPeople() {
@@ -286,86 +287,101 @@
   }
   function fxDay(c, sal) { return c.k === 'horas' ? fxPerUnit(c, sal) * 8 : fxPerUnit(c, sal); }
   function fxTitle(c) {
-    return { uteis: 'Salário ÷ ' + S.fixed_rule.business_days + ' dias úteis de ' + monthName().toLowerCase(), d22: 'Salário ÷ 22 dias', d30: 'Salário ÷ 30 dias',
-      horas: 'Salário ÷ ' + fxN(c) + ' horas no mês', custom: 'Salário ÷ ' + fxN(c) + ' dias' }[c.k];
+    return { uteis: 'Salário ÷ ' + S.fixed_rule.business_days + ' dias úteis', d22: 'Salário ÷ 22 dias', d30: 'Salário ÷ 30 dias',
+      horas: 'Salário ÷ ' + fxN(c) + ' h × 8 h', custom: 'Salário ÷ ' + fxN(c) + ' dias' }[c.k];
   }
   function fxCur() { var f = S.fixed_rule; return { k: f.criterion, n: f.divisor }; }
   function fxPick() { return ui.fxPick || fxCur(); }
-  function fxChanged() { var c = fxCur(), p = fxPick(); return p.k !== c.k || ((p.k === 'custom' || p.k === 'horas') && fxN(p) !== fxN(c)); }
+  function fxEditN(p) { return !!ui.fxPick && !!FX_LIM[p.k]; }
+  function fxBad() { var p = ui.fxPick, l = p && FX_LIM[p.k], n = p && Number(p.n); return !!l && !(n >= l[0] && n <= l[1]); }
+  function fxChanged() { var c = fxCur(), p = fxPick(); return p.k !== c.k || (!!FX_LIM[p.k] && fxN(p) !== fxN(c)); }
   function fxRange(c, paid) {
     if (!paid.length) return null;
     var sals = paid.map(function (w) { return w.monthly_salary; });
     return [fxDay(c, Math.min.apply(null, sals)), fxDay(c, Math.max.apply(null, sals))];
   }
   function fxRangeTxt(r) { return !r ? '—' : (Math.abs(r[0] - r[1]) < 0.005 ? brl(r[0]) : brl(r[0]) + ' a ' + brl(r[1]).replace('R$ ', '')); }
-  function initials(n) { return n.replace(/\(.*?\)/g, '').trim().split(/\s+/).slice(0, 2).map(function (x) { return x[0]; }).join('').toUpperCase(); }
+  function fxCalc() { return fxBad() ? fxCur() : fxPick(); }  // número fora do limite: os valores seguem a regra de hoje
   function fxTotalsHtml() {
-    var P = fxPeople(), pick = fxPick(), cur = fxCur(), ch = fxChanged(), t = 0, tn = 0;
+    var P = fxPeople(), pick = fxCalc(), cur = fxCur(), t = 0, tn = 0;
     P.paid.forEach(function (w) { t += fxDay(pick, w.monthly_salary); tn += fxDay(cur, w.monthly_salary); });
-    var r = fxRange(pick, P.paid), d = t - tn;
-    return '<div class="fx-ph"><span>Um dia com todos trabalhando</span>' + (ch && Math.abs(d) >= 0.005 ? '<span class="eq-pill ' + (d > 0 ? 'is-err' : 'is-ok') + '">' + (d > 0 ? '+' : '−') + brl(Math.abs(d)) + ' por dia</span>' : '') + '</div>' +
-      '<div class="fx-tot"><div><small>Total do dia</small><strong class="eq-num">' + brl(t) + '</strong>' + (ch ? '<em>hoje ' + brl(tn) + '</em>' : '') + '</div>' +
-      '<div><small>Menor</small><strong class="eq-num">' + (r ? brl(r[0]) : '—') + '</strong></div><div><small>Maior</small><strong class="eq-num">' + (r ? brl(r[1]) : '—') + '</strong></div></div>';
+    var ch = fxChanged() && Math.abs(t - tn) >= 0.005;
+    return '<span>Um dia com todos</span><span>' + (ch ? '<s class="eq-num" aria-label="hoje ' + brl(tn) + '">' + brl(tn) + '</s>' : '') + '<strong class="eq-num">' + (P.paid.length ? brl(t) : '—') + '</strong></span>';
   }
-  function fxBandsHtml() {
-    var P = fxPeople(), pick = fxPick(), cur = fxCur(), ch = fxChanged(), q = plain((ui.fxQ || '').trim()), groups = {};
-    P.paid.forEach(function (w) { (groups[w.monthly_salary] = groups[w.monthly_salary] || []).push(w); });
-    var keys = Object.keys(groups).sort(function (a, b) { return groups[b].length - groups[a].length || b - a; });
-    var h = keys.map(function (k) {
-      var ws = groups[k], sal = Number(k), hits = q ? ws.filter(function (w) { return plain(w.display_name).indexOf(q) >= 0; }) : ws;
-      if (q && !hits.length) return '';
-      var open = !!q || !!(ui.fxOpen || {})[k];
-      return '<div class="fx-band' + (open ? ' is-open' : '') + '" data-fx-band="' + k + '"><button type="button" class="fx-bh" data-fx-tog="' + k + '" aria-expanded="' + open + '">' +
-        '<span class="fx-av" aria-hidden="true">' + ws.slice(0, 3).map(function (w) { return '<i>' + esc(initials(w.display_name)) + '</i>'; }).join('') + (ws.length > 3 ? '<i class="is-more">+' + (ws.length - 3) + '</i>' : '') + '</span>' +
-        '<span class="fx-bt"><strong class="eq-num">' + brl(sal) + '</strong><small>' + (q ? hits.length + ' de ' + ws.length + ' com “' + esc(ui.fxQ.trim()) + '”' : 'salário · ' + plural(ws.length, 'pessoa', 'pessoas')) + '</small></span>' +
-        '<span class="fx-bv eq-num">' + brl(fxDay(pick, sal)) + '<small>' + (ch ? 'hoje ' + brl(fxDay(cur, sal)) : (pick.k === 'horas' ? 'por dia de 8 h' : 'por dia, cada um')) + '</small></span>' + CHEV + '</button>' +
-        '<div class="fx-bb"><div class="fx-names">' + (q ? hits : ws).map(function (w) { return '<span class="fx-nm' + (q ? ' is-hit' : '') + '">' + esc(w.display_name) + '</span>'; }).join('') + '</div></div></div>';
-    }).join('');
-    if (!h) h = '<p class="eq-muted fx-none">' + (q ? 'Nenhum fixo com “' + esc(ui.fxQ.trim()) + '”.' : 'Nenhum fixo com salário cadastrado ainda.') + '</p>';
-    return h;
+  function fxListHtml() {
+    var P = fxPeople(), pick = fxCalc(), q = plain((ui.fxQ || '').trim()), rows;
+    var people = q || P.paid.length <= 8;
+    if (people) {
+      var ws = q ? P.paid.filter(function (w) { return plain(w.display_name).indexOf(q) >= 0; }) : P.paid;
+      rows = ws.slice(0, 60).map(function (w) {
+        return '<div class="fx-r"><span class="fx-rn">' + esc(w.display_name) + (q ? ' <small>· ' + brl(w.monthly_salary).replace(',00', '') + '</small>' : '') + '</span><span class="fx-rv eq-num">' + brl(fxDay(pick, w.monthly_salary)) + '</span></div>';
+      });
+    } else {
+      var groups = {};
+      P.paid.forEach(function (w) { groups[w.monthly_salary] = (groups[w.monthly_salary] || 0) + 1; });
+      rows = Object.keys(groups).sort(function (a, b) { return groups[b] - groups[a] || b - a; }).map(function (k) {
+        return '<div class="fx-r"><span class="fx-rn">Salário ' + brl(Number(k)).replace(',00', '') + '</span><span class="fx-cnt" aria-label="' + plural(groups[k], 'pessoa', 'pessoas') + '">' + groups[k] + '</span><span class="fx-rv eq-num">' + brl(fxDay(pick, Number(k))) + '</span></div>';
+      });
+    }
+    var head = '<div class="fx-lh"><span>' + (q ? 'Pessoas' : people ? plural(P.paid.length, 'fixo', 'fixos') : 'Salário · pessoas') + '</span><span>' + (pick.k === 'horas' ? 'dia de 8 h' : 'por dia') + (people ? '' : ', cada') + '</span></div>';
+    if (!rows.length) return head + '<p class="eq-muted fx-none">' + (q ? 'Nenhum fixo com “' + esc(ui.fxQ.trim()) + '”.' : 'Nenhum fixo com salário cadastrado ainda.') + '</p>';
+    return head + rows.join('');
+  }
+  function fxRuleHtml() {
+    var f = S.fixed_rule, p = fxPick(), editing = !!ui.fxPick, lim = FX_LIM[p.k];
+    var h = '<div class="fx-rule' + (editing ? ' is-new' : '') + '"><div class="fx-rtop"><div class="fx-rt">' + (editing ? 'Nova forma' : 'Cada fixo custa por dia') +
+      '<b data-fx-title>' + esc(fxTitle(p)) + '</b>' +
+      (editing && !lim ? '<small>' + esc(FX[p.k][1](f)) + '</small>' : '') + '</div>' +
+      '<button type="button" class="sf-btn sf-btn-secondary fx-trocar" data-fx-trocar aria-expanded="false">Trocar</button></div>';
+    if (fxEditN(p)) {
+      var lbl = p.k === 'horas' ? 'Horas no mês' : 'Dividir por quantos dias';
+      h += '<div class="fx-nrow"><span id="fx-nl">' + lbl + '</span><div class="fx-step"><button type="button" data-fx-step="-1" aria-label="Menos">−</button>' +
+        '<input class="eq-num" inputmode="numeric" maxlength="3" data-fx-n value="' + (p.n == null ? '' : p.n) + '" aria-labelledby="fx-nl"><button type="button" data-fx-step="1" aria-label="Mais">+</button></div></div>' +
+        '<p class="fx-nerr" data-fx-nerr' + (fxBad() ? '' : ' hidden') + '>' + (p.k === 'horas' ? 'Use de 100 a 300 horas.' : 'Use de 1 a 31 dias.') + '</p>';
+    }
+    return h + '</div>';
+  }
+  function fxOptsHtml() {
+    var f = S.fixed_rule, p = fxPick();
+    return '<div class="fx-opts" role="radiogroup" aria-label="Dividir o salário por">' + ORDER.criteria.map(function (k) {
+      var on = p.k === k;
+      return '<button type="button" class="fx-opt' + (on ? ' is-on' : '') + '" role="radio" aria-checked="' + on + '" data-fx-opt="' + k + '"><span class="fx-radio" aria-hidden="true"></span><span><b>' + esc(FX[k][0]) + '</b><small>' + esc(FX[k][1](f)) + '</small></span></button>';
+    }).join('') + '</div>';
   }
   function fixosSide() {
-    var f = S.fixed_rule, P = fxPeople(), pick = fxPick(), nb = {};
-    P.paid.forEach(function (w) { nb[w.monthly_salary] = 1; });
+    var f = S.fixed_rule, P = fxPeople();
     var first = new Date((f.next ? f.next.valid_from : S.today) + 'T12:00:00'); first.setMonth(first.getMonth() + 1); first.setDate(1);
-    var opts = ORDER.criteria.map(function (k) {
-      var on = pick.k === k;
-      return '<label class="fx-oc' + (on ? ' is-on' : '') + (k === 'custom' ? ' is-wide' : '') + '"><input type="radio" class="fx-radio" name="fx-crit" value="' + k + '"' + (on ? ' checked' : '') + ' data-fx-pick>' +
-        '<b>' + esc(FX[k][0]) + '</b><span>' + esc(FX[k][1](f)) + '</span>' +
-        (k === f.criterion ? '<em class="eq-pill fx-cur">Em uso</em>' : (k === 'uteis' ? '<em class="eq-pill is-ok">Recomendado</em>' : '')) + '</label>';
-    }).join('');
-    var edit = pick.k === 'custom' || pick.k === 'horas';
     return '<aside class="eq-card eq-side fx-side">' +
-      '<div><h3>Custo do dia dos fixos</h3><p class="eq-muted">Uma regra para ' + (P.all.length ? 'todos os ' + plural(P.all.length, 'fixo', 'fixos') : 'quem for fixo') + '. Cada um custa conforme o próprio salário.</p></div>' +
-      '<div><div class="fx-ph"><span id="fx-lbl">Dividir o salário por…</span><span class="eq-muted">em uso ' + (f.valid_from ? 'desde ' + dmy(f.valid_from) : 'desde o início') + '</span></div>' +
-      '<div class="fx-optc" role="radiogroup" aria-labelledby="fx-lbl">' + opts + '</div>' +
-      (edit ? '<div class="fx-n">Dividir por <input class="eq-in is-sm eq-num" inputmode="numeric" maxlength="3" data-fx-n value="' + fxN(pick) + '" aria-label="' + (pick.k === 'horas' ? 'Horas no mês' : 'Número de dias') + '"> ' + (pick.k === 'horas' ? 'horas no mês' : 'dias') + '</div>' : '') +
+      '<div class="fx-head"><h3>Custo do dia dos fixos</h3><button type="button" class="fx-help" data-fx-help aria-label="O que é isso?" aria-expanded="' + !!ui.fxHelp + '">?</button></div>' +
+      (ui.fxHelp ? '<p class="fx-tip">Não muda o que você paga. Só decide quanto do salário entra em cada setor nos dias trabalhados. No acerto do mês, a diferença vai para <strong>Geral da fazenda</strong>.</p>' : '') +
+      (ui.fxList ? fxOptsHtml() : fxRuleHtml()) +
       (f.next ? '<div class="eq-info is-info fx-next"><strong>A partir de ' + dmy(f.next.valid_from) + ':</strong> ' + esc(fxTitle({ k: f.next.criterion, n: f.next.divisor })) + '</div>' : '') +
-      '<div class="fx-change" data-fx-change' + (fxChanged() ? '' : ' hidden') + '><div class="fx-row">' + field('Vale a partir de', '<input type="date" class="eq-in" data-fx-from value="' + first.toISOString().slice(0, 10) + '">') +
-      '<button type="button" class="sf-btn sf-btn-secondary" data-fx-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-fx-save>Usar esta</button></div>' +
-      '<p class="eq-muted">Os dias já registrados continuam com o custo da época. Só os próximos usam a forma nova.</p></div></div>' +
-      '<div data-fx-totals>' + fxTotalsHtml() + '</div>' +
-      '<div class="fx-people"><div class="fx-ph"><span>Por salário</span><span class="eq-muted">' + plural(Object.keys(nb).length, 'faixa', 'faixas') + ' · ' + plural(P.paid.length, 'pessoa', 'pessoas') + '</span></div>' +
-      (P.paid.length > 6 ? '<input type="search" class="eq-search fx-find" placeholder="Achar um fixo pelo nome" value="' + esc(ui.fxQ || '') + '" data-fx-q aria-label="Achar um fixo pelo nome">' : '') +
-      (P.missing.length ? '<div class="fx-warn"><span><strong>' + plural(P.missing.length, 'fixo sem salário', 'fixos sem salário') + '</strong> ' + (P.missing.length === 1 ? 'fica' : 'ficam') + ' fora da conta.</span><button type="button" data-fx-missing>Completar</button></div>' : '') +
-      '<div class="fx-bands sf-scroll" data-fx-bands>' + fxBandsHtml() + '</div></div>' +
-      '<details class="fx-why"><summary>Isso muda o que eu pago?</summary><p class="eq-muted">Não. O salário continua o mesmo. Isso só decide quanto do salário entra em cada setor nos dias trabalhados. No acerto do mês, a diferença vai para <strong>Geral da fazenda</strong>, e o total fecha igual ao salário.</p></details>' +
+      '<div class="fx-tot" data-fx-totals>' + fxTotalsHtml() + '</div>' +
+      (P.missing.length ? '<div class="fx-warn"><span>' + plural(P.missing.length, 'fixo sem salário', 'fixos sem salário') + '</span><button type="button" data-fx-missing>Completar</button></div>' : '') +
+      (P.paid.length > 12 ? '<input type="search" class="eq-search fx-find" placeholder="Achar um fixo" value="' + esc(ui.fxQ || '') + '" data-fx-q aria-label="Achar um fixo">' : '') +
+      '<div class="fx-list sf-scroll" data-fx-bands>' + fxListHtml() + '</div>' +
+      '<div class="fx-change" data-fx-change' + (fxChanged() ? '' : ' hidden') + '>' + field('Vale a partir de', '<input type="date" class="eq-in" data-fx-from value="' + first.toISOString().slice(0, 10) + '">') +
+      '<p class="eq-muted">Dias já registrados não mudam.</p><div class="fx-act"><button type="button" class="sf-btn sf-btn-secondary" data-fx-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-fx-save' + (fxBad() ? ' disabled' : '') + '>Usar esta</button></div></div>' +
       '</aside>';
   }
   function fxSave(btn) {
+    if (fxBad()) return;
     var p = fxPick(), from = body.querySelector('[data-fx-from]');
     busy(btn, true);
-    api('/equipe/custo-fixo', { criterion: p.k, valid_from: from ? from.value : '', divisor: p.k === 'custom' || p.k === 'horas' ? fxN(p) : null }).then(function (r) {
+    api('/equipe/custo-fixo', { criterion: p.k, valid_from: from ? from.value : '', divisor: FX_LIM[p.k] ? fxN(p) : null }).then(function (r) {
       busy(btn, false);
       if (!r.ok) { toast(r.error); return; }
-      ui.fxPick = null; toast('Forma do custo dos fixos salva'); reload(S.day);
+      ui.fxPick = null; ui.fxList = false; toast('Forma do custo dos fixos salva'); reload(S.day);
     });
   }
-  function fxLive() {  // ao digitar: atualiza números e faixas sem redesenhar o painel (o campo não perde o foco)
-    var t = body.querySelector('[data-fx-totals]'), b = body.querySelector('[data-fx-bands]'), ch = body.querySelector('[data-fx-change]');
-    if (t) t.innerHTML = fxTotalsHtml();
-    if (b) b.innerHTML = fxBandsHtml();
-    if (ch) ch.hidden = !fxChanged();
+  function fxLive() {  // ao mudar o número: atualiza a frase, o total e a lista sem redesenhar o painel (o campo não perde o foco)
+    var q = function (s) { return body.querySelector(s); }, p = fxPick(), bad = fxBad();
+    if (q('[data-fx-totals]')) q('[data-fx-totals]').innerHTML = fxTotalsHtml();
+    if (q('[data-fx-bands]')) q('[data-fx-bands]').innerHTML = fxListHtml();
+    if (q('[data-fx-title]')) q('[data-fx-title]').textContent = fxTitle(p);
+    if (q('[data-fx-nerr]')) q('[data-fx-nerr]').hidden = !bad;
+    if (q('[data-fx-change]')) q('[data-fx-change]').hidden = !fxChanged();
+    if (q('[data-fx-save]')) q('[data-fx-save]').disabled = bad;
   }
 
   function valoresSide() {
@@ -1479,9 +1495,21 @@
     if (d.saveService !== undefined) return saveServico(t, d.saveService ? Number(d.saveService) : null);
     if (d.saveRate) return saveValor(t);
     if (t.hasAttribute('data-fx-save')) return fxSave(t);
-    if (d.fxTog) { ui.fxOpen = ui.fxOpen || {}; ui.fxOpen[d.fxTog] = !ui.fxOpen[d.fxTog]; var bd = t.closest('[data-fx-band]'); bd.classList.toggle('is-open', !!ui.fxOpen[d.fxTog]); t.setAttribute('aria-expanded', !!ui.fxOpen[d.fxTog]); return; }
+    if (t.hasAttribute('data-fx-help')) { ui.fxHelp = !ui.fxHelp; render(); var hb = body.querySelector('[data-fx-help]'); if (hb) hb.focus(); return; }
+    if (t.hasAttribute('data-fx-trocar')) { ui.fxList = true; render(); var on = body.querySelector('.fx-opt.is-on') || body.querySelector('.fx-opt'); if (on) on.focus(); return; }
+    if (d.fxOpt) {
+      var cur = fxCur(), k = d.fxOpt;
+      ui.fxPick = k === cur.k && !FX_LIM[k] ? null : { k: k, n: k === cur.k ? cur.n : (k === 'horas' ? 220 : 26) };
+      ui.fxList = false; render();
+      var nf = body.querySelector('[data-fx-n]') || body.querySelector('[data-fx-trocar]'); if (nf) nf.focus();
+      return;
+    }
+    if (d.fxStep) {
+      var pk = fxPick(), lim = FX_LIM[pk.k], nv = Math.min(lim[1], Math.max(lim[0], fxN(pk) + Number(d.fxStep)));
+      ui.fxPick = { k: pk.k, n: nv }; var ni = body.querySelector('[data-fx-n]'); if (ni) ni.value = nv; return fxLive();
+    }
     if (t.hasAttribute('data-fx-missing')) { ui.tab = 'pessoas'; ui.kind = 'fixo'; ui.filter = 'ativos'; ui.q = ''; history.replaceState(null, '', '?aba=pessoas'); return render(); }
-    if (t.hasAttribute('data-fx-cancel')) { ui.fxPick = null; return render(); }
+    if (t.hasAttribute('data-fx-cancel')) { ui.fxPick = null; ui.fxList = false; return render(); }
     if (t.hasAttribute('data-save-vale')) return saveVale(t);
     if (t.hasAttribute('data-acerto-calc')) return calcAcerto(t);
     if (t.hasAttribute('data-acerto-back')) { acerto.preview = null; return drawAcerto(); }
@@ -1505,8 +1533,8 @@
   dBody.addEventListener('scroll', function () { dBody.classList.add('is-scrolling'); clearTimeout(dBody._sb); dBody._sb = setTimeout(function () { dBody.classList.remove('is-scrolling'); }, 1200); }, { passive: true });
   root.addEventListener('input', function (ev) {
     var t = ev.target;
-    if (t.matches('[data-fx-q]')) { ui.fxQ = t.value; var fb = body.querySelector('[data-fx-bands]'); if (fb) fb.innerHTML = fxBandsHtml(); return; }
-    if (t.matches('[data-fx-n]')) { t.value = t.value.replace(/\D/g, '').slice(0, 3); ui.fxPick = { k: fxPick().k, n: Number(t.value) || null }; return fxLive(); }
+    if (t.matches('[data-fx-q]')) { ui.fxQ = t.value; var fb = body.querySelector('[data-fx-bands]'); if (fb) fb.innerHTML = fxListHtml(); return; }
+    if (t.matches('[data-fx-n]')) { t.value = t.value.replace(/\D/g, '').slice(0, 3); ui.fxPick = { k: fxPick().k, n: t.value === '' ? null : Number(t.value) }; return fxLive(); }
     if (t.matches('[data-search]')) { ui.q = t.value; var pos = t.selectionStart; render(); var n = root.querySelector('[data-search]'); n.focus(); n.setSelectionRange(pos, pos); }
     if (day && !drawer.hidden && rtInput(t)) return;
     if (t.matches('[data-plot-w]')) day.plots[t.dataset.plotW][t.dataset.key] = t.value.replace(',', '.');
@@ -1523,12 +1551,6 @@
   root.addEventListener('change', function (ev) {
     var t = ev.target;
     if (t.matches('[data-status]')) { ui.filter = t.value; render(); var st = root.querySelector('[data-status]'); if (st) st.focus(); return; }
-    if (t.matches('[data-fx-pick]')) {
-      var f = S.fixed_rule, k = t.value;
-      ui.fxPick = { k: k, n: k === f.criterion ? f.divisor : null }; render();
-      var r = body.querySelector('[data-fx-pick][value="' + k + '"]'); if (r) r.focus();
-      return;
-    }
     if (t.matches('[data-day-pick]') && t.value) return reload(t.value);
     if (drawer.hidden || !day || dTitle.textContent !== 'Registrar trabalho') return;
     if (rtChange(t)) return;
