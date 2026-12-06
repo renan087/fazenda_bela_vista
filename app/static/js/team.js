@@ -1,0 +1,768 @@
+/* Equipe e diárias (/equipe). Estado vem de #eq-state e de /equipe/dados; ações em JSON com CSRF.
+   Nada é gravado sem conferir: apontamento, vale e acerto passam por uma prévia antes de confirmar. */
+(function () {
+  'use strict';
+  var root = document.querySelector('[data-eq-page]');
+  var stateEl = document.getElementById('eq-state');
+  if (!root || !stateEl) return;
+  var S = JSON.parse(stateEl.textContent);
+  var csrf = root.dataset.csrf;
+  var body = root.querySelector('[data-eq-body]');
+  var drawer = root.querySelector('[data-eq-drawer]');
+  var dTitle = root.querySelector('[data-eq-drawer-title]');
+  var dBody = root.querySelector('[data-eq-drawer-body]');
+  var dFoot = root.querySelector('[data-eq-drawer-foot]');
+  var toastEl = root.querySelector('[data-eq-toast]');
+  var params = new URLSearchParams(location.search);
+  var ui = { tab: params.get('aba') || 'dias', q: '', filter: 'ativos', person: null, settlement: null, service: null };
+  var lastFocus = null;
+  /* o tojson ordena as chaves: a ordem de exibição fica aqui */
+  var ORDER = {
+    methods: ['igual', 'area', 'horas', 'producao', 'manual'],
+    kinds: ['diaria', 'meia', 'hora', 'producao', 'empreita', 'fixo'],
+    worker_kinds: ['diarista', 'fixo', 'producao', 'empreiteiro'],
+    service_units: ['diaria', 'hora', 'producao', 'empreita'],
+    criteria: ['uteis', 'd22', 'd30', 'horas', 'custom']
+  };
+
+  /* ---------- utilidades ---------- */
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function brl(v) {
+    if (v == null) return '—';
+    var n = Math.round(Number(v) * 100) / 100, neg = n < 0, t = Math.abs(n).toFixed(2).split('.');
+    t[0] = t[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return (neg ? '−' : '') + 'R$ ' + t[0] + ',' + t[1];
+  }
+  function dec(v, d) { var t = Number(v || 0).toFixed(d == null ? 2 : d).split('.'); t[0] = t[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); return t.length > 1 ? t[0] + ',' + t[1] : t[0]; }
+  function qty(v) { var n = Number(v || 0); return Number.isInteger(n) ? String(n) : dec(n, n * 10 % 1 ? 2 : 1); }
+  /* máscara numérica: 100 → 1,00 */
+  function maskMoney(el) {
+    el.addEventListener('input', function () {
+      var d = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      if (!d) { el.value = ''; return; }
+      while (d.length < 3) d = '0' + d;
+      el.value = dec(Number(d.slice(0, -2) + '.' + d.slice(-2)));
+    });
+  }
+  function parseMoney(s) { if (s == null || s === '') return null; return Number(String(s).replace(/\./g, '').replace(',', '.')); }
+  function dmy(iso) { if (!iso) return ''; var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+  var WD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  function dayLabel(iso) {
+    if (iso === S.today) return 'Hoje, ' + dmy(iso).slice(0, 5);
+    var d = new Date(iso + 'T12:00:00');
+    return WD[d.getDay()].replace(/^./, function (c) { return c.toUpperCase(); }) + ', ' + dmy(iso).slice(0, 5);
+  }
+  function addDays(iso, n) { var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+  function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function workerName(id) { var w = byId(S.workers, id); return w ? w.display_name : ''; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function toast(msg) { toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.hidden = true; }, 3200); }
+
+  function api(url, payload) {
+    return fetch(url, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Accept': 'application/json' },
+      body: JSON.stringify(payload || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'Não foi possível concluir. Atualize a página e tente de novo.' }; })
+        .then(function (data) { data.status = r.status; return data; });
+    }).catch(function () { return { ok: false, error: 'Sem conexão. Confira a internet e tente de novo.' }; });
+  }
+  function reload(day) {
+    return fetch('/equipe/dados' + (day ? '?dia=' + encodeURIComponent(day) : ''), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (data) { if (data && data.farm) { S = data; render(); } });
+  }
+
+  /* ---------- resumo ---------- */
+  function renderSummary() {
+    var s = S.summary, el = root.querySelector('[data-eq-summary]');
+    var k = [];
+    k.push(['Apontados hoje', s.today_people == null ? '—' : plural(s.today_people, 'pessoa', 'pessoas'), s.today_people ? 'em ' + dmy(S.today).slice(0, 5) : 'Ninguém apontado ainda', !s.today_people && S.access.write]);
+    if (S.access.values) {
+      k.push(['Custo da semana', brl(s.week_cost), 'desde ' + dmy(S.week_start).slice(0, 5)]);
+      k.push(['A acertar', brl(s.open_total), s.open_since ? 'dias desde ' + dmy(s.open_since).slice(0, 5) : 'Tudo acertado', !!s.open_since]);
+    } else {
+      k.push(['Dias apontados', String(S.recent_days.length), 'nos últimos 30 dias']);
+      k.push(['Equipes', String(S.crews.length), S.crews.length ? S.crews.map(function (c) { return c.name; }).slice(0, 2).join(', ') : 'Nenhuma cadastrada']);
+    }
+    k.push(['Pessoas ativas', String(s.active_people), plural(S.workers.length - s.active_people, 'inativa', 'inativas')]);
+    el.innerHTML = k.map(function (x) {
+      return '<div class="eq-kpi"><div class="eq-kpi-label">' + esc(x[0]) + '</div><div class="eq-kpi-value eq-num">' + esc(x[1]) +
+        '</div><div class="eq-kpi-note' + (x[3] ? ' is-warn' : '') + '">' + esc(x[2]) + '</div></div>';
+    }).join('');
+  }
+
+  /* ---------- abas ---------- */
+  function renderTabs() {
+    root.querySelectorAll('[data-eq-tabs] button').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.tab === ui.tab ? 'true' : 'false'); });
+  }
+
+  function listCard(title, head, rows, empty) {
+    return '<section class="eq-card"><div class="eq-list-head"><h2>' + esc(title) + '</h2>' + (head || '') + '</div>' +
+      (rows.length ? rows.join('') : '<div class="eq-empty"><p>' + esc(empty) + '</p></div>') + '</section>';
+  }
+
+  function tabDias() {
+    var rows = S.day_entries.map(function (e) {
+      var end = S.access.values ? '<div class="eq-row-end eq-num">' + brl(e.amount) + '</div>' : '';
+      var cancel = S.access.write && e.status === 'apontado' ? '<button type="button" class="eq-link is-danger" data-cancel-entry="' + e.id + '">Cancelar</button>' : (e.status === 'acertado' ? '<span class="eq-pill is-ok">Acertado</span>' : '');
+      var how = S.kinds[e.kind] + (e.kind === 'hora' || e.kind === 'producao' ? ' · ' + qty(e.quantity) + ' ' + (e.unit_label || '') : (e.kind === 'meia' ? '' : ''));
+      return '<div class="eq-row"><div class="min-w-0"><div class="eq-row-title">' + esc(e.name) + '</div><div class="eq-row-sub">' + esc(e.service) + ' · ' + esc(how) + ' · ' + esc(e.plots.join(', ')) + '</div></div>' +
+        '<div style="display:flex;align-items:center;gap:.75rem">' + end + cancel + '</div></div>';
+    });
+    var head = '<button type="button" class="eq-icon-btn" data-day-step="-1" aria-label="Dia anterior"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>' +
+      '<input type="date" class="eq-in is-sm" style="width:auto" value="' + esc(S.day) + '" max="' + esc(S.today) + '" data-day-pick aria-label="Escolher o dia">' +
+      '<button type="button" class="eq-icon-btn" data-day-step="1" aria-label="Próximo dia"' + (S.day >= S.today ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>';
+    var total = S.day_entries.reduce(function (a, e) { return a + (e.amount || 0); }, 0);
+    var empty = S.access.write ? 'Ninguém apontado neste dia. Use “Apontar o dia” para marcar quem trabalhou.' : 'Ninguém apontado neste dia.';
+    var main = listCard(dayLabel(S.day) + (S.day_entries.length ? ' · ' + plural(S.day_entries.length, 'lançamento', 'lançamentos') + (S.access.values ? ' · ' + brl(total) : '') : ''), head, rows, empty);
+    var recent = S.recent_days.map(function (d) {
+      return '<div class="eq-row is-click' + (d.date === S.day ? ' is-on' : '') + '" data-goto-day="' + d.date + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(dayLabel(d.date)) + '</div><div class="eq-row-sub">' + plural(d.people, 'lançamento', 'lançamentos') + '</div></div>' +
+        (S.access.values ? '<div class="eq-row-end eq-num">' + brl(d.total) + '</div>' : '') + '</div>';
+    });
+    var side = '<aside class="eq-card eq-side"><h3>Últimos 30 dias</h3>' + (recent.length ? '<div style="margin:0 -1.125rem">' + recent.join('') + '</div>' : '<p class="eq-muted">Os dias apontados aparecem aqui.</p>') + '</aside>';
+    return main + side;
+  }
+
+  function filteredWorkers() {
+    var q = ui.q.trim().toLowerCase();
+    return S.workers.filter(function (w) {
+      if (ui.filter === 'ativos' && !w.is_active) return false;
+      if (ui.filter === 'inativos' && w.is_active) return false;
+      return !q || (w.display_name + ' ' + (w.crew || '') + ' ' + (w.role_title || '')).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function tabPessoas() {
+    var list = filteredWorkers();
+    var head = '<input type="search" class="eq-search" placeholder="Buscar pessoa ou equipe" value="' + esc(ui.q) + '" data-search aria-label="Buscar pessoa ou equipe">' +
+      '<div class="eq-chips">' + [['ativos', 'Ativos'], ['inativos', 'Inativos'], ['todos', 'Todos']].map(function (f) {
+        return '<button type="button" class="eq-chip" aria-pressed="' + (ui.filter === f[0]) + '" data-filter="' + f[0] + '">' + f[1] + '</button>';
+      }).join('') + '</div>' + (S.access.write ? '<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="pessoa">Nova pessoa</button>' : '');
+    var rows = list.map(function (w) {
+      var end = S.access.values ? (w.debt > 0 ? '<span class="eq-pill is-err">Deve ' + brl(w.debt) + '</span>' : '<div class="eq-row-end eq-num">' + brl(w.to_receive) + '</div>') : (w.is_active ? '' : '<span class="eq-pill">Inativo</span>');
+      var sub = [S.worker_kinds[w.kind], w.crew, w.last_day ? 'último dia ' + dmy(w.last_day).slice(0, 5) : 'sem apontamento'].filter(Boolean).join(' · ');
+      return '<div class="eq-row is-click' + (ui.person === w.id ? ' is-on' : '') + '" data-person="' + w.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc(sub) + '</div></div>' + end + '</div>';
+    });
+    var empty = S.workers.length ? 'Ninguém encontrado com esse filtro.' : 'Cadastre a primeira pessoa. Só o nome é obrigatório.';
+    return listCard(plural(list.length, 'pessoa', 'pessoas'), head, rows, empty) + personSide();
+  }
+
+  function personSide() {
+    var w = ui.person && byId(S.workers, ui.person);
+    if (!w) return '<aside class="eq-card eq-side"><h3>Pessoa</h3><p class="eq-muted">Escolha alguém na lista para ver o saldo, os dados e as ações.</p></aside>';
+    var h = '<aside class="eq-card eq-side"><div><h3>' + esc(w.display_name) + '</h3><div class="eq-muted">' + esc([S.worker_kinds[w.kind], w.role_title, w.crew].filter(Boolean).join(' · ')) + '</div></div>';
+    if (S.access.values) {
+      h += '<div><div class="eq-kv"><span>Trabalhado a acertar</span><strong class="eq-num">' + brl(w.worked_open) + '</strong></div>' +
+        '<div class="eq-kv"><span>Vales em aberto</span><strong class="eq-num">' + brl(w.advances_open) + '</strong></div>' +
+        '<div class="eq-kv"><span>' + (w.debt > 0 ? 'Fica devendo' : 'A receber') + '</span><strong class="eq-num' + (w.debt > 0 ? ' eq-neg' : '') + '">' + brl(w.debt > 0 ? w.debt : w.to_receive) + '</strong></div>' +
+        (w.kind === 'fixo' ? '<div class="eq-kv"><span>Salário</span><strong class="eq-num">' + brl(w.monthly_salary) + '</strong></div>' : '') + '</div>';
+    }
+    if (S.access.personal) {
+      h += '<div>' + [['CPF', w.cpf], ['Telefone', w.phone], ['E-mail', w.email], ['Pix', w.pix_key]].map(function (r) {
+        return '<div class="eq-kv"><span>' + r[0] + '</span><strong>' + esc(r[1] || '—') + '</strong></div>';
+      }).join('') + '</div>';
+    }
+    h += '<div style="display:flex;flex-wrap:wrap;gap:.5rem">';
+    if (S.access.write) h += '<button type="button" class="sf-btn sf-btn-secondary" data-edit-person="' + w.id + '">Editar</button>';
+    if (S.access.advances && w.is_active) h += '<button type="button" class="sf-btn sf-btn-secondary" data-vale-for="' + w.id + '">Lançar vale</button>';
+    if (S.access.write) h += '<button type="button" class="eq-link' + (w.is_active ? ' is-danger' : '') + '" data-toggle-active="' + w.id + '">' + (w.is_active ? 'Inativar' : 'Reativar') + '</button>';
+    return h + '</div></aside>';
+  }
+
+  function tabServicos() {
+    var rows = S.services.map(function (s) {
+      var unit = S.service_units[s.unit] + (s.unit_label ? ' · por ' + s.unit_label : '');
+      return '<div class="eq-row"><div class="min-w-0"><div class="eq-row-title">' + esc(s.name) + '</div><div class="eq-row-sub">' + esc(unit) + '</div></div>' +
+        (S.access.write ? '<button type="button" class="eq-link" data-edit-service="' + s.id + '">Editar</button>' : '') + '</div>';
+    });
+    var head = S.access.write ? '<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="servico">Novo serviço</button>' : '';
+    return listCard('Serviços', head, rows, 'Cadastre os serviços que a equipe faz: roçagem, capina, colheita...');
+  }
+
+  function currentRates(serviceId) {
+    return (S.rates || []).filter(function (r) { return r.service_id === serviceId && !r.valid_until; });
+  }
+
+  function tabValores() {
+    var rows = S.services.map(function (s) {
+      var cur = currentRates(s.id);
+      var general = cur.filter(function (r) { return !r.worker_id && !r.plot_id; })[0];
+      var special = cur.length - (general ? 1 : 0);
+      var unitTxt = { diaria: 'por dia', hora: 'por hora', producao: 'por ' + (s.unit_label || 'unidade') }[general ? general.unit : 'diaria'];
+      return '<div class="eq-row is-click' + (ui.service === s.id ? ' is-on' : '') + '" data-service="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + esc(s.name) + '</div><div class="eq-row-sub">' +
+        esc(general ? 'desde ' + dmy(general.valid_from) + (special ? ' · ' + plural(special, 'valor especial', 'valores especiais') : '') : 'Sem valor: o apontamento fica com custo zero') + '</div></div>' +
+        '<div class="eq-row-end eq-num">' + (general ? brl(general.amount) + ' <span class="eq-muted">' + esc(unitTxt) + '</span>' : '<span class="eq-pill is-warn">Definir</span>') + '</div></div>';
+    });
+    var head = '<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="servico">Novo serviço</button>';
+    return listCard('Serviços e valores', head, rows, 'Cadastre os serviços para definir quanto se paga por cada um.') + valoresSide();
+  }
+
+  function valoresSide() {
+    var s = ui.service && byId(S.services, ui.service);
+    var h = '<aside class="eq-card eq-side">';
+    if (s) {
+      var hist = (S.rates || []).filter(function (r) { return r.service_id === s.id; });
+      h += '<h3>' + esc(s.name) + '</h3><div>' + (hist.length ? hist.map(function (r) {
+        var who = r.worker_id ? workerName(r.worker_id) : 'Todos';
+        return '<div class="eq-kv"><span>' + esc(who) + ' · ' + dmy(r.valid_from) + (r.valid_until ? ' a ' + dmy(r.valid_until) : ' em diante') + '</span><strong class="eq-num">' + brl(r.amount) + '</strong></div>';
+      }).join('') : '<p class="eq-muted">Ainda sem valor.</p>') + '</div>' +
+        '<div style="display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="sf-btn sf-btn-primary" data-new-rate="' + s.id + '">Novo valor</button><button type="button" class="eq-link" data-edit-service="' + s.id + '">Editar serviço</button></div>' +
+        '<p class="eq-muted">Um valor novo vale da data de início em diante. Os dias já apontados guardam o valor da época.</p><hr class="eq-hr">';
+    }
+    var f = S.fixed_rule;
+    h += '<h3>Custo do dia dos fixos</h3><div class="eq-chips" data-fix-chips>' + ORDER.criteria.map(function (k) {
+      return '<button type="button" class="eq-chip" aria-pressed="' + (f.criterion === k) + '" data-fix="' + k + '">' + esc(f.criteria[k]) + (k === 'uteis' ? ' · padrão' : '') + '</button>';
+    }).join('') + '</div>' +
+      '<div class="eq-kv"><span>Em uso desde</span><strong>' + (f.valid_from ? dmy(f.valid_from) : 'sempre (padrão)') + '</strong></div>' +
+      '<div class="eq-kv"><span>Este mês</span><strong>' + f.business_days + ' dias úteis</strong></div>' +
+      '<p class="eq-muted">É só para o custo de cada setor, não é folha. No acerto do mês, o que sobrar do salário vai para Geral da fazenda: o total fica igual ao salário, nunca duas vezes.</p>';
+    return h + '</aside>';
+  }
+
+  function tabAcertos() {
+    var rows = (S.settlements || []).map(function (s) {
+      var pending = s.items.some(function (i) { return !i.paid; });
+      var pill = s.status === 'cancelado' ? '<span class="eq-pill">Cancelado</span>' : (pending ? '<span class="eq-pill is-warn">' + (s.due_date ? 'Vence ' + dmy(s.due_date).slice(0, 5) : 'A pagar') + '</span>' : '<span class="eq-pill is-ok">Pago</span>');
+      return '<div class="eq-row is-click' + (ui.settlement === s.id ? ' is-on' : '') + '" data-settlement="' + s.id + '" tabindex="0" role="button"><div class="min-w-0"><div class="eq-row-title">' + dmy(s.start).slice(0, 5) + ' a ' + dmy(s.end) + '</div><div class="eq-row-sub">' + plural(s.people, 'pessoa', 'pessoas') + '</div></div>' +
+        '<div style="display:flex;align-items:center;gap:.75rem"><div class="eq-row-end eq-num">' + brl(s.total) + '</div>' + pill + '</div></div>';
+    });
+    var head = S.access.settle ? '<button type="button" class="sf-btn sf-btn-primary" data-eq-open="acerto">Fazer acerto</button>' : '';
+    return listCard('Acertos', head, rows, 'Nenhum acerto ainda. O acerto junta os dias apontados, abate os vales e manda para o Financeiro.') + settlementSide();
+  }
+
+  function settlementSide() {
+    var s = ui.settlement && byId(S.settlements || [], ui.settlement);
+    if (!s) return '<aside class="eq-card eq-side"><h3>Acerto</h3><p class="eq-muted">Escolha um acerto para ver quanto cada pessoa recebeu.</p></aside>';
+    var pending = s.items.filter(function (i) { return !i.paid && i.net > 0; });
+    var h = '<aside class="eq-card eq-side"><div><h3>' + dmy(s.start).slice(0, 5) + ' a ' + dmy(s.end) + '</h3><div class="eq-muted">' + (s.payment_when === 'paid' ? 'Pago na hora' : 'Em Contas a pagar') + '</div></div><div>' +
+      s.items.map(function (i) {
+        var extra = (i.deducted ? ' · vale −' + brl(i.deducted) : '') + (i.adjust ? ' · ajuste ' + brl(i.adjust) : '');
+        var acts = '';
+        if (s.status === 'confirmado') {
+          acts = '<div class="eq-receipt"><a class="eq-link" href="/equipe/acertos/' + s.id + '/recibo/' + i.worker_id + '" target="_blank" rel="noopener">Recibo em PDF</a>';
+          if (i.signing_document_id) acts += '<a class="eq-link" href="/assinatura-digital/documentos/' + esc(i.signing_document_id) + '">Assinatura enviada · ver</a>';
+          else if (S.access.settle && i.net > 0) acts += '<button type="button" class="eq-link" data-sign="' + s.id + ':' + i.worker_id + '">Enviar para assinar</button>';
+          acts += '</div>';
+        }
+        return '<div class="eq-kv"><span>' + esc(i.name) + ' <span class="eq-muted">' + qty(i.days) + ' d' + esc(extra) + '</span></span><strong class="eq-num">' + brl(i.net) + '</strong></div>' + acts;
+      }).join('') + '<div class="eq-kv"><span><strong>Total</strong></span><strong class="eq-num">' + brl(s.total) + '</strong></div></div>';
+    if (s.status === 'confirmado') {
+      h += '<div style="display:flex;flex-wrap:wrap;gap:.5rem">';
+      if (S.access.pay && pending.length) h += '<button type="button" class="sf-btn sf-btn-primary" data-pay-settlement="' + s.id + '">Confirmar pagamento</button>';
+      if (S.access.settle && (s.payment_when === 'paid' || s.items.every(function (i) { return !i.net || !i.paid; })))
+        h += '<button type="button" class="eq-link is-danger" data-cancel-settlement="' + s.id + '">Cancelar acerto</button>';
+      h += '</div>';
+    }
+    return h + '</aside>';
+  }
+
+  function tabVales() {
+    var rows = (S.advances || []).map(function (a) {
+      var pill = a.status === 'cancelado' ? '<span class="eq-pill">Cancelado</span>' : (a.over_balance ? '<span class="eq-pill is-warn">Acima do saldo</span>' : '');
+      return '<div class="eq-row"><div class="min-w-0"><div class="eq-row-title">' + esc(workerName(a.worker_id)) + '</div><div class="eq-row-sub">' + dmy(a.date) + ' · ' + esc(a.method) + ' · saldo antes ' + brl(a.balance_before) + '</div></div>' +
+        '<div style="display:flex;align-items:center;gap:.75rem"><div class="eq-row-end eq-num">' + brl(a.amount) + '</div>' + pill +
+        (S.access.advances && a.status === 'ativo' ? '<button type="button" class="eq-link is-danger" data-cancel-advance="' + a.id + '">Estornar</button>' : '') + '</div></div>';
+    });
+    var head = S.access.advances ? '<button type="button" class="sf-btn sf-btn-primary" data-eq-open="vale">Lançar vale</button>' : '';
+    var debts = S.workers.filter(function (w) { return w.debt > 0; });
+    var side = '<aside class="eq-card eq-side"><h3>Quem está devendo</h3>' + (debts.length ? '<div>' + debts.map(function (w) {
+      return '<div class="eq-kv"><span>' + esc(w.display_name) + '</span><strong class="eq-num eq-neg">' + brl(w.debt) + '</strong></div>';
+    }).join('') + '</div><p class="eq-muted">A dívida é abatida nos próximos acertos, no todo ou em parte.</p>' : '<p class="eq-muted">Ninguém com vale maior que o saldo.</p>') + '</aside>';
+    return listCard('Vales', head, rows, 'Nenhum vale lançado. O vale sai do caixa na hora e é abatido no acerto.') + side;
+  }
+
+  function render() {
+    renderSummary();
+    renderTabs();
+    var tabs = { dias: tabDias, pessoas: tabPessoas, servicos: tabServicos, valores: tabValores, acertos: tabAcertos, vales: tabVales };
+    if (!tabs[ui.tab] || (!S.access.values && /^(valores|acertos|vales)$/.test(ui.tab)) || (S.access.values && ui.tab === 'servicos')) ui.tab = 'dias';
+    body.className = 'eq-body' + (ui.tab === 'servicos' ? ' is-single' : '');
+    body.innerHTML = tabs[ui.tab]();
+    renderTabs();
+  }
+
+  /* ---------- gaveta ---------- */
+  function openDrawer(title, html, foot, onMount) {
+    var same = !drawer.hidden && dTitle.textContent === title;
+    var keep = same ? dBody.scrollTop : 0;
+    var focusKey = same && document.activeElement && dBody.contains(document.activeElement) ? focusId(document.activeElement) : null;
+    if (!same) lastFocus = document.activeElement;
+    dTitle.textContent = title;
+    dBody.innerHTML = html;
+    dFoot.innerHTML = foot;
+    drawer.hidden = false;
+    document.body.style.overflow = 'hidden';
+    if (onMount) onMount();
+    if (same) {
+      dBody.scrollTop = keep;
+      var back = focusKey && drawer.querySelector(focusKey);
+      if (back) back.focus({ preventScroll: true });
+      return;
+    }
+    var first = dBody.querySelector('input:not([type=hidden]),select,textarea,button');
+    if (first) first.focus();
+  }
+  function focusId(el) {
+    var attrs = ['id', 'name', 'data-method', 'data-crew', 'data-kind', 'data-when', 'data-day-q'];
+    for (var i = 0; i < attrs.length; i++) { var v = el.getAttribute(attrs[i]); if (v != null) return '[' + attrs[i] + '="' + v.replace(/"/g, '') + '"]'; }
+    return null;
+  }
+  function closeDrawer() { drawer.hidden = true; document.body.style.overflow = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  function err(msg) { var b = dBody.querySelector('[data-err]'); if (!b) { b = document.createElement('div'); b.className = 'eq-info is-err'; b.setAttribute('data-err', ''); b.setAttribute('role', 'alert'); dBody.prepend(b); } b.textContent = msg; b.scrollIntoView({ block: 'nearest' }); }
+  function busy(btn, on) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.label = btn.textContent; btn.textContent = 'Aguarde…'; } else if (btn.dataset.label) btn.textContent = btn.dataset.label; }
+  function field(label, inner) { return '<label class="eq-field"><span>' + esc(label) + '</span>' + inner + '</label>'; }
+  function options(list, sel, blank) { return (blank ? '<option value="">' + esc(blank) + '</option>' : '') + list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(sel) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
+  function val(name) { var el = dBody.querySelector('[name="' + name + '"]'); return el ? el.value : ''; }
+
+  /* --- apontar o dia --- */
+  var day = null;
+  function defaultKind(w, svc) {
+    if (w.kind === 'fixo' && w.monthly_salary !== undefined) return 'fixo';
+    if (svc && svc.unit === 'producao') return 'producao';
+    if (svc && svc.unit === 'hora') return 'hora';
+    if (svc && svc.unit === 'empreita') return 'empreita';
+    return w.kind === 'fixo' ? 'fixo' : 'diaria';
+  }
+  function openApontar() {
+    day = { day: S.day <= S.today ? S.day : S.today, service_id: S.services[0] ? S.services[0].id : '', plots: {}, method: S.default_method, manual: {}, people: {}, q: '', step: 1 };
+    drawApontar();
+  }
+  function svcOf() { return byId(S.services, Number(day.service_id)); }
+  function drawApontar() {
+    if (day.step === 2) return drawConferir();
+    var svc = svcOf();
+    var plotIds = Object.keys(day.plots);
+    var multi = plotIds.length > 1;
+    var h = '<div class="eq-steps"><span class="is-on">1. Onde e quem</span><span>›</span><span>2. Conferir</span></div>';
+    h += '<div class="eq-grid2">' + field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(day.day) + '" max="' + esc(S.today) + '">') +
+      field('Serviço', '<select class="eq-in" name="service_id">' + options(S.services.map(function (s) { return [s.id, s.name]; }), day.service_id, S.services.length ? null : 'Cadastre um serviço') + '</select>') + '</div>';
+    h += '<div><div class="eq-section-title">Setores</div><div class="eq-people" style="max-height:200px">' + S.plots.concat([{ id: 'geral', name: 'Geral da fazenda', area: 0 }]).map(function (p) {
+      var on = !!day.plots[p.id];
+      return '<div class="eq-check-row" style="padding:0 .75rem"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-p-' + p.id + '" data-plot="' + p.id + '"' + (on ? ' checked' : '') + '></span><label for="eq-p-' + p.id + '">' + esc(p.name) + (p.area ? ' <span class="eq-muted">' + dec(p.area, 1) + ' ha</span>' : '') + '</label></div>';
+    }).join('') + '</div></div>';
+    if (multi) {
+      h += '<div><div class="eq-section-title">Dividir entre os setores</div><div class="eq-chips" style="margin-top:.375rem">' + ORDER.methods.map(function (k) {
+        var dis = (k === 'producao' && !(svc && svc.unit === 'producao')) || (k === 'manual' && !S.access.values);
+        return '<button type="button" class="eq-chip" aria-pressed="' + (day.method === k) + '" data-method="' + k + '"' + (dis ? ' disabled' : '') + '>' + esc(S.methods[k]) + '</button>';
+      }).join('') + '</div><p class="eq-muted" style="margin-top:.375rem">' + (S.default_method === 'igual' && day.method === 'igual' ? 'Primeira vez: dividido igual. Depois, o último jeito usado vira o padrão.' : 'Começa pelo último jeito usado. A soma sempre fecha no total.') + '</p>';
+      if (day.method === 'horas' || day.method === 'producao') {
+        h += plotIds.map(function (id) {
+          var p = id === 'geral' ? { name: 'Geral da fazenda' } : byId(S.plots, Number(id));
+          var key = day.method === 'horas' ? 'hours' : 'quantity';
+          return '<div class="eq-split"><span>' + esc(p.name) + '</span><span class="eq-muted">' + (day.method === 'horas' ? 'horas' : esc(svc.unit_label || 'qtd.')) + '</span><input class="eq-in is-sm eq-num" inputmode="decimal" data-plot-w="' + id + '" data-key="' + key + '" value="' + esc(day.plots[id][key] || '') + '" aria-label="' + esc(p.name) + '"></div>';
+        }).join('');
+      }
+      h += '</div>';
+    }
+    var crewChips = S.crews.length ? '<div class="eq-chips">' + S.crews.map(function (c) { return '<button type="button" class="eq-chip" data-crew="' + c.id + '">+ ' + esc(c.name) + '</button>'; }).join('') + '</div>' : '';
+    var active = S.workers.filter(function (w) { return w.is_active; });
+    var q = day.q.toLowerCase();
+    var shown = active.filter(function (w) { return !q || w.display_name.toLowerCase().indexOf(q) >= 0 || (w.crew || '').toLowerCase().indexOf(q) >= 0; });
+    var n = Object.keys(day.people).length;
+    h += '<div><div class="eq-section-title">Quem trabalhou · ' + plural(n, 'pessoa marcada', 'pessoas marcadas') + '</div>' + crewChips +
+      '<input type="search" class="eq-search" style="margin:.5rem 0;width:100%;max-width:none" placeholder="Buscar pessoa" value="' + esc(day.q) + '" data-day-q aria-label="Buscar pessoa">' +
+      '<div class="eq-people">' + (shown.length ? shown.map(function (w) {
+        var p = day.people[w.id];
+        var kinds = ORDER.kinds.filter(function (k) { return k !== 'fixo' || w.kind === 'fixo'; });
+        var sel = p ? '<select data-kind="' + w.id + '" aria-label="Como ' + esc(w.display_name) + ' trabalhou">' + options(kinds.map(function (k) { return [k, S.kinds[k]]; }), p.kind) + '</select>' : '<span></span>';
+        var qtyIn = p && (p.kind === 'hora' || p.kind === 'producao') ? '<input class="eq-in is-sm eq-num" style="grid-column:2/-1" inputmode="decimal" placeholder="' + (p.kind === 'hora' ? 'Horas' : 'Quantidade (' + esc((svc && svc.unit_label) || 'medida') + ')') + '" data-qty="' + w.id + '" value="' + esc(p.quantity || '') + '" aria-label="Quantidade de ' + esc(w.display_name) + '">' : '';
+        return '<div class="eq-person"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-w-' + w.id + '" data-worker="' + w.id + '"' + (p ? ' checked' : '') + '></span><label for="eq-w-' + w.id + '" class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc([S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ')) + '</div></label>' + sel + qtyIn + '</div>';
+      }).join('') : '<div class="eq-empty"><p>' + (active.length ? 'Ninguém com esse nome.' : 'Cadastre as pessoas em Pessoas.') + '</p></div>') + '</div></div>';
+    h += field('Observação (opcional)', '<input class="eq-in" name="notes" maxlength="300" value="' + esc(day.notes || '') + '">');
+    openDrawer('Apontar o dia', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir ' + plural(n, 'pessoa', 'pessoas') + '</button>');
+  }
+  function dayPayload() {
+    var plots = {};
+    Object.keys(day.plots).forEach(function (id) { plots[id] = { id: id === 'geral' ? null : Number(id), area: id === 'geral' ? 0 : (byId(S.plots, Number(id)) || {}).area, hours: day.plots[id].hours, quantity: day.plots[id].quantity }; });
+    var people = Object.keys(day.people).map(function (id) { var p = day.people[id]; return { worker_id: Number(id), kind: p.kind, quantity: p.kind === 'meia' ? 0.5 : (p.kind === 'hora' || p.kind === 'producao' ? String(p.quantity || '').replace(',', '.') : 1) }; });
+    var manual = {};
+    Object.keys(day.manual).forEach(function (k) { manual[k] = parseMoney(day.manual[k]); });
+    var list = Object.keys(plots).map(function (k) { return plots[k]; });
+    var keyed = {};
+    list.forEach(function (p, i) { keyed[p.id == null ? 'geral' : p.id] = p; });
+    return { day: day.day, service_id: day.service_id || null, plots: keyed, method: day.method, manual: day.method === 'manual' ? manual : null, people: people, notes: day.notes || '' };
+  }
+  function drawConferir() {
+    var pv = day.preview, svc = svcOf();
+    var h = '<div class="eq-steps"><span>1. Onde e quem</span><span>›</span><span class="is-on">2. Conferir</span></div>';
+    h += '<div class="eq-info is-info"><strong>' + esc(dayLabel(day.day)) + ' · ' + esc(svc ? svc.name : 'Sem serviço') + '</strong><br>' + plural(pv.people, 'pessoa', 'pessoas') + (S.access.values ? ' · ' + brl(pv.total) : '') + '</div>';
+    pv.warnings.forEach(function (w) { h += '<div class="eq-info is-warn">' + esc(w) + '</div>'; });
+    h += '<div>' + pv.lines.map(function (l) {
+      var how = S.kinds[l.kind] + (l.kind === 'hora' || l.kind === 'producao' ? ' · ' + qty(l.quantity) + ' ' + (l.unit_label || '') : '');
+      return '<div class="eq-kv"><span>' + esc(l.name) + ' <span class="eq-muted">' + esc(how) + '</span></span><strong class="eq-num">' + (S.access.values ? brl(l.amount) : '') + '</strong></div>';
+    }).join('') + '</div>';
+    var plotIds = Object.keys(day.plots);
+    if (plotIds.length > 1) {
+      h += '<div><div class="eq-section-title">Por setor · ' + esc(S.methods[pv.method]) + '</div>';
+      if (pv.method === 'manual') {
+        var sum = 0;
+        h += plotIds.map(function (id) {
+          var p = id === 'geral' ? { name: 'Geral da fazenda' } : byId(S.plots, Number(id));
+          sum += parseMoney(day.manual[id]) || 0;
+          return '<div class="eq-split"><span>' + esc(p.name) + '</span><span></span><input class="eq-in is-sm eq-num" inputmode="numeric" data-manual="' + id + '" value="' + esc(day.manual[id] || '') + '" aria-label="Valor em ' + esc(p.name) + '"></div>';
+        }).join('');
+        var diff = Math.round((pv.total - sum) * 100) / 100;
+        h += '<div class="eq-split-sum ' + (Math.abs(diff) < 0.005 ? 'is-ok">Soma ' + brl(sum) + ' · igual ao total' : 'is-err">' + (diff > 0 ? 'Faltam ' : 'Sobram ') + brl(Math.abs(diff)) + ' para fechar ' + brl(pv.total)) + '</div>';
+      } else {
+        h += pv.per_plot.map(function (r) {
+          var p = r.plot_id == null ? { name: 'Geral da fazenda' } : byId(S.plots, r.plot_id);
+          var pct = S.access.values && pv.total ? dec((r.amount / pv.total) * 100, 0) + '%' : '';
+          return '<div class="eq-split"><span>' + esc(p ? p.name : '') + '</span><span class="eq-muted">' + pct + '</span><strong class="eq-num" style="text-align:right">' + (S.access.values ? brl(r.amount) : '') + '</strong></div>';
+        }).join('');
+        if (S.access.values) h += '<div class="eq-split-sum is-ok">Soma ' + brl(pv.total) + ' · igual ao total</div>';
+      }
+      h += '</div>';
+    }
+    h += '<p class="eq-muted">O custo entra nos setores na hora. O pagamento acontece no acerto; nada vai para o Financeiro agora.</p>';
+    openDrawer('Conferir apontamento', h, '<button type="button" class="sf-btn sf-btn-secondary" data-day-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-day-confirm>Confirmar apontamento</button>', function () {
+      dBody.querySelectorAll('[data-manual]').forEach(maskMoney);
+    });
+  }
+  function checkDay(btn) {
+    busy(btn, true);
+    api('/equipe/apontar/previa', dayPayload()).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      day.preview = r.preview; day.step = 2;
+      if (day.method === 'manual' && !Object.keys(day.manual).length) {
+        r.preview.per_plot.forEach(function (p) { day.manual[p.plot_id == null ? 'geral' : p.plot_id] = dec(p.amount); });
+      }
+      drawApontar();
+    });
+  }
+  function confirmDay(btn) {
+    busy(btn, true);
+    var payload = dayPayload();
+    payload.expected_total = S.access.values ? day.preview.total : null;
+    api('/equipe/apontar', payload).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast(plural(r.saved, 'pessoa apontada', 'pessoas apontadas') + ' em ' + dmy(day.day).slice(0, 5));
+      ui.tab = 'dias'; reload(day.day);
+    });
+  }
+
+  /* --- pessoa --- */
+  function openPessoa(id) {
+    var w = id ? byId(S.workers, id) : { kind: 'diarista' };
+    var h = field('Nome', '<input class="eq-in" name="name" maxlength="160" required value="' + esc(w.name || '') + '">') +
+      '<div class="eq-grid2">' + field('Apelido (opcional)', '<input class="eq-in" name="nickname" maxlength="80" value="' + esc(w.nickname || '') + '">') +
+      field('Tipo', '<select class="eq-in" name="kind">' + options(ORDER.worker_kinds.map(function (k) { return [k, S.worker_kinds[k]]; }), w.kind) + '</select>') + '</div>' +
+      '<div class="eq-grid2">' + field('Função (opcional)', '<input class="eq-in" name="role_title" maxlength="80" value="' + esc(w.role_title || '') + '">') +
+      field('Equipe', '<select class="eq-in" name="crew_id">' + options(S.crews.map(function (c) { return [c.id, c.name]; }), w.crew_id, 'Sem equipe') + '<option value="__new">+ Nova equipe…</option></select>') + '</div>';
+    if (S.access.values) h += field('Salário mensal (só para fixos)', '<input class="eq-in eq-num" name="monthly_salary" inputmode="numeric" value="' + esc(w.monthly_salary ? dec(w.monthly_salary) : '') + '">');
+    if (S.access.personal) {
+      h += '<div class="eq-section-title">Dados pessoais (opcional)</div><div class="eq-grid2">' + field('CPF', '<input class="eq-in" name="cpf" inputmode="numeric" maxlength="14" value="' + esc(w.cpf || '') + '">') +
+        field('Telefone', '<input class="eq-in" name="phone" inputmode="tel" maxlength="30" value="' + esc(w.phone || '') + '">') + '</div>' +
+        '<div class="eq-grid2">' + field('E-mail', '<input class="eq-in" name="email" type="email" maxlength="160" value="' + esc(w.email || '') + '">') +
+        field('Chave Pix', '<input class="eq-in" name="pix_key" maxlength="140" value="' + esc(w.pix_key || '') + '">') + '</div>';
+    } else if (S.access.write) {
+      h += '<p class="eq-muted">CPF, telefone e Pix ficam com quem tem permissão para dados pessoais.</p>';
+    }
+    h += field('Observações (opcional)', '<textarea class="eq-in" name="notes" maxlength="2000">' + esc(w.notes || '') + '</textarea>');
+    openDrawer(id ? 'Editar pessoa' : 'Nova pessoa', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-person="' + (id || '') + '">Salvar</button>', function () {
+      var s = dBody.querySelector('[name=monthly_salary]'); if (s) maskMoney(s);
+      dBody.querySelector('[name=crew_id]').addEventListener('change', function (e) {
+        if (e.target.value !== '__new') return;
+        var name = window.prompt('Nome da nova equipe');
+        if (!name) { e.target.value = ''; return; }
+        api('/equipe/equipes', { name: name }).then(function (r) {
+          if (!r.ok) { e.target.value = ''; return err(r.error); }
+          S.crews.push({ id: r.crew_id, name: name });
+          var o = document.createElement('option'); o.value = r.crew_id; o.textContent = name; e.target.insertBefore(o, e.target.lastElementChild); e.target.value = r.crew_id;
+        });
+      });
+    });
+  }
+  function savePessoa(btn, id) {
+    var p = { id: id || null, name: val('name'), nickname: val('nickname'), kind: val('kind'), role_title: val('role_title'), crew_id: val('crew_id') === '__new' ? null : val('crew_id') || null, notes: val('notes') };
+    if (S.access.values) p.monthly_salary = parseMoney(val('monthly_salary'));
+    if (S.access.personal) { p.cpf = val('cpf'); p.phone = val('phone'); p.email = val('email'); p.pix_key = val('pix_key'); }
+    if (!p.name.trim()) return err('Escreva o nome da pessoa.');
+    busy(btn, true);
+    api('/equipe/pessoas', p).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast(id ? 'Dados atualizados' : 'Pessoa cadastrada'); ui.person = r.worker_id; ui.tab = 'pessoas'; reload(S.day);
+    });
+  }
+
+  /* --- serviço e valor --- */
+  function openServico(id) {
+    var s = id ? byId(S.services, id) : { unit: 'diaria' };
+    var h = field('Nome do serviço', '<input class="eq-in" name="name" maxlength="120" value="' + esc(s.name || '') + '" placeholder="Ex.: Roçagem, Capina, Colheita">') +
+      '<div class="eq-grid2">' + field('Como é pago', '<select class="eq-in" name="unit">' + options(ORDER.service_units.map(function (k) { return [k, S.service_units[k]]; }), s.unit) + '</select>') +
+      field('Medida da produção', '<input class="eq-in" name="unit_label" maxlength="40" value="' + esc(s.unit_label || '') + '" placeholder="litro, lata, balaio, saco…">') + '</div>' +
+      '<div class="eq-check-row"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-harv" name="is_harvest"' + (s.is_harvest ? ' checked' : '') + '></span><label for="eq-harv">É serviço de colheita</label></div>';
+    openDrawer(id ? 'Editar serviço' : 'Novo serviço', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-service="' + (id || '') + '">Salvar</button>');
+  }
+  function saveServico(btn, id) {
+    busy(btn, true);
+    api('/equipe/servicos', { id: id || null, name: val('name'), unit: val('unit'), unit_label: val('unit_label'), is_harvest: dBody.querySelector('[name=is_harvest]').checked }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast('Serviço salvo'); ui.service = r.service_id; reload(S.day);
+    });
+  }
+  function openValor(serviceId) {
+    var s = byId(S.services, serviceId);
+    var unit = s.unit === 'producao' ? 'producao' : (s.unit === 'hora' ? 'hora' : 'diaria');
+    var h = '<div class="eq-info is-info">' + esc(s.name) + ' · ' + esc({ diaria: 'por dia', hora: 'por hora', producao: 'por ' + (s.unit_label || 'unidade') }[unit]) + '</div>' +
+      '<div class="eq-grid2">' + field('Valor', '<input class="eq-in eq-num" name="amount" inputmode="numeric" placeholder="0,00">') +
+      field('Vale a partir de', '<input type="date" class="eq-in" name="valid_from" value="' + esc(S.today) + '">') + '</div>' +
+      field('Para quem', '<select class="eq-in" name="worker_id">' + options(S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; }), '', 'Todos (valor padrão do serviço)') + '</select>') +
+      '<p class="eq-muted">O valor anterior fica guardado até a véspera. Os dias já apontados não mudam.</p>';
+    openDrawer('Novo valor', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-rate="' + serviceId + '" data-unit="' + unit + '">Salvar valor</button>', function () { maskMoney(dBody.querySelector('[name=amount]')); });
+  }
+  function saveValor(btn) {
+    busy(btn, true);
+    api('/equipe/valores', { service_id: Number(btn.dataset.saveRate), unit: btn.dataset.unit, amount: parseMoney(val('amount')), valid_from: val('valid_from'), worker_id: val('worker_id') || null }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast('Valor salvo'); reload(S.day);
+    });
+  }
+  function openFixo(criterion) {
+    var f = S.fixed_rule;
+    var first = new Date(S.today + 'T12:00:00'); first.setMonth(first.getMonth() + 1); first.setDate(1);
+    var h = '<div class="eq-info is-info">Novo critério: <strong>' + esc(f.criteria[criterion]) + '</strong></div>' +
+      (criterion === 'custom' ? field('Dividir o salário por quantos dias', '<input class="eq-in eq-num" name="divisor" inputmode="numeric" value="26">') : '') +
+      (criterion === 'horas' ? field('Horas no mês', '<input class="eq-in eq-num" name="divisor" inputmode="numeric" value="220">') : '') +
+      field('Vale a partir de', '<input type="date" class="eq-in" name="valid_from" value="' + first.toISOString().slice(0, 10) + '">') +
+      '<p class="eq-muted">Os dias já apontados continuam com o custo calculado na época. Só os novos usam o critério novo.</p>';
+    openDrawer('Custo do dia dos fixos', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-fix="' + criterion + '">Salvar critério</button>');
+  }
+  function saveFixo(btn) {
+    busy(btn, true);
+    api('/equipe/custo-fixo', { criterion: btn.dataset.saveFix, valid_from: val('valid_from'), divisor: val('divisor') || null }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast('Critério salvo'); reload(S.day);
+    });
+  }
+
+  /* --- vale --- */
+  function openVale(workerId) {
+    var h = field('Pessoa', '<select class="eq-in" name="worker_id">' + options(S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; }), workerId || '', 'Escolha') + '</select>') +
+      '<div data-vale-balance></div>' +
+      '<div class="eq-grid2">' + field('Valor', '<input class="eq-in eq-num" name="amount" inputmode="numeric" placeholder="0,00">') +
+      field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(S.today) + '" max="' + esc(S.today) + '">') + '</div>' +
+      '<div class="eq-grid2">' + field('Forma', '<select class="eq-in" name="method">' + options([['PIX', 'Pix'], ['Dinheiro', 'Dinheiro'], ['Transferência', 'Transferência']], 'PIX') + '</select>') +
+      field('Sai da conta', '<select class="eq-in" name="account_id">' + options((S.accounts || []).map(function (a) { return [a.id, a.name]; }), (S.accounts[0] || {}).id) + '</select>') + '</div>' +
+      '<div data-vale-over></div><p class="eq-muted">O vale sai do caixa agora, como adiantamento (não é custo), e é abatido no acerto.</p>';
+    openDrawer('Lançar vale', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-vale>Lançar vale</button>', function () {
+      maskMoney(dBody.querySelector('[name=amount]'));
+      var showBal = function () {
+        var w = byId(S.workers, Number(val('worker_id')));
+        dBody.querySelector('[data-vale-balance]').innerHTML = w ? '<div class="eq-kv"><span>Saldo a receber hoje</span><strong class="eq-num">' + brl(w.to_receive) + '</strong></div>' : '';
+        dBody.querySelector('[data-vale-over]').innerHTML = '';
+      };
+      dBody.querySelector('[name=worker_id]').addEventListener('change', showBal);
+      dBody.querySelector('[name=amount]').addEventListener('input', function () { dBody.querySelector('[data-vale-over]').innerHTML = ''; });
+      showBal();
+    });
+  }
+  function saveVale(btn) {
+    var ack = dBody.querySelector('[data-over-ack]');
+    var p = { worker_id: val('worker_id'), amount: parseMoney(val('amount')), day: val('day'), method: val('method'), account_id: val('account_id') || null, confirm_over_balance: !!(ack && ack.checked) };
+    if (!p.worker_id) return err('Escolha a pessoa.');
+    if (!p.amount) return err('Digite o valor do vale.');
+    if (ack && !ack.checked) return err('Marque a confirmação para lançar acima do saldo.');
+    busy(btn, true);
+    api('/equipe/vales', p).then(function (r) {
+      busy(btn, false);
+      if (r.over_balance && !r.ok) {
+        dBody.querySelector('[data-vale-over]').innerHTML = '<div class="eq-over" role="alert"><strong class="eq-over-title">Adiantamento maior que o saldo</strong>' +
+          '<div class="eq-kv" style="border-top:0"><span>Saldo atual</span><strong class="eq-num">' + brl(r.balance) + '</strong></div>' +
+          '<div class="eq-kv"><span>Adiantamento</span><strong class="eq-num">' + brl(r.amount) + '</strong></div>' +
+          '<div class="eq-kv"><span>Fica devendo</span><strong class="eq-num eq-neg">' + brl(r.debt) + '</strong></div>' +
+          '<p class="eq-muted">A dívida passa para os próximos acertos; em cada um você escolhe abater tudo ou uma parte.</p>' +
+          '<div class="eq-check-row"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-over-ack" data-over-ack></span><label for="eq-over-ack"><strong>Confirmo o adiantamento acima do saldo</strong></label></div></div>';
+        btn.textContent = 'Confirmar vale';
+        return;
+      }
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast('Vale lançado'); reload(S.day);
+    });
+  }
+
+  /* --- acerto --- */
+  var acerto = null;
+  function openAcerto() {
+    var start = S.summary.open_since || S.week_start;
+    acerto = { start: start, end: S.today, deductions: {}, preview: null, when: 'due', due: S.today, account_id: (S.accounts[0] || {}).id };
+    drawAcerto();
+  }
+  function drawAcerto() {
+    var a = acerto, pv = a.preview;
+    var h = '<div class="eq-grid2">' + field('De', '<input type="date" class="eq-in" name="start" value="' + esc(a.start) + '">') + field('Até', '<input type="date" class="eq-in" name="end" value="' + esc(a.end) + '" max="' + esc(S.today) + '">') + '</div>';
+    if (!pv) {
+      h += '<p class="eq-muted">Escolha o período e calcule. Só entram dias apontados que ainda não foram acertados.</p>';
+      return openDrawer('Fazer acerto', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-acerto-calc>Calcular</button>');
+    }
+    if (!pv.items.length) {
+      h += '<div class="eq-info is-warn">Não há dias em aberto neste período.</div>';
+      return openDrawer('Fazer acerto', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Fechar</button><button type="button" class="sf-btn sf-btn-primary" data-acerto-calc>Calcular de novo</button>');
+    }
+    h += '<div>' + pv.items.map(function (i) {
+      var lines = '<div class="eq-row-sub">' + qty(i.days) + ' dias · trabalhado ' + brl(i.worked) + (i.fixed_adjustment ? ' · ajuste do mês ' + brl(i.fixed_adjustment) : '') + '</div>';
+      var vale = i.advances_open > 0 ? '<div class="eq-split" style="border-top:0;padding-top:.25rem"><span class="eq-muted">Abater dos vales (' + brl(i.advances_open) + ' em aberto)</span><span></span><input class="eq-in is-sm eq-num" inputmode="numeric" data-deduct="' + i.worker_id + '" value="' + dec(i.deducted) + '" aria-label="Abater de ' + esc(i.name) + '"></div>' +
+        (i.debt_after > 0 ? '<div class="eq-info is-warn" style="padding:.5rem .75rem">Continua devendo ' + brl(i.debt_after) + ' para o próximo acerto.</div>' : '') : '';
+      return '<div class="eq-acerto-row"><div style="display:flex;justify-content:space-between;gap:.75rem"><strong>' + esc(i.name) + '</strong><strong class="eq-num">' + brl(i.net) + '</strong></div>' + lines + vale + '</div>';
+    }).join('') + '<div class="eq-kv"><span><strong>Total a pagar</strong></span><strong class="eq-num">' + brl(pv.total_net) + '</strong></div></div>';
+    h += '<div class="eq-section-title">Pagamento</div><div class="eq-chips">' +
+      '<button type="button" class="eq-chip" aria-pressed="' + (a.when === 'due') + '" data-when="due">Fica em Contas a pagar</button>' +
+      (S.access.pay ? '<button type="button" class="eq-chip" aria-pressed="' + (a.when === 'paid') + '" data-when="paid">Pago agora</button>' : '') + '</div>' +
+      '<div class="eq-grid2">' + (a.when === 'due' ? field('Vence em', '<input type="date" class="eq-in" name="due" value="' + esc(a.due) + '">') : '') +
+      field('Conta', '<select class="eq-in" name="account_id">' + options((S.accounts || []).map(function (x) { return [x.id, x.name]; }), a.account_id) + '</select>') + '</div>' +
+      '<p class="eq-muted">Cada pessoa vira um lançamento no Financeiro (origem Equipe e diárias). Ele não soma de novo nos custos: o custo já veio do apontamento. Os dias acertados ficam travados.</p>';
+    openDrawer('Conferir acerto', h, '<button type="button" class="sf-btn sf-btn-secondary" data-acerto-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-acerto-confirm>Confirmar acerto de ' + brl(pv.total_net) + '</button>', function () {
+      dBody.querySelectorAll('[data-deduct]').forEach(function (el) {
+        maskMoney(el);
+        el.addEventListener('change', function () { acerto.deductions[el.dataset.deduct] = parseMoney(el.value) || 0; calcAcerto(); });
+      });
+    });
+  }
+  function readAcerto() {
+    var s = dBody.querySelector('[name=start]'), e = dBody.querySelector('[name=end]'), d = dBody.querySelector('[name=due]'), ac = dBody.querySelector('[name=account_id]');
+    if (s) acerto.start = s.value; if (e) acerto.end = e.value; if (d) acerto.due = d.value; if (ac) acerto.account_id = ac.value;
+  }
+  function calcAcerto(btn) {
+    readAcerto(); busy(btn, true);
+    api('/equipe/acertos/previa', { start: acerto.start, end: acerto.end, deductions: acerto.deductions }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      acerto.preview = r.preview; drawAcerto();
+    });
+  }
+  function confirmAcerto(btn) {
+    readAcerto(); busy(btn, true);
+    api('/equipe/acertos', { start: acerto.start, end: acerto.end, deductions: acerto.deductions, expected_total: acerto.preview.total_net, payment_when: acerto.when, due_date: acerto.when === 'due' ? acerto.due : null, account_id: acerto.account_id }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      closeDrawer(); toast('Acerto confirmado'); ui.tab = 'acertos'; ui.settlement = r.settlement_id; reload(S.day);
+    });
+  }
+
+  /* --- recibo para assinar --- */
+  function openSign(key) {
+    var parts = key.split(':'), st = byId(S.settlements, Number(parts[0])), it = st.items.filter(function (i) { return i.worker_id === Number(parts[1]); })[0];
+    var h = '<div class="eq-info is-info"><strong>' + esc(it.name) + '</strong> · ' + brl(it.net) + '<br>Recibo de ' + dmy(st.start).slice(0, 5) + ' a ' + dmy(st.end) + '</div>' +
+      '<div class="eq-section-title">Enviar o link por</div><div class="eq-chips">' +
+      '<button type="button" class="eq-chip" aria-pressed="' + (it.phone ? 'true' : 'false') + '" data-sign-ch="whatsapp"' + (it.phone ? '' : ' disabled') + '>WhatsApp</button>' +
+      '<button type="button" class="eq-chip" aria-pressed="' + (!it.phone && it.email ? 'true' : 'false') + '" data-sign-ch="email"' + (it.email ? '' : ' disabled') + '>E-mail</button></div>' +
+      (!it.phone && !it.email ? '<div class="eq-info is-warn">Cadastre o telefone ou o e-mail da pessoa para mandar o link. Ou baixe o recibo em PDF e assine no papel.</div>' : '') +
+      '<p class="eq-muted">A pessoa recebe um link só dela, válido por 15 dias, confirma a identidade com um código e aceita o termo antes de assinar. O SiSFarm guarda as evidências. É assinatura eletrônica, não assinatura digital ICP-Brasil.</p>';
+    openDrawer('Enviar recibo para assinar', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-sign-send="' + key + '"' + (it.phone || it.email ? '' : ' disabled') + '>Enviar link</button>');
+  }
+  function sendSign(btn) {
+    var parts = btn.dataset.signSend.split(':'), on = dBody.querySelector('[data-sign-ch][aria-pressed="true"]');
+    if (!on) return err('Escolha como enviar.');
+    busy(btn, true);
+    api('/equipe/acertos/assinatura', { id: Number(parts[0]), worker_id: Number(parts[1]), channel: on.dataset.signCh }).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      if (r.whatsapp_share_url && !r.sent) window.open(r.whatsapp_share_url, '_blank', 'noopener');
+      closeDrawer(); toast(r.sent ? 'Link de assinatura enviado' : 'Documento criado. Envie o link pelo WhatsApp que abriu.'); reload(S.day);
+    });
+  }
+
+  /* --- confirmações simples --- */
+  function confirmBox(title, text, label, danger, run) {
+    openDrawer(title, '<p>' + esc(text) + '</p>', '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-run-confirm' + (danger ? ' data-danger' : '') + '>' + esc(label) + '</button>');
+    confirmBox.run = run;
+  }
+  function simple(url, payload, msg) {
+    return function (btn) {
+      busy(btn, true);
+      api(url, payload).then(function (r) { busy(btn, false); if (!r.ok) return err(r.error); closeDrawer(); toast(msg); reload(S.day); });
+    };
+  }
+
+  /* ---------- eventos ---------- */
+  root.addEventListener('click', function (ev) {
+    var t = ev.target.closest('button,[data-person],[data-goto-day],[data-settlement],[data-service]');
+    if (!t || !root.contains(t)) return;
+    var d = t.dataset;
+    if (t.hasAttribute('data-eq-close')) return closeDrawer();
+    if (d.tab) { ui.tab = d.tab; history.replaceState(null, '', '?aba=' + d.tab); return render(); }
+    if (d.eqOpen === 'apontar') return openApontar();
+    if (d.eqOpen === 'pessoa') return openPessoa(null);
+    if (d.eqOpen === 'vale') return openVale(null);
+    if (d.eqOpen === 'acerto') return openAcerto();
+    if (d.eqOpen === 'servico') return openServico(null);
+    if (d.person) { ui.person = Number(d.person); return render(); }
+    if (d.gotoDay) return reload(d.gotoDay);
+    if (d.dayStep) return reload(addDays(S.day, Number(d.dayStep)));
+    if (d.filter) { ui.filter = d.filter; return render(); }
+    if (d.settlement) { ui.settlement = Number(d.settlement); return render(); }
+    if (d.service && !d.editService) { ui.service = Number(d.service); return render(); }
+    if (d.editPerson) return openPessoa(Number(d.editPerson));
+    if (d.valeFor) return openVale(Number(d.valeFor));
+    if (d.editService) return openServico(Number(d.editService));
+    if (d.newRate) return openValor(Number(d.newRate));
+    if (d.fix) { if (d.fix === S.fixed_rule.criterion && d.fix !== 'custom' && d.fix !== 'horas') return; return openFixo(d.fix); }
+    if (d.toggleActive) { var w = byId(S.workers, Number(d.toggleActive)); return confirmBox(w.is_active ? 'Inativar pessoa' : 'Reativar pessoa', w.is_active ? w.display_name + ' sai da lista do apontamento. O histórico continua guardado.' : w.display_name + ' volta para a lista do apontamento.', w.is_active ? 'Inativar' : 'Reativar', w.is_active, simple('/equipe/pessoas/situacao', { id: w.id, active: !w.is_active }, w.is_active ? 'Pessoa inativada' : 'Pessoa reativada')); }
+    if (d.cancelEntry) return confirmBox('Cancelar apontamento', 'O dia desta pessoa deixa de contar no custo dos setores. O registro fica no histórico como cancelado.', 'Cancelar apontamento', true, simple('/equipe/apontamentos/cancelar', { id: Number(d.cancelEntry) }, 'Apontamento cancelado'));
+    if (d.cancelAdvance) return confirmBox('Estornar vale', 'O vale é estornado no Financeiro e sai do saldo da pessoa.', 'Estornar vale', true, simple('/equipe/vales/cancelar', { id: Number(d.cancelAdvance) }, 'Vale estornado'));
+    if (d.cancelSettlement) return confirmBox('Cancelar acerto', 'Os dias voltam a ficar em aberto e os lançamentos do Financeiro são estornados. Só é possível antes de qualquer pagamento.', 'Cancelar acerto', true, simple('/equipe/acertos/cancelar', { id: Number(d.cancelSettlement) }, 'Acerto cancelado'));
+    if (d.paySettlement) { var st = byId(S.settlements, Number(d.paySettlement)); var tot = st.items.filter(function (i) { return !i.paid; }).reduce(function (a, i) { return a + i.net; }, 0); return confirmBox('Confirmar pagamento', 'Registra hoje o pagamento de ' + brl(tot) + ' deste acerto, na conta escolhida no acerto. Dá para desfazer em Contas a pagar.', 'Confirmar pagamento', false, simple('/equipe/acertos/pagar', { id: st.id }, 'Pagamento registrado')); }
+    if (t.hasAttribute('data-run-confirm')) return confirmBox.run(t);
+    // gaveta: apontar
+    if (d.method) { day.method = d.method; return drawApontar(); }
+    if (d.crew) { S.workers.forEach(function (w) { if (w.is_active && w.crew_id === Number(d.crew) && !day.people[w.id]) day.people[w.id] = { kind: defaultKind(w, svcOf()) }; }); return drawApontar(); }
+    if (t.hasAttribute('data-day-check')) return checkDay(t);
+    if (t.hasAttribute('data-day-back')) { day.step = 1; return drawApontar(); }
+    if (t.hasAttribute('data-day-confirm')) {
+      if (day.method === 'manual' && Object.keys(day.plots).length > 1) {
+        var sum = Object.keys(day.manual).reduce(function (a, k) { return a + (parseMoney(day.manual[k]) || 0); }, 0);
+        if (Math.abs(sum - day.preview.total) >= 0.005) return err('A soma dos setores precisa fechar no total.');
+      }
+      return confirmDay(t);
+    }
+    if (d.savePerson !== undefined) return savePessoa(t, d.savePerson ? Number(d.savePerson) : null);
+    if (d.saveService !== undefined) return saveServico(t, d.saveService ? Number(d.saveService) : null);
+    if (d.saveRate) return saveValor(t);
+    if (d.saveFix) return saveFixo(t);
+    if (t.hasAttribute('data-save-vale')) return saveVale(t);
+    if (t.hasAttribute('data-acerto-calc')) return calcAcerto(t);
+    if (t.hasAttribute('data-acerto-back')) { acerto.preview = null; return drawAcerto(); }
+    if (t.hasAttribute('data-acerto-confirm')) return confirmAcerto(t);
+    if (d.when) { readAcerto(); acerto.when = d.when; return drawAcerto(); }
+    if (d.sign) return openSign(d.sign);
+    if (d.signCh) { dBody.querySelectorAll('[data-sign-ch]').forEach(function (b) { b.setAttribute('aria-pressed', b === t ? 'true' : 'false'); }); return; }
+    if (d.signSend) return sendSign(t);
+  });
+  root.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !drawer.hidden) return closeDrawer();
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role=button][tabindex]')) { ev.preventDefault(); ev.target.click(); }
+  });
+  root.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (t.matches('[data-search]')) { ui.q = t.value; var pos = t.selectionStart; render(); var n = root.querySelector('[data-search]'); n.focus(); n.setSelectionRange(pos, pos); }
+    if (t.matches('[data-day-q]')) { day.q = t.value; var p2 = t.selectionStart; drawApontar(); var m = dBody.querySelector('[data-day-q]'); m.focus(); m.setSelectionRange(p2, p2); }
+    if (t.matches('[data-qty]')) day.people[t.dataset.qty].quantity = t.value;
+    if (t.matches('[data-plot-w]')) day.plots[t.dataset.plotW][t.dataset.key] = t.value.replace(',', '.');
+    if (t.matches('[data-manual]')) {
+      day.manual[t.dataset.manual] = t.value;
+      var sum = Object.keys(day.manual).reduce(function (a, k) { return a + (parseMoney(day.manual[k]) || 0); }, 0);
+      var diff = Math.round((day.preview.total - sum) * 100) / 100, box = dBody.querySelector('.eq-split-sum');
+      if (box) { box.className = 'eq-split-sum ' + (Math.abs(diff) < 0.005 ? 'is-ok' : 'is-err'); box.textContent = Math.abs(diff) < 0.005 ? 'Soma ' + brl(sum) + ' · igual ao total' : (diff > 0 ? 'Faltam ' : 'Sobram ') + brl(Math.abs(diff)) + ' para fechar ' + brl(day.preview.total); }
+    }
+    if (t.name === 'notes' && day && !drawer.hidden && dTitle.textContent === 'Apontar o dia') day.notes = t.value;
+  });
+  root.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (t.matches('[data-day-pick]') && t.value) return reload(t.value);
+    if (drawer.hidden || !day || dTitle.textContent !== 'Apontar o dia') return;
+    if (t.name === 'day') day.day = t.value;
+    if (t.name === 'service_id') { day.service_id = t.value; var svc = svcOf(); Object.keys(day.people).forEach(function (id) { day.people[id].kind = defaultKind(byId(S.workers, Number(id)), svc); }); if (day.method === 'producao' && !(svc && svc.unit === 'producao')) day.method = 'igual'; return drawApontar(); }
+    if (t.matches('[data-plot]')) { if (t.checked) day.plots[t.dataset.plot] = {}; else delete day.plots[t.dataset.plot]; return drawApontar(); }
+    if (t.matches('[data-worker]')) { var w = byId(S.workers, Number(t.dataset.worker)); if (t.checked) day.people[w.id] = { kind: defaultKind(w, svcOf()) }; else delete day.people[w.id]; return drawApontar(); }
+    if (t.matches('[data-kind]')) { day.people[t.dataset.kind].kind = t.value; return drawApontar(); }
+  });
+
+  render();
+})();

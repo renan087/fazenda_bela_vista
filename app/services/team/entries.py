@@ -307,3 +307,24 @@ def labor_cost_by_plot(
     for plot_id, amount in q.all():
         out[plot_id] = round(out.get(plot_id, 0.0) + float(amount), 2)
     return out
+
+
+def labor_cost_rows(db: Session, farm_id: int | None) -> list[dict]:
+    """Partes de custo de mão de obra por setor, para Custos por setor, Lavoura e Início.
+    Lidas dos apontamentos (custo apurado); o lançamento do acerto no Financeiro fica de fora."""
+    if not farm_id:
+        return []
+    rows = (
+        db.query(LaborAllocation.plot_id, LaborAllocation.amount, LaborEntry.work_date, LaborEntry.season_id, LaborEntry.kind,
+                 LaborService.name, LaborService.is_harvest)
+        .join(LaborEntry, LaborEntry.id == LaborAllocation.entry_id)
+        .outerjoin(LaborService, LaborService.id == LaborEntry.service_id)
+        .filter(LaborEntry.farm_id == farm_id, LaborEntry.status != "cancelado")
+        .all()
+    )
+    label = {"fixo": "Fixos (custo do dia)", "ajuste_fixo": "Ajuste do salário dos fixos"}
+    return [
+        {"plot_id": p, "amount": float(a), "date": d, "season_id": s, "description": n or label.get(k, "Mão de obra"),
+         "sub": "salarios" if k in label else ("colheita" if h else "diarias")}
+        for p, a, d, s, k, n, h in rows
+    ]

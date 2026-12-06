@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/team.css?v=2">{% endblock %}
+{% block content %}
+<div class="sf-page eq-page" data-eq-page data-csrf="{{ csrf_token }}">
+  <header class="sf-page-header eq-head">
+    <div class="min-w-0">
+      <h1 class="sf-page-title">Equipe e diárias</h1>
+      <p class="sf-page-subtitle" data-eq-context>{% if team_state %}{{ team_state.farm.name }}{% endif %}</p>
+    </div>
+    {% if team_state %}
+    <div class="eq-head-actions">
+      {% if team_state.access.advances %}<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="vale">Lançar vale</button>{% endif %}
+      {% if team_state.access.settle %}<button type="button" class="sf-btn sf-btn-secondary" data-eq-open="acerto">Fazer acerto</button>{% endif %}
+      {% if team_state.access.write %}<button type="button" class="sf-btn sf-btn-primary" data-eq-open="apontar">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Apontar o dia</button>{% endif %}
+    </div>
+    {% endif %}
+  </header>
+
+  {% if not team_state %}
+  <section class="eq-card eq-empty">
+    <strong>Selecione uma fazenda</strong>
+    <p>Equipe e diárias trabalha por fazenda. Escolha a fazenda no topo da página para ver e apontar a equipe.</p>
+  </section>
+  {% else %}
+  <section class="eq-card eq-summary" data-eq-summary aria-label="Resumo"></section>
+
+  <nav class="eq-tabs" role="tablist" aria-label="Seções de Equipe e diárias" data-eq-tabs>
+    <button type="button" role="tab" data-tab="dias">Apontamentos</button>
+    <button type="button" role="tab" data-tab="pessoas">Pessoas</button>
+    {% if team_state.access['values'] %}
+    <button type="button" role="tab" data-tab="acertos">Acertos</button>
+    <button type="button" role="tab" data-tab="vales">Vales</button>
+    <button type="button" role="tab" data-tab="valores">Serviços e valores</button>
+    {% else %}
+    <button type="button" role="tab" data-tab="servicos">Serviços</button>
+    {% endif %}
+  </nav>
+
+  <div class="eq-body" data-eq-body></div>
+
+  <div class="eq-drawer-wrap" data-eq-drawer hidden>
+    <div class="eq-scrim" data-eq-close></div>
+    <aside class="eq-drawer" role="dialog" aria-modal="true" aria-labelledby="eq-drawer-title">
+      <header class="eq-drawer-head">
+        <h2 id="eq-drawer-title" data-eq-drawer-title></h2>
+        <button type="button" class="eq-icon-btn" data-eq-close aria-label="Fechar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="eq-drawer-body" data-eq-drawer-body></div>
+      <footer class="eq-drawer-foot" data-eq-drawer-foot></footer>
+    </aside>
+  </div>
+  <div class="eq-toast" data-eq-toast role="status" aria-live="polite" hidden></div>
+  <script type="application/json" id="eq-state">{{ team_state|tojson }}</script>
+  {% endif %}
+</div>
+{% if team_state %}<script src="/static/js/team.js?v=2" defer></script>{% endif %}
+{% endblock %}

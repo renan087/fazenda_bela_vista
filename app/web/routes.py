@@ -265,6 +265,7 @@ from app.services.subscription_plans import (
     update_plan,
 )
 from app.services.sector_costs import build_sector_cost_context
+from app.services.team.entries import labor_cost_rows
 from app.services.harvest_scope import harvest_matches_season
 from app.services.backup_service import (
     _create_backup_run,
@@ -1079,6 +1080,7 @@ MENU_ITEM_VISIBILITY_RULES = {
     "nav_rainfall": lambda user, pc: bool(user and PAGE_RAINFALL in pc),
     "nav_pests": lambda user, pc: bool(user and PAGE_PESTS in pc),
     "nav_soil": lambda user, pc: bool(user and PAGE_SOIL in pc),
+    "nav_team": lambda user, pc: bool(user and "page.team" in pc),
     "nav_agronomic": lambda user, pc: bool(user and PAGE_AGRONOMIC in pc),
     "nav_map": lambda user, pc: bool(user and PAGE_MAP in pc),
     "nav_mobile": lambda user, pc: bool(user and PAGE_MOBILE in pc),
@@ -17411,6 +17413,7 @@ def sector_costs_page(
         start_date=selected_season.start_date if selected_season else None,
         end_date=selected_season.end_date if selected_season else None,
         linked_plot_ids={plot.id for plot in selected_season.plots} if selected_season and selected_season.plots else None,
+        labor_rows=labor_cost_rows(repo.db, farm_id),
     )
     return templates.TemplateResponse(
         "sector_costs.html",

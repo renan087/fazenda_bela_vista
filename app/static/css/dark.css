@@ -9366,6 +9366,47 @@ html[data-sf-theme="dark"] .es-undo { background: #294127; color: #fff; box-shad
 html[data-sf-theme="dark"] .es-undo>button[type=submit] { background: rgba(255,255,255,.12); color: #9BCB6B; }
 html[data-sf-theme="dark"] .es-undo-x { background: transparent; color: #C9D2C6; }
 html[data-sf-theme="dark"] .es-undo button:focus-visible { outline: 3px solid #3F6634; }
+/* team.css */
+html[data-sf-theme="dark"] .eq-page { --eq-ink: #E8EDE9; --eq-sub: #A3ADA6; --eq-line: #222C27; --eq-line2: #222C27; --eq-soft: #1A231F; --eq-brand: #4E7A3E; --eq-brand-h: #5A8A48; --eq-brand-l: #1D2A1D; --eq-amber: #F2BD5C; --eq-amber-bg: #2A2110; --eq-red: #F4A097; --eq-red-bg: #2C1715; --eq-ok: #7FD69B; --eq-ok-bg: #1D2A1D; --eq-blue: #8DBEF2; --eq-blue-bg: #12202F; color: var(--eq-ink); }
+html[data-sf-theme="dark"] .eq-card { background: #121916; }
+html[data-sf-theme="dark"] .eq-empty p, html[data-sf-theme="dark"] .eq-muted { color: var(--eq-mut); }
+html[data-sf-theme="dark"] .eq-kpi-label { color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-kpi-note { color: var(--eq-mut); }
+html[data-sf-theme="dark"] .eq-kpi-note.is-warn { color: #F2BD5C; }
+html[data-sf-theme="dark"] .eq-tabs button { background: none; color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-tabs button[aria-selected="true"] { color: #9BCB6B; }
+html[data-sf-theme="dark"] .eq-row.is-click:hover, html[data-sf-theme="dark"] .eq-row.is-on { background: var(--eq-soft); }
+html[data-sf-theme="dark"] .eq-row-sub { color: var(--eq-mut); }
+html[data-sf-theme="dark"] .eq-kv span { color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-pill { background: var(--eq-line2); color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-pill.is-ok { background: var(--eq-ok-bg); color: var(--eq-ok); }
+html[data-sf-theme="dark"] .eq-pill.is-warn { background: var(--eq-amber-bg); color: #F2BD5C; }
+html[data-sf-theme="dark"] .eq-pill.is-err { background: var(--eq-red-bg); color: var(--eq-red); }
+html[data-sf-theme="dark"] .eq-pill.is-info { background: var(--eq-blue-bg); color: var(--eq-blue); }
+html[data-sf-theme="dark"] .eq-chip { background: #121916; color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-chip[aria-pressed="true"] { background: var(--eq-brand-l); border-color: #2A4626; color: #9BCB6B; }
+html[data-sf-theme="dark"] .eq-link { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .eq-link.is-danger { color: var(--eq-red); }
+html[data-sf-theme="dark"] .eq-field > span { color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-in { color: var(--eq-ink); background: #121916; }
+html[data-sf-theme="dark"] .eq-info.is-warn { background: var(--eq-amber-bg); color: #F2BD5C; }
+html[data-sf-theme="dark"] .eq-info.is-err { background: var(--eq-red-bg); color: var(--eq-red); }
+html[data-sf-theme="dark"] .eq-info.is-ok { background: var(--eq-ok-bg); color: var(--eq-ok); }
+html[data-sf-theme="dark"] .eq-info.is-info { background: var(--eq-blue-bg); color: var(--eq-blue); }
+html[data-sf-theme="dark"] .eq-over { background: var(--eq-amber-bg); }
+html[data-sf-theme="dark"] .eq-over .eq-kv { border-top-color: #47371A; }
+html[data-sf-theme="dark"] .eq-over-title { color: #F2BD5C; }
+html[data-sf-theme="dark"] .eq-neg { color: var(--eq-red); }
+html[data-sf-theme="dark"] .eq-btn-danger, html[data-sf-theme="dark"] .eq-btn-danger:hover { background: #B42318; border-color: #B42318; color: #fff; }
+html[data-sf-theme="dark"] .eq-steps { color: var(--eq-mut); }
+html[data-sf-theme="dark"] .eq-steps span.is-on { color: #9BCB6B; }
+html[data-sf-theme="dark"] .eq-scrim { background: rgba(15, 21, 19, .32); }
+html[data-sf-theme="dark"] .eq-drawer { background: #121916; box-shadow: -12px 0 40px rgba(0, 0, 0, 0.35); }
+html[data-sf-theme="dark"] .eq-icon-btn { background: none; color: var(--eq-sub); }
+html[data-sf-theme="dark"] .eq-icon-btn:hover { background: var(--eq-soft); }
+html[data-sf-theme="dark"] .eq-toast { background: #294127; color: #fff; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48); }
+html[data-sf-theme="dark"] .eq-split-sum.is-ok { color: var(--eq-ok); }
+html[data-sf-theme="dark"] .eq-split-sum.is-err { color: var(--eq-red); }
 /* varieties.css */
 html[data-sf-theme="dark"] .vr-page { --vr-soft: #1A231F; --vr-line: #222C27; --vr-line-2: #222C27; --vr-muted: #A3ADA6; }
 html[data-sf-theme="dark"] .vr-good { color: #7FD69B; }

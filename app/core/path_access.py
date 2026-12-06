@@ -115,6 +115,12 @@ WRITE_EXEMPT_PREFIXES: frozenset[str] = frozenset(
     {
         "/contexto",
         "/meu-perfil",
+        # Equipe: vale, acerto, pagamento e valores têm permissões próprias, conferidas nas regras
+        # (app/services/team); quem acerta não precisa poder apontar.
+        "/equipe/vales",
+        "/equipe/acertos",
+        "/equipe/valores",
+        "/equipe/custo-fixo",
     }
 )
 

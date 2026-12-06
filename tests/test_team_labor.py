@@ -242,3 +242,158 @@ def test_paying_now_requires_pay_permission(db):
     with pytest.raises(TeamPermissionError):
         settlements.confirm(db, settle_only, organization_id=1, farm_id=1, start=date(2026, 12, 1), end=T, today=T,
                             expected_total=140, payment_when="paid")
+
+
+# ---------------------------------------------------------------- tela /equipe (HTTP)
+
+import re  # noqa: E402
+
+import httpx  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
+
+from app.core.deps import get_current_user_web  # noqa: E402
+from app.db.session import get_db  # noqa: E402
+from app.models import User  # noqa: E402
+from app.web import team as team_web  # noqa: E402
+
+
+class LocalTestClient(TestClient):
+    send = httpx.Client.send
+
+
+@pytest.fixture
+def web(db, monkeypatch):
+    db.add(User(email="p@fazenda.test", name="Produtor", hashed_password="x", is_active=True, is_admin=True, organization_id=1, active_farm_id=1))
+    db.commit()
+    codes = {"now": perms.all_permission_codes()}
+    monkeypatch.setattr(team_web, "permission_codes_for_user", lambda _db, _u: codes["now"])
+    app = FastAPI()
+    app.add_middleware(SessionMiddleware, secret_key="team-tests")
+    app.include_router(team_web.router)
+    app.mount("/static", StaticFiles(directory="app/static"), name="static")
+    app.dependency_overrides[get_db] = lambda: db
+
+    def user(request: Request):
+        request.session["active_farm_id"] = 1
+        return db.get(User, 1)
+
+    app.dependency_overrides[get_current_user_web] = user
+    with LocalTestClient(app) as client:
+        page = client.get("/equipe")
+        token = re.search(r'data-csrf="([^"]+)"', page.text).group(1)
+        client.headers["X-CSRF-Token"] = token
+        yield client, codes, page
+
+
+def test_team_page_and_full_day_flow_over_http(web):
+    client, codes, page = web
+    assert page.status_code == 200 and "Equipe e diárias" in page.text and "/static/js/team.js" in page.text
+    assert client.post("/equipe/servicos", json={"name": "Roçagem", "unit": "diaria"}).json()["ok"]
+    w = client.post("/equipe/pessoas", json={"name": "Adriano", "cpf": "123.456.789-09"}).json()
+    assert w["ok"]
+    state = client.get("/equipe/dados").json()
+    svc = state["services"][0]["id"]
+    r = client.post("/equipe/valores", json={"service_id": svc, "unit": "diaria", "amount": 140, "valid_from": "2026-01-01"}).json()
+    assert r["ok"], r
+    draft = {"day": "2026-12-04", "service_id": svc, "plots": {"1": {"id": 1, "area": 8.1}, "2": {"id": 2, "area": 15.2}},
+             "method": "area", "people": [{"worker_id": w["worker_id"], "kind": "diaria"}]}
+    pv = client.post("/equipe/apontar/previa", json=draft).json()
+    assert pv["ok"] and pv["preview"]["total"] == 140 and sum(p["amount"] for p in pv["preview"]["per_plot"]) == 140
+    assert client.post("/equipe/apontar", json={**draft, "expected_total": 140}).json()["saved"] == 1
+    again = client.post("/equipe/apontar", json=draft)
+    assert again.status_code == 400 and "já está apontado" in again.json()["error"]
+    over = client.post("/equipe/vales", json={"worker_id": w["worker_id"], "amount": 200, "day": "2026-12-04"})
+    assert over.status_code == 409 and over.json()["debt"] == 60
+    assert client.post("/equipe/vales", json={"worker_id": w["worker_id"], "amount": 200, "day": "2026-12-04", "confirm_over_balance": True}).json()["ok"]
+    state = client.get("/equipe/dados?dia=2026-12-04").json()
+    assert state["workers"][0]["debt"] == 60 and state["workers"][0]["cpf"] == "123.456.789-09"
+    assert state["day_entries"][0]["amount"] == 140
+    # encarregado: vê o dia, sem R$, sem dados pessoais e sem poder acertar
+    codes["now"] = frozenset({perms.PAGE_TEAM, perms.WRITE_TEAM})
+    state = client.get("/equipe/dados?dia=2026-12-04").json()
+    assert state["day_entries"][0]["amount"] is None and "cpf" not in state["workers"][0]
+    assert "rates" not in state and "advances" not in state and state["summary"]["week_cost"] is None
+    denied = client.post("/equipe/acertos/previa", json={"start": "2026-12-01", "end": "2026-12-05"})
+    assert denied.status_code == 403
+    assert client.post("/equipe/valores", json={"service_id": svc, "unit": "diaria", "amount": 1, "valid_from": "2026-12-05"}).status_code == 403
+    html = client.get("/equipe").text
+    assert "Fazer acerto" not in html and "Lançar vale" not in html and "Apontar o dia" in html
+    assert 'data-tab="acertos"' not in html and 'data-tab="servicos"' in html
+
+
+def test_team_actions_require_csrf(web):
+    client, _, _ = web
+    client.headers.pop("X-CSRF-Token")
+    assert client.post("/equipe/servicos", json={"name": "X"}).status_code in (400, 403)
+
+
+def test_labor_cost_enters_sector_costs_once(db):
+    from app.services.sector_costs import build_sector_cost_context
+
+    svc, a, b = _setup(db)
+    entries.confirm_day(db, OWNER, 1, _day(svc, [a, b], day=date(2026, 12, 1), targets=[Target(1, area=8.1), Target(2, area=15.2)], method="igual"))
+    settlements.confirm(db, OWNER, organization_id=1, farm_id=1, start=date(2026, 12, 1), end=T, today=T,
+                        expected_total=280, payment_when="due", due_date=T)
+    plots = db.query(Plot).all()
+    txs = db.query(FinanceTransaction).all()
+    ctx = build_sector_cost_context(plots=plots, stock_outputs=[], fertilizations=[], finance_transactions=txs,
+                                    labor_rows=entries.labor_cost_rows(db, 1))
+    assert ctx["labor_total"] == 280 and ctx["manual_expenses_total"] == 0  # o acerto não soma de novo
+    assert {r["plot"].id: r["labor_cost"] for r in ctx["rows"]} == {1: 140.0, 2: 140.0}
+
+
+def test_labor_cost_enters_season_cost_tree_as_labor(db):
+    from app.repositories.farm import FarmRepository
+    from app.services.season_costs import classify_entries, collect_entries
+
+    svc, a, _ = _setup(db)
+    entries.confirm_day(db, OWNER, 1, _day(svc, [a], day=date(2026, 12, 1)))
+    season = db.query(CropSeason).first()
+    found = collect_entries(FarmRepository(db), farm_id=1, season=season, plots=db.query(Plot).all())
+    labor = [e for e in found if e["kind"] == "labor"]
+    classify_entries(labor, [])
+    assert len(labor) == 1 and labor[0]["amount"] == 140 and labor[0]["sub"] == "diarias" and labor[0]["group"] == "mao_obra"
+
+
+def test_receipt_pdf_and_external_signature_link(web, db, monkeypatch):
+    from app.models.signed_document import SigningDocument
+    from app.services.document_signing import electronic
+
+    client, _, _ = web
+    svc, a, _ = _setup(db)
+    a.phone = "(34) 99999-1234"
+    entries.confirm_day(db, OWNER, 1, _day(svc, [a], day=date(2026, 12, 1)))
+    s = settlements.confirm(db, OWNER, organization_id=1, farm_id=1, start=date(2026, 12, 1), end=T, today=T,
+                            expected_total=140, payment_when="due", due_date=T)
+    db.commit()
+    pdf = client.get(f"/equipe/acertos/{s.id}/recibo/{a.id}")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    sent = {}
+
+    def fake_signer(_db, **kw):
+        sent.update(kw)
+        return None, "https://x/assinar/tok", False, None, "https://wa.me/5534999991234?text=x"
+
+    monkeypatch.setattr(electronic, "create_external_signer", fake_signer)
+    import base64
+    from types import SimpleNamespace
+
+    from app.services import digital_certificates as certificates
+    from app.services.document_signing import policy
+
+    keys = SimpleNamespace(digital_certificate_key=base64.b64encode(b"A" * 32).decode(), digital_document_key=base64.b64encode(b"B" * 32).decode(),
+                           digital_signing_iti_receipts=None, digital_signing_pilot_farm_ids="1", is_production=False)
+    monkeypatch.setattr(certificates, "get_settings", lambda: keys)
+    monkeypatch.setattr(policy, "get_settings", lambda: keys)
+    r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "whatsapp"}).json()
+    assert r["ok"], r
+    assert r["whatsapp_share_url"].startswith("https://wa.me/")
+    doc = db.get(SigningDocument, r["document_id"])
+    assert doc.category == "Recibos" and doc.signing_policy == "electronic" and not doc.owner_signs
+    assert sent["channel"] == "whatsapp" and sent["name"] == "Adriano" and sent["role_label"] == "Recebedor"
+    # sem telefone/e-mail: mensagem clara
+    r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "email"})
+    assert r.status_code == 400 and "e-mail" in r.json()["error"]
