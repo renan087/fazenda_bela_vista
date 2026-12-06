@@ -22,7 +22,7 @@ PEST_CATALOG: tuple[dict[str, Any], ...] = (
     {"key": "ferrugem", "name": "Ferrugem-alaranjada", "category": "Doença", "threshold": 5, "unit": "folhas com pústulas", "noun": "Folhas avaliadas", "days": 15, "aliases": ("ferrugem",)},
     {"key": "broca", "name": "Broca-do-café", "category": "Praga", "threshold": 3, "unit": "frutos broqueados", "noun": "Frutos avaliados", "days": 15, "aliases": ("broca",)},
     {"key": "cercosporiose", "name": "Cercosporiose", "category": "Doença", "threshold": 10, "unit": "folhas com lesão", "noun": "Folhas avaliadas", "days": 15, "aliases": ("cercosporiose (olho-pardo)", "olho-pardo", "cercospora")},
-    {"key": "acaro_vermelho", "name": "Ácaro-vermelho", "category": "Praga", "threshold": 20, "unit": "folhas com ácaro", "noun": "Folhas avaliadas", "days": 10, "aliases": ("acaro vermelho",)},
+    {"key": "acaro_vermelho", "name": "Ácaro-vermelho", "category": "Praga", "threshold": 30, "unit": "folhas com ácaro", "noun": "Folhas avaliadas", "days": 10, "aliases": ("acaro vermelho",)},
     {"key": "phoma", "name": "Phoma", "category": "Doença", "threshold": 10, "unit": "ramos com sintoma", "noun": "Ramos avaliados", "days": 10, "aliases": ("phoma / ascochyta", "ascochyta")},
     {"key": "cochonilha", "name": "Cochonilha", "category": "Praga", "threshold": 10, "unit": "plantas com colônia", "noun": "Plantas avaliadas", "days": 15, "aliases": ()},
     {"key": "mancha_aureolada", "name": "Mancha-aureolada", "category": "Doença", "threshold": 5, "unit": "folhas com mancha", "noun": "Folhas avaliadas", "days": 10, "aliases": ()},
