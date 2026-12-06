@@ -164,11 +164,11 @@
     var list = filteredWorkers(), base = filteredWorkers(true), counts = { todos: base.length };
     base.forEach(function (w) { counts[w.kind] = (counts[w.kind] || 0) + 1; });
     var KINDS_PL = { todos: 'Todos', fixo: 'Fixos', diarista: 'Diaristas', producao: 'Por produção', empreiteiro: 'Empreiteiros' };
-    var head = '<div class="eq-pfil"><input type="search" class="eq-search" placeholder="Buscar pessoa ou equipe" value="' + esc(ui.q) + '" data-search aria-label="Buscar pessoa ou equipe">' +
-      '<select class="eq-in is-sm eq-pstatus" data-status aria-label="Situação">' + options([['ativos', 'Ativos'], ['inativos', 'Inativos'], ['todos', 'Todos']], ui.filter) + '</select></div>' +
-      '<div class="eq-chips eq-kinds" role="group" aria-label="Tipo de pessoa">' + ['todos', 'fixo', 'diarista', 'producao', 'empreiteiro'].map(function (k) {
-        return '<button type="button" class="eq-chip" aria-pressed="' + (ui.kind === k) + '" data-kind-filter="' + k + '">' + KINDS_PL[k] + ' <b>' + (counts[k] || 0) + '</b></button>';
-      }).join('') + '</div>';
+    var head = '<input type="search" class="eq-search eq-psearch" placeholder="Buscar pessoa ou equipe" value="' + esc(ui.q) + '" data-search aria-label="Buscar pessoa ou equipe">' +
+      '<div class="eq-pfil"><div class="eq-kinds" role="group" aria-label="Tipo de pessoa">' + ['todos', 'fixo', 'diarista', 'producao', 'empreiteiro'].map(function (k) {
+        return '<button type="button" class="eq-kchip" aria-pressed="' + (ui.kind === k) + '" data-kind-filter="' + k + '">' + KINDS_PL[k] + ' <span>' + (counts[k] || 0) + '</span></button>';
+      }).join('') + '</div>' +
+      '<select class="eq-pstatus" data-status aria-label="Situação">' + options([['ativos', 'Só ativos'], ['inativos', 'Só inativos'], ['todos', 'Ativos e inativos']], ui.filter) + '</select></div>';
     var rows = list.map(function (w) {
       var end = S.access.values ? (w.debt > 0 ? '<span class="eq-pill is-err">Deve ' + brl(w.debt) + '</span>' : '<div class="eq-row-end eq-num">' + brl(w.to_receive) + '</div>') : (w.is_active ? '' : '<span class="eq-pill">Inativo</span>');
       var sub = [S.worker_kinds[w.kind], w.crew, w.last_day ? 'último dia ' + dmy(w.last_day).slice(0, 5) : 'sem trabalho registrado'].filter(Boolean).join(' · ');

@@ -485,10 +485,14 @@
 .fx-why summary { cursor: pointer; font-size: .8125rem; font-weight: 600; color: var(--eq-brand); min-height: 32px; display: flex; align-items: center; }
 .fx-why p { margin-top: .375rem; line-height: 1.55; }
 /* Pessoas: busca, situação e tipo */
-.eq-pfil { display: flex; gap: .5rem; align-items: center; flex: 1 1 320px; min-width: 0; }
-.eq-pfil .eq-search { flex: 1 1 auto; }
-.eq-pfil .eq-pstatus { flex: 0 0 auto; width: auto; height: 40px; padding-right: 2rem; }
-.eq-kinds { flex: 1 1 100%; }
-.eq-kinds .eq-chip b { font-weight: 600; color: var(--eq-mut); margin-left: .125rem; }
-.eq-kinds .eq-chip[aria-pressed="true"] b { color: inherit; }
+.eq-page .eq-psearch { flex: 0 1 320px; }
+.eq-pfil { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.eq-kinds { display: flex; flex-wrap: wrap; gap: .375rem; }
+.eq-kchip { height: 40px; padding: 0 .875rem; border-radius: 999px; border: 1px solid var(--eq-line); background: #fff; font: 600 .8125rem Inter, sans-serif; color: var(--eq-ink); cursor: pointer; transition: background-color .15s, border-color .15s; }
+.eq-kchip span { opacity: .7; margin-left: .125rem; }
+.eq-kchip:hover { border-color: #C9D2C6; }
+.eq-kchip[aria-pressed="true"] { background: var(--eq-ink); border-color: var(--eq-ink); color: #fff; }
+.eq-kchip:focus-visible, .eq-pstatus:focus-visible { outline: 2px solid var(--eq-brand); outline-offset: 2px; }
+.eq-pstatus { height: 40px; padding: 0 2rem 0 .875rem; border-radius: 999px; border: 1px solid #D6DDD5; background: #F6F8F5 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235B6660' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .75rem center / 14px; -webkit-appearance: none; appearance: none; font: 600 .8125rem Inter, sans-serif; color: var(--eq-ink); cursor: pointer; }
+@media (max-width: 639px) { .eq-page .eq-psearch { flex: 1 1 100%; } }
 @media (prefers-reduced-motion: reduce) { .fx-bb, .fx-bh svg { transition: none; } }
