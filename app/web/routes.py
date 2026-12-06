@@ -1326,14 +1326,15 @@ def _pezinho_context(request: Request, db, user, context: dict) -> dict | None:
         suggestions.append(("Mercado", "Qual é a cotação mais recente do café?"))
     from app.services.dorama_assistant import allowed as dorama_allowed
     provider = "anthropic" if db is not None and dorama_allowed(db, user) else None
+    has_scope = bool(farm and season and getattr(season, "farm_id", farm.id) == farm.id)
     return {
-        "ready": bool(farm and season),
+        "ready": has_scope,
         "available": assistant_available(provider=provider),
         "pending": pending,
         "name": name,
         "greeting": "Bom dia" if hour < 12 else "Boa tarde" if hour < 18 else "Boa noite",
-        "context_label": f"{farm.name} · {season.name}" if farm and season else "",
-        "scope_key": f"{user.id}:{getattr(user, 'organization_id', '')}:{getattr(farm, 'id', '')}:{getattr(season, 'id', '')}",
+        "context_label": f"{farm.name} · {season.name}" if has_scope else "",
+        "scope_key": f"{user.id}:{getattr(user, 'organization_id', '')}:{farm.id}:{season.id}" if has_scope else "",
         "suggestions": suggestions,
     }
 

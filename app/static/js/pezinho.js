@@ -150,13 +150,22 @@
 
     // Lembretes são conferidos apenas com a página visível e respeitam o Pezinho recolhido.
     let checkingReminders = false;
+    let remindersStopped = !root.dataset.scope;
+    let reminderTimer = null;
+    const stopReminders = () => {
+        remindersStopped = true;
+        if (reminderTimer) { clearInterval(reminderTimer); reminderTimer = null; }
+    };
     const checkReminders = async () => {
-        if (!introReady || checkingReminders || document.hidden || store.get('sf-pz-peek') === '1' || isOpen() || !bubble.hidden || !root.dataset.scope) return;
+        if (remindersStopped || !introReady || checkingReminders || document.hidden || store.get('sf-pz-peek') === '1' || isOpen() || !bubble.hidden || !root.dataset.scope) return;
         checkingReminders = true;
         try {
             const url = `/mobile/assistente/pezinho/lembretes?context=${encodeURIComponent(root.dataset.scope)}`;
             const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store'});
-            if (!response.ok) return;
+            if (!response.ok) {
+                if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 409) stopReminders();
+                return;
+            }
             const data = await response.json();
             if (document.hidden || store.get('sf-pz-peek') === '1' || isOpen() || !bubble.hidden) return;
             const reminders = Array.isArray(data.reminders) ? data.reminders : [];
@@ -173,8 +182,10 @@
         } catch (e) { /* A central de notificações continua disponível. */ }
         finally { checkingReminders = false; }
     };
-    setInterval(checkReminders, 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+    if (!remindersStopped) {
+        reminderTimer = setInterval(checkReminders, 60000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+    }
 
     // A conversa usa o mesmo motor e os mesmos rascunhos da página do assistente.
     const form = $('[data-pzw-form]');
