@@ -224,3 +224,18 @@ from app.models.rural_financing import (
     RuralFinancingExtraAmortization,
     RuralFinancingInstallment,
 )
+from app.models.team import (
+    LaborAdvance,
+    LaborAllocation,
+    LaborContract,
+    LaborEntry,
+    LaborRate,
+    LaborService,
+    LaborSettlement,
+    LaborSettlementItem,
+    TeamCrew,
+    TeamFixedCostRule,
+    TeamSettings,
+    TeamWorker,
+    TeamWorkerFarm,
+)

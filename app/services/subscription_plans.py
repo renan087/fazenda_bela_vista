@@ -50,6 +50,7 @@ PLAN_MODULES: tuple[tuple[str, str], ...] = (
     (perms.PAGE_SOIL, "Análise de solo"),
     (perms.PAGE_AGRONOMIC, "Perfil agronômico"),
     (perms.PAGE_MOBILE, "Campo mobile"),
+    (perms.PAGE_TEAM, "Equipe e diárias"),
     ("plan.nfe", "Notas fiscais (NF-e)"),
     ("plan.documents", "Assinatura de documentos"),
     ("plan.certificates", "Central de certificados"),
@@ -62,7 +63,7 @@ PLAN_MODULE_CODES = frozenset(code for code, _ in PLAN_MODULES)
 PLAN_ONLY_MODULES = ("plan.nfe", "plan.documents", "plan.certificates", "plan.assistant", "plan.whatsapp")
 # Grupos do formulario de planos, na ordem do menu lateral.
 PLAN_MODULE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Propriedade", (perms.PAGE_PRODUCTIVE_UNIT, perms.PAGE_MAP, perms.PAGE_VARIETIES, perms.PAGE_AGRONOMIC)),
+    ("Propriedade", (perms.PAGE_PRODUCTIVE_UNIT, perms.PAGE_MAP, perms.PAGE_VARIETIES, perms.PAGE_AGRONOMIC, perms.PAGE_TEAM)),
     ("Lavoura", (perms.PAGE_OPERATIONS, perms.PAGE_AGENDA, perms.PAGE_SOIL, perms.PAGE_PESTS)),
     ("Clima e água", (perms.PAGE_RAINFALL, perms.PAGE_IRRIGATION)),
     ("Colheita e venda", (perms.PAGE_PRODUCTION, "plan.nfe")),

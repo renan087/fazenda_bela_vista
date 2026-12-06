@@ -26,8 +26,14 @@ from app.core.permissions_catalog import (
     PAGE_PRODUCTIVE_UNIT,
     PAGE_RAINFALL,
     PAGE_SOIL,
+    PAGE_TEAM,
     PAGE_VARIETIES,
     PERMISSION_DEFINITIONS,
+    TEAM_ADVANCES,
+    TEAM_PAY,
+    TEAM_PERSONAL,
+    TEAM_SETTLE,
+    TEAM_VALUES,
     all_permission_codes,
     operational_permission_codes,
     write_permission_for_page,
@@ -61,6 +67,7 @@ PAGE_ROLE_PROFILES: tuple[tuple[str, str, str], ...] = (
     ("perfil-agronomico", "Perfil agronômico", PAGE_AGRONOMIC),
     ("mapa", "Mapa da fazenda", PAGE_MAP),
     ("campo-mobile", "Campo mobile", PAGE_MOBILE),
+    ("equipe", "Equipe e diárias", PAGE_TEAM),
 )
 
 
@@ -111,7 +118,7 @@ ROLE_PROFILES: tuple[tuple[str, str, frozenset[str]], ...] = (
     (
         "papel-financeiro",
         "Financeiro",
-        _codes_with_writes(PAGE_DASHBOARD, PAGE_FINANCE),
+        _codes_with_writes(PAGE_DASHBOARD, PAGE_FINANCE) | {PAGE_TEAM, TEAM_VALUES, TEAM_ADVANCES, TEAM_SETTLE, TEAM_PAY},
     ),
     (
         "papel-producao",
@@ -162,6 +169,12 @@ ROLE_PROFILES: tuple[tuple[str, str, frozenset[str]], ...] = (
         "Exclusões",
         frozenset({DATA_DELETE}),
     ),
+    # Equipe e diárias: quem aponta não vê valores; cada passo com dinheiro é liberado à parte.
+    ("equipe-valores", "Equipe - ver valores em R$", frozenset({PAGE_DASHBOARD, PAGE_TEAM, TEAM_VALUES})),
+    ("equipe-dados-pessoais", "Equipe - ver dados pessoais", frozenset({PAGE_DASHBOARD, PAGE_TEAM, TEAM_PERSONAL})),
+    ("equipe-vales", "Equipe - lançar vales", frozenset({PAGE_DASHBOARD, PAGE_TEAM, TEAM_VALUES, TEAM_ADVANCES})),
+    ("equipe-acertos", "Equipe - fazer acertos", frozenset({PAGE_DASHBOARD, PAGE_TEAM, TEAM_VALUES, TEAM_SETTLE})),
+    ("equipe-pagamentos", "Equipe - confirmar pagamentos", frozenset({PAGE_DASHBOARD, PAGE_TEAM, TEAM_VALUES, TEAM_PAY})),
 )
 
 
@@ -432,6 +445,11 @@ def _assignable_role_groups_definition() -> tuple[tuple[str, str, tuple[str, ...
                 "papel-agronomia",
                 "papel-monitoramento",
             ),
+        ),
+        (
+            "Equipe e diárias",
+            "Quem aponta não vê valores. Libere cada passo com dinheiro à parte.",
+            ("equipe-valores", "equipe-dados-pessoais", "equipe-vales", "equipe-acertos", "equipe-pagamentos"),
         ),
         (
             "Permissões críticas",
