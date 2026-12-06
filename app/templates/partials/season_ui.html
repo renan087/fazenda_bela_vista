@@ -13,7 +13,7 @@
 {%- if name == 'dots' -%}<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
 {%- else -%}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ p|safe }}</svg>{%- endif -%}
 {%- endmacro %}
-{% macro season_menu(season, costs, csrf_token, in_panel=False) -%}
+{% macro season_menu(season, costs, csrf_token, in_panel=False, status=None) -%}
 <details class="sfz-menu" data-sfz-menu>
     <summary class="sfz-ghost" aria-label="Mais ações da safra {{ season.name }}">{{ ico('dots') }}</summary>
     <div class="sfz-menu-panel" role="menu">
@@ -33,7 +33,7 @@
               data-confirm="Excluir a safra {{ season.name }}?"
               data-confirm-text="A safra sai da lista e os setores deixam de estar ligados a ela. Não dá para desfazer."
               data-confirm-ok="Excluir safra" data-confirm-tone="danger"
-              data-confirm-impact='{{ [["Setores ligados", season.plots|length ~ ""], ["Custos lançados", costs.get("operational_total", 0)|money_br], ["Situação", {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"}.get(season.status, season.status)]]|tojson|forceescape }}'>
+              data-confirm-impact='{{ [["Setores ligados", season.plots|length ~ ""], ["Custos lançados", costs.get("operational_total", 0)|money_br], ["Situação", {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"}.get(status or season.status, status or season.status)]]|tojson|forceescape }}'>
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="sfz-mi is-danger" role="menuitem"><span class="sfz-mic">{{ ico('trash') }}</span>Excluir safra</button>
         </form>

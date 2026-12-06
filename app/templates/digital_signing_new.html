@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% from "partials/digital_signing_ui.html" import icon %}
 {% block head_extra %}<link rel="stylesheet" href="/static/css/digital_signing.css?v=24">{% endblock %}
 {% block content %}

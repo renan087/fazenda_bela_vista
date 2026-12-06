@@ -18,7 +18,7 @@
 {%- endmacro %}
 {% from "partials/season_ui.html" import ico, season_menu %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=5">
 {% set status_labels = {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"} %}
 {% set area_units = {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"} %}
 {% set closed = crop_seasons|selectattr('status', 'equalto', 'encerrada')|selectattr('end_date')|sort(attribute='end_date', reverse=True)|list %}
@@ -43,17 +43,12 @@
     <div class="sfz-layout">
         <section class="sfz-card sfz-list" aria-label="Lista de safras">
             <div class="sfz-tools">
+                <div class="sfz-tools-top">
                 <label class="sfz-search">
                     <span class="sr-only">Buscar safra</span>
                     {{ ico('search') }}
                     <input type="search" placeholder="Buscar safra ou variedade" title="Buscar safra, cultura ou variedade" data-sfz-search>
                 </label>
-                <div class="sfz-chips" role="group" aria-label="Filtrar por situação">
-                    <button type="button" class="sfz-chip" aria-pressed="true" data-sfz-filter="">Todas <span>{{ season_summary.total }}</span></button>
-                    {% for key, label in [("ativa", "Em andamento"), ("planejada", "Planejadas"), ("encerrada", "Encerradas")] %}
-                    <button type="button" class="sfz-chip" aria-pressed="false" data-sfz-filter="{{ key }}">{{ label }} <span>{{ season_summary.counts[key] }}</span></button>
-                    {% endfor %}
-                </div>
                 <label class="sfz-sort">Ordenar
                     <select data-sfz-sort>
                         <option value="recentes">Mais recentes</option>
@@ -62,6 +57,13 @@
                         <option value="area">Maior área</option>
                     </select>
                 </label>
+                </div>
+                <div class="sfz-chips" role="group" aria-label="Filtrar por situação">
+                    <button type="button" class="sfz-chip" aria-pressed="true" data-sfz-filter="">Todas <span>{{ season_summary.total }}</span></button>
+                    {% for key, label in [("ativa", "Em andamento"), ("planejada", "Planejadas"), ("encerrada", "Encerradas")] %}
+                    <button type="button" class="sfz-chip" aria-pressed="false" data-sfz-filter="{{ key }}">{{ label }} <span>{{ season_summary.counts[key] }}</span></button>
+                    {% endfor %}
+                </div>
             </div>
             <div class="sfz-cols sfz-colhead" aria-hidden="true">
                 <span>Safra</span><span>Período</span><span class="sfz-r sfz-c-area">Área</span><span class="sfz-r sfz-c-plots">Setores</span><span class="sfz-r sfz-c-cost">Custo/ha</span><span>Situação</span>
@@ -70,24 +72,25 @@
             {% for season in crop_seasons %}
             {% set costs = season_costs.get(season.id, {}) %}
             {% set timing = season_timing.get(season.id, {"pct": 0, "label": ""}) %}
+            {% set st = season_status.get(season.id, season.status) %}
             <button type="button" class="sfz-row" aria-pressed="{{ 'true' if season.id == first_id else 'false' }}" aria-controls="sfz-detail-{{ season.id }}"
-                    data-sfz-row="{{ season.id }}" data-status="{{ season.status }}" data-name="{{ season.name|lower }}"
+                    data-sfz-row="{{ season.id }}" data-status="{{ st }}" data-name="{{ season.name|lower }}"
                     data-start="{{ season.start_date.isoformat() if season.start_date else '' }}" data-area="{{ season.cultivated_area or 0 }}"
-                    data-search="{{ season.name }} {{ season.farm.name if season.farm else '' }} {{ season.culture }} {{ season.variety.name if season.variety else '' }} {{ status_labels.get(season.status, season.status) }} {{ season.notes or '' }}">
+                    data-search="{{ season.name }} {{ season.farm.name if season.farm else '' }} {{ season.culture }} {{ season.variety.name if season.variety else '' }} {{ status_labels.get(st, st) }} {{ season.notes or '' }}">
                 <span class="sfz-cols">
                     <span>
                         <span class="sfz-name"><strong>{{ season.name }}</strong>{% if active_season_id == season.id %}<span class="sfz-tag">Em uso</span>{% endif %}</span>
-                        <span class="sfz-muted" style="display:block;margin-top:2px">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}</span>
+                        <span class="sfz-muted sfz-ellipsis" style="margin-top:2px">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}<span class="sfz-plots-inline"> · {{ season.plots|length }} {{ 'setor' if season.plots|length == 1 else 'setores' }}</span></span>
                     </span>
                     <span class="sfz-c-period">
-                        <span class="sfz-num sfz-soft">{{ season.start_date.strftime('%d/%m/%Y') if season.start_date else '—' }} – {{ season.end_date.strftime('%d/%m/%Y') if season.end_date else '—' }}</span>
+                        <span class="sfz-num sfz-soft sfz-nw" style="display:block">{{ season.start_date.strftime('%d/%m/%y') if season.start_date else '—' }} – {{ season.end_date.strftime('%d/%m/%y') if season.end_date else '—' }}</span>
                         <span class="sfz-bar{{ ' is-done' if season.status == 'encerrada' }}" style="margin:6px 0 4px" role="progressbar" aria-label="Andamento do ciclo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ timing.pct }}"><span style="width:{{ timing.pct }}%"></span></span>
-                        <span class="sfz-muted">{{ timing.label }}</span>
+                        <span class="sfz-muted sfz-ellipsis">{{ timing.label }}</span>
                     </span>
-                    <span class="sfz-r sfz-num sfz-c-area">{{ season.cultivated_area|decimal_br(1) }} {{ area_units.get(season.area_unit, season.area_unit) }}</span>
+                    <span class="sfz-r sfz-num sfz-nw sfz-c-area">{{ season.cultivated_area|decimal_br(0 if (season.cultivated_area or 0) >= 1000 else 1) }} {{ area_units.get(season.area_unit, season.area_unit) }}</span>
                     <span class="sfz-r sfz-num sfz-c-plots">{{ season.plots|length }}</span>
-                    <span class="sfz-r sfz-num sfz-c-cost" style="font-weight:600">{{ costs.get('cost_per_hectare', 0)|money_br if costs.get('operational_total') else '—' }}</span>
-                    <span class="sfz-c-status"><span class="sfz-st sfz-st-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span></span>
+                    <span class="sfz-r sfz-num sfz-nw sfz-c-cost" style="font-weight:600">{{ costs.get('cost_per_hectare', 0)|money_br if costs.get('operational_total') else '—' }}</span>
+                    <span class="sfz-c-status"><span class="sfz-st sfz-st-{{ st }}">{{ status_labels.get(st, st) }}</span></span>
                 </span>
             </button>
             {% else %}
@@ -105,15 +108,16 @@
             {% for season in crop_seasons %}
             {% set costs = season_costs.get(season.id, {}) %}
             {% set timing = season_timing.get(season.id, {"pct": 0, "label": ""}) %}
+            {% set st = season_status.get(season.id, season.status) %}
             {% set links = season.planting_by_plot %}
             <div class="sfz-detail" id="sfz-detail-{{ season.id }}" data-sfz-detail="{{ season.id }}" {% if season.id != first_id %}hidden{% endif %}>
                 <div class="sfz-dhead">
                     <div style="min-width:0">
-                        <div class="sfz-name"><h2>Safra {{ season.name }}</h2><span class="sfz-st sfz-st-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span></div>
+                        <div class="sfz-name"><h2>Safra {{ season.name }}</h2><span class="sfz-st sfz-st-{{ st }}">{{ status_labels.get(st, st) }}</span></div>
                         <p class="sfz-sub">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}</p>
                         {% if active_season_id == season.id %}<p class="sfz-muted" style="margin:2px 0 0;white-space:nowrap">Em uso nos lançamentos</p>{% endif %}
                     </div>
-                    {{ season_menu(season, costs, csrf_token) }}
+                    {{ season_menu(season, costs, csrf_token, status=st) }}
                 </div>
                 <a class="sfz-btn sfz-btn-primary" href="/safras/{{ season.id }}">Abrir painel da safra</a>
                 <div>

@@ -99,6 +99,17 @@ def status_from_dates(start: date, end: date, today: date, current: str | None =
     return "ativa"
 
 
+def season_display_status(season, today: date) -> str:
+    """Situação mostrada na tela. A gravada pode ficar velha: safra salva como em andamento que só
+    começa no futuro aparece como planejada, e a planejada cujo início já chegou aparece em andamento.
+    Encerrada só muda pelo encerramento ou reabertura."""
+    current = getattr(season, "status", None) or "planejada"
+    start = getattr(season, "start_date", None)
+    if current == "encerrada" or not start:
+        return current
+    return "planejada" if today < start else "ativa"
+
+
 def coffee_year_options(today: date) -> list[dict]:
     """Ano-safra do café (julho a junho): atual e próximo."""
     first = today.year if today.month >= 7 else today.year - 1
@@ -396,7 +407,7 @@ def season_panel_data(season, *, today: date, costs: dict, cycle_pct: int, goals
     if budget > 0:
         used = round(spent * 100 / budget)
         diff = used - int(cycle_pct or 0)
-        if season.status != "ativa":
+        if season_display_status(season, today) != "ativa":
             tone, label = "neutral", f"{used}% do orçamento usado"
         elif diff > 2:
             tone, label = "warn", f"{diff} pontos acima do ritmo do ciclo"

@@ -624,7 +624,7 @@
                 window.addEventListener('resize', () => { if (dialog.open) placeDesktop(triggers.find((t) => t.offsetParent) || triggers[0]); });
             })();
             </script>
-            <div class="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-6 sm:px-6 md:py-8">
+            <div class="mx-auto w-full min-w-0 {% block content_width %}max-w-[90rem]{% endblock %} flex-1 px-4 py-6 sm:px-6 md:py-8">
                 {% include "partials/maintenance_banner.html" %}
                 {% include "partials/billing_banner.html" %}
                 {% if flash %}
@@ -640,7 +640,7 @@
                 {% if context_gate %}</div>{% endif %}
             </div>
             <footer class="border-t border-slate-200 bg-white/90">
-                <div class="mx-auto max-w-7xl px-6 py-4 text-center text-xs text-slate-500 sm:text-sm">
+                <div class="mx-auto max-w-[90rem] px-6 py-4 text-center text-xs text-slate-500 sm:text-sm">
                     &copy; 2026 SiSFarm &mdash; Desenvolvido por Renan Terra Castro Correia
                 </div>
             </footer>
@@ -896,7 +896,7 @@
             </div>
             {% block auth_footer %}
             <footer class="border-t border-slate-200 bg-white/90">
-                <div class="mx-auto max-w-7xl px-6 py-4 text-center text-xs text-slate-500 sm:text-sm">
+                <div class="mx-auto max-w-[90rem] px-6 py-4 text-center text-xs text-slate-500 sm:text-sm">
                     &copy; 2026 SiSFarm &mdash; Desenvolvido por Renan Terra Castro Correia
                 </div>
             </footer>

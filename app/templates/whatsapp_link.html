@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 <div class="mx-auto w-full max-w-xl px-4 py-6 space-y-4">
     <a href="/mobile/assistente" class="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">&larr; Voltar ao assistente</a>

@@ -24,18 +24,24 @@
 
 /* Lista + painel lateral */
 .sfz-layout { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
-.sfz-list { flex:999 1 640px; min-width:0; overflow:hidden; }
-.sfz-tools { padding:16px 20px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
-.sfz-search { position:relative; flex:1 1 220px; max-width:320px; }
+.sfz-list { flex:999 1 560px; min-width:0; overflow:hidden; container-type:inline-size; }
+/* Busca e Ordenar na primeira linha, filtros na segunda: nada muda de lugar conforme a largura */
+.sfz-tools { padding:16px 20px; display:flex; flex-direction:column; gap:12px; }
+.sfz-tools-top { display:flex; align-items:center; gap:12px; }
+.sfz-search { position:relative; flex:1 1 auto; min-width:0; max-width:360px; }
 .sfz-search svg { position:absolute; left:12px; top:12px; width:16px; height:16px; color:#7A857E; }
 .sfz-search input { width:100%; height:40px; border:1px solid #D6DDD4; border-radius:10px; padding:0 12px 0 36px; font:400 14px Inter, system-ui, sans-serif; color:#16201A; background:#FFFFFF; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
-.sfz-chips { display:flex; gap:6px; flex-wrap:wrap; }
-.sfz-chip { min-height:36px; padding:0 14px; border-radius:999px; border:1px solid #E3E8E2; background:#FFFFFF; font:600 13px Inter, system-ui, sans-serif; color:#5B6660; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+.sfz-chips { display:flex; gap:6px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+.sfz-chips::-webkit-scrollbar { display:none; }
+.sfz-chip { flex:none; white-space:nowrap; min-height:36px; padding:0 14px; border-radius:999px; border:1px solid #E3E8E2; background:#FFFFFF; font:600 13px Inter, system-ui, sans-serif; color:#5B6660; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
 .sfz-chip span { opacity:.7; font-weight:500; }
 .sfz-chip[aria-pressed="true"] { background:#16201A; border-color:#16201A; color:#FFFFFF; }
-.sfz-sort { margin-left:auto; display:flex; align-items:center; gap:8px; color:#5B6660; font-size:13px; }
+.sfz-sort { margin-left:auto; flex:none; white-space:nowrap; display:flex; align-items:center; gap:8px; color:#5B6660; font-size:13px; }
 .sfz-sort select { height:40px; border:1px solid #D6DDD4; border-radius:10px; padding:0 30px 0 10px; font:500 14px Inter, system-ui, sans-serif; color:#16201A; background-color:#FFFFFF; }
-.sfz-cols { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 1.7fr) minmax(0, .8fr) minmax(0, .6fr) minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:center; }
+/* Colunas de largura fixa (só o nome estica): número, “ha” e datas nunca descem de linha */
+.sfz-cols { display:grid; grid-template-columns:minmax(0, 1fr) 150px 96px 64px 112px 124px; gap:16px; align-items:center; }
+.sfz-nw { white-space:nowrap; }
+.sfz-plots-inline { display:none; }
 .sfz-colhead { padding:10px 20px; background:#F6F8F5; border-top:1px solid #EEF1ED; color:#7A857E; font-size:12px; font-weight:500; }
 .sfz-r { text-align:right; }
 .sfz-row { width:100%; border:0; border-top:1px solid #EEF1ED; background:#FFFFFF; text-align:left; padding:14px 20px; font:inherit; color:inherit; cursor:pointer; display:block; }
@@ -44,6 +50,21 @@
 .sfz-row[hidden] { display:none; }
 .sfz-name { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .sfz-name strong { font-size:15px; }
+.sfz-row .sfz-name { flex-wrap:nowrap; min-width:0; }
+.sfz-row .sfz-name strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.sfz-row .sfz-tag { flex:none; }
+.sfz-ellipsis { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* Lista estreita (painel aberto em tela menor): Setores sai da tabela e vai para baixo do nome */
+@container (max-width: 900px) {
+  .sfz-cols { grid-template-columns:minmax(0, 1fr) 150px 96px 112px 124px; }
+  .sfz-c-plots { display:none; }
+  .sfz-plots-inline { display:inline; }
+}
+/* Mais estreita ainda (notebook com o menu aberto): o custo/ha fica no painel ao lado */
+@container (max-width: 720px) {
+  .sfz-cols { grid-template-columns:minmax(0, 1fr) 140px 96px 124px; gap:12px; }
+  .sfz-c-cost { display:none; }
+}
 .sfz-tag { display:inline-flex; height:22px; align-items:center; padding:0 8px; border-radius:6px; background:#EEF3EB; color:#294127; font-size:11px; font-weight:700; white-space:nowrap; }
 .sfz-bar, .psf-bar { display:block; height:6px; border-radius:3px; background:#EEF1ED; overflow:hidden; position:relative; }
 .sfz-bar > span, .psf-bar > span { display:block; height:100%; background:#446A36; border-radius:inherit; }
@@ -55,7 +76,7 @@
 .sfz-empty { padding:32px 20px; margin:0; border-top:1px solid #EEF1ED; text-align:center; color:#5B6660; font-size:13px; }
 .sfz-count { padding:12px 20px; border-top:1px solid #EEF1ED; color:#7A857E; font-size:12px; }
 
-.sfz-panel { flex:1 1 400px; max-width:460px; min-width:0; padding:22px; display:flex; flex-direction:column; gap:16px; position:sticky; top:16px; }
+.sfz-panel { flex:1 1 360px; max-width:420px; min-width:0; padding:22px; display:flex; flex-direction:column; gap:16px; position:sticky; top:16px; }
 .sfz-detail[hidden] { display:none; }
 .sfz-detail { display:flex; flex-direction:column; gap:16px; }
 .sfz-dhead { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
@@ -149,8 +170,6 @@
   .sfz-kpi:nth-child(3), .psf-kpi:nth-child(3) { border-left:0; }
   .sfz-kpi:nth-child(n+3), .psf-kpi:nth-child(n+3) { border-top:1px solid #EEF1ED; }
   .psf-grid { grid-template-columns:minmax(0, 1fr); }
-  .sfz-cols { grid-template-columns:minmax(0, 2fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); }
-  .sfz-c-plots, .sfz-c-area { display:none; }
 }
 @media (max-width:639px) {
   .sfz-title, .psf-title { font-size:22px; }
@@ -163,11 +182,12 @@
   .sfz-chips { flex-wrap:nowrap; overflow-x:auto; margin:0 -16px; padding:0 16px; scrollbar-width:none; }
   .sfz-chip { flex:none; }
   .sfz-sort { margin-left:0; }
+  .sfz-tools-top { flex-wrap:wrap; }
   .sfz-colhead { display:none; }
   .sfz-row { padding:14px 16px; }
   .sfz-cols { grid-template-columns:minmax(0, 1fr) auto; gap:6px 12px; }
   .sfz-c-period { grid-column:1 / -1; order:3; }
-  .sfz-c-cost { display:none; }
+  .sfz-c-cost, .sfz-c-area { display:none; }
   .sfz-c-status { order:2; justify-self:end; }
   .psf-sec { padding:16px; }
   .psf-tiles { grid-template-columns:minmax(0, 1fr); }

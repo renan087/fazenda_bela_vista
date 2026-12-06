@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 {% set field = 'w-full rounded-xl border-slate-200 bg-slate-50 focus:border-brand-500 focus:ring-brand-500' %}
 {% set status_view = {

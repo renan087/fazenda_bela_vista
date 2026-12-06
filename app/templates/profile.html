@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 {% set display_label = user.display_name or user.name or 'Usuário' %}
 {% set name_parts = (user.name or user.display_name or 'U').split() %}

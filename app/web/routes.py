@@ -154,6 +154,7 @@ from app.services.season_goals import (
     plot_stage,
     plot_yield_history,
     status_from_dates,
+    season_display_status,
 )
 from app.db.session import SessionLocal, get_db
 from app.models import (
@@ -17330,12 +17331,13 @@ def crop_seasons_page(
         season_costs[season.id] = _season_cost_breakdown(season, season_outputs, season_fertilizations)
     today = date.today()
     season_timing = {season.id: _season_timing(season, today) for season in crop_seasons}
-    running = [season for season in crop_seasons if season.status == "ativa"]
+    season_status = {season.id: season_display_status(season, today) for season in crop_seasons}
+    running = [season for season in crop_seasons if season_status[season.id] == "ativa"]
     running_area = sum(_season_area_hectares(season) for season in running)
     running_cost = sum(season_costs[season.id]["operational_total"] for season in running)
     season_summary = {
         "counts": {
-            status: sum(1 for season in crop_seasons if season.status == status)
+            status: sum(1 for season in crop_seasons if season_status[season.id] == status)
             for status in ("ativa", "planejada", "encerrada")
         },
         "total": len(crop_seasons),
@@ -17363,6 +17365,7 @@ def crop_seasons_page(
             season_costs=season_costs,
             season_timing=season_timing,
             season_summary=season_summary,
+            season_status=season_status,
             edit_season=edit_season,
             season_wizard=season_wizard,
             season_goal_summaries=season_goal_summaries,
@@ -17416,6 +17419,7 @@ def crop_season_panel_page(
             goals=goals,
             area_ha=area,
             panel=panel,
+            display_status=season_display_status(season, today),
             finance_total=season_finance_expenses(repo, season),
             planned_inputs=planned_inputs_vs_stock(repo, season),
             is_active_season=scope.get("active_season_id") == season.id,

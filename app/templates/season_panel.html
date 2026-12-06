@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/season_ui.html" import ico, season_menu %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=5">
 {% set status_labels = {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"} %}
 {% set area_units = {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"} %}
 {% set spent = costs.get('operational_total', 0) %}
@@ -13,14 +13,14 @@
         <div style="min-width:0">
             <div class="psf-titlerow">
                 <h1 class="psf-title">Safra {{ season.name }}</h1>
-                <span class="sfz-st sfz-st-{{ season.status }}">{{ status_labels.get(season.status, season.status) }}</span>
+                <span class="sfz-st sfz-st-{{ display_status }}">{{ status_labels.get(display_status, display_status) }}</span>
                 {% if is_active_season %}<span class="sfz-tag">Em uso nos lançamentos</span>{% endif %}
             </div>
             <p class="psf-sub">{{ season.farm.name if season.farm else 'Fazenda não informada' }} · {{ season.culture }}{% if season.start_date and season.end_date %} · {{ season.start_date.strftime('%d/%m/%Y') }} a {{ season.end_date.strftime('%d/%m/%Y') }}{% endif %}</p>
         </div>
         <div class="psf-actions">
             <a class="sfz-btn" href="/safras/{{ season.id }}/editar">{{ ico('edit') }}Editar</a>
-            {{ season_menu(season, costs, csrf_token, in_panel=True) }}
+            {{ season_menu(season, costs, csrf_token, in_panel=True, status=display_status) }}
         </div>
     </header>
 
@@ -53,8 +53,8 @@
                 {% if panel.pace %}
                 <div>
                     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center" class="psf-sub"><span><strong class="psf-num sfz-ink">{{ spent|money_br }}</strong> de {{ panel.pace.budget|money_br }}</span><span class="psf-pill is-{{ panel.pace.tone }}">{{ panel.pace.label }}</span></div>
-                    <span class="psf-bar psf-pace" role="progressbar" aria-label="Orçamento usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ panel.pace.bar }}"><span style="width:{{ panel.pace.bar }}%"></span>{% if season.status == 'ativa' %}<i class="psf-pace-mark" style="left:{{ panel.pace.cycle }}%"></i>{% endif %}</span>
-                    {% if season.status == 'ativa' %}<p class="psf-muted" style="margin:6px 0 0">A linha tracejada marca onde o gasto estaria se seguisse o ritmo do ciclo ({{ panel.pace.cycle }}%).</p>{% endif %}
+                    <span class="psf-bar psf-pace" role="progressbar" aria-label="Orçamento usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ panel.pace.bar }}"><span style="width:{{ panel.pace.bar }}%"></span>{% if display_status == 'ativa' %}<i class="psf-pace-mark" style="left:{{ panel.pace.cycle }}%"></i>{% endif %}</span>
+                    {% if display_status == 'ativa' %}<p class="psf-muted" style="margin:6px 0 0">A linha tracejada marca onde o gasto estaria se seguisse o ritmo do ciclo ({{ panel.pace.cycle }}%).</p>{% endif %}
                 </div>
                 {% else %}
                 <p class="psf-empty">Sem orçamento definido. Em <a class="sfz-link" href="/safras/{{ season.id }}/editar">Editar safra</a> você coloca as metas e passa a comparar o gasto com o planejado.</p>

@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 {# Boas-vindas do tour guiado (canvas "Onboarding SiSFarm"). O tour acontece nas telas reais: aqui só começa ou adia. #}
 {% set p = tour_progress or {} %}

@@ -8,6 +8,7 @@ from app.services.season_goals import (
     goals_summary,
     parse_goals,
     plot_stage,
+    season_display_status,
     status_from_dates,
 )
 
@@ -190,3 +191,16 @@ def test_season_panel_data_compares_spending_with_cycle_pace():
     assert data["months"][0] == "jul" and len(data["months"]) == 12
     assert data["pace"]["used"] == 48 and data["pace"]["tone"] == "warn" and "5 pontos acima" in data["pace"]["label"]
     assert data["harvest"]["left"] > 80 and data["today_label"] == "06/12" and data["sacks_per_ha"] == 50.0
+
+
+def test_season_display_status_follows_the_dates_but_keeps_closed():
+    today = date(2026, 12, 6)
+    future = SimpleNamespace(status="ativa", start_date=date(2027, 1, 1))
+    started = SimpleNamespace(status="planejada", start_date=date(2026, 7, 1))
+    closed = SimpleNamespace(status="encerrada", start_date=date(2027, 1, 1))
+    running_past_end = SimpleNamespace(status="ativa", start_date=date(2025, 1, 1))
+    assert season_display_status(future, today) == "planejada"
+    assert season_display_status(started, today) == "ativa"
+    assert season_display_status(closed, today) == "encerrada"
+    assert season_display_status(running_past_end, today) == "ativa"
+    assert season_display_status(SimpleNamespace(status="ativa", start_date=None), today) == "ativa"
