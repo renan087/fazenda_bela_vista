@@ -1,5 +1,5 @@
 /* Safras: lista (sfz-) e painel da safra (psf-). */
-.sfz-page, .psf-page { color:#16201A; font-size:14px; line-height:1.45; max-width:1376px; margin:0 auto; display:flex; flex-direction:column; gap:20px; }
+.sfz-page, .psf-page { color:#16201A; font-size:14px; line-height:1.45; margin:0 auto; display:flex; flex-direction:column; gap:20px; }
 .sfz-page *, .psf-page * { box-sizing:border-box; }
 .sfz-head, .psf-head { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; justify-content:space-between; }
 .sfz-title, .psf-title { margin:0; font-size:26px; font-weight:700; letter-spacing:-.01em; }

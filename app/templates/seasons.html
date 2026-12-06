@@ -18,7 +18,7 @@
 {%- endmacro %}
 {% from "partials/season_ui.html" import ico, season_menu %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=5">
+<link rel="stylesheet" href="{{ url_for('static', path='css/seasons.css') }}?v=6">
 {% set status_labels = {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"} %}
 {% set area_units = {"ha": "ha", "m2": "m²", "alq": "alq. mineiro", "alq_sp": "alq. paulista"} %}
 {% set closed = crop_seasons|selectattr('status', 'equalto', 'encerrada')|selectattr('end_date')|sort(attribute='end_date', reverse=True)|list %}

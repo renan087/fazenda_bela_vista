@@ -7519,7 +7519,7 @@ a.pf-logout:hover { background: #fdecea; color: #b42318; }
 @media (prefers-reduced-motion: reduce) { .bp-switch-track, .bp-switch-track::after { transition:none; } }
 
 /* ===== Produção (pd-) — base do módulo ===== */
-.pd-page { --pd-ink:#16201A; --pd-muted:#5B6660; --pd-line:#E3E8E2; --pd-line2:#EEF1ED; --pd-soft:#F6F8F5; --pd-brand:#446A36; --pd-brand-dark:#294127; --pd-brand-soft:#EEF3EB; --pd-accent:#9BCB6B; max-width:1320px; width:100%; margin:0 auto; }
+.pd-page { --pd-ink:#16201A; --pd-muted:#5B6660; --pd-line:#E3E8E2; --pd-line2:#EEF1ED; --pd-soft:#F6F8F5; --pd-brand:#446A36; --pd-brand-dark:#294127; --pd-brand-soft:#EEF3EB; --pd-accent:#9BCB6B; width:100%; margin:0 auto; }
 .pd-crumbs { display:flex; flex-wrap:wrap; gap:6px; font-size:13px; color:var(--pd-muted); }
 .pd-crumbs a { color:var(--pd-brand); text-decoration:none; } .pd-crumbs a:hover { text-decoration:underline; }
 .pd-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px; }
@@ -11069,7 +11069,7 @@ dialog.ft-dialog .ft-field textarea:focus, dialog.ft-dialog .ft-field textarea:f
 /* ==========================================================================
    NF-e — Rascunho Fiscal e Painel Técnico (prefixo nf-)
    ========================================================================== */
-.nf-page { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
+.nf-page { margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
 .nf-banner {
   display: flex; align-items: flex-start; gap: .75rem;
   border: 1px solid #F0D9A6; background: #FFF6E5; color: #7A4F00;
@@ -12987,7 +12987,7 @@ b.fc-filled { animation: none; color: #1f7a3a; }
 }
 
 /* ===== Fazendas (lista, ficha e cadastro) — prefixo fz- (protótipo aprovado no canvas) ===== */
-.fz-page{width:100%;max-width:1240px;margin:0 auto;color:#16201A;font-size:14px;line-height:1.45;padding-bottom:72px}
+.fz-page{width:100%;margin:0 auto;color:#16201A;font-size:14px;line-height:1.45;padding-bottom:72px}
 .fz-page *,.fz-layer *,.fz-toast{box-sizing:border-box}
 .fz-layer{color:#16201A;font-size:14px;line-height:1.45}
 .fz-page button,.fz-page input,.fz-page select,.fz-page textarea,.fz-layer button,.fz-layer input,.fz-layer select,.fz-layer textarea{font:inherit;color:inherit}
