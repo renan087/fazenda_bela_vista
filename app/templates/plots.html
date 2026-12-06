@@ -463,7 +463,28 @@
 {% if edit_plot %}
 {% set cur = edit_plot.active_planting %}
 {% set cur_variety = cur.variety if cur and cur.variety else edit_plot.variety %}
-{% set renew_hist = edit_plot.past_plantings | length %}
+{% set cur_culture = cur.culture if cur and cur.culture else 'Café' %}
+{% set renew_cultures = ['Café', 'Milho', 'Soja', 'Feijão'] %}
+{% set renew_recent = [] %}
+{% for p in (plots or []) %}{% if p.farm_id == edit_plot.farm_id and p.variety and p.variety not in renew_recent and renew_recent|length < 3 %}{% set _ = renew_recent.append(p.variety) %}{% endif %}{% endfor %}
+{% set renew_timeline = [] %}
+{% for pp in edit_plot.past_plantings|sort(attribute='ended_on') %}{% set _ = renew_timeline.append({'label': (pp.variety.name if pp.variety else pp.culture), 'from': pp.planting_date.isoformat() if pp.planting_date else None, 'to': pp.ended_on.isoformat() if pp.ended_on else None, 'kind': 'old'}) %}{% endfor %}
+{% set _ = renew_timeline.append({'label': (cur_variety.name if cur_variety else cur_culture), 'color': (cur_variety.map_color or '#446A36') if cur_variety else None, 'from': edit_plot.planting_date.isoformat() if edit_plot.planting_date else None, 'to': None, 'kind': 'cur'}) %}
+{% set ck_svg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>' %}
+{% set reason_icons = {
+    'renovacao': '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/>',
+    'troca_cultura': '<path d="M7 7h13l-4-4M17 17H4l4 4"/>',
+    'perda': '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+    'erradicacao': '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>',
+    'outro': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+} %}
+{% set reason_texts = {
+    'renovacao': 'Sai a lavoura velha, entra a nova.',
+    'troca_cultura': 'Ex.: sai café, entra milho.',
+    'perda': 'Geada, seca, doença ou praga.',
+    'erradicacao': 'A lavoura foi arrancada.',
+    'outro': 'Explique nas observações.',
+} %}
 <dialog id="plot-renew-modal" class="plr-dialog" aria-labelledby="plot-renew-title">
     <form method="post" action="/setores/{{ edit_plot.id }}/renovar-plantio" class="plr-sheet" data-renew-form novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -471,126 +492,358 @@
         <span class="pl-sheet-handle" aria-hidden="true"></span>
         <header class="plr-head">
             <div class="min-w-0">
-                <p class="plr-eyebrow">Setor · {{ edit_plot.name }}</p>
+                <p class="plr-eyebrow">Setor · {{ edit_plot.name }}{% if edit_plot.area_hectares %} · {{ '%.2f'|format(edit_plot.area_hectares|float) | replace('.', ',') }} ha{% endif %}</p>
                 <h3 id="plot-renew-title" class="plr-title">Renovar plantio</h3>
-                <p class="plr-sub">O plantio atual vai para o histórico e o novo passa a valer para o setor. Para só corrigir um dado, edite o plantio atual.</p>
+                <p class="plr-sub" data-renew-sub>O plantio de hoje vai para o histórico e o novo passa a valer para o setor.</p>
             </div>
             <button type="button" data-renew-close class="plr-x" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </header>
-        <div class="plr-body">
-            <section class="plr-step">
-                <div class="plr-step-head"><span class="plr-num is-out">1</span><h4>Plantio que sai</h4></div>
-                <div class="plr-sum">
-                    <span><small>Cultura</small><b>{{ cur.culture if cur else 'Café' }}</b></span>
-                    <span><small>Variedade</small><b>{% if cur_variety %}<i class="plr-dot" style="background:{{ cur_variety.map_color or '#446A36' }}"></i>{{ cur_variety.name }}{% else %}Não informada{% endif %}</b></span>
-                    <span><small>Plantado em</small><b>{{ edit_plot.planting_date.strftime('%d/%m/%Y') if edit_plot.planting_date else '—' }}</b></span>
-                    <span><small>Plantas</small><b>{{ '{:,}'.format(edit_plot.plant_count).replace(',', '.') if edit_plot.plant_count else '—' }}</b></span>
-                </div>
-                <div class="plr-grid">
-                    <label class="plr-field"><span>Data de encerramento</span><input type="date" name="ended_on" required value="{{ today_date.isoformat() if today_date else '' }}" min="{{ edit_plot.planting_date.isoformat() if edit_plot.planting_date else '' }}" class="plr-in" data-renew-end></label>
-                    <label class="plr-field"><span>Motivo</span><select name="end_reason" required class="plr-in">{% for code, label in planting_end_reasons.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
-                </div>
+        <ol class="plr-prog" aria-label="Etapas">
+            <li data-renew-prog="1"><span class="c"><b>1</b>{{ ck_svg|safe }}</span><span class="t">Por que renovar</span></li>
+            <li class="ln" aria-hidden="true" data-renew-ln="1"></li>
+            <li data-renew-prog="2"><span class="c"><b>2</b>{{ ck_svg|safe }}</span><span class="t">Novo plantio</span></li>
+            <li class="ln" aria-hidden="true" data-renew-ln="2"></li>
+            <li data-renew-prog="3"><span class="c"><b>3</b>{{ ck_svg|safe }}</span><span class="t">Conferir</span></li>
+        </ol>
+        <div class="plr-body" data-renew-body>
+            <section class="plr-pane" data-renew-step="1">
+                <fieldset class="plr-q">
+                    <legend class="plr-q-t">Por que a lavoura está saindo?</legend>
+                    <p class="plr-q-s">Isso fica guardado no histórico do setor.</p>
+                    <div class="plr-reasons">
+                        {% for code in ['renovacao', 'troca_cultura', 'perda', 'erradicacao', 'outro'] if code in planting_end_reasons %}
+                        <label class="plr-reason">
+                            <input type="radio" name="end_reason" value="{{ code }}" class="plr-sr" {% if loop.first %}checked{% endif %} required>
+                            <span class="ck">{{ ck_svg|safe }}</span>
+                            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">{{ reason_icons[code]|safe }}</svg></span>
+                            <span class="txt"><b>{{ planting_end_reasons[code] if code != 'outro' else 'Outro motivo' }}</b><small>{{ reason_texts[code] }}</small></span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <fieldset class="plr-q plr-sep">
+                    <legend class="plr-q-t">Quando ela saiu?</legend>
+                    <p class="plr-q-s">Data em que o plantio de hoje foi encerrado ({{ cur_variety.name if cur_variety else cur_culture }}{% if edit_plot.planting_date %}, plantado em {{ edit_plot.planting_date.strftime('%d/%m/%Y') }}{% endif %}).</p>
+                    <div class="plr-chips">
+                        <label class="plr-chip"><input type="radio" name="renew_end_pick" value="today" class="plr-sr" checked><span class="ok">{{ ck_svg|safe }}</span>Hoje</label>
+                        <label class="plr-chip"><input type="radio" name="renew_end_pick" value="yesterday" class="plr-sr"><span class="ok">{{ ck_svg|safe }}</span><span data-renew-yesterday>Ontem</span></label>
+                        <label class="plr-chip"><input type="radio" name="renew_end_pick" value="other" class="plr-sr"><span class="ok">{{ ck_svg|safe }}</span>Outra data <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></label>
+                    </div>
+                    <div class="plr-grid" style="margin-top:12px" data-renew-end-other hidden>
+                        <label class="plr-field"><span>Data de encerramento</span><input type="date" name="ended_on" required value="{{ today_date.isoformat() if today_date else '' }}" min="{{ edit_plot.planting_date.isoformat() if edit_plot.planting_date else '' }}" class="plr-in" data-renew-end aria-describedby="plr-end-err"></label>
+                    </div>
+                    <em id="plr-end-err" class="plr-err" style="margin-top:8px" hidden></em>
+                </fieldset>
             </section>
-            <section class="plr-step">
-                <div class="plr-step-head"><span class="plr-num">2</span><h4>Plantio que entra</h4></div>
-                <p class="plr-hint">Já trouxemos os dados do plantio atual; ajuste o que mudou.</p>
+
+            <section class="plr-pane" data-renew-step="2" hidden>
+                <fieldset class="plr-q">
+                    <legend class="plr-lbl">Cultura</legend>
+                    <div class="plr-chips">
+                        {% for c in renew_cultures %}<label class="plr-chip"><input type="radio" name="renew_culture_pick" value="{{ c }}" class="plr-sr" {% if cur_culture == c %}checked{% endif %}><span class="ok">{{ ck_svg|safe }}</span>{{ c }}</label>{% endfor %}
+                        <label class="plr-chip"><input type="radio" name="renew_culture_pick" value="" class="plr-sr" {% if cur_culture not in renew_cultures %}checked{% endif %}><span class="ok">{{ ck_svg|safe }}</span>Outra…</label>
+                    </div>
+                    <div class="plr-grid" style="margin-top:10px" data-renew-culture-other {% if cur_culture in renew_cultures %}hidden{% endif %}>
+                        <label class="plr-field"><span>Qual cultura?</span><input name="culture" list="plot-renew-cultures" value="{{ cur_culture }}" required maxlength="80" class="plr-in" data-renew-culture><datalist id="plot-renew-cultures">{% for c in ['Café', 'Milho', 'Soja', 'Feijão', 'Arroz', 'Trigo', 'Cana-de-açúcar', 'Algodão', 'Laranja', 'Eucalipto'] %}<option value="{{ c }}">{% endfor %}</datalist></label>
+                    </div>
+                </fieldset>
                 <div class="plr-grid">
-                    <label class="plr-field"><span>Cultura</span><input name="culture" list="plot-renew-cultures" value="{{ cur.culture if cur else 'Café' }}" required maxlength="80" class="plr-in"><datalist id="plot-renew-cultures">{% for c in ['Café', 'Milho', 'Soja', 'Feijão', 'Arroz', 'Trigo', 'Cana-de-açúcar', 'Algodão', 'Laranja', 'Eucalipto'] %}<option value="{{ c }}">{% endfor %}</datalist></label>
-                    <label class="plr-field"><span>Variedade</span><select name="variety_id" class="plr-in" data-renew-variety><option value="">Não informar</option>{% for variety in form_varieties %}<option value="{{ variety.id }}" data-color="{{ variety.map_color or '' }}" {% if edit_plot.variety_id == variety.id %}selected{% endif %}>{{ variety.name }}</option>{% endfor %}</select></label>
+                    <div class="plr-field">
+                        <label class="plr-lbl" for="plr-variety" style="margin:0">Variedade</label>
+                        <div class="plr-select">
+                            <i class="plr-dot" data-renew-vdot aria-hidden="true"></i>
+                            <select id="plr-variety" name="variety_id" class="plr-in" data-renew-variety><option value="">Não informar</option>{% for variety in form_varieties %}<option value="{{ variety.id }}" data-color="{{ variety.map_color or '' }}" {% if edit_plot.variety_id == variety.id %}selected{% endif %}>{{ variety.name }}</option>{% endfor %}</select>
+                        </div>
+                        {% if renew_recent %}<p class="plr-help" style="margin:0">Recentes: {% for v in renew_recent %}<button type="button" class="plr-link is-ink" data-renew-pick-variety="{{ v.id }}"><i class="plr-dot" style="background:{{ v.map_color or '#446A36' }}"></i>{{ v.name }}</button>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+                    </div>
                     <label class="plr-field"><span>Data de plantio</span><input type="date" name="planting_date" required class="plr-in" data-renew-start aria-describedby="plr-start-err"><em id="plr-start-err" class="plr-err" hidden></em></label>
-                    <label class="plr-field"><span>Número de plantas</span><input type="number" name="plant_count" min="1" required value="{{ edit_plot.plant_count or '' }}" class="plr-in" data-renew-plants></label>
-                    <label class="plr-field"><span>Espaçamento entre linhas (m)</span><input type="number" step="0.01" name="spacing_row_meters" value="{{ edit_plot.spacing_row_meters or '' }}" class="plr-in"></label>
-                    <label class="plr-field"><span>Espaçamento entre plantas (cm)</span><input type="number" step="0.01" name="spacing_plant_centimeters" value="{{ (edit_plot.spacing_plant_meters * 100)|round(2) if edit_plot.spacing_plant_meters else '' }}" class="plr-in"></label>
-                    <label class="plr-field"><span>Produção estimada (sacas)</span><input type="number" step="0.01" name="estimated_yield_sacks" value="{{ edit_plot.estimated_yield_sacks or '' }}" class="plr-in"></label>
-                    <label class="plr-field plr-full"><span>Observações <small>(opcional)</small></span><input name="notes" maxlength="500" class="plr-in" placeholder="Ex.: renovação com mudas clonais"></label>
+                </div>
+                <div>
+                    <div class="plr-grid3">
+                        <label class="plr-field"><span>Entre linhas (m)</span><input type="number" step="0.01" min="0" inputmode="decimal" name="spacing_row_meters" value="{{ edit_plot.spacing_row_meters or '' }}" class="plr-in" data-renew-row></label>
+                        <label class="plr-field"><span>Entre plantas (cm)</span><input type="number" step="0.01" min="0" inputmode="decimal" name="spacing_plant_centimeters" value="{{ (edit_plot.spacing_plant_meters * 100)|round(2) if edit_plot.spacing_plant_meters else '' }}" class="plr-in" data-renew-plantsp></label>
+                        <label class="plr-field"><span>Número de plantas</span><input type="number" name="plant_count" min="1" inputmode="numeric" required value="{{ edit_plot.plant_count or '' }}" class="plr-in" data-renew-plants aria-describedby="plr-plants-err"></label>
+                    </div>
+                    <em id="plr-plants-err" class="plr-err" style="margin-top:6px" hidden></em>
+                    <p class="plr-help" data-renew-calc hidden>Pelo espaçamento e pela área do setor ({{ '%.2f'|format((edit_plot.area_hectares or 0)|float) | replace('.', ',') }} ha), cabem cerca de <b data-renew-calc-n></b>. <button type="button" class="plr-link" data-renew-calc-use>Usar este número</button></p>
+                </div>
+                <p class="plr-help" style="margin:0"><button type="button" class="plr-link" data-renew-more aria-expanded="false" aria-controls="plr-more">+ Mais detalhes</button> <span style="color:#7A857E">(produção estimada e observações)</span></p>
+                <div id="plr-more" class="plr-more" hidden>
+                    <div class="plr-grid">
+                        <label class="plr-field"><span>Produção estimada (sacas)</span><input type="number" step="0.01" min="0" inputmode="decimal" name="estimated_yield_sacks" value="{{ edit_plot.estimated_yield_sacks or '' }}" class="plr-in"></label>
+                        <label class="plr-field"><span>Observações <small>(opcional)</small></span><input name="notes" maxlength="500" class="plr-in" placeholder="Ex.: renovação com mudas clonais"></label>
+                    </div>
                 </div>
             </section>
-            <section class="plr-imp" aria-labelledby="plr-imp-title" data-renew-impact
-                     data-old-variety="{{ cur_variety.name if cur_variety else 'Não informada' }}"
-                     data-old-color="{{ (cur_variety.map_color or '#446A36') if cur_variety else '' }}"
-                     data-old-plants="{{ edit_plot.plant_count or '' }}"
-                     data-old-date="{{ edit_plot.planting_date.isoformat() if edit_plot.planting_date else '' }}"
-                     data-hist="{{ renew_hist }}">
-                <p id="plr-imp-title" class="plr-imp-title">O que muda no setor</p>
-                <div class="plr-imp-r"><span>Variedade</span><b data-imp-old-variety></b><i aria-hidden="true">→</i><b class="is-new" data-imp-new-variety></b></div>
-                <div class="plr-imp-r"><span>Plantas</span><b data-imp-old-plants></b><i aria-hidden="true">→</i><b class="is-new" data-imp-new-plants></b></div>
-                <div class="plr-imp-r"><span>Idade da lavoura</span><b data-imp-old-age></b><i aria-hidden="true">→</i><b class="is-new" data-imp-new-age></b></div>
-                <div class="plr-imp-r"><span>Histórico</span><b>{{ renew_hist }} {{ 'plantio guardado' if renew_hist == 1 else 'plantios guardados' }}</b><i aria-hidden="true">→</i><b class="is-new">{{ renew_hist + 1 }} {{ 'plantio guardado' if renew_hist + 1 == 1 else 'plantios guardados' }}</b></div>
+
+            <section class="plr-pane" data-renew-step="3" hidden>
+                <div>
+                    <span class="plr-cap">Linha do tempo do setor</span>
+                    <div class="plr-tl" data-renew-tl></div>
+                </div>
+                <div class="plr-rv" data-renew-review></div>
+                <div class="plr-info"><span class="ic" aria-hidden="true">i</span><span data-renew-info></span></div>
             </section>
         </div>
         <footer class="plr-foot">
-            <button type="button" data-renew-close class="sf-btn sf-btn-secondary">Cancelar</button>
-            <button type="submit" class="sf-btn sf-btn-primary">Encerrar e iniciar novo plantio</button>
+            <span class="plr-foot-step" data-renew-steptext>Passo 1 de 3</span>
+            <div class="plr-foot-btns">
+                <button type="button" class="sf-btn sf-btn-secondary" data-renew-back hidden>Voltar</button>
+                <button type="button" class="sf-btn sf-btn-primary" data-renew-next>Continuar</button>
+                <button type="submit" class="sf-btn sf-btn-primary" data-renew-submit hidden>Renovar plantio</button>
+            </div>
         </footer>
     </form>
 </dialog>
+<script type="application/json" id="plot-renew-data">{{ {'timeline': renew_timeline, 'plants': edit_plot.plant_count, 'area': (edit_plot.area_hectares|float) if edit_plot.area_hectares else None, 'row': (edit_plot.spacing_row_meters|float) if edit_plot.spacing_row_meters else None, 'plantSp': ((edit_plot.spacing_plant_meters|float) * 100)|round(2) if edit_plot.spacing_plant_meters else None, 'varietyName': cur_variety.name if cur_variety else None, 'varietyColor': (cur_variety.map_color or '#446A36') if cur_variety else None, 'culture': cur_culture, 'plantedOn': edit_plot.planting_date.isoformat() if edit_plot.planting_date else None} | tojson }}</script>
 <script>
 (() => {
     const modal = document.getElementById('plot-renew-modal');
     if (!modal) return;
+    const D = JSON.parse(document.getElementById('plot-renew-data').textContent || '{}');
     const form = modal.querySelector('[data-renew-form]');
-    const end = modal.querySelector('[data-renew-end]');
-    const start = modal.querySelector('[data-renew-start]');
-    const startErr = modal.querySelector('#plr-start-err');
-    const variety = modal.querySelector('[data-renew-variety]');
-    const plants = modal.querySelector('[data-renew-plants]');
-    const imp = modal.querySelector('[data-renew-impact]');
-    const q = (s) => imp.querySelector(s);
-    const br = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
-    const num = (v) => (v ? Number(v).toLocaleString('pt-BR') : '—');
-    const age = (iso, ref) => {
-        if (!iso) return '—';
-        const a = new Date(`${iso}T00:00:00`);
-        const b = ref ? new Date(`${ref}T00:00:00`) : new Date();
+    const $ = (s) => modal.querySelector(s);
+    const end = $('[data-renew-end]');
+    const endErr = $('#plr-end-err');
+    const start = $('[data-renew-start]');
+    const startErr = $('#plr-start-err');
+    const culture = $('[data-renew-culture]');
+    const variety = $('[data-renew-variety]');
+    const vdot = $('[data-renew-vdot]');
+    const row = $('[data-renew-row]');
+    const plantSp = $('[data-renew-plantsp]');
+    const plants = $('[data-renew-plants]');
+    const plantsErr = $('#plr-plants-err');
+    const calc = $('[data-renew-calc]');
+    const SUBS = {
+        1: 'O plantio de hoje vai para o histórico e o novo passa a valer para o setor.',
+        2: 'Já trouxemos os dados do plantio de hoje; mude só o que for diferente.',
+        3: 'Confira antes de confirmar. Nada muda no setor até você tocar em Renovar plantio.',
+    };
+    let step = 1;
+
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const br = (v) => (v ? v.split('-').reverse().join('/') : '—');
+    const num = (v) => (v || v === 0 ? Number(v).toLocaleString('pt-BR') : '—');
+    const dec = (v) => (v || v === 0 ? Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '');
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    $('[data-renew-yesterday]').textContent = `Ontem · ${String(yesterday.getDate()).padStart(2, '0')}/${String(yesterday.getMonth() + 1).padStart(2, '0')}`;
+    const age = (from, to) => {
+        if (!from) return '—';
+        const a = new Date(`${from}T00:00:00`);
+        const b = to ? new Date(`${to}T00:00:00`) : today;
         let m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
         if (b.getDate() < a.getDate()) m -= 1;
         if (m < 1) return 'menos de 1 mês';
         const y = Math.floor(m / 12);
         const r = m % 12;
-        const ys = y ? `${y} ${y === 1 ? 'ano' : 'anos'}` : '';
-        const ms = r ? `${r} ${r === 1 ? 'mês' : 'meses'}` : '';
-        return [ys, ms].filter(Boolean).join(' e ');
+        return [y ? `${y} ${y === 1 ? 'ano' : 'anos'}` : '', r ? `${r} ${r === 1 ? 'mês' : 'meses'}` : ''].filter(Boolean).join(' e ');
     };
-    const chip = (el, name, color) => {
-        el.textContent = '';
-        if (color) {
-            const dot = document.createElement('i');
-            dot.className = 'plr-dot';
-            dot.style.background = color;
-            el.append(dot);
-        }
-        el.append(name);
+    const dot = (color) => {
+        const i = document.createElement('i');
+        i.className = color ? 'plr-dot' : 'plr-dot is-none';
+        if (color) i.style.background = color;
+        return i;
     };
-    const checkDates = () => {
-        const bad = Boolean(start.value && end.value && start.value < end.value);
-        start.classList.toggle('is-err', bad);
-        start.setAttribute('aria-invalid', bad ? 'true' : 'false');
-        startErr.hidden = !bad;
-        startErr.textContent = bad ? `O novo plantio começa depois do encerramento (${br(end.value)})` : '';
-        return !bad;
+    const setErr = (input, el, msg) => {
+        input?.classList.toggle('is-err', Boolean(msg));
+        input?.setAttribute('aria-invalid', msg ? 'true' : 'false');
+        el.hidden = !msg;
+        el.textContent = msg || '';
+        return !msg;
     };
-    const syncImpact = () => {
-        chip(q('[data-imp-old-variety]'), imp.dataset.oldVariety, imp.dataset.oldColor);
+
+    // Passo 1: data de encerramento
+    const endPick = () => form.querySelector('input[name="renew_end_pick"]:checked')?.value;
+    const syncEnd = () => {
+        const pick = endPick();
+        $('[data-renew-end-other]').hidden = pick !== 'other';
+        if (pick === 'today') end.value = iso(today);
+        if (pick === 'yesterday') end.value = iso(yesterday);
+        start.min = end.value || '';
+        setErr(end, endErr, '');
+    };
+    form.querySelectorAll('input[name="renew_end_pick"]').forEach((r) => r.addEventListener('change', () => { syncEnd(); if (endPick() === 'other') end.focus(); }));
+    end.addEventListener('change', () => { start.min = end.value || ''; setErr(end, endErr, ''); });
+    const checkStep1 = () => {
+        if (!end.value) return setErr(end, endErr, 'Informe a data em que a lavoura saiu.');
+        if (D.plantedOn && end.value < D.plantedOn) return setErr(end, endErr, `A lavoura saiu depois de ser plantada (${br(D.plantedOn)}). Confira a data.`);
+        return setErr(end, endErr, '');
+    };
+
+    // Passo 2: cultura, variedade e plantas
+    const syncCulture = () => {
+        const pick = form.querySelector('input[name="renew_culture_pick"]:checked');
+        const other = !pick || pick.value === '';
+        $('[data-renew-culture-other]').hidden = !other;
+        if (!other) culture.value = pick.value;
+    };
+    form.querySelectorAll('input[name="renew_culture_pick"]').forEach((r) => r.addEventListener('change', () => {
+        syncCulture();
+        if (r.value === '' && r.checked) { culture.value = ''; culture.focus(); }
+    }));
+    const syncVariety = () => {
         const opt = variety.selectedOptions[0];
-        chip(q('[data-imp-new-variety]'), opt && opt.value ? opt.textContent : 'Não informada', opt && opt.value ? (opt.dataset.color || '#446A36') : '');
-        q('[data-imp-old-plants]').textContent = num(imp.dataset.oldPlants);
-        q('[data-imp-new-plants]').textContent = num(plants.value);
-        q('[data-imp-old-age]').textContent = age(imp.dataset.oldDate, end.value);
-        q('[data-imp-new-age]').textContent = start.value ? `recomeça em ${br(start.value)}` : 'recomeça do zero';
+        const color = opt && opt.value ? (opt.dataset.color || '#446A36') : '';
+        vdot.className = color ? 'plr-dot' : 'plr-dot is-none';
+        vdot.style.background = color;
     };
-    const syncMin = () => { start.min = end.value || ''; };
+    variety.addEventListener('change', syncVariety);
+    modal.querySelectorAll('[data-renew-pick-variety]').forEach((b) => b.addEventListener('click', () => {
+        variety.value = b.dataset.renewPickVariety;
+        syncVariety();
+    }));
+    const suggestion = () => {
+        const r = parseFloat(row.value);
+        const p = parseFloat(plantSp.value) / 100;
+        if (!D.area || !(r > 0) || !(p > 0)) return null;
+        return Math.round((D.area * 10000) / (r * p));
+    };
+    const syncCalc = () => {
+        const n = suggestion();
+        calc.hidden = !n || String(n) === String(plants.value);
+        if (n) $('[data-renew-calc-n]').textContent = `${num(n)} plantas`;
+    };
+    [row, plantSp, plants].forEach((el) => el.addEventListener('input', syncCalc));
+    $('[data-renew-calc-use]').addEventListener('click', () => {
+        const n = suggestion();
+        if (n) { plants.value = n; setErr(plants, plantsErr, ''); syncCalc(); }
+    });
+    start.addEventListener('change', () => setErr(start, startErr, ''));
+    plants.addEventListener('input', () => setErr(plants, plantsErr, ''));
+    const more = $('[data-renew-more]');
+    more.addEventListener('click', () => {
+        const open = more.getAttribute('aria-expanded') !== 'true';
+        more.setAttribute('aria-expanded', String(open));
+        more.textContent = open ? '− Menos detalhes' : '+ Mais detalhes';
+        $('#plr-more').hidden = !open;
+    });
+    const checkStep2 = () => {
+        let ok = true;
+        if (!culture.value.trim()) { ok = false; culture.classList.add('is-err'); $('[data-renew-culture-other]').hidden = false; }
+        else culture.classList.remove('is-err');
+        if (!start.value) ok = setErr(start, startErr, 'Informe a data de plantio.') && ok;
+        else if (end.value && start.value < end.value) ok = setErr(start, startErr, `O novo plantio começa depois do encerramento (${br(end.value)}).`) && ok;
+        else setErr(start, startErr, '');
+        if (!(parseInt(plants.value, 10) >= 1)) ok = setErr(plants, plantsErr, 'Informe quantas plantas o novo plantio tem.') && ok;
+        else setErr(plants, plantsErr, '');
+        return ok;
+    };
+
+    // Passo 3: conferir
+    const buildReview = () => {
+        const reasonInput = form.querySelector('input[name="end_reason"]:checked');
+        const reason = reasonInput?.closest('label')?.querySelector('b')?.textContent || '—';
+        const opt = variety.selectedOptions[0];
+        const newV = opt && opt.value ? opt.textContent : 'Não informada';
+        const newColor = opt && opt.value ? (opt.dataset.color || '#446A36') : '';
+        const newLabel = opt && opt.value ? newV : culture.value.trim();
+        const sp = (r, p) => (r || p ? `${dec(r) || '—'} m × ${dec(p) || '—'} cm` : '—');
+        const rows = [
+            ['Motivo', null, reason],
+            ['Encerramento', null, br(end.value)],
+            ['Cultura', D.culture, culture.value.trim()],
+            ['Variedade', [D.varietyName || 'Não informada', D.varietyColor], [newV, newColor]],
+            ['Data de plantio', br(D.plantedOn), br(start.value)],
+            ['Plantas', num(D.plants), num(plants.value)],
+            ['Espaçamento', sp(D.row, D.plantSp), sp(row.value, plantSp.value)],
+            ['Idade da lavoura', age(D.plantedOn, end.value), 'recomeça do zero'],
+        ];
+        const box = $('[data-renew-review]');
+        box.textContent = '';
+        rows.forEach(([k, a, b]) => {
+            const r = document.createElement('div');
+            const cell = (cls, v) => {
+                const s = document.createElement('span');
+                s.className = cls;
+                if (Array.isArray(v)) { s.append(dot(v[1]), v[0]); } else s.textContent = v ?? '';
+                return s;
+            };
+            const aText = Array.isArray(a) ? a[0] : a;
+            const bText = Array.isArray(b) ? b[0] : b;
+            const same = a !== null && aText === bText;
+            const kEl = cell('k', k);
+            const bEl = cell('b', b);
+            if (same) { const eq = document.createElement('span'); eq.className = 'eq'; eq.textContent = 'igual'; bEl.append(eq); }
+            r.append(kEl, cell('a', a === null ? '' : a), cell('ar', a === null || same ? '' : '→'), bEl);
+            box.append(r);
+        });
+        // linha do tempo
+        const tl = $('[data-renew-tl]');
+        tl.textContent = '';
+        const items = (D.timeline || []).map((t) => ({ ...t }));
+        const cur = items[items.length - 1];
+        if (cur) cur.to = end.value;
+        items.push({ label: newLabel || 'Novo plantio', color: null, from: start.value, to: null, kind: 'new' });
+        const years = (t) => {
+            const a = t.from ? new Date(`${t.from}T00:00:00`) : null;
+            const b = t.to ? new Date(`${t.to}T00:00:00`) : null;
+            return a && b ? Math.max((b - a) / 31557600000, 1) : 1;
+        };
+        items.forEach((t) => {
+            const seg = document.createElement('span');
+            seg.className = `is-${t.kind}`;
+            seg.style.flex = t.kind === 'new' ? '0 0 26%' : `${years(t)} 1 0`;
+            const bar = document.createElement('span');
+            bar.className = 'bar';
+            if (t.kind === 'cur' && t.color) bar.append(dot(t.color));
+            const txt = document.createElement('span');
+            txt.className = 't';
+            const y1 = t.from ? t.from.slice(0, 4) : '';
+            const y2 = t.kind === 'new' ? '' : (t.to ? t.to.slice(0, 4) : '');
+            txt.textContent = t.kind === 'new' ? `${t.label} →` : `${t.label}${y1 ? ` · ${y1}–${y2}` : ''}`;
+            bar.append(txt);
+            bar.title = txt.textContent;
+            const yr = document.createElement('span');
+            yr.className = 'yr';
+            yr.textContent = t.kind === 'new' ? br(t.from) : (y1 || '');
+            seg.append(bar, yr);
+            tl.append(seg);
+        });
+        $('[data-renew-info]').textContent = `Colheitas, adubações e custos já lançados continuam ligados ao plantio de ${D.varietyName || D.culture}. Os próximos lançamentos vão para o ${newLabel || 'novo plantio'}.`;
+    };
+
+    const show = (n) => {
+        step = n;
+        modal.querySelectorAll('[data-renew-step]').forEach((p) => { p.hidden = Number(p.dataset.renewStep) !== n; });
+        modal.querySelectorAll('[data-renew-prog]').forEach((li) => {
+            const i = Number(li.dataset.renewProg);
+            li.classList.toggle('is-on', i === n);
+            li.classList.toggle('is-ok', i < n);
+            if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+        });
+        modal.querySelectorAll('[data-renew-ln]').forEach((ln) => ln.classList.toggle('is-ok', Number(ln.dataset.renewLn) < n));
+        $('[data-renew-sub]').textContent = SUBS[n];
+        $('[data-renew-steptext]').textContent = `Passo ${n} de 3`;
+        $('[data-renew-back]').hidden = n === 1;
+        $('[data-renew-next]').hidden = n === 3;
+        $('[data-renew-next]').textContent = n === 2 ? 'Conferir' : 'Continuar';
+        $('[data-renew-submit]').hidden = n !== 3;
+        if (n === 3) buildReview();
+        $('[data-renew-body]').scrollTop = 0;
+    };
+    $('[data-renew-next]').addEventListener('click', () => {
+        if (step === 1 && !checkStep1()) { $('[data-renew-end-other]').hidden = false; end.focus(); return; }
+        if (step === 2 && !checkStep2()) { modal.querySelector('.plr-pane:not([hidden]) .is-err')?.focus(); return; }
+        show(step + 1);
+    });
+    $('[data-renew-back]').addEventListener('click', () => show(step - 1));
+
+    const reset = () => {
+        syncEnd();
+        syncCulture();
+        syncVariety();
+        syncCalc();
+        show(1);
+    };
     const openedDirect = new URLSearchParams(window.location.search).get('renovar') === '1';
     const closeRenew = () => {
         modal.close();
         if (openedDirect) window.location.href = '/setores';
     };
-    end.addEventListener('change', () => { syncMin(); if (start.value) checkDates(); syncImpact(); });
-    start.addEventListener('change', () => { checkDates(); syncImpact(); });
-    [variety, plants].forEach((el) => el.addEventListener('input', syncImpact));
-    syncMin();
-    syncImpact();
     document.addEventListener('click', (event) => {
-        if (event.target.closest('[data-renew-open]')) { modal.showModal(); return; }
+        if (event.target.closest('[data-renew-open]')) { reset(); modal.showModal(); return; }
         if (event.target.closest('[data-renew-close]') || event.target === modal) closeRenew();
     });
     modal.addEventListener('cancel', (event) => {
@@ -600,11 +853,14 @@
             closeRenew();
         }
     });
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && step < 3 && event.target.tagName === 'INPUT') { event.preventDefault(); $('[data-renew-next]').click(); }
+    });
     form.addEventListener('submit', (event) => {
-        if (!checkDates()) { event.preventDefault(); start.focus(); return; }
-        if (!form.checkValidity()) { event.preventDefault(); form.reportValidity(); return; }
+        if (step !== 3 || !checkStep1() || !checkStep2()) { event.preventDefault(); return; }
         window.showPageLoader?.('Renovando plantio', 'Guardando o plantio atual no histórico.');
     });
+    reset();
     if (openedDirect) {
         window.requestAnimationFrame(() => modal.showModal());
     }
