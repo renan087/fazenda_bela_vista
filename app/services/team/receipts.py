@@ -99,6 +99,24 @@ def build_receipt_pdf(farm: Farm, settlement: LaborSettlement, item: LaborSettle
     return buf.getvalue()
 
 
+def check_signer(worker: TeamWorker, channel: str) -> None:
+    """Confere tudo antes de criar o documento: sem isso o envio falharia depois de o documento existir."""
+    from app.services.document_signing.electronic import normalize_br_whatsapp, validate_cpf
+
+    name = worker.display_name
+    if len((worker.name or "").strip()) < 2:
+        raise ValueError(f"Confira o nome de {name} no cadastro.")
+    if channel == "whatsapp" and not normalize_br_whatsapp(worker.phone):
+        raise ValueError(f"Cadastre um telefone com DDD para {name} para enviar pelo WhatsApp.")
+    if channel == "email" and (not worker.email or "@" not in worker.email):
+        raise ValueError(f"Cadastre o e-mail de {name} para enviar por e-mail.")
+    if worker.cpf:
+        try:
+            validate_cpf(worker.cpf)
+        except ValueError:
+            raise ValueError(f"O CPF de {name} está inválido. Corrija no cadastro da pessoa (ou apague) e envie de novo.") from None
+
+
 def send_for_signature(
     db: Session, access: TeamAccess, *, user: User, farm: Farm, settlement_id: int, worker_id: int, channel: str,
     base_url: str,
@@ -109,13 +127,10 @@ def send_for_signature(
 
     s, item = find_item(db, farm.organization_id, settlement_id, worker_id)
     worker = db.get(TeamWorker, worker_id)
-    if channel == "whatsapp" and not worker.phone:
-        raise ValueError(f"Cadastre o telefone de {worker.display_name} para enviar pelo WhatsApp.")
-    if channel == "email" and not worker.email:
-        raise ValueError(f"Cadastre o e-mail de {worker.display_name} para enviar por e-mail.")
-    if item.signing_document_id:
-        doc = db.get(SigningDocument, item.signing_document_id)
-    else:
+    check_signer(worker, channel)
+    created = False
+    doc = db.get(SigningDocument, item.signing_document_id) if item.signing_document_id else None
+    if doc is None:
         pdf = build_receipt_pdf(farm, s, item, worker)
         doc_id = workflow.import_pdf(
             db, user, farm.id, f"recibo-{s.period_end:%Y%m%d}-{worker.id}.pdf", pdf,
@@ -125,9 +140,19 @@ def send_for_signature(
         item.signing_document_id = doc_id
         db.commit()
         doc = db.get(SigningDocument, doc_id)
-    _signer, sign_url, sent, err, share = electronic.create_external_signer(
-        db, doc=doc, farm=farm, sender=user, name=worker.name, email=worker.email, phone=worker.phone,
-        channel=channel, role_label="Recebedor", base_url=base_url, cpf_raw=worker.cpf or None,
-    )
+        created = True
+    try:
+        _signer, sign_url, sent, err, share = electronic.create_external_signer(
+            db, doc=doc, farm=farm, sender=user, name=worker.name, email=worker.email, phone=worker.phone,
+            channel=channel, role_label="Recebedor", base_url=base_url, cpf_raw=worker.cpf or None,
+        )
+    except Exception:
+        # nada foi enviado: não deixa um documento órfão na Assinatura de documentos
+        db.rollback()
+        if created:
+            workflow.delete_document(db, user, farm.id, doc_id)
+            item.signing_document_id = None
+            db.commit()
+        raise
     return {"document_id": doc.id, "sent": bool(sent), "error": err, "whatsapp_share_url": share or None,
             "document_url": f"/assinatura-digital/documentos/{doc.id}"}

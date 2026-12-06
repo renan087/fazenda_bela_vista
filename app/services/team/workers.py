@@ -33,6 +33,17 @@ class WorkerData:
     farm_ids: tuple[int, ...] = ()
 
 
+def cpf_is_valid(raw: str | None) -> bool:
+    """Mesma conferência dos dígitos usada pela Assinatura de documentos."""
+    from app.services.document_signing.electronic import validate_cpf
+
+    try:
+        validate_cpf(raw)
+    except ValueError:
+        return False
+    return True
+
+
 def _clean(v: str, size: int) -> str | None:
     v = (v or "").strip()
     return v[:size] or None
@@ -70,8 +81,14 @@ def save_worker(
         w.monthly_salary = salary
     if access.personal:
         digits = re.sub(r"\D", "", data.cpf or "")
-        if digits and len(digits) != 11:
-            raise ValueError("O CPF tem 11 números.")
+        if digits and not cpf_is_valid(digits):
+            raise ValueError("CPF inválido. Confira os 11 números ou deixe em branco.")
+        phone_digits = re.sub(r"\D", "", data.phone or "")
+        if phone_digits and not 10 <= len(phone_digits) <= 13:
+            raise ValueError("Confira o telefone: DDD e número.")
+        email = (data.email or "").strip()
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise ValueError("Confira o e-mail.")
         w.cpf = f"{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}" if digits else None
         w.phone = _clean(data.phone, 30)
         w.email = _clean(data.email, 160)

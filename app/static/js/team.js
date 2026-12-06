@@ -55,6 +55,17 @@
     var rest = d.slice(2), cut = d.length === 11 ? 5 : 4;
     return '(' + d.slice(0, 2) + ') ' + (rest.length > cut ? rest.slice(0, cut) + '-' + rest.slice(cut) : rest);
   }
+  function cpfOk(v) {
+    var d = digits(v);
+    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+    for (var pos = 9; pos < 11; pos++) {
+      var t = 0;
+      for (var i = 0; i < pos; i++) t += Number(d[i]) * (pos + 1 - i);
+      var r = (t * 10) % 11;
+      if ((r === 10 ? 0 : r) !== Number(d[pos])) return false;
+    }
+    return true;
+  }
   function maskWith(el, fmt) { if (!el) return; el.value = fmt(el.value); el.addEventListener('input', function () { el.value = fmt(el.value); }); }
   function parseMoney(s) { if (s == null || s === '') return null; return Number(String(s).replace(/\./g, '').replace(',', '.')); }
   function dmy(iso) { if (!iso) return ''; var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
@@ -519,7 +530,7 @@
   function savePessoa(btn, id) {
     var p = { id: id || null, name: val('name'), nickname: val('nickname'), kind: val('kind'), role_title: val('role_title'), crew_id: val('crew_id') === '__new' ? null : val('crew_id') || null, notes: val('notes') };
     if (S.access.values) p.monthly_salary = p.kind === 'fixo' ? parseMoney(val('monthly_salary')) : null;
-    if (S.access.personal) { if (val('cpf') && digits(val('cpf')).length !== 11) return err('O CPF precisa ter 11 números.'); if (val('phone') && digits(val('phone')).length < 10) return err('Confira o telefone: DDD e número.'); p.cpf = val('cpf'); p.phone = val('phone'); p.email = val('email'); p.pix_key = val('pix_key'); }
+    if (S.access.personal) { if (val('cpf') && !cpfOk(val('cpf'))) return err('CPF inválido. Confira os 11 números ou deixe em branco.'); if (val('phone') && digits(val('phone')).length < 10) return err('Confira o telefone: DDD e número.'); p.cpf = val('cpf'); p.phone = val('phone'); p.email = val('email'); p.pix_key = val('pix_key'); }
     if (!p.name.trim()) return err('Escreva o nome da pessoa.');
     busy(btn, true);
     api('/equipe/pessoas', p).then(function (r) {

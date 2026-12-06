@@ -397,6 +397,41 @@ def test_receipt_pdf_and_external_signature_link(web, db, monkeypatch):
     # sem telefone/e-mail: mensagem clara
     r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "email"})
     assert r.status_code == 400 and "e-mail" in r.json()["error"]
+    # CPF inválido: avisa antes e não cria documento nenhum
+    from app.models.team import LaborSettlementItem
+
+    item = db.query(LaborSettlementItem).filter_by(settlement_id=s.id, worker_id=a.id).one()
+    item.signing_document_id = None
+    a.cpf = "111.111.111-11"
+    db.commit()
+    before = db.query(SigningDocument).count()
+    r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "whatsapp"})
+    assert r.status_code == 400 and "CPF de Adriano está inválido" in r.json()["error"]
+    assert db.query(SigningDocument).count() == before
+    # se o envio falhar depois de criar o documento, ele é apagado
+    a.cpf = None
+    db.commit()
+
+    def broken_signer(_db, **kw):
+        raise ValueError("Falha no envio.")
+
+    monkeypatch.setattr(electronic, "create_external_signer", broken_signer)
+    r = client.post("/equipe/acertos/assinatura", json={"id": s.id, "worker_id": a.id, "channel": "whatsapp"})
+    assert r.status_code == 400 and "Falha no envio" in r.json()["error"]
+    db.expire_all()
+    assert db.query(SigningDocument).count() == before
+    assert db.query(LaborSettlementItem).filter_by(settlement_id=s.id, worker_id=a.id).one().signing_document_id is None
+
+
+def test_worker_cpf_phone_and_email_are_checked(web):
+    client, _, _ = web
+    bad = client.post("/equipe/pessoas", json={"name": "Zé", "cpf": "111.111.111-11"})
+    assert bad.status_code == 400 and "CPF inválido" in bad.json()["error"]
+    assert client.post("/equipe/pessoas", json={"name": "Zé", "cpf": "123.456.789-00"}).status_code == 400
+    assert client.post("/equipe/pessoas", json={"name": "Zé", "phone": "9999"}).status_code == 400
+    assert client.post("/equipe/pessoas", json={"name": "Zé", "email": "ze@"}).status_code == 400
+    ok = client.post("/equipe/pessoas", json={"name": "Zé", "cpf": "529.982.247-25", "phone": "(34) 99999-0000", "email": "ze@fazenda.com"})
+    assert ok.json()["ok"]
 
 
 def test_team_export_pdf_and_excel_respect_permissions(web):
@@ -409,7 +444,7 @@ def test_team_export_pdf_and_excel_respect_permissions(web):
     svc = client.post("/equipe/servicos", json={"name": "Capina", "unit": "diaria"}).json()
     state = client.get("/equipe/dados").json()
     svc_id = state["services"][0]["id"]
-    w = client.post("/equipe/pessoas", json={"name": "Beto", "cpf": "111.222.333-44"}).json()
+    w = client.post("/equipe/pessoas", json={"name": "Beto", "cpf": "529.982.247-25"}).json()
     assert svc["ok"] and w["ok"]
     client.post("/equipe/valores", json={"service_id": svc_id, "unit": "diaria", "amount": 150, "valid_from": "2026-01-01"})
     draft = {"day": "2026-12-03", "service_id": svc_id, "plots": {"1": {"id": 1, "area": 8.1}}, "method": "igual",
@@ -427,7 +462,7 @@ def test_team_export_pdf_and_excel_respect_permissions(web):
     wb = load_workbook(BytesIO(client.get("/equipe/exportar.xlsx" + q).content))
     assert wb.sheetnames == ["Dias de trabalho", "Resumo por pessoa", "Pessoas"]
     cells = [c.value for row in wb["Dias de trabalho"].iter_rows() for c in row] + [c.value for row in wb["Pessoas"].iter_rows() for c in row]
-    assert 150 not in cells and "111.222.333-44" not in cells and "Valor" not in cells
+    assert 150 not in cells and "529.982.247-25" not in cells and "Valor" not in cells
     assert client.get("/equipe/exportar.pdf" + q).status_code == 200
     assert client.get("/equipe/exportar.xlsx?de=2026-12-05&ate=2026-12-01").status_code == 400
     assert client.get("/equipe/exportar.csv").status_code == 404
