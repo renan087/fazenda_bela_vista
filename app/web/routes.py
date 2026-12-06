@@ -4503,7 +4503,7 @@ def _landing_structured_data(site_url: str, catalog) -> str:
         "@type": "SoftwareApplication", "name": "SiSFarm", "url": f"{site_url}/",
         "applicationCategory": "BusinessApplication", "applicationSubCategory": "Gestão agrícola para cafeicultura",
         "operatingSystem": "Web", "inLanguage": "pt-BR", "description": SEO_DESCRIPTION,
-        "image": f"{site_url}/static/images/og-sisfarm.jpg", "publisher": {"@id": organization["@id"]},
+        "image": f"{site_url}/static/images/og-sisfarm-2026.jpg", "publisher": {"@id": organization["@id"]},
     }
     monthly = [plan.price_monthly for plan in catalog if plan.price_monthly]
     if monthly:

@@ -289,7 +289,7 @@ def test_seo_robots_sitemap_and_noindex_outside_landing(monkeypatch):
 
     for path in ("/login", "/login/recuperar-senha", "/dashboard", "/cadastro", "/static/generated/map.png"):
         assert response_for(path).headers["X-Robots-Tag"] == "noindex, nofollow"
-    for path in ("/", "/termos", "/privacidade", "/favicon.ico", "/static/images/og-sisfarm.jpg"):
+    for path in ("/", "/termos", "/privacidade", "/favicon.ico", "/static/images/og-sisfarm-2026.jpg"):
         assert "X-Robots-Tag" not in response_for(path).headers
     assert "X-Robots-Tag" not in response_for("/cadastro", signup=True).headers
     assert "noindex" in response_for("/cadastro", method="POST").headers["X-Robots-Tag"]
