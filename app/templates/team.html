@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/team.css?v=4">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/team.css?v=5">{% endblock %}
 {% block content %}
 <div class="sf-page eq-page" data-eq-page data-csrf="{{ csrf_token }}">
   <header class="sf-page-header eq-head">
@@ -9,36 +9,42 @@
     </div>
     {% if team_state %}
     <div class="sf-header-actions eq-head-actions">
-      <details class="sf-menu" data-sf-dropdown>
+      {% if team_state.access.write %}<button type="button" class="sf-btn sf-btn-primary" data-eq-open="apontar">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Apontar o dia</button>{% endif %}
+      <details class="sf-menu eq-menu-wrap" data-sf-dropdown>
         <summary class="sf-btn sf-btn-secondary eq-more" aria-label="Mais ações" title="Mais ações">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
         </summary>
         <div class="sf-menu-panel eq-menu" role="menu">
           {% if team_state.access.write %}
-          <p class="sf-menu-label">Cadastrar</p>
-          <button type="button" role="menuitem" data-eq-open="pessoa">Nova pessoa</button>
-          <button type="button" role="menuitem" data-eq-open="equipe">Nova equipe</button>
-          <button type="button" role="menuitem" data-eq-open="servico">Novo serviço</button>
+          <div class="eq-msec"><p class="eq-mlabel">Cadastrar</p>
+            <button type="button" role="menuitem" class="eq-mi" data-eq-open="pessoa"><span class="eq-mi-ic is-green"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 19v-1.2a3.8 3.8 0 0 0-3.8-3.8H7.8A3.8 3.8 0 0 0 4 17.8V19"/><circle cx="9.5" cy="7.5" r="3.5"/><path d="M19 8v6M22 11h-6"/></svg></span><span class="eq-mi-tx"><strong>Nova pessoa</strong><small>Fixo, diarista ou por produção</small></span></button>
+            <button type="button" role="menuitem" class="eq-mi" data-eq-open="equipe"><span class="eq-mi-ic is-green"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="7.5" r="3.3"/><path d="M20 19v-1.5a3.5 3.5 0 0 0-2.6-3.4M15.5 4.4a3.3 3.3 0 0 1 0 6.2"/></svg></span><span class="eq-mi-tx"><strong>Nova equipe</strong><small>Turma com encarregado</small></span></button>
+            <button type="button" role="menuitem" class="eq-mi" data-eq-open="servico"><span class="eq-mi-ic is-green"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L4 16.8V20h3.2l5.3-5.3a4 4 0 0 0 5.2-5.4l-2.5 2.5-2.3-.6-.6-2.3z"/></svg></span><span class="eq-mi-tx"><strong>Novo serviço</strong><small>Roçagem, capina, colheita…</small></span></button>
+          </div>
           {% endif %}
           {% if team_state.access.advances or team_state.access.settle or team_state.access['values'] %}
-          <p class="sf-menu-label">Pagamentos</p>
-          {% if team_state.access.advances %}<button type="button" role="menuitem" data-eq-open="vale">Lançar vale</button>{% endif %}
-          {% if team_state.access.settle %}<button type="button" role="menuitem" data-eq-open="acerto">Fazer acerto</button>{% endif %}
-          {% if team_state.access['values'] %}<button type="button" role="menuitem" data-eq-open="custo-fixo">Custo do dia dos fixos</button>{% endif %}
+          <div class="eq-msec"><p class="eq-mlabel">Pagamentos</p>
+            {% if team_state.access.advances %}<button type="button" role="menuitem" class="eq-mi" data-eq-open="vale"><span class="eq-mi-ic is-amber"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.4"/><path d="M7 9.5v.01M17 14.5v.01"/></svg></span><span class="eq-mi-tx"><strong>Lançar vale</strong><small>Adiantamento abatido no acerto</small></span></button>{% endif %}
+            {% if team_state.access.settle %}<button type="button" role="menuitem" class="eq-mi" data-eq-open="acerto"><span class="eq-mi-ic is-amber"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 14l2 2 4-4"/></svg></span><span class="eq-mi-tx"><strong>Fazer acerto</strong><small>Fechar o período e gerar recibos</small></span></button>{% endif %}
+            {% if team_state.access['values'] %}<button type="button" role="menuitem" class="eq-mi" data-eq-open="custo-fixo"><span class="eq-mi-ic is-amber"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M8 13.5h3M8 16.5h6"/></svg></span><span class="eq-mi-tx"><strong>Custo do dia dos fixos</strong><small>Como o salário vira custo do dia</small></span></button>{% endif %}
+          </div>
           {% endif %}
-          <p class="sf-menu-label">Exportar</p>
-          <button type="button" role="menuitem" data-eq-open="exportar" data-format="pdf">Exportar PDF</button>
-          <button type="button" role="menuitem" data-eq-open="exportar" data-format="xlsx">Exportar Excel</button>
+          <div class="eq-msec"><p class="eq-mlabel">Exportar</p>
+            <div class="eq-mgrid">
+              <button type="button" role="menuitem" class="eq-mtile" data-eq-open="exportar" data-format="pdf"><span class="eq-mi-ic is-red"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h4M10 16.5h4"/></svg></span><strong>PDF</strong><small>Para imprimir</small></button>
+              <button type="button" role="menuitem" class="eq-mtile" data-eq-open="exportar" data-format="xlsx"><span class="eq-mi-ic is-ok"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 10h16M4 15h16M10 4v16"/></svg></span><strong>Excel</strong><small>Planilha</small></button>
+            </div>
+          </div>
           {% if team_state.access['values'] %}
-          <p class="sf-menu-label">Ver também</p>
-          <a role="menuitem" href="/custos-por-setor">Custos por setor</a>
-          <a role="menuitem" href="/gestao-financeira/contas">Contas a pagar</a>
+          <div class="eq-msec"><p class="eq-mlabel">Ver também</p>
+            <a role="menuitem" class="eq-mi" href="/custos-por-setor"><span class="eq-mi-ic is-blue"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg></span><span class="eq-mi-tx"><strong>Custos por setor</strong><small>Mão de obra por talhão</small></span><svg class="eq-mi-go" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg></a>
+            <a role="menuitem" class="eq-mi" href="/gestao-financeira/contas"><span class="eq-mi-ic is-blue"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg></span><span class="eq-mi-tx"><strong>Contas a pagar</strong><small>Acertos lançados no Financeiro</small></span><svg class="eq-mi-go" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg></a>
+          </div>
           {% endif %}
         </div>
       </details>
-      {% if team_state.access.write %}<button type="button" class="sf-btn sf-btn-primary" data-eq-open="apontar">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        Apontar o dia</button>{% endif %}
     </div>
     {% endif %}
   </header>
