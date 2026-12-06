@@ -481,7 +481,7 @@
                 <p>Vigência em {{ date_value(subscription.pending_effective_on) }}. A próxima cobrança será de {{ subscription.pending_amount|money_br }} / {{ cycle_unit_labels.get(subscription.pending_cycle, subscription.pending_cycle) }}.</p>
             </div>
             {% if can_change_payment %}
-            <form method="post" action="/minha-assinatura/cancelar-alteracao" onsubmit="return confirm('Cancelar a mudança agendada e continuar no plano atual?');">
+            <form method="post" action="/minha-assinatura/cancelar-alteracao" data-confirm="Cancelar a mudança agendada?" data-confirm-text="Você continua no plano atual." data-confirm-ok="Cancelar mudança">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button class="sf-btn sf-btn-secondary" type="submit">Cancelar mudança</button>
             </form>
@@ -876,7 +876,7 @@
                 {% elif can_change_payment %}
                 <div class="ms-pay-dialog-actions">
                     {% if subscription.billing_type in ['PIX', 'BOLETO'] and saved_card %}
-                    <form method="post" action="/minha-assinatura/cartao-salvo" data-busy-form onsubmit="return confirm('Voltar a pagar no cartão final {{ saved_card.card_last4 or '' }}? A próxima cobrança será feita nele automaticamente.');">
+                    <form method="post" action="/minha-assinatura/cartao-salvo" data-busy-form data-confirm="Voltar a pagar no cartão final {{ saved_card.card_last4 or '' }}?" data-confirm-text="A próxima cobrança será feita nele automaticamente." data-confirm-ok="Usar este cartão" data-confirm-tone="neutral">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button class="sf-btn sf-btn-primary">Pagar com o cartão final {{ saved_card.card_last4 or '••••' }}</button>
                     </form>

@@ -140,7 +140,7 @@
                     {% endif %}
                 </div>
                 {% if can_change_payment %}
-                <form method="post" action="/minha-assinatura/pix/{{ active_pix_payment.id }}/cancelar" onsubmit="return confirm('Cancelar este código Pix pendente?');">
+                <form method="post" action="/minha-assinatura/pix/{{ active_pix_payment.id }}/cancelar" data-confirm="Cancelar este código Pix?" data-confirm-text="Ele ainda não foi pago e deixa de valer." data-confirm-ok="Cancelar código">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="px-text-danger">Cancelar Pix</button>
                 </form>

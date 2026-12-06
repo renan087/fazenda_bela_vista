@@ -1,3 +1,10 @@
+// Caixa de confirmação padrão do SiSFarm (sf-confirm.js); nas páginas públicas, a do navegador.
+const ask = (opts) => {
+  const o = typeof opts === "string" ? { title: opts } : opts;
+  if (window.sfConfirm) return window.sfConfirm(o);
+  return Promise.resolve(window.confirm([o.title, o.text].filter(Boolean).join("\n")));
+};
+
 const vendor = "/static/vendor/pdfjs/";
 const states = {valid: "Válida", invalid: "Inválida", indeterminate: "Indeterminada", unsigned: "Sem assinatura"};
 const formatDate = new Intl.DateTimeFormat("pt-BR", {dateStyle: "short", timeZone: "America/Bahia"});
@@ -629,7 +636,7 @@ function initHome(root) {
   for (const btn of root.querySelectorAll("[data-ds-delete-doc]")) {
     btn.addEventListener("click", async () => {
       const docTitle = btn.dataset.dsDeleteTitle || "este documento";
-      if (!window.confirm(`Excluir "${docTitle}"? Esta ação não pode ser desfeita.`)) return;
+      if (!(await ask(`Excluir "${docTitle}"? Não dá para desfazer.`))) return;
       feedback(listStatus, "Excluindo documento…");
       try {
         await request(root, `/assinatura-digital/documentos/${btn.dataset.dsDeleteDoc}`, {method: "DELETE"});
@@ -2947,7 +2954,7 @@ function initWorkspace(root) {
   // Cancelar convite / tirar pessoa da equipe
   for (const btn of document.querySelectorAll("[data-dd-cancel-external]")) {
     btn.addEventListener("click", async () => {
-      if (!window.confirm(`Cancelar o convite de ${btn.dataset.ddName}? O link dela deixa de funcionar.`)) return;
+      if (!(await ask({ title: `Cancelar o convite de ${btn.dataset.ddName}?`, text: "O link dela deixa de funcionar.", ok: "Cancelar convite" }))) return;
       try {
         await request(root, `${endpoint}/externos/${btn.dataset.ddCancelExternal}`, {method: "DELETE"});
         reloadDetails();
@@ -2958,7 +2965,7 @@ function initWorkspace(root) {
   }
   for (const btn of document.querySelectorAll("[data-dd-remove-team]")) {
     btn.addEventListener("click", async () => {
-      if (!window.confirm(`Tirar ${btn.dataset.ddName} do documento? A pessoa perde o acesso ao PDF.`)) return;
+      if (!(await ask({ title: `Tirar ${btn.dataset.ddName} do documento?`, text: "A pessoa perde o acesso ao PDF.", ok: "Tirar do documento" }))) return;
       try {
         await request(root, `${endpoint}/participantes/${btn.dataset.ddRemoveTeam}`, {method: "DELETE"});
         reloadDetails();
@@ -4581,7 +4588,7 @@ function initAdminSeal(root) {
   });
 
   deactivateBtn?.addEventListener("click", async () => {
-    if (!window.confirm("Desativar o e-CNPJ A1 institucional e voltar a selar novos documentos com o selo criptográfico interno do SiSFarm?")) return;
+    if (!(await ask({ title: "Desativar o e-CNPJ A1 institucional?", text: "Os novos documentos voltam a ser selados com o selo criptográfico interno do SiSFarm.", ok: "Desativar" }))) return;
     deactivateBtn.disabled = true;
     feedback(deactivateStatus, "Desativando certificado institucional…");
     try {

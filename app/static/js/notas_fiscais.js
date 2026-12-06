@@ -30,7 +30,7 @@
     var f = document.createElement('form');
     f.method = 'post'; f.action = action;
     var h = document.createElement('input'); h.type = 'hidden'; h.name = 'csrf_token'; h.value = csrf; f.appendChild(h);
-    if (confirmText) f.addEventListener('submit', function (e) { if (!window.confirm(confirmText)) e.preventDefault(); });
+    if (confirmText) f.setAttribute('data-confirm', confirmText); // caixa de confirmação padrão
     return f;
   }
 

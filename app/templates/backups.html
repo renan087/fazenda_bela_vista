@@ -476,7 +476,7 @@
                     </div>
                     <div class="flex items-center justify-end">
                         {% if not run.deleted_from_storage_at %}
-                        <form method="post" action="/backups/{{ run.id }}/excluir?page={{ backup_page }}" onsubmit="return confirm('Confirma a remoção deste backup do Supabase? O histórico será mantido.');">
+                        <form method="post" action="/backups/{{ run.id }}/excluir?page={{ backup_page }}" data-confirm="Remover este backup do Supabase?" data-confirm-text="O histórico será mantido." data-confirm-ok="Remover">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700" title="Remover do Supabase" aria-label="Remover backup do Supabase">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4" aria-hidden="true">

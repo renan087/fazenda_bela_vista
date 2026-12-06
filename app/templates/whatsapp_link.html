@@ -70,7 +70,7 @@
         </ul>
 
         {% if link %}
-        <form method="post" action="/mobile/assistente/whatsapp/desvincular" onsubmit="return confirm('Desvincular o WhatsApp? O número deixa de acessar o SiSFarm.')">
+        <form method="post" action="/mobile/assistente/whatsapp/desvincular" data-confirm="Desvincular o WhatsApp?" data-confirm-text="O número deixa de acessar o SiSFarm." data-confirm-ok="Desvincular">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="text-sm font-medium text-red-600 hover:underline">Desvincular WhatsApp</button>
         </form>

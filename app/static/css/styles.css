@@ -6047,6 +6047,7 @@ dialog.db-cost { width: min(70rem, calc(100vw - 2rem)); }
 .db-cost-why.is-low { background: #fff4e8; } .db-cost-why.is-low > div { color: #8a4a0e; }
 .db-cost-why p { margin: 0; color: #3e4a43; }
 .db-cost-why p.db-cost-ok { margin-top: .5rem; font-weight: 600; color: #294127; }
+.db-cost-why p.db-cost-err { margin-top: .5rem; padding: .5rem .75rem; border-radius: 10px; font-weight: 600; color: #B42318; background: #FDECEA; }
 .db-cost-actions, .db-cost-edit { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .db-cost-edit select { flex: 1 1 12rem; min-width: 0; }
 .db-cost-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; margin: 0; padding-top: .875rem; border-top: 1px solid var(--sf-line, #e3e8e2); font-size: .75rem; color: var(--sf-muted, #5b6660); }

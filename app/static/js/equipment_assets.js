@@ -239,10 +239,14 @@
     const opener = e.target.closest('[data-mb-open]');
     if (opener) openDrawer(opener.dataset.mbOpen);
     const rm = e.target.closest('[data-mb-remove]');
-    if (rm && window.confirm(`Remover “${rm.dataset.mbRemoveName}”? Não dá para desfazer.`)) {
-      const f = document.querySelector('[data-mb-remove-form]');
-      f.action = rm.dataset.mbRemove;
-      f.submit();
+    if (rm) {
+      const q = `Remover “${rm.dataset.mbRemoveName}”? Não dá para desfazer.`;
+      (window.sfConfirm ? window.sfConfirm({ title: q }) : Promise.resolve(window.confirm(q))).then((yes) => {
+        if (!yes) return;
+        const f = document.querySelector('[data-mb-remove-form]');
+        f.action = rm.dataset.mbRemove;
+        f.submit();
+      });
     }
   });
   // menus fecham ao clicar fora e com Esc

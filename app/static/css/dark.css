@@ -2544,6 +2544,7 @@ html[data-sf-theme="dark"] .db-cost-why.is-low { background: #2A2110; }
 html[data-sf-theme="dark"] .db-cost-why.is-low > div { color: #F2BD5C; }
 html[data-sf-theme="dark"] .db-cost-why p { color: #E8EDE9; }
 html[data-sf-theme="dark"] .db-cost-why p.db-cost-ok { color: #9BCB6B; }
+html[data-sf-theme="dark"] .db-cost-why p.db-cost-err { color: #F4A097; background: #2C1715; }
 html[data-sf-theme="dark"] .db-cost-foot { border-top: 1px solid var(--sf-line, #222C27); color: var(--sf-muted, #A3ADA6); }
 html[data-sf-theme="dark"] .db-cost-foot a { color: #9BCB6B; }
 html[data-sf-theme="dark"] .as-shell { --as-g: #4E7A3E; --as-line: #222C27; --as-soft: #1A231F; --as-ink: #E8EDE9; --as-mute: #A3ADA6; background: #121916; color: var(--as-ink); }

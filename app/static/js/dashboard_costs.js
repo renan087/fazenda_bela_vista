@@ -21,6 +21,7 @@
     let openKey = null;  // lancamento aberto
     let editing = false;
     let toast = '';
+    let toastError = '';
 
     const findNode = () => {
         let node = data.tree;
@@ -109,7 +110,7 @@
             <div class="db-cost-detail-head"><div><span class="db-muted">Lançamento · ${esc(e.date)}</span><h3>${esc(e.title)}</h3></div><strong>${brl2(e.amount)}</strong></div>
             <dl class="db-cost-dl">${rows}</dl>
             <div class="db-cost-why ${conf}"><div><span>✦ Por que está nesta categoria</span><span>${e.confidence}% de certeza</span></div><p>${esc(e.why)}</p>
-                ${toast ? `<p class="db-cost-ok">✓ ${esc(toast)}</p>` : ''}</div>
+                ${toast ? `<p class="db-cost-ok">✓ ${esc(toast)}</p>` : ''}${toastError ? `<p class="db-cost-err" role="alert">${esc(toastError)}</p>` : ''}</div>
             ${actions}</div>`;
     }
 
@@ -161,8 +162,8 @@
         try {
             const res = await fetch('/api/dashboard/custos/classificar', { method: 'POST', body: fd, credentials: 'same-origin' });
             if (!res.ok) throw new Error();
-        } catch (e) { toast = ''; alert('Não foi possível salvar a categoria. Tente de novo.'); return; }
-        editing = false;
+        } catch (e) { toast = ''; toastError = 'Não foi possível salvar a categoria. Confira a conexão e tente de novo.'; render(); return; }
+        editing = false; toastError = '';
         const moved = sub !== entry.sub;
         toast = moved ? 'Categoria alterada. Lançamentos parecidos também serão classificados assim.' : 'Confirmado. O sistema vai usar isso para classificar lançamentos parecidos.';
         await load(true);
@@ -181,14 +182,14 @@
 
     body.addEventListener('click', (ev) => {
         const go = ev.target.closest('[data-go]');
-        if (go) { path = [...path, go.dataset.go]; openKey = null; editing = false; toast = ''; render(); body.scrollTop = 0; return; }
+        if (go) { path = [...path, go.dataset.go]; openKey = null; editing = false; toast = ''; toastError = ''; render(); body.scrollTop = 0; return; }
         const ent = ev.target.closest('[data-entry]');
-        if (ent) { openKey = openKey === ent.dataset.entry ? null : ent.dataset.entry; editing = false; toast = ''; render(); return; }
+        if (ent) { openKey = openKey === ent.dataset.entry ? null : ent.dataset.entry; editing = false; toast = ''; toastError = ''; render(); return; }
         const node = findNode().slice(-1)[0];
         const entry = (node.entries || []).find((x) => x.key === openKey);
         if (!entry) return;
         if (ev.target.closest('[data-c-confirm]')) classify(entry.sub, entry);
-        else if (ev.target.closest('[data-c-change]')) { editing = true; toast = ''; render(); }
+        else if (ev.target.closest('[data-c-change]')) { editing = true; toast = ''; toastError = ''; render(); }
         else if (ev.target.closest('[data-c-cancel]')) { editing = false; render(); }
     });
     body.addEventListener('submit', (ev) => {
@@ -202,14 +203,14 @@
     crumbsEl.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-crumb]');
         if (!b) return;
-        path = path.slice(0, Number(b.dataset.crumb)); openKey = null; editing = false; toast = ''; render();
+        path = path.slice(0, Number(b.dataset.crumb)); openKey = null; editing = false; toast = ''; toastError = ''; render();
     });
     backBtn.addEventListener('click', () => {
         if (openKey) openKey = null; else path = path.slice(0, -1);
-        editing = false; toast = ''; render();
+        editing = false; toast = ''; toastError = ''; render();
     });
     document.querySelectorAll('[data-db-cost-open]').forEach((b) => b.addEventListener('click', () => {
-        path = []; openKey = null; editing = false; toast = '';
+        path = []; openKey = null; editing = false; toast = ''; toastError = '';
         modal.showModal();
         if (data && data.status === 'ok') render(); else load();
     }));

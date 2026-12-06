@@ -43,7 +43,7 @@
     {% if lot_legacy %}
     <div class="pd-alert is-warn">
         <span>Esta colheita foi registrada antes das safras e não está ligada à safra ativa.</span>
-        <form method="post" action="/producao/{{ lot.id }}/vincular-safra" onsubmit="return confirm('Vincular esta colheita à safra ativa?');">
+        <form method="post" action="/producao/{{ lot.id }}/vincular-safra" data-confirm="Vincular esta colheita à safra ativa?" data-confirm-ok="Vincular" data-confirm-tone="neutral">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="sf-btn sf-btn-secondary" type="submit">Vincular à safra ativa</button>
         </form>

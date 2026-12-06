@@ -378,7 +378,7 @@
             const button = event.target.closest('[data-action]');
             if (!button || busy) return;
             if (button.dataset.action === 'ajustar') { input.value = 'Quero ajustar: '; input.focus(); grow(); return; }
-            if (button.dataset.action === 'confirmar' && !window.confirm('Confirmar este lançamento?')) return;
+            if (button.dataset.action === 'confirmar' && !(await (window.sfConfirm ? window.sfConfirm({ title: 'Confirmar este lançamento?', text: 'Ele será registrado no SiSFarm.', ok: 'Confirmar', tone: 'neutral' }) : Promise.resolve(window.confirm('Confirmar este lançamento?'))))) return;
             const data = new FormData(); data.append('csrf_token', csrf); data.append('thread_id', threadId);
             setBusy(true);
             let mood = null;

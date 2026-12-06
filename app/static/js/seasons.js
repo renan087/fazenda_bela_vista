@@ -93,8 +93,8 @@
   applySort();
   apply();
   // Ao escolher uma ação do menu, ele fecha (a confirmação abre por cima)
-  document.addEventListener('submit', (e) => {
-    const menu = e.target.closest && e.target.closest('details[data-sfz-menu]');
-    if (menu) menu.open = false;
+  document.addEventListener('click', (e) => {
+    const item = e.target.closest && e.target.closest('details[data-sfz-menu] button[type="submit"]');
+    if (item) item.closest('details[data-sfz-menu]').open = false;
   }, true);
 })();

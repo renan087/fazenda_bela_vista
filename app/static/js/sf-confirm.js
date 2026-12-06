@@ -25,7 +25,19 @@
     try { const list = JSON.parse(raw); return Array.isArray(list) ? list : []; } catch (e) { return []; }
   };
 
-  window.sfConfirm = (opts = {}) => new Promise((resolve) => {
+  // "Excluir X? Não dá para desfazer." vira título + texto; o botão leva o verbo da pergunta.
+  const VERBS = ['Excluir', 'Remover', 'Revogar', 'Desativar', 'Desvincular', 'Arquivar', 'Encerrar', 'Estornar', 'Substituir'];
+  const normalize = (opts) => {
+    const o = { ...opts };
+    const t = String(o.title || '');
+    const cut = t.indexOf('? ');
+    if (!o.text && cut > 0) { o.title = t.slice(0, cut + 1); o.text = t.slice(cut + 2).trim(); }
+    if (!o.ok) { const verb = t.split(/\s+/)[0]; if (VERBS.includes(verb)) o.ok = verb; }
+    return o;
+  };
+
+  window.sfConfirm = (raw = {}) => new Promise((resolve) => {
+    const opts = normalize(raw);
     if (resolver) resolver(false);
     resolver = resolve;
     returnFocus = document.activeElement;
@@ -59,16 +71,20 @@
   // Formulários com data-confirm pedem confirmação antes de enviar.
   document.addEventListener('submit', (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-confirm')) return;
+    if (!(form instanceof HTMLFormElement)) return;
+    const submitter = event.submitter || null;
+    // O botão clicado pode ter a própria pergunta (vários botões no mesmo formulário).
+    const source = submitter && submitter.hasAttribute('data-confirm') ? submitter : form;
+    if (!source.hasAttribute('data-confirm')) return;
     if (form.dataset.sfcConfirmed === '1') { delete form.dataset.sfcConfirmed; return; }
     event.preventDefault();
-    const submitter = event.submitter || null;
+    event.stopImmediatePropagation();
     window.sfConfirm({
-      title: form.dataset.confirm,
-      text: form.dataset.confirmText,
-      ok: form.dataset.confirmOk,
-      tone: form.dataset.confirmTone,
-      impact: form.dataset.confirmImpact,
+      title: source.dataset.confirm,
+      text: source.dataset.confirmText,
+      ok: source.dataset.confirmOk,
+      tone: source.dataset.confirmTone,
+      impact: source.dataset.confirmImpact,
     }).then((yes) => {
       if (!yes) return;
       form.dataset.sfcConfirmed = '1';

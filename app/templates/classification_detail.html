@@ -16,7 +16,7 @@
         </div>
         <div class="pd-head-actions">
             {% if can_write_page %}
-            <form method="post" action="/producao/classificacao/{{ a.id }}/excluir" onsubmit="return confirm('Excluir esta análise e os laudos anexados? Não dá para desfazer.');">
+            <form method="post" action="/producao/classificacao/{{ a.id }}/excluir" data-confirm="Excluir esta análise e os laudos anexados?" data-confirm-text="Não dá para desfazer." data-confirm-ok="Excluir">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button class="sf-icon-btn cd-danger" type="submit" aria-label="Excluir análise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
             </form>

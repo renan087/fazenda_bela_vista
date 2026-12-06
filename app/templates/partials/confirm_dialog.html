@@ -16,6 +16,7 @@
 .sfc-impact div{display:flex;justify-content:space-between;gap:12px}
 .sfc-impact span{color:#5B6660}
 .sfc-impact strong{font-variant-numeric:tabular-nums;text-align:right}
+.sfc-impact[hidden],.sfc-text[hidden]{display:none}
 .sfc-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .sfc-btn{min-height:42px;padding:0 16px;border-radius:10px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;border:1px solid #D6DDD4;background:#FFFFFF;color:#16201A}
 .sfc-btn:hover{background:#F6F8F5}
@@ -49,4 +50,4 @@
     </div>
   </div>
 </dialog>
-<script src="{{ url_for('static', path='js/sf-confirm.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/sf-confirm.js') }}?v=3" defer></script>

@@ -343,7 +343,7 @@
                         <details class="sf-menu" data-sf-dropdown>
                             <summary class="sf-icon-btn" aria-label="Mais ações" title="Mais ações"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></summary>
                             <div class="sf-menu-panel">
-                                <form method="post" action="/usuarios/{{ item.id }}/excluir" onsubmit="return confirm('Excluir o usuário {{ item.name }}?');">
+                                <form method="post" action="/usuarios/{{ item.id }}/excluir" data-confirm="Excluir o usuário {{ item.name }}?" data-confirm-text="A pessoa perde o acesso ao SiSFarm." data-confirm-ok="Excluir">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="sf-menu-danger">Excluir</button></form>
                             </div>

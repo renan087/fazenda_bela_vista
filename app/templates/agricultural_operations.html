@@ -171,7 +171,7 @@
                                         {% elif paid_installments %}
                                         <button type="button" class="sf-menu-link" data-operation-payment-reversal-open data-operation-id="{{ item.id }}" data-operation-label="{{ item.operation_type }} · {{ item.plot.name if item.plot else 'Talhão' }}">Estornar pagamento</button>
                                         {% endif %}
-                                        <form method="post" action="/operacoes/{{ item.id }}/excluir" onsubmit="return confirm('Excluir esta operação{% if info.outputs %} (os insumos serão devolvidos ao estoque){% endif %}{% if item.finance_transaction and not item.finance_transaction.is_reversed %} e a despesa financeira vinculada{% endif %}?');">
+                                        <form method="post" action="/operacoes/{{ item.id }}/excluir" data-confirm="Excluir esta operação{% if info.outputs %} (os insumos serão devolvidos ao estoque){% endif %}{% if item.finance_transaction and not item.finance_transaction.is_reversed %} e a despesa financeira vinculada{% endif %}?" data-confirm-text="Não dá para desfazer." data-confirm-ok="Excluir">
                                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                             <button type="submit" class="sf-menu-danger">Excluir</button>
                                         </form>
