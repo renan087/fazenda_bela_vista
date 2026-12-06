@@ -44,6 +44,18 @@
       el.value = dec(Number(d.slice(0, -2) + '.' + d.slice(-2)));
     });
   }
+  function digits(v) { return String(v || '').replace(/\D/g, ''); }
+  function fmtCpf(v) {
+    var d = digits(v).slice(0, 11);
+    return d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
+  }
+  function fmtPhone(v) {
+    var d = digits(v).slice(0, 11);
+    if (d.length <= 2) return d.length ? '(' + d : '';
+    var rest = d.slice(2), cut = d.length === 11 ? 5 : 4;
+    return '(' + d.slice(0, 2) + ') ' + (rest.length > cut ? rest.slice(0, cut) + '-' + rest.slice(cut) : rest);
+  }
+  function maskWith(el, fmt) { if (!el) return; el.value = fmt(el.value); el.addEventListener('input', function () { el.value = fmt(el.value); }); }
   function parseMoney(s) { if (s == null || s === '') return null; return Number(String(s).replace(/\./g, '').replace(',', '.')); }
   function dmy(iso) { if (!iso) return ''; var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
   var WD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -149,10 +161,41 @@
     return listCard(plural(list.length, 'pessoa', 'pessoas'), head, rows, empty) + personSide();
   }
 
+  var SV = function (d) { return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; };
+  var ICONS = {
+    dots: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+    edit: SV('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+    cash: SV('<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.4"/>'),
+    pause: SV('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>'),
+    play: SV('<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/>'),
+    trash: SV('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
+    info: '<svg class="eq-pm-info" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>'
+  };
   function personSide() {
     var w = ui.person && byId(S.workers, ui.person);
     if (!w) return '<aside class="eq-card eq-side"><h3>Pessoa</h3><p class="eq-muted">Escolha alguém na lista para ver o saldo, os dados e as ações.</p></aside>';
-    var h = '<aside class="eq-card eq-side"><div><h3>' + esc(w.display_name) + '</h3><div class="eq-muted">' + esc([S.worker_kinds[w.kind], w.role_title, w.crew].filter(Boolean).join(' · ')) + '</div></div>';
+    var menu = '';
+    if (S.access.write || (S.access.advances && w.is_active)) {
+      var it = function (attr, icon, label, extra) { return '<button type="button" role="menuitem" class="eq-pm-item' + (extra || '') + '" ' + attr + '>' + ICONS[icon] + '<span>' + label + '</span></button>'; };
+      menu = '<details class="eq-pmenu" data-eq-pmenu><summary class="eq-icon-btn eq-pmenu-btn" aria-label="Ações de ' + esc(w.display_name) + '" title="Ações">' + ICONS.dots + '</summary><div class="eq-pmenu-panel" role="menu">';
+      if (S.access.write) menu += it('data-edit-person="' + w.id + '"', 'edit', 'Editar');
+      if (S.access.advances && w.is_active) menu += it('data-vale-for="' + w.id + '"', 'cash', 'Lançar vale');
+      if (S.access.write) {
+        menu += it('data-toggle-active="' + w.id + '"', w.is_active ? 'pause' : 'play', w.is_active ? 'Inativar' : 'Reativar');
+      }
+      if (S.access.delete) {
+        menu += '<div class="eq-pm-sep" role="separator"></div>';
+        menu += w.delete_block
+          ? '<div class="eq-pm-del"><button type="button" role="menuitem" class="eq-pm-item is-danger is-off" aria-disabled="true" data-del-why aria-describedby="eq-del-why">' + ICONS.trash + '<span>Excluir</span>' + ICONS.info + '</button>' +
+            '<div class="eq-pm-why" id="eq-del-why" role="tooltip"><strong>Não dá para excluir</strong><p>' + esc(w.delete_block) + '</p>' +
+            (w.is_active ? '<button type="button" class="eq-pm-why-btn" data-toggle-active="' + w.id + '">' + ICONS.pause + '<span>Inativar ' + esc(w.display_name) + '</span></button>' : '') + '</div></div>'
+          : it('data-delete-person="' + w.id + '"', 'trash', 'Excluir', ' is-danger');
+      }
+      menu += '</div></details>';
+    }
+    var h = '<aside class="eq-card eq-side"><div class="eq-side-head"><div class="eq-side-title"><h3>' + esc(w.display_name) + '</h3><div class="eq-muted">' + esc([S.worker_kinds[w.kind], w.role_title, w.crew].filter(Boolean).join(' · ')) + (w.is_active ? '' : ' <span class="eq-pill">Inativo</span>') + '</div></div>' + menu + '</div>';
     if (S.access.values) {
       h += '<div><div class="eq-kv"><span>Trabalhado a acertar</span><strong class="eq-num">' + brl(w.worked_open) + '</strong></div>' +
         '<div class="eq-kv"><span>Vales em aberto</span><strong class="eq-num">' + brl(w.advances_open) + '</strong></div>' +
@@ -160,15 +203,12 @@
         (w.kind === 'fixo' ? '<div class="eq-kv"><span>Salário</span><strong class="eq-num">' + brl(w.monthly_salary) + '</strong></div>' : '') + '</div>';
     }
     if (S.access.personal) {
-      h += '<div>' + [['CPF', w.cpf], ['Telefone', w.phone], ['E-mail', w.email], ['Pix', w.pix_key]].map(function (r) {
-        return '<div class="eq-kv"><span>' + r[0] + '</span><strong>' + esc(r[1] || '—') + '</strong></div>';
+      h += '<div>' + [['CPF', w.cpf ? fmtCpf(w.cpf) : ''], ['Telefone', w.phone ? fmtPhone(w.phone) : ''], ['E-mail', w.email], ['Pix', w.pix_key]].map(function (r) {
+        return '<div class="eq-kv eq-kv-copy"><span>' + r[0] + '</span><strong title="' + esc(r[1] || '') + '">' + esc(r[1] || '—') + '</strong>' +
+          (r[1] ? '<button type="button" class="eq-copy" data-copy="' + esc(r[1]) + '" data-copy-label="' + r[0] + '" aria-label="Copiar ' + r[0] + '" title="Copiar">' + ICONS.copy + '</button>' : '<span class="eq-copy-gap"></span>') + '</div>';
       }).join('') + '</div>';
     }
-    h += '<div style="display:flex;flex-wrap:wrap;gap:.5rem">';
-    if (S.access.write) h += '<button type="button" class="sf-btn sf-btn-secondary" data-edit-person="' + w.id + '">Editar</button>';
-    if (S.access.advances && w.is_active) h += '<button type="button" class="sf-btn sf-btn-secondary" data-vale-for="' + w.id + '">Lançar vale</button>';
-    if (S.access.write) h += '<button type="button" class="eq-link' + (w.is_active ? ' is-danger' : '') + '" data-toggle-active="' + w.id + '">' + (w.is_active ? 'Inativar' : 'Reativar') + '</button>';
-    return h + '</div></aside>';
+    return h + '</aside>';
   }
 
   function tabServicos() {
@@ -449,10 +489,10 @@
       field('Tipo', '<select class="eq-in" name="kind">' + options(ORDER.worker_kinds.map(function (k) { return [k, S.worker_kinds[k]]; }), w.kind) + '</select>') + '</div>' +
       '<div class="eq-grid2">' + field('Função (opcional)', '<input class="eq-in" name="role_title" maxlength="80" value="' + esc(w.role_title || '') + '">') +
       field('Equipe', '<select class="eq-in" name="crew_id">' + options(S.crews.map(function (c) { return [c.id, c.name]; }), w.crew_id, 'Sem equipe') + '<option value="__new">+ Nova equipe…</option></select>') + '</div>';
-    if (S.access.values) h += field('Salário mensal (só para fixos)', '<input class="eq-in eq-num" name="monthly_salary" inputmode="numeric" value="' + esc(w.monthly_salary ? dec(w.monthly_salary) : '') + '">');
+    if (S.access.values) h += field('Salário mensal (só para fixos)', '<div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in eq-num" name="monthly_salary" inputmode="numeric" placeholder="0,00" value="' + esc(w.monthly_salary ? dec(w.monthly_salary) : '') + '"></div>');
     if (S.access.personal) {
-      h += '<div class="eq-section-title">Dados pessoais (opcional)</div><div class="eq-grid2">' + field('CPF', '<input class="eq-in" name="cpf" inputmode="numeric" maxlength="14" value="' + esc(w.cpf || '') + '">') +
-        field('Telefone', '<input class="eq-in" name="phone" inputmode="tel" maxlength="30" value="' + esc(w.phone || '') + '">') + '</div>' +
+      h += '<div class="eq-section-title">Dados pessoais (opcional)</div><div class="eq-grid2">' + field('CPF', '<input class="eq-in eq-num" name="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off" value="' + esc(w.cpf || '') + '">') +
+        field('Telefone', '<input class="eq-in eq-num" name="phone" inputmode="tel" maxlength="15" placeholder="(00) 00000-0000" autocomplete="off" value="' + esc(w.phone || '') + '">') + '</div>' +
         '<div class="eq-grid2">' + field('E-mail', '<input class="eq-in" name="email" type="email" maxlength="160" value="' + esc(w.email || '') + '">') +
         field('Chave Pix', '<input class="eq-in" name="pix_key" maxlength="140" value="' + esc(w.pix_key || '') + '">') + '</div>';
     } else if (S.access.write) {
@@ -461,6 +501,7 @@
     h += field('Observações (opcional)', '<textarea class="eq-in" name="notes" maxlength="2000">' + esc(w.notes || '') + '</textarea>');
     openDrawer(id ? 'Editar pessoa' : 'Nova pessoa', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-save-person="' + (id || '') + '">Salvar</button>', function () {
       var s = dBody.querySelector('[name=monthly_salary]'); if (s) maskMoney(s);
+      maskWith(dBody.querySelector('[name=cpf]'), fmtCpf); maskWith(dBody.querySelector('[name=phone]'), fmtPhone);
       dBody.querySelector('[name=crew_id]').addEventListener('change', function (e) {
         if (e.target.value !== '__new') return;
         var name = window.prompt('Nome da nova equipe');
@@ -476,7 +517,7 @@
   function savePessoa(btn, id) {
     var p = { id: id || null, name: val('name'), nickname: val('nickname'), kind: val('kind'), role_title: val('role_title'), crew_id: val('crew_id') === '__new' ? null : val('crew_id') || null, notes: val('notes') };
     if (S.access.values) p.monthly_salary = parseMoney(val('monthly_salary'));
-    if (S.access.personal) { p.cpf = val('cpf'); p.phone = val('phone'); p.email = val('email'); p.pix_key = val('pix_key'); }
+    if (S.access.personal) { if (val('cpf') && digits(val('cpf')).length !== 11) return err('O CPF precisa ter 11 números.'); if (val('phone') && digits(val('phone')).length < 10) return err('Confira o telefone: DDD e número.'); p.cpf = val('cpf'); p.phone = val('phone'); p.email = val('email'); p.pix_key = val('pix_key'); }
     if (!p.name.trim()) return err('Escreva o nome da pessoa.');
     busy(btn, true);
     api('/equipe/pessoas', p).then(function (r) {
@@ -699,6 +740,27 @@
     });
   }
 
+  function closePMenus(except) {
+    root.querySelectorAll('[data-eq-pmenu][open]').forEach(function (m) { if (m !== except) { m.open = false; var x = m.querySelector('.eq-pm-del'); if (x) x.classList.remove('is-why'); } });
+  }
+  document.addEventListener('click', function (ev) { closePMenus(ev.target.closest ? ev.target.closest('[data-eq-pmenu]') : null); });
+  document.addEventListener('keydown', function (ev) {
+    var m = ev.key === 'Escape' && root.querySelector('[data-eq-pmenu][open]');
+    if (m) { closePMenus(); m.querySelector('summary').focus(); }
+  });
+  function copyText(btn, text, label) {
+    var done = function () {
+      btn.innerHTML = ICONS.check; btn.classList.add('is-done'); toast(label + ' copiado');
+      setTimeout(function () { btn.innerHTML = ICONS.copy; btn.classList.remove('is-done'); }, 1600);
+    };
+    var fail = function () { toast('Não deu para copiar. Selecione o texto e copie.'); };
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(done, fail);
+    var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.className = 'eq-copy-tmp';
+    document.body.appendChild(ta); ta.select();
+    try { if (document.execCommand('copy')) done(); else fail(); } catch (e) { fail(); }
+    ta.remove();
+  }
+
   /* --- confirmações simples --- */
   function confirmBox(title, text, label, danger, run) {
     openDrawer(title, '<p>' + esc(text) + '</p>', '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-run-confirm' + (danger ? ' data-danger' : '') + '>' + esc(label) + '</button>');
@@ -732,6 +794,13 @@
     if (d.filter) { ui.filter = d.filter; return render(); }
     if (d.settlement) { ui.settlement = Number(d.settlement); return render(); }
     if (d.service && !d.editService) { ui.service = Number(d.service); return render(); }
+    if (d.copy != null) return copyText(t, d.copy, d.copyLabel);
+    if (t.hasAttribute('data-del-why')) { t.parentNode.classList.toggle('is-why'); return; }
+    if (d.deletePerson) { var dw = byId(S.workers, Number(d.deletePerson)); closePMenus(); return confirmBox('Excluir pessoa', dw.display_name + ' será excluído de vez. Como não tem nenhum lançamento, nada mais no sistema é afetado. Não dá para desfazer.', 'Excluir', true, function (btn) {
+      busy(btn, true);
+      api('/equipe/pessoas/excluir', { id: dw.id }).then(function (r) { busy(btn, false); if (!r.ok) return err(r.error); closeDrawer(); toast(dw.display_name + ' foi excluído'); ui.person = null; reload(S.day); });
+    }); }
+    if (d.toggleActive || d.editPerson || d.valeFor) closePMenus();
     if (d.editPerson) return openPessoa(Number(d.editPerson));
     if (d.valeFor) return openVale(Number(d.valeFor));
     if (d.editService) return openServico(Number(d.editService));

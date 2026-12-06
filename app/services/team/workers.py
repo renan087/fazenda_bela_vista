@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from app.core.timezone import app_now
-from app.models.team import LaborService, TeamCrew, TeamWorker, TeamWorkerFarm
+from app.models.team import (
+    LaborAdvance, LaborContract, LaborEntry, LaborService, LaborSettlementItem, TeamCrew, TeamWorker, TeamWorkerFarm,
+)
 from app.services.team.access import TeamAccess, money_or_none, require
 
 WORKER_KINDS = {"fixo": "Fixo", "diarista": "Diarista", "producao": "Por produção", "empreiteiro": "Empreiteiro"}
@@ -93,6 +95,57 @@ def set_active(db: Session, access: TeamAccess, organization_id: int, worker_id:
     w.updated_at = app_now()
     db.flush()
     return w
+
+
+RECORD_LABELS = (
+    ("entries", "dias de trabalho registrados"),
+    ("advances", "vales"),
+    ("settlements", "acertos"),
+    ("contracts", "empreitas"),
+)
+
+
+def records_by_worker(db: Session, organization_id: int, worker_ids=None) -> dict[int, list[str]]:
+    """Que tipo de lançamento cada pessoa já tem (mesmo cancelado: o histórico fica). Sem nada = pode excluir."""
+    found: dict[int, set[str]] = {}
+    queries = {
+        "entries": db.query(LaborEntry.worker_id).filter(LaborEntry.organization_id == organization_id),
+        "advances": db.query(LaborAdvance.worker_id).filter(LaborAdvance.organization_id == organization_id),
+        "settlements": db.query(LaborSettlementItem.worker_id).join(TeamWorker, TeamWorker.id == LaborSettlementItem.worker_id)
+        .filter(TeamWorker.organization_id == organization_id),
+        "contracts": db.query(LaborContract.contractor_worker_id).filter(
+            LaborContract.organization_id == organization_id, LaborContract.contractor_worker_id.isnot(None)),
+    }
+    for key, q in queries.items():
+        col = q.column_descriptions[0]["expr"]
+        if worker_ids is not None:
+            q = q.filter(col.in_(list(worker_ids)))
+        for (wid,) in q.distinct():
+            found.setdefault(wid, set()).add(key)
+    return {wid: [label for key, label in RECORD_LABELS if key in keys] for wid, keys in found.items()}
+
+
+def delete_block_reason(name: str, kinds: list[str]) -> str | None:
+    if not kinds:
+        return None
+    what = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " e " + kinds[-1]
+    return f"{name} já tem {what}. Excluir apagaria esse histórico. Use Inativar para tirar da lista e manter tudo guardado."
+
+
+def delete_worker(db: Session, access: TeamAccess, organization_id: int, worker_id: int) -> str:
+    """Exclui de vez só quem não tem nenhum lançamento; quem tem, só pode ser inativado."""
+    require(access, "delete")
+    w = db.get(TeamWorker, worker_id)
+    if not w or w.organization_id != organization_id:
+        raise ValueError("Pessoa não encontrada.")
+    reason = delete_block_reason(w.display_name, records_by_worker(db, organization_id, [w.id]).get(w.id, []))
+    if reason:
+        raise ValueError("Não dá para excluir. " + reason)
+    name = w.display_name
+    db.query(TeamWorkerFarm).filter(TeamWorkerFarm.worker_id == w.id).delete(synchronize_session=False)
+    db.delete(w)
+    db.flush()
+    return name
 
 
 def worker_dict(w: TeamWorker, access: TeamAccess) -> dict:

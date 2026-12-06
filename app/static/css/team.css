@@ -163,3 +163,53 @@
   .eq-page .eq-search { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .eq-page * { transition: none !important; animation: none !important; } }
+
+/* cartão da pessoa: menu de ações, copiar, R$ */
+.eq-side-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.eq-side-title { min-width: 0; }
+.eq-side-title h3 { overflow-wrap: anywhere; }
+.eq-pmenu { position: relative; flex: 0 0 auto; margin: -.375rem -.5rem 0 0; }
+.eq-pmenu > summary { list-style: none; }
+.eq-pmenu > summary::-webkit-details-marker { display: none; }
+.eq-page .eq-pmenu-btn { border: 1px solid transparent; }
+.eq-pmenu[open] > .eq-pmenu-btn { background: var(--eq-brand-l); border-color: #C7D9BE; color: var(--eq-brand-d); }
+.eq-pmenu-panel { position: absolute; right: 0; top: calc(100% + .375rem); z-index: 30; width: 236px; padding: .375rem; background: #fff;
+  border: 1px solid var(--eq-line); border-radius: 16px; box-shadow: 0 20px 44px rgba(22, 32, 26, .16), 0 2px 6px rgba(22, 32, 26, .06);
+  transform-origin: top right; animation: eq-menu-in .16s ease-out; }
+.eq-page .eq-pm-item { display: flex; align-items: center; gap: .625rem; width: 100%; min-height: 44px; padding: 0 .75rem; border: 0; border-radius: 10px;
+  background: none; color: var(--eq-ink); font: 500 .875rem Inter, sans-serif; text-align: left; cursor: pointer; }
+.eq-page .eq-pm-item svg { color: var(--eq-sub); flex: 0 0 auto; }
+.eq-page .eq-pm-item span { flex: 1 1 auto; }
+.eq-page .eq-pm-item:hover, .eq-page .eq-pm-item:focus-visible { background: var(--eq-soft); }
+.eq-page .eq-pm-item.is-danger, .eq-page .eq-pm-item.is-danger svg { color: var(--eq-red); }
+.eq-page .eq-pm-item.is-danger:hover { background: var(--eq-red-bg); }
+.eq-page .eq-pm-item.is-off, .eq-page .eq-pm-item.is-off svg { color: #A9B1AC; cursor: not-allowed; }
+.eq-page .eq-pm-item.is-off:hover { background: var(--eq-soft); }
+.eq-page .eq-pm-item .eq-pm-info { color: var(--eq-mut); }
+.eq-pm-sep { height: 1px; background: var(--eq-line2); margin: .375rem .25rem; }
+.eq-pm-del { position: relative; }
+.eq-pm-why { display: none; position: absolute; right: calc(100% + .75rem); bottom: -.375rem; width: 260px; padding: .875rem 1rem; border-radius: 14px;
+  background: #16201A; color: #E9EEEA; font-size: .8125rem; line-height: 1.45; box-shadow: 0 16px 36px rgba(15, 21, 19, .24); z-index: 2; }
+.eq-pm-why::after { content: ""; position: absolute; right: -6px; bottom: 1.125rem; width: 12px; height: 12px; background: #16201A; transform: rotate(45deg); border-radius: 2px; }
+.eq-pm-why strong { display: block; color: #fff; font-size: .8125rem; margin-bottom: .25rem; }
+.eq-pm-why p { margin: 0 0 .625rem; }
+.eq-page .eq-pm-why-btn { display: inline-flex; align-items: center; gap: .375rem; min-height: 36px; padding: 0 .75rem; border: 0; border-radius: 10px;
+  background: #9BCB6B; color: #16201A; font: 600 .8125rem Inter, sans-serif; cursor: pointer; }
+.eq-page .eq-pm-why-btn:hover { background: #B2D98A; }
+.eq-pm-del:hover .eq-pm-why, .eq-pm-del:focus-within .eq-pm-why, .eq-pm-del.is-why .eq-pm-why { display: block; }
+.eq-kv-copy { align-items: center; }
+.eq-kv-copy strong { flex: 1 1 auto; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eq-page .eq-copy { flex: 0 0 auto; width: 32px; height: 32px; margin: -.375rem -.375rem -.375rem 0; display: grid; place-items: center; border: 0; border-radius: 8px;
+  background: none; color: var(--eq-mut); cursor: pointer; position: relative; }
+.eq-page .eq-copy::before { content: ""; position: absolute; inset: -6px; }
+.eq-page .eq-copy:hover { background: var(--eq-brand-l); color: var(--eq-brand); }
+.eq-page .eq-copy.is-done { color: var(--eq-ok); }
+.eq-copy-gap { flex: 0 0 auto; width: 26px; }
+.eq-copy-tmp { position: fixed; opacity: 0; pointer-events: none; }
+.eq-money { position: relative; }
+.eq-money > span { position: absolute; left: .875rem; top: 50%; transform: translateY(-50%); font: 600 .875rem Inter, sans-serif; color: var(--eq-sub); pointer-events: none; }
+.eq-page .eq-money .eq-in { padding-left: 2.5rem; }
+@media (max-width: 1023px) {
+  .eq-pm-why { position: static; width: auto; margin: .375rem .25rem .25rem; box-shadow: none; }
+  .eq-pm-why::after { display: none; }
+}

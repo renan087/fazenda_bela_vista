@@ -21,6 +21,7 @@ class TeamAccess:
     advances: bool = False  # lançar vale
     settle: bool = False  # fazer acerto
     pay: bool = False  # confirmar pagamento
+    delete: bool = False  # excluir pessoa sem lançamentos (cadastro + permissão geral de excluir)
 
     @classmethod
     def from_codes(cls, codes: Iterable[str]) -> "TeamAccess":
@@ -33,15 +34,17 @@ class TeamAccess:
             advances=perms.TEAM_ADVANCES in c and perms.TEAM_VALUES in c,
             settle=perms.TEAM_SETTLE in c and perms.TEAM_VALUES in c,
             pay=perms.TEAM_PAY in c and perms.TEAM_VALUES in c,
+            delete=perms.WRITE_TEAM in c and perms.DATA_DELETE in c,
         )
 
     @classmethod
     def full(cls) -> "TeamAccess":
-        return cls(True, True, True, True, True, True, True)
+        return cls(True, True, True, True, True, True, True, True)
 
 
 MESSAGES = {
     "view": "Você não tem acesso a Equipe e diárias.",
+    "delete": "Você não tem permissão para excluir cadastros.",
     "write": "Você não tem permissão para cadastrar pessoas ou registrar trabalho.",
     "values": "Você não tem permissão para ver ou mudar valores.",
     "personal": "Você não tem permissão para ver dados pessoais.",

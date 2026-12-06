@@ -93,6 +93,7 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
     plots = db.query(Plot).filter(Plot.farm_id == farm.id).order_by(Plot.name).all()
     plot_names = {p.id: p.name for p in plots}
     all_workers = workers.list_workers(db, access, org, active=None)
+    records = workers.records_by_worker(db, org) if access.write else {}
     crews = db.query(TeamCrew).filter(TeamCrew.organization_id == org, TeamCrew.is_active.is_(True)).order_by(TeamCrew.name).all()
     services = db.query(LaborService).filter(LaborService.organization_id == org, LaborService.is_active.is_(True)).order_by(LaborService.name).all()
     day = day or today
@@ -101,6 +102,7 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
     def worker_row(w: TeamWorker) -> dict:
         row = workers.worker_dict(w, access)
         row["crew"] = w.crew.name if w.crew else None
+        row["delete_block"] = workers.delete_block_reason(w.display_name, records.get(w.id, [])) if access.write else None
         if access.values:
             bal = balance(db, org, w.id)
             row.update(worked_open=bal.worked_open, advances_open=bal.advances_open, to_receive=bal.to_receive, debt=bal.debt)
@@ -146,7 +148,7 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
     state = {
         "today": today.isoformat(), "day": day.isoformat(), "week_start": week_start.isoformat(),
         "farm": {"id": farm.id, "name": farm.name},
-        "access": {k: getattr(access, k) for k in ("view", "write", "values", "personal", "advances", "settle", "pay")},
+        "access": {k: getattr(access, k) for k in ("view", "write", "values", "personal", "advances", "settle", "pay", "delete")},
         "plots": [{"id": p.id, "name": p.name, "area": float(p.area_hectares or 0)} for p in plots],
         "services": [{"id": s.id, "name": s.name, "unit": s.unit, "unit_label": s.unit_label, "is_harvest": s.is_harvest} for s in services],
         "crews": [{"id": c.id, "name": c.name, "leader": c.leader_name} for c in crews],
@@ -247,6 +249,12 @@ async def save_worker(request: Request, db: Session = Depends(get_db), user: Use
 async def worker_active(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     return await _action(request, db, user, lambda p, access, farm: (
         workers.set_active(db, access, farm.organization_id, int(p.get("id") or 0), bool(p.get("active"))) and None))
+
+
+@router.post("/equipe/pessoas/excluir")
+async def worker_delete(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, access, farm: {
+        "name": workers.delete_worker(db, access, farm.organization_id, int(p.get("id") or 0))})
 
 
 @router.post("/equipe/equipes")

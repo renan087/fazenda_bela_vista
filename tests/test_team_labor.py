@@ -431,3 +431,22 @@ def test_team_export_pdf_and_excel_respect_permissions(web):
     assert client.get("/equipe/exportar.pdf" + q).status_code == 200
     assert client.get("/equipe/exportar.xlsx?de=2026-12-05&ate=2026-12-01").status_code == 400
     assert client.get("/equipe/exportar.csv").status_code == 404
+
+
+def test_delete_worker_only_without_records(web):
+    client, codes, _ = web
+    free = client.post("/equipe/pessoas", json={"name": "Sem Lançamento"}).json()["worker_id"]
+    busy = client.post("/equipe/pessoas", json={"name": "Com Vale"}).json()["worker_id"]
+    assert client.post("/equipe/vales", json={"worker_id": busy, "amount": 50, "day": "2026-12-04", "confirm_over_balance": True}).json()["ok"]
+    rows = {w["id"]: w for w in client.get("/equipe/dados").json()["workers"]}
+    assert rows[free]["delete_block"] is None
+    assert "vales" in rows[busy]["delete_block"] and "Inativar" in rows[busy]["delete_block"]
+    blocked = client.post("/equipe/pessoas/excluir", json={"id": busy})
+    assert blocked.status_code == 400 and "Não dá para excluir" in blocked.json()["error"]
+    assert client.post("/equipe/pessoas/excluir", json={"id": free}).json()["ok"]
+    ids = {w["id"] for w in client.get("/equipe/dados").json()["workers"]}
+    assert free not in ids and busy in ids
+    # sem permissão de cadastro não exclui
+    other = client.post("/equipe/pessoas", json={"name": "Outro"}).json()["worker_id"]
+    codes["now"] = frozenset({perms.PAGE_TEAM})
+    assert client.post("/equipe/pessoas/excluir", json={"id": other}).status_code == 403
