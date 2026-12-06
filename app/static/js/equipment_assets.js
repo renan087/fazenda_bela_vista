@@ -174,7 +174,7 @@
     return `<div class="mb-p-body"><div class="mb-kpi1"><span>${esc(f.title)}</span><strong>${esc(f.main)}</strong>
       <span class="mb-bar is-lg"><i style="width:${f.pct}%;background:#446A36"></i></span><small>${esc(f.sub)}</small></div>
       <div>${f.rows.map((x) => `<div class="mb-kv"><span>${esc(x.k)}</span><strong>${esc(x.v)}</strong></div>`).join('')}</div>
-      <a class="mb-link" href="/financeiro">Ver no Financeiro →</a></div>`;
+      ${f.href ? `<a class="mb-link" href="${esc(f.href)}">Ver no Financeiro →</a>` : ''}</div>`;
   }
   const RENDER = { resumo: tabResumo, hist: tabHist, docs: tabDocs, fin: tabFin };
 

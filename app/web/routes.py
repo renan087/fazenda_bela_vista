@@ -16796,8 +16796,14 @@ def _count_scoped_recipes(repo: FarmRepository, farm_id: int | None, plot_ids: s
     )
 
 
-@router.get("/fertilizacao/receitas")
 @router.get("/insumos/recomendacao")
+def input_recommendations_legacy_page(request: Request):
+    """Endereço antigo: as receitas moram em Fertilização."""
+    query = request.url.query
+    return _redirect("/fertilizacao/receitas" + (f"?{query}" if query else ""))
+
+
+@router.get("/fertilizacao/receitas")
 def input_recommendations_page(
     request: Request,
     edit_id: int | None = None,

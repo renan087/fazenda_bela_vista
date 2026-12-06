@@ -181,6 +181,7 @@ def _financing(db, asset, today: date) -> dict:
         "sub": (f"{len(paid)} de {total} parcelas pagas" + (f" · próxima {_ih.br_money(_f(nxt.amount))} em {nxt.due_date.strftime('%d/%m/%Y')}" if nxt else ""))
         if total > 1 else ("Pago" if not pending else f"Vence em {nxt.due_date.strftime('%d/%m/%Y')}"),
         "rows": rows,
+        "href": f"/gestao-financeira/contas?payables_transaction_id={asset.finance_transaction_id}",
     }
 
 
