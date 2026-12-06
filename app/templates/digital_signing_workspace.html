@@ -63,8 +63,8 @@
   </header>
 
   <nav class="pd-tabs ds-tabs" aria-label="Visões do documento">
-    <button type="button" class="ds-tab-btn" data-ds-ws-tab="assinar" aria-current="{{ 'page' if active_view == 'assinar' else 'false' }}">{{ 'Assinar documento' if show_signing_form else 'Visualizar documento' }}</button>
     <button type="button" class="ds-tab-btn" data-ds-ws-tab="detalhes" aria-current="{{ 'page' if active_view == 'detalhes' else 'false' }}">Assinaturas e histórico</button>
+    <button type="button" class="ds-tab-btn" data-ds-ws-tab="assinar" aria-current="{{ 'page' if active_view == 'assinar' else 'false' }}">{{ 'Assinar documento' if show_signing_form else 'Visualizar documento' }}</button>
   </nav>
 
   {% if mode == 'blocked' and allow_icp %}<div class="ds-banner is-warn" role="status">{{ icon('clock', 17) }}<span>Assinatura qualificada ICP-Brasil em homologação no VALIDAR do ITI. {% if allow_electronic %}Você pode assinar normalmente com <strong>Assinatura Eletrônica SiSFarm</strong>.{% endif %}</span></div>{% endif %}
