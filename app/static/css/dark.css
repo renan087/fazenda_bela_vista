@@ -9514,6 +9514,8 @@ html[data-sf-theme="dark"] .rt-qc { background: #121916; box-shadow: 0 24px 60px
 html[data-sf-theme="dark"] .rt-qc-note { color: var(--eq-mut); }
 html[data-sf-theme="dark"] .rt-kchip { background: #121916; color: var(--eq-sub); }
 html[data-sf-theme="dark"] .rt-kchip.is-on { background: var(--eq-brand-l); border-color: var(--eq-brand); color: #9BCB6B; }
+html[data-sf-theme="dark"] .rt-svc.is-empty { color: #F2BD5C; }
+html[data-sf-theme="dark"] .rt-kfix { background: var(--eq-soft); color: var(--eq-sub); }
 /* varieties.css */
 html[data-sf-theme="dark"] .vr-page { --vr-soft: #1A231F; --vr-line: #222C27; --vr-line-2: #222C27; --vr-muted: #A3ADA6; }
 html[data-sf-theme="dark"] .vr-good { color: #7FD69B; }

@@ -557,3 +557,19 @@ def test_single_form_over_http_with_extras_and_last_plots(web):
     assert st["last_plots"] == {"date": "2026-12-04", "plot_ids": [1]}
     for old in ("/equipe/combinado", "/equipe/combinado/previa"):
         assert client.post(old, json={}).status_code in (404, 405)
+
+
+def test_kind_must_match_the_service_unit(db):
+    svc, a, _ = _setup(db)  # Roçagem paga por diária
+    for kind in ("hora", "producao", "empreita"):
+        draft = _day(svc, [a])
+        draft.people[0].kind = kind
+        with pytest.raises(ValueError, match="Roçagem é pago por diária"):
+            entries.preview_day(db, OWNER, 1, draft)
+    draft = _day(svc, [a])
+    draft.people[0].kind, draft.people[0].quantity = "meia", 0.5
+    assert entries.preview_day(db, OWNER, 1, draft).as_dict(OWNER)["total"] == 70
+    hora = workers.save_service(db, OWNER, 1, "Trator", "hora")
+    draft = entries.DayDraft(farm_id=1, day=T, service_id=hora.id, targets=[Target(1)], people=[entries.Person(a.id, "diaria")])
+    with pytest.raises(ValueError, match="Trator é pago por hora"):
+        entries.preview_day(db, OWNER, 1, draft)

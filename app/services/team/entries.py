@@ -34,6 +34,9 @@ COMBINED = "combinado"  # valor acertado só com a pessoa
 COMBINED_LABEL = "Valor combinado"
 EXTRA = "extra"  # outro serviço no mesmo dia, pelo preço da tabela (não ocupa o dia)
 MAX_EXTRAS = 10
+# formas de trabalho aceitas para cada unidade do serviço (o fixo vale para qualquer serviço)
+KINDS_BY_UNIT = {"diaria": {"diaria", "meia"}, "hora": {"hora"}, "producao": {"producao"}, "empreita": {"empreita"}}
+UNIT_WORDS = {"diaria": "diária", "hora": "hora", "producao": "produção", "empreita": "empreita"}
 MAX_PEOPLE = 300
 
 
@@ -193,6 +196,10 @@ def _validate(db: Session, organization_id: int, draft: DayDraft) -> tuple[Labor
             raise ValueError(f"Confira a quantidade de {workers[p.worker_id].display_name}.")
         if len(p.extras) > MAX_EXTRAS:
             raise ValueError(f"Lance até {MAX_EXTRAS} serviços a mais por pessoa.")
+        if service and p.kind != "fixo" and p.kind not in KINDS_BY_UNIT.get(service.unit, KINDS_BY_UNIT["diaria"]):
+            raise ValueError(
+                f"{service.name} é pago por {UNIT_WORDS.get(service.unit, 'diária')}: confira como {workers[p.worker_id].display_name} trabalhou."
+            )
         if p.kind == "fixo" and not workers[p.worker_id].monthly_salary:
             raise ValueError(f"{workers[p.worker_id].display_name} não tem salário cadastrado para calcular o custo do dia.")
     if draft.operation_id:

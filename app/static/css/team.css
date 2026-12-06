@@ -396,3 +396,5 @@
 .eq-drawer-wrap.is-closing .eq-scrim { opacity: 0; }
 .eq-drawer .rt-msin, .eq-drawer .rt-msin:focus { box-shadow: none; outline: none; padding: 0 .25rem; }
 .rt-line .rt-drop { right: auto; width: max(100%, 340px); max-width: calc(100vw - 3rem); }
+.rt-svc.is-empty { font-weight: 500; color: #8A5A00; white-space: normal; }
+.rt-kfix { display: inline-flex; align-items: center; height: 36px; padding: 0 .75rem; border-radius: 10px; background: var(--eq-soft); border: 1px solid var(--eq-line2); font-size: .8125rem; font-weight: 600; color: var(--eq-sub); white-space: nowrap; }

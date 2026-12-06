@@ -375,7 +375,16 @@
   var drawerBox = drawer.querySelector('.eq-drawer');
   var CHEV = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   var XS = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  // formas de trabalho que fazem sentido para o serviço: diária (inteira ou meia), hora, produção ou empreita; fixo só para quem é fixo
+  function kindsFor(w, svc) {
+    var ks = svc ? ({ hora: ['hora'], producao: ['producao'], empreita: ['empreita'] }[svc.unit] || ['diaria', 'meia']) : [];
+    return w.kind === 'fixo' ? ['fixo'].concat(ks) : ks;
+  }
   function defaultKind(w, svc) {
+    var ks = kindsFor(w, svc), k = baseKind(w, svc);
+    return ks.indexOf(k) >= 0 ? k : (ks[0] || 'diaria');
+  }
+  function baseKind(w, svc) {
     if (w.kind === 'fixo' && w.monthly_salary !== undefined) return 'fixo';
     if (svc && svc.unit === 'producao') return 'producao';
     if (svc && svc.unit === 'hora') return 'hora';
@@ -395,7 +404,7 @@
   }
   function unitWord(svc) { return svc.unit === 'producao' ? (svc.unit_label || 'unidade') : (svc.unit === 'hora' ? 'hora' : 'dia'); }
   function openApontar(workerId) {
-    day = { day: S.day <= S.today ? S.day : S.today, service_id: S.services[0] ? S.services[0].id : '', plots: {}, method: S.default_method,
+    day = { day: S.day <= S.today ? S.day : S.today, service_id: S.services.length === 1 ? S.services[0].id : '', plots: {}, method: S.default_method,
       manual: {}, people: {}, seq: 0, q: '', pq: '', step: 1, live: {}, liveSeq: 0, notes: '' };
     if (workerId) addPerson(byId(S.workers, workerId));
     drawApontar();
@@ -427,6 +436,7 @@
   function tabTxt(id, k) {
     var L = lineOf(id, k);
     if (!k && L.kind === 'empreita') return 'no acerto';
+    if (!k && L.kind !== 'fixo' && !svcOf()) return '—';
     var v = day.live[id + ':' + k];
     return v == null ? '—' : dec(v);
   }
@@ -437,7 +447,7 @@
     var V = S.access.values, ids = orderedIds(), n = ids.length;
     var h = '<div class="eq-steps"><span class="is-on">1. Quem e o quê</span><span>›</span><span>2. Conferir</span></div>';
     h += '<div class="rt-top">' + field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(day.day) + '" max="' + esc(S.today) + '">') +
-      field('Serviço do dia', '<select class="eq-in" name="service_id">' + options(S.services.map(function (s) { return [s.id, s.name]; }), day.service_id, S.services.length ? null : 'Cadastre um serviço') + '</select>') + '</div>';
+      field('Serviço do dia', '<select class="eq-in" name="service_id">' + options(S.services.map(function (s) { return [s.id, s.name]; }), day.service_id, S.services.length ? 'Escolha o serviço' : 'Cadastre um serviço') + '</select>') + '</div>';
     h += plotsHtml();
     var crewChips = S.crews.length ? '<div class="eq-chips">' + S.crews.map(function (c) { return '<button type="button" class="eq-chip" data-crew="' + c.id + '">+ ' + esc(c.name) + '</button>'; }).join('') + '</div>' : '';
     var anyOpen = ids.some(function (id) { return day.people[id].open; });
@@ -490,10 +500,12 @@
   }
   function cardHtml(id) {
     var w = byId(S.workers, Number(id)), p = day.people[id], svc = svcOf(), V = S.access.values;
-    var kinds = ORDER.kinds.filter(function (k) { return k !== 'fixo' || w.kind === 'fixo'; });
-    var main = '<div class="rt-main"><span class="rt-svc">' + esc(svc ? svc.name : 'Sem serviço') + '</span><span class="rt-kq"><select class="rt-kind" data-rt-kind="' + id + '" aria-label="Como ' + esc(w.display_name) + ' trabalhou">' +
-      options(kinds.map(function (k) { return [k, S.kinds[k]]; }), p.kind) + '</select>' +
-      (p.kind === 'hora' || p.kind === 'producao' ? '<input class="eq-in rt-qty eq-num" data-rt-qty="' + id + '" inputmode="decimal" placeholder="' + (p.kind === 'hora' ? 'Horas' : esc((svc && svc.unit_label) || 'Qtd.')) + '" value="' + esc(p.quantity || '') + '" aria-label="Quantidade de ' + esc(w.display_name) + '">' : '') + '</span></div>';
+    var kinds = kindsFor(w, svc), needQty = p.kind === 'hora' || p.kind === 'producao';
+    var how = kinds.length > 1 ? '<select class="rt-kind" data-rt-kind="' + id + '" aria-label="Como ' + esc(w.display_name) + ' trabalhou">' + options(kinds.map(function (k) { return [k, S.kinds[k]]; }), p.kind) + '</select>'
+      : (kinds.length ? '<span class="rt-kfix">' + esc(S.kinds[kinds[0]]) + '</span>' : '');
+    var main = '<div class="rt-main">' + (svc ? '<span class="rt-svc">' + esc(svc.name) + '</span>' : '<span class="rt-svc is-empty">' + (kinds.length ? 'Sem serviço' : 'Escolha o serviço do dia, lá em cima') + '</span>') +
+      (how || needQty ? '<span class="rt-kq">' + how +
+      (needQty ? '<input class="eq-in rt-qty eq-num" data-rt-qty="' + id + '" inputmode="decimal" placeholder="' + (p.kind === 'hora' ? 'Horas' : esc((svc && svc.unit_label) || 'Qtd.')) + '" value="' + esc(p.quantity || '') + '" aria-label="' + (p.kind === 'hora' ? 'Horas' : 'Quantidade') + ' de ' + esc(w.display_name) + '">' : '') + '</span>' : '') + '</div>';
     var lines = lineHtml(id, 0, main);
     p.extras.forEach(function (x, i) {
       var key = id + ':' + (i + 1);
@@ -839,6 +851,10 @@
   /* passo 2: conferir */
   function checkDay(btn) {
     var bad = null;
+    if (!svcOf() && orderedIds().some(function (id) { return day.people[id].kind !== 'fixo'; })) {
+      var sel = dBody.querySelector('[name="service_id"]'); if (sel) sel.focus();
+      return err('Escolha o serviço do dia.');
+    }
     orderedIds().forEach(function (id) {
       var p = day.people[id], w = byId(S.workers, Number(id));
       if (bad) return;
