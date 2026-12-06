@@ -91,7 +91,7 @@ def test_backup_sends_branded_alert_after_persisting_outcome(
     assert f"#{run_id}" in message["Subject"]
     plain = message.get_body(preferencelist=("plain",)).get_content()
     html = message.get_body(preferencelist=("html",)).get_content()
-    assert "logo-wordmark.png" in html
+    assert "logo-email.png" in html
     assert "Este é um e-mail automático do SiSFarm" in html
     for body in (plain, html):
         assert "https://app.example.com/backups" in body

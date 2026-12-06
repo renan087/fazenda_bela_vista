@@ -37,7 +37,7 @@ def _make_request(path: str, query_string: str = "") -> Request:
 
 
 def test_welcome_email_static_assets_exist():
-    assert Path("app/static/images/logo-wordmark.png").is_file()
+    assert Path("app/static/images/logo-email.png").is_file()
     assert Path("app/static/img/pezinho/icone-cabecalho.png").is_file()
     email_dir = Path("app/static/images/email")
     for filename in (
@@ -72,7 +72,7 @@ def test_build_welcome_email_content_personalizes_and_escapes():
 
     assert "<script>" not in html_body
     assert "Fazenda &#34;Bela Vista&#34; &amp; Cia" in html_body
-    assert "https://app.sisfarm.com.br/static/images/logo-wordmark.png" in html_body
+    assert "https://app.sisfarm.com.br/static/images/logo-email.png" in html_body
     assert "https://app.sisfarm.com.br/static/img/pezinho/icone-cabecalho.png" in html_body
     assert "https://app.sisfarm.com.br/static/images/email/icon-whatsapp.png" in html_body
     assert "https://app.sisfarm.com.br/static/images/email/icon-mail.png" in html_body
