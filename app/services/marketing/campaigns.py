@@ -1,0 +1,206 @@
+"""Campanhas: um envio único para um grupo de pessoas (rascunho → texto com a IA → conferir e confirmar).
+
+A campanha confirmada vira mensagens agendadas para a próxima janela de envio; cada uma tem link rastreável e
+respeita o limite semanal e quem pediu para sair. Dá para cancelar enquanto nada saiu.
+"""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models.marketing import MarketingCampaign, MarketingLead, MarketingMessage
+from app.services.marketing import checks
+from app.services.marketing.common import (
+    CHANNELS, COFFEE_TYPES, DESTINATIONS, UFS, WEEKLY_LIMIT, first_name, next_window, now,
+)
+
+AUDIENCES = {
+    "leads_testes": ("Leads e testes", ("lead", "teste")),
+    "quentes": ("Leads quentes (pontuação 40+)", ("lead", "teste")),
+    "leads": ("Só leads", ("lead",)),
+    "testes": ("Quem está no teste grátis", ("teste",)),
+    "assinantes": ("Assinantes", ("assinante", "risco")),
+    "cancelaram": ("Quem cancelou", ("cancelou",)),
+}
+HOT_SCORE = 40
+STATUS = {"rascunho": "Rascunho", "agendada": "Agendada", "enviada": "Enviada", "cancelada": "Cancelada"}
+
+
+@dataclass
+class Audience:
+    eligible: list[MarketingLead]
+    held: int
+    unsubscribed: int
+    no_contact: int
+
+
+def audience_label(campaign_or_data) -> str:
+    get = (lambda k: getattr(campaign_or_data, k, None)) if not isinstance(campaign_or_data, dict) else campaign_or_data.get
+    parts = [AUDIENCES.get(get("audience") or "", ("Grupo",))[0]]
+    if get("coffee_type"):
+        parts.append(get("coffee_type"))
+    if get("state"):
+        parts.append(get("state"))
+    return " · ".join(parts)
+
+
+def recipients(db: Session, audience: str, coffee: str | None, state: str | None, channel: str,
+               weekly_limit: int = WEEKLY_LIMIT) -> Audience:
+    from app.services.marketing.messages import sent_last_week
+
+    label, stages = AUDIENCES.get(audience, AUDIENCES["leads_testes"])
+    query = select(MarketingLead).where(MarketingLead.stage.in_(stages))
+    if audience == "quentes":
+        query = query.where(MarketingLead.score >= HOT_SCORE)
+    if state:
+        query = query.where(MarketingLead.state == state)
+    leads = db.scalars(query.order_by(MarketingLead.score.desc(), MarketingLead.id)).all()
+    if coffee:
+        key = "Conilon" if coffee == "Conilon" else "Arábica"
+        leads = [lead for lead in leads if key in (lead.coffee_type or "")]
+    eligible, held, unsubscribed, no_contact = [], 0, 0, 0
+    for lead in leads:
+        if lead.unsubscribed_at is not None:
+            unsubscribed += 1
+        elif not (lead.email if channel == "email" else lead.phone):
+            no_contact += 1
+        elif sent_last_week(db, lead.id) >= weekly_limit:
+            held += 1
+        else:
+            eligible.append(lead)
+    return Audience(eligible, held, unsubscribed, no_contact)
+
+
+def clean(data: dict) -> dict:
+    name = " ".join(str(data.get("name") or "").split())[:120]
+    if len(name) < 3:
+        raise ValueError("Dê um nome para a campanha.")
+    audience = data.get("audience") if data.get("audience") in AUDIENCES else "leads_testes"
+    channel = data.get("channel") if data.get("channel") in CHANNELS else "email"
+    coffee = data.get("coffee_type") if data.get("coffee_type") in COFFEE_TYPES else None
+    state = (data.get("state") or "").upper() or None
+    if state and state not in UFS:
+        state = None
+    destination = data.get("cta_destination") if data.get("cta_destination") in DESTINATIONS else "inicio"
+    return {
+        "name": name, "audience": audience, "channel": channel, "coffee_type": coffee, "state": state,
+        "intent": (str(data.get("intent") or "").strip() or None),
+        "subject": " ".join(str(data.get("subject") or "").split())[:200] if channel == "email" else "",
+        "body": str(data.get("body") or "").strip()[:4000],
+        "cta_label": " ".join(str(data.get("cta_label") or "").split())[:60] or None,
+        "cta_destination": destination,
+    }
+
+
+def save(db: Session, data: dict, *, by_email: str | None, campaign: MarketingCampaign | None = None) -> MarketingCampaign:
+    values = clean(data)
+    if campaign is None:
+        campaign = MarketingCampaign(status="rascunho", created_by_email=by_email, created_at=now())
+        db.add(campaign)
+    elif campaign.status != "rascunho":
+        raise ValueError("Só dá para mudar uma campanha em rascunho.")
+    for key, value in values.items():
+        setattr(campaign, key, value)
+    campaign.updated_at = now()
+    db.flush()
+    return campaign
+
+
+def _values(lead: MarketingLead) -> dict:
+    from app.services.marketing.flows import personal_values
+
+    return personal_values(lead)
+
+
+def preview(campaign_or_data, lead: MarketingLead | None) -> dict:
+    get = campaign_or_data.get if isinstance(campaign_or_data, dict) else (lambda k: getattr(campaign_or_data, k))
+    values = _values(lead) if lead is not None else {"nome": "Pedro", "cidade": "sua cidade", "fazenda": "sua fazenda"}
+    subject, body = get("subject") or "", get("body") or ""
+    try:
+        return {"subject": subject.format_map(values), "body": body.format_map(values)}
+    except (ValueError, IndexError):
+        return {"subject": subject, "body": body}
+
+
+def schedule(db: Session, campaign: MarketingCampaign, *, by_email: str | None, weekly_limit: int = WEEKLY_LIMIT) -> int:
+    """Confirma a campanha: cria uma mensagem agendada por pessoa. Devolve quantas."""
+    if campaign.status != "rascunho":
+        raise ValueError("Esta campanha já foi confirmada.")
+    issues = checks.problems(campaign.subject, campaign.body, campaign.channel, template=True)
+    if issues:
+        raise ValueError(issues[0])
+    group = recipients(db, campaign.audience, campaign.coffee_type, campaign.state, campaign.channel, weekly_limit)
+    if not group.eligible:
+        raise ValueError("Ninguém deste grupo pode receber agora. Mude o grupo ou o canal.")
+    when = next_window(now())
+    for lead in group.eligible:
+        values = _values(lead)
+        db.add(MarketingMessage(
+            lead_id=lead.id, campaign_id=campaign.id, channel=campaign.channel,
+            subject=campaign.subject.format_map(values)[:200], body=campaign.body.format_map(values),
+            cta_label=campaign.cta_label, cta_destination=campaign.cta_destination, status="agendada",
+            scheduled_for=when, token=secrets.token_urlsafe(18), decided_by_email=by_email, decided_at=now(),
+            created_at=now()))
+    campaign.status, campaign.scheduled_for, campaign.recipients = "agendada", when, len(group.eligible)
+    db.flush()
+    return len(group.eligible)
+
+
+def cancel(db: Session, campaign: MarketingCampaign) -> int:
+    if campaign.status != "agendada":
+        raise ValueError("Só dá para cancelar uma campanha agendada.")
+    sent = db.scalar(select(func.count(MarketingMessage.id)).where(
+        MarketingMessage.campaign_id == campaign.id, MarketingMessage.status == "enviada")) or 0
+    if sent:
+        raise ValueError("Esta campanha já começou a sair e não pode mais ser cancelada.")
+    count = 0
+    for message in db.scalars(select(MarketingMessage).where(
+            MarketingMessage.campaign_id == campaign.id, MarketingMessage.status.in_(("agendada", "segurada")))):
+        message.status, message.hold_reason = "cancelada", "Campanha cancelada"
+        count += 1
+    campaign.status = "cancelada"
+    db.flush()
+    return count
+
+
+def refresh_status(db: Session) -> None:
+    """Campanha agendada vira enviada quando não sobra nada na fila."""
+    for campaign in db.scalars(select(MarketingCampaign).where(MarketingCampaign.status == "agendada")):
+        waiting = db.scalar(select(MarketingMessage.id).where(
+            MarketingMessage.campaign_id == campaign.id, MarketingMessage.status.in_(("agendada", "segurada"))).limit(1))
+        if not waiting:
+            campaign.status = "enviada"
+    db.flush()
+
+
+def results(db: Session, limit: int = 12) -> list[dict]:
+    rows = []
+    for campaign in db.scalars(select(MarketingCampaign).where(MarketingCampaign.status != "rascunho")
+                               .order_by(MarketingCampaign.created_at.desc()).limit(limit)):
+        sent = db.scalars(select(MarketingMessage).where(
+            MarketingMessage.campaign_id == campaign.id, MarketingMessage.status == "enviada")).all()
+        clicks = sum(1 for m in sent if m.clicked_at)
+        trials = signups = 0
+        for message in sent:
+            lead, moment = message.lead, message.sent_at
+            changed = lead.stage_changed_at
+            if changed and moment and changed.replace(tzinfo=None) >= moment.replace(tzinfo=None):
+                trials += lead.stage == "teste"
+                signups += lead.stage == "assinante"
+        rows.append({"campaign": campaign, "sent": len(sent),
+                     "clicks": f"{round(clicks * 100 / len(sent))}%" if sent else "—",
+                     "trials": trials, "signups": signups, "status": STATUS.get(campaign.status, campaign.status)})
+    return rows
+
+
+def drafts(db: Session) -> list[MarketingCampaign]:
+    return db.scalars(select(MarketingCampaign).where(MarketingCampaign.status == "rascunho")
+                      .order_by(MarketingCampaign.updated_at.desc()).limit(10)).all()
+
+
+def first_name_of(lead: MarketingLead | None) -> str:
+    return first_name(lead.name) if lead else ""

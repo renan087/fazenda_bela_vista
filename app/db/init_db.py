@@ -1674,6 +1674,19 @@ def _sync_schema() -> None:
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS cbs_rate VARCHAR(10) NOT NULL DEFAULT ''",
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS ibs_uf_rate VARCHAR(10) NOT NULL DEFAULT ''",
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS ibs_municipal_rate VARCHAR(10) NOT NULL DEFAULT ''",
+        # Marketing (fase 2): níveis da IA, campanhas e envio real
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS overrides JSON",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS campaign_id INTEGER REFERENCES marketing_campaigns(id) ON DELETE SET NULL",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS step_key VARCHAR(12)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS variant VARCHAR(1)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS provider_id VARCHAR(160)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ",
+        "CREATE INDEX IF NOT EXISTS ix_marketing_messages_campaign_id ON marketing_messages (campaign_id)",
+        "CREATE INDEX IF NOT EXISTS ix_marketing_messages_provider_id ON marketing_messages (provider_id)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_mode VARCHAR(10) NOT NULL DEFAULT 'simulado'",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS whatsapp_mode VARCHAR(10) NOT NULL DEFAULT 'simulado'",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS whatsapp_template VARCHAR(80)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS reply_to VARCHAR(254)",
         """
         CREATE TABLE IF NOT EXISTS one_time_data_migrations (
             migration_key VARCHAR(120) PRIMARY KEY,

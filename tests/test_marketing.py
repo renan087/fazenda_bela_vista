@@ -20,8 +20,10 @@ from app.core.path_access import is_public_web_prefix
 from app.db.base import Base
 from app.db.session import get_db
 from app.models import Organization, OrganizationAccessGrant, User
-from app.models.marketing import MarketingEnrollment, MarketingEvent, MarketingLead, MarketingMessage
-from app.services.marketing import customers, flows, links, messages, runner
+from app.models.marketing import (
+    MarketingCampaign, MarketingEnrollment, MarketingEvent, MarketingLead, MarketingMessage, MarketingSuggestion,
+)
+from app.services.marketing import campaigns, checks, customers, flows, links, messages, pilot, runner, writer
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import aware, in_window, next_window, now
 
@@ -213,14 +215,201 @@ def test_send_windows():
     assert late.hour == 6 and late.date() == date(2026, 12, 8)
 
 
-def test_catalog_texts_avoid_prices_and_have_names():
+def test_catalog_texts_pass_the_checks():
     for flow in flows.FLOWS:
-        for step in flow.steps:
-            options = [step.yes, step.no] if isinstance(step, flows.If) else [step]
-            for msg in options:
-                if isinstance(msg, flows.Msg):
-                    text = (msg.subject + msg.body).lower()
-                    assert "r$" not in text and "desconto" not in text and "grátis para sempre" not in text
+        for key, msg in flows.iter_messages(flow):
+            if msg.channel != "equipe":
+                assert checks.problems(msg.subject, msg.body, msg.channel, template=True) == [], (flow.key, key)
+    assert checks.problems("Oi", "Assine com 30% de desconto hoje mesmo, só R$ 99", "email")
+    assert checks.problems("{nome}, oi", "Texto com um campo {sobra} que não existe aqui", "email", template=True)
+
+
+# ---------- fase 2: níveis, calendário, campanhas e envio real ----------
+
+def test_automatic_level_sends_without_waiting(db):
+    _lead(db)
+    flows.set_active(db, "boas_vindas", True, by_email=ADMIN)
+    flows.set_level(db, "boas_vindas", "auto", by_email=ADMIN)
+    flows.run(db)
+    message = db.scalar(select(MarketingMessage))
+    assert message.status == "agendada" and message.decided_by_email == "IA · Automática" and message.step_key == "0"
+    enrollment = db.scalar(select(MarketingEnrollment))
+    assert enrollment.next_run_at is not None  # não espera aprovação
+    with pytest.raises(ValueError):
+        flows.set_level(db, "boas_vindas", "turbo", by_email=ADMIN)
+
+
+def test_automatic_level_holds_text_that_breaks_the_rules(db):
+    _lead(db)
+    row = flows.set_active(db, "boas_vindas", True, by_email=ADMIN)
+    flows.set_level(db, "boas_vindas", "auto", by_email=ADMIN)
+    flows.set_override(row, "0", body="Oi, {nome}! Assine hoje com 50% de desconto no plano anual.")
+    flows.run(db)
+    message = db.scalar(select(MarketingMessage))
+    assert message.status == "pendente" and "A IA segurou" in message.hold_reason
+
+
+def test_pilot_tests_subjects_and_proposes_the_winner(db, monkeypatch):
+    monkeypatch.setattr(writer, "available", lambda: True)
+    monkeypatch.setattr(writer, "subject_variant", lambda subject, body: "{nome}, veja o SiSFarm na sua fazenda")
+    row = flows.set_active(db, "boas_vindas", True, by_email=ADMIN)
+    flows.set_level(db, "boas_vindas", "piloto", by_email=ADMIN)
+    assert pilot.tick(db)["novos_testes"] == 2 and flows.subject_b(row, "0")
+    for i in range(40):
+        lead = _lead(db, name=f"Pessoa {i}", email=f"p{i}@x.test", phone=None)
+        flows.run(db)
+    sent = db.scalars(select(MarketingMessage)).all()
+    assert {m.variant for m in sent} == {"A", "B"}
+    for m in sent:
+        m.status, m.sent_at = "enviada", now()
+        m.opened_at = now() if m.variant == "B" or m.id % 4 == 0 else None
+    db.flush()
+    assert pilot.tick(db)["sugestoes"] == 1
+    suggestion = db.scalar(select(MarketingSuggestion))
+    assert "abriu" in suggestion.reason
+    pilot.decide(db, suggestion, True, by_email=ADMIN)
+    assert flows.step_text(row, "0", flows.BY_KEY["boas_vindas"].steps[0])[0] == suggestion.proposed
+    assert not flows.subject_b(row, "0")
+    with pytest.raises(ValueError):
+        pilot.decide(db, suggestion, False, by_email=ADMIN)
+
+
+def test_coffee_calendar_windows(db):
+    from datetime import datetime
+
+    from app.core.timezone import get_app_timezone
+
+    tz = get_app_timezone()
+    conilon = _lead(db, coffee_type="Conilon")
+    arabica = _lead(db, name="Ana", email="ana@x.test", coffee_type="Arábica especial")
+    flow, harvest = flows.BY_KEY["colheita_conilon"], flows.BY_KEY["florada"]
+    assert flows.in_season(flow, conilon, datetime(2027, 4, 3, 9, tzinfo=tz))
+    assert not flows.in_season(flow, conilon, datetime(2027, 4, 20, 9, tzinfo=tz))
+    assert not flows.in_season(flow, arabica, datetime(2027, 4, 3, 9, tzinfo=tz))
+    assert flows.in_season(harvest, arabica, datetime(2027, 10, 5, 9, tzinfo=tz))
+    assert flows.in_season(flows.BY_KEY["fechamento_safra"], conilon, datetime(2027, 9, 20, 9, tzinfo=tz))
+    assert flows.season_label(flow) == "01/04 a 15/04"
+
+
+def test_campaign_from_draft_to_sent(db):
+    hot = _lead(db, coffee_type="Conilon", state="ES")
+    _lead(db, name="Sem email", email=None, phone="27999990000", coffee_type="Conilon", state="ES")
+    gone = _lead(db, name="Saiu", email="saiu@x.test", coffee_type="Conilon", state="ES")
+    messages.unsubscribe(db, gone)
+    _lead(db, name="Outro estado", email="mg@x.test", coffee_type="Conilon", state="MG")
+    data = {"name": "Colheita do Conilon", "audience": "leads_testes", "coffee_type": "Conilon", "state": "ES",
+            "channel": "email", "subject": "{nome}, sua colheita com nota",
+            "body": "Oi, {nome}! A colheita em {cidade} está chegando. Registre a produção por talhão no SiSFarm.",
+            "cta_label": "Ver como funciona", "cta_destination": "inicio"}
+    campaign = campaigns.save(db, data, by_email=ADMIN)
+    group = campaigns.recipients(db, "leads_testes", "Conilon", "ES", "email")
+    assert [l.id for l in group.eligible] == [hot.id] and group.unsubscribed == 1 and group.no_contact == 1
+    with pytest.raises(ValueError):
+        campaigns.save(db, {**data, "name": "x"}, by_email=ADMIN)
+    assert campaigns.schedule(db, campaign, by_email=ADMIN) == 1
+    message = db.scalar(select(MarketingMessage).where(MarketingMessage.campaign_id == campaign.id))
+    assert message.subject == "Carlos, sua colheita com nota" and "Três Pontas" in message.body
+    message.scheduled_for = now() - timedelta(minutes=1)
+    assert messages.send_due(db)["enviadas"] == 1
+    assert messages.mark_click(db, message).endswith(f"utm_medium=campanha&utm_campaign=campanha-{campaign.id}")
+    campaigns.refresh_status(db)
+    assert campaign.status == "enviada"
+    row = campaigns.results(db)[0]
+    assert row["sent"] == 1 and row["clicks"] == "100%"
+    with pytest.raises(ValueError):
+        campaigns.cancel(db, campaign)
+
+
+def test_campaign_blocks_prices_and_can_be_cancelled(db):
+    _lead(db)
+    data = {"name": "Teste", "audience": "leads", "channel": "email", "subject": "Promoção",
+            "body": "Oi, {nome}! Só hoje: desconto de 40% para assinar o SiSFarm."}
+    bad = campaigns.save(db, data, by_email=ADMIN)
+    with pytest.raises(ValueError, match="preço"):
+        campaigns.schedule(db, bad, by_email=ADMIN)
+    good = campaigns.save(db, {**data, "subject": "{nome}, conheça o SiSFarm",
+                                "body": "Oi, {nome}! O SiSFarm junta talhões, estoque e custos num lugar só."},
+                          by_email=ADMIN, campaign=bad)
+    campaigns.schedule(db, good, by_email=ADMIN)
+    assert campaigns.cancel(db, good) == 1 and good.status == "cancelada"
+
+
+def _ready_lead(db, channel="email"):
+    lead = _lead(db)
+    message = MarketingMessage(lead_id=lead.id, channel=channel, subject="Oi" if channel == "email" else "",
+                               body="Oi, Carlos! Texto de teste do SiSFarm.", cta_label="Ver", cta_destination="inicio",
+                               status="agendada", token="tok-real", scheduled_for=now() - timedelta(minutes=1))
+    db.add(message)
+    db.flush()
+    return lead, message
+
+
+def test_real_email_goes_through_smtp(db, monkeypatch):
+    from app.core.config import get_settings
+
+    sent = []
+    monkeypatch.setattr(get_settings(), "smtp_host", "smtp.test")
+    monkeypatch.setattr(get_settings(), "smtp_from_email", "contato@sisfarm.test")
+    monkeypatch.setattr("app.services.email_service._send_email",
+                        lambda to, subject, body, ctx, html_body=None, reply_to=None: sent.append((to, body, html_body, reply_to)))
+    lead, message = _ready_lead(db)
+    config = runner.settings(db)
+    config.email_mode, config.reply_to = "real", "resp@sisfarm.test"
+    assert messages.send_due(db, config, "https://app.sisfarm.test")["enviadas"] == 1
+    assert message.simulated is False and sent[0][0] == lead.email and sent[0][3] == "resp@sisfarm.test"
+    assert "/m/sair/tok-real" in sent[0][1] and "/m/a/tok-real.gif" in sent[0][2]
+
+
+def test_real_send_failure_is_kept_for_retry(db, monkeypatch):
+    from app.core.config import get_settings
+
+    def boom(*a, **k):
+        raise RuntimeError("smtp fora")
+
+    monkeypatch.setattr(get_settings(), "smtp_host", "smtp.test")
+    monkeypatch.setattr(get_settings(), "smtp_from_email", "contato@sisfarm.test")
+    monkeypatch.setattr("app.services.email_service._send_email", boom)
+    _, message = _ready_lead(db)
+    runner.settings(db).email_mode = "real"
+    assert messages.send_due(db, runner.settings(db))["falharam"] == 1
+    assert message.status == "falhou" and "SMTP" in message.hold_reason
+    messages.approve(db, message, by_email=ADMIN)
+    assert message.status == "agendada"
+
+
+def test_real_whatsapp_read_and_reply(db, monkeypatch):
+    from app.services import whatsapp
+
+    calls = []
+
+    class FakeClient:
+        def send_template(self, to, name, *, language, body_params):
+            calls.append((to, name, body_params))
+            return {"messages": [{"id": "wamid.X"}]}
+
+    monkeypatch.setattr(whatsapp, "is_configured", lambda: True)
+    monkeypatch.setattr(whatsapp, "WhatsAppClient", FakeClient)
+    lead = _lead(db)
+    row = flows.set_active(db, "risco", True, by_email=ADMIN)
+    db.add(MarketingEnrollment(lead_id=lead.id, flow_id=row.id, step=1, status="ativa", next_run_at=now() + timedelta(days=3)))
+    message = MarketingMessage(lead_id=lead.id, channel="whatsapp", body="Oi, Carlos!\nSentimos sua falta no SiSFarm.",
+                               cta_label="Abrir", cta_destination="entrar", status="agendada", token="tok-zap",
+                               scheduled_for=now() - timedelta(minutes=1))
+    db.add(message)
+    db.flush()
+    config = runner.settings(db)
+    config.whatsapp_mode, config.whatsapp_template = "real", "sisfarm_marketing"
+    messages.send_due(db, config, "https://app.sisfarm.test")
+    to, name, params = calls[0]
+    assert to == "5535998124471" and name == "sisfarm_marketing" and params[0] == "Carlos"
+    assert params[1].startswith("Sentimos sua falta") and "/m/c/tok-zap" in params[1] and "\n" not in params[1]
+    assert message.provider_id == "wamid.X" and not message.simulated
+    messages.record_whatsapp_statuses(db, [whatsapp.StatusUpdate("wamid.X", "read", "5535998124471", 0)])
+    assert message.opened_at
+    assert messages.on_whatsapp_reply(db, "553598124471") == lead  # sem o 9º dígito também acha
+    assert db.scalar(select(MarketingEnrollment)).stop_reason == "Respondeu no WhatsApp"
+    task = db.scalar(select(MarketingMessage).where(MarketingMessage.channel == "equipe"))
+    assert task.status == "pendente" and "Responder Carlos" in task.subject
 
 
 # ---------- web ----------
@@ -270,7 +459,8 @@ def test_pages_are_only_for_the_super_admin(client):
     assert client.post("/marketing/leads", headers=headers, json={"name": "X", "email": "x@x.test"}).status_code == 403
     _login(client, 1)
     for path in ("/marketing", "/marketing/leads", "/marketing/reguas", "/marketing/links", "/marketing/ia",
-                 "/marketing/ia?aba=feito", "/marketing/ia?aba=seguradas"):
+                 "/marketing/ia?aba=feito", "/marketing/ia?aba=seguradas", "/marketing/campanhas",
+                 "/marketing/configuracoes", "/marketing/reguas?regua=colheita_conilon"):
         page = client.get(path)
         assert page.status_code == 200, path
         assert "Voltar ao SiSFarm" in page.text and "mk-side" in page.text
@@ -292,7 +482,7 @@ def test_lead_flow_through_the_screens(client):
     assert client.post(f"/marketing/leads/{lead_id}/pausa", headers=headers, json={"paused": True}).json()["paused"]
     assert client.post("/marketing/reguas/teste_gratis/ligar", headers=headers).json()["ok"]
     client.post(f"/marketing/leads/{lead_id}/pausa", headers=headers, json={"paused": False})
-    assert "mensagem(ns) para aprovar" in client.post("/marketing/rodar", headers=headers).json()["message"]
+    assert "mensagem(ns) preparada(s)" in client.post("/marketing/rodar", headers=headers).json()["message"]
     with client.sessions() as s:
         message = s.scalar(select(MarketingMessage))
         message_id, token = message.id, message.token
@@ -330,3 +520,33 @@ def test_public_link_sets_cookie_and_counts(client):
     assert hit.headers["location"].endswith("#planos") and "sf_mk=instagram-colheita" in hit.headers["set-cookie"]
     assert client.get("/l/nao-existe", follow_redirects=False).headers["location"] == "/"
     assert "/l/instagram-colheita" in client.get("/marketing/links").text
+
+
+def test_campaign_and_settings_screens(client, monkeypatch):
+    headers = _login(client)
+    client.post("/marketing/leads", headers=headers, json={"name": "Pedro Lacerda", "email": "pedro@x.test",
+                                                          "city": "Cacoal", "state": "RO", "coffee_type": "Conilon"})
+    payload = {"name": "Colheita", "audience": "leads_testes", "coffee_type": "Conilon", "channel": "email",
+               "subject": "{nome}, sua colheita", "body": "Oi, {nome}! A colheita em {cidade} chegou. Veja o SiSFarm.",
+               "cta_label": "Ver", "cta_destination": "inicio"}
+    info = client.post("/marketing/campanhas/publico", headers=headers, json=payload).json()
+    assert info["count"] == 1 and info["subject"] == "Pedro, sua colheita" and "Cacoal" in info["body"]
+    assert info["problems"] == [] and info["real"] is False
+    monkeypatch.setattr(writer, "available", lambda: False)
+    assert client.post("/marketing/campanhas/escrever", headers=headers,
+                       json={**payload, "intent": "Falar da colheita do Conilon"}).status_code == 400
+    draft = client.post("/marketing/campanhas", headers=headers, json=payload).json()
+    assert "Rascunho" in draft["message"]
+    assert "Colheita" in client.get(f"/marketing/campanhas?campanha={draft['id']}").text
+    done = client.post("/marketing/campanhas", headers=headers, json={**payload, "id": draft["id"], "confirm": True})
+    assert "Agendada para 1 pessoa" in done.json()["message"]
+    assert "Cancelar" in client.get("/marketing/campanhas").text
+    level = client.post("/marketing/reguas/teste_gratis/nivel", headers=headers, json={"level": "piloto"})
+    assert level.json()["level"] == "piloto"
+    refused = client.post("/marketing/configuracoes", headers=headers, json={"email_mode": "real"})
+    assert refused.status_code == 400 and "SMTP" in refused.json()["error"]
+    saved = client.post("/marketing/configuracoes", headers=headers, json={"weekly_limit": 9, "reply_to": "a@b.test"})
+    assert saved.json()["ok"]
+    with client.sessions() as s:
+        config = runner.settings(s)
+        assert config.weekly_limit == 3 and config.reply_to == "a@b.test" and config.email_mode == "simulado"

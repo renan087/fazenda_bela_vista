@@ -1,0 +1,74 @@
+{% extends "marketing/layout.html" %}
+{% block title %}Configurações de envio{% endblock %}
+{% block content %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow">Marketing do SiSFarm</p>
+        <h1 class="mk-title">Configurações de envio</h1>
+    </div>
+</header>
+
+<div class="mk-alert is-info">Enquanto um canal estiver em “Simulado”, as mensagens são registradas com rastreio, mas não saem do servidor. Ligar o envio de verdade vale para réguas e campanhas.</div>
+
+<form class="mk-settings" data-mk-settings novalidate>
+    <section class="mk-card mk-channel" aria-labelledby="mk-ch-email">
+        <div class="mk-channel-head">
+            <span class="mk-channel-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg></span>
+            <div><h2 class="mk-h2" id="mk-ch-email">E-mail</h2>
+                <p class="mk-svc{% if services.smtp %} is-ok{% endif %}"><i></i>{% if services.smtp %}Servidor de e-mail pronto · sai como {{ services.smtp_from }}{% else %}Servidor de e-mail (SMTP) não configurado no Render{% endif %}</p></div>
+        </div>
+        <div class="mk-switch-row" role="radiogroup" aria-label="Como o e-mail sai">
+            <label class="mk-mode"><input type="radio" name="email_mode" value="simulado"{% if config.email_mode != 'real' %} checked{% endif %}>
+                <span>Simulado<small>Registra e rastreia, sem enviar.</small></span></label>
+            <label class="mk-mode"><input type="radio" name="email_mode" value="real"{% if config.email_mode == 'real' %} checked{% endif %}{% if not services.smtp %} disabled{% endif %}>
+                <span>Enviar de verdade<small>Cada e-mail leva o link para sair da lista e o pixel de abertura.</small></span></label>
+        </div>
+        <label class="mk-field">E-mail para respostas (opcional)
+            <input class="mk-input" type="email" name="reply_to" maxlength="254" value="{{ config.reply_to or '' }}" placeholder="contato@sisfarm.com.br">
+        </label>
+        <button type="button" class="mk-btn mk-btn-2" data-mk-test-email{% if not services.smtp %} disabled{% endif %}>Enviar um e-mail de teste para mim</button>
+    </section>
+
+    <section class="mk-card mk-channel" aria-labelledby="mk-ch-zap">
+        <div class="mk-channel-head">
+            <span class="mk-channel-ic is-zap" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5"/></svg></span>
+            <div><h2 class="mk-h2" id="mk-ch-zap">WhatsApp</h2>
+                <p class="mk-svc{% if services.whatsapp %} is-ok{% endif %}"><i></i>{% if services.whatsapp %}WhatsApp da Meta pronto{% if services.whatsapp_number %} · {{ services.whatsapp_number }}{% endif %}{% else %}WhatsApp da Meta não configurado no Render{% endif %}</p></div>
+        </div>
+        <div class="mk-switch-row" role="radiogroup" aria-label="Como o WhatsApp sai">
+            <label class="mk-mode"><input type="radio" name="whatsapp_mode" value="simulado"{% if config.whatsapp_mode != 'real' %} checked{% endif %}>
+                <span>Simulado<small>Registra e rastreia, sem enviar.</small></span></label>
+            <label class="mk-mode"><input type="radio" name="whatsapp_mode" value="real"{% if config.whatsapp_mode == 'real' %} checked{% endif %}{% if not services.whatsapp %} disabled{% endif %}>
+                <span>Enviar de verdade<small>Pelo modelo de mensagem aprovado na Meta (categoria Marketing).</small></span></label>
+        </div>
+        <label class="mk-field">Nome do modelo aprovado na Meta
+            <input class="mk-input" name="whatsapp_template" maxlength="80" value="{{ config.whatsapp_template or '' }}" placeholder="sisfarm_marketing">
+        </label>
+        <p class="mk-small">O modelo precisa ter duas variáveis no texto: <b>{{ '{{1}}' }}</b> recebe o primeiro nome e <b>{{ '{{2}}' }}</b> a mensagem com o link rastreável. Exemplo: “Oi, {{ '{{1}}' }}! {{ '{{2}}' }}”. Se a pessoa responder, a régua para e a conversa vai para a equipe.</p>
+    </section>
+
+    <section class="mk-card mk-channel" aria-labelledby="mk-ch-limits">
+        <div class="mk-channel-head">
+            <span class="mk-channel-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+            <div><h2 class="mk-h2" id="mk-ch-limits">Limites</h2><p class="mk-svc is-ok"><i></i>Valem para réguas e campanhas</p></div>
+        </div>
+        <label class="mk-field">Mensagens por pessoa na semana
+            <select class="mk-input" name="weekly_limit">
+                {% for n in range(1, max_limit + 1) %}<option value="{{ n }}"{% if config.weekly_limit == n %} selected{% endif %}>No máximo {{ n }}</option>{% endfor %}
+            </select>
+        </label>
+        <ul class="mk-checks">
+            <li>Envia {% for start, end in windows %}das {{ start }}h às {{ end }}h{{ ' e ' if not loop.last }}{% endfor %}, quando o produtor lê</li>
+            <li>Nunca mais de {{ max_limit }} por semana, mesmo que alguém peça</li>
+            <li>Quem saiu da lista não recebe nada</li>
+            <li>A IA {% if services.writer %}está configurada{% else %}não está configurada{% endif %} no servidor{% if not services.writer %}: o Piloto não testa assuntos e as campanhas são escritas à mão{% endif %}</li>
+        </ul>
+    </section>
+
+    <p class="mk-form-error" data-mk-settings-error hidden></p>
+    <div class="mk-form-foot" style="grid-column: 1 / -1">
+        <span class="mk-small">Os links rastreáveis apontam para {{ services.public_url }}.</span>
+        <button type="submit" class="mk-btn">Salvar configurações</button>
+    </div>
+</form>
+{% endblock %}

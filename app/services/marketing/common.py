@@ -50,7 +50,7 @@ LEVELS = {
     "auto": ("Automática", "Envia sozinha pelas regras aprovadas e ajusta o texto para cada pessoa."),
     "piloto": ("Piloto", "Também testa assuntos e propõe mudanças, que esperam você."),
 }
-ENABLED_LEVELS = ("sugere",)  # fase 1
+ENABLED_LEVELS = ("sugere", "auto", "piloto")
 
 WEEKLY_LIMIT = 3
 SEND_WINDOWS = ((6, 8), (18, 21))  # horas locais [início, fim)

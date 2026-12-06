@@ -14,8 +14,8 @@
 </header>
 
 <section class="mk-card mk-summary" aria-label="Resumo de hoje">
-    <div><span>Envios simulados hoje</span><strong>{{ sent_today }}</strong></div>
-    <div><span>Aguardam você</span><strong class="is-warn">{{ pending|length }}</strong></div>
+    <div><span>Envios hoje</span><strong>{{ sent_today }}</strong></div>
+    <div><span>Aguardam você</span><strong class="is-warn">{{ pending|length + suggestions|length }}</strong></div>
     <div><span>Seguradas ou canceladas</span><strong>{{ held|length }}</strong></div>
     <div><span>Passar para a equipe</span><strong>{{ pending|selectattr('channel', 'equalto', 'equipe')|list|length }}</strong></div>
 </section>
@@ -23,12 +23,25 @@
 <div class="mk-split">
     <section class="mk-card mk-list" aria-label="Relatório">
         <nav class="mk-tabs" aria-label="Relatório">
-            <a class="mk-tab{% if tab == 'pendentes' %} is-on{% endif %}" href="/marketing/ia"{% if tab == 'pendentes' %} aria-current="page"{% endif %}>Aguardam você{% if pending %} <span class="mk-count">{{ pending|length }}</span>{% endif %}</a>
+            <a class="mk-tab{% if tab == 'pendentes' %} is-on{% endif %}" href="/marketing/ia"{% if tab == 'pendentes' %} aria-current="page"{% endif %}>Aguardam você{% if pending or suggestions %} <span class="mk-count">{{ pending|length + suggestions|length }}</span>{% endif %}</a>
             <a class="mk-tab{% if tab == 'feito' %} is-on{% endif %}" href="/marketing/ia?aba=feito"{% if tab == 'feito' %} aria-current="page"{% endif %}>O que a IA fez</a>
             <a class="mk-tab{% if tab == 'seguradas' %} is-on{% endif %}" href="/marketing/ia?aba=seguradas"{% if tab == 'seguradas' %} aria-current="page"{% endif %}>Seguradas pelos limites</a>
         </nav>
 
         {% if tab == 'pendentes' %}
+        {% for sug in suggestions %}
+        <div class="mk-suggest" data-mk-suggestion="{{ sug.id }}">
+            <div class="mk-minw">
+                <strong>Piloto · {{ step_label(sug) }}: trocar o assunto?</strong>
+                <p>“{{ sug.current }}” → <b>“{{ sug.proposed }}”</b></p>
+                <small>{{ sug.reason }}</small>
+            </div>
+            <div class="mk-suggest-actions">
+                <button type="button" class="mk-btn" data-mk-sug="aplicar" data-id="{{ sug.id }}">Trocar</button>
+                <button type="button" class="mk-btn mk-btn-2" data-mk-sug="descartar" data-id="{{ sug.id }}">Manter o atual</button>
+            </div>
+        </div>
+        {% endfor %}
         {% if pending %}
         <ul class="mk-approvals">
             {% for message in pending %}
@@ -39,6 +52,7 @@
                     <a class="mk-approval-who mk-ellipsis" href="/marketing/leads?lead={{ lead.id }}">{{ lead.name }}{% if lead.farm_name %} · {{ lead.farm_name }}{% endif %}</a>
                     <span class="mk-small">{{ flow_names.get(message.flow.key, '') if message.flow else '' }}</span>
                 </div>
+                {% if message.hold_reason %}<p class="mk-alert is-warn">{{ message.hold_reason }}</p>{% endif %}
                 {% if message.channel == 'email' %}
                 <label class="mk-field">Assunto<input class="mk-input" data-mk-subject value="{{ message.subject }}" maxlength="200"></label>
                 {% elif message.channel == 'equipe' %}
@@ -77,7 +91,7 @@
         {% if held %}
         <ol class="mk-log">
             {% for message in held %}
-            <li><time>{{ relative(aware(message.created_at)) }}</time><span><strong>{{ message.lead.name }} · {{ 'Segurada' if message.status == 'segurada' else 'Cancelada' }}</strong><small>{{ message.hold_reason or '' }}{% if message.status == 'segurada' and message.scheduled_for %} · tenta de novo {{ when_label(aware(message.scheduled_for)) }}{% endif %}</small></span></li>
+            <li><time>{{ relative(aware(message.created_at)) }}</time><span><strong>{{ message.lead.name }} · {{ {'segurada': 'Segurada', 'falhou': 'Não saiu', 'cancelada': 'Cancelada'}[message.status] }}</strong><small>{{ message.hold_reason or '' }}{% if message.status == 'segurada' and message.scheduled_for %} · tenta de novo {{ when_label(aware(message.scheduled_for)) }}{% endif %}</small>{% if message.status == 'falhou' %}<button type="button" class="mk-link-btn" data-mk-retry="{{ message.id }}">Tentar de novo</button>{% endif %}</span></li>
             {% endfor %}
         </ol>
         {% else %}

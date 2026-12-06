@@ -7,6 +7,8 @@ sem nada sair do servidor.
 
 from __future__ import annotations
 
+import re
+import secrets
 from datetime import timedelta
 from html import escape
 
@@ -18,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.models.marketing import MarketingEnrollment, MarketingLead, MarketingMessage
 from app.services.marketing import flows
 from app.services.marketing import leads as lead_svc
-from app.services.marketing.common import DESTINATIONS, WEEKLY_LIMIT, aware, next_window, now
+from app.services.marketing.common import DESTINATIONS, WEEKLY_LIMIT, aware, first_name, next_window, now
 
 PIXEL = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,"
          b"\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
@@ -31,7 +33,7 @@ def by_token(db: Session, token: str) -> MarketingMessage | None:
 
 def approve(db: Session, message: MarketingMessage, *, by_email: str | None, body: str | None = None,
             subject: str | None = None) -> MarketingMessage:
-    if message.status != "pendente":
+    if message.status not in ("pendente", "falhou"):
         raise ValueError("Esta mensagem já foi decidida.")
     if body is not None:
         body = body.strip()
@@ -75,38 +77,175 @@ def sent_last_week(db: Session, lead_id: int) -> int:
         MarketingMessage.sent_at >= since)) or 0
 
 
-def send_due(db: Session) -> dict:
-    """Envia (simulado) as mensagens aprovadas que chegaram no horário, respeitando o limite semanal."""
+def send_due(db: Session, config=None, base_url: str | None = None) -> dict:
+    """Envia as mensagens aprovadas que chegaram no horário, respeitando o limite semanal.
+
+    Cada canal sai de verdade só quando ligado nas Configurações de envio (e com o serviço configurado no
+    servidor); senão o envio é simulado, com o mesmo rastreio.
+    """
+    from app.core.config import get_settings
+
+    limit = min(WEEKLY_LIMIT, max(1, getattr(config, "weekly_limit", WEEKLY_LIMIT) or WEEKLY_LIMIT))
+    base_url = base_url or get_settings().app_public_url
     summary = {"enviadas": 0, "seguradas": 0}
     due = db.scalars(select(MarketingMessage).where(
         MarketingMessage.status.in_(("agendada", "segurada")), MarketingMessage.scheduled_for <= now())).all()
     for message in due:
         lead = message.lead
-        if lead.unsubscribed_at is not None and message.channel == "email":
+        if lead.unsubscribed_at is not None:
             message.status, message.hold_reason = "cancelada", "Pediu para sair da lista"
             continue
-        if lead.automations_paused:
+        if lead.automations_paused and message.campaign_id is None:
             message.status, message.hold_reason = "cancelada", "Automações pausadas para esta pessoa"
             continue
-        if sent_last_week(db, lead.id) >= WEEKLY_LIMIT:
+        if sent_last_week(db, lead.id) >= limit:
             message.status = "segurada"
-            message.hold_reason = f"Já recebeu {WEEKLY_LIMIT} mensagens nesta semana"
+            message.hold_reason = f"Já recebeu {limit} mensage{'m' if limit == 1 else 'ns'} nesta semana"
             message.scheduled_for = next_window(now() + timedelta(days=1))
             summary["seguradas"] += 1
             continue
+        try:
+            real = deliver(message, config, base_url)
+        except DeliveryError as exc:
+            message.status, message.hold_reason = "falhou", str(exc)[:160]
+            lead_svc.record(db, lead, "nota", "Envio não saiu", str(exc)[:200], signal=False)
+            summary.setdefault("falharam", 0)
+            summary["falharam"] += 1
+            continue
         message.status = "enviada"
-        message.simulated = True
+        message.simulated = not real
         message.sent_at = now()
         message.hold_reason = None
         label = "e-mail" if message.channel == "email" else "WhatsApp"
         lead_svc.record(db, lead, "mensagem", f"Recebeu {label}: “{message.subject or _short(message.body)}”",
-                        f"{_flow_name(message)} · envio simulado", signal=False)
+                        f"{_flow_name(message)} · {'enviado' if real else 'envio simulado'}", signal=False)
         summary["enviadas"] += 1
     db.flush()
     return summary
 
 
+class DeliveryError(RuntimeError):
+    pass
+
+
+def email_ready(config) -> bool:
+    from app.core.config import get_settings
+
+    s = get_settings()
+    return getattr(config, "email_mode", "simulado") == "real" and bool(s.smtp_host and s.smtp_from_email)
+
+
+def whatsapp_ready(config) -> bool:
+    from app.services import whatsapp
+
+    return (getattr(config, "whatsapp_mode", "simulado") == "real" and whatsapp.is_configured()
+            and bool((getattr(config, "whatsapp_template", "") or "").strip()))
+
+
+def wa_number(phone: str | None) -> str | None:
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) in (10, 11):
+        digits = "55" + digits
+    return digits if 12 <= len(digits) <= 13 else None
+
+
+def _greetless(text: str) -> str:
+    """Tira o “Oi, Fulano!” do começo: no WhatsApp o modelo da Meta já cumprimenta com o nome."""
+    return re.sub(r"^\s*oi,?\s*[^!\n]{0,40}!\s*", "", text or "", flags=re.IGNORECASE).strip()
+
+
+def deliver(message: MarketingMessage, config, base_url: str) -> bool:
+    """Manda a mensagem pelo canal. Devolve True se saiu de verdade e False se foi simulada."""
+    if message.channel == "email":
+        if not email_ready(config):
+            return False
+        from app.services.email_service import _send_email
+
+        base = base_url.rstrip("/")
+        text = message.body
+        if message.cta_label:
+            text += f"\n\n{message.cta_label}: {base}/m/c/{message.token}"
+        text += f"\n\nNão quer mais receber? {base}/m/sair/{message.token}"
+        try:
+            _send_email(message.lead.email, message.subject, text, "marketing",
+                        html_body=email_html(message, base_url), reply_to=getattr(config, "reply_to", None) or None)
+        except Exception as exc:
+            raise DeliveryError("O servidor de e-mail recusou o envio. Confira o SMTP nas variáveis do Render.") from exc
+        return True
+    if message.channel == "whatsapp":
+        if not whatsapp_ready(config):
+            return False
+        from app.core.config import get_settings
+        from app.services.whatsapp import WhatsAppClient
+
+        to = wa_number(message.lead.phone)
+        if not to:
+            raise DeliveryError("Telefone inválido para WhatsApp.")
+        body = " ".join(_greetless(whatsapp_text(message, base_url)).split())  # a Meta não aceita quebra de linha
+        try:
+            result = WhatsAppClient().send_template(
+                to, config.whatsapp_template.strip(), language=get_settings().whatsapp_template_language,
+                body_params=[first_name(message.lead.name) or "tudo bem", body[:900]])
+        except Exception as exc:
+            raise DeliveryError("O WhatsApp recusou o envio. Confira se o modelo está aprovado na Meta.") from exc
+        ids = (result or {}).get("messages") or []
+        message.provider_id = (ids[0].get("id") if ids else None) or None
+        return True
+    return False
+
+
+def record_whatsapp_statuses(db: Session, statuses) -> int:
+    """Lido no WhatsApp conta como abertura (o clique continua pelo link rastreável)."""
+    count = 0
+    for status in statuses:
+        if status.status not in ("read", "failed") or not status.wamid:
+            continue
+        message = db.scalar(select(MarketingMessage).where(MarketingMessage.provider_id == status.wamid))
+        if message is None:
+            continue
+        if status.status == "read":
+            mark_open(db, message)
+        else:
+            message.hold_reason = ("O WhatsApp não entregou: " + (status.error_message or "sem detalhe"))[:160]
+        count += 1
+    db.flush()
+    return count
+
+
+def on_whatsapp_reply(db: Session, wa_id: str) -> MarketingLead | None:
+    """A pessoa respondeu no WhatsApp: a régua para na hora e a conversa vai para a equipe."""
+    from app.services.whatsapp import wa_id_variants
+
+    variants = set(wa_id_variants(wa_id))
+    since = now() - timedelta(days=14)
+    recent = db.scalars(select(MarketingMessage).where(
+        MarketingMessage.channel == "whatsapp", MarketingMessage.status == "enviada",
+        MarketingMessage.sent_at >= since).order_by(MarketingMessage.sent_at.desc())).all()
+    message = next((m for m in recent if wa_number(m.lead.phone) in variants), None)
+    if message is None:
+        return None
+    lead = message.lead
+    if message.replied_at is None:
+        message.replied_at = now()
+    lead_svc.record(db, lead, "resposta", "Respondeu no WhatsApp", message.subject or _short(message.body))
+    for enrollment in db.scalars(select(MarketingEnrollment).where(
+            MarketingEnrollment.lead_id == lead.id, MarketingEnrollment.status == "ativa")):
+        flows._finish(db, enrollment, "Respondeu no WhatsApp")
+    already = db.scalar(select(MarketingMessage.id).where(
+        MarketingMessage.lead_id == lead.id, MarketingMessage.channel == "equipe",
+        MarketingMessage.status == "pendente").limit(1))
+    if not already:
+        db.add(MarketingMessage(
+            lead_id=lead.id, channel="equipe", subject=f"Responder {first_name(lead.name) or lead.name} no WhatsApp",
+            body="A pessoa respondeu a uma mensagem do Marketing. A régua parou; a conversa segue com a equipe.",
+            status="pendente", token=secrets.token_urlsafe(18), created_at=now()))
+    db.flush()
+    return lead
+
+
 def _flow_name(message: MarketingMessage) -> str:
+    if message.campaign_id and message.campaign is not None:
+        return f"Campanha {message.campaign.name}"
     flow = flows.BY_KEY.get(message.flow.key) if message.flow else None
     return flow.name if flow else "Mensagem"
 
@@ -138,8 +277,11 @@ def mark_click(db: Session, message: MarketingMessage) -> str:
     if "#" in path:
         path, anchor = path.split("#", 1)
         anchor = "#" + anchor
-    flow_key = message.flow.key if message.flow else "mensagem"
-    return f"{path}?utm_source={message.channel}&utm_medium=regua&utm_campaign={flow_key}{anchor}"
+    if message.campaign_id:
+        medium, name = "campanha", f"campanha-{message.campaign_id}"
+    else:
+        medium, name = "regua", message.flow.key if message.flow else "mensagem"
+    return f"{path}?utm_source={message.channel}&utm_medium={medium}&utm_campaign={name}{anchor}"
 
 
 def unsubscribe(db: Session, lead: MarketingLead) -> None:

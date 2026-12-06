@@ -13,7 +13,7 @@ from app.models.marketing import (
     MarketingMessage,
 )
 from app.services.marketing import flows
-from app.services.marketing.common import SOURCES, STAGES, aware, now
+from app.services.marketing.common import LEVELS, SOURCES, STAGES, aware, now
 
 PERIODS = {"7": 7, "30": 30, "90": 90}
 
@@ -158,7 +158,8 @@ def flow_cards(db: Session) -> list[dict]:
         sent = stats["enviada"]
         cards.append({
             "flow": flow, "row": row, "now_in": now_in,
-            "status": (f"Ligada · {now_in} pessoa{'s' if now_in != 1 else ''} agora" if row.active else "Desligada"),
+            "status": (f"{LEVELS.get(row.level, LEVELS['sugere'])[0]} · {now_in} pessoa{'s' if now_in != 1 else ''} agora"
+                       if row.active else "Desligada"),
             "result": [("Entraram", enrolled), ("Enviadas", sent), ("Cliques", _pct(stats["clicaram"], sent)),
                        ("Aguardam você", stats["pendente"])],
         })

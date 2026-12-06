@@ -1,7 +1,9 @@
 """Réguas automáticas: catálogo (passos e textos) e o motor que anda com cada lead.
 
-Fase 1: só o nível "Sugere". Quando a régua chega num envio, a mensagem fica pendente no Relatório da IA e a
-régua espera a decisão (aprovar ou descartar) antes de seguir. Toda régua começa desligada: ligar é aprovar.
+Níveis: "Sugere" (a mensagem fica pendente no Relatório da IA e a régua espera a decisão), "Automática" (a mensagem
+já sai agendada se passar na conferência de limites) e "Piloto" (como a Automática, e ainda testa um assunto
+alternativo por e-mail; quando um assunto ganha, propõe a troca, que espera aprovação). Toda régua começa desligada
+e no nível Sugere: ligar é aprovar.
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ from sqlalchemy.orm import Session
 from app.models.marketing import MarketingEnrollment, MarketingFlow, MarketingLead, MarketingMessage
 from app.services.marketing import customers
 from app.services.marketing import leads as lead_svc
-from app.services.marketing.common import aware, now
+from app.core.timezone import get_app_timezone
+from app.services.marketing import checks
+from app.services.marketing.common import aware, next_window, now
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,8 @@ class Flow:
     stop_label: str
     steps: tuple = field(default_factory=tuple)
     tone: str = "brand"
+    # Calendário do café: (mês, dia inicial, dia final, tipo de café ou None, etapas que entram)
+    season: tuple | None = None
 
 
 W = "Oi, {nome}!"
@@ -154,7 +160,7 @@ FLOWS: tuple[Flow, ...] = (
     ),
     Flow(
         "florada", "Calendário do café: florada", "Assunto de outubro para quem tem café Arábica.",
-        "florada", "1º a 15 de outubro, para leads e testes de café Arábica", "Começou o teste, assinou ou saiu",
+        "calendario", "1º a 15 de outubro · leads e testes com café Arábica", "Começou o teste, assinou ou saiu",
         (
             Msg("email", "{nome}, a florada chegou: hora de planejar a adubação",
                 W + " Com a florada, começa o planejamento da adubação. No SiSFarm você monta a agenda por talhão e "
@@ -163,7 +169,46 @@ FLOWS: tuple[Flow, ...] = (
             Msg("whatsapp", "", W + " Quer montar a agenda de adubação da {fazenda} no SiSFarm? Te mostro por aqui.",
                 ("Ver o SiSFarm", "inicio")),
         ),
-        tone="calendar",
+        tone="calendar", season=(10, 1, 15, "Arábica", ("lead", "teste")),
+    ),
+    Flow(
+        "colheita_conilon", "Calendário do café: colheita do Conilon", "Assunto de abril para quem tem Conilon.",
+        "calendario", "1º a 15 de abril · leads e testes com café Conilon", "Começou o teste, assinou ou saiu",
+        (
+            Msg("email", "{nome}, sua colheita de Conilon com nota em 3 passos",
+                W + " A colheita do Conilon em {cidade} está chegando. No SiSFarm você registra a produção de cada "
+                "talhão, vê o custo por saca e emite a nota de venda direto do sistema. Funciona no celular.",
+                ("Ver como funciona", "inicio")),
+            Wait(days=7),
+            Msg("whatsapp", "", W + " Quer ver como registrar a colheita da {fazenda} por talhão no SiSFarm? "
+                "Te mostro por aqui.", ("Ver o SiSFarm", "inicio")),
+        ),
+        tone="calendar", season=(4, 1, 15, "Conilon", ("lead", "teste")),
+    ),
+    Flow(
+        "colheita_arabica", "Calendário do café: colheita do Arábica", "Assunto de maio para quem tem Arábica.",
+        "calendario", "1º a 15 de maio · leads e testes com café Arábica", "Começou o teste, assinou ou saiu",
+        (
+            Msg("email", "{nome}, colheita do Arábica: produção por talhão sem caderno",
+                W + " A colheita começa e cada talhão conta uma história. No SiSFarm você lança a produção por "
+                "talhão, acompanha o custo por saca e emite a nota da venda quando fechar negócio.",
+                ("Ver como funciona", "inicio")),
+            Wait(days=7),
+            Msg("whatsapp", "", W + " Quer ajuda para lançar a colheita da {fazenda} no SiSFarm? É só responder.",
+                ("Ver o SiSFarm", "inicio")),
+        ),
+        tone="calendar", season=(5, 1, 15, "Arábica", ("lead", "teste")),
+    ),
+    Flow(
+        "fechamento_safra", "Calendário do café: fechamento da safra", "Setembro: quanto custou cada saca.",
+        "calendario", "15 a 30 de setembro · todos os leads, testes e assinantes", "Pediu para sair",
+        (
+            Msg("email", "{nome}, quanto custou cada saca nesta safra?",
+                W + " Com a colheita no fim, é hora de fechar a conta da safra. No SiSFarm os custos de adubação, "
+                "defensivos e equipe já ficam no talhão, e você vê o custo por hectare e por saca sem planilha.",
+                ("Ver o custo da safra", "entrar")),
+        ),
+        tone="calendar", season=(9, 15, 30, None, ("lead", "teste", "assinante")),
     ),
 )
 BY_KEY = {flow.key: flow for flow in FLOWS}
@@ -214,11 +259,22 @@ def _matches(db: Session, flow: Flow, lead: MarketingLead, facts: customers.Fact
         return lead.stage == "risco"
     if flow.trigger == "cancelou_90":
         return lead.stage == "cancelou" and timedelta(days=90) <= moment - changed <= timedelta(days=120)
-    if flow.trigger == "florada":
-        local = moment.date()
-        return (local.month == 10 and local.day <= 15 and lead.stage in ("lead", "teste")
-                and "Arábica" in (lead.coffee_type or ""))
+    if flow.trigger == "calendario" and flow.season:
+        return in_season(flow, lead, moment)
     return False
+
+
+def in_season(flow: Flow, lead: MarketingLead, moment) -> bool:
+    month, first, last, coffee, stages = flow.season
+    local = moment.astimezone(get_app_timezone()).date()
+    if local.month != month or not first <= local.day <= last or lead.stage not in stages:
+        return False
+    return coffee is None or coffee in (lead.coffee_type or "")
+
+
+def season_label(flow: Flow) -> str:
+    month, first, last, *_ = flow.season
+    return f"{first:02d}/{month:02d} a {last:02d}/{month:02d}"
 
 
 def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts) -> str | None:
@@ -231,8 +287,7 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts) -> str
         "cartao_recusado": not facts.overdue(lead),
         "risco": lead.stage != "risco",
         "reativacao": lead.stage != "cancelou",
-        "florada": lead.stage not in ("lead", "teste"),
-    }.get(flow.key, False)
+    }.get(flow.key, flow.season is not None and lead.stage not in flow.season[4])
     return flow.stop_label if stop else None
 
 
@@ -258,7 +313,10 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
     summary = {"inscritos": 0, "mensagens": 0, "encerradas": 0}
     active = [(BY_KEY[key], row) for key, row in rows.items() if row.active and key in BY_KEY]
     if active:
-        enrolled = {(e.lead_id, e.flow_id) for e in db.scalars(select(MarketingEnrollment))}
+        # Régua do calendário volta no ano seguinte; as outras, uma vez por pessoa.
+        yearly = {row.id for flow, row in active if flow.season}
+        enrolled = {(e.lead_id, e.flow_id) for e in db.scalars(select(MarketingEnrollment))
+                    if e.flow_id not in yearly or now() - (aware(e.started_at) or now()) < timedelta(days=300)}
         leads = db.scalars(select(MarketingLead).where(
             MarketingLead.unsubscribed_at.is_(None), MarketingLead.automations_paused.is_(False))).all()
         for lead in leads:
@@ -298,7 +356,9 @@ def advance(db: Session, enrollment: MarketingEnrollment, facts: customers.Facts
         enrollment.next_run_at = None  # volta a andar quando a mensagem for decidida
         return "aguarda"
     while enrollment.step < len(flow.steps):
-        step = flow.steps[enrollment.step]
+        index = enrollment.step
+        step = flow.steps[index]
+        key = str(index)
         enrollment.step += 1
         if isinstance(step, Wait):
             if step.trial_day is not None:
@@ -311,35 +371,106 @@ def advance(db: Session, enrollment: MarketingEnrollment, facts: customers.Facts
             enrollment.next_run_at = now() + timedelta(days=step.days)
             return "espera"
         if isinstance(step, If):
-            step = step.yes if _condition(db, step.cond, lead, facts) else step.no
+            answer = _condition(db, step.cond, lead, facts)
+            step, key = (step.yes, f"{index}s") if answer else (step.no, f"{index}n")
             if step is None:
                 continue
         if isinstance(step, Msg):
-            if _prepare(db, enrollment, flow, step, lead):
-                enrollment.next_run_at = None
+            message = _prepare(db, enrollment, flow, step, lead, key)
+            if message is not None:
+                if message.status == "pendente":
+                    enrollment.next_run_at = None
+                    return "mensagem"
+                enrollment.next_run_at = now()  # nível automático: segue no próximo passo
                 return "mensagem"
     _finish(db, enrollment, "Chegou ao fim da régua")
     return "fim"
 
 
-def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg, lead: MarketingLead) -> bool:
+def step_text(row: MarketingFlow, key: str, step: Msg) -> tuple[str, str]:
+    """Assunto e texto do passo, com os ajustes aprovados (o catálogo é o ponto de partida)."""
+    override = (row.overrides or {}).get(key) or {}
+    return override.get("subject") or step.subject, override.get("body") or step.body
+
+
+def subject_b(row: MarketingFlow, key: str) -> str | None:
+    return ((row.overrides or {}).get(key) or {}).get("subject_b") if row.level == "piloto" else None
+
+
+def set_override(row: MarketingFlow, key: str, **values) -> None:
+    data = {k: dict(v) for k, v in (row.overrides or {}).items()}
+    current = data.setdefault(key, {})
+    for name, value in values.items():
+        if value is None:
+            current.pop(name, None)
+        else:
+            current[name] = value
+    row.overrides = {k: v for k, v in data.items() if v}
+
+
+def iter_messages(flow: Flow):
+    """(chave do passo, Msg) de todos os envios da régua, inclusive os dos ramos Sim/Não."""
+    for index, step in enumerate(flow.steps):
+        if isinstance(step, Msg):
+            yield str(index), step
+        elif isinstance(step, If):
+            for suffix, option in (("s", step.yes), ("n", step.no)):
+                if isinstance(option, Msg):
+                    yield f"{index}{suffix}", option
+
+
+def set_level(db: Session, key: str, level: str, *, by_email: str | None) -> MarketingFlow:
+    from app.services.marketing.common import ENABLED_LEVELS
+
+    if level not in ENABLED_LEVELS:
+        raise ValueError("Escolha Sugere, Automática ou Piloto.")
+    row = ensure(db).get(key)
+    if row is None or key not in BY_KEY:
+        raise ValueError("Régua não encontrada.")
+    row.level = level
+    row.approved_at, row.approved_by_email = now(), by_email
+    if level != "piloto":
+        for step_key in list((row.overrides or {}).keys()):
+            set_override(row, step_key, subject_b=None)
+    db.flush()
+    return row
+
+
+def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg, lead: MarketingLead,
+             key: str = "") -> MarketingMessage | None:
     if step.channel == "email" and not lead.email:
         lead_svc.record(db, lead, "ia", f"Pulou um e-mail da régua {flow.name}", "A pessoa não tem e-mail", signal=False)
-        return False
+        return None
     if step.channel == "whatsapp" and not lead.phone:
         lead_svc.record(db, lead, "ia", f"Pulou um WhatsApp da régua {flow.name}", "A pessoa não tem telefone",
                         signal=False)
-        return False
+        return None
+    row = enrollment.flow
     values = personal_values(lead)
+    subject, body = step_text(row, key, step)
+    variant = None
+    alternative = subject_b(row, key) if step.channel == "email" else None
+    if alternative:
+        variant = "B" if lead.id % 2 else "A"
+        subject = alternative if variant == "B" else subject
     message = MarketingMessage(
         lead_id=lead.id, flow_id=enrollment.flow_id, enrollment_id=enrollment.id, channel=step.channel,
-        subject=step.subject.format_map(values)[:200], body=step.body.format_map(values),
+        subject=subject.format_map(values)[:200], body=body.format_map(values),
         cta_label=step.cta[0] if step.cta else None, cta_destination=step.cta[1] if step.cta else None,
-        status="pendente", token=secrets.token_urlsafe(18), created_at=now(),
+        status="pendente", token=secrets.token_urlsafe(18), created_at=now(), step_key=key or None, variant=variant,
     )
+    if row.level in ("auto", "piloto") and step.channel != "equipe":
+        issues = checks.problems(message.subject, message.body, step.channel)
+        if issues:
+            message.hold_reason = ("A IA segurou para você conferir: " + issues[0])[:160]
+        else:
+            message.status = "agendada"
+            message.scheduled_for = next_window(now())
+            message.decided_by_email = "IA · " + ("Piloto" if row.level == "piloto" else "Automática")
+            message.decided_at = now()
     db.add(message)
     db.flush()
-    return True
+    return message
 
 
 class _Defaults(dict):

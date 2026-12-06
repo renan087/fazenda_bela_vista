@@ -45,16 +45,29 @@
                     data-confirm-title="Desligar a régua {{ flow.name }}?" data-confirm-text="Quem está nela sai, e as mensagens pendentes dela são canceladas.">Desligar</button>
             {% else %}
             <button type="button" class="mk-btn" data-mk-flow="{{ flow.key }}" data-mk-flow-on="1"
-                    data-confirm-title="Ligar a régua {{ flow.name }}?" data-confirm-text="Ela começa a preparar mensagens para quem se encaixa. Nada sai sem a sua aprovação no Relatório da IA.">Aprovar e ligar</button>
+                    data-confirm-title="Ligar a régua {{ flow.name }}?" data-confirm-text="{% if row.level == 'sugere' %}Ela começa a preparar mensagens para quem se encaixa. Nada sai sem a sua aprovação no Relatório da IA.{% else %}Ela começa a enviar sozinha, no nível {{ levels[row.level][0] }}, para quem se encaixa.{% endif %}">Aprovar e ligar</button>
             {% endif %}
         </div>
         {% if row.active and row.approved_at %}
         <p class="mk-small">Ligada {{ relative(aware(row.approved_at)) }}{% if row.approved_by_email %} por {{ row.approved_by_email }}{% endif %}.</p>
         {% endif %}
+        {% for sug in suggestions %}
+        <div class="mk-suggest" data-mk-suggestion="{{ sug.id }}">
+            <div class="mk-minw">
+                <strong>A IA propõe trocar um assunto</strong>
+                <p>“{{ sug.current }}” → <b>“{{ sug.proposed }}”</b></p>
+                <small>{{ sug.reason }}</small>
+            </div>
+            <div class="mk-suggest-actions">
+                <button type="button" class="mk-btn" data-mk-sug="aplicar" data-id="{{ sug.id }}">Trocar</button>
+                <button type="button" class="mk-btn mk-btn-2" data-mk-sug="descartar" data-id="{{ sug.id }}">Manter o atual</button>
+            </div>
+        </div>
+        {% endfor %}
         <ol class="mk-steps">
             <li class="mk-step-row"><span class="mk-step-ic is-gat" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg></span>
-                <div><span class="mk-step-kind">Quando</span><strong>{{ flow.trigger_label }}</strong></div></li>
-            {% for step in flow.steps %}
+                <div><span class="mk-step-kind">Quando</span><strong>{{ flow.trigger_label }}</strong>{% if flow.season %}<small>Volta todo ano, de {{ season_label(flow) }}.</small>{% endif %}</div></li>
+            {% for step in flow.steps %}{% set idx = loop.index0 %}
             {% if step.kind == 'esperar' %}
             <li class="mk-step-row"><span class="mk-step-ic is-wait" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
                 <div><span class="mk-step-kind">Esperar</span><strong>{% if step.trial_day %}Até o dia {{ step.trial_day }} do teste{% else %}{{ step.days }} dia{{ 's' if step.days != 1 }}{% endif %}</strong></div></li>
@@ -62,9 +75,9 @@
             <li class="mk-step-row"><span class="mk-step-ic is-if" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 9a9 9 0 0 1-9 9"/></svg></span>
                 <div><span class="mk-step-kind">Se</span><strong>{{ step.label }}</strong>
                     <div class="mk-branches">
-                        {% for label, msg in (('Sim', step.yes), ('Não', step.no)) %}
+                        {% for label, msg, sfx in (('Sim', step.yes, 's'), ('Não', step.no, 'n')) %}
                         <div class="mk-branch"><span class="mk-branch-k">{{ label }}</span>
-                            {% if msg %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ msg.subject or msg.body|truncate(70) }}”</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
+                            {% if msg %}{% set btxt = step_text(row, idx|string ~ sfx, msg) %}{% set balt = subject_b(row, idx|string ~ sfx) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
                         {% endfor %}
                     </div></div></li>
             {% else %}
@@ -72,34 +85,45 @@
                 {% if step.channel == 'whatsapp' %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5"/></svg>
                 {% elif step.channel == 'equipe' %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
                 {% else %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg>{% endif %}</span>
+                {% set txt = step_text(row, idx|string, step) %}{% set alt = subject_b(row, idx|string) %}
                 <div><span class="mk-step-kind">{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[step.channel] }}</span>
-                    <strong>{{ step.subject or step.body|truncate(80) }}</strong>
-                    {% if step.subject %}<small>{{ step.body|truncate(140) }}</small>{% endif %}</div></li>
+                    <strong>{{ txt[0] or txt[1]|truncate(80) }}</strong>
+                    {% if txt[0] %}<small>{{ txt[1]|truncate(140) }}</small>{% endif %}
+                    {% if alt %}<span class="mk-ab">Testando outro assunto: “{{ alt }}”</span>{% endif %}</div></li>
             {% endif %}
             {% endfor %}
             <li class="mk-step-row is-last"><span class="mk-step-ic is-stop" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></span>
                 <div><span class="mk-step-kind">Parar quando</span><strong>{{ flow.stop_label }}</strong></div></li>
         </ol>
-        <p class="mk-small">Nos textos, “{nome}”, “{fazenda}” e “{cidade}” são trocados pelos dados de cada pessoa. Você pode ajustar o texto de cada mensagem antes de aprovar.</p>
+        <p class="mk-small">Nos textos, “{nome}”, “{fazenda}” e “{cidade}” são trocados pelos dados de cada pessoa.{% if row.level == 'sugere' %} Você pode ajustar o texto de cada mensagem antes de aprovar.{% else %} Mensagens que não passarem na conferência esperam você no Relatório da IA.{% endif %}</p>
     </section>
 
     <aside class="mk-card mk-panel" aria-label="Como a IA age e limites">
         <h2 class="mk-h2">Como a IA age nesta régua</h2>
         <div class="mk-levels" role="radiogroup" aria-label="Nível de autonomia">
+            {% set confirm_texts = {
+                'sugere': 'Cada mensagem desta régua volta a esperar a sua aprovação no Relatório da IA.',
+                'auto': 'As mensagens que passarem na conferência (sem preço, sem promessa, dentro do limite e do horário) saem sozinhas. As que não passarem esperam você.',
+                'piloto': 'Além de enviar sozinha, a IA testa outro assunto em metade dos e-mails. Quando um assunto ganhar, ela propõe a troca e espera você aprovar.'
+            } %}
             {% for key, (label, text) in levels.items() %}
-            {% set enabled = key == 'sugere' %}
-            <div class="mk-level{% if key == row.level %} is-on{% endif %}{% if not enabled %} is-off{% endif %}" role="radio" aria-checked="{{ 'true' if key == row.level else 'false' }}" aria-disabled="{{ 'false' if enabled else 'true' }}">
+            <button type="button" class="mk-level{% if key == row.level %} is-on{% endif %}" role="radio" aria-checked="{{ 'true' if key == row.level else 'false' }}"
+                    data-mk-level="{{ key }}" data-mk-level-flow="{{ flow.key }}"{% if key == row.level %} disabled{% endif %}
+                    data-confirm-title="Mudar para o nível {{ label }}?" data-confirm-text="{{ confirm_texts[key] }}">
                 <span class="mk-radio" aria-hidden="true"></span>
-                <span><strong>{{ label }}{% if not enabled %} <span class="mk-soon is-light">Em breve</span>{% endif %}</strong><small>{{ text }}</small></span>
-            </div>
+                <span><strong>{{ label }}</strong><small>{{ text }}</small></span>
+            </button>
             {% endfor %}
         </div>
+        {% if row.level == 'piloto' and not writer_on %}
+        <p class="mk-small is-warn">A IA não está configurada no servidor: o Piloto envia, mas não testa assuntos novos.</p>
+        {% endif %}
         <div class="mk-divider"></div>
         <h3 class="mk-h3">Limites que a IA nunca passa</h3>
         <ul class="mk-checks">
             <li>No máximo {{ weekly_limit }} mensagens por pessoa na semana</li>
             <li>Envia {% for start, end in windows %}das {{ start }}h às {{ end }}h{{ ' e ' if not loop.last }}{% endfor %}, quando o produtor lê</li>
-            <li>Para na hora se a pessoa pedir para sair</li>
+            <li>Para na hora se a pessoa responder ou pedir para sair</li>
             <li>Link para sair da lista em todo e-mail</li>
             <li>Os textos não falam de preço nem de desconto</li>
         </ul>

@@ -1,0 +1,189 @@
+{% extends "marketing/layout.html" %}
+{% block title %}Campanhas{% endblock %}
+{% block content %}
+{% set c = campaign %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow"><a href="/marketing">Marketing</a> › Campanhas</p>
+        <h1 class="mk-title">{% if c and c.status == 'rascunho' %}{{ c.name }}{% else %}Nova campanha{% endif %}</h1>
+    </div>
+    <div class="mk-head-actions">
+        <span class="mk-small" data-mk-camp-saved>{% if c and c.status == 'rascunho' %}Rascunho salvo {{ relative(aware(c.updated_at)) }}{% endif %}</span>
+        {% if c %}<a class="mk-btn mk-btn-2" href="/marketing/campanhas">Começar outra</a>{% endif %}
+    </div>
+</header>
+
+{% if c and c.status != 'rascunho' %}
+<div class="mk-alert is-info" role="status">Esta campanha já foi confirmada ({{ c.status }}). Veja o resultado em “Campanhas recentes”.</div>
+{% else %}
+<form class="mk-camp" data-mk-campaign data-id="{{ c.id if c else '' }}" novalidate
+      data-writer="{{ '1' if writer_on else '0' }}">
+    <div class="mk-camp-main">
+        <ol class="mk-card mk-wizard" aria-label="Etapas">
+            {% for label in ('Para quem e por onde', 'Texto com a IA', 'Conferir e enviar') %}
+            <li><button type="button" data-mk-step-go="{{ loop.index }}" class="{{ 'is-on' if loop.first }}"{% if loop.first %} aria-current="step"{% endif %}>
+                <span class="mk-wz-n" data-n="{{ loop.index }}">{{ loop.index }}</span><span>{{ label }}</span></button></li>
+            {% endfor %}
+        </ol>
+
+        <section class="mk-card mk-form" aria-live="polite">
+            <div class="mk-camp-step" data-mk-step="1">
+                <h2 class="mk-h2 is-lg">Para quem e por onde</h2>
+                <div class="mk-grid2">
+                    <label class="mk-field">Nome da campanha
+                        <input class="mk-input" name="name" maxlength="120" required value="{{ c.name if c else '' }}" placeholder="Ex.: Colheita do Conilon">
+                    </label>
+                    <label class="mk-field">Grupo de pessoas
+                        <select class="mk-input" name="audience" data-mk-aud>
+                            {% for key, (label, _) in audiences.items() %}
+                            <option value="{{ key }}"{% if c and c.audience == key %} selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="mk-field">Tipo de café
+                        <select class="mk-input" name="coffee_type" data-mk-aud>
+                            <option value="">Todos</option>
+                            {% for item in ('Arábica', 'Conilon') %}
+                            <option value="{{ item }}"{% if c and c.coffee_type == item %} selected{% endif %}>{{ item }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="mk-field">Estado
+                        <select class="mk-input" name="state" data-mk-aud>
+                            <option value="">Todos</option>
+                            {% for uf in ufs %}<option value="{{ uf }}"{% if c and c.state == uf %} selected{% endif %}>{{ uf }}</option>{% endfor %}
+                        </select>
+                    </label>
+                </div>
+                <div class="mk-field">Canal
+                    <div class="mk-chips" role="group" aria-label="Canal">
+                        {% for key, label in (('email', 'E-mail'), ('whatsapp', 'WhatsApp')) %}
+                        <button type="button" class="mk-chip-btn" data-mk-channel="{{ key }}" aria-pressed="{{ 'true' if (c.channel if c else 'email') == key else 'false' }}">{{ label }}</button>
+                        {% endfor %}
+                    </div>
+                    <input type="hidden" name="channel" value="{{ c.channel if c else 'email' }}">
+                </div>
+                <div class="mk-reach" data-mk-reach>
+                    <div>Vão receber<b data-k="count">—</b></div>
+                    <div>Ficam de fora<b data-k="held">—</b><span>já chegaram ao limite da semana</span></div>
+                    <div>Saíram da lista<b data-k="unsubscribed">—</b><span>nunca recebem</span></div>
+                    <div>Sem contato<b data-k="no_contact">—</b><span data-mk-nocontact>sem e-mail</span></div>
+                </div>
+            </div>
+
+            <div class="mk-camp-step" data-mk-step="2" hidden>
+                <div class="mk-row-between mk-wrap">
+                    <h2 class="mk-h2 is-lg">Texto da campanha</h2>
+                    <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-write{% if not writer_on %} disabled title="A IA não está configurada no servidor"{% endif %}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#446A36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+                        <span data-mk-write-label>Escrever com a IA</span>
+                    </button>
+                </div>
+                {% if not writer_on %}<p class="mk-alert is-warn">A IA não está configurada no servidor. Escreva o texto à mão; a conferência dos limites continua valendo.</p>{% endif %}
+                <label class="mk-field">O que você quer dizer (a IA escreve a partir disto)
+                    <textarea class="mk-input" name="intent" rows="3" maxlength="600" placeholder="Ex.: Colheita do Conilon chegando. Mostrar que dá para registrar a produção por talhão e emitir a nota de venda.">{{ c.intent or '' if c else '' }}</textarea>
+                </label>
+                <label class="mk-field" data-mk-subject-field>Assunto
+                    <input class="mk-input" name="subject" maxlength="200" value="{{ c.subject if c else '' }}" placeholder="Ex.: {nome}, sua colheita com nota em 3 passos">
+                </label>
+                <label class="mk-field">Mensagem
+                    <textarea class="mk-input" name="body" rows="8" maxlength="4000" placeholder="Oi, {nome}! …">{{ c.body if c else '' }}</textarea>
+                </label>
+                <div class="mk-grid2">
+                    <label class="mk-field">Texto do botão
+                        <input class="mk-input" name="cta_label" maxlength="60" value="{{ (c.cta_label or '') if c else 'Ver como funciona' }}">
+                    </label>
+                    <label class="mk-field">O botão leva para
+                        <select class="mk-input" name="cta_destination">
+                            {% for key, (label, _) in destinations.items() %}
+                            <option value="{{ key }}"{% if (c.cta_destination if c else 'inicio') == key %} selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+                <div class="mk-tags">Campos trocados para cada pessoa: <code>{nome}</code><code>{cidade}</code><code>{fazenda}</code><code>link rastreável</code></div>
+            </div>
+
+            <div class="mk-camp-step" data-mk-step="3" hidden>
+                <h2 class="mk-h2 is-lg">Conferir antes de enviar</h2>
+                <dl class="mk-review">
+                    <dt>Para</dt><dd data-r="to">—</dd>
+                    <dt>Canal</dt><dd data-r="channel">—</dd>
+                    <dt>Quando</dt><dd data-r="when">—</dd>
+                    <dt>Como sai</dt><dd data-r="mode">—</dd>
+                </dl>
+                <div class="mk-alert is-err" data-mk-problems hidden></div>
+                <div class="mk-alert is-ok" data-mk-done hidden></div>
+            </div>
+
+            <p class="mk-form-error" data-mk-camp-error hidden></p>
+            <div class="mk-form-foot">
+                <button type="button" class="mk-btn mk-btn-2" data-mk-back>Salvar rascunho</button>
+                <div>
+                    <button type="button" class="mk-btn" data-mk-next>Continuar</button>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <aside class="mk-card mk-camp-side" aria-label="Prévia">
+        <h2 class="mk-h2">Prévia · <span data-mk-sample>Pessoa de exemplo</span></h2>
+        <div class="mk-mail" data-mk-pv-mail>
+            <div class="mk-mail-head"><b>SiSFarm</b><br><span data-mk-pv-subject>Assunto do e-mail</span></div>
+            <div class="mk-mail-body"><span data-mk-pv-body>O texto aparece aqui.</span><br><span class="mk-mail-cta" data-mk-pv-cta>Ver como funciona</span><span class="mk-mail-foot">Não quer mais receber? Sair da lista</span></div>
+        </div>
+        <div class="mk-zap" data-mk-pv-zap hidden>
+            <div class="mk-zap-bubble"><span data-mk-pv-zbody>O texto aparece aqui.</span></div>
+            <small data-mk-pv-template>Enviado pelo modelo de mensagem aprovado na Meta.</small>
+        </div>
+        <div class="mk-divider"></div>
+        <h3 class="mk-h3">A IA confere antes de sair</h3>
+        <ul class="mk-checks" data-mk-checks>
+            {% for item in checklist('email') %}<li>{{ item }}</li>{% endfor %}
+        </ul>
+    </aside>
+</form>
+{% endif %}
+
+    {% if drafts %}
+    <section class="mk-card" aria-label="Rascunhos">
+        <div class="mk-pad"><h2 class="mk-h2">Rascunhos</h2></div>
+        <div class="mk-scroll"><table class="mk-table is-tight">
+            <thead><tr><th>Campanha</th><th>Canal</th><th>Atualizado</th><th><span class="mk-sr">Ações</span></th></tr></thead>
+            <tbody>
+            {% for d in drafts %}
+            <tr><td class="mk-minw"><a href="/marketing/campanhas?campanha={{ d.id }}"><strong>{{ d.name }}</strong></a></td>
+                <td>{{ CHANNELS[d.channel] }}</td><td>{{ relative(aware(d.updated_at)) }}</td>
+                <td class="n"><button type="button" class="mk-link-btn" data-mk-camp-del="{{ d.id }}"
+                    data-confirm-title="Apagar o rascunho {{ d.name }}?" data-confirm-text="O texto deste rascunho será perdido.">Apagar</button></td></tr>
+            {% endfor %}
+            </tbody>
+        </table></div>
+    </section>
+    {% endif %}
+
+<section class="mk-card" aria-label="Campanhas recentes">
+    <div class="mk-pad"><h2 class="mk-h2">Campanhas recentes</h2></div>
+    {% if recent %}
+    <div class="mk-scroll"><table class="mk-table is-tight">
+        <thead><tr><th>Campanha</th><th>Canal</th><th>Situação</th><th class="n">Pessoas</th><th class="n">Cliques</th><th class="n">Testes</th><th class="n">Assinaturas</th><th><span class="mk-sr">Ações</span></th></tr></thead>
+        <tbody>
+        {% for r in recent %}{% set rc = r.campaign %}
+        <tr>
+            <td class="mk-minw"><strong>{{ rc.name }}</strong><small>{{ when_label(aware(rc.scheduled_for)) if rc.scheduled_for else '' }}</small></td>
+            <td>{{ CHANNELS[rc.channel] }}</td>
+            <td>{{ r.status }}</td>
+            <td class="n">{{ r.sent if rc.status == 'enviada' else rc.recipients }}</td>
+            <td class="n">{{ r.clicks }}</td><td class="n">{{ r.trials }}</td><td class="n">{{ r.signups }}</td>
+            <td class="n">{% if rc.status == 'agendada' and not r.sent %}<button type="button" class="mk-link-btn" data-mk-camp-cancel="{{ rc.id }}"
+                data-confirm-title="Cancelar a campanha {{ rc.name }}?" data-confirm-text="Nenhuma mensagem dela vai sair.">Cancelar</button>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    {% else %}
+    <div class="mk-empty"><strong>Nenhuma campanha enviada ainda</strong><span>Monte a primeira acima: escolha o grupo, escreva com a IA, confira e confirme.</span></div>
+    {% endif %}
+</section>
+{% endblock %}

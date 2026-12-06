@@ -1,4 +1,4 @@
-"""Rodada do Marketing: acerta etapas dos clientes, anda com as réguas e faz os envios (simulados) da vez."""
+"""Rodada do Marketing: acerta etapas dos clientes, anda com as réguas, testa assuntos (Piloto) e faz os envios da vez."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.marketing import MarketingSetting
-from app.services.marketing import customers, flows, messages
+from app.services.marketing import campaigns, customers, flows, messages, pilot
 from app.services.marketing.common import now
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,12 @@ def tick(db: Session) -> dict:
     if not config.paused:
         facts = customers.Facts(db)
         summary["reguas"] = flows.run(db, facts)
-        summary["envios"] = messages.send_due(db)
+        try:
+            summary["piloto"] = pilot.tick(db)
+        except Exception:  # a IA fora do ar não pode travar os envios
+            logger.exception("Falha no nível Piloto do Marketing")
+        summary["envios"] = messages.send_due(db, config)
+        campaigns.refresh_status(db)
     config.last_run_at = now()
     db.flush()
     return summary

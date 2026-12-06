@@ -311,4 +311,196 @@
     try { const data = await post('/marketing/ia/pausa', { paused: pause }); toast(data.message); reloadSoon(); }
     catch (err) { toast(err.message, true); busy(btn, false); }
   }));
+  // ---------- níveis da IA e sugestões do Piloto ----------
+  $$('[data-mk-level]').forEach((btn) => btn.addEventListener('click', async () => {
+    const yes = await confirmBox({ title: btn.dataset.confirmTitle, text: btn.dataset.confirmText, ok: 'Mudar o nível', tone: 'neutral' });
+    if (!yes) return;
+    busy(btn, true);
+    try { const data = await post(`/marketing/reguas/${btn.dataset.mkLevelFlow}/nivel`, { level: btn.dataset.mkLevel }); toast(data.message); reloadSoon(1400); }
+    catch (err) { toast(err.message, true); busy(btn, false); }
+  }));
+  $$('[data-mk-sug]').forEach((btn) => btn.addEventListener('click', async () => {
+    const box = btn.closest('[data-mk-suggestion]');
+    $$('button', box).forEach((b) => { b.disabled = true; });
+    try {
+      const data = await post(`/marketing/sugestoes/${btn.dataset.id}/${btn.dataset.mkSug}`);
+      const done = document.createElement('p');
+      done.className = 'mk-small';
+      done.setAttribute('role', 'status');
+      done.textContent = data.message;
+      $('.mk-suggest-actions', box).replaceWith(done);
+      toast(data.message);
+    } catch (err) { toast(err.message, true); $$('button', box).forEach((b) => { b.disabled = false; }); }
+  }));
+  $$('[data-mk-retry]').forEach((btn) => btn.addEventListener('click', async () => {
+    busy(btn, true);
+    try { const data = await post(`/marketing/mensagens/${btn.dataset.mkRetry}/aprovar`); toast(data.message); reloadSoon(1400); }
+    catch (err) { toast(err.message, true); busy(btn, false); }
+  }));
+
+  // ---------- campanhas ----------
+  const camp = $('[data-mk-campaign]');
+  if (camp) {
+    let step = 1;
+    let info = null;
+    let timer = null;
+    const field = (name) => camp.elements.namedItem(name);
+    const errBox = $('[data-mk-camp-error]', camp);
+    const showError = (text) => { errBox.textContent = text || ''; errBox.hidden = !text; };
+    const data = () => {
+      const out = { id: camp.dataset.id || null };
+      ['name', 'audience', 'coffee_type', 'state', 'channel', 'intent', 'subject', 'body', 'cta_label', 'cta_destination']
+        .forEach((k) => { out[k] = field(k) ? field(k).value : ''; });
+      return out;
+    };
+    const channel = () => field('channel').value;
+    const paint = () => {
+      if (!info) return;
+      const reach = $('[data-mk-reach]', camp);
+      ['count', 'held', 'unsubscribed', 'no_contact'].forEach((k) => { $(`[data-k="${k}"]`, reach).textContent = info[k]; });
+      $('[data-mk-nocontact]', camp).textContent = channel() === 'email' ? 'sem e-mail' : 'sem telefone';
+      $('[data-mk-sample]', camp).textContent = info.sample;
+      const mail = channel() === 'email';
+      $('[data-mk-pv-mail]', camp).hidden = !mail;
+      $('[data-mk-pv-zap]', camp).hidden = mail;
+      const cta = field('cta_label').value.trim();
+      $('[data-mk-pv-subject]', camp).textContent = info.subject || 'Assunto do e-mail';
+      $('[data-mk-pv-body]', camp).textContent = info.body || 'O texto aparece aqui.';
+      $('[data-mk-pv-cta]', camp).textContent = cta;
+      $('[data-mk-pv-cta]', camp).hidden = !cta;
+      $('[data-mk-pv-zbody]', camp).textContent = (info.body || 'O texto aparece aqui.') + (cta ? '\nlink rastreável' : '');
+      $('[data-mk-pv-template]', camp).textContent = info.template ? `Enviado pelo modelo “${info.template}” aprovado na Meta.` : 'Enviado pelo modelo de mensagem aprovado na Meta (configure em Configurações de envio).';
+      const list = $('[data-mk-checks]', camp);
+      list.replaceChildren(...info.checks.map((t) => { const li = document.createElement('li'); li.textContent = t; return li; }));
+      $('[data-r="to"]', camp).textContent = `${info.count} pessoa${info.count === 1 ? '' : 's'} · ${info.label}`;
+      $('[data-r="channel"]', camp).textContent = mail ? 'E-mail' : 'WhatsApp';
+      $('[data-r="when"]', camp).textContent = `${info.when}, no horário em que o produtor lê`;
+      $('[data-r="mode"]', camp).textContent = info.real ? 'De verdade' : 'Simulado (ligue o envio real em Configurações de envio)';
+      const probs = $('[data-mk-problems]', camp);
+      probs.textContent = info.problems.length ? `Antes de confirmar: ${info.problems.join(' ')}` : '';
+      probs.hidden = !info.problems.length;
+    };
+    const refresh = async () => {
+      try { info = await post('/marketing/campanhas/publico', data()); paint(); }
+      catch (err) { showError(err.message); }
+    };
+    const refreshSoon = () => { clearTimeout(timer); timer = setTimeout(refresh, 350); };
+    const go = (n) => {
+      step = Math.max(1, Math.min(3, n));
+      $$('[data-mk-step]', camp).forEach((el) => { el.hidden = Number(el.dataset.mkStep) !== step; });
+      $$('[data-mk-step-go]', camp).forEach((b) => {
+        const k = Number(b.dataset.mkStepGo);
+        b.classList.toggle('is-on', k === step);
+        b.classList.toggle('is-done', k < step);
+        if (k === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+        $('.mk-wz-n', b).textContent = k < step ? '✓' : String(k);
+      });
+      $('[data-mk-back]', camp).textContent = step === 1 ? 'Salvar rascunho' : 'Voltar';
+      $('[data-mk-next]', camp).textContent = step < 3 ? 'Continuar' : 'Confirmar envio';
+      $('[data-mk-subject-field]', camp).hidden = channel() !== 'email';
+      showError('');
+      refresh();
+    };
+    const save = async (confirm = false) => {
+      const payload = { ...data(), confirm };
+      const result = await post('/marketing/campanhas', payload);
+      camp.dataset.id = result.id;
+      const saved = $('[data-mk-camp-saved]');
+      if (saved && !confirm) saved.textContent = 'Rascunho salvo agora';
+      return result;
+    };
+    $$('[data-mk-step-go]', camp).forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.mkStepGo))));
+    $$('[data-mk-channel]', camp).forEach((b) => b.addEventListener('click', () => {
+      field('channel').value = b.dataset.mkChannel;
+      $$('[data-mk-channel]', camp).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      $('[data-mk-subject-field]', camp).hidden = channel() !== 'email';
+      refresh();
+    }));
+    $$('[data-mk-aud]', camp).forEach((el) => el.addEventListener('change', refresh));
+    ['subject', 'body', 'cta_label'].forEach((k) => field(k)?.addEventListener('input', refreshSoon));
+    $('[data-mk-back]', camp).addEventListener('click', async (e) => {
+      if (step > 1) { go(step - 1); return; }
+      const btn = e.currentTarget;
+      busy(btn, true);
+      try { const r = await save(false); toast(r.message); history.replaceState(null, '', `/marketing/campanhas?campanha=${r.id}`); }
+      catch (err) { showError(err.message); }
+      busy(btn, false);
+    });
+    $('[data-mk-next]', camp).addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (step === 1 && field('name').value.trim().length < 3) { showError('Dê um nome para a campanha.'); field('name').focus(); return; }
+      if (step < 3) { go(step + 1); return; }
+      await refresh();
+      if (info && info.problems.length) return;
+      const yes = await confirmBox({ title: 'Confirmar o envio da campanha?', text: `${info ? info.count : 0} pessoa(s) vão receber ${info && info.real ? 'de verdade' : '(envio simulado)'}, ${info ? info.when : ''}. Dá para cancelar até sair.`, ok: 'Confirmar envio', tone: 'neutral' });
+      if (!yes) return;
+      busy(btn, true);
+      try {
+        const r = await save(true);
+        const done = $('[data-mk-done]', camp);
+        done.textContent = r.message;
+        done.hidden = false;
+        btn.textContent = 'Agendada ✓';
+        toast(r.message);
+        reloadSoon(2500);
+      } catch (err) { showError(err.message); busy(btn, false); }
+    });
+    $('[data-mk-write]', camp)?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const label = $('[data-mk-write-label]', btn);
+      busy(btn, true);
+      label.textContent = 'Escrevendo…';
+      try {
+        const r = await post('/marketing/campanhas/escrever', data());
+        if (r.subject) field('subject').value = r.subject;
+        field('body').value = r.body;
+        if (r.cta_label) field('cta_label').value = r.cta_label;
+        label.textContent = 'Escrever outra versão';
+        toast(r.message);
+        refresh();
+      } catch (err) { showError(err.message); label.textContent = 'Escrever com a IA'; }
+      busy(btn, false);
+    });
+    camp.addEventListener('submit', (e) => e.preventDefault());
+    go(1);
+  }
+  $$('[data-mk-camp-cancel], [data-mk-camp-del]').forEach((btn) => btn.addEventListener('click', async () => {
+    const cancel = btn.hasAttribute('data-mk-camp-cancel');
+    const yes = await confirmBox({ title: btn.dataset.confirmTitle, text: btn.dataset.confirmText, ok: cancel ? 'Cancelar campanha' : 'Apagar', cancel: 'Voltar' });
+    if (!yes) return;
+    busy(btn, true);
+    const id = cancel ? btn.dataset.mkCampCancel : btn.dataset.mkCampDel;
+    try { const r = await post(`/marketing/campanhas/${id}/${cancel ? 'cancelar' : 'apagar'}`); toast(r.message); reloadSoon(); }
+    catch (err) { toast(err.message, true); busy(btn, false); }
+  }));
+
+  // ---------- configurações de envio ----------
+  const settingsForm = $('[data-mk-settings]');
+  if (settingsForm) {
+    const errBox = $('[data-mk-settings-error]', settingsForm);
+    const startReal = { email: settingsForm.elements.email_mode.value, zap: settingsForm.elements.whatsapp_mode.value };
+    settingsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = settingsForm.elements;
+      const payload = { email_mode: f.email_mode.value, whatsapp_mode: f.whatsapp_mode.value, whatsapp_template: f.whatsapp_template.value,
+        reply_to: f.reply_to.value, weekly_limit: f.weekly_limit.value };
+      const turningOn = (payload.email_mode === 'real' && startReal.email !== 'real') || (payload.whatsapp_mode === 'real' && startReal.zap !== 'real');
+      if (turningOn) {
+        const yes = await confirmBox({ title: 'Ligar o envio de verdade?', text: 'A partir da próxima rodada, as mensagens aprovadas e as das réguas automáticas saem para as pessoas de verdade.', ok: 'Ligar o envio', tone: 'neutral' });
+        if (!yes) return;
+      }
+      const btn = $('button[type="submit"]', settingsForm);
+      busy(btn, true);
+      errBox.hidden = true;
+      try { const r = await post('/marketing/configuracoes', payload); toast(r.message); reloadSoon(); }
+      catch (err) { errBox.textContent = err.message; errBox.hidden = false; busy(btn, false); }
+    });
+    $('[data-mk-test-email]', settingsForm)?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      busy(btn, true);
+      try { const r = await post('/marketing/configuracoes/teste'); toast(r.message); }
+      catch (err) { toast(err.message, true); }
+      busy(btn, false);
+    });
+  }
 })();

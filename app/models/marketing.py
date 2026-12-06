@@ -1,7 +1,8 @@
 """Marketing do SiSFarm (área só do super administrador): leads, links rastreáveis, réguas e mensagens.
 
-Fase 1: as réguas trabalham no nível "Sugere" — a mensagem fica pendente até alguém aprovar — e o envio é
-simulado (registrado, com rastreio de abertura e clique, mas sem sair do servidor).
+Níveis da IA por régua: Sugere (cada mensagem espera aprovação), Automática (envia sozinha dentro dos limites) e
+Piloto (também testa assuntos e propõe mudanças, que esperam aprovação). O envio real por e-mail e WhatsApp é ligado
+nas Configurações de envio; até lá é simulado (registrado, com rastreio de abertura e clique).
 """
 
 from __future__ import annotations
@@ -96,6 +97,8 @@ class MarketingFlow(Base):
     key: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     level: Mapped[str] = mapped_column(String(12), nullable=False, default="sugere", server_default="sugere")
+    # Ajustes aprovados por passo: {"<passo>": {"subject": ..., "subject_b": ...}} (subject_b = assunto em teste)
+    overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -146,14 +149,64 @@ class MarketingMessage(Base):
     clicked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("marketing_campaigns.id", ondelete="SET NULL"), nullable=True, index=True)
+    step_key: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    variant: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    provider_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     lead = relationship("MarketingLead")
     flow = relationship("MarketingFlow")
+    campaign = relationship("MarketingCampaign")
+
+
+class MarketingCampaign(Base):
+    """Envio único para um grupo de pessoas. Rascunho → conferir → agendada → enviada."""
+
+    __tablename__ = "marketing_campaigns"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    audience: Mapped[str] = mapped_column(String(30), nullable=False, default="leads_testes")
+    coffee_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    channel: Mapped[str] = mapped_column(String(12), nullable=False, default="email")
+    intent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    cta_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    cta_destination: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="rascunho", server_default="rascunho")
+    recipients: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class MarketingSuggestion(Base):
+    """Mudança proposta pela IA no nível Piloto (ex.: trocar o assunto de um passo). Espera aprovação."""
+
+    __tablename__ = "marketing_suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    flow_id: Mapped[int] = mapped_column(ForeignKey("marketing_flows.id", ondelete="CASCADE"), nullable=False, index=True)
+    step_key: Mapped[str] = mapped_column(String(12), nullable=False)
+    field: Mapped[str] = mapped_column(String(20), nullable=False, default="subject")
+    current: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    proposed: Mapped[str] = mapped_column(String(200), nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="pendente", server_default="pendente")
+    decided_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    flow = relationship("MarketingFlow")
 
 
 class MarketingSetting(Base):
-    """Chave única: IA pausada e limites (por enquanto fixos; a tela de configurações vem depois)."""
+    """Chave única: IA pausada, limite semanal e como cada canal envia (simulado ou de verdade)."""
 
     __tablename__ = "marketing_settings"
 
@@ -162,3 +215,7 @@ class MarketingSetting(Base):
     weekly_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default=text("3"))
     windows: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: [[6, 8], [18, 21]])
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="simulado", server_default="simulado")
+    whatsapp_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="simulado", server_default="simulado")
+    whatsapp_template: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reply_to: Mapped[str | None] = mapped_column(String(254), nullable=True)

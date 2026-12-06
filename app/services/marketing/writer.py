@@ -1,0 +1,116 @@
+"""A IA que escreve: textos de campanha e assuntos alternativos para o nível Piloto.
+
+Usa o mesmo provedor do Pezinho (ASSISTANT_PROVIDER=anthropic|openai). Sem IA configurada, nada quebra: a campanha
+pede o texto à pessoa e o Piloto não testa assuntos novos. Todo texto da IA passa por checks.problems antes de valer.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+
+from app.services.marketing import checks
+
+logger = logging.getLogger(__name__)
+
+PRODUCT = (
+    "O SiSFarm é um sistema de gestão para fazendas de café (web e celular). Tem hoje: cadastro de fazendas e "
+    "talhões; agenda e lançamento de adubações e pulverizações; estoque de insumos que baixa sozinho a cada "
+    "aplicação; colheita por talhão; custos por hectare e por saca; vendas com emissão de nota fiscal (NF-e); chuva; "
+    "equipe e diárias; e o Pezinho, assistente que ajuda pelo site e pelo WhatsApp. Há teste grátis de 14 dias."
+)
+RULES = (
+    "Escreva em português do Brasil, linguagem simples de produtor rural, frases curtas, tom cordial e direto. "
+    "Nunca fale de preço, valor, desconto, promoção nem prometa resultado. Só cite funções da lista acima. "
+    "Use {nome} para o primeiro nome da pessoa e, se fizer sentido, {cidade} e {fazenda}. Sem emojis em excesso."
+)
+
+
+class WriterUnavailable(ValueError):
+    pass
+
+
+def available() -> bool:
+    from app.services.stock_assistant import assistant_available
+
+    return assistant_available()
+
+
+def _complete(system: str, user: str) -> str:
+    """Uma resposta de texto do provedor configurado (erros viram ValueError com mensagem clara)."""
+    from app.services.stock_assistant import assistant_provider
+
+    if not available():
+        raise WriterUnavailable("A IA ainda não está configurada no servidor. Escreva o texto à mão.")
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    try:
+        if assistant_provider() == "anthropic":
+            import anthropic
+
+            from app.services.anthropic_adapter import DEFAULT_MODEL, AnthropicChatClient
+
+            client = AnthropicChatClient(anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
+                                                             timeout=60, max_retries=1))
+            model = (os.getenv("ANTHROPIC_ASSISTANT_MODEL") or DEFAULT_MODEL).strip()
+        else:
+            from openai import OpenAI
+
+            from app.core.config import get_settings
+
+            client = OpenAI(api_key=os.getenv("OPENAI_API_KEY") or get_settings().openai_api_key, timeout=60,
+                            max_retries=1)
+            model = (os.getenv("OPENAI_ASSISTANT_MODEL") or get_settings().openai_assistant_model).strip()
+        response = client.chat.completions.create(model=model, messages=messages)
+        return (response.choices[0].message.content or "").strip()
+    except Exception:
+        logger.exception("Falha da IA ao escrever texto de marketing")
+        raise ValueError("A IA não conseguiu escrever agora. Tente de novo em instantes ou escreva à mão.") from None
+
+
+def _json(text: str) -> dict:
+    match = re.search(r"\{.*\}", text or "", re.DOTALL)
+    try:
+        return json.loads(match.group(0)) if match else {}
+    except ValueError:
+        return {}
+
+
+def campaign_text(intent: str, channel: str, audience_label: str) -> dict:
+    """Assunto, texto e botão de uma campanha a partir do que a pessoa quer dizer."""
+    intent = " ".join((intent or "").split())
+    if len(intent) < 10:
+        raise ValueError("Conte em uma ou duas frases o que você quer dizer.")
+    size = "até 600 letras, sem assunto" if channel == "whatsapp" else "até 900 letras, com assunto de até 70 letras"
+    reply = _complete(
+        f"Você escreve mensagens de marketing do SiSFarm. {PRODUCT} {RULES}",
+        f"Canal: {'WhatsApp' if channel == 'whatsapp' else 'e-mail'} ({size}). Para: {audience_label}.\n"
+        f"O que dizer: {intent}\n\nResponda só com JSON: "
+        '{"subject": "...", "body": "...", "cta_label": "texto curto do botão"}. '
+        'O texto começa com "Oi, {nome}!".',
+    )
+    data = _json(reply)
+    result = {"subject": str(data.get("subject") or "")[:120] if channel == "email" else "",
+              "body": str(data.get("body") or "").strip(), "cta_label": str(data.get("cta_label") or "")[:40]}
+    issues = checks.problems(result["subject"], result["body"], channel, template=True)
+    if issues:
+        raise ValueError("A IA escreveu um texto fora dos limites (" + issues[0].rstrip(".").lower()
+                         + "). Peça outra versão.")
+    return result
+
+
+def subject_variant(subject: str, body: str) -> str | None:
+    """Outro assunto para testar contra o atual (nível Piloto). None se não der."""
+    try:
+        reply = _complete(
+            f"Você melhora assuntos de e-mail do SiSFarm. {PRODUCT} {RULES}",
+            f"Assunto atual: {subject}\nTexto do e-mail: {body[:800]}\n\nEscreva UM assunto diferente, até 70 "
+            'letras, que faça o produtor querer abrir. Responda só com JSON: {"subject": "..."}',
+        )
+    except ValueError:
+        return None
+    proposed = " ".join(str(_json(reply).get("subject") or "").split())[:120]
+    if not proposed or proposed.lower() == subject.lower() or checks.problems(proposed, body, "email", template=True):
+        return None
+    return proposed

@@ -240,6 +240,7 @@ from app.models.team import (
     TeamWorkerFarm,
 )
 from app.models.marketing import (
+    MarketingCampaign,
     MarketingEnrollment,
     MarketingEvent,
     MarketingFlow,
@@ -248,4 +249,5 @@ from app.models.marketing import (
     MarketingLinkClick,
     MarketingMessage,
     MarketingSetting,
+    MarketingSuggestion,
 )

@@ -1,6 +1,7 @@
 """Marketing do SiSFarm (web): tela própria, só do super administrador, e as rotas públicas de rastreio.
 
-Páginas: /marketing (painel), /marketing/leads, /marketing/reguas, /marketing/links, /marketing/ia.
+Páginas: /marketing (painel), /marketing/leads, /marketing/campanhas, /marketing/reguas, /marketing/links,
+/marketing/ia e /marketing/configuracoes.
 Públicas: /l/<slug> (link rastreável), /m/a/<token>.gif (abertura), /m/c/<token> (clique), /m/sair/<token>.
 As regras ficam em app/services/marketing.
 """
@@ -17,12 +18,14 @@ from app.core.csrf import ensure_csrf_token, validate_csrf
 from app.core.deps import get_current_user_web
 from app.db.session import get_db
 from app.models import User
-from app.models.marketing import MarketingEnrollment, MarketingLead, MarketingLink, MarketingMessage
-from app.services.marketing import customers, flows, links, messages, reports, runner
+from app.models.marketing import (
+    MarketingCampaign, MarketingEnrollment, MarketingLead, MarketingLink, MarketingMessage, MarketingSuggestion,
+)
+from app.services.marketing import campaigns, checks, customers, flows, links, messages, pilot, reports, runner, writer
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import (
     CHANNELS, COFFEE_TYPES, DESTINATIONS, LEVELS, LINK_SOURCES, SEND_WINDOWS, SOURCES, STAGE_TONES, STAGES, UFS,
-    WEEKLY_LIMIT, aware, first_name, initials, relative, when_label,
+    WEEKLY_LIMIT, aware, first_name, initials, next_window, now, relative, when_label,
 )
 from app.web.routes import templates
 
@@ -31,11 +34,13 @@ PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosn
 NAV = (
     ("painel", "Painel", "/marketing"),
     ("leads", "Leads", "/marketing/leads"),
+    ("campanhas", "Campanhas", "/marketing/campanhas"),
     ("reguas", "Réguas automáticas", "/marketing/reguas"),
     ("links", "Links rastreáveis", "/marketing/links"),
     ("ia", "Relatório da IA", "/marketing/ia"),
+    ("configuracoes", "Configurações de envio", "/marketing/configuracoes"),
 )
-SOON = ("Campanhas", "Configurações de envio")
+SOON: tuple = ()
 
 
 class NotAllowed(Exception):
@@ -59,7 +64,8 @@ def _page(request: Request, db: Session, user: User, template: str, active: str,
     config = runner.settings(db)
     context = {
         "request": request, "user": user, "csrf_token": ensure_csrf_token(request), "mk_nav": NAV, "mk_soon": SOON,
-        "mk_active": active, "mk_pending": messages.pending_count(db), "mk_paused": config.paused,
+        "mk_active": active, "mk_pending": messages.pending_count(db) + len(pilot.pending(db)),
+        "mk_paused": config.paused, "mk_config": config,
         "mk_last_run": relative(aware(config.last_run_at)) if config.last_run_at else "",
         "user_first_name": first_name(user.display_name or user.name or user.email),
         "STAGES": STAGES, "STAGE_TONES": STAGE_TONES, "SOURCES": SOURCES, "CHANNELS": CHANNELS,
@@ -164,8 +170,12 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
         return _redirect_home()
     cards = reports.flow_cards(db)
     current = next((c for c in cards if c["flow"].key == regua), cards[0])
+    row = current["row"]
+    suggestions = [x for x in pilot.pending(db) if x.flow_id == row.id]
     return _page(request, db, user, "marketing/reguas.html", "reguas", cards=cards, current=current,
-                 levels=LEVELS, weekly_limit=WEEKLY_LIMIT, windows=SEND_WINDOWS)
+                 levels=LEVELS, weekly_limit=runner.settings(db).weekly_limit, windows=SEND_WINDOWS,
+                 step_text=flows.step_text, subject_b=flows.subject_b, suggestions=suggestions,
+                 season_label=flows.season_label, writer_on=writer.available())
 
 
 @router.get("/marketing/links", response_class=HTMLResponse)
@@ -187,9 +197,10 @@ def marketing_ai(request: Request, aba: str = "pendentes", db: Session = Depends
     tab = aba if aba in ("pendentes", "feito", "seguradas") else "pendentes"
     pending = db.scalars(select(MarketingMessage).where(MarketingMessage.status == "pendente")
                          .order_by(MarketingMessage.created_at)).all()
-    held = db.scalars(select(MarketingMessage).where(MarketingMessage.status.in_(("segurada", "cancelada")))
+    held = db.scalars(select(MarketingMessage).where(MarketingMessage.status.in_(("segurada", "cancelada", "falhou")))
                       .order_by(MarketingMessage.created_at.desc()).limit(40)).all()
     return _page(request, db, user, "marketing/ia.html", "ia", tab=tab, pending=pending, held=held,
+                 suggestions=pilot.pending(db), step_label=pilot.step_label,
                  activity=reports.activity(db, limit=40), channels=reports.channel_results(db),
                  flow_names={f.key: f.name for f in flows.FLOWS},
                  sent_today=_sent_today(db))
@@ -372,7 +383,10 @@ async def marketing_message_approve(message_id: int, request: Request, db: Sessi
                          subject=payload.get("subject") if isinstance(payload.get("subject"), str) else None)
         if message.channel == "equipe":
             return {"message": "Marcado como feito."}
-        return {"message": f"Aprovada. Sai {when_label(aware(message.scheduled_for))} (envio simulado)."}
+        config = runner.settings(db)
+        real = messages.email_ready(config) if message.channel == "email" else messages.whatsapp_ready(config)
+        tail = "" if real else " (envio simulado)"
+        return {"message": f"Aprovada. Sai {when_label(aware(message.scheduled_for))}{tail}."}
     return await _action(request, db, user, run)
 
 
@@ -409,10 +423,209 @@ async def marketing_run_now(request: Request, db: Session = Depends(get_db),
         clientes = summary["clientes"]
         parts = [f"{clientes['novos']} cliente(s) novo(s)", f"{clientes['mudaram']} mudança(s) de etapa"]
         if reguas:
-            parts += [f"{reguas['inscritos']} entrada(s) em réguas", f"{reguas['mensagens']} mensagem(ns) para aprovar"]
+            parts += [f"{reguas['inscritos']} entrada(s) em réguas", f"{reguas['mensagens']} mensagem(ns) preparada(s)"]
         if envios:
-            parts.append(f"{envios['enviadas']} envio(s) simulado(s)")
+            parts.append(f"{envios['enviadas']} envio(s)")
+            if envios.get("falharam"):
+                parts.append(f"{envios['falharam']} falha(s) de envio")
         return {"message": "Rodada feita: " + ", ".join(parts) + "."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/reguas/{key}/nivel")
+async def marketing_flow_level(key: str, request: Request, db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    def run(payload):
+        row = flows.set_level(db, key, str(payload.get("level") or ""), by_email=user.email)
+        text = {
+            "sugere": "Nível Sugere: cada mensagem espera você aprovar.",
+            "auto": "Nível Automática: as mensagens que passam na conferência saem sozinhas.",
+            "piloto": "Nível Piloto: além de enviar, a IA testa assuntos e propõe mudanças para você aprovar.",
+        }[row.level]
+        return {"level": row.level, "message": text}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/sugestoes/{suggestion_id}/{decision}")
+async def marketing_suggestion(suggestion_id: int, decision: str, request: Request, db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    def run(payload):
+        suggestion = db.get(MarketingSuggestion, suggestion_id)
+        if suggestion is None or decision not in ("aplicar", "descartar"):
+            raise ValueError("Sugestão não encontrada. Atualize a página.")
+        pilot.decide(db, suggestion, decision == "aplicar", by_email=user.email)
+        return {"message": "Assunto trocado na régua." if decision == "aplicar" else "Sugestão descartada."}
+    return await _action(request, db, user, run)
+
+
+# ---------------- campanhas ----------------
+
+def _campaign_context(db: Session, campaign: MarketingCampaign | None) -> dict:
+    return {
+        "campaign": campaign, "audiences": campaigns.AUDIENCES, "coffee_types": COFFEE_TYPES, "ufs": UFS,
+        "destinations": DESTINATIONS, "recent": campaigns.results(db), "drafts": campaigns.drafts(db),
+        "writer_on": writer.available(), "checklist": checks.checklist,
+    }
+
+
+@router.get("/marketing/campanhas", response_class=HTMLResponse)
+def marketing_campaigns(request: Request, campanha: int | None = None, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    campaign = db.get(MarketingCampaign, campanha) if campanha else None
+    return _page(request, db, user, "marketing/campanhas.html", "campanhas", **_campaign_context(db, campaign))
+
+
+def _audience_info(db: Session, data: dict) -> dict:
+    values = campaigns.clean({**data, "name": data.get("name") or "Prévia"})
+    config = runner.settings(db)
+    group = campaigns.recipients(db, values["audience"], values["coffee_type"], values["state"], values["channel"],
+                                 config.weekly_limit)
+    sample = group.eligible[0] if group.eligible else None
+    shown = campaigns.preview(values, sample)
+    real = messages.email_ready(config) if values["channel"] == "email" else messages.whatsapp_ready(config)
+    return {
+        "count": len(group.eligible), "held": group.held, "unsubscribed": group.unsubscribed,
+        "no_contact": group.no_contact, "label": campaigns.audience_label(values),
+        "sample": (f"{sample.name}{', ' + sample.city if sample.city else ''}{'-' + sample.state if sample.state else ''}"
+                   if sample else "Pessoa de exemplo"),
+        "subject": shown["subject"], "body": shown["body"], "real": real,
+        "problems": checks.problems(values["subject"], values["body"], values["channel"], template=True),
+        "checks": checks.checklist(values["channel"]), "when": when_label(next_window(now())),
+        "template": config.whatsapp_template or "",
+    }
+
+
+@router.post("/marketing/campanhas/publico")
+async def marketing_campaign_audience(request: Request, db: Session = Depends(get_db),
+                                      user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda payload: _audience_info(db, payload))
+
+
+@router.post("/marketing/campanhas/escrever")
+async def marketing_campaign_write(request: Request, db: Session = Depends(get_db),
+                                   user: User = Depends(get_current_user_web)):
+    def run(payload):
+        values = campaigns.clean({**payload, "name": payload.get("name") or "Campanha"})
+        text = writer.campaign_text(str(payload.get("intent") or ""), values["channel"],
+                                    campaigns.audience_label(values))
+        return {**text, "message": "A IA escreveu uma versão. Confira e ajuste o que quiser."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/campanhas")
+async def marketing_campaign_save(request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    def run(payload):
+        campaign = None
+        if payload.get("id"):
+            campaign = db.get(MarketingCampaign, int(payload["id"]))
+            if campaign is None:
+                raise ValueError("Campanha não encontrada. Atualize a página.")
+        campaign = campaigns.save(db, payload, by_email=user.email, campaign=campaign)
+        if payload.get("confirm"):
+            count = campaigns.schedule(db, campaign, by_email=user.email,
+                                       weekly_limit=runner.settings(db).weekly_limit)
+            return {"id": campaign.id, "status": campaign.status,
+                    "message": f"Agendada para {count} pessoa{'s' if count != 1 else ''}, "
+                               f"{when_label(aware(campaign.scheduled_for))}. Dá para cancelar até lá."}
+        return {"id": campaign.id, "status": campaign.status, "message": "Rascunho salvo."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/campanhas/{campaign_id}/cancelar")
+async def marketing_campaign_cancel(campaign_id: int, request: Request, db: Session = Depends(get_db),
+                                    user: User = Depends(get_current_user_web)):
+    def run(payload):
+        campaign = db.get(MarketingCampaign, campaign_id)
+        if campaign is None:
+            raise ValueError("Campanha não encontrada.")
+        count = campaigns.cancel(db, campaign)
+        return {"message": f"Campanha cancelada. {count} mensagem(ns) não vão sair."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/campanhas/{campaign_id}/apagar")
+async def marketing_campaign_delete(campaign_id: int, request: Request, db: Session = Depends(get_db),
+                                    user: User = Depends(get_current_user_web)):
+    def run(payload):
+        campaign = db.get(MarketingCampaign, campaign_id)
+        if campaign is None or campaign.status != "rascunho":
+            raise ValueError("Só dá para apagar rascunhos.")
+        db.delete(campaign)
+        return {"message": "Rascunho apagado."}
+    return await _action(request, db, user, run)
+
+
+# ---------------- configurações de envio ----------------
+
+def _services() -> dict:
+    from app.core.config import get_settings
+    from app.services import whatsapp
+
+    s = get_settings()
+    return {"smtp": bool(s.smtp_host and s.smtp_from_email), "smtp_from": s.smtp_from_email or "",
+            "whatsapp": whatsapp.is_configured(), "whatsapp_number": s.whatsapp_display_number or "",
+            "writer": writer.available(), "public_url": s.app_public_url}
+
+
+@router.get("/marketing/configuracoes", response_class=HTMLResponse)
+def marketing_settings(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    return _page(request, db, user, "marketing/configuracoes.html", "configuracoes", config=runner.settings(db),
+                 services=_services(), windows=SEND_WINDOWS, max_limit=WEEKLY_LIMIT)
+
+
+@router.post("/marketing/configuracoes")
+async def marketing_settings_save(request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    def run(payload):
+        from app.services.marketing.common import clean_email
+
+        services, config = _services(), runner.settings(db)
+        email_mode = "real" if payload.get("email_mode") == "real" else "simulado"
+        whatsapp_mode = "real" if payload.get("whatsapp_mode") == "real" else "simulado"
+        template = " ".join(str(payload.get("whatsapp_template") or "").split())[:80] or None
+        if email_mode == "real" and not services["smtp"]:
+            raise ValueError("O e-mail do servidor (SMTP) não está configurado no Render. Configure antes de ligar.")
+        if whatsapp_mode == "real" and not services["whatsapp"]:
+            raise ValueError("O WhatsApp da Meta não está configurado no Render. Configure antes de ligar.")
+        if whatsapp_mode == "real" and not template:
+            raise ValueError("Informe o nome do modelo de mensagem aprovado na Meta.")
+        reply = str(payload.get("reply_to") or "").strip()
+        reply_to = clean_email(reply) if reply else None
+        if reply and not reply_to:
+            raise ValueError("Confira o e-mail de resposta.")
+        try:
+            limit = int(payload.get("weekly_limit") or WEEKLY_LIMIT)
+        except (TypeError, ValueError):
+            limit = WEEKLY_LIMIT
+        config.email_mode, config.whatsapp_mode, config.whatsapp_template = email_mode, whatsapp_mode, template
+        config.reply_to, config.weekly_limit = reply_to, max(1, min(WEEKLY_LIMIT, limit))
+        return {"message": "Configurações salvas."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/configuracoes/teste")
+async def marketing_settings_test(request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    def run(payload):
+        from app.services.email_service import _send_email
+
+        if not _services()["smtp"]:
+            raise ValueError("O e-mail do servidor (SMTP) não está configurado no Render.")
+        sample = MarketingMessage(subject="Teste do Marketing do SiSFarm", token="teste", cta_label="Abrir o SiSFarm",
+                                  body="Oi! Este é um e-mail de teste do Marketing. Se chegou, o envio real funciona.",
+                                  channel="email")
+        try:
+            _send_email(user.email, sample.subject, sample.body, "marketing-teste",
+                        html_body=messages.email_html(sample, _base_url(request)),
+                        reply_to=runner.settings(db).reply_to or None)
+        except Exception:
+            raise ValueError("O servidor de e-mail recusou o envio. Confira o SMTP nas variáveis do Render.") from None
+        return {"message": f"E-mail de teste enviado para {user.email}."}
     return await _action(request, db, user, run)
 
 
