@@ -23,7 +23,7 @@ from app.models import Organization, OrganizationAccessGrant, User
 from app.models.marketing import (
     MarketingCampaign, MarketingEnrollment, MarketingEvent, MarketingLead, MarketingMessage, MarketingSuggestion,
 )
-from app.services.marketing import campaigns, checks, customers, flows, links, messages, pilot, runner, writer
+from app.services.marketing import campaigns, checks, custom, customers, flows, links, messages, pilot, runner, writer
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import aware, in_window, next_window, now
 
@@ -412,6 +412,85 @@ def test_real_whatsapp_read_and_reply(db, monkeypatch):
     assert task.status == "pendente" and "Responder Carlos" in task.subject
 
 
+# ---------- réguas próprias ----------
+
+CUSTOM = {
+    "name": "Teste com talhão: conhecer a nota", "description": "Mostra a NF-e para quem já usa os talhões.",
+    "trigger": "teste",
+    "steps": [
+        {"type": "email", "subject": "{nome}, sua venda com nota pelo SiSFarm",
+         "body": "Oi, {nome}! Com os talhões da {fazenda} no SiSFarm, dá para emitir a nota da venda do café.",
+         "cta_label": "Ver como funciona", "cta_destination": "inicio"},
+        {"type": "esperar", "days": 4},
+        {"type": "se", "cond": "clicou", "yes": None,
+         "no": {"type": "whatsapp", "body": "Oi, {nome}! Quer ver como emitir a nota da venda no SiSFarm? Te mostro."}},
+        {"type": "esperar", "days": 2},
+    ],
+}
+
+
+def test_custom_flow_runs_like_the_catalog(db):
+    org, user = _customer(db)
+    customers.sync(db)
+    row = custom.create(db, CUSTOM, by_email=ADMIN)
+    assert row.key.startswith("p_") and not row.active and row.level == "sugere" and row.origin == "manual"
+    assert len(row.definition["steps"]) == 3  # a espera do fim sai
+    flow = flows.flow_for(row)
+    assert flow.trigger_label == "Começou o teste grátis" and isinstance(flow.steps[2], flows.If)
+    assert flow.name in flows.names(db) .values() and any(r is row for _, r in flows.all_flows(db))
+    assert flows.run(db)["inscritos"] == 0  # desligada
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    message = db.scalar(select(MarketingMessage).where(MarketingMessage.flow_id == row.id))
+    assert message.status == "pendente" and message.subject == "Maria, sua venda com nota pelo SiSFarm"
+    with pytest.raises(ValueError, match="Desligue"):
+        custom.update(db, row, CUSTOM)
+    flows.set_active(db, row.key, False, by_email=ADMIN)
+    custom.update(db, row, {**CUSTOM, "name": "Outro nome"})
+    assert flows.flow_for(row).name == "Outro nome"
+    custom.delete(db, row)
+    assert db.get(type(row), row.id) is None
+
+
+def test_custom_flow_validation(db):
+    with pytest.raises(ValueError, match="nome"):
+        custom.create(db, {**CUSTOM, "name": "x"}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="quando"):
+        custom.create(db, {**CUSTOM, "trigger": "sempre"}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="Passo 1.*preço"):
+        custom.create(db, {**CUSTOM, "steps": [{**CUSTOM["steps"][0], "body": "Oi, {nome}! Assine com 30% de desconto."}]},
+                      by_email=ADMIN)
+    with pytest.raises(ValueError, match="Passo 1.*60 dias"):
+        custom.create(db, {**CUSTOM, "steps": [{"type": "esperar", "days": 90}, CUSTOM["steps"][0]]}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="pelo menos uma mensagem"):
+        custom.create(db, {**CUSTOM, "steps": [{"type": "esperar", "days": 3}]}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="no máximo"):
+        custom.create(db, {**CUSTOM, "steps": [CUSTOM["steps"][0]] * 11}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="catálogo|criadas"):
+        custom.update(db, flows.ensure(db)["boas_vindas"], CUSTOM)
+    row = custom.create(db, {**CUSTOM, "trigger": "calendario",
+                             "season": {"month": 6, "from": 1, "to": 10, "coffee": "Conilon", "stages": ["lead"]}},
+                        by_email=ADMIN)
+    flow = flows.flow_for(row)
+    assert flow.season == (6, 1, 10, "Conilon", ("lead",)) and "junho" in flow.trigger_label
+
+
+def test_ai_proposes_a_flow_that_waits_for_approval(db, monkeypatch):
+    import json as _json
+
+    monkeypatch.setattr(writer, "complete", lambda system, user: "Aqui está: " + _json.dumps(CUSTOM))
+    row = custom.propose(db, "Para quem está no teste, mostrar a nota fiscal", by_email=ADMIN)
+    assert row.origin == "ia" and not row.active and row.approved_at is None
+    card = next(c for c in __import__("app.services.marketing.reports", fromlist=["x"]).flow_cards(db) if c["row"] is row)
+    assert card["status"] == "Sugerida pela IA · aguarda você"
+    custom.discard(db, row)
+    monkeypatch.setattr(writer, "complete", lambda system, user: _json.dumps({**CUSTOM, "trigger": "nunca"}))
+    with pytest.raises(ValueError, match="fora das regras"):
+        custom.propose(db, "Uma régua qualquer para os leads", by_email=ADMIN)
+    with pytest.raises(ValueError, match="frases"):
+        custom.propose(db, "oi", by_email=ADMIN)
+
+
 # ---------- web ----------
 
 @pytest.fixture
@@ -550,3 +629,24 @@ def test_campaign_and_settings_screens(client, monkeypatch):
     with client.sessions() as s:
         config = runner.settings(s)
         assert config.weekly_limit == 3 and config.reply_to == "a@b.test" and config.email_mode == "simulado"
+
+
+def test_flow_editor_screens(client, monkeypatch):
+    headers = _login(client)
+    page = client.get("/marketing/reguas")
+    assert "Nova régua" in page.text and "Pedir régua à IA" in page.text
+    assert "Criar régua" in client.get("/marketing/reguas/nova").text
+    made = client.post("/marketing/reguas", headers=headers, json=CUSTOM).json()
+    key = made["key"]
+    detail = client.get(f"/marketing/reguas?regua={key}").text
+    assert "Teste com talhão" in detail and f"/marketing/reguas/{key}/editar" in detail
+    assert "Salvar régua" in client.get(f"/marketing/reguas/{key}/editar").text
+    assert client.post(f"/marketing/reguas/{key}/salvar", headers=headers, json={**CUSTOM, "name": "Nome novo"}).json()["ok"]
+    bad = client.post(f"/marketing/reguas/{key}/salvar", headers=headers, json={**CUSTOM, "steps": []})
+    assert bad.status_code == 400
+    client.post(f"/marketing/reguas/{key}/ligar", headers=headers)
+    assert client.get(f"/marketing/reguas/{key}/editar", follow_redirects=False).status_code == 303
+    assert client.post(f"/marketing/reguas/{key}/apagar", headers=headers).status_code == 400
+    monkeypatch.setattr(writer, "available", lambda: False)
+    asked = client.post("/marketing/reguas/pedir-ia", headers=headers, json={"request": "Régua para quem cancelou há pouco"})
+    assert asked.status_code == 400 and "IA" in asked.json()["error"]

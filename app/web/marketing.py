@@ -21,7 +21,9 @@ from app.models import User
 from app.models.marketing import (
     MarketingCampaign, MarketingEnrollment, MarketingLead, MarketingLink, MarketingMessage, MarketingSuggestion,
 )
-from app.services.marketing import campaigns, checks, customers, flows, links, messages, pilot, reports, runner, writer
+from app.services.marketing import (
+    campaigns, checks, custom, customers, flows, links, messages, pilot, reports, runner, writer,
+)
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import (
     CHANNELS, COFFEE_TYPES, DESTINATIONS, LEVELS, LINK_SOURCES, SEND_WINDOWS, SOURCES, STAGE_TONES, STAGES, UFS,
@@ -131,7 +133,7 @@ def _ficha_context(db: Session, lead: MarketingLead) -> dict:
     enrollments = db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.lead_id == lead.id)
                              .order_by(MarketingEnrollment.started_at.desc())).all()
     return {"lead": lead, "events": events, "next": reports.next_step(db, lead), "enrollments": enrollments,
-            "flow_names": {f.key: f.name for f in flows.FLOWS}}
+            "flow_names": flows.names(db)}
 
 
 @router.get("/marketing/leads", response_class=HTMLResponse)
@@ -178,6 +180,33 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
                  season_label=flows.season_label, writer_on=writer.available())
 
 
+def _editor(request: Request, db: Session, user: User, row=None):
+    return _page(request, db, user, "marketing/regua_editor.html", "reguas", row=row,
+                 definition=custom.as_form(row), triggers=flows.TRIGGERS, conditions=flows.CONDITIONS,
+                 dest_options=[[k, v[0]] for k, v in DESTINATIONS.items()], months=custom.MONTHS, stages=STAGES,
+                 max_steps=custom.MAX_STEPS)
+
+
+@router.get("/marketing/reguas/nova", response_class=HTMLResponse)
+def marketing_flow_new(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    return _editor(request, db, user)
+
+
+@router.get("/marketing/reguas/{key}/editar", response_class=HTMLResponse)
+def marketing_flow_edit(key: str, request: Request, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    row = flows.ensure(db).get(key)
+    if row is None or not row.definition:
+        return RedirectResponse("/marketing/reguas", status_code=303)
+    if row.active:
+        return RedirectResponse(f"/marketing/reguas?regua={key}", status_code=303)
+    return _editor(request, db, user, row)
+
+
 @router.get("/marketing/links", response_class=HTMLResponse)
 def marketing_links(request: Request, origem: str = "", db: Session = Depends(get_db),
                     user: User = Depends(get_current_user_web)):
@@ -202,7 +231,7 @@ def marketing_ai(request: Request, aba: str = "pendentes", db: Session = Depends
     return _page(request, db, user, "marketing/ia.html", "ia", tab=tab, pending=pending, held=held,
                  suggestions=pilot.pending(db), step_label=pilot.step_label,
                  activity=reports.activity(db, limit=40), channels=reports.channel_results(db),
-                 flow_names={f.key: f.name for f in flows.FLOWS},
+                 flow_names=flows.names(db),
                  sent_today=_sent_today(db))
 
 
@@ -429,6 +458,46 @@ async def marketing_run_now(request: Request, db: Session = Depends(get_db),
             if envios.get("falharam"):
                 parts.append(f"{envios['falharam']} falha(s) de envio")
         return {"message": "Rodada feita: " + ", ".join(parts) + "."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/reguas")
+async def marketing_flow_create(request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        row = custom.create(db, payload, by_email=user.email)
+        return {"key": row.key, "message": "Régua criada. Confira os passos e ligue quando quiser."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/reguas/pedir-ia")
+async def marketing_flow_ask_ai(request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        row = custom.propose(db, str(payload.get("request") or ""), by_email=user.email)
+        return {"key": row.key, "message": "A IA montou uma régua. Confira os passos antes de aprovar."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/reguas/{key}/salvar")
+async def marketing_flow_update(key: str, request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        row = custom.update(db, flows.ensure(db).get(key), payload)
+        return {"key": row.key, "message": "Régua salva."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/reguas/{key}/apagar")
+async def marketing_flow_delete(key: str, request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        row = flows.ensure(db).get(key)
+        if row is not None and row.origin == "ia" and row.approved_at is None:
+            custom.discard(db, row)
+            return {"message": "Sugestão descartada."}
+        custom.delete(db, row)
+        return {"message": "Régua apagada."}
     return await _action(request, db, user, run)
 
 

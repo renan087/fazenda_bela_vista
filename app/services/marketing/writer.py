@@ -114,3 +114,11 @@ def subject_variant(subject: str, body: str) -> str | None:
     if not proposed or proposed.lower() == subject.lower() or checks.problems(proposed, body, "email", template=True):
         return None
     return proposed
+
+
+def complete(system: str, user: str) -> str:
+    return _complete(system, user)
+
+
+def parse_json(text: str) -> dict:
+    return _json(text)

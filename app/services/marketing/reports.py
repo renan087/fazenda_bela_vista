@@ -122,7 +122,7 @@ def next_step(db: Session, lead: MarketingLead) -> dict | None:
     if message is not None:
         from app.services.marketing.common import when_label
 
-        flow = flows.BY_KEY.get(message.flow.key) if message.flow else None
+        flow = flows.flow_for(message.flow)
         state = {"pendente": "Aguarda sua aprovação", "agendada": when_label(aware(message.scheduled_for)),
                  "segurada": "Segurada pelo limite da semana"}[message.status]
         return {"when": state, "channel": message.channel, "text": message.subject or message.body,
@@ -132,7 +132,7 @@ def next_step(db: Session, lead: MarketingLead) -> dict | None:
     if enrollment is not None:
         from app.services.marketing.common import when_label
 
-        flow = flows.BY_KEY.get(enrollment.flow.key)
+        flow = flows.flow_for(enrollment.flow)
         return {"when": when_label(aware(enrollment.next_run_at)) or "em breve", "channel": "espera",
                 "text": f"Próximo passo da régua {flow.name if flow else ''}".strip(),
                 "why": flow.description if flow else "", "message": None}
@@ -140,11 +140,9 @@ def next_step(db: Session, lead: MarketingLead) -> dict | None:
 
 
 def flow_cards(db: Session) -> list[dict]:
-    rows = flows.ensure(db)
     since = now() - timedelta(days=30)
     cards = []
-    for flow in flows.FLOWS:
-        row = rows[flow.key]
+    for flow, row in flows.all_flows(db):
         enrolled = db.scalar(select(func.count(MarketingEnrollment.id)).where(
             MarketingEnrollment.flow_id == row.id, MarketingEnrollment.started_at >= since)) or 0
         now_in = db.scalar(select(func.count(MarketingEnrollment.id)).where(
@@ -159,7 +157,8 @@ def flow_cards(db: Session) -> list[dict]:
         cards.append({
             "flow": flow, "row": row, "now_in": now_in,
             "status": (f"{LEVELS.get(row.level, LEVELS['sugere'])[0]} · {now_in} pessoa{'s' if now_in != 1 else ''} agora"
-                       if row.active else "Desligada"),
+                       if row.active else ("Sugerida pela IA · aguarda você" if row.origin == "ia" and not row.approved_at
+                                           else "Desligada")),
             "result": [("Entraram", enrolled), ("Enviadas", sent), ("Cliques", _pct(stats["clicaram"], sent)),
                        ("Aguardam você", stats["pendente"])],
         })

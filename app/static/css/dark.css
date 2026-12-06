@@ -9274,6 +9274,11 @@ html[data-sf-theme="dark"] .mk-mode { border: 1.5px solid #222C27; }
 html[data-sf-theme="dark"] .mk-mode input { accent-color: #9BCB6B; }
 html[data-sf-theme="dark"] .mk-mode small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-mode:has(input:checked) { border-color: #446A36; background: #1D2A1D; }
+html[data-sf-theme="dark"] .mk-ed-step { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .mk-ed-step.is-esperar { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-ed-n { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .mk-ed-branch { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-stage-chk { color: #E8EDE9; }
 /* rural_financings.css */
 html[data-sf-theme="dark"] .fr { color: #E8EDE9; }
 html[data-sf-theme="dark"] .fr button, html[data-sf-theme="dark"] .fr input, html[data-sf-theme="dark"] .fr select, html[data-sf-theme="dark"] .fr textarea { color: inherit; }

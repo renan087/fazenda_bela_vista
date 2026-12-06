@@ -1676,6 +1676,9 @@ def _sync_schema() -> None:
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS ibs_municipal_rate VARCHAR(10) NOT NULL DEFAULT ''",
         # Marketing (fase 2): níveis da IA, campanhas e envio real
         "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS overrides JSON",
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS definition JSON",
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS origin VARCHAR(10) NOT NULL DEFAULT 'catalogo'",
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS created_by_email VARCHAR(254)",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS campaign_id INTEGER REFERENCES marketing_campaigns(id) ON DELETE SET NULL",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS step_key VARCHAR(12)",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS variant VARCHAR(1)",

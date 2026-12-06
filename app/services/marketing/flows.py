@@ -213,6 +213,49 @@ FLOWS: tuple[Flow, ...] = (
 )
 BY_KEY = {flow.key: flow for flow in FLOWS}
 
+# Gatilhos que uma régua pode usar (catálogo e réguas próprias): rótulo e quando ela para.
+TRIGGERS = {
+    "lead_novo": ("Entrou como lead (até 7 dias)", "Começou o teste ou pediu para sair"),
+    "teste": ("Começou o teste grátis", "Assinou, saiu do teste ou pediu para sair"),
+    "teste_sem_talhao": ("3 dias de teste sem talhão", "Cadastrou o primeiro talhão"),
+    "cobranca": ("Cobrança em atraso no Asaas ou Mercado Pago", "Pagamento em dia"),
+    "risco": ("10 dias sem entrar no SiSFarm", "Voltou a usar"),
+    "cancelou_90": ("90 dias depois de cancelar", "Voltou a assinar ou pediu para sair"),
+    "calendario": ("Data do calendário do café", "Mudou de etapa ou pediu para sair"),
+}
+CONDITIONS = {
+    "clicou": "Clicou em algum link?",
+    "sem_talhao": "Ainda não cadastrou nenhum talhão?",
+    "voltou": "Voltou a usar o SiSFarm?",
+}
+
+
+def flow_for(row: MarketingFlow | None) -> Flow | None:
+    """A régua de uma linha: do catálogo pela chave, ou montada a partir da definição (réguas próprias)."""
+    if row is None:
+        return None
+    if row.definition:
+        from app.services.marketing.custom import build
+
+        try:
+            return build(row.key, row.definition)
+        except ValueError:
+            return None
+    return BY_KEY.get(row.key)
+
+
+def all_flows(db: Session) -> list[tuple[Flow, MarketingFlow]]:
+    """Catálogo primeiro (na ordem dele) e depois as réguas próprias, das mais novas para as mais antigas."""
+    rows = ensure(db)
+    result = [(flow, rows[flow.key]) for flow in FLOWS]
+    custom = sorted((row for row in rows.values() if row.definition), key=lambda r: r.id, reverse=True)
+    result += [(flow, row) for row in custom if (flow := flow_for(row)) is not None]
+    return result
+
+
+def names(db: Session) -> dict[str, str]:
+    return {flow.key: flow.name for flow, _ in all_flows(db)}
+
 
 def ensure(db: Session) -> dict[str, MarketingFlow]:
     """Garante uma linha por régua do catálogo (desligada, nível Sugere)."""
@@ -280,14 +323,21 @@ def season_label(flow: Flow) -> str:
 def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts) -> str | None:
     if lead.unsubscribed_at is not None:
         return "Pediu para sair da lista"
-    stop = {
-        "boas_vindas": lead.stage != "lead",
-        "teste_gratis": lead.stage != "teste",
-        "ativacao": lead.stage != "teste" or facts.has_plot(lead),
-        "cartao_recusado": not facts.overdue(lead),
-        "risco": lead.stage != "risco",
-        "reativacao": lead.stage != "cancelou",
-    }.get(flow.key, flow.season is not None and lead.stage not in flow.season[4])
+    trigger = flow.trigger
+    if trigger == "lead_novo":
+        stop = lead.stage != "lead"
+    elif trigger == "teste":
+        stop = lead.stage != "teste"
+    elif trigger == "teste_sem_talhao":
+        stop = lead.stage != "teste" or facts.has_plot(lead)
+    elif trigger == "cobranca":
+        stop = not facts.overdue(lead)
+    elif trigger == "risco":
+        stop = lead.stage != "risco"
+    elif trigger == "cancelou_90":
+        stop = lead.stage != "cancelou"
+    else:
+        stop = flow.season is not None and lead.stage not in flow.season[4]
     return flow.stop_label if stop else None
 
 
@@ -311,7 +361,7 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
     facts = facts or customers.Facts(db)
     rows = ensure(db)
     summary = {"inscritos": 0, "mensagens": 0, "encerradas": 0}
-    active = [(BY_KEY[key], row) for key, row in rows.items() if row.active and key in BY_KEY]
+    active = [(flow, row) for key, row in rows.items() if row.active and (flow := flow_for(row)) is not None]
     if active:
         # Régua do calendário volta no ano seguinte; as outras, uma vez por pessoa.
         yearly = {row.id for flow, row in active if flow.season}
@@ -338,7 +388,7 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
 
 
 def advance(db: Session, enrollment: MarketingEnrollment, facts: customers.Facts) -> str:
-    flow = BY_KEY.get(enrollment.flow.key)
+    flow = flow_for(enrollment.flow)
     lead = enrollment.lead
     if flow is None or not enrollment.flow.active:
         _finish(db, enrollment, "Régua desligada")
@@ -425,7 +475,7 @@ def set_level(db: Session, key: str, level: str, *, by_email: str | None) -> Mar
     if level not in ENABLED_LEVELS:
         raise ValueError("Escolha Sugere, Automática ou Piloto.")
     row = ensure(db).get(key)
-    if row is None or key not in BY_KEY:
+    if row is None or flow_for(row) is None:
         raise ValueError("Régua não encontrada.")
     row.level = level
     row.approved_at, row.approved_by_email = now(), by_email

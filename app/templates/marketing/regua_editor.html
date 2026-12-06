@@ -1,0 +1,95 @@
+{% extends "marketing/layout.html" %}
+{% block title %}{{ 'Editar régua' if row else 'Nova régua' }}{% endblock %}
+{% block content %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow"><a href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}">Réguas automáticas</a> › {{ 'Editar' if row else 'Nova régua' }}</p>
+        <h1 class="mk-title">{{ definition.name if row else 'Nova régua' }}</h1>
+    </div>
+</header>
+
+<form class="mk-camp" data-mk-flow-editor data-key="{{ row.key if row else '' }}" data-max="{{ max_steps }}" novalidate>
+    <script type="application/json" data-mk-flow-data>{{ definition|tojson }}</script>
+    <script type="application/json" data-mk-flow-options>{{ {'conditions': conditions, 'destinations': dest_options}|tojson }}</script>
+    <div class="mk-camp-main">
+        <section class="mk-card mk-form" aria-labelledby="mk-ed-quando">
+            <h2 class="mk-h2 is-lg" id="mk-ed-quando">Nome e quando começa</h2>
+            <div class="mk-grid2">
+                <label class="mk-field">Nome da régua
+                    <input class="mk-input" name="name" maxlength="80" required value="{{ definition.name }}" placeholder="Ex.: Teste com talhão: conhecer a nota">
+                </label>
+                <label class="mk-field">Começa quando
+                    <select class="mk-input" name="trigger" data-mk-trigger>
+                        {% for key, (label, stop) in triggers.items() %}
+                        <option value="{{ key }}" data-stop="{{ stop }}"{% if definition.trigger == key %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <label class="mk-field">Para que serve (aparece na lista)
+                <input class="mk-input" name="description" maxlength="200" value="{{ definition.description or '' }}" placeholder="Ex.: Mostra a nota fiscal para quem já usa os talhões.">
+            </label>
+            {% set season = definition.season or {} %}
+            <div class="mk-grid2" data-mk-season{% if definition.trigger != 'calendario' %} hidden{% endif %}>
+                <label class="mk-field">Mês
+                    <select class="mk-input" name="month">
+                        {% for m in months %}<option value="{{ loop.index }}"{% if season.month == loop.index %} selected{% endif %}>{{ m|capitalize }}</option>{% endfor %}
+                    </select>
+                </label>
+                <div class="mk-two">
+                    <label class="mk-field">Do dia<input class="mk-input" name="from" inputmode="numeric" maxlength="2" value="{{ season.get('from', 1) }}"></label>
+                    <label class="mk-field">Até o dia<input class="mk-input" name="to" inputmode="numeric" maxlength="2" value="{{ season.get('to', 15) }}"></label>
+                </div>
+                <label class="mk-field">Tipo de café
+                    <select class="mk-input" name="coffee">
+                        <option value="">Todos</option>
+                        {% for item in ('Arábica', 'Conilon') %}<option{% if season.coffee == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
+                    </select>
+                </label>
+                <div class="mk-field">Quem entra
+                    <div class="mk-chips" role="group" aria-label="Etapas que entram">
+                        {% for key, label in stages.items() %}
+                        <label class="dt-chk mk-stage-chk"><input type="checkbox" class="dt-check" name="stages" value="{{ key }}"{% if key in season.get('stages', ['lead', 'teste']) %} checked{% endif %}><span>{{ label }}</span></label>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <p class="mk-small">Para quando: <b data-mk-stop>{{ triggers[definition.trigger][1] }}</b>, ou quando a pessoa pedir para sair.</p>
+        </section>
+
+        <section class="mk-card mk-form" aria-labelledby="mk-ed-passos">
+            <div class="mk-row-between mk-wrap">
+                <h2 class="mk-h2 is-lg" id="mk-ed-passos">Passos</h2>
+                <span class="mk-small" data-mk-step-count></span>
+            </div>
+            <ol class="mk-ed-steps" data-mk-steps></ol>
+            <div class="mk-chips" role="group" aria-label="Adicionar passo">
+                <button type="button" class="mk-chip-btn" data-mk-add="email">+ E-mail</button>
+                <button type="button" class="mk-chip-btn" data-mk-add="whatsapp">+ WhatsApp</button>
+                <button type="button" class="mk-chip-btn" data-mk-add="esperar">+ Esperar</button>
+                <button type="button" class="mk-chip-btn" data-mk-add="se">+ Se</button>
+                <button type="button" class="mk-chip-btn" data-mk-add="equipe">+ Avisar a equipe</button>
+            </div>
+            <p class="mk-form-error" data-mk-form-error role="alert" hidden></p>
+            <div class="mk-form-foot">
+                <a class="mk-btn mk-btn-2" href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}">Cancelar</a>
+                <button type="submit" class="mk-btn">{{ 'Salvar régua' if row else 'Criar régua' }}</button>
+            </div>
+        </section>
+    </div>
+
+    <aside class="mk-card mk-camp-side" aria-label="Como funciona">
+        <h2 class="mk-h2">Como funciona</h2>
+        <ul class="mk-checks">
+            <li>A régua nasce desligada e no nível Sugere</li>
+            <li>Você liga quando quiser; ligar é aprovar</li>
+            <li>Os textos passam pela conferência: sem preço, desconto ou promessa</li>
+            <li>Limite de mensagens por semana e horário de envio continuam valendo</li>
+            <li>Para editar depois, desligue a régua</li>
+        </ul>
+        <div class="mk-divider"></div>
+        <h3 class="mk-h3">Campos trocados para cada pessoa</h3>
+        <div class="mk-tags"><code>{nome}</code><code>{cidade}</code><code>{fazenda}</code><code>link rastreável</code></div>
+    </aside>
+</form>
+{% endblock %}

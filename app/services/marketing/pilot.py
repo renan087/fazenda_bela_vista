@@ -33,7 +33,7 @@ def tick(db: Session) -> dict:
     """Prepara assuntos B que faltam e avalia os testes. Chamado na rodada do Marketing."""
     summary = {"novos_testes": 0, "sugestoes": 0}
     for row in db.scalars(select(MarketingFlow).where(MarketingFlow.active.is_(True), MarketingFlow.level == "piloto")):
-        flow = flows.BY_KEY.get(row.key)
+        flow = flows.flow_for(row)
         if flow is None:
             continue
         for key, step in flows.iter_messages(flow):
@@ -96,5 +96,5 @@ def decide(db: Session, suggestion: MarketingSuggestion, apply: bool, *, by_emai
 
 
 def step_label(suggestion: MarketingSuggestion) -> str:
-    flow = flows.BY_KEY.get(suggestion.flow.key) if suggestion.flow else None
+    flow = flows.flow_for(suggestion.flow)
     return flow.name if flow else "Régua"

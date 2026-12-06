@@ -462,3 +462,21 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
     .mk-form-foot .mk-btn { width: 100%; }
 }
 .mk-body [hidden] { display: none !important; }
+
+/* ---------- editor de régua ---------- */
+.mk-ed-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.mk-ed-step { border: 1px solid #E3E8E2; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; background: #FFFFFF; border-left: 4px solid #1F5FA8; }
+.mk-ed-step.is-whatsapp { border-left-color: #1F7A3A; }
+.mk-ed-step.is-esperar { border-left-color: #7A857E; background: #F6F8F5; }
+.mk-ed-step.is-se { border-left-color: #D18A00; }
+.mk-ed-step.is-equipe { border-left-color: #B42318; }
+.mk-ed-step-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mk-ed-step-head strong { flex: 1; font-size: 14px; min-width: 0; }
+.mk-ed-n { flex: 0 0 26px; height: 26px; border-radius: 99px; background: #EEF1ED; color: #5B6660; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.mk-ed-tools { display: flex; gap: 2px; }
+.mk-ed-tools .mk-icon-btn:disabled { opacity: .35; cursor: default; }
+.mk-ed-days { max-width: 120px; }
+.mk-ed-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.mk-ed-branch { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: #F6F8F5; min-width: 0; }
+.mk-stage-chk { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 500; color: #16201A; cursor: pointer; padding-right: 8px; }
+@media (max-width: 639px) { .mk-hide-sm { display: none; } .mk-ed-step { padding: 12px; } }

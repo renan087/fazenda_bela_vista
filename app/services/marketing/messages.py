@@ -246,7 +246,7 @@ def on_whatsapp_reply(db: Session, wa_id: str) -> MarketingLead | None:
 def _flow_name(message: MarketingMessage) -> str:
     if message.campaign_id and message.campaign is not None:
         return f"Campanha {message.campaign.name}"
-    flow = flows.BY_KEY.get(message.flow.key) if message.flow else None
+    flow = flows.flow_for(message.flow)
     return flow.name if flow else "Mensagem"
 
 

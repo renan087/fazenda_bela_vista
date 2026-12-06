@@ -97,6 +97,10 @@ class MarketingFlow(Base):
     key: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     level: Mapped[str] = mapped_column(String(12), nullable=False, default="sugere", server_default="sugere")
+    # Régua própria (criada na tela ou sugerida pela IA): nome, gatilho e passos. Vazio = régua do catálogo.
+    definition: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False, default="catalogo", server_default="catalogo")
+    created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     # Ajustes aprovados por passo: {"<passo>": {"subject": ..., "subject_b": ...}} (subject_b = assunto em teste)
     overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
