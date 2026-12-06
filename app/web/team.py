@@ -16,7 +16,7 @@ from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import Farm, FinanceAccount, FinanceTransaction, Plot, User
 from app.models.signed_document import SigningExternalSigner
-from app.models.team import LaborAdvance, LaborEntry, LaborService, LaborSettlement, TeamCrew, TeamWorker
+from app.models.team import LaborAdvance, LaborAllocation, LaborEntry, LaborService, LaborSettlement, TeamCrew, TeamWorker
 from app.services import finance_payables
 from app.services.rbac_service import permission_codes_for_user
 from app.services.team import FINANCE_SOURCE, advances, allocation, entries, fixed_cost, rates, settlements, workers
@@ -88,6 +88,22 @@ async def _action(request: Request, db: Session, user: User, fn, *, threaded: bo
 # ---------------------------------------------------------------- estado da tela
 
 
+def _last_plots(db: Session, farm_id: int) -> dict | None:
+    """Setores do último dia registrado, para o atalho “Os mesmos do último dia”."""
+    last = (
+        db.query(func.max(LaborEntry.work_date))
+        .filter(LaborEntry.farm_id == farm_id, LaborEntry.status != "cancelado", LaborEntry.kind != "ajuste_fixo")
+        .scalar()
+    )
+    if not last:
+        return None
+    ids = {
+        pid for (pid,) in db.query(LaborAllocation.plot_id).join(LaborEntry, LaborEntry.id == LaborAllocation.entry_id)
+        .filter(LaborEntry.farm_id == farm_id, LaborEntry.work_date == last, LaborEntry.status != "cancelado").distinct()
+    }
+    return {"date": last.isoformat(), "plot_ids": sorted((i for i in ids if i is not None)) + (["geral"] if None in ids else [])}
+
+
 def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: date | None = None) -> dict:
     org = farm.organization_id
     m = lambda v: money_or_none(access, v)  # noqa: E731
@@ -154,9 +170,10 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
         "services": [{"id": s.id, "name": s.name, "unit": s.unit, "unit_label": s.unit_label, "is_harvest": s.is_harvest} for s in services],
         "crews": [{"id": c.id, "name": c.name, "leader": c.leader_name} for c in crews],
         "workers": [worker_row(w) for w in all_workers],
-        "kinds": {**entries.KINDS, entries.COMBINED: entries.COMBINED_LABEL}, "worker_kinds": workers.WORKER_KINDS, "service_units": workers.SERVICE_UNITS,
+        "kinds": {**entries.KINDS, entries.COMBINED: entries.COMBINED_LABEL, entries.EXTRA: "Serviço a mais"}, "worker_kinds": workers.WORKER_KINDS, "service_units": workers.SERVICE_UNITS,
         "methods": allocation.METHODS, "default_method": entries.default_method(db, org),
         "day_entries": [entry_row(e) for e in day_entries],
+        "last_plots": _last_plots(db, farm.id),
         "recent_days": [{"date": d.isoformat(), "people": n, "total": m(t)} for d, n, t in recent],
         "summary": {
             "today_people": len({e.worker_id for e in day_entries}) if day == today else None,
@@ -320,7 +337,13 @@ def _draft(p: dict, farm: Farm) -> entries.DayDraft:
     ] or [allocation.Target(None)]
     manual = {(int(k) if k not in ("", "geral", "None") else None): _num(v, 0) for k, v in (p.get("manual") or {}).items()}
     people = [
-        entries.Person(int(x["worker_id"]), x.get("kind") or "diaria", _num(x.get("quantity"), 1), _num(x.get("unit_value")))
+        entries.Person(
+            int(x["worker_id"]), x.get("kind") or "diaria", _num(x.get("quantity"), 1), _num(x.get("unit_value")),
+            extras=[
+                entries.Extra(str(e.get("what") or ""), int(e["service_id"]) if e.get("service_id") else None, _num(e.get("value")))
+                for e in (x.get("extras") or []) if isinstance(e, dict)
+            ],
+        )
         for x in (p.get("people") or [])
     ]
     return entries.DayDraft(
@@ -343,30 +366,6 @@ async def day_confirm(request: Request, db: Session = Depends(get_db), user: Use
     def run(p, access, farm):
         saved = entries.confirm_day(db, access, farm.organization_id, _draft(p, farm), user_id=user.id,
                                     expected_total=_num(p.get("expected_total")))
-        return {"saved": len(saved)}
-    return await _action(request, db, user, run)
-
-
-def _combined(p: dict, farm: Farm) -> entries.CombinedDraft:
-    plot = p.get("plot_id")
-    items = [(str(x.get("what") or ""), _num(x.get("value"))) for x in (p.get("items") or []) if isinstance(x, dict)]
-    return entries.CombinedDraft(
-        farm_id=farm.id, day=_day(p.get("day")), worker_id=int(p.get("worker_id") or 0),
-        plot_id=int(plot) if plot not in (None, "", "geral") else None, items=items,
-    )
-
-
-@router.post("/equipe/combinado/previa")
-async def combined_preview(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
-    return await _action(request, db, user, lambda p, access, farm: {
-        "preview": entries.preview_combined(db, access, farm.organization_id, _combined(p, farm))})
-
-
-@router.post("/equipe/combinado")
-async def combined_confirm(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
-    def run(p, access, farm):
-        saved = entries.confirm_combined(db, access, farm.organization_id, _combined(p, farm), user_id=user.id,
-                                         expected_total=_num(p.get("expected_total")))
         return {"saved": len(saved)}
     return await _action(request, db, user, run)
 

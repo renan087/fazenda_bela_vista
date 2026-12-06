@@ -30,7 +30,19 @@ KINDS = {
     "fixo": "Fixo (custo do dia)",
 }
 DAY_FRACTION_KINDS = {"diaria", "meia", "fixo", "hora"}
+COMBINED = "combinado"  # valor acertado só com a pessoa
+COMBINED_LABEL = "Valor combinado"
+EXTRA = "extra"  # outro serviço no mesmo dia, pelo preço da tabela (não ocupa o dia)
+MAX_EXTRAS = 10
 MAX_PEOPLE = 300
+
+
+@dataclass
+class Extra:
+    """Outro serviço da pessoa no mesmo dia: pela tabela (service_id) ou com valor combinado (value)."""
+    what: str = ""
+    service_id: int | None = None
+    value: float | None = None
 
 
 @dataclass
@@ -38,7 +50,8 @@ class Person:
     worker_id: int
     kind: str = "diaria"
     quantity: float = 1
-    unit_value: float | None = None  # só com permissão de valores (ex.: medição da empreita)
+    unit_value: float | None = None  # só com permissão de valores (valor combinado ou medição da empreita)
+    extras: list[Extra] = field(default_factory=list)
 
 
 @dataclass
@@ -65,6 +78,10 @@ class Line:
     amount: float
     split: list[tuple[int | None, float]] = field(default_factory=list)
     warning: str = ""
+    key: str = ""
+    what: str | None = None
+    service_id: int | None = None
+    custom: bool = False
 
 
 @dataclass
@@ -87,6 +104,7 @@ class DayPreview:
                     "worker_id": ln.worker.id, "name": ln.worker.display_name, "kind": ln.kind, "quantity": ln.quantity,
                     "unit_label": ln.unit_label, "unit_value": money_or_none(access, ln.unit_value),
                     "amount": money_or_none(access, ln.amount), "warning": ln.warning,
+                    "key": ln.key, "what": ln.what, "custom": ln.custom,
                 }
                 for ln in self.lines
             ],
@@ -173,6 +191,8 @@ def _validate(db: Session, organization_id: int, draft: DayDraft) -> tuple[Labor
             raise ValueError("Escolha como cada pessoa trabalhou.")
         if not 0 < float(p.quantity) <= 100_000:
             raise ValueError(f"Confira a quantidade de {workers[p.worker_id].display_name}.")
+        if len(p.extras) > MAX_EXTRAS:
+            raise ValueError(f"Lance até {MAX_EXTRAS} serviços a mais por pessoa.")
         if p.kind == "fixo" and not workers[p.worker_id].monthly_salary:
             raise ValueError(f"{workers[p.worker_id].display_name} não tem salário cadastrado para calcular o custo do dia.")
     if draft.operation_id:
@@ -211,6 +231,42 @@ def _unit_value(db: Session, organization_id: int, draft: DayDraft, service, wor
     return float(rate.amount), label, ""
 
 
+def _extra_value(db: Session, organization_id: int, draft: DayDraft, worker: TeamWorker, ex: Extra, access: TeamAccess):
+    """(kind, valor, rótulo, service_id, descrição) de um serviço a mais no dia."""
+    what = (ex.what or "").strip()
+    svc = None
+    if ex.service_id:
+        svc = db.get(LaborService, ex.service_id)
+        if not svc or svc.organization_id != organization_id:
+            raise ValueError("Serviço não encontrado. Atualize a página.")
+        what = what or svc.name
+    if not what:
+        raise ValueError(f"Escreva o que {worker.display_name} fez a mais.")
+    if len(what) > 120:
+        raise ValueError("Descrição muito longa: use até 120 letras.")
+    if ex.value is not None:
+        require(access, "values")
+        if not 0 < float(ex.value) <= 1_000_000:
+            raise ValueError(f"Informe o valor combinado de “{what}” para {worker.display_name}.")
+        if not svc:
+            svc = (
+                db.query(LaborService)
+                .filter(LaborService.organization_id == organization_id, LaborService.is_active.is_(True))
+                .all()
+            )
+            svc = next((x for x in svc if x.name.strip().lower() == what.lower()), None)
+        return COMBINED, float(ex.value), None, (svc.id if svc else None), what
+    if not svc:
+        raise ValueError(f"“{what}” não está na tabela. Use valor combinado.")
+    unit = svc.unit if svc.unit in ("diaria", "hora", "producao") else "diaria"
+    plot = draft.targets[0].plot_id if len(draft.targets) == 1 else None
+    rate = resolve_rate(db, organization_id=organization_id, unit=unit, day=draft.day, service_id=svc.id, worker_id=worker.id, plot_id=plot)
+    if not rate:
+        raise ValueError(f"“{svc.name}” não tem preço na tabela. Use valor combinado.")
+    label = svc.unit_label if unit == "producao" else {"hora": "hora"}.get(unit, "dia")
+    return EXTRA, float(rate.amount), label, svc.id, svc.name
+
+
 def preview_day(db: Session, access: TeamAccess, organization_id: int, draft: DayDraft) -> DayPreview:
     require(access, "write")
     service, workers = _validate(db, organization_id, draft)
@@ -228,9 +284,14 @@ def preview_day(db: Session, access: TeamAccess, organization_id: int, draft: Da
         unit_value, label, warn = _unit_value(db, organization_id, draft, service, w, p, access)
         qty = float(p.quantity)
         amount = round(unit_value * qty, 2)
-        lines.append(Line(w, p.kind, qty, label, unit_value, amount, warning=warn))
+        lines.append(Line(w, p.kind, qty, label, unit_value, amount, warning=warn, key=f"{w.id}:0",
+                          custom=p.unit_value is not None and p.kind != "empreita"))
         if warn and warn not in warnings:
             warnings.append(warn)
+        for k, ex in enumerate(p.extras, start=1):
+            kind, value, xlabel, sid, what = _extra_value(db, organization_id, draft, w, ex, access)
+            lines.append(Line(w, kind, 1, xlabel, value, round(value, 2), key=f"{w.id}:{k}", what=what, service_id=sid,
+                              custom=kind == COMBINED))
     total = round(sum(ln.amount for ln in lines), 2)
     weights_targets = draft.targets
     if method == "manual" and len(draft.targets) > 1:
@@ -261,10 +322,11 @@ def confirm_day(
             db.add(TeamWorkerFarm(worker_id=ln.worker.id, farm_id=draft.farm_id))
         entry = LaborEntry(
             organization_id=organization_id, farm_id=draft.farm_id, season_id=season_id, work_date=draft.day,
-            worker_id=ln.worker.id, service_id=draft.service_id, kind=ln.kind, quantity=ln.quantity, unit_label=ln.unit_label,
+            worker_id=ln.worker.id, service_id=ln.service_id if ln.what else draft.service_id, kind=ln.kind,
+            quantity=ln.quantity, unit_label=ln.unit_label,
             unit_value=round(ln.unit_value, 4), amount=ln.amount, allocation_method=preview.method if len(draft.targets) > 1 else None,
             status="apontado", contract_id=draft.contract_id, agricultural_operation_id=draft.operation_id,
-            notes=(draft.notes or "").strip() or None, created_by_user_id=user_id, created_at=now, updated_at=now,
+            notes=ln.what or (draft.notes or "").strip() or None, created_by_user_id=user_id, created_at=now, updated_at=now,
         )
         entry.allocations = [LaborAllocation(plot_id=pid, amount=v) for pid, v in ln.split]
         db.add(entry)
@@ -331,21 +393,7 @@ def labor_cost_rows(db: Session, farm_id: int | None) -> list[dict]:
     ]
 
 
-# ---------------------------------------------------------------- valor combinado
-
-COMBINED = "combinado"
-COMBINED_LABEL = "Valor combinado"
-MAX_COMBINED_ITEMS = 10
-
-
-@dataclass
-class CombinedDraft:
-    """Trabalho com valor acertado só com a pessoa: cada item vira um lançamento com o valor informado."""
-    farm_id: int
-    day: date
-    worker_id: int
-    plot_id: int | None
-    items: list[tuple[str, float]]
+# ---------------------------------------------------------------- títulos
 
 
 def entry_title(entry: LaborEntry) -> str:
@@ -355,83 +403,3 @@ def entry_title(entry: LaborEntry) -> str:
     if entry.service:
         return entry.service.name
     return "Ajuste do fixo" if entry.kind == "ajuste_fixo" else "Fixo"
-
-
-def _combined_check(db: Session, access: TeamAccess, organization_id: int, draft: CombinedDraft):
-    require(access, "write")
-    require(access, "values")  # o valor é informado em R$
-    _farm(db, organization_id, draft.farm_id)
-    worker = db.get(TeamWorker, draft.worker_id) if draft.worker_id else None
-    if not worker or worker.organization_id != organization_id:
-        raise ValueError("Escolha a pessoa.")
-    if not worker.is_active:
-        raise ValueError(f"{worker.display_name} está inativo. Reative a pessoa antes de registrar o trabalho.")
-    if draft.plot_id is not None:
-        plot = db.get(Plot, draft.plot_id)
-        if not plot or plot.farm_id != draft.farm_id:
-            raise ValueError("O setor não é desta fazenda.")
-    items = [((what or "").strip(), value) for what, value in draft.items if (what or "").strip() or value]
-    if not items:
-        raise ValueError("Escreva o que a pessoa fez e o valor combinado.")
-    if len(items) > MAX_COMBINED_ITEMS:
-        raise ValueError(f"Lance até {MAX_COMBINED_ITEMS} serviços de uma vez.")
-    clean = []
-    for what, value in items:
-        if not what:
-            raise ValueError("Escreva o que a pessoa fez em cada linha.")
-        if len(what) > 120:
-            raise ValueError("Descrição muito longa: use até 120 letras.")
-        if value is None or not 0 < float(value) <= 1_000_000:
-            raise ValueError(f"Informe o valor combinado de “{what}”.")
-        clean.append((what, round(float(value), 2)))
-    return worker, clean
-
-
-def preview_combined(db: Session, access: TeamAccess, organization_id: int, draft: CombinedDraft) -> dict:
-    from app.services.team.ledger import balance
-
-    worker, items = _combined_check(db, access, organization_id, draft)
-    total = round(sum(v for _, v in items), 2)
-    warnings = []
-    if _already(db, worker.id, draft.day) > 0:
-        warnings.append(f"{worker.display_name} já tem trabalho registrado neste dia. O valor combinado entra como extra, sem ocupar o dia.")
-    bal = balance(db, organization_id, worker.id)
-    season_id = season_for(db, draft.farm_id, draft.day)
-    plot_before = labor_cost_by_plot(db, draft.farm_id, season_id=season_id).get(draft.plot_id, 0.0) if season_id else None
-    return {
-        "worker_id": worker.id, "name": worker.display_name, "day": draft.day.isoformat(), "plot_id": draft.plot_id,
-        "items": [{"what": w, "amount": v} for w, v in items], "total": total, "warnings": warnings,
-        "balance_before": bal.to_receive, "balance_after": round(bal.to_receive + total, 2),
-        "plot_before": plot_before, "plot_after": round(plot_before + total, 2) if plot_before is not None else None,
-    }
-
-
-def confirm_combined(
-    db: Session, access: TeamAccess, organization_id: int, draft: CombinedDraft, *, user_id: int | None = None,
-    expected_total: float | None = None,
-) -> list[LaborEntry]:
-    worker, items = _combined_check(db, access, organization_id, draft)
-    total = round(sum(v for _, v in items), 2)
-    if expected_total is not None and abs(total - float(expected_total)) >= 0.005:
-        raise ValueError("Os valores mudaram enquanto a tela estava aberta. Confira de novo.")
-    services = {
-        s.name.strip().lower(): s.id
-        for s in db.query(LaborService).filter(LaborService.organization_id == organization_id, LaborService.is_active.is_(True))
-    }
-    if not db.query(TeamWorkerFarm).filter_by(worker_id=worker.id, farm_id=draft.farm_id).first():
-        db.add(TeamWorkerFarm(worker_id=worker.id, farm_id=draft.farm_id))
-    season_id = season_for(db, draft.farm_id, draft.day)
-    now = app_now()
-    saved = []
-    for what, value in items:
-        entry = LaborEntry(
-            organization_id=organization_id, farm_id=draft.farm_id, season_id=season_id, work_date=draft.day,
-            worker_id=worker.id, service_id=services.get(what.lower()), kind=COMBINED, quantity=1, unit_label=None,
-            unit_value=value, amount=value, status="apontado", notes=what,
-            created_by_user_id=user_id, created_at=now, updated_at=now,
-        )
-        entry.allocations = [LaborAllocation(plot_id=draft.plot_id, amount=value)]
-        db.add(entry)
-        saved.append(entry)
-    db.flush()
-    return saved

@@ -181,7 +181,7 @@
     cash: SV('<rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.4"/>'),
     pause: SV('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>'),
     play: SV('<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/>'),
-    trash: SV('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
+    trash: SV('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
     info: '<svg class="eq-pm-info" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>',
     copy: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
     coin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M14.6 9.3c-.4-.9-1.4-1.4-2.6-1.4-1.5 0-2.6.8-2.6 1.9 0 2.6 5.4 1.4 5.4 4.2 0 1.1-1.2 2-2.8 2-1.3 0-2.4-.6-2.8-1.6M12 6.4v1.5M12 16.6v1.4"/></svg>',
@@ -196,7 +196,7 @@
       menu = '<details class="eq-pmenu" data-eq-pmenu><summary class="eq-icon-btn eq-pmenu-btn" aria-label="Ações de ' + esc(w.display_name) + '" title="Ações">' + ICONS.dots + '</summary><div class="eq-pmenu-panel" role="menu">';
       if (S.access.write) menu += it('data-edit-person="' + w.id + '"', 'edit', 'Editar');
       if (S.access.advances && w.is_active) menu += it('data-vale-for="' + w.id + '"', 'cash', 'Lançar vale');
-      if (S.access.write && S.access.values && w.is_active) menu += it('data-comb-for="' + w.id + '"', 'coin', 'Valor combinado');
+      if (S.access.write && w.is_active) menu += it('data-rt-for="' + w.id + '"', 'coin', 'Registrar trabalho');
       if (S.access.write) {
         menu += it('data-toggle-active="' + w.id + '"', w.is_active ? 'pause' : 'play', w.is_active ? 'Inativar' : 'Reativar');
       }
@@ -341,6 +341,8 @@
     var keep = same ? dBody.scrollTop : 0;
     var focusKey = same && document.activeElement && dBody.contains(document.activeElement) ? focusId(document.activeElement) : null;
     if (!same) lastFocus = document.activeElement;
+    drawerBox.classList.remove('is-wide');
+    drawerBox.querySelectorAll('.rt-ok,[data-rt-veil]').forEach(function (x) { x.remove(); });
     dTitle.textContent = title;
     dBody.innerHTML = html;
     dFoot.innerHTML = foot;
@@ -357,19 +359,22 @@
     if (first) first.focus();
   }
   function focusId(el) {
-    var attrs = ['id', 'name', 'data-method', 'data-crew', 'data-kind', 'data-when', 'data-day-q'];
+    var attrs = ['id', 'name', 'data-method', 'data-crew', 'data-kind', 'data-when', 'data-rt-q', 'data-rt-pq', 'data-rt-x', 'data-rt-val', 'data-rt-qty', 'data-rt-kind', 'data-rt-cmethod'];
     for (var i = 0; i < attrs.length; i++) { var v = el.getAttribute(attrs[i]); if (v != null) return '[' + attrs[i] + '="' + v.replace(/"/g, '') + '"]'; }
     return null;
   }
-  function closeDrawer() { drawer.hidden = true; document.body.style.overflow = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  function closeDrawer() { clearTimeout(liveT); drawerBox.querySelectorAll('.rt-ok,[data-rt-veil]').forEach(function (x) { x.remove(); }); drawer.hidden = true; document.body.style.overflow = ''; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
   function err(msg) { var b = dBody.querySelector('[data-err]'); if (!b) { b = document.createElement('div'); b.className = 'eq-info is-err'; b.setAttribute('data-err', ''); b.setAttribute('role', 'alert'); dBody.prepend(b); } b.textContent = msg; b.scrollIntoView({ block: 'nearest' }); }
   function busy(btn, on) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.label = btn.textContent; btn.textContent = 'Aguarde…'; } else if (btn.dataset.label) btn.textContent = btn.dataset.label; }
   function field(label, inner) { return '<label class="eq-field"><span>' + esc(label) + '</span>' + inner + '</label>'; }
   function options(list, sel, blank) { return (blank ? '<option value="">' + esc(blank) + '</option>' : '') + list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(sel) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
   function val(name) { var el = dBody.querySelector('[name="' + name + '"]'); return el ? el.value : ''; }
 
-  /* --- apontar o dia --- */
+  /* --- registrar trabalho: um formulário só (setores, pessoas, tabela ou combinado, extras) --- */
   var day = null;
+  var drawerBox = drawer.querySelector('.eq-drawer');
+  var CHEV = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  var XS = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   function defaultKind(w, svc) {
     if (w.kind === 'fixo' && w.monthly_salary !== undefined) return 'fixo';
     if (svc && svc.unit === 'producao') return 'producao';
@@ -377,136 +382,575 @@
     if (svc && svc.unit === 'empreita') return 'empreita';
     return w.kind === 'fixo' ? 'fixo' : 'diaria';
   }
-  function openApontar() {
-    day = { day: S.day <= S.today ? S.day : S.today, service_id: S.services[0] ? S.services[0].id : '', plots: {}, method: S.default_method, manual: {}, people: {}, q: '', step: 1 };
+  function cents(v) { var d = String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+/, ''); return d ? parseInt(d, 10) : 0; }
+  function plotName(id) { if (id === 'geral' || id == null) return 'Geral da fazenda'; var p = byId(S.plots, Number(id)); return p ? p.name : ''; }
+  function svcOf() { return byId(S.services, Number(day.service_id)); }
+  function svcPrice(sid) {
+    var best = null;
+    (S.rates || []).forEach(function (r) {
+      if (r.service_id !== sid || r.worker_id || r.plot_id || r.valid_from > day.day || (r.valid_until && r.valid_until < day.day)) return;
+      if (!best || r.valid_from > best.valid_from) best = r;
+    });
+    return best;
+  }
+  function unitWord(svc) { return svc.unit === 'producao' ? (svc.unit_label || 'unidade') : (svc.unit === 'hora' ? 'hora' : 'dia'); }
+  function openApontar(workerId) {
+    day = { day: S.day <= S.today ? S.day : S.today, service_id: S.services[0] ? S.services[0].id : '', plots: {}, method: S.default_method,
+      manual: {}, people: {}, seq: 0, q: '', pq: '', step: 1, live: {}, liveSeq: 0, notes: '' };
+    if (workerId) addPerson(byId(S.workers, workerId));
     drawApontar();
   }
-  function svcOf() { return byId(S.services, Number(day.service_id)); }
+  function addPerson(w, fresh) {
+    if (!w) return;
+    Object.keys(day.people).forEach(function (k) { day.people[k].open = false; });
+    var p = day.people[w.id];
+    if (p) { p.open = true; p.at = ++day.seq; return; }
+    day.people[w.id] = { kind: defaultKind(w, svcOf()), quantity: '', mode: 'tab', value: 0, extras: [], open: true, at: ++day.seq, fresh: !!fresh };
+  }
+  function orderedIds() { return Object.keys(day.people).sort(function (a, b) { return day.people[b].at - day.people[a].at; }); }
+  function lineOf(id, k) { var p = day.people[id]; return k ? p.extras[k - 1] : p; }
+  function lineValue(id, k) {
+    var L = lineOf(id, k);
+    if (!L) return 0;
+    if (L.mode === 'comb') return L.value / 100;
+    var v = day.live[id + ':' + k];
+    return v == null ? 0 : v;
+  }
+  function personSum(id) { var s = 0, p = day.people[id]; for (var k = 0; k <= p.extras.length; k++) s += lineValue(id, k); return s; }
+  function combCount(id) { var p = day.people[id], n = p.mode === 'comb' ? 1 : 0; p.extras.forEach(function (x) { if (x.mode === 'comb') n++; }); return n; }
+  function subTxt(id) {
+    var w = byId(S.workers, Number(id)), p = day.people[id], base = [S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ');
+    if (p.open) return base;
+    var ns = p.extras.length + 1, nc = S.access.values ? combCount(id) : 0;
+    return base + ' · ' + plural(ns, 'serviço', 'serviços') + (nc ? ' · ' + plural(nc, 'combinado', 'combinados') : '');
+  }
+  function tabTxt(id, k) {
+    var L = lineOf(id, k);
+    if (!k && L.kind === 'empreita') return 'no acerto';
+    var v = day.live[id + ':' + k];
+    return v == null ? '—' : dec(v);
+  }
+
+  /* desenho do passo 1 */
   function drawApontar() {
     if (day.step === 2) return drawConferir();
-    var svc = svcOf();
-    var plotIds = Object.keys(day.plots);
-    var multi = plotIds.length > 1;
-    var h = '<div class="eq-steps"><span class="is-on">1. Onde e quem</span><span>›</span><span>2. Conferir</span></div>';
-    h += '<div class="eq-grid2">' + field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(day.day) + '" max="' + esc(S.today) + '">') +
-      field('Serviço', '<select class="eq-in" name="service_id">' + options(S.services.map(function (s) { return [s.id, s.name]; }), day.service_id, S.services.length ? null : 'Cadastre um serviço') + '</select>') + '</div>';
-    h += '<div><div class="eq-section-title">Setores</div><div class="eq-people" style="max-height:200px">' + S.plots.concat([{ id: 'geral', name: 'Geral da fazenda', area: 0 }]).map(function (p) {
-      var on = !!day.plots[p.id];
-      return '<div class="eq-check-row" style="padding:0 .75rem"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-p-' + p.id + '" data-plot="' + p.id + '"' + (on ? ' checked' : '') + '></span><label for="eq-p-' + p.id + '">' + esc(p.name) + (p.area ? ' <span class="eq-muted">' + dec(p.area, 1) + ' ha</span>' : '') + '</label></div>';
-    }).join('') + '</div></div>';
-    if (multi) {
-      h += '<div><div class="eq-section-title">Dividir entre os setores</div><div class="eq-chips" style="margin-top:.375rem">' + ORDER.methods.map(function (k) {
+    var V = S.access.values, ids = orderedIds(), n = ids.length;
+    var h = '<div class="eq-steps"><span class="is-on">1. Quem e o quê</span><span>›</span><span>2. Conferir</span></div>';
+    h += '<div class="rt-top">' + field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(day.day) + '" max="' + esc(S.today) + '">') +
+      field('Serviço do dia', '<select class="eq-in" name="service_id">' + options(S.services.map(function (s) { return [s.id, s.name]; }), day.service_id, S.services.length ? null : 'Cadastre um serviço') + '</select>') + '</div>';
+    h += plotsHtml();
+    var crewChips = S.crews.length ? '<div class="eq-chips">' + S.crews.map(function (c) { return '<button type="button" class="eq-chip" data-crew="' + c.id + '">+ ' + esc(c.name) + '</button>'; }).join('') + '</div>' : '';
+    var anyOpen = ids.some(function (id) { return day.people[id].open; });
+    h += '<div class="rt-sec"><div class="rt-lbl">Quem trabalhou <span class="eq-muted">· ' + plural(n, 'pessoa', 'pessoas') + '</span></div>' + crewChips +
+      '<div class="rt-cbx"><input class="eq-in" data-rt-q placeholder="Buscar ou cadastrar pessoa" value="' + esc(day.q) + '" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rt-qdrop" aria-label="Buscar ou cadastrar pessoa"><div class="rt-drop sf-scroll" id="rt-qdrop" data-rt-qdrop role="listbox" hidden></div></div>' +
+      (n > 1 ? '<div class="rt-bar"><span class="eq-muted">Quem entra por último fica no topo.</span><button type="button" class="rt-tog" data-rt-all>' + (anyOpen ? 'Recolher todos' : 'Abrir todos') + '</button></div>' : '') +
+      '<div class="rt-cards' + (V ? '' : ' no-values') + '">' + ids.map(cardHtml).join('') + '</div>' +
+      (n ? '' : '<div class="eq-empty"><p>Busque e marque quem trabalhou. Se a pessoa não estiver na equipe, cadastre por aqui mesmo.</p></div>') + '</div>';
+    h += field('Observação (opcional)', '<input class="eq-in" name="notes" maxlength="300" value="' + esc(day.notes || '') + '">');
+    var foot = '<div class="rt-foot"><div class="rt-foot-total">' + (V ? '<strong class="eq-num" data-rt-total></strong><span class="eq-muted" data-rt-totsub></span>' : '') + '</div>' +
+      '<div class="rt-foot-btns"><button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir</button></div></div>';
+    openDrawer('Registrar trabalho', h, foot, function () {
+      drawerBox.classList.add('is-wide');
+      dBody.querySelectorAll('[data-rt-val]').forEach(maskMoney);
+      updateTotals();
+      if (day.pOpen) { var pin = dBody.querySelector('[data-rt-pq]'); if (pin) { pin.focus(); drawPDrop(); } }
+    });
+  }
+  function plotsHtml() {
+    var ids = Object.keys(day.plots);
+    var tags = ids.map(function (id) {
+      var p = id === 'geral' ? null : byId(S.plots, Number(id));
+      return '<span class="rt-tag">' + esc(plotName(id)) + (p && p.area ? ' <small>' + dec(p.area, 1) + ' ha</small>' : '') + '<button type="button" data-rt-unplot="' + id + '" aria-label="Tirar ' + esc(plotName(id)) + '">' + XS + '</button></span>';
+    }).join('');
+    var h = '<div class="rt-sec"><div class="rt-lbl">Setores <span class="eq-muted">· ' + (ids.length ? plural(ids.length, 'escolhido', 'escolhidos') : 'sem setor, vai para Geral da fazenda') + '</span></div>' +
+      '<div class="rt-cbx"><div class="rt-ms">' + tags + '<input class="rt-msin" data-rt-pq value="' + esc(day.pq) + '" placeholder="' + (ids.length ? 'Adicionar setor' : 'Buscar setor') + '" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rt-pdrop" aria-label="Buscar setor"></div>' +
+      '<div class="rt-drop sf-scroll" id="rt-pdrop" data-rt-pdrop role="listbox" aria-multiselectable="true" hidden></div></div>';
+    if (ids.length > 1) {
+      var svc = svcOf();
+      h += '<div class="rt-split"><span class="eq-muted">Custo dividido</span><div class="eq-chips">' + ORDER.methods.map(function (k) {
         var dis = (k === 'producao' && !(svc && svc.unit === 'producao')) || (k === 'manual' && !S.access.values);
         return '<button type="button" class="eq-chip" aria-pressed="' + (day.method === k) + '" data-method="' + k + '"' + (dis ? ' disabled' : '') + '>' + esc(S.methods[k]) + '</button>';
-      }).join('') + '</div><p class="eq-muted" style="margin-top:.375rem">' + (S.default_method === 'igual' && day.method === 'igual' ? 'Primeira vez: dividido igual. Depois, o último jeito usado vira o padrão.' : 'Começa pelo último jeito usado. A soma sempre fecha no total.') + '</p>';
+      }).join('') + '</div><span class="eq-muted eq-num">' + esc(splitTxt(ids)) + '</span></div>';
       if (day.method === 'horas' || day.method === 'producao') {
-        h += plotIds.map(function (id) {
-          var p = id === 'geral' ? { name: 'Geral da fazenda' } : byId(S.plots, Number(id));
+        h += ids.map(function (id) {
           var key = day.method === 'horas' ? 'hours' : 'quantity';
-          return '<div class="eq-split"><span>' + esc(p.name) + '</span><span class="eq-muted">' + (day.method === 'horas' ? 'horas' : esc(svc.unit_label || 'qtd.')) + '</span><input class="eq-in is-sm eq-num" inputmode="decimal" data-plot-w="' + id + '" data-key="' + key + '" value="' + esc(day.plots[id][key] || '') + '" aria-label="' + esc(p.name) + '"></div>';
+          return '<div class="eq-split"><span>' + esc(plotName(id)) + '</span><span class="eq-muted">' + (day.method === 'horas' ? 'horas' : esc((svc && svc.unit_label) || 'qtd.')) + '</span><input class="eq-in is-sm eq-num" inputmode="decimal" data-plot-w="' + id + '" data-key="' + key + '" value="' + esc(day.plots[id][key] || '') + '" aria-label="' + esc(plotName(id)) + '"></div>';
         }).join('');
       }
-      h += '</div>';
     }
-    var crewChips = S.crews.length ? '<div class="eq-chips">' + S.crews.map(function (c) { return '<button type="button" class="eq-chip" data-crew="' + c.id + '">+ ' + esc(c.name) + '</button>'; }).join('') + '</div>' : '';
-    var active = S.workers.filter(function (w) { return w.is_active; });
-    var q = day.q.toLowerCase();
-    var shown = active.filter(function (w) { return !q || w.display_name.toLowerCase().indexOf(q) >= 0 || (w.crew || '').toLowerCase().indexOf(q) >= 0; });
-    var n = Object.keys(day.people).length;
-    h += '<div><div class="eq-section-title">Quem trabalhou · ' + plural(n, 'pessoa marcada', 'pessoas marcadas') + '</div>' + crewChips +
-      '<input type="search" class="eq-search" style="margin:.5rem 0;width:100%;max-width:none" placeholder="Buscar pessoa" value="' + esc(day.q) + '" data-day-q aria-label="Buscar pessoa">' +
-      '<div class="eq-people">' + (shown.length ? shown.map(function (w) {
-        var p = day.people[w.id];
-        var kinds = ORDER.kinds.filter(function (k) { return k !== 'fixo' || w.kind === 'fixo'; });
-        var sel = p ? '<select data-kind="' + w.id + '" aria-label="Como ' + esc(w.display_name) + ' trabalhou">' + options(kinds.map(function (k) { return [k, S.kinds[k]]; }), p.kind) + '</select>' : '<span></span>';
-        var qtyIn = p && (p.kind === 'hora' || p.kind === 'producao') ? '<input class="eq-in is-sm eq-num" style="grid-column:2/-1" inputmode="decimal" placeholder="' + (p.kind === 'hora' ? 'Horas' : 'Quantidade (' + esc((svc && svc.unit_label) || 'medida') + ')') + '" data-qty="' + w.id + '" value="' + esc(p.quantity || '') + '" aria-label="Quantidade de ' + esc(w.display_name) + '">' : '';
-        var swap = '';
-        if (p && S.access.values && p.kind !== 'empreita') {
-          swap = p.custom != null
-            ? '<div class="eq-swap"><div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in is-sm eq-num" inputmode="numeric" placeholder="0,00" data-custom="' + w.id + '" value="' + esc(p.custom) + '" aria-label="Valor combinado ' + (p.kind === 'hora' ? 'por hora' : p.kind === 'producao' ? 'por medida' : 'do dia') + ' de ' + esc(w.display_name) + '"></div><span class="eq-pill is-warn">Combinado</span><button type="button" class="eq-link" data-custom-for="' + w.id + '">Voltar ao padrão</button></div>'
-            : '<div class="eq-swap"><button type="button" class="eq-link" data-custom-for="' + w.id + '">Trocar valor</button></div>';
-        }
-        return '<div class="eq-person"><span class="dt-chk"><input type="checkbox" class="dt-check" id="eq-w-' + w.id + '" data-worker="' + w.id + '"' + (p ? ' checked' : '') + '></span><label for="eq-w-' + w.id + '" class="min-w-0"><div class="eq-row-title">' + esc(w.display_name) + '</div><div class="eq-row-sub">' + esc([S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ')) + '</div></label>' + sel + qtyIn + swap + '</div>';
-      }).join('') : '<div class="eq-empty"><p>' + (active.length ? 'Ninguém com esse nome.' : 'Cadastre as pessoas em Pessoas.') + '</p></div>') + '</div></div>';
-    h += field('Observação (opcional)', '<input class="eq-in" name="notes" maxlength="300" value="' + esc(day.notes || '') + '">');
-    openDrawer('Registrar trabalho', h, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-day-check' + (n ? '' : ' disabled') + '>Conferir ' + plural(n, 'pessoa', 'pessoas') + '</button>', function () {
-      dBody.querySelectorAll('[data-custom]').forEach(maskMoney);
+    return h + '</div>';
+  }
+  function splitTxt(ids) {
+    if (day.method === 'manual') return 'você digita o valor de cada setor no Conferir';
+    if (day.method !== 'igual' && day.method !== 'area') return '';
+    var areas = ids.map(function (id) { var p = id === 'geral' ? null : byId(S.plots, Number(id)); return p ? p.area : 0; });
+    var tot = areas.reduce(function (a, b) { return a + b; }, 0);
+    var out = ids.slice(0, 4).map(function (id, i) { var f = day.method === 'igual' || !tot ? 1 / ids.length : areas[i] / tot; return plotName(id) + ' ' + Math.round(f * 100) + '%'; });
+    return out.join(' · ') + (ids.length > 4 ? ' · …' : '');
+  }
+  function cardHtml(id) {
+    var w = byId(S.workers, Number(id)), p = day.people[id], svc = svcOf(), V = S.access.values;
+    var kinds = ORDER.kinds.filter(function (k) { return k !== 'fixo' || w.kind === 'fixo'; });
+    var main = '<div class="rt-main"><span class="rt-svc">' + esc(svc ? svc.name : 'Sem serviço') + '</span><span class="rt-kq"><select class="rt-kind" data-rt-kind="' + id + '" aria-label="Como ' + esc(w.display_name) + ' trabalhou">' +
+      options(kinds.map(function (k) { return [k, S.kinds[k]]; }), p.kind) + '</select>' +
+      (p.kind === 'hora' || p.kind === 'producao' ? '<input class="eq-in rt-qty eq-num" data-rt-qty="' + id + '" inputmode="decimal" placeholder="' + (p.kind === 'hora' ? 'Horas' : esc((svc && svc.unit_label) || 'Qtd.')) + '" value="' + esc(p.quantity || '') + '" aria-label="Quantidade de ' + esc(w.display_name) + '">' : '') + '</span></div>';
+    var lines = lineHtml(id, 0, main);
+    p.extras.forEach(function (x, i) {
+      var key = id + ':' + (i + 1);
+      lines += lineHtml(id, i + 1, '<div class="rt-cbx"><input class="eq-in rt-xin" data-rt-x="' + key + '" value="' + esc(x.what) + '" placeholder="O que mais fez?" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rt-xd-' + key.replace(':', '-') + '" aria-label="Outro serviço de ' + esc(w.display_name) + '"><div class="rt-drop sf-scroll" id="rt-xd-' + key.replace(':', '-') + '" data-rt-xdrop="' + key + '" role="listbox" hidden></div></div>');
+    });
+    return '<div class="rt-card' + (p.open ? '' : ' is-closed') + '" data-rt-card="' + id + '">' +
+      '<div class="rt-head"><span class="dt-chk"><input type="checkbox" class="dt-check" checked data-rt-off="' + id + '" aria-label="Tirar ' + esc(w.display_name) + ' do registro"></span>' +
+      '<button type="button" class="rt-hd" data-rt-toggle="' + id + '" aria-expanded="' + p.open + '"><span class="rt-name">' + esc(w.display_name) + (p.fresh ? ' <span class="eq-pill is-ok">Nova</span>' : '') + '</span><span class="rt-sub" data-rt-sub="' + id + '">' + esc(subTxt(id)) + '</span></button>' +
+      (V ? '<strong class="eq-num rt-sum" data-rt-sum="' + id + '"></strong>' : '') +
+      '<button type="button" class="rt-chev" data-rt-toggle="' + id + '" aria-label="' + (p.open ? 'Recolher ' : 'Abrir ') + esc(w.display_name) + '">' + CHEV + '</button></div>' +
+      '<div class="rt-body"><div>' +
+      (V ? '<div class="rt-line rt-colh"><span>Serviço</span><span>Pagar por</span><span class="is-r">Valor</span><span></span></div>' : '') +
+      lines + '<button type="button" class="rt-add" data-rt-add="' + id + '"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Fez mais alguma coisa</button></div></div></div>';
+  }
+  function segHtml(id, k) {
+    var L = lineOf(id, k), key = id + ':' + k;
+    var tabOk = k ? !!L.service_id : L.kind !== 'empreita', combOk = k ? true : L.kind !== 'empreita';
+    return '<button type="button" class="' + (L.mode === 'tab' ? 'is-on' : '') + '" data-rt-mode="' + key + ':tab"' + (tabOk ? '' : ' disabled title="' + (k ? 'Este serviço não está na tabela' : 'Empreita: o valor entra no acerto') + '"') + '>Tabela</button>' +
+      '<button type="button" class="' + (L.mode === 'comb' ? 'is-on is-amb' : '') + '" data-rt-mode="' + key + ':comb"' + (combOk ? '' : ' disabled title="Empreita: o valor entra no acerto"') + '>Combinado</button>';
+  }
+  function valHtml(id, k) {
+    var L = lineOf(id, k), key = id + ':' + k;
+    if (L.mode === 'comb') return '<div class="rt-val is-cb"><span aria-hidden="true">R$</span><input class="eq-in eq-num" inputmode="numeric" placeholder="0,00" data-rt-val="' + key + '" value="' + (L.value ? dec(L.value / 100) : '') + '" aria-label="Valor combinado"></div>';
+    return '<div class="rt-val is-ro"><span aria-hidden="true">R$</span><div class="rt-box eq-num" data-rt-tab="' + key + '">' + esc(tabTxt(id, k)) + '</div></div>';
+  }
+  function lineHtml(id, k, desc) {
+    var key = id + ':' + k;
+    var rm = k ? '<button type="button" class="rt-rm" data-rt-rm="' + key + '" aria-label="Tirar este serviço">' + ICONS.trash + '</button>' : '<span></span>';
+    if (!S.access.values) return '<div class="rt-line" data-rt-line="' + key + '"><div class="rt-desc">' + desc + '</div>' + rm + '</div>';
+    return '<div class="rt-line" data-rt-line="' + key + '"><div class="rt-desc">' + desc + '</div><div class="rt-seg" role="group" aria-label="Pagar por" data-rt-seg="' + key + '">' + segHtml(id, k) + '</div><div data-rt-vcell="' + key + '">' + valHtml(id, k) + '</div>' + rm + '</div>';
+  }
+  function refreshLine(id, k) {
+    var key = id + ':' + k, seg = dBody.querySelector('[data-rt-seg="' + key + '"]'), cell = dBody.querySelector('[data-rt-vcell="' + key + '"]');
+    if (seg) seg.innerHTML = segHtml(id, k);
+    if (cell) { cell.innerHTML = valHtml(id, k); var vi = cell.querySelector('[data-rt-val]'); if (vi) maskMoney(vi); }
+    updateTotals();
+  }
+  function updateTotals() {
+    if (!day || day.step !== 1) return;
+    var total = 0, combs = 0;
+    Object.keys(day.people).forEach(function (id) {
+      var s = personSum(id); total += s; combs += combCount(id);
+      var el = dBody.querySelector('[data-rt-sum="' + id + '"]'); if (el) el.textContent = brl(s);
+      var sub = dBody.querySelector('[data-rt-sub="' + id + '"]'); if (sub) sub.textContent = subTxt(id);
+    });
+    var t = dFoot.querySelector('[data-rt-total]'), ts = dFoot.querySelector('[data-rt-totsub]');
+    if (t) t.textContent = brl(total);
+    if (ts) ts.textContent = combs ? plural(combs, 'valor combinado', 'valores combinados') + ' · o resto pela tabela' : 'Tudo pela tabela';
+  }
+
+  /* valores da tabela ao vivo: a prévia do servidor calcula (diária, fixo, produção, preço por pessoa/setor) */
+  var liveT = null;
+  function scheduleLive() { if (!S.access.values || !day) return; clearTimeout(liveT); liveT = setTimeout(runLive, 350); }
+  function runLive() {
+    if (!day || day.step !== 1) return;
+    var body = dayPayload(true), map = dayPayload.keyMap;
+    if (!body.people.length) { day.live = {}; return paintLive(); }
+    var stamp = ++day.liveSeq;
+    api('/equipe/apontar/previa', body).then(function (r) {
+      if (!day || stamp !== day.liveSeq || !r.ok) return;
+      day.live = {};
+      r.preview.lines.forEach(function (l) { var k = map[l.key]; if (k) day.live[k] = l.amount; });
+      paintLive();
     });
   }
-  function dayPayload() {
+  function paintLive() {
+    dBody.querySelectorAll('[data-rt-tab]').forEach(function (el) { var p = el.dataset.rtTab.split(':'); el.textContent = tabTxt(p[0], Number(p[1])); });
+    updateTotals();
+  }
+  function dayPayload(live) {
     var plots = {};
     Object.keys(day.plots).forEach(function (id) { plots[id] = { id: id === 'geral' ? null : Number(id), area: id === 'geral' ? 0 : (byId(S.plots, Number(id)) || {}).area, hours: day.plots[id].hours, quantity: day.plots[id].quantity }; });
-    var people = Object.keys(day.people).map(function (id) {
-      var p = day.people[id], row = { worker_id: Number(id), kind: p.kind, quantity: p.kind === 'meia' ? 0.5 : (p.kind === 'hora' || p.kind === 'producao' ? String(p.quantity || '').replace(',', '.') : 1) };
-      if (p.custom != null && p.kind !== 'empreita') row.unit_value = parseMoney(p.custom);
+    var keyMap = {};
+    var people = orderedIds().map(function (id) {
+      var p = day.people[id], q = p.kind === 'meia' ? 0.5 : (p.kind === 'hora' || p.kind === 'producao' ? String(p.quantity || '').replace(',', '.') : 1);
+      if (live && !(Number(q) > 0)) q = 1; else keyMap[id + ':0'] = id + ':0';
+      var row = { worker_id: Number(id), kind: p.kind, quantity: q };
+      if (S.access.values && p.mode === 'comb' && p.kind !== 'empreita') row.unit_value = (p.value / 100) / (Number(q) || 1);
+      if (live && p.mode === 'comb') delete keyMap[id + ':0'];
+      var ex = [];
+      p.extras.forEach(function (x, i) {
+        var done = x.mode === 'comb' ? (x.what.trim() && x.value) : x.service_id;
+        if (live && (!done || x.mode === 'comb')) return;
+        ex.push(x.mode === 'comb' ? { what: x.what, service_id: x.service_id || null, value: x.value / 100 } : { what: x.what, service_id: x.service_id });
+        keyMap[id + ':' + ex.length] = id + ':' + (i + 1);
+      });
+      row.extras = ex;
       return row;
     });
+    dayPayload.keyMap = keyMap;
+    var keyed = {};
+    Object.keys(plots).forEach(function (k) { keyed[k] = plots[k]; });
     var manual = {};
     Object.keys(day.manual).forEach(function (k) { manual[k] = parseMoney(day.manual[k]); });
-    var list = Object.keys(plots).map(function (k) { return plots[k]; });
-    var keyed = {};
-    list.forEach(function (p, i) { keyed[p.id == null ? 'geral' : p.id] = p; });
-    return { day: day.day, service_id: day.service_id || null, plots: keyed, method: day.method, manual: day.method === 'manual' ? manual : null, people: people, notes: day.notes || '' };
+    var method = live ? 'igual' : day.method;
+    return { day: day.day, service_id: day.service_id || null, plots: keyed, method: method, manual: method === 'manual' ? manual : null, people: people, notes: day.notes || '' };
   }
-  function drawConferir() {
-    var pv = day.preview, svc = svcOf();
-    var h = '<div class="eq-steps"><span>1. Onde e quem</span><span>›</span><span class="is-on">2. Conferir</span></div>';
-    h += '<div class="eq-info is-info"><strong>' + esc(dayLabel(day.day)) + ' · ' + esc(svc ? svc.name : 'Sem serviço') + '</strong><br>' + plural(pv.people, 'pessoa', 'pessoas') + (S.access.values ? ' · ' + brl(pv.total) : '') + '</div>';
-    pv.warnings.forEach(function (w) { h += '<div class="eq-info is-warn">' + esc(w) + '</div>'; });
-    h += '<div>' + pv.lines.map(function (l) {
-      var how = S.kinds[l.kind] + (l.kind === 'hora' || l.kind === 'producao' ? ' · ' + qty(l.quantity) + ' ' + (l.unit_label || '') : '');
-      var sw = day.people[l.worker_id] && day.people[l.worker_id].custom != null ? ' <span class="eq-pill is-warn">Combinado</span>' : '';
-      return '<div class="eq-kv"><span>' + esc(l.name) + ' <span class="eq-muted">' + esc(how) + '</span>' + sw + '</span><strong class="eq-num">' + (S.access.values ? brl(l.amount) : '') + '</strong></div>';
-    }).join('') + '</div>';
-    var plotIds = Object.keys(day.plots);
-    if (plotIds.length > 1) {
-      h += '<div><div class="eq-section-title">Por setor · ' + esc(S.methods[pv.method]) + '</div>';
-      if (pv.method === 'manual') {
-        var sum = 0;
-        h += plotIds.map(function (id) {
-          var p = id === 'geral' ? { name: 'Geral da fazenda' } : byId(S.plots, Number(id));
-          sum += parseMoney(day.manual[id]) || 0;
-          return '<div class="eq-split"><span>' + esc(p.name) + '</span><span></span><input class="eq-in is-sm eq-num" inputmode="numeric" data-manual="' + id + '" value="' + esc(day.manual[id] || '') + '" aria-label="Valor em ' + esc(p.name) + '"></div>';
-        }).join('');
-        var diff = Math.round((pv.total - sum) * 100) / 100;
-        h += '<div class="eq-split-sum ' + (Math.abs(diff) < 0.005 ? 'is-ok">Soma ' + brl(sum) + ' · igual ao total' : 'is-err">' + (diff > 0 ? 'Faltam ' : 'Sobram ') + brl(Math.abs(diff)) + ' para fechar ' + brl(pv.total)) + '</div>';
-      } else {
-        h += pv.per_plot.map(function (r) {
-          var p = r.plot_id == null ? { name: 'Geral da fazenda' } : byId(S.plots, r.plot_id);
-          var pct = S.access.values && pv.total ? dec((r.amount / pv.total) * 100, 0) + '%' : '';
-          return '<div class="eq-split"><span>' + esc(p ? p.name : '') + '</span><span class="eq-muted">' + pct + '</span><strong class="eq-num" style="text-align:right">' + (S.access.values ? brl(r.amount) : '') + '</strong></div>';
-        }).join('');
-        if (S.access.values) h += '<div class="eq-split-sum is-ok">Soma ' + brl(pv.total) + ' · igual ao total</div>';
-      }
-      h += '</div>';
+
+  /* listas suspensas: pessoas, setores e serviços a mais */
+  function reduceMotion() { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  function setDrop(el, html) {
+    if (!el) return;
+    var input = el.parentNode.querySelector('input');
+    if (html == null) { el.hidden = true; if (input) input.setAttribute('aria-expanded', 'false'); return; }
+    var was = el.hidden;
+    el.innerHTML = html; el.hidden = false; if (input) input.setAttribute('aria-expanded', 'true');
+    if (was) {  // a lista inteira à vista, sem precisar rolar a gaveta
+      var box = dBody.getBoundingClientRect(), r = el.getBoundingClientRect();
+      if (r.bottom > box.bottom - 8) dBody.scrollBy({ top: Math.min(r.bottom - box.bottom + 16, r.top - box.top - 8), behavior: reduceMotion() ? 'auto' : 'smooth' });
     }
-    h += '<p class="eq-muted">O custo entra nos setores na hora. O pagamento acontece no acerto; nada vai para o Financeiro agora.</p>';
-    openDrawer('Conferir o trabalho do dia', h, '<button type="button" class="sf-btn sf-btn-secondary" data-day-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-day-confirm>Confirmar</button>', function () {
-      dBody.querySelectorAll('[data-manual]').forEach(maskMoney);
+  }
+  function qMatches() {
+    var q = plain(day.q.trim());
+    return S.workers.filter(function (w) { return w.is_active && !day.people[w.id] && (!q || plain(w.display_name + ' ' + (w.crew || '')).indexOf(q) >= 0); }).slice(0, 8);
+  }
+  function titleCase(t) { return t.trim().replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); }); }
+  function drawQDrop() {
+    var list = qMatches(), q = day.q.trim();
+    var h = list.map(function (w) {
+      var ini = w.display_name.split(/\s+/).map(function (x) { return x[0]; }).slice(0, 2).join('').toUpperCase();
+      return '<button type="button" class="rt-opt" role="option" data-rt-pick="' + w.id + '"><span class="rt-av">' + esc(ini) + '</span><span class="rt-ot"><strong>' + esc(w.display_name) + '</strong><small>' + esc([S.worker_kinds[w.kind], w.crew].filter(Boolean).join(' · ')) + '</small></span></button>';
+    }).join('');
+    if (q && !list.length) h += '<div class="rt-none">Ninguém com “' + esc(q) + '” na equipe.' + (S.access.write ? ' Aperte Enter para cadastrar.' : '') + '</div>';
+    if (!q && !list.length) h += '<div class="rt-none">Todas as pessoas ativas já estão marcadas.</div>';
+    if (S.access.write) h += '<button type="button" class="rt-opt is-newp" data-rt-new><span class="rt-av is-add">+</span><span class="rt-ot"><strong>' + (q ? 'Cadastrar “' + esc(titleCase(q)) + '” como pessoa nova' : 'Cadastrar pessoa nova') + '</strong></span></button>';
+    setDrop(dBody.querySelector('[data-rt-qdrop]'), h);
+  }
+  function pMatches() {
+    var q = plain(day.pq.trim());
+    return S.plots.filter(function (p) { return !q || plain(p.name).indexOf(q) >= 0; });
+  }
+  function drawPDrop() {
+    var q = day.pq.trim(), h = '';
+    if (!q) {
+      var last = S.last_plots && S.last_plots.plot_ids.length ? S.last_plots : null;
+      h += '<div class="rt-short">' + (last ? '<button type="button" class="eq-chip" data-rt-last>↺ Os mesmos do último dia · ' + esc(last.plot_ids.map(plotName).slice(0, 3).join(', ') + (last.plot_ids.length > 3 ? '…' : '')) + '</button>' : '') +
+        '<button type="button" class="eq-chip" data-rt-geral>Geral da fazenda</button></div>';
+    }
+    var list = pMatches();
+    h += list.map(function (p) {
+      var on = !!day.plots[p.id];
+      return '<label class="rt-opt rt-chk" role="option" aria-selected="' + on + '"><span class="dt-chk"><input type="checkbox" class="dt-check" data-rt-plot="' + p.id + '"' + (on ? ' checked' : '') + '></span><strong>' + esc(p.name) + '</strong><span class="rt-ha eq-num">' + (p.area ? dec(p.area, 1) + ' ha' : '') + '</span></label>';
+    }).join('');
+    if (!list.length) h += '<div class="rt-none">' + (S.plots.length ? 'Nenhum setor com “' + esc(q) + '”.' : 'Nenhum setor cadastrado. O custo vai para Geral da fazenda.') + '</div>';
+    setDrop(dBody.querySelector('[data-rt-pdrop]'), h);
+  }
+  function xOpts(x) {
+    var q = plain((x.what || '').trim());
+    return S.services.filter(function (s) { return !q || plain(s.name).indexOf(q) >= 0; }).slice(0, 8);
+  }
+  function drawXDrop(key) {
+    var p = key.split(':'), x = lineOf(p[0], Number(p[1]));
+    if (!x) return;
+    var list = xOpts(x), q = (x.what || '').trim(), exact = list.some(function (s) { return plain(s.name) === plain(q); });
+    var h = list.length ? '<div class="rt-dh">Da tabela</div>' + list.map(function (s) {
+      var r = svcPrice(s.id);
+      return '<button type="button" class="rt-opt is-row" role="option" data-rt-xpick="' + key + '|' + s.id + '"><span>' + esc(s.name) + '</span><span class="eq-muted eq-num">' + (S.access.values && r ? brl(r.amount) + ' / ' + esc(unitWord(s)) : '') + '</span></button>';
+    }).join('') : '';
+    if (q && !list.length) h += '<div class="rt-nf"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span><strong>Não encontrado na tabela</strong><small>Este serviço não tem preço cadastrado.</small></span></div>';
+    if (q && !exact && S.access.values) h += '<button type="button" class="rt-opt is-free" role="option" data-rt-xfree="' + key + '"><span class="rt-fi">+</span><span class="rt-ot"><strong>Usar “' + esc(q) + '”</strong><small>Com valor combinado: você digita quanto pagar</small></span></button>';
+    if (!h) h = '<div class="rt-none">Digite o serviço.</div>';
+    setDrop(dBody.querySelector('[data-rt-xdrop="' + key + '"]'), h);
+  }
+  function hideDrops(except) { dBody.querySelectorAll('.rt-drop').forEach(function (d) { if (d !== except) setDrop(d, null); }); }
+  function xPick(key, sid) {
+    var p = key.split(':'), x = lineOf(p[0], Number(p[1])), s = byId(S.services, Number(sid));
+    x.service_id = s.id; x.what = s.name; x.mode = 'tab';
+    var inp = dBody.querySelector('[data-rt-x="' + key + '"]'); if (inp) inp.value = s.name;
+    hideDrops(); refreshLine(p[0], Number(p[1])); scheduleLive();
+  }
+  function xFree(key) {
+    var p = key.split(':'), x = lineOf(p[0], Number(p[1]));
+    x.service_id = null; x.mode = 'comb';
+    hideDrops(); refreshLine(p[0], Number(p[1]));
+    var vi = dBody.querySelector('[data-rt-val="' + key + '"]'); if (vi) vi.focus();
+  }
+  function togglePlot(id, on) {
+    if (on) { if (id === 'geral') day.plots = {}; else delete day.plots.geral; day.plots[id] = {}; } else delete day.plots[id];
+    if (day.method === 'manual') day.manual = {};
+  }
+
+  /* cadastro rápido de pessoa, por cima do formulário */
+  function openQuick(name) {
+    hideDrops();
+    var kinds = ORDER.worker_kinds.map(function (k) { return '<button type="button" class="rt-kchip' + (k === 'diarista' ? ' is-on' : '') + '" data-rt-qk="' + k + '" aria-pressed="' + (k === 'diarista') + '">' + esc(S.worker_kinds[k]) + '</button>'; }).join('');
+    drawerBox.insertAdjacentHTML('beforeend', '<div class="rt-veil" data-rt-veil><div class="rt-qc" role="dialog" aria-modal="true" aria-labelledby="rt-qc-t">' +
+      '<div class="rt-qc-head"><div><h3 id="rt-qc-t">Pessoa nova</h3><p class="eq-muted">Só o básico. Ao salvar, ela já entra marcada no registro.</p></div><button type="button" class="eq-icon-btn" data-rt-qclose aria-label="Fechar">' + XS + '</button></div>' +
+      '<div class="eq-grid2">' + field('Nome', '<input class="eq-in" data-rt-qn maxlength="160" value="' + esc(titleCase(name || '')) + '">') + field('Apelido (opcional)', '<input class="eq-in" data-rt-qa maxlength="80" placeholder="Como chamam">') + '</div>' +
+      '<div class="eq-field"><span>Tipo</span><div class="rt-kinds" role="group" aria-label="Tipo">' + kinds + '</div></div>' +
+      field('Telefone (opcional)', '<input class="eq-in" data-rt-qp inputmode="numeric" placeholder="(34) 99999-0000">') +
+      '<p class="rt-qc-note">CPF, Pix e salário você completa depois, no cartão da pessoa.</p>' +
+      '<div class="rt-qc-foot"><button type="button" class="sf-btn sf-btn-secondary" data-rt-qclose>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-rt-qsave>Salvar e marcar</button></div></div></div>');
+    var veil = drawerBox.querySelector('[data-rt-veil]');
+    maskWith(veil.querySelector('[data-rt-qp]'), fmtPhone);
+    var nm = veil.querySelector('[data-rt-qn]'); nm.focus(); nm.setSelectionRange(nm.value.length, nm.value.length);
+  }
+  function closeQuick() { var v = drawerBox.querySelector('[data-rt-veil]'); if (v) v.remove(); var q = dBody.querySelector('[data-rt-q]'); if (q) q.focus(); }
+  function saveQuick(btn) {
+    var v = drawerBox.querySelector('[data-rt-veil]'), on = v.querySelector('.rt-kchip.is-on');
+    var p = { name: v.querySelector('[data-rt-qn]').value.trim(), nickname: v.querySelector('[data-rt-qa]').value.trim(), kind: on ? on.dataset.rtQk : 'diarista', phone: v.querySelector('[data-rt-qp]').value };
+    var box = v.querySelector('[data-rt-qerr]');
+    var fail = function (m) { if (!box) { v.querySelector('.rt-qc-note').insertAdjacentHTML('beforebegin', '<div class="eq-info is-err" role="alert" data-rt-qerr></div>'); box = v.querySelector('[data-rt-qerr]'); } box.textContent = m; };
+    if (!p.name) return fail('Digite o nome da pessoa.');
+    if (p.phone && digits(p.phone).length < 10) return fail('Confira o telefone: DDD e número.');
+    busy(btn, true);
+    api('/equipe/pessoas', p).then(function (r) {
+      if (!r.ok) { busy(btn, false); return fail(r.error); }
+      return fetch('/equipe/dados?dia=' + encodeURIComponent(S.day), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (x) { return x.json(); })
+        .then(function (data) {
+          if (data && data.farm) { S = data; render(); }
+          var veil = drawerBox.querySelector('[data-rt-veil]'); if (veil) veil.remove();
+          day.q = '';
+          addPerson(byId(S.workers, r.worker_id), true);
+          drawApontar(); hideDrops(); scheduleLive();
+          var card = dBody.querySelector('[data-rt-card="' + r.worker_id + '"]'); if (card) card.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' });
+          toast('Pessoa cadastrada e marcada');
+        });
     });
   }
+
+  /* eventos do formulário (chamados pelos tratadores gerais da página) */
+  function rtClick(t, d) {
+    if (d.rtPick) { addPerson(byId(S.workers, Number(d.rtPick))); day.q = ''; drawApontar(); scheduleLive(); var qi = dBody.querySelector('[data-rt-q]'); if (qi) qi.focus(); return true; }
+    if (t.hasAttribute('data-rt-new')) { openQuick(day.q); return true; }
+    if (t.hasAttribute('data-rt-qclose')) { closeQuick(); return true; }
+    if (t.hasAttribute('data-rt-qsave')) { saveQuick(t); return true; }
+    if (d.rtQk) { t.parentNode.querySelectorAll('.rt-kchip').forEach(function (b) { var on = b === t; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', on); }); return true; }
+    if (d.rtToggle) {
+      var p = day.people[d.rtToggle], card = dBody.querySelector('[data-rt-card="' + d.rtToggle + '"]');
+      p.open = !p.open; card.classList.toggle('is-closed', !p.open);
+      card.querySelectorAll('[data-rt-toggle]').forEach(function (b) { if (b.classList.contains('rt-hd')) b.setAttribute('aria-expanded', p.open); else b.setAttribute('aria-label', (p.open ? 'Recolher ' : 'Abrir ') + byId(S.workers, Number(d.rtToggle)).display_name); });
+      updateTotals(); syncAll(); return true;
+    }
+    if (t.hasAttribute('data-rt-all')) {
+      var open = !Object.keys(day.people).some(function (k) { return day.people[k].open; });
+      Object.keys(day.people).forEach(function (k) { day.people[k].open = open; var c = dBody.querySelector('[data-rt-card="' + k + '"]'); if (c) c.classList.toggle('is-closed', !open); });
+      updateTotals(); syncAll(); return true;
+    }
+    if (d.rtAdd) {
+      var pp = day.people[d.rtAdd]; pp.open = true;
+      pp.extras.push({ what: '', service_id: null, mode: 'tab', value: 0 });
+      drawApontar();
+      var xi = dBody.querySelector('[data-rt-x="' + d.rtAdd + ':' + pp.extras.length + '"]'); if (xi) xi.focus();
+      return true;
+    }
+    if (d.rtRm) { var r = d.rtRm.split(':'); day.people[r[0]].extras.splice(Number(r[1]) - 1, 1); drawApontar(); scheduleLive(); return true; }
+    if (d.rtMode) {
+      var m = d.rtMode.split(':'), L = lineOf(m[0], Number(m[1]));
+      if (L.mode === m[2]) return true;
+      if (m[2] === 'comb' && !L.value) { var lv = day.live[m[0] + ':' + m[1]]; if (lv) L.value = Math.round(lv * 100); }
+      L.mode = m[2]; refreshLine(m[0], Number(m[1]));
+      if (m[2] === 'comb') { var vi = dBody.querySelector('[data-rt-val="' + m[0] + ':' + m[1] + '"]'); if (vi) { vi.focus(); vi.select(); } } else scheduleLive();
+      return true;
+    }
+    if (d.rtXpick) { var xp = d.rtXpick.split('|'); xPick(xp[0], xp[1]); return true; }
+    if (d.rtXfree) { xFree(d.rtXfree); return true; }
+    if (d.rtUnplot) { togglePlot(d.rtUnplot, false); drawApontar(); scheduleLive(); return true; }
+    if (t.hasAttribute('data-rt-last')) { day.plots = {}; S.last_plots.plot_ids.forEach(function (id) { day.plots[id] = {}; }); day.pOpen = false; day.pq = ''; drawApontar(); scheduleLive(); return true; }
+    if (t.hasAttribute('data-rt-geral')) { day.plots = { geral: {} }; day.pOpen = false; day.pq = ''; drawApontar(); scheduleLive(); return true; }
+    if (d.rtCmethod) return changeMethodOnCheck(d.rtCmethod), true;
+    return false;
+  }
+  function syncAll() {
+    var b = dBody.querySelector('[data-rt-all]');
+    if (b) b.textContent = Object.keys(day.people).some(function (k) { return day.people[k].open; }) ? 'Recolher todos' : 'Abrir todos';
+  }
+  function rtInput(t) {
+    if (t.matches('[data-rt-q]')) { day.q = t.value; drawQDrop(); return true; }
+    if (t.matches('[data-rt-pq]')) { day.pq = t.value; day.pOpen = true; drawPDrop(); return true; }
+    if (t.matches('[data-rt-x]')) {
+      var p = t.dataset.rtX.split(':'), x = lineOf(p[0], Number(p[1])), hit = null;
+      x.what = t.value;
+      S.services.forEach(function (s) { if (plain(s.name) === plain(t.value.trim())) hit = s; });
+      var was = x.mode;
+      x.service_id = hit ? hit.id : null;
+      if (!hit && S.access.values) x.mode = 'comb';
+      if (hit && was === 'comb' && !x.value) x.mode = 'tab';
+      if (x.mode !== was || S.access.values) refreshLine(p[0], Number(p[1]));
+      drawXDrop(t.dataset.rtX);
+      if (x.mode === 'tab') scheduleLive();
+      return true;
+    }
+    if (t.matches('[data-rt-val]')) { var v = t.dataset.rtVal.split(':'); lineOf(v[0], Number(v[1])).value = cents(t.value); updateTotals(); return true; }
+    if (t.matches('[data-rt-qty]')) { day.people[t.dataset.rtQty].quantity = t.value; scheduleLive(); return true; }
+    return false;
+  }
+  function rtChange(t) {
+    if (t.matches('[data-rt-plot]')) { togglePlot(t.dataset.rtPlot, t.checked); day.pOpen = true; drawApontar(); scheduleLive(); return true; }
+    if (t.matches('[data-rt-off]')) { delete day.people[t.dataset.rtOff]; drawApontar(); scheduleLive(); return true; }
+    if (t.matches('[data-rt-kind]')) { var p = day.people[t.dataset.rtKind]; p.kind = t.value; if (p.kind === 'empreita') p.mode = 'tab'; drawApontar(); scheduleLive(); return true; }
+    return false;
+  }
+  function rtKey(ev) {
+    var t = ev.target;
+    var veil = drawerBox.querySelector('[data-rt-veil]');
+    if (veil && ev.key === 'Escape') { ev.preventDefault(); closeQuick(); return true; }
+    if (veil && ev.key === 'Enter' && t.matches('[data-rt-qn],[data-rt-qa],[data-rt-qp]')) { ev.preventDefault(); saveQuick(veil.querySelector('[data-rt-qsave]')); return true; }
+    if (t.matches('[data-rt-q]')) {
+      var dq = dBody.querySelector('[data-rt-qdrop]');
+      if (ev.key === 'Escape' && !dq.hidden) { ev.preventDefault(); setDrop(dq, null); return true; }
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        var list = qMatches();
+        if (day.q.trim() && list.length) { addPerson(list[0]); day.q = ''; drawApontar(); scheduleLive(); var qi = dBody.querySelector('[data-rt-q]'); if (qi) qi.focus(); }
+        else if (day.q.trim() && S.access.write) openQuick(day.q);
+        return true;
+      }
+    }
+    if (t.matches('[data-rt-pq]')) {
+      if (ev.key === 'Escape' && day.pOpen) { ev.preventDefault(); day.pOpen = false; setDrop(dBody.querySelector('[data-rt-pdrop]'), null); return true; }
+      if (ev.key === 'Backspace' && !t.value) { var ks = Object.keys(day.plots); if (ks.length) { togglePlot(ks[ks.length - 1], false); day.pOpen = true; drawApontar(); scheduleLive(); } return true; }
+      if (ev.key === 'Enter') { ev.preventDefault(); var hit = day.pq.trim() && pMatches()[0]; if (hit && !day.plots[hit.id]) { togglePlot(String(hit.id), true); day.pq = ''; day.pOpen = true; drawApontar(); scheduleLive(); } return true; }
+    }
+    if (t.matches('[data-rt-x]')) {
+      var dx = dBody.querySelector('[data-rt-xdrop="' + t.dataset.rtX + '"]');
+      if (ev.key === 'Escape' && dx && !dx.hidden) { ev.preventDefault(); setDrop(dx, null); return true; }
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        var p = t.dataset.rtX.split(':'), x = lineOf(p[0], Number(p[1])), opts = xOpts(x);
+        if (x.what.trim() && opts.length) xPick(t.dataset.rtX, opts[0].id);
+        else if (x.what.trim() && S.access.values) xFree(t.dataset.rtX);
+        return true;
+      }
+    }
+    return false;
+  }
+  function rtFocus(t) {
+    if (t.matches('[data-rt-q]')) { hideDrops(dBody.querySelector('[data-rt-qdrop]')); drawQDrop(); }
+    else if (t.matches('[data-rt-pq]')) { day.pOpen = true; hideDrops(dBody.querySelector('[data-rt-pdrop]')); drawPDrop(); }
+    else if (t.matches('[data-rt-x]')) { hideDrops(dBody.querySelector('[data-rt-xdrop="' + t.dataset.rtX + '"]')); drawXDrop(t.dataset.rtX); }
+  }
+  function rtBlur(t) {
+    var box = t.closest('.rt-cbx');
+    if (!box) return;
+    setTimeout(function () {
+      if (box.contains(document.activeElement)) return;
+      if (t.matches('[data-rt-pq]')) day.pOpen = false;
+      setDrop(box.querySelector('.rt-drop'), null);
+    }, 150);
+  }
+
+  /* passo 2: conferir */
   function checkDay(btn) {
+    var bad = null;
+    orderedIds().forEach(function (id) {
+      var p = day.people[id], w = byId(S.workers, Number(id));
+      if (bad) return;
+      if ((p.kind === 'hora' || p.kind === 'producao') && !(Number(String(p.quantity || '').replace(',', '.')) > 0)) bad = 'Informe ' + (p.kind === 'hora' ? 'as horas' : 'a quantidade') + ' de ' + w.display_name + '.';
+      else if (S.access.values && p.mode === 'comb' && !p.value) bad = 'Digite o valor combinado de ' + w.display_name + '.';
+      else p.extras.forEach(function (x) {
+        if (bad) return;
+        if (!x.what.trim()) bad = 'Escreva o que ' + w.display_name + ' fez a mais, ou tire a linha.';
+        else if (x.mode === 'comb' && !x.value) bad = 'Digite o valor combinado de “' + x.what.trim() + '” para ' + w.display_name + '.';
+        else if (x.mode === 'tab' && !x.service_id) bad = '“' + x.what.trim() + '” não está na tabela. Escolha um serviço da lista ou use valor combinado.';
+      });
+      if (bad) { p.open = true; var c = dBody.querySelector('[data-rt-card="' + id + '"]'); if (c) c.classList.remove('is-closed'); }
+    });
+    if (bad) return err(bad);
+    preview(btn, false);
+  }
+  function preview(btn, keepStep) {
     busy(btn, true);
-    api('/equipe/apontar/previa', dayPayload()).then(function (r) {
+    // rateio manual ainda sem valores: calcula pela divisão igual e preenche os campos para a pessoa ajustar no Conferir
+    var payload = dayPayload(), fill = day.method === 'manual' && !Object.keys(day.manual).length;
+    if (fill) { payload.method = 'igual'; payload.manual = null; }
+    api('/equipe/apontar/previa', payload).then(function (r) {
       busy(btn, false);
       if (!r.ok) return err(r.error);
       day.preview = r.preview; day.step = 2;
-      if (day.method === 'manual' && !Object.keys(day.manual).length) {
+      if (fill) {
         r.preview.per_plot.forEach(function (p) { day.manual[p.plot_id == null ? 'geral' : p.plot_id] = dec(p.amount); });
+        r.preview.method = 'manual';
       }
       drawApontar();
     });
   }
+  function changeMethodOnCheck(m) {
+    if (m === day.method) return;
+    if (m === 'manual') { day.manual = {}; day.preview.per_plot.forEach(function (p) { day.manual[p.plot_id == null ? 'geral' : p.plot_id] = dec(p.amount); }); }
+    day.method = m;
+    preview(null, true);
+  }
+  function manualDiff() {
+    var sum = Object.keys(day.manual).reduce(function (a, k) { return a + (parseMoney(day.manual[k]) || 0); }, 0);
+    return { sum: sum, diff: Math.round((day.preview.total - sum) * 100) / 100 };
+  }
+  function drawConferir() {
+    var pv = day.preview, svc = svcOf(), V = S.access.values, ids = Object.keys(day.plots);
+    var h = '<div class="eq-steps"><span>1. Quem e o quê</span><span>›</span><span class="is-on">2. Conferir</span></div>';
+    h += '<div class="eq-info is-info"><strong>' + esc(dayLabel(day.day)) + ' · ' + esc(ids.length ? ids.map(plotName).join(', ') : 'Geral da fazenda') + '</strong><br>' + plural(pv.people, 'pessoa', 'pessoas') + (V ? ' · ' + brl(pv.total) : '') + '</div>';
+    pv.warnings.forEach(function (w) { h += '<div class="eq-info is-warn">' + esc(w) + '</div>'; });
+    var groups = [], byW = {};
+    pv.lines.forEach(function (l) { if (!byW[l.worker_id]) { byW[l.worker_id] = { name: l.name, lines: [], sum: 0 }; groups.push(byW[l.worker_id]); } byW[l.worker_id].lines.push(l); byW[l.worker_id].sum += l.amount || 0; });
+    h += groups.map(function (g) {
+      return '<div class="rt-card rt-ccard"><div class="rt-chead"><strong>' + esc(g.name) + '</strong>' + (V ? '<strong class="eq-num">' + brl(g.sum) + '</strong>' : '') + '</div>' +
+        g.lines.map(function (l) {
+          var what = l.what || ((svc ? svc.name : 'Sem serviço') + ' · ' + S.kinds[l.kind] + (l.kind === 'hora' || l.kind === 'producao' ? ' ' + qty(l.quantity) + ' ' + (l.unit_label || '') : ''));
+          var tag = V ? (l.custom ? ' <span class="eq-pill is-warn">Combinado</span>' : ' <span class="eq-pill">tabela</span>') : '';
+          return '<div class="rt-cline"><span>' + esc(what) + tag + (l.warning ? '<small class="rt-warn">' + esc(l.warning) + '</small>' : '') + '</span>' + (V ? '<span class="eq-num">' + brl(l.amount) + '</span>' : '') + '</div>';
+        }).join('') + '</div>';
+    }).join('');
+    var manualBad = false;
+    if (ids.length > 1) {
+      var methods = ORDER.methods.filter(function (k) { return k === 'igual' || k === 'area' || (k === 'manual' && V) || k === day.method; });
+      h += '<div class="rt-card rt-ccard"><div class="rt-chead"><strong>Custo por setor</strong><div class="eq-chips">' + methods.map(function (k) {
+        return '<button type="button" class="eq-chip" aria-pressed="' + (pv.method === k) + '" data-rt-cmethod="' + k + '">' + esc(S.methods[k]) + '</button>';
+      }).join('') + '</div></div>';
+      if (pv.method === 'manual') {
+        h += pv.per_plot.map(function (r) {
+          var id = r.plot_id == null ? 'geral' : r.plot_id;
+          return '<div class="rt-cline"><span>' + esc(plotName(id)) + '</span><div class="rt-val is-cb rt-mval"><span aria-hidden="true">R$</span><input class="eq-in eq-num" inputmode="numeric" data-manual="' + id + '" value="' + esc(day.manual[id] || '') + '" aria-label="Valor em ' + esc(plotName(id)) + '"></div></div>';
+        }).join('');
+        var md = manualDiff(); manualBad = Math.abs(md.diff) >= 0.005;
+        h += '<div class="eq-split-sum ' + (manualBad ? 'is-err">' + (md.diff > 0 ? 'Faltam ' : 'Sobram ') + brl(Math.abs(md.diff)) + ' para fechar ' + brl(pv.total) : 'is-ok">Soma ' + brl(md.sum) + ' · igual ao total') + '</div>';
+      } else {
+        h += pv.per_plot.map(function (r) {
+          var pct = V && pv.total ? dec((r.amount / pv.total) * 100, 0) + '%' : '';
+          return '<div class="rt-cline"><span>' + esc(plotName(r.plot_id == null ? 'geral' : r.plot_id)) + ' <span class="eq-muted">' + pct + '</span></span>' + (V ? '<span class="eq-num">' + brl(r.amount) + '</span>' : '') + '</div>';
+        }).join('');
+        if (V) h += '<div class="eq-split-sum is-ok">Soma ' + brl(pv.total) + ' · igual ao total</div>';
+      }
+      h += '</div>';
+    }
+    h += '<p class="eq-muted">Valor combinado vale só para este registro; a tabela não muda. O custo entra nos setores agora e o pagamento acontece no acerto.</p>';
+    var foot = '<div class="rt-foot"><div class="rt-foot-total">' + (V ? '<strong class="eq-num">' + brl(pv.total) + '</strong><span class="eq-muted">' + plural(pv.people, 'pessoa', 'pessoas') + '</span>' : '') + '</div>' +
+      '<div class="rt-foot-btns"><button type="button" class="sf-btn sf-btn-secondary" data-day-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary rt-go" data-day-confirm' + (manualBad ? ' disabled title="A soma dos setores precisa fechar no total"' : '') + '><span class="rt-spin" aria-hidden="true"></span><span>Confirmar</span></button></div></div>';
+    openDrawer('Conferir o trabalho do dia', h, foot, function () {
+      drawerBox.classList.add('is-wide');
+      dBody.querySelectorAll('[data-manual]').forEach(maskMoney);
+    });
+  }
   function confirmDay(btn) {
-    busy(btn, true);
+    btn.disabled = true; btn.classList.add('is-busy'); btn.lastChild.textContent = 'Gravando…';
     var payload = dayPayload();
     payload.expected_total = S.access.values ? day.preview.total : null;
     api('/equipe/apontar', payload).then(function (r) {
-      busy(btn, false);
-      if (!r.ok) return err(r.error);
-      closeDrawer(); toast(plural(r.saved, 'pessoa registrada', 'pessoas registradas') + ' em ' + dmy(day.day).slice(0, 5));
-      ui.tab = 'dias'; reload(day.day);
+      if (!r.ok) { btn.disabled = false; btn.classList.remove('is-busy'); btn.lastChild.textContent = 'Confirmar'; return err(r.error); }
+      showSaved(r.saved);
     });
+  }
+  function showSaved(saved) {
+    var pv = day.preview, V = S.access.values, ids = Object.keys(day.plots), when = day.day;
+    var combs = pv.lines.filter(function (l) { return l.custom; }).length;
+    drawerBox.insertAdjacentHTML('beforeend', '<div class="rt-ok" role="status" aria-live="polite">' +
+      '<div class="rt-burst" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
+      '<svg class="rt-ok-ic" viewBox="0 0 72 72" width="88" height="88" aria-hidden="true"><circle class="rt-ok-c" cx="36" cy="36" r="32" fill="none" stroke="currentColor" stroke-width="4"/><path class="rt-ok-k" d="M22 37l10 10 19-21" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      '<h3 class="rt-ok-t">Trabalho registrado</h3>' +
+      '<p class="rt-ok-s">' + plural(pv.people, 'pessoa', 'pessoas') + (V ? ' · ' + brl(pv.total) : '') + '<br>' + esc(dayLabel(when)) + ' · ' + esc(ids.length ? ids.map(plotName).join(', ') : 'Geral da fazenda') + '</p>' +
+      '<div class="rt-ok-chips"><span class="eq-pill is-ok">Custo já nos setores</span>' + (V && combs ? '<span class="eq-pill is-warn">' + plural(combs, 'valor combinado', 'valores combinados') + '</span>' : '') + '<span class="eq-pill">Paga no acerto</span></div></div>');
+    setTimeout(function () {
+      drawer.classList.add('is-closing');
+      setTimeout(function () {
+        closeDrawer(); drawer.classList.remove('is-closing');
+        ui.tab = 'dias'; reload(when);
+      }, 450);
+    }, 2300);
   }
 
   /* --- pessoa --- */
@@ -708,79 +1152,6 @@
   }
 
   /* --- vale --- */
-  /* --- trabalho com valor combinado --- */
-  var comb = null;
-  function openCombinado(workerId) {
-    var names = S.services.map(function (s) { return s.name; });
-    SUGGEST.what = names.concat(SUGGEST.name.filter(function (n) { return names.indexOf(n) < 0; }));
-    comb = { worker_id: workerId || '', day: S.day && S.day <= S.today ? S.day : S.today, plot_id: '', items: [{ what: '', value: '' }], preview: null };
-    drawComb();
-  }
-  function readComb() {
-    if (!comb || comb.preview) return;
-    comb.worker_id = val('worker_id'); comb.day = val('day'); comb.plot_id = val('plot_id');
-    comb.items = comb.items.map(function (it, i) { return { what: val('what' + i), value: val('value' + i) }; });
-  }
-  function combTotal() { return comb.items.reduce(function (a, it) { return a + (parseMoney(it.value) || 0); }, 0); }
-  function drawComb() {
-    var steps = '<div class="eq-steps"><span' + (comb.preview ? '' : ' class="is-on"') + '>1. Lançar</span><span>›</span><span' + (comb.preview ? ' class="is-on"' : '') + '>2. Conferir</span></div>';
-    var title = 'Trabalho com valor combinado';
-    if (comb.preview) {
-      var pv = comb.preview, plot = pv.plot_id ? byId(S.plots, pv.plot_id) : null;
-      var h = steps + '<div class="eq-info is-info"><strong>' + esc(pv.name) + '</strong><br>' + esc(dayLabel(pv.day)) + ' · ' + esc(plot ? plot.name : 'Geral da fazenda') + '</div>';
-      pv.warnings.forEach(function (w) { h += '<div class="eq-info is-warn">' + esc(w) + '</div>'; });
-      h += '<div>' + pv.items.map(function (it) { return '<div class="eq-kv"><span>' + esc(it.what) + '</span><strong class="eq-num">' + brl(it.amount) + '</strong></div>'; }).join('') +
-        '<div class="eq-kv eq-kv-total"><span>Total</span><strong class="eq-num">' + brl(pv.total) + '</strong></div></div>';
-      h += '<div><div class="eq-section-title">O que muda</div>' +
-        '<div class="eq-kv"><span>Saldo a acertar de ' + esc(pv.name) + '</span><strong class="eq-num">' + brl(pv.balance_before) + ' → ' + brl(pv.balance_after) + '</strong></div>' +
-        (pv.plot_before != null ? '<div class="eq-kv"><span>Custo de ' + esc(plot ? plot.name : 'Geral da fazenda') + ' na safra</span><strong class="eq-num">' + brl(pv.plot_before) + ' → ' + brl(pv.plot_after) + '</strong></div>' : '') + '</div>';
-      h += '<p class="eq-muted">O valor vale só para este lançamento; o preço padrão dos serviços não muda. O pagamento acontece no acerto.</p>';
-      return openDrawer(title, h, '<button type="button" class="sf-btn sf-btn-secondary" data-comb-back>Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-comb-confirm>Confirmar e gravar</button>');
-    }
-    var people = S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; });
-    var h2 = '<p class="eq-muted" style="margin-top:-.25rem">Para o que foi acertado só com essa pessoa, fora do preço de sempre.</p>' + steps +
-      '<div class="eq-grid2">' + field('Pessoa', '<select class="eq-in" name="worker_id">' + options(people, comb.worker_id, 'Escolha') + '</select>') +
-      field('Dia', '<input type="date" class="eq-in" name="day" value="' + esc(comb.day) + '" max="' + esc(S.today) + '">') + '</div>';
-    h2 += '<div class="eq-comb-lines">' + comb.items.map(function (it, i) {
-      return '<div class="eq-comb-line">' + field(i ? 'Serviço ' + (i + 1) : 'O que fez', combo('what' + i, 120, it.what, 'Digite: conserto de cerca, limpeza…', 'what')) +
-        field('Valor', '<div class="eq-money"><span aria-hidden="true">R$</span><input class="eq-in eq-num" name="value' + i + '" inputmode="numeric" placeholder="0,00" value="' + esc(it.value) + '"></div>') +
-        (comb.items.length > 1 ? '<button type="button" class="eq-icon-btn eq-comb-rm" data-comb-rm="' + i + '" aria-label="Tirar este serviço">' + ICONS.trash + '</button>' : '<span class="eq-comb-rm"></span>') + '</div>';
-    }).join('') + '</div>' +
-      (comb.items.length < 10 ? '<button type="button" class="eq-link" data-comb-add>+ Outro serviço no mesmo dia</button>' : '');
-    h2 += field('Setor (opcional, entra no custo do talhão)', '<select class="eq-in" name="plot_id">' + options(S.plots.map(function (p) { return [p.id, p.name]; }), comb.plot_id, 'Geral da fazenda') + '</select>');
-    h2 += '<div class="eq-kv eq-kv-total"><span>Total do dia</span><strong class="eq-num" data-comb-total>' + brl(combTotal()) + '</strong></div>';
-    openDrawer(title, h2, '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-comb-check>Conferir</button>', function () {
-      dBody.querySelectorAll('[data-combo]').forEach(initCombo);
-      dBody.querySelectorAll('[name^=value]').forEach(function (el) {
-        maskMoney(el);
-        el.addEventListener('input', function () { readComb(); var tt = dBody.querySelector('[data-comb-total]'); if (tt) tt.textContent = brl(combTotal()); });
-      });
-    });
-  }
-  function combPayload() {
-    return { worker_id: Number(comb.worker_id) || null, day: comb.day, plot_id: comb.plot_id ? Number(comb.plot_id) : null,
-      items: comb.items.map(function (it) { return { what: it.what, value: parseMoney(it.value) }; }) };
-  }
-  function checkComb(btn) {
-    readComb();
-    if (!comb.worker_id) return err('Escolha a pessoa.');
-    busy(btn, true);
-    api('/equipe/combinado/previa', combPayload()).then(function (r) {
-      busy(btn, false);
-      if (!r.ok) return err(r.error);
-      comb.preview = r.preview; drawComb();
-    });
-  }
-  function confirmComb(btn) {
-    var p = combPayload(); p.expected_total = comb.preview.total;
-    busy(btn, true);
-    api('/equipe/combinado', p).then(function (r) {
-      busy(btn, false);
-      if (!r.ok) return err(r.error);
-      var d0 = comb.day; closeDrawer(); toast('Trabalho registrado'); reload(d0);
-    });
-  }
-
   function openVale(workerId) {
     var h = field('Pessoa', '<select class="eq-in" name="worker_id">' + options(S.workers.filter(function (w) { return w.is_active; }).map(function (w) { return [w.id, w.display_name]; }), workerId || '', 'Escolha') + '</select>') +
       '<div data-vale-balance></div>' +
@@ -945,11 +1316,11 @@
     if (!t || !root.contains(t)) return;
     var d = t.dataset;
     if (t.hasAttribute('data-eq-close')) return closeDrawer();
+    if (day && !drawer.hidden && rtClick(t, d)) return;
     if (d.tab) { ui.tab = d.tab; history.replaceState(null, '', '?aba=' + d.tab); return render(); }
     if (d.eqOpen === 'apontar') return openApontar();
     if (d.eqOpen === 'pessoa') return openPessoa(null);
     if (d.eqOpen === 'vale') return openVale(null);
-    if (d.eqOpen === 'combinado') return openCombinado(null);
     if (d.eqOpen === 'acerto') return openAcerto();
     if (d.eqOpen === 'servico') return openServico(null);
     if (d.eqOpen === 'equipe') return openEquipe();
@@ -967,16 +1338,10 @@
       busy(btn, true);
       api('/equipe/pessoas/excluir', { id: dw.id }).then(function (r) { busy(btn, false); if (!r.ok) return err(r.error); closeDrawer(); toast(dw.display_name + ' foi excluído'); ui.person = null; reload(S.day); });
     }); }
-    if (d.toggleActive || d.editPerson || d.valeFor || d.combFor) closePMenus();
+    if (d.toggleActive || d.editPerson || d.valeFor || d.rtFor) closePMenus();
     if (d.editPerson) return openPessoa(Number(d.editPerson));
     if (d.valeFor) return openVale(Number(d.valeFor));
-    if (d.combFor) return openCombinado(Number(d.combFor));
-    if (t.hasAttribute('data-comb-add')) { readComb(); comb.items.push({ what: '', value: '' }); return drawComb(); }
-    if (d.combRm) { readComb(); comb.items.splice(Number(d.combRm), 1); return drawComb(); }
-    if (t.hasAttribute('data-comb-check')) return checkComb(t);
-    if (t.hasAttribute('data-comb-back')) { comb.preview = null; return drawComb(); }
-    if (t.hasAttribute('data-comb-confirm')) return confirmComb(t);
-    if (d.customFor) { var cp = day.people[d.customFor]; if (cp.custom != null) delete cp.custom; else cp.custom = ''; drawApontar(); if (cp.custom != null) { var ci = dBody.querySelector('[data-custom="' + d.customFor + '"]'); if (ci) ci.focus(); } return; }
+    if (d.rtFor) return openApontar(Number(d.rtFor));
     if (d.editService) return openServico(Number(d.editService));
     if (d.newRate) return openValor(Number(d.newRate));
     if (d.fix) { if (d.fix === S.fixed_rule.criterion && d.fix !== 'custom' && d.fix !== 'horas') return; return openFixo(d.fix); }
@@ -988,9 +1353,9 @@
     if (t.hasAttribute('data-run-confirm')) return confirmBox.run(t);
     // gaveta: apontar
     if (d.method) { day.method = d.method; return drawApontar(); }
-    if (d.crew) { S.workers.forEach(function (w) { if (w.is_active && w.crew_id === Number(d.crew) && !day.people[w.id]) day.people[w.id] = { kind: defaultKind(w, svcOf()) }; }); return drawApontar(); }
+    if (d.crew) { S.workers.forEach(function (w) { if (w.is_active && w.crew_id === Number(d.crew) && !day.people[w.id]) addPerson(w); }); drawApontar(); return scheduleLive(); }
     if (t.hasAttribute('data-day-check')) return checkDay(t);
-    if (t.hasAttribute('data-day-back')) { day.step = 1; return drawApontar(); }
+    if (t.hasAttribute('data-day-back')) { day.step = 1; drawApontar(); return scheduleLive(); }
     if (t.hasAttribute('data-day-confirm')) {
       if (day.method === 'manual' && Object.keys(day.plots).length > 1) {
         var sum = Object.keys(day.manual).reduce(function (a, k) { return a + (parseMoney(day.manual[k]) || 0); }, 0);
@@ -1014,21 +1379,27 @@
     if (d.signSend) return sendSign(t);
   });
   root.addEventListener('keydown', function (ev) {
+    if (day && !drawer.hidden && rtKey(ev)) return;
     if (ev.key === 'Escape' && !drawer.hidden) return closeDrawer();
     if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role=button][tabindex]')) { ev.preventDefault(); ev.target.click(); }
   });
+  root.addEventListener('focusin', function (ev) { if (day && !drawer.hidden && day.step === 1) rtFocus(ev.target); });
+  root.addEventListener('focusout', function (ev) { if (day && !drawer.hidden) rtBlur(ev.target); });
+  root.addEventListener('mousedown', function (ev) { if (ev.target.closest('.rt-drop')) ev.preventDefault(); });
+  /* barra de rolagem: aparece ao rolar e some sozinha */
+  dBody.addEventListener('scroll', function () { dBody.classList.add('is-scrolling'); clearTimeout(dBody._sb); dBody._sb = setTimeout(function () { dBody.classList.remove('is-scrolling'); }, 1200); }, { passive: true });
   root.addEventListener('input', function (ev) {
     var t = ev.target;
     if (t.matches('[data-search]')) { ui.q = t.value; var pos = t.selectionStart; render(); var n = root.querySelector('[data-search]'); n.focus(); n.setSelectionRange(pos, pos); }
-    if (t.matches('[data-day-q]')) { day.q = t.value; var p2 = t.selectionStart; drawApontar(); var m = dBody.querySelector('[data-day-q]'); m.focus(); m.setSelectionRange(p2, p2); }
-    if (t.matches('[data-qty]')) day.people[t.dataset.qty].quantity = t.value;
-    if (t.matches('[data-custom]')) day.people[t.dataset.custom].custom = t.value;
+    if (day && !drawer.hidden && rtInput(t)) return;
     if (t.matches('[data-plot-w]')) day.plots[t.dataset.plotW][t.dataset.key] = t.value.replace(',', '.');
     if (t.matches('[data-manual]')) {
       day.manual[t.dataset.manual] = t.value;
       var sum = Object.keys(day.manual).reduce(function (a, k) { return a + (parseMoney(day.manual[k]) || 0); }, 0);
       var diff = Math.round((day.preview.total - sum) * 100) / 100, box = dBody.querySelector('.eq-split-sum');
       if (box) { box.className = 'eq-split-sum ' + (Math.abs(diff) < 0.005 ? 'is-ok' : 'is-err'); box.textContent = Math.abs(diff) < 0.005 ? 'Soma ' + brl(sum) + ' · igual ao total' : (diff > 0 ? 'Faltam ' : 'Sobram ') + brl(Math.abs(diff)) + ' para fechar ' + brl(day.preview.total); }
+      var go = dFoot.querySelector('[data-day-confirm]');
+      if (go) { go.disabled = Math.abs(diff) >= 0.005; go.title = go.disabled ? 'A soma dos setores precisa fechar no total' : ''; }
     }
     if (t.name === 'notes' && day && !drawer.hidden && dTitle.textContent === 'Registrar trabalho') day.notes = t.value;
   });
@@ -1036,11 +1407,9 @@
     var t = ev.target;
     if (t.matches('[data-day-pick]') && t.value) return reload(t.value);
     if (drawer.hidden || !day || dTitle.textContent !== 'Registrar trabalho') return;
-    if (t.name === 'day') day.day = t.value;
-    if (t.name === 'service_id') { day.service_id = t.value; var svc = svcOf(); Object.keys(day.people).forEach(function (id) { day.people[id].kind = defaultKind(byId(S.workers, Number(id)), svc); }); if (day.method === 'producao' && !(svc && svc.unit === 'producao')) day.method = 'igual'; return drawApontar(); }
-    if (t.matches('[data-plot]')) { if (t.checked) day.plots[t.dataset.plot] = {}; else delete day.plots[t.dataset.plot]; return drawApontar(); }
-    if (t.matches('[data-worker]')) { var w = byId(S.workers, Number(t.dataset.worker)); if (t.checked) day.people[w.id] = { kind: defaultKind(w, svcOf()) }; else delete day.people[w.id]; return drawApontar(); }
-    if (t.matches('[data-kind]')) { day.people[t.dataset.kind].kind = t.value; return drawApontar(); }
+    if (rtChange(t)) return;
+    if (t.name === 'day') { day.day = t.value; return scheduleLive(); }
+    if (t.name === 'service_id') { day.service_id = t.value; var svc = svcOf(); Object.keys(day.people).forEach(function (id) { day.people[id].kind = defaultKind(byId(S.workers, Number(id)), svc); }); if (day.method === 'producao' && !(svc && svc.unit === 'producao')) day.method = 'igual'; drawApontar(); return scheduleLive(); }
   });
 
   render();

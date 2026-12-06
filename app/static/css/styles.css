@@ -16507,3 +16507,15 @@ html.dh-lock, html.dh-lock body { overflow: hidden; }
   .dh-page *, .dh-page *::before, .dh-page *::after, dialog.dh-modal, dialog.dh-modal *, dialog.dh-modal::backdrop { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
   .dh-wx-drop, .dh-wx-bolt { animation: none !important; }
 }
+
+/* Barra de rolagem fina do SiSFarm: aparece ao passar o mouse ou rolar e some devagar */
+@property --sb { syntax: '<color>'; inherits: true; initial-value: rgba(68, 106, 54, 0); }
+.sf-scroll { --sb: rgba(68, 106, 54, 0); transition: --sb .45s ease; scrollbar-gutter: stable; }
+.sf-scroll:hover, .sf-scroll.is-scrolling { --sb: rgba(68, 106, 54, .42); transition: --sb .25s ease; }
+.sf-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.sf-scroll::-webkit-scrollbar-track { background: transparent; }
+.sf-scroll::-webkit-scrollbar-thumb { background: var(--sb); border-radius: 999px; }
+.sf-scroll::-webkit-scrollbar-thumb:hover { background: #446A36; }
+@supports not selector(::-webkit-scrollbar) {
+  .sf-scroll { scrollbar-width: thin; scrollbar-color: var(--sb) transparent; }
+}
