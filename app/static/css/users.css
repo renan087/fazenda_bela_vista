@@ -146,7 +146,7 @@ body.us-noscroll { overflow: hidden; }
 .us-dialog, .us-confirm { padding: 0; border: 0; color: #16201A; background: #FFFFFF; box-shadow: 0 24px 60px rgba(15,21,19,.28); }
 .us-dialog::backdrop, .us-confirm::backdrop { background: rgba(15,21,19,.48); }
 .us-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
-.us-dialog[open] { display: flex; }
+.us-dialog[open] { display: flex; overflow: hidden; }
 .us-form { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .us-strip { height: 3px; background: #446A36; flex: none; }
 .us-dh { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 16px 0; }

@@ -230,12 +230,31 @@
     clearErrors();
     (tab === 'dados' ? F.name : $('[role="tab"].is-on', form)).focus();
   }
+  const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let sizeAnim = null;
+  // Troca de aba: a janela cresce/encolhe suave até o novo tamanho e o conteúdo entra com um leve fade.
+  function animateSize(change) {
+    if (!dlg.open || calm() || mobile()) { change(); return; }
+    if (sizeAnim) sizeAnim.cancel();
+    const from = dlg.getBoundingClientRect().height;
+    change();
+    const to = dlg.getBoundingClientRect().height;
+    const pane = $('[data-us-pane]:not([hidden])', form);
+    if (pane) pane.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 60, easing: 'ease-out', fill: 'backwards' });
+    if (Math.abs(from - to) < 2) return;
+    sizeAnim = dlg.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    sizeAnim.onfinish = sizeAnim.oncancel = () => { sizeAnim = null; };
+  }
   function setTab(t) {
-    tab = t;
-    $$('[data-us-tab]', form).forEach((b) => { const on = b.dataset.usTab === t; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
-    $$('[data-us-pane]', form).forEach((p) => { p.hidden = p.dataset.usPane !== t; });
-    dlg.classList.toggle('is-wide', t === 'acessos');
-    refresh();
+    const changed = t !== tab;
+    const apply = () => {
+      tab = t;
+      $$('[data-us-tab]', form).forEach((b) => { const on = b.dataset.usTab === t; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+      $$('[data-us-pane]', form).forEach((p) => { p.hidden = p.dataset.usPane !== t; });
+      dlg.classList.toggle('is-wide', t === 'acessos');
+      refresh();
+    };
+    if (changed) animateSize(apply); else apply();
   }
   $$('[data-us-tab]', form).forEach((b) => {
     b.addEventListener('click', () => setTab(b.dataset.usTab));
