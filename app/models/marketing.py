@@ -280,3 +280,24 @@ class MarketingCtaPreset(Base):
     created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class MarketingTemplate(Base):
+    """Modelo de mensagem: uma campanha que deu certo, guardada para repetir (assunto, texto, botão e visual)."""
+
+    __tablename__ = "marketing_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    channel: Mapped[str] = mapped_column(String(12), nullable=False, default="email", server_default="email")
+    subject: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    cta_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    cta_destination: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    design: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    source_campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    use_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

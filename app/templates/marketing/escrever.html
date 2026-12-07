@@ -1,7 +1,7 @@
 {% extends "marketing/layout.html" %}
 {# Editor de mensagem em passos: o mesmo para campanhas e para cada mensagem de régua. #}
 {% block title %}{{ page_title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=6">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=7">{% endblock %}
 {% block main_class %} is-flush{% endblock %}
 {% set I = {
     'ia': 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
@@ -35,6 +35,7 @@
         </div>
         {% endif %}
         <span class="mc-saved" data-mc-saved aria-live="polite"></span>
+        {% if cfg.mode == 'campanha' %}<button type="button" class="mk-btn mk-btn-2 mk-btn-sm mc-savetpl" data-mc-savetpl title="Guarda texto e visual na Biblioteca para repetir depois"><svg class="mc-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M9 9v11"/></svg>Salvar como modelo</button>{% endif %}
         <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mc-test{% if not cfg.smtpReady %} disabled title="Configure o envio de e-mail para mandar teste"{% endif %}>Enviar teste para mim</button>
         <button type="button" class="mk-btn mk-btn-sm" data-mc-headnext>{% if cfg.mode == 'regua' %}Guardar na régua →{% else %}Continuar →{% endif %}</button>
     </header>
@@ -326,4 +327,4 @@
     </div>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=6" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=7" defer></script>{% endblock %}

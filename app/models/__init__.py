@@ -255,4 +255,5 @@ from app.models.marketing import (
     MarketingMessage,
     MarketingSetting,
     MarketingSuggestion,
+    MarketingTemplate,
 )

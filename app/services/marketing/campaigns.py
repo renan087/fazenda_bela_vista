@@ -296,3 +296,57 @@ def listing(db: Session, *, status: str = "", channel: str = "", q: str = "", li
 
 def first_name_of(lead: MarketingLead | None) -> str:
     return first_name(lead.name) if lead else ""
+
+
+def _plain(text: str) -> str:
+    import re
+    text = re.sub(r"\[(?:cor|marca)=[^\]]+\]|\[/(?:cor|marca)\]", "", text or "")
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"^(#{1,2}|\^|->|>|-|\d+\.)\s+", "", text, flags=re.M)
+    return " ".join(text.replace("**", "").replace("__", "").replace("~~", "").replace("==", "").split())
+
+
+def panel(db: Session, limit: int = 250) -> dict:
+    """Tudo o que o painel de Campanhas mostra: linhas com o funil de cada envio e o resumo do topo."""
+    from app.services.marketing.common import aware, relative
+
+    camps = db.scalars(select(MarketingCampaign).order_by(MarketingCampaign.updated_at.desc()).limit(limit)).all()
+    ids = [c.id for c in camps if c.status != "rascunho"]
+    msgs: dict[int, list[MarketingMessage]] = {}
+    if ids:
+        for m in db.scalars(select(MarketingMessage).where(MarketingMessage.campaign_id.in_(ids))):
+            msgs.setdefault(m.campaign_id, []).append(m)
+    rows, rates, trials_total = [], [], 0
+    for c in camps:
+        all_msgs = msgs.get(c.id, [])
+        sent = [m for m in all_msgs if m.status == "enviada"]
+        opened = sum(1 for m in sent if m.opened_at or m.clicked_at)
+        clicked = sum(1 for m in sent if m.clicked_at)
+        trials = signups = 0
+        for m in sent:
+            lead, moment = m.lead, m.sent_at
+            changed = lead.stage_changed_at if lead else None
+            if changed and moment and changed.replace(tzinfo=None) >= moment.replace(tzinfo=None):
+                trials += lead.stage == "teste"
+                signups += lead.stage == "assinante"
+        total = c.recipients or len(all_msgs)
+        sending = c.status == "agendada" and 0 < len(sent) < total
+        status = "enviando" if sending else c.status
+        if sent:
+            rates.append(clicked * 100 / len(sent))
+            trials_total += trials
+        when = aware(c.scheduled_for) if c.scheduled_for else aware(c.updated_at)
+        rows.append({
+            "id": c.id, "name": c.name, "group": audience_label(c), "channel": c.channel, "status": status,
+            "status_label": "Enviando agora" if sending else STATUS.get(c.status, c.status),
+            "people": total, "sent": len(sent), "opened": round(opened * 100 / len(sent)) if sent else None,
+            "clicked": round(clicked * 100 / len(sent)) if sent else None, "trials": trials, "signups": signups,
+            "when": relative(when) if when else "", "when_iso": when.isoformat() if when else "",
+            "subject": c.subject or "", "body": _plain(c.body)[:600], "cta_label": c.cta_label or "",
+            "body_raw": c.body or "", "design": c.design if isinstance(c.design, dict) else {},
+            "cta_destination": c.cta_destination or "inicio",
+            "n": c.id,
+        })
+    counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("rascunho", "agendada", "enviando", "enviada", "cancelada")}
+    return {"rows": rows, "counts": counts, "avg_click": round(sum(rates) / len(rates)) if rates else None,
+            "trials": trials_total}

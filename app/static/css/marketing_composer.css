@@ -321,3 +321,4 @@
 .mc [data-tone="ok"] { color: #1F7A3A; }
 .mc [data-tone="warn"] { color: #D18A00; }
 .mc [data-tone="bad"] { color: #B42318; }
+.mc-savetpl { gap: 6px; }

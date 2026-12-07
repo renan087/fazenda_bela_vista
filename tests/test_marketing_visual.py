@@ -315,7 +315,7 @@ def test_http_library_preview_banner_image_and_flow_step_customization(monkeypat
     assert r_camp.status_code == 200 and r_camp.json()["ok"] is True
     camp_id = r_camp.json()["id"]
     list_html = client.get("/marketing/campanhas?situacao=rascunho").text
-    assert "Comunicado Colheita" in list_html and "/marketing/campanhas/nova" in list_html
+    assert "Comunicado Colheita" in list_html and "data-cp-config" in list_html and "marketing_campaigns.js" in list_html
     assert "Resumo colheita" in client.get(f"/marketing/campanhas/{camp_id}/previa").text
     r_dup = client.post(f"/marketing/campanhas/{camp_id}/duplicar", headers=headers)
     assert r_dup.status_code == 200 and r_dup.json()["ok"] is True and r_dup.json()["id"] != camp_id
@@ -401,3 +401,43 @@ def test_renderer_formats_headings_colors_links_and_strips_them_in_plain_text():
     assert 'onmouseover="' not in er.render_inline_html('[x](https://a.b" onmouseover="x)')
     plain = er.render_plain_text("# Título\n\n[cor=verde]verde[/cor] e [link](https://a.b)")
     assert "[cor" not in plain and "# " not in plain and "verde" in plain
+
+
+def test_templates_save_use_duplicate_archive_and_usage():
+    import pytest
+
+    db = _session()
+    from app.models.marketing import MarketingCampaign
+    from app.services.marketing import library
+    from app.services.marketing import templates as tpl_svc
+
+    library.ensure_defaults(db)
+    banner = library.list_banners(db)[0]
+    camp = MarketingCampaign(name="Feira do Café", channel="email", subject="Oi {nome}", body="Que bom te ver na Feira.",
+                             cta_label="Quero ver", cta_destination="teste", design={"banner_id": banner.id}, status="rascunho")
+    db.add(camp)
+    db.flush()
+    with pytest.raises(ValueError):
+        tpl_svc.save_from_campaign(db, MarketingCampaign(name="Vazia", body=""), name="x", by_email=None)
+    tpl = tpl_svc.save_from_campaign(db, camp, name="", by_email="dono@x")
+    assert tpl.name == "Feira do Café" and tpl.design["banner_id"] == banner.id
+    new = tpl_svc.start_campaign(db, tpl, by_email="dono@x")
+    assert new.status == "rascunho" and new.body == camp.body and tpl.use_count == 1
+    copy = tpl_svc.duplicate(db, tpl, by_email=None)
+    tpl_svc.archive(db, copy)
+    assert [t.id for t in tpl_svc.list_templates(db)] == [tpl.id]
+    used = tpl_svc.usage(db)
+    assert used[("cover", banner.id)]["count"] == 2 and used[("btn", "quero ver")]["count"] == 2
+
+
+def test_campaign_panel_summarizes_status_and_funnel():
+    from app.models.marketing import MarketingCampaign
+
+    db = _session()
+    db.add_all([MarketingCampaign(name="Rascunho A", channel="email", subject="", body="", status="rascunho"),
+                MarketingCampaign(name="Agendada B", channel="whatsapp", subject="", body="Oi **{nome}**", status="agendada", recipients=3)])
+    db.flush()
+    data = campaigns.panel(db)
+    assert data["counts"]["rascunho"] == 1 and data["counts"]["agendada"] == 1
+    row = next(r for r in data["rows"] if r["name"] == "Agendada B")
+    assert row["body"] == "Oi {nome}" and row["people"] == 3 and row["clicked"] is None

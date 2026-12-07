@@ -1,123 +1,97 @@
 {% extends "marketing/layout.html" %}
 {% block title %}Campanhas{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1">{% endblock %}
 {% block content %}
+<div class="cp lb" data-cp>
 <header class="mk-head">
     <div>
         <p class="mk-eyebrow"><a href="/marketing">Marketing</a> › Campanhas</p>
         <h1 class="mk-title">Campanhas</h1>
+        <p class="mk-muted lb-sub">Nada sai sem você conferir.</p>
     </div>
     <div class="mk-head-actions">
-        <a class="mk-btn" data-mk-fwd href="/marketing/campanhas/nova">
+        <button type="button" class="mk-btn" data-cp-new>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             Nova campanha
-        </a>
+        </button>
     </div>
 </header>
 
-<section class="mk-card mk-summary" aria-label="Resumo de campanhas">
-    <div><span>Total de campanhas</span><strong>{{ counts.todas }}</strong></div>
-    <div><span>Rascunhos</span><strong class="is-muted">{{ counts.rascunho }}</strong></div>
-    <div><span>Agendadas</span><strong>{{ counts.agendada }}</strong></div>
-    <div><span>Enviadas</span><strong class="is-ok">{{ counts.enviada }}</strong></div>
-</section>
+<section class="lb-sum cp-sum" aria-label="Resumo das campanhas" data-cp-sum></section>
 
-<section class="mk-card" aria-label="Lista de campanhas">
-    <form class="mk-filters" method="get" action="/marketing/campanhas">
-        <div class="mk-filter-row">
-            <label class="mk-search">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <span class="mk-sr">Buscar campanha</span>
-                <input type="search" name="q" value="{{ q }}" placeholder="Buscar por nome ou assunto" autocomplete="off">
-            </label>
-            <label class="mk-sr" for="mk-canal">Canal</label>
-            <select id="mk-canal" name="canal" class="mk-input mk-select-sm" data-mk-autosubmit>
-                <option value="">Canal: todos</option>
-                {% for key, label in CHANNELS.items() %}
-                <option value="{{ key }}"{% if key == channel %} selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-            {% if status %}<input type="hidden" name="situacao" value="{{ status }}">{% endif %}
+<div class="lb-grid-wrap">
+    <section class="lb-main" aria-label="Lista de campanhas">
+        <div class="lb-bar">
+            <nav class="lb-tabs" aria-label="Filtrar por situação" data-cp-tabs></nav>
+            <div class="lb-tools">
+                <label class="lb-search"><span class="sr-only">Buscar campanha</span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"/></svg>
+                    <input type="search" placeholder="Buscar" data-cp-q>
+                </label>
+                <label><span class="sr-only">Canal</span>
+                    <select class="lb-sort" data-cp-ch>
+                        <option value="all">Todos os canais</option>
+                        <option value="email">E-mail</option>
+                        <option value="whatsapp">WhatsApp</option>
+                    </select>
+                </label>
+            </div>
         </div>
-        <nav class="mk-chips" aria-label="Filtrar por situação">
-            {% set base_q = ('&q=' ~ q|urlencode if q else '') ~ ('&canal=' ~ channel if channel else '') %}
-            <a class="mk-chip{% if not status %} is-on{% endif %}" href="/marketing/campanhas?situacao={{ base_q }}">Todas <span>{{ counts.todas }}</span></a>
-            {% for key, label in (('rascunho', 'Rascunhos'), ('agendada', 'Agendadas'), ('enviada', 'Enviadas'), ('cancelada', 'Canceladas')) %}
-            <a class="mk-chip{% if status == key %} is-on{% endif %}" href="/marketing/campanhas?situacao={{ key }}{{ base_q }}">{{ label }} <span>{{ counts[key] }}</span></a>
-            {% endfor %}
-        </nav>
-    </form>
+        <div class="cp-table" role="listbox" aria-label="Campanhas" data-cp-list></div>
+    </section>
+    <aside class="lb-side" aria-label="Campanha escolhida" data-cp-side></aside>
+</div>
 
-    {% if rows %}
-    <div class="mk-scroll">
-        <table class="mk-table">
-            <thead>
-                <tr>
-                    <th>Campanha</th>
-                    <th>Canal</th>
-                    <th>Situação</th>
-                    <th class="n">Pessoas</th>
-                    <th class="n">Cliques</th>
-                    <th class="n">Testes</th>
-                    <th class="n">Assinaturas</th>
-                    <th class="n">Ações</th>
-                </tr>
-            </thead>
-            <tbody>
-            {% for r in rows %}{% set rc = r.campaign %}
-                <tr>
-                    <td class="mk-minw">
-                        {% if rc.status == 'rascunho' %}
-                        <a data-mk-fwd href="/marketing/campanhas/nova?campanha={{ rc.id }}"><strong>{{ rc.name }}</strong></a>
-                        {% else %}
-                        <strong>{{ rc.name }}</strong>
-                        {% endif %}
-                        <small>
-                            {{ r.audience_label }}
-                            {% if rc.subject %} · “{{ rc.subject|truncate(58) }}”{% endif %}
-                            {% if rc.status == 'rascunho' %} · editado {{ relative(aware(rc.updated_at)) }}{% elif rc.scheduled_for %} · {{ when_label(aware(rc.scheduled_for)) }}{% endif %}
-                        </small>
-                    </td>
-                    <td><span class="mk-pill">{{ CHANNELS[rc.channel] }}</span></td>
-                    <td><span class="mk-pill is-{{ r.status_tone }}">{{ r.status_label }}</span></td>
-                    <td class="n">{{ '—' if rc.status == 'rascunho' else (r.sent if rc.status == 'enviada' else rc.recipients) }}</td>
-                    <td class="n">{{ r.clicks }}</td>
-                    <td class="n">{{ '—' if rc.status == 'rascunho' else r.trials }}</td>
-                    <td class="n">{{ '—' if rc.status == 'rascunho' else r.signups }}</td>
-                    <td class="n">
-                        <div class="mk-lib-actions" style="justify-content:flex-end">
-                            {% if rc.status == 'rascunho' %}
-                            <a class="mk-link-btn" data-mk-fwd href="/marketing/campanhas/nova?campanha={{ rc.id }}">Editar</a>
-                            {% endif %}
-                            {% if rc.channel == 'email' %}
-                            <a class="mk-link-btn" href="/marketing/campanhas/{{ rc.id }}/previa" target="_blank" rel="noopener">Ver e-mail ↗</a>
-                            {% endif %}
-                            <button type="button" class="mk-link-btn" data-mk-camp-dup="{{ rc.id }}">Duplicar</button>
-                            {% if rc.status == 'agendada' and not r.sent %}
-                            <button type="button" class="mk-link-btn is-danger" data-mk-camp-cancel="{{ rc.id }}"
-                                data-confirm-title="Cancelar a campanha {{ rc.name }}?" data-confirm-text="Nenhuma mensagem dela vai sair.">Cancelar</button>
-                            {% elif rc.status == 'rascunho' %}
-                            <button type="button" class="mk-link-btn is-danger" data-mk-camp-del="{{ rc.id }}"
-                                data-confirm-title="Apagar o rascunho {{ rc.name }}?" data-confirm-text="O texto deste rascunho será perdido.">Apagar</button>
-                            {% endif %}
-                        </div>
-                    </td>
-                </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% elif status or channel or q %}
-    <div class="mk-empty">
-        <strong>Nenhuma campanha encontrada nesse filtro.</strong>
-        <span>Limpe os filtros ou crie uma nova campanha para enviar ao seu público.</span>
-        <a class="mk-btn mk-btn-2" href="/marketing/campanhas">Limpar filtros</a>
-    </div>
-    {% else %}
-    <div class="mk-empty">
-        <strong>Você ainda não criou nenhuma campanha.</strong>
-        <span>Use campanhas para enviar um comunicado ou novidade de uma vez para leads, pessoas em teste ou assinantes.</span>
-        <a class="mk-btn" data-mk-fwd href="/marketing/campanhas/nova">Criar primeira campanha</a>
-    </div>
-    {% endif %}
-</section>
+<dialog class="cp-dlg" data-cp-dlg aria-labelledby="cp-new-title">
+    <form class="cp-dlg-box" data-cp-form novalidate>
+        <div class="cp-view" data-cp-view="form">
+            <header class="cp-dlg-h">
+                <div><h2 id="cp-new-title">Nova campanha</h2><p>Primeiro, para quem e por onde. A mensagem você escreve no próximo passo.</p></div>
+                <button type="button" class="mk-icon-btn" data-cp-close aria-label="Fechar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </header>
+            <div class="cp-dlg-body">
+                <label class="mk-field"><span>Nome da campanha</span>
+                    <input class="mk-input" name="name" maxlength="120" placeholder="Ex.: Colheita do Conilon" autocomplete="off">
+                    <small class="mk-small">Só a equipe vê esse nome.</small>
+                </label>
+                <label class="mk-field"><span>Grupo de pessoas</span>
+                    <select class="mk-input" name="audience" data-cp-aud></select>
+                </label>
+                <fieldset class="cp-fs"><legend>Por onde</legend><div class="cp-cards" data-cp-chans></div></fieldset>
+                <fieldset class="cp-fs"><legend>Como começar</legend><div class="cp-cards" data-cp-starts></div></fieldset>
+                <div class="cp-model" data-cp-model hidden></div>
+                <div class="cp-reach" data-cp-reach aria-live="polite"></div>
+                <p class="mk-form-error" data-cp-err role="alert" hidden></p>
+            </div>
+            <footer class="cp-dlg-f">
+                <button type="button" class="mk-btn mk-btn-2" data-cp-close>Cancelar</button>
+                <button type="submit" class="mk-btn" data-cp-go>Escrever a mensagem →</button>
+            </footer>
+        </div>
+        <div class="cp-view" data-cp-view="pick" hidden>
+            <header class="cp-dlg-h">
+                <button type="button" class="mk-icon-btn" data-cp-back aria-label="Voltar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <div><h2>Escolher um modelo</h2><p>Da Biblioteca. Depois você ajusta o texto à vontade.</p></div>
+            </header>
+            <div class="cp-pick">
+                <div class="cp-pick-l">
+                    <label class="lb-search"><span class="sr-only">Buscar modelo</span>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"/></svg>
+                        <input type="search" placeholder="Buscar modelo" data-cp-pq>
+                    </label>
+                    <div class="cp-pick-list" role="listbox" aria-label="Modelos" data-cp-plist></div>
+                </div>
+                <div class="cp-pick-pv" data-cp-ppv></div>
+            </div>
+            <footer class="cp-dlg-f">
+                <span class="lb-hint">Dica: dois cliques já escolhem.</span>
+                <button type="button" class="mk-btn mk-btn-2" data-cp-back>Voltar</button>
+                <button type="button" class="mk-btn" data-cp-usemodel>Usar este modelo</button>
+            </footer>
+        </div>
+    </form>
+</dialog>
+<script type="application/json" data-cp-config>{{ cp|tojson }}</script>
+</div>
 {% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_campaigns.js') }}?v=1" defer></script>{% endblock %}

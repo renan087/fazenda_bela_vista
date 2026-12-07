@@ -20,11 +20,11 @@ from app.db.session import get_db
 from app.models import User
 from app.models.marketing import (
     MarketingBanner, MarketingCampaign, MarketingCard, MarketingCtaPreset, MarketingEnrollment, MarketingLead,
-    MarketingLink, MarketingMessage, MarketingSuggestion,
+    MarketingLink, MarketingMessage, MarketingSuggestion, MarketingTemplate,
 )
 from app.services.marketing import (
     campaigns, checks, custom, customers, email_renderer, flows, library, links, messages, pilot, reports, runner,
-    trial, writer,
+    templates as tpl_svc, trial, writer,
 )
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import (
@@ -665,27 +665,37 @@ def _campaign_context(db: Session, campaign: MarketingCampaign | None, base_url:
 
 @router.get("/marketing/campanhas", response_class=HTMLResponse)
 def marketing_campaigns(request: Request, campanha: int | None = None, situacao: str = "", canal: str = "",
-                        q: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+                        q: str = "", ver: int | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
     if campanha:
         return _campaign_page(request, db, user, db.get(MarketingCampaign, campanha))
-    status = situacao if situacao in campaigns.STATUS else ""
-    channel = canal if canal in CHANNELS else ""
-    data = campaigns.listing(db, status=status, channel=channel, q=q)
-    return _page(request, db, user, "marketing/campanhas_lista.html", "campanhas",
-                 rows=data["rows"], counts=data["counts"], status=status, channel=channel, q=q)
+    data = campaigns.panel(db)
+    models = [{**tpl_svc.serialize(t), "body": campaigns._plain(t.body)[:400]} for t in tpl_svc.list_templates(db)]
+    cfg = {**data, "status": situacao if situacao in ("rascunho", "agendada", "enviando", "enviada", "cancelada") else "all",
+           "channel": canal if canal in CHANNELS else "all", "q": q, "sel": ver,
+           "audiences": [[k, v[0]] for k, v in campaigns.AUDIENCES.items()], "models": models}
+    return _page(request, db, user, "marketing/campanhas_lista.html", "campanhas", cp=cfg)
 
 
 @router.get("/marketing/campanhas/nova", response_class=HTMLResponse)
-def marketing_campaign_new(request: Request, campanha: int | None = None, db: Session = Depends(get_db),
+def marketing_campaign_new(request: Request, campanha: int | None = None, capa: int | None = None,
+                           quadro: int | None = None, botao: int | None = None, db: Session = Depends(get_db),
                            user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
-    return _campaign_page(request, db, user, db.get(MarketingCampaign, campanha) if campanha else None)
+    start = {}  # "Usar numa campanha" da Biblioteca: a campanha nova já começa com a peça escolhida
+    if capa and db.get(MarketingBanner, capa):
+        start["banner_id"] = capa
+    if quadro and db.get(MarketingCard, quadro):
+        start["card_id"] = quadro
+    preset = db.get(MarketingCtaPreset, botao) if botao else None
+    return _campaign_page(request, db, user, db.get(MarketingCampaign, campanha) if campanha else None,
+                          start_design=start, start_cta=preset)
 
 
-def _campaign_page(request: Request, db: Session, user: User, campaign: MarketingCampaign | None):
+def _campaign_page(request: Request, db: Session, user: User, campaign: MarketingCampaign | None,
+                   start_design: dict | None = None, start_cta: MarketingCtaPreset | None = None):
     """Editor da campanha: a mensagem em passos (mesmo editor das réguas) e, no fim, conferir e enviar."""
     if campaign is not None and campaign.status != "rascunho":
         return _page(request, db, user, "marketing/campanha_editor.html", "campanhas", campaign=campaign)
@@ -699,6 +709,10 @@ def _campaign_page(request: Request, db: Session, user: User, campaign: Marketin
         "cta_destination": (c.cta_destination or "inicio") if c else "inicio",
         "design": dict(c.design or {}) if c else {},
     }
+    if c is None:
+        data["design"].update(start_design or {})
+        if start_cta is not None:
+            data["cta_label"], data["cta_destination"] = start_cta.label, start_cta.destination or "inicio"
     cfg = _composer_config(
         request, db, mode="campanha", channel=channel, data=data, channelLocked=False,
         urls={"save": "/marketing/campanhas", "back": "/marketing/campanhas", "audience": "/marketing/campanhas/publico",
@@ -932,17 +946,95 @@ async def marketing_flow_step_save(key: str, step_key: str, request: Request, db
 # ---------------- biblioteca: cartões de destaque e banners/imagens ----------------
 
 @router.get("/marketing/biblioteca", response_class=HTMLResponse)
-def marketing_library_page(request: Request, aba: str = "cartoes", db: Session = Depends(get_db),
+def marketing_library_page(request: Request, aba: str = "", db: Session = Depends(get_db),
                            user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
-    tab = aba if aba in ("cartoes", "banners", "botoes") else "cartoes"
     base = _base_url(request)
     cards = [library.serialize_card(x) for x in library.list_cards(db)]
     banners = [library.serialize_banner(x, base) for x in library.list_banners(db)]
     ctas = [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)]
+    models = [tpl_svc.serialize(x) for x in tpl_svc.list_templates(db)]
+    used = tpl_svc.usage(db)
+
+    def use(key):
+        slot = used.get(key) or {}
+        return {"used": slot.get("count", 0), "rate": slot.get("rate"), "uses": slot.get("uses", [])}
+
+    items = (
+        [{"k": "model", **m, "used": m["use_count"], "rate": None,
+          "uses": [], "n": m["id"]} for m in models]
+        + [{"k": "cover", **b, **use(("cover", b["id"])), "n": b["id"]} for b in banners]
+        + [{"k": "card", **c, **use(("card", c["id"])), "n": c["id"]} for c in cards]
+        + [{"k": "btn", **c, "name": c["label"], **use(("btn", c["label"].strip().lower())), "n": c["id"]} for c in ctas]
+    )
+    camps = [{"id": c.id, "name": c.name, "channel": c.channel, "subject": c.subject or "", "body": c.body or "",
+              "status": campaigns.STATUS.get(c.status, c.status)}
+             for c in db.scalars(select(MarketingCampaign).where(MarketingCampaign.body != "")
+                                 .order_by(MarketingCampaign.updated_at.desc()).limit(40))]
+    tab = {"cartoes": "card", "banners": "cover", "botoes": "btn", "modelos": "model"}.get(aba, "all")
     return _page(request, db, user, "marketing/biblioteca.html", "biblioteca", tab=tab,
-                 cards=cards, banners=banners, ctas=ctas, destinations=DESTINATIONS)
+                 cards=cards, banners=banners, ctas=ctas, destinations=DESTINATIONS,
+                 lib_data={"items": items, "camps": camps, "tab": tab,
+                           "dests": [[k, v[0] if isinstance(v, (tuple, list)) else v] for k, v in DESTINATIONS.items()]})
+
+
+def _template_or_404(db: Session, tpl_id: int) -> MarketingTemplate:
+    tpl = db.get(MarketingTemplate, tpl_id)
+    if tpl is None or tpl.archived:
+        raise ValueError("Esse modelo não existe mais. Atualize a página.")
+    return tpl
+
+
+@router.post("/marketing/modelos")
+async def marketing_template_create(request: Request, db: Session = Depends(get_db),
+                                    user: User = Depends(get_current_user_web)):
+    def run(payload):
+        campaign = db.get(MarketingCampaign, library._optional_int(payload.get("campaign_id")) or 0)
+        if campaign is None:
+            raise ValueError("Escolha a campanha que vira modelo.")
+        tpl = tpl_svc.save_from_campaign(db, campaign, name=payload.get("name"), by_email=user.email)
+        return {"model": tpl_svc.serialize(tpl), "message": f"“{tpl.name}” salvo como modelo na Biblioteca."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/modelos/{tpl_id}")
+async def marketing_template_rename(tpl_id: int, request: Request, db: Session = Depends(get_db),
+                                    user: User = Depends(get_current_user_web)):
+    def run(payload):
+        tpl = tpl_svc.rename(db, _template_or_404(db, tpl_id), payload.get("name"))
+        return {"model": tpl_svc.serialize(tpl), "message": "Modelo atualizado."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/modelos/{tpl_id}/duplicar")
+async def marketing_template_duplicate(tpl_id: int, request: Request, db: Session = Depends(get_db),
+                                       user: User = Depends(get_current_user_web)):
+    def run(payload):
+        copy = tpl_svc.duplicate(db, _template_or_404(db, tpl_id), by_email=user.email)
+        return {"model": tpl_svc.serialize(copy), "message": "Cópia criada. Edite o que quiser."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/modelos/{tpl_id}/arquivar")
+async def marketing_template_archive(tpl_id: int, request: Request, db: Session = Depends(get_db),
+                                     user: User = Depends(get_current_user_web)):
+    def run(payload):
+        tpl_svc.archive(db, _template_or_404(db, tpl_id))
+        return {"message": "Arquivado. Some das opções, mas campanhas já criadas não mudam."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/modelos/{tpl_id}/usar")
+async def marketing_template_use(tpl_id: int, request: Request, db: Session = Depends(get_db),
+                                 user: User = Depends(get_current_user_web)):
+    def run(payload):
+        audience = payload.get("audience") if payload.get("audience") in campaigns.AUDIENCES else None
+        campaign = tpl_svc.start_campaign(db, _template_or_404(db, tpl_id), by_email=user.email,
+                                          name=payload.get("name"), audience=audience)
+        return {"id": campaign.id, "href": f"/marketing/campanhas/nova?campanha={campaign.id}",
+                "message": "Campanha criada a partir do modelo."}
+    return await _action(request, db, user, run)
 
 
 @router.post("/marketing/biblioteca/cartoes")

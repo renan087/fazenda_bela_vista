@@ -740,6 +740,19 @@
     if (isCamp) { if (st.phase === 'conferir') { confirmSend($('[data-mc-next]')); return; } if (await saveDraft(true)) toConferir(); }
     else finishRegua(e.currentTarget);
   });
+  $('[data-mc-savetpl]')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    if (!hasBody()) { say('Escreva a mensagem antes de salvar como modelo.', true); return; }
+    b.disabled = true;
+    try {
+      if (await saveDraft(true)) {
+        const r = await post('/marketing/modelos', { campaign_id: st.id, name: st.camp.name.trim() || autoName() });
+        say(r.message + ' Dá para renomear lá.');
+        A(b, [{ transform: 'scale(.96)' }, { transform: 'none' }], { duration: 220 });
+      }
+    } catch (err) { say(err.message, true); }
+    b.disabled = false;
+  });
   $('[data-mc-test]')?.addEventListener('click', async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try { const r = await post('/marketing/campanhas/teste', payload()); say(r.message); } catch (err) { say(err.message, true); }

@@ -1,47 +1,77 @@
 {% extends "marketing/layout.html" %}
 {% block title %}Biblioteca{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2">{% endblock %}
 {% block content %}
+<div class="lb" data-lb>
 <header class="mk-head">
     <div>
         <p class="mk-eyebrow"><a href="/marketing">Marketing</a> › Biblioteca</p>
-        <h1 class="mk-title">Biblioteca de Cartões e Banners</h1>
+        <h1 class="mk-title">Biblioteca</h1>
+        <p class="mk-muted lb-sub">Peças prontas para não começar do zero: modelos, capas, quadros e botões.</p>
     </div>
-    <div class="mk-head-actions">
-        {% if tab == 'cartoes' %}
-        <button type="button" class="mk-btn" data-mk-card-new>
+    <div class="mk-head-actions lb-new">
+        <button type="button" class="mk-btn" data-lb-new aria-haspopup="menu" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Novo cartão
+            Nova peça
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        {% elif tab == 'banners' %}
-        <button type="button" class="mk-btn" data-mk-ban-new>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Novo banner
-        </button>
-        {% else %}
-        <button type="button" class="mk-btn" data-mk-cta-new>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Novo botão
-        </button>
-        {% endif %}
+        <div class="lb-menu lb-menu-new" role="menu" data-lb-newmenu hidden></div>
     </div>
 </header>
 
-<nav class="mk-tabs" aria-label="Seções da biblioteca">
-    <a class="mk-tab{% if tab == 'cartoes' %} is-on{% endif %}" href="/marketing/biblioteca?aba=cartoes"{% if tab == 'cartoes' %} aria-current="page"{% endif %}>
-        Cartões de destaque <span class="mk-count">{{ cards|length }}</span>
-    </a>
-    <a class="mk-tab{% if tab == 'banners' %} is-on{% endif %}" href="/marketing/biblioteca?aba=banners"{% if tab == 'banners' %} aria-current="page"{% endif %}>
-        Imagens &amp; Banners <span class="mk-count">{{ banners|length }}</span>
-    </a>
-    <a class="mk-tab{% if tab == 'botoes' %} is-on{% endif %}" href="/marketing/biblioteca?aba=botoes"{% if tab == 'botoes' %} aria-current="page"{% endif %}>
-        Textos de botão <span class="mk-count">{{ ctas|length }}</span>
-    </a>
-</nav>
+<section class="lb-sum" aria-label="Resumo da biblioteca" data-lb-sum></section>
 
-{% if tab == 'cartoes' %}
-<div class="mk-stack" data-mk-lib-cards data-items='{{ cards|tojson }}'>
-    <p class="mk-muted">Cadastre uma vez e insira com 1 clique em qualquer campanha ou régua automática.</p>
-    <div class="mk-lib-cards-grid" data-mk-card-list></div>
+<div class="lb-grid-wrap">
+    <section class="lb-main" aria-label="Peças da biblioteca">
+        <div class="lb-bar">
+            <nav class="lb-tabs" aria-label="Tipos de peça" data-lb-tabs></nav>
+            <div class="lb-tools">
+                <label class="lb-search"><span class="sr-only">Buscar peça</span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"/></svg>
+                    <input type="search" placeholder="Buscar peça" data-lb-q>
+                </label>
+                <label><span class="sr-only">Ordem</span>
+                    <select class="lb-sort" data-lb-sort>
+                        <option value="uso">Mais usadas</option>
+                        <option value="res">Melhor resultado</option>
+                        <option value="new">Mais novas</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+        <div class="lb-gallery" role="listbox" aria-label="Peças" data-lb-gallery></div>
+    </section>
+    <aside class="lb-side" aria-label="Peça escolhida" data-lb-side></aside>
+</div>
+
+<dialog class="mk-drawer" data-lb-model-dialog aria-labelledby="lb-model-title">
+    <form class="mk-drawer-box" data-lb-model-form novalidate>
+        <header class="mk-drawer-head">
+            <h2 id="lb-model-title" data-lb-model-heading>Novo modelo de mensagem</h2>
+            <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+        </header>
+        <div class="mk-drawer-body mk-stack">
+            <label class="mk-field"><span>Nome na biblioteca</span>
+                <input class="mk-input" name="name" maxlength="80" placeholder="Ex.: Convite da Feira">
+                <small class="mk-small">Só a equipe vê. Ajuda a achar depois.</small>
+            </label>
+            <label class="mk-field" data-lb-model-campwrap><span>Partir da campanha</span>
+                <select class="mk-input" name="campaign_id" data-lb-model-camp></select>
+                <small class="mk-small">O modelo guarda assunto, texto, botão, capa e quadro. Quem usar o modelo só ajusta.</small>
+            </label>
+            <div class="lb-model-pv" data-lb-model-pv></div>
+            <p class="mk-form-error" data-lb-model-error role="alert" hidden></p>
+        </div>
+        <footer class="mk-drawer-foot">
+            <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
+            <button type="submit" class="mk-btn" data-lb-model-submit>Salvar modelo</button>
+        </footer>
+    </form>
+</dialog>
+<script type="application/json" data-lb-config>{{ lib_data|tojson }}</script>
+</div>
+<div class="lb-legacy" data-mk-lib-cards data-items='{{ cards|tojson }}'>
+    <div class="mk-lib-cards-grid" data-mk-card-list hidden></div><button type="button" hidden data-mk-card-new></button>
 
     <dialog class="mk-drawer" data-mk-card-dialog aria-labelledby="mk-card-ed-title">
         <form class="mk-drawer-box" data-mk-card-form novalidate>
@@ -95,10 +125,8 @@
         </form>
     </dialog>
 </div>
-{% elif tab == 'banners' %}
-<div class="mk-stack" data-mk-lib-banners data-items='{{ banners|tojson }}'>
-    <p class="mk-muted">Edite o texto dos banners prontos, crie novos sobre cor/foto ou suba uma imagem pronta.</p>
-    <div class="mk-lib-cards-grid" data-mk-ban-list></div>
+<div class="lb-legacy" data-mk-lib-banners data-items='{{ banners|tojson }}'>
+    <div class="mk-lib-cards-grid" data-mk-ban-list hidden></div><button type="button" hidden data-mk-ban-new></button>
 
     <dialog class="mk-drawer" data-mk-ban-dialog aria-labelledby="mk-ban-ed-title">
         <form class="mk-drawer-box" data-mk-ban-form enctype="multipart/form-data" novalidate>
@@ -167,10 +195,8 @@
         </form>
     </dialog>
 </div>
-{% else %}
-<div class="mk-stack" data-mk-lib-ctas data-items='{{ ctas|tojson }}'>
-    <p class="mk-muted">Deixe seus textos de botão prontos para escolher com 1 clique ao montar campanhas e réguas.</p>
-    <div class="mk-lib-cards-grid" data-mk-cta-list></div>
+<div class="lb-legacy" data-mk-lib-ctas data-items='{{ ctas|tojson }}'>
+    <div class="mk-lib-cards-grid" data-mk-cta-list hidden></div><button type="button" hidden data-mk-cta-new></button>
 
     <dialog class="mk-drawer" data-mk-cta-dialog aria-labelledby="mk-cta-ed-title">
         <form class="mk-drawer-box" data-mk-cta-form novalidate>
@@ -202,5 +228,5 @@
         </form>
     </dialog>
 </div>
-{% endif %}
 {% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_library.js') }}?v=2" defer></script>{% endblock %}
