@@ -218,6 +218,23 @@ def ensure_defaults(db: Session) -> None:
         for item in DEFAULT_CTA_PRESETS:
             db.add(MarketingCtaPreset(**item, created_at=now(), updated_at=now()))
     db.flush()
+    _seed_batch(db, MarketingCard, DEFAULT_CARDS, REGUAS_V2_CARDS)
+    _seed_batch(db, MarketingBanner, DEFAULT_BANNERS, REGUAS_V2_BANNERS)
+    db.flush()
+
+
+# Peças que chegaram com o visual dos e-mails prontos das réguas. Entram uma vez numa Biblioteca que já existia:
+# só quando nenhuma delas está lá (assim, apagar uma depois não a faz voltar).
+REGUAS_V2_CARDS = ("agenda_adubacao", "cobranca_ajuda", "nota_colheita")
+REGUAS_V2_BANNERS = ("teste_comecou", "teste_fim", "novidades", "florada", "fechamento")
+
+
+def _seed_batch(db: Session, model, defaults: tuple, keys: tuple) -> None:
+    if db.scalar(select(func.count(model.id)).where(model.key.in_(keys))):
+        return
+    for item in defaults:
+        if item["key"] in keys:
+            db.add(model(**item, created_at=now(), updated_at=now()))
 
 
 # ---------------- Cartões de destaque ----------------

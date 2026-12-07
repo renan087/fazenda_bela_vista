@@ -359,3 +359,23 @@ def test_flow_emails_have_default_look_from_library():
             assert design.get("card_id") and design.get("preheader")
             # sem banco (ou peça apagada da Biblioteca) usa a versão de fábrica
             assert flows.default_design(step.look).get("card", {}).get("title")
+
+
+def test_new_flow_pieces_enter_existing_library_once():
+    from app.models.marketing import MarketingBanner, MarketingCard
+
+    db = _session()
+    # Biblioteca antiga: só as peças de antes
+    for item in library.DEFAULT_CARDS:
+        if item["key"] not in library.REGUAS_V2_CARDS:
+            db.add(MarketingCard(**item))
+    for item in library.DEFAULT_BANNERS:
+        if item["key"] not in library.REGUAS_V2_BANNERS:
+            db.add(MarketingBanner(**item))
+    db.flush()
+    assert len(library.list_cards(db)) == len(library.DEFAULT_CARDS)
+    assert len(library.list_banners(db)) == len(library.DEFAULT_BANNERS)
+    # apagar uma peça nova não a traz de volta
+    florada = next(b for b in library.list_banners(db) if b.key == "florada")
+    library.delete_banner(db, florada.id)
+    assert not any(b.key == "florada" for b in library.list_banners(db))
