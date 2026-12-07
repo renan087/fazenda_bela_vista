@@ -12268,17 +12268,18 @@ def users_page(
     )
 
 
-def _friendly_last_login(value) -> str:
+def _friendly_last_login(value) -> dict:
+    """Data (Hoje, Ontem ou dd/mm/aa) e hora em separado: a hora vai na linha de baixo."""
     if not value:
-        return "Nunca acessou"
+        return {"day": "Nunca acessou", "time": ""}
     day = format_app_datetime(value, "%Y-%m-%d")
     hour = format_app_datetime(value, "%H:%M")
     today = today_in_app_timezone()
     if day == today.isoformat():
-        return f"Hoje, {hour}"
+        return {"day": "Hoje", "time": hour}
     if day == (today - timedelta(days=1)).isoformat():
-        return f"Ontem, {hour}"
-    return format_app_datetime(value, "%d/%m/%y")
+        return {"day": "Ontem", "time": hour}
+    return {"day": format_app_datetime(value, "%d/%m/%y"), "time": hour}
 
 
 def _unlock_user_login(request: Request, user: User, target_user: User) -> None:

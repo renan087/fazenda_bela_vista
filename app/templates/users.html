@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set fz_toast_flash = true %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=2">{% endblock %}
 {% macro ic(name, size=16) -%}
 {%- if name == 'plus' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 {%- elif name == 'search' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -82,7 +82,7 @@
           data-active="{{ 1 if p.is_active else 0 }}" data-admin="{{ 1 if p.is_admin else 0 }}" data-tfa="{{ 1 if p.two_factor else 0 }}" data-blocked="{{ 1 if p.blocked_minutes else 0 }}" aria-label="Abrir {{ p.name }}">
           <span class="us-who"><span class="us-av us-av-{{ loop.index0 % 6 }}">{{ p.initials }}</span><span class="us-who-t"><b>{{ p.name }}</b><small>{{ p.email }}</small></span></span>
           <span class="us-acc">{% if p.is_admin %}<span class="us-tag is-adm">Administrador</span>{% else %}<b>{{ p.summary.label }}</b>{% endif %}<small>{{ p.summary.sub }}</small></span>
-          <span class="us-c-last">{{ p.last_login }}</span>
+          <span class="us-c-last">{{ p.last_login.day }}{% if p.last_login.time %}<small>{{ p.last_login.time }}</small>{% endif %}</span>
           <span>{% if p.blocked_minutes %}<span class="us-tag is-bad">{{ ic('lock', 12) }}Bloqueado</span>{% elif p.two_factor %}<span class="us-tag is-info">{{ ic('shield', 12) }}2FA ativo</span>{% else %}<span class="us-tag is-warn">Sem 2FA</span>{% endif %}</span>
           <span>{% if p.is_active %}<span class="us-tag is-ok">Ativo</span>{% else %}<span class="us-tag is-off">Inativo</span>{% endif %}</span>
           <span class="us-row-go">{{ ic('chev', 16) }}</span>
@@ -124,7 +124,7 @@
         </div>
         <div class="us-d-body">
           <div class="us-d-grid">
-            <div><p class="us-lab">Último acesso</p><b>{{ p.last_login }}</b></div>
+            <div><p class="us-lab">Último acesso</p><b>{{ p.last_login.day }}</b>{% if p.last_login.time %}<small class="us-d-time">{{ p.last_login.time }}</small>{% endif %}</div>
             <div><p class="us-lab">Acesso</p><b>{{ p.summary.sub }}</b></div>
           </div>
           <div>
