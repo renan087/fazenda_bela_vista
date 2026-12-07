@@ -208,7 +208,7 @@
     acc = a; pend2fa = { asked: false, ok: false }; pageQ = ''; teamOpen = false;
     groupsOpen = CAT.groups.map((g, gi) => gi === 1);
     form.action = cur ? '/usuarios/' + cur.id + '/editar' : '/usuarios';
-    F.name.value = base.name; F.email.value = base.email; F.password.value = ''; F.password.type = 'password';
+    F.name.value = base.name; F.email.value = base.email; F.password.value = ''; setEye(false);
     F.is_active.checked = base.is_active; F.is_admin.checked = base.is_admin; F.is_two_factor_enabled.checked = base.is_two_factor_enabled;
     const superAdmin = !!(cur && cur.is_super_admin);
     const self = !!(cur && cur.is_self);
@@ -254,10 +254,16 @@
     if (cur && cur.is_super_admin && pend2fa.asked) post2fa('cancelar-desabilitar-2fa').catch(() => {});
     dlg.close();
   }
-  $('[data-us-eye]', form).addEventListener('click', (e) => {
-    const show = F.password.type === 'password'; F.password.type = show ? 'text' : 'password';
-    e.currentTarget.setAttribute('aria-label', show ? 'Esconder senha' : 'Mostrar senha');
-  });
+  const eyeBtn = $('[data-us-eye]', form);
+  function setEye(show) {
+    F.password.type = show ? 'text' : 'password';
+    eyeBtn.setAttribute('aria-pressed', String(show));
+    eyeBtn.setAttribute('aria-label', show ? 'Esconder senha' : 'Mostrar senha');
+    $('[data-us-eye-on]', eyeBtn).toggleAttribute('hidden', show);
+    $('[data-us-eye-off]', eyeBtn).toggleAttribute('hidden', !show);
+    $('[data-us-eye-label]', eyeBtn).textContent = show ? 'Esconder' : 'Mostrar';
+  }
+  eyeBtn.addEventListener('click', () => { setEye(F.password.type === 'password'); F.password.focus({ preventScroll: true }); });
   ['name', 'email', 'password'].forEach((k) => F[k].addEventListener('input', () => { F[k].closest('.us-field').classList.remove('is-err'); refresh(); }));
   ['is_active', 'is_admin'].forEach((k) => F[k].addEventListener('change', refresh));
 

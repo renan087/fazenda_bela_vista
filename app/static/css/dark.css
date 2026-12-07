@@ -9274,10 +9274,17 @@ html[data-sf-theme="dark"] .mk-wizard button { color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-wizard .mk-wz-n { background: #1A231F; color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-wizard button.is-on { background: #1D2A1D; color: #E8EDE9; }
 html[data-sf-theme="dark"] .mk-wizard button.is-on .mk-wz-n, html[data-sf-theme="dark"] .mk-wizard button.is-done .mk-wz-n { background: #4E7A3E; color: #FFFFFF; }
+html[data-sf-theme="dark"] .mk-resizer::before { background: #2A3530; }
+html[data-sf-theme="dark"] .mk-resizer:hover::before, html[data-sf-theme="dark"] .mk-resizer:focus-visible::before, html[data-sf-theme="dark"] .mk-camp.is-resizing .mk-resizer::before { background: #4E7A3E; }
 html[data-sf-theme="dark"] .mk-chip-btn { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .mk-chip-btn[aria-pressed="true"] { background: #294127; border-color: #3A5C2E; color: #FFFFFF; }
-html[data-sf-theme="dark"] .mk-reach { background: #1A231F; color: #A3ADA6; }
-html[data-sf-theme="dark"] .mk-reach b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .mk-reach-item { background: #1A231F; border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .mk-reach-item.is-main { background: #1D2A1D; border-color: #2A4626; }
+html[data-sf-theme="dark"] .mk-reach-label { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mk-reach-item.is-main .mk-reach-label { color: #9BCB6B; }
+html[data-sf-theme="dark"] .mk-reach-item b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .mk-reach-item.is-main b { color: #9BCB6B; }
+html[data-sf-theme="dark"] .mk-reach-sub { color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-tags { color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-tags code { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .mk-form-foot { border-top: 1px solid #222C27; }
@@ -10093,7 +10100,8 @@ html[data-sf-theme="dark"] .us-field input { border: 1px solid #2A3530; backgrou
 html[data-sf-theme="dark"] .us-field input:focus { border-color: #446A36; }
 html[data-sf-theme="dark"] .us-field.is-err input { border-color: #B42318; }
 html[data-sf-theme="dark"] .us-err { color: #F4A097; }
-html[data-sf-theme="dark"] .us-pw-eye { background: transparent; }
+html[data-sf-theme="dark"] .us-pw-eye { background: transparent; color: #9BCB6B; }
+html[data-sf-theme="dark"] .us-pw-eye:hover { background: #1D2A1D; }
 html[data-sf-theme="dark"] .us-sw { border: 1px solid #222C27; background: #121916; }
 html[data-sf-theme="dark"] .us-sw-track { background: #2A3530; }
 html[data-sf-theme="dark"] .us-sw-track::after { background: #FFFFFF; }

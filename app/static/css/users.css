@@ -171,8 +171,13 @@ body.us-noscroll { overflow: hidden; }
 .us-field.is-err input { border-color: #B42318; }
 .us-err { display: block; margin-top: 4px; font-size: 12.5px; font-weight: 600; color: #B42318; }
 .us-pw { display: flex; position: relative; }
-.us-pw input { padding-right: 48px; }
-.us-pw-eye { position: absolute; right: 0; top: 0; border: 0; background: transparent; }
+.us-pw { align-items: center; }
+.us-pw input { padding-right: 112px; }
+/* Igual ao Mostrar/Esconder da tela de entrada */
+.us-pw-eye { position: absolute; right: 2px; height: 40px; min-width: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #446A36; font: inherit; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.us-pw-eye:hover { background: #EEF3EB; }
+.us-pw-eye:focus-visible { outline: 2px solid #446A36; outline-offset: 2px; }
+.us-pw-eye svg { flex: none; }
 .us-sw { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid #E3E8E2; border-radius: 12px; min-height: 60px; background: #FFFFFF; cursor: pointer; position: relative; }
 .us-sw input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .us-sw-track { width: 40px; height: 24px; border-radius: 999px; position: relative; flex: none; background: #C9D2C6; transition: background-color .2s; }

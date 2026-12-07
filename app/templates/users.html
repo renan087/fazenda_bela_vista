@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set fz_toast_flash = true %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=3">{% endblock %}
 {% macro ic(name, size=16) -%}
 {%- if name == 'plus' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 {%- elif name == 'search' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -176,7 +176,7 @@
         <div class="us-fields">
           <label class="us-field"><span>Nome</span><input name="name" required maxlength="120" data-us-f="name"></label>
           <label class="us-field"><span>E-mail</span><input name="email" type="email" required maxlength="120" data-us-f="email"></label>
-          <label class="us-field"><span data-us-pw-label>Senha</span><span class="us-pw"><input name="password" type="password" autocomplete="new-password" placeholder="Deixe vazio para manter" data-us-f="password"><button type="button" class="us-ib us-pw-eye" aria-label="Mostrar senha" data-us-eye>{{ ic('eye', 18) }}</button></span></label>
+          <label class="us-field"><span data-us-pw-label>Senha</span><span class="us-pw"><input name="password" type="password" autocomplete="new-password" placeholder="Deixe vazio para manter" data-us-f="password"><button type="button" class="us-pw-eye" aria-label="Mostrar senha" aria-pressed="false" data-us-eye><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-us-eye-on><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden data-us-eye-off><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 7.6C3.6 9.4 2 12 2 12s3.5 6 10 6c1.6 0 3-.3 4.2-.9"/></svg><span data-us-eye-label>Mostrar</span></button></span></label>
         </div>
         <div class="us-switches">
           <label class="us-sw"><input type="checkbox" name="is_active" value="true" data-us-f="is_active"><span class="us-sw-track" aria-hidden="true"></span><span><b>Acesso ativo</b><small>Pode entrar no SiSFarm</small></span></label>
@@ -253,5 +253,5 @@
   'pending2fa': pending_super_admin_two_factor_disable is not none and pending_super_admin_two_factor_disable != {},
   'pending2faOk': pending_super_admin_two_factor_disable_confirmed == true,
 }|tojson }}</script>
-<script src="/static/js/users.js?v=1" defer></script>
+<script src="/static/js/users.js?v=2" defer></script>
 {% endblock %}
