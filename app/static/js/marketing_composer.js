@@ -72,8 +72,11 @@
   const wrapM = (t, a, b) => { const m = t.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + a + m[2] + b + m[3] : t; };
   const BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'UL', 'OL']);
 
-  const inlineOf = (node, wa) => Array.from(node.childNodes).map((n) => {
-    if (n.nodeType === 3) return n.textContent.replace(/ /g, ' ');
+  const lit = (t) => t.replace(/[\\*[]/g, '\\$&').replace(/==|~~|__/g, (m) => '\\' + m);
+  // Itálico colado em negrito ("*a***b**") confunde o e-mail: um separador invisível resolve.
+  const joinM = (parts) => parts.reduce((acc, x) => (acc && x && acc.endsWith('*') && x.startsWith('*') ? acc + '\u200b' + x : acc + x), '');
+  const inlineOf = (node, wa) => joinM(Array.from(node.childNodes).map((n) => {
+    if (n.nodeType === 3) { const t = n.textContent.replace(/ /g, ' '); return wa ? t : lit(t); }
     if (n.nodeType !== 1) return '';
     if (n.dataset && n.dataset.v) return `{${n.dataset.v}}`;
     const tag = n.tagName;
@@ -97,7 +100,9 @@
       if (fg && CMAP[fg] && CMAP[fg] !== 'preto') t = wrapM(t, `[cor=${CMAP[fg]}]`, '[/cor]');
     }
     return t;
-  }).join('');
+  }));
+  // Linha que começa como lista, título ou dica sem ser (ex.: "2024. Foi um bom ano") fica como texto.
+  const litLine = (x) => (/^(#{1,2} |\^ |> |-> |[-•]\s|\d+\.\s|---$)/.test(x) ? '\\' + x : x);
 
   const toStored = (el, wa) => {
     if (!el) return '';
@@ -110,7 +115,7 @@
       const box = document.createElement('div');
       run.forEach((x) => box.appendChild(x.cloneNode(true)));
       run = [];
-      const t = inlineOf(box).split('\n').map((x) => x.trim()).filter(Boolean).join('\n');
+      const t = inlineOf(box).split('\n').map((x) => litLine(x.trim())).filter(Boolean).join('\n');
       if (t) out.push(t);
     };
     Array.from(el.childNodes).forEach((n) => {
@@ -128,14 +133,16 @@
       else if (tag === 'BLOCKQUOTE') { if (t) out.push('> ' + t.replace(/\n/g, ' ')); }
       else if (tag === 'UL') out.push(Array.from(n.children).map((li) => '- ' + inlineOf(li).replace(/\s+/g, ' ').trim()).filter((x) => x !== '- ').join('\n'));
       else if (tag === 'OL') out.push(Array.from(n.children).map((li, i) => `${i + 1}. ` + inlineOf(li).replace(/\s+/g, ' ').trim()).join('\n'));
-      else if (t) out.push(t.split('\n').map((x) => center + x).join('\n'));
+      else if (t) out.push(t.split('\n').map((x) => center + litLine(x)).join('\n'));
     });
     flush();
     return out.filter(Boolean).join('\n\n');
   };
 
   const inlineHTML = (text, wa) => {
-    let t = esc(text);
+    const kept = [];
+    let t = esc(wa ? text : String(text).replace(/\\([\s\S])/g, (_, c) => { kept.push(c); return `\ue000${kept.length - 1}\ue001`; }));
+    const back = (h) => h.replace(/\ue000(\d+)\ue001/g, (_, i) => esc(kept[+i]));
     t = t.replace(/\{(nome|fazenda|cidade)\}/g, (_, k) => chip(k));
     if (wa) return t.replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>').replace(/~([^~\n]+)~/g, '<s>$1</s>');
     t = t.replace(/\[([^\]\n]+?)\]\(((?:https?:\/\/|mailto:)[^\s)]+)( sem-sublinhado)?\)/g, (_, a, h, p) => `<a href="${h}"${p ? ' style="text-decoration: none;"' : ''}>${a}</a>`);
@@ -143,9 +150,9 @@
       t = t.replace(/\[cor=([a-zâ]+)\]([\s\S]+?)\[\/cor\]/g, (_, c, x) => { const f = COLORS.find((k) => k[1] === c.replace('â', 'a')); return `<span style="color: ${f ? f[2] : '#16201A'};">${x}</span>`; });
       t = t.replace(/\[marca=([a-z]+)\]([\s\S]+?)\[\/marca\]/g, (_, c, x) => { const f = MARKS.find((k) => k[1] === c); return `<span style="background-color: ${f ? f[2] : '#E6F4E2'};">${x}</span>`; });
     }
-    return t.replace(/==(.+?)==/g, '<span style="background-color: #E6F4E2;">$1</span>')
+    return back(t.replace(/==(.+?)==/g, '<span style="background-color: #E6F4E2;">$1</span>')
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/__(.+?)__/g, '<u>$1</u>')
-      .replace(/~~(.+?)~~/g, '<s>$1</s>').replace(/\*(.+?)\*/g, '<i>$1</i>');
+      .replace(/~~(.+?)~~/g, '<s>$1</s>').replace(/\*(.+?)\*/g, '<i>$1</i>')).replace(/\u200b/g, '');
   };
 
   const toHTML = (stored, wa) => {
@@ -155,21 +162,25 @@
     const html = [];
     text.split(/\n\s*\n/).forEach((block) => {
       let list = null;
-      const flush = () => { if (list) { html.push(`<${list.tag}>${list.items.map((x) => `<li>${inlineHTML(x)}</li>`).join('')}</${list.tag}>`); list = null; } };
+      let para = [];
+      const flushP = () => { if (para.length) { html.push(`<p>${para.map((x) => inlineHTML(x)).join('<br>')}</p>`); para = []; } };
+      const flushL = () => { if (list) { html.push(`<${list.tag}>${list.items.map((x) => `<li>${inlineHTML(x)}</li>`).join('')}</${list.tag}>`); list = null; } };
       block.split('\n').map((l) => l.trim()).filter(Boolean).forEach((line) => {
         let m;
-        if ((m = line.match(/^[-•]\s+(.*)$/))) { if (!list || list.tag !== 'ul') { flush(); list = { tag: 'ul', items: [] }; } list.items.push(m[1]); return; }
-        if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (!list || list.tag !== 'ol') { flush(); list = { tag: 'ol', items: [] }; } list.items.push(m[1]); return; }
-        flush();
-        if (line === '---') { html.push('<hr>'); return; }
-        if (line.startsWith('> ')) { html.push(`<blockquote>${inlineHTML(line.slice(2))}</blockquote>`); return; }
+        if ((m = line.match(/^[-•]\s+(.*)$/))) { flushP(); if (!list || list.tag !== 'ul') { flushL(); list = { tag: 'ul', items: [] }; } list.items.push(m[1]); return; }
+        if ((m = line.match(/^\d+\.\s+(.*)$/))) { flushP(); if (!list || list.tag !== 'ol') { flushL(); list = { tag: 'ol', items: [] }; } list.items.push(m[1]); return; }
+        flushL();
+        if (line === '---') { flushP(); html.push('<hr>'); return; }
+        if (line.startsWith('> ')) { flushP(); html.push(`<blockquote>${inlineHTML(line.slice(2))}</blockquote>`); return; }
         const c = line.startsWith('-> ');
         let rest = c ? line.slice(3) : line;
         let tag = 'p';
         if (rest.startsWith('# ')) { tag = 'h2'; rest = rest.slice(2); } else if (rest.startsWith('## ')) { tag = 'h3'; rest = rest.slice(3); } else if (rest.startsWith('^ ')) { tag = 'h6'; rest = rest.slice(2); }
+        if (tag === 'p' && !c) { para.push(rest); return; }
+        flushP();
         html.push(`<${tag}${c ? ' style="text-align: center;"' : ''}>${inlineHTML(rest)}</${tag}>`);
       });
-      flush();
+      flushL(); flushP();
     });
     return html.join('');
   };
@@ -294,7 +305,12 @@
   [edMail, edWa].forEach((ed) => {
     ed.addEventListener('input', touched);
     ed.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
-    ed.addEventListener('keydown', (e) => { if (ed === edWa && e.key === 'Enter') { e.preventDefault(); document.execCommand('insertText', false, ' '); say('No WhatsApp a mensagem vai num parágrafo só.'); } });
+    ed.addEventListener('keydown', (e) => {
+      if (ed === edMail && e.key === 'Enter' && !e.shiftKey) {
+        const b = blockOf();
+        if (b && b.tagName === 'BLOCKQUOTE') { e.preventDefault(); document.execCommand('insertParagraph'); document.execCommand('formatBlock', false, '<p>'); return; }
+      }
+      if (ed === edWa && e.key === 'Enter') { e.preventDefault(); document.execCommand('insertText', false, ' '); say('No WhatsApp a mensagem vai num parágrafo só.'); } });
   });
 
   // ---------- IA ----------
@@ -775,7 +791,7 @@
     const body = toStored(cur(), !mail());
     st.ch = b.dataset.mcCh; range = null;
     if (mail()) { if (!edMail.innerHTML.trim()) edMail.innerHTML = toHTML(body); }
-    else if (!edWa.innerHTML.trim()) edWa.innerHTML = toHTML(body.replace(/^(#{1,2}|\^|->|>)\s+/gm, '').replace(/\*\*(.+?)\*\*/g, '*$1*'), true);
+    else if (!edWa.innerHTML.trim()) edWa.innerHTML = toHTML(body.replace(/^(#{1,2}|\^|->|>)\s+/gm, '').replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/\u200b/g, '').replace(/\\([\s\S])/g, '$1'), true);
     if (st.ch === 'whatsapp' && !st.cta) st.cta = 'Ver o SiSFarm';
     st.done = hasBody() ? STEPS().length - 1 : -1;
     paintChannel(); go(Math.min(st.step, STEPS().length - 1)); touched();

@@ -53,9 +53,28 @@ def _color_html(m: re.Match) -> str:
     return f'<span style="color:{color}">{inner}</span>'
 
 
+_ESCAPED = re.compile(r"\\(.)")
+_SLOT = re.compile("\ue000(\\d+)\ue001")
+
+
+def _protect(text: str) -> tuple[str, list[str]]:
+    """Guarda os caracteres escritos ao pé da letra (\\*, \\[ ...) para não virarem formatação."""
+    kept: list[str] = []
+
+    def keep(m: re.Match) -> str:
+        kept.append(m.group(1))
+        return f"\ue000{len(kept) - 1}\ue001"
+    return _ESCAPED.sub(keep, text), kept
+
+
+def _restore(text: str, kept: list[str], html: bool) -> str:
+    return _SLOT.sub(lambda m: escape(kept[int(m.group(1))]) if html else kept[int(m.group(1))], text)
+
+
 def render_inline_html(line: str) -> str:
     """Escapa HTML cru e aplica formatação segura (negrito, itálico, sublinhado, tachado, destaque, cor, link e badges)."""
-    text = escape(line or "")
+    line, kept = _protect(line or "")
+    text = escape(line)
     for token, html in BADGE_HTML.items():
         text = text.replace(token, html)
     text = _LINK.sub(_link_html, text)
@@ -68,7 +87,7 @@ def render_inline_html(line: str) -> str:
         text = _COLOR.sub(_color_html, text)
         text = _MARK.sub(lambda m: f'<span style="background:{MARK_COLORS.get(m.group(1), "#E6F4E2")};'
                                    f'padding:1px 4px;border-radius:4px">{m.group(2)}</span>', text)
-    return text
+    return _restore(text, kept, True)
 
 
 def render_rich_body_html(body: str) -> str:
@@ -79,9 +98,17 @@ def render_rich_body_html(body: str) -> str:
         lines = [line.strip() for line in block.split("\n") if line.strip()]
         ul_buf: list[str] = []
         ol_buf: list[str] = []
+        p_buf: list[str] = []
         parts: list[str] = []
 
+        def flush_p():
+            if p_buf:
+                inner = "<br>".join(render_inline_html(x) for x in p_buf)
+                parts.append(f'<p style="margin:0 0 11px 0;line-height:1.65;color:#2C3630;">{inner}</p>')
+                p_buf.clear()
+
         def flush_ul():
+            flush_p()
             if not ul_buf:
                 return
             rows = []
@@ -99,6 +126,7 @@ def render_rich_body_html(body: str) -> str:
             ul_buf.clear()
 
         def flush_ol():
+            flush_p()
             if not ol_buf:
                 return
             rows = []
@@ -151,9 +179,10 @@ def render_rich_body_html(body: str) -> str:
                 flush_ul()
                 ol_buf.append(re.sub(r"^\d+\.\s+", "", line))
             else:
-                flush_ul()
-                flush_ol()
-                parts.append(f'<p style="margin:0 0 11px 0;line-height:1.65;color:#2C3630;">{render_inline_html(line)}</p>')
+                if ul_buf or ol_buf:
+                    flush_ul()
+                    flush_ol()
+                p_buf.append(line)
         flush_ul()
         flush_ol()
         rendered.append("".join(parts))
@@ -162,7 +191,7 @@ def render_rich_body_html(body: str) -> str:
 
 def render_plain_text(body: str, *, card: dict | None = None) -> str:
     """Gera versão em texto puro limpa (sem marcações) para envio multipart e melhor entregabilidade."""
-    text = body or ""
+    text, kept = _protect(body or "")
     for token, replacement in BADGE_PLAIN.items():
         text = text.replace(token, replacement)
     text = re.sub(r"==(.+?)==", r"\1", text)
@@ -177,6 +206,7 @@ def render_plain_text(body: str, *, card: dict | None = None) -> str:
     text = re.sub(r"^(-> )?(#{1,2} |\^ )?", "", text, flags=re.MULTILINE)
     text = re.sub(r"^>\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"^---\s*$", "—", text, flags=re.MULTILINE)
+    text = _restore(text, kept, False)
     if card and (card.get("title") or card.get("body")):
         card_body = render_plain_text(str(card.get("body") or ""))
         card_title = str(card.get("title") or "").strip()

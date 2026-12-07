@@ -474,3 +474,15 @@ def test_ready_flows_copy_into_editable_definition():
     trial = next(f for f in FLOWS if f.key == "teste_gratis")
     waits = [s["days"] for s in custom.definition_of(trial)["steps"] if s["type"] == "esperar"]
     assert waits and all(1 <= d <= 60 for d in waits)
+
+
+def test_renderer_keeps_typed_text_literal_and_line_breaks():
+    from app.services.marketing.email_renderer import render_inline_html, render_plain_text, render_rich_body_html
+
+    assert render_inline_html(r"nota 5\* e 4\* hoje") == "nota 5* e 4* hoje"
+    assert "<em" not in render_inline_html(r"\[novo] a\==b")
+    html = render_rich_body_html("Oi\nmesma linha\n\n\\2024. Foi bom\n\n*a*​**b**")
+    assert "Oi<br>mesma linha" in html
+    assert "2024. Foi bom</p>" in html and "<table" not in html.split("2024")[0][-300:]
+    assert "<em" in html and "</em>​<strong" in html
+    assert render_plain_text(r"nota 5\* **b**") == "nota 5* b"

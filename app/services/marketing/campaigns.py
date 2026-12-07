@@ -303,7 +303,8 @@ def _plain(text: str) -> str:
     text = re.sub(r"\[(?:cor|marca)=[^\]]+\]|\[/(?:cor|marca)\]", "", text or "")
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"^(#{1,2}|\^|->|>|-|\d+\.)\s+", "", text, flags=re.M)
-    return " ".join(text.replace("**", "").replace("__", "").replace("~~", "").replace("==", "").split())
+    text = text.replace("**", "").replace("__", "").replace("~~", "").replace("==", "")
+    return " ".join(re.sub(r"\\(.)", r"\1", text).split())
 
 
 def panel(db: Session, limit: int = 250) -> dict:
