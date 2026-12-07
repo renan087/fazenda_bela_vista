@@ -219,5 +219,80 @@ def drafts(db: Session) -> list[MarketingCampaign]:
                       .order_by(MarketingCampaign.updated_at.desc()).limit(10)).all()
 
 
+STATUS_TONES = {"rascunho": "muted", "agendada": "info", "enviada": "ok", "cancelada": "danger"}
+
+
+def duplicate(db: Session, campaign: MarketingCampaign, *, by_email: str | None) -> MarketingCampaign:
+    """Cria um novo rascunho a partir de qualquer campanha (preservando texto e visual)."""
+    name = f"{campaign.name} (cópia)"[:120]
+    copy = MarketingCampaign(
+        name=name,
+        audience=campaign.audience,
+        coffee_type=campaign.coffee_type,
+        state=campaign.state,
+        channel=campaign.channel,
+        intent=campaign.intent,
+        subject=campaign.subject,
+        body=campaign.body,
+        cta_label=campaign.cta_label,
+        cta_destination=campaign.cta_destination,
+        design=dict(campaign.design) if isinstance(campaign.design, dict) else None,
+        status="rascunho",
+        created_by_email=by_email,
+        created_at=now(),
+        updated_at=now(),
+    )
+    db.add(copy)
+    db.flush()
+    return copy
+
+
+def listing(db: Session, *, status: str = "", channel: str = "", q: str = "", limit: int = 80) -> dict:
+    """Lista todas as campanhas com filtros, contadores por situação e resultados."""
+    all_rows = db.scalars(select(MarketingCampaign).order_by(MarketingCampaign.updated_at.desc()).limit(250)).all()
+    counts = {"todas": len(all_rows), "rascunho": 0, "agendada": 0, "enviada": 0, "cancelada": 0}
+    for item in all_rows:
+        if item.status in counts:
+            counts[item.status] += 1
+
+    needle = (q or "").strip().lower()
+    filtered = []
+    for item in all_rows:
+        if status and item.status != status:
+            continue
+        if channel and item.channel != channel:
+            continue
+        if needle and needle not in (item.name or "").lower() and needle not in (item.subject or "").lower():
+            continue
+        filtered.append(item)
+
+    rows = []
+    for campaign in filtered[:limit]:
+        sent_msgs = (
+            db.scalars(select(MarketingMessage).where(
+                MarketingMessage.campaign_id == campaign.id, MarketingMessage.status == "enviada")).all()
+            if campaign.status != "rascunho" else []
+        )
+        clicks = sum(1 for m in sent_msgs if m.clicked_at)
+        trials = signups = 0
+        for message in sent_msgs:
+            lead, moment = message.lead, message.sent_at
+            changed = lead.stage_changed_at
+            if changed and moment and changed.replace(tzinfo=None) >= moment.replace(tzinfo=None):
+                trials += lead.stage == "teste"
+                signups += lead.stage == "assinante"
+        rows.append({
+            "campaign": campaign,
+            "audience_label": audience_label(campaign),
+            "sent": len(sent_msgs),
+            "clicks": f"{round(clicks * 100 / len(sent_msgs))}%" if sent_msgs else "—",
+            "trials": trials,
+            "signups": signups,
+            "status_label": STATUS.get(campaign.status, campaign.status),
+            "status_tone": STATUS_TONES.get(campaign.status, "muted"),
+        })
+    return {"rows": rows, "counts": counts}
+
+
 def first_name_of(lead: MarketingLead | None) -> str:
     return first_name(lead.name) if lead else ""

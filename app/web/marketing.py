@@ -575,13 +575,66 @@ def _campaign_context(db: Session, campaign: MarketingCampaign | None, base_url:
 
 
 @router.get("/marketing/campanhas", response_class=HTMLResponse)
-def marketing_campaigns(request: Request, campanha: int | None = None, db: Session = Depends(get_db),
-                        user: User = Depends(get_current_user_web)):
+def marketing_campaigns(request: Request, campanha: int | None = None, situacao: str = "", canal: str = "",
+                        q: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    if campanha:
+        campaign = db.get(MarketingCampaign, campanha)
+        return _page(request, db, user, "marketing/campanha_editor.html", "campanhas",
+                     **_campaign_context(db, campaign, _base_url(request)))
+    status = situacao if situacao in campaigns.STATUS else ""
+    channel = canal if canal in CHANNELS else ""
+    data = campaigns.listing(db, status=status, channel=channel, q=q)
+    return _page(request, db, user, "marketing/campanhas_lista.html", "campanhas",
+                 rows=data["rows"], counts=data["counts"], status=status, channel=channel, q=q)
+
+
+@router.get("/marketing/campanhas/nova", response_class=HTMLResponse)
+def marketing_campaign_new(request: Request, campanha: int | None = None, db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
     campaign = db.get(MarketingCampaign, campanha) if campanha else None
-    return _page(request, db, user, "marketing/campanhas.html", "campanhas",
+    return _page(request, db, user, "marketing/campanha_editor.html", "campanhas",
                  **_campaign_context(db, campaign, _base_url(request)))
+
+
+@router.get("/marketing/campanhas/{campaign_id}/previa", response_class=HTMLResponse)
+def marketing_campaign_preview_page(campaign_id: int, request: Request, db: Session = Depends(get_db),
+                                    user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return Response(status_code=403)
+    campaign = db.get(MarketingCampaign, campaign_id)
+    if campaign is None or campaign.channel != "email":
+        return Response("Campanha de e-mail não encontrada.", status_code=404)
+    values = {"nome": "Renan", "cidade": "Patrocínio", "fazenda": "Fazenda Bela Vista"}
+    base = _base_url(request)
+    try:
+        subject = (campaign.subject or campaign.name).format_map(values)
+        body = (campaign.body or "").format_map(values)
+    except (ValueError, IndexError, KeyError):
+        subject, body = (campaign.subject or campaign.name), (campaign.body or "")
+    resolved = library.resolve_design(db, campaign.design, values, base_url=base)
+    html = email_renderer.render_marketing_email_html(
+        subject=subject, body=body, base_url=base, cta_label=campaign.cta_label, cta_url="#",
+        unsubscribe_url="#", design=resolved,
+    )
+    headers = {**PRIVATE, "Content-Security-Policy": "default-src 'none'; img-src * data:; style-src 'unsafe-inline'; font-src *"}
+    return HTMLResponse(html, headers=headers)
+
+
+@router.post("/marketing/campanhas/{campaign_id}/duplicar")
+async def marketing_campaign_duplicate(campaign_id: int, request: Request, db: Session = Depends(get_db),
+                                       user: User = Depends(get_current_user_web)):
+    def run(payload):
+        campaign = db.get(MarketingCampaign, campaign_id)
+        if campaign is None:
+            raise ValueError("Campanha não encontrada.")
+        copy = campaigns.duplicate(db, campaign, by_email=user.email)
+        return {"id": copy.id, "redirect": f"/marketing/campanhas/nova?campanha={copy.id}",
+                "message": "Campanha duplicada como rascunho."}
+    return await _action(request, db, user, run)
 
 
 def _audience_info(db: Session, data: dict) -> dict:

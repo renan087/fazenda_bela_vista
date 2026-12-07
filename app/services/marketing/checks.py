@@ -9,8 +9,11 @@ from __future__ import annotations
 import re
 
 PLACEHOLDERS = ("{nome}", "{cidade}", "{fazenda}")
-_PRICE = re.compile(r"r\$\s*\d|\d+\s*%\s*(de\s+)?(off|desconto)|\bdesconto|\bpromo[çc][ãa]o|\bgr[áa]tis para sempre"
-                    r"|\bgaranti(mos|do|a)\b|\bpre[çc]o\b|\boferta rel[âa]mpago", re.IGNORECASE)
+_PRICE = re.compile(
+    r"r\$\s*\d|\d+\s*%\s*(de\s+)?(off|desconto)|\bdesconto|\bpromo[çc][ãa]o|\bgr[áa]tis para sempre"
+    r"|\bgaranti(mos|do|a)\b|\bpre[çc]o\s+(d[oa]s?\s+)?(plano|assinatura|sisfarm|sistema)\b|\boferta rel[âa]mpago",
+    re.IGNORECASE,
+)
 _BRACES = re.compile(r"\{[^}]*\}")
 LIMITS = {"email": (20, 2000), "whatsapp": (20, 700)}
 

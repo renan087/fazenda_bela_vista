@@ -23,8 +23,13 @@ PRODUCT = (
 )
 RULES = (
     "Escreva em português do Brasil, linguagem simples de produtor rural, frases curtas, tom cordial e direto. "
-    "Nunca fale de preço, valor, desconto, promoção nem prometa resultado. Só cite funções da lista acima. "
-    "Use {nome} para o primeiro nome da pessoa e, se fizer sentido, {cidade} e {fazenda}. Sem emojis em excesso."
+    "Foque primeiro no assunto pedido em 'O que dizer' — pode falar normalmente de mercado, cotação, preço da saca de "
+    "café, clima, safra ou rotina da fazenda. O que você NUNCA pode fazer é inventar preço, valor, desconto, promoção "
+    "ou promessa garantida dos planos/assinatura do SiSFarm. "
+    "Não despeje a lista inteira de funções do SiSFarm: conecte o tema pedido com apenas 1 ou 2 recursos da lista acima "
+    "que façam sentido para o assunto. "
+    "Use {nome} para o primeiro nome da pessoa e, se fizer sentido, {cidade} e {fazenda}. "
+    "Em e-mails, pode usar **negrito** e listas curtas com '- ' quando ajudar na leitura. Sem emojis em excesso."
 )
 
 
@@ -86,9 +91,9 @@ def campaign_text(intent: str, channel: str, audience_label: str) -> dict:
     reply = _complete(
         f"Você escreve mensagens de marketing do SiSFarm. {PRODUCT} {RULES}",
         f"Canal: {'WhatsApp' if channel == 'whatsapp' else 'e-mail'} ({size}). Para: {audience_label}.\n"
-        f"O que dizer: {intent}\n\nResponda só com JSON: "
+        f"O que dizer (assunto principal obrigatório): {intent}\n\nResponda só com JSON: "
         '{"subject": "...", "body": "...", "cta_label": "texto curto do botão"}. '
-        'O texto começa com "Oi, {nome}!".',
+        'O texto começa com "Oi, {nome}!" e aborda diretamente o que foi pedido em "O que dizer".',
     )
     data = _json(reply)
     result = {"subject": str(data.get("subject") or "")[:120] if channel == "email" else "",

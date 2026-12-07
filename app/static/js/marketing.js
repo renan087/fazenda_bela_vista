@@ -475,7 +475,7 @@
       if (step > 1) { go(step - 1); return; }
       const btn = e.currentTarget;
       busy(btn, true);
-      try { const r = await save(false); toast(r.message); history.replaceState(null, '', `/marketing/campanhas?campanha=${r.id}`); }
+      try { const r = await save(false); toast(r.message); history.replaceState(null, '', `/marketing/campanhas/nova?campanha=${r.id}`); }
       catch (err) { showError(err.message); }
       busy(btn, false);
     });
@@ -495,7 +495,7 @@
         done.hidden = false;
         btn.textContent = 'Agendada ✓';
         toast(r.message);
-        reloadSoon(2500);
+        setTimeout(() => { window.location.href = '/marketing/campanhas'; }, 1800);
       } catch (err) { showError(err.message); busy(btn, false); }
     });
     $('[data-mk-write]', camp)?.addEventListener('click', async (e) => {
@@ -585,6 +585,14 @@
     const id = cancel ? btn.dataset.mkCampCancel : btn.dataset.mkCampDel;
     try { const r = await post(`/marketing/campanhas/${id}/${cancel ? 'cancelar' : 'apagar'}`); toast(r.message); reloadSoon(); }
     catch (err) { toast(err.message, true); busy(btn, false); }
+  }));
+  $$('[data-mk-camp-dup]').forEach((btn) => btn.addEventListener('click', async () => {
+    busy(btn, true);
+    try {
+      const r = await post(`/marketing/campanhas/${btn.dataset.mkCampDup}/duplicar`);
+      toast(r.message);
+      setTimeout(() => { window.location.href = r.redirect || '/marketing/campanhas'; }, 500);
+    } catch (err) { toast(err.message, true); busy(btn, false); }
   }));
 
   // ---------- configurações de envio ----------

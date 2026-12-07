@@ -244,6 +244,7 @@ def test_http_library_preview_banner_image_and_flow_step_customization(monkeypat
     headers = {"X-CSRF-Token": m.group(1)}
     assert client.get("/marketing/biblioteca?aba=banners").status_code == 200
     assert client.get("/marketing/campanhas").status_code == 200
+    assert client.get("/marketing/campanhas/nova").status_code == 200
     assert client.get("/marketing/reguas").status_code == 200
 
     # Criar cartão via HTTP
@@ -291,4 +292,36 @@ def test_http_library_preview_banner_image_and_flow_step_customization(monkeypat
     assert r_step.status_code == 200 and r_step.json()["ok"] is True
     r_step_pv = client.get("/marketing/reguas/boas_vindas/passo/0/previa")
     assert r_step_pv.status_code == 200 and "Em 3 minutos" in r_step_pv.text
+
+    # Salvar campanha como rascunho, listar em /marketing/campanhas, ver prévia e duplicar
+    r_camp = client.post("/marketing/campanhas", headers=headers, json={
+        "name": "Comunicado Colheita", "audience": "leads_testes", "channel": "email",
+        "subject": "☕ {nome}, colheita organizada", "body": "Oi, {nome}! Veja **tudo** no SiSFarm.",
+        "cta_label": "Abrir", "cta_destination": "teste",
+        "design": {"preheader": "Resumo colheita", "banner_id": banner_info["id"], "card_id": card_id},
+    })
+    assert r_camp.status_code == 200 and r_camp.json()["ok"] is True
+    camp_id = r_camp.json()["id"]
+    list_html = client.get("/marketing/campanhas?situacao=rascunho").text
+    assert "Comunicado Colheita" in list_html and "/marketing/campanhas/nova" in list_html
+    assert "Resumo colheita" in client.get(f"/marketing/campanhas/{camp_id}/previa").text
+    r_dup = client.post(f"/marketing/campanhas/{camp_id}/duplicar", headers=headers)
+    assert r_dup.status_code == 200 and r_dup.json()["ok"] is True and r_dup.json()["id"] != camp_id
+
+
+def test_checks_allow_coffee_market_price_but_block_plan_discounts():
+    from app.services.marketing import checks
+
+    assert checks.problems(
+        "☕ {nome}, café subiu 10% ontem",
+        "Oi, {nome}! O café está com um bom preço e subiu 10% só ontem. Acompanhe o custo por saca da {fazenda}.",
+        "email",
+        template=True,
+    ) == []
+    assert checks.problems(
+        "Oferta",
+        "Oi, {nome}! O preço do plano caiu com desconto especial hoje.",
+        "email",
+        template=True,
+    )
 
