@@ -221,7 +221,7 @@
         const moodOf = (data) => {
             const last = (data && data.messages || []).slice(-1)[0] || {};
             if (last.error) return 'zangado';
-            if (last.draft && last.draft.state === 'pending') return 'alerta';
+            if ((last.draft && last.draft.state === 'pending') || (last.team_draft && last.team_draft.state === 'pending')) return 'alerta';
             return 'falando';
         };
         const showError = (text) => { messages.append(make('p', 'pzw-error', text)); scroll(); };
@@ -343,6 +343,26 @@
                     } else card.append(make('p', 'pzw-draft-hint', ({confirmed: 'Registrado', discarded: 'Descartado', replaced: 'Substituído', expired: 'Expirado'})[d.state] || 'Indisponível'));
                     row.append(card);
                 }
+                const t = entry.team_draft;
+                if (t) {
+                    const card = make('div', 'pzw-draft pzw-team');
+                    card.append(make('strong', '', t.title || 'Lançamento da equipe'));
+                    const dl = make('dl', 'pzw-team-rows');
+                    (t.lines || []).forEach(([label, value]) => { dl.append(make('dt', '', label)); dl.append(make('dd', '', value)); });
+                    card.append(dl);
+                    (t.impact || []).forEach((value) => card.append(make('div', 'pzw-draft-line pzw-team-impact', value)));
+                    if (t.warn && t.state === 'pending') card.append(make('p', 'pzw-team-warn', t.warn));
+                    if (t.state === 'pending') {
+                        card.append(make('p', 'pzw-draft-hint', 'Nada será registrado sem sua confirmação.'));
+                        const actions = make('div', 'pzw-actions');
+                        for (const [action, label] of [['confirmar', t.ok_label || 'Confirmar'], ['ajustar', 'Ajustar'], ['descartar', 'Descartar']]) {
+                            const button = make('button', action === 'confirmar' ? 'is-primary' : '', label);
+                            button.type = 'button'; button.dataset.action = action; button.dataset.draftId = t.id; button.dataset.team = '1'; actions.append(button);
+                        }
+                        card.append(actions);
+                    } else card.append(make('p', 'pzw-draft-hint', ({confirmed: 'Registrado', discarded: 'Descartado', expired: 'Expirado · peça de novo ao Pezinho'})[t.state] || 'Indisponível'));
+                    row.append(card);
+                }
                 messages.append(row);
             }
             scroll();
@@ -383,7 +403,7 @@
             setBusy(true);
             let mood = null;
             try {
-                render(await request(`/mobile/assistente/pezinho/${encodeURIComponent(button.dataset.draftId)}/${button.dataset.action}`, {method: 'POST', body: data}));
+                render(await request(`/mobile/assistente/pezinho/${button.dataset.team ? 'equipe/' : ''}${encodeURIComponent(button.dataset.draftId)}/${button.dataset.action}`, {method: 'POST', body: data}));
                 if (button.dataset.action === 'confirmar') mood = 'comemorando';
             }
             catch (error) { showError(error.message); mood = 'zangado'; }

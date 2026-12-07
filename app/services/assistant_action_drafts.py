@@ -9,7 +9,7 @@ from app.models.assistant_action_draft import AssistantActionDraft
 
 
 def prepare_action(db, *, user, farm, season, thread_id, kind, payload):
-    if not isinstance(payload, dict) or kind not in {"rainfall", "pest", "maintenance", "operation"}:
+    if not isinstance(payload, dict) or kind not in {"rainfall", "pest", "maintenance", "operation", "team_day", "team_measure", "team_advance"}:
         raise ValueError("Ação ou dados inválidos.")
     if not isinstance(thread_id, str) or len(thread_id) != 32:
         raise ValueError("Conversa inválida.")

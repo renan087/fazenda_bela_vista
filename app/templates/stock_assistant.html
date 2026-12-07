@@ -271,6 +271,36 @@
                             {% endif %}
                         </div>
                         {% endif %}
+                        {% if m.team_draft %}{% set t = m.team_draft %}{% set tlive = t.state == 'pending' and thread_channel != 'whatsapp' %}
+                        <div class="as-draft as-draft-{{ t.state }}">
+                            <div class="as-draft-head">
+                                <span class="as-draft-ico is-buy">{{ ic('check', 16) }}</span>
+                                <div>
+                                    <div class="as-draft-title">{{ t.title }}</div>
+                                    <div class="as-draft-sub">{% if t.state == 'pending' %}Nada é registrado sem a sua confirmação{% elif t.state == 'confirmed' %}Registrado na Equipe{% elif t.state == 'discarded' %}Nada foi registrado{% else %}O prazo de 30 minutos acabou{% endif %}</div>
+                                </div>
+                            </div>
+                            <dl class="as-fields">
+                                {% for line in t.lines %}{{ field(line[0], line[1], editable=False) }}{% endfor %}
+                            </dl>
+                            {% if t.impact %}<div class="as-impact">{% for line in t.impact %}<div class="as-impact-row"><span>{{ line }}</span></div>{% endfor %}</div>{% endif %}
+                            {% if t.warn and t.state == 'pending' %}<p class="as-team-warn">{{ t.warn }}</p>{% endif %}
+                            {% if tlive %}
+                            <div class="as-draft-actions">
+                                <form method="post" action="/mobile/assistente/equipe/{{ t.id }}/confirmar" data-as-busy="Registrando…">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <input type="hidden" name="thread_id" value="{{ thread_id }}">
+                                    <button class="as-btn as-btn-primary">{{ ic('check', 16, 2.2) }}{{ t.ok_label or 'Confirmar' }}</button>
+                                </form>
+                                <form method="post" action="/mobile/assistente/equipe/{{ t.id }}/descartar" class="as-push">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <input type="hidden" name="thread_id" value="{{ thread_id }}">
+                                    <button class="as-btn as-btn-ghost as-danger">Descartar</button>
+                                </form>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
                         {% if not m.error and thread_channel != 'whatsapp' %}
                         <div class="as-acts" data-as-rate="{{ m.index }}">
                             <button type="button" class="as-ico as-ico-sm" data-as-copy aria-label="Copiar resposta" title="Copiar">{{ ic('copy', 15) }}</button>

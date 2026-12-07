@@ -26324,6 +26324,9 @@ def _assistant_view_messages(db, messages):
             entry["day_label"] = f"{day} · {entry['time']}"
         if item.get("draft"):
             entry["draft"] = {**item["draft"], "state": _assistant_draft_state(db, item["draft"])}
+        if item.get("team_draft"):
+            from app.services.team.assistant import card_state
+            entry["team_draft"] = {**item["team_draft"], "state": card_state(db, item["team_draft"])}
         view.append(entry)
     return view
 
@@ -26714,7 +26717,7 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
 
     assistant_ref = {}
 
-    def reply(text, *, error=False, tools=None, draft=None, references=None, shared_report_id=None, reminder_proposal=None, module_proposal=None):
+    def reply(text, *, error=False, tools=None, draft=None, references=None, shared_report_id=None, reminder_proposal=None, module_proposal=None, team_draft=None):
         agent = assistant_ref.get("agent")
         item = {"role": "assistant", "content": text[:3500], "at": _assistant_now_iso()}
         if not error and not draft and len(credit_cards) > 1:
@@ -26752,6 +26755,8 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
             item["reminder_proposal"] = reminder_proposal
         if module_proposal:
             item["module_proposal"] = module_proposal
+        if team_draft:
+            item["team_draft"] = team_draft
         if not error and getattr(agent, "record_references", None):
             item["record_references"] = sorted(
                 agent.record_references,
@@ -27134,6 +27139,13 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
     ))
     module_drafts = []
     module_tools = []
+    from app.core.permissions_catalog import PAGE_TEAM
+    from app.services.team.assistant import DRAFT_REPLY as TEAM_DRAFT_REPLY, TeamPezinho
+    team_px = TeamPezinho(db, user=user, farm=farm, season=season, thread_id=thread.id, codes=permission_codes,
+                          today=today_in_app_timezone(),
+                          can_prepare=_assistant_thread_channel(thread) != "whatsapp" and not getattr(entitlements, "read_only", False))
+    if getattr(entitlements, "module_allowed", lambda _p: True)(PAGE_TEAM):
+        module_tools.extend(team_px.tools())
     if (PAGE_RAINFALL in permission_codes and write_permission_for_page(PAGE_RAINFALL) in permission_codes
             and not entitlements.read_only and entitlements.module_allowed(PAGE_RAINFALL)):
         def prepare_rainfall(data, milimetros):
@@ -27259,6 +27271,8 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
         return thread, item
     if _assistant_thread_channel(thread) == "whatsapp" and re.search(r"\b(encerr(?:ei|ada|ado|amos|ando)|finaliz(?:ei|ada|ado|amos|ando)|fech(?:ei|ada|ado|amos|ando))\b.{0,35}\b(conversa|atendimento|chat)\b|\b(conversa|atendimento|chat)\b.{0,35}\b(encerrad[ao]|finalizad[ao]|fechad[ao])\b", normalized(text)):
         return reply("Ainda não encerrei a conversa. Se quiser encerrá-la, peça para finalizar o atendimento.")
+    if team_px.card:
+        return reply(TEAM_DRAFT_REPLY, team_draft=team_px.card)
     if module_drafts:
         draft, day, amount = module_drafts[-1]
         instruction = "Use os botões abaixo para confirmar ou cancelar." if _assistant_thread_channel(thread) == "whatsapp" else "Responda sim para confirmar ou não para cancelar."
@@ -27382,7 +27396,7 @@ def _pezinho_thread_payload(db, thread):
     messages = _assistant_view_messages(db, _thread_messages(thread))[-30:]
     result = []
     for item in messages:
-        entry = {key: item[key] for key in ("role", "content", "time", "error", "draft", "attachment_id",
+        entry = {key: item[key] for key in ("role", "content", "time", "error", "draft", "team_draft", "attachment_id",
                                              "attachment_name", "audio_id") if key in item}
         if entry.get("role") == "assistant":
             entry["html"] = str(chat_to_html(entry.get("content")))
@@ -27493,6 +27507,64 @@ def pezinho_resolve_draft(request: Request, draft_id: str, action: str,
         db.rollback()
         return JSONResponse({"detail": str(exc)}, status_code=409)
     return JSONResponse(_pezinho_thread_payload(db, thread), headers={"Cache-Control": "no-store"})
+
+
+def _team_resolve(db, user, request, thread_id, draft_id, action):
+    """Confirma ou descarta um cartão da Equipe preparado pelo Pezinho (as regras da Equipe rodam de novo)."""
+    from app.models.assistant_action_draft import AssistantActionDraft
+    from app.services.team.assistant import TeamPezinho
+    if action not in {"confirmar", "descartar"} or len(draft_id) != 32:
+        raise HTTPException(status_code=404)
+    repo, scope = _pezinho_scope(db, user, request)
+    thread = _assistant_thread(db, user, scope, thread_id)
+    if not thread or _assistant_thread_channel(thread) == "whatsapp":
+        raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+    messages = _thread_messages(thread)
+    if not any((m.get("team_draft") or {}).get("id") == draft_id for m in messages):
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado nesta conversa.")
+    row = db.query(AssistantActionDraft).filter_by(id=draft_id, user_id=user.id, organization_id=user.organization_id,
+                                                  thread_id=thread.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado nesta conversa.")
+    px = TeamPezinho(db, user=user, farm=scope["active_farm"], season=scope["active_season"], thread_id=thread.id,
+                     codes=permission_codes_for_user(db, user), today=today_in_app_timezone())
+    text = px.resolve(row, action)
+    for m in messages:
+        if (m.get("team_draft") or {}).get("id") == draft_id:
+            m["team_draft"]["state"] = "confirmed" if action == "confirmar" else "discarded"
+    if action == "confirmar":
+        db.add(AuditLog(actor_user_id=user.id, actor_email=user.email, organization_id=user.organization_id,
+                        event_type=f"assistant.{row.kind}.confirmed", outcome="success",
+                        metadata_json=json.dumps({"draft_id": row.id})))
+    _save_thread(db, thread, messages + [{"role": "assistant", "content": text, "at": _assistant_now_iso()}])
+    return thread
+
+
+@router.post("/mobile/assistente/pezinho/equipe/{draft_id}/{action}")
+def pezinho_resolve_team_draft(request: Request, draft_id: str, action: str, csrf_token: str = Form(...),
+                               thread_id: str = Form(..., max_length=32),
+                               db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    try:
+        thread = _team_resolve(db, user, request, thread_id, draft_id, action)
+    except ValueError as exc:
+        db.rollback()
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+    return JSONResponse(_pezinho_thread_payload(db, thread), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/mobile/assistente/equipe/{draft_id}/{action}")
+def assistant_resolve_team_draft(request: Request, draft_id: str, action: str, csrf_token: str = Form(...),
+                                 thread_id: str = Form(..., max_length=32),
+                                 db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    try:
+        _team_resolve(db, user, request, thread_id, draft_id, action)
+        _flash(request, "success", "Registrado." if action == "confirmar" else "Lançamento descartado.")
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+    return _redirect(_assistant_url(thread_id))
 
 
 def _set_thread_draft_state(messages, draft_id, state):

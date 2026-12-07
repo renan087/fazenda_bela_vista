@@ -6568,6 +6568,12 @@ dialog.db-cost { width: min(70rem, calc(100vw - 2rem)); }
 .pzw-draft { margin-top: .6rem; padding: .7rem; border: 1px solid #c8ddbe; border-radius: .7rem; background: #fff; }
 .pzw-draft-line { margin-top: .15rem; }
 .pzw-draft-hint { margin: .5rem 0 0; color: #62735e; font-size: .75rem; }
+.pzw-team-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .2rem .75rem; margin: .5rem 0 .25rem; font-size: .8125rem; }
+.pzw-team-rows dt { color: #5b6660; }
+.pzw-team-rows dd { margin: 0; text-align: right; font-weight: 600; color: #16201a; overflow-wrap: anywhere; }
+.pzw-team-impact { font-size: .75rem; color: #294127; background: #eef3eb; border-radius: .5rem; padding: .3rem .5rem; margin-top: .3rem; }
+.as-team-warn { margin: .75rem 1rem 0; padding: .55rem .75rem; border-radius: 10px; background: #FFF6E5; color: #8A5A00; font-size: .8125rem; font-weight: 600; }
+.pzw-team-warn { margin: .5rem 0 0; padding: .45rem .6rem; border-radius: .5rem; background: #fff6e5; color: #8a5a00; font-size: .75rem; font-weight: 600; }
 .pzw-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; }
 .pzw-actions button { border: 1px solid #d3dfd0; border-radius: .55rem; padding: .45rem .6rem; color: #315c29; background: #fff; font-size: .75rem; font-weight: 600; }
 .pzw-actions button.is-primary { color: #fff; background: #446a36; border-color: #446a36; }
