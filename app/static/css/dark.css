@@ -9508,7 +9508,8 @@ html[data-sf-theme="dark"] .mc-ed ul li::before { background: #1D2A1D; color: #9
 html[data-sf-theme="dark"] .mc-ed blockquote { border-left: 3px solid #3F6634; background: #1A231F; color: #E8EDE9; }
 html[data-sf-theme="dark"] .mc-ed hr { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .mc-ed a { color: #9BCB6B; }
-html[data-sf-theme="dark"] .mc-chip { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .mc-chip { background: #1D2A1D; color: inherit; box-shadow: inset 0 0 0 1px #2A4626; }
+html[data-sf-theme="dark"] .mc-ed [style*="background"] .mc-chip { background: transparent; }
 html[data-sf-theme="dark"] .mc-iarow { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .mc-pill { border: 1px solid #222C27; background: #121916; }
 html[data-sf-theme="dark"] .mc-pill:hover { border-color: #446A36; color: #9BCB6B; }

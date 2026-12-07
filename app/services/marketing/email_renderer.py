@@ -206,7 +206,7 @@ def render_plain_text(body: str, *, card: dict | None = None) -> str:
     text = re.sub(r"^(-> )?(#{1,2} |\^ )?", "", text, flags=re.MULTILINE)
     text = re.sub(r"^>\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"^---\s*$", "—", text, flags=re.MULTILINE)
-    text = _restore(text, kept, False)
+    text = _restore(text, kept, False).replace("\u200b", "")
     if card and (card.get("title") or card.get("body")):
         card_body = render_plain_text(str(card.get("body") or ""))
         card_title = str(card.get("title") or "").strip()

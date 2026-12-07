@@ -64,12 +64,40 @@
     : [['ideia', 'Ideia', 'A IA escreve'], ['texto', 'Texto', 'A mensagem'], ['link', 'Link', 'Para onde leva']]);
 
   // ---------- texto: guardado <-> editor ----------
-  const chip = (k) => { const f = FIELDS.find((x) => x[0] === k); return f ? `<span class="mc-chip" contenteditable="false" data-v="${k}">${f[1]}</span>\u200b` : `{${k}}`; };
+  const chip = (k) => { const f = FIELDS.find((x) => x[0] === k); return f ? `<span class="mc-chip" contenteditable="false" data-v="${k}">${f[1]}</span>` : `{${k}}`; };
+  // O campo não é editável por dentro: sem um texto ao lado o navegador não tem onde pôr o cursor
+  // (não dá para escrever depois nem apagar). Um marcador invisível resolve; ele nunca é guardado.
+  const fixChips = (ed) => {
+    if (!ed) return;
+    // marcador que sobrou num texto que já tem letras: sai (sem mexer no lugar do cursor)
+    ed.normalize();
+    const sl = getSelection();
+    const tw = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT); const nodes = []; let tn;
+    while ((tn = tw.nextNode())) if (tn.data.includes('\u200b') && tn.data.replace(/\u200b/g, '').length) nodes.push(tn);
+    nodes.forEach((n) => {
+      const at = sl.rangeCount && sl.anchorNode === n ? sl.anchorOffset : -1;
+      const fix = at >= 0 ? at - (n.data.slice(0, at).match(/\u200b/g) || []).length : -1;
+      n.data = n.data.replace(/\u200b/g, '');
+      if (fix >= 0 && sl.isCollapsed) sl.collapse(n, Math.min(fix, n.data.length));
+    });
+    ed.querySelectorAll('.mc-chip').forEach((c) => {
+      const nx = c.nextSibling; const pv = c.previousSibling;
+      if (!nx || nx.nodeType !== 3 || !nx.data.length) c.after(document.createTextNode('\u200b'));
+      if (!pv || pv.nodeType !== 3 || !pv.data.length) c.before(document.createTextNode('\u200b'));
+    });
+  };
   const CMAP = {}, MMAP = {};
   const rgbKey = (hex) => { const v = parseInt(hex.slice(1), 16); return `rgb(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255})`; };
   COLORS.forEach(([, n, h]) => { CMAP[rgbKey(h)] = n; CMAP[h.toLowerCase()] = n; });
   MARKS.forEach(([, n, h]) => { MMAP[rgbKey(h)] = n; MMAP[h.toLowerCase()] = n; });
-  const wrapM = (t, a, b) => { const m = t.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + a + m[2] + b + m[3] : t; };
+  // Negrito com itálico dentro ("***x***") confunde o e-mail: um separador invisível entre as marcas resolve.
+  const wrapM = (t, a, b) => {
+    const m = t.match(/^(\s*)([\s\S]*?)(\s*)$/); if (!m[2]) return t;
+    let x = m[2];
+    if (a.endsWith(x[0]) && /[*~_=]/.test(x[0])) x = '\u200b' + x;
+    if (b.startsWith(x[x.length - 1]) && /[*~_=]/.test(x[x.length - 1])) x += '\u200b';
+    return m[1] + a + x + b + m[3];
+  };
   const BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'UL', 'OL']);
 
   const lit = (t) => t.replace(/[\\*[]/g, '\\$&').replace(/==|~~|__/g, (m) => '\\' + m);
@@ -206,18 +234,108 @@
       }
     } catch (_) { /* sem rascunho */ }
   }
+  fixChips(edMail); fixChips(edWa);
   const hasBody = () => !!toStored(cur(), !mail()).trim();
   st.mode = cfg.writerOn && !hasBody() ? 'ia' : 'eu';
   if (hasBody()) { st.step = 1; st.done = STEPS().length - 1; }
 
   // ---------- seleção e comandos ----------
   let range = null;
-  const restore = () => { const ed = cur(); ed.focus(); if (range) { const s = getSelection(); s.removeAllRanges(); s.addRange(range); } };
+  const restore = () => {
+    const ed = cur(); const s = getSelection();
+    // o cursor de agora vale mais que o guardado (um clique rápido logo depois de digitar chega antes do aviso de seleção)
+    if (s.rangeCount && ed.contains(s.anchorNode) && document.activeElement === ed) { range = s.getRangeAt(0).cloneRange(); return; }
+    ed.focus(); if (range) { s.removeAllRanges(); s.addRange(range); }
+  };
   const touched = () => { dirty = true; schedule(); };
+  // O navegador não formata o que não é editável: durante negrito, cor etc. o campo fica editável e,
+  // depois, a formatação que caiu nele vira um invólucro por fora (<b>, <i>, cor...), que é o que se guarda.
+  const INLINE = new Set(['bold', 'italic', 'underline', 'strikeThrough', 'foreColor', 'hiliteColor', 'removeFormat']);
+  const hoist = (c) => {
+    const label = (FIELDS.find((f) => f[0] === c.dataset.v) || [0, c.textContent])[1];
+    const wraps = [];
+    const st_ = c.style;
+    if (st_.color) wraps.push(['span', `color: ${st_.color};`]);
+    if (st_.backgroundColor && st_.backgroundColor !== 'transparent' && st_.backgroundColor !== 'rgba(0, 0, 0, 0)') wraps.push(['span', `background-color: ${st_.backgroundColor};`]);
+    if (/bold|[6-9]00/.test(st_.fontWeight)) wraps.push(['b']);
+    if (st_.fontStyle === 'italic') wraps.push(['i']);
+    if (/underline/.test(st_.textDecoration)) wraps.push(['u']);
+    if (/line-through/.test(st_.textDecoration)) wraps.push(['s']);
+    c.querySelectorAll('*').forEach((x) => {
+      const t = x.tagName;
+      if (t === 'B' || t === 'STRONG') wraps.push(['b']); else if (t === 'I' || t === 'EM') wraps.push(['i']);
+      else if (t === 'U') wraps.push(['u']); else if (t === 'S' || t === 'STRIKE' || t === 'DEL') wraps.push(['s']);
+      const col = x.style.color || (t === 'FONT' ? x.getAttribute('color') : '');
+      if (col) wraps.unshift(['span', `color: ${col};`]);
+      if (t === 'A' && x.getAttribute('href')) wraps.unshift(['a', x.style.textDecoration === 'none' ? 'text-decoration: none;' : '', x.getAttribute('href')]);
+      if (x.style.backgroundColor) wraps.unshift(['span', `background-color: ${x.style.backgroundColor};`]);
+    });
+    c.removeAttribute('style'); c.textContent = label; c.setAttribute('contenteditable', 'false');
+    let node = c;
+    wraps.reverse().forEach(([tag, css, href]) => { const w = document.createElement(tag); if (css) w.setAttribute('style', css); if (href) w.setAttribute('href', href); node.replaceWith(w); w.appendChild(node); node = w; });
+    return node;
+  };
+  // O navegador às vezes põe lista ou título dentro de um parágrafo (<p><ol>…</ol></p>): separa os blocos.
+  const NEST = /^(UL|OL|P|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|DIV)$/;
+  const liftNested = (ed) => {
+    Array.from(ed.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote')).reverse().forEach((b) => {
+      if (!b.isConnected || !Array.from(b.children).some((x) => NEST.test(x.tagName))) return;
+      const out = []; let run = null;
+      Array.from(b.childNodes).forEach((n) => {
+        if (n.nodeType === 1 && NEST.test(n.tagName)) { run = null; out.push(n); return; }
+        if (!run) { run = document.createElement(b.tagName); if (b.style.textAlign) run.style.textAlign = b.style.textAlign; out.push(run); }
+        run.appendChild(n);
+      });
+      b.replaceWith(...out.filter((x) => NEST.test(x.tagName) && x.tagName !== b.tagName ? true : (x.textContent.replace(/\u200b/g, '').trim() || x.querySelector('.mc-chip, hr'))));
+    });
+  };
+  // Desfazer/refazer do próprio editor: o do navegador não conhece as arrumações acima (campos, blocos).
+  const HIST = new Map();
+  const hist = (ed) => { if (!HIST.has(ed)) HIST.set(ed, { list: [ed.innerHTML], at: 0, t: 0 }); return HIST.get(ed); };
+  const snap = (ed) => {
+    const h = hist(ed); clearTimeout(h.t);
+    if (ed.innerHTML === h.list[h.at]) return;
+    h.list = h.list.slice(0, h.at + 1); h.list.push(ed.innerHTML);
+    if (h.list.length > 120) h.list.shift();
+    h.at = h.list.length - 1;
+  };
+  const histGo = (ed, d) => {
+    snap(ed);
+    const h = hist(ed); const to = h.at + d;
+    if (to < 0 || to >= h.list.length) return;
+    h.at = to; ed.innerHTML = h.list[to]; fixChips(ed);
+    ed.focus(); const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false);
+    const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); range = r.cloneRange();
+    readFmt(); touched();
+  };
   const exec = (cmd, v = null) => {
     restore();
     try { document.execCommand('styleWithCSS', false, cmd === 'foreColor' || cmd === 'hiliteColor'); } catch (_) { /* ok */ }
+    const ed0 = cur();
+    if (cmd === 'undo' || cmd === 'redo') { histGo(ed0, cmd === 'undo' ? -1 : 1); return; }
+    snap(ed0);
+    if (cmd === 'insertText' || cmd === 'insertHTML') {
+      // Escolher emoji, campo ou link com algo selecionado troca a seleção (inclusive um campo inteiro).
+      const sl = getSelection(); if (sl.rangeCount && !sl.isCollapsed) document.execCommand('delete');
+      document.execCommand(cmd, false, v);
+      fixChips(ed0); snap(ed0);
+      const s2 = getSelection(); if (s2.rangeCount) range = s2.getRangeAt(0).cloneRange();
+      readFmt(); touched(); return;
+    }
+    // Título, lista, dica e alinhamento também tropeçam no campo: ele fica editável durante qualquer comando.
+    const chips = Array.from(ed0.querySelectorAll('.mc-chip'));
+    const only = INLINE.has(cmd) && range && !range.collapsed && chips.filter((c) => range.intersectsNode(c)).length === 1
+      && range.toString().replace(/\u200b/g, '').trim() === chips.find((c) => range.intersectsNode(c)).textContent.trim();
+    chips.forEach((c) => c.removeAttribute('contenteditable'));
     document.execCommand(cmd, false, v);
+    liftNested(ed0);
+    if (chips.length) {
+      let top = null;
+      ed0.querySelectorAll('.mc-chip').forEach((c) => { if (c.getAttribute('contenteditable') !== 'false' || c.getAttribute('style') || c.children.length) top = hoist(c); });
+      if (only && top) { const r = document.createRange(); r.selectNode(top); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }
+      fixChips(ed0);
+    }
+    snap(ed0);
     const s = getSelection(); if (s.rangeCount) range = s.getRangeAt(0).cloneRange();
     readFmt(); touched();
   };
@@ -237,11 +355,11 @@
   const linkAt = () => { let n = range ? range.startContainer : null; while (n && n !== cur()) { if (n.nodeName === 'A') return n; n = n.parentNode; } return null; };
   const replaceAll = (el, html) => {
     const sel = getSelection();
-    if (el.offsetParent === null) { el.innerHTML = html; range = null; touched(); return; }
-    el.focus();
+    if (el.offsetParent === null) { el.innerHTML = html; fixChips(el); range = null; touched(); return; }
+    el.focus(); snap(el);
     const r = document.createRange(); r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r);
     document.execCommand('insertHTML', false, html || '<p><br></p>');
-    touched();
+    liftNested(el); fixChips(el); snap(el); touched();
   };
 
   // ---------- pops (menus da barra) ----------
@@ -283,7 +401,7 @@
   $('[data-mc-emojis]').innerHTML = EMOJI.map((x) => `<button type="button" aria-label="${x}">${x}</button>`).join('');
   $('[data-mc-emojis]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; closePop(); exec('insertText', b.textContent); });
   const paintFieldPop = () => { $('[data-mc-fields]').innerHTML = FIELDS.map(([k, label]) => `<button type="button" class="mc-it" data-f="${k}">${svg(PATH[k])}<span>${label}</span><small>${esc(val(k))}</small></button>`).join(''); };
-  $('[data-mc-fields]').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; closePop(); exec('insertHTML', chip(b.dataset.f)); });
+  $('[data-mc-fields]').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; closePop(); exec('insertHTML', chip(b.dataset.f) + '\u200b'); fixChips(cur()); });
   const paintPlain = () => { const p = $('[data-mc-plain]'); p.setAttribute('aria-checked', String(st.linkPlain)); $('[data-mc-plain-ex]').style.textDecoration = st.linkPlain ? 'none' : 'underline'; };
   $('[data-mc-plain]').addEventListener('click', () => { st.linkPlain = !st.linkPlain; paintPlain(); });
   const linkOk = () => {
@@ -304,8 +422,27 @@
 
   [edMail, edWa].forEach((ed) => {
     ed.addEventListener('input', touched);
+    hist(ed);
+    ed.addEventListener('input', () => { if (ed === edMail) liftNested(ed); fixChips(ed); const h = hist(ed); clearTimeout(h.t); h.t = setTimeout(() => snap(ed), 600); });
+    ed.addEventListener('mousedown', (e) => {
+      const c = e.target.closest('.mc-chip'); if (!c || !ed.contains(c)) return;
+      e.preventDefault(); ed.focus();
+      let top = c; while (top.parentNode !== ed && !BLOCKS.has(top.parentNode.tagName) && top.parentNode.childNodes.length === 1) top = top.parentNode;
+      const r = document.createRange(); r.selectNode(top); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
+    });
     ed.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
     ed.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
+        e.preventDefault(); histGo(ed, e.key.toLowerCase() === 'y' || e.shiftKey ? 1 : -1); return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && ed === edMail) {
+        const k = { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()];
+        if (k) { e.preventDefault(); const sl = getSelection(); if (sl.rangeCount) range = sl.getRangeAt(0).cloneRange(); exec(k); return; }
+      }
+      if (e.key === 'Delete') {
+        const sl = getSelection(); const n = sl.anchorNode; const o = sl.anchorOffset;
+        if (sl.isCollapsed && n && n.nodeType === 3 && n.data[o] === '\u200b') n.deleteData(o, 1);
+      }
       if (e.key === 'Backspace') {
         const sl = getSelection(); const n = sl.anchorNode; const o = sl.anchorOffset;
         if (sl.isCollapsed && n && n.nodeType === 3 && o > 0 && n.data[o - 1] === '\u200b') { n.deleteData(o - 1, 1); sl.collapse(n, o - 1); }
@@ -540,10 +677,14 @@
     if (isCamp) Object.assign(out, { id: st.id, name: st.camp.name.trim() || autoName(), audience: st.camp.audience, coffee_type: st.camp.coffee_type, state: st.camp.state });
     return out;
   };
+  // Texto corrido (sem marcações) para a linha de prévia da caixa de entrada.
+  const plainOf = (t) => fill(t).replace(/\[(?:cor|marca)=[^\]]+\]|\[\/(?:cor|marca)\]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^(#{1,2}|\^|->|>|-|\d+\.)\s+/gm, '').replace(/^\\/gm, '').replace(/(?<!\\)(\*\*|__|~~|==|\*)/g, '')
+    .replace(/\\([\s\S])/g, '$1').replace(/\u200b/g, '').replace(/\s+/g, ' ').trim();
   const paintPreview = async () => {
     const seq = ++pvSeq;
     $('[data-mc-pv-subj]').textContent = fill(st.subject) || 'Assunto do e-mail';
-    $('[data-mc-pv-pre]').textContent = '· ' + (fill(design.preheader || '') || edMail.textContent.replace(/\u200b/g, '').replace(/\s+/g, ' ').trim().slice(0, 90));
+    $('[data-mc-pv-pre]').textContent = '· ' + (fill(design.preheader || '') || plainOf(toStored(edMail)).slice(0, 90));
     $$('[data-mc-leadname]').forEach((x) => { x.textContent = val('nome'); });
     if (!mail()) {
       const t = esc(fill(greetless(toStored(edWa, true))));
@@ -794,8 +935,9 @@
     if (b.dataset.mcCh === st.ch) return;
     const body = toStored(cur(), !mail());
     st.ch = b.dataset.mcCh; range = null;
-    if (mail()) { if (!edMail.innerHTML.trim()) edMail.innerHTML = toHTML(body); }
+    if (mail()) { if (!edMail.innerHTML.trim()) { edMail.innerHTML = toHTML(body); fixChips(edMail); } }
     else if (!edWa.innerHTML.trim()) edWa.innerHTML = toHTML(body.replace(/^(#{1,2}|\^|->|>)\s+/gm, '').replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/\u200b/g, '').replace(/\\([\s\S])/g, '$1'), true);
+    fixChips(cur());
     if (st.ch === 'whatsapp' && !st.cta) st.cta = 'Ver o SiSFarm';
     st.done = hasBody() ? STEPS().length - 1 : -1;
     paintChannel(); go(Math.min(st.step, STEPS().length - 1)); touched();
