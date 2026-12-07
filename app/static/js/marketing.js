@@ -515,6 +515,66 @@
       busy(btn, false);
     });
     camp.addEventListener('submit', (e) => e.preventDefault());
+    const resizer = $('[data-mk-camp-resizer]', camp);
+    if (resizer) {
+      const STORE_KEY = 'sf-mk-camp-side-w';
+      const MIN_MAIN = 440;
+      const MIN_SIDE = 380;
+      const MAX_SIDE_ABS = 760;
+      const clampWidth = (wanted) => {
+        const total = camp.getBoundingClientRect().width;
+        const maxAllowed = Math.max(MIN_SIDE, Math.min(MAX_SIDE_ABS, Math.floor(total - 18 - MIN_MAIN)));
+        return Math.max(MIN_SIDE, Math.min(maxAllowed, Math.round(wanted)));
+      };
+      const applyWidth = (px, persist = false) => {
+        if (window.innerWidth < 1100) return;
+        const w = clampWidth(px);
+        camp.style.setProperty('--mk-side-w', `${w}px`);
+        if (persist) { try { localStorage.setItem(STORE_KEY, String(w)); } catch (_e) {} }
+      };
+      try {
+        const saved = Number(localStorage.getItem(STORE_KEY));
+        if (saved >= MIN_SIDE) applyWidth(saved, false);
+      } catch (_e) {}
+      let dragging = false;
+      resizer.addEventListener('pointerdown', (e) => {
+        if (window.innerWidth < 1100) return;
+        dragging = true;
+        camp.classList.add('is-resizing');
+        resizer.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      resizer.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const rect = camp.getBoundingClientRect();
+        applyWidth(rect.right - e.clientX, false);
+      });
+      const stopDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        camp.classList.remove('is-resizing');
+        const current = parseInt(getComputedStyle(camp).getPropertyValue('--mk-side-w'), 10);
+        if (current) applyWidth(current, true);
+        if (e && resizer.hasPointerCapture?.(e.pointerId)) resizer.releasePointerCapture(e.pointerId);
+      };
+      resizer.addEventListener('pointerup', stopDrag);
+      resizer.addEventListener('pointercancel', stopDrag);
+      resizer.addEventListener('dblclick', () => {
+        camp.style.removeProperty('--mk-side-w');
+        try { localStorage.removeItem(STORE_KEY); } catch (_e) {}
+      });
+      resizer.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const side = $('.mk-camp-side', camp);
+        const cur = side ? side.getBoundingClientRect().width : 500;
+        applyWidth(cur + (e.key === 'ArrowLeft' ? 28 : -28), true);
+      });
+      window.addEventListener('resize', () => {
+        const cur = parseInt(camp.style.getPropertyValue('--mk-side-w'), 10);
+        if (cur && window.innerWidth >= 1100) applyWidth(cur, false);
+      });
+    }
     go(1);
   }
   $$('[data-mk-camp-cancel], [data-mk-camp-del]').forEach((btn) => btn.addEventListener('click', async () => {

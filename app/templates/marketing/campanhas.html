@@ -68,10 +68,26 @@
                     <input type="hidden" name="channel" value="{{ c.channel if c else 'email' }}">
                 </div>
                 <div class="mk-reach" data-mk-reach>
-                    <div>Vão receber<b data-k="count">—</b></div>
-                    <div>Ficam de fora<b data-k="held">—</b><span>já chegaram ao limite da semana</span></div>
-                    <div>Saíram da lista<b data-k="unsubscribed">—</b><span>nunca recebem</span></div>
-                    <div>Sem contato<b data-k="no_contact">—</b><span data-mk-nocontact>sem e-mail</span></div>
+                    <div class="mk-reach-item is-main">
+                        <span class="mk-reach-label">Vão receber</span>
+                        <b data-k="count">—</b>
+                        <span class="mk-reach-sub">elegíveis agora</span>
+                    </div>
+                    <div class="mk-reach-item">
+                        <span class="mk-reach-label">Ficam de fora</span>
+                        <b data-k="held">—</b>
+                        <span class="mk-reach-sub">limite da semana</span>
+                    </div>
+                    <div class="mk-reach-item">
+                        <span class="mk-reach-label">Saíram da lista</span>
+                        <b data-k="unsubscribed">—</b>
+                        <span class="mk-reach-sub">nunca recebem</span>
+                    </div>
+                    <div class="mk-reach-item">
+                        <span class="mk-reach-label">Sem contato</span>
+                        <b data-k="no_contact">—</b>
+                        <span class="mk-reach-sub" data-mk-nocontact>sem e-mail</span>
+                    </div>
                 </div>
             </div>
 
@@ -132,6 +148,10 @@
         </section>
 
     </div>
+
+    <div class="mk-resizer" data-mk-camp-resizer role="separator" aria-orientation="vertical"
+         aria-label="Arrastar para ajustar a largura da prévia do e-mail" tabindex="0"
+         title="Arraste para ampliar ou reduzir a prévia · duplo clique para restaurar"></div>
 
     <aside class="mk-card mk-camp-side" aria-label="Prévia">
         <div class="mk-row-between mk-wrap">
