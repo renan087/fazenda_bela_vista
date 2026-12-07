@@ -183,7 +183,8 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
     lib_ctas = [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)]
     return _page(request, db, user, "marketing/reguas.html", "reguas", cards=cards, current=current,
                  levels=LEVELS, weekly_limit=runner.settings(db).weekly_limit, windows=SEND_WINDOWS,
-                 step_text=flows.step_text, step_design=flows.step_design, step_cta=flows.step_cta,
+                 step_text=flows.step_text, step_cta=flows.step_cta,
+                 step_design=lambda r, k, st=None: flows.step_design(r, k, st, db),
                  subject_b=flows.subject_b, suggestions=suggestions, season_label=flows.season_label,
                  writer_on=writer.available(), destinations=DESTINATIONS,
                  lib_cards=lib_cards, lib_banners=lib_banners, lib_ctas=lib_ctas)
@@ -802,7 +803,7 @@ def marketing_flow_step_preview(key: str, step_key: str, request: Request, lead_
     subject, body = flows.step_text(row, step_key, step)
     cta_label, _ = flows.step_cta(row, step_key, step)
     base = _base_url(request)
-    resolved = library.resolve_design(db, flows.step_design(row, step_key), values, base_url=base)
+    resolved = library.resolve_design(db, flows.step_design(row, step_key, step, db), values, base_url=base)
     html = email_renderer.render_marketing_email_html(
         subject=subject.format_map(values), body=body.format_map(values), base_url=base,
         cta_label=cta_label, cta_url="#", unsubscribe_url="#", design=resolved,

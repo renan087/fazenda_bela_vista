@@ -35,8 +35,8 @@ def test_library_seeds_defaults_and_supports_card_crud():
     db = _session()
     cards = library.list_cards(db)
     banners = library.list_banners(db)
-    assert len(cards) == 5
-    assert len(banners) == 3
+    assert len(cards) == len(library.DEFAULT_CARDS)
+    assert len(banners) == len(library.DEFAULT_BANNERS)
 
     created = library.save_card(
         db,
@@ -337,3 +337,25 @@ def test_checks_allow_coffee_market_price_but_block_plan_discounts():
         template=True,
     )
 
+
+
+def test_flow_emails_have_default_look_from_library():
+    from app.services.marketing import checks, flows
+
+    db = _session()
+    library.list_cards(db)
+    library.list_banners(db)
+    card_keys = {x["key"] for x in library.DEFAULT_CARDS}
+    banner_keys = {x["key"] for x in library.DEFAULT_BANNERS}
+    for flow in flows.FLOWS:
+        for _key, step in flows.iter_messages(flow):
+            if step.channel != "email":
+                continue
+            assert step.look in flows.LOOKS, step.subject
+            spec = flows.LOOKS[step.look]
+            assert spec.get("card") in card_keys and (not spec.get("banner") or spec["banner"] in banner_keys)
+            assert not checks.problems(step.subject, step.body, "email", template=True), step.subject
+            design = flows.default_design(step.look, db)
+            assert design.get("card_id") and design.get("preheader")
+            # sem banco (ou peça apagada da Biblioteca) usa a versão de fábrica
+            assert flows.default_design(step.look).get("card", {}).get("title")

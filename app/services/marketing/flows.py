@@ -30,6 +30,7 @@ class Msg:
     subject: str
     body: str
     cta: tuple[str, str] | None = None  # (texto do botão, destino)
+    look: str | None = None  # visual padrão do e-mail (capa, quadro e pré-cabeçalho), ver LOOKS
 
     @property
     def kind(self) -> str:
@@ -73,15 +74,22 @@ FLOWS: tuple[Flow, ...] = (
         "lead_novo", "Entrou como lead", "Começou o teste ou pediu para sair",
         (
             Msg("email", "{nome}, o SiSFarm em 3 minutos",
-                W + " Obrigado pelo interesse no SiSFarm.\n\nO SiSFarm junta num lugar só o que hoje fica em caderno e "
-                "planilha: talhões, adubação, estoque, colheita, custos e vendas do café. Funciona no computador e no "
-                "celular.\n\nDá para testar 14 dias sem pagar nada.", ("Começar o teste grátis", "teste")),
+                W + " Obrigado pelo interesse no SiSFarm.\n\n"
+                "## O que fica num lugar só\n"
+                "- **Talhões** com área, variedade e mapa\n"
+                "- **Adubação e estoque** baixando sozinho a cada aplicação\n"
+                "- **Colheita, custos e vendas** do café, por safra\n\n"
+                "Funciona no computador e no celular. Dá para ==testar 14 dias sem pagar nada==.", ("Começar o teste grátis", "teste"), look="boas_vindas"),
             Wait(days=3),
             If("clicou", "Clicou em algum link?",
                Msg("email", "{nome}, quer ver por onde começar?",
-                   W + " Vi que você deu uma olhada no SiSFarm. O jeito mais fácil de começar é cadastrar a fazenda "
-                   "e um talhão: leva poucos minutos e você já vê o custo por hectare aparecer.",
-                   ("Começar agora", "teste")),
+                   W + " Vi que você deu uma olhada no SiSFarm.\n\n"
+                   "O jeito mais fácil de começar:\n"
+                   "1. Cadastre a **{fazenda}**\n"
+                   "2. Desenhe **um talhão** no mapa\n"
+                   "3. Veja o ==custo por hectare== aparecer\n\n"
+                   "Leva poucos minutos.",
+                   ("Começar agora", "teste"), look="por_onde"),
                Msg("whatsapp", "",
                    W + " Aqui é do SiSFarm. Ficou alguma dúvida sobre o sistema? Posso te mostrar como ele funciona "
                    "na sua fazenda.", ("Ver o SiSFarm", "inicio"))),
@@ -92,24 +100,33 @@ FLOWS: tuple[Flow, ...] = (
         "teste", "Começou o teste grátis", "Assinou, saiu do teste ou pediu para sair",
         (
             Msg("email", "Bem-vindo ao SiSFarm, {nome}! Comece pelo seu talhão",
-                W + " Seu teste grátis começou. Para aproveitar bem, comece cadastrando um talhão da {fazenda}: com "
-                "ele o SiSFarm já calcula área, custo e produção.", ("Abrir o SiSFarm", "entrar")),
+                W + " Seu teste grátis começou. [novo]\n\n"
+                "Para aproveitar bem, comece por **um talhão da {fazenda}**. Com ele o SiSFarm já calcula:\n"
+                "- área e plantas por talhão\n"
+                "- custo de cada adubação e serviço\n"
+                "- produção e ==custo por saca== na colheita", ("Abrir o SiSFarm", "entrar"), look="teste_inicio"),
             Wait(days=2),
             If("sem_talhao", "Ainda não cadastrou nenhum talhão?",
                Msg("whatsapp", "",
                    W + " Vi que você ainda não cadastrou o primeiro talhão. Quer ajuda? Respondo por aqui mesmo.",
                    ("Abrir o SiSFarm", "entrar")),
                Msg("email", "{nome}, agora lance uma adubação",
-                   W + " Seus talhões já estão no SiSFarm. Lance uma adubação e veja o estoque baixar sozinho e o "
-                   "custo entrar no talhão.", ("Lançar adubação", "entrar"))),
+                   W + " Seus talhões já estão no SiSFarm. [check]\n\n"
+                   "## Próximo passo: a primeira adubação\n"
+                   "Lance o produto e a dose. O SiSFarm faz o resto:\n"
+                   "- o **estoque baixa sozinho**\n"
+                   "- o **custo entra no talhão**\n"
+                   "- a agenda mostra a ==próxima aplicação==", ("Lançar adubação", "entrar"), look="teste_adubacao")),
             Wait(trial_day=10),
             Msg("whatsapp", "",
                 W + " Seu teste do SiSFarm está chegando ao fim. Quer ajuda para escolher o plano? É só responder.",
                 ("Ver os planos", "planos")),
             Wait(trial_day=13),
             Msg("email", "{nome}, seu teste acaba amanhã",
-                W + " Seu teste grátis termina amanhã. Para continuar com tudo o que você já lançou, escolha um plano.",
-                ("Escolher meu plano", "planos")),
+                W + " Seu teste grátis ==termina amanhã==.\n\n"
+                "Tudo o que você lançou continua guardado. Para seguir usando, é só escolher um plano.\n\n"
+                "> Dúvida sobre qual plano serve para a {fazenda}? Responda este e-mail que a equipe te ajuda.",
+                ("Escolher meu plano", "planos"), look="teste_fim"),
         ),
     ),
     Flow(
@@ -126,8 +143,11 @@ FLOWS: tuple[Flow, ...] = (
         "cobranca", "Cobrança em atraso no Asaas ou Mercado Pago", "Pagamento em dia",
         (
             Msg("email", "{nome}, não conseguimos cobrar sua assinatura",
-                W + " A cobrança da sua assinatura do SiSFarm não passou. Para não perder o acesso, confira o cartão "
-                "ou a forma de pagamento.", ("Conferir pagamento", "entrar")),
+                W + " A cobrança da sua assinatura do SiSFarm ==não passou==.\n\n"
+                "Para não perder o acesso, confira:\n"
+                "- se o **cartão** está válido e com limite\n"
+                "- ou troque a **forma de pagamento**\n\n"
+                "Seus dados continuam guardados.", ("Conferir pagamento", "entrar"), look="cobranca"),
             Wait(days=2),
             Msg("whatsapp", "",
                 W + " Só lembrando: a cobrança do SiSFarm ainda está em aberto. Se precisar de ajuda, me chame aqui.",
@@ -154,8 +174,12 @@ FLOWS: tuple[Flow, ...] = (
         "cancelou_90", "90 dias depois de cancelar", "Voltou a assinar ou pediu para sair",
         (
             Msg("email", "{nome}, veja o que mudou no SiSFarm",
-                W + " Faz um tempo que você usou o SiSFarm. Nesse período o sistema ganhou novidades para o dia a dia "
-                "da fazenda de café. Se quiser, seus dados continuam guardados.", ("Ver novidades", "inicio")),
+                W + " Faz um tempo que você usou o SiSFarm.\n\n"
+                "## O que chegou nesse período\n"
+                "- **Pezinho**, o assistente: lance falando ou digitando\n"
+                "- **Nota fiscal** da venda do café direto do sistema\n"
+                "- **Equipe e diárias** de quem trabalha na lavoura\n\n"
+                "Se quiser voltar, ==seus dados continuam guardados==.", ("Ver novidades", "inicio"), look="reativacao"),
         ),
     ),
     Flow(
@@ -163,8 +187,11 @@ FLOWS: tuple[Flow, ...] = (
         "calendario", "1º a 15 de outubro · leads e testes com café Arábica", "Começou o teste, assinou ou saiu",
         (
             Msg("email", "{nome}, a florada chegou: hora de planejar a adubação",
-                W + " Com a florada, começa o planejamento da adubação. No SiSFarm você monta a agenda por talhão e "
-                "o estoque baixa sozinho a cada aplicação.", ("Ver como funciona", "inicio")),
+                W + " Com a florada, começa o planejamento da adubação.\n\n"
+                "No SiSFarm você:\n"
+                "- monta a **agenda por talhão**\n"
+                "- vê o **estoque baixar sozinho** a cada aplicação\n"
+                "- acompanha o ==custo da adubação por hectare==", ("Ver como funciona", "inicio"), look="florada"),
             Wait(days=7),
             Msg("whatsapp", "", W + " Quer montar a agenda de adubação da {fazenda} no SiSFarm? Te mostro por aqui.",
                 ("Ver o SiSFarm", "inicio")),
@@ -176,9 +203,13 @@ FLOWS: tuple[Flow, ...] = (
         "calendario", "1º a 15 de abril · leads e testes com café Conilon", "Começou o teste, assinou ou saiu",
         (
             Msg("email", "{nome}, sua colheita de Conilon com nota em 3 passos",
-                W + " A colheita do Conilon em {cidade} está chegando. No SiSFarm você registra a produção de cada "
-                "talhão, vê o custo por saca e emite a nota de venda direto do sistema. Funciona no celular.",
-                ("Ver como funciona", "inicio")),
+                W + " A colheita do Conilon em {cidade} está chegando.\n\n"
+                "## Colheita com nota em 3 passos\n"
+                "1. Registre a **produção de cada talhão**\n"
+                "2. Veja o **custo por saca** na hora\n"
+                "3. Emita a ==nota da venda== direto do sistema\n\n"
+                "Tudo funciona no celular.",
+                ("Ver como funciona", "inicio"), look="conilon"),
             Wait(days=7),
             Msg("whatsapp", "", W + " Quer ver como registrar a colheita da {fazenda} por talhão no SiSFarm? "
                 "Te mostro por aqui.", ("Ver o SiSFarm", "inicio")),
@@ -190,9 +221,12 @@ FLOWS: tuple[Flow, ...] = (
         "calendario", "1º a 15 de maio · leads e testes com café Arábica", "Começou o teste, assinou ou saiu",
         (
             Msg("email", "{nome}, colheita do Arábica: produção por talhão sem caderno",
-                W + " A colheita começa e cada talhão conta uma história. No SiSFarm você lança a produção por "
-                "talhão, acompanha o custo por saca e emite a nota da venda quando fechar negócio.",
-                ("Ver como funciona", "inicio")),
+                W + " A colheita começa e cada talhão conta uma história.\n\n"
+                "No SiSFarm você:\n"
+                "- lança a **produção por talhão**, até pelo celular\n"
+                "- acompanha o **custo por saca**\n"
+                "- emite a ==nota da venda== quando fechar negócio",
+                ("Ver como funciona", "inicio"), look="arabica"),
             Wait(days=7),
             Msg("whatsapp", "", W + " Quer ajuda para lançar a colheita da {fazenda} no SiSFarm? É só responder.",
                 ("Ver o SiSFarm", "inicio")),
@@ -204,14 +238,34 @@ FLOWS: tuple[Flow, ...] = (
         "calendario", "15 a 30 de setembro · todos os leads, testes e assinantes", "Pediu para sair",
         (
             Msg("email", "{nome}, quanto custou cada saca nesta safra?",
-                W + " Com a colheita no fim, é hora de fechar a conta da safra. No SiSFarm os custos de adubação, "
-                "defensivos e equipe já ficam no talhão, e você vê o custo por hectare e por saca sem planilha.",
-                ("Ver o custo da safra", "entrar")),
+                W + " Com a colheita no fim, é hora de fechar a conta da safra.\n\n"
+                "No SiSFarm os custos já ficam no talhão:\n"
+                "- **adubação e defensivos**\n"
+                "- **equipe e diárias**\n"
+                "- **colheita e vendas**\n\n"
+                "Você vê o ==custo por hectare e por saca== sem planilha.",
+                ("Ver o custo da safra", "entrar"), look="fechamento"),
         ),
         tone="calendar", season=(9, 15, 30, None, ("lead", "teste", "assinante")),
     ),
 )
 BY_KEY = {flow.key: flow for flow in FLOWS}
+
+# Visual padrão dos e-mails prontos: pré-cabeçalho + capa e quadro da Biblioteca (pela chave). Se a peça não
+# estiver mais na Biblioteca, usa a versão de fábrica; o que a pessoa personalizar no passo vale por cima.
+LOOKS = {
+    "boas_vindas": {"preheader": "Talhões, adubação, colheita e custos do café num lugar só.", "banner": "cafezal", "card": "teste_14_dias"},
+    "por_onde": {"preheader": "Três passos e você já vê o custo por hectare.", "card": "app_no_campo"},
+    "teste_inicio": {"preheader": "Seu teste começou: o primeiro passo leva 2 minutos.", "banner": "teste_comecou", "card": "dica_pezinho"},
+    "teste_adubacao": {"preheader": "Estoque e custo se atualizam sozinhos.", "card": "agenda_adubacao"},
+    "teste_fim": {"preheader": "Tudo o que você lançou continua guardado.", "banner": "teste_fim", "card": "atendimento_humano"},
+    "cobranca": {"preheader": "Confira o cartão para não perder o acesso.", "card": "cobranca_ajuda"},
+    "reativacao": {"preheader": "Seus dados continuam guardados.", "banner": "novidades", "card": "dica_pezinho"},
+    "florada": {"preheader": "Monte a agenda de adubação por talhão.", "banner": "florada", "card": "agenda_adubacao"},
+    "conilon": {"preheader": "Produção, custo por saca e nota da venda.", "banner": "colheita", "card": "nota_colheita"},
+    "arabica": {"preheader": "Produção por talhão, sem caderno.", "banner": "colheita", "card": "app_no_campo"},
+    "fechamento": {"preheader": "Custo por hectare e por saca, sem planilha.", "banner": "fechamento", "card": "fechamento_safra"},
+}
 
 # Gatilhos que uma régua pode usar (catálogo e réguas próprias): rótulo e quando ela para.
 TRIGGERS = {
@@ -443,11 +497,37 @@ def step_text(row: MarketingFlow, key: str, step: Msg) -> tuple[str, str]:
     return override.get("subject") or step.subject, override.get("body") or step.body
 
 
-def step_design(row: MarketingFlow, key: str) -> dict:
-    """Opções visuais (pré-cabeçalho, banner, cartão, ajustes mobile) salvas no passo."""
+def step_design(row: MarketingFlow, key: str, step: Msg | None = None, db: Session | None = None) -> dict:
+    """Opções visuais (pré-cabeçalho, banner, cartão, ajustes mobile) do passo: o que foi salvo nele ou,
+    se nunca foi personalizado, o visual padrão do e-mail pronto (LOOKS)."""
     override = (row.overrides or {}).get(key) or {}
     design = override.get("design")
-    return dict(design) if isinstance(design, dict) else {}
+    if isinstance(design, dict):
+        return dict(design)
+    if step is None or step.channel != "email" or not step.look:
+        return {}
+    return default_design(step.look, db)
+
+
+def default_design(look: str, db: Session | None = None) -> dict:
+    from app.models.marketing import MarketingBanner, MarketingCard
+    from app.services.marketing import library
+
+    spec = LOOKS.get(look) or {}
+    out: dict = {"preheader": spec["preheader"]} if spec.get("preheader") else {}
+    for kind, model, defaults in (("banner", MarketingBanner, library.DEFAULT_BANNERS),
+                                  ("card", MarketingCard, library.DEFAULT_CARDS)):
+        name = spec.get(kind)
+        if not name:
+            continue
+        row = db.scalar(select(model).where(model.key == name)) if db is not None else None
+        if row is not None:
+            out[kind + "_id"] = row.id
+        else:
+            item = next((x for x in defaults if x["key"] == name), None)
+            if item:
+                out[kind] = {k: v for k, v in item.items() if k != "key"}
+    return out
 
 
 def step_cta(row: MarketingFlow, key: str, step: Msg) -> tuple[str | None, str | None]:
@@ -502,7 +582,7 @@ def save_step_override(db: Session, flow_key: str, step_key: str, data: dict) ->
         body=body or None,
         cta_label=cta_label,
         cta_destination=cta_dest if cta_label else None,
-        design=design or None,
+        design=design,
     )
     db.flush()
     return row
@@ -566,7 +646,7 @@ def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg
     values = personal_values(lead)
     subject, body = step_text(row, key, step)
     cta_label, cta_dest = step_cta(row, key, step)
-    raw_design = step_design(row, key) if step.channel == "email" else {}
+    raw_design = step_design(row, key, step, db) if step.channel == "email" else {}
     resolved_design = library.resolve_design(db, raw_design, values) if raw_design else None
     variant = None
     alternative = subject_b(row, key) if step.channel == "email" else None
