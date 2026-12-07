@@ -54,6 +54,14 @@
         </article>
     </section>
 
+    {% if qf_legacy_count and can_write_page %}
+    <div class="qf-banner" data-qf-legacy-banner>
+        <span class="qf-banner-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>
+        <span class="qf-banner-t"><b>{{ qf_legacy_count }} registro{{ 's' if qf_legacy_count != 1 }} antigo{{ 's' if qf_legacy_count != 1 }} {{ 'têm' if qf_legacy_count != 1 else 'tem' }} o responsável só escrito.</b> Ligue esses nomes às pessoas da equipe para ver quem fez cada serviço.</span>
+        <button type="button" class="sf-btn sf-btn-secondary qf-banner-btn" data-qf-legacy-open data-csrf="{{ csrf_token }}" data-back="{{ base_path }}">Ligar registros antigos</button>
+    </div>
+    {% endif %}
+
     <section class="pd-card ft-stage" aria-label="Lista de operações">
         <div class="ft-stage-top">
             <div class="ft-view-switch" role="tablist" aria-label="Status da operação">
@@ -64,7 +72,7 @@
             <label class="sl-search ft-search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 <span class="sr-only">Buscar operações</span>
-                <input type="search" placeholder="Buscar operação, talhão, executor ou alvo..." data-op-search>
+                <input type="search" placeholder="Buscar operação, talhão, pessoa ou alvo..." data-op-search>
             </label>
         </div>
 
@@ -83,6 +91,15 @@
                     {% for key, label, category in operation_types %}<option value="{{ label }}" {% if selected_operation_type == label %}selected{% endif %}>{{ label }}</option>{% endfor %}
                 </select>
             </label>
+            {% if quem_fez and quem_fez.people %}
+            <label class="ft-field">
+                <span>Quem fez</span>
+                <select name="quem">
+                    <option value="">Todas as pessoas</option>
+                    {% for p in qf_filter_people %}<option value="{{ p.id }}" {% if selected_who == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+                </select>
+            </label>
+            {% endif %}
             <label class="ft-field">
                 <span>De</span>
                 <input type="date" name="start_date" value="{{ selected_start_date.isoformat() if selected_start_date else '' }}">
@@ -93,7 +110,7 @@
             </label>
             <div class="lv-filter-actions">
                 <button type="submit" class="sf-btn sf-btn-secondary sf-btn-sm">Filtrar</button>
-                {% if selected_plot_id or selected_operation_type or selected_start_date or selected_end_date %}
+                {% if selected_plot_id or selected_operation_type or selected_start_date or selected_end_date or selected_who %}
                 <a href="{{ base_path }}" class="sf-btn sf-btn-ghost sf-btn-sm">Limpar</a>
                 {% endif %}
             </div>
@@ -106,7 +123,7 @@
                         <th>Data</th>
                         <th>Operação / Alvo</th>
                         <th>Talhão</th>
-                        <th>Executor &amp; Máquina</th>
+                        <th>Quem fez &amp; Máquina</th>
                         <th>Insumos / Financeiro</th>
                         <th class="is-r">Ações</th>
                     </tr>
@@ -132,7 +149,14 @@
                         </td>
                         <td>{{ item.plot.name if item.plot else '—' }}</td>
                         <td>
+                            {% set qfb = qf_badges.get(item.id) %}
+                            {% if qfb %}
+                            <span class="qf-who" title="{{ item.responsible_name }}"><span class="qf-who-avs">{% for p in qfb.people[:3] %}<span class="qf-av" aria-hidden="true">{{ p.ini }}</span>{% endfor %}</span><span class="qf-who-t">{{ item.responsible_name }}</span></span>
+                            {% elif quem_fez and quem_fez.people %}
+                            <span class="qf-who"><span class="qf-who-old">{{ item.responsible_name }}</span></span>
+                            {% else %}
                             <span>{{ item.responsible_name }}</span>
+                            {% endif %}
                             {% if item.equipment_asset %}
                             <small>{{ item.equipment_asset.name }}{% if item.equipment_hours %} · {{ item.equipment_hours|decimal_br(1) }} h{% endif %}</small>
                             {% endif %}
@@ -205,7 +229,7 @@
         </div>
         <div class="ft-dialog-body">
             <div class="lv-kv-grid">
-                <div><span>Executor</span><strong>{{ item.responsible_name }}</strong></div>
+                <div><span>Quem fez</span><strong>{{ item.responsible_name }}</strong></div>
                 <div><span>Máquina</span><strong>{{ item.equipment_asset.name if item.equipment_asset else '—' }}{% if item.equipment_hours %} ({{ item.equipment_hours|decimal_br(1) }} h){% endif %}</strong></div>
                 <div><span>Alvo / Calda</span><strong>{{ item.target_pest or '—' }}{% if item.spray_volume_liters %} · {{ item.spray_volume_liters|decimal_br(0) }} L{% endif %}</strong></div>
                 <div><span>Carência</span><strong>{% if item.withdrawal_days %}{{ item.withdrawal_days }} dias (até {{ info.safe_date_br }}){% else %}Não informada{% endif %}</strong></div>
@@ -275,7 +299,8 @@
 
                 <label class="ft-field">
                     <span>Responsável / Equipe / Prestador</span>
-                    <input type="text" name="responsible_name" value="{{ edit_operation.responsible_name if edit_operation else default_responsible_name }}" placeholder="Ex.: João (tratorista) ou Turma da roçagem" required>
+                    <input type="text" name="responsible_name" value="{{ edit_operation.responsible_name if edit_operation else default_responsible_name }}" placeholder="Ex.: João (tratorista) ou Turma da roçagem" required
+                           data-quem-fez="operacao" data-qf-ids="{{ qf_edit_ids }}" data-qf-default="{{ default_responsible_name }}"{% if not edit_operation %} data-qf-launch{% endif %}>
                 </label>
             </div>
 
@@ -605,4 +630,5 @@
     document.querySelectorAll('[data-operation-payment-reversal-close]').forEach((b) => b.addEventListener('click', () => revModal?.close()));
 })();
 </script>
+{% include "partials/quem_fez.html" %}
 {% endblock %}

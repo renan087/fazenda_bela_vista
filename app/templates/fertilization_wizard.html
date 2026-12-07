@@ -68,5 +68,6 @@
 </dialog>
 
 <script type="application/json" id="ft-wizard-data">{{ ft_wizard_data|tojson }}</script>
-<script src="{{ url_for('static', path='js/fertilization_wizard.js') }}?v=20261126lv1" defer></script>
+{% include "partials/quem_fez.html" %}
+<script src="{{ url_for('static', path='js/fertilization_wizard.js') }}?v=20261206qf1" defer></script>
 {% endblock %}

@@ -339,7 +339,7 @@
             </div>
             <div class="pz-grid2">
                 <label class="pz-fld"><span class="pz-fld-l">Equipamento</span><select class="pz-inp" name="equipment_asset_id"><option value="">Não informar</option>{% for eq in equipment_assets %}<option value="{{ eq.id }}">{{ eq.name }}</option>{% endfor %}</select></label>
-                <label class="pz-fld"><span class="pz-fld-l">Responsável</span><input class="pz-inp" name="responsible_name" list="pz-resp" value="{{ responsible_names[0] if responsible_names else '' }}"><datalist id="pz-resp">{% for n in responsible_names %}<option value="{{ n }}"></option>{% endfor %}</datalist></label>
+                <label class="pz-fld"><span class="pz-fld-l">Responsável</span><input class="pz-inp" name="responsible_name" list="pz-resp" value="{{ responsible_names[0] if responsible_names else '' }}" data-quem-fez="pz-controle" data-qf-label="Quem vai fazer" data-qf-default="{{ responsible_names[0] if responsible_names else '' }}"><datalist id="pz-resp">{% for n in responsible_names %}<option value="{{ n }}"></option>{% endfor %}</datalist></label>
             </div>
             <div class="pz-box"><h3 class="pz-h3">Impacto</h3>
                 <div class="pz-impact"><span class="pz-dot" style="background:#1F5FA8"></span><span data-ct-imp-car>Informe a carência para ver quando a colheita fica liberada neste talhão.</span></div>
@@ -402,7 +402,7 @@
                     {% endfor %}
                 </div>
             </div>
-            <label class="pz-fld"><span class="pz-fld-l">Quem vai fazer</span><input class="pz-inp" name="responsible_name" list="pz-resp" value="{{ responsible_names[0] if responsible_names else '' }}"></label>
+            <label class="pz-fld"><span class="pz-fld-l">Quem vai fazer</span><input class="pz-inp" name="responsible_name" list="pz-resp" value="{{ responsible_names[0] if responsible_names else '' }}" data-quem-fez="pz-ronda" data-qf-label="Quem vai fazer" data-qf-default="{{ responsible_names[0] if responsible_names else '' }}"></label>
             <div class="pz-box pz-small" data-rd-summary></div>
         </div>
         <div class="pz-dr-foot"><button type="submit" name="mode" value="enviar" class="pz-btn pz-btn-sec">Criar e fazer depois</button><button type="submit" name="mode" value="agora" class="pz-btn pz-btn-pri">Fazer agora no celular</button></div>
@@ -421,4 +421,5 @@
 <script type="application/json" id="pz-open">{{ {"drawer": open_drawer, "selected": selected_id}|tojson }}</script>
 {% include "partials/field_photos.html" %}
 <script src="{{ url_for('static', path='js/pests.js') }}?v=20261203pz3"></script>
+{% include "partials/quem_fez.html" %}
 {% endblock %}

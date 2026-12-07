@@ -276,3 +276,28 @@ class LaborSettlementItem(Base):
 
     settlement = relationship("LaborSettlement", back_populates="items")
     worker = relationship("TeamWorker")
+
+
+class TeamWorkLink(Base):
+    """Quem fez: liga pessoas da equipe a um registro (operação, adubação, agendamento, ronda).
+
+    O texto ``responsible_name`` do registro continua sendo gravado (nomes juntos), para o app e
+    para relatórios antigos. Criada pelo Alembic (migration 0008), como as outras da Equipe.
+    """
+
+    __tablename__ = "team_work_links"
+    __table_args__ = (
+        UniqueConstraint("record_type", "record_id", "worker_id", name="uq_team_work_links"),
+        Index("ix_team_work_links_record", "record_type", "record_id"),
+        {"info": ALEMBIC},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    record_type: Mapped[str] = mapped_column(String(20), nullable=False)  # operacao | adubacao | agenda | ronda
+    record_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    worker_id: Mapped[int] = mapped_column(ForeignKey("team_workers.id", ondelete="CASCADE"), nullable=False, index=True)
+    legacy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)  # ligado depois (registro antigo)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    worker = relationship("TeamWorker")

@@ -238,6 +238,7 @@ from app.models.team import (
     TeamSettings,
     TeamWorker,
     TeamWorkerFarm,
+    TeamWorkLink,
 )
 from app.models.marketing import (
     MarketingBanner,
