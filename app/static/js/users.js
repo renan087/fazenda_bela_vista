@@ -226,7 +226,7 @@
     const pv = $('[data-us-pv]', form); pv.classList.toggle('is-open', localStorage.getItem(pvKey) !== '0');
     setTab(which || 'dados');
     refresh();
-    if (!dlg.open) dlg.showModal();
+    if (!dlg.open) { dlg.showModal(); animateOpen(); }
     clearErrors();
     (tab === 'dados' ? F.name : $('[role="tab"].is-on', form)).focus();
   }
@@ -244,6 +244,26 @@
     if (Math.abs(from - to) < 2) return;
     sizeAnim = dlg.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
     sizeAnim.onfinish = sizeAnim.oncancel = () => { sizeAnim = null; };
+  }
+  // Abertura: a janela nasce baixa e se expande suave até o tamanho da aba, com o fundo escurecendo junto.
+  function animateOpen() {
+    if (calm()) return;
+    if (sizeAnim) sizeAnim.cancel();
+    const to = dlg.getBoundingClientRect().height;
+    const ease = 'cubic-bezier(.2,.8,.2,1)';
+    if (mobile()) {
+      dlg.animate([{ transform: 'translateY(24px)', opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: ease });
+      return;
+    }
+    const from = Math.min(to, 140);
+    sizeAnim = dlg.animate([
+      { height: from + 'px', opacity: 0, transform: 'translateY(10px) scale(.98)' },
+      { height: to + 'px', opacity: 1, transform: 'none' },
+    ], { duration: 380, easing: ease });
+    sizeAnim.onfinish = sizeAnim.oncancel = () => { sizeAnim = null; };
+    const pane = $('[data-us-pane]:not([hidden])', form);
+    if (pane) pane.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 280, delay: 120, easing: 'ease-out', fill: 'backwards' });
+    dlg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out', pseudoElement: '::backdrop' });
   }
   function setTab(t) {
     const changed = t !== tab;
