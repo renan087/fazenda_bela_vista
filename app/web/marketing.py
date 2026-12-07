@@ -685,9 +685,10 @@ async def marketing_email_preview_render(request: Request, db: Session = Depends
         design = library.normalize_design(payload.get("design") if isinstance(payload.get("design"), dict) else payload)
         resolved = library.resolve_design(db, design, values, base_url=base)
         cta_label = str(payload.get("cta_label") or "").strip() or None
+        is_mobile = bool(payload.get("mobile_preview"))
         html = email_renderer.render_marketing_email_html(
             subject=subject, body=body, base_url=base, cta_label=cta_label, cta_url="#",
-            unsubscribe_url="#", design=resolved, force_mobile=bool(payload.get("mobile_preview")),
+            unsubscribe_url="#", design=resolved, force_mobile=is_mobile, fluid_preview=not is_mobile,
         )
         return {"html": html, "subject": subject, "preheader": resolved.get("preheader") or ""}
     return await _action(request, db, user, run)

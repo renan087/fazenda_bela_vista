@@ -285,6 +285,7 @@ def render_marketing_email_html(
     open_pixel_url: str | None = None,
     design: dict | None = None,
     force_mobile: bool = False,
+    fluid_preview: bool = False,
 ) -> str:
     """Monta o HTML final completo do e-mail de Marketing (responsivo e compatível com Gmail/Outlook/Apple Mail)."""
     d = design if isinstance(design, dict) else {}
@@ -330,6 +331,9 @@ def render_marketing_email_html(
         if open_pixel_url else ""
     )
 
+    shell_pad = "12px" if fluid_preview else "24px 12px"
+    card_max_w = "100%" if fluid_preview else "640px"
+
     return (
         '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -338,9 +342,9 @@ def render_marketing_email_html(
         '<body style="margin:0;padding:0;background:#F3F5F2;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Inter,Roboto,Helvetica,Arial,sans-serif;color:#16201A;">'
         f'{preheader_html}'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F3F5F2;">'
-        '<tr><td class="mk-em-shell" align="center" style="padding:24px 12px;">'
+        f'<tr><td class="mk-em-shell" align="center" style="padding:{shell_pad};">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" '
-        'style="max-width:600px;background:#FFFFFF;border:1px solid #E3E8E2;border-radius:16px;overflow:hidden;">'
+        f'style="max-width:{card_max_w};background:#FFFFFF;border:1px solid #E3E8E2;border-radius:16px;overflow:hidden;">'
         '<tr><td style="height:4px;background:#446A36;font-size:0;line-height:0;">&nbsp;</td></tr>'
         '<tr><td class="mk-em-head" style="padding:15px 24px;border-bottom:1px solid #EEF1ED;">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>'
@@ -360,7 +364,7 @@ def render_marketing_email_html(
         f'{cta_html}'
         f'{unsub_html}'
         '</td></tr></table>'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;">'
+        f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:{card_max_w};">'
         '<tr><td align="center" style="padding:16px 12px 8px 12px;font-size:12px;line-height:1.5;color:#5B6660;">'
         '<strong style="color:#16201A;">SiSFarm</strong> &middot; Gestão agrícola inteligente<br>'
         f'<span style="color:#446A36;font-weight:600;">{escape(public_host)}</span>'
