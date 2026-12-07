@@ -518,9 +518,9 @@
     const resizer = $('[data-mk-camp-resizer]', camp);
     if (resizer) {
       const STORE_KEY = 'sf-mk-camp-side-w';
-      const MIN_MAIN = 440;
+      const MIN_MAIN = 340;
       const MIN_SIDE = 380;
-      const MAX_SIDE_ABS = 760;
+      const MAX_SIDE_ABS = 1040;
       const clampWidth = (wanted) => {
         const total = camp.getBoundingClientRect().width;
         const maxAllowed = Math.max(MIN_SIDE, Math.min(MAX_SIDE_ABS, Math.floor(total - 18 - MIN_MAIN)));

@@ -400,7 +400,7 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
 .mk-wizard button.is-on { background: #EEF3EB; color: #16201A; }
 .mk-wizard button.is-on .mk-wz-n, .mk-wizard button.is-done .mk-wz-n { background: #446A36; color: #FFFFFF; }
 .mk-wizard span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-camp { display: grid; grid-template-columns: minmax(440px, 1fr) 18px var(--mk-side-w, clamp(460px, 46%, 680px)); gap: 0; align-items: start; }
+.mk-camp { display: grid; grid-template-columns: minmax(340px, 1fr) 18px var(--mk-side-w, clamp(460px, 46%, 680px)); gap: 0; align-items: start; }
 .mk-camp-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .mk-camp-side { min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 20px; }
 .mk-resizer { align-self: stretch; cursor: col-resize; display: flex; align-items: flex-start; justify-content: center; padding-top: 120px; touch-action: none; user-select: none; position: relative; }
