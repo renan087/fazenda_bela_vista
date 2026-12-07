@@ -110,6 +110,7 @@
       k.push(['Equipes', String(S.crews.length), S.crews.length ? S.crews.map(function (c) { return c.name; }).slice(0, 2).join(', ') : 'Nenhuma cadastrada']);
     }
     k.push(['Pessoas ativas', String(s.active_people), plural(S.workers.length - s.active_people, 'inativa', 'inativas')]);
+    if (ui.tab === 'empreitas') k = empSummary();
     el.innerHTML = k.map(function (x) {
       return '<div class="eq-kpi"><div class="eq-kpi-label">' + esc(x[0]) + '</div><div class="eq-kpi-value eq-num">' + esc(x[1]) +
         '</div><div class="eq-kpi-note' + (x[3] ? ' is-warn' : '') + '">' + esc(x[2]) + '</div></div>';
@@ -456,11 +457,337 @@
   function render() {
     renderSummary();
     renderTabs();
-    var tabs = { dias: tabDias, pessoas: tabPessoas, servicos: tabServicos, valores: tabValores, acertos: tabAcertos, vales: tabVales };
+    var tabs = { dias: tabDias, empreitas: tabEmpreitas, pessoas: tabPessoas, servicos: tabServicos, valores: tabValores, acertos: tabAcertos, vales: tabVales };
     if (!tabs[ui.tab] || (!S.access.values && /^(valores|acertos|vales)$/.test(ui.tab)) || (S.access.values && ui.tab === 'servicos')) ui.tab = 'dias';
     body.className = 'eq-body' + (ui.tab === 'servicos' ? ' is-single' : '');
     body.innerHTML = tabs[ui.tab]();
     renderTabs();
+  }
+
+  /* ---------- empreitas ---------- */
+  function fq(v, unit) {  // mesmo formato de contracts.fmt_qty
+    var n = Number(v || 0), c = Math.round(n * 100), d = c % 100 ? (c % 10 ? 2 : 1) : (unit === 'ha' ? 1 : 0);
+    var U = (S.contract_units || {})[unit], t = dec(n, d);
+    return !U ? t + '%' : t + ' ' + (Math.abs(n - 1) < 1e-9 ? U.one : U.many);
+  }
+  function empWho(c) {
+    if (c.receiver === 'empreiteiro') return c.contractor ? c.contractor.name : '';
+    var n = c.people.map(function (p) { return p.name; });
+    return n.length > 2 ? n.slice(0, 2).join(', ') + ' e mais ' + (n.length - 2) : n.join(' e ');
+  }
+  function empPlots(c) { return c.plots.length ? c.plots.join(', ') : 'Geral da fazenda'; }
+  function empPill(c) {
+    if (c.status === 'concluida') return '<span class="eq-pill">Concluída</span>';
+    if (c.status === 'cancelada') return '<span class="eq-pill is-err">Cancelada</span>';
+    return c.has_due ? '<span class="eq-pill is-warn">Medição a pagar</span>' : '<span class="eq-pill is-ok">Aberta</span>';
+  }
+  function empBar(c, big) { return '<div class="emp-bar' + (big ? ' is-lg' : '') + '" aria-hidden="true"><i style="width:' + c.pct + '%"></i></div>'; }
+  function empList() {
+    var f = ui.empFilter || 'abertas';
+    return (S.contracts || []).filter(function (c) { return f === 'todas' || (f === 'abertas' ? c.status === 'aberta' : c.status === 'concluida'); });
+  }
+  function tabEmpreitas() {
+    var all = S.contracts || [], f = ui.empFilter || 'abertas';
+    var n = { abertas: 0, concluidas: 0, todas: all.length };
+    all.forEach(function (c) { if (c.status === 'aberta') n.abertas++; if (c.status === 'concluida') n.concluidas++; });
+    var head = '<div class="eq-kinds" role="group" aria-label="Situação">' + [['abertas', 'Abertas'], ['concluidas', 'Concluídas'], ['todas', 'Todas']].map(function (x) {
+      return '<button type="button" class="eq-kchip" aria-pressed="' + (f === x[0]) + '" data-emp-filter="' + x[0] + '">' + x[1] + ' <span>' + n[x[0]] + '</span></button>';
+    }).join('') + '</div>' + (S.access.values ? '<button type="button" class="sf-btn sf-btn-primary emp-new" data-eq-open="empreita">Nova empreita</button>' : '');
+    var list = empList();
+    if (ui.contract && !byId(list, ui.contract)) ui.contract = null;
+    if (!ui.contract && list.length && window.matchMedia('(min-width: 1024px)').matches) ui.contract = list[0].id;
+    var rows = list.map(function (c) {
+      var money = S.access.values ? '<div class="eq-num emp-money">' + brl((c.paid || 0) + (c.due || 0)) + ' <span>/ ' + brl(c.total) + '</span></div>' : '';
+      return '<div class="eq-row is-click emp-row' + (ui.contract === c.id ? ' is-on' : '') + '" data-contract="' + c.id + '" tabindex="0" role="button"><div class="min-w-0 emp-main">' +
+        '<div class="eq-row-title">' + esc(c.name) + '</div><div class="eq-row-sub">' + esc([empPlots(c), c.start ? 'desde ' + dmy(c.start).slice(0, 5) : '', empWho(c)].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="emp-prog">' + empBar(c) + '<span>' + esc(c.done_txt + ' de ' + c.plan_txt) + '</span></div></div>' +
+        '<div class="emp-end">' + money + empPill(c) + '</div></div>';
+    });
+    var empty = f === 'abertas' ? (S.access.values ? 'Nenhuma empreita aberta. Use “Nova empreita” para combinar um serviço por medida ou por valor fechado.' : 'Nenhuma empreita aberta. Quem cuida dos valores abre as empreitas; você registra as medições.') : 'Nenhuma empreita aqui.';
+    var main = '<section class="eq-card"><div class="eq-list-head emp-head"><h2>Empreitas</h2>' + head + '</div>' + (rows.length ? rows.join('') : '<div class="eq-empty"><p>' + esc(empty) + '</p></div>') + '</section>';
+    return main + empSide();
+  }
+  function empSide() {
+    var c = ui.contract && byId(S.contracts || [], ui.contract);
+    if (!c) return '<aside class="eq-card eq-side"><h3>Empreita</h3><p class="eq-muted">Escolha uma empreita na lista para ver o andamento, as medições e as ações.</p></aside>';
+    var active = c.measurements.some(function (m) { return m.state !== 'cancelada'; });
+    var it = function (attr, icon, label, extra) { return '<button type="button" role="menuitem" class="eq-pm-item' + (extra || '') + '" ' + attr + '>' + ICONS[icon] + '<span>' + label + '</span></button>'; };
+    var items = '';
+    if (S.access.values && c.status === 'aberta') items += it('data-emp-edit="' + c.id + '"', 'edit', 'Editar');
+    if (S.access.write && c.status === 'aberta') items += it('data-emp-status="concluida"', 'check', 'Marcar como concluída');
+    if (S.access.write && c.status !== 'aberta') items += it('data-emp-status="aberta"', 'play', 'Reabrir');
+    if (S.access.values && c.status !== 'cancelada' && !active) items += '<div class="eq-pm-sep" role="separator"></div>' + it('data-emp-status="cancelada"', 'trash', 'Cancelar empreita', ' is-danger');
+    var menu = items ? '<details class="eq-pmenu" data-eq-pmenu><summary class="eq-icon-btn eq-pmenu-btn" aria-label="Ações da empreita" title="Ações">' + ICONS.dots + '</summary><div class="eq-pmenu-panel" role="menu">' + items + '</div></details>' : '';
+    var h = '<aside class="eq-card eq-side emp-side"><div class="eq-side-head"><div class="eq-side-title"><h3>' + esc(c.name) + '</h3><div class="eq-muted">' + esc(c.service) + ' ' + empPill(c) + '</div></div>' + menu + '</div>';
+    h += '<div class="emp-pct"><strong class="eq-num">' + c.pct + '%</strong><span>' + esc(c.done_txt + ' de ' + c.plan_txt) + '</span></div>' + empBar(c, true);
+    if (S.access.values) {
+      h += '<div class="emp-boxes"><div><span>Previsto</span><strong class="eq-num">' + brl(c.total) + '</strong></div><div><span>Já acertado</span><strong class="eq-num">' + brl(c.paid) + '</strong></div>' +
+        '<div class="' + (c.has_due ? 'is-warn' : '') + '"><span>A pagar</span><strong class="eq-num">' + brl(c.due) + '</strong></div></div>';
+    }
+    var how = c.pay_mode === 'fechado' ? 'Valor fechado, medido em %' : (S.access.values ? brl(c.unit_price) + ' por ' + S.contract_units[c.unit].one : 'Por medida (' + c.unit_name.toLowerCase() + ')');
+    h += '<div>' + [['Quem faz', empWho(c)], ['Quem recebe', c.receiver === 'empreiteiro' ? (c.contractor ? c.contractor.name : '') : 'Cada pessoa pelo que fez'], ['Como paga', how], ['Onde', empPlots(c)], ['Começou', c.start ? dmy(c.start) : '—']].map(function (r) {
+      return '<div class="eq-kv"><span>' + r[0] + '</span><strong>' + esc(r[1]) + '</strong></div>';
+    }).join('') + '</div>';
+    var ms = c.measurements.map(function (m) {
+      var pill = m.state === 'a_pagar' ? '<span class="eq-pill is-warn">A pagar</span>' : (m.state === 'acertada' ? '<span class="eq-pill is-ok">Acertada' + (m.settled_on ? ' ' + dmy(m.settled_on).slice(0, 5) : '') + '</span>' : '<span class="eq-pill">Desfeita</span>');
+      var ppl = m.people.length ? '<div class="emp-mppl">' + m.people.map(function (p) { return esc(p.name) + ' ' + esc(p.qty_txt) + (S.access.values ? ' · ' + brl(p.amount) : ''); }).join('<br>') + '</div>' : '';
+      var undo = S.access.write && m.state === 'a_pagar' ? '<button type="button" class="eq-link is-danger" data-med-undo="' + m.id + '">Desfazer</button>' : '';
+      return '<div class="emp-m' + (m.state === 'cancelada' ? ' is-off' : '') + '"><div class="min-w-0"><div class="emp-mt">' + dmy(m.date).slice(0, 5) + ' · ' + esc(m.qty_txt) + '</div>' +
+        '<div class="eq-muted">' + esc(m.by ? 'Medido por ' + m.by : 'Medição') + (m.notes ? ' · ' + esc(m.notes) : '') + '</div>' + ppl + '</div>' +
+        '<div class="emp-mend">' + (S.access.values ? '<strong class="eq-num">' + brl(m.amount) + '</strong>' : '') + pill + undo + '</div></div>';
+    });
+    h += '<div><h4 class="emp-h4">Medições</h4>' + (ms.length ? ms.join('') : '<p class="eq-muted">Nenhuma medição ainda. Cada medição entra no próximo acerto e no custo do talhão.</p>') + '</div>';
+    if (S.access.write && c.status === 'aberta') h += '<button type="button" class="sf-btn sf-btn-primary emp-mbtn" data-med-new="' + c.id + '">Nova medição</button>';
+    return h + '</aside>';
+  }
+  function empSummary() {
+    var all = S.contracts || [], open = all.filter(function (c) { return c.status === 'aberta'; });
+    var month = S.today.slice(0, 7), mm = 0, mq = 0, due = 0, withDue = 0;
+    all.forEach(function (c) {
+      if (c.has_due && c.status === 'aberta') withDue++;
+      due += c.due || 0;
+      c.measurements.forEach(function (m) { if (m.state !== 'cancelada' && m.date.slice(0, 7) === month) { mq++; mm += m.amount || 0; } });
+    });
+    var k = [['Empreitas abertas', String(open.length), withDue ? plural(withDue, 'com medição a pagar', 'com medição a pagar') : 'Nada a pagar', withDue > 0]];
+    if (S.access.values) {
+      k.push(['Medido no mês', brl(mm), plural(mq, 'medição', 'medições')]);
+      k.push(['A pagar', brl(due), due > 0.004 ? 'entra no próximo acerto' : 'Tudo acertado', due > 0.004]);
+    } else {
+      k.push(['Medições no mês', String(mq), 'em ' + monthName().toLowerCase()]);
+      k.push(['Quase prontas', String(open.filter(function (c) { return c.pct >= 80; }).length), 'com 80% ou mais medido']);
+    }
+    k.push(['Concluídas', String(all.filter(function (c) { return c.status === 'concluida'; }).length), 'no total']);
+    return k;
+  }
+
+  /* --- nova empreita / editar --- */
+  var emp = null;
+  function empLocked() { return !!(emp && emp.c && emp.c.measurements.some(function (m) { return m.state !== 'cancelada'; })); }
+  function qtyMask(el, unit) {
+    if (unit === 'ha') return maskMoney(el);
+    el.addEventListener('input', function () { var d = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 9); el.value = d ? dec(Number(d), 0) : ''; });
+  }
+  function parseQty(s) { return s ? parseMoney(s) : null; }
+  function qtyVal(v, unit) { return v == null ? '' : dec(v, unit === 'ha' ? 2 : 0); }
+  function segHtmlEmp(attr, list, sel, off) {
+    return '<div class="rt-seg emp-seg" role="group">' + list.map(function (o) { return '<button type="button" class="' + (o[0] === sel ? 'is-on' : '') + '" data-' + attr + '="' + o[0] + '" aria-pressed="' + (o[0] === sel) + '"' + (off ? ' disabled' : '') + '>' + esc(o[1]) + '</button>'; }).join('') + '</div>';
+  }
+  function openEmp(c) {
+    var lock = c && c.measurements.some(function (m) { return m.state !== 'cancelada'; });
+    emp = { c: c || null, receiver: c ? c.receiver : 'empreiteiro', pay: c ? c.pay_mode : 'medida', unit: c && c.pay_mode === 'medida' ? c.unit : 'ha',
+      plots: c ? c.plot_ids.slice() : [], people: c ? c.people.map(function (p) { return p.id; }) : [] };
+    var active = S.workers.filter(function (w) { return w.is_active; });
+    var contractors = active.filter(function (w) { return w.kind === 'empreiteiro'; }).concat(active.filter(function (w) { return w.kind !== 'empreiteiro'; }));
+    var svc = S.services.filter(function (s) { return s.is_active !== false; });
+    var h = '<div data-emp-form>' +
+      (lock ? '<div class="eq-info">Esta empreita já tem medição: quem recebe, a forma de pagar e o valor não mudam mais. Dá para trocar o nome, os talhões e aumentar o previsto.</div>' : '') +
+      '<div class="eq-grid2">' + field('Serviço', '<select class="eq-in" name="service_id">' + options(svc.map(function (s) { return [s.id, s.name]; }), c ? c.service_id : '', svc.length ? 'Escolha' : 'Cadastre um serviço') + '</select>') +
+      field('Começa em', '<input type="date" class="eq-in" name="start_date" value="' + esc(c ? (c.start || '') : S.today) + '">') + '</div>' +
+      field('Nome da empreita', '<input class="eq-in" name="name" maxlength="160" placeholder="Ex.: Arruação do T3" value="' + esc(c ? c.name : '') + '">') +
+      '<div class="eq-field"><span>Quem recebe</span>' + segHtmlEmp('emp-recv', [['empreiteiro', 'Um empreiteiro'], ['pessoas', 'Cada pessoa']], emp.receiver, lock) + '</div>' +
+      '<div data-emp-who></div>' +
+      '<div class="eq-field"><span>Onde</span><div class="eq-chips">' + (S.plots.length ? S.plots.map(function (p) {
+        return '<button type="button" class="eq-chip" data-emp-plot="' + p.id + '" aria-pressed="' + (emp.plots.indexOf(p.id) >= 0) + '">' + esc(p.name) + '</button>';
+      }).join('') : '<span class="eq-muted">Sem talhões cadastrados.</span>') + '</div><small class="eq-muted">Sem talhão marcado, o custo vai para o geral da fazenda. Com mais de um, divide pela área.</small></div>' +
+      '<div class="eq-field"><span>Como paga</span>' + segHtmlEmp('emp-pay', [['medida', 'Por medida'], ['fechado', 'Valor fechado']], emp.pay, lock) + '</div>' +
+      '<div data-emp-pay-box></div>' +
+      field('Observações', '<textarea class="eq-in" name="notes" rows="2" maxlength="2000" placeholder="Combinados, prazo, o que está incluído">' + esc(c ? c.notes : '') + '</textarea>') +
+      '<div class="emp-live" data-emp-live aria-live="polite"></div></div><div data-emp-conf hidden></div>';
+    openDrawer(c ? 'Editar empreita' : 'Nova empreita', h, empFoot(false), function () {
+      empWhoBox(contractors, active); empPayBox(); empLive();
+    });
+  }
+  function empFoot(conf) {
+    return conf ? '<button type="button" class="sf-btn sf-btn-secondary" data-emp-back>Voltar e corrigir</button><button type="button" class="sf-btn sf-btn-primary" data-emp-save>' + (emp.c ? 'Salvar mudanças' : 'Abrir empreita') + '</button>'
+      : '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-emp-check>Conferir e salvar</button>';
+  }
+  function empWhoBox(contractors, active) {
+    var box = dBody.querySelector('[data-emp-who]'), lock = empLocked();
+    if (emp.receiver === 'empreiteiro') {
+      contractors = contractors || S.workers.filter(function (w) { return w.is_active; });
+      box.innerHTML = field('Empreiteiro', '<select class="eq-in" name="contractor_worker_id"' + (lock ? ' disabled' : '') + '>' + options(contractors.map(function (w) { return [w.id, w.display_name + (w.kind === 'empreiteiro' ? '' : ' · ' + S.worker_kinds[w.kind].toLowerCase())]; }), emp.c && emp.c.contractor ? emp.c.contractor.id : '', 'Escolha quem recebe') + '</select>') +
+        '<p class="eq-muted emp-hint">Ele recebe pelo que for medido e acerta com a turma dele.</p>';
+    } else {
+      active = active || S.workers.filter(function (w) { return w.is_active; });
+      box.innerHTML = '<div class="eq-field"><span>Quem faz (' + emp.people.length + ')</span><div class="emp-people">' + active.map(function (w) {
+        return '<div class="eq-check-row"><span class="dt-chk"><input type="checkbox" class="dt-check" id="emp-p' + w.id + '" data-emp-person="' + w.id + '"' + (emp.people.indexOf(w.id) >= 0 ? ' checked' : '') + (lock && emp.people.indexOf(w.id) >= 0 ? ' disabled' : '') + '></span><label for="emp-p' + w.id + '">' + esc(w.display_name) + '</label></div>';
+      }).join('') + '</div><small class="eq-muted">Cada pessoa recebe pelo que mediu dela.</small></div>';
+    }
+  }
+  function empPayBox() {
+    var box = dBody.querySelector('[data-emp-pay-box]'), c = emp.c, lock = empLocked();
+    if (emp.pay === 'medida') {
+      var units = Object.keys(S.contract_units).map(function (k) { return [k, S.contract_units[k].name]; });
+      box.innerHTML = '<div class="emp-grid3">' + field('Medido em', '<select class="eq-in" name="unit"' + (lock ? ' disabled' : '') + '>' + options(units, emp.unit) + '</select>') +
+        field('Valor por ' + S.contract_units[emp.unit].one, '<input class="eq-in eq-num" name="unit_price" inputmode="numeric" placeholder="0,00"' + (lock ? ' disabled' : '') + ' value="' + (c && c.unit_price != null ? dec(c.unit_price) : '') + '">') +
+        field('Previsto', '<input class="eq-in eq-num" name="planned_quantity" inputmode="numeric" placeholder="' + (emp.unit === 'ha' ? '0,00' : '0') + '" value="' + (c && c.pay_mode === 'medida' && c.unit === emp.unit ? qtyVal(c.plan, emp.unit) : '') + '">') + '</div>';
+      maskMoney(box.querySelector('[name=unit_price]'));
+      qtyMask(box.querySelector('[name=planned_quantity]'), emp.unit);
+    } else {
+      box.innerHTML = field('Valor total combinado', '<input class="eq-in eq-num" name="total_amount" inputmode="numeric" placeholder="0,00"' + (lock ? ' disabled' : '') + ' value="' + (c && c.pay_mode === 'fechado' && c.total != null ? dec(c.total) : '') + '">') +
+        '<p class="eq-muted emp-hint">Nas medições você diz quanto % ficou pronto; cada medição paga a parte dela.</p>';
+      maskMoney(box.querySelector('[name=total_amount]'));
+    }
+  }
+  function empPayload() {
+    var p = { id: emp.c ? emp.c.id : null, name: val('name'), service_id: val('service_id'), start_date: val('start_date'), receiver: emp.receiver,
+      contractor_worker_id: emp.receiver === 'empreiteiro' ? val('contractor_worker_id') : null, worker_ids: emp.receiver === 'pessoas' ? emp.people : [],
+      plot_ids: emp.plots, pay_mode: emp.pay, notes: val('notes') };
+    if (emp.pay === 'medida') { p.unit = emp.unit; p.unit_price = parseMoney(val('unit_price')); p.planned_quantity = parseQty(val('planned_quantity')); }
+    else p.total_amount = parseMoney(val('total_amount'));
+    return p;
+  }
+  function empLive() {
+    var el = dBody.querySelector('[data-emp-live]'); if (!el) return;
+    var p = empPayload(), t = '';
+    if (p.pay_mode === 'medida' && p.unit_price && p.planned_quantity) t = 'Previsto: ' + fq(p.planned_quantity, p.unit) + ' × ' + brl(p.unit_price) + ' = <strong>' + brl(p.unit_price * p.planned_quantity) + '</strong>';
+    else if (p.pay_mode === 'fechado' && p.total_amount) t = 'Valor fechado: <strong>' + brl(p.total_amount) + '</strong> · 10% medido paga ' + brl(p.total_amount / 10);
+    el.innerHTML = t;
+  }
+  function empCheck(btn) {
+    var p = empPayload();
+    if (!p.service_id) return err('Escolha o serviço.');
+    if (p.receiver === 'empreiteiro' && !p.contractor_worker_id) return err('Escolha o empreiteiro que recebe.');
+    if (p.receiver === 'pessoas' && !p.worker_ids.length) return err('Marque quem faz a empreita.');
+    busy(btn, true);
+    api('/equipe/empreitas/previa', p).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      var v = r.preview, how = p.pay_mode === 'medida' ? fq(p.planned_quantity, p.unit) + ' × ' + brl(p.unit_price) : 'Valor fechado, medido em %';
+      var e = dBody.querySelector('[data-err]'); if (e) e.remove();
+      dBody.querySelector('[data-emp-form]').hidden = true;
+      var conf = dBody.querySelector('[data-emp-conf]');
+      conf.hidden = false;
+      conf.innerHTML = '<p class="eq-muted">Confira antes de ' + (emp.c ? 'salvar' : 'abrir') + '.</p><div class="emp-conf">' + [['Empreita', v.name], ['Serviço', v.service], ['Quem faz', v.who], ['Quem recebe', p.receiver === 'empreiteiro' ? v.who : 'Cada pessoa pelo que fez'], ['Onde', v.plots], ['Como paga', how]].map(function (x) {
+        return '<div class="eq-kv"><span>' + x[0] + '</span><strong>' + esc(x[1]) + '</strong></div>';
+      }).join('') + '<div class="eq-kv emp-total"><span>Valor previsto</span><strong class="eq-num">' + brl(v.total) + '</strong></div></div>' +
+        '<p class="eq-muted">Nada é pago agora. Cada medição entra no acerto de quem recebe e no custo ' + (v.plots === 'Geral da fazenda' ? 'geral da fazenda' : (p.plot_ids.length > 1 ? 'dos talhões' : 'do talhão')) + '.</p>';
+      dFoot.innerHTML = empFoot(true);
+      emp.p = p;
+    });
+  }
+  function empBack() { dBody.querySelector('[data-emp-conf]').hidden = true; dBody.querySelector('[data-emp-form]').hidden = false; dFoot.innerHTML = empFoot(false); }
+  function empSave(btn) {
+    busy(btn, true);
+    api('/equipe/empreitas', emp.p).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) { empBack(); return err(r.error); }
+      var edit = !!emp.c; closeDrawer(); toast(edit ? 'Empreita atualizada' : 'Empreita aberta'); ui.tab = 'empreitas'; ui.empFilter = 'abertas'; ui.contract = r.id;
+      history.replaceState(null, '', '?aba=empreitas'); reload(S.day);
+    });
+  }
+
+  /* --- nova medição --- */
+  var med = null;
+  function openMed(c) {
+    med = { c: c };
+    var unit = c.pay_mode === 'fechado' ? '%' : c.unit, left = Math.max(0, c.plan - c.done);
+    var how = c.receiver === 'empreiteiro'
+      ? field('Quanto ficou pronto' + (unit === '%' ? ' (%)' : ' (' + S.contract_units[unit].many + ')'), '<input class="eq-in eq-num" name="quantity" inputmode="numeric" placeholder="' + (unit === 'ha' ? '0,00' : '0') + '">')
+      : '<div class="eq-field"><span>Quanto cada pessoa fez' + (unit === '%' ? ' (%)' : ' (' + S.contract_units[unit].many + ')') + '</span><div class="emp-per">' + c.people.map(function (p) {
+        return '<label class="emp-per-row"><span>' + esc(p.name) + '</span><input class="eq-in eq-num" data-med-p="' + p.id + '" inputmode="numeric" placeholder="' + (unit === 'ha' ? '0,00' : '0') + '" aria-label="Quanto ' + esc(p.name) + ' fez"></label>';
+      }).join('') + '</div></div>';
+    var h = '<div data-med-form><div class="emp-medhead"><strong>' + esc(c.name) + '</strong><span>Já medido ' + esc(c.done_txt + ' de ' + c.plan_txt) + ' · falta ' + esc(fq(left, unit)) + '</span>' + empBar(c) + '</div>' +
+      '<div class="eq-grid2">' + field('Dia da medição', '<input type="date" class="eq-in" name="day" value="' + esc(S.today) + '" max="' + esc(S.today) + '">') +
+      field('Quem mediu', '<input class="eq-in" name="measured_by" maxlength="120" placeholder="Nome de quem mediu">') + '</div>' + how +
+      field('Observações', '<textarea class="eq-in" name="notes" rows="2" maxlength="2000" placeholder="Ex.: faltou a beirada do carreador"></textarea>') + '</div><div data-med-conf hidden></div>';
+    openDrawer('Nova medição', h, medFoot(false), function () {
+      dBody.querySelectorAll('[name=quantity],[data-med-p]').forEach(function (el) { qtyMask(el, unit); });
+    });
+  }
+  function medFoot(conf) {
+    return conf ? '<button type="button" class="sf-btn sf-btn-secondary" data-med-back>Voltar e corrigir</button><button type="button" class="sf-btn sf-btn-primary" data-med-save>Confirmar medição</button>'
+      : '<button type="button" class="sf-btn sf-btn-secondary" data-eq-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-med-check>Conferir</button>';
+  }
+  function medPayload() {
+    var p = { id: med.c.id, day: val('day'), measured_by: val('measured_by'), notes: val('notes') };
+    if (med.c.receiver === 'empreiteiro') p.quantity = parseQty(val('quantity'));
+    else { p.per_person = {}; dBody.querySelectorAll('[data-med-p]').forEach(function (el) { var q = parseQty(el.value); if (q) p.per_person[el.dataset.medP] = q; }); }
+    return p;
+  }
+  function medCheck(btn) {
+    var p = medPayload(), c = med.c, unit = c.pay_mode === 'fechado' ? '%' : c.unit;
+    if (!p.day) return err('Escolha o dia da medição.');
+    if (c.receiver === 'empreiteiro' ? !p.quantity : !Object.keys(p.per_person).length) return err(c.receiver === 'empreiteiro' ? 'Informe quanto ficou pronto.' : 'Informe quanto cada pessoa fez.');
+    busy(btn, true);
+    api('/equipe/empreitas/medicao/previa', p).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) return err(r.error);
+      var v = r.preview, pctAfter = v.plan ? Math.min(100, Math.round(v.after / v.plan * 100)) : 0;
+      var e = dBody.querySelector('[data-err]'); if (e) e.remove();
+      var rows = [['Medição de ' + dmy(p.day), fq(v.quantity, unit)], ['Andamento', fq(v.before, unit) + ' → ' + fq(v.after, unit) + ' (' + pctAfter + '%)']];
+      if (S.access.values) rows.push(['Valor desta medição', brl(v.amount)]);
+      var who = v.people.map(function (x) { return '<div class="eq-kv"><span>' + esc(x.name) + (S.access.values && v.people.length > 1 ? ' · ' + esc(fq(x.quantity, unit)) : '') + '</span><strong class="eq-num">' + (S.access.values ? brl(x.amount) : esc(fq(x.quantity, unit))) + '</strong></div>'; }).join('');
+      var over = v.over ? '<div class="eq-over" role="alert"><strong class="eq-over-title">Passa ' + esc(fq(v.after - v.plan, unit)) + ' do previsto</strong>' +
+        '<p class="eq-muted">O previsto sobe para ' + esc(fq(v.after, unit)) + (S.access.values && c.unit_price != null ? ' e o valor previsto para ' + brl(c.unit_price * v.after) : '') + '.</p>' +
+        '<div class="eq-check-row"><span class="dt-chk"><input type="checkbox" class="dt-check" id="med-over" data-med-over></span><label for="med-over"><strong>Confirmo a medição acima do previsto</strong></label></div></div>' : '';
+      dBody.querySelector('[data-med-form]').hidden = true;
+      var conf = dBody.querySelector('[data-med-conf]');
+      conf.hidden = false;
+      conf.innerHTML = '<p class="eq-muted">Confira antes de salvar.</p><div class="emp-conf">' + rows.map(function (x) { return '<div class="eq-kv"><span>' + esc(x[0]) + '</span><strong class="eq-num">' + esc(x[1]) + '</strong></div>'; }).join('') + '</div>' +
+        '<h4 class="emp-h4">Entra no acerto de</h4><div class="emp-conf">' + who + '</div>' +
+        '<p class="eq-muted">O custo vai para ' + esc(c.plots.length ? c.plots.join(', ') + (c.plots.length > 1 ? ', dividido pela área' : '') : 'o geral da fazenda') + '.' + (pctAfter >= 100 && !v.over ? ' Com esta medição a empreita fica completa.' : '') + '</p>' + over;
+      dFoot.innerHTML = medFoot(true);
+      med.p = p;
+    });
+  }
+  function medBack() { dBody.querySelector('[data-med-conf]').hidden = true; dBody.querySelector('[data-med-form]').hidden = false; dFoot.innerHTML = medFoot(false); }
+  function medSave(btn) {
+    var ack = dBody.querySelector('[data-med-over]');
+    if (ack && !ack.checked) return err('Marque a confirmação para salvar acima do previsto.');
+    med.p.confirm_over = !!(ack && ack.checked);
+    busy(btn, true);
+    api('/equipe/empreitas/medicao', med.p).then(function (r) {
+      busy(btn, false);
+      if (!r.ok) { medBack(); return err(r.error); }
+      closeDrawer(); toast(r.saved && r.saved.complete ? 'Medição salva · empreita completa' : 'Medição salva'); reload(S.day);
+    });
+  }
+  function empClick(t, d) {
+    if (d.empFilter) { ui.empFilter = d.empFilter; ui.contract = null; render(); return true; }
+    if (d.contract) { ui.contract = Number(d.contract); render(); var s = body.querySelector('.emp-side'); if (s && !window.matchMedia('(min-width: 1024px)').matches) s.scrollIntoView({ block: 'start', behavior: 'smooth' }); return true; }
+    if (d.eqOpen === 'empreita') { openEmp(null); return true; }
+    if (d.empEdit) { closePMenus(); openEmp(byId(S.contracts, Number(d.empEdit))); return true; }
+    if (d.medNew) { openMed(byId(S.contracts, Number(d.medNew))); return true; }
+    if (d.empStatus) {
+      var c = byId(S.contracts, ui.contract), st = d.empStatus; closePMenus();
+      var txt = { concluida: ['Marcar como concluída', c.name + ' sai da lista de abertas e não recebe mais medições. As medições a pagar continuam no acerto. Dá para reabrir depois.', 'Marcar como concluída', false],
+        aberta: ['Reabrir empreita', c.name + ' volta para a lista de abertas e pode receber medições.', 'Reabrir', false],
+        cancelada: ['Cancelar empreita', c.name + ' será cancelada. Ela não tem medição, então nada mais no sistema é afetado.', 'Cancelar empreita', true] }[st];
+      confirmBox(txt[0], txt[1], txt[2], txt[3], simple('/equipe/empreitas/situacao', { id: c.id, status: st }, st === 'concluida' ? 'Empreita concluída' : (st === 'aberta' ? 'Empreita reaberta' : 'Empreita cancelada')));
+      return true;
+    }
+    if (d.medUndo) {
+      confirmBox('Desfazer medição', 'A medição sai do andamento, do acerto e do custo do talhão. Use quando ela foi registrada errada.', 'Desfazer medição', true, simple('/equipe/empreitas/medicao/desfazer', { id: Number(d.medUndo) }, 'Medição desfeita'));
+      return true;
+    }
+    if (drawer.hidden) return false;
+    if (emp && dTitle.textContent.indexOf('empreita') >= 0) {
+      if (d.empRecv && !t.disabled) { emp.receiver = d.empRecv; t.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('is-on', b === t); b.setAttribute('aria-pressed', b === t); }); empWhoBox(); return true; }
+      if (d.empPay && !t.disabled) { emp.pay = d.empPay; t.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('is-on', b === t); b.setAttribute('aria-pressed', b === t); }); empPayBox(); empLive(); return true; }
+      if (d.empPlot) { var id = Number(d.empPlot), i = emp.plots.indexOf(id); if (i >= 0) emp.plots.splice(i, 1); else emp.plots.push(id); t.setAttribute('aria-pressed', i < 0); return true; }
+      if (t.hasAttribute('data-emp-check')) { empCheck(t); return true; }
+      if (t.hasAttribute('data-emp-back')) { empBack(); return true; }
+      if (t.hasAttribute('data-emp-save')) { empSave(t); return true; }
+    }
+    if (med && dTitle.textContent === 'Nova medição') {
+      if (t.hasAttribute('data-med-check')) { medCheck(t); return true; }
+      if (t.hasAttribute('data-med-back')) { medBack(); return true; }
+      if (t.hasAttribute('data-med-save')) { medSave(t); return true; }
+    }
+    return false;
+  }
+  function empInput(t) {
+    if (!emp || drawer.hidden || dTitle.textContent.indexOf('empreita') < 0) return false;
+    if (t.matches('[data-emp-person]')) {
+      var id = Number(t.dataset.empPerson), i = emp.people.indexOf(id);
+      if (t.checked && i < 0) emp.people.push(id); if (!t.checked && i >= 0) emp.people.splice(i, 1);
+      var lab = t.closest('.eq-field').querySelector('span'); if (lab) lab.textContent = 'Quem faz (' + emp.people.length + ')';
+      return true;
+    }
+    if (t.name === 'unit') { emp.unit = t.value; var keep = val('unit_price'); empPayBox(); dBody.querySelector('[name=unit_price]').value = keep; empLive(); return true; }
+    if (/^(unit_price|planned_quantity|total_amount)$/.test(t.name)) { empLive(); return true; }
+    return false;
   }
 
   /* ---------- gaveta ---------- */
@@ -1442,10 +1769,11 @@
 
   /* ---------- eventos ---------- */
   root.addEventListener('click', function (ev) {
-    var t = ev.target.closest('button,[data-person],[data-goto-day],[data-settlement],[data-service],[data-fx-open]');
+    var t = ev.target.closest('button,[data-contract],[data-person],[data-goto-day],[data-settlement],[data-service],[data-fx-open]');
     if (!t || !root.contains(t)) return;
     var d = t.dataset;
     if (t.hasAttribute('data-eq-close')) return closeDrawer();
+    if (empClick(t, d)) return;
     if (day && !drawer.hidden && rtClick(t, d)) return;
     if (d.tab) { ui.tab = d.tab; history.replaceState(null, '', '?aba=' + d.tab); return render(); }
     if (d.eqOpen === 'apontar') return openApontar();
@@ -1548,6 +1876,7 @@
   dBody.addEventListener('scroll', function () { dBody.classList.add('is-scrolling'); clearTimeout(dBody._sb); dBody._sb = setTimeout(function () { dBody.classList.remove('is-scrolling'); }, 1200); }, { passive: true });
   root.addEventListener('input', function (ev) {
     var t = ev.target;
+    if (empInput(t)) return;
     if (t.matches('[data-fx-q]')) { ui.fxQ = t.value; var fb = body.querySelector('[data-fx-bands]'); if (fb) fb.innerHTML = fxListHtml(); return; }
     if (t.matches('[data-fx-n]')) { t.value = t.value.replace(/\D/g, '').slice(0, 3); ui.fxPick = { k: fxPick().k, n: t.value === '' ? null : Number(t.value) }; return fxLive(); }
     if (t.matches('[data-search]')) { ui.q = t.value; var pos = t.selectionStart; render(); var n = root.querySelector('[data-search]'); n.focus(); n.setSelectionRange(pos, pos); }
@@ -1565,6 +1894,7 @@
   });
   root.addEventListener('change', function (ev) {
     var t = ev.target;
+    if (empInput(t)) return;
     if (t.matches('[data-status]')) { ui.filter = t.value; render(); var st = root.querySelector('[data-status]'); if (st) st.focus(); return; }
     if (t.matches('[data-day-pick]') && t.value) return reload(t.value);
     if (drawer.hidden || !day || dTitle.textContent !== 'Registrar trabalho') return;

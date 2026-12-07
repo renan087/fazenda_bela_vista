@@ -19,7 +19,7 @@ from app.models.signed_document import SigningExternalSigner
 from app.models.team import LaborAdvance, LaborAllocation, LaborEntry, LaborService, LaborSettlement, TeamCrew, TeamWorker
 from app.services import finance_payables
 from app.services.rbac_service import permission_codes_for_user
-from app.services.team import FINANCE_SOURCE, advances, allocation, entries, fixed_cost, rates, settlements, workers
+from app.services.team import FINANCE_SOURCE, advances, allocation, contracts, entries, fixed_cost, rates, settlements, workers
 from app.services.team.access import TeamAccess, TeamPermissionError, money_or_none, require
 from app.services.team.ledger import balance
 from app.web.routes import _base_context, _repository, templates
@@ -80,6 +80,9 @@ async def _action(request: Request, db: Session, user: User, fn, *, threaded: bo
     except TeamPermissionError as exc:
         db.rollback()
         return _json({"ok": False, "error": str(exc)}, 403)
+    except contracts.OverPlan as exc:
+        db.rollback()
+        return _json({"ok": False, "over_plan": True, "error": str(exc), "after": exc.after}, 409)
     except ValueError as exc:
         db.rollback()
         return _json({"ok": False, "error": str(exc)}, 400)
@@ -182,6 +185,8 @@ def build_state(db: Session, access: TeamAccess, farm: Farm, today: date, day: d
             "active_people": sum(1 for w in all_workers if w.is_active),
         },
     }
+    state["contracts"] = contracts.contracts_state(db, access, farm.id)
+    state["contract_units"] = {k: {"name": v[0], "one": v[1], "many": v[2]} for k, v in contracts.UNITS.items()}
     if access.values:
         rule = fixed_cost.rule_for(db, org, today)
         state["fixed_rule"] = {
@@ -530,3 +535,71 @@ def team_export(fmt: str, request: Request, de: str | None = None, ate: str | No
     media = "application/pdf" if fmt == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     name = f"equipe-{start:%Y%m%d}-{end:%Y%m%d}.{fmt}"
     return Response(content, media_type=media, headers={**PRIVATE, "Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------- empreitas
+
+
+def _contract_data(p: dict) -> contracts.ContractData:
+    start = p.get("start_date")
+    return contracts.ContractData(
+        name=str(p.get("name") or ""), service_id=int(p["service_id"]) if p.get("service_id") else None,
+        receiver=str(p.get("receiver") or ""),
+        contractor_worker_id=int(p["contractor_worker_id"]) if p.get("contractor_worker_id") else None,
+        worker_ids=[int(x) for x in (p.get("worker_ids") or []) if str(x).isdigit()],
+        plot_ids=[int(x) for x in (p.get("plot_ids") or []) if str(x).isdigit()],
+        pay_mode=str(p.get("pay_mode") or ""), unit=p.get("unit") or None,
+        unit_price=_num(p.get("unit_price")), planned_quantity=_num(p.get("planned_quantity")),
+        total_amount=_num(p.get("total_amount")), start_date=_day(start, "a data de início") if start else None,
+        notes=str(p.get("notes") or ""),
+    )
+
+
+@router.post("/equipe/empreitas/previa")
+async def contract_preview(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, access, farm):
+        return {"preview": contracts.preview_contract(db, access, farm.organization_id, farm.id, _contract_data(p))}
+    return await _action(request, db, user, run)
+
+
+@router.post("/equipe/empreitas")
+async def contract_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, access, farm):
+        c = contracts.save_contract(db, access, farm.organization_id, farm.id, _contract_data(p),
+                                    contract_id=int(p["id"]) if p.get("id") else None, user_id=user.id)
+        return {"id": c.id}
+    return await _action(request, db, user, run)
+
+
+@router.post("/equipe/empreitas/situacao")
+async def contract_status(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, access, farm):
+        contracts.set_status(db, access, farm.organization_id, int(p.get("id") or 0), str(p.get("status") or ""))
+    return await _action(request, db, user, run)
+
+
+def _measure(db, user, p, access, farm, *, preview: bool):
+    per = p.get("per_person") or {}
+    return contracts.measure(
+        db, access, farm.organization_id, farm.id, int(p.get("id") or 0), day=_day(p.get("day"), "a data da medição"),
+        quantity=_num(p.get("quantity")), per_person={k: _num(v, 0) for k, v in per.items()} if isinstance(per, dict) else None,
+        measured_by=str(p.get("measured_by") or ""), notes=str(p.get("notes") or ""),
+        confirm_over=bool(p.get("confirm_over")), user_id=user.id, preview=preview,
+    )
+
+
+@router.post("/equipe/empreitas/medicao/previa")
+async def measurement_preview(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, access, farm: {"preview": _measure(db, user, p, access, farm, preview=True)})
+
+
+@router.post("/equipe/empreitas/medicao")
+async def measurement_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, access, farm: {"saved": _measure(db, user, p, access, farm, preview=False)})
+
+
+@router.post("/equipe/empreitas/medicao/desfazer")
+async def measurement_cancel(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, access, farm):
+        contracts.cancel_measurement(db, access, farm.organization_id, int(p.get("id") or 0))
+    return await _action(request, db, user, run)

@@ -159,6 +159,42 @@ class LaborContract(Base):
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Medição (migration 0009). medida: unit_price por unidade, planned_quantity previsto;
+    # fechado: total_amount, medido em % (unit "%", previsto 100).
+    pay_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="fechado", server_default="fechado")  # medida | fechado
+    unit: Mapped[str | None] = mapped_column(String(20), nullable=True)  # ha | m | pe | cova | saco | %
+    unit_price: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
+    planned_quantity: Mapped[float | None] = mapped_column(Numeric(14, 3), nullable=True)
+    plot_ids: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    worker_ids: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")  # mode individual
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    service = relationship("LaborService")
+    contractor = relationship("TeamWorker")
+
+
+class LaborMeasurement(Base):
+    """Medição de uma empreita. Gera os apontamentos (kind empreita) que vão para o acerto e o custo."""
+
+    __tablename__ = "labor_measurements"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("labor_contracts.id", ondelete="CASCADE"), nullable=False, index=True)
+    measure_date: Mapped[date] = mapped_column(Date, nullable=False)
+    quantity: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False)
+    amount: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    measured_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ativa")  # ativa | cancelada
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    contract = relationship("LaborContract")
 
 
 class LaborEntry(_Sync, Base):
@@ -191,6 +227,7 @@ class LaborEntry(_Sync, Base):
     agricultural_operation_id: Mapped[int | None] = mapped_column(
         ForeignKey("agricultural_operations.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    measurement_id: Mapped[int | None] = mapped_column(ForeignKey("labor_measurements.id", ondelete="SET NULL"), nullable=True, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 

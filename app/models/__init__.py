@@ -229,6 +229,7 @@ from app.models.team import (
     LaborAllocation,
     LaborContract,
     LaborEntry,
+    LaborMeasurement,
     LaborRate,
     LaborService,
     LaborSettlement,
