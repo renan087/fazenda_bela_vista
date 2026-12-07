@@ -78,7 +78,7 @@ textarea.mk-input { padding: 10px 12px; line-height: 1.5; resize: vertical; min-
 .mk-card { background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 16px; min-width: 0; }
 .mk-pad { padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; }
 .mk-split { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.mk-list { flex: 999 1 540px; overflow: hidden; }
+.mk-list { flex: 999 1 500px; overflow: hidden; }
 .mk-panel { flex: 1 1 320px; padding: 20px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 20px; }
 .mk-three { display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
 .mk-summary { padding: 14px 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
@@ -165,7 +165,7 @@ input[type="checkbox"].dt-check:checked { background: #446A36; border-color: #44
 input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(1); }
 
 /* Ficha do lead */
-.mk-ficha-panel { gap: 0; }
+.mk-ficha-panel { gap: 0; flex: 1 1 440px; max-width: 100%; }
 .mk-ficha { display: flex; flex-direction: column; gap: 16px; }
 .mk-ficha.is-loading { opacity: .5; }
 .mk-ficha-top { display: flex; gap: 12px; align-items: center; }
@@ -400,9 +400,13 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
 .mk-wizard button.is-on { background: #EEF3EB; color: #16201A; }
 .mk-wizard button.is-on .mk-wz-n, .mk-wizard button.is-done .mk-wz-n { background: #446A36; color: #FFFFFF; }
 .mk-wizard span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-camp { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.mk-camp-main { flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
-.mk-camp-side { flex: 1 1 320px; min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 20px; }
+.mk-camp { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(460px, 0.95fr); gap: 20px; align-items: start; }
+.mk-camp-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.mk-camp-side { min-width: 0; padding: 20px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 20px; }
+@media (max-width: 1099px) {
+    .mk-camp { grid-template-columns: 1fr; }
+    .mk-camp-side { position: static; }
+}
 .mk-form { padding: 22px; display: flex; flex-direction: column; gap: 18px; }
 .mk-form[hidden], .mk-camp-step[hidden] { display: none; }
 .mk-camp-step { display: flex; flex-direction: column; gap: 16px; }
@@ -548,7 +552,7 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
 .mk-inbox-sim strong { font-size: 13px; color: #16201A; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-inbox-sim small { font-size: 12px; color: #5B6660; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-pv-stage { border: 1px solid #E3E8E2; border-radius: 14px; background: #F3F5F2; padding: 10px; display: flex; justify-content: center; overflow: hidden; }
-.mk-pv-frame { width: 100%; height: 480px; border: 0; border-radius: 10px; background: #F3F5F2; transition: max-width .2s ease; }
+.mk-pv-frame { width: 100%; height: 560px; border: 0; border-radius: 10px; background: #F3F5F2; transition: max-width .2s ease; }
 .mk-pv-stage.is-mobile .mk-pv-frame { max-width: 355px; }
 
 /* ---------- biblioteca de cartões e banners ---------- */
