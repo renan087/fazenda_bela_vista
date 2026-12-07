@@ -86,7 +86,8 @@ from app.core.permissions_catalog import (
     all_permission_codes,
     write_permission_for_page,
 )
-from app.core.path_access import required_permission_for_web_path, required_permissions_for_web_path
+from app.core.access_pages import BILLING_MANAGE as ACCESS_BILLING_MANAGE, PAGE_KEYS as ACCESS_PAGE_KEYS, view_code as access_view_code
+from app.core.path_access import required_access_for_web_path, required_permission_for_web_path, required_permissions_for_web_path
 from app.core.csrf import validate_csrf
 from app.core.seo import PUBLIC_PAGES, RENDER_HOST
 from app.core.deps import get_csrf_token, get_current_user_web
@@ -325,6 +326,16 @@ from app.services.plot_preview_image import (
     plot_preview_thumb_fs_path,
     remove_plot_preview_draft,
     remove_plot_preview_image,
+)
+from app.services.user_access import (
+    access_catalog_for_ui,
+    access_summary,
+    default_access,
+    delete_personal_role,
+    is_admin_user,
+    parse_access_form,
+    save_user_access,
+    user_access_state,
 )
 from app.services.rbac_service import (
     assignable_role_groups_for_editing,
@@ -1094,6 +1105,9 @@ MENU_ITEM_VISIBILITY_RULES = {
     "organizations": lambda user, pc: bool(user and is_super_admin_email(user.email)),
     "audit_logs": lambda user, pc: bool(user and is_super_admin_email(user.email)),
     "automated_tests": lambda user, pc: bool(user and is_super_admin_email(user.email)),
+    "billing": lambda user, pc: bool(user and ACCESS_BILLING_MANAGE in pc),
+    # Acesso por página do menu: pg_<chave> (ex.: pg_fazendas, pg_notas)
+    **{f"pg_{key}": (lambda code: lambda user, pc: bool(user and code in pc))(access_view_code(key)) for key in ACCESS_PAGE_KEYS},
 }
 
 
@@ -1188,7 +1202,7 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
             if user and (is_super_admin_email(user.email) or user.is_admin)
             else frozenset()
         )
-    page_required_permissions = required_permissions_for_web_path(request.url.path, "GET")
+    page_required_permissions = required_access_for_web_path(request.url.path, "GET")
     page_primary_permission = page_required_permissions[0] if page_required_permissions else None
     page_write_permission = write_permission_for_page(page_primary_permission) if page_primary_permission else None
     can_write_page = (
@@ -12205,12 +12219,32 @@ def users_page(
         candidate = repo.get_user(edit_id)
         if candidate and candidate.organization_id == user.organization_id:
             edit_user = candidate
-    rbac_role_labels = role_labels_for_user(db, edit_user) if edit_user else []
-    assignable_roles = assignable_roles_for_editing(db, user.organization_id)
-    assignable_role_groups = assignable_role_groups_for_editing(db, user.organization_id)
-    edit_user_role_ids = role_ids_for_user_in_org(db, edit_user) if edit_user else []
     users = [item for item in repo.list_users(organization_id=user.organization_id)
              if item.organization_id == user.organization_id]
+    login_blocked = {item.id: login_throttle.email_blocked_for(item.email) for item in users}
+    people = []
+    for item in users:
+        admin = is_admin_user(item)
+        state = user_access_state(db, item)
+        summary = access_summary(state, admin=admin)
+        people.append({
+            "id": item.id,
+            "name": item.name,
+            "email": item.email,
+            "initials": "".join(part[0] for part in (item.name or "?").split()[:2]).upper() or "?",
+            "is_active": bool(item.is_active),
+            "is_admin": admin,
+            "is_super_admin": is_super_admin_email(item.email),
+            "is_self": item.id == user.id,
+            "two_factor": bool(item.is_two_factor_enabled),
+            "blocked_minutes": max(1, -(-int(login_blocked[item.id] or 0) // 60)) if login_blocked[item.id] else 0,
+            "last_login": _friendly_last_login(item.last_login_at),
+            "last_login_ts": item.last_login_at.timestamp() if item.last_login_at else 0,
+            "has_avatar": bool(item.avatar_data),
+            "summary": summary,
+            "access": state,
+        })
+    entitlements = quota_write_entitlements(db, user.organization_id, today_in_app_timezone())
     return templates.TemplateResponse(
         "users.html",
         _base_context(
@@ -12218,21 +12252,33 @@ def users_page(
             user,
             csrf_token,
             "users",
-            title="Administracao de Usuarios",
+            title="Usuários",
             users=users,
-            login_blocked_user_ids={item.id for item in users if login_throttle.email_blocked_for(item.email)},
+            people=people,
+            access_catalog=access_catalog_for_ui(),
+            new_user_access=default_access("encarregado"),
+            max_users=None if entitlements.exempt else entitlements.max_users,
+            login_blocked_user_ids={item_id for item_id, left in login_blocked.items() if left},
             edit_user=edit_user,
-            rbac_role_labels=rbac_role_labels,
-            assignable_roles=assignable_roles,
-            assignable_role_groups=assignable_role_groups,
-            edit_user_role_ids=edit_user_role_ids,
-            format_app_datetime=format_app_datetime,
             super_admin_email=(settings.super_admin_email or settings.admin_email or "").strip().lower(),
             pending_super_admin_two_factor_disable=pending_super_admin_two_factor_disable,
             pending_super_admin_two_factor_disable_confirmed=pending_super_admin_two_factor_disable_confirmed,
             _repo=repo,
         ),
     )
+
+
+def _friendly_last_login(value) -> str:
+    if not value:
+        return "Nunca acessou"
+    day = format_app_datetime(value, "%Y-%m-%d")
+    hour = format_app_datetime(value, "%H:%M")
+    today = today_in_app_timezone()
+    if day == today.isoformat():
+        return f"Hoje, {hour}"
+    if day == (today - timedelta(days=1)).isoformat():
+        return f"Ontem, {hour}"
+    return format_app_datetime(value, "%d/%m/%y")
 
 
 def _unlock_user_login(request: Request, user: User, target_user: User) -> None:
@@ -12338,9 +12384,11 @@ async def create_user_action(
     )
     if new_user.is_admin or is_super_admin_email(new_user.email):
         sync_roles_from_admin_flag(db, new_user)
+    elif any(key.startswith("lv_") for key in form.keys()):
+        save_user_access(db, new_user, parse_access_form(form))
     else:
         set_user_roles_for_organization(db, new_user, role_ids)
-    _flash(request, "success", "Usuario criado com sucesso.")
+    _flash(request, "success", f"{new_user.name} foi cadastrado. Ele já pode entrar no SiSFarm." if new_user.is_active else f"{new_user.name} foi cadastrado sem acesso ativo.")
     return _redirect("/usuarios")
 
 
@@ -12436,6 +12484,8 @@ async def update_user_action(
 
         if updated_user.is_admin or is_super_admin_email(updated_user.email):
             sync_roles_from_admin_flag(db, updated_user)
+        elif any(key.startswith("lv_") for key in form.keys()):
+            save_user_access(db, updated_user, parse_access_form(form))
         else:
             set_user_roles_for_organization(db, updated_user, role_ids)
 
@@ -12453,8 +12503,8 @@ async def update_user_action(
             )
             return _redirect_with_query("/usuarios", edit_id=user_id)
 
-        _flash(request, "success", "Usuario atualizado com sucesso.")
-        return _redirect("/usuarios")
+        _flash(request, "success", f"Alterações de {updated_user.name} salvas.")
+        return _redirect_with_query("/usuarios", sel=updated_user.id)
     except Exception:
         db.rollback()
         _flash(request, "error", "Nao foi possivel atualizar o usuario agora. Revise os dados e tente novamente.")
@@ -12555,6 +12605,47 @@ def cancel_super_admin_two_factor_disable_action(
     return JSONResponse({"ok": True})
 
 
+@router.post("/usuarios/{user_id}/ativo")
+def toggle_user_active_action(
+    user_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    active: str | None = Form(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    denied = _require_admin(request, user, db)
+    if denied:
+        return denied
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    target_user = repo.get_user(user_id)
+    if not target_user or target_user.organization_id != user.organization_id:
+        _flash(request, "error", "Usuário não encontrado.")
+        return _redirect("/usuarios")
+    wanted = _bool_from_form(active)
+    if not wanted and (target_user.id == user.id or is_super_admin_email(target_user.email)):
+        _flash(request, "error", "Você não pode desativar o próprio acesso." if target_user.id == user.id
+               else "O acesso do super administrador não pode ser desativado.")
+        return _redirect_with_query("/usuarios", sel=user_id)
+    if wanted and not target_user.is_active:
+        limit_error = user_limit_error(db, quota_write_entitlements(db, user.organization_id, today_in_app_timezone()))
+        if limit_error:
+            _flash(request, "error", limit_error)
+            return _redirect_with_query("/usuarios", sel=user_id)
+    target_user.is_active = wanted
+    db.commit()
+    append_audit_event(
+        request=request,
+        actor_user=user,
+        organization_id=target_user.organization_id,
+        event_type="users.activate" if wanted else "users.deactivate",
+        metadata={"target_user_id": target_user.id},
+    )
+    _flash(request, "success", f"{target_user.name} voltou a ter acesso." if wanted else f"{target_user.name} não consegue mais entrar.")
+    return _redirect_with_query("/usuarios", sel=user_id)
+
+
 @router.post("/usuarios/{user_id}/excluir")
 def delete_user_action(
     user_id: int,
@@ -12585,8 +12676,10 @@ def delete_user_action(
                      "novo": None, "motivo": "usuario_excluido"},
         )
         db.flush()
+    target_name, target_org = target_user.name, target_user.organization_id
     repo.delete(target_user)
-    _flash(request, "success", "Usuario excluido com sucesso.")
+    delete_personal_role(db, target_org, user_id)
+    _flash(request, "success", f"{target_name} foi excluído.")
     return _redirect("/usuarios")
 
 

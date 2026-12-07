@@ -1,1043 +1,257 @@
 {% extends "base.html" %}
+{% set fz_toast_flash = true %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=1">{% endblock %}
+{% macro ic(name, size=16) -%}
+{%- if name == 'plus' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+{%- elif name == 'search' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+{%- elif name == 'dots' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+{%- elif name == 'lock' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+{%- elif name == 'shield' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/></svg>
+{%- elif name == 'chev' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+{%- elif name == 'down' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+{%- elif name == 'x' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+{%- elif name == 'pen' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+{%- elif name == 'key' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/></svg>
+{%- elif name == 'power' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>
+{%- elif name == 'trash' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+{%- elif name == 'eye' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+{%- endif -%}
+{%- endmacro %}
 {% block content %}
-<style>
-    .user-switch {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.9rem;
-        cursor: pointer;
-        user-select: none;
-    }
+{% set total_active = people|selectattr('is_active')|list|length %}
+<div class="sf-page us-page" data-us-page>
+  <header class="sf-page-header us-head">
+    <div class="min-w-0">
+      <p class="us-eyebrow">Configurações</p>
+      <h1 class="sf-page-title">Usuários</h1>
+      <p class="sf-page-subtitle">Quem entra no SiSFarm e o que cada pessoa pode ver ou alterar.</p>
+    </div>
+    <div class="sf-header-actions">
+      <button type="button" class="sf-btn sf-btn-primary" data-us-new>{{ ic('plus', 18) }}Novo usuário</button>
+    </div>
+  </header>
 
-    .user-switch input {
-        position: absolute;
-        opacity: 0;
-        pointer-events: none;
-    }
+  <section class="us-kpis" aria-label="Resumo">
+    <div class="us-kpi us-kpi-wide">
+      <p class="us-lab">Pessoas com acesso</p>
+      <div class="us-kpi-n">{{ total_active }}{% if max_users %} <span>de {{ max_users }} do plano</span>{% endif %}</div>
+      {% if max_users %}<div class="us-bar" aria-hidden="true"><i style="width: {{ [100, (total_active * 100 / max_users)|round|int]|min }}%"></i></div>{% endif %}
+    </div>
+    <div class="us-kpi">
+      <p class="us-lab">Administradores</p>
+      <div class="us-kpi-n">{{ people|selectattr('is_admin')|list|length }}</div>
+      <div class="us-kpi-s">acesso total</div>
+    </div>
+    <div class="us-kpi">
+      <p class="us-lab">Sem verificação em 2 etapas</p>
+      <div class="us-kpi-n is-warn">{{ people|selectattr('is_active')|rejectattr('two_factor')|list|length }}</div>
+      <div class="us-kpi-s">recomendado ativar</div>
+    </div>
+    <button type="button" class="us-kpi us-kpi-btn" data-us-filter-go="bloq">
+      <p class="us-lab">Bloqueado por tentativas</p>
+      <div class="us-kpi-n{% if login_blocked_user_ids %} is-bad{% endif %}">{{ login_blocked_user_ids|length }}</div>
+      <div class="us-kpi-s{% if login_blocked_user_ids %} is-bad{% endif %}">{% if login_blocked_user_ids %}Ver quem →{% else %}ninguém bloqueado{% endif %}</div>
+    </button>
+  </section>
 
-    .user-switch-track {
-        position: relative;
-        flex: 0 0 auto;
-        width: 3.6rem;
-        height: 2rem;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.28);
-        border: 1px solid rgba(148, 163, 184, 0.28);
-        transition: background-color 180ms ease, border-color 180ms ease;
-    }
-
-    .user-switch-track::after {
-        content: "";
-        position: absolute;
-        top: 50%;
-        left: 0.22rem;
-        width: 1.5rem;
-        height: 1.5rem;
-        border-radius: 999px;
-        background: #fff;
-        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
-        transform: translateY(-50%);
-        transition: transform 180ms ease;
-    }
-
-    .user-switch input:checked + .user-switch-track,
-    .user-switch input:checked ~ .user-switch-track {
-        background: rgba(91, 179, 74, 0.92);
-        border-color: rgba(91, 179, 74, 0.92);
-    }
-
-    .user-switch input:checked + .user-switch-track::after,
-    .user-switch input:checked ~ .user-switch-track::after {
-        transform: translate(1.56rem, -50%);
-    }
-
-    .user-switch-copy {
-        min-width: 0;
-    }
-
-    .user-role-switch-grid {
-        display: grid;
-        gap: 0.75rem;
-    }
-
-    .user-role-page-grid {
-        display: grid;
-        gap: 0.85rem;
-    }
-
-    .user-role-group {
-        border: 1px solid rgba(226, 232, 240, 0.95);
-        border-radius: 1.35rem;
-        background: rgba(248, 250, 252, 0.72);
-        padding: 0.85rem;
-    }
-
-    .user-role-group + .user-role-group {
-        margin-top: 0.9rem;
-    }
-
-    .user-role-group-heading {
-        align-items: flex-start;
-        display: flex;
-        gap: 0.75rem;
-        justify-content: space-between;
-        margin-bottom: 0.75rem;
-    }
-
-    .user-role-group-title {
-        color: #0f172a;
-        font-size: 0.9rem;
-        font-weight: 800;
-    }
-
-    .user-role-group-description {
-        color: #64748b;
-        font-size: 0.76rem;
-        line-height: 1.45;
-        margin-top: 0.15rem;
-    }
-
-    .user-role-group-count {
-        border-radius: 999px;
-        background: #fff;
-        border: 1px solid rgba(203, 213, 225, 0.9);
-        color: #64748b;
-        flex: 0 0 auto;
-        font-size: 0.7rem;
-        font-weight: 800;
-        padding: 0.28rem 0.58rem;
-    }
-
-    .user-role-collapse-toggle {
-        align-items: center;
-        display: flex;
-        gap: 1rem;
-        justify-content: space-between;
-        width: 100%;
-        text-align: left;
-    }
-
-    .user-role-collapse-toggle-icon {
-        align-items: center;
-        background: #f8fafc;
-        border: 1px solid rgba(203, 213, 225, 0.9);
-        border-radius: 999px;
-        color: #475569;
-        display: inline-flex;
-        flex: 0 0 auto;
-        height: 2.4rem;
-        justify-content: center;
-        transition: transform 180ms ease, background-color 180ms ease;
-        width: 2.4rem;
-    }
-
-    .user-role-collapse-toggle-icon svg {
-        height: 1rem;
-        width: 1rem;
-    }
-
-    .user-role-collapse-toggle[aria-expanded="true"] .user-role-collapse-toggle-icon {
-        background: rgba(91, 179, 74, 0.1);
-        color: #3d7b32;
-        transform: rotate(180deg);
-    }
-
-    .user-role-collapse-body {
-        margin-top: 0.85rem;
-    }
-
-    .user-role-clear-button {
-        align-items: center;
-        border: 1px solid rgba(244, 63, 94, 0.2);
-        border-radius: 1rem;
-        color: #be123c;
-        display: inline-flex;
-        font-size: 0.78rem;
-        font-weight: 800;
-        gap: 0.45rem;
-        justify-content: center;
-        min-height: 2.45rem;
-        padding: 0.6rem 0.9rem;
-        transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
-    }
-
-    .user-role-clear-button:hover {
-        background: #fff1f2;
-        border-color: rgba(244, 63, 94, 0.34);
-        color: #9f1239;
-    }
-
-    .user-role-page-card {
-        border: 1px solid rgba(203, 213, 225, 0.85);
-        border-radius: 1.25rem;
-        background:
-            radial-gradient(circle at top right, rgba(91, 179, 74, 0.08), transparent 42%),
-            #fff;
-        padding: 0.8rem;
-    }
-
-    .user-role-page-title {
-        color: #0f172a;
-        font-size: 0.92rem;
-        font-weight: 800;
-        margin-bottom: 0.65rem;
-    }
-
-    .user-role-page-actions {
-        display: grid;
-        gap: 0.62rem;
-    }
-
-    .user-role-switch {
-        width: 100%;
-        align-items: flex-start;
-        justify-content: space-between;
-        border-color: rgba(203, 213, 225, 0.88);
-        background:
-            linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.92));
-        transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease;
-    }
-
-    .user-role-switch:hover {
-        border-color: rgba(91, 179, 74, 0.34);
-        box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
-        transform: translateY(-1px);
-    }
-
-    .user-role-switch input:checked ~ .user-role-switch-content .user-role-switch-status::before {
-        background: #5bb34a;
-        box-shadow: 0 0 0 4px rgba(91, 179, 74, 0.14);
-    }
-
-    .user-role-switch input:checked ~ .user-role-switch-content .user-role-switch-status {
-        color: #3d7b32;
-    }
-
-    .user-role-switch input:checked ~ .user-role-switch-content .user-role-status-restricted {
-        display: none;
-    }
-
-    .user-role-switch input:not(:checked) ~ .user-role-switch-content .user-role-status-granted {
-        display: none;
-    }
-
-    .user-role-switch-content {
-        min-width: 0;
-        flex: 1 1 auto;
-    }
-
-    .user-role-switch-title {
-        display: block;
-        color: #0f172a;
-        font-size: 0.95rem;
-        font-weight: 700;
-        line-height: 1.25;
-    }
-
-    .user-role-switch-status {
-        align-items: center;
-        color: #64748b;
-        display: inline-flex;
-        font-size: 0.74rem;
-        font-weight: 700;
-        gap: 0.42rem;
-        letter-spacing: 0.16em;
-        margin-top: 0.35rem;
-        text-transform: uppercase;
-    }
-
-    .user-role-switch-status::before {
-        content: "";
-        width: 0.46rem;
-        height: 0.46rem;
-        border-radius: 999px;
-        background: #cbd5e1;
-        transition: background-color 180ms ease, box-shadow 180ms ease;
-    }
-
-    .user-password-mask {
-        letter-spacing: 0.22em;
-    }
-
-</style>
-<div class="stock-page-shell sf-page">
-    <section class="stock-page-header">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-            <div class="min-w-0 stock-page-header-intro" data-stock-header-intro>
-                <div class="stock-page-header-intro-inner">
-                    <h2 class="stock-page-card-title">Usuários e Permissões</h2>
-                    <p class="stock-page-card-subtitle">Gerencie acessos e autenticação.</p>
-                </div>
-            </div>
-            <div class="stock-header-actions stock-header-actions-top stock-actions-row-mobile-adaptive max-[899px]:w-full">
-                <button type="button" class="stock-action-button stock-action-button-primary" data-users-launch-open>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <path d="M12 5v14"/>
-                        <path d="M5 12h14"/>
-                    </svg>
-                    <span class="stock-action-button-label">Novo usuário</span>
-                </button>
-            </div>
-        </div>
-    </section>
-
-    <section class="stock-panel rounded-[2rem] bg-white p-6 shadow-panel" data-stock-fade-panel>
-        <div class="flex flex-wrap items-start justify-between gap-4">
-            <div>
-                <p class="text-xs uppercase tracking-[0.35em] text-slate-400">Equipe</p>
-                <h3 class="mt-2 text-2xl font-semibold">Usuários cadastrados</h3>
-            </div>
-            <div class="stock-search-field">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <circle cx="11" cy="11" r="7"></circle>
-                    <path d="m20 20-3.5-3.5"></path>
-                </svg>
-                <input type="search" placeholder="Buscar nome, email, status ou permissão" data-users-search>
-            </div>
-        </div>
-
-        <div class="mt-5 space-y-4" data-users-history-stage>
-            {% for item in users %}
-            {% set login_blocked = item.id in login_blocked_user_ids %}
-            <article class="rounded-[1.5rem] border border-slate-100 bg-slate-50 p-5 lg:p-4" data-users-row data-users-search-text="{{ item.name ~ ' ' ~ item.email ~ ' ' ~ ('ativo' if item.is_active else 'inativo') ~ ' ' ~ ('administrador' if item.is_admin or item.email == (super_admin_email or '') else 'operacional') ~ ' ' ~ ('2fa ativo' if item.is_two_factor_enabled else '2fa desabilitado') }}{% if login_blocked %} bloqueado por tentativas{% endif %}">
-                <div class="flex flex-wrap items-start justify-between gap-4 lg:gap-3">
-                    <div class="min-w-0">
-                        <button type="button" class="text-left text-lg font-semibold text-slate-900 transition hover:text-brand-700 lg:text-base" data-users-launch-open data-users-edit-link="/usuarios?edit_id={{ item.id }}">{{ item.name }}</button>
-                        <p class="mt-1 text-sm text-slate-500 lg:mt-0.5 lg:text-[13px]">{{ item.email }}</p>
-                        <p class="mt-2 text-sm text-slate-500">
-                            <span class="font-medium text-slate-700">Último acesso:</span>
-                            <span>
-                                {% if item.last_login_at %}
-                                {{ format_app_datetime(item.last_login_at) }}
-                                {% else %}
-                                Nunca acessou
-                                {% endif %}
-                            </span>
-                        </p>
-                        <div class="mt-3 flex flex-wrap gap-2">
-                            {% if plan_regularization and item.id in (plan_regularization.excess_users|map(attribute='id')|list) %}
-                            <span class="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">{{ 'Excede o plano contratado' if plan_entitlements.billing_state == 'teste' else 'Somente consulta pelo plano' }}</span>
-                            {% endif %}
-                            <span class="rounded-full px-3 py-1 text-xs font-semibold {% if item.is_active %}bg-emerald-100 text-emerald-700{% else %}bg-slate-200 text-slate-600{% endif %}">{% if item.is_active %}Ativo{% else %}Inativo{% endif %}</span>
-                            <span class="rounded-full px-3 py-1 text-xs font-semibold {% if item.is_admin or item.email == (super_admin_email or '') %}bg-amber-100 text-amber-700{% else %}bg-slate-200 text-slate-600{% endif %}">{% if item.is_admin or item.email == (super_admin_email or '') %}Administrador{% else %}Operacional{% endif %}</span>
-                            <span class="rounded-full px-3 py-1 text-xs font-semibold {% if item.is_two_factor_enabled %}bg-sky-100 text-sky-700{% else %}bg-slate-200 text-slate-600{% endif %}">{% if item.is_two_factor_enabled %}2FA ativo{% else %}2FA desabilitado{% endif %}</span>
-                            {% if login_blocked %}
-                            <span class="rounded-full bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-800">Bloqueado por tentativas</span>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-2 lg:gap-1.5">
-                        {% if login_blocked %}
-                        <form method="post" action="/usuarios/{{ item.id }}/desbloquear-login">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button type="submit" class="inline-flex h-9 items-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-100" aria-label="Desbloquear login de {{ item.name }}">Desbloquear login</button>
-                        </form>
-                        {% endif %}
-                        <a href="/usuarios?edit_id={{ item.id }}" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100" title="Editar">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M12 20h9"/>
-                                <path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/>
-                            </svg>
-                        </a>
-                        <details class="sf-menu" data-sf-dropdown>
-                            <summary class="sf-icon-btn" aria-label="Mais ações" title="Mais ações"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></summary>
-                            <div class="sf-menu-panel">
-                                <form method="post" action="/usuarios/{{ item.id }}/excluir" data-confirm="Excluir o usuário {{ item.name }}?" data-confirm-text="A pessoa perde o acesso ao SiSFarm." data-confirm-ok="Excluir">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button type="submit" class="sf-menu-danger">Excluir</button></form>
-                            </div>
-                        </details>
-                    </div>
-                </div>
-            </article>
-            {% else %}
-            <p class="text-sm text-slate-500">Nenhum usuário cadastrado.</p>
+  <div class="us-layout">
+    <section class="us-card us-list" aria-label="Lista de usuários">
+      <div class="us-tools">
+        <label class="us-search">{{ ic('search', 18) }}<input type="search" aria-label="Buscar usuário" placeholder="Buscar por nome, e-mail ou perfil" data-us-search autocomplete="off"><span class="us-count" data-us-count>{{ people|length }} pessoas</span></label>
+        <div class="us-tools-row">
+          <div class="us-chips" role="group" aria-label="Filtrar">
+            {% for key, label in [('todos', 'Todos'), ('ativos', 'Ativos'), ('inativos', 'Inativos'), ('adm', 'Administradores'), ('sem', 'Sem 2FA'), ('bloq', 'Bloqueados')] %}
+            <button type="button" class="us-chip{% if loop.first %} is-on{% endif %}" data-us-filter="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}<span data-us-chip-n></span></button>
             {% endfor %}
+          </div>
+          <div class="us-sort" data-us-pop-wrap>
+            <button type="button" class="us-sort-btn" aria-haspopup="menu" aria-expanded="false" data-us-pop-btn>Ordenar por <b data-us-sort-label>último acesso</b>{{ ic('down', 14) }}</button>
+            <div class="us-menu us-menu-sort" role="menu" hidden data-us-pop>
+              <button type="button" role="menuitemradio" aria-checked="true" class="us-mi" data-us-sort="acesso">Último acesso</button>
+              <button type="button" role="menuitemradio" aria-checked="false" class="us-mi" data-us-sort="nome">Nome</button>
+              <button type="button" role="menuitemradio" aria-checked="false" class="us-mi" data-us-sort="perfil">Perfil de acesso</button>
+            </div>
+          </div>
         </div>
-        <p class="stock-search-empty mt-4 hidden text-sm text-slate-500" data-users-search-empty>Nenhum usuário corresponde à busca digitada.</p>
+      </div>
+      <div class="us-thead" aria-hidden="true"><span>Pessoa</span><span>Acesso</span><span class="us-c-last">Último acesso</span><span>Segurança</span><span>Situação</span><span></span></div>
+      <div data-us-rows>
+        {% for p in people %}
+        <button type="button" class="us-row{% if not p.is_active %} is-off{% endif %}" data-us-row="{{ p.id }}"
+          data-search="{{ (p.name ~ ' ' ~ p.email ~ ' ' ~ p.summary.label)|lower }}" data-name="{{ p.name|lower }}" data-profile="{{ p.summary.label|lower }}" data-last="{{ p.last_login_ts }}"
+          data-active="{{ 1 if p.is_active else 0 }}" data-admin="{{ 1 if p.is_admin else 0 }}" data-tfa="{{ 1 if p.two_factor else 0 }}" data-blocked="{{ 1 if p.blocked_minutes else 0 }}" aria-label="Abrir {{ p.name }}">
+          <span class="us-who"><span class="us-av us-av-{{ loop.index0 % 6 }}">{{ p.initials }}</span><span class="us-who-t"><b>{{ p.name }}</b><small>{{ p.email }}</small></span></span>
+          <span class="us-acc">{% if p.is_admin %}<span class="us-tag is-adm">Administrador</span>{% else %}<b>{{ p.summary.label }}</b>{% endif %}<small>{{ p.summary.sub }}</small></span>
+          <span class="us-c-last">{{ p.last_login }}</span>
+          <span>{% if p.blocked_minutes %}<span class="us-tag is-bad">{{ ic('lock', 12) }}Bloqueado</span>{% elif p.two_factor %}<span class="us-tag is-info">{{ ic('shield', 12) }}2FA ativo</span>{% else %}<span class="us-tag is-warn">Sem 2FA</span>{% endif %}</span>
+          <span>{% if p.is_active %}<span class="us-tag is-ok">Ativo</span>{% else %}<span class="us-tag is-off">Inativo</span>{% endif %}</span>
+          <span class="us-row-go">{{ ic('chev', 16) }}</span>
+        </button>
+        {% endfor %}
+      </div>
+      <div class="us-empty" hidden data-us-empty>
+        <b>Ninguém encontrado</b>
+        <span>Tente outro nome ou limpe os filtros.</span>
+        <button type="button" class="sf-btn sf-btn-secondary" data-us-clear>Limpar filtros</button>
+      </div>
     </section>
+
+    <div class="us-scrim" hidden data-us-scrim></div>
+    <aside class="us-card us-panel" aria-label="Detalhe do usuário" data-us-panel>
+      <div class="us-panel-none" data-us-none>Escolha uma pessoa na lista para ver os detalhes.</div>
+      {% for p in people %}
+      <div class="us-detail" hidden data-us-detail="{{ p.id }}">
+        <div class="us-d-head">
+          <span class="us-av us-av-lg us-av-{{ loop.index0 % 6 }}">{{ p.initials }}</span>
+          <div class="us-d-who">
+            <div class="us-d-name">{{ p.name }}</div>
+            <div class="us-d-mail">{{ p.email }}</div>
+            <div class="us-d-tags">{% if p.is_active %}<span class="us-tag is-ok">Ativo</span>{% else %}<span class="us-tag is-off">Inativo</span>{% endif %}<span class="us-tag is-off">{{ p.summary.label }}</span>{% if p.summary.adjusted %}<span class="us-tag is-warn">ajustado à mão</span>{% endif %}</div>
+          </div>
+          <div class="us-d-menu" data-us-pop-wrap>
+            <button type="button" class="us-ib" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false" data-us-pop-btn>{{ ic('dots', 18) }}</button>
+            <div class="us-menu" role="menu" hidden data-us-pop>
+              <button type="button" role="menuitem" class="us-mi" data-us-edit="{{ p.id }}" data-tab="dados"><span class="us-mic">{{ ic('pen', 15) }}</span>Editar usuário</button>
+              <button type="button" role="menuitem" class="us-mi" data-us-edit="{{ p.id }}" data-tab="acessos"><span class="us-mic">{{ ic('key', 15) }}</span>Ajustar acessos</button>
+              {% if not p.is_self and not p.is_super_admin %}
+              <button type="button" role="menuitem" class="us-mi" data-us-toggle-active="{{ p.id }}"><span class="us-mic">{{ ic('power', 15) }}</span>{{ 'Desativar acesso' if p.is_active else 'Reativar acesso' }}</button>
+              <div class="us-menu-sep"></div>
+              <button type="button" role="menuitem" class="us-mi is-danger" data-us-delete="{{ p.id }}"><span class="us-mic">{{ ic('trash', 15) }}</span>Excluir usuário</button>
+              {% endif %}
+            </div>
+          </div>
+          <button type="button" class="us-ib us-d-close" aria-label="Fechar detalhes" data-us-close-panel>{{ ic('x', 18) }}</button>
+        </div>
+        <div class="us-d-body">
+          <div class="us-d-grid">
+            <div><p class="us-lab">Último acesso</p><b>{{ p.last_login }}</b></div>
+            <div><p class="us-lab">Acesso</p><b>{{ p.summary.sub }}</b></div>
+          </div>
+          <div>
+            <div class="us-d-sec"><p class="us-lab">O que pode fazer</p>{% if not p.is_admin %}<button type="button" class="us-link" data-us-edit="{{ p.id }}" data-tab="acessos">Ajustar acessos</button>{% endif %}</div>
+            <div class="us-perms">{% for r in p.summary.rows %}<div><span>{{ r.a }}</span><em>{{ r.b }}</em></div>{% endfor %}</div>
+            {% if p.summary.note %}<p class="us-note">{{ p.summary.note }}</p>{% endif %}
+          </div>
+          {% if p.blocked_minutes %}
+          <div class="us-alert is-bad">
+            <span class="us-alert-ic">{{ ic('lock', 15) }}</span>
+            <div><b>Bloqueado por tentativas</b>Erraram a senha 5 vezes seguidas. A entrada libera sozinha em <b>{{ p.blocked_minutes }} min</b>. Se foi a própria pessoa, libere agora.
+              <form method="post" action="/usuarios/{{ p.id }}/desbloquear-login" class="us-alert-act">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="sf-btn us-btn-bad">Liberar entrada agora</button>
+              </form>
+            </div>
+          </div>
+          {% elif not p.two_factor and p.is_active %}
+          <div class="us-alert is-warn">
+            <span class="us-alert-ic">{{ ic('shield', 15) }}</span>
+            <div><b>Sem verificação em 2 etapas</b>Ao entrar, só a senha protege a conta. <button type="button" class="us-link-warn" data-us-edit="{{ p.id }}" data-tab="dados">Ativar 2FA</button></div>
+          </div>
+          {% endif %}
+        </div>
+        <div class="us-d-foot"><button type="button" class="sf-btn sf-btn-primary" data-us-edit="{{ p.id }}" data-tab="dados">Editar usuário</button></div>
+      </div>
+      {% endfor %}
+    </aside>
+  </div>
 </div>
 
-<dialog id="users-launch-modal" class="app-modal rounded-[2rem] p-0 shadow-2xl w-full max-w-3xl overflow-hidden">
-    <div class="bg-white p-6 sm:p-8">
-        <div class="flex items-start justify-between gap-4">
-            <div class="min-w-0">
-                <p class="text-xs uppercase tracking-[0.35em] text-slate-400">{% if edit_user %}Editar usuário{% else %}Novo usuário{% endif %}</p>
-                <h3 class="mt-2 text-2xl font-semibold purchased-modal-heading">{% if edit_user %}Editar usuário{% else %}Cadastrar novo usuário{% endif %}</h3>
-                <p class="mt-2 text-sm text-slate-500 purchased-modal-subtitle">Configure credenciais, permissões administrativas e a contingência de autenticação em um único formulário.</p>
-            </div>
-            <button type="button" class="modal-close-button" aria-label="Fechar" data-users-launch-close>
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M18 6 6 18"/>
-                    <path d="m6 6 12 12"/>
-                </svg>
-            </button>
-        </div>
-
-        <div class="mt-6 max-h-[72vh] overflow-y-auto pr-1" data-modal-scroll>
-            <form id="users-form" method="post" action="{% if edit_user %}/usuarios/{{ edit_user.id }}/editar{% else %}/usuarios{% endif %}" class="grid gap-4" data-user-form>
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <input type="hidden" name="allow_super_admin_two_factor_disable" value="{% if pending_super_admin_two_factor_disable_confirmed %}true{% endif %}" data-super-admin-2fa-approved>
-                <div class="sticky top-0 z-10 -mx-1 bg-white/95 px-1 py-1 backdrop-blur">
-                    <div class="flex items-center justify-between gap-4 rounded-[1.5rem] px-2 py-2 sm:px-3">
-                        {% if edit_user %}
-                        <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full ring-4 ring-brand-100 bg-brand-50 text-2xl font-semibold text-brand-700">
-                            {% if edit_user.avatar_data %}
-                            <img src="/usuarios/{{ edit_user.id }}/avatar" alt="Foto do usuário" class="h-full w-full object-cover">
-                            {% else %}
-                            <span>{{ (edit_user.name[0] if edit_user.name else 'U')|upper }}</span>
-                            {% endif %}
-                        </div>
-                        {% else %}
-                        <div></div>
-                        {% endif %}
-                        <div class="flex flex-wrap justify-end gap-3">
-                            <button type="button" class="rounded-2xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200" data-users-launch-close>Cancelar</button>
-                            <button type="submit" form="users-form" class="rounded-2xl bg-brand-500 px-4 py-3 font-semibold text-white hover:bg-brand-700">{% if edit_user %}Salvar{% else %}Criar usuário{% endif %}</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="grid gap-4 md:grid-cols-2">
-                    <label>
-                        <span class="mb-2 block text-sm font-medium">Nome</span>
-                        <input name="name" value="{{ edit_user.name if edit_user else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" required>
-                    </label>
-                    <label>
-                        <span class="mb-2 block text-sm font-medium">Email</span>
-                        <input type="email" name="email" value="{{ edit_user.email if edit_user else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" required>
-                    </label>
-                </div>
-
-                <label>
-                    <span class="mb-2 block text-sm font-medium">Senha</span>
-                    <div class="password-visibility-field" data-password-visibility>
-                        <input
-                            type="password"
-                            name="password"
-                            value="{% if edit_user %}********{% endif %}"
-                            class="password-visibility-input user-password-mask min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"
-                            autocomplete="new-password"
-                            {% if not edit_user %}required{% endif %}
-                            {% if edit_user %}data-password-mask="true"{% endif %}
-                            data-password-input
-                        >
-                        <button type="button" class="password-visibility-toggle" aria-label="Mostrar senha" aria-pressed="false" data-password-toggle>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-eye-open>
-                                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/>
-                                <circle cx="12" cy="12" r="3"/>
-                            </svg>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="hidden" data-eye-closed>
-                                <path d="m3 3 18 18"/>
-                                <path d="M10.6 5.3A10.7 10.7 0 0 1 12 5.2c6.4 0 10 6.8 10 6.8a17.4 17.4 0 0 1-4 4.7"/>
-                                <path d="M6.7 6.8C3.9 8.6 2 12 2 12s3.6 6 10 6c1.5 0 2.8-.3 4-.8"/>
-                                <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
-                            </svg>
-                        </button>
-                    </div>
-                </label>
-
-                <label class="user-switch rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                    <input type="checkbox" name="is_active" value="true" {% if not edit_user or edit_user.is_active or (edit_user and edit_user.email == (super_admin_email or '')) %}checked{% endif %} {% if edit_user and edit_user.email == (super_admin_email or '') %}disabled{% endif %}>
-                    <span class="user-switch-track" aria-hidden="true"></span>
-                    <span class="user-switch-copy text-sm font-medium text-slate-700">Usuário ativo</span>
-                </label>
-                <label class="user-switch rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                    <input type="checkbox" name="is_admin" value="true" data-users-admin-toggle {% if edit_user and (edit_user.is_admin or edit_user.email == (super_admin_email or '')) %}checked{% endif %}>
-                    <span class="user-switch-track" aria-hidden="true"></span>
-                    <span class="user-switch-copy text-sm font-medium text-slate-700">Permissão de administrador</span>
-                </label>
-                <div
-                    data-user-roles-panel
-                    class="rounded-2xl border border-slate-200 bg-white px-4 py-3 {% if edit_user and (edit_user.is_admin or edit_user.email == (super_admin_email or '')) %}hidden{% endif %}"
-                >
-                    <button type="button" class="user-role-collapse-toggle" aria-expanded="false" data-user-roles-collapse-toggle>
-                        <span class="text-sm font-semibold text-slate-800">Papéis funcionais</span>
-                        <span class="user-role-collapse-toggle-icon" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="m6 9 6 6 6-6"></path>
-                            </svg>
-                        </span>
-                    </button>
-                    <div class="user-role-collapse-body hidden" data-user-roles-collapse-body>
-                    {% if assignable_role_groups %}
-                        <div class="mb-3 flex justify-end">
-                            <button type="button" class="user-role-clear-button" data-user-roles-clear>
-                                <span aria-hidden="true">×</span>
-                                Desmarcar todos os acessos
-                            </button>
-                        </div>
-                        {% for group in assignable_role_groups %}
-                        <section class="user-role-group">
-                            <div class="user-role-group-heading">
-                                <div>
-                                    <p class="user-role-group-title">{{ group.label }}</p>
-                                    <p class="user-role-group-description">{{ group.description }}</p>
-                                </div>
-                                <span class="user-role-group-count">{{ group.page_cards|length if group.page_cards else group.roles|length }}</span>
-                            </div>
-                            <div class="user-role-switch-grid">
-                                {% for r in group.roles %}
-                                <label class="user-switch user-role-switch rounded-2xl border px-4 py-3">
-                                    <input type="checkbox" name="role_id" value="{{ r.id }}" data-role-slug="{{ r.slug }}" {% if edit_user_role_ids and r.id in edit_user_role_ids %}checked{% endif %}>
-                                    <span class="user-role-switch-content">
-                                        <span class="user-role-switch-title">{{ r.name }}</span>
-                                        <span class="user-role-switch-status user-role-status-restricted">Acesso Restrito</span>
-                                        <span class="user-role-switch-status user-role-status-granted">Acesso Concedido</span>
-                                    </span>
-                                    <span class="user-switch-track" aria-hidden="true"></span>
-                                </label>
-                                {% endfor %}
-                            </div>
-                            {% if group.page_cards %}
-                            <div class="user-role-page-grid">
-                                {% for page_card in group.page_cards %}
-                                <article class="user-role-page-card">
-                                    <p class="user-role-page-title">{{ page_card.label }}</p>
-                                    <div class="user-role-page-actions">
-                                        {% for r in page_card.roles %}
-                                        <label class="user-switch user-role-switch rounded-2xl border px-4 py-3">
-                                            <input type="checkbox" name="role_id" value="{{ r.id }}" data-role-slug="{{ r.slug }}" {% if edit_user_role_ids and r.id in edit_user_role_ids %}checked{% endif %}>
-                                            <span class="user-role-switch-content">
-                                                <span class="user-role-switch-title">{{ r.name }}</span>
-                                                <span class="user-role-switch-status user-role-status-restricted">Acesso Restrito</span>
-                                                <span class="user-role-switch-status user-role-status-granted">Acesso Concedido</span>
-                                            </span>
-                                            <span class="user-switch-track" aria-hidden="true"></span>
-                                        </label>
-                                        {% endfor %}
-                                    </div>
-                                </article>
-                                {% endfor %}
-                            </div>
-                            {% endif %}
-                        </section>
-                        {% endfor %}
-                    {% else %}
-                    <p class="text-sm text-amber-700">Papéis ainda não foram sincronizados para esta organização. Salve e reinicie o servidor ou contacte o suporte.</p>
-                    {% endif %}
-                    </div>
-                </div>
-                <label class="user-switch rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                    <input type="checkbox" name="is_two_factor_enabled" value="true" data-super-admin-2fa-toggle {% if edit_user and not pending_super_admin_two_factor_disable_confirmed and edit_user.is_two_factor_enabled %}checked{% endif %}>
-                    <span class="user-switch-track" aria-hidden="true"></span>
-                    <span class="user-switch-copy text-sm font-medium text-slate-700">2FA habilitado</span>
-                </label>
-                {% if edit_user and edit_user.email == (super_admin_email or '') %}
-                <div
-                    class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-slate-700 {% if not pending_super_admin_two_factor_disable %}hidden{% endif %}"
-                    data-super-admin-2fa-panel
-                    data-panel-confirmed="{% if pending_super_admin_two_factor_disable_confirmed %}true{% else %}false{% endif %}"
-                >
-                    <div data-super-admin-2fa-prompt {% if pending_super_admin_two_factor_disable_confirmed %}class="hidden"{% endif %}>
-                        <p class="text-sm font-medium text-amber-800">Confirme a desabilitação do 2FA</p>
-                        <p class="mt-1 text-sm text-amber-700" data-super-admin-2fa-message>Enviamos um código de 6 dígitos para o seu email. Informe o código para concluir essa alteração com segurança.</p>
-                        <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-                            <label class="flex-1">
-                                <span class="mb-2 block text-sm font-medium text-slate-700">Código de confirmação</span>
-                                <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" class="min-h-[3.25rem] w-full rounded-2xl border-amber-200 bg-white tracking-[0.35em]" placeholder="000000" data-super-admin-2fa-code>
-                            </label>
-                            <button type="button" class="rounded-2xl bg-amber-500 px-4 py-3 font-semibold text-white hover:bg-amber-600" data-super-admin-2fa-confirm>Confirmar 2FA</button>
-                        </div>
-                    </div>
-                    <div data-super-admin-2fa-confirmed {% if not pending_super_admin_two_factor_disable_confirmed %}class="hidden"{% endif %}>
-                        <p class="text-sm font-medium text-emerald-800">Código confirmado</p>
-                        <p class="mt-1 text-sm text-emerald-700">A desabilitação do 2FA foi autorizada. Clique em Salvar para concluir a alteração.</p>
-                    </div>
-                </div>
-                {% endif %}
-            </form>
-        </div>
+{# ---- Janela de edição / cadastro ---- #}
+<dialog class="us-dialog" aria-labelledby="us-edit-title" data-us-dialog>
+  <form method="post" class="us-form" data-us-form autocomplete="off" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="profile" value="" data-us-profile-input>
+    <div data-us-hidden-access></div>
+    <div class="us-strip"></div>
+    <div class="us-dh">
+      <div class="us-dh-who"><span class="us-av us-av-lg" data-us-dh-av>?</span><div><p class="us-eyebrow">Usuários</p><h2 id="us-edit-title" data-us-dh-title>Novo usuário</h2></div></div>
+      <button type="button" class="us-ib" aria-label="Fechar" data-us-cancel>{{ ic('x', 20) }}</button>
     </div>
+    <div class="us-tabs" role="tablist">
+      <button type="button" role="tab" class="us-tab is-on" aria-selected="true" data-us-tab="dados">Dados e segurança</button>
+      <button type="button" role="tab" class="us-tab" aria-selected="false" data-us-tab="acessos">Acessos <span class="us-tag is-adm" data-us-tab-badge></span></button>
+    </div>
+    <div class="us-dbody">
+      <section class="us-pane" data-us-pane="dados">
+        <div class="us-fields">
+          <label class="us-field"><span>Nome</span><input name="name" required maxlength="120" data-us-f="name"></label>
+          <label class="us-field"><span>E-mail</span><input name="email" type="email" required maxlength="120" data-us-f="email"></label>
+          <label class="us-field"><span data-us-pw-label>Senha</span><span class="us-pw"><input name="password" type="password" autocomplete="new-password" placeholder="Deixe vazio para manter" data-us-f="password"><button type="button" class="us-ib us-pw-eye" aria-label="Mostrar senha" data-us-eye>{{ ic('eye', 18) }}</button></span></label>
+        </div>
+        <div class="us-switches">
+          <label class="us-sw"><input type="checkbox" name="is_active" value="true" data-us-f="is_active"><span class="us-sw-track" aria-hidden="true"></span><span><b>Acesso ativo</b><small>Pode entrar no SiSFarm</small></span></label>
+          <label class="us-sw"><input type="checkbox" name="is_admin" value="true" data-us-f="is_admin"><span class="us-sw-track" aria-hidden="true"></span><span><b>Administrador</b><small>Vê e edita tudo; a aba Acessos fica travada</small></span></label>
+          <label class="us-sw"><input type="checkbox" name="is_two_factor_enabled" value="true" data-us-f="is_two_factor_enabled"><span class="us-sw-track" aria-hidden="true"></span><span><b>Verificação em 2 etapas</b><small>Código por e-mail ao entrar</small></span></label>
+        </div>
+        <div class="us-info" hidden data-us-admin-note>Como administrador, <span data-us-first-name>a pessoa</span> passa a ver e editar todas as páginas, inclusive Usuários e a assinatura do SiSFarm. Os acessos marcados na outra aba ficam guardados caso você desmarque.</div>
+        <div class="us-2fa" hidden data-us-2fa-panel>
+          <div data-us-2fa-prompt>
+            <b>Confirme para desligar a verificação em 2 etapas</b>
+            <p data-us-2fa-msg>Enviamos um código de 6 dígitos para o seu e-mail. Informe o código para concluir com segurança.</p>
+            <div class="us-2fa-row">
+              <label class="us-field"><span>Código de confirmação</span><input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" data-us-2fa-code></label>
+              <button type="button" class="sf-btn us-btn-warn" data-us-2fa-confirm>Confirmar código</button>
+            </div>
+          </div>
+          <div hidden data-us-2fa-ok><b>Código confirmado</b><p>Agora é só salvar as alterações.</p></div>
+        </div>
+      </section>
+
+      <section class="us-pane" hidden data-us-pane="acessos">
+        <div class="us-acc-wrap">
+          <div class="us-acc-main">
+            <div class="us-lock" hidden data-us-admin-lock>{{ ic('lock', 16) }}<span><b>Administrador vê e edita tudo.</b> Desligue “Administrador” em Dados e segurança para escolher página por página.</span></div>
+            <div data-us-acc-editable>
+              <p class="us-flab">Começar de um perfil <span>· depois ajuste o que a pessoa pode fazer em cada página</span></p>
+              <div class="us-profiles" role="radiogroup" aria-label="Perfil pronto" data-us-profiles></div>
+              <div class="us-pdesc"><span class="us-pdesc-t" data-us-pdesc></span><span class="us-tag is-warn" hidden data-us-adjusted>ajustado à mão</span>
+                <span class="us-legend" title="Cada traço é um grupo do menu"><span><i class="is-edit"></i>edita</span><span><i class="is-view"></i>só vê</span><span><i></i>sem acesso</span></span></div>
+              <div class="us-acc-bar">
+                <span class="us-acc-sum" data-us-acc-sum></span>
+                <label class="us-search us-search-sm">{{ ic('search', 16) }}<input type="search" aria-label="Buscar página" placeholder="Buscar página ou grupo" data-us-page-search autocomplete="off"></label>
+              </div>
+              <div class="us-groups" data-us-groups></div>
+              <div class="us-empty-sm" hidden data-us-groups-empty>Nenhuma página com esse nome.</div>
+            </div>
+          </div>
+          <aside class="us-pv is-open" data-us-pv>
+            <button type="button" class="us-pv-rail" aria-label="Mostrar a prévia do menu" data-us-pv-toggle>{{ ic('eye', 18) }}<span>Prévia do menu</span></button>
+            <div class="us-pv-panel">
+              <div class="us-pv-head"><p class="us-lab">Como <span data-us-first-name>a pessoa</span> vê o menu</p><button type="button" class="us-ib" aria-label="Esconder a prévia do menu" title="Esconder" data-us-pv-toggle><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/><path d="m15 6 6 6-6 6" opacity=".5"/></svg></button></div>
+              <div class="us-pv-menu no-dark" data-us-pv-menu></div>
+              <div class="us-pv-legend"><span><i class="is-edit">{{ ic('pen', 13) }}</i>vê e edita</span><span><i class="is-view">{{ ic('eye', 13) }}</i>só vê: botões de salvar e editar somem</span><span><s>Riscado</s>some do menu e da busca</span></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </div>
+    <div class="us-dfoot">
+      <span class="us-foot-t" data-us-foot></span>
+      <span class="us-dfoot-btns"><button type="button" class="sf-btn sf-btn-secondary" data-us-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" aria-disabled="true" title="Nada foi alterado ainda" data-us-save>Salvar alterações</button></span>
+    </div>
+  </form>
 </dialog>
 
-<script>
-    (() => {
-        document.querySelectorAll('[data-password-visibility]').forEach((field) => {
-            const input = field.querySelector('[data-password-input]');
-            const toggle = field.querySelector('[data-password-toggle]');
-            const eyeOpen = field.querySelector('[data-eye-open]');
-            const eyeClosed = field.querySelector('[data-eye-closed]');
-            if (!input || !toggle || !eyeOpen || !eyeClosed) return;
+{# ---- Confirmações ---- #}
+<dialog class="us-confirm" aria-labelledby="us-cf-title" data-us-confirm>
+  <div class="us-strip" data-us-cf-strip></div>
+  <div class="us-cf-head"><h2 id="us-cf-title" data-us-cf-title></h2><p data-us-cf-text></p></div>
+  <div class="us-cf-list" hidden data-us-cf-list-wrap><p class="us-lab" data-us-cf-count>O que muda</p><div data-us-cf-list></div></div>
+  <div class="us-cf-note" hidden data-us-cf-note></div>
+  <div class="us-cf-foot"><button type="button" class="sf-btn sf-btn-secondary" data-us-cf-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-us-cf-ok>Confirmar</button></div>
+</dialog>
+<form method="post" hidden data-us-action-form><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="active" value="" data-us-action-active></form>
 
-            const syncState = () => {
-                const showing = input.type === 'text';
-                toggle.setAttribute('aria-label', showing ? 'Ocultar senha' : 'Mostrar senha');
-                toggle.setAttribute('aria-pressed', showing ? 'true' : 'false');
-                eyeOpen.classList.toggle('hidden', showing);
-                eyeClosed.classList.toggle('hidden', !showing);
-            };
+{% if flash %}<div class="us-toast no-dark" role="status" data-us-toast><span class="{{ 'is-ok' if flash.kind == 'success' else 'is-bad' }}">{{ '✓' if flash.kind == 'success' else '!' }}</span>{{ flash.message }}</div>{% endif %}
 
-            toggle.addEventListener('click', () => {
-                input.type = input.type === 'password' ? 'text' : 'password';
-                syncState();
-                input.focus({ preventScroll: true });
-            });
-
-            syncState();
-        });
-
-        const launchModal = document.getElementById('users-launch-modal');
-        const openButtons = Array.from(document.querySelectorAll('[data-users-launch-open]'));
-        const closeButtons = Array.from(document.querySelectorAll('[data-users-launch-close]'));
-        const searchInput = document.querySelector('[data-users-search]');
-        const searchRows = Array.from(document.querySelectorAll('[data-users-row]'));
-        const searchEmpty = document.querySelector('[data-users-search-empty]');
-        const stickyHeader = document.querySelector('.stock-page-header');
-        const headerIntro = stickyHeader?.querySelector('[data-stock-header-intro]');
-        const fadingPanels = Array.from(document.querySelectorAll('[data-stock-fade-panel]'));
-        const form = document.querySelector('[data-user-form]');
-        const adminToggle = form?.querySelector('[data-users-admin-toggle]');
-        const rolesPanel = form?.querySelector('[data-user-roles-panel]');
-        const rolesCollapseToggle = form?.querySelector('[data-user-roles-collapse-toggle]');
-        const rolesCollapseBody = form?.querySelector('[data-user-roles-collapse-body]');
-        const rolesClearButton = form?.querySelector('[data-user-roles-clear]');
-        const syncRolesPanel = () => {
-            if (!adminToggle || !rolesPanel) return;
-            rolesPanel.classList.toggle('hidden', adminToggle.checked);
-        };
-        adminToggle?.addEventListener('change', syncRolesPanel);
-        syncRolesPanel();
-        rolesCollapseToggle?.addEventListener('click', () => {
-            const isExpanded = rolesCollapseToggle.getAttribute('aria-expanded') === 'true';
-            rolesCollapseToggle.setAttribute('aria-expanded', isExpanded ? 'false' : 'true');
-            rolesCollapseBody?.classList.toggle('hidden', isExpanded);
-        });
-        rolesClearButton?.addEventListener('click', () => {
-            form?.querySelectorAll('input[name="role_id"]:checked').forEach((input) => {
-                input.checked = false;
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-            });
-        });
-        const allRoleInputs = Array.from(form?.querySelectorAll('input[name="role_id"][data-role-slug]') || []);
-        const roleInputBySlug = new Map(allRoleInputs.map((input) => [input.dataset.roleSlug || '', input]));
-        const readyProfileAccessMap = {
-            operador: 'all',
-            'papel-financeiro': ['financeiro'],
-            'papel-producao': ['producao'],
-            'papel-agronomia': [
-                'unidade-produtiva',
-                'operacoes',
-                'insumos',
-                'agenda',
-                'patrimonio',
-                'variedades',
-                'irrigacao',
-                'pluviometria',
-                'pragas',
-                'analise-solo',
-                'perfil-agronomico',
-                'mapa',
-                'campo-mobile'
-            ],
-            'papel-monitoramento': [
-                'variedades',
-                'irrigacao',
-                'pluviometria',
-                'pragas',
-                'analise-solo',
-                'perfil-agronomico',
-                'mapa',
-                'campo-mobile'
-            ]
-        };
-        const readyProfileSlugs = Object.keys(readyProfileAccessMap);
-        const readyProfileInputs = readyProfileSlugs.map((slug) => roleInputBySlug.get(slug)).filter(Boolean);
-        const individualRoleInputs = allRoleInputs.filter((input) => {
-            const slug = input.dataset.roleSlug || '';
-            return slug.startsWith('consultar-') || slug.startsWith('alterar-');
-        });
-        let syncingReadyProfileAccess = false;
-
-        const slugsForProfile = (profileSlug) => {
-            const profileScope = readyProfileAccessMap[profileSlug];
-            if (profileScope === 'all') {
-                return individualRoleInputs.map((input) => input.dataset.roleSlug || '').filter(Boolean);
-            }
-            return (profileScope || []).flatMap((slugPart) => [`consultar-${slugPart}`, `alterar-${slugPart}`]);
-        };
-
-        const setRoleChecked = (input, checked) => {
-            if (!input || input.checked === checked) return;
-            input.checked = checked;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-        };
-
-        const clearIndividualAccess = () => {
-            individualRoleInputs.forEach((input) => setRoleChecked(input, false));
-        };
-
-        const setReadyProfileIndividualAccess = (profileSlug, checked) => {
-            slugsForProfile(profileSlug).forEach((slug) => {
-                const input = roleInputBySlug.get(slug);
-                setRoleChecked(input, checked);
-            });
-        };
-
-        const applyReadyProfileAccess = (profileSlug) => {
-            const profileInput = roleInputBySlug.get(profileSlug);
-            if (!profileInput?.checked) return;
-            syncingReadyProfileAccess = true;
-            clearIndividualAccess();
-            setReadyProfileIndividualAccess(profileSlug, true);
-            syncingReadyProfileAccess = false;
-        };
-
-        readyProfileInputs.forEach((profileInput) => {
-            profileInput.addEventListener('change', () => {
-                if (syncingReadyProfileAccess) return;
-                const profileSlug = profileInput.dataset.roleSlug || '';
-                syncingReadyProfileAccess = true;
-                if (profileInput.checked) {
-                    clearIndividualAccess();
-                    readyProfileInputs.forEach((otherInput) => {
-                        if (otherInput !== profileInput) {
-                            setRoleChecked(otherInput, false);
-                        }
-                    });
-                    setReadyProfileIndividualAccess(profileSlug, true);
-                } else {
-                    setReadyProfileIndividualAccess(profileSlug, false);
-                }
-                syncingReadyProfileAccess = false;
-            });
-        });
-        allRoleInputs.forEach((input) => {
-            if (readyProfileInputs.includes(input)) return;
-            input.addEventListener('change', () => {
-                if (syncingReadyProfileAccess) return;
-                readyProfileInputs.forEach((profileInput) => {
-                    if (!profileInput.checked) return;
-                    // Ao personalizar um acesso individual, apenas desligue o perfil pronto.
-                    // A limpeza em massa deve acontecer somente por clique direto no perfil pronto.
-                    profileInput.checked = false;
-                });
-            });
-        });
-        readyProfileInputs.forEach((profileInput) => {
-            if (profileInput.checked) {
-                applyReadyProfileAccess(profileInput.dataset.roleSlug || '');
-            }
-        });
-        const passwordField = form?.querySelector('[data-password-mask="true"]');
-        const editMode = {{ 'true' if edit_user else 'false' }};
-        const csrfToken = {{ csrf_token|tojson }};
-        const editUserId = {{ edit_user.id if edit_user else 'null' }};
-        const isSuperAdminEdit = {{ 'true' if edit_user and edit_user.email == (super_admin_email or '') else 'false' }};
-        const initialSuperAdminTwoFactorEnabled = {{ 'true' if edit_user and edit_user.is_two_factor_enabled else 'false' }};
-        const superAdminTwoFactorToggle = form?.querySelector('[data-super-admin-2fa-toggle]');
-        const superAdminTwoFactorPanel = form?.querySelector('[data-super-admin-2fa-panel]');
-        const superAdminTwoFactorMessage = form?.querySelector('[data-super-admin-2fa-message]');
-        const superAdminTwoFactorCode = form?.querySelector('[data-super-admin-2fa-code]');
-        const superAdminTwoFactorConfirmButton = form?.querySelector('[data-super-admin-2fa-confirm]');
-        const superAdminTwoFactorPrompt = form?.querySelector('[data-super-admin-2fa-prompt]');
-        const superAdminTwoFactorConfirmedBlock = form?.querySelector('[data-super-admin-2fa-confirmed]');
-        const superAdminTwoFactorApprovedInput = form?.querySelector('[data-super-admin-2fa-approved]');
-        let superAdminTwoFactorConfirmed = superAdminTwoFactorPanel?.dataset.panelConfirmed === 'true';
-        let isSubmittingUsersForm = false;
-
-        const setSuperAdminPanelState = (mode, message) => {
-            if (!superAdminTwoFactorPanel) return;
-            const isHidden = mode === 'hidden';
-            const isConfirmed = mode === 'confirmed';
-            superAdminTwoFactorPanel.classList.toggle('hidden', isHidden);
-            superAdminTwoFactorPrompt?.classList.toggle('hidden', isHidden || isConfirmed);
-            superAdminTwoFactorConfirmedBlock?.classList.toggle('hidden', !isConfirmed);
-            if (superAdminTwoFactorMessage && message) superAdminTwoFactorMessage.textContent = message;
-            if (superAdminTwoFactorPanel.dataset) {
-                superAdminTwoFactorPanel.dataset.panelConfirmed = isConfirmed ? 'true' : 'false';
-            }
-        };
-
-        const syncSuperAdminTwoFactorApproval = () => {
-            if (!superAdminTwoFactorApprovedInput || !superAdminTwoFactorToggle) return;
-            const approved = Boolean(isSuperAdminEdit && superAdminTwoFactorConfirmed && !superAdminTwoFactorToggle.checked);
-            superAdminTwoFactorApprovedInput.value = approved ? 'true' : '';
-        };
-
-        const postSuperAdminTwoFactor = async (path, extra = {}) => {
-            const payload = new FormData();
-            payload.append('csrf_token', csrfToken);
-            Object.entries(extra).forEach(([key, value]) => payload.append(key, value));
-            const response = await fetch(path, {
-                method: 'POST',
-                body: payload,
-                headers: { 'X-Requested-With': 'fetch' },
-                credentials: 'same-origin',
-                keepalive: true,
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok || data.ok === false) {
-                throw new Error(data.message || 'Não foi possível concluir a operação agora.');
-            }
-            return data;
-        };
-
-        const cancelSuperAdminTwoFactorFlow = async ({ silent = false } = {}) => {
-            if (!isSuperAdminEdit || !editUserId || !superAdminTwoFactorToggle) return;
-            try {
-                await postSuperAdminTwoFactor(`/usuarios/${editUserId}/cancelar-desabilitar-2fa`);
-            } catch (error) {
-                if (!silent) window.alert(error.message);
-            }
-            superAdminTwoFactorConfirmed = false;
-            superAdminTwoFactorToggle.checked = initialSuperAdminTwoFactorEnabled;
-            if (superAdminTwoFactorCode) superAdminTwoFactorCode.value = '';
-            setSuperAdminPanelState('hidden');
-            syncSuperAdminTwoFactorApproval();
-        };
-
-        const removeEditIdFromUrl = () => {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('edit_id');
-            window.location.href = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '');
-        };
-
-        const openCreateModal = () => {
-            if (editMode) {
-                removeEditIdFromUrl();
-                return;
-            }
-            launchModal?.showModal();
-        };
-
-        const closeModal = () => {
-            if (editMode) {
-                if (isSuperAdminEdit && (!superAdminTwoFactorToggle?.checked || superAdminTwoFactorPanel && !superAdminTwoFactorPanel.classList.contains('hidden'))) {
-                    cancelSuperAdminTwoFactorFlow({ silent: true });
-                }
-                removeEditIdFromUrl();
-                return;
-            }
-            launchModal?.close();
-        };
-
-        openButtons.forEach((button) => {
-            button.addEventListener('click', (event) => {
-                const editLink = button.getAttribute('data-users-edit-link');
-                if (editLink) {
-                    event.preventDefault();
-                    window.location.href = editLink;
-                    return;
-                }
-                openCreateModal();
-            });
-        });
-
-        closeButtons.forEach((button) => {
-            button.addEventListener('click', () => closeModal());
-        });
-
-        if (launchModal) {
-            launchModal.addEventListener('cancel', (event) => {
-                event.preventDefault();
-                closeModal();
-            });
-        }
-
-        if (launchModal && editMode) {
-            launchModal.showModal();
-        }
-
-        if (passwordField) {
-            const maskValue = '********';
-            passwordField.addEventListener('focus', () => {
-                if (passwordField.value === maskValue) passwordField.value = '';
-                passwordField.classList.remove('user-password-mask');
-            });
-            passwordField.addEventListener('blur', () => {
-                if (passwordField.value.trim()) return;
-                passwordField.value = maskValue;
-                passwordField.classList.add('user-password-mask');
-            });
-        }
-
-        if (isSuperAdminEdit && superAdminTwoFactorToggle && editUserId) {
-            syncSuperAdminTwoFactorApproval();
-            if (superAdminTwoFactorConfirmed) {
-                superAdminTwoFactorToggle.checked = false;
-                setSuperAdminPanelState('confirmed');
-            }
-
-            superAdminTwoFactorToggle.addEventListener('change', async () => {
-                if (superAdminTwoFactorToggle.checked) {
-                    if (superAdminTwoFactorConfirmed || (superAdminTwoFactorPanel && !superAdminTwoFactorPanel.classList.contains('hidden'))) {
-                        await cancelSuperAdminTwoFactorFlow({ silent: true });
-                        superAdminTwoFactorToggle.checked = true;
-                    }
-                    return;
-                }
-
-                if (superAdminTwoFactorConfirmed) {
-                    syncSuperAdminTwoFactorApproval();
-                    return;
-                }
-
-                if (!initialSuperAdminTwoFactorEnabled) {
-                    setSuperAdminPanelState('hidden');
-                    syncSuperAdminTwoFactorApproval();
-                    return;
-                }
-
-                superAdminTwoFactorToggle.checked = true;
-                setSuperAdminPanelState('prompt', 'Enviamos um código de 6 dígitos para o seu email. Informe o código para concluir essa alteração com segurança.');
-                try {
-                    const data = await postSuperAdminTwoFactor(`/usuarios/${editUserId}/iniciar-desabilitar-2fa`);
-                    if (superAdminTwoFactorMessage && data.message) superAdminTwoFactorMessage.textContent = data.message;
-                    superAdminTwoFactorCode?.focus();
-                } catch (error) {
-                    setSuperAdminPanelState('hidden');
-                    window.alert(error.message);
-                }
-                syncSuperAdminTwoFactorApproval();
-            });
-
-            superAdminTwoFactorConfirmButton?.addEventListener('click', async () => {
-                const code = (superAdminTwoFactorCode?.value || '').replace(/\D/g, '').slice(0, 6);
-                if (code.length !== 6) {
-                    window.alert('Informe um código numérico de 6 dígitos.');
-                    superAdminTwoFactorCode?.focus();
-                    return;
-                }
-                try {
-                    const data = await postSuperAdminTwoFactor(`/usuarios/${editUserId}/confirmar-desabilitar-2fa`, { code });
-                    superAdminTwoFactorConfirmed = true;
-                    superAdminTwoFactorToggle.checked = false;
-                    setSuperAdminPanelState('confirmed', data.message || '');
-                    syncSuperAdminTwoFactorApproval();
-                } catch (error) {
-                    window.alert(error.message);
-                }
-            });
-
-        }
-
-        if (form) {
-            form.addEventListener('submit', async (event) => {
-                if (isSubmittingUsersForm) {
-                    event.preventDefault();
-                    return;
-                }
-                if (isSuperAdminEdit && initialSuperAdminTwoFactorEnabled && superAdminTwoFactorToggle && !superAdminTwoFactorToggle.checked && !superAdminTwoFactorConfirmed) {
-                    event.preventDefault();
-                    window.alert('Confirme o código do 2FA antes de salvar a desabilitação.');
-                    return;
-                }
-                if (isSuperAdminEdit && superAdminTwoFactorToggle?.checked && superAdminTwoFactorPanel && !superAdminTwoFactorPanel.classList.contains('hidden') && !superAdminTwoFactorConfirmed) {
-                    event.preventDefault();
-                    await cancelSuperAdminTwoFactorFlow({ silent: true });
-                    isSubmittingUsersForm = true;
-                    form.submit();
-                    return;
-                }
-                isSubmittingUsersForm = true;
-            });
-        }
-
-        const normalizeText = (value) => (value || '')
-            .toString()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase()
-            .trim();
-
-        const applySearch = () => {
-            if (!searchInput) return;
-            const query = normalizeText(searchInput.value);
-            let visibleCount = 0;
-            searchRows.forEach((row) => {
-                const haystack = normalizeText(row.dataset.usersSearchText || row.textContent);
-                const matches = !query || haystack.includes(query);
-                row.classList.toggle('hidden', !matches);
-                if (matches) visibleCount += 1;
-            });
-            searchEmpty?.classList.toggle('hidden', visibleCount !== 0);
-        };
-
-        searchInput?.addEventListener('input', applySearch);
-        applySearch();
-
-        const mobileCompactMq = window.matchMedia('(max-width: 899px)');
-        const parseStickyTopPx = (el) => {
-            const raw = getComputedStyle(el).top;
-            if (!raw || raw === 'auto') return 0;
-            const pxMatch = /^([\d.]+)px$/.exec(raw);
-            if (pxMatch) return parseFloat(pxMatch[1]);
-            const remMatch = /^([\d.]+)rem$/.exec(raw);
-            if (remMatch) {
-                const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-                return parseFloat(remMatch[1]) * rootPx;
-            }
-            return 0;
-        };
-
-        let compactRaf = null;
-        const syncUsersHeaderCompact = () => {
-            compactRaf = null;
-            if (!stickyHeader) return;
-            if (!mobileCompactMq.matches) {
-                stickyHeader.classList.remove('is-compact');
-                if (headerIntro) headerIntro.removeAttribute('aria-hidden');
-                return;
-            }
-            const topPx = parseStickyTopPx(stickyHeader);
-            const rect = stickyHeader.getBoundingClientRect();
-            const isCompact = stickyHeader.classList.contains('is-compact');
-            let nextCompact = isCompact;
-            if (rect.top <= topPx + 2) nextCompact = true;
-            else if (rect.top > topPx + 8) nextCompact = false;
-            stickyHeader.classList.toggle('is-compact', nextCompact);
-            if (headerIntro) {
-                headerIntro.setAttribute('aria-hidden', nextCompact ? 'true' : 'false');
-            }
-        };
-
-        const scheduleUsersHeaderCompact = () => {
-            if (compactRaf !== null) return;
-            compactRaf = window.requestAnimationFrame(syncUsersHeaderCompact);
-        };
-
-        if (stickyHeader) {
-            window.addEventListener('scroll', scheduleUsersHeaderCompact, { passive: true });
-            window.addEventListener('resize', scheduleUsersHeaderCompact);
-            mobileCompactMq.addEventListener('change', scheduleUsersHeaderCompact);
-            scheduleUsersHeaderCompact();
-        }
-
-        if (!stickyHeader || !fadingPanels.length) return;
-
-        let rafId = null;
-        const updateFadingPanels = () => {
-            rafId = null;
-            const stickyRect = stickyHeader.getBoundingClientRect();
-            const stickyBottom = stickyRect.bottom;
-            fadingPanels.forEach((panel) => {
-                const panelRect = panel.getBoundingClientRect();
-                const panelTop = panelRect.top;
-                const panelH = panelRect.height;
-                if (panelTop >= stickyBottom || panelH <= 1) {
-                    panel.style.setProperty('--stock-fade-cutoff', '0px');
-                    panel.style.setProperty('--stock-fade-feather-end', '0px');
-                    return;
-                }
-
-                const rawOverlap = Math.max(stickyBottom - panelTop, 0);
-                const overlap = Math.min(rawOverlap, panelH);
-                const featherBand = Math.min(80, Math.max(22, overlap * 0.45 + 16));
-                panel.style.setProperty('--stock-fade-cutoff', `${overlap.toFixed(2)}px`);
-                panel.style.setProperty('--stock-fade-feather-end', `${(overlap + featherBand).toFixed(2)}px`);
-            });
-        };
-
-        const scheduleFadeUpdate = () => {
-            if (rafId !== null) return;
-            rafId = window.requestAnimationFrame(updateFadingPanels);
-        };
-
-        window.addEventListener('scroll', scheduleFadeUpdate, { passive: true });
-        window.addEventListener('resize', scheduleFadeUpdate);
-        scheduleFadeUpdate();
-    })();
-</script>
+<script type="application/json" id="us-data">{{ {
+  'people': people,
+  'catalog': access_catalog,
+  'newAccess': new_user_access,
+  'editId': edit_user.id if edit_user else None,
+  'csrf': csrf_token,
+  'pending2fa': pending_super_admin_two_factor_disable is not none and pending_super_admin_two_factor_disable != {},
+  'pending2faOk': pending_super_admin_two_factor_disable_confirmed == true,
+}|tojson }}</script>
+<script src="/static/js/users.js?v=1" defer></script>
 {% endblock %}

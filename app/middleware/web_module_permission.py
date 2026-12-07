@@ -7,7 +7,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from app.core.path_access import is_public_web_prefix, required_permissions_for_web_path
+from app.core.path_access import is_public_web_prefix, required_access_for_web_path
 from app.db.session import SessionLocal
 from app.models import User
 from app.services.rbac_service import permission_codes_for_user
@@ -26,7 +26,7 @@ class WebModulePermissionMiddleware(BaseHTTPMiddleware):
         path = request.url.path or ""
         if request.method == "OPTIONS" or path == "/" or is_public_web_prefix(path):
             return await call_next(request)
-        required_permissions = required_permissions_for_web_path(path, request.method, request.query_params)
+        required_permissions = required_access_for_web_path(path, request.method, request.query_params)
         if not required_permissions:
             return await call_next(request)
         try:

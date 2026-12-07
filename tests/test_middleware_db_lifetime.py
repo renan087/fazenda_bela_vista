@@ -22,7 +22,7 @@ def test_permission_connection_is_released_before_downstream_request(monkeypatch
             return object()
     monkeypatch.setattr(middleware, "SessionLocal", Session)
     monkeypatch.setattr(middleware, "permission_codes_for_user", lambda db, user: {"read"})
-    monkeypatch.setattr(middleware, "required_permissions_for_web_path", lambda *args: {"read"})
+    monkeypatch.setattr(middleware, "required_access_for_web_path", lambda *args: {"read"})
     monkeypatch.setattr(middleware, "is_public_web_prefix", lambda path: False)
     request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/dashboard"), query_params={},
                               session={"user_email": "user@example.com"})

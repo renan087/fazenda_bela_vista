@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
+from app.core.access_pages import expand_access_codes
 from app.core.admin_access import is_super_admin_email
 from app.core.permissions_catalog import (
     PAGE_AGENDA,
@@ -327,7 +328,7 @@ def permission_codes_for_user(db: Session, user: User | None) -> frozenset[str]:
         .distinct()
         .all()
     )
-    return frozenset(r[0] for r in rows)
+    return expand_access_codes(r[0] for r in rows)
 
 
 def user_has_permission(db: Session, user: User | None, code: str) -> bool:

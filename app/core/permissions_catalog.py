@@ -141,6 +141,11 @@ PERMISSION_DEFINITIONS: tuple[tuple[str, str], ...] = (
     (BACKUPS_MANAGE, "Acessar backups (organizacao padrao SiSFarm)."),
 )
 
+# Acesso por pagina do menu (pg.*, pg.*.edit, del.*, billing.manage): ver app/core/access_pages.py
+from app.core.access_pages import access_permission_definitions  # noqa: E402
+
+PERMISSION_DEFINITIONS = PERMISSION_DEFINITIONS + access_permission_definitions()
+
 
 def all_permission_codes() -> frozenset[str]:
     return frozenset(code for code, _ in PERMISSION_DEFINITIONS)
@@ -152,4 +157,6 @@ def operational_permission_codes() -> frozenset[str]:
 
 
 def write_permission_for_page(page_permission: str) -> str | None:
+    if page_permission and page_permission.startswith("pg.") and not page_permission.endswith(".edit"):
+        return page_permission + ".edit"
     return PAGE_WRITE_PERMISSION_MAP.get(page_permission)

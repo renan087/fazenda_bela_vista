@@ -146,7 +146,7 @@
                     <span>Último acesso {% if user.last_login_at %}em {{ user.last_login_at|datetime_sp }}{% else %}ainda não registrado{% endif %}</span>
                 </div>
                 <div class="mp-foot-links">
-                    {% if (menu_visibility or {}).get('finance') %}
+                    {% if (menu_visibility or {}).get('billing') %}
                     <a href="/minha-assinatura" class="mp-foot-link">Minha assinatura ↗</a>
                     {% endif %}
                     {% if (menu_visibility or {}).get('users') %}

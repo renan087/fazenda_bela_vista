@@ -105,7 +105,7 @@ def test_org_admin_unlocks_only_the_target_email_and_login_still_requires_2fa(un
     page = client.get("/usuarios")
     assert page.status_code == 200
     assert "Bloqueado por tentativas" in page.text
-    assert "Desbloquear login" in page.text
+    assert "Liberar entrada agora" in page.text
     assert f'action="{action}"' in page.text
     assert EXTERNAL_EMAIL not in page.text
 

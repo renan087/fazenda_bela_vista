@@ -321,7 +321,7 @@ def test_upgrade_request_is_audited(db, monkeypatch):
 def test_banner_and_menu_lock_render(db):
     from markupsafe import Markup
     restricted = ent.Entitlements(organization_id=7, billing_state='restrito', days_overdue=12, overdue_amount=Decimal('79.90'), modules=frozenset({'page.productive_unit'}))
-    html = routes.templates.env.get_template('partials/billing_banner.html').render(plan_entitlements=restricted, page='dashboard', menu_visibility={'finance': True})
+    html = routes.templates.env.get_template('partials/billing_banner.html').render(plan_entitlements=restricted, page='dashboard', menu_visibility={'billing': True})
     assert 'Modo somente leitura' in html and 'Regularizar pagamento' in html
     warn = ent.Entitlements(organization_id=7, billing_state='aviso', days_overdue=3, restrict_on=date(2026, 11, 22))
     html = routes.templates.env.get_template('partials/billing_banner.html').render(plan_entitlements=warn, page='dashboard', menu_visibility={})
@@ -572,7 +572,7 @@ def test_session_flyout_shows_plan_name_clickable_only_with_permission():
     env.globals['plan_icon'] = routes.templates.env.globals['plan_icon']
     tpl = env.from_string(html[start:end])
     plan = SimpleNamespace(plan_name='Essencial', plan_icon='sprout')
-    can = tpl.render(plan_entitlements=plan, permission_codes=frozenset({'write.finance'}))
+    can = tpl.render(plan_entitlements=plan, permission_codes=frozenset({'billing.manage'}))
     cannot = tpl.render(plan_entitlements=plan, permission_codes=frozenset({'page.finance'}))
     assert 'href="/minha-assinatura"' in can and 'Essencial' in can
     assert 'href=' not in cannot and 'Essencial' in cannot and 'Gerenciar plano' not in html

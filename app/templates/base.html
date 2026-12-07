@@ -84,7 +84,7 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=60">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=61">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -658,7 +658,7 @@
             </div>
             <nav class="pf-list" aria-label="Sua conta">
                 <a href="/meu-perfil" class="pf-item{% if page == 'profile' %} is-current{% endif %}"><svg class="pf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Meu perfil</span><svg class="pf-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
-                {% if (menu_visibility or {}).get('finance') %}
+                {% if (menu_visibility or {}).get('billing') %}
                 <a href="{{ module_href('/minha-assinatura') }}" class="pf-item{% if page == 'my_subscription' %} is-current{% endif %}"><svg class="pf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span>Minha assinatura{{ module_lock('/minha-assinatura') }}</span></a>
                 {% endif %}
                 <span class="pf-item is-soon" aria-disabled="true"><svg class="pf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Preferências</span><em>Em breve</em></span>
@@ -667,7 +667,7 @@
                 <a href="/ajuda" target="_blank" rel="noopener" class="pf-item"><svg class="pf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></svg><span>Central de ajuda</span></a>
             </nav>
             {% if plan_entitlements and plan_entitlements.plan_name %}
-            {% if 'write.finance' in (permission_codes or []) %}<a href="/minha-assinatura" class="pf-plan" data-session-plan>{% else %}<div class="pf-plan" data-session-plan>{% endif %}
+            {% if 'billing.manage' in (permission_codes or []) %}<a href="/minha-assinatura" class="pf-plan" data-session-plan>{% else %}<div class="pf-plan" data-session-plan>{% endif %}
                 <svg class="pf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg><span class="pf-plan-text"><b>Plano {{ plan_entitlements.plan_name }}</b><span>{{ 'Ver e alterar o plano' if 'write.finance' in (permission_codes or []) else 'Plano da sua organização' }}</span></span>
                 {% if 'write.finance' in (permission_codes or []) %}<span class="pf-plan-go">Gerenciar</span></a>{% else %}</div>{% endif %}
             {% endif %}
@@ -1743,7 +1743,7 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=60";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=61";
             document.head.appendChild(css);
         }
         css.addEventListener('load', resolve, { once: true });
