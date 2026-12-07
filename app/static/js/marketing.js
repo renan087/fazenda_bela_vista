@@ -1008,6 +1008,7 @@
   if (libCardsRoot) {
     let items = JSON.parse(libCardsRoot.dataset.items || '[]');
     const listEl = $('[data-mk-card-list]', libCardsRoot);
+    const dialog = $('[data-mk-card-dialog]', libCardsRoot);
     const form = $('[data-mk-card-form]', libCardsRoot);
     const f = (n) => form.elements.namedItem(n);
     const err = $('[data-mk-card-error]', form);
@@ -1024,7 +1025,6 @@
       $$('[data-mk-card-tone]', form).forEach((b) => b.classList.toggle('is-on', b.dataset.mkCardTone === 'brand'));
       $('[data-mk-card-heading]', libCardsRoot).textContent = 'Novo cartão de destaque';
       $('[data-mk-card-submit]', form).textContent = 'Salvar cartão na biblioteca';
-      $('[data-mk-card-cancel]', libCardsRoot).hidden = true;
       err.hidden = true;
       paintPv();
     };
@@ -1049,8 +1049,9 @@
         $$('[data-mk-card-tone]', form).forEach((x) => x.classList.toggle('is-on', x.dataset.mkCardTone === f('tone').value));
         $('[data-mk-card-heading]', libCardsRoot).textContent = `Editando: ${c.name}`;
         $('[data-mk-card-submit]', form).textContent = 'Atualizar cartão';
-        $('[data-mk-card-cancel]', libCardsRoot).hidden = false;
+        err.hidden = true;
         paintPv();
+        dialog.showModal();
       }));
       $$('[data-del-c]', listEl).forEach((b) => b.addEventListener('click', async () => {
         const yes = await confirmBox({ title: 'Excluir este cartão?', text: 'Ele sai da biblioteca. E-mails já enviados não mudam.', ok: 'Excluir' });
@@ -1070,8 +1071,8 @@
       $$('[data-mk-card-tone]', form).forEach((x) => x.classList.toggle('is-on', x === b));
       paintPv();
     }));
-    $('[data-mk-card-new]', libCardsRoot)?.addEventListener('click', () => { reset(); f('name').focus(); });
-    $('[data-mk-card-cancel]', libCardsRoot)?.addEventListener('click', reset);
+    $$('[data-mk-card-new]').forEach((b) => b.addEventListener('click', () => { reset(); dialog.showModal(); f('name').focus(); }));
+    dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('[data-mk-close]')) dialog.close(); });
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); err.hidden = true;
       const btn = $('[data-mk-card-submit]', form); busy(btn, true);
@@ -1084,7 +1085,7 @@
         });
         if (id) items = items.map((x) => (String(x.id) === String(id) ? r.card : x));
         else items.unshift(r.card);
-        reset(); renderList(); toast(r.message);
+        reset(); renderList(); dialog.close(); toast(r.message);
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }
       busy(btn, false);
     });
@@ -1096,6 +1097,7 @@
     let items = JSON.parse(libBannersRoot.dataset.items || '[]');
     let previewUrl = '';
     const listEl = $('[data-mk-ban-list]', libBannersRoot);
+    const dialog = $('[data-mk-ban-dialog]', libBannersRoot);
     const form = $('[data-mk-ban-form]', libBannersRoot);
     const f = (n) => form.elements.namedItem(n);
     const err = $('[data-mk-ban-error]', form);
@@ -1124,7 +1126,6 @@
       $$('[data-mk-ban-theme]', form).forEach((b) => b.classList.toggle('is-on', b.dataset.mkBanTheme === 'green'));
       $('[data-mk-ban-heading]', libBannersRoot).textContent = 'Novo banner';
       $('[data-mk-ban-submit]', form).textContent = 'Salvar banner na biblioteca';
-      $('[data-mk-ban-cancel]', libBannersRoot).hidden = true;
       err.hidden = true;
       paintPv();
     };
@@ -1137,8 +1138,9 @@
       $$('[data-mk-ban-theme]', form).forEach((x) => x.classList.toggle('is-on', x.dataset.mkBanTheme === f('theme').value));
       $('[data-mk-ban-heading]', libBannersRoot).textContent = `Editando: ${b.name}`;
       $('[data-mk-ban-submit]', form).textContent = 'Atualizar banner';
-      $('[data-mk-ban-cancel]', libBannersRoot).hidden = false;
+      err.hidden = true;
       paintPv();
+      dialog.showModal();
     };
     const renderList = () => {
       listEl.innerHTML = items.map((b) => `
@@ -1192,8 +1194,8 @@
       reader.onload = () => { previewUrl = reader.result; paintPv(); };
       reader.readAsDataURL(file);
     });
-    $('[data-mk-ban-new]', libBannersRoot)?.addEventListener('click', () => { reset(); f('name').focus(); });
-    $('[data-mk-ban-cancel]', libBannersRoot)?.addEventListener('click', reset);
+    $$('[data-mk-ban-new]').forEach((b) => b.addEventListener('click', () => { reset(); dialog.showModal(); f('name').focus(); }));
+    dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('[data-mk-close]')) dialog.close(); });
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); err.hidden = true;
       const btn = $('[data-mk-ban-submit]', form); busy(btn, true);
@@ -1206,7 +1208,196 @@
         if (!resp.ok || !r.ok) throw new Error(r.error || 'Erro ao salvar banner.');
         if (id) items = items.map((x) => (String(x.id) === String(id) ? r.banner : x));
         else items.unshift(r.banner);
-        reset(); renderList(); toast(r.message);
+        reset(); renderList(); dialog.close(); toast(r.message);
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      busy(btn, false);
+    });
+    renderList(); paintPv();
+  }
+
+  // ---------- divisória arrastável no Relatório da IA ----------
+  const iaGrid = $('[data-mk-ia-grid]');
+  const iaResizer = iaGrid ? $('[data-mk-ia-resizer]', iaGrid) : null;
+  if (iaGrid && iaResizer) {
+    const STORE_KEY = 'sf-mk-ia-side-w';
+    const MIN_MAIN = 420;
+    const MIN_SIDE = 340;
+    const MAX_SIDE_ABS = 720;
+    const clampWidth = (wanted) => {
+      const total = iaGrid.getBoundingClientRect().width;
+      const maxAllowed = Math.max(MIN_SIDE, Math.min(MAX_SIDE_ABS, Math.floor(total - 18 - MIN_MAIN)));
+      return Math.max(MIN_SIDE, Math.min(maxAllowed, Math.round(wanted)));
+    };
+    const applyWidth = (px, persist = false) => {
+      if (window.innerWidth < 1024) return;
+      const w = clampWidth(px);
+      iaGrid.style.setProperty('--mk-side-w', `${w}px`);
+      if (persist) { try { localStorage.setItem(STORE_KEY, String(w)); } catch (_e) {} }
+    };
+    try {
+      const saved = Number(localStorage.getItem(STORE_KEY));
+      if (saved >= MIN_SIDE) applyWidth(saved, false);
+    } catch (_e) {}
+    let dragging = false;
+    iaResizer.addEventListener('pointerdown', (e) => {
+      if (window.innerWidth < 1024) return;
+      dragging = true;
+      iaGrid.classList.add('is-resizing');
+      iaResizer.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    iaResizer.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const rect = iaGrid.getBoundingClientRect();
+      applyWidth(rect.right - e.clientX, false);
+    });
+    const stopDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      iaGrid.classList.remove('is-resizing');
+      const current = parseInt(getComputedStyle(iaGrid).getPropertyValue('--mk-side-w'), 10);
+      if (current) applyWidth(current, true);
+      if (e && iaResizer.hasPointerCapture?.(e.pointerId)) iaResizer.releasePointerCapture(e.pointerId);
+    };
+    iaResizer.addEventListener('pointerup', stopDrag);
+    iaResizer.addEventListener('pointercancel', stopDrag);
+    iaResizer.addEventListener('dblclick', () => {
+      iaGrid.style.removeProperty('--mk-side-w');
+      try { localStorage.removeItem(STORE_KEY); } catch (_e) {}
+    });
+    iaResizer.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const side = $('.mk-ia-side', iaGrid);
+      const cur = side ? side.getBoundingClientRect().width : 420;
+      applyWidth(cur + (e.key === 'ArrowLeft' ? 28 : -28), true);
+    });
+    window.addEventListener('resize', () => {
+      const cur = parseInt(iaGrid.style.getPropertyValue('--mk-side-w'), 10);
+      if (cur && window.innerWidth >= 1024) applyWidth(cur, false);
+    });
+  }
+
+  // ---------- gaveta "Criar link" na página Links rastreáveis ----------
+  const linkDialog = $('[data-mk-link-dialog]');
+  if (linkDialog) {
+    $$('[data-mk-link-new]').forEach((b) => b.addEventListener('click', () => {
+      linkDialog.showModal();
+      $('[name="campaign"]', linkDialog)?.focus();
+    }));
+    linkDialog.addEventListener('click', (e) => {
+      if (e.target === linkDialog || e.target.closest('[data-mk-close]')) linkDialog.close();
+    });
+  }
+
+  // ---------- textos de botão prontos (Campanhas e Réguas) ----------
+  $$('[data-mk-cta-group]').forEach((group) => {
+    const presetSel = $('[data-mk-cta-preset]', group);
+    const labelInp = $('[name="cta_label"]', group);
+    const destSel = $('[name="cta_destination"]', group);
+    const quickSave = $('[data-mk-cta-quick-save]', group);
+    if (presetSel && labelInp) {
+      presetSel.addEventListener('change', () => {
+        const opt = presetSel.selectedOptions[0];
+        if (!opt || !opt.value) return;
+        labelInp.value = opt.value;
+        if (destSel && opt.dataset.dest) {
+          destSel.value = opt.dataset.dest;
+          destSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        labelInp.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    if (quickSave && labelInp) {
+      quickSave.addEventListener('click', async () => {
+        const text = labelInp.value.trim();
+        if (text.length < 2) { toast('Escreva um texto para o botão antes de salvar.', true); labelInp.focus(); return; }
+        busy(quickSave, true);
+        try {
+          const r = await post('/marketing/biblioteca/botoes', {
+            label: text,
+            destination: destSel ? destSel.value : 'inicio',
+          });
+          if (presetSel && r.cta) {
+            const opt = document.createElement('option');
+            opt.value = r.cta.label;
+            opt.dataset.dest = r.cta.destination;
+            opt.textContent = `${r.cta.label} (${r.cta.destination_label})`;
+            presetSel.appendChild(opt);
+            presetSel.value = r.cta.label;
+          }
+          toast(r.message);
+        } catch (ex) { toast(ex.message, true); }
+        busy(quickSave, false);
+      });
+    }
+  });
+
+  // ---------- biblioteca: textos de botão (CTAs) ----------
+  const libCtasRoot = $('[data-mk-lib-ctas]');
+  if (libCtasRoot) {
+    let items = JSON.parse(libCtasRoot.dataset.items || '[]');
+    const listEl = $('[data-mk-cta-list]', libCtasRoot);
+    const dialog = $('[data-mk-cta-dialog]', libCtasRoot);
+    const form = $('[data-mk-cta-form]', libCtasRoot);
+    const f = (n) => form.elements.namedItem(n);
+    const err = $('[data-mk-cta-error]', form);
+    const pv = $('[data-mk-cta-preview]', form);
+    const ctaButtonHtml = (label) => `<span style="display:inline-block;background:#446A36;color:#FFFFFF;font-weight:600;font-size:14px;padding:11px 20px;border-radius:11px">${escHtml(label || 'Texto do botão')} →</span>`;
+    const paintPv = () => { pv.innerHTML = ctaButtonHtml(f('label').value); };
+    const reset = () => {
+      f('id').value = ''; f('label').value = ''; f('destination').value = 'teste';
+      $('[data-mk-cta-heading]', libCtasRoot).textContent = 'Novo texto de botão';
+      $('[data-mk-cta-submit]', form).textContent = 'Salvar na biblioteca';
+      err.hidden = true;
+      paintPv();
+    };
+    const renderList = () => {
+      listEl.innerHTML = items.map((c) => `
+        <article class="mk-card mk-lib-card">
+          <div class="mk-lib-card-head">
+            <div><strong>${escHtml(c.label)}</strong><div class="mk-small">Leva para: ${escHtml(c.destination_label || '')}</div></div>
+            <div class="mk-lib-actions">
+              <button type="button" class="mk-link-btn" data-edit-cta="${c.id}">Editar</button>
+              <button type="button" class="mk-link-btn is-danger" data-del-cta="${c.id}">Excluir</button>
+            </div>
+          </div>
+          <div class="mk-lib-preview">${ctaButtonHtml(c.label)}</div>
+        </article>`).join('');
+      $$('[data-edit-cta]', listEl).forEach((b) => b.addEventListener('click', () => {
+        const c = items.find((x) => String(x.id) === b.dataset.editCta);
+        if (!c) return;
+        f('id').value = c.id; f('label').value = c.label || ''; f('destination').value = c.destination || 'inicio';
+        $('[data-mk-cta-heading]', libCtasRoot).textContent = 'Editar texto de botão';
+        $('[data-mk-cta-submit]', form).textContent = 'Atualizar texto';
+        err.hidden = true;
+        paintPv();
+        dialog.showModal();
+      }));
+      $$('[data-del-cta]', listEl).forEach((b) => b.addEventListener('click', async () => {
+        const yes = await confirmBox({ title: 'Excluir este texto de botão?', text: 'Ele sai da biblioteca. Campanhas já criadas não mudam.', ok: 'Excluir' });
+        if (!yes) return;
+        try {
+          const r = await post(`/marketing/biblioteca/botoes/${b.dataset.delCta}/apagar`);
+          items = items.filter((x) => String(x.id) !== b.dataset.delCta);
+          if (f('id').value === b.dataset.delCta) reset();
+          renderList(); toast(r.message);
+        } catch (ex) { toast(ex.message, true); }
+      }));
+    };
+    f('label').addEventListener('input', paintPv);
+    $$('[data-mk-cta-new]').forEach((b) => b.addEventListener('click', () => { reset(); dialog.showModal(); f('label').focus(); }));
+    dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('[data-mk-close]')) dialog.close(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.hidden = true;
+      const btn = $('[data-mk-cta-submit]', form); busy(btn, true);
+      try {
+        const id = f('id').value;
+        const url = id ? `/marketing/biblioteca/botoes/${id}` : '/marketing/biblioteca/botoes';
+        const r = await post(url, { label: f('label').value, destination: f('destination').value });
+        if (id) items = items.map((x) => (String(x.id) === String(id) ? r.cta : x));
+        else items.unshift(r.cta);
+        reset(); renderList(); dialog.close(); toast(r.message);
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }
       busy(btn, false);
     });

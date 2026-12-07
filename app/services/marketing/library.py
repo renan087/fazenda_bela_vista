@@ -7,8 +7,8 @@ import secrets
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.marketing import MarketingBanner, MarketingCard
-from app.services.marketing.common import now
+from app.models.marketing import MarketingBanner, MarketingCard, MarketingCtaPreset
+from app.services.marketing.common import DESTINATIONS, now
 
 CARD_TONES = ("brand", "warm", "info", "dark")
 BANNER_KINDS = ("text", "image")
@@ -110,18 +110,31 @@ DEFAULT_BANNERS = (
 )
 
 
+DEFAULT_CTA_PRESETS = (
+    {"key": "teste_gratis", "label": "Começar meu teste grátis", "destination": "teste"},
+    {"key": "ver_como_funciona", "label": "Ver como funciona", "destination": "inicio"},
+    {"key": "abrir_sisfarm", "label": "Abrir o SiSFarm agora", "destination": "entrar"},
+    {"key": "ver_planos", "label": "Conhecer os planos", "destination": "planos"},
+    {"key": "custo_safra", "label": "Ver o custo da safra", "destination": "entrar"},
+    {"key": "conhecer_pezinho", "label": "Conhecer o Pezinho", "destination": "pezinho"},
+)
+
+
 def _clean_text(value, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
 def ensure_defaults(db: Session) -> None:
-    """Semeia os cartões e banners iniciais se a biblioteca ainda estiver vazia."""
+    """Semeia os cartões, banners e textos de botão iniciais se a biblioteca ainda estiver vazia."""
     if not db.scalar(select(func.count(MarketingCard.id))):
         for item in DEFAULT_CARDS:
             db.add(MarketingCard(**item, created_at=now(), updated_at=now()))
     if not db.scalar(select(func.count(MarketingBanner.id))):
         for item in DEFAULT_BANNERS:
             db.add(MarketingBanner(**item, created_at=now(), updated_at=now()))
+    if not db.scalar(select(func.count(MarketingCtaPreset.id))):
+        for item in DEFAULT_CTA_PRESETS:
+            db.add(MarketingCtaPreset(**item, created_at=now(), updated_at=now()))
     db.flush()
 
 
@@ -325,6 +338,53 @@ def banner_by_token(db: Session, token: str) -> MarketingBanner | None:
     if not token:
         return None
     return db.scalar(select(MarketingBanner).where(MarketingBanner.image_token == token))
+
+
+# ---------------- Textos de botão (CTAs) ----------------
+
+def list_cta_presets(db: Session) -> list[MarketingCtaPreset]:
+    ensure_defaults(db)
+    return list(db.scalars(select(MarketingCtaPreset).order_by(MarketingCtaPreset.id.desc())).all())
+
+
+def serialize_cta_preset(item: MarketingCtaPreset) -> dict:
+    dest = item.destination if item.destination in DESTINATIONS else "inicio"
+    return {
+        "id": item.id,
+        "key": item.key,
+        "label": item.label,
+        "destination": dest,
+        "destination_label": DESTINATIONS[dest][0],
+    }
+
+
+def save_cta_preset(
+    db: Session,
+    data: dict,
+    *,
+    by_email: str | None,
+    preset: MarketingCtaPreset | None = None,
+) -> MarketingCtaPreset:
+    label = _clean_text(data.get("label"), 60)
+    if len(label) < 2:
+        raise ValueError("Escreva o texto do botão.")
+    destination = data.get("destination") if data.get("destination") in DESTINATIONS else "inicio"
+    if preset is None:
+        preset = MarketingCtaPreset(created_by_email=by_email, created_at=now())
+        db.add(preset)
+    preset.label = label
+    preset.destination = destination
+    preset.updated_at = now()
+    db.flush()
+    return preset
+
+
+def delete_cta_preset(db: Session, preset_id: int) -> None:
+    preset = db.get(MarketingCtaPreset, preset_id)
+    if preset is None:
+        raise ValueError("Texto de botão não encontrado.")
+    db.delete(preset)
+    db.flush()
 
 
 # ---------------- Design do e-mail (normalização e snapshot) ----------------

@@ -6,6 +6,24 @@
         <p class="mk-eyebrow"><a href="/marketing">Marketing</a> › Biblioteca</p>
         <h1 class="mk-title">Biblioteca de Cartões e Banners</h1>
     </div>
+    <div class="mk-head-actions">
+        {% if tab == 'cartoes' %}
+        <button type="button" class="mk-btn" data-mk-card-new>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Novo cartão
+        </button>
+        {% elif tab == 'banners' %}
+        <button type="button" class="mk-btn" data-mk-ban-new>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Novo banner
+        </button>
+        {% else %}
+        <button type="button" class="mk-btn" data-mk-cta-new>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Novo botão
+        </button>
+        {% endif %}
+    </div>
 </header>
 
 <nav class="mk-tabs" aria-label="Seções da biblioteca">
@@ -15,142 +33,174 @@
     <a class="mk-tab{% if tab == 'banners' %} is-on{% endif %}" href="/marketing/biblioteca?aba=banners"{% if tab == 'banners' %} aria-current="page"{% endif %}>
         Imagens &amp; Banners <span class="mk-count">{{ banners|length }}</span>
     </a>
+    <a class="mk-tab{% if tab == 'botoes' %} is-on{% endif %}" href="/marketing/biblioteca?aba=botoes"{% if tab == 'botoes' %} aria-current="page"{% endif %}>
+        Textos de botão <span class="mk-count">{{ ctas|length }}</span>
+    </a>
 </nav>
 
 {% if tab == 'cartoes' %}
-<div class="mk-lib-grid" data-mk-lib-cards data-items='{{ cards|tojson }}'>
-    <section class="mk-lib-list" aria-label="Cartões salvos">
-        <div class="mk-row-between mk-wrap">
-            <div>
-                <h2 class="mk-h2 is-lg">Cartões reutilizáveis</h2>
-                <p class="mk-muted">Cadastre uma vez e insira com 1 clique em qualquer campanha ou régua automática.</p>
-            </div>
-            <button type="button" class="mk-btn mk-btn-sm" data-mk-card-new>+ Novo cartão</button>
-        </div>
-        <div class="mk-lib-items" data-mk-card-list></div>
-    </section>
+<div class="mk-stack" data-mk-lib-cards data-items='{{ cards|tojson }}'>
+    <p class="mk-muted">Cadastre uma vez e insira com 1 clique em qualquer campanha ou régua automática.</p>
+    <div class="mk-lib-cards-grid" data-mk-card-list></div>
 
-    <aside class="mk-card mk-pad mk-lib-form">
-        <div class="mk-row-between">
-            <h2 class="mk-h2" data-mk-card-heading>Novo cartão de destaque</h2>
-            <button type="button" class="mk-link-btn" data-mk-card-cancel hidden>Cancelar</button>
-        </div>
-        <form class="mk-stack" data-mk-card-form novalidate>
-            <input type="hidden" name="id" value="">
-            <div class="mk-lib-row-ic">
-                <label class="mk-field">Ícone
-                    <input class="mk-input mk-ta-center" name="icon" maxlength="12" value="🌱">
-                </label>
-                <label class="mk-field">Nome interno
-                    <input class="mk-input" name="name" maxlength="80" required placeholder="Ex.: Teste grátis 14 dias">
-                </label>
-            </div>
-            <div class="mk-emoji-strip" aria-label="Ícones sugeridos">
-                {% for em in ('🌱', '☕', '🤖', '📊', '📱', '🤝', '✅', '🚜') %}
-                <button type="button" class="mk-emoji-btn" data-mk-card-em="{{ em }}">{{ em }}</button>
-                {% endfor %}
-            </div>
-            <label class="mk-field">Etiqueta pequena (opcional)
-                <input class="mk-input" name="eyebrow" maxlength="40" placeholder="Ex.: SEM COMPROMISSO, DICA RÁPIDA">
-            </label>
-            <label class="mk-field">Título do cartão
-                <input class="mk-input" name="title" maxlength="120" required placeholder="Ex.: Teste grátis por 14 dias na {fazenda}">
-            </label>
-            <label class="mk-field">Descrição (aceita **negrito** e {nome}, {fazenda}, {cidade})
-                <textarea class="mk-input" name="body" rows="3" maxlength="500" required placeholder="Descreva o benefício em 1 ou 2 frases curtas."></textarea>
-            </label>
-            <div class="mk-field">Estilo visual
-                <div class="mk-tone-grid" role="radiogroup" aria-label="Estilo visual do cartão">
-                    {% for key, label, dot in (('brand', 'Verde', '#446A36'), ('warm', 'Café', '#D18A00'), ('info', 'Azul', '#1F5FA8'), ('dark', 'Escuro', '#16201A')) %}
-                    <button type="button" class="mk-tone-btn{% if key == 'brand' %} is-on{% endif %}" data-mk-card-tone="{{ key }}">
-                        <i style="background:{{ dot }}"></i>{{ label }}
-                    </button>
+    <dialog class="mk-drawer" data-mk-card-dialog aria-labelledby="mk-card-ed-title">
+        <form class="mk-drawer-box" data-mk-card-form novalidate>
+            <header class="mk-drawer-head">
+                <h2 id="mk-card-ed-title" data-mk-card-heading>Novo cartão de destaque</h2>
+                <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </header>
+            <div class="mk-drawer-body mk-stack">
+                <input type="hidden" name="id" value="">
+                <div class="mk-lib-row-ic">
+                    <label class="mk-field">Ícone
+                        <input class="mk-input mk-ta-center" name="icon" maxlength="12" value="🌱">
+                    </label>
+                    <label class="mk-field">Nome interno
+                        <input class="mk-input" name="name" maxlength="80" required placeholder="Ex.: Teste grátis 14 dias">
+                    </label>
+                </div>
+                <div class="mk-emoji-strip" aria-label="Ícones sugeridos">
+                    {% for em in ('🌱', '☕', '🤖', '📊', '📱', '🤝', '✅', '🚜') %}
+                    <button type="button" class="mk-emoji-btn" data-mk-card-em="{{ em }}">{{ em }}</button>
                     {% endfor %}
                 </div>
-                <input type="hidden" name="tone" value="brand">
-            </div>
-            <div class="mk-field">Prévia no e-mail
-                <div class="mk-lib-preview" data-mk-card-preview></div>
-            </div>
-            <p class="mk-form-error" data-mk-card-error hidden></p>
-            <button type="submit" class="mk-btn" data-mk-card-submit>Salvar cartão na biblioteca</button>
-        </form>
-    </aside>
-</div>
-{% else %}
-<div class="mk-lib-grid" data-mk-lib-banners data-items='{{ banners|tojson }}'>
-    <section class="mk-lib-list" aria-label="Banners salvos">
-        <div class="mk-row-between mk-wrap">
-            <div>
-                <h2 class="mk-h2 is-lg">Galeria de Imagens &amp; Banners</h2>
-                <p class="mk-muted">Edite o texto dos banners prontos, crie novos sobre cor/foto ou suba uma imagem pronta.</p>
-            </div>
-            <button type="button" class="mk-btn mk-btn-sm" data-mk-ban-new>+ Novo banner</button>
-        </div>
-        <div class="mk-lib-items" data-mk-ban-list></div>
-    </section>
-
-    <aside class="mk-card mk-pad mk-lib-form">
-        <div class="mk-row-between">
-            <h2 class="mk-h2" data-mk-ban-heading>Novo banner</h2>
-            <button type="button" class="mk-link-btn" data-mk-ban-cancel hidden>Cancelar</button>
-        </div>
-        <form class="mk-stack" data-mk-ban-form enctype="multipart/form-data" novalidate>
-            <input type="hidden" name="id" value="">
-            <div class="mk-tone-grid is-2" role="radiogroup" aria-label="Tipo do banner">
-                <button type="button" class="mk-tone-btn is-on" data-mk-ban-kind="text">✏️ Com texto editável</button>
-                <button type="button" class="mk-tone-btn" data-mk-ban-kind="image">🖼️ Imagem pura</button>
-            </div>
-            <input type="hidden" name="kind" value="text">
-
-            <label class="mk-field">Nome interno
-                <input class="mk-input" name="name" maxlength="80" required placeholder="Ex.: Banner Colheita 2026">
-            </label>
-
-            <div class="mk-stack" data-mk-ban-text-fields>
-                <div class="mk-field">Fundo do banner
-                    <div class="mk-tone-grid" role="radiogroup" aria-label="Fundo do banner">
-                        {% for key, label, dot in (('green', 'Verde', '#446A36'), ('soft', 'Claro', '#DCE6D8'), ('coffee', 'Café', '#5B3822'), ('dark', 'Escuro', '#16201A'), ('photo', '📷 Foto', '#446A36')) %}
-                        <button type="button" class="mk-tone-btn{% if key == 'green' %} is-on{% endif %}" data-mk-ban-theme="{{ key }}">
+                <label class="mk-field">Etiqueta pequena (opcional)
+                    <input class="mk-input" name="eyebrow" maxlength="40" placeholder="Ex.: SEM COMPROMISSO, DICA RÁPIDA">
+                </label>
+                <label class="mk-field">Título do cartão
+                    <input class="mk-input" name="title" maxlength="120" required placeholder="Ex.: Teste grátis por 14 dias na {fazenda}">
+                </label>
+                <label class="mk-field">Descrição (aceita **negrito** e {nome}, {fazenda}, {cidade})
+                    <textarea class="mk-input" name="body" rows="3" maxlength="500" required placeholder="Descreva o benefício em 1 ou 2 frases curtas."></textarea>
+                </label>
+                <div class="mk-field">Estilo visual
+                    <div class="mk-tone-grid" role="radiogroup" aria-label="Estilo visual do cartão">
+                        {% for key, label, dot in (('brand', 'Verde', '#446A36'), ('warm', 'Café', '#D18A00'), ('info', 'Azul', '#1F5FA8'), ('dark', 'Escuro', '#16201A')) %}
+                        <button type="button" class="mk-tone-btn{% if key == 'brand' %} is-on{% endif %}" data-mk-card-tone="{{ key }}">
                             <i style="background:{{ dot }}"></i>{{ label }}
                         </button>
                         {% endfor %}
                     </div>
-                    <input type="hidden" name="theme" value="green">
+                    <input type="hidden" name="tone" value="brand">
                 </div>
-                <label class="mk-field">Etiqueta pequena
-                    <input class="mk-input" name="eyebrow" maxlength="60" placeholder="Ex.: GESTÃO DA LAVOURA AO FINANCEIRO">
-                </label>
-                <label class="mk-field">Título do banner (aceita {nome}, {fazenda}, {cidade})
-                    <input class="mk-input" name="title" maxlength="140" placeholder="Ex.: Tudo da {fazenda} na palma da mão">
-                </label>
-                <div class="mk-lib-row-3">
-                    <label class="mk-field">Ícone
-                        <input class="mk-input mk-ta-center" name="icon" maxlength="12" placeholder="☕">
-                    </label>
-                    <label class="mk-field">Selo (topo)
-                        <input class="mk-input" name="right_label" maxlength="30" placeholder="Custo / saca">
-                    </label>
-                    <label class="mk-field">Selo (valor)
-                        <input class="mk-input" name="right_value" maxlength="30" placeholder="Tempo real">
-                    </label>
+                <div class="mk-field">Prévia no e-mail
+                    <div class="mk-lib-preview" data-mk-card-preview></div>
                 </div>
+                <p class="mk-form-error" data-mk-card-error role="alert" hidden></p>
             </div>
-
-            <div class="mk-upload-box" data-mk-ban-upload-box hidden>
-                <label class="mk-field">Imagem do computador (PNG, JPG ou WEBP · até 4 MB)
-                    <input class="mk-input" type="file" name="image" accept="image/png,image/jpeg,image/webp" data-mk-ban-file>
-                </label>
-                <p class="mk-small" data-mk-ban-upload-note>A imagem é redimensionada automaticamente para abrir rápido nos e-mails.</p>
-            </div>
-
-            <div class="mk-field">Prévia do banner
-                <div class="mk-lib-preview is-flush" data-mk-ban-preview></div>
-            </div>
-            <p class="mk-form-error" data-mk-ban-error hidden></p>
-            <button type="submit" class="mk-btn" data-mk-ban-submit>Salvar banner na biblioteca</button>
+            <footer class="mk-drawer-foot">
+                <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
+                <button type="submit" class="mk-btn" data-mk-card-submit>Salvar cartão na biblioteca</button>
+            </footer>
         </form>
-    </aside>
+    </dialog>
+</div>
+{% elif tab == 'banners' %}
+<div class="mk-stack" data-mk-lib-banners data-items='{{ banners|tojson }}'>
+    <p class="mk-muted">Edite o texto dos banners prontos, crie novos sobre cor/foto ou suba uma imagem pronta.</p>
+    <div class="mk-lib-cards-grid" data-mk-ban-list></div>
+
+    <dialog class="mk-drawer" data-mk-ban-dialog aria-labelledby="mk-ban-ed-title">
+        <form class="mk-drawer-box" data-mk-ban-form enctype="multipart/form-data" novalidate>
+            <header class="mk-drawer-head">
+                <h2 id="mk-ban-ed-title" data-mk-ban-heading>Novo banner</h2>
+                <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </header>
+            <div class="mk-drawer-body mk-stack">
+                <input type="hidden" name="id" value="">
+                <div class="mk-tone-grid is-2" role="radiogroup" aria-label="Tipo do banner">
+                    <button type="button" class="mk-tone-btn is-on" data-mk-ban-kind="text">✏️ Com texto editável</button>
+                    <button type="button" class="mk-tone-btn" data-mk-ban-kind="image">🖼️ Imagem pura</button>
+                </div>
+                <input type="hidden" name="kind" value="text">
+
+                <label class="mk-field">Nome interno
+                    <input class="mk-input" name="name" maxlength="80" required placeholder="Ex.: Banner Colheita 2026">
+                </label>
+
+                <div class="mk-stack" data-mk-ban-text-fields>
+                    <div class="mk-field">Fundo do banner
+                        <div class="mk-tone-grid" role="radiogroup" aria-label="Fundo do banner">
+                            {% for key, label, dot in (('green', 'Verde', '#446A36'), ('soft', 'Claro', '#DCE6D8'), ('coffee', 'Café', '#5B3822'), ('dark', 'Escuro', '#16201A'), ('photo', '📷 Foto', '#446A36')) %}
+                            <button type="button" class="mk-tone-btn{% if key == 'green' %} is-on{% endif %}" data-mk-ban-theme="{{ key }}">
+                                <i style="background:{{ dot }}"></i>{{ label }}
+                            </button>
+                            {% endfor %}
+                        </div>
+                        <input type="hidden" name="theme" value="green">
+                    </div>
+                    <label class="mk-field">Etiqueta pequena
+                        <input class="mk-input" name="eyebrow" maxlength="60" placeholder="Ex.: GESTÃO DA LAVOURA AO FINANCEIRO">
+                    </label>
+                    <label class="mk-field">Título do banner (aceita {nome}, {fazenda}, {cidade})
+                        <input class="mk-input" name="title" maxlength="140" placeholder="Ex.: Tudo da {fazenda} na palma da mão">
+                    </label>
+                    <div class="mk-lib-row-3">
+                        <label class="mk-field">Ícone
+                            <input class="mk-input mk-ta-center" name="icon" maxlength="12" placeholder="☕">
+                        </label>
+                        <label class="mk-field">Selo (topo)
+                            <input class="mk-input" name="right_label" maxlength="30" placeholder="Custo / saca">
+                        </label>
+                        <label class="mk-field">Selo (valor)
+                            <input class="mk-input" name="right_value" maxlength="30" placeholder="Tempo real">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mk-upload-box" data-mk-ban-upload-box hidden>
+                    <label class="mk-field">Imagem do computador (PNG, JPG ou WEBP · até 4 MB)
+                        <input class="mk-input" type="file" name="image" accept="image/png,image/jpeg,image/webp" data-mk-ban-file>
+                    </label>
+                    <p class="mk-small" data-mk-ban-upload-note>A imagem é redimensionada automaticamente para abrir rápido nos e-mails.</p>
+                </div>
+
+                <div class="mk-field">Prévia do banner
+                    <div class="mk-lib-preview is-flush" data-mk-ban-preview></div>
+                </div>
+                <p class="mk-form-error" data-mk-ban-error role="alert" hidden></p>
+            </div>
+            <footer class="mk-drawer-foot">
+                <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
+                <button type="submit" class="mk-btn" data-mk-ban-submit>Salvar banner na biblioteca</button>
+            </footer>
+        </form>
+    </dialog>
+</div>
+{% else %}
+<div class="mk-stack" data-mk-lib-ctas data-items='{{ ctas|tojson }}'>
+    <p class="mk-muted">Deixe seus textos de botão prontos para escolher com 1 clique ao montar campanhas e réguas.</p>
+    <div class="mk-lib-cards-grid" data-mk-cta-list></div>
+
+    <dialog class="mk-drawer" data-mk-cta-dialog aria-labelledby="mk-cta-ed-title">
+        <form class="mk-drawer-box" data-mk-cta-form novalidate>
+            <header class="mk-drawer-head">
+                <h2 id="mk-cta-ed-title" data-mk-cta-heading>Novo texto de botão</h2>
+                <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </header>
+            <div class="mk-drawer-body mk-stack">
+                <input type="hidden" name="id" value="">
+                <label class="mk-field">Texto do botão
+                    <input class="mk-input" name="label" maxlength="60" required placeholder="Ex.: Começar meu teste grátis">
+                </label>
+                <label class="mk-field">Destino padrão
+                    <select class="mk-input" name="destination">
+                        {% for key, (label, _path) in destinations.items() %}
+                        <option value="{{ key }}">{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <div class="mk-field">Prévia no e-mail
+                    <div class="mk-lib-preview" data-mk-cta-preview></div>
+                </div>
+                <p class="mk-form-error" data-mk-cta-error role="alert" hidden></p>
+            </div>
+            <footer class="mk-drawer-foot">
+                <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
+                <button type="submit" class="mk-btn" data-mk-cta-submit>Salvar na biblioteca</button>
+            </footer>
+        </form>
+    </dialog>
 </div>
 {% endif %}
 {% endblock %}

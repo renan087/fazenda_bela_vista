@@ -7,6 +7,12 @@
         <h1 class="mk-title">Links rastreáveis</h1>
         <p class="mk-muted">Cada link diz de onde a pessoa veio. O clique entra na conta da origem e, se ela se cadastrar, na ficha do lead.</p>
     </div>
+    <div class="mk-head-actions">
+        <button type="button" class="mk-btn" data-mk-link-new>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Novo link
+        </button>
+    </div>
 </header>
 
 <section class="mk-card mk-summary" aria-label="Resumo">
@@ -16,50 +22,52 @@
     <div><span>Melhor link</span><strong class="mk-ellipsis" title="{{ stats.best }}">{{ '/l/' ~ stats.best if stats.best != '—' else '—' }}</strong></div>
 </section>
 
-<div class="mk-split">
-    <section class="mk-card mk-list" aria-label="Lista de links">
-        <nav class="mk-chips mk-filters" aria-label="Filtrar por origem">
-            <a class="mk-chip{% if not source %} is-on{% endif %}" href="/marketing/links">Todos</a>
-            {% for key in link_sources %}
-            <a class="mk-chip{% if source == key %} is-on{% endif %}" href="/marketing/links?origem={{ key }}">{{ SOURCES[key] }}</a>
+<section class="mk-card" aria-label="Lista de links">
+    <nav class="mk-chips mk-filters" aria-label="Filtrar por origem">
+        <a class="mk-chip{% if not source %} is-on{% endif %}" href="/marketing/links">Todos</a>
+        {% for key in link_sources %}
+        <a class="mk-chip{% if source == key %} is-on{% endif %}" href="/marketing/links?origem={{ key }}">{{ SOURCES[key] }}</a>
+        {% endfor %}
+    </nav>
+    {% if rows %}
+    <div class="mk-scroll">
+        <table class="mk-table">
+            <thead><tr><th>Link</th><th>Leva para</th><th>Origem</th><th class="n">Cliques</th><th class="n">Leads</th><th class="n">Assinantes</th><th><span class="mk-sr">Ações</span></th></tr></thead>
+            <tbody>
+            {% for item in rows %}
+            {% set link = item.link %}
+            <tr>
+                <td class="mk-minw"><strong class="mk-ellipsis" title="/l/{{ link.slug }}">/l/{{ link.slug }}</strong><small class="mk-ellipsis">{{ link.campaign or 'Sem campanha' }}</small></td>
+                <td>{{ destinations[link.destination][0] }}</td>
+                <td><span class="mk-pill is-src-{{ link.source }}">{{ SOURCES[link.source] }}</span></td>
+                <td class="n">{{ link.clicks }}</td><td class="n">{{ item.leads }}</td><td class="n mk-strong">{{ item.subs }}</td>
+                <td class="mk-actions-cell">
+                    <button type="button" class="mk-icon-btn" data-mk-copy="{{ public_base }}/l/{{ link.slug }}" aria-label="Copiar link /l/{{ link.slug }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+                    <a class="mk-icon-btn" href="/marketing/links/{{ link.id }}/qr.svg?baixar=1" aria-label="Baixar QR Code de /l/{{ link.slug }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/></svg></a>
+                    <button type="button" class="mk-icon-btn" data-mk-archive="{{ link.id }}" data-confirm-title="Arquivar /l/{{ link.slug }}?" aria-label="Arquivar /l/{{ link.slug }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></button>
+                </td>
+            </tr>
             {% endfor %}
-        </nav>
-        {% if rows %}
-        <div class="mk-scroll">
-            <table class="mk-table">
-                <thead><tr><th>Link</th><th>Leva para</th><th>Origem</th><th class="n">Cliques</th><th class="n">Leads</th><th class="n">Assinantes</th><th><span class="mk-sr">Ações</span></th></tr></thead>
-                <tbody>
-                {% for item in rows %}
-                {% set link = item.link %}
-                <tr>
-                    <td class="mk-minw"><strong class="mk-ellipsis" title="/l/{{ link.slug }}">/l/{{ link.slug }}</strong><small class="mk-ellipsis">{{ link.campaign or 'Sem campanha' }}</small></td>
-                    <td>{{ destinations[link.destination][0] }}</td>
-                    <td><span class="mk-pill is-src-{{ link.source }}">{{ SOURCES[link.source] }}</span></td>
-                    <td class="n">{{ link.clicks }}</td><td class="n">{{ item.leads }}</td><td class="n mk-strong">{{ item.subs }}</td>
-                    <td class="mk-actions-cell">
-                        <button type="button" class="mk-icon-btn" data-mk-copy="{{ public_base }}/l/{{ link.slug }}" aria-label="Copiar link /l/{{ link.slug }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-                        <a class="mk-icon-btn" href="/marketing/links/{{ link.id }}/qr.svg?baixar=1" aria-label="Baixar QR Code de /l/{{ link.slug }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/></svg></a>
-                        <button type="button" class="mk-icon-btn" data-mk-archive="{{ link.id }}" data-confirm-title="Arquivar /l/{{ link.slug }}?" aria-label="Arquivar /l/{{ link.slug }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></button>
-                    </td>
-                </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <div class="mk-empty">
-            <strong>{% if source %}Nenhum link para {{ SOURCES[source] }}.{% else %}Nenhum link criado ainda.{% endif %}</strong>
-            <span>Crie um link para cada lugar onde o SiSFarm aparece: anúncio do Google, post do Instagram, panfleto da feira.</span>
-        </div>
-        {% endif %}
-    </section>
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="mk-empty">
+        <strong>{% if source %}Nenhum link para {{ SOURCES[source] }}.{% else %}Nenhum link criado ainda.{% endif %}</strong>
+        <span>Crie um link para cada lugar onde o SiSFarm aparece: anúncio do Google, post do Instagram, panfleto da feira.</span>
+        <button type="button" class="mk-btn" data-mk-link-new>Criar primeiro link</button>
+    </div>
+    {% endif %}
+</section>
 
-    <aside class="mk-card mk-panel" aria-labelledby="mk-new-link">
-        <div>
-            <h2 class="mk-h2" id="mk-new-link">Criar link</h2>
+<dialog class="mk-drawer" data-mk-link-dialog aria-labelledby="mk-new-link">
+    <form class="mk-drawer-box mk-link-form" data-mk-link-form novalidate>
+        <header class="mk-drawer-head">
+            <h2 id="mk-new-link">Criar link rastreável</h2>
+            <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div class="mk-drawer-body mk-stack">
             <p class="mk-muted">Escolha o destino e onde o link vai aparecer.</p>
-        </div>
-        <form class="mk-link-form" data-mk-link-form novalidate>
             <div class="mk-two">
                 <label class="mk-field">Leva para<select class="mk-input" name="destination" data-mk-link-input>{% for key, (label, _path) in destinations.items() %}<option value="{{ key }}"{% if key == 'teste' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
                 <label class="mk-field">Onde aparece<select class="mk-input" name="source" data-mk-link-input>{% for key in link_sources %}<option value="{{ key }}">{{ SOURCES[key] }}</option>{% endfor %}</select></label>
@@ -78,8 +86,11 @@
                 </div>
             </div>
             <p class="mk-form-error" data-mk-form-error role="alert" hidden></p>
-            <button type="submit" class="mk-btn mk-btn-block">Criar link</button>
-        </form>
-    </aside>
-</div>
+        </div>
+        <footer class="mk-drawer-foot">
+            <button type="button" class="mk-btn mk-btn-2" data-mk-close>Fechar</button>
+            <button type="submit" class="mk-btn">Criar link</button>
+        </footer>
+    </form>
+</dialog>
 {% endblock %}

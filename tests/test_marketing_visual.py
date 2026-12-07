@@ -243,9 +243,21 @@ def test_http_library_preview_banner_image_and_flow_step_customization(monkeypat
     assert m, "CSRF token ausente na página da biblioteca"
     headers = {"X-CSRF-Token": m.group(1)}
     assert client.get("/marketing/biblioteca?aba=banners").status_code == 200
+    assert client.get("/marketing/biblioteca?aba=botoes").status_code == 200
     assert client.get("/marketing/campanhas").status_code == 200
     assert client.get("/marketing/campanhas/nova").status_code == 200
     assert client.get("/marketing/reguas").status_code == 200
+
+    # Criar, atualizar e apagar texto de botão na Biblioteca
+    r_cta = client.post("/marketing/biblioteca/botoes", headers=headers, json={
+        "label": "Falar com a equipe", "destination": "inicio",
+    })
+    assert r_cta.status_code == 200 and r_cta.json()["ok"] is True
+    cta_id = r_cta.json()["cta"]["id"]
+    assert client.post(f"/marketing/biblioteca/botoes/{cta_id}", headers=headers, json={
+        "label": "Falar no WhatsApp", "destination": "pezinho",
+    }).json()["cta"]["label"] == "Falar no WhatsApp"
+    assert client.post(f"/marketing/biblioteca/botoes/{cta_id}/apagar", headers=headers).json()["ok"] is True
 
     # Criar cartão via HTTP
     r_card = client.post("/marketing/biblioteca/cartoes", headers=headers, json={

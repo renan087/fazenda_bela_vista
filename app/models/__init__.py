@@ -245,6 +245,7 @@ from app.models.marketing import (
     MarketingBanner,
     MarketingCampaign,
     MarketingCard,
+    MarketingCtaPreset,
     MarketingEnrollment,
     MarketingEvent,
     MarketingFlow,

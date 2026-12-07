@@ -102,3 +102,30 @@
     </details>
 </div>
 {% endmacro %}
+
+{% macro cta_fields(cta_label, cta_destination, destinations, lib_ctas) %}
+<div class="mk-stack" data-mk-cta-group>
+    <div class="mk-grid2">
+        <label class="mk-field">
+            <span class="mk-field-head">Textos de botão prontos <a href="/marketing/biblioteca?aba=botoes" target="_blank" rel="noopener">Gerenciar →</a></span>
+            <select class="mk-input" data-mk-cta-preset>
+                <option value="">Escolher um texto pronto…</option>
+                {% for item in lib_ctas %}
+                <option value="{{ item.label }}" data-dest="{{ item.destination }}">{{ item.label }} ({{ item.destination_label }})</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="mk-field">O botão leva para
+            <select class="mk-input" name="cta_destination">
+                {% for key, (label, _) in destinations.items() %}
+                <option value="{{ key }}"{% if cta_destination == key %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    <label class="mk-field">
+        <span class="mk-field-head">Texto do botão <button type="button" class="mk-link-btn" data-mk-cta-quick-save>+ Salvar na biblioteca</button></span>
+        <input class="mk-input" name="cta_label" maxlength="60" value="{{ cta_label }}" placeholder="Ex.: Começar meu teste grátis">
+    </label>
+</div>
+{% endmacro %}

@@ -20,7 +20,7 @@
     <div><span>Passar para a equipe</span><strong>{{ pending|selectattr('channel', 'equalto', 'equipe')|list|length }}</strong></div>
 </section>
 
-<div class="mk-split">
+<div class="mk-ia-grid" data-mk-ia-grid>
     <section class="mk-card mk-list" aria-label="Relatório">
         <nav class="mk-tabs" aria-label="Relatório">
             <a class="mk-tab{% if tab == 'pendentes' %} is-on{% endif %}" href="/marketing/ia"{% if tab == 'pendentes' %} aria-current="page"{% endif %}>Aguardam você{% if pending or suggestions %} <span class="mk-count">{{ pending|length + suggestions|length }}</span>{% endif %}</a>
@@ -61,7 +61,7 @@
                 {% if message.channel == 'equipe' %}
                 <p class="mk-muted">{{ message.body }}</p>
                 {% else %}
-                <label class="mk-field">Mensagem<textarea class="mk-input" data-mk-body rows="4" maxlength="4000">{{ message.body }}</textarea></label>
+                <label class="mk-field">Mensagem<textarea class="mk-input mk-approval-ta" data-mk-body rows="9" maxlength="4000">{{ message.body }}</textarea></label>
                 {% if message.cta_label %}<p class="mk-small">Botão: “{{ message.cta_label }}” com link rastreável · {% if message.channel == 'email' %}e-mail com link para sair da lista{% else %}modelo de mensagem do WhatsApp{% endif %}</p>{% endif %}
                 {% endif %}
                 <div class="mk-approval-actions">
@@ -100,7 +100,11 @@
         {% endif %}
     </section>
 
-    <aside class="mk-card mk-panel" aria-labelledby="mk-canais">
+    <div class="mk-resizer" data-mk-ia-resizer role="separator" aria-orientation="vertical"
+         aria-label="Arrastar para ajustar a largura do quadro Resultados por canal" tabindex="0"
+         title="Arraste para ampliar ou reduzir · duplo clique para restaurar"></div>
+
+    <aside class="mk-card mk-panel mk-ia-side" aria-labelledby="mk-canais">
         <h2 class="mk-h2" id="mk-canais">Resultados por canal · 30 dias</h2>
         {% for item in channels %}
         <div class="mk-channel">

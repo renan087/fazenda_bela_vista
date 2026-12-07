@@ -1,5 +1,5 @@
 {% extends "marketing/layout.html" %}
-{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls %}
+{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls, cta_fields %}
 {% block title %}{% if campaign and campaign.status == 'rascunho' %}{{ campaign.name }}{% else %}Nova campanha{% endif %}{% endblock %}
 {% block content %}
 {% set c = campaign %}
@@ -111,18 +111,7 @@
                     <textarea class="mk-input mk-rich-ta" name="body" rows="8" maxlength="4000" placeholder="Oi, {nome}! …">{{ c.body if c else '' }}</textarea>
                 </div>
                 {{ email_design_controls(c.design if c else {}, lib_banners, lib_cards) }}
-                <div class="mk-grid2">
-                    <label class="mk-field">Texto do botão
-                        <input class="mk-input" name="cta_label" maxlength="60" value="{{ (c.cta_label or '') if c else 'Ver como funciona' }}">
-                    </label>
-                    <label class="mk-field">O botão leva para
-                        <select class="mk-input" name="cta_destination">
-                            {% for key, (label, _) in destinations.items() %}
-                            <option value="{{ key }}"{% if (c.cta_destination if c else 'inicio') == key %} selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </div>
+                {{ cta_fields((c.cta_label or '') if c else 'Ver como funciona', (c.cta_destination if c else 'inicio'), destinations, lib_ctas) }}
                 <div class="mk-tags">Campos trocados para cada pessoa: <code>{nome}</code><code>{cidade}</code><code>{fazenda}</code><code>link rastreável</code></div>
             </div>
 

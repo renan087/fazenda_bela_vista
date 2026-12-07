@@ -1,5 +1,5 @@
 {% extends "marketing/layout.html" %}
-{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls %}
+{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls, cta_fields %}
 {% block title %}Réguas automáticas{% endblock %}
 {% block content %}
 {% set flow = current.flow %}
@@ -238,18 +238,7 @@
                 <textarea class="mk-input mk-rich-ta" name="body" rows="7" maxlength="4000"></textarea>
             </div>
             {{ email_design_controls({}, lib_banners, lib_cards) }}
-            <div class="mk-grid2">
-                <label class="mk-field">Texto do botão
-                    <input class="mk-input" name="cta_label" maxlength="60">
-                </label>
-                <label class="mk-field">O botão leva para
-                    <select class="mk-input" name="cta_destination">
-                        {% for key, (label, _) in destinations.items() %}
-                        <option value="{{ key }}">{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-            </div>
+            {{ cta_fields('', 'inicio', destinations, lib_ctas) }}
             <p class="mk-form-error" data-mk-form-error role="alert" hidden></p>
         </div>
         <footer class="mk-drawer-foot">

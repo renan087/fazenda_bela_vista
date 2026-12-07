@@ -266,3 +266,17 @@ class MarketingBanner(Base):
     created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class MarketingCtaPreset(Base):
+    """Texto de botão (CTA) reutilizável em campanhas e réguas."""
+
+    __tablename__ = "marketing_cta_presets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
+    label: Mapped[str] = mapped_column(String(60), nullable=False)
+    destination: Mapped[str] = mapped_column(String(30), nullable=False, default="inicio", server_default="inicio")
+    created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

@@ -19,8 +19,8 @@ from app.core.deps import get_current_user_web
 from app.db.session import get_db
 from app.models import User
 from app.models.marketing import (
-    MarketingBanner, MarketingCampaign, MarketingCard, MarketingEnrollment, MarketingLead, MarketingLink,
-    MarketingMessage, MarketingSuggestion,
+    MarketingBanner, MarketingCampaign, MarketingCard, MarketingCtaPreset, MarketingEnrollment, MarketingLead,
+    MarketingLink, MarketingMessage, MarketingSuggestion,
 )
 from app.services.marketing import (
     campaigns, checks, custom, customers, email_renderer, flows, library, links, messages, pilot, reports, runner,
@@ -180,12 +180,13 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
     base = _base_url(request)
     lib_cards = [library.serialize_card(x) for x in library.list_cards(db)]
     lib_banners = [library.serialize_banner(x, base) for x in library.list_banners(db)]
+    lib_ctas = [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)]
     return _page(request, db, user, "marketing/reguas.html", "reguas", cards=cards, current=current,
                  levels=LEVELS, weekly_limit=runner.settings(db).weekly_limit, windows=SEND_WINDOWS,
                  step_text=flows.step_text, step_design=flows.step_design, step_cta=flows.step_cta,
                  subject_b=flows.subject_b, suggestions=suggestions, season_label=flows.season_label,
                  writer_on=writer.available(), destinations=DESTINATIONS,
-                 lib_cards=lib_cards, lib_banners=lib_banners)
+                 lib_cards=lib_cards, lib_banners=lib_banners, lib_ctas=lib_ctas)
 
 
 def _editor(request: Request, db: Session, user: User, row=None):
@@ -570,6 +571,7 @@ def _campaign_context(db: Session, campaign: MarketingCampaign | None, base_url:
         "writer_on": writer.available(), "checklist": checks.checklist,
         "lib_cards": [library.serialize_card(x) for x in library.list_cards(db)],
         "lib_banners": [library.serialize_banner(x, base_url) for x in library.list_banners(db)],
+        "lib_ctas": [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)],
         "smtp_ready": _services()["smtp"],
     }
 
@@ -825,12 +827,13 @@ def marketing_library_page(request: Request, aba: str = "cartoes", db: Session =
                            user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
-    tab = aba if aba in ("cartoes", "banners") else "cartoes"
+    tab = aba if aba in ("cartoes", "banners", "botoes") else "cartoes"
     base = _base_url(request)
     cards = [library.serialize_card(x) for x in library.list_cards(db)]
     banners = [library.serialize_banner(x, base) for x in library.list_banners(db)]
+    ctas = [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)]
     return _page(request, db, user, "marketing/biblioteca.html", "biblioteca", tab=tab,
-                 cards=cards, banners=banners)
+                 cards=cards, banners=banners, ctas=ctas, destinations=DESTINATIONS)
 
 
 @router.post("/marketing/biblioteca/cartoes")
@@ -938,6 +941,36 @@ async def marketing_banner_delete(banner_id: int, request: Request, db: Session 
     def run(payload):
         library.delete_banner(db, banner_id)
         return {"message": "Banner removido da biblioteca."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/botoes")
+async def marketing_cta_create(request: Request, db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    def run(payload):
+        preset = library.save_cta_preset(db, payload, by_email=user.email)
+        return {"cta": library.serialize_cta_preset(preset), "message": "Texto de botão salvo na biblioteca."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/botoes/{cta_id}")
+async def marketing_cta_update(cta_id: int, request: Request, db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    def run(payload):
+        preset = db.get(MarketingCtaPreset, cta_id)
+        if preset is None:
+            raise ValueError("Texto de botão não encontrado.")
+        preset = library.save_cta_preset(db, payload, by_email=user.email, preset=preset)
+        return {"cta": library.serialize_cta_preset(preset), "message": "Texto de botão atualizado."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/botoes/{cta_id}/apagar")
+async def marketing_cta_delete(cta_id: int, request: Request, db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user_web)):
+    def run(payload):
+        library.delete_cta_preset(db, cta_id)
+        return {"message": "Texto de botão removido da biblioteca."}
     return await _action(request, db, user, run)
 
 
