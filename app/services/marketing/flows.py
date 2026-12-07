@@ -443,6 +443,71 @@ def step_text(row: MarketingFlow, key: str, step: Msg) -> tuple[str, str]:
     return override.get("subject") or step.subject, override.get("body") or step.body
 
 
+def step_design(row: MarketingFlow, key: str) -> dict:
+    """Opções visuais (pré-cabeçalho, banner, cartão, ajustes mobile) salvas no passo."""
+    override = (row.overrides or {}).get(key) or {}
+    design = override.get("design")
+    return dict(design) if isinstance(design, dict) else {}
+
+
+def step_cta(row: MarketingFlow, key: str, step: Msg) -> tuple[str | None, str | None]:
+    """Botão do passo, respeitando personalização salva em overrides."""
+    override = (row.overrides or {}).get(key) or {}
+    default_label = step.cta[0] if step.cta else None
+    default_dest = step.cta[1] if step.cta else None
+    label = override.get("cta_label") if "cta_label" in override else default_label
+    dest = override.get("cta_destination") if "cta_destination" in override else default_dest
+    return (label or None), (dest or default_dest)
+
+
+def find_step(flow: Flow, key: str) -> Msg | None:
+    for candidate_key, step in iter_messages(flow):
+        if candidate_key == key:
+            return step
+    return None
+
+
+def save_step_override(db: Session, flow_key: str, step_key: str, data: dict) -> MarketingFlow:
+    """Salva texto e visual personalizados para um passo de qualquer régua (pronta ou própria)."""
+    from app.services.marketing import library
+    from app.services.marketing.common import DESTINATIONS
+
+    row = ensure(db).get(flow_key)
+    flow = flow_for(row)
+    if row is None or flow is None:
+        raise ValueError("Régua não encontrada.")
+    step = find_step(flow, step_key)
+    if step is None:
+        raise ValueError("Passo não encontrado nesta régua.")
+    subject = " ".join(str(data.get("subject") or "").split())[:200] if step.channel != "whatsapp" else ""
+    body = str(data.get("body") or "").strip()[:4000]
+    if step.channel != "equipe":
+        issues = checks.problems(subject, body, step.channel, template=True)
+        if issues:
+            raise ValueError(issues[0])
+    cta_label = " ".join(str(data.get("cta_label") or "").split())[:60] or None
+    cta_dest = data.get("cta_destination") if data.get("cta_destination") in DESTINATIONS else (step.cta[1] if step.cta else "inicio")
+    raw_design = data.get("design") if isinstance(data.get("design"), dict) else {
+        "preheader": data.get("preheader"),
+        "badge": data.get("badge"),
+        "banner_id": data.get("banner_id"),
+        "card_id": data.get("card_id"),
+        "mobile": data.get("mobile"),
+    }
+    design = library.normalize_design(raw_design) if step.channel == "email" else {}
+    set_override(
+        row,
+        step_key,
+        subject=subject or None,
+        body=body or None,
+        cta_label=cta_label,
+        cta_destination=cta_dest if cta_label else None,
+        design=design or None,
+    )
+    db.flush()
+    return row
+
+
 def subject_b(row: MarketingFlow, key: str) -> str | None:
     return ((row.overrides or {}).get(key) or {}).get("subject_b") if row.level == "piloto" else None
 
@@ -495,9 +560,14 @@ def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg
         lead_svc.record(db, lead, "ia", f"Pulou um WhatsApp da régua {flow.name}", "A pessoa não tem telefone",
                         signal=False)
         return None
+    from app.services.marketing import library
+
     row = enrollment.flow
     values = personal_values(lead)
     subject, body = step_text(row, key, step)
+    cta_label, cta_dest = step_cta(row, key, step)
+    raw_design = step_design(row, key) if step.channel == "email" else {}
+    resolved_design = library.resolve_design(db, raw_design, values) if raw_design else None
     variant = None
     alternative = subject_b(row, key) if step.channel == "email" else None
     if alternative:
@@ -506,7 +576,7 @@ def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg
     message = MarketingMessage(
         lead_id=lead.id, flow_id=enrollment.flow_id, enrollment_id=enrollment.id, channel=step.channel,
         subject=subject.format_map(values)[:200], body=body.format_map(values),
-        cta_label=step.cta[0] if step.cta else None, cta_destination=step.cta[1] if step.cta else None,
+        cta_label=cta_label, cta_destination=cta_dest, design=resolved_design,
         status="pendente", token=secrets.token_urlsafe(18), created_at=now(), step_key=key or None, variant=variant,
     )
     if row.level in ("auto", "piloto") and step.channel != "equipe":

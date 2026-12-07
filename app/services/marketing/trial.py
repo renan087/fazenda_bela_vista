@@ -91,15 +91,15 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
 
 def _message(row, lead, step, key, values, offset, branch) -> dict:
     subject, body = flows.step_text(row, key, step)
+    cta_label, cta_dest = flows.step_cta(row, key, step)
     variant = None
     alternative = flows.subject_b(row, key) if step.channel == "email" else None
     if alternative:
         variant = "B" if lead.id % 2 else "A"
         subject = alternative if variant == "B" else subject
-    item = {"kind": step.channel, "channel": CHANNEL[step.channel], "when": _day(offset), "branch": branch,
-            "subject": subject.format_map(values), "body": body.format_map(values),
-            "cta": step.cta[0] if step.cta else None,
-            "cta_to": DESTINATIONS.get(step.cta[1], ("",))[0] if step.cta else None,
+    item = {"kind": step.channel, "step_key": key, "channel": CHANNEL[step.channel], "when": _day(offset),
+            "branch": branch, "subject": subject.format_map(values), "body": body.format_map(values),
+            "cta": cta_label, "cta_to": DESTINATIONS.get(cta_dest or "", ("",))[0] if cta_label else None,
             "variant": variant, "note": ""}
     if step.channel == "email" and not lead.email:
         item["note"], item["skip"] = "Pulado: a pessoa não tem e-mail.", True

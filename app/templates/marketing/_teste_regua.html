@@ -19,6 +19,9 @@
                 {% if s.subject %}<b>{{ s.subject }}</b>{% endif %}
                 <span>{{ s.body }}</span>
                 {% if s.cta %}<span class="mk-try-cta">{{ s.cta }} → {{ s.cta_to }}</span>{% endif %}
+                {% if s.kind == 'email' and s.step_key %}
+                <a class="mk-link-btn mk-try-preview" href="/marketing/reguas/{{ t.flow.key }}/passo/{{ s.step_key }}/previa?lead_id={{ t.lead.id }}" target="_blank" rel="noopener">Ver e-mail formatado ↗</a>
+                {% endif %}
             </div>
             {% endif %}
             {% if s.note %}<p class="mk-small{% if s.warn or s.skip %} is-warn{% endif %}">{{ s.note }}</p>{% endif %}

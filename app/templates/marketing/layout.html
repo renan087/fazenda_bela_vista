@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', path='css/marketing.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/marketing.css') }}?v=6">
     <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=60">');</script>
 </head>
 <body class="mk-body">
@@ -32,6 +32,7 @@
                 'reguas': 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 9a9 9 0 0 1-9 9',
                 'links': 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
                 'campanhas': 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
+                'biblioteca': 'M4 5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
                 'configuracoes': 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
                 'ia': 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z',
             } %}
@@ -60,6 +61,6 @@
 </div>
 <div class="mk-toast" role="status" aria-live="polite" data-mk-toast hidden></div>
 {% include "partials/confirm_dialog.html" %}
-<script src="{{ url_for('static', path='js/marketing.js') }}?v=4" defer></script>
+<script src="{{ url_for('static', path='js/marketing.js') }}?v=5" defer></script>
 </body>
 </html>

@@ -1690,6 +1690,8 @@ def _sync_schema() -> None:
         "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS whatsapp_mode VARCHAR(10) NOT NULL DEFAULT 'simulado'",
         "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS whatsapp_template VARCHAR(80)",
         "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS reply_to VARCHAR(254)",
+        "ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS design JSON",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS design JSON",
         """
         CREATE TABLE IF NOT EXISTS one_time_data_migrations (
             migration_key VARCHAR(120) PRIMARY KEY,

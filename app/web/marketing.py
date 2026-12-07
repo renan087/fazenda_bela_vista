@@ -19,10 +19,12 @@ from app.core.deps import get_current_user_web
 from app.db.session import get_db
 from app.models import User
 from app.models.marketing import (
-    MarketingCampaign, MarketingEnrollment, MarketingLead, MarketingLink, MarketingMessage, MarketingSuggestion,
+    MarketingBanner, MarketingCampaign, MarketingCard, MarketingEnrollment, MarketingLead, MarketingLink,
+    MarketingMessage, MarketingSuggestion,
 )
 from app.services.marketing import (
-    campaigns, checks, custom, customers, flows, links, messages, pilot, reports, runner, trial, writer,
+    campaigns, checks, custom, customers, email_renderer, flows, library, links, messages, pilot, reports, runner,
+    trial, writer,
 )
 from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import (
@@ -38,6 +40,7 @@ NAV = (
     ("leads", "Leads", "/marketing/leads"),
     ("campanhas", "Campanhas", "/marketing/campanhas"),
     ("reguas", "Réguas automáticas", "/marketing/reguas"),
+    ("biblioteca", "Biblioteca", "/marketing/biblioteca"),
     ("links", "Links rastreáveis", "/marketing/links"),
     ("ia", "Relatório da IA", "/marketing/ia"),
     ("configuracoes", "Configurações de envio", "/marketing/configuracoes"),
@@ -174,10 +177,15 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
     current = next((c for c in cards if c["flow"].key == regua), cards[0])
     row = current["row"]
     suggestions = [x for x in pilot.pending(db) if x.flow_id == row.id]
+    base = _base_url(request)
+    lib_cards = [library.serialize_card(x) for x in library.list_cards(db)]
+    lib_banners = [library.serialize_banner(x, base) for x in library.list_banners(db)]
     return _page(request, db, user, "marketing/reguas.html", "reguas", cards=cards, current=current,
                  levels=LEVELS, weekly_limit=runner.settings(db).weekly_limit, windows=SEND_WINDOWS,
-                 step_text=flows.step_text, subject_b=flows.subject_b, suggestions=suggestions,
-                 season_label=flows.season_label, writer_on=writer.available())
+                 step_text=flows.step_text, step_design=flows.step_design, step_cta=flows.step_cta,
+                 subject_b=flows.subject_b, suggestions=suggestions, season_label=flows.season_label,
+                 writer_on=writer.available(), destinations=DESTINATIONS,
+                 lib_cards=lib_cards, lib_banners=lib_banners)
 
 
 def _editor(request: Request, db: Session, user: User, row=None):
@@ -280,7 +288,7 @@ def marketing_message_preview(message_id: int, request: Request, db: Session = D
     if message is None:
         return Response("Mensagem não encontrada.", status_code=404)
     if message.channel == "email":
-        html = messages.email_html(message, _base_url(request))
+        html = messages.email_html(message, _base_url(request), db=db)
     else:
         text = messages.whatsapp_text(message, _base_url(request))
         from html import escape
@@ -555,11 +563,14 @@ async def marketing_suggestion(suggestion_id: int, decision: str, request: Reque
 
 # ---------------- campanhas ----------------
 
-def _campaign_context(db: Session, campaign: MarketingCampaign | None) -> dict:
+def _campaign_context(db: Session, campaign: MarketingCampaign | None, base_url: str = "") -> dict:
     return {
         "campaign": campaign, "audiences": campaigns.AUDIENCES, "coffee_types": COFFEE_TYPES, "ufs": UFS,
         "destinations": DESTINATIONS, "recent": campaigns.results(db), "drafts": campaigns.drafts(db),
         "writer_on": writer.available(), "checklist": checks.checklist,
+        "lib_cards": [library.serialize_card(x) for x in library.list_cards(db)],
+        "lib_banners": [library.serialize_banner(x, base_url) for x in library.list_banners(db)],
+        "smtp_ready": _services()["smtp"],
     }
 
 
@@ -569,7 +580,8 @@ def marketing_campaigns(request: Request, campanha: int | None = None, db: Sessi
     if not is_super_admin_email(user.email):
         return _redirect_home()
     campaign = db.get(MarketingCampaign, campanha) if campanha else None
-    return _page(request, db, user, "marketing/campanhas.html", "campanhas", **_campaign_context(db, campaign))
+    return _page(request, db, user, "marketing/campanhas.html", "campanhas",
+                 **_campaign_context(db, campaign, _base_url(request)))
 
 
 def _audience_info(db: Session, data: dict) -> dict:
@@ -650,6 +662,228 @@ async def marketing_campaign_delete(campaign_id: int, request: Request, db: Sess
             raise ValueError("Só dá para apagar rascunhos.")
         db.delete(campaign)
         return {"message": "Rascunho apagado."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/previa-email")
+async def marketing_email_preview_render(request: Request, db: Session = Depends(get_db),
+                                         user: User = Depends(get_current_user_web)):
+    def run(payload):
+        base = _base_url(request)
+        lead = db.get(MarketingLead, int(payload["lead_id"])) if payload.get("lead_id") else None
+        values = flows.personal_values(lead) if lead else {"nome": "Renan", "cidade": "Patrocínio", "fazenda": "Fazenda Bela Vista"}
+        raw_subject = str(payload.get("subject") or "Assunto do e-mail")
+        raw_body = str(payload.get("body") or "")
+        try:
+            subject = raw_subject.format_map(values)
+        except (ValueError, IndexError, KeyError):
+            subject = raw_subject
+        try:
+            body = raw_body.format_map(values)
+        except (ValueError, IndexError, KeyError):
+            body = raw_body
+        design = library.normalize_design(payload.get("design") if isinstance(payload.get("design"), dict) else payload)
+        resolved = library.resolve_design(db, design, values, base_url=base)
+        cta_label = str(payload.get("cta_label") or "").strip() or None
+        html = email_renderer.render_marketing_email_html(
+            subject=subject, body=body, base_url=base, cta_label=cta_label, cta_url="#",
+            unsubscribe_url="#", design=resolved, force_mobile=bool(payload.get("mobile_preview")),
+        )
+        return {"html": html, "subject": subject, "preheader": resolved.get("preheader") or ""}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/campanhas/teste")
+async def marketing_campaign_send_test(request: Request, db: Session = Depends(get_db),
+                                       user: User = Depends(get_current_user_web)):
+    def run(payload):
+        from app.services.email_service import _send_email
+        from app.services.marketing.common import clean_email
+
+        if not _services()["smtp"]:
+            raise ValueError("O e-mail do servidor (SMTP) não está configurado no Render.")
+        to = clean_email(str(payload.get("to") or user.email))
+        if not to:
+            raise ValueError("Informe um e-mail válido para receber o teste.")
+        values = {"nome": first_name(user.display_name or user.name) or "Renan", "cidade": "Patrocínio", "fazenda": "Fazenda Bela Vista"}
+        raw_subject = str(payload.get("subject") or "").strip() or "Teste de campanha · SiSFarm"
+        raw_body = str(payload.get("body") or "").strip() or "Prévia da campanha do Marketing do SiSFarm."
+        try:
+            subject = raw_subject.format_map(values)[:200]
+            body = raw_body.format_map(values)
+        except (ValueError, IndexError, KeyError):
+            subject, body = raw_subject[:200], raw_body
+        base = _base_url(request)
+        design = library.normalize_design(payload.get("design") if isinstance(payload.get("design"), dict) else payload)
+        resolved = library.resolve_design(db, design, values, base_url=base)
+        cta_label = str(payload.get("cta_label") or "").strip() or None
+        html = email_renderer.render_marketing_email_html(
+            subject=subject, body=body, base_url=base, cta_label=cta_label,
+            cta_url=f"{base}/cadastro", unsubscribe_url=f"{base}/", design=resolved,
+        )
+        plain = email_renderer.render_plain_text(body, card=resolved.get("card"))
+        try:
+            _send_email(to, f"[Teste] {subject}", plain, "marketing-teste", html_body=html,
+                        reply_to=runner.settings(db).reply_to or None)
+        except Exception:
+            raise ValueError("O servidor de e-mail recusou o envio. Confira o SMTP nas variáveis do Render.") from None
+        return {"message": f"E-mail de teste enviado para {to}."}
+    return await _action(request, db, user, run)
+
+
+@router.get("/marketing/reguas/{key}/passo/{step_key}/previa", response_class=HTMLResponse)
+def marketing_flow_step_preview(key: str, step_key: str, request: Request, lead_id: int = 0,
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return Response(status_code=403)
+    row = flows.ensure(db).get(key)
+    flow = flows.flow_for(row)
+    step = flows.find_step(flow, step_key) if flow else None
+    if row is None or step is None or step.channel != "email":
+        return Response("Passo de e-mail não encontrado.", status_code=404)
+    lead = db.get(MarketingLead, lead_id) if lead_id else None
+    values = flows.personal_values(lead) if lead else {"nome": "Renan", "cidade": "Patrocínio", "fazenda": "Fazenda Bela Vista"}
+    subject, body = flows.step_text(row, step_key, step)
+    cta_label, _ = flows.step_cta(row, step_key, step)
+    base = _base_url(request)
+    resolved = library.resolve_design(db, flows.step_design(row, step_key), values, base_url=base)
+    html = email_renderer.render_marketing_email_html(
+        subject=subject.format_map(values), body=body.format_map(values), base_url=base,
+        cta_label=cta_label, cta_url="#", unsubscribe_url="#", design=resolved,
+    )
+    headers = {**PRIVATE, "Content-Security-Policy": "default-src 'none'; img-src * data:; style-src 'unsafe-inline'; font-src *"}
+    return HTMLResponse(html, headers=headers)
+
+
+@router.post("/marketing/reguas/{key}/passo/{step_key}")
+async def marketing_flow_step_save(key: str, step_key: str, request: Request, db: Session = Depends(get_db),
+                                   user: User = Depends(get_current_user_web)):
+    def run(payload):
+        flows.save_step_override(db, key, step_key, payload)
+        return {"message": "Visual e texto do passo salvos."}
+    return await _action(request, db, user, run)
+
+
+# ---------------- biblioteca: cartões de destaque e banners/imagens ----------------
+
+@router.get("/marketing/biblioteca", response_class=HTMLResponse)
+def marketing_library_page(request: Request, aba: str = "cartoes", db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    tab = aba if aba in ("cartoes", "banners") else "cartoes"
+    base = _base_url(request)
+    cards = [library.serialize_card(x) for x in library.list_cards(db)]
+    banners = [library.serialize_banner(x, base) for x in library.list_banners(db)]
+    return _page(request, db, user, "marketing/biblioteca.html", "biblioteca", tab=tab,
+                 cards=cards, banners=banners)
+
+
+@router.post("/marketing/biblioteca/cartoes")
+async def marketing_card_create(request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        card = library.save_card(db, payload, by_email=user.email)
+        return {"card": library.serialize_card(card), "message": "Cartão salvo na biblioteca."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/cartoes/{card_id}")
+async def marketing_card_update(card_id: int, request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        card = db.get(MarketingCard, card_id)
+        if card is None:
+            raise ValueError("Cartão não encontrado.")
+        card = library.save_card(db, payload, by_email=user.email, card=card)
+        return {"card": library.serialize_card(card), "message": "Cartão atualizado."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/cartoes/{card_id}/apagar")
+async def marketing_card_delete(card_id: int, request: Request, db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    def run(payload):
+        library.delete_card(db, card_id)
+        return {"message": "Cartão removido da biblioteca."}
+    return await _action(request, db, user, run)
+
+
+async def _parse_banner_request(request: Request) -> tuple[dict, bytes | None, str | None]:
+    ctype = (request.headers.get("content-type") or "").lower()
+    if "multipart/form-data" in ctype:
+        form = await request.form()
+        data = {k: form.get(k) for k in ("name", "kind", "theme", "eyebrow", "title", "icon", "right_label", "right_value")}
+        upload = form.get("image")
+        image_bytes = image_mime = None
+        if upload is not None and getattr(upload, "filename", None):
+            image_bytes = await upload.read(library.MAX_IMAGE_BYTES + 1)
+            image_mime = getattr(upload, "content_type", None)
+        return data, image_bytes, image_mime
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    return (payload if isinstance(payload, dict) else {}), None, None
+
+
+@router.post("/marketing/biblioteca/banners")
+async def marketing_banner_create(request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    try:
+        _guard(user)
+        validate_csrf(request, request.headers.get("X-CSRF-Token"))
+        data, image_bytes, image_mime = await _parse_banner_request(request)
+        banner = library.save_banner(db, data, by_email=user.email, image_bytes=image_bytes, image_mime=image_mime)
+        db.commit()
+        return _json({"ok": True, "banner": library.serialize_banner(banner, _base_url(request)),
+                      "message": "Banner salvo na biblioteca."})
+    except NotAllowed:
+        db.rollback()
+        return _json({"ok": False, "error": "Só o super administrador usa o Marketing."}, 403)
+    except ValueError as exc:
+        db.rollback()
+        return _json({"ok": False, "error": str(exc)}, 400)
+
+
+@router.post("/marketing/biblioteca/banners/{banner_id}")
+async def marketing_banner_update(banner_id: int, request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    try:
+        _guard(user)
+        validate_csrf(request, request.headers.get("X-CSRF-Token"))
+        banner = db.get(MarketingBanner, banner_id)
+        if banner is None:
+            raise ValueError("Banner não encontrado.")
+        data, image_bytes, image_mime = await _parse_banner_request(request)
+        banner = library.save_banner(db, data, by_email=user.email, banner=banner,
+                                     image_bytes=image_bytes, image_mime=image_mime)
+        db.commit()
+        return _json({"ok": True, "banner": library.serialize_banner(banner, _base_url(request)),
+                      "message": "Banner atualizado."})
+    except NotAllowed:
+        db.rollback()
+        return _json({"ok": False, "error": "Só o super administrador usa o Marketing."}, 403)
+    except ValueError as exc:
+        db.rollback()
+        return _json({"ok": False, "error": str(exc)}, 400)
+
+
+@router.post("/marketing/biblioteca/banners/{banner_id}/duplicar")
+async def marketing_banner_duplicate(banner_id: int, request: Request, db: Session = Depends(get_db),
+                                     user: User = Depends(get_current_user_web)):
+    def run(payload):
+        copy = library.duplicate_banner(db, banner_id, by_email=user.email)
+        return {"banner": library.serialize_banner(copy, _base_url(request)), "message": "Banner duplicado."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/banners/{banner_id}/apagar")
+async def marketing_banner_delete(banner_id: int, request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    def run(payload):
+        library.delete_banner(db, banner_id)
+        return {"message": "Banner removido da biblioteca."}
     return await _action(request, db, user, run)
 
 
@@ -738,6 +972,18 @@ def public_link(slug: str, request: Request, db: Session = Depends(get_db)):
                         secure=request.url.scheme == "https")
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.get("/m/img/{token}")
+def public_banner_image(token: str, db: Session = Depends(get_db)):
+    banner = library.banner_by_token(db, token)
+    if banner is None or not banner.image_data:
+        return Response(status_code=404)
+    return Response(
+        banner.image_data,
+        media_type=banner.image_mime or "image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/m/a/{token}.gif")

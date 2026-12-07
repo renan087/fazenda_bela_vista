@@ -344,16 +344,59 @@
     let step = 1;
     let info = null;
     let timer = null;
+    let pvDevice = 'desktop';
     const field = (name) => camp.elements.namedItem(name);
     const errBox = $('[data-mk-camp-error]', camp);
     const showError = (text) => { errBox.textContent = text || ''; errBox.hidden = !text; };
+    const collectDesign = (form) => {
+      const f = (n) => form.elements.namedItem(n);
+      return {
+        preheader: f('preheader') ? f('preheader').value : '',
+        badge: f('badge') ? f('badge').value : '',
+        banner_id: f('banner_id') ? f('banner_id').value : '',
+        card_id: f('card_id') ? f('card_id').value : '',
+        mobile: {
+          banner: f('mobile_banner') ? f('mobile_banner').value : 'normal',
+          font: f('mobile_font') ? f('mobile_font').value : 'normal',
+          cta: f('mobile_cta') ? f('mobile_cta').value : 'full',
+          pad: f('mobile_pad') ? f('mobile_pad').value : 'normal',
+        },
+      };
+    };
     const data = () => {
       const out = { id: camp.dataset.id || null };
       ['name', 'audience', 'coffee_type', 'state', 'channel', 'intent', 'subject', 'body', 'cta_label', 'cta_destination']
         .forEach((k) => { out[k] = field(k) ? field(k).value : ''; });
+      out.design = collectDesign(camp);
       return out;
     };
     const channel = () => field('channel').value;
+    const syncEmailOnly = () => {
+      const mail = channel() === 'email';
+      $('[data-mk-subject-field]', camp).hidden = !mail;
+      $$('[data-mk-email-only]', camp).forEach((el) => { el.hidden = !mail; });
+      const sw = $('[data-mk-pv-switch]', camp);
+      if (sw) sw.hidden = !mail;
+    };
+    const paintPreview = async () => {
+      if (channel() !== 'email') return;
+      const frame = $('[data-mk-pv-iframe]', camp);
+      const stage = $('[data-mk-pv-stage]', camp);
+      if (!frame) return;
+      if (stage) stage.classList.toggle('is-mobile', pvDevice === 'mobile');
+      try {
+        const res = await post('/marketing/previa-email', {
+          subject: field('subject').value || 'Assunto do e-mail',
+          body: field('body').value || 'O texto aparece aqui.',
+          cta_label: field('cta_label').value.trim(),
+          design: collectDesign(camp),
+          mobile_preview: pvDevice === 'mobile',
+        });
+        frame.srcdoc = res.html || '';
+        const pre = $('[data-mk-pv-preheader]', camp);
+        if (pre) pre.textContent = res.preheader || 'Pré-cabeçalho automático baseado na primeira frase do e-mail…';
+      } catch (_err) { /* mantém última prévia */ }
+    };
     const paint = () => {
       if (!info) return;
       const reach = $('[data-mk-reach]', camp);
@@ -365,9 +408,6 @@
       $('[data-mk-pv-zap]', camp).hidden = mail;
       const cta = field('cta_label').value.trim();
       $('[data-mk-pv-subject]', camp).textContent = info.subject || 'Assunto do e-mail';
-      $('[data-mk-pv-body]', camp).textContent = info.body || 'O texto aparece aqui.';
-      $('[data-mk-pv-cta]', camp).textContent = cta;
-      $('[data-mk-pv-cta]', camp).hidden = !cta;
       $('[data-mk-pv-zbody]', camp).textContent = (info.body || 'O texto aparece aqui.') + (cta ? '\nlink rastreável' : '');
       $('[data-mk-pv-template]', camp).textContent = info.template ? `Enviado pelo modelo “${info.template}” aprovado na Meta.` : 'Enviado pelo modelo de mensagem aprovado na Meta (configure em Configurações de envio).';
       const list = $('[data-mk-checks]', camp);
@@ -379,6 +419,7 @@
       const probs = $('[data-mk-problems]', camp);
       probs.textContent = info.problems.length ? `Antes de confirmar: ${info.problems.join(' ')}` : '';
       probs.hidden = !info.problems.length;
+      if (mail) paintPreview();
     };
     const refresh = async () => {
       try { info = await post('/marketing/campanhas/publico', data()); paint(); }
@@ -397,7 +438,7 @@
       });
       $('[data-mk-back]', camp).textContent = step === 1 ? 'Salvar rascunho' : 'Voltar';
       $('[data-mk-next]', camp).textContent = step < 3 ? 'Continuar' : 'Confirmar envio';
-      $('[data-mk-subject-field]', camp).hidden = channel() !== 'email';
+      syncEmailOnly();
       showError('');
       refresh();
     };
@@ -413,11 +454,23 @@
     $$('[data-mk-channel]', camp).forEach((b) => b.addEventListener('click', () => {
       field('channel').value = b.dataset.mkChannel;
       $$('[data-mk-channel]', camp).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      $('[data-mk-subject-field]', camp).hidden = channel() !== 'email';
+      syncEmailOnly();
       refresh();
     }));
-    $$('[data-mk-aud]', camp).forEach((el) => el.addEventListener('change', refresh));
-    ['subject', 'body', 'cta_label'].forEach((k) => field(k)?.addEventListener('input', refreshSoon));
+    $$('[data-mk-pv-dev]', camp).forEach((b) => b.addEventListener('click', () => {
+      pvDevice = b.dataset.mkPvDev;
+      $$('[data-mk-pv-dev]', camp).forEach((x) => x.classList.toggle('is-on', x === b));
+      paintPreview();
+    }));
+    $$('[data-mk-aud], [data-mk-design-input]', camp).forEach((el) => el.addEventListener('change', refresh));
+    ['subject', 'body', 'cta_label', 'preheader', 'badge'].forEach((k) => field(k)?.addEventListener('input', refreshSoon));
+    $('[data-mk-camp-test]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      busy(btn, true);
+      try { const r = await post('/marketing/campanhas/teste', data()); toast(r.message); }
+      catch (err) { toast(err.message, true); }
+      busy(btn, false);
+    });
     $('[data-mk-back]', camp).addEventListener('click', async (e) => {
       if (step > 1) { go(step - 1); return; }
       const btn = e.currentTarget;
@@ -690,5 +743,405 @@
     });
     again.addEventListener('click', showPick);
     tryDialog.addEventListener('click', (e) => { if (e.target === tryDialog || e.target.closest('[data-mk-close]')) tryDialog.close(); });
+  }
+
+  // ---------- barra rica de formatação (Campanhas e Réguas) ----------
+  const EMOJI_GROUPS = {
+    cafe: ['☕', '🌱', '🌿', '🌾', '🚜', '🌧️', '☀️', '⛰️', '🧺', '🍒', '🌳', '🏡'],
+    gestao: ['📊', '📈', '✅', '📋', '🧾', '💰', '🧮', '📦', '🗓️', '🎯', '⚖️', '🔒'],
+    acao: ['👋', '✨', '🚀', '📱', '💬', '👉', '🔔', '💡', '🤝', '⭐', '🎉', '⏱️'],
+    badges: [
+      { label: '✓ Confirmado', insert: '[check] ' },
+      { label: '★ Destaque', insert: '[estrela] ' },
+      { label: '⚡ Rápido', insert: '[raio] ' },
+      { label: 'ℹ Dica', insert: '[info] ' },
+      { label: '● Novo', insert: '[novo] ' },
+    ],
+  };
+  $$('[data-mk-rtb]').forEach((bar) => {
+    const scope = bar.closest('form') || document;
+    const ta = $(bar.dataset.target || '[name="body"]', scope);
+    if (!ta) return;
+    const insertAt = (before, after = '') => {
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      const sel = ta.value.slice(start, end);
+      const placeholder = after ? 'texto' : '';
+      const rep = before + (sel || placeholder) + after;
+      ta.value = ta.value.slice(0, start) + rep + ta.value.slice(end);
+      ta.focus();
+      const pos = !sel && after ? start + before.length : start + rep.length;
+      ta.setSelectionRange(pos, !sel && after ? pos + placeholder.length : pos);
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const prefixLine = (prefix) => {
+      const start = ta.selectionStart ?? ta.value.length;
+      const before = ta.value.slice(0, start);
+      insertAt((before.length > 0 && !before.endsWith('\n') ? '\n' : '') + prefix);
+    };
+    $$('[data-wrap]', bar).forEach((b) => b.addEventListener('click', () => insertAt(b.dataset.wrap, b.dataset.wrap)));
+    $$('[data-line]', bar).forEach((b) => b.addEventListener('click', () => prefixLine(b.dataset.line)));
+    $$('[data-block]', bar).forEach((b) => b.addEventListener('click', () => insertAt(`\n\n${b.dataset.block}\n\n`)));
+    $$('[data-insert]', bar).forEach((b) => b.addEventListener('click', () => insertAt(b.dataset.insert)));
+    $('[data-mk-clean-fmt]', bar)?.addEventListener('click', () => {
+      ta.value = ta.value
+        .replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1').replace(/~~(.+?)~~/g, '$1')
+        .replace(/==(.+?)==/g, '$1').replace(/\*(.+?)\*/g, '$1').replace(/^##\s+/gm, '').replace(/^>\s+/gm, '');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    ta.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'b') { e.preventDefault(); insertAt('**', '**'); }
+      else if (k === 'i') { e.preventDefault(); insertAt('*', '*'); }
+      else if (k === 'u') { e.preventDefault(); insertAt('__', '__'); }
+    });
+    const pop = $('[data-mk-emoji-pop]', bar);
+    const grid = $('[data-mk-emoji-grid]', bar);
+    const toggleBtn = $('[data-mk-emoji-toggle]', bar);
+    let cat = 'cafe';
+    const renderEmojis = () => {
+      if (!grid) return;
+      grid.replaceChildren(...(EMOJI_GROUPS[cat] || []).map((item) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        if (typeof item === 'string') {
+          b.className = 'mk-emoji-btn';
+          b.textContent = item;
+          b.addEventListener('click', () => insertAt(`${item} `));
+        } else {
+          b.className = 'mk-emoji-btn is-badge';
+          b.textContent = item.label;
+          b.addEventListener('click', () => insertAt(item.insert));
+        }
+        return b;
+      }));
+    };
+    toggleBtn?.addEventListener('click', () => {
+      pop.hidden = !pop.hidden;
+      toggleBtn.setAttribute('aria-expanded', String(!pop.hidden));
+      if (!pop.hidden) renderEmojis();
+    });
+    $$('[data-ecat]', bar).forEach((b) => b.addEventListener('click', () => {
+      cat = b.dataset.ecat;
+      $$('[data-ecat]', bar).forEach((x) => x.classList.toggle('is-on', x === b));
+      renderEmojis();
+    }));
+  });
+
+  // ---------- personalizar passo da régua (prontas e próprias) ----------
+  const stepDialog = $('[data-mk-step-dialog]');
+  if (stepDialog) {
+    const form = $('[data-mk-step-form]', stepDialog);
+    const f = (n) => form.elements.namedItem(n);
+    const err = $('[data-mk-form-error]', form);
+    $$('[data-mk-step-edit]').forEach((btn) => btn.addEventListener('click', () => {
+      let item = {};
+      try { item = JSON.parse(btn.dataset.mkStepEdit || '{}'); } catch (_e) { return; }
+      const d = item.design || {};
+      const m = d.mobile || {};
+      f('flow_key').value = item.flow_key || '';
+      f('step_key').value = item.step_key || '';
+      f('channel').value = item.channel || 'email';
+      f('subject').value = item.subject || '';
+      f('body').value = item.body || '';
+      f('cta_label').value = item.cta_label || '';
+      f('cta_destination').value = item.cta_destination || 'inicio';
+      if (f('preheader')) f('preheader').value = d.preheader || '';
+      if (f('badge')) f('badge').value = d.badge || '';
+      if (f('banner_id')) f('banner_id').value = d.banner_id || '';
+      if (f('card_id')) f('card_id').value = d.card_id || '';
+      if (f('mobile_banner')) f('mobile_banner').value = m.banner || 'normal';
+      if (f('mobile_font')) f('mobile_font').value = m.font || 'normal';
+      if (f('mobile_cta')) f('mobile_cta').value = m.cta || 'full';
+      if (f('mobile_pad')) f('mobile_pad').value = m.pad || 'normal';
+      const isMail = (item.channel || 'email') === 'email';
+      $('[data-mk-step-subj-wrap]', form).hidden = !isMail;
+      $$('[data-mk-email-only]', form).forEach((el) => { el.hidden = !isMail; });
+      err.hidden = true;
+      stepDialog.showModal();
+    }));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const submit = $('[type="submit"]', form);
+      busy(submit, true);
+      try {
+        const payload = {
+          subject: f('subject').value,
+          body: f('body').value,
+          cta_label: f('cta_label').value,
+          cta_destination: f('cta_destination').value,
+          design: {
+            preheader: f('preheader')?.value || '',
+            badge: f('badge')?.value || '',
+            banner_id: f('banner_id')?.value || '',
+            card_id: f('card_id')?.value || '',
+            mobile: {
+              banner: f('mobile_banner')?.value || 'normal',
+              font: f('mobile_font')?.value || 'normal',
+              cta: f('mobile_cta')?.value || 'full',
+              pad: f('mobile_pad')?.value || 'normal',
+            },
+          },
+        };
+        const r = await post(`/marketing/reguas/${f('flow_key').value}/passo/${f('step_key').value}`, payload);
+        toast(r.message);
+        stepDialog.close();
+        reloadSoon();
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        busy(submit, false);
+      }
+    });
+    stepDialog.addEventListener('click', (e) => { if (e.target === stepDialog || e.target.closest('[data-mk-close]')) stepDialog.close(); });
+  }
+
+  // ---------- biblioteca: cartões de destaque e banners ----------
+  const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const cardPreviewHtml = (c) => {
+    const tones = {
+      brand: { bg: '#F6F8F5', bd: '#DCE6D8', ac: '#446A36', ti: '#16201A', tx: '#5B6660', ey: '#446A36', ic: '#EEF3EB' },
+      warm:  { bg: '#FFF9EE', bd: '#F0D9A6', ac: '#D18A00', ti: '#16201A', tx: '#634A1A', ey: '#996300', ic: '#FDECC8' },
+      info:  { bg: '#F1F7FD', bd: '#C7DCF5', ac: '#1F5FA8', ti: '#16201A', tx: '#365273', ey: '#1F5FA8', ic: '#E1EEF9' },
+      dark:  { bg: '#16201A', bd: '#294127', ac: '#9BCB6B', ti: '#FFFFFF', tx: '#D0D8D2', ey: '#9BCB6B', ic: '#294127' },
+    };
+    const t = tones[c.tone] || tones.brand;
+    const body = escHtml(c.body || '').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    return `<div style="background:${t.bg};border:1px solid ${t.bd};border-left:4px solid ${t.ac};border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start">`
+      + (c.icon ? `<div style="width:34px;height:34px;border-radius:9px;background:${t.ic};display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0">${escHtml(c.icon)}</div>` : '')
+      + `<div style="min-width:0;flex:1">`
+      + (c.eyebrow ? `<div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:${t.ey};margin-bottom:2px">${escHtml(c.eyebrow)}</div>` : '')
+      + `<div style="font-size:14px;font-weight:700;color:${t.ti};margin-bottom:3px">${escHtml(c.title || 'Título do cartão')}</div>`
+      + `<div style="font-size:13px;line-height:1.45;color:${t.tx}">${body || 'Descrição do cartão.'}</div>`
+      + `</div></div>`;
+  };
+  const bannerPreviewHtml = (b) => {
+    if (b.kind === 'image') {
+      if (!b.image_url) return '<div style="padding:24px;text-align:center;font-size:12px;color:#5B6660">Escolha uma imagem para visualizar.</div>';
+      return `<img src="${escHtml(b.image_url)}" alt="${escHtml(b.name)}" style="display:block;width:100%;max-height:175px;object-fit:cover">`;
+    }
+    let bg = 'background:linear-gradient(135deg,#21361F 0%,#446A36 100%);color:#FFFFFF';
+    let ey = '#CBE8A8'; let ti = '#FFFFFF';
+    if (b.theme === 'soft') { bg = 'background:linear-gradient(135deg,#EEF3EB 0%,#E1ECD9 100%);color:#16201A'; ey = '#446A36'; ti = '#16201A'; }
+    else if (b.theme === 'coffee') { bg = 'background:linear-gradient(135deg,#332014 0%,#5B3822 100%);color:#FFFFFF'; ey = '#F2C57C'; }
+    else if (b.theme === 'dark') { bg = 'background:linear-gradient(135deg,#0F1513 0%,#24332A 100%);color:#FFFFFF'; ey = '#9BCB6B'; }
+    else if (b.theme === 'photo' && b.image_url) { bg = `background:linear-gradient(rgba(15,21,19,.68),rgba(15,21,19,.68)),url('${escHtml(b.image_url)}') center/cover;color:#FFFFFF`; }
+    const right = (b.right_label || b.right_value)
+      ? `<div style="background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:8px 10px;text-align:center;flex-shrink:0"><div style="font-size:10px;color:${ey};font-weight:600">${escHtml(b.right_label)}</div><div style="font-size:13px;font-weight:700">${escHtml(b.right_value)}</div></div>`
+      : (b.icon ? `<div style="font-size:28px;line-height:1;flex-shrink:0">${escHtml(b.icon)}</div>` : '');
+    return `<div style="${bg};padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="min-width:0;flex:1">`
+      + (b.eyebrow ? `<div style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:${ey};margin-bottom:3px">${escHtml(b.eyebrow)}</div>` : '')
+      + `<div style="font-size:16px;font-weight:700;line-height:1.25;color:${ti}">${escHtml(b.title || 'Título do banner')}</div></div>${right}</div>`;
+  };
+
+  const libCardsRoot = $('[data-mk-lib-cards]');
+  if (libCardsRoot) {
+    let items = JSON.parse(libCardsRoot.dataset.items || '[]');
+    const listEl = $('[data-mk-card-list]', libCardsRoot);
+    const form = $('[data-mk-card-form]', libCardsRoot);
+    const f = (n) => form.elements.namedItem(n);
+    const err = $('[data-mk-card-error]', form);
+    const pv = $('[data-mk-card-preview]', form);
+    const paintPv = () => {
+      pv.innerHTML = cardPreviewHtml({
+        icon: f('icon').value, eyebrow: f('eyebrow').value, title: f('title').value,
+        body: f('body').value, tone: f('tone').value,
+      });
+    };
+    const reset = () => {
+      f('id').value = ''; f('icon').value = '🌱'; f('name').value = ''; f('eyebrow').value = '';
+      f('title').value = ''; f('body').value = ''; f('tone').value = 'brand';
+      $$('[data-mk-card-tone]', form).forEach((b) => b.classList.toggle('is-on', b.dataset.mkCardTone === 'brand'));
+      $('[data-mk-card-heading]', libCardsRoot).textContent = 'Novo cartão de destaque';
+      $('[data-mk-card-submit]', form).textContent = 'Salvar cartão na biblioteca';
+      $('[data-mk-card-cancel]', libCardsRoot).hidden = true;
+      err.hidden = true;
+      paintPv();
+    };
+    const renderList = () => {
+      listEl.innerHTML = items.map((c) => `
+        <article class="mk-card mk-lib-card">
+          <div class="mk-lib-card-head">
+            <strong>${escHtml(c.name)}</strong>
+            <div class="mk-lib-actions">
+              <button type="button" class="mk-link-btn" data-edit-c="${c.id}">Editar</button>
+              <button type="button" class="mk-link-btn is-danger" data-del-c="${c.id}">Excluir</button>
+            </div>
+          </div>
+          <div class="mk-lib-preview">${cardPreviewHtml(c)}</div>
+        </article>`).join('');
+      $$('[data-edit-c]', listEl).forEach((b) => b.addEventListener('click', () => {
+        const c = items.find((x) => String(x.id) === b.dataset.editC);
+        if (!c) return;
+        f('id').value = c.id; f('icon').value = c.icon || ''; f('name').value = c.name || '';
+        f('eyebrow').value = c.eyebrow || ''; f('title').value = c.title || ''; f('body').value = c.body || '';
+        f('tone').value = c.tone || 'brand';
+        $$('[data-mk-card-tone]', form).forEach((x) => x.classList.toggle('is-on', x.dataset.mkCardTone === f('tone').value));
+        $('[data-mk-card-heading]', libCardsRoot).textContent = `Editando: ${c.name}`;
+        $('[data-mk-card-submit]', form).textContent = 'Atualizar cartão';
+        $('[data-mk-card-cancel]', libCardsRoot).hidden = false;
+        paintPv();
+      }));
+      $$('[data-del-c]', listEl).forEach((b) => b.addEventListener('click', async () => {
+        const yes = await confirmBox({ title: 'Excluir este cartão?', text: 'Ele sai da biblioteca. E-mails já enviados não mudam.', ok: 'Excluir' });
+        if (!yes) return;
+        try {
+          const r = await post(`/marketing/biblioteca/cartoes/${b.dataset.delC}/apagar`);
+          items = items.filter((x) => String(x.id) !== b.dataset.delC);
+          if (f('id').value === b.dataset.delC) reset();
+          renderList(); toast(r.message);
+        } catch (ex) { toast(ex.message, true); }
+      }));
+    };
+    ['icon', 'eyebrow', 'title', 'body'].forEach((k) => f(k).addEventListener('input', paintPv));
+    $$('[data-mk-card-em]', form).forEach((b) => b.addEventListener('click', () => { f('icon').value = b.dataset.mkCardEm; paintPv(); }));
+    $$('[data-mk-card-tone]', form).forEach((b) => b.addEventListener('click', () => {
+      f('tone').value = b.dataset.mkCardTone;
+      $$('[data-mk-card-tone]', form).forEach((x) => x.classList.toggle('is-on', x === b));
+      paintPv();
+    }));
+    $('[data-mk-card-new]', libCardsRoot)?.addEventListener('click', () => { reset(); f('name').focus(); });
+    $('[data-mk-card-cancel]', libCardsRoot)?.addEventListener('click', reset);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.hidden = true;
+      const btn = $('[data-mk-card-submit]', form); busy(btn, true);
+      try {
+        const id = f('id').value;
+        const url = id ? `/marketing/biblioteca/cartoes/${id}` : '/marketing/biblioteca/cartoes';
+        const r = await post(url, {
+          name: f('name').value, icon: f('icon').value, eyebrow: f('eyebrow').value,
+          title: f('title').value, body: f('body').value, tone: f('tone').value,
+        });
+        if (id) items = items.map((x) => (String(x.id) === String(id) ? r.card : x));
+        else items.unshift(r.card);
+        reset(); renderList(); toast(r.message);
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      busy(btn, false);
+    });
+    renderList(); paintPv();
+  }
+
+  const libBannersRoot = $('[data-mk-lib-banners]');
+  if (libBannersRoot) {
+    let items = JSON.parse(libBannersRoot.dataset.items || '[]');
+    let previewUrl = '';
+    const listEl = $('[data-mk-ban-list]', libBannersRoot);
+    const form = $('[data-mk-ban-form]', libBannersRoot);
+    const f = (n) => form.elements.namedItem(n);
+    const err = $('[data-mk-ban-error]', form);
+    const pv = $('[data-mk-ban-preview]', form);
+    const syncFields = () => {
+      const isImg = f('kind').value === 'image';
+      $('[data-mk-ban-text-fields]', form).hidden = isImg;
+      $('[data-mk-ban-upload-box]', form).hidden = !(isImg || f('theme').value === 'photo');
+    };
+    const paintPv = () => {
+      syncFields();
+      pv.innerHTML = bannerPreviewHtml({
+        name: f('name').value, kind: f('kind').value, theme: f('theme').value,
+        eyebrow: f('eyebrow').value, title: f('title').value, icon: f('icon').value,
+        right_label: f('right_label').value, right_value: f('right_value').value,
+        image_url: previewUrl,
+      });
+    };
+    const reset = () => {
+      f('id').value = ''; f('kind').value = 'text'; f('theme').value = 'green';
+      f('name').value = ''; f('eyebrow').value = ''; f('title').value = '';
+      f('icon').value = ''; f('right_label').value = ''; f('right_value').value = '';
+      const fileInp = $('[data-mk-ban-file]', form); if (fileInp) fileInp.value = '';
+      previewUrl = '';
+      $$('[data-mk-ban-kind]', form).forEach((b) => b.classList.toggle('is-on', b.dataset.mkBanKind === 'text'));
+      $$('[data-mk-ban-theme]', form).forEach((b) => b.classList.toggle('is-on', b.dataset.mkBanTheme === 'green'));
+      $('[data-mk-ban-heading]', libBannersRoot).textContent = 'Novo banner';
+      $('[data-mk-ban-submit]', form).textContent = 'Salvar banner na biblioteca';
+      $('[data-mk-ban-cancel]', libBannersRoot).hidden = true;
+      err.hidden = true;
+      paintPv();
+    };
+    const loadForEdit = (b) => {
+      f('id').value = b.id; f('kind').value = b.kind || 'text'; f('theme').value = b.theme || 'green';
+      f('name').value = b.name || ''; f('eyebrow').value = b.eyebrow || ''; f('title').value = b.title || '';
+      f('icon').value = b.icon || ''; f('right_label').value = b.right_label || ''; f('right_value').value = b.right_value || '';
+      previewUrl = b.image_url || '';
+      $$('[data-mk-ban-kind]', form).forEach((x) => x.classList.toggle('is-on', x.dataset.mkBanKind === f('kind').value));
+      $$('[data-mk-ban-theme]', form).forEach((x) => x.classList.toggle('is-on', x.dataset.mkBanTheme === f('theme').value));
+      $('[data-mk-ban-heading]', libBannersRoot).textContent = `Editando: ${b.name}`;
+      $('[data-mk-ban-submit]', form).textContent = 'Atualizar banner';
+      $('[data-mk-ban-cancel]', libBannersRoot).hidden = false;
+      paintPv();
+    };
+    const renderList = () => {
+      listEl.innerHTML = items.map((b) => `
+        <article class="mk-card mk-lib-card">
+          <div class="mk-lib-card-head">
+            <strong>${escHtml(b.name)}</strong>
+            <div class="mk-lib-actions">
+              <button type="button" class="mk-link-btn" data-edit-b="${b.id}">Editar</button>
+              <button type="button" class="mk-link-btn" data-dup-b="${b.id}">Duplicar</button>
+              <button type="button" class="mk-link-btn is-danger" data-del-b="${b.id}">Excluir</button>
+            </div>
+          </div>
+          <div class="mk-lib-preview is-flush">${bannerPreviewHtml(b)}</div>
+        </article>`).join('');
+      $$('[data-edit-b]', listEl).forEach((btn) => btn.addEventListener('click', () => {
+        const b = items.find((x) => String(x.id) === btn.dataset.editB);
+        if (b) loadForEdit(b);
+      }));
+      $$('[data-dup-b]', listEl).forEach((btn) => btn.addEventListener('click', async () => {
+        try {
+          const r = await post(`/marketing/biblioteca/banners/${btn.dataset.dupB}/duplicar`);
+          items.unshift(r.banner); renderList(); loadForEdit(r.banner); toast(r.message);
+        } catch (ex) { toast(ex.message, true); }
+      }));
+      $$('[data-del-b]', listEl).forEach((btn) => btn.addEventListener('click', async () => {
+        const yes = await confirmBox({ title: 'Excluir este banner?', text: 'Ele sai da biblioteca. E-mails já enviados não mudam.', ok: 'Excluir' });
+        if (!yes) return;
+        try {
+          const r = await post(`/marketing/biblioteca/banners/${btn.dataset.delB}/apagar`);
+          items = items.filter((x) => String(x.id) !== btn.dataset.delB);
+          if (f('id').value === btn.dataset.delB) reset();
+          renderList(); toast(r.message);
+        } catch (ex) { toast(ex.message, true); }
+      }));
+    };
+    ['name', 'eyebrow', 'title', 'icon', 'right_label', 'right_value'].forEach((k) => f(k).addEventListener('input', paintPv));
+    $$('[data-mk-ban-kind]', form).forEach((b) => b.addEventListener('click', () => {
+      f('kind').value = b.dataset.mkBanKind;
+      $$('[data-mk-ban-kind]', form).forEach((x) => x.classList.toggle('is-on', x === b));
+      paintPv();
+    }));
+    $$('[data-mk-ban-theme]', form).forEach((b) => b.addEventListener('click', () => {
+      f('theme').value = b.dataset.mkBanTheme;
+      $$('[data-mk-ban-theme]', form).forEach((x) => x.classList.toggle('is-on', x === b));
+      paintPv();
+    }));
+    $('[data-mk-ban-file]', form)?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { previewUrl = reader.result; paintPv(); };
+      reader.readAsDataURL(file);
+    });
+    $('[data-mk-ban-new]', libBannersRoot)?.addEventListener('click', () => { reset(); f('name').focus(); });
+    $('[data-mk-ban-cancel]', libBannersRoot)?.addEventListener('click', reset);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.hidden = true;
+      const btn = $('[data-mk-ban-submit]', form); busy(btn, true);
+      try {
+        const id = f('id').value;
+        const url = id ? `/marketing/biblioteca/banners/${id}` : '/marketing/biblioteca/banners';
+        const fd = new FormData(form);
+        const resp = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf }, body: fd });
+        const r = await resp.json().catch(() => ({ ok: false, error: 'Erro ao salvar banner.' }));
+        if (!resp.ok || !r.ok) throw new Error(r.error || 'Erro ao salvar banner.');
+        if (id) items = items.map((x) => (String(x.id) === String(id) ? r.banner : x));
+        else items.unshift(r.banner);
+        reset(); renderList(); toast(r.message);
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      busy(btn, false);
+    });
+    renderList(); paintPv();
   }
 })();

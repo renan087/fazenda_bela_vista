@@ -86,6 +86,16 @@ def clean(data: dict) -> dict:
     if state and state not in UFS:
         state = None
     destination = data.get("cta_destination") if data.get("cta_destination") in DESTINATIONS else "inicio"
+    from app.services.marketing import library
+
+    raw_design = data.get("design") if isinstance(data.get("design"), dict) else {
+        "preheader": data.get("preheader"),
+        "badge": data.get("badge"),
+        "banner_id": data.get("banner_id"),
+        "card_id": data.get("card_id"),
+        "mobile": data.get("mobile"),
+    }
+    design = library.normalize_design(raw_design) if channel == "email" else {}
     return {
         "name": name, "audience": audience, "channel": channel, "coffee_type": coffee, "state": state,
         "intent": (str(data.get("intent") or "").strip() or None),
@@ -93,6 +103,7 @@ def clean(data: dict) -> dict:
         "body": str(data.get("body") or "").strip()[:4000],
         "cta_label": " ".join(str(data.get("cta_label") or "").split())[:60] or None,
         "cta_destination": destination,
+        "design": design or None,
     }
 
 
@@ -136,15 +147,21 @@ def schedule(db: Session, campaign: MarketingCampaign, *, by_email: str | None, 
     group = recipients(db, campaign.audience, campaign.coffee_type, campaign.state, campaign.channel, weekly_limit)
     if not group.eligible:
         raise ValueError("Ninguém deste grupo pode receber agora. Mude o grupo ou o canal.")
+    from app.services.marketing import library
+
     when = next_window(now())
     for lead in group.eligible:
         values = _values(lead)
+        resolved_design = (
+            library.resolve_design(db, campaign.design, values)
+            if campaign.channel == "email" and campaign.design else None
+        )
         db.add(MarketingMessage(
             lead_id=lead.id, campaign_id=campaign.id, channel=campaign.channel,
             subject=campaign.subject.format_map(values)[:200], body=campaign.body.format_map(values),
-            cta_label=campaign.cta_label, cta_destination=campaign.cta_destination, status="agendada",
-            scheduled_for=when, token=secrets.token_urlsafe(18), decided_by_email=by_email, decided_at=now(),
-            created_at=now()))
+            cta_label=campaign.cta_label, cta_destination=campaign.cta_destination, design=resolved_design,
+            status="agendada", scheduled_for=when, token=secrets.token_urlsafe(18), decided_by_email=by_email,
+            decided_at=now(), created_at=now()))
     campaign.status, campaign.scheduled_for, campaign.recipients = "agendada", when, len(group.eligible)
     db.flush()
     return len(group.eligible)

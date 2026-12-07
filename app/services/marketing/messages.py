@@ -88,6 +88,7 @@ def send_due(db: Session, config=None, base_url: str | None = None) -> dict:
     limit = min(WEEKLY_LIMIT, max(1, getattr(config, "weekly_limit", WEEKLY_LIMIT) or WEEKLY_LIMIT))
     base_url = base_url or get_settings().app_public_url
     summary = {"enviadas": 0, "seguradas": 0}
+    db.flush()
     due = db.scalars(select(MarketingMessage).where(
         MarketingMessage.status.in_(("agendada", "segurada")), MarketingMessage.scheduled_for <= now())).all()
     for message in due:
@@ -160,9 +161,11 @@ def deliver(message: MarketingMessage, config, base_url: str) -> bool:
         if not email_ready(config):
             return False
         from app.services.email_service import _send_email
+        from app.services.marketing import email_renderer
 
         base = base_url.rstrip("/")
-        text = message.body
+        card = (message.design or {}).get("card") if isinstance(message.design, dict) else None
+        text = email_renderer.render_plain_text(message.body, card=card)
         if message.cta_label:
             text += f"\n\n{message.cta_label}: {base}/m/c/{message.token}"
         text += f"\n\nNão quer mais receber? {base}/m/sair/{message.token}"
@@ -298,20 +301,26 @@ def unsubscribe(db: Session, lead: MarketingLead) -> None:
         enrollment.finished_at, enrollment.next_run_at = now(), None
 
 
-def email_html(message: MarketingMessage, base_url: str) -> str:
-    """O e-mail como iria para a pessoa: texto, botão com link rastreável, pixel e saída da lista."""
-    from app.services.email_service import _render_transactional_html
+def email_html(message: MarketingMessage, base_url: str, *, db: Session | None = None,
+               force_mobile: bool = False) -> str:
+    """O e-mail como iria para a pessoa: visual completo, botão rastreável, pixel e saída da lista."""
+    from app.services.marketing import email_renderer, library
 
     base = base_url.rstrip("/")
-    paragraphs = [p.strip() for p in (message.body or "").split("\n\n") if p.strip()]
-    cta = {"label": message.cta_label, "url": f"{base}/m/c/{message.token}"} if message.cta_label else None
-    html = _render_transactional_html(
-        subject=message.subject, title=message.subject, intro_paragraphs=paragraphs, cta=cta,
-        footnotes=[Markup(f'Não quer mais receber? <a href="{escape(base)}/m/sair/{escape(message.token)}">Sair da lista</a>.')],
+    design = message.design if isinstance(message.design, dict) else {}
+    if db is not None and design and (design.get("banner_id") or design.get("card_id")):
+        design = library.resolve_design(db, design, base_url=base)
+    return email_renderer.render_marketing_email_html(
+        subject=message.subject,
+        body=message.body,
         base_url=base,
+        cta_label=message.cta_label,
+        cta_url=f"{base}/m/c/{message.token}" if message.cta_label else None,
+        unsubscribe_url=f"{base}/m/sair/{message.token}",
+        open_pixel_url=f"{base}/m/a/{message.token}.gif",
+        design=design,
+        force_mobile=force_mobile,
     )
-    pixel = f'<img src="{escape(base)}/m/a/{escape(message.token)}.gif" width="1" height="1" alt="" style="display:block">'
-    return html.replace("</body>", pixel + "</body>") if "</body>" in html else html + pixel
 
 
 def whatsapp_text(message: MarketingMessage, base_url: str) -> str:

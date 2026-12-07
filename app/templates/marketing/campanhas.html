@@ -1,4 +1,5 @@
 {% extends "marketing/layout.html" %}
+{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls %}
 {% block title %}Campanhas{% endblock %}
 {% block content %}
 {% set c = campaign %}
@@ -9,6 +10,9 @@
     </div>
     <div class="mk-head-actions">
         <span class="mk-small" data-mk-camp-saved>{% if c and c.status == 'rascunho' %}Rascunho salvo {{ relative(aware(c.updated_at)) }}{% endif %}</span>
+        {% if not c or c.status == 'rascunho' %}
+        <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-camp-test{% if not smtp_ready %} disabled title="Configure o SMTP para enviar teste"{% endif %}>Enviar teste para mim</button>
+        {% endif %}
         {% if c %}<a class="mk-btn mk-btn-2" href="/marketing/campanhas">Começar outra</a>{% endif %}
     </div>
 </header>
@@ -84,11 +88,13 @@
                     <textarea class="mk-input" name="intent" rows="3" maxlength="600" placeholder="Ex.: Colheita do Conilon chegando. Mostrar que dá para registrar a produção por talhão e emitir a nota de venda.">{{ c.intent or '' if c else '' }}</textarea>
                 </label>
                 <label class="mk-field" data-mk-subject-field>Assunto
-                    <input class="mk-input" name="subject" maxlength="200" value="{{ c.subject if c else '' }}" placeholder="Ex.: {nome}, sua colheita com nota em 3 passos">
+                    <input class="mk-input" name="subject" maxlength="200" value="{{ c.subject if c else '' }}" placeholder="Ex.: ☕ {nome}, sua colheita com nota em 3 passos">
                 </label>
-                <label class="mk-field">Mensagem
-                    <textarea class="mk-input" name="body" rows="8" maxlength="4000" placeholder="Oi, {nome}! …">{{ c.body if c else '' }}</textarea>
-                </label>
+                <div class="mk-field">Mensagem
+                    {{ rich_toolbar('[name="body"]') }}
+                    <textarea class="mk-input mk-rich-ta" name="body" rows="8" maxlength="4000" placeholder="Oi, {nome}! …">{{ c.body if c else '' }}</textarea>
+                </div>
+                {{ email_design_controls(c.design if c else {}, lib_banners, lib_cards) }}
                 <div class="mk-grid2">
                     <label class="mk-field">Texto do botão
                         <input class="mk-input" name="cta_label" maxlength="60" value="{{ (c.cta_label or '') if c else 'Ver como funciona' }}">
@@ -128,10 +134,22 @@
     </div>
 
     <aside class="mk-card mk-camp-side" aria-label="Prévia">
-        <h2 class="mk-h2">Prévia · <span data-mk-sample>Pessoa de exemplo</span></h2>
-        <div class="mk-mail" data-mk-pv-mail>
-            <div class="mk-mail-head"><b>SiSFarm</b><br><span data-mk-pv-subject>Assunto do e-mail</span></div>
-            <div class="mk-mail-body"><span data-mk-pv-body>O texto aparece aqui.</span><br><span class="mk-mail-cta" data-mk-pv-cta>Ver como funciona</span><span class="mk-mail-foot">Não quer mais receber? Sair da lista</span></div>
+        <div class="mk-row-between mk-wrap">
+            <h2 class="mk-h2">Prévia · <span data-mk-sample>Pessoa de exemplo</span></h2>
+            <div class="mk-dev-switch" data-mk-pv-switch role="group" aria-label="Tamanho da prévia">
+                <button type="button" class="is-on" data-mk-pv-dev="desktop">Computador</button>
+                <button type="button" data-mk-pv-dev="mobile">Celular</button>
+            </div>
+        </div>
+        <div class="mk-mail-wrap" data-mk-pv-mail>
+            <div class="mk-inbox-sim">
+                <span class="mk-inbox-k">📥 Caixa de entrada</span>
+                <strong data-mk-pv-subject>Assunto do e-mail</strong>
+                <small data-mk-pv-preheader>Pré-cabeçalho (Snippet) aparece aqui</small>
+            </div>
+            <div class="mk-pv-stage" data-mk-pv-stage>
+                <iframe class="mk-pv-frame" data-mk-pv-iframe title="Prévia do e-mail" sandbox="allow-same-origin"></iframe>
+            </div>
         </div>
         <div class="mk-zap" data-mk-pv-zap hidden>
             <div class="mk-zap-bubble"><span data-mk-pv-zbody>O texto aparece aqui.</span></div>

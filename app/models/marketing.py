@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func, text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -158,6 +158,7 @@ class MarketingMessage(Base):
     variant: Mapped[str | None] = mapped_column(String(1), nullable=True)
     provider_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
     replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    design: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     lead = relationship("MarketingLead")
@@ -181,6 +182,7 @@ class MarketingCampaign(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     cta_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
     cta_destination: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    design: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="rascunho", server_default="rascunho")
     recipients: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -223,3 +225,44 @@ class MarketingSetting(Base):
     whatsapp_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="simulado", server_default="simulado")
     whatsapp_template: Mapped[str | None] = mapped_column(String(80), nullable=True)
     reply_to: Mapped[str | None] = mapped_column(String(254), nullable=True)
+
+
+class MarketingCard(Base):
+    """Cartão de destaque reutilizável em campanhas e réguas de e-mail."""
+
+    __tablename__ = "marketing_cards"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    icon: Mapped[str] = mapped_column(String(12), nullable=False, default="", server_default="")
+    eyebrow: Mapped[str] = mapped_column(String(40), nullable=False, default="", server_default="")
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    tone: Mapped[str] = mapped_column(String(16), nullable=False, default="brand", server_default="brand")
+    created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class MarketingBanner(Base):
+    """Banner ou imagem reutilizável no topo dos e-mails de marketing."""
+
+    __tablename__ = "marketing_banners"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False, default="text", server_default="text")
+    theme: Mapped[str] = mapped_column(String(16), nullable=False, default="green", server_default="green")
+    eyebrow: Mapped[str] = mapped_column(String(60), nullable=False, default="", server_default="")
+    title: Mapped[str] = mapped_column(String(140), nullable=False, default="", server_default="")
+    icon: Mapped[str] = mapped_column(String(12), nullable=False, default="", server_default="")
+    right_label: Mapped[str] = mapped_column(String(30), nullable=False, default="", server_default="")
+    right_value: Mapped[str] = mapped_column(String(30), nullable=False, default="", server_default="")
+    image_token: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True, index=True)
+    image_mime: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    image_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

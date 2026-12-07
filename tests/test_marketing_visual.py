@@ -1,0 +1,294 @@
+"""Testes do editor visual de e-mails, Biblioteca de Cartões/Banners e personalização de réguas."""
+
+from __future__ import annotations
+
+import io
+import httpx
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db.base import Base
+import app.models  # noqa: F401
+from app.models.marketing import MarketingBanner, MarketingCard, MarketingLead, MarketingMessage
+from app.services.marketing import campaigns, email_renderer, flows, library, messages
+
+
+class _LocalTestClient(TestClient):
+    send = httpx.Client.send
+
+
+def _session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine)()
+
+
+def _sample_png(width: int = 1600, height: int = 600) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), color=(68, 106, 54)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_library_seeds_defaults_and_supports_card_crud():
+    db = _session()
+    cards = library.list_cards(db)
+    banners = library.list_banners(db)
+    assert len(cards) == 5
+    assert len(banners) == 3
+
+    created = library.save_card(
+        db,
+        {
+            "name": "Oferta Safra",
+            "icon": "☕",
+            "eyebrow": "SAFRA",
+            "title": "Organize a colheita da {fazenda}",
+            "body": "Controle **talhões** e lotes no celular.",
+            "tone": "warm",
+        },
+        by_email="admin@sisfarm.com.br",
+    )
+    assert created.id is not None and created.tone == "warm"
+
+    updated = library.save_card(
+        db,
+        {"name": "Oferta Safra 2", "icon": "🌱", "title": "Novo título", "body": "Descrição atualizada.", "tone": "dark"},
+        by_email="admin@sisfarm.com.br",
+        card=created,
+    )
+    assert updated.name == "Oferta Safra 2" and updated.tone == "dark"
+
+    library.delete_card(db, created.id)
+    assert db.get(MarketingCard, created.id) is None
+
+
+def test_banner_image_upload_resizes_and_duplicates():
+    db = _session()
+    banner = library.save_banner(
+        db,
+        {"name": "Foto Lavoura", "kind": "image", "theme": "photo"},
+        by_email="admin@sisfarm.com.br",
+        image_bytes=_sample_png(1600, 600),
+        image_mime="image/png",
+    )
+    assert banner.image_token and banner.image_data
+    with Image.open(io.BytesIO(banner.image_data)) as img:
+        assert img.width == library.MAX_IMAGE_WIDTH
+
+    found = library.banner_by_token(db, banner.image_token)
+    assert found is not None and found.id == banner.id
+
+    copy = library.duplicate_banner(db, banner.id, by_email="admin@sisfarm.com.br")
+    assert copy.id != banner.id and copy.image_token != banner.image_token
+    assert "(cópia)" in copy.name
+
+    library.delete_banner(db, copy.id)
+    assert db.get(MarketingBanner, copy.id) is None
+
+
+def test_email_renderer_formats_rich_text_escapes_html_and_applies_mobile_rules():
+    body = (
+        "Oi, Renan! <script>alert(1)</script>\n\n"
+        "## Resumo da safra\n"
+        "- **Talhões** com ==custo real==\n"
+        "- Esqueça ~~planilha~~ e __caderno__\n\n"
+        "1. Passo *um*\n\n"
+        "> [info] Dica importante\n\n"
+        "---"
+    )
+    design = {
+        "preheader": "Veja seus custos sem planilha.",
+        "badge": "BOAS-VINDAS",
+        "banner": {"kind": "text", "theme": "green", "eyebrow": "SAFRA", "title": "Tudo na palma da mão"},
+        "card": {"icon": "🌱", "eyebrow": "BENEFÍCIO", "title": "Teste 14 dias", "body": "Sem **compromisso**.", "tone": "brand"},
+        "mobile": {"banner": "hide", "font": "large", "cta": "full", "pad": "compact"},
+    }
+    html = email_renderer.render_marketing_email_html(
+        subject="☕ Renan, conheça o SiSFarm",
+        body=body,
+        base_url="https://app.sisfarm.com.br",
+        cta_label="Começar teste",
+        cta_url="https://app.sisfarm.com.br/m/c/abc",
+        unsubscribe_url="https://app.sisfarm.com.br/m/sair/abc",
+        open_pixel_url="https://app.sisfarm.com.br/m/a/abc.gif",
+        design=design,
+    )
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert "Veja seus custos sem planilha." in html
+    assert "Tudo na palma da mão" in html
+    assert "Teste 14 dias" in html
+    assert "<strong" in html and "<mark" in html and "<u " in html and "<s " in html and "<em " in html
+    assert ".mk-em-banner{display:none !important" in html
+    assert ".mk-em-cta{display:block !important;width:100%" in html
+
+    plain = email_renderer.render_plain_text(body, card=design["card"])
+    assert "**" not in plain and "~~" not in plain and "==" not in plain
+    assert "Teste 14 dias" in plain and "Sem compromisso." in plain
+
+
+def test_campaign_and_flow_step_propagate_resolved_design():
+    db = _session()
+    library.ensure_defaults(db)
+    card = library.list_cards(db)[0]
+    banner = library.list_banners(db)[0]
+    lead = MarketingLead(name="Renan Silva", email="renan@bela.com", farm_name="Fazenda Bela Vista",
+                         city="Patrocínio", stage="lead")
+    db.add(lead)
+    db.flush()
+
+    camp = campaigns.save(
+        db,
+        {
+            "name": "Campanha Visual",
+            "audience": "leads_testes",
+            "channel": "email",
+            "subject": "☕ {nome}, novidades da {fazenda}",
+            "body": "Oi, {nome}! Confira os **novos recursos** da {fazenda} em {cidade}.",
+            "cta_label": "Abrir agora",
+            "cta_destination": "teste",
+            "design": {
+                "preheader": "Resumo para {fazenda}",
+                "badge": "NOVIDADE",
+                "banner_id": banner.id,
+                "card_id": card.id,
+                "mobile": {"banner": "compact", "font": "large", "cta": "full", "pad": "normal"},
+            },
+        },
+        by_email="admin@sisfarm.com.br",
+    )
+    count = campaigns.schedule(db, camp, by_email="admin@sisfarm.com.br")
+    assert count == 1
+    msg = db.query(MarketingMessage).filter_by(campaign_id=camp.id).one()
+    assert msg.design["preheader"] == "Resumo para Fazenda Bela Vista"
+    assert msg.design["banner"]["id"] == banner.id
+    assert msg.design["card"]["id"] == card.id
+    rendered = messages.email_html(msg, "https://app.sisfarm.com.br")
+    assert "Resumo para Fazenda Bela Vista" in rendered
+
+    # Personalização de passo em régua pronta (Boas-vindas)
+    flows.save_step_override(
+        db,
+        "boas_vindas",
+        "0",
+        {
+            "subject": "🌱 {nome}, boas-vindas ao SiSFarm",
+            "body": "Oi, {nome}! Veja **tudo** da {fazenda} em um lugar só.",
+            "cta_label": "Começar agora",
+            "cta_destination": "teste",
+            "design": {"preheader": "Em 3 minutos", "banner_id": banner.id, "card_id": card.id},
+        },
+    )
+    row = flows.ensure(db)["boas_vindas"]
+    step = flows.find_step(flows.flow_for(row), "0")
+    subj, body = flows.step_text(row, "0", step)
+    assert subj == "🌱 {nome}, boas-vindas ao SiSFarm"
+    assert "**tudo**" in body
+    assert flows.step_design(row, "0")["banner_id"] == banner.id
+
+
+def test_http_library_preview_banner_image_and_flow_step_customization(monkeypatch):
+    from fastapi import FastAPI, Request
+    from fastapi.staticfiles import StaticFiles
+    from sqlalchemy.pool import StaticPool
+    from starlette.middleware.sessions import SessionMiddleware
+
+    from app.core.csrf import ensure_csrf_token
+    from app.core.deps import get_current_user_web
+    from app.db.session import get_db
+    from app.models import User
+    from app.web.marketing import router as marketing_router
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False)
+    admin_email = "dono@sisfarm.test"
+    monkeypatch.setattr("app.web.marketing.is_super_admin_email", lambda e: e == admin_email)
+    monkeypatch.setattr("app.services.marketing.customers.is_super_admin_email", lambda e: e == admin_email)
+
+    with Session() as s:
+        u = User(email=admin_email, name="Dono", hashed_password="x", is_active=True)
+        s.add(u)
+        s.commit()
+        uid = u.id
+
+    app = FastAPI()
+    app.add_middleware(SessionMiddleware, secret_key="test-secret")
+    app.mount("/static", StaticFiles(directory="app/static"), name="static")
+    app.include_router(marketing_router)
+
+    def _get_db():
+        with Session() as s:
+            yield s
+
+    def _get_user():
+        with Session() as s:
+            return s.get(User, uid)
+
+    @app.get("/_csrf")
+    def _csrf(request: Request):
+        return {"token": ensure_csrf_token(request)}
+
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_current_user_web] = _get_user
+
+    client = _LocalTestClient(app)
+
+    # Páginas da Biblioteca, Campanhas e Réguas carregam sem erro
+    page_lib = client.get("/marketing/biblioteca")
+    assert page_lib.status_code == 200
+    import re
+    m = re.search(r'data-csrf="([^"]+)"', page_lib.text)
+    assert m, "CSRF token ausente na página da biblioteca"
+    headers = {"X-CSRF-Token": m.group(1)}
+    assert client.get("/marketing/biblioteca?aba=banners").status_code == 200
+    assert client.get("/marketing/campanhas").status_code == 200
+    assert client.get("/marketing/reguas").status_code == 200
+
+    # Criar cartão via HTTP
+    r_card = client.post("/marketing/biblioteca/cartoes", headers=headers, json={
+        "name": "Cartão HTTP", "icon": "☕", "eyebrow": "NOVO", "title": "Título HTTP",
+        "body": "Texto com **negrito**.", "tone": "brand",
+    })
+    assert r_card.status_code == 200 and r_card.json()["ok"] is True
+    card_id = r_card.json()["card"]["id"]
+
+    # Criar banner com upload de imagem via HTTP e baixar na rota pública /m/img/{token}
+    r_ban = client.post(
+        "/marketing/biblioteca/banners",
+        headers=headers,
+        data={"name": "Banner Foto HTTP", "kind": "image", "theme": "photo"},
+        files={"image": ("foto.png", _sample_png(800, 300), "image/png")},
+    )
+    assert r_ban.status_code == 200 and r_ban.json()["ok"] is True
+    banner_info = r_ban.json()["banner"]
+    assert banner_info["image_token"]
+    r_img = client.get(f"/m/img/{banner_info['image_token']}")
+    assert r_img.status_code == 200 and r_img.headers["content-type"].startswith("image/")
+
+    # Prévia ao vivo com modo celular
+    r_pv = client.post("/marketing/previa-email", headers=headers, json={
+        "subject": "☕ {nome}, teste visual",
+        "body": "Oi, {nome}! Veja **destaque** e ==marca-texto==.",
+        "cta_label": "Abrir",
+        "design": {"preheader": "Snippet de teste", "banner_id": banner_info["id"], "card_id": card_id,
+                   "mobile": {"banner": "hide", "font": "large", "cta": "full", "pad": "compact"}},
+        "mobile_preview": True,
+    })
+    assert r_pv.status_code == 200 and r_pv.json()["ok"] is True
+    assert "Snippet de teste" in r_pv.json()["html"]
+    assert "Cartão HTTP" not in r_pv.json()["html"] and "Título HTTP" in r_pv.json()["html"]
+
+    # Personalizar passo 0 da régua pronta boas_vindas e abrir prévia formatada
+    r_step = client.post("/marketing/reguas/boas_vindas/passo/0", headers=headers, json={
+        "subject": "🌱 {nome}, boas-vindas visuais",
+        "body": "Oi, {nome}! Confira a **{fazenda}** no SiSFarm.",
+        "cta_label": "Começar",
+        "cta_destination": "teste",
+        "design": {"preheader": "Em 3 minutos", "banner_id": banner_info["id"], "card_id": card_id},
+    })
+    assert r_step.status_code == 200 and r_step.json()["ok"] is True
+    r_step_pv = client.get("/marketing/reguas/boas_vindas/passo/0/previa")
+    assert r_step_pv.status_code == 200 and "Em 3 minutos" in r_step_pv.text
+

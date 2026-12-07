@@ -1,4 +1,5 @@
 {% extends "marketing/layout.html" %}
+{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls %}
 {% block title %}Réguas automáticas{% endblock %}
 {% block content %}
 {% set flow = current.flow %}
@@ -107,7 +108,7 @@
                     <div class="mk-branches">
                         {% for label, msg, sfx in (('Sim', step.yes, 's'), ('Não', step.no, 'n')) %}
                         <div class="mk-branch"><span class="mk-branch-k">{{ label }}</span>
-                            {% if msg %}{% set btxt = step_text(row, idx|string ~ sfx, msg) %}{% set balt = subject_b(row, idx|string ~ sfx) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
+                            {% if msg %}{% set skey = idx|string ~ sfx %}{% set btxt = step_text(row, skey, msg) %}{% set balt = subject_b(row, skey) %}{% set bcta = step_cta(row, skey, msg) %}{% set bdes = step_design(row, skey) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}{% if msg.channel != 'equipe' %} <button type="button" class="mk-link-btn" data-mk-step-edit='{{ {"flow_key": flow.key, "step_key": skey, "channel": msg.channel, "subject": btxt[0], "body": btxt[1], "cta_label": bcta[0] or "", "cta_destination": bcta[1] or "inicio", "design": bdes}|tojson }}'>Personalizar</button>{% endif %}</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
                         {% endfor %}
                     </div></div></li>
             {% else %}
@@ -115,11 +116,19 @@
                 {% if step.channel == 'whatsapp' %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5"/></svg>
                 {% elif step.channel == 'equipe' %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
                 {% else %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg>{% endif %}</span>
-                {% set txt = step_text(row, idx|string, step) %}{% set alt = subject_b(row, idx|string) %}
-                <div><span class="mk-step-kind">{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[step.channel] }}</span>
+                {% set skey = idx|string %}{% set txt = step_text(row, skey, step) %}{% set alt = subject_b(row, skey) %}{% set scta = step_cta(row, skey, step) %}{% set sdes = step_design(row, skey) %}
+                <div class="mk-minw"><span class="mk-step-kind">{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[step.channel] }}</span>
                     <strong>{{ txt[0] or txt[1]|truncate(80) }}</strong>
                     {% if txt[0] %}<small>{{ txt[1]|truncate(140) }}</small>{% endif %}
-                    {% if alt %}<span class="mk-ab">Testando outro assunto: “{{ alt }}”</span>{% endif %}</div></li>
+                    {% if alt %}<span class="mk-ab">Testando outro assunto: “{{ alt }}”</span>{% endif %}
+                    {% if step.channel != 'equipe' %}
+                    <div class="mk-step-actions">
+                        <button type="button" class="mk-link-btn" data-mk-step-edit='{{ {"flow_key": flow.key, "step_key": skey, "channel": step.channel, "subject": txt[0], "body": txt[1], "cta_label": scta[0] or "", "cta_destination": scta[1] or "inicio", "design": sdes}|tojson }}'>Personalizar visual e texto</button>
+                        {% if step.channel == 'email' %}
+                        <a class="mk-link-btn" href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/previa" target="_blank" rel="noopener">Ver e-mail formatado ↗</a>
+                        {% endif %}
+                    </div>
+                    {% endif %}</div></li>
             {% endif %}
             {% endfor %}
             <li class="mk-step-row is-last"><span class="mk-step-ic is-stop" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></span>
@@ -208,6 +217,44 @@
         <footer class="mk-drawer-foot">
             <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
             <button type="submit" class="mk-btn">Montar régua</button>
+        </footer>
+    </form>
+</dialog>
+<dialog class="mk-drawer is-wide" data-mk-step-dialog aria-labelledby="mk-step-ed-title">
+    <form class="mk-drawer-box" data-mk-step-form novalidate>
+        <header class="mk-drawer-head">
+            <h2 id="mk-step-ed-title">Personalizar passo da régua</h2>
+            <button type="button" class="mk-icon-btn" data-mk-close aria-label="Fechar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div class="mk-drawer-body mk-stack">
+            <input type="hidden" name="flow_key" value="">
+            <input type="hidden" name="step_key" value="">
+            <input type="hidden" name="channel" value="email">
+            <label class="mk-field" data-mk-step-subj-wrap>Assunto do e-mail
+                <input class="mk-input" name="subject" maxlength="200">
+            </label>
+            <div class="mk-field">Mensagem
+                {{ rich_toolbar('[name="body"]') }}
+                <textarea class="mk-input mk-rich-ta" name="body" rows="7" maxlength="4000"></textarea>
+            </div>
+            {{ email_design_controls({}, lib_banners, lib_cards) }}
+            <div class="mk-grid2">
+                <label class="mk-field">Texto do botão
+                    <input class="mk-input" name="cta_label" maxlength="60">
+                </label>
+                <label class="mk-field">O botão leva para
+                    <select class="mk-input" name="cta_destination">
+                        {% for key, (label, _) in destinations.items() %}
+                        <option value="{{ key }}">{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <p class="mk-form-error" data-mk-form-error role="alert" hidden></p>
+        </div>
+        <footer class="mk-drawer-foot">
+            <button type="button" class="mk-btn mk-btn-2" data-mk-close>Cancelar</button>
+            <button type="submit" class="mk-btn">Salvar personalização</button>
         </footer>
     </form>
 </dialog>
