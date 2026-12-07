@@ -1692,6 +1692,9 @@ def _sync_schema() -> None:
         "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS reply_to VARCHAR(254)",
         "ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS design JSON",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS design JSON",
+        "ALTER TABLE marketing_cards ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE marketing_cta_presets ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
         """
         CREATE TABLE IF NOT EXISTS one_time_data_migrations (
             migration_key VARCHAR(120) PRIMARY KEY,

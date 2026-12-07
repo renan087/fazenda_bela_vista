@@ -8,7 +8,7 @@ As regras ficam em app/services/marketing.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -1076,6 +1076,18 @@ async def marketing_card_update(card_id: int, request: Request, db: Session = De
             raise ValueError("Cartão não encontrado.")
         card = library.save_card(db, payload, by_email=user.email, card=card)
         return {"card": library.serialize_card(card), "message": "Cartão atualizado."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/biblioteca/{kind}/{piece_id}/arquivar")
+async def marketing_piece_archive(kind: str, piece_id: int, request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    kinds = {"cartoes": "card", "banners": "banner", "botoes": "cta"}
+    if kind not in kinds:
+        raise HTTPException(status_code=404)
+
+    def run(payload):
+        return {"message": library.archive_piece(db, kinds[kind], piece_id)}
     return await _action(request, db, user, run)
 
 

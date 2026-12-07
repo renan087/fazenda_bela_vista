@@ -64,6 +64,25 @@ def test_library_seeds_defaults_and_supports_card_crud():
     assert db.get(MarketingCard, created.id) is None
 
 
+def test_pieces_are_archived_not_deleted():
+    from app.models.marketing import MarketingCtaPreset
+
+    db = _session()
+    card = library.list_cards(db)[0]
+    banner = library.list_banners(db)[0]
+    cta = library.list_cta_presets(db)[0]
+    assert "arquivad" in library.archive_piece(db, "card", card.id)
+    library.archive_piece(db, "banner", banner.id)
+    library.archive_piece(db, "cta", cta.id)
+    assert card.id not in [x.id for x in library.list_cards(db)]
+    assert banner.id not in [x.id for x in library.list_banners(db)]
+    assert cta.id not in [x.id for x in library.list_cta_presets(db)]
+    assert db.get(MarketingCard, card.id).archived and db.get(MarketingCtaPreset, cta.id).archived
+    assert card.id in [x.id for x in library.list_cards(db, include_archived=True)]
+    # e-mails que já usam a peça continuam montando
+    assert library.resolve_design(db, {"card_id": card.id}).get("card")
+
+
 def test_banner_image_upload_resizes_and_duplicates():
     db = _session()
     banner = library.save_banner(

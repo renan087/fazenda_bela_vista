@@ -89,7 +89,7 @@
   const actionsOf = (it) => [
     { k: 'dup', label: 'Duplicar', d: P.dup },
     { k: 'uses', label: 'Ver onde foi usada', d: P.eye },
-    { k: 'arch', label: it.k === 'model' ? 'Arquivar' : 'Apagar da biblioteca', d: P.arch, danger: true },
+    { k: 'arch', label: 'Arquivar', d: P.arch, danger: true },
   ];
   const paintSide = (anim) => {
     const it = cur();
@@ -139,9 +139,9 @@
   });
   const archive = (it) => busy(async () => {
     const isModel = it.k === 'model';
-    const ok = await (MK.confirm ? MK.confirm({ title: isModel ? `Arquivar “${it.name}”?` : `Apagar “${it.name}” da biblioteca?`, text: isModel ? 'Some das opções, mas as campanhas já criadas com ele não mudam.' : 'Some das opções ao escrever. Campanhas já enviadas não mudam.', ok: isModel ? 'Arquivar' : 'Apagar', tone: 'danger' }) : Promise.resolve(window.confirm('Confirmar?')));
+    const ok = await (MK.confirm ? MK.confirm({ title: `Arquivar “${it.name || it.label}”?`, text: isModel ? 'Some das opções, mas as campanhas já criadas com ele não mudam.' : 'Some das opções ao escrever. Campanhas e réguas que já usam continuam iguais.', ok: 'Arquivar', tone: 'danger' }) : Promise.resolve(window.confirm('Confirmar?')));
     if (!ok) return;
-    const url = isModel ? `/marketing/modelos/${it.id}/arquivar` : { cover: `/marketing/biblioteca/banners/${it.id}/apagar`, card: `/marketing/biblioteca/cartoes/${it.id}/apagar`, btn: `/marketing/biblioteca/botoes/${it.id}/apagar` }[it.k];
+    const url = isModel ? `/marketing/modelos/${it.id}/arquivar` : `/marketing/biblioteca/${{ cover: 'banners', card: 'cartoes', btn: 'botoes' }[it.k]}/${it.id}/arquivar`;
     const r = await MK.post(url, {});
     say(r.message || 'Pronto.');
     const tile = $(`[data-sel="${key(it)}"]`);

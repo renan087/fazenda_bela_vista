@@ -239,9 +239,12 @@ def _seed_batch(db: Session, model, defaults: tuple, keys: tuple) -> None:
 
 # ---------------- Cartões de destaque ----------------
 
-def list_cards(db: Session) -> list[MarketingCard]:
+def list_cards(db: Session, include_archived: bool = False) -> list[MarketingCard]:
     ensure_defaults(db)
-    return list(db.scalars(select(MarketingCard).order_by(MarketingCard.id.desc())).all())
+    stmt = select(MarketingCard).order_by(MarketingCard.id.desc())
+    if not include_archived:
+        stmt = stmt.where(MarketingCard.archived.is_(False))
+    return list(db.scalars(stmt).all())
 
 
 def serialize_card(card: MarketingCard) -> dict:
@@ -294,9 +297,12 @@ def delete_card(db: Session, card_id: int) -> None:
 
 # ---------------- Banners e Imagens ----------------
 
-def list_banners(db: Session) -> list[MarketingBanner]:
+def list_banners(db: Session, include_archived: bool = False) -> list[MarketingBanner]:
     ensure_defaults(db)
-    return list(db.scalars(select(MarketingBanner).order_by(MarketingBanner.id.desc())).all())
+    stmt = select(MarketingBanner).order_by(MarketingBanner.id.desc())
+    if not include_archived:
+        stmt = stmt.where(MarketingBanner.archived.is_(False))
+    return list(db.scalars(stmt).all())
 
 
 def serialize_banner(banner: MarketingBanner, base_url: str = "") -> dict:
@@ -441,9 +447,12 @@ def banner_by_token(db: Session, token: str) -> MarketingBanner | None:
 
 # ---------------- Textos de botão (CTAs) ----------------
 
-def list_cta_presets(db: Session) -> list[MarketingCtaPreset]:
+def list_cta_presets(db: Session, include_archived: bool = False) -> list[MarketingCtaPreset]:
     ensure_defaults(db)
-    return list(db.scalars(select(MarketingCtaPreset).order_by(MarketingCtaPreset.id.desc())).all())
+    stmt = select(MarketingCtaPreset).order_by(MarketingCtaPreset.id.desc())
+    if not include_archived:
+        stmt = stmt.where(MarketingCtaPreset.archived.is_(False))
+    return list(db.scalars(stmt).all())
 
 
 def serialize_cta_preset(item: MarketingCtaPreset) -> dict:
@@ -484,6 +493,25 @@ def delete_cta_preset(db: Session, preset_id: int) -> None:
         raise ValueError("Texto de botão não encontrado.")
     db.delete(preset)
     db.flush()
+
+
+_ARCHIVE = {
+    "card": (MarketingCard, "Quadro não encontrado.", "Quadro arquivado. Some das opções ao escrever."),
+    "banner": (MarketingBanner, "Capa não encontrada.", "Capa arquivada. Some das opções ao escrever."),
+    "cta": (MarketingCtaPreset, "Botão não encontrado.", "Botão arquivado. Some das opções ao escrever."),
+}
+
+
+def archive_piece(db: Session, kind: str, piece_id: int) -> str:
+    """Arquiva capa, quadro ou botão: some das opções, mas e-mails já montados continuam iguais."""
+    model, missing, done = _ARCHIVE[kind]
+    row = db.get(model, piece_id)
+    if row is None:
+        raise ValueError(missing)
+    row.archived = True
+    row.updated_at = now()
+    db.flush()
+    return done
 
 
 # ---------------- Design do e-mail (normalização e snapshot) ----------------
