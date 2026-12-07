@@ -664,12 +664,14 @@ def test_flow_editor_screens(client, monkeypatch):
     headers = _login(client)
     page = client.get("/marketing/reguas")
     assert "Nova régua" in page.text and "Pedir régua à IA" in page.text
-    assert "Criar régua" in client.get("/marketing/reguas/nova").text
+    novo = client.get("/marketing/reguas/nova").text
+    assert "data-rb-config" in novo and "Quando a régua começa?" in novo
+    assert "Teste grátis" in client.get("/marketing/reguas/nova?de=teste_gratis").text
     made = client.post("/marketing/reguas", headers=headers, json=CUSTOM).json()
     key = made["key"]
     detail = client.get(f"/marketing/reguas?regua={key}").text
     assert "Teste com talhão" in detail and f"/marketing/reguas/{key}/editar" in detail
-    assert "Salvar régua" in client.get(f"/marketing/reguas/{key}/editar").text
+    assert f'"key": "{key}"' in client.get(f"/marketing/reguas/{key}/editar").text
     assert client.post(f"/marketing/reguas/{key}/salvar", headers=headers, json={**CUSTOM, "name": "Nome novo"}).json()["ok"]
     bad = client.post(f"/marketing/reguas/{key}/salvar", headers=headers, json={**CUSTOM, "steps": []})
     assert bad.status_code == 400

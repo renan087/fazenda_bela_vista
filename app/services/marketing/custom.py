@@ -242,3 +242,49 @@ def coffee_options() -> tuple:
 
 def dumps(definition: dict) -> str:
     return json.dumps(definition, ensure_ascii=False)
+
+
+# ---------- começar de uma régua pronta ----------
+
+def _msg_def(m: Msg | None) -> dict | None:
+    if m is None:
+        return None
+    return {"type": m.channel, "subject": m.subject or "", "body": m.body or "",
+            "cta_label": m.cta[0] if m.cta else None, "cta_destination": m.cta[1] if m.cta else None}
+
+
+def definition_of(flow: Flow) -> dict:
+    """A definição editável de uma régua pronta do catálogo (para começar uma régua própria a partir dela)."""
+    from app.services.marketing.flows import If, Wait
+
+    steps, elapsed = [], 0
+    for st in flow.steps:
+        if isinstance(st, Wait):
+            days = int(st.days or 0) or (int(st.trial_day) - elapsed if st.trial_day else 0)  # "até o dia N do teste"
+            if days > 0:
+                days = max(1, min(60, days))
+                elapsed += days
+                steps.append({"type": "esperar", "days": days})
+        elif isinstance(st, If):
+            steps.append({"type": "se", "cond": st.cond, "yes": _msg_def(st.yes), "no": _msg_def(st.no)})
+        else:
+            steps.append(_msg_def(st))
+    data = {"name": flow.name, "description": flow.description, "trigger": flow.trigger, "steps": steps}
+    if flow.season:
+        month, first, last, coffee, stages = flow.season
+        data["season"] = {"month": month, "from": first, "to": last, "coffee": coffee, "stages": list(stages)}
+    return data
+
+
+def ready_options() -> list[dict]:
+    """Réguas prontas da SiSFarm que dão para copiar (as que o editor entende)."""
+    from app.services.marketing.flows import FLOWS, If, Wait
+
+    out = []
+    for flow in FLOWS:
+        if flow.trigger not in TRIGGERS:
+            continue
+        msgs = sum(1 for s in flow.steps if not isinstance(s, (Wait, If))) + sum(1 for s in flow.steps if isinstance(s, If))
+        out.append({"key": flow.key, "name": flow.name, "description": flow.description,
+                    "trigger": flow.trigger_label, "messages": msgs})
+    return out

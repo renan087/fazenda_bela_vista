@@ -441,3 +441,17 @@ def test_campaign_panel_summarizes_status_and_funnel():
     assert data["counts"]["rascunho"] == 1 and data["counts"]["agendada"] == 1
     row = next(r for r in data["rows"] if r["name"] == "Agendada B")
     assert row["body"] == "Oi {nome}" and row["people"] == 3 and row["clicked"] is None
+
+
+def test_ready_flows_copy_into_editable_definition():
+    from app.services.marketing import custom
+    from app.services.marketing.flows import FLOWS
+
+    options = custom.ready_options()
+    assert options and all(o["messages"] >= 1 for o in options)
+    for flow in FLOWS:
+        data = custom.clean(custom.definition_of(flow))  # toda régua pronta vira uma régua própria válida
+        assert data["name"] == flow.name and data["steps"]
+    trial = next(f for f in FLOWS if f.key == "teste_gratis")
+    waits = [s["days"] for s in custom.definition_of(trial)["steps"] if s["type"] == "esperar"]
+    assert waits and all(1 <= d <= 60 for d in waits)

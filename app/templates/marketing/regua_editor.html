@@ -1,95 +1,100 @@
 {% extends "marketing/layout.html" %}
 {% block title %}{{ 'Editar régua' if row else 'Nova régua' }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=3">{% endblock %}
 {% block content %}
+<div class="rb lb" data-rb>
 <header class="mk-head">
     <div>
-        <p class="mk-eyebrow"><a href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}">Réguas automáticas</a> › {{ 'Editar' if row else 'Nova régua' }}</p>
-        <h1 class="mk-title">{{ definition.name if row else 'Nova régua' }}</h1>
+        <p class="mk-eyebrow"><a href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}" data-rb-back>Réguas automáticas</a> › {{ 'Editar' if row else 'Nova régua' }}</p>
+        <h1 class="mk-title" data-rb-title>{{ rb.definition.name or 'Nova régua' }}</h1>
+        <p class="mk-muted lb-sub">Nada sai antes de você ligar.</p>
     </div>
 </header>
 
-<form class="mk-camp" data-mk-flow-editor data-key="{{ row.key if row else '' }}" data-max="{{ max_steps }}" novalidate>
-    <script type="application/json" data-mk-flow-data>{{ definition|tojson }}</script>
-    <script type="application/json" data-mk-flow-options>{{ {'conditions': conditions, 'destinations': dest_options}|tojson }}</script>
-    <div class="mk-camp-main">
-        <section class="mk-card mk-form" aria-labelledby="mk-ed-quando">
-            <h2 class="mk-h2 is-lg" id="mk-ed-quando">Nome e quando começa</h2>
-            <div class="mk-grid2">
-                <label class="mk-field">Nome da régua
-                    <input class="mk-input" name="name" maxlength="80" required value="{{ definition.name }}" placeholder="Ex.: Teste com talhão: conhecer a nota">
-                </label>
-                <label class="mk-field">Começa quando
-                    <select class="mk-input" name="trigger" data-mk-trigger>
-                        {% for key, (label, stop) in triggers.items() %}
-                        <option value="{{ key }}" data-stop="{{ stop }}"{% if definition.trigger == key %} selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-            </div>
-            <label class="mk-field">Para que serve (aparece na lista)
-                <input class="mk-input" name="description" maxlength="200" value="{{ definition.description or '' }}" placeholder="Ex.: Mostra a nota fiscal para quem já usa os talhões.">
-            </label>
-            {% set season = definition.season or {} %}
-            <div class="mk-grid2" data-mk-season{% if definition.trigger != 'calendario' %} hidden{% endif %}>
-                <label class="mk-field">Mês
-                    <select class="mk-input" name="month">
-                        {% for m in months %}<option value="{{ loop.index }}"{% if season.month == loop.index %} selected{% endif %}>{{ m|capitalize }}</option>{% endfor %}
-                    </select>
-                </label>
-                <div class="mk-two">
-                    <label class="mk-field">Do dia<input class="mk-input" name="from" inputmode="numeric" maxlength="2" value="{{ season.get('from', 1) }}"></label>
-                    <label class="mk-field">Até o dia<input class="mk-input" name="to" inputmode="numeric" maxlength="2" value="{{ season.get('to', 15) }}"></label>
-                </div>
-                <label class="mk-field">Tipo de café
-                    <select class="mk-input" name="coffee">
-                        <option value="">Todos</option>
-                        {% for item in ('Arábica', 'Conilon') %}<option{% if season.coffee == item %} selected{% endif %}>{{ item }}</option>{% endfor %}
-                    </select>
-                </label>
-                <div class="mk-field">Quem entra
-                    <div class="mk-chips" role="group" aria-label="Etapas que entram">
-                        {% for key, label in stages.items() %}
-                        <label class="dt-chk mk-stage-chk"><input type="checkbox" class="dt-check" name="stages" value="{{ key }}"{% if key in season.get('stages', ['lead', 'teste']) %} checked{% endif %}><span>{{ label }}</span></label>
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
-            <p class="mk-small">Para quando: <b data-mk-stop>{{ triggers[definition.trigger][1] }}</b>, ou quando a pessoa pedir para sair.</p>
-        </section>
+<ol class="rb-steps" data-rb-steps aria-label="Etapas da régua"></ol>
 
-        <section class="mk-card mk-form" aria-labelledby="mk-ed-passos">
-            <div class="mk-row-between mk-wrap">
-                <h2 class="mk-h2 is-lg" id="mk-ed-passos">Passos</h2>
-                <span class="mk-small" data-mk-step-count></span>
+<div class="rb-wrap">
+    <section class="rb-main" aria-live="polite">
+        <div class="rb-sec" data-rb-sec="gat">
+            <h2 class="rb-h2">Quando a régua começa?</h2>
+            <p class="rb-p">Escolha o que acontece com a pessoa para ela entrar. A régua também para sozinha quando o objetivo é alcançado.</p>
+            <div class="rb-trigs" role="radiogroup" aria-label="Quando começa" data-rb-trigs></div>
+            <div class="rb-season" data-rb-season hidden>
+                <label class="mk-field"><span>Mês</span><select class="mk-input" data-rb-f="month"></select></label>
+                <label class="mk-field"><span>Do dia</span><input class="mk-input" inputmode="numeric" maxlength="2" data-rb-f="from"></label>
+                <label class="mk-field"><span>Até o dia</span><input class="mk-input" inputmode="numeric" maxlength="2" data-rb-f="to"></label>
             </div>
-            <ol class="mk-ed-steps" data-mk-steps></ol>
-            <div class="mk-chips" role="group" aria-label="Adicionar passo">
-                <button type="button" class="mk-chip-btn" data-mk-add="email">+ E-mail</button>
-                <button type="button" class="mk-chip-btn" data-mk-add="whatsapp">+ WhatsApp</button>
-                <button type="button" class="mk-chip-btn" data-mk-add="esperar">+ Esperar</button>
-                <button type="button" class="mk-chip-btn" data-mk-add="se">+ Se</button>
-                <button type="button" class="mk-chip-btn" data-mk-add="equipe">+ Avisar a equipe</button>
+            <div class="rb-grid2">
+                <label class="mk-field"><span>Nome da régua</span><input class="mk-input" maxlength="80" data-rb-f="name" placeholder="Ex.: Teste com talhão: conhecer a nota"></label>
+                <label class="mk-field"><span>Para que serve <small>(aparece na lista)</small></span><input class="mk-input" maxlength="200" data-rb-f="description" placeholder="Ex.: Mostra a nota fiscal para quem já usa os talhões."></label>
             </div>
-            <p class="mk-form-error" data-mk-form-error role="alert" hidden></p>
-            <div class="mk-form-foot">
-                <a class="mk-btn mk-btn-2" href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}">Cancelar</a>
-                <button type="submit" class="mk-btn">{{ 'Salvar régua' if row else 'Criar régua' }}</button>
-            </div>
-        </section>
-    </div>
+        </div>
 
-    <aside class="mk-card mk-camp-side" aria-label="Como funciona">
-        <h2 class="mk-h2">Como funciona</h2>
-        <ul class="mk-checks">
-            <li>A régua nasce desligada e no nível Sugere</li>
-            <li>Você liga quando quiser; ligar é aprovar</li>
-            <li>Os textos passam pela conferência: sem preço, desconto ou promessa</li>
-            <li>Limite de mensagens por semana e horário de envio continuam valendo</li>
-            <li>Para editar depois, desligue a régua</li>
-        </ul>
-        <div class="mk-divider"></div>
-        <h3 class="mk-h3">Campos trocados para cada pessoa</h3>
-        <div class="mk-tags"><code>{nome}</code><code>{cidade}</code><code>{fazenda}</code><code>link rastreável</code></div>
+        <div class="rb-sec" data-rb-sec="quem" hidden>
+            <h2 class="rb-h2">Para quem?</h2>
+            <p class="rb-p" data-rb-quem-p></p>
+            <div data-rb-filters>
+                <fieldset class="cp-fs"><legend>Em que fase a pessoa está</legend><div class="rb-chips" data-rb-stages></div></fieldset>
+                <fieldset class="cp-fs"><legend>Tipo de café</legend><div class="rb-chips" data-rb-coffees></div></fieldset>
+            </div>
+            <ul class="rb-rules" data-rb-who></ul>
+        </div>
+
+        <div class="rb-sec" data-rb-sec="passos" hidden>
+            <h2 class="rb-h2">O que acontece, em ordem</h2>
+            <p class="rb-p">Use o <b>+</b> entre os passos para colocar mensagem, espera ou pergunta. <span class="rb-tip">Receita que funciona: uma mensagem na hora, esperar 2 ou 3 dias e perguntar se a pessoa agiu antes de mandar a próxima.</span></p>
+            <ol class="rb-flow" data-rb-flow></ol>
+        </div>
+
+        <div class="rb-sec" data-rb-sec="nivel" hidden>
+            <h2 class="rb-h2">Como a IA ajuda nesta régua</h2>
+            <p class="rb-p">Você decide quanto ela faz sozinha. Dá para mudar depois.</p>
+            <div class="rb-levels" role="radiogroup" aria-label="Nível da IA" data-rb-levels></div>
+            <h3 class="lb-h3">Horário de envio</h3>
+            <p class="rb-p">Quando o produtor costuma ler. Fora desse horário, a mensagem espera.</p>
+            <div class="rb-hours" data-rb-hours></div>
+            <h3 class="lb-h3">Sempre valem, em todas as réguas</h3>
+            <ul class="rb-rules" data-rb-always></ul>
+        </div>
+
+        <div class="rb-sec" data-rb-sec="conferir" hidden>
+            <h2 class="rb-h2">Conferir e ligar</h2>
+            <p class="rb-p">Veja como seria para uma pessoa de verdade antes de ligar.</p>
+            <div class="rb-sim">
+                <div class="rb-sim-h"><span class="rb-av">PL</span><span><b>Se o Pedro Lacerda entrasse hoje</b><small>Lead · Conilon · Cacoal-RO · sem talhão cadastrado</small></span></div>
+                <ol class="rb-sim-list" data-rb-sim></ol>
+            </div>
+            <ul class="rb-checks" data-rb-checks></ul>
+            <div class="rb-ask" data-rb-ask hidden>
+                <b>Ligar a régua agora?</b>
+                <p class="rb-p">Ligar é aprovar. No nível escolhido, as mensagens aparecem no Relatório da IA ou saem sozinhas.</p>
+                <div class="rb-ask-b"><button type="button" class="mk-btn mk-btn-2" data-rb-save="off">Ainda não</button><button type="button" class="mk-btn" data-rb-save="on">Sim, ligar</button></div>
+            </div>
+        </div>
+        <p class="mk-form-error" data-rb-err role="alert" hidden></p>
+        <footer class="rb-foot">
+            <button type="button" class="mk-btn mk-btn-2" data-rb-prev>← Voltar</button>
+            <span class="rb-foot-t" data-rb-foot></span>
+            <button type="button" class="mk-btn" data-rb-next>Continuar →</button>
+        </footer>
+    </section>
+
+    <aside class="rb-side" aria-label="Como a régua fica">
+        <h2 class="lb-h3">Como a régua fica</h2>
+        <ol class="rb-tl" data-rb-tl></ol>
+        <div class="rb-side-n"><div><span>Mensagens</span><b data-rb-n-msgs>0</b></div><div><span>Duração</span><b data-rb-n-days>—</b></div></div>
     </aside>
-</form>
+</div>
+
+<div class="rb-pickbd" data-rb-pickbd hidden>
+    <div class="cp-dlg-box rb-pick" role="dialog" aria-modal="true" aria-labelledby="rb-pick-t" data-rb-pick>
+        <header class="cp-dlg-h"><div><h2 id="rb-pick-t">Usar um modelo</h2><p>Da Biblioteca. Depois você ajusta o texto à vontade.</p></div>
+            <button type="button" class="mk-icon-btn" data-rb-pickclose aria-label="Fechar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+        <div class="cp-pick"><div class="cp-pick-l"><div class="cp-pick-list" role="listbox" aria-label="Modelos" data-rb-plist></div></div><div class="cp-pick-pv" data-rb-ppv></div></div>
+        <footer class="cp-dlg-f"><button type="button" class="mk-btn mk-btn-2" data-rb-pickzero>Prefiro escrever do zero</button><button type="button" class="mk-btn" data-rb-pickuse>Usar este modelo</button></footer>
+    </div>
+</div>
+<script type="application/json" data-rb-config>{{ rb|tojson }}</script>
+</div>
 {% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_reguas.js') }}?v=2" defer></script>{% endblock %}

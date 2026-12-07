@@ -187,14 +187,30 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
                  step_design=lambda r, k, st=None: flows.step_design(r, k, st, db),
                  subject_b=flows.subject_b, suggestions=suggestions, season_label=flows.season_label,
                  writer_on=writer.available(), destinations=DESTINATIONS,
-                 lib_cards=lib_cards, lib_banners=lib_banners, lib_ctas=lib_ctas)
+                 lib_cards=lib_cards, lib_banners=lib_banners, lib_ctas=lib_ctas,
+                 ready_flows=custom.ready_options())
 
 
-def _editor(request: Request, db: Session, user: User, row=None):
-    return _page(request, db, user, "marketing/regua_editor.html", "reguas", row=row,
-                 definition=custom.as_form(row), triggers=flows.TRIGGERS, conditions=flows.CONDITIONS,
-                 dest_options=[[k, v[0]] for k, v in DESTINATIONS.items()], months=custom.MONTHS, stages=STAGES,
-                 max_steps=custom.MAX_STEPS)
+def _editor(request: Request, db: Session, user: User, row=None, definition: dict | None = None):
+    """Construtor da régua em 5 passos: quando começa, para quem, passos, nível e horários, conferir e ligar."""
+    from app.services.marketing.common import LEVELS, SEND_WINDOWS
+
+    data = definition or custom.as_form(row)
+    if row is None and definition is None:
+        data = {**data, "steps": []}
+    cfg = {
+        "key": row.key if row else "", "active": bool(row.active) if row else False,
+        "level": row.level if row and row.level in LEVELS else "sugere", "definition": data,
+        "triggers": {k: list(v) for k, v in flows.TRIGGERS.items()}, "conditions": flows.CONDITIONS,
+        "dests": [[k, v[0]] for k, v in DESTINATIONS.items()], "months": list(custom.MONTHS),
+        "stages": STAGES, "coffees": list(custom.coffee_options()), "max": custom.MAX_STEPS,
+        "levels": {k: list(v) for k, v in LEVELS.items()},
+        "windows": [f"{a}h às {b}h" for a, b in SEND_WINDOWS], "weekly": runner.settings(db).weekly_limit,
+        "models": [tpl_svc.serialize(t) for t in tpl_svc.list_templates(db)],
+        "writerOn": writer.available(),
+    }
+    return _page(request, db, user, "marketing/regua_editor.html", "reguas", row=row, rb=cfg,
+                 page_title=data.get("name") or "Nova régua")
 
 
 @router.get("/marketing/leads/busca")
@@ -224,10 +240,15 @@ def marketing_flow_try(key: str, request: Request, lead: int = 0, db: Session = 
                                       headers=PRIVATE)
 
 @router.get("/marketing/reguas/nova", response_class=HTMLResponse)
-def marketing_flow_new(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+def marketing_flow_new(request: Request, de: str = "", nome: str = "", db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
-    return _editor(request, db, user)
+    flow = next((f for f in flows.FLOWS if f.key == de), None)
+    definition = custom.definition_of(flow) if flow else None
+    if definition is None and nome.strip():
+        definition = {"name": " ".join(nome.split())[:80], "description": "", "trigger": "lead_novo", "steps": []}
+    return _editor(request, db, user, definition=definition)
 
 
 @router.get("/marketing/reguas/{key}/editar", response_class=HTMLResponse)
