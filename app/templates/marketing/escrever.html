@@ -1,7 +1,7 @@
 {% extends "marketing/layout.html" %}
 {# Editor de mensagem em passos: o mesmo para campanhas e para cada mensagem de régua. #}
 {% block title %}{{ page_title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=7">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=8">{% endblock %}
 {% block main_class %} is-flush{% endblock %}
 {% set I = {
     'ia': 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
@@ -327,4 +327,4 @@
     </div>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=7" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=8" defer></script>{% endblock %}

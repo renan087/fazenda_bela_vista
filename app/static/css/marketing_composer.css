@@ -140,6 +140,7 @@
 .mc-sw-ex { margin-left: auto; font-size: 13px; color: #446A36; text-decoration: underline; }
 
 .mc-ed { min-height: 250px; padding: 16px 20px; font-size: 15px; line-height: 1.7; color: #2C3630; outline: 0; overflow-wrap: anywhere; }
+.mc .mc-ed:focus, .mc .mc-ed:focus-visible { outline: 0; }
 .mc-ed.is-wa { min-height: 170px; }
 .mc-ed:empty::before { content: attr(data-ph); color: #7A857E; }
 .mc-ed p, .mc-ed div { margin: 0 0 10px; }

@@ -103,10 +103,21 @@
     if (!el) return '';
     if (wa) return inlineOf(el, true).replace(/\s+/g, ' ').trim();
     const out = [];
+    // Texto, campos e negrito soltos na caixa (sem <p> em volta) formam uma só linha, não um parágrafo cada.
+    let run = [];
+    const flush = () => {
+      if (!run.length) return;
+      const box = document.createElement('div');
+      run.forEach((x) => box.appendChild(x.cloneNode(true)));
+      run = [];
+      const t = inlineOf(box).split('\n').map((x) => x.trim()).filter(Boolean).join('\n');
+      if (t) out.push(t);
+    };
     Array.from(el.childNodes).forEach((n) => {
-      if (n.nodeType === 3) { if (n.textContent.trim()) out.push(n.textContent.trim()); return; }
+      const inline = n.nodeType === 3 || (n.nodeType === 1 && !BLOCKS.has(n.tagName) && n.tagName !== 'HR');
+      if (inline) { run.push(n); return; }
+      flush();
       if (n.nodeType !== 1) return;
-      if (n.dataset && n.dataset.v) { out.push(`{${n.dataset.v}}`); return; }
       const center = (n.style && n.style.textAlign === 'center') || (n.getAttribute && n.getAttribute('align') === 'center') ? '-> ' : '';
       const tag = n.tagName;
       const t = inlineOf(n).replace(/\n+$/, '').split('\n').map((x) => x.trim()).filter(Boolean).join('\n');
@@ -119,6 +130,7 @@
       else if (tag === 'OL') out.push(Array.from(n.children).map((li, i) => `${i + 1}. ` + inlineOf(li).replace(/\s+/g, ' ').trim()).join('\n'));
       else if (t) out.push(t.split('\n').map((x) => center + x).join('\n'));
     });
+    flush();
     return out.filter(Boolean).join('\n\n');
   };
 
