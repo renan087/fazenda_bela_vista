@@ -64,7 +64,7 @@
     : [['ideia', 'Ideia', 'A IA escreve'], ['texto', 'Texto', 'A mensagem'], ['link', 'Link', 'Para onde leva']]);
 
   // ---------- texto: guardado <-> editor ----------
-  const chip = (k) => { const f = FIELDS.find((x) => x[0] === k); return f ? `<span class="mc-chip" contenteditable="false" data-v="${k}">${f[1]}</span>` : `{${k}}`; };
+  const chip = (k) => { const f = FIELDS.find((x) => x[0] === k); return f ? `<span class="mc-chip" contenteditable="false" data-v="${k}">${f[1]}</span>\u200b` : `{${k}}`; };
   const CMAP = {}, MMAP = {};
   const rgbKey = (hex) => { const v = parseInt(hex.slice(1), 16); return `rgb(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255})`; };
   COLORS.forEach(([, n, h]) => { CMAP[rgbKey(h)] = n; CMAP[h.toLowerCase()] = n; });
@@ -76,7 +76,7 @@
   // Itálico colado em negrito ("*a***b**") confunde o e-mail: um separador invisível resolve.
   const joinM = (parts) => parts.reduce((acc, x) => (acc && x && acc.endsWith('*') && x.startsWith('*') ? acc + '\u200b' + x : acc + x), '');
   const inlineOf = (node, wa) => joinM(Array.from(node.childNodes).map((n) => {
-    if (n.nodeType === 3) { const t = n.textContent.replace(/ /g, ' '); return wa ? t : lit(t); }
+    if (n.nodeType === 3) { const t = n.textContent.replace(/ /g, ' ').replace(/\u200b/g, ''); return wa ? t : lit(t); }
     if (n.nodeType !== 1) return '';
     if (n.dataset && n.dataset.v) return `{${n.dataset.v}}`;
     const tag = n.tagName;
@@ -283,7 +283,7 @@
   $('[data-mc-emojis]').innerHTML = EMOJI.map((x) => `<button type="button" aria-label="${x}">${x}</button>`).join('');
   $('[data-mc-emojis]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; closePop(); exec('insertText', b.textContent); });
   const paintFieldPop = () => { $('[data-mc-fields]').innerHTML = FIELDS.map(([k, label]) => `<button type="button" class="mc-it" data-f="${k}">${svg(PATH[k])}<span>${label}</span><small>${esc(val(k))}</small></button>`).join(''); };
-  $('[data-mc-fields]').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; closePop(); exec('insertHTML', chip(b.dataset.f) + '&nbsp;'); });
+  $('[data-mc-fields]').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (!b) return; closePop(); exec('insertHTML', chip(b.dataset.f)); });
   const paintPlain = () => { const p = $('[data-mc-plain]'); p.setAttribute('aria-checked', String(st.linkPlain)); $('[data-mc-plain-ex]').style.textDecoration = st.linkPlain ? 'none' : 'underline'; };
   $('[data-mc-plain]').addEventListener('click', () => { st.linkPlain = !st.linkPlain; paintPlain(); });
   const linkOk = () => {
@@ -306,6 +306,10 @@
     ed.addEventListener('input', touched);
     ed.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
     ed.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace') {
+        const sl = getSelection(); const n = sl.anchorNode; const o = sl.anchorOffset;
+        if (sl.isCollapsed && n && n.nodeType === 3 && o > 0 && n.data[o - 1] === '\u200b') { n.deleteData(o - 1, 1); sl.collapse(n, o - 1); }
+      }
       if (ed === edMail && e.key === 'Enter' && !e.shiftKey) {
         const b = blockOf();
         if (b && b.tagName === 'BLOCKQUOTE') { e.preventDefault(); document.execCommand('insertParagraph'); document.execCommand('formatBlock', false, '<p>'); return; }
@@ -539,7 +543,7 @@
   const paintPreview = async () => {
     const seq = ++pvSeq;
     $('[data-mc-pv-subj]').textContent = fill(st.subject) || 'Assunto do e-mail';
-    $('[data-mc-pv-pre]').textContent = '· ' + (fill(design.preheader || '') || edMail.textContent.replace(/\s+/g, ' ').trim().slice(0, 90));
+    $('[data-mc-pv-pre]').textContent = '· ' + (fill(design.preheader || '') || edMail.textContent.replace(/\u200b/g, '').replace(/\s+/g, ' ').trim().slice(0, 90));
     $$('[data-mc-leadname]').forEach((x) => { x.textContent = val('nome'); });
     if (!mail()) {
       const t = esc(fill(greetless(toStored(edWa, true))));
