@@ -33,8 +33,26 @@
     if (!res.ok || !data.ok) throw new Error(data.error || 'Não deu certo. Atualize a página e tente de novo.');
     return data;
   };
+  window.MK = { post: (...a) => post(...a), toast: (...a) => toast(...a), csrf };
   const busy = (btn, on) => { if (btn) { btn.disabled = on; btn.classList.toggle('is-busy', on); } };
   const confirmBox = (opts) => (window.sfConfirm ? window.sfConfirm(opts) : Promise.resolve(window.confirm(opts.title)));
+  window.MK.confirm = confirmBox;
+
+  // Entrar no editor desliza da direita; voltar dele desliza da esquerda.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-mk-fwd]');
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    try { sessionStorage.setItem('mkNav', 'fwd'); } catch (_) { /* ok */ }
+  });
+  if (!document.querySelector('[data-mc]')) {
+    let nav = ''; try { nav = sessionStorage.getItem('mkNav') || ''; sessionStorage.removeItem('mkNav'); } catch (_) { /* ok */ }
+    const main = document.querySelector('.mk-main');
+    if (nav === 'back' && main && main.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      main.animate([{ opacity: 0, transform: 'translateX(-40px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+    let back = ''; try { back = sessionStorage.getItem('mkReturn') || ''; sessionStorage.removeItem('mkReturn'); } catch (_) { /* ok */ }
+    if (back === 'saved') setTimeout(() => toast('Mensagem guardada na régua.'), 200);
+  }
   const reloadSoon = (ms = 700) => setTimeout(() => window.location.reload(), ms);
 
   // ---------- menu no celular ----------

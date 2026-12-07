@@ -320,6 +320,14 @@ def test_http_library_preview_banner_image_and_flow_step_customization(monkeypat
     r_dup = client.post(f"/marketing/campanhas/{camp_id}/duplicar", headers=headers)
     assert r_dup.status_code == 200 and r_dup.json()["ok"] is True and r_dup.json()["id"] != camp_id
 
+    # Editor novo: rascunho de campanha e passo de régua abrem o editor em passos com a prévia de verdade
+    ed_camp = client.get(f"/marketing/campanhas/nova?campanha={camp_id}")
+    assert ed_camp.status_code == 200 and "data-mc-config" in ed_camp.text and "marketing_composer.js" in ed_camp.text
+    ed_step = client.get("/marketing/reguas/boas_vindas/passo/0/escrever")
+    assert ed_step.status_code == 200 and "data-mc-config" in ed_step.text and "/marketing/reguas/boas_vindas/passo/0" in ed_step.text
+    assert client.get("/marketing/reguas/boas_vindas/passo/99/escrever", follow_redirects=False).status_code == 303
+    assert "/passo/0/escrever" in client.get("/marketing/reguas?regua=boas_vindas").text
+
 
 def test_checks_allow_coffee_market_price_but_block_plan_discounts():
     from app.services.marketing import checks
@@ -379,3 +387,17 @@ def test_new_flow_pieces_enter_existing_library_once():
     florada = next(b for b in library.list_banners(db) if b.key == "florada")
     library.delete_banner(db, florada.id)
     assert not any(b.key == "florada" for b in library.list_banners(db))
+
+
+def test_renderer_formats_headings_colors_links_and_strips_them_in_plain_text():
+    from app.services.marketing import email_renderer as er
+
+    html = er.render_rich_body_html("# Título\n\n-> ## Centro\n\n^ letra pequena\n\n"
+                                    "[cor=azul]**Oi,**[/cor] [marca=amarelo]importante[/marca] [veja](https://sisfarm.com.br sem-sublinhado)")
+    assert "Título" in html and "text-align:center" in html.replace(" ", "")
+    assert 'color:#1F5FA8;font-weight:700' in html  # negrito pega a cor escolhida
+    assert "#FFF0C7" in html and 'href="https://sisfarm.com.br"' in html and "text-decoration:none" in html.replace(" ", "")
+    assert "<a" not in er.render_inline_html("[x](javascript:alert(1))")
+    assert 'onmouseover="' not in er.render_inline_html('[x](https://a.b" onmouseover="x)')
+    plain = er.render_plain_text("# Título\n\n[cor=verde]verde[/cor] e [link](https://a.b)")
+    assert "[cor" not in plain and "# " not in plain and "verde" in plain

@@ -31,16 +31,43 @@ BADGE_PLAIN = {
 }
 
 
+# Cores do editor (só as da marca, para o e-mail ficar sempre bonito) e marca-textos.
+TEXT_COLORS = {"preto": "#16201A", "verde": "#446A36", "ambar": "#A86B00", "âmbar": "#A86B00", "azul": "#1F5FA8",
+               "vermelho": "#B42318", "cinza": "#5B6660"}
+MARK_COLORS = {"verde": "#E6F4E2", "amarelo": "#FFF0C7", "azul": "#E1EEF9"}
+_LINK = re.compile(r"\[([^\]\n]+?)\]\(((?:https?://|mailto:)[^\s)]+)( sem-sublinhado)?\)")
+_COLOR = re.compile(r"\[cor=([a-zâ]+)\](.+?)\[/cor\]")
+_MARK = re.compile(r"\[marca=([a-z]+)\](.+?)\[/marca\]")
+_BLOCK_PREFIX = re.compile(r"^(-> )?(# |## |\^ )?")
+
+
+def _link_html(m: re.Match) -> str:
+    deco = "none" if m.group(3) else "underline"
+    return (f'<a href="{m.group(2)}" style="color:#446A36;text-decoration:{deco};'
+            f'text-underline-offset:3px;font-weight:600">{m.group(1)}</a>')
+
+
+def _color_html(m: re.Match) -> str:
+    color = TEXT_COLORS.get(m.group(1), "#16201A")
+    inner = m.group(2).replace("color:#16201A;", f"color:{color};")
+    return f'<span style="color:{color}">{inner}</span>'
+
+
 def render_inline_html(line: str) -> str:
-    """Escapa HTML cru e aplica formatação segura (negrito, itálico, sublinhado, tachado, destaque e badges)."""
+    """Escapa HTML cru e aplica formatação segura (negrito, itálico, sublinhado, tachado, destaque, cor, link e badges)."""
     text = escape(line or "")
     for token, html in BADGE_HTML.items():
         text = text.replace(token, html)
+    text = _LINK.sub(_link_html, text)
     text = re.sub(r"==(.+?)==", r'<mark style="background:#E6F4E2;color:#16201A;padding:1px 5px;border-radius:4px;font-weight:600">\1</mark>', text)
     text = re.sub(r"\*\*(.+?)\*\*", r'<strong style="color:#16201A;font-weight:700">\1</strong>', text)
     text = re.sub(r"__(.+?)__", r'<u style="text-decoration-color:#446A36;text-underline-offset:3px">\1</u>', text)
     text = re.sub(r"~~(.+?)~~", r'<s style="color:#7A857E">\1</s>', text)
     text = re.sub(r"\*(.+?)\*", r'<em style="font-style:italic">\1</em>', text)
+    for _ in range(3):  # cor e marca podem vir uma dentro da outra; a cor também vale para o negrito de dentro
+        text = _COLOR.sub(_color_html, text)
+        text = _MARK.sub(lambda m: f'<span style="background:{MARK_COLORS.get(m.group(1), "#E6F4E2")};'
+                                   f'padding:1px 4px;border-radius:4px">{m.group(2)}</span>', text)
     return text
 
 
@@ -93,10 +120,21 @@ def render_rich_body_html(body: str) -> str:
                 flush_ul()
                 flush_ol()
                 parts.append('<hr style="border:0;border-top:1px solid #E3E8E2;margin:16px 0;">')
-            elif line.startswith("## "):
+            elif re.match(r"^(-> )?(# |## |\^ )", line) or line.startswith("-> "):
                 flush_ul()
                 flush_ol()
-                parts.append(f'<h3 style="margin:14px 0 8px 0;font-size:15px;font-weight:700;color:#16201A;">{render_inline_html(line[3:])}</h3>')
+                m = _BLOCK_PREFIX.match(line)
+                center, kind, rest = bool(m.group(1)), m.group(2), line[m.end():]
+                align = "text-align:center;" if center else ""
+                inner = render_inline_html(rest)
+                if kind == "# ":
+                    parts.append(f'<h2 style="margin:6px 0 10px 0;font-size:21px;line-height:1.3;font-weight:700;color:#16201A;{align}">{inner}</h2>')
+                elif kind == "## ":
+                    parts.append(f'<h3 style="margin:14px 0 8px 0;font-size:15px;font-weight:700;color:#16201A;{align}">{inner}</h3>')
+                elif kind == "^ ":
+                    parts.append(f'<p style="margin:0 0 10px 0;font-size:12.5px;line-height:1.5;color:#5B6660;{align}">{inner}</p>')
+                else:
+                    parts.append(f'<p style="margin:0 0 11px 0;line-height:1.65;color:#2C3630;{align}">{inner}</p>')
             elif line.startswith("> "):
                 flush_ul()
                 flush_ol()
@@ -132,7 +170,11 @@ def render_plain_text(body: str, *, card: dict | None = None) -> str:
     text = re.sub(r"__(.+?)__", r"\1", text)
     text = re.sub(r"~~(.+?)~~", r"\1", text)
     text = re.sub(r"\*(.+?)\*", r"\1", text)
-    text = re.sub(r"^##\s+", "", text, flags=re.MULTILINE)
+    text = _LINK.sub(lambda m: f"{m.group(1)} ({m.group(2)})", text)
+    for _ in range(3):
+        text = _COLOR.sub(r"\2", text)
+        text = _MARK.sub(r"\2", text)
+    text = re.sub(r"^(-> )?(#{1,2} |\^ )?", "", text, flags=re.MULTILINE)
     text = re.sub(r"^>\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"^---\s*$", "—", text, flags=re.MULTILINE)
     if card and (card.get("title") or card.get("body")):

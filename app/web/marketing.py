@@ -563,6 +563,92 @@ async def marketing_suggestion(suggestion_id: int, decision: str, request: Reque
     return await _action(request, db, user, run)
 
 
+# ---------------- editor de mensagem (campanhas e réguas) ----------------
+
+def _sample_leads(db: Session, channel: str = "email", limit: int = 4) -> list[dict]:
+    """Algumas pessoas de verdade para a prévia ("Como fulano vai ver")."""
+    contact = MarketingLead.email if channel == "email" else MarketingLead.phone
+    rows = db.scalars(select(MarketingLead).where(contact.is_not(None), contact != "")
+                      .order_by(MarketingLead.id.desc()).limit(limit)).all()
+    out = [{"id": lead.id, "label": lead.name + (f", {lead.city}" if lead.city else " (sem cidade)"),
+            "nome": first_name(lead.name) or "você", "cidade": lead.city or "", "fazenda": lead.farm_name or ""}
+           for lead in rows]
+    return out or [{"id": None, "label": "Renan, Patrocínio", "nome": "Renan", "cidade": "Patrocínio",
+                    "fazenda": "Fazenda Bela Vista"}]
+
+
+def _composer_config(request: Request, db: Session, *, mode: str, channel: str, data: dict, **extra) -> dict:
+    base = _base_url(request)
+    return {
+        "mode": mode, "channel": channel, "data": data, "writerOn": writer.available(),
+        "smtpReady": _services()["smtp"],
+        "lib": {
+            "banners": [library.serialize_banner(x, base) for x in library.list_banners(db)],
+            "cards": [library.serialize_card(x) for x in library.list_cards(db)],
+            "ctas": [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)],
+        },
+        "dests": [[k, v[0]] for k, v in DESTINATIONS.items()],
+        "leads": _sample_leads(db, channel),
+        **extra,
+    }
+
+
+@router.post("/marketing/escrever")
+async def marketing_write(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(payload):
+        channel = "whatsapp" if payload.get("channel") == "whatsapp" else "email"
+        text = writer.campaign_text(str(payload.get("intent") or ""), channel,
+                                    str(payload.get("para") or "Leads e testes")[:120])
+        return {**text, "message": "A IA escreveu um rascunho. Confira cada passo e ajuste o que quiser."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/escrever/ajustar")
+async def marketing_write_adjust(request: Request, db: Session = Depends(get_db),
+                                 user: User = Depends(get_current_user_web)):
+    def run(payload):
+        channel = "whatsapp" if payload.get("channel") == "whatsapp" else "email"
+        body = writer.adjust_text(str(payload.get("body") or ""), channel, str(payload.get("how") or ""))
+        return {"body": body, "message": "Pronto. Não gostou? Ctrl+Z desfaz."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/escrever/assunto")
+async def marketing_write_subject(request: Request, db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    def run(payload):
+        subject = writer.subject_variant(str(payload.get("subject") or ""), str(payload.get("body") or ""))
+        if not subject:
+            raise ValueError("A IA não conseguiu sugerir outro assunto agora. Tente de novo.")
+        return {"subject": subject, "message": "A IA sugeriu outro assunto."}
+    return await _action(request, db, user, run)
+
+
+@router.get("/marketing/reguas/{key}/passo/{step_key}/escrever", response_class=HTMLResponse)
+def marketing_flow_step_write(key: str, step_key: str, request: Request, db: Session = Depends(get_db),
+                              user: User = Depends(get_current_user_web)):
+    if not is_super_admin_email(user.email):
+        return _redirect_home()
+    row = flows.ensure(db).get(key)
+    flow = flows.flow_for(row) if row else None
+    step = flows.find_step(flow, step_key) if flow else None
+    if step is None or step.channel not in ("email", "whatsapp"):
+        return RedirectResponse(f"/marketing/reguas?regua={key}", status_code=303)
+    subject, body = flows.step_text(row, step_key, step)
+    cta_label, cta_dest = flows.step_cta(row, step_key, step)
+    msgs = [k for k, m in flows.iter_messages(flow) if m.channel in ("email", "whatsapp")]
+    back = f"/marketing/reguas?regua={key}"
+    data = {"subject": subject or "", "body": body or "", "cta_label": cta_label or "",
+            "cta_destination": cta_dest or "inicio", "design": flows.step_design(row, step_key, step, db)}
+    cfg = _composer_config(
+        request, db, mode="regua", channel=step.channel, data=data, channelLocked=True,
+        urls={"save": f"/marketing/reguas/{key}/passo/{step_key}", "back": back},
+        ctx={"title": flow.name, "pos": msgs.index(step_key) + 1 if step_key in msgs else 1, "total": len(msgs),
+             "draftKey": f"mk-regua-{key}-{step_key}", "para": flow.name},
+    )
+    return _page(request, db, user, "marketing/escrever.html", "reguas", cfg=cfg, page_title=flow.name)
+
+
 # ---------------- campanhas ----------------
 
 def _campaign_context(db: Session, campaign: MarketingCampaign | None, base_url: str = "") -> dict:
@@ -583,9 +669,7 @@ def marketing_campaigns(request: Request, campanha: int | None = None, situacao:
     if not is_super_admin_email(user.email):
         return _redirect_home()
     if campanha:
-        campaign = db.get(MarketingCampaign, campanha)
-        return _page(request, db, user, "marketing/campanha_editor.html", "campanhas",
-                     **_campaign_context(db, campaign, _base_url(request)))
+        return _campaign_page(request, db, user, db.get(MarketingCampaign, campanha))
     status = situacao if situacao in campaigns.STATUS else ""
     channel = canal if canal in CHANNELS else ""
     data = campaigns.listing(db, status=status, channel=channel, q=q)
@@ -598,9 +682,33 @@ def marketing_campaign_new(request: Request, campanha: int | None = None, db: Se
                            user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
-    campaign = db.get(MarketingCampaign, campanha) if campanha else None
-    return _page(request, db, user, "marketing/campanha_editor.html", "campanhas",
-                 **_campaign_context(db, campaign, _base_url(request)))
+    return _campaign_page(request, db, user, db.get(MarketingCampaign, campanha) if campanha else None)
+
+
+def _campaign_page(request: Request, db: Session, user: User, campaign: MarketingCampaign | None):
+    """Editor da campanha: a mensagem em passos (mesmo editor das réguas) e, no fim, conferir e enviar."""
+    if campaign is not None and campaign.status != "rascunho":
+        return _page(request, db, user, "marketing/campanha_editor.html", "campanhas", campaign=campaign)
+    c = campaign
+    channel = c.channel if c else "email"
+    data = {
+        "id": c.id if c else None, "name": c.name if c else "", "audience": c.audience if c else "leads_testes",
+        "coffee_type": (c.coffee_type or "") if c else "", "state": (c.state or "") if c else "",
+        "intent": (c.intent or "") if c else "", "subject": (c.subject or "") if c else "",
+        "body": (c.body or "") if c else "", "cta_label": (c.cta_label or "") if c else "Ver como funciona",
+        "cta_destination": (c.cta_destination or "inicio") if c else "inicio",
+        "design": dict(c.design or {}) if c else {},
+    }
+    cfg = _composer_config(
+        request, db, mode="campanha", channel=channel, data=data, channelLocked=False,
+        urls={"save": "/marketing/campanhas", "back": "/marketing/campanhas", "audience": "/marketing/campanhas/publico",
+              "test": "/marketing/campanhas/teste"},
+        audiences=[[k, v[0]] for k, v in campaigns.AUDIENCES.items()], coffees=list(COFFEE_TYPES), ufs=list(UFS),
+        ctx={"title": data["name"] or "Nova campanha", "draftKey": f"mk-camp-{data['id'] or 'nova'}",
+             "para": campaigns.audience_label(data), "savedAt": relative(aware(c.updated_at)) if c else ""},
+    )
+    return _page(request, db, user, "marketing/escrever.html", "campanhas", cfg=cfg,
+                 page_title=data["name"] or "Nova campanha")
 
 
 @router.get("/marketing/campanhas/{campaign_id}/previa", response_class=HTMLResponse)

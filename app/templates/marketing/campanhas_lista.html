@@ -7,7 +7,7 @@
         <h1 class="mk-title">Campanhas</h1>
     </div>
     <div class="mk-head-actions">
-        <a class="mk-btn" href="/marketing/campanhas/nova">
+        <a class="mk-btn" data-mk-fwd href="/marketing/campanhas/nova">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             Nova campanha
         </a>
@@ -67,7 +67,7 @@
                 <tr>
                     <td class="mk-minw">
                         {% if rc.status == 'rascunho' %}
-                        <a href="/marketing/campanhas/nova?campanha={{ rc.id }}"><strong>{{ rc.name }}</strong></a>
+                        <a data-mk-fwd href="/marketing/campanhas/nova?campanha={{ rc.id }}"><strong>{{ rc.name }}</strong></a>
                         {% else %}
                         <strong>{{ rc.name }}</strong>
                         {% endif %}
@@ -86,7 +86,7 @@
                     <td class="n">
                         <div class="mk-lib-actions" style="justify-content:flex-end">
                             {% if rc.status == 'rascunho' %}
-                            <a class="mk-link-btn" href="/marketing/campanhas/nova?campanha={{ rc.id }}">Editar</a>
+                            <a class="mk-link-btn" data-mk-fwd href="/marketing/campanhas/nova?campanha={{ rc.id }}">Editar</a>
                             {% endif %}
                             {% if rc.channel == 'email' %}
                             <a class="mk-link-btn" href="/marketing/campanhas/{{ rc.id }}/previa" target="_blank" rel="noopener">Ver e-mail ↗</a>
@@ -116,7 +116,7 @@
     <div class="mk-empty">
         <strong>Você ainda não criou nenhuma campanha.</strong>
         <span>Use campanhas para enviar um comunicado ou novidade de uma vez para leads, pessoas em teste ou assinantes.</span>
-        <a class="mk-btn" href="/marketing/campanhas/nova">Criar primeira campanha</a>
+        <a class="mk-btn" data-mk-fwd href="/marketing/campanhas/nova">Criar primeira campanha</a>
     </div>
     {% endif %}
 </section>

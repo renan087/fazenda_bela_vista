@@ -108,7 +108,7 @@
                     <div class="mk-branches">
                         {% for label, msg, sfx in (('Sim', step.yes, 's'), ('Não', step.no, 'n')) %}
                         <div class="mk-branch"><span class="mk-branch-k">{{ label }}</span>
-                            {% if msg %}{% set skey = idx|string ~ sfx %}{% set btxt = step_text(row, skey, msg) %}{% set balt = subject_b(row, skey) %}{% set bcta = step_cta(row, skey, msg) %}{% set bdes = step_design(row, skey, msg) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}{% if msg.channel != 'equipe' %} <button type="button" class="mk-link-btn" data-mk-step-edit='{{ {"flow_key": flow.key, "step_key": skey, "channel": msg.channel, "subject": btxt[0], "body": btxt[1], "cta_label": bcta[0] or "", "cta_destination": bcta[1] or "inicio", "design": bdes}|tojson }}'>Personalizar</button>{% endif %}</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
+                            {% if msg %}{% set skey = idx|string ~ sfx %}{% set btxt = step_text(row, skey, msg) %}{% set balt = subject_b(row, skey) %}{% set bcta = step_cta(row, skey, msg) %}{% set bdes = step_design(row, skey, msg) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}{% if msg.channel != 'equipe' %} <a class="mk-link-btn" data-mk-fwd href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/escrever">Personalizar</a>{% endif %}</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
                         {% endfor %}
                     </div></div></li>
             {% else %}
@@ -123,7 +123,7 @@
                     {% if alt %}<span class="mk-ab">Testando outro assunto: “{{ alt }}”</span>{% endif %}
                     {% if step.channel != 'equipe' %}
                     <div class="mk-step-actions">
-                        <button type="button" class="mk-link-btn" data-mk-step-edit='{{ {"flow_key": flow.key, "step_key": skey, "channel": step.channel, "subject": txt[0], "body": txt[1], "cta_label": scta[0] or "", "cta_destination": scta[1] or "inicio", "design": sdes}|tojson }}'>Personalizar visual e texto</button>
+                        <a class="mk-link-btn" data-mk-fwd href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/escrever">Personalizar visual e texto</a>
                         {% if step.channel == 'email' %}
                         <a class="mk-link-btn" href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/previa" target="_blank" rel="noopener">Ver e-mail formatado ↗</a>
                         {% endif %}

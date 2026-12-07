@@ -514,6 +514,7 @@ def normalize_design(raw: dict | None) -> dict:
         return {}
     preheader = _clean_text(raw.get("preheader"), 140)
     badge = _clean_text(raw.get("badge"), 32)
+    banner_title = _clean_text(raw.get("banner_title"), 120)
     banner_id = _optional_int(raw.get("banner_id"))
     card_id = _optional_int(raw.get("card_id"))
     mobile = normalize_mobile(raw.get("mobile"))
@@ -524,6 +525,8 @@ def normalize_design(raw: dict | None) -> dict:
         result["badge"] = badge
     if banner_id is not None:
         result["banner_id"] = banner_id
+        if banner_title:
+            result["banner_title"] = banner_title
     if card_id is not None:
         result["card_id"] = card_id
     if mobile != DEFAULT_MOBILE:
@@ -558,7 +561,7 @@ def resolve_design(db: Session | None, design: dict | None, values: dict | None 
         resolved["banner"] = {
             **banner_data,
             "eyebrow": _apply_vars(str(banner_data.get("eyebrow") or ""), values),
-            "title": _apply_vars(str(banner_data.get("title") or ""), values),
+            "title": _apply_vars(str(design.get("banner_title") or banner_data.get("title") or ""), values),
         }
     card_data = design.get("card") if isinstance(design.get("card"), dict) else None
     if card_data is None and db is not None and design.get("card_id"):

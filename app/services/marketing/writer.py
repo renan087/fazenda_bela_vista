@@ -105,6 +105,43 @@ def campaign_text(intent: str, channel: str, audience_label: str) -> dict:
     return result
 
 
+MARKUP = (
+    "O texto usa marcações simples que precisam ser mantidas: linhas com '# ' (título), '## ' (subtítulo), "
+    "'^ ' (letra pequena), '-> ' (centralizado), '- ' (lista), '1. ' (lista numerada), '> ' (quadro de dica), "
+    "'---' (linha); e no meio do texto **negrito**, *itálico*, __sublinhado__, ==destaque==, [cor=verde]…[/cor], "
+    "[marca=amarelo]…[/marca] e [texto](https://link). Parágrafos separados por uma linha em branco. "
+    "No WhatsApp: *negrito*, _itálico_, ~tachado~ e tudo num parágrafo só."
+)
+ADJUST = {
+    "melhorar": "Melhore o texto: mais claro e convidativo, mantendo o assunto, o tamanho parecido e a estrutura.",
+    "curto": "Deixe o texto bem mais curto (no máximo metade), mantendo o essencial e a chamada.",
+    "acolhedor": "Deixe o texto mais acolhedor e próximo do produtor, sem ficar longo.",
+    "corrigir": "Só corrija erros de português (ortografia, acentos, concordância). Não mude mais nada.",
+}
+
+
+def adjust_text(body: str, channel: str, how: str) -> str:
+    """Reescreve um texto já pronto (melhorar, encurtar, acolher ou corrigir), mantendo as marcações."""
+    body = (body or "").strip()
+    if len(body) < 10:
+        raise ValueError("Escreva um pouco do texto antes de pedir para a IA ajustar.")
+    task = ADJUST.get(how)
+    if not task:
+        raise ValueError("Escolha o que a IA deve fazer com o texto.")
+    reply = _complete(
+        f"Você ajusta mensagens de marketing do SiSFarm. {PRODUCT} {RULES} {MARKUP}",
+        f"Canal: {'WhatsApp' if channel == 'whatsapp' else 'e-mail'}.\nTarefa: {task}\n\nTexto atual:\n{body}\n\n"
+        'Responda só com JSON: {"body": "..."}',
+    )
+    text = str(_json(reply).get("body") or "").strip()
+    if not text:
+        raise ValueError("A IA não conseguiu ajustar agora. Tente de novo.")
+    issues = checks.problems("Assunto", text, channel, template=True)
+    if issues:
+        raise ValueError("A IA escreveu fora dos limites (" + issues[0].rstrip(".").lower() + "). Tente de novo.")
+    return text
+
+
 def subject_variant(subject: str, body: str) -> str | None:
     """Outro assunto para testar contra o atual (nível Piloto). None se não der."""
     try:

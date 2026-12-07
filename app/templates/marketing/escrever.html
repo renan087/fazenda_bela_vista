@@ -1,0 +1,329 @@
+{% extends "marketing/layout.html" %}
+{# Editor de mensagem em passos: o mesmo para campanhas e para cada mensagem de régua. #}
+{% block title %}{{ page_title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=6">{% endblock %}
+{% block main_class %} is-flush{% endblock %}
+{% set I = {
+    'ia': 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
+    'pen': 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+    'lib': 'M4 5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
+    'plus': 'M12 5v14M5 12h14',
+    'x': 'M18 6 6 18M6 6l12 12',
+    'check': 'M20 6 9 17l-5-5',
+    'save': 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z',
+    'search': 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5',
+} %}
+{% macro ic(d, cls='mc-i') %}<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ d }}"/></svg>{% endmacro %}
+{% block content %}
+<div class="mc" data-mc>
+    <script type="application/json" data-mc-config>{{ cfg|tojson }}</script>
+
+    <header class="mc-head">
+        <a class="mk-btn mk-btn-2 mk-btn-sm" href="{{ cfg.urls.back }}" data-mc-back>{% if cfg.mode == 'regua' %}← Voltar para a régua{% else %}← Campanhas{% endif %}</a>
+        <div class="mc-head-t">
+            <strong data-mc-title>{{ cfg.ctx.title }}</strong>
+            <span class="mc-crumb" data-mc-crumb>
+                {% if cfg.mode == 'regua' %}Régua · <b>mensagem {{ cfg.ctx.pos }} de {{ cfg.ctx.total }}</b> · volta para a régua ao concluir
+                {% else %}<button type="button" class="mc-crumb-b" data-mc-phase="para">✓ Para quem</button> · <button type="button" class="mc-crumb-b is-on" data-mc-phase="msg">2 Mensagem</button> · <button type="button" class="mc-crumb-b" data-mc-phase="conferir">3 Conferir e enviar</button>{% endif %}
+            </span>
+        </div>
+        <span class="mc-grow"></span>
+        {% if not cfg.channelLocked %}
+        <div class="mc-seg" role="group" aria-label="Canal">
+            <button type="button" data-mc-ch="email">E-mail</button>
+            <button type="button" data-mc-ch="whatsapp">WhatsApp</button>
+        </div>
+        {% endif %}
+        <span class="mc-saved" data-mc-saved aria-live="polite"></span>
+        <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mc-test{% if not cfg.smtpReady %} disabled title="Configure o envio de e-mail para mandar teste"{% endif %}>Enviar teste para mim</button>
+        <button type="button" class="mk-btn mk-btn-sm" data-mc-headnext>{% if cfg.mode == 'regua' %}Guardar na régua →{% else %}Continuar →{% endif %}</button>
+    </header>
+
+    <div class="mc-wrap" data-mc-wrap>
+        <section class="mc-form" data-mc-form aria-label="Mensagem">
+            <ol class="mc-steps" data-mc-steps aria-label="Passos da mensagem"></ol>
+
+            {# 1 · Ideia #}
+            <div class="mc-sec" data-mc-sec="ideia">
+                <div>
+                    <h2 class="mc-h">Como você quer começar?</h2>
+                    <p class="mc-hint">Você confere e ajusta tudo nos próximos passos, nada sai sem a sua confirmação.</p>
+                </div>
+                <div class="mc-modes" role="radiogroup" aria-label="Como começar">
+                    <button type="button" role="radio" class="mc-mode" data-mc-mode="ia"{% if not cfg.writerOn %} disabled{% endif %}>
+                        <span class="mc-mode-ic">{{ ic(I.ia) }}</span>
+                        <span class="mc-mode-t"><b>Com a ajuda da IA {% if cfg.writerOn %}<em class="mc-tag">Recomendado</em>{% endif %}</b>
+                            <small>{% if cfg.writerOn %}Você diz o tema e a IA escreve um rascunho completo.{% else %}A IA ainda não está configurada no servidor.{% endif %}</small></span>
+                        <span class="mc-radio" aria-hidden="true"></span>
+                    </button>
+                    <button type="button" role="radio" class="mc-mode" data-mc-mode="eu">
+                        <span class="mc-mode-ic">{{ ic(I.pen) }}</span>
+                        <span class="mc-mode-t"><b>Escrever eu mesmo</b><small>Você escreve do seu jeito, passo a passo.</small></span>
+                        <span class="mc-radio" aria-hidden="true"></span>
+                    </button>
+                </div>
+                <div class="mc-ia" data-mc-iabox>
+                    <div class="mc-ia-top">
+                        <label for="mc-intent" class="mc-lb-t">Sobre o que é a mensagem?</label>
+                        <textarea id="mc-intent" class="mc-in mc-ta" rows="3" maxlength="600" data-mc-intent placeholder="Ex.: Colheita do Conilon chegando: produção por talhão e nota de venda"></textarea>
+                        <span class="mc-hint" data-mc-iawhat></span>
+                    </div>
+                    <div class="mc-ideas">
+                        <p class="mc-hint mc-ideas-t">Ou escolha um tema pronto</p>
+                        <div data-mc-ideas></div>
+                    </div>
+                </div>
+            </div>
+
+            {# 2 · Assunto (só e-mail) #}
+            <div class="mc-sec" data-mc-sec="assunto">
+                <h2 class="mc-h">Assunto do e-mail</h2>
+                <p class="mc-hint">É a primeira coisa que a pessoa lê na caixa de entrada. Curto e com o nome dela abre mais.</p>
+                <input class="mc-in" data-mc-subject maxlength="150" aria-label="Assunto do e-mail" placeholder="Ex.: ☕ {nome}, sua colheita com nota em 3 passos">
+                <div class="mc-row-sb">
+                    <span class="mc-hint mc-links"><button type="button" class="mc-lk" data-mc-pre-toggle></button> · <button type="button" class="mc-lk" data-mc-subj-name>+ Nome no assunto</button>{% if cfg.writerOn %} · <button type="button" class="mc-lk" data-mc-subj-ia>Sugerir outro assunto</button>{% endif %}</span>
+                    <span class="mc-cnt" data-mc-subj-count></span>
+                </div>
+                <label class="mc-lb" data-mc-pre-box hidden>Frase que aparece ao lado do assunto, na caixa de entrada
+                    <input class="mc-in" data-mc-pre maxlength="120" placeholder="Ex.: Veja talhões, estoque e custo por saca sem planilha">
+                </label>
+            </div>
+
+            {# Texto #}
+            <div class="mc-sec" data-mc-sec="texto">
+                <h2 class="mc-h" data-mc-text-title>Texto do e-mail</h2>
+                <div class="mc-note is-info" data-mc-wa-only>ⓘ <span>O “Oi, <span data-mc-leadname>Pedro</span>!” já vem pronto no modelo aprovado pela Meta. Comece direto no assunto.</span></div>
+                <div class="mc-note is-warn" data-mc-greet hidden>⚠ <span>Sua mensagem começa com “Oi”. O modelo já cumprimenta, então ia chegar com dois “Oi”. <button type="button" class="mc-lk" data-mc-fixgreet>Tirar o cumprimento</button></span></div>
+                <div class="mc-box">
+                    <div class="mc-tools" role="toolbar" aria-label="Formatação do texto" data-mc-tools>
+                        <button type="button" class="mc-tb" data-cmd="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+                        <button type="button" class="mc-tb" data-cmd="redo" title="Refazer (Ctrl+Y)" aria-label="Refazer"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+                        <span class="mc-sep"></span>
+                        <button type="button" class="mc-sel" data-pop="style" data-mail-only title="Estilo do parágrafo" aria-haspopup="true"><span data-mc-style>Texto normal</span> <span aria-hidden="true">▾</span></button>
+                        <span class="mc-sep" data-mail-only></span>
+                        <button type="button" class="mc-tb" data-cmd="bold" title="Negrito (Ctrl+B)" aria-label="Negrito"><b>B</b></button>
+                        <button type="button" class="mc-tb" data-cmd="italic" title="Itálico (Ctrl+I)" aria-label="Itálico"><i class="mc-serif">I</i></button>
+                        <button type="button" class="mc-tb" data-cmd="underline" data-mail-only title="Sublinhado (Ctrl+U)" aria-label="Sublinhado"><u>U</u></button>
+                        <button type="button" class="mc-tb" data-cmd="strikeThrough" title="Tachado" aria-label="Tachado"><s>S</s></button>
+                        <span class="mc-sep"></span>
+                        <button type="button" class="mc-tb" data-pop="color" data-mail-only title="Cor da letra" aria-label="Cor da letra"><span class="mc-colorA"><b>A</b><span data-mc-lastcolor></span></span></button>
+                        <button type="button" class="mc-tb" data-pop="mark" data-mail-only title="Marca-texto" aria-label="Marca-texto"><svg viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
+                        <span class="mc-sep" data-mail-only></span>
+                        <button type="button" class="mc-tb" data-cmd="justifyLeft" data-mail-only title="Alinhar à esquerda" aria-label="Alinhar à esquerda"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg></button>
+                        <button type="button" class="mc-tb" data-cmd="justifyCenter" data-mail-only title="Centralizar" aria-label="Centralizar"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
+                        <span class="mc-sep" data-mail-only></span>
+                        <button type="button" class="mc-tb" data-cmd="insertUnorderedList" data-mail-only title="Lista com ✓" aria-label="Lista com marcas"><svg viewBox="0 0 24 24"><path d="m3 6 1.5 1.5L7 5M3 13l1.5 1.5L7 12M10 6h11M10 13h11M10 20h11"/></svg></button>
+                        <button type="button" class="mc-tb" data-cmd="insertOrderedList" data-mail-only title="Lista numerada" aria-label="Lista numerada"><svg viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
+                        <span class="mc-sep" data-mail-only></span>
+                        <button type="button" class="mc-tb" data-pop="link" data-mail-only title="Link" aria-label="Inserir link"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
+                        <button type="button" class="mc-tb" data-cmd="tip" data-mail-only title="Quadro de dica" aria-label="Quadro de dica"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></button>
+                        <button type="button" class="mc-tb" data-cmd="insertHorizontalRule" data-mail-only title="Linha separadora" aria-label="Linha separadora"><svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg></button>
+                        <button type="button" class="mc-tb" data-pop="emoji" title="Emoji" aria-label="Emoji">😊</button>
+                        <span class="mc-sep"></span>
+                        <button type="button" class="mc-tb is-var" data-pop="field" title="Inserir o nome, a fazenda ou a cidade de cada pessoa">+ Nome / Fazenda ▾</button>
+                        <button type="button" class="mc-tb" data-cmd="clear" data-mail-only title="Limpar formatação" aria-label="Limpar formatação"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/><path d="m16 15 5 5m0-5-5 5" stroke="#B42318"/></svg></button>
+
+                        <div class="mc-pop" data-pop-box="style" hidden>
+                            <button type="button" class="mc-it" data-block="p">{{ ic('M4 6h16M4 12h16M4 18h10') }}<span>Texto normal</span></button>
+                            <button type="button" class="mc-it mc-it-h2" data-block="h2">{{ ic('M6 4v16M18 4v16M6 12h12') }}<span>Título</span></button>
+                            <button type="button" class="mc-it mc-it-h3" data-block="h3">{{ ic('M5 5v14M14 5v14M5 12h9M18 13l2-1v7') }}<span>Subtítulo</span></button>
+                            <button type="button" class="mc-it mc-it-h6" data-block="h6">{{ ic('M4 9V8h9v1M8.5 8v9M7 17h3M15 14v-1h6v1M18 13v6M17 19h2') }}<span>Letra pequena</span></button>
+                        </div>
+                        <div class="mc-pop" data-pop-box="color" hidden>
+                            <p class="mc-hint">Cor da letra</p>
+                            <div class="mc-sws" data-mc-colors></div>
+                            <p class="mc-hint">Só as cores do SiSFarm, para o e-mail ficar sempre bonito.</p>
+                        </div>
+                        <div class="mc-pop" data-pop-box="mark" hidden>
+                            <p class="mc-hint">Marca-texto</p>
+                            <div class="mc-sws" data-mc-marks></div>
+                        </div>
+                        <div class="mc-pop mc-pop-link" data-pop-box="link" hidden>
+                            <label class="mc-lb">Endereço do link<input class="mc-in" data-mc-link placeholder="sisfarm.com.br/…"></label>
+                            <button type="button" role="switch" aria-checked="false" class="mc-switch" data-mc-plain><span class="mc-sw-track"><span class="mc-sw-dot"></span></span>Sem sublinhado <span class="mc-sw-ex" data-mc-plain-ex>exemplo</span></button>
+                            <div class="mc-row-end">
+                                <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mc-unlink>Tirar link</button>
+                                <button type="button" class="mk-btn mk-btn-sm" data-mc-linkok>Aplicar</button>
+                            </div>
+                        </div>
+                        <div class="mc-pop" data-pop-box="emoji" hidden><div class="mc-emo" data-mc-emojis></div></div>
+                        <div class="mc-pop mc-pop-field" data-pop-box="field" hidden>
+                            <p class="mc-hint">Troca pelo dado de cada pessoa</p>
+                            <div data-mc-fields></div>
+                            <p class="mc-hint">Sem o dado, entra “você”, “sua fazenda” ou “sua região”.</p>
+                        </div>
+                    </div>
+                    <div class="mc-ed" data-mc-ed="email" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do e-mail" spellcheck="true" data-ph="Escreva aqui como num e-mail normal…"></div>
+                    <div class="mc-ed is-wa" data-mc-ed="whatsapp" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do WhatsApp" spellcheck="true" data-ph="Escreva a mensagem…"></div>
+                    {% if cfg.writerOn %}
+                    <div class="mc-iarow">
+                        <svg viewBox="0 0 24 24" class="mc-i is-brand" aria-hidden="true"><path d="{{ I.ia }}"/></svg>
+                        <span class="mc-hint">IA:</span>
+                        <button type="button" class="mc-pill" data-mc-adjust="melhorar">Melhorar</button>
+                        <button type="button" class="mc-pill" data-mc-adjust="curto">Mais curto</button>
+                        <button type="button" class="mc-pill" data-mc-adjust="acolhedor">Mais acolhedor</button>
+                        <button type="button" class="mc-pill" data-mc-adjust="corrigir" data-mail-only>Corrigir português</button>
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="mc-row-sb">
+                    <p class="mc-hint" data-mc-text-hint></p>
+                    <span class="mc-cnt" data-mc-wa-count></span>
+                </div>
+            </div>
+
+            {# Botão (só e-mail) #}
+            <div class="mc-sec" data-mc-sec="botao">
+                <h2 class="mc-h">Botão no fim do e-mail</h2>
+                <p class="mc-hint">O botão leva a pessoa para o SiSFarm. Cada clique fica registrado.</p>
+                <div class="mc-row">
+                    <label class="mc-lb">Texto do botão<input class="mc-in" data-mc-cta maxlength="40"></label>
+                    <label class="mc-lb">Leva para<select class="mc-in" data-mc-dest></select></label>
+                </div>
+                <div class="mc-row mc-row-c"><span class="mc-hint">Prontos:</span><span class="mc-pills" data-mc-presets></span></div>
+                <div class="mc-row mc-row-c">
+                    <button type="button" class="mc-lnk" data-mc-savecta>{{ ic(I.save) }}<span data-mc-savecta-t></span></button>
+                    <span class="mc-lnk is-ok" data-mc-ctasaved hidden>{{ ic(I.check) }}Já está na biblioteca</span>
+                    <button type="button" class="mc-lnk" data-mc-lib="btn">{{ ic(I.lib) }}Escolher da biblioteca</button>
+                </div>
+            </div>
+
+            {# Capa e quadro (só e-mail) #}
+            <div class="mc-sec" data-mc-sec="capa">
+                <h2 class="mc-h">Capa e quadro de destaque <span class="mc-opt">(opcional)</span></h2>
+                <p class="mc-hint">Deixa o e-mail mais bonito. Se não quiser, é só concluir.</p>
+                <p class="mc-hint mc-sub">Imagem de capa</p>
+                <div class="mc-grid mc-grid-cov" data-mc-covers></div>
+                <div class="mc-mini" data-mc-nc hidden>
+                    <b>Nova capa · fica salva na biblioteca</b>
+                    <label class="mc-lb">Título da capa<input class="mc-in" data-mc-nc-title maxlength="60" placeholder="Ex.: {nome}, sua colheita com nota"></label>
+                    <div class="mc-lb">Fundo<div class="mc-row mc-row-c" data-mc-nc-bgs></div></div>
+                    <div class="mc-row-end"><button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mc-nc-cancel>Cancelar</button><button type="button" class="mk-btn mk-btn-sm" data-mc-nc-save>Salvar e usar</button></div>
+                </div>
+                <div class="mc-row" data-mc-cover-fields>
+                    <label class="mc-lb">Título da capa<input class="mc-in" data-mc-cover-title maxlength="120"></label>
+                </div>
+                <label class="mc-lb mc-lb-half">Etiqueta no topo<input class="mc-in" data-mc-badge maxlength="24" placeholder="Ex.: SAFRA 2026"></label>
+                <p class="mc-hint mc-sub">Quadro de destaque (vai antes do botão)</p>
+                <div class="mc-grid mc-grid-card" data-mc-cards></div>
+                <div class="mc-mini" data-mc-nq hidden>
+                    <b>Novo quadro · fica salvo na biblioteca</b>
+                    <label class="mc-lb">Título<input class="mc-in" data-mc-nq-title maxlength="80" placeholder="Ex.: Funciona sem sinal"></label>
+                    <label class="mc-lb">Descrição<input class="mc-in" data-mc-nq-body maxlength="200" placeholder="Uma frase curta sobre o benefício"></label>
+                    <div class="mc-lb">Cor<div class="mc-row mc-row-c" data-mc-nq-tones></div></div>
+                    <div class="mc-row-end"><button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mc-nq-cancel>Cancelar</button><button type="button" class="mk-btn mk-btn-sm" data-mc-nq-save>Salvar e usar</button></div>
+                </div>
+                <button type="button" class="mc-lnk" data-mc-lib="cover">{{ ic(I.lib) }}Escolher da biblioteca (fotos e todas as peças)</button>
+            </div>
+
+            {# Link (só WhatsApp) #}
+            <div class="mc-sec" data-mc-sec="link">
+                <h2 class="mc-h">Link no fim da mensagem</h2>
+                <button type="button" role="switch" aria-checked="true" class="mc-switch" data-mc-walink><span class="mc-sw-track"><span class="mc-sw-dot"></span></span>Colocar um link rastreável no fim da mensagem</button>
+                <label class="mc-lb mc-lb-half">O link leva para<select class="mc-in" data-mc-dest2></select></label>
+            </div>
+
+            {% if cfg.mode == 'campanha' %}
+            {# Para quem + conferir e enviar #}
+            <div class="mc-sec" data-mc-sec="conferir">
+                <h2 class="mc-h">Para quem e conferir</h2>
+                <p class="mc-hint">Confira quem recebe. Nada sai antes de você confirmar, e dá para cancelar até sair.</p>
+                <div class="mc-row">
+                    <label class="mc-lb">Nome da campanha<input class="mc-in" data-mc-a="name" maxlength="120" placeholder="Ex.: Colheita do Conilon"></label>
+                    <label class="mc-lb">Grupo de pessoas<select class="mc-in" data-mc-a="audience">{% for k, label in cfg.audiences %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></label>
+                </div>
+                <div class="mc-row">
+                    <label class="mc-lb">Tipo de café<select class="mc-in" data-mc-a="coffee_type"><option value="">Todos</option>{% for x in cfg.coffees %}<option value="{{ x }}">{{ x }}</option>{% endfor %}</select></label>
+                    <label class="mc-lb">Estado<select class="mc-in" data-mc-a="state"><option value="">Todos</option>{% for uf in cfg.ufs %}<option value="{{ uf }}">{{ uf }}</option>{% endfor %}</select></label>
+                </div>
+                <div class="mc-reach" data-mc-reach>
+                    <div class="is-main"><span>Vão receber</span><b data-k="count">—</b><small>elegíveis agora</small></div>
+                    <div><span>Ficam de fora</span><b data-k="held">—</b><small>limite da semana</small></div>
+                    <div><span>Saíram da lista</span><b data-k="unsubscribed">—</b><small>nunca recebem</small></div>
+                    <div><span>Sem contato</span><b data-k="no_contact">—</b><small data-mc-nocontact>sem e-mail</small></div>
+                </div>
+                <dl class="mc-review">
+                    <dt>Canal</dt><dd data-r="channel">—</dd>
+                    <dt>Quando</dt><dd data-r="when">—</dd>
+                    <dt>Como sai</dt><dd data-r="mode">—</dd>
+                </dl>
+                <div class="mk-alert is-err" data-mc-problems hidden></div>
+                <div class="mk-alert is-ok" data-mc-done hidden></div>
+            </div>
+            {% endif %}
+
+            <div class="mc-spacer"></div>
+            <p class="mc-err" data-mc-err hidden></p>
+            <footer class="mc-foot">
+                <button type="button" class="mk-btn mk-btn-2" data-mc-prev>← Voltar</button>
+                <span class="mc-hint mc-foot-t" data-mc-foot></span>
+                <button type="button" class="mk-btn" data-mc-next>Continuar →</button>
+            </footer>
+        </section>
+
+        <div class="mc-grip" data-mc-grip role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ajustar a largura da prévia" title="Arraste para ajustar · duplo clique volta ao padrão"><span></span></div>
+
+        <aside class="mc-pv" data-mc-pv aria-label="Prévia">
+            <div class="mc-pv-in" data-mc-pv-in>
+                <div class="mc-row-sb">
+                    <label class="mc-pv-who">Como
+                        <select data-mc-lead aria-label="Pessoa da prévia"></select>
+                    vai ver</label>
+                    <div class="mc-row mc-row-c">
+                        <span class="mc-status" data-mc-status></span>
+                        <div class="mc-seg" data-mc-dev role="group" aria-label="Tamanho da prévia">
+                            <button type="button" data-dev="pc" class="is-on">Computador</button>
+                            <button type="button" data-dev="cel">Celular</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="mc-mailpv" data-mc-mailpv>
+                    <div class="mc-frame" data-mc-frame>
+                        <div class="mc-inbox mc-hot" data-mc-goto="assunto" title="Ir para o assunto">
+                            <span class="mc-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                            <span class="mc-inbox-t"><b data-mc-pv-subj>Assunto do e-mail</b> <span data-mc-pv-pre></span></span>
+                        </div>
+                        <iframe class="mc-iframe" data-mc-iframe title="Prévia do e-mail" sandbox=""></iframe>
+                    </div>
+                    <p class="mc-hint">Clique no assunto para ir direto ao campo. A prévia é o e-mail de verdade, como sai.</p>
+                </div>
+                <div class="mc-wapv" data-mc-wapv hidden>
+                    <div class="mc-phone">
+                        <div class="mc-phone-bar"><span>‹</span><span class="mc-phone-av">S</span><span><b>SiSFarm</b><br><small>conta comercial</small></span></div>
+                        <div class="mc-phone-chat">
+                            <span class="mc-day">HOJE</span>
+                            <div class="mc-bub mc-hot" data-mc-goto="texto"><span class="mc-greet">Oi, <span data-mc-leadname>Pedro</span>!</span> <span data-mc-pv-wa></span><span class="mc-walink" data-mc-pv-walink> sisfarm.com.br/m/c/8Kx2</span><small>07:00</small></div>
+                        </div>
+                    </div>
+                    <p class="mc-hint">Em cinza, a parte que vem do modelo da Meta. O resto é o seu texto, exatamente como chega.</p>
+                </div>
+                <div class="mc-checks" aria-live="polite">
+                    <h3>A conferência</h3>
+                    <ul data-mc-checks></ul>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <div class="mc-libbd" data-mc-libbd hidden>
+        <div class="mc-libdlg" data-mc-libdlg role="dialog" aria-modal="true" aria-labelledby="mc-lib-t">
+            <div class="mc-lib-head">
+                <span class="mc-lib-ic">{{ ic(I.lib) }}</span>
+                <div class="mc-grow"><h2 id="mc-lib-t">Escolher da biblioteca</h2><p class="mc-hint">Escolha e volte direto para a mensagem. Nada do que você escreveu se perde.</p></div>
+                <button type="button" class="mc-tb mc-x" data-mc-libclose aria-label="Fechar">{{ ic(I.x) }}</button>
+            </div>
+            <div class="mc-lib-bar">
+                <div class="mc-seg" role="group" aria-label="Tipo" data-mc-libtabs></div>
+                <label class="mc-search">{{ ic(I.search) }}<input data-mc-libq aria-label="Buscar na biblioteca" placeholder="Buscar"></label>
+            </div>
+            <div class="mc-lib-grid" data-mc-libgrid role="listbox" aria-label="Peças"></div>
+            <div class="mc-lib-foot">
+                <span class="mc-hint mc-grow" data-mc-libhint>Clique numa peça para escolher</span>
+                <button type="button" class="mk-btn mk-btn-2" data-mc-libclose>Cancelar</button>
+                <button type="button" class="mk-btn" data-mc-libuse>{{ ic(I.check) }}<span data-mc-libuse-t>Usar</span></button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=6" defer></script>{% endblock %}

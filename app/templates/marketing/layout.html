@@ -11,7 +11,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', path='css/marketing.css') }}?v=13">
-    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=60">');</script>
+    {% block head_extra %}{% endblock %}
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=67">');</script>
 </head>
 <body class="mk-body">
 <a class="mk-skip" href="#mk-conteudo">Pular para o conteúdo</a>
@@ -55,12 +56,13 @@
             </a>
         </div>
     </aside>
-    <main class="mk-main" id="mk-conteudo" tabindex="-1">
+    <main class="mk-main{% block main_class %}{% endblock %}" id="mk-conteudo" tabindex="-1">
         {% block content %}{% endblock %}
     </main>
 </div>
 <div class="mk-toast" role="status" aria-live="polite" data-mk-toast hidden></div>
 {% include "partials/confirm_dialog.html" %}
-<script src="{{ url_for('static', path='js/marketing.js') }}?v=12" defer></script>
+<script src="{{ url_for('static', path='js/marketing.js') }}?v=14" defer></script>
+{% block scripts_extra %}{% endblock %}
 </body>
 </html>
