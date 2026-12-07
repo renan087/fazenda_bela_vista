@@ -331,7 +331,7 @@ body.us-noscroll { overflow: hidden; }
   .us-team-g { grid-template-columns: 1fr 1fr; }
   .us-2fa-row { flex-direction: row; align-items: flex-end; }
   .us-2fa-row .us-field { flex: 1; }
-  .us-dialog { width: calc(100vw - 48px); max-width: 1180px; height: fit-content; max-height: calc(100dvh - 48px); margin: auto; border-radius: 18px; }
+  .us-dialog { width: calc(100vw - 48px); max-width: 1180px; height: fit-content; min-height: min(640px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); margin: auto; border-radius: 18px; }
   .us-dialog.is-wide { max-width: 1180px; height: calc(100dvh - 64px); }
   .us-dh { padding: 18px 24px 0; }
   .us-tabs { padding: 10px 24px 0; }

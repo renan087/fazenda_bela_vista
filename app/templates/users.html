@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set fz_toast_flash = true %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=4">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/users.css?v=5">{% endblock %}
 {% macro ic(name, size=16) -%}
 {%- if name == 'plus' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 {%- elif name == 'search' -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -253,5 +253,5 @@
   'pending2fa': pending_super_admin_two_factor_disable is not none and pending_super_admin_two_factor_disable != {},
   'pending2faOk': pending_super_admin_two_factor_disable_confirmed == true,
 }|tojson }}</script>
-<script src="/static/js/users.js?v=4" defer></script>
+<script src="/static/js/users.js?v=5" defer></script>
 {% endblock %}

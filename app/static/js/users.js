@@ -242,7 +242,7 @@
     const pane = $('[data-us-pane]:not([hidden])', form);
     if (pane) pane.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 60, easing: 'ease-out', fill: 'backwards' });
     if (Math.abs(from - to) < 2) return;
-    sizeAnim = dlg.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    sizeAnim = dlg.animate([{ height: from + 'px', minHeight: '0px' }, { height: to + 'px', minHeight: '0px' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
     sizeAnim.onfinish = sizeAnim.oncancel = () => { sizeAnim = null; };
   }
   // Abertura: a janela nasce baixa e se expande suave até o tamanho da aba, com o fundo escurecendo junto.
@@ -257,8 +257,8 @@
     }
     const from = Math.min(to, 140);
     sizeAnim = dlg.animate([
-      { height: from + 'px', opacity: 0, transform: 'translateY(10px) scale(.98)' },
-      { height: to + 'px', opacity: 1, transform: 'none' },
+      { height: from + 'px', minHeight: '0px', opacity: 0, transform: 'translateY(10px) scale(.98)' },
+      { height: to + 'px', minHeight: '0px', opacity: 1, transform: 'none' },
     ], { duration: 380, easing: ease });
     sizeAnim.onfinish = sizeAnim.oncancel = () => { sizeAnim = null; };
     const pane = $('[data-us-pane]:not([hidden])', form);
@@ -289,9 +289,22 @@
   $('[data-us-new]', page).addEventListener('click', () => openEditor(null, 'dados'));
   $$('[data-us-cancel]', form).forEach((b) => b.addEventListener('click', () => closeEditor()));
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); closeEditor(); });
+  let closing = false;
   function closeEditor() {
+    if (closing || !dlg.open) return;
     if (cur && cur.is_super_admin && pend2fa.asked) post2fa('cancelar-desabilitar-2fa').catch(() => {});
-    dlg.close();
+    if (calm()) { dlg.close(); return; }
+    closing = true;
+    if (sizeAnim) sizeAnim.cancel();
+    const ease = 'cubic-bezier(.4,0,.6,1)';
+    const from = dlg.getBoundingClientRect().height;
+    const frames = mobile()
+      ? [{ transform: 'none', opacity: 1 }, { transform: 'translateY(24px)', opacity: 0 }]
+      : [{ height: from + 'px', minHeight: '0px', opacity: 1, transform: 'none' }, { height: Math.min(from, 140) + 'px', minHeight: '0px', opacity: 0, transform: 'translateY(10px) scale(.98)' }];
+    const a = dlg.animate(frames, { duration: mobile() ? 220 : 300, easing: ease, fill: 'forwards' });
+    dlg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: ease, fill: 'forwards', pseudoElement: '::backdrop' });
+    const done = () => { a.onfinish = a.oncancel = null; dlg.close(); dlg.getAnimations({ subtree: true }).forEach((x) => x.cancel()); closing = false; };
+    a.onfinish = done; a.oncancel = done;
   }
   const eyeBtn = $('[data-us-eye]', form);
   function setEye(show) {
