@@ -312,18 +312,24 @@ def render_marketing_email_html(
 
     cta_html = ""
     if cta_label and cta_url:
-        cta_html = (
-            '<div style="margin:22px 0 8px 0;">'
-            f'<a class="mk-em-cta" href="{escape(cta_url)}" style="display:inline-block;background:#446A36;color:#FFFFFF;'
-            f'text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:11px;">'
-            f'{escape(cta_label)} &rarr;</a></div>'
+        cta_style = (
+            "display:inline-block;background:#446A36;color:#FFFFFF;"
+            "text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:11px;"
         )
+        if cta_url == "#":
+            cta_html = f'<div style="margin:22px 0 8px 0;"><span class="mk-em-cta" style="{cta_style}">{escape(cta_label)} &rarr;</span></div>'
+        else:
+            cta_html = f'<div style="margin:22px 0 8px 0;"><a class="mk-em-cta" href="{escape(cta_url)}" style="{cta_style}">{escape(cta_label)} &rarr;</a></div>'
 
     unsub_html = ""
     if unsubscribe_url:
+        if unsubscribe_url == "#":
+            unsub_link = '<span style="color:#446A36;text-decoration:underline;">Sair da lista</span>'
+        else:
+            unsub_link = f'<a href="{escape(unsubscribe_url)}" style="color:#446A36;text-decoration:underline;">Sair da lista</a>'
         unsub_html = (
             '<p style="margin:20px 0 0 0;padding-top:14px;border-top:1px solid #EEF1ED;font-size:12px;color:#5B6660;">'
-            f'Não quer mais receber novidades? <a href="{escape(unsubscribe_url)}" style="color:#446A36;text-decoration:underline;">Sair da lista</a>.</p>'
+            f'Não quer mais receber novidades? {unsub_link}.</p>'
         )
 
     pixel_html = (
