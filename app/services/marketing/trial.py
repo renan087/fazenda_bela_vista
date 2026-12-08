@@ -43,13 +43,13 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
         entry = ("warn", "Não entraria agora: as automações estão pausadas para esta pessoa.")
     elif enrolled is not None and enrolled.status == "ativa":
         entry = ("info", f"Já está nesta régua (passo {enrolled.step} de {len(flow.steps)}).")
-    elif enrolled is not None and not flow.season:
-        entry = ("info", "Já passou por esta régua; ela não entra de novo.")
+    elif enrolled is not None and row.id is not None and flows._blocks(flow, enrolled):
+        entry = ("info", "Já passou por esta régua; ela não entra de novo agora.")
     elif matches:
         entry = ("ok", f"Entraria na próxima rodada: {flow.trigger_label.lower()}.")
     else:
         entry = ("warn", f"Hoje não entraria. A régua começa quando: {flow.trigger_label.lower()}.")
-    stop = flows._should_stop(flow, lead, facts) if matches else None
+    stop = flows._should_stop(flow, lead, facts, db) if matches else None
     if stop and lead.unsubscribed_at is None:
         notes.append(f"Com os dados de hoje a régua pararia logo no começo: {stop.lower()}.")
     if not row.active:
@@ -61,6 +61,7 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
     steps: list[dict] = []
     offset = 0.0
     start = aware(lead.stage_changed_at) or now()
+    answers: dict[int, bool] = {}
     for index, step in enumerate(flow.steps):
         key = str(index)
         if isinstance(step, flows.Wait):
@@ -68,23 +69,27 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
                 target = (start + timedelta(days=step.trial_day) - now()).total_seconds() / 86400
                 gained = max(0.0, target - offset)
                 offset = max(offset, target)
-                steps.append({"kind": "esperar", "title": f"Esperar até o dia {step.trial_day} do teste",
+                steps.append({"index": index, "kind": "esperar", "title": f"Esperar até o dia {step.trial_day} do teste",
                               "when": _day(offset), "note": "" if gained else "Esse dia já passou: segue direto."})
             else:
                 offset += step.days
-                steps.append({"kind": "esperar", "title": f"Esperar {step.days} dia{'s' if step.days != 1 else ''}",
+                steps.append({"index": index, "kind": "esperar", "title": f"Esperar {step.days} dia{'s' if step.days != 1 else ''}",
                               "when": _day(offset), "note": ""})
             continue
         branch = None
         if isinstance(step, flows.If):
             answer = flows._condition(db, step.cond, lead, facts)
+            answers[index] = answer
             branch = f"{step.label} Hoje: {'sim' if answer else 'não'}."
             step, key = (step.yes, f"{index}s") if answer else (step.no, f"{index}n")
             if step is None:
-                steps.append({"kind": "se", "title": branch, "when": _day(offset),
+                steps.append({"index": index, "answer": answer, "kind": "se", "title": branch, "when": _day(offset),
                               "note": "Nesse caminho não há mensagem; a régua segue."})
                 continue
-        steps.append(_message(row, lead, step, key, values, offset, branch))
+        steps.append({"index": index, "answer": answers.get(index),
+                      **_message(row, lead, step, key, values, offset, branch)})
+    for item in steps:
+        item.setdefault("step_key", None)
     return {"flow": flow, "row": row, "lead": lead, "entry": entry, "notes": notes, "steps": steps,
             "level": LEVELS.get(row.level, LEVELS["sugere"])[0], "stop_label": flow.stop_label}
 

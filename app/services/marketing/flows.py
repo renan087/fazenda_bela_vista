@@ -65,6 +65,9 @@ class Flow:
     tone: str = "brand"
     # Calendário do café: (mês, dia inicial, dia final, tipo de café ou None, etapas que entram)
     season: tuple | None = None
+    # Régua própria: saídas extras (chaves de EXITS) e reentrada (dias depois de sair; None = uma vez por pessoa)
+    exits: tuple = ()
+    reentry_days: int | None = None
 
 
 W = "Oi, {nome}!"
@@ -277,6 +280,14 @@ TRIGGERS = {
     "cancelou_90": ("90 dias depois de cancelar", "Voltou a assinar ou pediu para sair"),
     "calendario": ("Data do calendário do café", "Mudou de etapa ou pediu para sair"),
 }
+# Saídas que a pessoa pode somar à da régua (a do gatilho, pedir para sair e responder valem sempre)
+EXITS = {
+    "teste": "Começou o teste grátis",
+    "assinou": "Virou assinante",
+    "clicou": "Clicou em algum link das mensagens",
+}
+# Saídas que já fazem parte do gatilho (ou que o encerrariam na hora): não aparecem como opção
+EXITS_SKIP = {"lead_novo": ("teste",), "teste": ("teste", "assinou"), "cancelou_90": ("assinou",)}
 CONDITIONS = {
     "clicou": "Clicou em algum link?",
     "sem_talhao": "Ainda não cadastrou nenhum talhão?",
@@ -374,9 +385,35 @@ def season_label(flow: Flow) -> str:
     return f"{first:02d}/{month:02d} a {last:02d}/{month:02d}"
 
 
-def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts) -> str | None:
+def _clicked_since(db: Session, lead: MarketingLead, since) -> bool:
+    from app.models.marketing import MarketingEvent
+
+    query = select(MarketingEvent.id).where(MarketingEvent.lead_id == lead.id,
+                                            MarketingEvent.kind.in_(("clique", "link")))
+    if since is not None:
+        query = query.where(MarketingEvent.created_at >= since)
+    return bool(db.scalar(query.limit(1)))
+
+
+def _extra_exit(db: Session | None, flow: Flow, lead: MarketingLead, since=None) -> str | None:
+    """Saídas escolhidas na aba Configurações da régua própria."""
+    for key in flow.exits:
+        if key == "teste" and lead.stage == "teste":
+            return EXITS[key]
+        if key == "assinou" and lead.stage == "assinante":
+            return EXITS[key]
+        if key == "clicou" and db is not None and _clicked_since(db, lead, since):
+            return EXITS[key]
+    return None
+
+
+def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Session | None = None,
+                 since=None) -> str | None:
     if lead.unsubscribed_at is not None:
         return "Pediu para sair da lista"
+    extra = _extra_exit(db, flow, lead, since)
+    if extra:
+        return extra
     trigger = flow.trigger
     if trigger == "lead_novo":
         stop = lead.stage != "lead"
@@ -417,10 +454,11 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
     summary = {"inscritos": 0, "mensagens": 0, "encerradas": 0}
     active = [(flow, row) for key, row in rows.items() if row.active and (flow := flow_for(row)) is not None]
     if active:
-        # Régua do calendário volta no ano seguinte; as outras, uma vez por pessoa.
-        yearly = {row.id for flow, row in active if flow.season}
+        # Régua do calendário volta no ano seguinte; as outras, uma vez por pessoa (ou depois de N dias, se a
+        # régua própria permite reentrada).
+        rules = {row.id: flow for flow, row in active}
         enrolled = {(e.lead_id, e.flow_id) for e in db.scalars(select(MarketingEnrollment))
-                    if e.flow_id not in yearly or now() - (aware(e.started_at) or now()) < timedelta(days=300)}
+                    if _blocks(rules.get(e.flow_id), e)}
         leads = db.scalars(select(MarketingLead).where(
             MarketingLead.unsubscribed_at.is_(None), MarketingLead.automations_paused.is_(False))).all()
         for lead in leads:
@@ -441,13 +479,25 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
     return summary
 
 
+def _blocks(flow: Flow | None, enrollment: MarketingEnrollment) -> bool:
+    """Esta passagem impede a pessoa de entrar de novo na régua?"""
+    if enrollment.status == "ativa" or flow is None:
+        return True
+    if flow.reentry_days:
+        ended = aware(enrollment.finished_at) or aware(enrollment.started_at) or now()
+        return now() - ended < timedelta(days=flow.reentry_days)
+    if flow.season:
+        return now() - (aware(enrollment.started_at) or now()) < timedelta(days=300)
+    return True
+
+
 def advance(db: Session, enrollment: MarketingEnrollment, facts: customers.Facts) -> str:
     flow = flow_for(enrollment.flow)
     lead = enrollment.lead
     if flow is None or not enrollment.flow.active:
         _finish(db, enrollment, "Régua desligada")
         return "fim"
-    reason = _should_stop(flow, lead, facts)
+    reason = _should_stop(flow, lead, facts, db, enrollment.started_at)
     if reason:
         _finish(db, enrollment, reason)
         return "fim"
@@ -701,3 +751,59 @@ def resume_after_decision(db: Session, message: MarketingMessage) -> None:
         enrollment = db.get(MarketingEnrollment, message.enrollment_id)
         if enrollment is not None and enrollment.status == "ativa":
             enrollment.next_run_at = now()
+
+
+# ---------- atividade por passo (editor da régua) ----------
+
+def _after(value, since) -> bool:
+    """value >= since. O SQLite guarda a hora local sem fuso; o PostgreSQL guarda com fuso."""
+    if value is None:
+        return True
+    if value.tzinfo is None:
+        return value >= since.astimezone(now().tzinfo).replace(tzinfo=None)
+    return value >= since
+
+
+def activity(db: Session, row: MarketingFlow) -> dict:
+    """Números da régua desde a última edição: quem entrou, quem está em cada passo e o que cada envio rendeu."""
+    from datetime import datetime
+
+    since = None
+    edited = (row.definition or {}).get("edited_at")
+    if edited:
+        try:
+            since = aware(datetime.fromisoformat(edited))
+        except ValueError:
+            since = None
+    enrollments = db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id)).all()
+    if since is not None:
+        enrollments = [e for e in enrollments if _after(e.started_at, since)]
+    here: dict[str, int] = {}
+    people: dict[str, list] = {}
+    totals = {"entraram": len(enrollments), "agora": 0, "fim": 0, "sairam": 0, "aguardam": 0}
+    for e in enrollments:
+        if e.status == "ativa":
+            totals["agora"] += 1
+            key = str(max(0, (e.step or 0) - 1))
+            here[key] = here.get(key, 0) + 1
+            if len(people.setdefault(key, [])) < 50 and e.lead is not None:
+                people[key].append({"id": e.lead.id, "name": e.lead.name,
+                                    "next": aware(e.next_run_at).isoformat() if e.next_run_at else None})
+        elif e.stop_reason == "Chegou ao fim da régua":
+            totals["fim"] += 1
+        else:
+            totals["sairam"] += 1
+    query = select(MarketingMessage).where(MarketingMessage.flow_id == row.id)
+    steps: dict[str, dict] = {}
+    for m in db.scalars(query):
+        if since is not None and not _after(m.created_at, since):
+            continue
+        item = steps.setdefault(m.step_key or "", {"enviadas": 0, "abriram": 0, "clicaram": 0, "responderam": 0,
+                                                   "aguardam": 0})
+        item["enviadas"] += m.status == "enviada"
+        item["abriram"] += m.opened_at is not None
+        item["clicaram"] += m.clicked_at is not None
+        item["responderam"] += m.replied_at is not None
+        item["aguardam"] += m.status == "pendente"
+        totals["aguardam"] += m.status == "pendente"
+    return {"since": since.isoformat() if since else None, "totals": totals, "here": here, "people": people, "steps": steps}
