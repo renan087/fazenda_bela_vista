@@ -125,7 +125,7 @@
                         {% endfor %}
                     </div></div></li>
             {% elif step.kind == 'acao' %}
-            <li class="mk-step-row"><span class="mk-step-ic is-wait" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{% if step.do == 'etapa' %}<path d="M5 12h14M13 6l6 6-6 6"/>{% else %}<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01"/>{% endif %}</svg></span>
+            <li class="mk-step-row"><span class="mk-step-ic is-wait" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{% if step.do not in ('etiqueta', 'tirar_etiqueta') %}<path d="M5 12h14M13 6l6 6-6 6"/>{% else %}<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01"/>{% endif %}</svg></span>
                 <div><span class="mk-step-kind">Ação</span><strong>{{ step.label }}</strong></div></li>
             {% else %}
             <li class="mk-step-row"><span class="mk-step-ic is-{{ step.channel }}" aria-hidden="true">

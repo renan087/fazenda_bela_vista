@@ -34,6 +34,9 @@ class Msg:
     look: str | None = None  # visual padrão do e-mail (capa, quadro e pré-cabeçalho), ver LOOKS
     off: bool = False  # passo desligado: a régua pula sem apagar
     window: tuple | None = None  # horário só deste passo: ("12:00", "13:30", (0, 1, 2, 3, 4, 5))
+    who: str | None = None  # aviso para a equipe: quem cuida
+    due: int = 0  # aviso para a equipe: prazo em dias (0 = sem prazo)
+    nowait: bool = False  # aviso para a equipe: a régua segue sem esperar a tarefa ser feita
 
     @property
     def kind(self) -> str:
@@ -82,13 +85,14 @@ class Split:
 @dataclass(frozen=True)
 class Act:
     """Ação sem mensagem: mudar a etapa do lead ou pôr/tirar uma etiqueta. Acontece na hora e a régua segue."""
-    do: str  # etapa | etiqueta | tirar_etiqueta
+    do: str  # etapa | etiqueta | tirar_etiqueta | teste | regua
     value: str
+    name: str = ""  # "regua": nome da régua de destino (só para mostrar)
     kind: str = "acao"
 
     @property
     def label(self) -> str:
-        return act_label(self.do, self.value)
+        return act_label(self.do, self.value, self.name)
 
 
 SPLIT_LETTERS = ("a", "b", "c")
@@ -451,7 +455,28 @@ def trigger_info(key) -> tuple[str, str] | None:
                 f"{USES[p[1]][0]} ou a conta parou")
     if p[0] == "etapa" and len(p) == 2 and p[1] in STAGES:
         return f"Passou para a etapa {STAGES[p[1]]}", f"Saiu da etapa {STAGES[p[1]]}"
+    if key == "data:aniversario":
+        return "Aniversário da conta no SiSFarm (todo ano)", "Cancelou a assinatura"
+    if p[0] == "data" and len(p) == 3 and p[1] == "fim_teste" and p[2].isdigit() and 1 <= int(p[2]) <= 14:
+        n = int(p[2])
+        return f"Falta{'m' if n != 1 else ''} {_plural(n)} para o teste grátis acabar", "Assinou ou o teste acabou"
     return None
+
+
+ANNIVERSARY_WINDOW = 7  # o aniversário vale até 7 dias depois da data
+
+
+def _anniversary(created, moment) -> bool:
+    """A conta faz aniversário (1 ano ou mais) entre hoje e 7 dias atrás?"""
+    if created is None:
+        return False
+    local = moment.astimezone(get_app_timezone()).date()
+    start = created.astimezone(get_app_timezone()).date()
+    for back in range(ANNIVERSARY_WINDOW + 1):
+        day = local - timedelta(days=back)
+        if day.year > start.year and (day.month, day.day) == (start.month, start.day if not (start.month == 2 and start.day == 29) else 28):
+            return True
+    return False
 
 
 def is_trigger(key) -> bool:
@@ -487,7 +512,11 @@ def until_label(cond) -> str | None:
     return None
 
 
-def act_label(do: str, value: str) -> str:
+def act_label(do: str, value: str, name: str = "") -> str:
+    if do == "teste":
+        return f"Estender o teste grátis em {_plural(int(value))}"
+    if do == "regua":
+        return f"Passar para a régua {name or value}"
     if do == "etapa":
         return f"Mudar a etapa para {STAGES.get(value, value)}"
     if do == "tirar_etiqueta":
@@ -574,6 +603,12 @@ def _matches_one(trigger: str, flow: Flow, lead: MarketingLead, facts: customers
                 and not facts.used(lead, p[1]))
     if p[0] == "etapa" and len(p) == 2:
         return lead.stage == p[1] and moment - changed <= STAGE_FRESH
+    if trigger == "data:aniversario":
+        return lead.stage in ("assinante", "risco") and _anniversary(facts.account_created(lead), moment)
+    if p[0] == "data" and len(p) == 3 and p[1] == "fim_teste":
+        end = facts.trial_end(lead)
+        left = (end - moment.astimezone(get_app_timezone()).date()).days if end else None
+        return lead.stage == "teste" and left is not None and 0 <= left <= int(p[2])
     if trigger == "lead_novo":
         return lead.stage == "lead" and moment - (aware(lead.created_at) or moment) <= timedelta(days=7)
     if trigger == "teste":
@@ -642,6 +677,10 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Se
         stop = facts.used(lead, p[1]) or lead.stage not in ACCOUNT_STAGES
     elif p[0] == "etapa" and len(p) == 2:
         stop = lead.stage != p[1]
+    elif trigger == "data:aniversario":
+        stop = lead.stage == "cancelou"
+    elif p[0] == "data":
+        stop = lead.stage != "teste"
     elif trigger == "lead_novo":
         stop = lead.stage != "lead"
     elif trigger == "teste":
@@ -754,7 +793,9 @@ def scan_uses(db: Session, facts: customers.Facts, leads=None) -> int:
 def _do(db: Session, lead: MarketingLead, step: Act, flow: Flow) -> None:
     """Executa uma ação da régua (mudar etapa, pôr ou tirar etiqueta) e anota na linha do tempo."""
     where = f"Régua {flow.name}"
-    if step.do == "etapa":
+    if step.do == "teste":
+        _extend_trial(db, lead, int(step.value), flow)
+    elif step.do == "etapa":
         if lead.organization_id is not None:
             lead_svc.record(db, lead, "ia", f"A régua {flow.name} não mudou a etapa",
                             "Quem tem conta no SiSFarm segue a etapa da assinatura.", signal=False)
@@ -764,6 +805,66 @@ def _do(db: Session, lead: MarketingLead, step: Act, flow: Flow) -> None:
         lead_svc.remove_tag(db, lead, step.value, detail=where)
     else:
         lead_svc.add_tag(db, lead, step.value, detail=where)
+
+
+def _extend_trial(db: Session, lead: MarketingLead, days: int, flow: Flow) -> bool:
+    """Estende o teste grátis em andamento, pela mesma regra (e auditoria) da prorrogação feita à mão."""
+    from app.models import OrganizationAccessGrant
+    from app.services.access_grants import GrantValidationError, extend_grant
+    from app.services.commercial_audit import record_commercial_event
+
+    def skip(why: str) -> bool:
+        lead_svc.record(db, lead, "ia", f"A régua {flow.name} não estendeu o teste", why, signal=False)
+        return False
+
+    if lead.organization_id is None or lead.stage != "teste":
+        return skip("A pessoa não está em teste grátis.")
+    today = now().astimezone(get_app_timezone()).date()
+    grant = db.scalar(select(OrganizationAccessGrant).where(
+        OrganizationAccessGrant.organization_id == lead.organization_id,
+        OrganizationAccessGrant.reason == customers.TRIAL_REASON, OrganizationAccessGrant.revoked_at.is_(None),
+        OrganizationAccessGrant.starts_on <= today, OrganizationAccessGrant.ends_on >= today,
+    ).order_by(OrganizationAccessGrant.ends_on.desc()).limit(1))
+    if grant is None:
+        return skip("Não achei um teste grátis em andamento.")
+    before = grant.ends_on
+    try:
+        text = extend_grant(grant, ends_on=before + timedelta(days=days), today=today,
+                            justification=f"Régua de Marketing “{flow.name}”: mais {_plural(days)} de teste.")
+    except GrantValidationError as exc:
+        return skip(str(exc))
+    record_commercial_event(db, user=None, organization_id=lead.organization_id, resource="liberacao",
+                            resource_id=grant.id, action="prorrogar", outcome="success",
+                            details={"fim_anterior": before, "novo_fim": grant.ends_on, "justificativa": text,
+                                     "origem": "marketing"})
+    lead_svc.record(db, lead, "ia", f"Teste grátis estendido em {_plural(days)}",
+                    f"Régua {flow.name} · agora vai até {grant.ends_on.strftime('%d/%m/%Y')}", signal=False)
+    return True
+
+
+def _move(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: MarketingLead, key: str,
+          facts: customers.Facts) -> bool:
+    """Passa a pessoa para outra régua ligada: esta termina e a outra começa do primeiro passo."""
+    target = db.scalar(select(MarketingFlow).where(MarketingFlow.key == key))
+    target_flow = flow_for(target)
+    if target is None or target_flow is None or target.id == enrollment.flow_id or not target.active:
+        why = "A régua de destino está desligada ou não existe mais." if target is None or not target.active else ""
+        lead_svc.record(db, lead, "ia", f"A régua {flow.name} não passou a pessoa adiante",
+                        why or "Não dá para passar para a mesma régua.", signal=False)
+        return False
+    previous = db.scalars(select(MarketingEnrollment).where(
+        MarketingEnrollment.lead_id == lead.id, MarketingEnrollment.flow_id == target.id)).all()
+    if any(_blocks(target_flow, e) for e in previous):
+        lead_svc.record(db, lead, "ia", f"A régua {flow.name} não passou a pessoa para {target_flow.name}",
+                        "Ela já está ou já passou por essa régua.", signal=False)
+        return False
+    enrollment.path = None
+    _finish(db, enrollment, f"Passou para a régua {target_flow.name}"[:120])
+    db.add(MarketingEnrollment(lead_id=lead.id, flow_id=target.id, step=0, status="ativa", next_run_at=now(),
+                               started_at=now(), entry_trigger=target_flow.trigger))
+    lead_svc.record(db, lead, "ia", f"Entrou na régua {target_flow.name}", f"Veio da régua {flow.name}", signal=False)
+    db.flush()
+    return True
 
 
 # ---------- caminho dentro dos ramos ----------
@@ -859,7 +960,7 @@ def _blocks(flow: Flow | None, enrollment: MarketingEnrollment) -> bool:
     if flow.reentry_days:
         ended = aware(enrollment.finished_at) or aware(enrollment.started_at) or now()
         return now() - ended < timedelta(days=flow.reentry_days)
-    if flow.season:
+    if flow.season or "data:aniversario" in flow.triggers:
         return now() - (aware(enrollment.started_at) or now()) < timedelta(days=300)
     return True
 
@@ -944,6 +1045,10 @@ def _walk(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: Market
         if isinstance(step, Split):
             frames.append([index, pick_group(step, f"{lead.id}:{flow.key}:{key}"), 0])
             continue
+        if isinstance(step, Act) and step.do == "regua":
+            if _move(db, enrollment, flow, lead, step.value, facts):
+                return "fim"
+            continue
         if isinstance(step, Act):
             try:
                 _do(db, lead, step, flow)
@@ -956,7 +1061,8 @@ def _walk(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: Market
             message = _prepare(db, enrollment, flow, step, lead, key)
             if message is not None:
                 # pendente: volta a andar quando a mensagem for decidida; automático: segue no próximo passo
-                enrollment.next_run_at = None if message.status == "pendente" else now()
+                waits = message.status == "pendente" and not (step.channel == "equipe" and step.nowait)
+                enrollment.next_run_at = None if waits else now()
                 return stop("mensagem")
     enrollment.path = None
     _finish(db, enrollment, "Chegou ao fim da régua")
@@ -1133,6 +1239,11 @@ def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg
         cta_label=cta_label, cta_destination=cta_dest, design=resolved_design,
         status="pendente", token=secrets.token_urlsafe(18), created_at=now(), step_key=key or None, variant=variant,
     )
+    if step.channel == "equipe":
+        message.assignee = step.who or None
+        message.due_at = now() + timedelta(days=step.due) if step.due else None
+        if step.nowait:
+            message.enrollment_id = None  # a régua segue; a tarefa fica para a equipe mesmo se a régua acabar
     if row.level in ("auto", "piloto") and step.channel != "equipe":
         issues = checks.problems(message.subject, message.body, step.channel)
         if issues:

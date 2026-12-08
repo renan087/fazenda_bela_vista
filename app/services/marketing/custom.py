@@ -60,6 +60,20 @@ def _message(raw: dict, where: str) -> dict:
               "cta_destination": destination if channel != "equipe" and cta_label else None}
     if raw.get("off"):
         result["off"] = True
+    if channel == "equipe":
+        who = _text(raw.get("who"), 40)
+        try:
+            due = int(raw.get("due") or 0)
+        except (TypeError, ValueError):
+            due = 0
+        if not 0 <= due <= 30:
+            raise ValueError(f"{where}: o prazo da equipe vai de 1 a 30 dias (ou sem prazo).")
+        if who:
+            result["who"] = who
+        if due:
+            result["due"] = due
+        if raw.get("nowait"):
+            result["nowait"] = True
     if raw.get("window") and channel != "equipe":
         result["window"] = _window(raw["window"], where)
     return result
@@ -141,6 +155,23 @@ def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
             if kind == "se" and not yes and not no:
                 raise ValueError(f"{where}: coloque um passo no Sim ou no Não.")
             out.append({**item, "yes": yes, "no": no})
+        elif kind == "teste":
+            try:
+                days = int(raw.get("days"))
+            except (TypeError, ValueError):
+                days = 0
+            if not 1 <= days <= 14:
+                raise ValueError(f"{where}: estenda o teste de 1 a 14 dias.")
+            out.append({"type": "teste", "days": days})
+            count["messages"] += 1
+        elif kind == "regua":
+            key = _text(raw.get("flow"), 40)
+            if not key:
+                raise ValueError(f"{where}: escolha para qual régua a pessoa vai.")
+            if number != len(raw_steps):
+                raise ValueError(f"{where}: “Passar para outra régua” precisa ser o último passo do caminho.")
+            out.append({"type": "regua", "flow": key, "name": _text(raw.get("name"), 80)})
+            count["messages"] += 1
         elif kind == "etapa":
             if raw.get("stage") not in STAGES:
                 raise ValueError(f"{where}: escolha para qual etapa a pessoa vai.")
@@ -275,7 +306,8 @@ def _msg(raw: dict | None) -> Msg | None:
     cta = (raw["cta_label"], raw["cta_destination"] or "inicio") if raw.get("cta_label") else None
     w = raw.get("window")
     window = (w["from"], w["to"], tuple(w["days"])) if w else None
-    return Msg(raw["type"], raw.get("subject") or "", raw.get("body") or "", cta, off=bool(raw.get("off")), window=window)
+    return Msg(raw["type"], raw.get("subject") or "", raw.get("body") or "", cta, off=bool(raw.get("off")), window=window,
+               who=raw.get("who") or None, due=int(raw.get("due") or 0), nowait=bool(raw.get("nowait")))
 
 
 def trigger_label(definition: dict) -> str:
@@ -304,6 +336,10 @@ def _build_steps(raw_steps) -> tuple:
                                _build_steps(_side(raw.get("no")))))
         elif raw["type"] == "etapa":
             steps.append(Act("etapa", raw["stage"]))
+        elif raw["type"] == "teste":
+            steps.append(Act("teste", str(int(raw["days"]))))
+        elif raw["type"] == "regua":
+            steps.append(Act("regua", raw["flow"], raw.get("name") or ""))
         elif raw["type"] == "etiqueta":
             steps.append(Act("tirar_etiqueta" if raw.get("remove") else "etiqueta", raw["tag"]))
         else:
@@ -398,7 +434,7 @@ def propose(db: Session, request: str, *, by_email: str | None) -> MarketingFlow
         f"Passos possíveis: mensagem {{type: email|whatsapp|equipe, subject, body, cta_label, cta_destination}}; "
         f"{{type: esperar, days}}; {{type: se, cond, yes: mensagem ou null, no: mensagem ou null}}. "
         f"{{type: etapa, stage}} muda a etapa de quem não tem conta; {{type: etiqueta, tag, remove}} põe ou tira "
-        f"uma etiqueta. Condições: {conditions}; também 'usou:<uso>', 'etapa:<etapa>' e 'etiqueta:<texto>'. Destinos do botão: {destinations}. WhatsApp não tem subject. "
+        f"uma etiqueta; {{type: teste, days 1-14}} estende o teste grátis; {{type: regua, flow}} passa para outra régua (só no fim). Gatilhos de data: 'data:fim_teste:<dias 1-14>' e 'data:aniversario'. Condições: {conditions}; também 'usou:<uso>', 'etapa:<etapa>' e 'etiqueta:<texto>'. Destinos do botão: {destinations}. WhatsApp não tem subject. "
         f"No máximo 6 passos, sem duas mensagens seguidas sem esperar.\n\n"
         'Responda só com JSON: {"name": "...", "description": "...", "trigger": "...", "season": null, "steps": [...]}',
     )
@@ -496,6 +532,10 @@ def _preview(steps: list, depth: int = 0, out: list | None = None) -> tuple[list
                 _, n = _preview(st.get(side) or [], depth + 1, out)
                 best = max(best, n)
             days += best + (int(st.get("days") or 0) if kind == "ate" else 0)
+        elif kind == "teste":
+            out.append({"k": "acao", "t": f"Estender o teste grátis em {st.get('days')} dias", "d": depth})
+        elif kind == "regua":
+            out.append({"k": "acao", "t": f"Passar para a régua {st.get('name') or st.get('flow')}", "d": depth})
         elif kind == "etapa":
             out.append({"k": "acao", "t": f"Mudar a etapa para {STAGES.get(st.get('stage'), '')}", "d": depth})
         elif kind == "etiqueta":

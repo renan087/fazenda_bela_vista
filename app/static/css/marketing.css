@@ -224,6 +224,9 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
 /* Linha do tempo e registros */
 .mk-timeline-wrap { display: flex; flex-direction: column; gap: 10px; }
 .mk-lbl-wrap { display: flex; flex-direction: column; gap: 10px; }
+.mk-task-meta { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: #5B6660; }
+.mk-task-meta b { color: #16201A; font-weight: 600; }
+.mk-task-meta .is-late { color: #B42318; font-weight: 600; }
 .mk-lbls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mk-lbl { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 32px; padding: 0 4px 0 12px; border-radius: 999px; background: #EEF3EB; border: 1px solid #D5E3CF; color: #294127; font-size: 13px; font-weight: 600; animation: mk-lbl-in .18s ease; }
 .mk-lbl button { width: 28px; height: 28px; border: 0; border-radius: 999px; background: transparent; color: #446A36; display: inline-grid; place-items: center; cursor: pointer; }

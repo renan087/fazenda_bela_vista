@@ -58,6 +58,7 @@
                 <label class="mk-field">Assunto<input class="mk-input" data-mk-subject value="{{ message.subject }}" maxlength="200"></label>
                 {% elif message.channel == 'equipe' %}
                 <strong class="mk-approval-title">{{ message.subject }}</strong>
+                {% if message.assignee or message.due_at %}{% set late = message.due_at and aware(message.due_at) < now_ %}<p class="mk-task-meta">{% if message.assignee %}<span>Responsável: <b>{{ message.assignee }}</b></span>{% endif %}{% if message.due_at %}<span class="{{ 'is-late' if late }}">{{ 'Atrasada · era até ' if late else 'Prazo: até ' }}{{ day_label(message.due_at) }}</span>{% endif %}{% if not message.enrollment_id %}<span>A régua seguiu sem esperar</span>{% endif %}</p>{% endif %}
                 {% endif %}
                 {% if message.channel == 'equipe' %}
                 <p class="mk-muted">{{ message.body }}</p>

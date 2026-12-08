@@ -729,6 +729,70 @@ def test_custom_flow_sisfarm_use_stage_and_tags(db):
     assert only_tag.definition["steps"] == [{"type": "etiqueta", "tag": "Curioso", "remove": False}]
 
 
+def test_custom_flow_dates_trial_extension_handoff_and_team_task(db):
+    from app.models import AuditLog
+
+    assert flows.trigger_info("data:fim_teste:2")[0] == "Faltam 2 dias para o teste grátis acabar"
+    assert flows.trigger_info("data:aniversario")[1] == "Cancelou a assinatura"
+    assert flows.trigger_info("data:fim_teste:30") is None
+
+    # Teste acabando: a conta de teste (14 dias) entra quando faltam 14 ou menos
+    org, _ = _customer(db, email="teste@cafe.test")
+    customers.sync(db)
+    lead = db.scalar(select(MarketingLead).where(MarketingLead.organization_id == org.id))
+    facts = customers.Facts(db)
+    probe = flows.Flow("x", "X", "", "data:fim_teste:3", "", "", ())
+    assert not flows._matches_one("data:fim_teste:3", probe, lead, facts)
+    assert flows._matches_one("data:fim_teste:14", probe, lead, facts)
+
+    # Aniversário: assinante cuja conta fez 1 ano ontem
+    org.created_at = now() - timedelta(days=366)
+    lead.stage = "assinante"
+    db.flush()
+    assert flows._matches_one("data:aniversario", probe, lead, customers.Facts(db))
+    org.created_at = now() - timedelta(days=300)
+    db.flush()
+    assert not flows._matches_one("data:aniversario", probe, lead, customers.Facts(db))
+    lead.stage = "teste"
+    db.flush()
+
+    # Régua de destino (ligada) e régua que estende o teste, avisa a equipe sem esperar e passa adiante
+    target = custom.create(db, {**CUSTOM, "name": "Depois do teste", "trigger": "cancelou_90"}, by_email=ADMIN)
+    flows.set_active(db, target.key, True, by_email=ADMIN)
+    data = {**CUSTOM, "name": "Teste acabando", "trigger": "data:fim_teste:14", "steps": [
+        {"type": "teste", "days": 7},
+        {"type": "equipe", "subject": "Ligar para {nome}", "who": "Renan", "due": 2, "nowait": True},
+        {"type": "regua", "flow": target.key, "name": "Depois do teste"},
+    ]}
+    with pytest.raises(ValueError, match="último passo"):
+        custom.create(db, {**data, "steps": [data["steps"][2], data["steps"][0]]}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="1 a 14 dias"):
+        custom.create(db, {**data, "steps": [{"type": "teste", "days": 30}]}, by_email=ADMIN)
+    row = custom.create(db, data, by_email=ADMIN)
+    assert row.definition["steps"][1]["who"] == "Renan" and row.definition["steps"][1]["nowait"] is True
+    flow = flows.flow_for(row)
+    assert flow.steps[0].label == "Estender o teste grátis em 7 dias"
+    assert flow.steps[2].label == "Passar para a régua Depois do teste"
+    grant = db.scalar(select(OrganizationAccessGrant).where(OrganizationAccessGrant.organization_id == org.id))
+    before = grant.ends_on
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    mine = db.scalar(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))
+    assert grant.ends_on == before + timedelta(days=7) and grant.extension_count == 1
+    assert db.scalar(select(AuditLog).where(AuditLog.event_type == "comercial.liberacao.prorrogar")) is not None
+    task = db.scalar(select(MarketingMessage).where(MarketingMessage.flow_id == row.id, MarketingMessage.channel == "equipe"))
+    assert task.assignee == "Renan" and task.due_at is not None and task.enrollment_id is None and task.status == "pendente"
+    flows.run(db)  # a régua não espera a tarefa: segue na rodada seguinte
+    assert mine.status == "encerrada" and mine.stop_reason == "Passou para a régua Depois do teste"
+    moved = db.scalar(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == target.id,
+                                                        MarketingEnrollment.lead_id == lead.id))
+    assert moved is not None and moved.status == "ativa"
+
+    # Quem não está em teste não ganha dias
+    other = _lead(db, email="nao@teste.test", phone="35998120002")
+    assert flows._extend_trial(db, other, 7, flow) is False
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}
@@ -909,6 +973,11 @@ def test_lead_flow_through_the_screens(client):
     with client.sessions() as s:
         lead = s.get(MarketingLead, lead_id)
         assert lead.unsubscribed_at and {"abertura", "clique"} <= {e.kind for e in lead.events}
+        s.add(MarketingMessage(lead_id=lead_id, channel="equipe", subject="Ligar para Ana", body="Ver o teste",
+                               status="pendente", token="tk-tarefa", assignee="Renan", due_at=now() - timedelta(days=1)))
+        s.commit()
+    page = client.get("/marketing/ia").text
+    assert "Responsável: <b>Renan</b>" in page and "Atrasada" in page
 
 
 def test_public_link_sets_cookie_and_counts(client):

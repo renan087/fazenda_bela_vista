@@ -27,6 +27,7 @@ from app.services.marketing import (
     templates as tpl_svc, trial, writer,
 )
 from app.services.marketing import leads as lead_svc
+from app.core.timezone import get_app_timezone
 from app.services.marketing.common import (
     CHANNELS, COFFEE_TYPES, DESTINATIONS, LEVELS, LINK_SOURCES, SEND_WINDOWS, SOURCES, STAGE_TONES, STAGES, UFS,
     WEEKLY_LIMIT, aware, first_name, initials, next_window, now, relative, when_label,
@@ -75,7 +76,8 @@ def _page(request: Request, db: Session, user: User, template: str, active: str,
         "user_first_name": first_name(user.display_name or user.name or user.email),
         "STAGES": STAGES, "STAGE_TONES": STAGE_TONES, "SOURCES": SOURCES, "CHANNELS": CHANNELS,
         "initials": initials, "relative": relative, "aware": aware, "when_label": when_label,
-        "public_base": _base_url(request),
+        "public_base": _base_url(request), "now_": now(),
+        "day_label": lambda d: aware(d).astimezone(get_app_timezone()).strftime("%d/%m"),
     }
     context.update(extra)
     db.commit()
@@ -212,6 +214,7 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "dests": [[k, v[0]] for k, v in DESTINATIONS.items()], "months": list(custom.MONTHS),
         "stages": STAGES, "coffees": list(custom.coffee_options()), "max": custom.MAX_STEPS,
         "uses": {k: list(v) for k, v in flows.USES.items()}, "tags": lead_svc.all_tags(db),
+        "flows": [[r.key, f.name, bool(r.active)] for f, r in flows.all_flows(db) if not row or r.key != row.key],
         "levels": {k: list(v) for k, v in LEVELS.items()},
         "windows": [f"{a}h às {b}h" for a, b in SEND_WINDOWS], "weekly": runner.settings(db).weekly_limit,
         "models": [tpl_svc.serialize(t) for t in tpl_svc.list_templates(db)],

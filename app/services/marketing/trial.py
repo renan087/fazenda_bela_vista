@@ -115,6 +115,10 @@ def _simulate(db, row, flow, lead, facts, values, seq, prefix, top, offset, star
             note = ""
             if step.do == "etapa" and lead.organization_id is not None:
                 note = "Esta pessoa tem conta no SiSFarm: a etapa segue a assinatura e não muda."
+            elif step.do == "teste" and lead.stage != "teste":
+                note = "A pessoa não está em teste grátis: a régua só anota e segue."
+            elif step.do == "regua":
+                note = "Esta régua termina aqui e a pessoa começa a outra (se ela estiver ligada)."
             out.append({**base, "answer": None, "kind": "acao", "title": step.label, "when": _day(offset), "note": note})
             continue
         if isinstance(step, flows.If):

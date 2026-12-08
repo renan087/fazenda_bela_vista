@@ -50,6 +50,7 @@ class Facts:
         self._overdue: set[int] | None = None
         self._uses: dict[str, set[int]] = {}
         self._created: dict | None = None
+        self._trials: dict | None = None
 
     def has_plot(self, lead: MarketingLead) -> bool:
         org_id = lead.organization_id
@@ -81,6 +82,25 @@ class Facts:
 
     def used(self, lead: MarketingLead, what: str) -> bool:
         return lead.organization_id is not None and lead.organization_id in self.uses(what)
+
+    def trial_end(self, lead: MarketingLead):
+        """Último dia do teste grátis em andamento da conta (None se não está em teste)."""
+        if lead.organization_id is None:
+            return None
+        if self._trials is None:
+            today = now().date()
+            self._trials = {}
+            for org_id, ends in self.db.execute(select(OrganizationAccessGrant.organization_id, OrganizationAccessGrant.ends_on).where(
+                    OrganizationAccessGrant.reason == TRIAL_REASON, OrganizationAccessGrant.revoked_at.is_(None),
+                    OrganizationAccessGrant.starts_on <= today, OrganizationAccessGrant.ends_on >= today)).all():
+                self._trials[org_id] = max(ends, self._trials.get(org_id, ends))
+        return self._trials.get(lead.organization_id)
+
+    def account_created(self, lead: MarketingLead):
+        if lead.organization_id is None:
+            return None
+        self.account_days(lead)
+        return self._created.get(lead.organization_id)
 
     def account_days(self, lead: MarketingLead) -> int | None:
         """Dias desde que a conta (organização) da pessoa foi criada; None para quem não tem conta."""

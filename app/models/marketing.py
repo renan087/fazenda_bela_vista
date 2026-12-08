@@ -168,6 +168,9 @@ class MarketingMessage(Base):
     delivery_status: Mapped[str | None] = mapped_column(String(20), nullable=True)  # eventos do provedor (SES)
     replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     design: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Aviso para a equipe: quem cuida e até quando
+    assignee: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     lead = relationship("MarketingLead")

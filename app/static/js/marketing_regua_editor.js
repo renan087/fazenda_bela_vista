@@ -43,7 +43,7 @@
   const SG = cfg.stages || {};
   const TAGS = cfg.tags || [];
   const parts = (k) => { const s0 = String(k || ''); const i = s0.indexOf(':'); if (i < 0) return [s0]; const rest = s0.slice(i + 1); const j = rest.indexOf(':'); return j < 0 ? [s0.slice(0, i), rest] : [s0.slice(0, i), rest.slice(0, j), rest.slice(j + 1)]; };
-  const fam = (k) => { const p = parts(k)[0]; return ['usou', 'nao_usou', 'etapa', 'etiqueta'].includes(p) && parts(k).length > 1 ? p : null; };
+  const fam = (k) => { const p = parts(k)[0]; return ['usou', 'nao_usou', 'etapa', 'etiqueta', 'data'].includes(p) && parts(k).length > 1 ? p : null; };
   const low1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
   const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const dias = (n) => `${n} dia${Number(n) === 1 ? '' : 's'}`;
@@ -53,6 +53,8 @@
     if (p[0] === 'usou' && U[p[1]]) return [`${U[p[1]][0]} pela primeira vez`, 'Pediu para sair da lista'];
     if (p[0] === 'nao_usou' && U[p[1]] && Number(p[2]) >= 1) return [`${dias(p[2])} de conta sem ${U[p[1]][1]}`, `${U[p[1]][0]} ou a conta parou`];
     if (p[0] === 'etapa' && SG[p[1]]) return [`Passou para a etapa ${SG[p[1]]}`, `Saiu da etapa ${SG[p[1]]}`];
+    if (k === 'data:aniversario') return ['Aniversário da conta no SiSFarm (todo ano)', 'Cancelou a assinatura'];
+    if (p[0] === 'data' && p[1] === 'fim_teste' && Number(p[2]) >= 1) return [`Falta${Number(p[2]) === 1 ? '' : 'm'} ${dias(p[2])} para o teste grátis acabar`, 'Assinou ou o teste acabou'];
     return null;
   };
   const clabel = (c) => {
@@ -72,11 +74,18 @@
     return '';
   };
   // famílias: [chave, nome, chave padrão]
-  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante']];
+  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante'], ['data', 'Data importante', 'Teste acabando ou aniversário da conta', 'data:fim_teste:2']];
   const CFAM = [['usou', 'Já fez algo no SiSFarm?', 'usou:talhao'], ['etapa', 'Está numa etapa?', 'etapa:assinante'], ['etiqueta', 'Tem uma etiqueta?', `etiqueta:${TAGS[0] || ''}`]];
   const UFAM = [['usou', 'Fazer algo no SiSFarm', 'usou:colheita'], ['etapa', 'Passar para uma etapa', 'etapa:assinante'], ['etiqueta', 'Ganhar uma etiqueta', `etiqueta:${TAGS[0] || ''}`]];
-  const isAct = (x) => !!x && (x.type === 'etapa' || x.type === 'etiqueta');
-  const actName = (x) => (x.type === 'etapa' ? `Mudar a etapa para ${SG[x.stage] || '…'}` : `${x.remove ? 'Tirar' : 'Colocar'} a etiqueta ${x.tag ? `“${x.tag}”` : '…'}`);
+  const ACTS = { etapa: 'arrow', etiqueta: 'tag', teste: 'hour', regua: 'swap' };
+  const isAct = (x) => !!x && !!ACTS[x.type];
+  const flowName = (k) => ((cfg.flows || []).find((f) => f[0] === k) || [])[1];
+  const actName = (x) => {
+    if (x.type === 'etapa') return `Mudar a etapa para ${SG[x.stage] || '…'}`;
+    if (x.type === 'teste') return `Estender o teste grátis em ${dias(x.days)}`;
+    if (x.type === 'regua') return x.flow ? `Passar para a régua ${flowName(x.flow) || x.name || x.flow}` : 'Passar para outra régua …';
+    return `${x.remove ? 'Tirar' : 'Colocar'} a etiqueta ${x.tag ? `“${x.tag}”` : '…'}`;
+  };
 
   // Sim/Não e "esperar até" guardam uma lista de passos em cada lado (o formato antigo tinha uma mensagem só)
   const side0 = (v) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -178,6 +187,8 @@
     if (type === 'esperar') return { type, days: 2 };
     if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: [], no: [] };
     if (type === 'etapa') return { type, stage: 'lead' };
+    if (type === 'teste') return { type, days: 7 };
+    if (type === 'regua') return { type, flow: '', name: '' };
     if (type === 'etiqueta') return { type, tag: TAGS[0] || '', remove: false };
     if (type === 'ate') return { type, cond: cfg.untilOrder[0], days: 3, yes: [], no: [] };
     if (type === 'dividir') return { type, groups: [{ label: '', pct: 50 }, { label: '', pct: 50 }], a: [], b: [], days: 14, by: 'clicaram', chosen: null };
@@ -215,6 +226,8 @@
   };
   const addStep = (lp, at, type) => {
     const arr = listAt(lp);
+    // "Passar para outra régua" é sempre o último: o que vier depois entra antes dele
+    if (at > 0 && at === arr.length && arr[at - 1] && arr[at - 1].type === 'regua') { at -= 1; if (type === 'regua') { say('Já há um “Passar para outra régua” no fim deste caminho.', true); return null; } }
     const items = [blank(type)];
     if (isMsg(items[0]) && isMsg(arr[at - 1])) items.unshift(blank('esperar'));
     if (isMsg(items[0]) && isMsg(arr[at])) items.push(blank('esperar'));
@@ -256,7 +269,7 @@
   // ---------- desenho ----------
   const thumb = (m) => {
     if (m.type === 'whatsapp') return `<div class="re-bub">${esc(fill(m.body) || 'Escreva a mensagem do WhatsApp.')}</div>`;
-    if (m.type === 'equipe') return `<span>Tarefa: <strong>${esc(fill(m.subject) || 'diga o que a equipe deve fazer')}</strong></span>`;
+    if (m.type === 'equipe') return `<span>Tarefa: <strong>${esc(fill(m.subject) || 'diga o que a equipe deve fazer')}</strong></span>${m.who || m.due ? `<span class="re-hint">${[m.who ? `Para ${esc(m.who)}` : '', m.due ? `prazo de ${dias(m.due)}` : ''].filter(Boolean).join(' · ')}</span>` : ''}`;
     const first = plain(fill(String(m.body || '').split('\n').find((l) => l.trim() && !/^##/.test(l)) || ''));
     return `<div class="re-thumb"><div class="re-thumb-cap">${esc(plain(fill(heading(m))) || 'Assunto do e-mail')}</div><div class="re-thumb-b">${first ? `<span class="re-thumb-t">${esc(first)}</span>` : '<div class="re-ln" style="width:90%"></div>'}<div class="re-ln" style="width:78%"></div>${m.cta_label ? `<span class="re-tbtn">${esc(m.cta_label)}</span>` : ''}</div></div>`;
   };
@@ -319,7 +332,7 @@
     if (x.type === 'esperar' || isBr(x) || isAct(x)) {
       const label = stepName(path);
       const tb = testBadge(path);
-      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${isAct(x) ? kb('acao', x.type === 'etapa' ? 'arrow' : 'tag') : kb('regra', x.type === 'ate' ? 'hour' : x.type === 'dividir' ? 'split' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
+      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${isAct(x) ? kb('acao', ACTS[x.type]) : kb('regra', x.type === 'ate' ? 'hour' : x.type === 'dividir' ? 'split' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
     }
     return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${tags(x)}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
   };
@@ -388,7 +401,7 @@
     gatilhos: () => [...Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k || def.also.includes(k) })),
       ...TFAM.map(([f, l, sub, k]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub, cur: fam(def.trigger) === f || def.also.some((x) => fam(x) === f) }))],
     regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Usou o SiSFarm? Tem etiqueta?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Uso do SiSFarm, clique, etapa ou etiqueta' }, { kind: 'regra', key: 'dividir', icon: 'split', label: 'Dividir em grupos', sub: 'Teste A/B: cada pessoa cai num grupo' }],
-    acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { kind: 'acao', key: 'etapa', icon: 'arrow', label: 'Mudar etapa do lead', sub: 'Só de quem ainda não tem conta' }, { kind: 'acao', key: 'etiqueta', icon: 'tag', label: 'Colocar ou tirar etiqueta', sub: 'Separa interesses para perguntas e filtros' }],
+    acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { kind: 'acao', key: 'etapa', icon: 'arrow', label: 'Mudar etapa do lead', sub: 'Só de quem ainda não tem conta' }, { kind: 'acao', key: 'etiqueta', icon: 'tag', label: 'Colocar ou tirar etiqueta', sub: 'Separa interesses para perguntas e filtros' }, { kind: 'acao', key: 'teste', icon: 'hour', label: 'Estender o teste grátis', sub: 'Mais dias para quem ainda não usou' }, { kind: 'acao', key: 'regua', icon: 'swap', label: 'Passar para outra régua', sub: 'Último passo: a outra régua continua' }],
   };
   const palItem = (it) => (it.soon
     ? `<div class="re-pal is-off" aria-disabled="true">${kb('off', it.icon)}<span>${esc(it.label)}</span><span class="re-soon">Em breve</span></div>`
@@ -407,7 +420,7 @@
       return `Colocando no começo do <b>${esc(sideName(get(owner), b))}</b> de “${esc(stepName(owner))}”`;
     };
     const ins = st.insert ? `<div class="re-where"><span>${insTxt()}</span><button type="button" class="re-btn is-sm" data-noinsert>Cancelar</button></div>` : '';
-    const help = { gatilhos: 'Quando a pessoa entra na régua. Clique para trocar; arraste para o lado do gatilho do desenho para valer um OU outro.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem, avisa a equipe, muda a etapa ou põe etiqueta.' }[st.ptab];
+    const help = { gatilhos: 'Quando a pessoa entra na régua. Clique para trocar; arraste para o lado do gatilho do desenho para valer um OU outro.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem, avisa a equipe, muda a etapa, põe etiqueta, estende o teste ou passa para outra régua.' }[st.ptab];
     return `${small() ? head('', '', 'Blocos', 'Toque num bloco para colocar na régua') : ''}<div class="re-pb">${ins}
       <label class="re-search">${ic('search', 'is-sm')}<input type="search" placeholder="Buscar bloco" value="${esc(st.q)}" data-q aria-label="Buscar bloco"></label>
       ${q ? '' : `<div class="re-ptabs" role="tablist">${tabs.map(([k, i, l]) => `<button type="button" class="re-ptab${st.ptab === k ? ' is-on' : ''}" role="tab" aria-selected="${st.ptab === k}" data-ptab="${k}">${ic(i, 'is-sm')}${l}</button>`).join('')}</div><p class="re-hint">${help}</p>`}
@@ -440,7 +453,14 @@
     const dis = ro ? ' disabled' : '';
     const w = m.window;
     const sw = `<div class="re-grp"><div class="re-row"><button type="button" class="re-sw${m.off ? '' : ' is-on'}" role="switch" aria-checked="${!m.off}" data-stoff aria-label="Passo ligado"${dis}></button><b class="re-grow">${m.off ? 'Passo desligado' : 'Passo ligado'}</b></div><span class="re-hint">${m.off ? 'A régua pula este passo e segue para o próximo. Nada é apagado: ligue de novo quando quiser.' : 'Desligado, a pessoa passa direto para o próximo passo. Nada é apagado.'}</span></div>`;
-    if (m.type === 'equipe') return sw;
+    if (m.type === 'equipe') {
+      const due = Number(m.due) || 0;
+      return `<div class="re-grp"><h3>Quem cuida e até quando</h3>
+        <div><label class="re-lbl" for="re-who">Responsável (opcional)</label><input id="re-who" class="re-in" maxlength="40" placeholder="Ex.: Renan, time de vendas" data-f="who" value="${esc(m.who || '')}"${dis}></div>
+        <span class="re-lbl">Prazo</span><div class="re-chips">${[0, 1, 2, 3, 7].map((d) => chip(due === d, 'data-edue', d, d ? dias(d) : 'Sem prazo')).join('')}</div>
+        <span class="re-hint">O prazo conta a partir do dia em que a tarefa aparece no Relatório da IA. Atrasada fica em vermelho.</span></div>
+        <div class="re-grp"><div class="re-row"><button type="button" class="re-sw${m.nowait ? '' : ' is-on'}" role="switch" aria-checked="${!m.nowait}" data-enowait aria-label="Esperar a tarefa ser feita"${dis}></button><b class="re-grow">${m.nowait ? 'A régua segue sem esperar' : 'A régua espera a tarefa ser feita'}</b></div><span class="re-hint">${m.nowait ? 'A tarefa fica no Relatório da IA e a régua anda para o próximo passo na hora.' : 'A pessoa só anda para o próximo passo depois que você marcar a tarefa como feita.'}</span></div>${sw}`;
+    }
     const opt = (on, val, label, sub) => `<button type="button" class="re-opt${on ? ' is-on' : ''}" role="radio" aria-checked="${on}" data-win="${val}"${dis}><span class="re-radio"></span><span><b>${label}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
     const own = w ? `<div class="re-time"><label class="re-lbl" for="re-wf" style="margin:0">Das</label><input id="re-wf" class="re-in" type="time" value="${esc(w.from)}" data-wf="from"${dis}><label class="re-lbl" for="re-wt" style="margin:0">às</label><input id="re-wt" class="re-in" type="time" value="${esc(w.to)}" data-wf="to"${dis}></div>
       <div class="re-wdays" role="group" aria-label="Dias da semana">${DAYS.map((d, i) => `<button type="button" class="re-day${w.days.includes(i) ? ' is-on' : ''}" aria-pressed="${w.days.includes(i)}" aria-label="${DAYN[i]}" data-wday="${i}"${dis}>${d}</button>`).join('')}</div>` : '';
@@ -456,17 +476,20 @@
     const p = parts(k);
     const what = (f === 'usou' || f === 'nao_usou') ? `<span class="re-lbl">O que no SiSFarm</span><div class="re-chips">${Object.entries(U).map(([u, [past]]) => chip(p[1] === u, 'data-kp', `${slot}|${f}:${u}${f === 'nao_usou' ? `:${p[2]}` : ''}`, past)).join('')}</div>` : '';
     const days = f === 'nao_usou' ? `<span class="re-lbl">Depois de quantos dias de conta</span><div class="re-chips">${[3, 7, 14, 30].map((d) => chip(Number(p[2]) === d, 'data-kp', `${slot}|nao_usou:${p[1]}:${d}`, dias(d))).join('')}</div>` : '';
+    const date = f === 'data' ? `<span class="re-lbl">Qual data</span><div class="re-chips">${chip(p[1] === 'fim_teste', 'data-kp', `${slot}|data:fim_teste:${p[2] || 2}`, 'Teste grátis acabando')}${chip(p[1] === 'aniversario', 'data-kp', `${slot}|data:aniversario`, 'Aniversário da conta')}</div>${p[1] === 'fim_teste' ? `<span class="re-lbl">Quantos dias antes de acabar</span><div class="re-chips">${[1, 2, 3, 5, 7].map((d) => chip(Number(p[2]) === d, 'data-kp', `${slot}|data:fim_teste:${d}`, dias(d))).join('')}</div>` : ''}` : '';
     const stage = f === 'etapa' ? `<span class="re-lbl">Qual etapa</span><div class="re-chips">${Object.entries(SG).map(([sk, sl]) => chip(p[1] === sk, 'data-kp', `${slot}|etapa:${sk}`, sl)).join('')}</div>` : '';
     const tag = f === 'etiqueta' ? `<label class="re-lbl" for="re-ktag">Qual etiqueta</label><input id="re-ktag" class="re-in" maxlength="30" placeholder="Ex.: Interessado em NF-e" list="re-tags" value="${esc(p[1] || '')}" data-ktag="${slot}"${ro ? ' disabled' : ''}>${tagList()}${TAGS.length ? `<div class="re-chips">${TAGS.slice(0, 8).map((t) => chip(p[1] === t, 'data-kp', `${slot}|etiqueta:${t}`, t)).join('')}</div>` : ''}` : '';
     const note = f === 'usou' && slot !== 'cond' ? '<span class="re-hint">Entra quem fizer pela primeira vez a partir de agora (até 7 dias depois). Quem já fazia antes não entra.</span>'
       : f === 'nao_usou' ? '<span class="re-hint">Vale para quem está em teste ou é assinante. Sai assim que fizer.</span>'
       : f === 'etapa' && slot !== 'cond' ? '<span class="re-hint">Entra quem mudar de etapa (até 7 dias depois). Sai se mudar de novo.</span>' : '';
-    return `<div class="re-grp is-soft re-fam">${what}${days}${stage}${tag}${note}</div>`;
+    const dnote = f === 'data' ? `<span class="re-hint">${p[1] === 'aniversario' ? 'Assinantes, na semana em que a conta faz 1, 2, 3… anos. Volta todo ano.' : 'Quem está em teste grátis, quando faltar isso ou menos para acabar. Sai se assinar.'}</span>` : '';
+    return `<div class="re-grp is-soft re-fam">${what}${days}${date}${stage}${tag}${note}${dnote}</div>`;
   };
   // outra escolha da mesma família, para não repetir o gatilho principal
   const altKey = (k) => {
     const p = parts(k);
     if (p[0] === 'etapa') return `etapa:${Object.keys(SG).find((x) => x !== p[1])}`;
+    if (p[0] === 'data') return p[1] === 'aniversario' ? 'data:fim_teste:2' : 'data:aniversario';
     const u = Object.keys(U).find((x) => x !== p[1]);
     return p[0] === 'nao_usou' ? `nao_usou:${u}:${p[2]}` : `usou:${u}`;
   };
@@ -479,6 +502,15 @@
   };
   const panelAct = (x) => {
     const dis = ro ? ' disabled' : '';
+    if (x.type === 'teste') return `${head('acao', 'hour', 'Estender o teste grátis', esc(where(st.sel)))}<div class="re-pb">
+      <div><span class="re-lbl">Quantos dias a mais</span><div class="re-chips">${[3, 5, 7, 14].map((d) => chip(Number(x.days) === d, 'data-adays', d, dias(d))).join('')}</div></div>
+      <div class="re-grp is-tip">${ic('info', 'is-sm')} Vale para quem está em teste grátis: o fim do teste anda os dias escolhidos, igual a prorrogar a liberação à mão, e fica registrado na auditoria. Quem não está em teste só ganha uma anotação na linha do tempo.</div></div>`;
+    if (x.type === 'regua') {
+      const list = cfg.flows || [];
+      return `${head('acao', 'swap', 'Passar para outra régua', esc(where(st.sel)))}<div class="re-pb">
+      <div><span class="re-lbl">Para qual régua</span><div class="re-opts" role="radiogroup" aria-label="Régua de destino">${list.map(([k, n, on]) => famOpt(x.flow === k, 'data-aflow', k, n, on ? 'Ligada' : 'Desligada')).join('') || '<p class="re-hint">Ainda não há outra régua.</p>'}</div></div>
+      <div class="re-grp is-tip">${ic('info', 'is-sm')} Esta régua termina aqui e a pessoa começa a outra do primeiro passo, sem esperar o gatilho dela. Por isso é sempre o último passo do caminho. Se a outra estiver desligada, a pessoa segue nesta. Quem já passou pela outra régua não entra de novo.</div></div>`;
+    }
     if (x.type === 'etapa') return `${head('acao', 'arrow', 'Mudar etapa do lead', esc(where(st.sel)))}<div class="re-pb">
       <div><span class="re-lbl">Para qual etapa</span><div class="re-chips">${Object.entries(SG).map(([k, l]) => chip(x.stage === k, 'data-astage', k, l)).join('')}</div></div>
       <div class="re-grp is-tip">${ic('info', 'is-sm')} Vale para quem ainda não tem conta no SiSFarm. Quem tem conta segue a etapa da assinatura: a régua só anota na linha do tempo e segue.</div></div>`;
@@ -741,6 +773,10 @@
     const ds = t.closest('[data-dset]'); if (ds) { get(st.sel).days = Number(ds.dataset.dset); paint(); return; }
     const cd = t.closest('[data-cond]'); if (cd && !ro) { const x = get(st.sel); if (!fam(cd.dataset.cond) || fam(cd.dataset.cond) !== fam(x.cond)) { x.cond = cd.dataset.cond; paint(); } return; }
     const kp = t.closest('[data-kp]'); if (kp && !ro) { const v = kp.dataset.kp; const i = v.indexOf('|'); setKey(v.slice(0, i), v.slice(i + 1)); return; }
+    const ad = t.closest('[data-adays]'); if (ad && !ro) { get(st.sel).days = Number(ad.dataset.adays); paint(); return; }
+    const afl = t.closest('[data-aflow]'); if (afl && !ro) { const x = get(st.sel); x.flow = afl.dataset.aflow; x.name = flowName(x.flow) || ''; paint(); return; }
+    const ed = t.closest('[data-edue]'); if (ed && st.draft && !ro) { const v = Number(ed.dataset.edue); if (v) st.draft.due = v; else delete st.draft.due; paintPanel(); refreshDraft(); return; }
+    if (t.closest('[data-enowait]') && st.draft && !ro) { st.draft.nowait = !st.draft.nowait; if (!st.draft.nowait) delete st.draft.nowait; paintPanel(); refreshDraft(); return; }
     const as = t.closest('[data-astage]'); if (as && !ro) { get(st.sel).stage = as.dataset.astage; paint(); return; }
     const ar = t.closest('[data-aremove]'); if (ar && !ro) { get(st.sel).remove = ar.dataset.aremove === '1'; paint(); return; }
     const at = t.closest('[data-atagset]'); if (at && !ro) { get(st.sel).tag = at.dataset.atagset; paint(); return; }
