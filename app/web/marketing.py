@@ -136,7 +136,7 @@ def _ficha_context(db: Session, lead: MarketingLead) -> dict:
     enrollments = db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.lead_id == lead.id)
                              .order_by(MarketingEnrollment.started_at.desc())).all()
     return {"lead": lead, "events": events, "next": reports.next_step(db, lead), "enrollments": enrollments,
-            "flow_names": flows.names(db)}
+            "flow_names": flows.names(db), "all_tags": lead_svc.all_tags(db)}
 
 
 @router.get("/marketing/leads", response_class=HTMLResponse)
@@ -211,6 +211,7 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "until": flows.UNTIL, "splitBy": flows.SPLIT_BY, "untilOrder": list(flows.UNTIL), "maxTotal": custom.MAX_TOTAL, "maxDepth": custom.MAX_DEPTH,
         "dests": [[k, v[0]] for k, v in DESTINATIONS.items()], "months": list(custom.MONTHS),
         "stages": STAGES, "coffees": list(custom.coffee_options()), "max": custom.MAX_STEPS,
+        "uses": {k: list(v) for k, v in flows.USES.items()}, "tags": lead_svc.all_tags(db),
         "levels": {k: list(v) for k, v in LEVELS.items()},
         "windows": [f"{a}h às {b}h" for a, b in SEND_WINDOWS], "weekly": runner.settings(db).weekly_limit,
         "models": [tpl_svc.serialize(t) for t in tpl_svc.list_templates(db)],
@@ -462,6 +463,21 @@ async def marketing_lead_stage(lead_id: int, request: Request, db: Session = Dep
         stage = str(payload.get("stage") or "")
         lead_svc.set_stage(db, lead, stage, reason="Movido à mão pela equipe")
         return {"id": lead_id, "message": f"Lead em {STAGES[stage]}."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/marketing/leads/{lead_id}/etiquetas")
+async def marketing_lead_tags(lead_id: int, request: Request, db: Session = Depends(get_db),
+                              user: User = Depends(get_current_user_web)):
+    def run(payload):
+        lead = _lead_or_error(db, lead_id)
+        tag = lead_svc.clean_tag(payload.get("tag"))
+        if payload.get("remove"):
+            lead_svc.remove_tag(db, lead, tag, detail="Tirada à mão pela equipe")
+            return {"id": lead_id, "message": f"Etiqueta “{tag}” tirada."}
+        if not lead_svc.add_tag(db, lead, tag, detail="Posta à mão pela equipe"):
+            raise ValueError(f"{lead.name} já tem a etiqueta “{tag}”.")
+        return {"id": lead_id, "message": f"Etiqueta “{tag}” colocada."}
     return await _action(request, db, user, run)
 
 

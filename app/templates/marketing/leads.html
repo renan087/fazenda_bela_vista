@@ -95,7 +95,7 @@
 
     <aside class="mk-card mk-panel mk-ficha-panel" aria-label="Ficha do lead" data-mk-ficha-panel>
         {% if ficha %}
-        {% with lead=ficha.lead, events=ficha.events, next=ficha.next %}{% include "marketing/_ficha.html" %}{% endwith %}
+        {% with lead=ficha.lead, events=ficha.events, next=ficha.next, all_tags=ficha.all_tags %}{% include "marketing/_ficha.html" %}{% endwith %}
         {% else %}
         <div class="mk-empty"><strong>Escolha um lead</strong><span>A ficha mostra contato, etapa, próximo passo e tudo o que a pessoa fez.</span></div>
         {% endif %}

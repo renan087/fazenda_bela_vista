@@ -46,7 +46,7 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
     elif enrolled is not None and row.id is not None and flows._blocks(flow, enrolled):
         entry = ("info", "Já passou por esta régua; ela não entra de novo agora.")
     elif matches:
-        label = flow.trigger_label if matches == flow.trigger else flows.TRIGGERS[matches][0]
+        label = flow.trigger_label if matches == flow.trigger else flows.trigger_info(matches)[0]
         entry = ("ok", f"Entraria na próxima rodada: {label.lower()}.")
     else:
         entry = ("warn", f"Hoje não entraria. A régua começa quando: {flow.trigger_label.lower()}.")
@@ -110,6 +110,12 @@ def _simulate(db, row, flow, lead, facts, values, seq, prefix, top, offset, star
                         "note": "" if group[3] else "Esse grupo não tem passos; a régua segue."})
             offset = _simulate(db, row, flow, lead, facts, values, group[3], key + letter, top_index, offset, start,
                                out, title)
+            continue
+        if isinstance(step, flows.Act):
+            note = ""
+            if step.do == "etapa" and lead.organization_id is not None:
+                note = "Esta pessoa tem conta no SiSFarm: a etapa segue a assinatura e não muda."
+            out.append({**base, "answer": None, "kind": "acao", "title": step.label, "when": _day(offset), "note": note})
             continue
         if isinstance(step, flows.If):
             answer = flows._condition(db, step.cond, lead, facts)

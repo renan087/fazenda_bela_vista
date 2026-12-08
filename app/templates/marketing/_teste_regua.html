@@ -11,10 +11,10 @@
         <li class="mk-try-step is-{{ s.kind }}{% if s.skip %} is-skip{% endif %}">
             <div class="mk-try-head">
                 <span class="mk-try-when">{{ s.when }}</span>
-                <strong>{% if s.kind in ('esperar', 'se', 'ate', 'dividir') %}{{ s.title }}{% else %}{{ s.channel }}{% endif %}</strong>
+                <strong>{% if s.kind in ('esperar', 'se', 'ate', 'dividir', 'acao') %}{{ s.title }}{% else %}{{ s.channel }}{% endif %}</strong>
             </div>
             {% if s.branch %}<p class="mk-small">{{ s.branch }}</p>{% endif %}
-            {% if s.kind not in ('esperar', 'se', 'ate', 'dividir') %}
+            {% if s.kind not in ('esperar', 'se', 'ate', 'dividir', 'acao') %}
             <div class="mk-try-msg">
                 {% if s.subject %}<b>{{ s.subject }}</b>{% endif %}
                 <span>{{ s.body }}</span>

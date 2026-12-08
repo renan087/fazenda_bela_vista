@@ -19,8 +19,10 @@ from app.models.marketing import MarketingFlow
 from app.services.marketing import checks
 from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
 from app.services.marketing.flows import (
-    CONDITIONS, EXITS, EXITS_SKIP, SPLIT_BY, SPLIT_LETTERS, TRIGGERS, UNTIL, Flow, If, Msg, Split, Until, Wait,
+    CONDITIONS, EXITS, EXITS_SKIP, SPLIT_BY, SPLIT_LETTERS, TRIGGERS, UNTIL, USES, Act, Flow, If, Msg, Split, Until,
+    Wait, condition_label, is_trigger, trigger_info, until_label,
 )
+from app.services.marketing.leads import clean_tag
 
 MAX_STEPS = 10  # na linha principal
 MAX_TOTAL = 30  # contando os de dentro dos ramos
@@ -123,14 +125,14 @@ def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
             if depth >= MAX_DEPTH:
                 raise ValueError(f"{where}: no máximo {MAX_DEPTH} perguntas uma dentro da outra.")
             if kind == "se":
-                cond = raw.get("cond")
-                if cond not in CONDITIONS:
+                cond = _cond(raw.get("cond"))
+                if condition_label(cond) is None:
                     raise ValueError(f"{where}: escolha a condição.")
                 item = {"type": "se", "cond": cond}
                 labels = ("Sim", "Não")
             else:
-                cond = raw.get("cond")
-                if cond not in UNTIL:
+                cond = _cond(raw.get("cond"))
+                if until_label(cond) is None:
                     raise ValueError(f"{where}: escolha o que esperar.")
                 item = {"type": "ate", "cond": cond, "days": _days(raw, where, 1, 30)}
                 labels = ("Aconteceu", "Passou o prazo")
@@ -139,10 +141,29 @@ def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
             if kind == "se" and not yes and not no:
                 raise ValueError(f"{where}: coloque um passo no Sim ou no Não.")
             out.append({**item, "yes": yes, "no": no})
+        elif kind == "etapa":
+            if raw.get("stage") not in STAGES:
+                raise ValueError(f"{where}: escolha para qual etapa a pessoa vai.")
+            out.append({"type": "etapa", "stage": raw["stage"]})
+            count["messages"] += 1
+        elif kind == "etiqueta":
+            tag = clean_tag(raw.get("tag"))
+            if len(tag) < 2:
+                raise ValueError(f"{where}: escreva a etiqueta (pelo menos 2 letras).")
+            out.append({"type": "etiqueta", "tag": tag, "remove": bool(raw.get("remove"))})
+            count["messages"] += 1
         else:
             out.append(_message(raw, where))
             count["messages"] += 1
     return out
+
+
+def _cond(value) -> str:
+    """Condição como veio; a de etiqueta é normalizada (sem espaços sobrando)."""
+    text = str(value or "")
+    if text.startswith("etiqueta:"):
+        return "etiqueta:" + clean_tag(text[9:])
+    return text
 
 
 def _split(raw: dict, where: str, depth: int, count: dict) -> dict:
@@ -189,12 +210,12 @@ def clean(data: dict) -> dict:
         raise ValueError("Dê um nome para a régua.")
     description = _text(data.get("description"), 200)
     trigger = data.get("trigger")
-    if trigger not in TRIGGERS:
+    if not is_trigger(trigger):
         raise ValueError("Escolha quando a régua começa.")
     result = {"name": name, "description": description, "trigger": trigger, "steps": []}
     also = []
     for extra in data.get("also") or []:
-        if extra in TRIGGERS and extra not in also and extra != trigger:
+        if is_trigger(extra) and extra not in also and extra != trigger:
             if "calendario" in (trigger, extra):
                 raise ValueError("O calendário do café não junta com outros gatilhos. Use uma régua só para ele.")
             also.append(extra)
@@ -217,14 +238,14 @@ def clean(data: dict) -> dict:
         result["season"] = {"month": month, "from": first, "to": last, "coffee": coffee, "stages": stages}
     steps = data.get("steps") or []
     if not isinstance(steps, list) or not steps:
-        raise ValueError("Coloque pelo menos uma mensagem na régua.")
+        raise ValueError("Coloque pelo menos uma mensagem ou ação na régua.")
     if len(steps) > MAX_STEPS:
         raise ValueError(f"Use no máximo {MAX_STEPS} passos.")
     count = {"total": 0, "messages": 0}
     result["steps"] = _steps(steps, "", 0, count)
     has_message = count["messages"] > 0
     if not has_message:
-        raise ValueError("Coloque pelo menos uma mensagem na régua.")
+        raise ValueError("Coloque pelo menos uma mensagem ou ação na régua.")
     if isinstance(data.get("settings"), dict):
         result["settings"] = _settings(data["settings"], result["trigger"], also)
     if result["steps"][-1]["type"] == "esperar":
@@ -263,7 +284,7 @@ def trigger_label(definition: dict) -> str:
         stages = " e ".join(STAGES[s].lower() for s in season["stages"])
         coffee = f" com café {season['coffee']}" if season.get("coffee") else ""
         return f"{season['from']} a {season['to']} de {MONTHS[season['month'] - 1]} · {stages}{coffee}"
-    return " ou ".join(TRIGGERS[t][0] for t in (definition["trigger"], *(definition.get("also") or ())) if t in TRIGGERS)
+    return " ou ".join(trigger_info(t)[0] for t in (definition["trigger"], *(definition.get("also") or ())) if is_trigger(t))
 
 
 def _build_steps(raw_steps) -> tuple:
@@ -272,15 +293,19 @@ def _build_steps(raw_steps) -> tuple:
         if raw["type"] == "esperar":
             steps.append(Wait(days=int(raw["days"])))
         elif raw["type"] == "se":
-            steps.append(If(raw["cond"], CONDITIONS[raw["cond"]], _build_steps(_side(raw.get("yes"))),
+            steps.append(If(raw["cond"], condition_label(raw["cond"]) or "Pergunta", _build_steps(_side(raw.get("yes"))),
                             _build_steps(_side(raw.get("no")))))
         elif raw["type"] == "dividir":
             groups = tuple((letter, f"Grupo {letter.upper()}" + (f" · {g['label']}" if g.get("label") else ""), int(g["pct"]), _build_steps(_side(raw.get(letter))))
                            for letter, g in zip(SPLIT_LETTERS, raw.get("groups") or []))
             steps.append(Split(groups, int(raw.get("days") or 14), raw.get("by") or "clicaram", raw.get("chosen")))
         elif raw["type"] == "ate":
-            steps.append(Until(raw["cond"], UNTIL[raw["cond"]], int(raw["days"]), _build_steps(_side(raw.get("yes"))),
+            steps.append(Until(raw["cond"], until_label(raw["cond"]) or "", int(raw["days"]), _build_steps(_side(raw.get("yes"))),
                                _build_steps(_side(raw.get("no")))))
+        elif raw["type"] == "etapa":
+            steps.append(Act("etapa", raw["stage"]))
+        elif raw["type"] == "etiqueta":
+            steps.append(Act("tirar_etiqueta" if raw.get("remove") else "etiqueta", raw["tag"]))
         else:
             steps.append(_msg(raw))
     return tuple(steps)
@@ -294,11 +319,11 @@ def build(key: str, definition: dict) -> Flow:
         season = (s["month"], s["from"], s["to"], s.get("coffee"), tuple(s["stages"]))
     settings = definition.get("settings") or {}
     return Flow(key, definition["name"], definition.get("description") or "", definition["trigger"],
-                trigger_label(definition), TRIGGERS[definition["trigger"]][1], steps,
+                trigger_label(definition), trigger_info(definition["trigger"])[1], steps,
                 tone="calendar" if season else "custom", season=season,
                 exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
                 reentry_days=settings.get("reentry_days") if settings.get("reentry") else None,
-                also=tuple(t for t in definition.get("also") or () if t in TRIGGERS))
+                also=tuple(t for t in definition.get("also") or () if is_trigger(t)))
 
 
 def _new_key(db: Session, name: str) -> str:
@@ -361,15 +386,19 @@ def propose(db: Session, request: str, *, by_email: str | None) -> MarketingFlow
         raise ValueError("Conte em uma ou duas frases para quem é a régua e o que ela deve fazer.")
     triggers = "; ".join(f"{k} = {v[0]}" for k, v in TRIGGERS.items())
     conditions = "; ".join(f"{k} = {v}" for k, v in CONDITIONS.items())
+    uses = "; ".join(f"{k} = {v[1]}" for k, v in USES.items())
     destinations = ", ".join(DESTINATIONS)
     reply = writer.complete(
         f"Você monta réguas de relacionamento do SiSFarm. {writer.PRODUCT} {writer.RULES}",
         f"Pedido: {request}\n\n"
         f"Gatilhos possíveis: {triggers}. Para 'calendario' informe season com month (1-12), from e to (dias), "
-        f"coffee (Arábica, Conilon ou null) e stages (lead, teste, assinante, risco, cancelou).\n"
+        f"coffee (Arábica, Conilon ou null) e stages (lead, teste, assinante, risco, cancelou). "
+        f"Também valem: 'usou:<uso>' (fez pela primeira vez), 'nao_usou:<uso>:<dias 1-60>' (conta com N dias sem "
+        f"fazer) e 'etapa:<etapa>' (passou para a etapa). Usos: {uses}.\n"
         f"Passos possíveis: mensagem {{type: email|whatsapp|equipe, subject, body, cta_label, cta_destination}}; "
         f"{{type: esperar, days}}; {{type: se, cond, yes: mensagem ou null, no: mensagem ou null}}. "
-        f"Condições: {conditions}. Destinos do botão: {destinations}. WhatsApp não tem subject. "
+        f"{{type: etapa, stage}} muda a etapa de quem não tem conta; {{type: etiqueta, tag, remove}} põe ou tira "
+        f"uma etiqueta. Condições: {conditions}; também 'usou:<uso>', 'etapa:<etapa>' e 'etiqueta:<texto>'. Destinos do botão: {destinations}. WhatsApp não tem subject. "
         f"No máximo 6 passos, sem duas mensagens seguidas sem esperar.\n\n"
         'Responda só com JSON: {"name": "...", "description": "...", "trigger": "...", "season": null, "steps": [...]}',
     )
@@ -458,8 +487,8 @@ def _preview(steps: list, depth: int = 0, out: list | None = None) -> tuple[list
                 best = max(best, n)
             days += best
         elif kind in ("se", "ate"):
-            label = CONDITIONS.get(st.get("cond"), "Pergunta") if kind == "se" else \
-                f"Esperar até: {UNTIL.get(st.get('cond'), '')}".rstrip(": ")
+            label = condition_label(st.get("cond")) or "Pergunta" if kind == "se" else \
+                f"Esperar até: {until_label(st.get('cond')) or ''}".rstrip(": ")
             out.append({"k": kind, "t": label, "d": depth})
             best = 0
             for side, word in (("yes", "Sim"), ("no", "Não")):
@@ -467,6 +496,11 @@ def _preview(steps: list, depth: int = 0, out: list | None = None) -> tuple[list
                 _, n = _preview(st.get(side) or [], depth + 1, out)
                 best = max(best, n)
             days += best + (int(st.get("days") or 0) if kind == "ate" else 0)
+        elif kind == "etapa":
+            out.append({"k": "acao", "t": f"Mudar a etapa para {STAGES.get(st.get('stage'), '')}", "d": depth})
+        elif kind == "etiqueta":
+            verb = "Tirar" if st.get("remove") else "Colocar"
+            out.append({"k": "acao", "t": f"{verb} a etiqueta “{st.get('tag')}”", "d": depth})
         elif kind in _KIND:
             title = re.sub(r"^(?:(?:oi|olá|bom dia),?\s*)?\{nome\}[!,.]?\s*", "", st.get("subject") or st.get("body") or "",
                            flags=re.I)
@@ -481,7 +515,7 @@ def ready_options() -> list[dict]:
 
     out = []
     for flow in FLOWS:
-        if flow.trigger not in TRIGGERS:
+        if not is_trigger(flow.trigger):
             continue
         msgs = sum(1 for _ in iter_messages(flow))
         data = definition_of(flow) or {}

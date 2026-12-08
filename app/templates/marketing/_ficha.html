@@ -77,6 +77,19 @@
     <div class="mk-note-box"><span>Automações pausadas para esta pessoa.</span><button type="button" class="mk-link-btn" data-mk-pause="0">Retomar</button></div>
     {% endif %}
 
+    <div class="mk-lbl-wrap">
+        <h3 class="mk-h3">Etiquetas</h3>
+        <div class="mk-lbls">
+            {% for tag in lead.tags or [] %}<span class="mk-lbl">{{ tag }}<button type="button" data-mk-untag="{{ tag }}" aria-label="Tirar a etiqueta {{ tag }}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>{% endfor %}
+            <form class="mk-lbl-add" data-mk-tagform>
+                <input class="mk-input" name="tag" maxlength="30" placeholder="Nova etiqueta" aria-label="Nova etiqueta" autocomplete="off" list="mk-tag-list-{{ lead.id }}">
+                <datalist id="mk-tag-list-{{ lead.id }}">{% for t in all_tags %}<option value="{{ t }}">{% endfor %}</datalist>
+                <button type="submit" class="mk-btn mk-btn-2">Colocar</button>
+            </form>
+        </div>
+        {% if not lead.tags %}<small class="mk-muted">Sem etiquetas. Use para separar interesses (ex.: “Interessado em NF-e”); as réguas também colocam e perguntam por elas.</small>{% endif %}
+    </div>
+
     <div class="mk-timeline-wrap">
         <h3 class="mk-h3">Linha do tempo</h3>
         {% if events %}

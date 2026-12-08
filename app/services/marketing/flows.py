@@ -22,7 +22,7 @@ from app.services.marketing import customers
 from app.services.marketing import leads as lead_svc
 from app.core.timezone import get_app_timezone
 from app.services.marketing import checks
-from app.services.marketing.common import aware, next_step_window, next_window, now
+from app.services.marketing.common import STAGES, aware, next_step_window, next_window, now
 
 
 @dataclass(frozen=True)
@@ -77,6 +77,18 @@ class Split:
     by: str = "clicaram"
     chosen: str | None = None
     kind: str = "dividir"
+
+
+@dataclass(frozen=True)
+class Act:
+    """Ação sem mensagem: mudar a etapa do lead ou pôr/tirar uma etiqueta. Acontece na hora e a régua segue."""
+    do: str  # etapa | etiqueta | tirar_etiqueta
+    value: str
+    kind: str = "acao"
+
+    @property
+    def label(self) -> str:
+        return act_label(self.do, self.value)
 
 
 SPLIT_LETTERS = ("a", "b", "c")
@@ -160,7 +172,8 @@ class Flow:
     @property
     def stops(self) -> list[tuple[str, str]]:
         """(por onde entrou, quando sai) de cada gatilho: cada um traz a sua saída."""
-        return [(TRIGGERS.get(t, (self.trigger_label,))[0], self.stop_label if t == self.trigger else TRIGGERS[t][1])
+        return [((trigger_info(t) or (self.trigger_label,))[0],
+                 self.stop_label if t == self.trigger else (trigger_info(t) or ("", self.stop_label))[1])
                 for t in self.triggers]
 
 
@@ -396,6 +409,91 @@ UNTIL = {
 }
 UNTIL_CHECK = timedelta(hours=1)  # de quanto em quanto tempo a régua olha de novo enquanto espera
 
+# O que a pessoa faz dentro do SiSFarm: (no passado, no infinitivo). A régua anota na linha do tempo do lead a
+# primeira vez de cada um; quem já fazia antes de a régua começar a olhar fica marcado e não dispara o gatilho.
+USES = {
+    "talhao": ("Cadastrou um talhão", "cadastrar um talhão"),
+    "colheita": ("Lançou uma colheita", "lançar uma colheita"),
+    "adubacao": ("Lançou uma adubação", "lançar uma adubação"),
+    "chuva": ("Registrou uma chuva", "registrar uma chuva"),
+    "financeiro": ("Lançou uma conta no financeiro", "lançar uma conta no financeiro"),
+    "equipe": ("Cadastrou a equipe de campo", "cadastrar a equipe de campo"),
+    "nfe": ("Começou uma nota fiscal", "começar uma nota fiscal"),
+    "pezinho": ("Conversou com o Pezinho", "conversar com o Pezinho"),
+}
+USE_BASE = "Já fazia antes de a régua acompanhar"
+USE_FRESH = timedelta(days=7)  # "fez pela primeira vez" vale até 7 dias depois
+STAGE_FRESH = timedelta(days=7)  # "passou para a etapa" vale até 7 dias depois
+ACCOUNT_STAGES = ("teste", "assinante", "risco")  # conta em uso (para "N dias sem fazer")
+
+
+def _parts(key) -> list[str]:
+    return str(key or "").split(":", 2)
+
+
+def _days_ok(text: str) -> bool:
+    return text.isdigit() and 1 <= int(text) <= 60
+
+
+def _plural(n: int, word: str = "dia") -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def trigger_info(key) -> tuple[str, str] | None:
+    """(quando entra, quando sai) de um gatilho, inclusive os que levam escolha (ex.: "usou:colheita")."""
+    if key in TRIGGERS:
+        return TRIGGERS[key]
+    p = _parts(key)
+    if p[0] == "usou" and len(p) == 2 and p[1] in USES:
+        return f"{USES[p[1]][0]} pela primeira vez", "Pediu para sair da lista"
+    if p[0] == "nao_usou" and len(p) == 3 and p[1] in USES and _days_ok(p[2]):
+        return (f"{_plural(int(p[2]))} de conta sem {USES[p[1]][1]}",
+                f"{USES[p[1]][0]} ou a conta parou")
+    if p[0] == "etapa" and len(p) == 2 and p[1] in STAGES:
+        return f"Passou para a etapa {STAGES[p[1]]}", f"Saiu da etapa {STAGES[p[1]]}"
+    return None
+
+
+def is_trigger(key) -> bool:
+    return trigger_info(key) is not None
+
+
+def condition_label(cond) -> str | None:
+    """Pergunta Sim/Não: as fixas e as que levam escolha (uso do SiSFarm, etapa, etiqueta)."""
+    if cond in CONDITIONS:
+        return CONDITIONS[cond]
+    p = _parts(cond)
+    if p[0] == "usou" and len(p) == 2 and p[1] in USES:
+        return f"Já {USES[p[1]][0][0].lower()}{USES[p[1]][0][1:]}?"
+    if p[0] == "etapa" and len(p) == 2 and p[1] in STAGES:
+        return f"Está na etapa {STAGES[p[1]]}?"
+    if p[0] == "etiqueta" and len(p) == 2 and len(lead_svc.clean_tag(p[1])) >= 2:
+        return f"Tem a etiqueta “{lead_svc.clean_tag(p[1])}”?"
+    return None
+
+
+def until_label(cond) -> str | None:
+    """"Esperar até acontecer": as fixas e as que levam escolha."""
+    if cond in UNTIL:
+        return UNTIL[cond]
+    p = _parts(cond)
+    if p[0] == "usou" and len(p) == 2 and p[1] in USES:
+        inf = USES[p[1]][1]
+        return inf[0].upper() + inf[1:]
+    if p[0] == "etapa" and len(p) == 2 and p[1] in STAGES:
+        return f"Passar para a etapa {STAGES[p[1]]}"
+    if p[0] == "etiqueta" and len(p) == 2 and len(lead_svc.clean_tag(p[1])) >= 2:
+        return f"Ganhar a etiqueta “{lead_svc.clean_tag(p[1])}”"
+    return None
+
+
+def act_label(do: str, value: str) -> str:
+    if do == "etapa":
+        return f"Mudar a etapa para {STAGES.get(value, value)}"
+    if do == "tirar_etiqueta":
+        return f"Tirar a etiqueta “{value}”"
+    return f"Colocar a etiqueta “{value}”"
+
 
 def flow_for(row: MarketingFlow | None) -> Flow | None:
     """A régua de uma linha: do catálogo pela chave, ou montada a partir da definição (réguas próprias)."""
@@ -457,14 +555,25 @@ def set_active(db: Session, key: str, active: bool, *, by_email: str | None) -> 
 def _matches(db: Session, flow: Flow, lead: MarketingLead, facts: customers.Facts) -> str | None:
     """O gatilho pelo qual a pessoa entra na régua agora (o primeiro que valer), ou None."""
     for trigger in flow.triggers:
-        if _matches_one(trigger, flow, lead, facts):
+        if _matches_one(trigger, flow, lead, facts, db):
             return trigger
     return None
 
 
-def _matches_one(trigger: str, flow: Flow, lead: MarketingLead, facts: customers.Facts) -> bool:
+def _matches_one(trigger: str, flow: Flow, lead: MarketingLead, facts: customers.Facts,
+                 db: Session | None = None) -> bool:
     moment = now()
     changed = aware(lead.stage_changed_at) or aware(lead.created_at) or moment
+    p = _parts(trigger)
+    if p[0] == "usou" and len(p) == 2:
+        first = first_use(db, lead, p[1]) if db is not None else None
+        return first is not None and moment - first <= USE_FRESH
+    if p[0] == "nao_usou" and len(p) == 3 and _days_ok(p[2]):
+        age = facts.account_days(lead)
+        return (lead.stage in ACCOUNT_STAGES and age is not None and age >= int(p[2])
+                and not facts.used(lead, p[1]))
+    if p[0] == "etapa" and len(p) == 2:
+        return lead.stage == p[1] and moment - changed <= STAGE_FRESH
     if trigger == "lead_novo":
         return lead.stage == "lead" and moment - (aware(lead.created_at) or moment) <= timedelta(days=7)
     if trigger == "teste":
@@ -526,7 +635,14 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Se
     if extra:
         return extra
     trigger = trigger if trigger in flow.triggers else flow.trigger
-    if trigger == "lead_novo":
+    p = _parts(trigger)
+    if p[0] == "usou":
+        stop = False
+    elif p[0] == "nao_usou" and len(p) == 3:
+        stop = facts.used(lead, p[1]) or lead.stage not in ACCOUNT_STAGES
+    elif p[0] == "etapa" and len(p) == 2:
+        stop = lead.stage != p[1]
+    elif trigger == "lead_novo":
         stop = lead.stage != "lead"
     elif trigger == "teste":
         stop = lead.stage != "teste"
@@ -542,10 +658,27 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Se
         stop = flow.season is not None and lead.stage not in flow.season[4]
     if not stop:
         return None
-    return flow.stop_label if trigger == flow.trigger else TRIGGERS.get(trigger, ("", flow.stop_label))[1]
+    return flow.stop_label if trigger == flow.trigger else (trigger_info(trigger) or ("", flow.stop_label))[1]
+
+
+def _shared(cond: str, lead: MarketingLead, facts: customers.Facts) -> bool | None:
+    """Perguntas que levam escolha (valem no Sim/Não e no "esperar até"). None = não é uma delas."""
+    p = _parts(cond)
+    if len(p) != 2:
+        return None
+    if p[0] == "usou":
+        return facts.used(lead, p[1])
+    if p[0] == "etapa":
+        return lead.stage == p[1]
+    if p[0] == "etiqueta":
+        return lead_svc.has_tag(lead, p[1])
+    return None
 
 
 def _condition(db: Session, cond: str, lead: MarketingLead, facts: customers.Facts) -> bool:
+    shared = _shared(cond, lead, facts)
+    if shared is not None:
+        return shared
     if cond == "clicou":
         from app.models.marketing import MarketingEvent
 
@@ -559,6 +692,9 @@ def _condition(db: Session, cond: str, lead: MarketingLead, facts: customers.Fac
 
 
 def _happened(db: Session, cond: str, lead: MarketingLead, facts: customers.Facts, since=None) -> bool:
+    shared = _shared(cond, lead, facts)
+    if shared is not None:
+        return shared
     if cond == "clicou":
         return _clicked_since(db, lead, since)
     if cond == "talhao":
@@ -568,6 +704,66 @@ def _happened(db: Session, cond: str, lead: MarketingLead, facts: customers.Fact
     if cond == "assinou":
         return lead.stage == "assinante"
     return False
+
+
+# ---------- uso do SiSFarm ----------
+
+def first_use(db: Session, lead: MarketingLead, what: str):
+    """Quando a régua viu a pessoa fazer `what` pela primeira vez (None se ainda não fez ou se já fazia antes)."""
+    from app.models.marketing import MarketingEvent
+
+    event = db.scalar(select(MarketingEvent).where(
+        MarketingEvent.lead_id == lead.id, MarketingEvent.kind == f"uso:{what}").limit(1))
+    if event is None or event.detail == USE_BASE:
+        return None
+    return aware(event.created_at)
+
+
+def scan_uses(db: Session, facts: customers.Facts, leads=None) -> int:
+    """Anota na linha do tempo a primeira vez que cada conta faz algo no SiSFarm (talhão, colheita, NF-e...).
+    Na primeira olhada de cada uso, quem já fazia fica marcado como "já fazia antes" e não dispara gatilho."""
+    from app.models.marketing import MarketingEvent
+
+    leads = [lead for lead in (leads if leads is not None else db.scalars(
+        select(MarketingLead).where(MarketingLead.organization_id.is_not(None)))) if lead.organization_id]
+    if not leads:
+        return 0
+    seen: dict[int, set[str]] = {}
+    known: set[str] = set()
+    for lead_id, kind in db.execute(select(MarketingEvent.lead_id, MarketingEvent.kind)
+                                    .where(MarketingEvent.kind.like("uso:%"))):
+        seen.setdefault(lead_id, set()).add(kind[4:])
+        known.add(kind[4:])
+    added = 0
+    for what, (past, _inf) in USES.items():
+        orgs = facts.uses(what)
+        baseline = what not in known
+        for lead in leads:
+            if lead.organization_id in orgs and what not in seen.get(lead.id, ()):
+                if baseline:
+                    db.add(MarketingEvent(lead_id=lead.id, kind=f"uso:{what}", title=past, detail=USE_BASE,
+                                          created_at=now()))
+                else:
+                    lead_svc.record(db, lead, f"uso:{what}", f"{past} pela primeira vez", "No SiSFarm")
+                added += 1
+    if added:
+        db.flush()
+    return added
+
+
+def _do(db: Session, lead: MarketingLead, step: Act, flow: Flow) -> None:
+    """Executa uma ação da régua (mudar etapa, pôr ou tirar etiqueta) e anota na linha do tempo."""
+    where = f"Régua {flow.name}"
+    if step.do == "etapa":
+        if lead.organization_id is not None:
+            lead_svc.record(db, lead, "ia", f"A régua {flow.name} não mudou a etapa",
+                            "Quem tem conta no SiSFarm segue a etapa da assinatura.", signal=False)
+        else:
+            lead_svc.set_stage(db, lead, step.value, reason=where)
+    elif step.do == "tirar_etiqueta":
+        lead_svc.remove_tag(db, lead, step.value, detail=where)
+    else:
+        lead_svc.add_tag(db, lead, step.value, detail=where)
 
 
 # ---------- caminho dentro dos ramos ----------
@@ -626,6 +822,7 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
     summary = {"inscritos": 0, "mensagens": 0, "encerradas": 0}
     active = [(flow, row) for key, row in rows.items() if row.active and (flow := flow_for(row)) is not None]
     if active:
+        scan_uses(db, facts)
         # Régua do calendário volta no ano seguinte; as outras, uma vez por pessoa (ou depois de N dias, se a
         # régua própria permite reentrada).
         rules = {row.id: flow for flow, row in active}
@@ -641,7 +838,7 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
                 if trigger:
                     db.add(MarketingEnrollment(lead_id=lead.id, flow_id=row.id, step=0, status="ativa",
                                                next_run_at=now(), started_at=now(), entry_trigger=trigger))
-                    label = flow.trigger_label if trigger == flow.trigger else TRIGGERS[trigger][0]
+                    label = flow.trigger_label if trigger == flow.trigger else trigger_info(trigger)[0]
                     lead_svc.record(db, lead, "ia", f"Entrou na régua {flow.name}", label, signal=False)
                     summary["inscritos"] += 1
         db.flush()
@@ -746,6 +943,12 @@ def _walk(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: Market
             continue
         if isinstance(step, Split):
             frames.append([index, pick_group(step, f"{lead.id}:{flow.key}:{key}"), 0])
+            continue
+        if isinstance(step, Act):
+            try:
+                _do(db, lead, step, flow)
+            except ValueError:
+                pass  # etiqueta inválida ou pessoa com etiquetas demais: a régua segue
             continue
         if isinstance(step, Msg):
             if step.off:

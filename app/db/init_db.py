@@ -1684,6 +1684,7 @@ def _sync_schema() -> None:
         "ALTER TABLE marketing_enrollments ADD COLUMN IF NOT EXISTS path VARCHAR(60)",
         "ALTER TABLE marketing_enrollments ADD COLUMN IF NOT EXISTS until_at TIMESTAMPTZ",
         "ALTER TABLE marketing_enrollments ADD COLUMN IF NOT EXISTS entry_trigger VARCHAR(30)",
+        "ALTER TABLE marketing_leads ADD COLUMN IF NOT EXISTS tags JSON",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS variant VARCHAR(1)",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS provider_id VARCHAR(160)",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ",

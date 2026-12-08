@@ -652,6 +652,83 @@ def test_custom_flow_several_triggers(db):
         custom.create(db, {**data, "also": ["calendario"]}, by_email=ADMIN)
 
 
+def test_custom_flow_sisfarm_use_stage_and_tags(db):
+    from app.models import Farm, Plot
+
+    # Rótulos das escolhas novas
+    assert flows.trigger_info("usou:colheita")[0] == "Lançou uma colheita pela primeira vez"
+    assert flows.trigger_info("nao_usou:nfe:7")[0] == "7 dias de conta sem começar uma nota fiscal"
+    assert flows.trigger_info("etapa:assinante")[1] == "Saiu da etapa Assinante"
+    assert flows.trigger_info("usou:nada") is None and flows.trigger_info("nao_usou:nfe:90") is None
+    assert flows.condition_label("etiqueta:Quer NF-e") == "Tem a etiqueta “Quer NF-e”?"
+    assert flows.until_label("usou:talhao") == "Cadastrar um talhão"
+
+    # Quem já usava antes de a régua olhar não dispara "fez pela primeira vez"
+    org, _user = _customer(db, email="antiga@cafe.test")
+    farm = Farm(name="Sítio", location="MG", total_area=5, organization_id=org.id)
+    db.add(farm)
+    db.flush()
+    db.add(Plot(name="Setor 1", farm_id=farm.id, area_hectares=1, plant_count=100))
+    customers.sync(db)
+    old = db.scalar(select(MarketingLead).where(MarketingLead.organization_id == org.id))
+    flows.scan_uses(db, customers.Facts(db))
+    assert flows.first_use(db, old, "talhao") is None
+    org2, _ = _customer(db, email="nova@cafe.test")
+    customers.sync(db)
+    new = db.scalar(select(MarketingLead).where(MarketingLead.organization_id == org2.id))
+    farm2 = Farm(name="Sítio Novo", location="MG", total_area=5, organization_id=org2.id)
+    db.add(farm2)
+    db.flush()
+    db.add(Plot(name="Setor 1", farm_id=farm2.id, area_hectares=1, plant_count=100))
+    db.flush()
+    assert flows.scan_uses(db, customers.Facts(db)) == 1  # só a primeira vez da conta nova
+    assert flows.first_use(db, new, "talhao") is not None
+    assert new.last_signal == "Cadastrou um talhão pela primeira vez"
+
+    data = {**CUSTOM, "trigger": "usou:talhao", "also": ["etapa:assinante"], "steps": [
+        {"type": "etiqueta", "tag": "  Já tem  talhão: sim "},
+        {"type": "se", "cond": "etiqueta:já tem talhão sim", "yes": [CUSTOM["steps"][0]], "no": []},
+        {"type": "ate", "cond": "usou:colheita", "days": 3, "yes": [{"type": "etiqueta", "tag": "Já tem talhão sim",
+                                                                    "remove": True}], "no": []},
+        {"type": "etapa", "stage": "cancelou"},
+    ]}
+    row = custom.create(db, data, by_email=ADMIN)
+    assert row.definition["steps"][0]["tag"] == "Já tem talhão sim"
+    flow = flows.flow_for(row)
+    assert flow.trigger_label == "Cadastrou um talhão pela primeira vez ou Passou para a etapa Assinante"
+    assert isinstance(flow.steps[0], flows.Act) and flow.steps[3].label == "Mudar a etapa para Cancelou"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    got = {e.lead_id: e for e in db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))}
+    assert set(got) == {new.id} and got[new.id].entry_trigger == "usou:talhao"
+    assert lead_svc.tags_of(new) == ["Já tem talhão sim"]
+    assert db.scalar(select(MarketingMessage).where(MarketingMessage.flow_id == row.id)) is not None  # Sim da etiqueta
+
+    # Ação de etiqueta e etapa só na régua; quem tem conta não muda de etapa
+    no_account = _lead(db, email="sem@conta.test", phone="35998120001")
+    flows._do(db, no_account, flows.Act("etapa", "cancelou"), flow)
+    flows._do(db, new, flows.Act("etapa", "cancelou"), flow)
+    assert no_account.stage == "cancelou" and new.stage == "teste"
+
+    # "N dias sem fazer": conta antiga sem colheita entra; sai quando lança
+    org.created_at = now() - timedelta(days=10)
+    db.flush()
+    facts = customers.Facts(db)
+    other = flows.Flow("x", "X", "", "nao_usou:colheita:7", "", "", ())
+    assert flows._matches_one("nao_usou:colheita:7", other, old, facts)
+    assert not flows._matches_one("nao_usou:colheita:30", other, old, facts)
+    assert flows._should_stop(other, old, facts, db, trigger="nao_usou:colheita:7") is None
+
+    with pytest.raises(ValueError, match="etiqueta"):
+        custom.create(db, {**CUSTOM, "steps": [{"type": "etiqueta", "tag": "x"}]}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="condição"):
+        custom.create(db, {**CUSTOM, "steps": [{"type": "se", "cond": "etiqueta:", "yes": [CUSTOM["steps"][0]]}]},
+                      by_email=ADMIN)
+    only_tag = custom.create(db, {**CUSTOM, "name": "Só etiqueta", "steps": [{"type": "etiqueta", "tag": "Curioso"}]},
+                             by_email=ADMIN)
+    assert only_tag.definition["steps"] == [{"type": "etiqueta", "tag": "Curioso", "remove": False}]
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}
@@ -677,7 +754,7 @@ def test_custom_flow_validation(db):
                       by_email=ADMIN)
     with pytest.raises(ValueError, match="Passo 1.*60 dias"):
         custom.create(db, {**CUSTOM, "steps": [{"type": "esperar", "days": 90}, CUSTOM["steps"][0]]}, by_email=ADMIN)
-    with pytest.raises(ValueError, match="pelo menos uma mensagem"):
+    with pytest.raises(ValueError, match="pelo menos uma mensagem ou ação"):
         custom.create(db, {**CUSTOM, "steps": [{"type": "esperar", "days": 3}]}, by_email=ADMIN)
     with pytest.raises(ValueError, match="no máximo"):
         custom.create(db, {**CUSTOM, "steps": [CUSTOM["steps"][0]] * 11}, by_email=ADMIN)
@@ -800,6 +877,11 @@ def test_lead_flow_through_the_screens(client):
     card = client.get(f"/marketing/leads/{lead_id}/ficha")
     assert "ana@pedrabranca.test" in card.text and "(28) 99903-6615" in card.text and "Instagram" in card.text
     assert client.post(f"/marketing/leads/{lead_id}/etapa", headers=headers, json={"stage": "teste"}).json()["ok"]
+    tagged = client.post(f"/marketing/leads/{lead_id}/etiquetas", headers=headers, json={"tag": "Quer NF-e"})
+    assert tagged.json()["ok"] and "Quer NF-e" in client.get(f"/marketing/leads/{lead_id}/ficha").text
+    assert client.post(f"/marketing/leads/{lead_id}/etiquetas", headers=headers, json={"tag": "quer nf-e"}).status_code == 400
+    assert client.post(f"/marketing/leads/{lead_id}/etiquetas", headers=headers,
+                       json={"tag": "Quer NF-e", "remove": True}).json()["ok"]
     assert client.post(f"/marketing/leads/{lead_id}/pausa", headers=headers, json={"paused": True}).json()["paused"]
     assert client.post("/marketing/reguas/teste_gratis/ligar", headers=headers).json()["ok"]
     client.post(f"/marketing/leads/{lead_id}/pausa", headers=headers, json={"paused": False})

@@ -29,7 +29,7 @@
   };
   const ic = (k, cls = '') => `<svg class="re-i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || k}"/></svg>`;
   const kb = (kind, icon, lg) => `<span class="re-k re-k-${kind}${lg ? ' is-lg' : ''}">${ic(icon)}</span>`;
-  const LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', equipe: 'Avisar a equipe', esperar: 'Esperar', se: 'Pergunta Sim / Não', ate: 'Esperar até acontecer' };
+  const LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', equipe: 'Avisar a equipe', esperar: 'Esperar', se: 'Pergunta Sim / Não', ate: 'Esperar até acontecer', etapa: 'Mudar etapa do lead', etiqueta: 'Etiqueta' };
   const KIND = { email: 'acao', whatsapp: 'acao', equipe: 'acao', esperar: 'regra', se: 'regra', ate: 'regra' };
   const SAMPLE = { nome: 'Pedro', fazenda: 'Fazenda Boa Vista', cidade: 'Cacoal' };
   const PRICE = /r\$\s*\d|\d+\s*%\s*(de\s+)?(off|desconto)|desconto|promo[çc][ãa]o|gr[áa]tis para sempre|pre[çc]o\s+(d[oa]s?\s+)?(plano|assinatura|sisfarm|sistema)/i;
@@ -37,6 +37,47 @@
   const cfg = JSON.parse($('[data-rb-config]').textContent || '{}');
   const def = JSON.parse(JSON.stringify(cfg.definition || {}));
   def.steps = def.steps || [];
+  // Gatilhos, perguntas e "esperar até" que levam uma escolha: "usou:colheita", "nao_usou:nfe:7", "etapa:assinante",
+  // "etiqueta:Interessado em NF-e". Os nomes seguem as mesmas regras do servidor (flows.trigger_info e cia.).
+  const U = cfg.uses || {};
+  const SG = cfg.stages || {};
+  const TAGS = cfg.tags || [];
+  const parts = (k) => { const s0 = String(k || ''); const i = s0.indexOf(':'); if (i < 0) return [s0]; const rest = s0.slice(i + 1); const j = rest.indexOf(':'); return j < 0 ? [s0.slice(0, i), rest] : [s0.slice(0, i), rest.slice(0, j), rest.slice(j + 1)]; };
+  const fam = (k) => { const p = parts(k)[0]; return ['usou', 'nao_usou', 'etapa', 'etiqueta'].includes(p) && parts(k).length > 1 ? p : null; };
+  const low1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const dias = (n) => `${n} dia${Number(n) === 1 ? '' : 's'}`;
+  const tinfo = (k) => {
+    if (cfg.triggers[k]) return cfg.triggers[k];
+    const p = parts(k);
+    if (p[0] === 'usou' && U[p[1]]) return [`${U[p[1]][0]} pela primeira vez`, 'Pediu para sair da lista'];
+    if (p[0] === 'nao_usou' && U[p[1]] && Number(p[2]) >= 1) return [`${dias(p[2])} de conta sem ${U[p[1]][1]}`, `${U[p[1]][0]} ou a conta parou`];
+    if (p[0] === 'etapa' && SG[p[1]]) return [`Passou para a etapa ${SG[p[1]]}`, `Saiu da etapa ${SG[p[1]]}`];
+    return null;
+  };
+  const clabel = (c) => {
+    if (cfg.conditions[c]) return cfg.conditions[c];
+    const p = parts(c);
+    if (p[0] === 'usou' && U[p[1]]) return `Já ${low1(U[p[1]][0])}?`;
+    if (p[0] === 'etapa' && SG[p[1]]) return `Está na etapa ${SG[p[1]]}?`;
+    if (p[0] === 'etiqueta') return p[1] ? `Tem a etiqueta “${p[1]}”?` : 'Tem a etiqueta …? (escreva qual)';
+    return 'Pergunta';
+  };
+  const ulabel = (c) => {
+    if (cfg.until[c]) return cfg.until[c];
+    const p = parts(c);
+    if (p[0] === 'usou' && U[p[1]]) return cap1(U[p[1]][1]);
+    if (p[0] === 'etapa' && SG[p[1]]) return `Passar para a etapa ${SG[p[1]]}`;
+    if (p[0] === 'etiqueta') return p[1] ? `Ganhar a etiqueta “${p[1]}”` : 'Ganhar a etiqueta …';
+    return '';
+  };
+  // famílias: [chave, nome, chave padrão]
+  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante']];
+  const CFAM = [['usou', 'Já fez algo no SiSFarm?', 'usou:talhao'], ['etapa', 'Está numa etapa?', 'etapa:assinante'], ['etiqueta', 'Tem uma etiqueta?', `etiqueta:${TAGS[0] || ''}`]];
+  const UFAM = [['usou', 'Fazer algo no SiSFarm', 'usou:colheita'], ['etapa', 'Passar para uma etapa', 'etapa:assinante'], ['etiqueta', 'Ganhar uma etiqueta', `etiqueta:${TAGS[0] || ''}`]];
+  const isAct = (x) => !!x && (x.type === 'etapa' || x.type === 'etiqueta');
+  const actName = (x) => (x.type === 'etapa' ? `Mudar a etapa para ${SG[x.stage] || '…'}` : `${x.remove ? 'Tirar' : 'Colocar'} a etiqueta ${x.tag ? `“${x.tag}”` : '…'}`);
+
   // Sim/Não e "esperar até" guardam uma lista de passos em cada lado (o formato antigo tinha uma mensagem só)
   const side0 = (v) => (Array.isArray(v) ? v : v ? [v] : []);
   const LET = ['a', 'b', 'c'];
@@ -44,7 +85,7 @@
   const norm = (arr) => arr.forEach((x) => { if (x && (x.type === 'se' || x.type === 'ate' || x.type === 'dividir')) sidesOf(x).forEach((b) => { x[b] = side0(x[b]); norm(x[b]); }); });
   norm(def.steps);
   def.trigger = def.trigger || 'lead_novo';
-  def.also = (def.also || []).filter((k) => k !== def.trigger && cfg.triggers[k]);
+  def.also = (def.also || []).filter((k) => k !== def.trigger && tinfo(k));
   def.settings = Object.assign({ exits: [], reentry: false, reentry_days: 30 }, def.settings || {});
   if (!def.settings.reentry_days) def.settings.reentry_days = 30;
   const cat = !!cfg.catalog; // régua pronta do SiSFarm: só para ver, com "Fazer uma cópia"
@@ -136,6 +177,8 @@
   const blank = (type) => {
     if (type === 'esperar') return { type, days: 2 };
     if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: [], no: [] };
+    if (type === 'etapa') return { type, stage: 'lead' };
+    if (type === 'etiqueta') return { type, tag: TAGS[0] || '', remove: false };
     if (type === 'ate') return { type, cond: cfg.untilOrder[0], days: 3, yes: [], no: [] };
     if (type === 'dividir') return { type, groups: [{ label: '', pct: 50 }, { label: '', pct: 50 }], a: [], b: [], days: 14, by: 'clicaram', chosen: null };
     if (type === 'equipe') return { type, subject: 'Ligar para {nome}', body: '', _new: true };
@@ -144,7 +187,7 @@
   const fill = (t) => String(t || '').replace(/\{(nome|fazenda|cidade)\}/g, (_, k) => SAMPLE[k]);
   const plain = (t) => String(t || '').replace(/\[(novo|check)\]/g, '').replace(/[#>*=_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   const heading = (m) => { const h = String(m.body || '').split('\n').find((l) => /^##\s/.test(l)); return h ? h.replace(/^##\s*/, '') : m.subject; };
-  const trig = () => cfg.triggers[def.trigger] || ['', ''];
+  const trig = () => tinfo(def.trigger) || ['', ''];
   const draftDirty = () => !!(st.draft && st.sel && JSON.stringify(st.draft) !== JSON.stringify(get(st.sel)));
   const view = (path) => (st.draft && st.sel === path ? st.draft : get(path));
   const where = (path) => {
@@ -273,10 +316,10 @@
     const drag = !ro && st.mode === 'editor' ? ' draggable="true"' : '';
     const dots = !ro && st.mode === 'editor' ? `<button type="button" class="re-ib is-sm" data-dots="${path}" aria-label="Mais ações do passo" aria-haspopup="menu" aria-expanded="${st.menu === path}">${ic('more', 'is-dot')}</button>` : '';
     const cls = `re-card${sel ? ' is-sel' : ''}${pend ? ' is-pend' : ''}${top ? '' : ' is-sm'}${x.off ? ' is-off' : ''}`;
-    if (x.type === 'esperar' || isBr(x)) {
+    if (x.type === 'esperar' || isBr(x) || isAct(x)) {
       const label = stepName(path);
       const tb = testBadge(path);
-      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type === 'ate' ? 'hour' : x.type === 'dividir' ? 'split' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
+      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${isAct(x) ? kb('acao', x.type === 'etapa' ? 'arrow' : 'tag') : kb('regra', x.type === 'ate' ? 'hour' : x.type === 'dividir' ? 'split' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
     }
     return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${tags(x)}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
   };
@@ -314,7 +357,7 @@
     const canAdd = !ro && st.mode === 'editor' && def.trigger !== 'calendario' && def.also.length < 2;
     if (def.also.length || canAdd) {
       const edit = !ro && st.mode === 'editor';
-      const extras = def.also.map((k) => `<span class="re-or" aria-hidden="true">OU</span><div class="re-card re-trig-x${tsel ? ' is-sel' : ''}" data-trigx="${k}"><div class="re-card-h"><button type="button" class="re-open" data-open="trig">${kb('trig', 'trig')}<b>Quando começa</b></button>${edit ? `<button type="button" class="re-ib is-sm" data-trigdel="${k}" aria-label="Tirar o gatilho ${esc(cfg.triggers[k][0])}">${ic('x', 'is-sm')}</button>` : ''}</div><div class="re-card-b"><span><strong>${esc(cfg.triggers[k][0])}</strong></span><span class="re-hint">Sai sozinho quando: ${esc(cfg.triggers[k][1].toLowerCase())}</span></div></div>`).join('');
+      const extras = def.also.map((k) => `<span class="re-or" aria-hidden="true">OU</span><div class="re-card re-trig-x${tsel ? ' is-sel' : ''}" data-trigx="${k}"><div class="re-card-h"><button type="button" class="re-open" data-open="trig">${kb('trig', 'trig')}<b>Quando começa</b></button>${edit ? `<button type="button" class="re-ib is-sm" data-trigdel="${k}" aria-label="Tirar o gatilho ${esc(tinfo(k)[0])}">${ic('x', 'is-sm')}</button>` : ''}</div><div class="re-card-b"><span><strong>${esc(tinfo(k)[0])}</strong></span><span class="re-hint">Sai sozinho quando: ${esc(tinfo(k)[1].toLowerCase())}</span></div></div>`).join('');
       const add = canAdd ? `<button type="button" class="re-trig-add" data-trigadd>${ic('plus', 'is-sm')}<b>Solte outro gatilho</b><span>Vale um OU outro</span></button>` : '';
       h = `<div class="re-trigs">${h}${extras}${add}</div>${def.also.length ? '<span class="re-or-note">OU · basta um deles</span>' : ''}`;
     }
@@ -342,9 +385,10 @@
   // ---------- painel lateral ----------
   const head = (kind, icon, h2, p, close = true) => `<div class="re-ph">${kind ? kb(kind, icon, true) : ''}<div><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>${close ? `<button type="button" class="re-ib" data-close aria-label="Fechar painel">${ic('x')}</button>` : ''}</div>`;
   const PALETTE = {
-    gatilhos: () => Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k || def.also.includes(k) })),
-    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Cadastrou talhão? Voltou?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Talhão, clique, teste ou assinatura' }, { kind: 'regra', key: 'dividir', icon: 'split', label: 'Dividir em grupos', sub: 'Teste A/B: cada pessoa cai num grupo' }],
-    acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { soon: true, icon: 'arrow', label: 'Mudar etapa do lead' }, { soon: true, icon: 'tag', label: 'Colocar etiqueta' }],
+    gatilhos: () => [...Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k || def.also.includes(k) })),
+      ...TFAM.map(([f, l, sub, k]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub, cur: fam(def.trigger) === f || def.also.some((x) => fam(x) === f) }))],
+    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Usou o SiSFarm? Tem etiqueta?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Uso do SiSFarm, clique, etapa ou etiqueta' }, { kind: 'regra', key: 'dividir', icon: 'split', label: 'Dividir em grupos', sub: 'Teste A/B: cada pessoa cai num grupo' }],
+    acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { kind: 'acao', key: 'etapa', icon: 'arrow', label: 'Mudar etapa do lead', sub: 'Só de quem ainda não tem conta' }, { kind: 'acao', key: 'etiqueta', icon: 'tag', label: 'Colocar ou tirar etiqueta', sub: 'Separa interesses para perguntas e filtros' }],
   };
   const palItem = (it) => (it.soon
     ? `<div class="re-pal is-off" aria-disabled="true">${kb('off', it.icon)}<span>${esc(it.label)}</span><span class="re-soon">Em breve</span></div>`
@@ -363,7 +407,7 @@
       return `Colocando no começo do <b>${esc(sideName(get(owner), b))}</b> de “${esc(stepName(owner))}”`;
     };
     const ins = st.insert ? `<div class="re-where"><span>${insTxt()}</span><button type="button" class="re-btn is-sm" data-noinsert>Cancelar</button></div>` : '';
-    const help = { gatilhos: 'Quando a pessoa entra na régua. Clique para trocar; arraste para o lado do gatilho do desenho para valer um OU outro.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem ou avisa a equipe.' }[st.ptab];
+    const help = { gatilhos: 'Quando a pessoa entra na régua. Clique para trocar; arraste para o lado do gatilho do desenho para valer um OU outro.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem, avisa a equipe, muda a etapa ou põe etiqueta.' }[st.ptab];
     return `${small() ? head('', '', 'Blocos', 'Toque num bloco para colocar na régua') : ''}<div class="re-pb">${ins}
       <label class="re-search">${ic('search', 'is-sm')}<input type="search" placeholder="Buscar bloco" value="${esc(st.q)}" data-q aria-label="Buscar bloco"></label>
       ${q ? '' : `<div class="re-ptabs" role="tablist">${tabs.map(([k, i, l]) => `<button type="button" class="re-ptab${st.ptab === k ? ' is-on' : ''}" role="tab" aria-selected="${st.ptab === k}" data-ptab="${k}">${ic(i, 'is-sm')}${l}</button>`).join('')}</div><p class="re-hint">${help}</p>`}
@@ -373,8 +417,9 @@
   const stepName = (path) => {
     const x = get(path); if (!x) return '';
     if (x.type === 'esperar') return `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
-    if (x.type === 'se') return cfg.conditions[x.cond] || 'Pergunta';
-    if (x.type === 'ate') return `Esperar até: ${(cfg.until[x.cond] || '').toLowerCase()} · no máx. ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
+    if (x.type === 'se') return clabel(x.cond);
+    if (isAct(x)) return actName(x);
+    if (x.type === 'ate') return `Esperar até: ${low1(ulabel(x.cond))} · no máx. ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
     if (x.type === 'dividir') return x.chosen ? `Dividir em grupos · todos pelo Grupo ${x.chosen.toUpperCase()}` : `Dividir em grupos · ${(x.groups || []).map((g) => `${g.pct}%`).join(' / ')}`;
     return title(x);
   };
@@ -402,6 +447,47 @@
     return `${sw}<div class="re-grp"><h3>Horário de envio</h3><div class="re-opts" role="radiogroup" aria-label="Horário de envio">${opt(!w, 0, 'Igual ao da régua', cfg.windows.join(' ou '))}${opt(!!w, 1, 'Só neste passo', 'Ex.: hora do almoço, quando o produtor olha o celular')}</div>${own}
       <span class="re-hint">${ic('info', 'is-sm')} Nunca mais de ${cfg.weekly} mensagens por semana para a mesma pessoa, em qualquer horário.</span></div>`;
   };
+  const famOpt = (on, attr, k, l, sub) => `<button type="button" class="re-opt${on ? ' is-on' : ''}" role="radio" aria-checked="${on}" ${attr}="${esc(k)}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+  const chip = (on, attr, v, l) => `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" ${attr}="${esc(v)}"${ro ? ' disabled' : ''}>${on ? ic('check', 'is-sm') : ''}${esc(l)}</button>`;
+  const tagList = () => `<datalist id="re-tags">${TAGS.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
+  // Escolhas de uma chave com família (slot: "cond" = passo aberto; "main" ou 0/1 = gatilhos)
+  const famBox = (k, slot) => {
+    const f = fam(k); if (!f) return '';
+    const p = parts(k);
+    const what = (f === 'usou' || f === 'nao_usou') ? `<span class="re-lbl">O que no SiSFarm</span><div class="re-chips">${Object.entries(U).map(([u, [past]]) => chip(p[1] === u, 'data-kp', `${slot}|${f}:${u}${f === 'nao_usou' ? `:${p[2]}` : ''}`, past)).join('')}</div>` : '';
+    const days = f === 'nao_usou' ? `<span class="re-lbl">Depois de quantos dias de conta</span><div class="re-chips">${[3, 7, 14, 30].map((d) => chip(Number(p[2]) === d, 'data-kp', `${slot}|nao_usou:${p[1]}:${d}`, dias(d))).join('')}</div>` : '';
+    const stage = f === 'etapa' ? `<span class="re-lbl">Qual etapa</span><div class="re-chips">${Object.entries(SG).map(([sk, sl]) => chip(p[1] === sk, 'data-kp', `${slot}|etapa:${sk}`, sl)).join('')}</div>` : '';
+    const tag = f === 'etiqueta' ? `<label class="re-lbl" for="re-ktag">Qual etiqueta</label><input id="re-ktag" class="re-in" maxlength="30" placeholder="Ex.: Interessado em NF-e" list="re-tags" value="${esc(p[1] || '')}" data-ktag="${slot}"${ro ? ' disabled' : ''}>${tagList()}${TAGS.length ? `<div class="re-chips">${TAGS.slice(0, 8).map((t) => chip(p[1] === t, 'data-kp', `${slot}|etiqueta:${t}`, t)).join('')}</div>` : ''}` : '';
+    const note = f === 'usou' && slot !== 'cond' ? '<span class="re-hint">Entra quem fizer pela primeira vez a partir de agora (até 7 dias depois). Quem já fazia antes não entra.</span>'
+      : f === 'nao_usou' ? '<span class="re-hint">Vale para quem está em teste ou é assinante. Sai assim que fizer.</span>'
+      : f === 'etapa' && slot !== 'cond' ? '<span class="re-hint">Entra quem mudar de etapa (até 7 dias depois). Sai se mudar de novo.</span>' : '';
+    return `<div class="re-grp is-soft re-fam">${what}${days}${stage}${tag}${note}</div>`;
+  };
+  // outra escolha da mesma família, para não repetir o gatilho principal
+  const altKey = (k) => {
+    const p = parts(k);
+    if (p[0] === 'etapa') return `etapa:${Object.keys(SG).find((x) => x !== p[1])}`;
+    const u = Object.keys(U).find((x) => x !== p[1]);
+    return p[0] === 'nao_usou' ? `nao_usou:${u}:${p[2]}` : `usou:${u}`;
+  };
+  const setKey = (slot, k) => {
+    if (slot === 'cond') { get(st.sel).cond = k; paint(); return; }
+    if (slot === 'main') { if (def.also.includes(k)) { say('Esse gatilho já está na régua.'); return; } def.trigger = k; paint(); return; }
+    const i = Number(slot);
+    if (k === def.trigger || def.also.some((x, j) => j !== i && x === k)) { say('Esse gatilho já está na régua.'); return; }
+    def.also[i] = k; paint();
+  };
+  const panelAct = (x) => {
+    const dis = ro ? ' disabled' : '';
+    if (x.type === 'etapa') return `${head('acao', 'arrow', 'Mudar etapa do lead', esc(where(st.sel)))}<div class="re-pb">
+      <div><span class="re-lbl">Para qual etapa</span><div class="re-chips">${Object.entries(SG).map(([k, l]) => chip(x.stage === k, 'data-astage', k, l)).join('')}</div></div>
+      <div class="re-grp is-tip">${ic('info', 'is-sm')} Vale para quem ainda não tem conta no SiSFarm. Quem tem conta segue a etapa da assinatura: a régua só anota na linha do tempo e segue.</div></div>`;
+    return `${head('acao', 'tag', 'Etiqueta', esc(where(st.sel)))}<div class="re-pb">
+      <div class="re-opts" role="radiogroup" aria-label="O que fazer">${famOpt(!x.remove, 'data-aremove', '0', 'Colocar a etiqueta')}${famOpt(!!x.remove, 'data-aremove', '1', 'Tirar a etiqueta')}</div>
+      <div><label class="re-lbl" for="re-atag">Etiqueta</label><input id="re-atag" class="re-in" maxlength="30" placeholder="Ex.: Interessado em NF-e" list="re-tags" value="${esc(x.tag || '')}" data-atag${dis}>${tagList()}</div>
+      ${TAGS.length ? `<div class="re-chips">${TAGS.slice(0, 10).map((t) => chip(x.tag === t, 'data-atagset', t, t)).join('')}</div>` : ''}
+      <div class="re-grp is-tip">${ic('info', 'is-sm')} A etiqueta aparece na ficha do lead. Use depois numa Pergunta Sim / Não (“Tem a etiqueta?”) ou no “Esperar até acontecer”.</div></div>`;
+  };
   const panelWait = (x) => `${head('regra', 'esperar', 'Esperar', esc(where(st.sel)))}<div class="re-pb">
       <div><label class="re-lbl" for="re-days">Quantos dias</label><input id="re-days" class="re-in" type="number" inputmode="numeric" min="1" max="60" value="${esc(x.days)}" data-days style="width:120px"${ro ? ' disabled' : ''}></div>
       ${ro ? '' : `<div class="re-chips">${[1, 2, 3, 7, 14].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" data-dset="${d}" aria-pressed="${Number(x.days) === d}">${d} dia${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
@@ -413,10 +499,10 @@
     return `<div class="re-grp"><div class="re-row"><span class="re-br-l ${sideTone(x, b)}">${esc(sideName(x, b))}</span><span class="re-grow re-hint">${n ? `${n} passo${n > 1 ? 's' : ''}` : 'Sem passos: segue a régua'}</span></div>${n ? `<span class="re-hint">${names}${n > 3 ? ' …' : ''}</span>` : ''}${ro ? '' : `<div class="re-chips"><button type="button" class="re-btn is-sm" data-plus="${lp}|${n}">${ic('plus', 'is-sm')}Colocar passo ${n ? 'no fim' : 'aqui'}</button></div>`}</div>`;
   };
   const panelIf = (x) => `${head('regra', 'se', 'Pergunta Sim / Não', esc(where(st.sel)))}<div class="re-pb">
-      <div><span class="re-lbl">O que a régua pergunta</span><div class="re-opts" role="radiogroup" aria-label="Pergunta">${Object.entries(cfg.conditions).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-cond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
+      <div><span class="re-lbl">O que a régua pergunta</span><div class="re-opts" role="radiogroup" aria-label="Pergunta">${Object.entries(cfg.conditions).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-cond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}${CFAM.map(([f, l, k]) => famOpt(fam(x.cond) === f, 'data-cond', k, l)).join('')}</div>${famBox(x.cond, 'cond')}</div>
       ${sideBox(x, 'yes')}${sideBox(x, 'no')}<p class="re-hint">A resposta é vista no dia em que a régua chega aqui. Cada lado aceita vários passos, até outra pergunta. Depois dos dois caminhos, a régua segue igual para todos.</p></div>`;
   const panelUntil = (x) => `${head('regra', 'hour', 'Esperar até acontecer', esc(where(st.sel)))}<div class="re-pb">
-      <div><span class="re-lbl">O que esperar</span><div class="re-opts" role="radiogroup" aria-label="O que esperar">${cfg.untilOrder.map((k) => [k, cfg.until[k]]).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-ucond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
+      <div><span class="re-lbl">O que esperar</span><div class="re-opts" role="radiogroup" aria-label="O que esperar">${cfg.untilOrder.map((k) => [k, cfg.until[k]]).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-ucond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}${UFAM.map(([f, l, k]) => famOpt(fam(x.cond) === f, 'data-ucond', k, l)).join('')}</div>${famBox(x.cond, 'cond')}</div>
       <div><label class="re-lbl" for="re-udays">Esperar no máximo (dias)</label><input id="re-udays" class="re-in" type="number" inputmode="numeric" min="1" max="30" value="${esc(x.days)}" data-udays style="width:120px"${ro ? ' disabled' : ''}></div>
       ${ro ? '' : `<div class="re-chips">${[1, 2, 3, 5, 7].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" data-uset="${d}" aria-pressed="${Number(x.days) === d}">${d} dia${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
       ${sideBox(x, 'yes')}${sideBox(x, 'no')}
@@ -450,9 +536,12 @@
     const s = def.season || {};
     const dis = ro ? ' disabled' : '';
     const others = Object.entries(cfg.triggers).filter(([k]) => k !== def.trigger && k !== 'calendario');
-    const alsoBox = cal ? '' : `<div class="re-grp"><h3>Também começa quando <span class="re-or is-in">OU</span></h3><span class="re-hint">Basta um deles. Quem se encaixar em mais de um recebe a régua uma vez só, e cada gatilho traz a sua saída.</span><div class="re-chips">${others.map(([k, [l]]) => { const on = def.also.includes(k); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-also="${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('')}</div></div>`;
+    const famAlso = TFAM.map(([f, l, , k]) => { const on = def.also.some((x) => fam(x) === f); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-alsof="${f}|${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('');
+    const alsoParams = def.also.map((k, i) => (fam(k) ? `<div class="re-grp"><h3>${esc(tinfo(k)[0])} <span class="re-or is-in">OU</span></h3>${famBox(k, String(i))}</div>` : '')).join('');
+    const alsoBox = cal ? '' : `<div class="re-grp"><h3>Também começa quando <span class="re-or is-in">OU</span></h3><span class="re-hint">Basta um deles. Quem se encaixar em mais de um recebe a régua uma vez só, e cada gatilho traz a sua saída.</span><div class="re-chips">${others.map(([k, [l]]) => { const on = def.also.includes(k); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-also="${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('')}${famAlso}</div></div>${alsoParams}`;
     return `${head('trig', 'trig', 'Quando começa', 'A pessoa entra quando isto acontece')}<div class="re-pb">
-      <div class="re-opts" role="radiogroup" aria-label="Quando começa">${Object.entries(cfg.triggers).map(([k, [l, stop]]) => `<button type="button" class="re-opt${def.trigger === k ? ' is-on' : ''}" role="radio" aria-checked="${def.trigger === k}" data-trig="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>Sai quando: ${esc(stop.toLowerCase())}</small></span></button>`).join('')}</div>
+      <div class="re-opts" role="radiogroup" aria-label="Quando começa">${Object.entries(cfg.triggers).map(([k, [l, stop]]) => `<button type="button" class="re-opt${def.trigger === k ? ' is-on' : ''}" role="radio" aria-checked="${def.trigger === k}" data-trig="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>Sai quando: ${esc(stop.toLowerCase())}</small></span></button>`).join('')}${TFAM.map(([f, l, sub, k]) => famOpt(fam(def.trigger) === f, 'data-trig', fam(def.trigger) === f ? def.trigger : k, l, fam(def.trigger) === f ? `${tinfo(def.trigger)[0]} · sai quando: ${tinfo(def.trigger)[1].toLowerCase()}` : sub)).join('')}</div>
+      ${famBox(def.trigger, 'main')}
       ${alsoBox}
       ${cal ? `<div class="re-grp"><h3>Datas e para quem</h3><div class="re-grid2"><div><label class="re-lbl" for="re-m">Mês</label><select id="re-m" class="re-in" data-sf="month"${dis}>${cfg.months.map((m, i) => `<option value="${i + 1}"${Number(s.month) === i + 1 ? ' selected' : ''}>${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('')}</select></div><div class="re-grid2"><div><label class="re-lbl" for="re-f">Do dia</label><input id="re-f" class="re-in" inputmode="numeric" maxlength="2" data-sf="from" value="${esc(s.from)}"${dis}></div><div><label class="re-lbl" for="re-t">Até</label><input id="re-t" class="re-in" inputmode="numeric" maxlength="2" data-sf="to" value="${esc(s.to)}"${dis}></div></div></div>
         <span class="re-lbl">Em que fase a pessoa está</span><div class="re-chips">${Object.entries(cfg.stages).map(([k, l]) => `<button type="button" class="re-chip${(s.stages || []).includes(k) ? ' is-on' : ''}" aria-pressed="${(s.stages || []).includes(k)}" data-stage="${k}"${dis}>${(s.stages || []).includes(k) ? ic('check', 'is-sm') : ''}${esc(l)}</button>`).join('')}</div>
@@ -525,7 +614,7 @@
     if (st.mode === 'ativ' && st.panel !== 'test' && !st.sel) h = panelAtiv();
     else if (st.panel === 'test') h = panelTest();
     else if (st.sel === 'trig') h = panelTrig();
-    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : x.type === 'ate' ? panelUntil(x) : x.type === 'dividir' ? panelSplit(x) : panelMsg(); }
+    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : x.type === 'ate' ? panelUntil(x) : x.type === 'dividir' ? panelSplit(x) : isAct(x) ? panelAct(x) : panelMsg(); }
     else h = panelPal();
     box.innerHTML = h;
   };
@@ -641,7 +730,7 @@
     const t = e.target;
     if (t.closest('[data-close]')) { leaveStep(() => { st.sel = null; st.draft = null; if (st.panel === 'test') { st.panel = st.mode === 'ativ' ? 'ativ' : 'pal'; st.test = null; } st.drawer = false; paint(); }); return; }
     const pt = t.closest('[data-ptab]'); if (pt) { st.ptab = pt.dataset.ptab; paintPanel(); return; }
-    const pl = t.closest('[data-pal]'); if (pl && !ro) { const [kind, key] = pl.dataset.pal.split(':'); usePal(kind, key); return; }
+    const pl = t.closest('[data-pal]'); if (pl && !ro) { const v = pl.dataset.pal; const i = v.indexOf(':'); usePal(v.slice(0, i), v.slice(i + 1)); return; }
     if (t.closest('[data-noinsert]')) { st.insert = null; paint(); return; }
     const tk = t.closest('[data-tok]'); if (tk && st.draft) { const [f, k] = tk.dataset.tok.split(':'); const el = $(`[data-f="${f}"]`); const s0 = el.selectionStart ?? el.value.length; const s1 = el.selectionEnd ?? s0; el.value = `${el.value.slice(0, s0)}{${k}}${el.value.slice(s1)}`; st.draft[f] = el.value; el.focus(); const p = s0 + k.length + 2; el.setSelectionRange(p, p); refreshDraft(); return; }
     if (t.closest('[data-cancel]')) { const x = get(st.sel); st.draft = clone(x); paint(); return; }
@@ -650,14 +739,19 @@
     if (t.closest('[data-preview]')) { preview(); return; }
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
     const ds = t.closest('[data-dset]'); if (ds) { get(st.sel).days = Number(ds.dataset.dset); paint(); return; }
-    const cd = t.closest('[data-cond]'); if (cd && !ro) { get(st.sel).cond = cd.dataset.cond; paint(); return; }
+    const cd = t.closest('[data-cond]'); if (cd && !ro) { const x = get(st.sel); if (!fam(cd.dataset.cond) || fam(cd.dataset.cond) !== fam(x.cond)) { x.cond = cd.dataset.cond; paint(); } return; }
+    const kp = t.closest('[data-kp]'); if (kp && !ro) { const v = kp.dataset.kp; const i = v.indexOf('|'); setKey(v.slice(0, i), v.slice(i + 1)); return; }
+    const as = t.closest('[data-astage]'); if (as && !ro) { get(st.sel).stage = as.dataset.astage; paint(); return; }
+    const ar = t.closest('[data-aremove]'); if (ar && !ro) { get(st.sel).remove = ar.dataset.aremove === '1'; paint(); return; }
+    const at = t.closest('[data-atagset]'); if (at && !ro) { get(st.sel).tag = at.dataset.atagset; paint(); return; }
+    const af = t.closest('[data-alsof]'); if (af && !ro) { const [f, k] = af.dataset.alsof.split('|'); const has = def.also.find((x) => fam(x) === f); if (has) removeAlso(has); else addAlso(k === def.trigger ? altKey(k) : k); return; }
     const ins = t.closest('[data-plus]'); if (ins && !ro) { askInsert(ins.dataset.plus); return; }
     if (t.closest('[data-stoff]') && st.draft && !ro) { st.draft.off = !st.draft.off; if (!st.draft.off) delete st.draft.off; paintPanel(); refreshDraft(); return; }
     const wn = t.closest('[data-win]'); if (wn && st.draft && !ro) { if (wn.dataset.win === '1') st.draft.window = st.draft.window || { from: '12:00', to: '13:30', days: [0, 1, 2, 3, 4, 5] }; else delete st.draft.window; paintPanel(); refreshDraft(); return; }
     const wd = t.closest('[data-wday]'); if (wd && st.draft && st.draft.window && !ro) { const d = Number(wd.dataset.wday); const w = st.draft.window; w.days = w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d].sort(); paintPanel(); refreshDraft(); return; }
-    const uc = t.closest('[data-ucond]'); if (uc && !ro) { get(st.sel).cond = uc.dataset.ucond; paint(); return; }
+    const uc = t.closest('[data-ucond]'); if (uc && !ro) { const x = get(st.sel); if (!fam(uc.dataset.ucond) || fam(uc.dataset.ucond) !== fam(x.cond)) { x.cond = uc.dataset.ucond; paint(); } return; }
     const us = t.closest('[data-uset]'); if (us) { get(st.sel).days = Number(us.dataset.uset); paint(); return; }
-    const tr = t.closest('[data-trig]'); if (tr && !ro) { setTrigger(tr.dataset.trig); return; }
+    const tr = t.closest('[data-trig]'); if (tr && !ro) { if (tr.dataset.trig !== def.trigger) setTrigger(tr.dataset.trig); return; }
     const al = t.closest('[data-also]'); if (al && !ro) { const k = al.dataset.also; if (def.also.includes(k)) removeAlso(k); else addAlso(k); return; }
     const ga = t.closest('[data-gadd]'); if (ga && !ro) { const x = get(st.sel); if (x.groups.length < 3) { x.groups.push({ label: '', pct: 0 }); x.c = []; [34, 33, 33].forEach((v, i) => { x.groups[i].pct = v; }); paint(); } return; }
     const gd = t.closest('[data-gdel]'); if (gd && !ro) { dropGroup(Number(gd.dataset.gdel)); return; }
@@ -713,6 +807,8 @@
     if (t.matches('[data-wf]') && st.draft && st.draft.window) { st.draft.window[t.dataset.wf] = t.value; refreshDraft(); return; }
     if (t.matches('[data-f]') && st.draft) { st.draft[t.dataset.f] = t.value; refreshDraft(); return; }
     if (t.matches('[data-udays]')) { const v = Math.max(1, Math.min(30, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
+    if (t.matches('[data-atag]')) { get(st.sel).tag = t.value.replace(/:/g, ' ').replace(/\s+/g, ' ').trimStart().slice(0, 30); paintFlow(); paintTop(); return; }
+    if (t.matches('[data-ktag]')) { const v = t.value.replace(/:/g, ' ').replace(/\s+/g, ' ').trimStart().slice(0, 30); if (t.dataset.ktag === 'cond') get(st.sel).cond = `etiqueta:${v}`; paintFlow(); paintTop(); return; }
     if (t.matches('[data-days]')) { const v = Math.max(1, Math.min(60, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
     if (t.matches('[data-sf]')) { const k = t.dataset.sf; def.season[k] = Number(t.value) || t.value; paintFlow(); paintTop(); return; }
     if (t.matches('[data-lq]')) {
@@ -807,7 +903,7 @@
       const x = get(path);
       let inner = 0; if (isBr(x)) walkAll(() => { inner += 1; }, sidesOf(x).flatMap((b) => x[b]));
       const extra = inner ? ` Os ${inner} passo${inner > 1 ? 's' : ''} de dentro dos caminhos também saem.` : '';
-      confirmDlg({ icon: 'trash', tone: 'red', title: 'Apagar este passo?', text: `${where(path)} · ${x.type === 'esperar' || isBr(x) ? stepName(path) : LABEL[x.type]}.${extra} Dá para colocar de novo pela paleta.`, ok: 'Apagar passo', cancel: 'Cancelar', danger: true }).then((yes) => {
+      confirmDlg({ icon: 'trash', tone: 'red', title: 'Apagar este passo?', text: `${where(path)} · ${x.type === 'esperar' || isBr(x) || isAct(x) ? stepName(path) : LABEL[x.type]}.${extra} Dá para colocar de novo pela paleta.`, ok: 'Apagar passo', cancel: 'Cancelar', danger: true }).then((yes) => {
         if (!yes) return;
         const c = $(`[data-card="${path}"]`);
         const done = () => { arr.splice(i, 1); st.sel = null; st.draft = null; paint(); };
@@ -823,7 +919,7 @@
     requestAnimationFrame(() => root.classList.add('is-dragging'));
   };
   const endDrag = () => { st.drag = null; root.classList.remove('is-dragging'); $$('.is-hot', root).forEach((x) => x.classList.remove('is-hot')); $$('.is-drag', root).forEach((x) => x.classList.remove('is-drag')); };
-  side.addEventListener('dragstart', (e) => { const pl = e.target.closest('[data-pal]'); if (!pl || ro) { e.preventDefault(); return; } const [kind, key] = pl.dataset.pal.split(':'); pl.classList.add('is-drag'); startDrag(e, { from: 'pal', kind, key }); });
+  side.addEventListener('dragstart', (e) => { const pl = e.target.closest('[data-pal]'); if (!pl || ro) { e.preventDefault(); return; } const v = pl.dataset.pal; const kind = v.slice(0, v.indexOf(':')); const key = v.slice(v.indexOf(':') + 1); pl.classList.add('is-drag'); startDrag(e, { from: 'pal', kind, key }); });
   cv.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-card][draggable="true"]'); if (!c) return; if (draftDirty()) { e.preventDefault(); say('Salve ou cancele o passo aberto antes de mover.', true); return; } c.classList.add('is-drag'); e.stopPropagation(); startDrag(e, { from: 'move', path: c.dataset.card }); });
   document.addEventListener('dragend', endDrag);
   const target = (e) => {

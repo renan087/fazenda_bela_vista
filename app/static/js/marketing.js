@@ -138,6 +138,13 @@
       catch (err) { toast(err.message, true); busy(pauseBtn, false); }
       return;
     }
+    const untag = e.target.closest('[data-mk-untag]');
+    if (untag) {
+      busy(untag, true);
+      try { const data = await post(`/marketing/leads/${lead.id}/etiquetas`, { tag: untag.dataset.mkUntag, remove: true }); toast(data.message); loadFicha(lead.id, false); }
+      catch (err) { toast(err.message, true); busy(untag, false); }
+      return;
+    }
     if (e.target.closest('[data-mk-edit]')) { openLeadDialog(lead); return; }
     if (e.target.closest('[data-mk-delete]')) {
       const yes = await confirmBox({ title: `Apagar ${lead.name}? O lead e todo o histórico dele saem do Marketing. Não dá para desfazer.`, ok: 'Apagar' });
@@ -145,6 +152,18 @@
       try { const data = await post(`/marketing/leads/${lead.id}/apagar`); toast(data.message); const url = new URL(window.location.href); url.searchParams.delete('lead'); setTimeout(() => { window.location.href = url; }, 700); }
       catch (err) { toast(err.message, true); }
     }
+  });
+  panel?.addEventListener('submit', async (e) => {
+    const form = e.target.closest('[data-mk-tagform]');
+    const lead = fichaLead();
+    if (!form || !lead) return;
+    e.preventDefault();
+    const tag = form.tag.value.trim();
+    if (tag.length < 2) { toast('Escreva a etiqueta (pelo menos 2 letras).', true); form.tag.focus(); return; }
+    const btn = form.querySelector('button');
+    busy(btn, true);
+    try { const data = await post(`/marketing/leads/${lead.id}/etiquetas`, { tag }); toast(data.message); loadFicha(lead.id, false); }
+    catch (err) { toast(err.message, true); busy(btn, false); }
   });
   panel?.addEventListener('change', async (e) => {
     const select = e.target.closest('[data-mk-stage]');

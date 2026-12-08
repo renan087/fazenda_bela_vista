@@ -38,6 +38,8 @@ class MarketingLead(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     automations_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # Etiquetas livres (ex.: "Interessado em NF-e"): postas à mão na ficha ou por uma régua
+    tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
     last_signal: Mapped[str | None] = mapped_column(String(200), nullable=True)
     last_signal_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

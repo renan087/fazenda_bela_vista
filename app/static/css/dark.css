@@ -9207,6 +9207,9 @@ html[data-sf-theme="dark"] .mk-next.is-paused .mk-next-head { background: #1A231
 html[data-sf-theme="dark"] .mk-next.is-paused .mk-next-head strong { color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-next.is-paused .mk-next-ic { background: #7A857E; }
 html[data-sf-theme="dark"] .mk-note-box { background: #1A231F; }
+html[data-sf-theme="dark"] .mk-lbl { background: #1D2A1D; border: 1px solid #2A4626; color: #9BCB6B; }
+html[data-sf-theme="dark"] .mk-lbl button { background: transparent; color: #9BCB6B; }
+html[data-sf-theme="dark"] .mk-lbl button:hover { background: #1D2A1D; }
 html[data-sf-theme="dark"] .mk-timeline li::before { background: #1A231F; }
 html[data-sf-theme="dark"] .mk-timeline small, html[data-sf-theme="dark"] .mk-feed small, html[data-sf-theme="dark"] .mk-log small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .mk-dot { background: #7A857E; }

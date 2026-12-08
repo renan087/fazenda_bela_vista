@@ -223,6 +223,16 @@ input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(
 
 /* Linha do tempo e registros */
 .mk-timeline-wrap { display: flex; flex-direction: column; gap: 10px; }
+.mk-lbl-wrap { display: flex; flex-direction: column; gap: 10px; }
+.mk-lbls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mk-lbl { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 32px; padding: 0 4px 0 12px; border-radius: 999px; background: #EEF3EB; border: 1px solid #D5E3CF; color: #294127; font-size: 13px; font-weight: 600; animation: mk-lbl-in .18s ease; }
+.mk-lbl button { width: 28px; height: 28px; border: 0; border-radius: 999px; background: transparent; color: #446A36; display: inline-grid; place-items: center; cursor: pointer; }
+.mk-lbl button:hover { background: #DCE8D6; }
+.mk-lbl button:focus-visible { outline: 2px solid #446A36; outline-offset: 1px; }
+.mk-lbl-add { display: flex; gap: 6px; flex: 1 1 220px; min-width: 0; }
+.mk-lbl-add .mk-input { flex: 1; min-width: 0; min-height: 40px; }
+@keyframes mk-lbl-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mk-lbl { animation: none; } }
 .mk-timeline, .mk-feed, .mk-log { list-style: none; margin: 0; padding: 0; }
 .mk-timeline li { display: flex; gap: 12px; padding-bottom: 12px; position: relative; font-size: 13px; line-height: 1.4; }
 .mk-timeline li::before { content: ""; position: absolute; left: 4px; top: 16px; bottom: 0; width: 2px; background: #EEF1ED; }

@@ -8,7 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.admin_access import is_super_admin_email
-from app.models import Farm, Organization, OrganizationAccessGrant, OrganizationSubscription, Plot, User
+from app.models import (
+    AssistantThread, Farm, FertilizationRecord, FinanceTransaction, HarvestRecord, NfeDraft, Organization,
+    OrganizationAccessGrant, OrganizationSubscription, Plot, RainfallRecord, TeamWorker, User,
+)
 from app.models.marketing import MarketingLead
 from app.models.organization_subscription_payment import OrganizationSubscriptionPayment
 from app.services.marketing import leads as lead_svc
@@ -18,6 +21,26 @@ RISK_DAYS = 10
 TRIAL_REASON = "teste_gratis"
 
 
+def _by_farm(model, column=None):
+    """Organizações com algum registro em `model` (ligado à fazenda direto ou pelo talhão)."""
+    if column is None:
+        return lambda: select(Farm.organization_id).join(model, model.farm_id == Farm.id).distinct()
+    return lambda: (select(Farm.organization_id).join(Plot, Plot.farm_id == Farm.id)
+                    .join(model, column == Plot.id).distinct())
+
+
+_USE_QUERIES = {
+    "talhao": lambda: select(Farm.organization_id).join(Plot, Plot.farm_id == Farm.id).distinct(),
+    "colheita": _by_farm(HarvestRecord, HarvestRecord.plot_id),
+    "adubacao": _by_farm(FertilizationRecord, FertilizationRecord.plot_id),
+    "chuva": _by_farm(RainfallRecord),
+    "financeiro": _by_farm(FinanceTransaction),
+    "equipe": lambda: select(TeamWorker.organization_id).distinct(),
+    "nfe": lambda: select(NfeDraft.organization_id).distinct(),
+    "pezinho": lambda: select(AssistantThread.organization_id).where(AssistantThread.organization_id.is_not(None)).distinct(),
+}
+
+
 class Facts:
     """Fatos das organizações que as réguas consultam (com cache durante uma rodada)."""
 
@@ -25,6 +48,8 @@ class Facts:
         self.db = db
         self._plots: dict[int, bool] = {}
         self._overdue: set[int] | None = None
+        self._uses: dict[str, set[int]] = {}
+        self._created: dict | None = None
 
     def has_plot(self, lead: MarketingLead) -> bool:
         org_id = lead.organization_id
@@ -46,6 +71,26 @@ class Facts:
             ).all()
             self._overdue = {row[0] for row in rows}
         return lead.organization_id in self._overdue
+
+    def uses(self, what: str) -> set[int]:
+        """Organizações que já fizeram `what` no SiSFarm (chaves de USES em flows.py)."""
+        if what not in self._uses:
+            query = _USE_QUERIES.get(what)
+            self._uses[what] = set(self.db.scalars(query()).all()) if query else set()
+        return self._uses[what]
+
+    def used(self, lead: MarketingLead, what: str) -> bool:
+        return lead.organization_id is not None and lead.organization_id in self.uses(what)
+
+    def account_days(self, lead: MarketingLead) -> int | None:
+        """Dias desde que a conta (organização) da pessoa foi criada; None para quem não tem conta."""
+        if lead.organization_id is None:
+            return None
+        if self._created is None:
+            self._created = {oid: aware(at) for oid, at in self.db.execute(
+                select(Organization.id, Organization.created_at)).all()}
+        created = self._created.get(lead.organization_id)
+        return None if created is None else (now() - created).days
 
 
 def stage_for(db: Session, organization: Organization, user: User | None) -> tuple[str, str]:

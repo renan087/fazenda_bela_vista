@@ -141,6 +141,56 @@ def set_stage(db: Session, lead: MarketingLead, stage: str, *, reason: str | Non
     return True
 
 
+TAG_MAX = 30
+
+
+def clean_tag(value) -> str:
+    """Etiqueta como a pessoa escreveu, sem espaços sobrando e sem ":" (que separa as partes das condições)."""
+    return " ".join(str(value or "").replace(":", " ").split())[:TAG_MAX]
+
+
+def tags_of(lead: MarketingLead) -> list[str]:
+    return [t for t in (lead.tags or []) if isinstance(t, str) and t]
+
+
+def has_tag(lead: MarketingLead, tag: str) -> bool:
+    tag = clean_tag(tag).casefold()
+    return any(t.casefold() == tag for t in tags_of(lead))
+
+
+def add_tag(db: Session, lead: MarketingLead, tag: str, *, detail: str | None = None) -> bool:
+    tag = clean_tag(tag)
+    if len(tag) < 2:
+        raise ValueError("A etiqueta precisa de pelo menos 2 letras.")
+    if has_tag(lead, tag):
+        return False
+    if len(tags_of(lead)) >= 20:
+        raise ValueError("Cada pessoa tem no máximo 20 etiquetas.")
+    lead.tags = [*tags_of(lead), tag]
+    record(db, lead, "etiqueta", f"Ganhou a etiqueta “{tag}”", detail, signal=False)
+    return True
+
+
+def remove_tag(db: Session, lead: MarketingLead, tag: str, *, detail: str | None = None) -> bool:
+    if not has_tag(lead, tag):
+        return False
+    key = clean_tag(tag).casefold()
+    kept = [t for t in tags_of(lead) if t.casefold() != key]
+    lead.tags = kept or None
+    record(db, lead, "etiqueta", f"Perdeu a etiqueta “{clean_tag(tag)}”", detail, signal=False)
+    return True
+
+
+def all_tags(db: Session) -> list[str]:
+    """Etiquetas já usadas em algum lead (para sugerir na hora de escrever)."""
+    seen: dict[str, str] = {}
+    for tags in db.scalars(select(MarketingLead.tags).where(MarketingLead.tags.is_not(None))):
+        for t in tags or []:
+            if isinstance(t, str) and t:
+                seen.setdefault(t.casefold(), t)
+    return sorted(seen.values(), key=str.casefold)
+
+
 def set_paused(db: Session, lead: MarketingLead, paused: bool) -> None:
     if lead.automations_paused == paused:
         return
