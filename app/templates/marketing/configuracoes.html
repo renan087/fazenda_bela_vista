@@ -10,12 +10,13 @@
 
 <div class="mk-alert is-info">Enquanto um canal estiver em “Simulado”, as mensagens são registradas com rastreio, mas não saem do servidor. Ligar o envio de verdade vale para réguas e campanhas.</div>
 
+{% if config.email_suspended_reason %}<div class="mk-alert is-err" role="alert">E-mail do Marketing suspenso por segurança: {{ config.email_suspended_reason }} As mensagens ficam seguradas até você retomar. Confira a lista antes. <button type="button" class="mk-link-btn" data-mk-resume-email>Retomar envio de e-mail</button></div>{% endif %}
 <form class="mk-settings" data-mk-settings novalidate>
     <section class="mk-card mk-channel" aria-labelledby="mk-ch-email">
         <div class="mk-channel-head">
             <span class="mk-channel-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg></span>
             <div><h2 class="mk-h2" id="mk-ch-email">E-mail</h2>
-                <p class="mk-svc{% if services.smtp %} is-ok{% endif %}"><i></i>{% if services.smtp %}Servidor de e-mail pronto · sai como {{ services.smtp_from }}{% else %}Servidor de e-mail (SMTP) não configurado no Render{% endif %}</p></div>
+                <p class="mk-svc{% if services.smtp %} is-ok{% endif %}"><i></i>{% if services.smtp %}{{ services.email_provider_label }} pronto · sai como {{ services.smtp_from }}{% else %}{{ services.email_provider_label }} não configurado no Render{% endif %}</p></div>
         </div>
         <div class="mk-switch-row" role="radiogroup" aria-label="Como o e-mail sai">
             <label class="mk-mode"><input type="radio" name="email_mode" value="simulado"{% if config.email_mode != 'real' %} checked{% endif %}>
@@ -62,6 +63,29 @@
             <li>Nunca mais de {{ max_limit }} por semana, mesmo que alguém peça</li>
             <li>Quem saiu da lista não recebe nada</li>
             <li>A IA {% if services.writer %}está configurada{% else %}não está configurada{% endif %} no servidor{% if not services.writer %}: o Piloto não testa assuntos e as campanhas são escritas à mão{% endif %}</li>
+        </ul>
+    </section>
+
+    <section class="mk-card mk-channel" aria-labelledby="mk-ch-volume">
+        <div class="mk-channel-head">
+            <span class="mk-channel-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
+            <div><h2 class="mk-h2" id="mk-ch-volume">Volume e custo do e-mail</h2>
+                <p class="mk-svc is-ok"><i></i>Hoje {{ volume.today }} de {{ volume.daily_cap }} · no mês {{ volume.month }} de {{ volume.monthly_cap }}</p></div>
+        </div>
+        <label class="mk-field">E-mails de Marketing por dia, no máximo
+            <input class="mk-input" type="text" inputmode="numeric" name="email_daily_limit" maxlength="6" value="{{ config.email_daily_limit }}">
+        </label>
+        <label class="mk-field">E-mails de Marketing por mês, no máximo
+            <input class="mk-input" type="text" inputmode="numeric" name="email_monthly_limit" maxlength="7" value="{{ config.email_monthly_limit }}">
+        </label>
+        <label class="mk-field">Começar com quantos por dia (aumento gradual)
+            <input class="mk-input" type="text" inputmode="numeric" name="email_warmup_initial" maxlength="6" value="{{ config.email_warmup_initial }}">
+        </label>
+        <ul class="mk-checks">
+            <li>{% if volume.warmup %}Aumento gradual: hoje até {{ volume.warmup }} e-mails, dobrando a cada 2 dias{% else %}O aumento gradual começa no primeiro envio de verdade{% endif %}</li>
+            <li>Custo estimado no Amazon SES: {{ volume.price }} por mil · este mês {{ volume.ses_month }} e-mails ({{ volume.ses_cost }}), projeção {{ volume.ses_projected_cost }}</li>
+            <li>Nos últimos 7 dias: {{ volume.health.bounces }} devoluções ({{ volume.pct(volume.health.bounce_rate) }}) e {{ volume.health.complaints }} reclamações em {{ volume.health.sent }} envios. Acima de 5% de devoluções ou 0,1% de reclamações, o e-mail do Marketing pausa sozinho</li>
+            <li>E-mails do sistema (código de acesso, senha, avisos) não entram nestes limites e saem primeiro</li>
         </ul>
     </section>
 

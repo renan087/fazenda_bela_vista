@@ -88,6 +88,9 @@ from app.models.coffee_sensory_attribute import CoffeeClassificationSetting, Cof
 from app.models.nfe_repository import CentralNfeDocument, CentralNfeLookupLog
 
 __all__ = [
+    "EmailDelivery",
+    "EmailSuppression",
+    "EmailWebhookEvent",
     "CentralNfeDocument",
     "CentralNfeLookupLog",
     "NotificationRead",
@@ -241,6 +244,7 @@ from app.models.team import (
     TeamWorkerFarm,
     TeamWorkLink,
 )
+from app.models.email_delivery import EmailDelivery, EmailSuppression, EmailWebhookEvent
 from app.models.marketing import (
     MarketingBanner,
     MarketingCampaign,

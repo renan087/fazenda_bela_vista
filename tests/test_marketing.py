@@ -353,7 +353,7 @@ def test_real_email_goes_through_smtp(db, monkeypatch):
     monkeypatch.setattr(get_settings(), "smtp_host", "smtp.test")
     monkeypatch.setattr(get_settings(), "smtp_from_email", "contato@sisfarm.test")
     monkeypatch.setattr("app.services.email_service._send_email",
-                        lambda to, subject, body, ctx, html_body=None, reply_to=None: sent.append((to, body, html_body, reply_to)))
+                        lambda to, subject, body, ctx, html_body=None, reply_to=None, **kw: sent.append((to, body, html_body, reply_to, kw)))
     lead, message = _ready_lead(db)
     config = runner.settings(db)
     config.email_mode, config.reply_to = "real", "resp@sisfarm.test"

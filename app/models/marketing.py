@@ -7,9 +7,9 @@ nas Configurações de envio; até lá é simulado (registrado, com rastreio de 
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, func, text
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -157,6 +157,7 @@ class MarketingMessage(Base):
     step_key: Mapped[str | None] = mapped_column(String(12), nullable=True)
     variant: Mapped[str | None] = mapped_column(String(1), nullable=True)
     provider_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    delivery_status: Mapped[str | None] = mapped_column(String(20), nullable=True)  # eventos do provedor (SES)
     replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     design: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -225,6 +226,13 @@ class MarketingSetting(Base):
     whatsapp_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="simulado", server_default="simulado")
     whatsapp_template: Mapped[str | None] = mapped_column(String(80), nullable=True)
     reply_to: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    # Controles do e-mail de Marketing (email_controls): volume, aumento gradual e suspensão preventiva.
+    email_daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=300, server_default=text("300"))
+    email_monthly_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5000, server_default=text("5000"))
+    email_warmup_initial: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
+    email_warmup_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    email_suspended_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    email_suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class MarketingCard(Base):

@@ -164,7 +164,7 @@
       const box = $('[data-cp-reach]');
       try {
         const r = await MK.post('/marketing/campanhas/publico', { audience: form.audience.value, channel: nw.ch, subject: 'Prévia', body: 'Prévia do grupo', name: 'Prévia do grupo' });
-        box.innerHTML = `<div class="is-main"><span>Vão receber</span><b>${r.count}</b></div><div><span>Ficam de fora</span><b>${r.held}</b><small>já receberam 3 na semana</small></div><div><span>Sem contato</span><b>${r.no_contact}</b><small>${nw.ch === 'email' ? 'sem e-mail' : 'sem telefone'}</small></div>`;
+        box.innerHTML = `<div class="is-main"><span>Vão receber</span><b>${r.count}</b>${r.cost ? `<small>custo estimado ${esc(r.cost)}</small>` : ''}</div><div><span>Ficam de fora</span><b>${r.held}</b><small>já receberam 3 na semana</small></div><div><span>Sem contato</span><b>${r.no_contact}</b><small>${nw.ch === 'email' ? 'sem e-mail' : 'sem telefone'}</small></div>`;
         A($('.is-main b', box), [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
       } catch (_) { box.innerHTML = ''; }
     }, 200);

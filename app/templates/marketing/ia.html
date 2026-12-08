@@ -91,7 +91,7 @@
         {% if held %}
         <ol class="mk-log">
             {% for message in held %}
-            <li><time>{{ relative(aware(message.created_at)) }}</time><span><strong>{{ message.lead.name }} · {{ {'segurada': 'Segurada', 'falhou': 'Não saiu', 'cancelada': 'Cancelada'}[message.status] }}</strong><small>{{ message.hold_reason or '' }}{% if message.status == 'segurada' and message.scheduled_for %} · tenta de novo {{ when_label(aware(message.scheduled_for)) }}{% endif %}</small>{% if message.status == 'falhou' %}<button type="button" class="mk-link-btn" data-mk-retry="{{ message.id }}">Tentar de novo</button>{% endif %}</span></li>
+            <li><time>{{ relative(aware(message.created_at)) }}</time><span><strong>{{ message.lead.name }} · {{ {'segurada': 'Segurada', 'falhou': 'Não saiu', 'cancelada': 'Cancelada', 'incerta': 'Sem confirmação'}[message.status] }}</strong><small>{{ message.hold_reason or '' }}{% if message.status == 'segurada' and message.scheduled_for %} · tenta de novo {{ when_label(aware(message.scheduled_for)) }}{% endif %}</small>{% if message.status == 'falhou' %}<button type="button" class="mk-link-btn" data-mk-retry="{{ message.id }}">Tentar de novo</button>{% elif message.status == 'incerta' %}<button type="button" class="mk-link-btn" data-mk-retry="{{ message.id }}">Mandar de novo mesmo assim</button>{% endif %}</span></li>
             {% endfor %}
         </ol>
         {% else %}
