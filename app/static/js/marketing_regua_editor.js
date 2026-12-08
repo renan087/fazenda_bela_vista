@@ -28,14 +28,18 @@
   };
   const ic = (k, cls = '') => `<svg class="re-i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || k}"/></svg>`;
   const kb = (kind, icon, lg) => `<span class="re-k re-k-${kind}${lg ? ' is-lg' : ''}">${ic(icon)}</span>`;
-  const LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', equipe: 'Avisar a equipe', esperar: 'Esperar', se: 'Pergunta Sim / Não' };
-  const KIND = { email: 'acao', whatsapp: 'acao', equipe: 'acao', esperar: 'regra', se: 'regra' };
+  const LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', equipe: 'Avisar a equipe', esperar: 'Esperar', se: 'Pergunta Sim / Não', ate: 'Esperar até acontecer' };
+  const KIND = { email: 'acao', whatsapp: 'acao', equipe: 'acao', esperar: 'regra', se: 'regra', ate: 'regra' };
   const SAMPLE = { nome: 'Pedro', fazenda: 'Fazenda Boa Vista', cidade: 'Cacoal' };
   const PRICE = /r\$\s*\d|\d+\s*%\s*(de\s+)?(off|desconto)|desconto|promo[çc][ãa]o|gr[áa]tis para sempre|pre[çc]o\s+(d[oa]s?\s+)?(plano|assinatura|sisfarm|sistema)/i;
 
   const cfg = JSON.parse($('[data-rb-config]').textContent || '{}');
   const def = JSON.parse(JSON.stringify(cfg.definition || {}));
   def.steps = def.steps || [];
+  // Sim/Não e "esperar até" guardam uma lista de passos em cada lado (o formato antigo tinha uma mensagem só)
+  const side0 = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const norm = (arr) => arr.forEach((x) => { if (x && (x.type === 'se' || x.type === 'ate')) { x.yes = side0(x.yes); x.no = side0(x.no); norm(x.yes); norm(x.no); } });
+  norm(def.steps);
   def.trigger = def.trigger || 'lead_novo';
   def.settings = Object.assign({ exits: [], reentry: false, reentry_days: 30 }, def.settings || {});
   if (!def.settings.reentry_days) def.settings.reentry_days = 30;
@@ -53,11 +57,35 @@
   const payload = () => JSON.parse(JSON.stringify(def, (k, v) => (k === '_new' ? undefined : v)));
   const snap = () => JSON.stringify([payload(), st.level]);
   let baseline = cfg.key ? snap() : '';
-  const get = (path) => { const [i, b] = String(path).split('.'); const x = def.steps[Number(i)]; return b ? (x ? x[b] : null) : x; };
-  const put = (path, v) => { const [i, b] = String(path).split('.'); if (b) def.steps[Number(i)][b] = v; else def.steps[Number(i)] = v; };
+  // Caminho de um passo: "2" na linha principal; "2.no.1" é o 2º passo do Não do passo 2 (e assim por diante).
+  // Lista: "" é a linha principal; "2.no" é o lado Não do passo 2.
+  const isBr = (x) => !!x && (x.type === 'se' || x.type === 'ate');
+  const listAt = (lp) => {
+    let arr = def.steps;
+    if (!lp) return arr;
+    const s = String(lp).split('.');
+    for (let k = 0; k < s.length; k += 2) { const node = arr && arr[Number(s[k])]; arr = node ? node[s[k + 1]] : null; }
+    return arr || [];
+  };
+  const splitPath = (path) => { const s = String(path).split('.'); const i = Number(s.pop()); return [s.join('.'), i]; };
+  const pathIn = (lp, i) => (lp ? `${lp}.${i}` : String(i));
+  const get = (path) => { const [lp, i] = splitPath(path); return listAt(lp)[i]; };
+  const put = (path, v) => { const [lp, i] = splitPath(path); listAt(lp)[i] = v; };
+  const depthOf = (lp) => (lp ? String(lp).split('.').length / 2 : 0);
+  const keyOf = (path) => {
+    const s = String(path).split('.');
+    let key = s[0];
+    for (let k = 1; k < s.length; k += 2) { const prefix = key + (s[k] === 'yes' ? 's' : 'n'); const j = Number(s[k + 1]); key = j === 0 ? prefix : `${prefix}${j}`; }
+    return key;
+  };
+  const sideName = (x, b) => (x && x.type === 'ate' ? (b === 'yes' ? 'Aconteceu' : 'Passou o prazo') : (b === 'yes' ? 'Sim' : 'Não'));
+  const walkAll = (fn, arr = def.steps, lp = '') => arr.forEach((x, i) => { const p = pathIn(lp, i); fn(x, p); if (isBr(x)) ['yes', 'no'].forEach((b) => walkAll(fn, x[b], `${p}.${b}`)); });
+  const total = () => { let n = 0; walkAll(() => { n += 1; }); return n; };
+  const parseIns = (v) => { const [lp, at] = String(v).split('|'); return { list: lp || '', at: Number(at) || 0 }; };
   const blank = (type) => {
     if (type === 'esperar') return { type, days: 2 };
-    if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: null, no: null };
+    if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: [], no: [] };
+    if (type === 'ate') return { type, cond: cfg.untilOrder[0], days: 3, yes: [], no: [] };
     if (type === 'equipe') return { type, subject: 'Ligar para {nome}', body: '', _new: true };
     return { type, subject: type === 'email' ? '{nome}, ' : '', body: '', cta_label: type === 'email' ? 'Ver como funciona' : 'Ver o SiSFarm', cta_destination: 'inicio', _new: true };
   };
@@ -67,34 +95,44 @@
   const trig = () => cfg.triggers[def.trigger] || ['', ''];
   const draftDirty = () => !!(st.draft && st.sel && JSON.stringify(st.draft) !== JSON.stringify(get(st.sel)));
   const view = (path) => (st.draft && st.sel === path ? st.draft : get(path));
-  const stepNo = (path) => Number(String(path).split('.')[0]) + 1;
-  const where = (path) => { const [i, b] = String(path).split('.'); return b ? `Passo ${Number(i) + 1} (${b === 'yes' ? 'Sim' : 'Não'})` : `Passo ${Number(i) + 1}`; };
+  const where = (path) => {
+    const s = String(path).split('.');
+    let out = `Passo ${Number(s[0]) + 1}`;
+    let arr = def.steps; let node = arr[Number(s[0])];
+    for (let k = 1; k < s.length; k += 2) { out += ` · ${sideName(node, s[k])} · ${Number(s[k + 1]) + 1}º`; arr = node ? node[s[k]] : []; node = arr[Number(s[k + 1])]; }
+    return out;
+  };
   const pending = () => {
     const out = [];
-    def.steps.forEach((x, i) => {
-      if (isMsg(x) && x._new) out.push(`${where(i)} · ${LABEL[x.type]}`);
-      if (x.type === 'se') ['yes', 'no'].forEach((b) => { if (x[b] && x[b]._new) out.push(`${where(`${i}.${b}`)} · ${LABEL[x[b].type]}`); });
-    });
+    walkAll((x, p) => { if (isMsg(x) && x._new) out.push(`${where(p)} · ${LABEL[x.type]}`); });
     if (draftDirty() && !out.some((t) => t.startsWith(where(st.sel)))) out.unshift(`${where(st.sel)} · mudanças no painel`);
     return out;
   };
   const dirty = () => !ro && (!cfg.key || snap() !== baseline || draftDirty());
-  const msgCount = () => { let n = 0; def.steps.forEach((x) => { if (isMsg(x)) n += 1; if (x.type === 'se') n += (x.yes ? 1 : 0) + (x.no ? 1 : 0); }); return n; };
+  const msgCount = () => { let n = 0; walkAll((x) => { if (isMsg(x)) n += 1; }); return n; };
   const days = () => def.steps.reduce((a, x) => a + (x.type === 'esperar' ? Number(x.days) || 0 : 0), 0);
 
-  const addStep = (at, type) => {
-    if (def.steps.length >= cfg.max) { say(`Use no máximo ${cfg.max} passos.`, true); return null; }
-    const items = [blank(type)];
-    if (isMsg(items[0]) && isMsg(def.steps[at - 1])) items.unshift(blank('esperar'));
-    if (isMsg(items[0]) && isMsg(def.steps[at])) items.push(blank('esperar'));
-    def.steps.splice(at, 0, ...items);
-    if (items.length > 1) say('Coloquei uma espera de 2 dias entre as duas mensagens. Ajuste se quiser.');
-    return String(at + items.findIndex((x) => x.type === type));
+  const room = (lp, n = 1, type = '') => {
+    if (!lp && def.steps.length + n > cfg.max) { say(`Use no máximo ${cfg.max} passos na linha principal. Dá para colocar mais dentro do Sim e do Não.`, true); return false; }
+    if (total() + n > cfg.maxTotal) { say(`Use no máximo ${cfg.maxTotal} passos ao todo.`, true); return false; }
+    if ((type === 'se' || type === 'ate') && depthOf(lp) >= cfg.maxDepth) { say(`No máximo ${cfg.maxDepth} perguntas uma dentro da outra.`, true); return false; }
+    return true;
   };
-  const moveStep = (from, to) => {
+  const addStep = (lp, at, type) => {
+    const arr = listAt(lp);
+    const items = [blank(type)];
+    if (isMsg(items[0]) && isMsg(arr[at - 1])) items.unshift(blank('esperar'));
+    if (isMsg(items[0]) && isMsg(arr[at])) items.push(blank('esperar'));
+    if (!room(lp, items.length, type)) return null;
+    arr.splice(at, 0, ...items);
+    if (items.length > 1) say('Coloquei uma espera de 2 dias entre as duas mensagens. Ajuste se quiser.');
+    return pathIn(lp, at + items.findIndex((x) => x.type === type));
+  };
+  const moveStep = (lp, from, to) => {
+    const arr = listAt(lp);
     if (to === from || to === from + 1) return;
-    const [x] = def.steps.splice(from, 1);
-    def.steps.splice(to > from ? to - 1 : to, 0, x);
+    const [x] = arr.splice(from, 1);
+    arr.splice(to > from ? to - 1 : to, 0, x);
   };
 
   // ---------- topo ----------
@@ -129,18 +167,12 @@
   };
   const testBadge = (path) => {
     if (!st.test) return '';
-    const [i, b] = String(path).split('.');
-    const idx = Number(i);
-    const items = st.test.steps.filter((s) => s.index === idx);
     if (path === 'trig') { const [tone] = st.test.entry; return `<span class="re-res ${tone === 'ok' ? 'is-ok' : 'is-skip'}">${ic(tone === 'ok' ? 'check' : 'alert', 'is-sm')}${tone === 'ok' ? 'Entraria' : 'Hoje não entraria'}</span>`; }
-    if (!items.length) return `<span class="re-res is-no">${ic('arrow', 'is-sm')}Não passa aqui</span>`;
-    const s = items[0];
-    if (b) {
-      const want = b === 'yes';
-      if (s.answer !== want || !s.step_key) return `<span class="re-res is-no">${ic('arrow', 'is-sm')}Não passa aqui</span>`;
-    } else if (get(i).type === 'se') {
-      return `<span class="re-res is-ok">${ic('check', 'is-sm')}${s.answer ? 'Sim' : 'Não'}</span>`;
-    }
+    const key = keyOf(path);
+    const s = st.test.steps.find((x) => x.key === key);
+    if (!s) return `<span class="re-res is-no">${ic('arrow', 'is-sm')}Não passa aqui</span>`;
+    const x = get(path);
+    if (isBr(x)) return `<span class="re-res is-ok">${ic('check', 'is-sm')}${esc(sideName(x, s.answer ? 'yes' : 'no'))}</span>`;
     if (s.skip || s.warn) return `<span class="re-res is-skip">${ic('alert', 'is-sm')}${esc(s.skip ? 'Pulado' : 'Seguraria')}</span>`;
     return `<span class="re-res is-ok">${ic('check', 'is-sm')}${esc(s.when)}</span>`;
   };
@@ -148,25 +180,22 @@
     const a = cfg.activity;
     if (st.mode !== 'ativ' || !a) return '';
     if (path === 'trig') return `<button type="button" class="re-band" data-people="trig"><span><b>${a.totals.entraram}</b> entraram</span><span><b>${a.totals.sairam}</b> saíram antes</span></button>`;
-    const [i, b] = String(path).split('.');
-    const key = b ? `${i}${b === 'yes' ? 's' : 'n'}` : String(i);
-    const here = b ? 0 : (a.here[i] || 0);
+    const key = keyOf(path);
+    const here = a.here[key] || 0;
     const s = a.steps[key];
-    const parts = [];
-    if (!b) parts.push(`<span>Agora aqui <b>${here}</b></span>`);
+    const parts = [`<span>Agora aqui <b>${here}</b></span>`];
     if (s) {
       parts.push(`<span>Enviadas <b>${s.enviadas}</b></span>`);
       if (s.enviadas) parts.push(`<span>Abriram <b>${Math.round((100 * s.abriram) / s.enviadas)}%</b></span>`, `<span>Cliques <b>${Math.round((100 * s.clicaram) / s.enviadas)}%</b></span>`);
       if (s.aguardam) parts.push(`<span>Aguardam você <b>${s.aguardam}</b></span>`);
     }
-    if (!parts.length) return '';
-    return b ? `<div class="re-band" style="cursor:default">${parts.join('')}</div>` : `<button type="button" class="re-band" data-people="${i}">${parts.join('')}</button>`;
+    return `<button type="button" class="re-band" data-people="${path}">${parts.join('')}</button>`;
   };
   const menu = (path) => {
     if (st.menu !== path) return '';
-    const top = !String(path).includes('.');
-    const i = Number(String(path).split('.')[0]);
-    const items = [['edit', 'pencil', 'Editar'], ...(top ? [['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === def.steps.length - 1]] : []), ['del', 'trash', 'Apagar']];
+    const [lp, i] = splitPath(path);
+    const n = listAt(lp).length;
+    const items = [['edit', 'pencil', 'Editar'], ['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === n - 1], ['del', 'trash', 'Apagar']];
     return `<div class="re-menu" role="menu" data-menu>${items.map(([k, icon, l, off]) => `<button type="button" role="menuitem" class="re-mi${k === 'del' ? ' is-danger' : ''}" data-mi="${k}:${path}"${off ? ' disabled' : ''}>${ic(icon, 'is-sm')}${l}</button>`).join('')}</div>`;
   };
   const card = (path) => {
@@ -174,26 +203,41 @@
     const sel = st.sel === path;
     const top = !String(path).includes('.');
     const pend = !ro && (x._new || (sel && draftDirty()));
-    const drag = !ro && st.mode === 'editor' && top ? ' draggable="true"' : '';
+    const drag = !ro && st.mode === 'editor' ? ' draggable="true"' : '';
     const dots = !ro && st.mode === 'editor' ? `<button type="button" class="re-ib is-sm" data-dots="${path}" aria-label="Mais ações do passo" aria-haspopup="menu" aria-expanded="${st.menu === path}">${ic('more', 'is-dot')}</button>` : '';
     const cls = `re-card${sel ? ' is-sel' : ''}${pend ? ' is-pend' : ''}${top ? '' : ' is-sm'}`;
-    if (x.type === 'esperar' || x.type === 'se') {
-      const label = x.type === 'esperar' ? `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}` : (cfg.conditions[x.cond] || 'Pergunta');
+    if (x.type === 'esperar' || isBr(x)) {
+      const label = stepName(path);
       const tb = testBadge(path);
-      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
+      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type === 'ate' ? 'hour' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
     }
     return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
   };
-  const conn = (at, h = 48) => {
-    const on = st.insert && st.insert.at === at;
-    const plus = !ro && st.mode === 'editor' ? `<button type="button" class="re-plus${on ? ' is-on' : ''}" data-plus="${at}" aria-label="Colocar um passo aqui"><span>${ic('plus', 'is-sm')}</span></button><span class="re-drop">${ic('plus', 'is-sm')}Solte o passo aqui</span>` : '';
-    return `<div class="re-conn" style="height:${h}px" data-drop="${at}">${plus}</div>`;
+  const conn = (lp, at, h = 48) => {
+    const on = st.insert && st.insert.list === lp && st.insert.at === at;
+    const plus = !ro && st.mode === 'editor' ? `<button type="button" class="re-plus${on ? ' is-on' : ''}" data-plus="${lp}|${at}" aria-label="Colocar um passo aqui"><span>${ic('plus', 'is-sm')}</span></button><span class="re-drop">${ic('plus', 'is-sm')}Solte o passo aqui</span>` : '';
+    return `<div class="re-conn" style="height:${h}px" data-drop="${lp}|${at}">${plus}</div>`;
   };
-  const branch = (i, b) => {
-    const path = `${i}.${b}`;
-    const m = get(i)[b];
-    const body = m ? card(path) : (ro || st.mode !== 'editor' ? `<div class="re-slot" style="cursor:default">Sem mensagem: segue a régua</div>` : `<button type="button" class="re-slot" data-slot="${path}">${ic('plus', 'is-sm')}<b>Sem mensagem</b><span>Solte ou clique para pôr um envio</span></button>`);
-    return `<div class="re-br-c"><span class="re-br-l ${b === 'yes' ? 'is-yes' : 'is-no'}">${b === 'yes' ? 'Sim' : 'Não'}</span><div class="re-conn" style="height:22px"></div>${body}</div>`;
+  const seqHtml = (lp) => {
+    const arr = listAt(lp);
+    const h0 = lp ? 30 : 48;
+    let h = '';
+    arr.forEach((x, i) => {
+      const p = pathIn(lp, i);
+      h += conn(lp, i, h0) + card(p);
+      if (isBr(x)) h += `<div class="re-conn" style="height:14px"></div><div class="re-br">${branch(p, 'yes')}${branch(p, 'no')}</div>`;
+    });
+    return h + conn(lp, arr.length, h0);
+  };
+  const branch = (path, b) => {
+    const lp = `${path}.${b}`;
+    const x = get(path);
+    const on = st.insert && st.insert.list === lp;
+    const body = listAt(lp).length ? seqHtml(lp) : (ro || st.mode !== 'editor'
+      ? '<div class="re-slot" style="cursor:default">Sem passos: segue a régua</div>'
+      : `<button type="button" class="re-slot${on ? ' is-hot' : ''}" data-plus="${lp}|0" data-drop="${lp}|0">${ic('plus', 'is-sm')}<b>Sem passos</b><span>Solte ou clique para pôr um passo</span></button>`);
+    const tone = b === 'yes' ? 'is-yes' : x.type === 'ate' ? 'is-wait' : 'is-no';
+    return `<div class="re-br-c"><span class="re-br-l ${tone}">${esc(sideName(x, b))}</span>${listAt(lp).length ? '' : '<div class="re-conn" style="height:22px"></div>'}${body}</div>`;
   };
   const paintFlow = () => {
     const box = $('[data-re-flow]');
@@ -201,13 +245,9 @@
     const tsel = st.sel === 'trig';
     let h = `<div class="re-card${tsel ? ' is-sel' : ''}" data-card="trig" data-trigdrop><div class="re-card-h"><button type="button" class="re-open" data-open="trig">${kb('trig', 'trig')}<b>Quando começa</b></button></div><div class="re-card-b"><span><strong>${esc(t[0])}</strong></span>${def.trigger === 'calendario' && def.season ? `<span>${esc(season())}</span>` : ''}<span class="re-hint">Sai sozinho quando: ${esc((t[1] || '').toLowerCase())}</span>${testBadge('trig')}</div>${band('trig')}</div>`;
     if (!def.steps.length) {
-      h += `<div class="re-conn" style="height:36px"></div><div class="re-empty" data-drop="0"><b>A régua ainda não tem passos</b><p>${ro ? 'Sem passos.' : 'Arraste um envio da paleta para cá, ou clique para escolher. A primeira mensagem sai assim que a pessoa entra.'}</p>${ro ? '' : `<button type="button" class="re-btn is-sm" data-plus="0">${ic('plus', 'is-sm')}Colocar o primeiro passo</button>`}</div>`;
+      h += `<div class="re-conn" style="height:36px"></div><div class="re-empty" data-drop="|0"><b>A régua ainda não tem passos</b><p>${ro ? 'Sem passos.' : 'Arraste um envio da paleta para cá, ou clique para escolher. A primeira mensagem sai assim que a pessoa entra.'}</p>${ro ? '' : `<button type="button" class="re-btn is-sm" data-plus="|0">${ic('plus', 'is-sm')}Colocar o primeiro passo</button>`}</div>`;
     } else {
-      def.steps.forEach((x, i) => {
-        h += conn(i) + card(String(i));
-        if (x.type === 'se') h += `<div class="re-conn" style="height:14px"></div><div class="re-br">${branch(i, 'yes')}${branch(i, 'no')}</div>`;
-      });
-      h += conn(def.steps.length);
+      h += seqHtml('');
     }
     h += `${def.steps.length ? '' : '<div class="re-conn" style="height:28px"></div>'}<span class="re-exit">${ic('exit', 'is-sm')}Saída</span>`;
     box.innerHTML = h;
@@ -227,7 +267,7 @@
   const head = (kind, icon, h2, p, close = true) => `<div class="re-ph">${kind ? kb(kind, icon, true) : ''}<div><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>${close ? `<button type="button" class="re-ib" data-close aria-label="Fechar painel">${ic('x')}</button>` : ''}</div>`;
   const PALETTE = {
     gatilhos: () => Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k })),
-    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Cadastrou talhão? Voltou?' }, { soon: true, icon: 'hour', label: 'Esperar até acontecer' }],
+    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Cadastrou talhão? Voltou?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Talhão, clique, teste ou assinatura' }],
     acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { soon: true, icon: 'arrow', label: 'Mudar etapa do lead' }, { soon: true, icon: 'tag', label: 'Colocar etiqueta' }],
   };
   const palItem = (it) => (it.soon
@@ -239,7 +279,14 @@
     let list;
     if (q) list = tabs.flatMap(([k]) => PALETTE[k]()).filter((it) => it.label.toLowerCase().includes(q));
     else list = PALETTE[st.ptab]();
-    const ins = st.insert ? `<div class="re-where"><span>${st.insert.branch ? `Escolha o envio para o <b>${st.insert.branch.endsWith('yes') ? 'Sim' : 'Não'}</b> da pergunta` : st.insert.at === 0 ? 'Colocando no <b>começo</b> da régua' : `Colocando depois de <b>${esc(stepName(st.insert.at - 1))}</b>`}</span><button type="button" class="re-btn is-sm" data-noinsert>Cancelar</button></div>` : '';
+    const insTxt = () => {
+      const { list: lp, at } = st.insert;
+      if (at > 0) return `Colocando depois de <b>${esc(stepName(pathIn(lp, at - 1)))}</b>`;
+      if (!lp) return 'Colocando no <b>começo</b> da régua';
+      const [owner, b] = [lp.slice(0, lp.lastIndexOf('.')), lp.slice(lp.lastIndexOf('.') + 1)];
+      return `Colocando no começo do <b>${esc(sideName(get(owner), b))}</b> de “${esc(stepName(owner))}”`;
+    };
+    const ins = st.insert ? `<div class="re-where"><span>${insTxt()}</span><button type="button" class="re-btn is-sm" data-noinsert>Cancelar</button></div>` : '';
     const help = { gatilhos: 'Quando a pessoa entra na régua. Escolha um: ele fica sempre no topo.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem ou avisa a equipe.' }[st.ptab];
     return `${small() ? head('', '', 'Blocos', 'Toque num bloco para colocar na régua') : ''}<div class="re-pb">${ins}
       <label class="re-search">${ic('search', 'is-sm')}<input type="search" placeholder="Buscar bloco" value="${esc(st.q)}" data-q aria-label="Buscar bloco"></label>
@@ -247,7 +294,13 @@
       ${list.map(palItem).join('') || '<p class="re-hint">Nenhum bloco com esse nome.</p>'}
       <div class="re-grp is-soft" style="margin-top:auto"><span class="re-hint">${ic('info', 'is-sm')} ${small() ? 'Toque no + entre os passos para escolher onde entra.' : 'Arraste para o desenho ou clique para colocar no fim. Clique num passo para mudar.'}</span></div></div>`;
   };
-  const stepName = (i) => { const x = def.steps[i]; if (!x) return ''; if (x.type === 'esperar') return `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`; if (x.type === 'se') return cfg.conditions[x.cond] || 'Pergunta'; return title(x); };
+  const stepName = (path) => {
+    const x = get(path); if (!x) return '';
+    if (x.type === 'esperar') return `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
+    if (x.type === 'se') return cfg.conditions[x.cond] || 'Pergunta';
+    if (x.type === 'ate') return `Esperar até: ${(cfg.until[x.cond] || '').toLowerCase()} · no máx. ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
+    return title(x);
+  };
   const tokens = (f) => `<div class="re-chips">${['nome', 'fazenda', 'cidade'].map((k) => `<button type="button" class="re-tok" data-tok="${f}:${k}">+ ${k}</button>`).join('')}</div>`;
   const panelMsg = () => {
     const m = st.draft;
@@ -256,26 +309,30 @@
     const body = `<div><label class="re-lbl" for="re-body">${m.type === 'equipe' ? 'Detalhes (opcional)' : 'Mensagem'}</label><textarea id="re-body" class="re-in" rows="${m.type === 'equipe' ? 3 : 7}" maxlength="2000" data-f="body"${dis}>${esc(m.body)}</textarea>${m.type !== 'equipe' && !ro ? tokens('body') : ''}${m.type === 'email' ? '<p class="re-hint" style="margin-top:6px">Use ## para título, **negrito** e - para lista. Capa e quadros: ajuste em “Ver e ajustar texto” na régua depois de salvar.</p>' : ''}</div>`;
     const cta = m.type === 'equipe' ? '' : `<div class="re-grid2"><div><label class="re-lbl" for="re-cta">Texto do botão</label><input id="re-cta" class="re-in" maxlength="60" data-f="cta_label" value="${esc(m.cta_label || '')}"${dis}></div><div><label class="re-lbl" for="re-dest">Leva para</label><select id="re-dest" class="re-in" data-f="cta_destination"${dis}>${cfg.dests.map(([k, l]) => `<option value="${k}"${k === (m.cta_destination || 'inicio') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>`;
     const tools = m.type === 'equipe' ? '' : `<div class="re-chips">${m.type === 'email' ? `<button type="button" class="re-btn is-sm" data-preview>${ic('eye', 'is-sm')}Ver prévia</button>` : ''}${ro ? '' : `<button type="button" class="re-btn is-sm" data-pick>${ic('swap', 'is-sm')}Usar modelo</button>`}</div>`;
-    const where2 = st.sel.includes('.') ? `${where(st.sel)} · ${cfg.conditions[get(st.sel.split('.')[0]).cond] || ''}` : `${where(st.sel)} de ${def.steps.length}`;
+    const where2 = where(st.sel);
     return `${head('acao', m.type, LABEL[m.type], esc(where2))}<div class="re-pb"><div>${thumb(m)}</div>${tools}${subj}${body}${cta}
       ${m.type !== 'equipe' ? `<div class="re-grp is-soft"><span class="re-hint">${ic('info', 'is-sm')} Sai no horário de envio (${esc(cfg.windows.join(' ou '))}). Nunca mais de ${cfg.weekly} mensagens por semana para a mesma pessoa.</span></div>` : ''}</div>
       ${ro ? '' : `<div class="re-pf">${draftDirty() ? '<span class="re-hint" style="color:#8A5A00">Alterações não salvas</span>' : ''}<button type="button" class="re-btn" data-cancel>Cancelar</button><button type="button" class="re-btn is-pri" data-savestep>Salvar passo</button></div>`}`;
   };
-  const panelWait = (x) => `${head('regra', 'esperar', 'Esperar', esc(`${where(st.sel)} de ${def.steps.length}`))}<div class="re-pb">
+  const panelWait = (x) => `${head('regra', 'esperar', 'Esperar', esc(where(st.sel)))}<div class="re-pb">
       <div><label class="re-lbl" for="re-days">Quantos dias</label><input id="re-days" class="re-in" type="number" inputmode="numeric" min="1" max="60" value="${esc(x.days)}" data-days style="width:120px"${ro ? ' disabled' : ''}></div>
       ${ro ? '' : `<div class="re-chips">${[1, 2, 3, 7, 14].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" data-dset="${d}" aria-pressed="${Number(x.days) === d}">${d} dia${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
       <div class="re-grp is-tip">Receita que funciona: uma mensagem na hora, esperar 2 ou 3 dias e perguntar se a pessoa agiu antes de mandar a próxima.</div></div>`;
-  const panelIf = (x) => {
-    const br = (b) => {
-      const m = x[b];
-      const l = b === 'yes' ? 'Se sim' : 'Se não';
-      if (m) return `<div class="re-grp"><div class="re-row"><b class="re-grow">${l}</b>${kb('acao', m.type)}<span>${LABEL[m.type]}</span></div><div class="re-chips"><button type="button" class="re-btn is-sm" data-open="${st.sel}.${b}">${ic('pencil', 'is-sm')}Editar</button>${ro ? '' : `<button type="button" class="re-btn is-sm is-danger" data-nob="${b}">${ic('trash', 'is-sm')}Tirar</button>`}</div></div>`;
-      return `<div class="re-grp"><b>${l}</b><span class="re-hint">Sem mensagem: a pessoa só segue a régua.</span>${ro ? '' : `<div class="re-chips">${['email', 'whatsapp', 'equipe'].map((k) => `<button type="button" class="re-btn is-sm" data-addb="${b}:${k}">${ic(k, 'is-sm')}${LABEL[k]}</button>`).join('')}</div>`}</div>`;
-    };
-    return `${head('regra', 'se', 'Pergunta Sim / Não', esc(`${where(st.sel)} de ${def.steps.length}`))}<div class="re-pb">
-      <div><span class="re-lbl">O que a régua pergunta</span><div class="re-opts" role="radiogroup" aria-label="Pergunta">${Object.entries(cfg.conditions).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-cond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
-      ${br('yes')}${br('no')}<p class="re-hint">A resposta é vista no dia em que a régua chega aqui. Depois dos dois caminhos, a régua segue igual para todos.</p></div>`;
+  const sideBox = (x, b) => {
+    const lp = `${st.sel}.${b}`;
+    const n = x[b].length;
+    const names = x[b].slice(0, 3).map((_, i) => esc(stepName(pathIn(lp, i)))).join(' → ');
+    return `<div class="re-grp"><div class="re-row"><span class="re-br-l ${b === 'yes' ? 'is-yes' : x.type === 'ate' ? 'is-wait' : 'is-no'}">${esc(sideName(x, b))}</span><span class="re-grow re-hint">${n ? `${n} passo${n > 1 ? 's' : ''}` : 'Sem passos: segue a régua'}</span></div>${n ? `<span class="re-hint">${names}${n > 3 ? ' …' : ''}</span>` : ''}${ro ? '' : `<div class="re-chips"><button type="button" class="re-btn is-sm" data-plus="${lp}|${n}">${ic('plus', 'is-sm')}Colocar passo ${n ? 'no fim' : 'aqui'}</button></div>`}</div>`;
   };
+  const panelIf = (x) => `${head('regra', 'se', 'Pergunta Sim / Não', esc(where(st.sel)))}<div class="re-pb">
+      <div><span class="re-lbl">O que a régua pergunta</span><div class="re-opts" role="radiogroup" aria-label="Pergunta">${Object.entries(cfg.conditions).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-cond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
+      ${sideBox(x, 'yes')}${sideBox(x, 'no')}<p class="re-hint">A resposta é vista no dia em que a régua chega aqui. Cada lado aceita vários passos, até outra pergunta. Depois dos dois caminhos, a régua segue igual para todos.</p></div>`;
+  const panelUntil = (x) => `${head('regra', 'hour', 'Esperar até acontecer', esc(where(st.sel)))}<div class="re-pb">
+      <div><span class="re-lbl">O que esperar</span><div class="re-opts" role="radiogroup" aria-label="O que esperar">${cfg.untilOrder.map((k) => [k, cfg.until[k]]).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-ucond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
+      <div><label class="re-lbl" for="re-udays">Esperar no máximo (dias)</label><input id="re-udays" class="re-in" type="number" inputmode="numeric" min="1" max="30" value="${esc(x.days)}" data-udays style="width:120px"${ro ? ' disabled' : ''}></div>
+      ${ro ? '' : `<div class="re-chips">${[1, 2, 3, 5, 7].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" data-uset="${d}" aria-pressed="${Number(x.days) === d}">${d} dia${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
+      ${sideBox(x, 'yes')}${sideBox(x, 'no')}
+      <div class="re-grp is-tip">A pessoa anda assim que acontece, sem esperar o prazo inteiro. Quem não fizer em ${esc(x.days)} dia${Number(x.days) === 1 ? '' : 's'} segue pelo “Passou o prazo”.</div></div>`;
   const panelTrig = () => {
     const cal = def.trigger === 'calendario';
     const s = def.season || {};
@@ -316,8 +373,8 @@
   };
   const peopleList = () => {
     const key = st.people;
-    const list = key === 'trig' ? [] : ((cfg.activity.people || {})[key] || []);
-    const name = key === 'trig' ? 'Quando começa' : stepName(Number(key));
+    const list = key === 'trig' ? [] : ((cfg.activity.people || {})[keyOf(key)] || []);
+    const name = key === 'trig' ? 'Quando começa' : stepName(key);
     return `<div class="re-grp"><div class="re-row"><b class="re-grow">${esc(name)}</b><button type="button" class="re-ib is-sm" data-people-close aria-label="Fechar lista">${ic('x', 'is-sm')}</button></div>${list.length ? `<ul class="re-people">${list.map((p) => `<li><span class="re-av">${esc(initials(p.name))}</span><span class="re-grow">${esc(p.name)}</span><small class="re-hint">${p.next ? `segue em ${new Date(p.next).toLocaleDateString('pt-BR')}` : 'aguarda aprovação'}</small></li>`).join('')}</ul>` : `<span class="re-hint">${key === 'trig' ? 'Veja na faixa de cada passo quem está em cada ponto.' : 'Ninguém parado neste passo agora.'}</span>`}</div>`;
   };
   const paintPanel = () => {
@@ -326,7 +383,7 @@
     if (st.mode === 'ativ' && st.panel !== 'test' && !st.sel) h = panelAtiv();
     else if (st.panel === 'test') h = panelTest();
     else if (st.sel === 'trig') h = panelTrig();
-    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : panelMsg(); }
+    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : x.type === 'ate' ? panelUntil(x) : panelMsg(); }
     else h = panelPal();
     box.innerHTML = h;
   };
@@ -404,19 +461,15 @@
     if (!draftDirty()) { then(); return; }
     confirmDlg({ icon: 'alert', tone: 'warn', title: 'Descartar as mudanças do passo?', text: `${where(st.sel)} tem mudanças no painel que ainda não foram salvas.`, ok: 'Descartar', cancel: 'Continuar editando', danger: true }).then((yes) => { if (yes) { st.draft = null; then(); } });
   };
-  const insertAt = (at, type) => {
-    const path = addStep(at, type);
+  const insertAt = (lp, at, type) => {
+    const path = addStep(lp, at, type);
     if (path === null) return;
     st.insert = null;
     select(path);
     const c = $(`[data-card="${path}"]`); A(c, [{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
     c?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   };
-  const setBranch = (path, type) => {
-    if (!isMsg({ type })) { say('Na pergunta, cada caminho leva só uma mensagem.', true); return; }
-    put(path, blank(type));
-    select(path);
-  };
+  const askInsert = (v) => { leaveStep(() => { st.insert = parseIns(v); st.sel = null; st.draft = null; st.ptab = 'acoes'; st.drawer = true; st.menu = null; st.panel = 'pal'; paint(); }); };
   const setTrigger = (k) => {
     def.trigger = k;
     if (k === 'calendario') def.season = def.season || { month: new Date().getMonth() + 1, from: 1, to: 15, coffee: null, stages: ['lead', 'teste'] };
@@ -426,9 +479,8 @@
   const usePal = (kind, key) => {
     if (kind === 'trig') { leaveStep(() => setTrigger(key)); return; }
     leaveStep(() => {
-      if (st.insert && st.insert.branch) { setBranch(st.insert.branch, key); st.insert = null; return; }
-      if (st.insert) { insertAt(st.insert.at, key); return; }
-      insertAt(def.steps.length, key);
+      if (st.insert) { insertAt(st.insert.list, st.insert.at, key); return; }
+      insertAt('', def.steps.length, key);
     });
   };
 
@@ -447,8 +499,9 @@
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
     const ds = t.closest('[data-dset]'); if (ds) { get(st.sel).days = Number(ds.dataset.dset); paint(); return; }
     const cd = t.closest('[data-cond]'); if (cd && !ro) { get(st.sel).cond = cd.dataset.cond; paint(); return; }
-    const ab = t.closest('[data-addb]'); if (ab) { const [b, k] = ab.dataset.addb.split(':'); setBranch(`${st.sel}.${b}`, k); return; }
-    const nb = t.closest('[data-nob]'); if (nb) { get(st.sel)[nb.dataset.nob] = null; paint(); return; }
+    const ins = t.closest('[data-plus]'); if (ins && !ro) { askInsert(ins.dataset.plus); return; }
+    const uc = t.closest('[data-ucond]'); if (uc && !ro) { get(st.sel).cond = uc.dataset.ucond; paint(); return; }
+    const us = t.closest('[data-uset]'); if (us) { get(st.sel).days = Number(us.dataset.uset); paint(); return; }
     const tr = t.closest('[data-trig]'); if (tr && !ro) { setTrigger(tr.dataset.trig); return; }
     const sg = t.closest('[data-stage]'); if (sg && !ro) { const s = def.season; const k = sg.dataset.stage; s.stages = s.stages.includes(k) ? s.stages.filter((x) => x !== k) : [...s.stages, k]; if (!s.stages.length) { s.stages = [k]; say('Deixe pelo menos uma fase marcada.', true); } paint(); return; }
     const cf = t.closest('[data-coffee]'); if (cf && !ro) { def.season.coffee = cf.dataset.coffee || null; paint(); return; }
@@ -468,6 +521,7 @@
     const t = e.target;
     if (t.matches('[data-q]')) { st.q = t.value; repaintKeepFocus(); return; }
     if (t.matches('[data-f]') && st.draft) { st.draft[t.dataset.f] = t.value; refreshDraft(); return; }
+    if (t.matches('[data-udays]')) { const v = Math.max(1, Math.min(30, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
     if (t.matches('[data-days]')) { const v = Math.max(1, Math.min(60, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
     if (t.matches('[data-sf]')) { const k = t.dataset.sf; def.season[k] = Number(t.value) || t.value; paintFlow(); paintTop(); return; }
     if (t.matches('[data-lq]')) {
@@ -501,8 +555,7 @@
     const t = e.target;
     const dt = t.closest('[data-dots]'); if (dt) { st.menu = st.menu === dt.dataset.dots ? null : dt.dataset.dots; paintFlow(); return; }
     const mi = t.closest('[data-mi]'); if (mi) { const [k, path] = mi.dataset.mi.split(/:(.+)/); menuAct(k, path); return; }
-    const pl = t.closest('[data-plus]'); if (pl) { leaveStep(() => { st.insert = { at: Number(pl.dataset.plus) }; st.sel = null; st.draft = null; st.ptab = 'acoes'; st.drawer = true; st.menu = null; paint(); }); return; }
-    const sl = t.closest('[data-slot]'); if (sl) { leaveStep(() => { st.insert = { branch: sl.dataset.slot }; st.sel = null; st.draft = null; st.ptab = 'acoes'; st.drawer = true; paint(); }); return; }
+    const pl = t.closest('[data-plus]'); if (pl) { askInsert(pl.dataset.plus); return; }
     const pp = t.closest('[data-people]'); if (pp) { st.people = pp.dataset.people; st.sel = null; st.drawer = true; paint(); return; }
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
     const z = t.closest('[data-zoom]'); if (z) { st.zoom = Math.max(0.6, Math.min(1.2, Math.round((st.zoom + Number(z.dataset.zoom) * 0.1) * 10) / 10)); paintFlow(); return; }
@@ -511,16 +564,23 @@
   });
   const menuAct = (k, path) => {
     st.menu = null;
-    const [i0, b] = path.split('.'); const i = Number(i0);
+    const [lp, i] = splitPath(path);
+    const arr = listAt(lp);
     if (k === 'edit') { leaveStep(() => select(path)); return; }
-    if (k === 'dup') { if (def.steps.length >= cfg.max) { say(`Use no máximo ${cfg.max} passos.`, true); return; } def.steps.splice(i + 1, 0, clone(def.steps[i])); select(String(i + 1)); return; }
-    if (k === 'up' || k === 'down') { const j = k === 'up' ? i - 1 : i + 1; [def.steps[i], def.steps[j]] = [def.steps[j], def.steps[i]]; st.sel = null; st.draft = null; paint(); const c = $(`[data-card="${j}"]`); A(c, [{ transform: `translateY(${k === 'up' ? 24 : -24}px)` }, { transform: 'none' }], { duration: 240 }); return; }
+    if (k === 'dup') {
+      let n = 0; walkAll(() => { n += 1; }, [arr[i]]);
+      if (!room(lp, n)) { paintFlow(); return; }
+      arr.splice(i + 1, 0, clone(arr[i])); select(pathIn(lp, i + 1)); return;
+    }
+    if (k === 'up' || k === 'down') { const j = k === 'up' ? i - 1 : i + 1; [arr[i], arr[j]] = [arr[j], arr[i]]; st.sel = null; st.draft = null; paint(); const c = $(`[data-card="${pathIn(lp, j)}"]`); A(c, [{ transform: `translateY(${k === 'up' ? 24 : -24}px)` }, { transform: 'none' }], { duration: 240 }); return; }
     if (k === 'del') {
       const x = get(path);
-      confirmDlg({ icon: 'trash', tone: 'red', title: 'Apagar este passo?', text: `${where(path)} · ${x.type === 'esperar' || x.type === 'se' ? stepName(i) : LABEL[x.type]}. Dá para colocar de novo pela paleta.`, ok: 'Apagar passo', cancel: 'Cancelar', danger: true }).then((yes) => {
+      let inner = 0; if (isBr(x)) walkAll(() => { inner += 1; }, [...x.yes, ...x.no]);
+      const extra = inner ? ` Os ${inner} passo${inner > 1 ? 's' : ''} de dentro dos caminhos também saem.` : '';
+      confirmDlg({ icon: 'trash', tone: 'red', title: 'Apagar este passo?', text: `${where(path)} · ${x.type === 'esperar' || isBr(x) ? stepName(path) : LABEL[x.type]}.${extra} Dá para colocar de novo pela paleta.`, ok: 'Apagar passo', cancel: 'Cancelar', danger: true }).then((yes) => {
         if (!yes) return;
         const c = $(`[data-card="${path}"]`);
-        const done = () => { if (b) def.steps[i][b] = null; else def.steps.splice(i, 1); st.sel = null; st.draft = null; paint(); };
+        const done = () => { arr.splice(i, 1); st.sel = null; st.draft = null; paint(); };
         const a = A(c, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.96)' }], { duration: 170, fill: 'forwards' }); if (a) a.onfinish = done; else done();
       });
     }
@@ -534,12 +594,11 @@
   };
   const endDrag = () => { st.drag = null; root.classList.remove('is-dragging'); $$('.is-hot', root).forEach((x) => x.classList.remove('is-hot')); $$('.is-drag', root).forEach((x) => x.classList.remove('is-drag')); };
   side.addEventListener('dragstart', (e) => { const pl = e.target.closest('[data-pal]'); if (!pl || ro) { e.preventDefault(); return; } const [kind, key] = pl.dataset.pal.split(':'); pl.classList.add('is-drag'); startDrag(e, { from: 'pal', kind, key }); });
-  cv.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-card][draggable="true"]'); if (!c) return; if (draftDirty()) { e.preventDefault(); say('Salve ou cancele o passo aberto antes de mover.', true); return; } c.classList.add('is-drag'); startDrag(e, { from: 'move', i: Number(c.dataset.card) }); });
+  cv.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-card][draggable="true"]'); if (!c) return; if (draftDirty()) { e.preventDefault(); say('Salve ou cancele o passo aberto antes de mover.', true); return; } c.classList.add('is-drag'); e.stopPropagation(); startDrag(e, { from: 'move', path: c.dataset.card }); });
   document.addEventListener('dragend', endDrag);
   const target = (e) => {
     const d = st.drag; if (!d) return null;
     if (d.kind === 'trig') return e.target.closest('[data-trigdrop]');
-    if (d.from === 'pal' && d.kind === 'acao') { const s = e.target.closest('[data-slot]'); if (s) return s; }
     return e.target.closest('[data-drop]');
   };
   cv.addEventListener('dragover', (e) => {
@@ -558,10 +617,14 @@
     e.preventDefault();
     leaveStep(() => {
       if (d.kind === 'trig') { setTrigger(d.key); return; }
-      if (tg.dataset.slot) { setBranch(tg.dataset.slot, d.key); return; }
-      const at = Number(tg.dataset.drop);
-      if (d.from === 'move') { const to = at > d.i ? at - 1 : at; moveStep(d.i, at); st.sel = null; st.draft = null; paint(); A($(`[data-card="${to}"]`), [{ opacity: 0.4, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 240 }); return; }
-      insertAt(at, d.key);
+      const { list: lp, at } = parseIns(tg.dataset.drop);
+      if (d.from === 'move') {
+        const [slp, si] = splitPath(d.path);
+        if (slp !== lp) { say('Para levar um passo para outro caminho, apague e coloque de novo pela paleta.', true); return; }
+        const to = at > si ? at - 1 : at; moveStep(lp, si, at); st.sel = null; st.draft = null; paint();
+        A($(`[data-card="${pathIn(lp, to)}"]`), [{ opacity: 0.4, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 240 }); return;
+      }
+      insertAt(lp, at, d.key);
     });
   });
 

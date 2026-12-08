@@ -123,6 +123,10 @@ class MarketingEnrollment(Base):
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Dentro de um Sim/Não (ou de um "esperar até"): caminho até o passo, ex. "2s:1/0n:0". Vazio = linha principal.
+    path: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    # "Esperar até acontecer": prazo máximo do passo em que a pessoa está esperando
+    until_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     lead = relationship("MarketingLead")
     flow = relationship("MarketingFlow")

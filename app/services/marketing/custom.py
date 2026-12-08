@@ -17,9 +17,11 @@ from sqlalchemy.orm import Session
 from app.models.marketing import MarketingFlow
 from app.services.marketing import checks
 from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
-from app.services.marketing.flows import CONDITIONS, EXITS, EXITS_SKIP, TRIGGERS, Flow, If, Msg, Wait
+from app.services.marketing.flows import CONDITIONS, EXITS, EXITS_SKIP, TRIGGERS, UNTIL, Flow, If, Msg, Until, Wait
 
-MAX_STEPS = 10
+MAX_STEPS = 10  # na linha principal
+MAX_TOTAL = 30  # contando os de dentro dos ramos
+MAX_DEPTH = 3  # Sim/Não dentro de Sim/Não
 CHANNEL_LABEL = {"email": "e-mail", "whatsapp": "WhatsApp", "equipe": "aviso para a equipe"}
 MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
           "novembro", "dezembro")
@@ -53,6 +55,59 @@ def _message(raw: dict, where: str) -> dict:
             "cta_destination": destination if channel != "equipe" and cta_label else None}
 
 
+def _side(value) -> list:
+    """Um lado do Sim/Não: aceita o formato antigo (uma mensagem só) e o novo (lista de passos)."""
+    if not value:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _days(raw: dict, where: str, low: int, high: int) -> int:
+    try:
+        days = int(raw.get("days"))
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: diga quantos dias esperar.") from None
+    if not low <= days <= high:
+        raise ValueError(f"{where}: espere de {low} a {high} dias.")
+    return days
+
+
+def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
+    out = []
+    for number, raw in enumerate(raw_steps, start=1):
+        where = f"{where_prefix}Passo {number}" if not where_prefix else f"{where_prefix}, passo {number}"
+        count["total"] += 1
+        if count["total"] > MAX_TOTAL:
+            raise ValueError(f"Use no máximo {MAX_TOTAL} passos ao todo, contando os de dentro do Sim e do Não.")
+        kind = raw.get("type") if isinstance(raw, dict) else None
+        if kind == "esperar":
+            out.append({"type": "esperar", "days": _days(raw, where, 1, 60)})
+        elif kind in ("se", "ate"):
+            if depth >= MAX_DEPTH:
+                raise ValueError(f"{where}: no máximo {MAX_DEPTH} perguntas uma dentro da outra.")
+            if kind == "se":
+                cond = raw.get("cond")
+                if cond not in CONDITIONS:
+                    raise ValueError(f"{where}: escolha a condição.")
+                item = {"type": "se", "cond": cond}
+                labels = ("Sim", "Não")
+            else:
+                cond = raw.get("cond")
+                if cond not in UNTIL:
+                    raise ValueError(f"{where}: escolha o que esperar.")
+                item = {"type": "ate", "cond": cond, "days": _days(raw, where, 1, 30)}
+                labels = ("Aconteceu", "Passou o prazo")
+            yes = _steps(_side(raw.get("yes")), f"{where} ({labels[0]})", depth + 1, count)
+            no = _steps(_side(raw.get("no")), f"{where} ({labels[1]})", depth + 1, count)
+            if kind == "se" and not yes and not no:
+                raise ValueError(f"{where}: coloque um passo no Sim ou no Não.")
+            out.append({**item, "yes": yes, "no": no})
+        else:
+            out.append(_message(raw, where))
+            count["messages"] += 1
+    return out
+
+
 def clean(data: dict) -> dict:
     """Confere e normaliza a definição. Mensagens de erro dizem qual passo corrigir."""
     if not isinstance(data, dict):
@@ -83,31 +138,9 @@ def clean(data: dict) -> dict:
         raise ValueError("Coloque pelo menos uma mensagem na régua.")
     if len(steps) > MAX_STEPS:
         raise ValueError(f"Use no máximo {MAX_STEPS} passos.")
-    has_message = False
-    for number, raw in enumerate(steps, start=1):
-        where = f"Passo {number}"
-        kind = (raw or {}).get("type") if isinstance(raw, dict) else None
-        if kind == "esperar":
-            try:
-                days = int(raw.get("days"))
-            except (TypeError, ValueError):
-                raise ValueError(f"{where}: diga quantos dias esperar.") from None
-            if not 1 <= days <= 60:
-                raise ValueError(f"{where}: espere de 1 a 60 dias.")
-            result["steps"].append({"type": "esperar", "days": days})
-        elif kind == "se":
-            cond = raw.get("cond")
-            if cond not in CONDITIONS:
-                raise ValueError(f"{where}: escolha a condição.")
-            yes = _message(raw["yes"], f"{where} (Sim)") if raw.get("yes") else None
-            no = _message(raw["no"], f"{where} (Não)") if raw.get("no") else None
-            if not yes and not no:
-                raise ValueError(f"{where}: coloque uma mensagem no Sim ou no Não.")
-            has_message = True
-            result["steps"].append({"type": "se", "cond": cond, "yes": yes, "no": no})
-        else:
-            result["steps"].append(_message(raw, where))
-            has_message = True
+    count = {"total": 0, "messages": 0}
+    result["steps"] = _steps(steps, "", 0, count)
+    has_message = count["messages"] > 0
     if not has_message:
         raise ValueError("Coloque pelo menos uma mensagem na régua.")
     if isinstance(data.get("settings"), dict):
@@ -149,22 +182,31 @@ def trigger_label(definition: dict) -> str:
     return TRIGGERS[definition["trigger"]][0]
 
 
-def build(key: str, definition: dict) -> Flow:
+def _build_steps(raw_steps) -> tuple:
     steps = []
-    for raw in definition.get("steps") or []:
+    for raw in raw_steps or []:
         if raw["type"] == "esperar":
             steps.append(Wait(days=int(raw["days"])))
         elif raw["type"] == "se":
-            steps.append(If(raw["cond"], CONDITIONS[raw["cond"]], _msg(raw.get("yes")), _msg(raw.get("no"))))
+            steps.append(If(raw["cond"], CONDITIONS[raw["cond"]], _build_steps(_side(raw.get("yes"))),
+                            _build_steps(_side(raw.get("no")))))
+        elif raw["type"] == "ate":
+            steps.append(Until(raw["cond"], UNTIL[raw["cond"]], int(raw["days"]), _build_steps(_side(raw.get("yes"))),
+                               _build_steps(_side(raw.get("no")))))
         else:
             steps.append(_msg(raw))
+    return tuple(steps)
+
+
+def build(key: str, definition: dict) -> Flow:
+    steps = _build_steps(definition.get("steps"))
     season = None
     if definition["trigger"] == "calendario":
         s = definition["season"]
         season = (s["month"], s["from"], s["to"], s.get("coffee"), tuple(s["stages"]))
     settings = definition.get("settings") or {}
     return Flow(key, definition["name"], definition.get("description") or "", definition["trigger"],
-                trigger_label(definition), TRIGGERS[definition["trigger"]][1], tuple(steps),
+                trigger_label(definition), TRIGGERS[definition["trigger"]][1], steps,
                 tone="calendar" if season else "custom", season=season,
                 exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
                 reentry_days=settings.get("reentry_days") if settings.get("reentry") else None)
@@ -287,7 +329,8 @@ def definition_of(flow: Flow) -> dict:
                 elapsed += days
                 steps.append({"type": "esperar", "days": days})
         elif isinstance(st, If):
-            steps.append({"type": "se", "cond": st.cond, "yes": _msg_def(st.yes), "no": _msg_def(st.no)})
+            steps.append({"type": "se", "cond": st.cond, "yes": [m for m in (_msg_def(st.yes),) if m],
+                          "no": [m for m in (_msg_def(st.no),) if m]})
         else:
             steps.append(_msg_def(st))
     data = {"name": flow.name, "description": flow.description, "trigger": flow.trigger, "steps": steps}
@@ -299,13 +342,13 @@ def definition_of(flow: Flow) -> dict:
 
 def ready_options() -> list[dict]:
     """Réguas prontas da SiSFarm que dão para copiar (as que o editor entende)."""
-    from app.services.marketing.flows import FLOWS, If, Wait
+    from app.services.marketing.flows import FLOWS, iter_messages
 
     out = []
     for flow in FLOWS:
         if flow.trigger not in TRIGGERS:
             continue
-        msgs = sum(1 for s in flow.steps if not isinstance(s, (Wait, If))) + sum(1 for s in flow.steps if isinstance(s, If))
+        msgs = sum(1 for _ in iter_messages(flow))
         out.append({"key": flow.key, "name": flow.name, "description": flow.description,
                     "trigger": flow.trigger_label, "messages": msgs})
     return out

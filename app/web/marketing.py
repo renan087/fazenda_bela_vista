@@ -183,7 +183,7 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
     lib_ctas = [library.serialize_cta_preset(x) for x in library.list_cta_presets(db)]
     return _page(request, db, user, "marketing/reguas.html", "reguas", cards=cards, current=current,
                  levels=LEVELS, weekly_limit=runner.settings(db).weekly_limit, windows=SEND_WINDOWS,
-                 step_text=flows.step_text, step_cta=flows.step_cta,
+                 step_text=flows.step_text, step_cta=flows.step_cta, branch_messages=flows.branch_messages,
                  step_design=lambda r, k, st=None: flows.step_design(r, k, st, db),
                  subject_b=flows.subject_b, suggestions=suggestions, season_label=flows.season_label,
                  writer_on=writer.available(), destinations=DESTINATIONS,
@@ -206,6 +206,7 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
         "level": row.level if row and row.level in LEVELS else "sugere", "definition": data,
         "triggers": {k: list(v) for k, v in flows.TRIGGERS.items()}, "conditions": flows.CONDITIONS,
+        "until": flows.UNTIL, "untilOrder": list(flows.UNTIL), "maxTotal": custom.MAX_TOTAL, "maxDepth": custom.MAX_DEPTH,
         "dests": [[k, v[0]] for k, v in DESTINATIONS.items()], "months": list(custom.MONTHS),
         "stages": STAGES, "coffees": list(custom.coffee_options()), "max": custom.MAX_STEPS,
         "levels": {k: list(v) for k, v in LEVELS.items()},
@@ -266,7 +267,7 @@ async def marketing_flow_try_draft(request: Request, db: Session = Depends(get_d
                     STAGES.get(person.stage, ""), person.coffee_type,
                     f"{person.city}-{person.state}" if person.city and person.state else person.city) if x)},
                 "steps": [{k: v for k, v in item.items() if k in (
-                    "index", "answer", "kind", "title", "channel", "when", "note", "skip", "warn", "step_key", "subject",
+                    "index", "key", "answer", "kind", "title", "channel", "when", "note", "skip", "warn", "step_key", "subject",
                     "branch")} for item in result["steps"]]}
 
     return await _action(request, db, user, run)

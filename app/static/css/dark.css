@@ -9743,6 +9743,7 @@ html[data-sf-theme="dark"] .re-exit { background: #1A231F; color: #A3ADA6; }
 html[data-sf-theme="dark"] .re-br::before { border: 2px solid #3A4740; }
 html[data-sf-theme="dark"] .re-br-l.is-yes { background: #1D2A1D; color: #7FD69B; }
 html[data-sf-theme="dark"] .re-br-l.is-no { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .re-br-l.is-wait { background: #2A2110; color: #F2BD5C; }
 html[data-sf-theme="dark"] .re-slot { border: 2px dashed #2A3530; background: rgba(11, 16, 14, .6); color: #A3ADA6; }
 html[data-sf-theme="dark"] .re-slot:hover { border-color: #3F6634; color: #9BCB6B; }
 html[data-sf-theme="dark"] .re-slot.is-hot { border-color: #446A36; background: #1D2A1D; color: #9BCB6B; }

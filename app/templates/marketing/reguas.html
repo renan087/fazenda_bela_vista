@@ -98,13 +98,15 @@
             {% if step.kind == 'esperar' %}
             <li class="mk-step-row"><span class="mk-step-ic is-wait" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
                 <div><span class="mk-step-kind">Esperar</span><strong>{% if step.trial_day %}Até o dia {{ step.trial_day }} do teste{% else %}{{ step.days }} dia{{ 's' if step.days != 1 }}{% endif %}</strong></div></li>
-            {% elif step.kind == 'se' %}
+            {% elif step.kind in ('se', 'ate') %}
             <li class="mk-step-row"><span class="mk-step-ic is-if" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 9a9 9 0 0 1-9 9"/></svg></span>
-                <div><span class="mk-step-kind">Se</span><strong>{{ step.label }}</strong>
+                <div><span class="mk-step-kind">{{ 'Se' if step.kind == 'se' else 'Esperar até' }}</span><strong>{{ step.label }}{% if step.kind == 'ate' %} · no máximo {{ step.days }} dia{{ 's' if step.days != 1 }}{% endif %}</strong>
                     <div class="mk-branches">
-                        {% for label, msg, sfx in (('Sim', step.yes, 's'), ('Não', step.no, 'n')) %}
+                        {% for label, sfx in ((('Sim', 's'), ('Não', 'n')) if step.kind == 'se' else (('Aconteceu', 's'), ('Passou o prazo', 'n'))) %}
+                        {% set bmsgs = branch_messages(step, idx|string, sfx) %}
                         <div class="mk-branch"><span class="mk-branch-k">{{ label }}</span>
-                            {% if msg %}{% set skey = idx|string ~ sfx %}{% set btxt = step_text(row, skey, msg) %}{% set balt = subject_b(row, skey) %}{% set bcta = step_cta(row, skey, msg) %}{% set bdes = step_design(row, skey, msg) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}{% if msg.channel != 'equipe' %} <a class="mk-link-btn" data-mk-fwd href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/escrever">Personalizar</a>{% endif %}</span>{% else %}<span class="mk-muted">Segue sem mensagem</span>{% endif %}</div>
+                            {% for skey, msg in bmsgs %}{% set btxt = step_text(row, skey, msg) %}{% set balt = subject_b(row, skey) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if balt %} <span class="mk-ab">Testando: “{{ balt }}”</span>{% endif %}{% if msg.channel != 'equipe' %} <a class="mk-link-btn" data-mk-fwd href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/escrever">Personalizar</a>{% endif %}</span>
+                            {% else %}<span class="mk-muted">Segue sem mensagem</span>{% endfor %}</div>
                         {% endfor %}
                     </div></div></li>
             {% else %}

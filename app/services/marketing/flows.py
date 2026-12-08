@@ -48,9 +48,46 @@ class Wait:
 class If:
     cond: str
     label: str
-    yes: Msg | None
-    no: Msg | None
+    yes: object  # Msg, None ou uma sequência de passos (réguas próprias)
+    no: object
     kind: str = "se"
+
+
+@dataclass(frozen=True)
+class Until:
+    """Esperar até acontecer: segue no "Sim" assim que acontece; no "Não" se passar o prazo."""
+    cond: str
+    label: str
+    days: int
+    yes: tuple = ()
+    no: tuple = ()
+    kind: str = "ate"
+
+
+def branch(value) -> tuple:
+    """Os passos de um lado do Sim/Não: aceita None, um passo só (catálogo) ou uma sequência."""
+    if value is None:
+        return ()
+    if isinstance(value, (tuple, list)):
+        return tuple(value)
+    return (value,)
+
+
+def child_key(prefix: str, index: int) -> str:
+    """Chave de um passo. Linha principal: "3". Dentro de um ramo "3s": "3s" (o 1º), "3s1", "3s2"..."""
+    if not prefix:
+        return str(index)
+    return prefix if index == 0 else f"{prefix}{index}"
+
+
+def walk(steps, prefix: str = "", depth: int = 0):
+    """(chave, passo, profundidade) de todos os passos, entrando nos ramos."""
+    for index, step in enumerate(steps):
+        key = child_key(prefix, index)
+        yield key, step, depth
+        if isinstance(step, (If, Until)):
+            for suffix, side in (("s", step.yes), ("n", step.no)):
+                yield from walk(branch(side), key + suffix, depth + 1)
 
 
 @dataclass(frozen=True)
@@ -293,6 +330,14 @@ CONDITIONS = {
     "sem_talhao": "Ainda não cadastrou nenhum talhão?",
     "voltou": "Voltou a usar o SiSFarm?",
 }
+# "Esperar até acontecer": o que a régua espera
+UNTIL = {
+    "talhao": "Cadastrar o primeiro talhão",
+    "clicou": "Clicar em algum link",
+    "teste": "Começar o teste grátis",
+    "assinou": "Virar assinante",
+}
+UNTIL_CHECK = timedelta(hours=1)  # de quanto em quanto tempo a régua olha de novo enquanto espera
 
 
 def flow_for(row: MarketingFlow | None) -> Flow | None:
@@ -445,6 +490,62 @@ def _condition(db: Session, cond: str, lead: MarketingLead, facts: customers.Fac
     return False
 
 
+def _happened(db: Session, cond: str, lead: MarketingLead, facts: customers.Facts, since=None) -> bool:
+    if cond == "clicou":
+        return _clicked_since(db, lead, since)
+    if cond == "talhao":
+        return facts.has_plot(lead)
+    if cond == "teste":
+        return lead.stage in ("teste", "assinante")
+    if cond == "assinou":
+        return lead.stage == "assinante"
+    return False
+
+
+# ---------- caminho dentro dos ramos ----------
+
+def _frames(path: str | None) -> list[list]:
+    """"2s:1/0n:0" -> [[2, "s", 1], [0, "n", 0]]: em que ramo a pessoa está e qual o próximo passo dele."""
+    frames = []
+    for part in (path or "").split("/"):
+        if not part:
+            continue
+        head, _, nxt = part.partition(":")
+        frames.append([int(head[:-1]), head[-1], int(nxt or 0)])
+    return frames
+
+
+def _dump(frames: list[list]) -> str | None:
+    return "/".join(f"{o}{b}:{n}" for o, b, n in frames) or None
+
+
+def _level(flow: Flow, frames: list[list]) -> tuple[tuple, str]:
+    """A sequência de passos do ramo mais fundo e o prefixo das chaves dela."""
+    seq, prefix = flow.steps, ""
+    for owner, side, _ in frames:
+        if owner >= len(seq) or not isinstance(seq[owner], (If, Until)):
+            raise LookupError("caminho não existe mais")
+        step = seq[owner]
+        key = child_key(prefix, owner)
+        seq, prefix = branch(step.yes if side == "s" else step.no), key + side
+    return seq, prefix
+
+
+def position_key(flow: Flow, enrollment: MarketingEnrollment) -> str:
+    """Chave do passo em que a pessoa está agora (o último que ela passou, ou o "esperar até" em que espera)."""
+    frames = _frames(enrollment.path)
+    try:
+        seq, prefix = _level(flow, frames)
+    except LookupError:
+        return "0"
+    index = frames[-1][2] if frames else (enrollment.step or 0)
+    if enrollment.until_at is not None:
+        return child_key(prefix, index)
+    if index > 0:
+        return child_key(prefix, index - 1)
+    return prefix[:-1] if prefix else "0"
+
+
 # ---------- motor ----------
 
 def run(db: Session, facts: customers.Facts | None = None) -> dict:
@@ -509,34 +610,72 @@ def advance(db: Session, enrollment: MarketingEnrollment, facts: customers.Facts
     if waiting:
         enrollment.next_run_at = None  # volta a andar quando a mensagem for decidida
         return "aguarda"
-    while enrollment.step < len(flow.steps):
-        index = enrollment.step
-        step = flow.steps[index]
-        key = str(index)
-        enrollment.step += 1
+    try:
+        return _walk(db, enrollment, flow, lead, facts)
+    except LookupError:  # o desenho mudou e o caminho guardado não existe mais
+        _finish(db, enrollment, "A régua mudou")
+        return "fim"
+
+
+def _walk(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: MarketingLead,
+          facts: customers.Facts) -> str:
+    frames = _frames(enrollment.path)
+
+    def bump() -> None:
+        if frames:
+            frames[-1][2] += 1
+        else:
+            enrollment.step += 1
+
+    def stop(result: str) -> str:
+        enrollment.path = _dump(frames)
+        return result
+
+    while True:
+        seq, prefix = _level(flow, frames)
+        index = frames[-1][2] if frames else enrollment.step
+        if index >= len(seq):
+            if not frames:
+                break
+            frames.pop()  # fim do ramo: volta para a linha de cima, no passo seguinte ao Sim/Não
+            continue
+        step = seq[index]
+        key = child_key(prefix, index)
+        if isinstance(step, Until):
+            happened = _happened(db, step.cond, lead, facts, enrollment.started_at)
+            if not happened:
+                deadline = aware(enrollment.until_at)
+                if deadline is None:
+                    deadline = enrollment.until_at = now() + timedelta(days=step.days)
+                if deadline > now():
+                    enrollment.next_run_at = min(deadline, now() + UNTIL_CHECK)
+                    return stop("espera")
+            enrollment.until_at = None
+            bump()
+            frames.append([index, "s" if happened else "n", 0])
+            continue
+        bump()
         if isinstance(step, Wait):
             if step.trial_day is not None:
                 start = aware(lead.stage_changed_at) or now()
                 target = start + timedelta(days=step.trial_day)
                 if target > now():
                     enrollment.next_run_at = target
-                    return "espera"
+                    return stop("espera")
                 continue
             enrollment.next_run_at = now() + timedelta(days=step.days)
-            return "espera"
+            return stop("espera")
         if isinstance(step, If):
             answer = _condition(db, step.cond, lead, facts)
-            step, key = (step.yes, f"{index}s") if answer else (step.no, f"{index}n")
-            if step is None:
-                continue
+            frames.append([index, "s" if answer else "n", 0])
+            continue
         if isinstance(step, Msg):
             message = _prepare(db, enrollment, flow, step, lead, key)
             if message is not None:
-                if message.status == "pendente":
-                    enrollment.next_run_at = None
-                    return "mensagem"
-                enrollment.next_run_at = now()  # nível automático: segue no próximo passo
-                return "mensagem"
+                # pendente: volta a andar quando a mensagem for decidida; automático: segue no próximo passo
+                enrollment.next_run_at = None if message.status == "pendente" else now()
+                return stop("mensagem")
+    enrollment.path = None
     _finish(db, enrollment, "Chegou ao fim da régua")
     return "fim"
 
@@ -654,14 +793,16 @@ def set_override(row: MarketingFlow, key: str, **values) -> None:
 
 
 def iter_messages(flow: Flow):
-    """(chave do passo, Msg) de todos os envios da régua, inclusive os dos ramos Sim/Não."""
-    for index, step in enumerate(flow.steps):
+    """(chave do passo, Msg) de todos os envios da régua, inclusive os de dentro dos ramos."""
+    for key, step, _depth in walk(flow.steps):
         if isinstance(step, Msg):
-            yield str(index), step
-        elif isinstance(step, If):
-            for suffix, option in (("s", step.yes), ("n", step.no)):
-                if isinstance(option, Msg):
-                    yield f"{index}{suffix}", option
+            yield key, step
+
+
+def branch_messages(step, key: str, side: str) -> list:
+    """(chave, Msg) dos envios de um lado de um Sim/Não ou "esperar até" (lista de réguas)."""
+    return [(k, st) for k, st, _d in walk(branch(step.yes if side == "s" else step.no), key + side)
+            if isinstance(st, Msg)]
 
 
 def set_level(db: Session, key: str, level: str, *, by_email: str | None) -> MarketingFlow:
@@ -778,13 +919,14 @@ def activity(db: Session, row: MarketingFlow) -> dict:
     enrollments = db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id)).all()
     if since is not None:
         enrollments = [e for e in enrollments if _after(e.started_at, since)]
+    flow = flow_for(row)
     here: dict[str, int] = {}
     people: dict[str, list] = {}
     totals = {"entraram": len(enrollments), "agora": 0, "fim": 0, "sairam": 0, "aguardam": 0}
     for e in enrollments:
         if e.status == "ativa":
             totals["agora"] += 1
-            key = str(max(0, (e.step or 0) - 1))
+            key = position_key(flow, e) if flow is not None else str(max(0, (e.step or 0) - 1))
             here[key] = here.get(key, 0) + 1
             if len(people.setdefault(key, [])) < 50 and e.lead is not None:
                 people[key].append({"id": e.lead.id, "name": e.lead.name,

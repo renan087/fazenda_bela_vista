@@ -484,6 +484,70 @@ def test_custom_flow_settings_exits_and_reentry(db):
     assert flows._blocks(None, enrollment)
 
 
+def test_custom_flow_nested_branches_and_wait_until(db):
+    org, user = _customer(db)
+    customers.sync(db)
+    mail = lambda subject: {"type": "email", "subject": subject, "body": "Oi, {nome}! Tudo certo por aí na {fazenda}?"}
+    data = {**CUSTOM, "steps": [
+        mail("{nome}, comece pelo talhão"),
+        {"type": "ate", "cond": "talhao", "days": 3,
+         "yes": [mail("{nome}, talhão cadastrado")],
+         "no": [{"type": "whatsapp", "body": "Oi, {nome}! Quer ajuda para cadastrar o talhão?"},
+                {"type": "esperar", "days": 2},
+                {"type": "se", "cond": "clicou", "yes": [],
+                 "no": [{"type": "equipe", "subject": "Ligar para ajudar com o talhão", "body": ""}]}]},
+        mail("{nome}, e a colheita?"),
+    ]}
+    row = custom.create(db, data, by_email=ADMIN)
+    step = row.definition["steps"][1]
+    assert step["type"] == "ate" and len(step["no"]) == 3 and step["no"][2]["yes"] == []
+    flow = flows.flow_for(row)
+    assert [k for k, _ in flows.iter_messages(flow)] == ["0", "1s", "1n", "1n2n", "2"]
+    row.level = "auto"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+
+    def tick():
+        for e in db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.status == "ativa")):
+            e.next_run_at = now() - timedelta(minutes=1)
+        db.flush()
+        flows.run(db)
+        return db.scalar(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))
+
+    e = tick()  # entra e manda o 1º e-mail
+    e = tick()  # chega no "esperar até": ainda sem talhão, fica esperando
+    assert e.until_at is not None and flows.position_key(flow, e) == "1" and e.status == "ativa"
+    assert flows.activity(db, row)["here"] == {"1": 1}
+    e = tick()  # olha de novo antes do prazo: continua esperando
+    assert e.until_at is not None
+    e.until_at = now() - timedelta(minutes=1)
+    e = tick()  # passou o prazo: caminho "Não" -> WhatsApp
+    assert e.until_at is None and e.path == "1n:1" and flows.position_key(flow, e) == "1n"
+    e = tick()  # esperar 2 dias dentro do ramo
+    e = tick()  # pergunta dentro do ramo: não clicou -> avisa a equipe (fica pendente)
+    team = db.scalar(select(MarketingMessage).where(MarketingMessage.step_key == "1n2n"))
+    assert team is not None and team.channel == "equipe" and e.next_run_at is None
+    team.status = "enviada"
+    e = tick()  # termina o ramo e volta para a linha principal
+    e = tick()
+    keys = [m.step_key for m in db.scalars(select(MarketingMessage).where(MarketingMessage.flow_id == row.id)
+                                           .order_by(MarketingMessage.id))]
+    assert keys == ["0", "1n", "1n2n", "2"] and e.status == "encerrada" and e.path is None
+    # O teste com 1 pessoa entra no mesmo caminho
+    lead = e.lead
+    got = trial.run(db, row, lead)
+    assert [s["key"] for s in got["steps"]] == ["0", "1", "1n", "1n1", "1n2", "1n2n", "2"]
+    # Formato antigo (uma mensagem só no Sim) continua valendo
+    old = custom.build("x", {**CUSTOM, "steps": [{"type": "se", "cond": "clicou", "yes": CUSTOM["steps"][0], "no": None}]})
+    assert [k for k, _ in flows.iter_messages(old)] == ["0s"]
+    with pytest.raises(ValueError, match="o que esperar"):
+        custom.create(db, {**CUSTOM, "steps": [CUSTOM["steps"][0], {"type": "ate", "cond": "x", "days": 3}]}, by_email=ADMIN)
+    deep = {"type": "se", "cond": "clicou", "yes": [CUSTOM["steps"][0]], "no": []}
+    for _ in range(3):
+        deep = {"type": "se", "cond": "clicou", "yes": [deep], "no": []}
+    with pytest.raises(ValueError, match="uma dentro da outra"):
+        custom.create(db, {**CUSTOM, "steps": [deep]}, by_email=ADMIN)
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}
@@ -737,7 +801,7 @@ def test_flow_editor_draft_test(client):
     got = client.post("/marketing/reguas/testar-rascunho", headers=headers,
                       json={"definition": draft, "level": "sugere", "lead": made["id"]}).json()
     assert got["lead"]["name"] == "Ana Paula Ribeiro"
-    assert [s["index"] for s in got["steps"]][:2] == [0, 1] and "Ana, sua venda" in got["steps"][0]["subject"]
+    assert [s["index"] for s in got["steps"]][:2] == [0, 1] and got["steps"][1]["key"] == "1" and "Ana, sua venda" in got["steps"][0]["subject"]
     with client.sessions() as s:  # nada foi gravado
         assert not [r for r in s.scalars(select(MarketingFlow)) if r.origin == "manual"]
     bad = client.post("/marketing/reguas/testar-rascunho", headers=headers,

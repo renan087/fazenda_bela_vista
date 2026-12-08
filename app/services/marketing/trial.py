@@ -59,39 +59,58 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
         notes.append(f"A pessoa já recebeu {held} mensagens nesta semana: a primeira fica segurada até abrir vaga.")
 
     steps: list[dict] = []
-    offset = 0.0
     start = aware(lead.stage_changed_at) or now()
-    answers: dict[int, bool] = {}
-    for index, step in enumerate(flow.steps):
-        key = str(index)
+    _simulate(db, row, flow, lead, facts, values, flow.steps, "", None, 0.0, start, steps)
+    for item in steps:
+        item.setdefault("step_key", None)
+    return {"flow": flow, "row": row, "lead": lead, "entry": entry, "notes": notes, "steps": steps,
+            "level": LEVELS.get(row.level, LEVELS["sugere"])[0], "stop_label": flow.stop_label}
+
+
+def _simulate(db, row, flow, lead, facts, values, seq, prefix, top, offset, start, out, why=None) -> float:
+    """Anda pelos passos como o motor faria hoje, entrando no Sim/Não que a pessoa tomaria. Devolve os dias."""
+    for index, step in enumerate(seq):
+        key = flows.child_key(prefix, index)
+        top_index = index if top is None else top
+        base = {"index": top_index, "key": key}
         if isinstance(step, flows.Wait):
             if step.trial_day is not None:
                 target = (start + timedelta(days=step.trial_day) - now()).total_seconds() / 86400
                 gained = max(0.0, target - offset)
                 offset = max(offset, target)
-                steps.append({"index": index, "kind": "esperar", "title": f"Esperar até o dia {step.trial_day} do teste",
-                              "when": _day(offset), "note": "" if gained else "Esse dia já passou: segue direto."})
+                out.append({**base, "kind": "esperar", "title": f"Esperar até o dia {step.trial_day} do teste",
+                            "when": _day(offset), "note": "" if gained else "Esse dia já passou: segue direto."})
             else:
                 offset += step.days
-                steps.append({"index": index, "kind": "esperar", "title": f"Esperar {step.days} dia{'s' if step.days != 1 else ''}",
-                              "when": _day(offset), "note": ""})
+                out.append({**base, "kind": "esperar", "title": f"Esperar {step.days} dia{'s' if step.days != 1 else ''}",
+                            "when": _day(offset), "note": ""})
             continue
-        branch = None
+        if isinstance(step, flows.Until):
+            happened = flows._happened(db, step.cond, lead, facts)
+            if happened:
+                note = "Já aconteceu: segue na hora pelo caminho “Aconteceu”."
+            else:
+                offset += step.days
+                note = (f"Ainda não aconteceu. Se não acontecer em {step.days} dia{'s' if step.days != 1 else ''}, "
+                        "segue pelo caminho “Passou o prazo”.")
+            out.append({**base, "answer": happened, "kind": "ate", "title": f"Esperar até: {step.label.lower()}",
+                        "when": _day(offset), "note": note})
+            side = "s" if happened else "n"
+            offset = _simulate(db, row, flow, lead, facts, values, flows.branch(step.yes if happened else step.no),
+                               key + side, top_index, offset, start, out,
+                               f"Esperar até: {step.label.lower()}. " + ("Aconteceu." if happened else "Passou o prazo."))
+            continue
         if isinstance(step, flows.If):
             answer = flows._condition(db, step.cond, lead, facts)
-            answers[index] = answer
-            branch = f"{step.label} Hoje: {'sim' if answer else 'não'}."
-            step, key = (step.yes, f"{index}s") if answer else (step.no, f"{index}n")
-            if step is None:
-                steps.append({"index": index, "answer": answer, "kind": "se", "title": branch, "when": _day(offset),
-                              "note": "Nesse caminho não há mensagem; a régua segue."})
-                continue
-        steps.append({"index": index, "answer": answers.get(index),
-                      **_message(row, lead, step, key, values, offset, branch)})
-    for item in steps:
-        item.setdefault("step_key", None)
-    return {"flow": flow, "row": row, "lead": lead, "entry": entry, "notes": notes, "steps": steps,
-            "level": LEVELS.get(row.level, LEVELS["sugere"])[0], "stop_label": flow.stop_label}
+            inner = flows.branch(step.yes if answer else step.no)
+            title = f"{step.label} Hoje: {'sim' if answer else 'não'}."
+            out.append({**base, "answer": answer, "kind": "se", "title": title,
+                        "when": _day(offset), "note": "" if inner else "Nesse caminho não há passos; a régua segue."})
+            offset = _simulate(db, row, flow, lead, facts, values, inner, key + ("s" if answer else "n"), top_index,
+                               offset, start, out, title)
+            continue
+        out.append({**base, "answer": None, **_message(row, lead, step, key, values, offset, why)})
+    return offset
 
 
 def _message(row, lead, step, key, values, offset, branch) -> dict:
