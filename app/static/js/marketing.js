@@ -622,7 +622,8 @@
       e.preventDefault();
       const f = settingsForm.elements;
       const payload = { email_mode: f.email_mode.value, whatsapp_mode: f.whatsapp_mode.value, whatsapp_template: f.whatsapp_template.value,
-        reply_to: f.reply_to.value, weekly_limit: f.weekly_limit.value };
+        reply_to: f.reply_to.value, weekly_limit: f.weekly_limit.value, email_daily_limit: f.email_daily_limit.value,
+        email_monthly_limit: f.email_monthly_limit.value, email_warmup_initial: f.email_warmup_initial.value };
       const turningOn = (payload.email_mode === 'real' && startReal.email !== 'real') || (payload.whatsapp_mode === 'real' && startReal.zap !== 'real');
       if (turningOn) {
         const yes = await confirmBox({ title: 'Ligar o envio de verdade?', text: 'A partir da próxima rodada, as mensagens aprovadas e as das réguas automáticas saem para as pessoas de verdade.', ok: 'Ligar o envio', tone: 'neutral' });
@@ -642,6 +643,14 @@
       busy(btn, false);
     });
   }
+  $('[data-mk-resume-email]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const yes = await confirmBox({ title: 'Retomar o envio de e-mail?', text: 'As mensagens seguradas voltam a sair no próximo horário de envio. Confira antes se os endereços com problema saíram da lista.', ok: 'Retomar envio', tone: 'neutral' });
+    if (!yes) return;
+    busy(btn, true);
+    try { const r = await post('/marketing/configuracoes/retomar-email'); toast(r.message); reloadSoon(); }
+    catch (err) { toast(err.message, true); busy(btn, false); }
+  });
   // ---------- réguas próprias: pedir à IA, apagar e editor ----------
   const askDialog = $('[data-mk-ask-dialog]');
   const askForm = $('[data-mk-ask-form]');

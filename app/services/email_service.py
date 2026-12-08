@@ -4,7 +4,6 @@ import logging
 import re
 import smtplib
 from datetime import datetime
-from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -156,20 +155,39 @@ def _send_email(
     *,
     html_body: str | None = None,
     reply_to: str | None = None,
-) -> None:
+    category: str = "transacional",
+    headers: dict[str, str] | None = None,
+    attachments: list | None = None,
+    reference: str | None = None,
+    marketing_message_id: int | None = None,
+    db=None,
+):
+    """Envia pelo provedor configurado (EMAIL_PROVIDER / MARKETING_EMAIL_PROVIDER). Devolve o SendResult."""
+    from app.services import email_delivery
+
+    email = email_delivery.OutgoingEmail(
+        to=recipient_email, subject=subject, text=body, html=html_body, reply_to=reply_to, category=category,
+        context=error_context, headers=dict(headers or {}), attachments=list(attachments or []),
+        reference=reference, marketing_message_id=marketing_message_id,
+    )
+    try:
+        return email_delivery.send(email, db=db)
+    except (email_delivery.EmailSendError, email_delivery.EmailSendUncertain) as exc:
+        if category == "marketing":
+            raise
+        raise RuntimeError(_generic_error_message(error_context)) from exc
+
+
+def _send_via_smtp(email) -> None:
+    """Provedor "smtp" (Brevo/Amelu): o mesmo envio de sempre pelas variáveis SMTP_*."""
+    from app.services import email_delivery
+
     settings = get_settings()
     if not settings.smtp_host or not settings.smtp_from_email:
         raise RuntimeError("Servico de email nao configurado.")
-
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
-    message["To"] = recipient_email
-    if reply_to:
-        message["Reply-To"] = reply_to
-    message.set_content(body)
-    if html_body:
-        message.add_alternative(html_body, subtype="html")
+    recipient_email, error_context = email.to, email.context
+    message = email_delivery.build_mime(email, from_email=settings.smtp_from_email,
+                                        from_name=settings.smtp_from_name, provider="smtp")
 
     try:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as server:
@@ -193,7 +211,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError("Falha de autenticacao no servico de email.") from exc
@@ -205,7 +223,7 @@ def _send_email(
                 "smtp_host": settings.smtp_host,
                 "smtp_port": settings.smtp_port,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError(_generic_error_message(error_context)) from exc
@@ -218,7 +236,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError("Remetente de email invalido ou nao autorizado.") from exc
@@ -231,7 +249,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError("Servico de email recusou a mensagem enviada.") from exc
@@ -244,7 +262,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
                 "smtp_use_tls": settings.smtp_use_tls,
             },
         )
@@ -258,7 +276,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
                 "smtp_use_tls": settings.smtp_use_tls,
             },
         )

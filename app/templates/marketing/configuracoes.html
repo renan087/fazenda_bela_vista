@@ -15,7 +15,7 @@
         <div class="mk-channel-head">
             <span class="mk-channel-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg></span>
             <div><h2 class="mk-h2" id="mk-ch-email">E-mail</h2>
-                <p class="mk-svc{% if services.smtp %} is-ok{% endif %}"><i></i>{% if services.smtp %}Servidor de e-mail pronto · sai como {{ services.smtp_from }}{% else %}Servidor de e-mail (SMTP) não configurado no Render{% endif %}</p></div>
+                <p class="mk-svc{% if services.smtp %} is-ok{% endif %}"><i></i>{% if services.smtp %}{{ services.email_provider_label }} pronto · sai como {{ services.smtp_from }}{% else %}{{ services.email_provider_label }} não configurado no Render{% endif %}</p></div>
         </div>
         <div class="mk-switch-row" role="radiogroup" aria-label="Como o e-mail sai">
             <label class="mk-mode"><input type="radio" name="email_mode" value="simulado"{% if config.email_mode != 'real' %} checked{% endif %}>
@@ -65,6 +65,90 @@
         </ul>
     </section>
 
+    <section class="mk-card mk-vol" aria-labelledby="mk-ch-volume">
+        <div class="mk-vol-head">
+            <span class="mk-vol-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9 6 9-6"/><rect x="3" y="5" width="18" height="14" rx="2"/></svg></span>
+            <div class="mk-vol-title">
+                <h2 class="mk-h2" id="mk-ch-volume">Volume e custo do e-mail</h2>
+                <p>Marketing pelo {{ services.email_provider_label }}{% if volume.on_ses %} · reputação dos últimos 7 dias{% endif %}</p>
+            </div>
+            <span class="mk-vol-pill is-{{ volume.state }}"><i></i>{{ volume.state_label }}</span>
+        </div>
+
+        {% if config.email_suspended_reason %}
+        <div class="mk-vol-paused" role="alert">
+            <p class="mk-vol-paused-t"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>Envio pausado por segurança</p>
+            <p>{{ config.email_suspended_reason }} As mensagens ficam seguradas até você retomar. Confira a lista antes.</p>
+            <button type="button" class="mk-vol-resume" data-mk-resume-email>Retomar envio de e-mail</button>
+        </div>
+        {% endif %}
+
+        <div class="mk-vol-kpis">
+            <div class="mk-vol-kpi has-ring">
+                <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" class="mk-vol-ring-bg"/>{% if volume.today_dash %}<circle cx="26" cy="26" r="22" class="mk-vol-ring" stroke-dasharray="{{ volume.today_dash }} 138.2" transform="rotate(-90 26 26)"/>{% endif %}</svg>
+                <div><p class="mk-vol-k">Hoje</p><p class="mk-vol-v">{{ volume.today }}<span> / {{ '{:,}'.format(volume.daily_cap).replace(',', '.') }}</span></p></div>
+            </div>
+            <div class="mk-vol-kpi has-ring">
+                <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" class="mk-vol-ring-bg"/>{% if volume.month_dash %}<circle cx="26" cy="26" r="22" class="mk-vol-ring" stroke-dasharray="{{ volume.month_dash }} 138.2" transform="rotate(-90 26 26)"/>{% endif %}</svg>
+                <div><p class="mk-vol-k">Neste mês</p><p class="mk-vol-v">{{ '{:,}'.format(volume.month).replace(',', '.') }}<span> / {{ '{:,}'.format(volume.monthly_cap).replace(',', '.') }}</span></p></div>
+            </div>
+            <div class="mk-vol-kpi">
+                <p class="mk-vol-k">Teto de hoje</p>
+                <p class="mk-vol-v">{{ '{:,}'.format(volume.daily_cap).replace(',', '.') }}{% if volume.trend == 'up' %}<span class="mk-vol-trend is-up"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>subiu hoje</span>{% elif volume.trend == 'down' %}<span class="mk-vol-trend is-down"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>caiu hoje</span>{% endif %}</p>
+            </div>
+            <div class="mk-vol-kpi is-soft">
+                <p class="mk-vol-k">Custo estimado no mês</p>
+                <p class="mk-vol-v">{{ volume.ses_cost }}</p>
+                <p class="mk-vol-s">projeção {{ volume.ses_projected_cost }} · {{ volume.price }} por mil</p>
+            </div>
+        </div>
+
+        <div class="mk-vol-panels">
+            <div class="mk-vol-panel">
+                <div class="mk-vol-panel-h"><h3>Reputação do envio</h3><span>{% if volume.has_data %}{{ volume.health.sent }} envios em 7 dias{% else %}sem envios em 7 dias{% endif %}</span></div>
+                {% for b in volume.bars %}
+                <div class="mk-vol-bar">
+                    <span class="mk-vol-bar-l">{{ b.label }}</span>
+                    <div class="mk-vol-track{% if b.invert %} is-invert{% endif %}" role="img" aria-label="{{ b.label }}: {{ b.value }}">
+                        <div class="mk-vol-zones">{% if b.invert %}<span class="is-warn"></span><span class="is-ok"></span>{% else %}<span class="is-ok"></span><span class="is-warn"></span><span class="is-err"></span>{% endif %}</div>
+                        {% if b.invert %}<span class="mk-vol-goal"></span>{% endif %}
+                        {% if b.tone != 'none' %}<span class="mk-vol-dot is-{{ b.tone }}" style="--pos: {{ b.pos }}%"></span>{% endif %}
+                    </div>
+                    <b class="mk-vol-bar-v{% if b.tone == 'err' %} is-err{% endif %}">{{ b.value }}</b>
+                    <span class="mk-vol-bar-h">{{ b.hint }}</span>
+                </div>
+                {% endfor %}
+                {% if not volume.on_ses %}<p class="mk-vol-hint">Os indicadores chegam pelos avisos do Amazon SES. Pelo servidor SMTP, valem só os limites do dia e do mês.</p>{% endif %}
+            </div>
+
+            <div class="mk-vol-panel">
+                <div class="mk-vol-panel-h"><h3>Aumento gradual</h3><span>dobra só com reputação boa</span></div>
+                {% if volume.on_ses %}
+                <ol class="mk-vol-steps" style="--n: {{ volume.steps|length }}">
+                    {% for st in volume.steps %}
+                    <li class="is-{{ st.state }}"><span class="mk-vol-step">{% if st.state == 'done' %}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>{% endif %}</span><b>{{ '{:,}'.format(st.value).replace(',', '.') }}</b><small>{% if st.state == 'now' %}hoje{% elif st.last %}limite{% else %}&nbsp;{% endif %}</small></li>
+                    {% endfor %}
+                </ol>
+                <p class="mk-vol-note{% if volume.trend == 'down' %} is-down{% endif %}">{% if volume.note %}{{ volume.note }}.{% else %}Começa com {{ config.email_warmup_initial }} por dia no primeiro envio de verdade.{% endif %} Se a reputação piorar, o teto cai pela metade.</p>
+                {% else %}
+                <p class="mk-vol-note">O aumento gradual vale quando o Marketing sair pelo Amazon SES. Agora o teto do dia é o máximo que você definir.</p>
+                {% endif %}
+                <div class="mk-vol-fields">
+                    <label class="mk-field">Máximo por dia
+                        <input class="mk-input" type="text" inputmode="numeric" name="email_daily_limit" maxlength="6" value="{{ config.email_daily_limit }}">
+                    </label>
+                    <label class="mk-field">Máximo por mês
+                        <input class="mk-input" type="text" inputmode="numeric" name="email_monthly_limit" maxlength="7" value="{{ config.email_monthly_limit }}">
+                    </label>
+                    <label class="mk-field">Começar com
+                        <input class="mk-input" type="text" inputmode="numeric" name="email_warmup_initial" maxlength="6" value="{{ config.email_warmup_initial }}">
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <p class="mk-vol-foot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>E-mails do sistema (código de acesso, senha, avisos) não entram nestes limites e saem primeiro.</p>
+    </section>
     <p class="mk-form-error" data-mk-settings-error hidden></p>
     <div class="mk-form-foot" style="grid-column: 1 / -1">
         <span class="mk-small">Os links rastreáveis apontam para {{ services.public_url }}.</span>

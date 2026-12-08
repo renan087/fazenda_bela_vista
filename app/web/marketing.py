@@ -315,7 +315,7 @@ def marketing_ai(request: Request, aba: str = "pendentes", db: Session = Depends
     tab = aba if aba in ("pendentes", "feito", "seguradas") else "pendentes"
     pending = db.scalars(select(MarketingMessage).where(MarketingMessage.status == "pendente")
                          .order_by(MarketingMessage.created_at)).all()
-    held = db.scalars(select(MarketingMessage).where(MarketingMessage.status.in_(("segurada", "cancelada", "falhou")))
+    held = db.scalars(select(MarketingMessage).where(MarketingMessage.status.in_(("segurada", "cancelada", "falhou", "incerta")))
                       .order_by(MarketingMessage.created_at.desc()).limit(40)).all()
     return _page(request, db, user, "marketing/ia.html", "ia", tab=tab, pending=pending, held=held,
                  suggestions=pilot.pending(db), step_label=pilot.step_label,
@@ -815,6 +815,16 @@ async def marketing_campaign_duplicate(campaign_id: int, request: Request, db: S
     return await _action(request, db, user, run)
 
 
+def _campaign_cost(channel: str, count: int) -> str:
+    """Só o e-mail pelo Amazon SES tem custo por envio estimado aqui."""
+    from app.services import email_delivery
+    from app.services.marketing import email_controls
+
+    if channel != "email" or email_delivery.provider_for("marketing") != "ses":
+        return ""
+    return email_controls.money(email_controls.cost_usd(count))
+
+
 def _audience_info(db: Session, data: dict) -> dict:
     values = campaigns.clean({**data, "name": data.get("name") or "Prévia"})
     config = runner.settings(db)
@@ -825,6 +835,7 @@ def _audience_info(db: Session, data: dict) -> dict:
     real = messages.email_ready(config) if values["channel"] == "email" else messages.whatsapp_ready(config)
     return {
         "count": len(group.eligible), "held": group.held, "unsubscribed": group.unsubscribed,
+        "cost": _campaign_cost(values["channel"], len(group.eligible)),
         "no_contact": group.no_contact, "label": campaigns.audience_label(values),
         "sample": (f"{sample.name}{', ' + sample.city if sample.city else ''}{'-' + sample.state if sample.state else ''}"
                    if sample else "Pessoa de exemplo"),
@@ -932,8 +943,9 @@ async def marketing_campaign_send_test(request: Request, db: Session = Depends(g
         from app.services.email_service import _send_email
         from app.services.marketing.common import clean_email
 
-        if not _services()["smtp"]:
-            raise ValueError("O e-mail do servidor (SMTP) não está configurado no Render.")
+        services = _services()
+        if not services["smtp"]:
+            raise ValueError(f"O envio de e-mail ({services['email_provider_label']}) não está configurado no Render.")
         to = clean_email(str(payload.get("to") or user.email))
         if not to:
             raise ValueError("Informe um e-mail válido para receber o teste.")
@@ -1246,18 +1258,93 @@ def _services() -> dict:
     from app.core.config import get_settings
     from app.services import whatsapp
 
+    from app.services import email_delivery
+
     s = get_settings()
-    return {"smtp": bool(s.smtp_host and s.smtp_from_email), "smtp_from": s.smtp_from_email or "",
+    provider = email_delivery.provider_for("marketing")
+    return {"smtp": email_delivery.ready("marketing"), "smtp_from": email_delivery.sender_email("marketing"),
+            "email_provider": provider,
+            "email_provider_label": "Amazon SES" if provider == "ses" else "Servidor SMTP (Brevo/Amelu)",
             "whatsapp": whatsapp.is_configured(), "whatsapp_number": s.whatsapp_display_number or "",
             "writer": writer.available(), "public_url": s.app_public_url}
+
+
+def _email_volume(db: Session, config) -> dict:
+    from app.services.marketing import email_controls as ec
+
+    month, stats = ec.month_estimate(db), ec.health(db)
+    today, month_sent, monthly = ec.sent_today(db), ec.sent_this_month(db), ec.monthly_cap(config)
+    cap, level = ec.daily_cap(config), ec.warmup_cap(config)
+    on_ses, has_data = ec._on_ses(), stats["sent"] > 0
+    ring = 138.2  # 2·π·22, o anel dos números de hoje e do mês
+
+    def bar(label, rate, places, scale_max, warn_at, err_at, hint, invert=False):
+        if invert:  # entregues: quanto mais, melhor (escala de 90% a 100%, meta em 95%)
+            pos = max(0.0, min(1.0, (rate - 0.90) / 0.10))
+            tone = "ok" if rate >= warn_at else "warn"
+        else:
+            pos = max(0.0, min(1.0, rate / scale_max))
+            tone = "err" if rate >= err_at else "warn" if rate >= warn_at else "ok"
+        return {"label": label, "value": ec.pct(rate, places) if has_data else "—", "pos": round(pos * 100, 1),
+                "tone": tone if has_data else "none", "hint": hint, "invert": invert}
+
+    bars = [
+        bar("Entregues", stats["delivery_rate"], 1, 1, ec.WARMUP_MIN_DELIVERY, 0, "meta: 95% ou mais para o teto subir",
+            invert=True),
+        bar("Devoluções", stats["bounce_rate"], 1, ec.BOUNCE_MAX_RATE * 1.5, ec.WARMUP_GOOD_BOUNCE,
+            ec.BOUNCE_MAX_RATE, "sobe abaixo de 1% · pausa em 2%"),
+        bar("Reclamações", stats["complaint_rate"], 2, ec.COMPLAINT_MAX_RATE * 1.5, ec.WARMUP_GOOD_COMPLAINT,
+            ec.COMPLAINT_MAX_RATE, "sobe abaixo de 0,05% · pausa em 0,1%"),
+    ]
+    if config.email_suspended_reason:
+        state, state_label = "err", "Envio pausado"
+    elif has_data and any(b["tone"] in ("warn", "err") for b in bars):
+        state, state_label = "warn", "Pede atenção"
+    elif on_ses:
+        state, state_label = "ok", "Envio saudável"
+    else:
+        state, state_label = "off", "Sem aumento gradual"
+
+    initial = max(1, int(config.email_warmup_initial or ec.DEFAULT_WARMUP))
+    daily = max(1, int(config.email_daily_limit or ec.DEFAULT_DAILY))
+    ladder, step = [], initial
+    while step < daily:
+        ladder.append(step)
+        step *= 2
+    ladder.append(daily)
+    if level and level not in ladder:
+        ladder = sorted(set(ladder + [level]))
+    if len(ladder) > 5:
+        keep = {ladder[0], ladder[-1]}
+        if level in ladder:
+            i = ladder.index(level)
+            keep |= set(ladder[max(0, i - 1):i + 2])
+        ladder = sorted(keep)
+    steps = [{"value": v, "state": "done" if level and v < level else "now" if v == level else "next",
+              "last": v == daily} for v in ladder]
+    note = config.email_warmup_note or ""
+    trend = None
+    if config.email_warmup_checked_on == ec.now().date() and note:
+        trend = "up" if note.startswith("Subiu") else "down" if note.startswith("Reduzido") else None
+    return {"today": today, "daily_cap": cap, "month": month_sent, "monthly_cap": monthly,
+            "today_dash": round(ring * min(1.0, today / cap), 1) if cap else 0,
+            "month_dash": round(ring * min(1.0, month_sent / monthly), 1) if monthly else 0,
+            "warmup": level, "health": stats, "bars": bars, "has_data": has_data, "on_ses": on_ses,
+            "state": state, "state_label": state_label, "steps": steps, "note": note, "trend": trend,
+            "ses_month": month["sent"], "ses_cost": ec.money(month["cost"]),
+            "ses_projected": month["projected"], "ses_projected_cost": ec.money(month["projected_cost"]),
+            "price": ec.money(month["price"]).replace("< ", "") if month["price"] else "US$ 0,00",
+            "pct": ec.pct}
 
 
 @router.get("/marketing/configuracoes", response_class=HTMLResponse)
 def marketing_settings(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
-    return _page(request, db, user, "marketing/configuracoes.html", "configuracoes", config=runner.settings(db),
-                 services=_services(), windows=SEND_WINDOWS, max_limit=WEEKLY_LIMIT)
+    config = runner.settings(db)
+    return _page(request, db, user, "marketing/configuracoes.html", "configuracoes", config=config,
+                 services=_services(), windows=SEND_WINDOWS, max_limit=WEEKLY_LIMIT,
+                 volume=_email_volume(db, config))
 
 
 @router.post("/marketing/configuracoes")
@@ -1271,7 +1358,8 @@ async def marketing_settings_save(request: Request, db: Session = Depends(get_db
         whatsapp_mode = "real" if payload.get("whatsapp_mode") == "real" else "simulado"
         template = " ".join(str(payload.get("whatsapp_template") or "").split())[:80] or None
         if email_mode == "real" and not services["smtp"]:
-            raise ValueError("O e-mail do servidor (SMTP) não está configurado no Render. Configure antes de ligar.")
+            raise ValueError(f"O envio de e-mail ({services['email_provider_label']}) não está configurado no "
+                             "Render. Configure antes de ligar.")
         if whatsapp_mode == "real" and not services["whatsapp"]:
             raise ValueError("O WhatsApp da Meta não está configurado no Render. Configure antes de ligar.")
         if whatsapp_mode == "real" and not template:
@@ -1286,7 +1374,38 @@ async def marketing_settings_save(request: Request, db: Session = Depends(get_db
             limit = WEEKLY_LIMIT
         config.email_mode, config.whatsapp_mode, config.whatsapp_template = email_mode, whatsapp_mode, template
         config.reply_to, config.weekly_limit = reply_to, max(1, min(WEEKLY_LIMIT, limit))
+        daily = _whole(payload.get("email_daily_limit"), config.email_daily_limit, 1, 50_000, "limite do dia")
+        monthly = _whole(payload.get("email_monthly_limit"), config.email_monthly_limit, 1, 1_000_000,
+                         "limite do mês")
+        warm = _whole(payload.get("email_warmup_initial"), config.email_warmup_initial, 10, 50_000,
+                      "começo do aumento gradual")
+        if monthly < daily:
+            raise ValueError("O limite do mês não pode ser menor que o do dia.")
+        config.email_daily_limit, config.email_monthly_limit, config.email_warmup_initial = daily, monthly, warm
         return {"message": "Configurações salvas."}
+    return await _action(request, db, user, run)
+
+
+def _whole(value, current, low: int, high: int, label: str) -> int:
+    if value in (None, ""):
+        return int(current)
+    try:
+        number = int(str(value).replace(".", "").strip())
+    except ValueError:
+        raise ValueError(f"Confira o {label}: use só números.") from None
+    if not low <= number <= high:
+        raise ValueError(f"O {label} precisa ficar entre {low:,} e {high:,}.".replace(",", "."))
+    return number
+
+
+@router.post("/marketing/configuracoes/retomar-email")
+async def marketing_settings_resume_email(request: Request, db: Session = Depends(get_db),
+                                          user: User = Depends(get_current_user_web)):
+    def run(payload):
+        from app.services.marketing import email_controls
+
+        email_controls.resume(runner.settings(db))
+        return {"message": "Envio de e-mail do Marketing retomado. As mensagens seguradas saem no próximo horário."}
     return await _action(request, db, user, run)
 
 
@@ -1296,18 +1415,21 @@ async def marketing_settings_test(request: Request, db: Session = Depends(get_db
     def run(payload):
         from app.services.email_service import _send_email
 
-        if not _services()["smtp"]:
-            raise ValueError("O e-mail do servidor (SMTP) não está configurado no Render.")
+        services = _services()
+        if not services["smtp"]:
+            raise ValueError(f"O envio de e-mail ({services['email_provider_label']}) não está configurado no Render.")
         sample = MarketingMessage(subject="Teste do Marketing do SiSFarm", token="teste", cta_label="Abrir o SiSFarm",
                                   body="Oi! Este é um e-mail de teste do Marketing. Se chegou, o envio real funciona.",
                                   channel="email")
         try:
             _send_email(user.email, sample.subject, sample.body, "marketing-teste",
                         html_body=messages.email_html(sample, _base_url(request)),
-                        reply_to=runner.settings(db).reply_to or None)
+                        reply_to=runner.settings(db).reply_to or None, category="marketing",
+                        headers=messages.unsubscribe_headers(_base_url(request), "teste"), db=db)
         except Exception:
-            raise ValueError("O servidor de e-mail recusou o envio. Confira o SMTP nas variáveis do Render.") from None
-        return {"message": f"E-mail de teste enviado para {user.email}."}
+            raise ValueError(f"O envio pelo {services['email_provider_label']} foi recusado. Confira as variáveis "
+                             "do Render.") from None
+        return {"message": f"E-mail de teste enviado para {user.email} pelo {services['email_provider_label']}."}
     return await _action(request, db, user, run)
 
 
@@ -1380,6 +1502,25 @@ async def public_unsubscribe(token: str, request: Request, db: Session = Depends
     return templates.TemplateResponse("marketing/sair.html", {
         "request": request, "token": "", "done": message is not None, "found": message is not None,
         "csrf_token": ensure_csrf_token(request)}, headers=PRIVATE)
+
+
+@router.get("/m/sair/{token}/um-clique", response_class=HTMLResponse)
+def public_unsubscribe_one_click_page(token: str, request: Request, db: Session = Depends(get_db)):
+    """Aberto no navegador (GET) só mostra a confirmação: robôs que visitam links não tiram ninguém da lista."""
+    return public_unsubscribe_page(token, request, db)
+
+
+@router.post("/m/sair/{token}/um-clique")
+async def public_unsubscribe_one_click(token: str, db: Session = Depends(get_db)):
+    """Descadastro com um clique (RFC 8058, List-Unsubscribe-Post): o próprio Gmail/Yahoo faz este POST.
+
+    Sem CSRF de propósito — quem chama é o provedor de e-mail, não o navegador; o token da mensagem é a prova.
+    """
+    message = messages.by_token(db, token)
+    if message is not None:
+        messages.unsubscribe(db, message.lead)
+        db.commit()
+    return Response(status_code=200, content="ok", media_type="text/plain", headers=PRIVATE)
 
 
 __all__ = ["router", "customers"]
