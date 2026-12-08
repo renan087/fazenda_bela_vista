@@ -21,7 +21,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.models import Organization, OrganizationAccessGrant, User
 from app.models.marketing import (
-    MarketingCampaign, MarketingEnrollment, MarketingEvent, MarketingLead, MarketingMessage, MarketingSuggestion,
+    MarketingCampaign, MarketingEnrollment, MarketingEvent, MarketingFlow, MarketingLead, MarketingMessage, MarketingSuggestion,
 )
 from app.services.marketing import (
     campaigns, checks, custom, customers, flows, links, messages, pilot, runner, trial, writer,
@@ -454,6 +454,51 @@ def test_custom_flow_runs_like_the_catalog(db):
     assert db.get(type(row), row.id) is None
 
 
+def test_custom_flow_settings_exits_and_reentry(db):
+    org, user = _customer(db)
+    customers.sync(db)
+    old = custom.create(db, CUSTOM, by_email=ADMIN)  # régua antiga, sem settings: continua igual
+    assert "settings" not in old.definition and flows.flow_for(old).exits == () and old.definition["edited_at"]
+    data = {**CUSTOM, "settings": {"exits": ["clicou", "teste", "assinou", "x"], "reentry": True, "reentry_days": 30}}
+    row = custom.create(db, data, by_email=ADMIN)
+    # "teste" e "assinou" já são a saída do gatilho "teste": somem
+    assert row.definition["settings"] == {"exits": ["clicou"], "reentry": True, "reentry_days": 30}
+    assert flows.flow_for(row).reentry_days == 30
+    with pytest.raises(ValueError, match="365"):
+        custom.create(db, {**CUSTOM, "settings": {"reentry": True, "reentry_days": 400}}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="quantos dias"):
+        custom.create(db, {**CUSTOM, "settings": {"reentry": True, "reentry_days": "x"}}, by_email=ADMIN)
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    enrollment = db.scalar(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))
+    assert enrollment.status == "ativa"
+    info = flows.activity(db, row)
+    assert info["totals"]["entraram"] == 1 and info["totals"]["agora"] == 1 and info["here"] == {"0": 1}
+    assert info["people"]["0"][0]["name"] == "Maria Souza" and info["totals"]["aguardam"] == 1
+    # Reentrada: passou o prazo, pode entrar de novo; antes disso, não
+    enrollment.status, enrollment.finished_at = "encerrada", now() - timedelta(days=10)
+    assert flows._blocks(flows.flow_for(row), enrollment)
+    enrollment.finished_at = now() - timedelta(days=31)
+    assert not flows._blocks(flows.flow_for(row), enrollment)
+    assert flows._blocks(flows.flow_for(old), enrollment)  # sem reentrada: uma vez só
+    assert flows._blocks(None, enrollment)
+
+
+def test_custom_flow_extra_exit_finishes(db):
+    lead = _lead(db)
+    data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}
+    row = custom.create(db, data, by_email=ADMIN)
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    enrollment = db.scalar(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))
+    assert enrollment.status == "ativa"
+    lead.stage = "assinante"
+    enrollment.next_run_at = now()
+    db.flush()
+    flows.run(db)
+    assert enrollment.status != "ativa" and enrollment.stop_reason == "Virou assinante"
+
+
 def test_custom_flow_validation(db):
     with pytest.raises(ValueError, match="nome"):
         custom.create(db, {**CUSTOM, "name": "x"}, by_email=ADMIN)
@@ -665,7 +710,7 @@ def test_flow_editor_screens(client, monkeypatch):
     page = client.get("/marketing/reguas")
     assert "Nova régua" in page.text and "Pedir régua à IA" in page.text
     novo = client.get("/marketing/reguas/nova").text
-    assert "data-rb-config" in novo and "Quando a régua começa?" in novo
+    assert "data-rb-config" in novo and "data-re-flow" in novo and "marketing_regua_editor.js" in novo
     assert "Teste grátis" in client.get("/marketing/reguas/nova?de=teste_gratis").text
     made = client.post("/marketing/reguas", headers=headers, json=CUSTOM).json()
     key = made["key"]
@@ -676,11 +721,28 @@ def test_flow_editor_screens(client, monkeypatch):
     bad = client.post(f"/marketing/reguas/{key}/salvar", headers=headers, json={**CUSTOM, "steps": []})
     assert bad.status_code == 400
     client.post(f"/marketing/reguas/{key}/ligar", headers=headers)
-    assert client.get(f"/marketing/reguas/{key}/editar", follow_redirects=False).status_code == 303
+    ligada = client.get(f"/marketing/reguas/{key}/editar", follow_redirects=False)
+    assert ligada.status_code == 200 and '"active": true' in ligada.text  # abre só para ver, na Atividade
     assert client.post(f"/marketing/reguas/{key}/apagar", headers=headers).status_code == 400
     monkeypatch.setattr(writer, "available", lambda: False)
     asked = client.post("/marketing/reguas/pedir-ia", headers=headers, json={"request": "Régua para quem cancelou há pouco"})
     assert asked.status_code == 400 and "IA" in asked.json()["error"]
+
+
+def test_flow_editor_draft_test(client):
+    headers = _login(client)
+    made = client.post("/marketing/leads", headers=headers, json={"name": "Ana Paula Ribeiro", "email": "ana@x.test",
+                                                                  "farm_name": "Sítio Pedra Branca"}).json()
+    draft = {**CUSTOM, "trigger": "lead_novo"}
+    got = client.post("/marketing/reguas/testar-rascunho", headers=headers,
+                      json={"definition": draft, "level": "sugere", "lead": made["id"]}).json()
+    assert got["lead"]["name"] == "Ana Paula Ribeiro"
+    assert [s["index"] for s in got["steps"]][:2] == [0, 1] and "Ana, sua venda" in got["steps"][0]["subject"]
+    with client.sessions() as s:  # nada foi gravado
+        assert not [r for r in s.scalars(select(MarketingFlow)) if r.origin == "manual"]
+    bad = client.post("/marketing/reguas/testar-rascunho", headers=headers,
+                      json={"definition": {**draft, "steps": []}, "level": "sugere", "lead": made["id"]})
+    assert bad.status_code == 400
 
 
 def test_try_flow_screen(client):

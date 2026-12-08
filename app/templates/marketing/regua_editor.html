@@ -1,100 +1,59 @@
 {% extends "marketing/layout.html" %}
-{% block title %}{{ 'Editar régua' if row else 'Nova régua' }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=3">{% endblock %}
+{# Editor visual da régua: paleta (Gatilhos, Regras, Ações) que vira painel do passo, desenho vertical com arrastar e soltar,
+   abas Configurações (saída, reentrada, nível) e Atividade, e Testar com 1 pessoa. Tudo montado por marketing_regua_editor.js. #}
+{% block title %}{{ rb.definition.name or ('Editar régua' if row else 'Nova régua') }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_regua_editor.css') }}?v=1">{% endblock %}
+{% block main_class %} is-flush{% endblock %}
 {% block content %}
-<div class="rb lb" data-rb>
-<header class="mk-head">
-    <div>
-        <p class="mk-eyebrow"><a href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}" data-rb-back>Réguas automáticas</a> › {{ 'Editar' if row else 'Nova régua' }}</p>
-        <h1 class="mk-title" data-rb-title>{{ rb.definition.name or 'Nova régua' }}</h1>
-        <p class="mk-muted lb-sub">Nada sai antes de você ligar.</p>
+<div class="re" data-re>
+<header class="re-top">
+    <a class="re-back" href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}" data-re-back aria-label="Voltar para Réguas automáticas"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></a>
+    <div class="re-name">
+        <small>Réguas automáticas</small>
+        <div class="re-name-r">
+            <b data-re-title>{{ rb.definition.name or 'Nova régua' }}</b>
+            <button type="button" class="re-ib is-sm" data-re-rename aria-label="Renomear régua"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+        </div>
     </div>
+    <span class="re-pill" data-re-status></span>
+    <span class="re-dirty" data-re-dirty hidden><i></i>Alterações não salvas</span>
+    <nav class="re-tabs" aria-label="Modo do editor" data-re-tabs></nav>
+    <div class="re-acts" data-re-acts></div>
 </header>
 
-<ol class="rb-steps" data-rb-steps aria-label="Etapas da régua"></ol>
-
-<div class="rb-wrap">
-    <section class="rb-main" aria-live="polite">
-        <div class="rb-sec" data-rb-sec="gat">
-            <h2 class="rb-h2">Quando a régua começa?</h2>
-            <p class="rb-p">Escolha o que acontece com a pessoa para ela entrar. A régua também para sozinha quando o objetivo é alcançado.</p>
-            <div class="rb-trigs" role="radiogroup" aria-label="Quando começa" data-rb-trigs></div>
-            <div class="rb-season" data-rb-season hidden>
-                <label class="mk-field"><span>Mês</span><select class="mk-input" data-rb-f="month"></select></label>
-                <label class="mk-field"><span>Do dia</span><input class="mk-input" inputmode="numeric" maxlength="2" data-rb-f="from"></label>
-                <label class="mk-field"><span>Até o dia</span><input class="mk-input" inputmode="numeric" maxlength="2" data-rb-f="to"></label>
-            </div>
-            <div class="rb-grid2">
-                <label class="mk-field"><span>Nome da régua</span><input class="mk-input" maxlength="80" data-rb-f="name" placeholder="Ex.: Teste com talhão: conhecer a nota"></label>
-                <label class="mk-field"><span>Para que serve <small>(aparece na lista)</small></span><input class="mk-input" maxlength="200" data-rb-f="description" placeholder="Ex.: Mostra a nota fiscal para quem já usa os talhões."></label>
-            </div>
-        </div>
-
-        <div class="rb-sec" data-rb-sec="quem" hidden>
-            <h2 class="rb-h2">Para quem?</h2>
-            <p class="rb-p" data-rb-quem-p></p>
-            <div data-rb-filters>
-                <fieldset class="cp-fs"><legend>Em que fase a pessoa está</legend><div class="rb-chips" data-rb-stages></div></fieldset>
-                <fieldset class="cp-fs"><legend>Tipo de café</legend><div class="rb-chips" data-rb-coffees></div></fieldset>
-            </div>
-            <ul class="rb-rules" data-rb-who></ul>
-        </div>
-
-        <div class="rb-sec" data-rb-sec="passos" hidden>
-            <h2 class="rb-h2">O que acontece, em ordem</h2>
-            <p class="rb-p">Use o <b>+</b> entre os passos para colocar mensagem, espera ou pergunta. <span class="rb-tip">Receita que funciona: uma mensagem na hora, esperar 2 ou 3 dias e perguntar se a pessoa agiu antes de mandar a próxima.</span></p>
-            <ol class="rb-flow" data-rb-flow></ol>
-        </div>
-
-        <div class="rb-sec" data-rb-sec="nivel" hidden>
-            <h2 class="rb-h2">Como a IA ajuda nesta régua</h2>
-            <p class="rb-p">Você decide quanto ela faz sozinha. Dá para mudar depois.</p>
-            <div class="rb-levels" role="radiogroup" aria-label="Nível da IA" data-rb-levels></div>
-            <h3 class="lb-h3">Horário de envio</h3>
-            <p class="rb-p">Quando o produtor costuma ler. Fora desse horário, a mensagem espera.</p>
-            <div class="rb-hours" data-rb-hours></div>
-            <h3 class="lb-h3">Sempre valem, em todas as réguas</h3>
-            <ul class="rb-rules" data-rb-always></ul>
-        </div>
-
-        <div class="rb-sec" data-rb-sec="conferir" hidden>
-            <h2 class="rb-h2">Conferir e ligar</h2>
-            <p class="rb-p">Veja como seria para uma pessoa de verdade antes de ligar.</p>
-            <div class="rb-sim">
-                <div class="rb-sim-h"><span class="rb-av">PL</span><span><b>Se o Pedro Lacerda entrasse hoje</b><small>Lead · Conilon · Cacoal-RO · sem talhão cadastrado</small></span></div>
-                <ol class="rb-sim-list" data-rb-sim></ol>
-            </div>
-            <ul class="rb-checks" data-rb-checks></ul>
-            <div class="rb-ask" data-rb-ask hidden>
-                <b>Ligar a régua agora?</b>
-                <p class="rb-p">Ligar é aprovar. No nível escolhido, as mensagens aparecem no Relatório da IA ou saem sozinhas.</p>
-                <div class="rb-ask-b"><button type="button" class="mk-btn mk-btn-2" data-rb-save="off">Ainda não</button><button type="button" class="mk-btn" data-rb-save="on">Sim, ligar</button></div>
-            </div>
-        </div>
-        <p class="mk-form-error" data-rb-err role="alert" hidden></p>
-        <footer class="rb-foot">
-            <button type="button" class="mk-btn mk-btn-2" data-rb-prev>← Voltar</button>
-            <span class="rb-foot-t" data-rb-foot></span>
-            <button type="button" class="mk-btn" data-rb-next>Continuar →</button>
-        </footer>
-    </section>
-
-    <aside class="rb-side" aria-label="Como a régua fica">
-        <h2 class="lb-h3">Como a régua fica</h2>
-        <ol class="rb-tl" data-rb-tl></ol>
-        <div class="rb-side-n"><div><span>Mensagens</span><b data-rb-n-msgs>0</b></div><div><span>Duração</span><b data-rb-n-days>—</b></div></div>
+<div class="re-body">
+    <aside class="re-side" data-re-side aria-label="Blocos e configuração do passo">
+        <div class="re-side-grab" aria-hidden="true"></div>
+        <div class="re-side-in" data-re-panel></div>
     </aside>
+    <main class="re-cv" aria-label="Desenho da régua" data-re-cv>
+        <div class="re-flow" data-re-flow></div>
+        <div class="re-zoom" data-re-zoom>
+            <button type="button" class="re-ib" data-zoom="-1" aria-label="Diminuir o desenho">−</button>
+            <span data-re-zoomv>100%</span>
+            <button type="button" class="re-ib" data-zoom="1" aria-label="Aumentar o desenho">+</button>
+        </div>
+        <button type="button" class="re-fab" data-re-fab><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Blocos</button>
+    </main>
+    <section class="re-cfg" data-re-cfg hidden aria-label="Configurações da régua"></section>
 </div>
+<div class="re-shade" data-re-shade hidden></div>
+
+<p class="re-err" role="alert" data-re-err hidden></p>
 
 <div class="rb-pickbd" data-rb-pickbd hidden>
     <div class="cp-dlg-box rb-pick" role="dialog" aria-modal="true" aria-labelledby="rb-pick-t" data-rb-pick>
         <header class="cp-dlg-h"><div><h2 id="rb-pick-t">Usar um modelo</h2><p>Da Biblioteca. Depois você ajusta o texto à vontade.</p></div>
             <button type="button" class="mk-icon-btn" data-rb-pickclose aria-label="Fechar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
         <div class="cp-pick"><div class="cp-pick-l"><div class="cp-pick-list" role="listbox" aria-label="Modelos" data-rb-plist></div></div><div class="cp-pick-pv" data-rb-ppv></div></div>
-        <footer class="cp-dlg-f"><button type="button" class="mk-btn mk-btn-2" data-rb-pickzero>Prefiro escrever do zero</button><button type="button" class="mk-btn" data-rb-pickuse>Usar este modelo</button></footer>
+        <footer class="cp-dlg-f"><button type="button" class="mk-btn mk-btn-2" data-rb-pickclose>Cancelar</button><button type="button" class="mk-btn" data-rb-pickuse>Usar este modelo</button></footer>
     </div>
+</div>
+
+<div class="re-dlgbd" data-re-dlgbd hidden>
+    <div class="re-dlg" role="dialog" aria-modal="true" aria-labelledby="re-dlg-t" data-re-dlg></div>
 </div>
 <script type="application/json" data-rb-config>{{ rb|tojson }}</script>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_reguas.js') }}?v=2" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=1" defer></script>{% endblock %}

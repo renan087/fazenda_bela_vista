@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.models.marketing import MarketingFlow
 from app.services.marketing import checks
 from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
-from app.services.marketing.flows import CONDITIONS, TRIGGERS, Flow, If, Msg, Wait
+from app.services.marketing.flows import CONDITIONS, EXITS, EXITS_SKIP, TRIGGERS, Flow, If, Msg, Wait
 
 MAX_STEPS = 10
 CHANNEL_LABEL = {"email": "e-mail", "whatsapp": "WhatsApp", "equipe": "aviso para a equipe"}
@@ -110,9 +110,27 @@ def clean(data: dict) -> dict:
             has_message = True
     if not has_message:
         raise ValueError("Coloque pelo menos uma mensagem na régua.")
+    if isinstance(data.get("settings"), dict):
+        result["settings"] = _settings(data["settings"], result["trigger"])
     if result["steps"][-1]["type"] == "esperar":
         result["steps"].pop()  # esperar no fim não faz nada
     return result
+
+
+def _settings(raw: dict, trigger: str = "") -> dict:
+    """Saída e reentrada (aba Configurações do editor)."""
+    skip = EXITS_SKIP.get(trigger, ())
+    exits = [k for k in EXITS if k in (raw.get("exits") or []) and k not in skip]
+    reentry = bool(raw.get("reentry"))
+    days = None
+    if reentry:
+        try:
+            days = int(raw.get("reentry_days"))
+        except (TypeError, ValueError):
+            raise ValueError("Diga depois de quantos dias a pessoa pode entrar de novo.") from None
+        if not 1 <= days <= 365:
+            raise ValueError("A pessoa pode entrar de novo depois de 1 a 365 dias.")
+    return {"exits": exits, "reentry": reentry, "reentry_days": days}
 
 
 def _msg(raw: dict | None) -> Msg | None:
@@ -144,9 +162,12 @@ def build(key: str, definition: dict) -> Flow:
     if definition["trigger"] == "calendario":
         s = definition["season"]
         season = (s["month"], s["from"], s["to"], s.get("coffee"), tuple(s["stages"]))
+    settings = definition.get("settings") or {}
     return Flow(key, definition["name"], definition.get("description") or "", definition["trigger"],
                 trigger_label(definition), TRIGGERS[definition["trigger"]][1], tuple(steps),
-                tone="calendar" if season else "custom", season=season)
+                tone="calendar" if season else "custom", season=season,
+                exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
+                reentry_days=settings.get("reentry_days") if settings.get("reentry") else None)
 
 
 def _new_key(db: Session, name: str) -> str:
@@ -159,7 +180,7 @@ def _new_key(db: Session, name: str) -> str:
 
 
 def create(db: Session, data: dict, *, by_email: str | None, origin: str = "manual") -> MarketingFlow:
-    definition = clean(data)
+    definition = {**clean(data), "edited_at": now().isoformat()}
     row = MarketingFlow(key=_new_key(db, definition["name"]), active=False, level="sugere", definition=definition,
                         origin=origin, created_by_email=by_email, created_at=now())
     db.add(row)
@@ -177,7 +198,7 @@ def _editable(row: MarketingFlow | None) -> MarketingFlow:
 
 def update(db: Session, row: MarketingFlow | None, data: dict) -> MarketingFlow:
     row = _editable(row)
-    row.definition = clean(data)
+    row.definition = {**clean(data), "edited_at": now().isoformat()}
     row.overrides = None  # os passos mudaram: ajustes antigos não valem mais
     db.flush()
     return row

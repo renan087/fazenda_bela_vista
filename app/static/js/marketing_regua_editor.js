@@ -1,0 +1,726 @@
+// Editor visual da régua: paleta fixa (Gatilhos, Regras, Ações) que vira painel do passo, desenho vertical com
+// arrastar e soltar (e + entre os passos, para o celular), abas Configurações e Atividade, e Testar com 1 pessoa.
+(() => {
+  const root = document.querySelector('[data-re]');
+  if (!root) return;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const MK = window.MK || {};
+  const say = (t, e) => (MK.toast ? MK.toast(t, e) : null);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const A = (el, k, o) => (!el || !el.animate || reduce ? null : el.animate(k, Object.assign({ duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }, o)));
+  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const small = () => matchMedia('(max-width: 1023px)').matches;
+  const P = {
+    email: 'M3 5h18v14H3zM3 7l9 6 9-6', whatsapp: 'M21 11.5a8.4 8.4 0 0 1-12.6 7.3L3 21l2.2-5.4A8.4 8.4 0 1 1 21 11.5z',
+    equipe: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0', esperar: 'M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20zM12 6v6l4 2',
+    se: 'M6 3v12M18 9a3 3 0 1 0 0-6a3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6a3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9', trig: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM19 8v6M22 11h-6',
+    plus: 'M12 5v14M5 12h14', x: 'M18 6 6 18M6 6l12 12', more: 'M12 5h.01M12 12h.01M12 19h.01', grip: 'M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01',
+    search: 'M11 19a8 8 0 1 0 0-16a8 8 0 0 0 0 16zM21 21l-4.3-4.3', check: 'M20 6 9 17l-5-5', alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+    exit: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zM12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6z',
+    swap: 'M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+    pencil: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', up: 'M18 15l-6-6-6 6', down: 'M6 9l6 6 6-6',
+    trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14', flask: 'M9 3h6M10 3v6L4 20h16L14 9V3', save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8',
+    power: 'M18.4 6.6a9 9 0 1 1-12.7 0M12 2v10', flow: 'M6 3h12v6H6zM6 15h12v6H6zM12 9v6', sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+    activity: 'M22 12h-4l-3 9L9 3l-3 9H2', hour: 'M6 2h12M6 22h12M7 2c0 5 10 5 10 10S7 17 7 22M17 2c0 5-10 5-10 10s10 5 10 10', arrow: 'M5 12h14M12 5l7 7-7 7',
+    tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01', ready: 'M4 4h16v16H4zM4 9h16M9 9v11', info: 'M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+    users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  };
+  const ic = (k, cls = '') => `<svg class="re-i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || k}"/></svg>`;
+  const kb = (kind, icon, lg) => `<span class="re-k re-k-${kind}${lg ? ' is-lg' : ''}">${ic(icon)}</span>`;
+  const LABEL = { email: 'E-mail', whatsapp: 'WhatsApp', equipe: 'Avisar a equipe', esperar: 'Esperar', se: 'Pergunta Sim / Não' };
+  const KIND = { email: 'acao', whatsapp: 'acao', equipe: 'acao', esperar: 'regra', se: 'regra' };
+  const SAMPLE = { nome: 'Pedro', fazenda: 'Fazenda Boa Vista', cidade: 'Cacoal' };
+  const PRICE = /r\$\s*\d|\d+\s*%\s*(de\s+)?(off|desconto)|desconto|promo[çc][ãa]o|gr[áa]tis para sempre|pre[çc]o\s+(d[oa]s?\s+)?(plano|assinatura|sisfarm|sistema)/i;
+
+  const cfg = JSON.parse($('[data-rb-config]').textContent || '{}');
+  const def = JSON.parse(JSON.stringify(cfg.definition || {}));
+  def.steps = def.steps || [];
+  def.trigger = def.trigger || 'lead_novo';
+  def.settings = Object.assign({ exits: [], reentry: false, reentry_days: 30 }, def.settings || {});
+  if (!def.settings.reentry_days) def.settings.reentry_days = 30;
+  const ro = !!cfg.active;
+  const st = {
+    mode: ro ? 'ativ' : 'editor', panel: ro ? 'ativ' : 'pal', ptab: def.steps.length ? 'acoes' : 'acoes', q: '', sel: null, draft: null,
+    insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null,
+    saving: false, drawer: false, people: null, pick: null, pSel: null, leaving: false,
+  };
+  if (ro) root.classList.add('is-ro');
+
+  // ---------- definição ----------
+  const isMsg = (x) => x && ['email', 'whatsapp', 'equipe'].includes(x.type);
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const payload = () => JSON.parse(JSON.stringify(def, (k, v) => (k === '_new' ? undefined : v)));
+  const snap = () => JSON.stringify([payload(), st.level]);
+  let baseline = cfg.key ? snap() : '';
+  const get = (path) => { const [i, b] = String(path).split('.'); const x = def.steps[Number(i)]; return b ? (x ? x[b] : null) : x; };
+  const put = (path, v) => { const [i, b] = String(path).split('.'); if (b) def.steps[Number(i)][b] = v; else def.steps[Number(i)] = v; };
+  const blank = (type) => {
+    if (type === 'esperar') return { type, days: 2 };
+    if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: null, no: null };
+    if (type === 'equipe') return { type, subject: 'Ligar para {nome}', body: '', _new: true };
+    return { type, subject: type === 'email' ? '{nome}, ' : '', body: '', cta_label: type === 'email' ? 'Ver como funciona' : 'Ver o SiSFarm', cta_destination: 'inicio', _new: true };
+  };
+  const fill = (t) => String(t || '').replace(/\{(nome|fazenda|cidade)\}/g, (_, k) => SAMPLE[k]);
+  const plain = (t) => String(t || '').replace(/\[(novo|check)\]/g, '').replace(/[#>*=_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const heading = (m) => { const h = String(m.body || '').split('\n').find((l) => /^##\s/.test(l)); return h ? h.replace(/^##\s*/, '') : m.subject; };
+  const trig = () => cfg.triggers[def.trigger] || ['', ''];
+  const draftDirty = () => !!(st.draft && st.sel && JSON.stringify(st.draft) !== JSON.stringify(get(st.sel)));
+  const view = (path) => (st.draft && st.sel === path ? st.draft : get(path));
+  const stepNo = (path) => Number(String(path).split('.')[0]) + 1;
+  const where = (path) => { const [i, b] = String(path).split('.'); return b ? `Passo ${Number(i) + 1} (${b === 'yes' ? 'Sim' : 'Não'})` : `Passo ${Number(i) + 1}`; };
+  const pending = () => {
+    const out = [];
+    def.steps.forEach((x, i) => {
+      if (isMsg(x) && x._new) out.push(`${where(i)} · ${LABEL[x.type]}`);
+      if (x.type === 'se') ['yes', 'no'].forEach((b) => { if (x[b] && x[b]._new) out.push(`${where(`${i}.${b}`)} · ${LABEL[x[b].type]}`); });
+    });
+    if (draftDirty() && !out.some((t) => t.startsWith(where(st.sel)))) out.unshift(`${where(st.sel)} · mudanças no painel`);
+    return out;
+  };
+  const dirty = () => !ro && (!cfg.key || snap() !== baseline || draftDirty());
+  const msgCount = () => { let n = 0; def.steps.forEach((x) => { if (isMsg(x)) n += 1; if (x.type === 'se') n += (x.yes ? 1 : 0) + (x.no ? 1 : 0); }); return n; };
+  const days = () => def.steps.reduce((a, x) => a + (x.type === 'esperar' ? Number(x.days) || 0 : 0), 0);
+
+  const addStep = (at, type) => {
+    if (def.steps.length >= cfg.max) { say(`Use no máximo ${cfg.max} passos.`, true); return null; }
+    const items = [blank(type)];
+    if (isMsg(items[0]) && isMsg(def.steps[at - 1])) items.unshift(blank('esperar'));
+    if (isMsg(items[0]) && isMsg(def.steps[at])) items.push(blank('esperar'));
+    def.steps.splice(at, 0, ...items);
+    if (items.length > 1) say('Coloquei uma espera de 2 dias entre as duas mensagens. Ajuste se quiser.');
+    return String(at + items.findIndex((x) => x.type === type));
+  };
+  const moveStep = (from, to) => {
+    if (to === from || to === from + 1) return;
+    const [x] = def.steps.splice(from, 1);
+    def.steps.splice(to > from ? to - 1 : to, 0, x);
+  };
+
+  // ---------- topo ----------
+  const paintTop = () => {
+    const s = $('[data-re-status]');
+    const lv = (cfg.levels[st.level] || ['Sugere'])[0];
+    if (cfg.active) { s.className = 're-pill is-on'; s.innerHTML = `${ic('power', 'is-sm')}Ligada · ${esc(lv)}`; }
+    else if (cfg.origin === 'ia' && !cfg.approved) { s.className = 're-pill is-ia'; s.textContent = 'Sugerida pela IA'; }
+    else { s.className = 're-pill'; s.textContent = cfg.key ? 'Desligada' : 'Nova, ainda não salva'; }
+    $('[data-re-dirty]').hidden = !(cfg.key && dirty());
+    $('[data-re-title]').textContent = (def.name || '').trim() || 'Nova régua';
+    $('[data-re-rename]').hidden = ro;
+    $('[data-re-tabs]').innerHTML = [['editor', 'flow', 'Editor'], ['config', 'sliders', 'Configurações'], ['ativ', 'activity', 'Atividade']]
+      .map(([k, i, l]) => `<button type="button" class="re-tab${st.mode === k ? ' is-on' : ''}" data-mode="${k}"${st.mode === k ? ' aria-current="page"' : ''}>${ic(i, 'is-sm')}${l}</button>`).join('');
+    $('[data-re-acts]').innerHTML = ro
+      ? `<button type="button" class="re-btn" data-act="test">${ic('flask', 'is-sm')}Testar</button><button type="button" class="re-btn" data-act="off">${ic('power', 'is-sm')}Desligar para editar</button>`
+      : `<button type="button" class="re-btn" data-act="test">${ic('flask', 'is-sm')}Testar</button><button type="button" class="re-btn" data-act="save"${st.saving ? ' disabled' : ''}>${ic('save', 'is-sm')}Salvar régua</button><button type="button" class="re-btn is-pri" data-act="on"${st.saving ? ' disabled' : ''}>${ic('power', 'is-sm')}Ligar régua</button>`;
+    document.title = `${(def.name || '').trim() || 'Nova régua'} · SiSFarm Marketing`;
+  };
+
+  // ---------- desenho ----------
+  const thumb = (m) => {
+    if (m.type === 'whatsapp') return `<div class="re-bub">${esc(fill(m.body) || 'Escreva a mensagem do WhatsApp.')}</div>`;
+    if (m.type === 'equipe') return `<span>Tarefa: <strong>${esc(fill(m.subject) || 'diga o que a equipe deve fazer')}</strong></span>`;
+    const first = plain(fill(String(m.body || '').split('\n').find((l) => l.trim() && !/^##/.test(l)) || ''));
+    return `<div class="re-thumb"><div class="re-thumb-cap">${esc(plain(fill(heading(m))) || 'Assunto do e-mail')}</div><div class="re-thumb-b">${first ? `<span class="re-thumb-t">${esc(first)}</span>` : '<div class="re-ln" style="width:90%"></div>'}<div class="re-ln" style="width:78%"></div>${m.cta_label ? `<span class="re-tbtn">${esc(m.cta_label)}</span>` : ''}</div></div>`;
+  };
+  const title = (m) => {
+    if (m.type === 'email') return `E-mail · ${fill(m.subject) || 'sem assunto'}`;
+    if (m.type === 'whatsapp') return 'WhatsApp';
+    return 'Avisar a equipe';
+  };
+  const testBadge = (path) => {
+    if (!st.test) return '';
+    const [i, b] = String(path).split('.');
+    const idx = Number(i);
+    const items = st.test.steps.filter((s) => s.index === idx);
+    if (path === 'trig') { const [tone] = st.test.entry; return `<span class="re-res ${tone === 'ok' ? 'is-ok' : 'is-skip'}">${ic(tone === 'ok' ? 'check' : 'alert', 'is-sm')}${tone === 'ok' ? 'Entraria' : 'Hoje não entraria'}</span>`; }
+    if (!items.length) return `<span class="re-res is-no">${ic('arrow', 'is-sm')}Não passa aqui</span>`;
+    const s = items[0];
+    if (b) {
+      const want = b === 'yes';
+      if (s.answer !== want || !s.step_key) return `<span class="re-res is-no">${ic('arrow', 'is-sm')}Não passa aqui</span>`;
+    } else if (get(i).type === 'se') {
+      return `<span class="re-res is-ok">${ic('check', 'is-sm')}${s.answer ? 'Sim' : 'Não'}</span>`;
+    }
+    if (s.skip || s.warn) return `<span class="re-res is-skip">${ic('alert', 'is-sm')}${esc(s.skip ? 'Pulado' : 'Seguraria')}</span>`;
+    return `<span class="re-res is-ok">${ic('check', 'is-sm')}${esc(s.when)}</span>`;
+  };
+  const band = (path) => {
+    const a = cfg.activity;
+    if (st.mode !== 'ativ' || !a) return '';
+    if (path === 'trig') return `<button type="button" class="re-band" data-people="trig"><span><b>${a.totals.entraram}</b> entraram</span><span><b>${a.totals.sairam}</b> saíram antes</span></button>`;
+    const [i, b] = String(path).split('.');
+    const key = b ? `${i}${b === 'yes' ? 's' : 'n'}` : String(i);
+    const here = b ? 0 : (a.here[i] || 0);
+    const s = a.steps[key];
+    const parts = [];
+    if (!b) parts.push(`<span>Agora aqui <b>${here}</b></span>`);
+    if (s) {
+      parts.push(`<span>Enviadas <b>${s.enviadas}</b></span>`);
+      if (s.enviadas) parts.push(`<span>Abriram <b>${Math.round((100 * s.abriram) / s.enviadas)}%</b></span>`, `<span>Cliques <b>${Math.round((100 * s.clicaram) / s.enviadas)}%</b></span>`);
+      if (s.aguardam) parts.push(`<span>Aguardam você <b>${s.aguardam}</b></span>`);
+    }
+    if (!parts.length) return '';
+    return b ? `<div class="re-band" style="cursor:default">${parts.join('')}</div>` : `<button type="button" class="re-band" data-people="${i}">${parts.join('')}</button>`;
+  };
+  const menu = (path) => {
+    if (st.menu !== path) return '';
+    const top = !String(path).includes('.');
+    const i = Number(String(path).split('.')[0]);
+    const items = [['edit', 'pencil', 'Editar'], ...(top ? [['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === def.steps.length - 1]] : []), ['del', 'trash', 'Apagar']];
+    return `<div class="re-menu" role="menu" data-menu>${items.map(([k, icon, l, off]) => `<button type="button" role="menuitem" class="re-mi${k === 'del' ? ' is-danger' : ''}" data-mi="${k}:${path}"${off ? ' disabled' : ''}>${ic(icon, 'is-sm')}${l}</button>`).join('')}</div>`;
+  };
+  const card = (path) => {
+    const x = view(path);
+    const sel = st.sel === path;
+    const top = !String(path).includes('.');
+    const pend = !ro && (x._new || (sel && draftDirty()));
+    const drag = !ro && st.mode === 'editor' && top ? ' draggable="true"' : '';
+    const dots = !ro && st.mode === 'editor' ? `<button type="button" class="re-ib is-sm" data-dots="${path}" aria-label="Mais ações do passo" aria-haspopup="menu" aria-expanded="${st.menu === path}">${ic('more', 'is-dot')}</button>` : '';
+    const cls = `re-card${sel ? ' is-sel' : ''}${pend ? ' is-pend' : ''}${top ? '' : ' is-sm'}`;
+    if (x.type === 'esperar' || x.type === 'se') {
+      const label = x.type === 'esperar' ? `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}` : (cfg.conditions[x.cond] || 'Pergunta');
+      const tb = testBadge(path);
+      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
+    }
+    return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
+  };
+  const conn = (at, h = 48) => {
+    const on = st.insert && st.insert.at === at;
+    const plus = !ro && st.mode === 'editor' ? `<button type="button" class="re-plus${on ? ' is-on' : ''}" data-plus="${at}" aria-label="Colocar um passo aqui"><span>${ic('plus', 'is-sm')}</span></button><span class="re-drop">${ic('plus', 'is-sm')}Solte o passo aqui</span>` : '';
+    return `<div class="re-conn" style="height:${h}px" data-drop="${at}">${plus}</div>`;
+  };
+  const branch = (i, b) => {
+    const path = `${i}.${b}`;
+    const m = get(i)[b];
+    const body = m ? card(path) : (ro || st.mode !== 'editor' ? `<div class="re-slot" style="cursor:default">Sem mensagem: segue a régua</div>` : `<button type="button" class="re-slot" data-slot="${path}">${ic('plus', 'is-sm')}<b>Sem mensagem</b><span>Solte ou clique para pôr um envio</span></button>`);
+    return `<div class="re-br-c"><span class="re-br-l ${b === 'yes' ? 'is-yes' : 'is-no'}">${b === 'yes' ? 'Sim' : 'Não'}</span><div class="re-conn" style="height:22px"></div>${body}</div>`;
+  };
+  const paintFlow = () => {
+    const box = $('[data-re-flow]');
+    const t = trig();
+    const tsel = st.sel === 'trig';
+    let h = `<div class="re-card${tsel ? ' is-sel' : ''}" data-card="trig" data-trigdrop><div class="re-card-h"><button type="button" class="re-open" data-open="trig">${kb('trig', 'trig')}<b>Quando começa</b></button></div><div class="re-card-b"><span><strong>${esc(t[0])}</strong></span>${def.trigger === 'calendario' && def.season ? `<span>${esc(season())}</span>` : ''}<span class="re-hint">Sai sozinho quando: ${esc((t[1] || '').toLowerCase())}</span>${testBadge('trig')}</div>${band('trig')}</div>`;
+    if (!def.steps.length) {
+      h += `<div class="re-conn" style="height:36px"></div><div class="re-empty" data-drop="0"><b>A régua ainda não tem passos</b><p>${ro ? 'Sem passos.' : 'Arraste um envio da paleta para cá, ou clique para escolher. A primeira mensagem sai assim que a pessoa entra.'}</p>${ro ? '' : `<button type="button" class="re-btn is-sm" data-plus="0">${ic('plus', 'is-sm')}Colocar o primeiro passo</button>`}</div>`;
+    } else {
+      def.steps.forEach((x, i) => {
+        h += conn(i) + card(String(i));
+        if (x.type === 'se') h += `<div class="re-conn" style="height:14px"></div><div class="re-br">${branch(i, 'yes')}${branch(i, 'no')}</div>`;
+      });
+      h += conn(def.steps.length);
+    }
+    h += `${def.steps.length ? '' : '<div class="re-conn" style="height:28px"></div>'}<span class="re-exit">${ic('exit', 'is-sm')}Saída</span>`;
+    box.innerHTML = h;
+    box.style.zoom = st.zoom;
+    $('[data-re-zoomv]').textContent = `${Math.round(st.zoom * 100)}%`;
+    const mn = $('[data-menu]', box);
+    if (mn) { const r = mn.getBoundingClientRect(); const cv = $('[data-re-cv]').getBoundingClientRect(); if (r.bottom > cv.bottom - 8) mn.classList.add('is-up'); A(mn, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 140 }); }
+  };
+  const season = () => {
+    const s = def.season || {};
+    const m = cfg.months[(s.month || 1) - 1] || '';
+    const stages = (s.stages || []).map((k) => (cfg.stages[k] || k).toLowerCase()).join(' e ');
+    return `${s.from || 1} a ${s.to || 15} de ${m} · ${stages}${s.coffee ? ` · café ${s.coffee}` : ''}`;
+  };
+
+  // ---------- painel lateral ----------
+  const head = (kind, icon, h2, p, close = true) => `<div class="re-ph">${kind ? kb(kind, icon, true) : ''}<div><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>${close ? `<button type="button" class="re-ib" data-close aria-label="Fechar painel">${ic('x')}</button>` : ''}</div>`;
+  const PALETTE = {
+    gatilhos: () => Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k })),
+    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Cadastrou talhão? Voltou?' }, { soon: true, icon: 'hour', label: 'Esperar até acontecer' }],
+    acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { soon: true, icon: 'arrow', label: 'Mudar etapa do lead' }, { soon: true, icon: 'tag', label: 'Colocar etiqueta' }],
+  };
+  const palItem = (it) => (it.soon
+    ? `<div class="re-pal is-off" aria-disabled="true">${kb('off', it.icon)}<span>${esc(it.label)}</span><span class="re-soon">Em breve</span></div>`
+    : `<button type="button" class="re-pal${it.cur ? ' is-cur' : ''}" draggable="true" data-pal="${it.kind}:${it.key}"${it.cur ? ' aria-current="true"' : ''}>${kb(it.kind, it.icon)}<span>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span><span class="re-grip">${ic('grip', 'is-dot is-sm')}</span></button>`);
+  const panelPal = () => {
+    const q = st.q.trim().toLowerCase();
+    const tabs = [['gatilhos', 'trig', 'Gatilhos'], ['regras', 'esperar', 'Regras'], ['acoes', 'email', 'Ações']];
+    let list;
+    if (q) list = tabs.flatMap(([k]) => PALETTE[k]()).filter((it) => it.label.toLowerCase().includes(q));
+    else list = PALETTE[st.ptab]();
+    const ins = st.insert ? `<div class="re-where"><span>${st.insert.branch ? `Escolha o envio para o <b>${st.insert.branch.endsWith('yes') ? 'Sim' : 'Não'}</b> da pergunta` : st.insert.at === 0 ? 'Colocando no <b>começo</b> da régua' : `Colocando depois de <b>${esc(stepName(st.insert.at - 1))}</b>`}</span><button type="button" class="re-btn is-sm" data-noinsert>Cancelar</button></div>` : '';
+    const help = { gatilhos: 'Quando a pessoa entra na régua. Escolha um: ele fica sempre no topo.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem ou avisa a equipe.' }[st.ptab];
+    return `${small() ? head('', '', 'Blocos', 'Toque num bloco para colocar na régua') : ''}<div class="re-pb">${ins}
+      <label class="re-search">${ic('search', 'is-sm')}<input type="search" placeholder="Buscar bloco" value="${esc(st.q)}" data-q aria-label="Buscar bloco"></label>
+      ${q ? '' : `<div class="re-ptabs" role="tablist">${tabs.map(([k, i, l]) => `<button type="button" class="re-ptab${st.ptab === k ? ' is-on' : ''}" role="tab" aria-selected="${st.ptab === k}" data-ptab="${k}">${ic(i, 'is-sm')}${l}</button>`).join('')}</div><p class="re-hint">${help}</p>`}
+      ${list.map(palItem).join('') || '<p class="re-hint">Nenhum bloco com esse nome.</p>'}
+      <div class="re-grp is-soft" style="margin-top:auto"><span class="re-hint">${ic('info', 'is-sm')} ${small() ? 'Toque no + entre os passos para escolher onde entra.' : 'Arraste para o desenho ou clique para colocar no fim. Clique num passo para mudar.'}</span></div></div>`;
+  };
+  const stepName = (i) => { const x = def.steps[i]; if (!x) return ''; if (x.type === 'esperar') return `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`; if (x.type === 'se') return cfg.conditions[x.cond] || 'Pergunta'; return title(x); };
+  const tokens = (f) => `<div class="re-chips">${['nome', 'fazenda', 'cidade'].map((k) => `<button type="button" class="re-tok" data-tok="${f}:${k}">+ ${k}</button>`).join('')}</div>`;
+  const panelMsg = () => {
+    const m = st.draft;
+    const dis = ro ? ' disabled' : '';
+    const subj = m.type === 'whatsapp' ? '' : `<div><label class="re-lbl" for="re-subj">${m.type === 'equipe' ? 'O que a equipe deve fazer' : 'Assunto'}</label><input id="re-subj" class="re-in" maxlength="200" data-f="subject" value="${esc(m.subject)}"${dis}>${m.type === 'email' && !ro ? tokens('subject') : ''}</div>`;
+    const body = `<div><label class="re-lbl" for="re-body">${m.type === 'equipe' ? 'Detalhes (opcional)' : 'Mensagem'}</label><textarea id="re-body" class="re-in" rows="${m.type === 'equipe' ? 3 : 7}" maxlength="2000" data-f="body"${dis}>${esc(m.body)}</textarea>${m.type !== 'equipe' && !ro ? tokens('body') : ''}${m.type === 'email' ? '<p class="re-hint" style="margin-top:6px">Use ## para título, **negrito** e - para lista. Capa e quadros: ajuste em “Ver e ajustar texto” na régua depois de salvar.</p>' : ''}</div>`;
+    const cta = m.type === 'equipe' ? '' : `<div class="re-grid2"><div><label class="re-lbl" for="re-cta">Texto do botão</label><input id="re-cta" class="re-in" maxlength="60" data-f="cta_label" value="${esc(m.cta_label || '')}"${dis}></div><div><label class="re-lbl" for="re-dest">Leva para</label><select id="re-dest" class="re-in" data-f="cta_destination"${dis}>${cfg.dests.map(([k, l]) => `<option value="${k}"${k === (m.cta_destination || 'inicio') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>`;
+    const tools = m.type === 'equipe' ? '' : `<div class="re-chips">${m.type === 'email' ? `<button type="button" class="re-btn is-sm" data-preview>${ic('eye', 'is-sm')}Ver prévia</button>` : ''}${ro ? '' : `<button type="button" class="re-btn is-sm" data-pick>${ic('swap', 'is-sm')}Usar modelo</button>`}</div>`;
+    const where2 = st.sel.includes('.') ? `${where(st.sel)} · ${cfg.conditions[get(st.sel.split('.')[0]).cond] || ''}` : `${where(st.sel)} de ${def.steps.length}`;
+    return `${head('acao', m.type, LABEL[m.type], esc(where2))}<div class="re-pb"><div>${thumb(m)}</div>${tools}${subj}${body}${cta}
+      ${m.type !== 'equipe' ? `<div class="re-grp is-soft"><span class="re-hint">${ic('info', 'is-sm')} Sai no horário de envio (${esc(cfg.windows.join(' ou '))}). Nunca mais de ${cfg.weekly} mensagens por semana para a mesma pessoa.</span></div>` : ''}</div>
+      ${ro ? '' : `<div class="re-pf">${draftDirty() ? '<span class="re-hint" style="color:#8A5A00">Alterações não salvas</span>' : ''}<button type="button" class="re-btn" data-cancel>Cancelar</button><button type="button" class="re-btn is-pri" data-savestep>Salvar passo</button></div>`}`;
+  };
+  const panelWait = (x) => `${head('regra', 'esperar', 'Esperar', esc(`${where(st.sel)} de ${def.steps.length}`))}<div class="re-pb">
+      <div><label class="re-lbl" for="re-days">Quantos dias</label><input id="re-days" class="re-in" type="number" inputmode="numeric" min="1" max="60" value="${esc(x.days)}" data-days style="width:120px"${ro ? ' disabled' : ''}></div>
+      ${ro ? '' : `<div class="re-chips">${[1, 2, 3, 7, 14].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" data-dset="${d}" aria-pressed="${Number(x.days) === d}">${d} dia${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
+      <div class="re-grp is-tip">Receita que funciona: uma mensagem na hora, esperar 2 ou 3 dias e perguntar se a pessoa agiu antes de mandar a próxima.</div></div>`;
+  const panelIf = (x) => {
+    const br = (b) => {
+      const m = x[b];
+      const l = b === 'yes' ? 'Se sim' : 'Se não';
+      if (m) return `<div class="re-grp"><div class="re-row"><b class="re-grow">${l}</b>${kb('acao', m.type)}<span>${LABEL[m.type]}</span></div><div class="re-chips"><button type="button" class="re-btn is-sm" data-open="${st.sel}.${b}">${ic('pencil', 'is-sm')}Editar</button>${ro ? '' : `<button type="button" class="re-btn is-sm is-danger" data-nob="${b}">${ic('trash', 'is-sm')}Tirar</button>`}</div></div>`;
+      return `<div class="re-grp"><b>${l}</b><span class="re-hint">Sem mensagem: a pessoa só segue a régua.</span>${ro ? '' : `<div class="re-chips">${['email', 'whatsapp', 'equipe'].map((k) => `<button type="button" class="re-btn is-sm" data-addb="${b}:${k}">${ic(k, 'is-sm')}${LABEL[k]}</button>`).join('')}</div>`}</div>`;
+    };
+    return `${head('regra', 'se', 'Pergunta Sim / Não', esc(`${where(st.sel)} de ${def.steps.length}`))}<div class="re-pb">
+      <div><span class="re-lbl">O que a régua pergunta</span><div class="re-opts" role="radiogroup" aria-label="Pergunta">${Object.entries(cfg.conditions).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-cond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
+      ${br('yes')}${br('no')}<p class="re-hint">A resposta é vista no dia em que a régua chega aqui. Depois dos dois caminhos, a régua segue igual para todos.</p></div>`;
+  };
+  const panelTrig = () => {
+    const cal = def.trigger === 'calendario';
+    const s = def.season || {};
+    const dis = ro ? ' disabled' : '';
+    return `${head('trig', 'trig', 'Quando começa', 'A pessoa entra quando isto acontece')}<div class="re-pb">
+      <div class="re-opts" role="radiogroup" aria-label="Quando começa">${Object.entries(cfg.triggers).map(([k, [l, stop]]) => `<button type="button" class="re-opt${def.trigger === k ? ' is-on' : ''}" role="radio" aria-checked="${def.trigger === k}" data-trig="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>Sai quando: ${esc(stop.toLowerCase())}</small></span></button>`).join('')}</div>
+      ${cal ? `<div class="re-grp"><h3>Datas e para quem</h3><div class="re-grid2"><div><label class="re-lbl" for="re-m">Mês</label><select id="re-m" class="re-in" data-sf="month"${dis}>${cfg.months.map((m, i) => `<option value="${i + 1}"${Number(s.month) === i + 1 ? ' selected' : ''}>${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('')}</select></div><div class="re-grid2"><div><label class="re-lbl" for="re-f">Do dia</label><input id="re-f" class="re-in" inputmode="numeric" maxlength="2" data-sf="from" value="${esc(s.from)}"${dis}></div><div><label class="re-lbl" for="re-t">Até</label><input id="re-t" class="re-in" inputmode="numeric" maxlength="2" data-sf="to" value="${esc(s.to)}"${dis}></div></div></div>
+        <span class="re-lbl">Em que fase a pessoa está</span><div class="re-chips">${Object.entries(cfg.stages).map(([k, l]) => `<button type="button" class="re-chip${(s.stages || []).includes(k) ? ' is-on' : ''}" aria-pressed="${(s.stages || []).includes(k)}" data-stage="${k}"${dis}>${(s.stages || []).includes(k) ? ic('check', 'is-sm') : ''}${esc(l)}</button>`).join('')}</div>
+        <span class="re-lbl">Tipo de café</span><div class="re-chips">${[['', 'Todos'], ...cfg.coffees.map((c) => [c, c])].map(([k, l]) => `<button type="button" class="re-chip${(s.coffee || '') === k ? ' is-on' : ''}" aria-pressed="${(s.coffee || '') === k}" data-coffee="${k}"${dis}>${(s.coffee || '') === k ? ic('check', 'is-sm') : ''}${esc(l)}</button>`).join('')}</div></div>` : `<div class="re-grp is-soft"><span class="re-hint">${ic('users', 'is-sm')} Entra quem: ${esc(trig()[0].toLowerCase())}. Quem pediu para sair da lista nunca entra.</span></div>`}
+      </div>`;
+  };
+  const panelTest = () => {
+    const t = st.test;
+    const lead = st.testLead;
+    let res = '';
+    if (t) {
+      const tone = { ok: 'is-ok', warn: 'is-skip', err: 'is-skip', info: 'is-no' }[t.entry[0]] || 'is-no';
+      res = `<div class="re-grp"><span class="re-res ${tone}">${ic(t.entry[0] === 'ok' ? 'check' : 'alert', 'is-sm')}${esc(t.entry[1])}</span><div class="re-steps">${t.steps.map((s) => `<div class="re-step"><span class="re-res ${s.skip || s.warn ? 'is-skip' : 'is-ok'}" style="padding:2px 5px">${ic(s.skip || s.warn ? 'alert' : 'check', 'is-sm')}</span><span><b>${esc(s.channel ? `${s.channel}${s.subject ? ` · ${s.subject}` : ''}` : s.title)}</b><small>${esc(s.when)}${s.branch ? ` · ${esc(s.branch)}` : ''}${s.note ? ` · ${esc(s.note)}` : ''}</small></span></div>`).join('') || '<p class="re-hint">A régua não tem passos ainda.</p>'}</div></div>${t.notes.map((n) => `<div class="re-grp is-warn">${esc(n)}</div>`).join('')}`;
+    }
+    const list = st.leads.map((l) => `<button type="button" class="re-lead${lead && lead.id === l.id ? ' is-on' : ''}" data-lead="${l.id}"><span class="re-av">${esc(initials(l.name))}</span><span><b>${esc(l.name)}</b><small>${esc(l.detail || '')}</small></span></button>`).join('');
+    return `${head('regra', 'flask', 'Testar com 1 pessoa', 'Nada é enviado nem gravado. Vale o que está no editor, mesmo sem salvar.')}<div class="re-pb">
+      <label class="re-search">${ic('search', 'is-sm')}<input type="search" placeholder="Buscar pessoa pelo nome, fazenda ou cidade" data-lq aria-label="Buscar pessoa"></label>
+      ${list ? `<div class="re-leads">${list}</div>` : ''}${res || (list ? '' : '<p class="re-hint">Busque um lead para ver o caminho dele, passo a passo: o que sairia, quando, e o que seria pulado.</p>')}</div>
+      <div class="re-pf"><button type="button" class="re-btn" data-close>Fechar teste</button></div>`;
+  };
+  const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  const panelAtiv = () => {
+    const a = cfg.activity;
+    if (!a || (!a.totals.entraram && !cfg.active)) {
+      return `${head('', '', 'Como a régua está', '', false)}<div class="re-pb"><div class="re-grp is-soft"><b>Ainda sem números</b><span class="re-hint">${cfg.key ? 'Ligue a régua para começar a ver quem entra e o que cada envio rende.' : 'Salve e ligue a régua para começar a ver os números.'}</span><button type="button" class="re-btn is-sm" data-mode="editor">Voltar para o editor</button></div></div>`;
+    }
+    const since = a.since ? new Date(a.since).toLocaleDateString('pt-BR') : '';
+    const k = a.totals;
+    return `${head('', '', 'Como a régua está', since ? `Desde a última edição, em ${since}` : 'Desde que a régua foi criada', false)}<div class="re-pb">
+      <div class="re-kpis"><div class="re-kpi"><span>Entraram</span><b>${k.entraram}</b></div><div class="re-kpi"><span>Na régua agora</span><b>${k.agora}</b></div><div class="re-kpi"><span>Chegaram ao fim</span><b>${k.fim}</b></div><div class="re-kpi"><span>Saíram antes</span><b>${k.sairam}</b></div></div>
+      ${k.aguardam ? `<div class="re-grp is-warn"><b>${k.aguardam} mensage${k.aguardam === 1 ? 'm aguarda' : 'ns aguardam'} você</b><a href="/marketing/ia" style="color:#5C3D00;font-weight:600">Abrir o Relatório da IA</a></div>` : ''}
+      ${st.people !== null ? peopleList() : '<p class="re-hint">Clique na faixa de um passo para ver quem está ali agora.</p>'}</div>`;
+  };
+  const peopleList = () => {
+    const key = st.people;
+    const list = key === 'trig' ? [] : ((cfg.activity.people || {})[key] || []);
+    const name = key === 'trig' ? 'Quando começa' : stepName(Number(key));
+    return `<div class="re-grp"><div class="re-row"><b class="re-grow">${esc(name)}</b><button type="button" class="re-ib is-sm" data-people-close aria-label="Fechar lista">${ic('x', 'is-sm')}</button></div>${list.length ? `<ul class="re-people">${list.map((p) => `<li><span class="re-av">${esc(initials(p.name))}</span><span class="re-grow">${esc(p.name)}</span><small class="re-hint">${p.next ? `segue em ${new Date(p.next).toLocaleDateString('pt-BR')}` : 'aguarda aprovação'}</small></li>`).join('')}</ul>` : `<span class="re-hint">${key === 'trig' ? 'Veja na faixa de cada passo quem está em cada ponto.' : 'Ninguém parado neste passo agora.'}</span>`}</div>`;
+  };
+  const paintPanel = () => {
+    const box = $('[data-re-panel]');
+    let h;
+    if (st.mode === 'ativ' && st.panel !== 'test' && !st.sel) h = panelAtiv();
+    else if (st.panel === 'test') h = panelTest();
+    else if (st.sel === 'trig') h = panelTrig();
+    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : panelMsg(); }
+    else h = panelPal();
+    box.innerHTML = h;
+  };
+  const paint = () => {
+    $('[data-re-cfg]').hidden = st.mode !== 'config';
+    $('.re-side').hidden = st.mode === 'config';
+    $('[data-re-cv]').hidden = st.mode === 'config';
+    root.classList.toggle('is-drawer', st.drawer && small() && st.mode !== 'config');
+    $('[data-re-shade]').hidden = !(st.drawer && small());
+    paintTop();
+    if (st.mode === 'config') paintCfg(); else { paintFlow(); paintPanel(); }
+  };
+  const repaintKeepFocus = () => {
+    const a = document.activeElement;
+    const sel = a && a.matches && (a.matches('[data-q]') ? '[data-q]' : a.matches('[data-lq]') ? '[data-lq]' : null);
+    const pos = sel ? a.selectionStart : null;
+    paint();
+    if (sel) { const n = $(sel); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { /* ok */ } } }
+  };
+
+  // ---------- aba Configurações ----------
+  const paintCfg = () => {
+    const s = def.settings;
+    const dis = ro ? ' disabled' : '';
+    const ck = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+    $('[data-re-cfg]').innerHTML = `<div class="re-cfg-w"><div class="re-cfg-c">
+      <section class="re-sec"><h2>Sobre a régua</h2><div class="re-grid2"><div><label class="re-lbl" for="re-nm">Nome</label><input id="re-nm" class="re-in" maxlength="80" data-def="name" value="${esc(def.name || '')}" placeholder="Ex.: Teste com talhão: conhecer a nota"${dis}></div><div><label class="re-lbl" for="re-ds">Para que serve <small>(aparece na lista)</small></label><input id="re-ds" class="re-in" maxlength="200" data-def="description" value="${esc(def.description || '')}" placeholder="Ex.: Mostra a nota fiscal para quem já usa"${dis}></div></div></section>
+      <section class="re-sec"><h2>Quando a pessoa sai da régua</h2><p>Vale em qualquer passo. As mensagens que estavam esperando são canceladas.</p>
+        <div class="re-fixed">${ic('lock', 'is-sm')}<span><b>${esc(trig()[1])}</b> · vem de “Quando começa”</span></div>
+        <div class="re-fixed">${ic('lock', 'is-sm')}<span><b>Respondeu a uma mensagem</b> · vale em todas as réguas</span></div>
+        <div class="re-fixed">${ic('lock', 'is-sm')}<span><b>Pediu para sair da lista</b> · vale em todas as réguas</span></div>
+        <span class="re-lbl" style="margin:8px 0 0">Também sai quando</span>
+        ${Object.entries(cfg.exits).filter(([k]) => !((cfg.exitsSkip || {})[def.trigger] || []).includes(k)).map(([k, l]) => `<label class="re-chk"><input type="checkbox" data-exit="${k}"${s.exits.includes(k) ? ' checked' : ''}${dis}><i>${ck}</i><span>${esc(l)}</span></label>`).join('')}</section>
+      <section class="re-sec"><h2>Pode entrar de novo?</h2>
+        <div class="re-row"><button type="button" class="re-sw" role="switch" aria-checked="${!!s.reentry}" aria-label="Permitir entrar de novo" data-reentry${dis}></button><span>${s.reentry ? 'Sim, se voltar a cumprir “Quando começa”' : 'Não: cada pessoa passa uma vez só'}</span></div>
+        ${s.reentry ? `<div class="re-days"><label for="re-rd">Depois de</label><input id="re-rd" class="re-in" inputmode="numeric" maxlength="3" data-rdays value="${esc(s.reentry_days)}"${dis}><span>dias da saída</span></div>` : ''}
+        <p>${def.trigger === 'calendario' ? 'Sem reentrada, a régua do calendário volta para a mesma pessoa no ano seguinte.' : 'Desligado, quem já passou pela régua não entra mais.'}</p></section>
+      <section class="re-sec"><h2>Como a IA ajuda nesta régua</h2><div class="re-levels" role="radiogroup" aria-label="Nível da IA">${Object.entries(cfg.levels).map(([k, [l, d]]) => `<button type="button" class="re-opt${st.level === k ? ' is-on' : ''}" role="radio" aria-checked="${st.level === k}" data-level="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>${esc(d)}</small></span></button>`).join('')}</div></section>
+    </div>
+    <aside class="re-sec"><h2>Sempre valem</h2>
+      <div class="re-row">${ic('esperar', 'is-sm')}<span>Envio só ${esc(cfg.windows.join(' e '))}</span></div>
+      <div class="re-row">${ic('email', 'is-sm')}<span>No máximo <b>${cfg.weekly} mensagens por semana</b> por pessoa, somando todas as réguas</span></div>
+      <div class="re-row">${ic('exit', 'is-sm')}<span>Quem pede para sair nunca recebe mais nada</span></div>
+      <div class="re-row">${ic('check', 'is-sm')}<span>Textos sem preço, desconto ou promessa</span></div>
+      <a class="re-hint" href="/marketing/configuracoes" style="color:#446A36;font-weight:600">Mudar em Marketing › Configurações</a></aside></div>`;
+  };
+  const cfgBox = $('[data-re-cfg]');
+  cfgBox.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.matches('[data-def]')) { def[t.dataset.def] = t.value; paintTop(); }
+    if (t.matches('[data-rdays]')) { def.settings.reentry_days = Number(t.value.replace(/\D/g, '')) || ''; paintTop(); }
+  });
+  cfgBox.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches('[data-exit]')) { const k = t.dataset.exit; const s = def.settings; s.exits = t.checked ? [...new Set([...s.exits, k])] : s.exits.filter((x) => x !== k); paintTop(); }
+  });
+  cfgBox.addEventListener('click', (e) => {
+    const t = e.target;
+    const sw = t.closest('[data-reentry]'); if (sw && !ro) { def.settings.reentry = !def.settings.reentry; paint(); if (def.settings.reentry) $('[data-rdays]')?.focus(); return; }
+    const lv = t.closest('[data-level]'); if (lv && !ro) { st.level = lv.dataset.level; paint(); }
+  });
+
+  // ---------- ações sobre o desenho ----------
+  const select = (path) => {
+    st.menu = null; st.people = null;
+    if (st.panel === 'test') st.panel = 'pal';
+    st.sel = path; st.insert = null;
+    const x = path && path !== 'trig' ? get(path) : null;
+    st.draft = x && isMsg(x) ? clone(x) : null;
+    if (path) st.drawer = true;
+    paint();
+    const pb = $('.re-side-in'); A(pb, [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'none' }]);
+  };
+  const leaveStep = (then) => {
+    if (!draftDirty()) { then(); return; }
+    confirmDlg({ icon: 'alert', tone: 'warn', title: 'Descartar as mudanças do passo?', text: `${where(st.sel)} tem mudanças no painel que ainda não foram salvas.`, ok: 'Descartar', cancel: 'Continuar editando', danger: true }).then((yes) => { if (yes) { st.draft = null; then(); } });
+  };
+  const insertAt = (at, type) => {
+    const path = addStep(at, type);
+    if (path === null) return;
+    st.insert = null;
+    select(path);
+    const c = $(`[data-card="${path}"]`); A(c, [{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
+    c?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  };
+  const setBranch = (path, type) => {
+    if (!isMsg({ type })) { say('Na pergunta, cada caminho leva só uma mensagem.', true); return; }
+    put(path, blank(type));
+    select(path);
+  };
+  const setTrigger = (k) => {
+    def.trigger = k;
+    if (k === 'calendario') def.season = def.season || { month: new Date().getMonth() + 1, from: 1, to: 15, coffee: null, stages: ['lead', 'teste'] };
+    else delete def.season;
+    select('trig');
+  };
+  const usePal = (kind, key) => {
+    if (kind === 'trig') { leaveStep(() => setTrigger(key)); return; }
+    leaveStep(() => {
+      if (st.insert && st.insert.branch) { setBranch(st.insert.branch, key); st.insert = null; return; }
+      if (st.insert) { insertAt(st.insert.at, key); return; }
+      insertAt(def.steps.length, key);
+    });
+  };
+
+  const side = $('[data-re-side]');
+  side.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('[data-close]')) { leaveStep(() => { st.sel = null; st.draft = null; if (st.panel === 'test') { st.panel = st.mode === 'ativ' ? 'ativ' : 'pal'; st.test = null; } st.drawer = false; paint(); }); return; }
+    const pt = t.closest('[data-ptab]'); if (pt) { st.ptab = pt.dataset.ptab; paintPanel(); return; }
+    const pl = t.closest('[data-pal]'); if (pl && !ro) { const [kind, key] = pl.dataset.pal.split(':'); usePal(kind, key); return; }
+    if (t.closest('[data-noinsert]')) { st.insert = null; paint(); return; }
+    const tk = t.closest('[data-tok]'); if (tk && st.draft) { const [f, k] = tk.dataset.tok.split(':'); const el = $(`[data-f="${f}"]`); const s0 = el.selectionStart ?? el.value.length; const s1 = el.selectionEnd ?? s0; el.value = `${el.value.slice(0, s0)}{${k}}${el.value.slice(s1)}`; st.draft[f] = el.value; el.focus(); const p = s0 + k.length + 2; el.setSelectionRange(p, p); refreshDraft(); return; }
+    if (t.closest('[data-cancel]')) { const x = get(st.sel); st.draft = clone(x); paint(); return; }
+    if (t.closest('[data-savestep]')) { saveStep(); return; }
+    if (t.closest('[data-pick]')) { openPick(); return; }
+    if (t.closest('[data-preview]')) { preview(); return; }
+    const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
+    const ds = t.closest('[data-dset]'); if (ds) { get(st.sel).days = Number(ds.dataset.dset); paint(); return; }
+    const cd = t.closest('[data-cond]'); if (cd && !ro) { get(st.sel).cond = cd.dataset.cond; paint(); return; }
+    const ab = t.closest('[data-addb]'); if (ab) { const [b, k] = ab.dataset.addb.split(':'); setBranch(`${st.sel}.${b}`, k); return; }
+    const nb = t.closest('[data-nob]'); if (nb) { get(st.sel)[nb.dataset.nob] = null; paint(); return; }
+    const tr = t.closest('[data-trig]'); if (tr && !ro) { setTrigger(tr.dataset.trig); return; }
+    const sg = t.closest('[data-stage]'); if (sg && !ro) { const s = def.season; const k = sg.dataset.stage; s.stages = s.stages.includes(k) ? s.stages.filter((x) => x !== k) : [...s.stages, k]; if (!s.stages.length) { s.stages = [k]; say('Deixe pelo menos uma fase marcada.', true); } paint(); return; }
+    const cf = t.closest('[data-coffee]'); if (cf && !ro) { def.season.coffee = cf.dataset.coffee || null; paint(); return; }
+    const ld = t.closest('[data-lead]'); if (ld) { runTest(Number(ld.dataset.lead)); return; }
+    const mo = t.closest('[data-mode]'); if (mo) { setMode(mo.dataset.mode); return; }
+    if (t.closest('[data-people-close]')) { st.people = null; paintPanel(); }
+  });
+  const refreshDraft = () => {
+    const c = $(`[data-card="${st.sel}"]`);
+    if (c) { const tmp = document.createElement('div'); tmp.innerHTML = card(st.sel); c.replaceWith(tmp.firstElementChild); }
+    const th = $('.re-pb > div:first-child', side); if (th && st.draft) th.innerHTML = thumb(st.draft);
+    const pf = $('.re-pf', side); if (pf && !ro) { const h = pf.querySelector('.re-hint'); if (draftDirty() && !h) pf.insertAdjacentHTML('afterbegin', '<span class="re-hint" style="color:#8A5A00">Alterações não salvas</span>'); if (!draftDirty() && h) h.remove(); }
+    paintTop();
+  };
+  let lqTimer = null;
+  side.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.matches('[data-q]')) { st.q = t.value; repaintKeepFocus(); return; }
+    if (t.matches('[data-f]') && st.draft) { st.draft[t.dataset.f] = t.value; refreshDraft(); return; }
+    if (t.matches('[data-days]')) { const v = Math.max(1, Math.min(60, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
+    if (t.matches('[data-sf]')) { const k = t.dataset.sf; def.season[k] = Number(t.value) || t.value; paintFlow(); paintTop(); return; }
+    if (t.matches('[data-lq]')) {
+      clearTimeout(lqTimer);
+      const q = t.value.trim();
+      lqTimer = setTimeout(async () => {
+        if (q.length < 2) { st.leads = []; repaintKeepFocus(); return; }
+        try { const r = await fetch(`/marketing/leads/busca?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' }); const j = await r.json(); st.leads = j.leads || []; } catch (_) { st.leads = []; }
+        repaintKeepFocus();
+      }, 250);
+    }
+  });
+  side.addEventListener('change', (e) => { if (e.target.matches('select[data-f]') && st.draft) { st.draft[e.target.dataset.f] = e.target.value; refreshDraft(); } });
+  const saveStep = () => {
+    const m = st.draft;
+    const fail = (t) => { say(t, true); };
+    if (m.type === 'email' && (m.subject || '').trim().length < 4) { fail('Escreva o assunto do e-mail.'); $('[data-f="subject"]')?.focus(); return; }
+    if (m.type === 'equipe' && (m.subject || '').trim().length < 4) { fail('Diga o que a equipe deve fazer.'); $('[data-f="subject"]')?.focus(); return; }
+    if (m.type !== 'equipe' && (m.body || '').trim().length < 10) { fail('Escreva a mensagem (pelo menos uma frase).'); $('[data-f="body"]')?.focus(); return; }
+    if (PRICE.test(`${m.subject || ''} ${m.body || ''}`)) { fail('Tire preço ou desconto do texto: não podem ir na régua.'); return; }
+    const x = clone(m); delete x._new;
+    put(st.sel, x);
+    st.draft = clone(x);
+    say('Passo salvo. Salve a régua para guardar tudo.');
+    paint();
+  };
+
+  // ---------- desenho: cliques ----------
+  const cv = $('[data-re-cv]');
+  cv.addEventListener('click', (e) => {
+    const t = e.target;
+    const dt = t.closest('[data-dots]'); if (dt) { st.menu = st.menu === dt.dataset.dots ? null : dt.dataset.dots; paintFlow(); return; }
+    const mi = t.closest('[data-mi]'); if (mi) { const [k, path] = mi.dataset.mi.split(/:(.+)/); menuAct(k, path); return; }
+    const pl = t.closest('[data-plus]'); if (pl) { leaveStep(() => { st.insert = { at: Number(pl.dataset.plus) }; st.sel = null; st.draft = null; st.ptab = 'acoes'; st.drawer = true; st.menu = null; paint(); }); return; }
+    const sl = t.closest('[data-slot]'); if (sl) { leaveStep(() => { st.insert = { branch: sl.dataset.slot }; st.sel = null; st.draft = null; st.ptab = 'acoes'; st.drawer = true; paint(); }); return; }
+    const pp = t.closest('[data-people]'); if (pp) { st.people = pp.dataset.people; st.sel = null; st.drawer = true; paint(); return; }
+    const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
+    const z = t.closest('[data-zoom]'); if (z) { st.zoom = Math.max(0.6, Math.min(1.2, Math.round((st.zoom + Number(z.dataset.zoom) * 0.1) * 10) / 10)); paintFlow(); return; }
+    if (t.closest('[data-re-fab]')) { st.sel = null; st.draft = null; st.insert = null; st.drawer = true; paint(); return; }
+    if (!t.closest('.re-card, .re-menu') && st.menu) { st.menu = null; paintFlow(); }
+  });
+  const menuAct = (k, path) => {
+    st.menu = null;
+    const [i0, b] = path.split('.'); const i = Number(i0);
+    if (k === 'edit') { leaveStep(() => select(path)); return; }
+    if (k === 'dup') { if (def.steps.length >= cfg.max) { say(`Use no máximo ${cfg.max} passos.`, true); return; } def.steps.splice(i + 1, 0, clone(def.steps[i])); select(String(i + 1)); return; }
+    if (k === 'up' || k === 'down') { const j = k === 'up' ? i - 1 : i + 1; [def.steps[i], def.steps[j]] = [def.steps[j], def.steps[i]]; st.sel = null; st.draft = null; paint(); const c = $(`[data-card="${j}"]`); A(c, [{ transform: `translateY(${k === 'up' ? 24 : -24}px)` }, { transform: 'none' }], { duration: 240 }); return; }
+    if (k === 'del') {
+      const x = get(path);
+      confirmDlg({ icon: 'trash', tone: 'red', title: 'Apagar este passo?', text: `${where(path)} · ${x.type === 'esperar' || x.type === 'se' ? stepName(i) : LABEL[x.type]}. Dá para colocar de novo pela paleta.`, ok: 'Apagar passo', cancel: 'Cancelar', danger: true }).then((yes) => {
+        if (!yes) return;
+        const c = $(`[data-card="${path}"]`);
+        const done = () => { if (b) def.steps[i][b] = null; else def.steps.splice(i, 1); st.sel = null; st.draft = null; paint(); };
+        const a = A(c, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.96)' }], { duration: 170, fill: 'forwards' }); if (a) a.onfinish = done; else done();
+      });
+    }
+  };
+
+  // ---------- arrastar e soltar ----------
+  const startDrag = (e, data) => {
+    st.drag = data;
+    try { e.dataTransfer.setData('text/plain', JSON.stringify(data)); e.dataTransfer.effectAllowed = 'copyMove'; } catch (_) { /* ok */ }
+    requestAnimationFrame(() => root.classList.add('is-dragging'));
+  };
+  const endDrag = () => { st.drag = null; root.classList.remove('is-dragging'); $$('.is-hot', root).forEach((x) => x.classList.remove('is-hot')); $$('.is-drag', root).forEach((x) => x.classList.remove('is-drag')); };
+  side.addEventListener('dragstart', (e) => { const pl = e.target.closest('[data-pal]'); if (!pl || ro) { e.preventDefault(); return; } const [kind, key] = pl.dataset.pal.split(':'); pl.classList.add('is-drag'); startDrag(e, { from: 'pal', kind, key }); });
+  cv.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-card][draggable="true"]'); if (!c) return; if (draftDirty()) { e.preventDefault(); say('Salve ou cancele o passo aberto antes de mover.', true); return; } c.classList.add('is-drag'); startDrag(e, { from: 'move', i: Number(c.dataset.card) }); });
+  document.addEventListener('dragend', endDrag);
+  const target = (e) => {
+    const d = st.drag; if (!d) return null;
+    if (d.kind === 'trig') return e.target.closest('[data-trigdrop]');
+    if (d.from === 'pal' && d.kind === 'acao') { const s = e.target.closest('[data-slot]'); if (s) return s; }
+    return e.target.closest('[data-drop]');
+  };
+  cv.addEventListener('dragover', (e) => {
+    const tg = target(e);
+    $$('.is-hot', cv).forEach((x) => { if (x !== tg) x.classList.remove('is-hot'); });
+    if (!tg) return;
+    e.preventDefault();
+    tg.classList.add('is-hot');
+    try { e.dataTransfer.dropEffect = st.drag.from === 'move' ? 'move' : 'copy'; } catch (_) { /* ok */ }
+  });
+  cv.addEventListener('dragleave', (e) => { const tg = e.target.closest('.is-hot'); if (tg && !tg.contains(e.relatedTarget)) tg.classList.remove('is-hot'); });
+  cv.addEventListener('drop', (e) => {
+    const tg = target(e); const d = st.drag;
+    endDrag();
+    if (!tg || !d) return;
+    e.preventDefault();
+    leaveStep(() => {
+      if (d.kind === 'trig') { setTrigger(d.key); return; }
+      if (tg.dataset.slot) { setBranch(tg.dataset.slot, d.key); return; }
+      const at = Number(tg.dataset.drop);
+      if (d.from === 'move') { const to = at > d.i ? at - 1 : at; moveStep(d.i, at); st.sel = null; st.draft = null; paint(); A($(`[data-card="${to}"]`), [{ opacity: 0.4, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 240 }); return; }
+      insertAt(at, d.key);
+    });
+  });
+
+  // ---------- modelo da Biblioteca por cima ----------
+  const pickBd = $('[data-rb-pickbd]');
+  const models = () => (cfg.models || []).filter((x) => st.draft && x.channel === st.draft.type);
+  const paintPick = () => {
+    const list = models();
+    $('[data-rb-plist]').innerHTML = list.map((m) => `<button type="button" class="cp-pi${m.id === st.pSel ? ' is-on' : ''}" role="option" aria-selected="${m.id === st.pSel}" data-pm="${m.id}"><span class="lb-kind lb-k-model">${ic('ready')}</span><span><b>${esc(m.name)}</b><small>${esc(m.subject || m.body.slice(0, 50))}</small></span></button>`).join('')
+      || '<p class="lb-hint cp-pick-empty">Nenhum modelo para esse canal ainda. Salve uma campanha como modelo na Biblioteca, ou escreva aqui mesmo.</p>';
+    const m = list.find((x) => x.id === st.pSel);
+    $('[data-rb-ppv]').innerHTML = m ? `<small class="lb-hint">Prévia para Pedro</small><div class="lb-mail is-big">${m.subject ? `<b>${esc(fill(m.subject))}</b>` : ''}<p>${esc(fill(m.body))}</p>${m.cta_label ? `<span class="lb-btn-mock is-sm">${esc(m.cta_label)}</span>` : ''}</div>` : '';
+    $('[data-rb-pickuse]').disabled = !m;
+  };
+  const openPick = () => { st.pSel = (models()[0] || {}).id || null; paintPick(); pickBd.hidden = false; A($('[data-rb-pick]'), [{ opacity: 0, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 240 }); $('[data-rb-pickuse]').focus(); };
+  const closePick = () => { pickBd.hidden = true; };
+  pickBd.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t === pickBd || t.closest('[data-rb-pickclose]')) { closePick(); return; }
+    const pm = t.closest('[data-pm]'); if (pm) { st.pSel = Number(pm.dataset.pm); paintPick(); return; }
+    if (t.closest('[data-rb-pickuse]')) {
+      const tpl = models().find((x) => x.id === st.pSel); if (!tpl || !st.draft) return;
+      Object.assign(st.draft, { subject: st.draft.type === 'whatsapp' ? '' : tpl.subject, body: tpl.body, cta_label: tpl.cta_label || st.draft.cta_label, cta_destination: tpl.cta_destination || 'inicio' });
+      closePick(); paint(); say(`Modelo “${tpl.name}” no passo. Ajuste e clique em Salvar passo.`);
+    }
+  });
+  pickBd.addEventListener('dblclick', (e) => { if (e.target.closest('[data-pm]')) $('[data-rb-pickuse]').click(); });
+
+  // ---------- janelas ----------
+  const dlgBd = $('[data-re-dlgbd]');
+  const dlg = $('[data-re-dlg]');
+  let dlgDone = null;
+  const openDlg = (html, wide) => {
+    dlg.className = `re-dlg${wide ? ' is-wide' : ''}`;
+    dlg.innerHTML = html; dlgBd.hidden = false;
+    A(dlg, [{ opacity: 0, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
+    setTimeout(() => (dlg.querySelector('[data-dok]') || dlg.querySelector('button'))?.focus(), 30);
+  };
+  const closeDlg = (v) => { dlgBd.hidden = true; dlg.innerHTML = ''; const f = dlgDone; dlgDone = null; if (f) f(v); };
+  const confirmDlg = ({ icon, tone, title: t, text, ok, cancel, danger, extra }) => new Promise((resolve) => {
+    dlgDone = resolve;
+    openDlg(`<div class="re-dlg-h"><span class="re-dlg-ic${tone ? ` is-${tone}` : ''}">${ic(icon)}</span><div><h2 id="re-dlg-t">${esc(t)}</h2>${text ? `<p>${esc(text)}</p>` : ''}</div></div>${extra || ''}<div class="re-dlg-f"><button type="button" class="re-btn" data-dno>${esc(cancel)}</button><button type="button" class="re-btn ${danger ? 'is-danger' : 'is-pri'}" data-dok>${esc(ok)}</button></div>`);
+  });
+  dlgBd.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t === dlgBd || t.closest('[data-dno]')) { closeDlg(false); return; }
+    if (t.closest('[data-dok]')) { closeDlg(true); return; }
+    const alt = t.closest('[data-dalt]'); if (alt) closeDlg(alt.dataset.dalt);
+  });
+  const preview = async () => {
+    const m = st.draft;
+    openDlg(`<div class="re-dlg-h"><span class="re-dlg-ic">${ic('eye')}</span><div><h2 id="re-dlg-t">Prévia do e-mail</h2><p>Como chega para o Pedro, de Cacoal.</p></div></div><div class="re-frame" data-frame aria-busy="true"></div><div class="re-dlg-f"><button type="button" class="re-btn is-pri" data-dno>Fechar</button></div>`, true);
+    try {
+      const r = await MK.post('/marketing/previa-email', { subject: m.subject, body: m.body, cta_label: m.cta_label });
+      const box = $('[data-frame]', dlg); if (!box) return;
+      const fr = document.createElement('iframe'); fr.className = 're-frame'; fr.title = 'Prévia do e-mail'; fr.setAttribute('sandbox', ''); fr.srcdoc = r.html; box.replaceWith(fr);
+    } catch (ex) { const box = $('[data-frame]', dlg); if (box) box.outerHTML = `<p class="re-hint">${esc(ex.message)}</p>`; }
+  };
+
+  // ---------- testar com 1 pessoa ----------
+  const openTest = () => { leaveStep(() => { st.panel = 'test'; st.sel = null; st.draft = null; st.insert = null; st.drawer = true; if (st.mode === 'config') st.mode = ro ? 'ativ' : 'editor'; paint(); $('[data-lq]')?.focus(); }); };
+  const runTest = async (id) => {
+    const lead = st.leads.find((l) => l.id === id); st.testLead = lead || { id };
+    try {
+      const r = await MK.post('/marketing/reguas/testar-rascunho', { definition: payload(), level: st.level, key: cfg.key || '', lead: id });
+      st.test = r; st.leads = [];
+      paint();
+    } catch (ex) { say(ex.message, true); }
+  };
+
+  // ---------- salvar, ligar, desligar, sair ----------
+  const errBox = $('[data-re-err]');
+  const showErr = (t) => { errBox.textContent = t; errBox.hidden = false; clearTimeout(showErr.tm); showErr.tm = setTimeout(() => { errBox.hidden = true; }, 7000); };
+  const save = async () => {
+    if (draftDirty()) { showErr(`Salve ou cancele o ${where(st.sel).toLowerCase()} antes de salvar a régua.`); return null; }
+    const pend = pending();
+    if (pend.length) { showErr(`Defina e salve antes: ${pend.join('; ')}. Ou apague o passo.`); return null; }
+    if ((def.name || '').trim().length < 3) { showErr('Dê um nome para a régua (no topo ou em Configurações).'); return null; }
+    st.saving = true; paintTop();
+    try {
+      const r = cfg.key ? await MK.post(`/marketing/reguas/${cfg.key}/salvar`, payload()) : await MK.post('/marketing/reguas', payload());
+      if (!cfg.key || st.level !== cfg.level) { await MK.post(`/marketing/reguas/${r.key}/nivel`, { level: st.level }); cfg.level = st.level; }
+      if (!cfg.key) { cfg.key = r.key; try { history.replaceState(null, '', `/marketing/reguas/${r.key}/editar`); } catch (_) { /* ok */ } $('[data-re-back]').href = `/marketing/reguas?regua=${r.key}`; }
+      baseline = snap();
+      errBox.hidden = true;
+      return r;
+    } catch (ex) { showErr(ex.message); return null; } finally { st.saving = false; paintTop(); }
+  };
+  const turnOn = async () => {
+    const n = msgCount(); const d = days(); const lv = (cfg.levels[st.level] || [''])[0];
+    const extra = `<div class="re-grp is-soft"><div class="re-row"><span class="re-grow">Mensagens</span><b>${n} em ${d ? `até ${d} dia${d > 1 ? 's' : ''}` : 'um dia'}</b></div><div class="re-row"><span class="re-grow">Começa quando</span><b>${esc(trig()[0])}</b></div><div class="re-row"><span class="re-grow">Nível da IA</span><b>${esc(lv)}</b></div></div>`;
+    const yes = await confirmDlg({ icon: 'power', title: `Ligar “${(def.name || '').trim() || 'Nova régua'}”?`, text: st.level === 'sugere' ? 'Ligar é aprovar. Cada mensagem vai esperar você no Relatório da IA.' : 'Ligar é aprovar. As mensagens que passarem na conferência saem sozinhas no horário de envio.', ok: 'Sim, ligar', cancel: 'Ainda não', extra });
+    if (!yes) return;
+    const r = dirty() || !cfg.key ? await save() : { key: cfg.key };
+    if (!r) return;
+    try { const x = await MK.post(`/marketing/reguas/${r.key}/ligar`, {}); say(x.message); st.leaving = true; try { sessionStorage.setItem('mkNav', 'back'); } catch (_) { /* ok */ } setTimeout(() => { window.location.href = `/marketing/reguas?regua=${r.key}`; }, 450); } catch (ex) { showErr(ex.message); }
+  };
+  const turnOff = async () => {
+    const people = cfg.activity ? cfg.activity.totals.agora : 0;
+    const yes = await confirmDlg({ icon: 'power', tone: 'warn', title: 'Desligar a régua para editar?', text: `${people ? `${people} pessoa${people > 1 ? 's saem' : ' sai'} da régua agora` : 'Ninguém está na régua agora'} e as mensagens que esperavam são canceladas. Depois de editar, ligue de novo.`, ok: 'Desligar', cancel: 'Cancelar', danger: true });
+    if (!yes) return;
+    try { await MK.post(`/marketing/reguas/${cfg.key}/desligar`, {}); st.leaving = true; window.location.reload(); } catch (ex) { showErr(ex.message); }
+  };
+  const leave = async (href) => {
+    if (!dirty()) { st.leaving = true; try { sessionStorage.setItem('mkNav', 'back'); } catch (_) { /* ok */ } window.location.href = href; return; }
+    const pend = pending();
+    const list = [...pend, ...(snap() !== baseline || !cfg.key ? [cfg.key ? 'Mudanças na régua (passos, nome ou configurações)' : 'A régua nova inteira'] : [])];
+    dlgDone = async (v) => {
+      if (v === 'go') { st.leaving = true; window.location.href = href; }
+      if (v === true) { const r = await save(); if (r) { st.leaving = true; window.location.href = `/marketing/reguas?regua=${r.key}`; } }
+    };
+    openDlg(`<div class="re-dlg-h"><span class="re-dlg-ic is-warn">${ic('alert')}</span><div><h2 id="re-dlg-t">Sair sem salvar?</h2><p>Estas mudanças ainda não foram salvas e vão se perder:</p></div></div><div class="re-grp is-soft">${list.map((t) => `<div class="re-row">${ic('pencil', 'is-sm')}<span>${esc(t)}</span></div>`).join('')}</div><div class="re-dlg-f"><button type="button" class="re-btn" data-dno>Continuar editando</button><button type="button" class="re-btn is-danger" data-dalt="go">Sair sem salvar</button>${pend.length || draftDirty() ? '' : '<button type="button" class="re-btn is-pri" data-dok>Salvar e sair</button>'}</div>`);
+  };
+  $('[data-re-back]').addEventListener('click', (e) => { e.preventDefault(); leave($('[data-re-back]').href); });
+  window.addEventListener('beforeunload', (e) => { if (!st.leaving && dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  const setMode = (m) => {
+    if (m === st.mode) return;
+    leaveStep(() => {
+      st.mode = m; st.sel = null; st.draft = null; st.insert = null; st.menu = null; st.people = null;
+      st.panel = m === 'ativ' ? 'ativ' : 'pal'; st.drawer = false;
+      paint();
+      A(m === 'config' ? $('[data-re-cfg]') : $('.re-body'), [{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+    });
+  };
+  $('.re-top').addEventListener('click', async (e) => {
+    const t = e.target;
+    const mo = t.closest('[data-mode]'); if (mo) { setMode(mo.dataset.mode); return; }
+    const ac = t.closest('[data-act]'); if (!ac || st.saving) return;
+    const k = ac.dataset.act;
+    if (k === 'test') openTest();
+    if (k === 'save') { const r = await save(); if (r) { say(r.message || 'Régua salva.'); paint(); } }
+    if (k === 'on') turnOn();
+    if (k === 'off') turnOff();
+  });
+  $('[data-re-rename]').addEventListener('click', () => {
+    const b = $('[data-re-title]');
+    const inp = document.createElement('input');
+    inp.className = 're-in'; inp.maxLength = 80; inp.value = def.name || ''; inp.setAttribute('aria-label', 'Nome da régua');
+    b.replaceWith(inp); inp.focus(); inp.select();
+    let done = false;
+    const end = (keep) => { if (done) return; done = true; if (keep) def.name = inp.value; const nb = document.createElement('b'); nb.dataset.reTitle = ''; inp.replaceWith(nb); paintTop(); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') { e.stopPropagation(); end(false); } });
+    inp.addEventListener('blur', () => end(true));
+  });
+  $('[data-re-shade]').addEventListener('click', () => leaveStep(() => { st.drawer = false; st.sel = null; st.draft = null; st.insert = null; paint(); }));
+
+  // menus e janelas fecham ao clicar fora e com Esc
+  document.addEventListener('pointerdown', (e) => { if (st.menu && !e.target.closest('[data-menu],[data-dots]')) { st.menu = null; paintFlow(); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!dlgBd.hidden) { closeDlg(false); return; }
+    if (!pickBd.hidden) { closePick(); return; }
+    if (st.menu) { st.menu = null; paintFlow(); return; }
+    if (st.insert) { st.insert = null; paint(); return; }
+    if (st.drawer && small()) { leaveStep(() => { st.drawer = false; st.sel = null; st.draft = null; paint(); }); }
+  });
+  matchMedia('(max-width: 1023px)').addEventListener('change', () => paint());
+
+  paint();
+  if (!def.steps.length && !ro) { st.insert = null; }
+})();

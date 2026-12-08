@@ -192,7 +192,7 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
 
 
 def _editor(request: Request, db: Session, user: User, row=None, definition: dict | None = None):
-    """Construtor da régua em 5 passos: quando começa, para quem, passos, nível e horários, conferir e ligar."""
+    """Editor visual da régua: paleta e painel à esquerda, desenho da régua à direita; Configurações e Atividade."""
     from app.services.marketing.common import LEVELS, SEND_WINDOWS
 
     data = definition or custom.as_form(row)
@@ -200,6 +200,10 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         data = {**data, "steps": []}
     cfg = {
         "key": row.key if row else "", "active": bool(row.active) if row else False,
+        "origin": row.origin if row else "manual",
+        "approved": bool(row and row.approved_at),
+        "activity": flows.activity(db, row) if row is not None and row.id else None,
+        "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
         "level": row.level if row and row.level in LEVELS else "sugere", "definition": data,
         "triggers": {k: list(v) for k, v in flows.TRIGGERS.items()}, "conditions": flows.CONDITIONS,
         "dests": [[k, v[0]] for k, v in DESTINATIONS.items()], "months": list(custom.MONTHS),
@@ -239,6 +243,35 @@ def marketing_flow_try(key: str, request: Request, lead: int = 0, db: Session = 
     return templates.TemplateResponse("marketing/_teste_regua.html", {"request": request, "t": result},
                                       headers=PRIVATE)
 
+@router.post("/marketing/reguas/testar-rascunho")
+async def marketing_flow_try_draft(request: Request, db: Session = Depends(get_db),
+                                   user: User = Depends(get_current_user_web)):
+    """Testar com 1 pessoa o que está no editor, mesmo sem salvar. Não grava nada."""
+    from app.models.marketing import MarketingFlow
+    from app.services.marketing.common import LEVELS
+
+    def run(payload):
+        person = db.get(MarketingLead, int(payload.get("lead") or 0))
+        if person is None:
+            raise ValueError("Escolha uma pessoa para testar.")
+        saved = flows.ensure(db).get(str(payload.get("key") or "")) if payload.get("key") else None
+        draft = MarketingFlow(key=saved.key if saved else "rascunho", active=False,
+                              level=payload.get("level") if payload.get("level") in LEVELS else "sugere",
+                              definition=custom.clean(payload.get("definition") or {}), origin="manual")
+        if saved is not None:
+            draft.id = saved.id
+        result = trial.run(db, draft, person, runner.settings(db).weekly_limit)  # o rascunho não entra na sessão
+        return {"entry": list(result["entry"]), "notes": result["notes"], "level": result["level"],
+                "lead": {"name": person.name, "detail": " · ".join(x for x in (
+                    STAGES.get(person.stage, ""), person.coffee_type,
+                    f"{person.city}-{person.state}" if person.city and person.state else person.city) if x)},
+                "steps": [{k: v for k, v in item.items() if k in (
+                    "index", "answer", "kind", "title", "channel", "when", "note", "skip", "warn", "step_key", "subject",
+                    "branch")} for item in result["steps"]]}
+
+    return await _action(request, db, user, run)
+
+
 @router.get("/marketing/reguas/nova", response_class=HTMLResponse)
 def marketing_flow_new(request: Request, de: str = "", nome: str = "", db: Session = Depends(get_db),
                        user: User = Depends(get_current_user_web)):
@@ -259,9 +292,7 @@ def marketing_flow_edit(key: str, request: Request, db: Session = Depends(get_db
     row = flows.ensure(db).get(key)
     if row is None or not row.definition:
         return RedirectResponse("/marketing/reguas", status_code=303)
-    if row.active:
-        return RedirectResponse(f"/marketing/reguas?regua={key}", status_code=303)
-    return _editor(request, db, user, row)
+    return _editor(request, db, user, row)  # ligada: abre só para ver (Atividade); mudar pede desligar
 
 
 @router.get("/marketing/links", response_class=HTMLResponse)
