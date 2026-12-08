@@ -28,7 +28,7 @@ qualquer categoria entram na lista de bloqueio, que vale só para o Marketing �
 de **configuração** nossa num e-mail `seguranca` ou `transacional` (SES sem variáveis, credencial inválida,
 conjunto de configuração inexistente — nada saiu): o mesmo e-mail vai pelo SMTP e o log mostra
 "SES recusou ... enviado pelo SMTP (salvaguarda)". Restrições do SES (conta pausada, mensagem rejeitada, limites,
-lista de supressão da conta) **nunca** são contornadas. Resposta inconclusiva (tempo esgotado) nunca é reenviada. O
+lista de supressão da conta, AccessDenied da política IAM) **nunca** são contornadas. Resposta inconclusiva (tempo esgotado) nunca é reenviada. O
 Marketing nunca usa a salvaguarda. Desligar: `EMAIL_SMTP_FALLBACK=false`.
 
 ## Variáveis
