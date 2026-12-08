@@ -218,8 +218,9 @@ def pct(rate: float, places: int = 1) -> str:
 def health(db: Session) -> dict:
     """Devoluções permanentes e reclamações do Marketing nos últimos 7 dias (eventos do SES)."""
     since = now() - timedelta(days=HEALTH_DAYS)
-    base = select(func.count(EmailDelivery.id)).where(
-        EmailDelivery.category == "marketing", EmailDelivery.created_at >= since)
+    base = select(func.count(EmailDelivery.id)).where(  # os testes "Enviar para mim" não contam
+        EmailDelivery.category == "marketing", EmailDelivery.created_at >= since,
+        EmailDelivery.context != "marketing-teste")
     sent = db.scalar(base) or 0
     bounces = db.scalar(base.where(EmailDelivery.status == "devolvido")) or 0
     complaints = db.scalar(base.where(EmailDelivery.status == "reclamacao")) or 0

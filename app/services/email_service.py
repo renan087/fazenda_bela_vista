@@ -147,6 +147,18 @@ def _render_transactional_html(
     )
 
 
+# Envios de autenticação e segurança: nunca passam pelos limites do Marketing e têm a salvaguarda do SMTP.
+SECURITY_CONTEXTS = frozenset({
+    "two_factor", "password_reset", "codigo de cadastro", "document_signing", "document_signing_electronic_otp",
+})
+
+
+def email_category(error_context: str, category: str | None = None) -> str:
+    if category and category != "transacional":
+        return category
+    return "seguranca" if error_context in SECURITY_CONTEXTS else "transacional"
+
+
 def _send_email(
     recipient_email: str,
     subject: str,
@@ -162,9 +174,13 @@ def _send_email(
     marketing_message_id: int | None = None,
     db=None,
 ):
-    """Envia pelo provedor configurado (EMAIL_PROVIDER / MARKETING_EMAIL_PROVIDER). Devolve o SendResult."""
+    """Envia pelo provedor configurado (EMAIL_PROVIDER / MARKETING_EMAIL_PROVIDER). Devolve o SendResult.
+
+    A categoria sai do contexto: códigos e senhas viram "seguranca"; o resto do sistema, "transacional".
+    """
     from app.services import email_delivery
 
+    category = email_category(error_context, category)
     email = email_delivery.OutgoingEmail(
         to=recipient_email, subject=subject, text=body, html=html_body, reply_to=reply_to, category=category,
         context=error_context, headers=dict(headers or {}), attachments=list(attachments or []),
@@ -172,7 +188,8 @@ def _send_email(
     )
     try:
         return email_delivery.send(email, db=db)
-    except (email_delivery.EmailSendError, email_delivery.EmailSendUncertain) as exc:
+    except (email_delivery.EmailNotConfigured, email_delivery.EmailSendError,
+            email_delivery.EmailSendUncertain) as exc:
         if category == "marketing":
             raise
         raise RuntimeError(_generic_error_message(error_context)) from exc

@@ -251,7 +251,7 @@ def deliver(message: MarketingMessage, config, base_url: str, db: Session | None
         except email_delivery.EmailSendError as exc:
             raise DeliveryError(f"O provedor de e-mail recusou o envio: {exc}") from exc
         except Exception as exc:
-            raise DeliveryError("O servidor de e-mail recusou o envio. Confira o SMTP nas variáveis do Render.") from exc
+            raise DeliveryError("O servidor de e-mail recusou o envio. Confira as variáveis de e-mail no Render.") from exc
         message_id = getattr(result, "message_id", None)
         if message_id:
             message.provider_id = message_id[:160]

@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     # EMAIL_PROVIDER vale para os e-mails do sistema; MARKETING_EMAIL_PROVIDER (vazio = o mesmo) para o Marketing.
     email_provider: str = "smtp"
     marketing_email_provider: str | None = None
+    # Se o SES recusar com certeza um e-mail do sistema, ele sai pelo SMTP (enquanto o SMTP existir).
+    email_smtp_fallback: bool = True
     aws_access_key_id: str | None = None
     aws_secret_access_key: str | None = None
     aws_region: str = "us-east-1"

@@ -11,7 +11,7 @@
     <div class="mk-head-actions">
         <span class="mk-small" data-mk-camp-saved>{% if c and c.status == 'rascunho' %}Rascunho salvo {{ relative(aware(c.updated_at)) }}{% endif %}</span>
         {% if not c or c.status == 'rascunho' %}
-        <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-camp-test{% if not smtp_ready %} disabled title="Configure o SMTP para enviar teste"{% endif %}>Enviar teste para mim</button>
+        <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-camp-test{% if not smtp_ready %} disabled title="Configure o envio de e-mail para mandar teste"{% endif %}>Enviar teste para mim</button>
         {% endif %}
         {% if c %}<a class="mk-btn mk-btn-2" href="/marketing/campanhas">Começar outra</a>{% endif %}
     </div>

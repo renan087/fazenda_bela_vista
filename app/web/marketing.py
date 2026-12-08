@@ -1024,9 +1024,10 @@ async def marketing_campaign_send_test(request: Request, db: Session = Depends(g
         plain = email_renderer.render_plain_text(body, card=resolved.get("card"))
         try:
             _send_email(to, f"[Teste] {subject}", plain, "marketing-teste", html_body=html,
-                        reply_to=runner.settings(db).reply_to or None)
+                        reply_to=runner.settings(db).reply_to or None, category="marketing", db=db)
         except Exception:
-            raise ValueError("O servidor de e-mail recusou o envio. Confira o SMTP nas variáveis do Render.") from None
+            raise ValueError(f"O envio pelo {services['email_provider_label']} foi recusado. Confira as variáveis "
+                             "do Render.") from None
         return {"message": f"E-mail de teste enviado para {to}."}
     return await _action(request, db, user, run)
 
