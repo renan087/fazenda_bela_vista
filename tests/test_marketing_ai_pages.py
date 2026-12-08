@@ -45,6 +45,8 @@ def test_conteudo_exigido_pelo_google():
     client = _client()
     home = client.get("/marketing-ai").text
     assert "Google Ads API" in home and "Google Analytics API" in home
+    assert "imagens íntimas não consensuais (NCII)" in home and "non-consensual intimate imagery (NCII)" in home
+    assert "Finalidade:" in home
     privacy = client.get("/marketing-ai/privacidade").text
     for trecho in ("Anthropic", "Uso Limitado", "não há exclusão automática", "myaccount.google.com/permissions", "LGPD"):
         assert trecho in privacy, trecho
