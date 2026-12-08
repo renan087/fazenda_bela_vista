@@ -129,9 +129,12 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 .re.is-dragging .re-plus { display: none; }
 .re-conn.is-hot .re-drop { border-style: solid; border-color: #446A36; background: #446A36; color: #FFFFFF; box-shadow: 0 0 0 5px #DCE8D5; }
 .re-exit { height: 34px; padding: 0 12px; border-radius: 999px; background: #E9EDE8; color: #5B6660; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-.re-br { display: grid; grid-template-columns: repeat(2, minmax(270px, 1fr)); width: max-content; gap: 40px; position: relative; padding-top: 18px; }
-.re-br::before { content: ""; position: absolute; top: 0; left: 25%; right: 25%; height: 18px; border: 2px solid #C9D2C6; border-bottom: 0; border-radius: 12px 12px 0 0; }
-.re-br-c { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+/* --g: espaço entre os caminhos. Os cantos dos colchetes ficam no meio de cada coluna (descontando o espaço) e
+   1px antes, porque a linha tem 2px: assim a curva encontra a linha do caminho. */
+.re-br { --g: 40px; --e: calc((100% - var(--g)) / 4 - 1px); display: grid; grid-template-columns: repeat(2, minmax(270px, 1fr)); width: max-content; gap: var(--g); position: relative; padding-top: 18px; }
+.re-br::before { content: ""; position: absolute; top: 0; left: var(--e); right: var(--e); height: 18px; border: 2px solid #C9D2C6; border-bottom: 0; border-radius: 12px 12px 0 0; }
+.re-br-c { display: flex; flex-direction: column; align-items: center; min-width: 0; position: relative; }
+.re-br-c::after { content: ""; flex: 1 0 0; width: 2px; background: #C9D2C6; } /* caminho mais curto: a linha desce até juntar */
 .re-br-l { height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
 .re-br-l.is-yes { background: #E6F4E2; color: #1F7A3A; }
 .re-br-l.is-no { background: #FDECEA; color: #B42318; }
@@ -276,7 +279,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
     .re-acts .re-btn .re-i { display: none; }
     .re-flow { padding: 20px 10px 96px; }
     .re-card, .re-empty { width: 100%; max-width: 342px; }
-    .re-br { grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 12px; width: max-content; min-width: 100%; }
+    .re-br { --g: 12px; grid-template-columns: repeat(2, minmax(150px, 1fr)); width: max-content; min-width: 100%; }
     .re-card.is-sm { width: 100%; }
     .re-cfg { padding: 16px 12px 40px; }
     .re-levels, .re-grid2 { grid-template-columns: 1fr; }
@@ -289,7 +292,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
     .re *, .re-side { transition: none !important; animation: none !important; }
 }
 .re-br { padding-bottom: 18px; }
-.re-br::after { content: ""; position: absolute; bottom: 0; left: 25%; right: 25%; height: 18px; border: 2px solid #C9D2C6; border-top: 0; border-radius: 0 0 12px 12px; }
+.re-br::after { content: ""; position: absolute; bottom: 0; left: var(--e); right: var(--e); height: 18px; border: 2px solid #C9D2C6; border-top: 0; border-radius: 0 0 12px 12px; }
 .re.is-dragging .re-conn::before { content: ""; position: absolute; left: -150px; right: -150px; top: 0; bottom: 0; }
 .re-menu { position: absolute; right: 4px; top: 42px; z-index: 6; min-width: 190px; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 14px; box-shadow: 0 18px 48px rgba(15, 21, 19, .18); padding: 6px; display: flex; flex-direction: column; }
 .re-menu.is-up { top: auto; bottom: 42px; }
@@ -344,9 +347,8 @@ a.re-btn { text-decoration: none; }
 .re-flow.is-compact .re-trig-add { width: 180px; min-height: 64px; }
 /* dividir em grupos */
 .re-br.is-3 { grid-template-columns: repeat(3, minmax(270px, 1fr)); }
-.re-br.is-3::before { left: 16.6%; right: 16.6%; }
-.re-br.is-3 > .re-br-c:nth-child(2) { position: relative; }
-.re-br.is-3 > .re-br-c:nth-child(2)::before { content: ""; position: absolute; top: -18px; left: 50%; width: 2px; height: 18px; background: #C9D2C6; }
+/* 3 grupos: cantos no meio da 1ª e da 3ª coluna; o traço do meio (em cima e embaixo) é desenhado no fundo */
+.re-br.is-3 { --e: calc((100% - 2 * var(--g)) / 6 - 1px); background: linear-gradient(#C9D2C6, #C9D2C6) 50% 0 / 2px 18px no-repeat, linear-gradient(#C9D2C6, #C9D2C6) 50% 100% / 2px 18px no-repeat; }
 .re-flow.is-compact .re-br.is-3 { grid-template-columns: repeat(3, minmax(220px, 1fr)); }
 .re-br-l.is-grp { background: #EEF3EB; color: #294127; }
 .re-br-l.is-grp.is-lost { background: #F3F5F2; color: #7A857E; text-decoration: line-through; }
