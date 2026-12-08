@@ -17,7 +17,8 @@ MAX_HOURS = 24
 
 # Sempre acessiveis, mesmo fora do ar: saude do Render, pagamentos do Asaas, arquivos e telas publicas/login.
 ALWAYS_OPEN_PREFIXES = ("/static/", "/health", "/favicon", "/api/webhooks/", "/login", "/auth/", "/logout")
-ALWAYS_OPEN_EXACT = {"/", "/robots.txt", "/sitemap.xml", "/termos", "/privacidade"}
+ALWAYS_OPEN_EXACT = {"/", "/robots.txt", "/sitemap.xml", "/termos", "/privacidade",
+                     "/marketing-ai", "/marketing-ai/privacidade", "/marketing-ai/termos"}
 # Em somente leitura, POSTs que nao gravam dados de negocio continuam liberados.
 READ_ONLY_WRITE_ALLOWED = ("/login", "/auth/", "/api/m1/auth/", "/logout", "/contexto", "/api/webhooks/", "/notificacoes/lidas")
 

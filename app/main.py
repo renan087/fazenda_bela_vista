@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.admin_access import is_super_admin_email
 from app.core.config import get_settings
-from app.core.seo import CRAWLER_FILES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES, RENDER_HOST
+from app.core.seo import CRAWLER_FILES, MARKETING_AI_PAGES, PUBLIC_HOST_ALIASES, PUBLIC_PAGES, RENDER_HOST
 from app.db.init_db import create_tables
 from app.db.migrations import run_migrations
 from app.api.mobile.router import router as mobile_api_router
@@ -205,7 +205,7 @@ async def search_engine_indexing(request: Request, call_next):
     method_is_public = request.method in {"GET", "HEAD"}
     public_base = app_public_base()
     public_host = urlsplit(public_base).hostname
-    if method_is_public and (public_path in PUBLIC_PAGES or public_path in CRAWLER_FILES):
+    if method_is_public and (public_path in PUBLIC_PAGES or public_path in MARKETING_AI_PAGES or public_path in CRAWLER_FILES):
         query = f"?{request.url.query}" if request.url.query else ""
         if host in PUBLIC_HOST_ALIASES - {public_host} or (host == public_host and path != public_path):
             return RedirectResponse(f"{public_base}{public_path}{query}", status_code=301)
@@ -215,7 +215,7 @@ async def search_engine_indexing(request: Request, call_next):
     response = await call_next(request)
     public_signup = path != "/cadastro" or getattr(request.state, "public_signup_page", False)
     public_document = host == public_host and method_is_public and response.status_code == 200 and (
-        path in CRAWLER_FILES or (path in PUBLIC_PAGES and public_signup)
+        path in CRAWLER_FILES or path in MARKETING_AI_PAGES or (path in PUBLIC_PAGES and public_signup)
     )
     public_asset = path.startswith("/static/") and not path.startswith(("/static/generated/", "/static/uploads/"))
     if not (public_document or public_asset):

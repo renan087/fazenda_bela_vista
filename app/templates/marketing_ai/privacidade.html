@@ -1,0 +1,93 @@
+{% extends "marketing_ai/base.html" %}
+{% block title %}Política de Privacidade — SiSFarm Marketing AI{% endblock %}
+{% block description %}Como o SiSFarm Marketing AI acessa, usa, guarda, compartilha e exclui os dados obtidos pelas APIs do Google Ads e do Google Analytics, conforme a LGPD.{% endblock %}
+{% block content %}
+<p class="mai-eyebrow">SiSFarm Marketing AI</p>
+<h1>Política de Privacidade</h1>
+<p class="mai-upd">Última atualização: {{ updated_on }}</p>
+
+<p>Esta Política explica como o <strong>SiSFarm Marketing AI</strong>, ferramenta administrativa interna do SiSFarm, trata os dados obtidos pelas APIs do Google, de acordo com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018 — LGPD) e com a <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Política de Dados do Usuário dos Serviços de API do Google</a>.</p>
+<p>Ela vale só para esta ferramenta. O tratamento de dados dos clientes do software SiSFarm segue a <a href="/privacidade">Política de Privacidade do SiSFarm</a>.</p>
+
+<h2>1. Quem é o responsável</h2>
+<p>O SiSFarm é o controlador dos dados tratados pela ferramenta. Ela é usada apenas pela equipe autorizada do SiSFarm, para administrar as contas de publicidade do próprio SiSFarm, e não é oferecida a clientes nem ao público.</p>
+
+<h2>2. Quais dados acessamos pelas APIs do Google</h2>
+<h3>Google Ads API</h3>
+<ul>
+<li>Estrutura e configurações das campanhas do SiSFarm: campanhas, grupos de anúncios, anúncios, palavras-chave, públicos, orçamentos e lances.</li>
+<li>Métricas de desempenho, como impressões, cliques, custos e conversões.</li>
+<li>Dados de identificação das contas de anúncio do SiSFarm e, quando retornados pela API, nome e e-mail de quem as administra.</li>
+</ul>
+<h3>Google Analytics API</h3>
+<ul>
+<li>Relatórios agregados do site do SiSFarm: visitas, páginas vistas, origens de tráfego, eventos e conversões.</li>
+</ul>
+<p>Esses relatórios mostram números somados por período, campanha ou página. A ferramenta não é usada para identificar visitantes ou pessoas que viram os anúncios.</p>
+
+<h2>3. Para que usamos</h2>
+<ul>
+<li>Acompanhar o resultado das campanhas de publicidade do SiSFarm.</li>
+<li>Gerar relatórios e comparar períodos.</li>
+<li>Sugerir melhorias e aplicar ajustes nas campanhas do SiSFarm, dentro dos limites aprovados pelo proprietário.</li>
+<li>Manter o registro de auditoria das decisões e alterações, para segurança e controle.</li>
+</ul>
+<p>Os dados obtidos das APIs do Google não são usados para nenhuma outra finalidade, não são vendidos, não são usados para análise de crédito e não são usados para treinar modelos de inteligência artificial.</p>
+<p>A base legal é o legítimo interesse do SiSFarm em administrar a própria publicidade (art. 7º, IX, da LGPD).</p>
+
+<h2>4. Como os dados são processados</h2>
+<p>Agentes de inteligência artificial consultam os dados, fazem as análises e propõem ou executam ajustes. Os controles de segurança são aplicados pelo próprio sistema, de forma independente das instruções da inteligência artificial: cada operação é validada, há limite de alterações e de gastos, bloqueio de emergência, registro de auditoria e possibilidade de desfazer alterações. As regras e os limites são definidos pelo proprietário do SiSFarm.</p>
+
+<h2>5. Processamento pela Anthropic</h2>
+<p>Os agentes de inteligência artificial são fornecidos pela <strong>Anthropic</strong> (Claude), contratada como serviço comercial. Para cada tarefa, a Anthropic recebe os dados necessários das campanhas e dos relatórios e devolve as análises.</p>
+<ul>
+<li>Pelos termos comerciais da Anthropic, os dados enviados não são usados para treinar os modelos dela. O SiSFarm não ativa nenhuma opção de compartilhamento de dados para treinamento.</li>
+<li>O histórico das sessões dos agentes fica guardado nos serviços da Anthropic, conforme as regras de guarda dela.</li>
+<li>Credenciais de acesso usadas pelos agentes ficam em cofres de credenciais da Anthropic, separadas das instruções dos agentes.</li>
+</ul>
+
+<h2>6. Onde os dados ficam guardados</h2>
+<ul>
+<li><strong>Google Cloud:</strong> banco de dados com as regras financeiras, os controles de operação e o registro de auditoria, e o cofre de credenciais da ferramenta.</li>
+<li><strong>Memória dos agentes:</strong> anotações, histórico de decisões e informações estratégicas sobre as campanhas, compartilhadas entre os agentes para que eles mantenham o contexto do trabalho.</li>
+<li><strong>Anthropic:</strong> histórico das sessões dos agentes, como descrito no item 5.</li>
+</ul>
+
+<h2>7. Como protegemos</h2>
+<ul>
+<li>O acesso às APIs do Google é autorizado para contas de serviço do SiSFarm, sem chaves privadas permanentes guardadas no código.</li>
+<li>Credenciais ficam em cofres protegidos (Google Cloud e Anthropic), fora do código e do site.</li>
+<li>Conexões criptografadas e acesso restrito à equipe autorizada.</li>
+<li>Registro de auditoria das operações e bloqueio de emergência.</li>
+</ul>
+<p>Nenhum sistema é totalmente imune a incidentes. Se algum afetar dados pessoais, os titulares e a autoridade serão comunicados conforme a LGPD.</p>
+
+<h2>8. Com quem compartilhamos</h2>
+<p>Os dados obtidos das APIs do Google só são compartilhados com os fornecedores necessários para operar a ferramenta — o Google, como provedor de nuvem, e a Anthropic, como provedora de inteligência artificial — ou quando exigido por lei ou ordem judicial. Não vendemos esses dados e não os repassamos a anunciantes, corretores de dados ou outros terceiros.</p>
+<p>O uso e a transferência de informações recebidas das APIs do Google seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.</p>
+
+<h2>9. Por quanto tempo guardamos e como excluir</h2>
+<p>Hoje <strong>não há exclusão automática periódica</strong> desses dados. Eles ficam guardados enquanto a ferramenta estiver em uso, no banco de dados, na memória dos agentes e no histórico de sessões da Anthropic.</p>
+<p>Para pedir a exclusão, escreva para <a href="mailto:{{ support_email }}">{{ support_email }}</a> dizendo quais dados quer excluir. Vamos excluir o que estiver sob nosso controle e responder informando o que foi feito. Há limitações:</p>
+<ul>
+<li>registros de auditoria podem precisar ser mantidos para segurança ou por obrigação legal;</li>
+<li>o histórico de sessões nos serviços da Anthropic segue as regras de guarda e exclusão da Anthropic;</li>
+<li>os dados originais continuam nas contas do Google Ads e do Google Analytics, sob as regras do Google.</li>
+</ul>
+
+<h2>10. Como revogar o acesso</h2>
+<ul>
+<li>Autorizações dadas com uma conta Google podem ser retiradas em <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</li>
+<li>O acesso da ferramenta às contas também pode ser removido nas configurações de acesso do Google Ads e do Google Analytics, ou desativando as contas de serviço no Google Cloud.</li>
+</ul>
+<p>Depois da revogação, a ferramenta deixa de acessar as contas. Os dados já guardados permanecem até que a exclusão seja pedida, como descrito no item 9.</p>
+
+<h2>11. Direitos dos titulares</h2>
+<p>Pela LGPD, você pode pedir confirmação do tratamento, acesso, correção, anonimização, bloqueio ou eliminação de dados desnecessários, portabilidade, informações sobre compartilhamento e oposição ao tratamento. Basta escrever para <a href="mailto:{{ support_email }}">{{ support_email }}</a>. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+
+<h2>12. Contato do encarregado (DPO)</h2>
+<p>Para assuntos de privacidade e proteção de dados desta ferramenta, fale com o encarregado pelo e-mail <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+
+<h2>13. Alterações</h2>
+<p>Esta Política pode ser atualizada quando a ferramenta mudar. A data da última atualização fica indicada no topo desta página.</p>
+{% endblock %}

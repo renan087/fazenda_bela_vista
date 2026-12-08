@@ -1,0 +1,56 @@
+{% extends "marketing_ai/base.html" %}
+{% block title %}SiSFarm Marketing AI — gestão das campanhas de publicidade do SiSFarm{% endblock %}
+{% block description %}SiSFarm Marketing AI é a ferramenta administrativa interna que acompanha e melhora as campanhas de publicidade do próprio SiSFarm no Google Ads, com dados do Google Analytics e apoio de inteligência artificial.{% endblock %}
+{% block extra_style %}
+.mai-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0 4px}
+.mai-card{border:1px solid var(--line);border-radius:16px;padding:16px 18px;background:#fff}
+.mai-card h3{margin:0 0 4px}
+.mai-card p{margin:0;font-size:15px}
+.mai-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.mai-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:#fff;transition:background .2s,border-color .2s}
+.mai-btn:hover{background:var(--soft);color:var(--ink)}
+.mai-btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.mai-btn.pri:hover{background:var(--brand-h);color:#fff}
+@media (max-width:639px){.mai-grid{grid-template-columns:1fr}.mai-btn{flex:1;justify-content:center}}
+{% endblock %}
+{% block content %}
+<p class="mai-eyebrow">Ferramenta administrativa interna</p>
+<h1>SiSFarm Marketing AI</h1>
+<p>O SiSFarm Marketing AI é a ferramenta que a equipe do SiSFarm usa para gerenciar, acompanhar e melhorar as <strong>campanhas de publicidade do próprio SiSFarm</strong>, software de gestão para fazendas de café. Ela reúne os resultados dos anúncios e das visitas ao site e usa agentes de inteligência artificial para analisar esses dados, sugerir melhorias e aplicar ajustes dentro de limites definidos pelo proprietário.</p>
+
+<div class="mai-note"><p><strong>Uso interno.</strong> A ferramenta não é vendida nem oferecida a clientes ou ao público. Ela trabalha somente com as contas de Google Ads e Google Analytics que pertencem ao SiSFarm e não acessa contas de terceiros.</p></div>
+
+<h2>O que a ferramenta faz</h2>
+<div class="mai-grid">
+  <div class="mai-card"><h3>Acompanha resultados</h3><p>Reúne impressões, cliques, custos e conversões das campanhas e as visitas ao site do SiSFarm.</p></div>
+  <div class="mai-card"><h3>Gera relatórios</h3><p>Resume o desempenho de cada campanha e mostra o que mudou de um período para outro.</p></div>
+  <div class="mai-card"><h3>Sugere melhorias</h3><p>Aponta ajustes de orçamento, lances, palavras-chave e anúncios com base nos resultados.</p></div>
+  <div class="mai-card"><h3>Aplica ajustes com limites</h3><p>Faz alterações nas campanhas do SiSFarm somente dentro das regras e dos limites de gasto aprovados pelo proprietário.</p></div>
+</div>
+
+<h2>Como usamos as APIs do Google</h2>
+<ul>
+<li><strong>Google Ads API:</strong> consultar a estrutura e o desempenho das campanhas do SiSFarm e fazer as alterações autorizadas nessas campanhas, como ajustar orçamentos, lances, palavras-chave e anúncios.</li>
+<li><strong>Google Analytics API:</strong> consultar relatórios agregados de visitas, origens de tráfego e conversões do site do SiSFarm, para medir o resultado dos anúncios.</li>
+</ul>
+<p>Os dados obtidos das APIs do Google são usados somente para essas finalidades, não são vendidos e não são usados para treinar modelos de inteligência artificial. Os detalhes estão na <a href="/marketing-ai/privacidade">Política de Privacidade</a>.</p>
+
+<h2>Segurança e controle do proprietário</h2>
+<ul>
+<li>O acesso às APIs do Google é autorizado pelo Google para contas de serviço do SiSFarm, e as credenciais ficam em cofres protegidos, fora do código.</li>
+<li>O proprietário do SiSFarm define os limites financeiros e as regras de operação. Os agentes de inteligência artificial não podem ultrapassar esses limites.</li>
+<li>Os controles são aplicados pelo próprio sistema, de forma independente das instruções da inteligência artificial: validação de cada operação, limite de alterações, bloqueio de emergência, registro de auditoria e possibilidade de desfazer alterações.</li>
+<li>O proprietário pode suspender a ferramenta a qualquer momento.</li>
+</ul>
+
+<h2>Inteligência artificial</h2>
+<p>A análise e as sugestões são feitas por agentes de inteligência artificial da Anthropic (Claude), contratados como serviço comercial. A Anthropic recebe apenas os dados necessários para cada tarefa e, pelos termos comerciais, não usa esses dados para treinar seus modelos. É proibido usar a ferramenta ou as APIs do Google para criar ou divulgar imagens íntimas sem consentimento, inclusive geradas por inteligência artificial.</p>
+
+<h2>Contato</h2>
+<p>Dúvidas sobre a ferramenta, privacidade ou uso de dados: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+
+<div class="mai-links">
+  <a class="mai-btn pri" href="/marketing-ai/privacidade">Política de Privacidade</a>
+  <a class="mai-btn" href="/marketing-ai/termos">Termos de Serviço</a>
+</div>
+{% endblock %}

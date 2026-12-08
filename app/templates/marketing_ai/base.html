@@ -1,0 +1,95 @@
+{% import "partials/brand.html" as brand %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %}</title>
+<meta name="description" content="{% block description %}{% endblock %}">
+<link rel="canonical" href="{{ site_url }}{{ request.url.path }}">
+<meta property="og:title" content="{{ self.title() }}">
+<meta property="og:description" content="{{ self.description() }}">
+<meta property="og:site_name" content="SiSFarm Marketing AI">
+<link rel="icon" type="image/x-icon" sizes="any" href="/favicon.ico?v=20261130">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261130">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#16201A;--mut:#5B6660;--mut2:#7A857E;--line:#E3E8E2;--line2:#EEF1ED;--bg:#F3F5F2;--soft:#F6F8F5;--brand:#446A36;--brand-h:#3A5C2E;--brand-d:#294127;--brand-l:#EEF3EB;--hl:#9BCB6B}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--brand)}a:hover{color:var(--brand-h)}
+a:focus-visible{outline:3px solid var(--hl);outline-offset:2px;border-radius:6px}
+.mai-skip{position:absolute;left:-999px;top:8px;background:#fff;color:var(--ink);padding:8px 14px;border-radius:10px;z-index:10}
+.mai-skip:focus{left:12px}
+.mai-top{background:#0F1513;color:#fff}
+.mai-top .mai-w{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:14px;padding-bottom:14px}
+.mai-w{max-width:1040px;margin:0 auto;padding-left:20px;padding-right:20px}
+.mai-logo{display:inline-flex;align-items:center;gap:10px;color:#fff;text-decoration:none;min-height:44px}
+.mai-logo:hover{color:#fff}
+.mai-logo img{width:34px;height:34px;border-radius:9px}
+.mai-word{height:24px;width:84px}
+.mai-tag{font-size:13px;font-weight:600;letter-spacing:.02em;color:#0F1513;background:var(--hl);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.mai-nav{display:flex;gap:4px;flex-wrap:wrap}
+.mai-nav a{color:#D6DED8;text-decoration:none;font-size:15px;font-weight:500;padding:10px 14px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center;transition:background .2s,color .2s}
+.mai-nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+.mai-nav a[aria-current="page"]{background:rgba(155,203,107,.16);color:#fff}
+main{padding:32px 0 48px}
+.mai-doc{max-width:800px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:18px;padding:36px 40px}
+.mai-eyebrow{margin:0 0 6px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--brand)}
+h1{font-size:32px;line-height:1.2;margin:0 0 8px;letter-spacing:-.01em}
+h2{font-size:20px;line-height:1.35;margin:32px 0 8px}
+h3{font-size:17px;margin:20px 0 6px}
+p,li{color:#33403A}
+ul{padding-left:22px}li{margin:4px 0}
+.mai-upd{color:var(--mut);font-size:14px;margin:0 0 24px}
+.mai-note{background:var(--soft);border:1px solid var(--line2);border-radius:14px;padding:14px 18px;margin:20px 0}
+.mai-note p{margin:0}
+.mai-foot{color:var(--mut);font-size:14px;padding:0 0 40px}
+.mai-foot .mai-w{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:center;text-align:center}
+.mai-foot a{display:inline-flex;align-items:center;min-height:44px}
+@media (max-width:639px){
+  .mai-doc{border-radius:0;border-left:0;border-right:0;padding:26px 20px}
+  main{padding:0 0 32px}
+  h1{font-size:26px}
+  .mai-nav{width:100%}
+  .mai-long{display:none}
+  .mai-nav a{flex:1;justify-content:center;padding:10px 8px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+{% block extra_style %}{% endblock %}
+</style>
+</head>
+<body>
+<a class="mai-skip" href="#conteudo">Pular para o conteúdo</a>
+<header class="mai-top">
+  <div class="mai-w">
+    <a class="mai-logo" href="/marketing-ai" aria-label="SiSFarm Marketing AI — início">
+      <img src="/static/images/logo-icon.svg?v=20261130" alt="" width="34" height="34">{{ brand.word('mai-word') }}<span class="mai-tag">Marketing AI</span>
+    </a>
+    <nav class="mai-nav" aria-label="Páginas do SiSFarm Marketing AI">
+      <a href="/marketing-ai"{% if active == 'inicio' %} aria-current="page"{% endif %}>Início</a>
+      <a href="/marketing-ai/privacidade"{% if active == 'privacidade' %} aria-current="page"{% endif %}>Privacidade</a>
+      <a href="/marketing-ai/termos"{% if active == 'termos' %} aria-current="page"{% endif %}>Termos<span class="mai-long"> de Serviço</span></a>
+    </nav>
+  </div>
+</header>
+<main id="conteudo">
+  <div class="mai-w">
+    <article class="mai-doc">
+      {% block content %}{% endblock %}
+    </article>
+  </div>
+</main>
+<footer class="mai-foot">
+  <div class="mai-w">
+    <span>SiSFarm Marketing AI — ferramenta administrativa interna do SiSFarm</span>
+    <a href="/marketing-ai">Início</a>
+    <a href="/marketing-ai/privacidade">Política de Privacidade</a>
+    <a href="/marketing-ai/termos">Termos de Serviço</a>
+    <a href="mailto:{{ support_email }}">{{ support_email }}</a>
+    <a href="/">Conheça o SiSFarm</a>
+  </div>
+</footer>
+</body>
+</html>

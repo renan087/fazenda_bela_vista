@@ -1,0 +1,53 @@
+{% extends "marketing_ai/base.html" %}
+{% block title %}Termos de Serviço — SiSFarm Marketing AI{% endblock %}
+{% block description %}Termos de Serviço do SiSFarm Marketing AI: finalidade administrativa, funcionalidades autorizadas, limites de operação e usos proibidos, inclusive das APIs do Google.{% endblock %}
+{% block content %}
+<p class="mai-eyebrow">SiSFarm Marketing AI</p>
+<h1>Termos de Serviço</h1>
+<p class="mai-upd">Última atualização: {{ updated_on }}</p>
+
+<p>Estes Termos regulam o uso do <strong>SiSFarm Marketing AI</strong>, ferramenta administrativa interna do SiSFarm para gerenciar as campanhas de publicidade do próprio SiSFarm. Quem usa a ferramenta declara que leu e concorda com estes Termos e com a <a href="/marketing-ai/privacidade">Política de Privacidade</a>.</p>
+
+<h2>1. Finalidade</h2>
+<p>A ferramenta existe somente para administrar, acompanhar e melhorar as campanhas de publicidade e a medição de resultados do SiSFarm. Ela não é um produto vendido nem um serviço oferecido a clientes ou ao público, e não administra contas de terceiros.</p>
+
+<h2>2. Quem pode usar</h2>
+<p>Só pessoas autorizadas pelo proprietário do SiSFarm podem usar a ferramenta. O acesso é pessoal e pode ser retirado a qualquer momento.</p>
+
+<h2>3. Funcionalidades autorizadas</h2>
+<ul>
+<li>Consultar a estrutura e o desempenho das campanhas do SiSFarm pela Google Ads API.</li>
+<li>Consultar relatórios agregados do site do SiSFarm pela Google Analytics API.</li>
+<li>Gerar relatórios, análises e sugestões com agentes de inteligência artificial.</li>
+<li>Aplicar alterações nas campanhas do SiSFarm, como orçamentos, lances, palavras-chave e anúncios, dentro das regras e dos limites aprovados pelo proprietário.</li>
+</ul>
+
+<h2>4. Limites de operação</h2>
+<ul>
+<li>O proprietário do SiSFarm define os limites financeiros e as regras de operação, e é o responsável pelos gastos com publicidade.</li>
+<li>Os agentes de inteligência artificial só agem dentro desses limites. O sistema valida cada operação de forma independente das instruções da inteligência artificial e recusa o que estiver fora das regras.</li>
+<li>Há limite de alterações, bloqueio de emergência, registro de auditoria e possibilidade de desfazer alterações.</li>
+<li>Análises e sugestões da inteligência artificial podem conter erros e devem ser acompanhadas pela equipe.</li>
+</ul>
+
+<h2>5. Usos proibidos</h2>
+<p>É proibido usar a ferramenta, ou as APIs do Google acessadas por ela, para:</p>
+<ul>
+<li><strong>criar, editar, divulgar ou ameaçar divulgar imagens íntimas, sexuais ou de nudez de uma pessoa sem o consentimento dela, inclusive imagens geradas ou alteradas por inteligência artificial;</strong></li>
+<li>acessar contas, dados ou campanhas que não pertençam ao SiSFarm, ou acessar sem autorização;</li>
+<li>vender, repassar ou usar dados obtidos das APIs do Google para outra finalidade que não a descrita na Política de Privacidade, inclusive para análise de crédito;</li>
+<li>enganar usuários ou o Google sobre o uso dos dados ou sobre a finalidade da ferramenta;</li>
+<li>contornar, desativar ou burlar os limites, as validações e os controles de segurança;</li>
+<li>criar anúncios ou conteúdos que violem a lei ou as políticas de publicidade do Google;</li>
+<li>usar os dados para treinar modelos de inteligência artificial.</li>
+</ul>
+
+<h2>6. Serviços de terceiros</h2>
+<p>O uso das APIs do Google segue os <a href="https://developers.google.com/terms" rel="noopener">Termos de Serviço das APIs do Google</a>, os termos da Google Ads API e a <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Política de Dados do Usuário dos Serviços de API do Google</a>. Os agentes de inteligência artificial são fornecidos pela Anthropic, conforme os termos comerciais dela.</p>
+
+<h2>7. Suspensão</h2>
+<p>O proprietário pode suspender a ferramenta ou o acesso de qualquer pessoa a qualquer momento, especialmente em caso de uso proibido, risco de segurança ou descumprimento das políticas do Google.</p>
+
+<h2>8. Alterações e contato</h2>
+<p>Estes Termos podem ser atualizados quando a ferramenta mudar, e a data da última atualização fica indicada no topo desta página. Dúvidas: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+{% endblock %}

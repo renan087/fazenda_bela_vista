@@ -4575,6 +4575,35 @@ def privacy_page(request: Request):
     return _legal_page(request, "privacidade")
 
 
+_MARKETING_AI_UPDATED_ON = "08/12/2026"
+_MARKETING_AI_PAGES = {"inicio": "marketing_ai/inicio.html", "privacidade": "marketing_ai/privacidade.html",
+                       "termos": "marketing_ai/termos.html"}
+
+
+def _marketing_ai_page(request: Request, page: str):
+    """Páginas públicas da ferramenta interna SiSFarm Marketing AI (verificação de marca do Google)."""
+    support = (get_settings().support_email or "").strip()
+    return templates.TemplateResponse(_MARKETING_AI_PAGES[page], {
+        "request": request, "support_email": support or "contato@sisfarm.com.br", "active": page,
+        "updated_on": _MARKETING_AI_UPDATED_ON, "site_url": app_public_base(),
+    })
+
+
+@router.api_route("/marketing-ai", methods=["GET", "HEAD"])
+def marketing_ai_home(request: Request):
+    return _marketing_ai_page(request, "inicio")
+
+
+@router.api_route("/marketing-ai/privacidade", methods=["GET", "HEAD"])
+def marketing_ai_privacy(request: Request):
+    return _marketing_ai_page(request, "privacidade")
+
+
+@router.api_route("/marketing-ai/termos", methods=["GET", "HEAD"])
+def marketing_ai_terms(request: Request):
+    return _marketing_ai_page(request, "termos")
+
+
 def _optional_web_user(request: Request, db: Session) -> User | None:
     try:
         return get_current_user_web(request, db)

@@ -77,6 +77,7 @@ WEB_PATH_PUBLIC_PREFIXES: frozenset[str] = frozenset(
         "/assinar/",
         "/termos",
         "/privacidade",
+        "/marketing-ai",
         "/auth/",
         "/api/",
         "/docs",
