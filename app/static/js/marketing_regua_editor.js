@@ -943,11 +943,22 @@
     const list = [...pend, ...(snap() !== baseline || !cfg.key ? [cfg.key ? 'Mudanças na régua (passos, nome ou configurações)' : 'A régua nova inteira'] : [])];
     dlgDone = async (v) => {
       if (v === 'go') { st.leaving = true; window.location.href = href; }
-      if (v === true) { const r = await save(); if (r) { st.leaving = true; window.location.href = `/marketing/reguas?regua=${r.key}`; } }
+      if (v === true) { const r = await save(); if (r) { st.leaving = true; window.location.href = href === $('[data-re-back]').href ? `/marketing/reguas?regua=${r.key}` : href; } }
     };
     openDlg(`<div class="re-dlg-h"><span class="re-dlg-ic is-warn">${ic('alert')}</span><div><h2 id="re-dlg-t">Sair sem salvar?</h2><p>Estas mudanças ainda não foram salvas e vão se perder:</p></div></div><div class="re-grp is-soft">${list.map((t) => `<div class="re-row">${ic('pencil', 'is-sm')}<span>${esc(t)}</span></div>`).join('')}</div><div class="re-dlg-f"><button type="button" class="re-btn" data-dno>Continuar editando</button><button type="button" class="re-btn is-danger" data-dalt="go">Sair sem salvar</button>${pend.length || draftDirty() ? '' : '<button type="button" class="re-btn is-pri" data-dok>Salvar e sair</button>'}</div>`);
   };
   $('[data-re-back]').addEventListener('click', (e) => { e.preventDefault(); leave($('[data-re-back]').href); });
+  // Qualquer link da página (menu, cabeçalho...) com mudanças não salvas: a janela do SiSFarm no lugar do aviso do navegador.
+  // O aviso do navegador fica só para fechar a aba ou recarregar, que a página não consegue trocar.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || st.leaving || a.matches('[data-re-back]') || !dirty()) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target === '_blank' || a.hasAttribute('download')) return;
+    const url = new URL(a.href, window.location.href);
+    if (url.origin !== window.location.origin || (url.pathname === window.location.pathname && url.hash)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    leave(url.href);
+  }, true);
   window.addEventListener('beforeunload', (e) => { if (!st.leaving && dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
   const setMode = (m) => {
