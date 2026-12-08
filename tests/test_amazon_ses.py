@@ -417,10 +417,32 @@ def test_settings_page_and_save_limits(client, ses):
         assert (config.email_daily_limit, config.email_monthly_limit, config.email_warmup_initial) == (100, 2000, 20)
         config.email_suspended_reason = "2 reclamações"
         s.commit()
-    assert "suspenso por segurança" in client.get("/marketing/configuracoes").text
+    assert "Envio pausado por segurança" in client.get("/marketing/configuracoes").text
     assert client.post("/marketing/configuracoes/retomar-email", headers=headers).status_code == 200
     with client.sessions() as s:
         assert runner.settings(s).email_suspended_reason is None
+
+
+def test_volume_card_shows_reputation_and_warmup_steps(client, ses):
+    from app.models import EmailDelivery
+    from app.services.marketing.common import now
+    from tests.test_marketing import _login
+
+    _login(client)
+    with client.sessions() as s:
+        config = runner.settings(s)
+        config.email_daily_limit, config.email_warmup_initial, config.email_warmup_level = 300, 50, 100
+        config.email_warmup_checked_on = now().date()
+        config.email_warmup_note = "Subiu para 100: 99,0% entregues"
+        for i in range(40):
+            s.add(EmailDelivery(provider="ses", provider_message_id=f"v-{i}", category="marketing",
+                                recipient="x@ex.com", status="devolvido" if i == 0 else "entregue"))
+        s.commit()
+    page = client.get("/marketing/configuracoes").text
+    assert "subiu hoje" in page and "Subiu para 100" in page
+    assert page.count('class="is-done"') == 1 and page.count('class="is-now"') == 1  # 50 ✓ → 100 hoje
+    assert "40 envios em 7 dias" in page and "2,5%" in page and "Pede atenção" in page
+    assert "mk-vol-dot is-err" in page  # devoluções acima de 2% ficam na faixa vermelha
 
 
 # ---------------------------------------------------------------- descadastro com um clique

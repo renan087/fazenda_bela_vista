@@ -1271,11 +1271,67 @@ def _services() -> dict:
 def _email_volume(db: Session, config) -> dict:
     from app.services.marketing import email_controls as ec
 
-    month = ec.month_estimate(db)
-    return {"today": ec.sent_today(db), "daily_cap": ec.daily_cap(config), "month": ec.sent_this_month(db),
-            "monthly_cap": ec.monthly_cap(config), "warmup": ec.warmup_cap(config), "health": ec.health(db),
-            "ses_month": month["sent"], "ses_cost": ec.money(month["cost"]), "ses_projected": month["projected"],
-            "ses_projected_cost": ec.money(month["projected_cost"]),
+    month, stats = ec.month_estimate(db), ec.health(db)
+    today, month_sent, monthly = ec.sent_today(db), ec.sent_this_month(db), ec.monthly_cap(config)
+    cap, level = ec.daily_cap(config), ec.warmup_cap(config)
+    on_ses, has_data = ec._on_ses(), stats["sent"] > 0
+    ring = 138.2  # 2·π·22, o anel dos números de hoje e do mês
+
+    def bar(label, rate, places, scale_max, warn_at, err_at, hint, invert=False):
+        if invert:  # entregues: quanto mais, melhor (escala de 90% a 100%, meta em 95%)
+            pos = max(0.0, min(1.0, (rate - 0.90) / 0.10))
+            tone = "ok" if rate >= warn_at else "warn"
+        else:
+            pos = max(0.0, min(1.0, rate / scale_max))
+            tone = "err" if rate >= err_at else "warn" if rate >= warn_at else "ok"
+        return {"label": label, "value": ec.pct(rate, places) if has_data else "—", "pos": round(pos * 100, 1),
+                "tone": tone if has_data else "none", "hint": hint, "invert": invert}
+
+    bars = [
+        bar("Entregues", stats["delivery_rate"], 1, 1, ec.WARMUP_MIN_DELIVERY, 0, "meta: 95% ou mais para o teto subir",
+            invert=True),
+        bar("Devoluções", stats["bounce_rate"], 1, ec.BOUNCE_MAX_RATE * 1.5, ec.WARMUP_GOOD_BOUNCE,
+            ec.BOUNCE_MAX_RATE, "sobe abaixo de 1% · pausa em 2%"),
+        bar("Reclamações", stats["complaint_rate"], 2, ec.COMPLAINT_MAX_RATE * 1.5, ec.WARMUP_GOOD_COMPLAINT,
+            ec.COMPLAINT_MAX_RATE, "sobe abaixo de 0,05% · pausa em 0,1%"),
+    ]
+    if config.email_suspended_reason:
+        state, state_label = "err", "Envio pausado"
+    elif has_data and any(b["tone"] in ("warn", "err") for b in bars):
+        state, state_label = "warn", "Pede atenção"
+    elif on_ses:
+        state, state_label = "ok", "Envio saudável"
+    else:
+        state, state_label = "off", "Sem aumento gradual"
+
+    initial = max(1, int(config.email_warmup_initial or ec.DEFAULT_WARMUP))
+    daily = max(1, int(config.email_daily_limit or ec.DEFAULT_DAILY))
+    ladder, step = [], initial
+    while step < daily:
+        ladder.append(step)
+        step *= 2
+    ladder.append(daily)
+    if level and level not in ladder:
+        ladder = sorted(set(ladder + [level]))
+    if len(ladder) > 5:
+        keep = {ladder[0], ladder[-1]}
+        if level in ladder:
+            i = ladder.index(level)
+            keep |= set(ladder[max(0, i - 1):i + 2])
+        ladder = sorted(keep)
+    steps = [{"value": v, "state": "done" if level and v < level else "now" if v == level else "next",
+              "last": v == daily} for v in ladder]
+    note = config.email_warmup_note or ""
+    trend = None
+    if config.email_warmup_checked_on == ec.now().date() and note:
+        trend = "up" if note.startswith("Subiu") else "down" if note.startswith("Reduzido") else None
+    return {"today": today, "daily_cap": cap, "month": month_sent, "monthly_cap": monthly,
+            "today_dash": round(ring * min(1.0, today / cap), 1) if cap else 0,
+            "month_dash": round(ring * min(1.0, month_sent / monthly), 1) if monthly else 0,
+            "warmup": level, "health": stats, "bars": bars, "has_data": has_data, "on_ses": on_ses,
+            "state": state, "state_label": state_label, "steps": steps, "note": note, "trend": trend,
+            "ses_month": month["sent"], "ses_cost": ec.money(month["cost"]),
+            "ses_projected": month["projected"], "ses_projected_cost": ec.money(month["projected_cost"]),
             "price": ec.money(month["price"]).replace("< ", "") if month["price"] else "US$ 0,00",
             "pct": ec.pct}
 
