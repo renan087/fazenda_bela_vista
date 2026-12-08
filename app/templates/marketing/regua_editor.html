@@ -33,9 +33,9 @@
             <button type="button" class="re-ib" data-undo aria-label="Desfazer" title="Desfazer (Ctrl+Z)" disabled><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
             <button type="button" class="re-ib" data-redo aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" disabled><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
             <span class="re-zoom-sep" aria-hidden="true"></span>
-            <button type="button" class="re-ib re-zoom-z" data-zoom="-1" aria-label="Diminuir o desenho">−</button>
+            <button type="button" class="re-ib re-zoom-z" data-zoom="-1" aria-label="Diminuir o desenho" title="Diminuir (Ctrl ou ⌘ + rolar)">−</button>
             <span class="re-zoom-z" data-re-zoomv>100%</span>
-            <button type="button" class="re-ib re-zoom-z" data-zoom="1" aria-label="Aumentar o desenho">+</button>
+            <button type="button" class="re-ib re-zoom-z" data-zoom="1" aria-label="Aumentar o desenho" title="Aumentar (Ctrl ou ⌘ + rolar)">+</button>
             <button type="button" class="re-ib re-zoom-z" data-fit aria-label="Ajustar à tela" title="Ajustar à tela"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
             <span class="re-zoom-sep re-zoom-z" aria-hidden="true"></span>
             <button type="button" class="re-ib" data-compact aria-label="Visão compacta" title="Visão compacta" aria-pressed="false"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
@@ -63,4 +63,4 @@
 <script type="application/json" data-rb-config>{{ rb|tojson }}</script>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=6" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=8" defer></script>{% endblock %}

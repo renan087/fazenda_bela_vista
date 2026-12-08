@@ -746,6 +746,27 @@
 
   // ---------- desenho: cliques ----------
   const cv = $('[data-re-cv]');
+  // Ctrl/⌘ + rolagem (e o gesto de pinça do trackpad, que chega igual) = atalho do + e − do zoom.
+  // Aproxima em volta do ponteiro: o ponto debaixo do mouse fica parado.
+  const ZMIN = 0.4; const ZMAX = 1.2;
+  let wheelZ = null; // zoom sem arredondar: o gesto de pinça manda passos bem pequenos
+  cv.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || st.mode === 'config') return;
+    e.preventDefault();
+    const d = Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1)));
+    if (wheelZ === null || Math.abs(wheelZ - st.zoom) > 0.01) wheelZ = st.zoom;
+    wheelZ = Math.max(ZMIN, Math.min(ZMAX, wheelZ * Math.exp(-d * 0.002)));
+    const nz = Math.round(wheelZ * 100) / 100; const old = st.zoom;
+    if (nz === old) return;
+    const box = $('[data-re-flow]');
+    const r0 = box.getBoundingClientRect();
+    const lx = (e.clientX - r0.left) / old; const ly = (e.clientY - r0.top) / old;
+    st.zoom = nz; box.style.zoom = nz;
+    $('[data-re-zoomv]').textContent = `${Math.round(nz * 100)}%`;
+    const r1 = box.getBoundingClientRect();
+    cv.scrollLeft += r1.left + lx * nz - e.clientX;
+    cv.scrollTop += r1.top + ly * nz - e.clientY;
+  }, { passive: false });
   cv.addEventListener('click', (e) => {
     const t = e.target;
     const dt = t.closest('[data-dots]'); if (dt) { st.menu = st.menu === dt.dataset.dots ? null : dt.dataset.dots; paintFlow(); return; }
@@ -759,7 +780,7 @@
     if (t.closest('[data-redo]')) { travel(1); return; }
     if (t.closest('[data-fit]')) { fit(); return; }
     if (t.closest('[data-compact]')) { st.compact = !st.compact; try { localStorage.setItem('reCompact', st.compact ? '1' : '0'); } catch (_) { /* ok */ } paintFlow(); return; }
-    const z = t.closest('[data-zoom]'); if (z) { st.zoom = Math.max(0.4, Math.min(1.2, Math.round((st.zoom + Number(z.dataset.zoom) * 0.1) * 10) / 10)); paintFlow(); return; }
+    const z = t.closest('[data-zoom]'); if (z) { st.zoom = Math.max(ZMIN, Math.min(ZMAX, Math.round((st.zoom + Number(z.dataset.zoom) * 0.1) * 10) / 10)); paintFlow(); return; }
     if (t.closest('[data-re-fab]')) { st.sel = null; st.draft = null; st.insert = null; st.drawer = true; paint(); return; }
     if (!t.closest('.re-card, .re-menu') && st.menu) { st.menu = null; paintFlow(); }
   });
