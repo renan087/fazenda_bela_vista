@@ -208,7 +208,7 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
         "level": row.level if row and row.level in LEVELS else "sugere", "definition": data,
         "triggers": {k: list(v) for k, v in flows.TRIGGERS.items()}, "conditions": flows.CONDITIONS,
-        "until": flows.UNTIL, "untilOrder": list(flows.UNTIL), "maxTotal": custom.MAX_TOTAL, "maxDepth": custom.MAX_DEPTH,
+        "until": flows.UNTIL, "splitBy": flows.SPLIT_BY, "untilOrder": list(flows.UNTIL), "maxTotal": custom.MAX_TOTAL, "maxDepth": custom.MAX_DEPTH,
         "dests": [[k, v[0]] for k, v in DESTINATIONS.items()], "months": list(custom.MONTHS),
         "stages": STAGES, "coffees": list(custom.coffee_options()), "max": custom.MAX_STEPS,
         "levels": {k: list(v) for k, v in LEVELS.items()},
@@ -301,6 +301,22 @@ def marketing_flow_edit(key: str, request: Request, db: Session = Depends(get_db
     if row is None or not row.definition:
         return RedirectResponse("/marketing/reguas", status_code=303)
     return _editor(request, db, user, row)  # ligada: abre só para ver (Atividade); mudar pede desligar
+
+
+@router.post("/marketing/reguas/{key}/grupo")
+async def marketing_flow_split_choice(key: str, request: Request, db: Session = Depends(get_db),
+                                      user: User = Depends(get_current_user_web)):
+    """Escolher (ou desfazer) o vencedor de um "Dividir em grupos", mesmo com a régua ligada."""
+    def run(payload):
+        row = flows.ensure(db).get(key)
+        if row is None or not row.definition:
+            raise ValueError("Régua não encontrada. Atualize a página.")
+        letter = payload.get("group") or None
+        flows.set_split_choice(row, str(payload.get("step") or ""), letter)
+        return {"message": f"Pronto: todo mundo novo vai pelo Grupo {letter.upper()}." if letter
+                else "A régua volta a dividir as pessoas entre os grupos.", "chosen": letter}
+
+    return await _action(request, db, user, run)
 
 
 PERIODS = {"7": 7, "30": 30, "tudo": None}
@@ -668,6 +684,9 @@ async def marketing_suggestion(suggestion_id: int, decision: str, request: Reque
         if suggestion is None or decision not in ("aplicar", "descartar"):
             raise ValueError("Sugestão não encontrada. Atualize a página.")
         pilot.decide(db, suggestion, decision == "aplicar", by_email=user.email)
+        if suggestion.field == "grupo":
+            return {"message": f"Pronto: todo mundo novo vai pelo Grupo {suggestion.proposed}." if decision == "aplicar"
+                    else "A régua continua dividindo as pessoas entre os grupos."}
         return {"message": "Assunto trocado na régua." if decision == "aplicar" else "Sugestão descartada."}
     return await _action(request, db, user, run)
 

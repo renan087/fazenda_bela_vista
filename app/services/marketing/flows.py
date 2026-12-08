@@ -8,6 +8,7 @@ e no nível Sugere: ligar é aprovar.
 
 from __future__ import annotations
 
+import random
 import secrets
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -66,6 +67,49 @@ class Until:
     kind: str = "ate"
 
 
+@dataclass(frozen=True)
+class Split:
+    """Dividir em grupos (teste A/B): cada pessoa cai num grupo por sorteio, pelo peso de cada um.
+    groups: ((letra, nome, %, passos), ...). Depois de `days` dias, o melhor em `by` vira sugestão; quando você
+    confirma, `chosen` guarda a letra e todo mundo novo vai por ele."""
+    groups: tuple
+    days: int = 14
+    by: str = "clicaram"
+    chosen: str | None = None
+    kind: str = "dividir"
+
+
+SPLIT_LETTERS = ("a", "b", "c")
+SPLIT_BY = {"clicaram": "Cliques", "abriram": "Aberturas", "responderam": "Respostas"}
+
+
+def sides(step) -> tuple:
+    """(letra do lado, passos) de um passo com caminhos: Sim/Não ("s"/"n") ou os grupos ("a", "b", "c")."""
+    if isinstance(step, (If, Until)):
+        return (("s", branch(step.yes)), ("n", branch(step.no)))
+    if isinstance(step, Split):
+        return tuple((g[0], branch(g[3])) for g in step.groups)
+    return ()
+
+
+def has_sides(step) -> bool:
+    return isinstance(step, (If, Until, Split))
+
+
+def pick_group(step: Split, seed: str) -> str:
+    """Grupo da pessoa: o vencedor confirmado ou um sorteio pelo peso (sempre o mesmo para a mesma semente)."""
+    letters = [g[0] for g in step.groups]
+    if step.chosen in letters:
+        return step.chosen
+    roll = random.Random(seed).random() * 100
+    total = 0
+    for letter, _name, pct, _steps in step.groups:
+        total += pct
+        if roll < total:
+            return letter
+    return letters[-1]
+
+
 def branch(value) -> tuple:
     """Os passos de um lado do Sim/Não: aceita None, um passo só (catálogo) ou uma sequência."""
     if value is None:
@@ -87,9 +131,8 @@ def walk(steps, prefix: str = "", depth: int = 0):
     for index, step in enumerate(steps):
         key = child_key(prefix, index)
         yield key, step, depth
-        if isinstance(step, (If, Until)):
-            for suffix, side in (("s", step.yes), ("n", step.no)):
-                yield from walk(branch(side), key + suffix, depth + 1)
+        for suffix, inner in sides(step):
+            yield from walk(inner, key + suffix, depth + 1)
 
 
 @dataclass(frozen=True)
@@ -107,6 +150,18 @@ class Flow:
     # Régua própria: saídas extras (chaves de EXITS) e reentrada (dias depois de sair; None = uma vez por pessoa)
     exits: tuple = ()
     reentry_days: int | None = None
+    # Régua própria: outros gatilhos que também colocam a pessoa na régua (vale um OU outro)
+    also: tuple = ()
+
+    @property
+    def triggers(self) -> tuple:
+        return (self.trigger, *self.also)
+
+    @property
+    def stops(self) -> list[tuple[str, str]]:
+        """(por onde entrou, quando sai) de cada gatilho: cada um traz a sua saída."""
+        return [(TRIGGERS.get(t, (self.trigger_label,))[0], self.stop_label if t == self.trigger else TRIGGERS[t][1])
+                for t in self.triggers]
 
 
 W = "Oi, {nome}!"
@@ -399,22 +454,30 @@ def set_active(db: Session, key: str, active: bool, *, by_email: str | None) -> 
 
 # ---------- gatilhos e condições ----------
 
-def _matches(db: Session, flow: Flow, lead: MarketingLead, facts: customers.Facts) -> bool:
+def _matches(db: Session, flow: Flow, lead: MarketingLead, facts: customers.Facts) -> str | None:
+    """O gatilho pelo qual a pessoa entra na régua agora (o primeiro que valer), ou None."""
+    for trigger in flow.triggers:
+        if _matches_one(trigger, flow, lead, facts):
+            return trigger
+    return None
+
+
+def _matches_one(trigger: str, flow: Flow, lead: MarketingLead, facts: customers.Facts) -> bool:
     moment = now()
     changed = aware(lead.stage_changed_at) or aware(lead.created_at) or moment
-    if flow.trigger == "lead_novo":
+    if trigger == "lead_novo":
         return lead.stage == "lead" and moment - (aware(lead.created_at) or moment) <= timedelta(days=7)
-    if flow.trigger == "teste":
+    if trigger == "teste":
         return lead.stage == "teste"
-    if flow.trigger == "teste_sem_talhao":
+    if trigger == "teste_sem_talhao":
         return lead.stage == "teste" and moment - changed >= timedelta(days=3) and not facts.has_plot(lead)
-    if flow.trigger == "cobranca":
+    if trigger == "cobranca":
         return lead.stage in ("assinante", "risco") and facts.overdue(lead)
-    if flow.trigger == "risco":
+    if trigger == "risco":
         return lead.stage == "risco"
-    if flow.trigger == "cancelou_90":
+    if trigger == "cancelou_90":
         return lead.stage == "cancelou" and timedelta(days=90) <= moment - changed <= timedelta(days=120)
-    if flow.trigger == "calendario" and flow.season:
+    if trigger == "calendario" and flow.season:
         return in_season(flow, lead, moment)
     return False
 
@@ -455,13 +518,14 @@ def _extra_exit(db: Session | None, flow: Flow, lead: MarketingLead, since=None)
 
 
 def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Session | None = None,
-                 since=None) -> str | None:
+                 since=None, trigger: str | None = None) -> str | None:
+    """Motivo para tirar a pessoa da régua agora. Cada gatilho traz a sua saída (`trigger`: por onde ela entrou)."""
     if lead.unsubscribed_at is not None:
         return "Pediu para sair da lista"
     extra = _extra_exit(db, flow, lead, since)
     if extra:
         return extra
-    trigger = flow.trigger
+    trigger = trigger if trigger in flow.triggers else flow.trigger
     if trigger == "lead_novo":
         stop = lead.stage != "lead"
     elif trigger == "teste":
@@ -476,7 +540,9 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Se
         stop = lead.stage != "cancelou"
     else:
         stop = flow.season is not None and lead.stage not in flow.season[4]
-    return flow.stop_label if stop else None
+    if not stop:
+        return None
+    return flow.stop_label if trigger == flow.trigger else TRIGGERS.get(trigger, ("", flow.stop_label))[1]
 
 
 def _condition(db: Session, cond: str, lead: MarketingLead, facts: customers.Facts) -> bool:
@@ -525,11 +591,14 @@ def _level(flow: Flow, frames: list[list]) -> tuple[tuple, str]:
     """A sequência de passos do ramo mais fundo e o prefixo das chaves dela."""
     seq, prefix = flow.steps, ""
     for owner, side, _ in frames:
-        if owner >= len(seq) or not isinstance(seq[owner], (If, Until)):
+        if owner >= len(seq) or not has_sides(seq[owner]):
             raise LookupError("caminho não existe mais")
         step = seq[owner]
         key = child_key(prefix, owner)
-        seq, prefix = branch(step.yes if side == "s" else step.no), key + side
+        inner = dict(sides(step))
+        if side not in inner:
+            raise LookupError("caminho não existe mais")
+        seq, prefix = inner[side], key + side
     return seq, prefix
 
 
@@ -566,10 +635,14 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
             MarketingLead.unsubscribed_at.is_(None), MarketingLead.automations_paused.is_(False))).all()
         for lead in leads:
             for flow, row in active:
-                if (lead.id, row.id) not in enrolled and _matches(db, flow, lead, facts):
+                if (lead.id, row.id) in enrolled:
+                    continue
+                trigger = _matches(db, flow, lead, facts)
+                if trigger:
                     db.add(MarketingEnrollment(lead_id=lead.id, flow_id=row.id, step=0, status="ativa",
-                                               next_run_at=now(), started_at=now()))
-                    lead_svc.record(db, lead, "ia", f"Entrou na régua {flow.name}", flow.trigger_label, signal=False)
+                                               next_run_at=now(), started_at=now(), entry_trigger=trigger))
+                    label = flow.trigger_label if trigger == flow.trigger else TRIGGERS[trigger][0]
+                    lead_svc.record(db, lead, "ia", f"Entrou na régua {flow.name}", label, signal=False)
                     summary["inscritos"] += 1
         db.flush()
     due = db.scalars(select(MarketingEnrollment).where(
@@ -600,7 +673,7 @@ def advance(db: Session, enrollment: MarketingEnrollment, facts: customers.Facts
     if flow is None or not enrollment.flow.active:
         _finish(db, enrollment, "Régua desligada")
         return "fim"
-    reason = _should_stop(flow, lead, facts, db, enrollment.started_at)
+    reason = _should_stop(flow, lead, facts, db, enrollment.started_at, enrollment.entry_trigger)
     if reason:
         _finish(db, enrollment, reason)
         return "fim"
@@ -670,6 +743,9 @@ def _walk(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: Market
         if isinstance(step, If):
             answer = _condition(db, step.cond, lead, facts)
             frames.append([index, "s" if answer else "n", 0])
+            continue
+        if isinstance(step, Split):
+            frames.append([index, pick_group(step, f"{lead.id}:{flow.key}:{key}"), 0])
             continue
         if isinstance(step, Msg):
             if step.off:
@@ -805,7 +881,7 @@ def iter_messages(flow: Flow):
 
 def branch_messages(step, key: str, side: str) -> list:
     """(chave, Msg) dos envios de um lado de um Sim/Não ou "esperar até" (lista de réguas)."""
-    return [(k, st) for k, st, _d in walk(branch(step.yes if side == "s" else step.no), key + side)
+    return [(k, st) for k, st, _d in walk(dict(sides(step)).get(side, ()), key + side)
             if isinstance(st, Msg)]
 
 
@@ -993,4 +1069,76 @@ def activity(db: Session, row: MarketingFlow, days: int | None = None) -> dict:
                            "clicaram": item.get("clicaram", 0), "responderam": item.get("responderam", 0),
                            "sairam": left.get(key, 0)})
     return {"since": since.isoformat() if since else None, "days": days, "totals": totals, "here": here,
-            "people": people, "steps": steps, "left": left, "report": report}
+            "people": people, "steps": steps, "left": left, "report": report,
+            "splits": split_stats(db, row, flow) if flow is not None else {}}
+
+
+def split_stats(db: Session, row: MarketingFlow, flow: Flow) -> dict:
+    """Placar de cada "Dividir em grupos": envios e a taxa escolhida por grupo, quem está na frente e quantos
+    dias faltam para escolher o vencedor (contados desde que a régua foi ligada ou editada)."""
+    from datetime import datetime
+
+    splits = [(key, step) for key, step, _d in walk(flow.steps) if isinstance(step, Split)]
+    if not splits or row.id is None:
+        return {}
+    start = aware(row.approved_at)
+    edited = (row.definition or {}).get("edited_at")
+    if edited:
+        try:
+            moment = aware(datetime.fromisoformat(edited))
+            start = moment if start is None or moment > start else start
+        except ValueError:
+            pass
+    rows = db.scalars(select(MarketingMessage).where(MarketingMessage.flow_id == row.id,
+                                                     MarketingMessage.status == "enviada")).all()
+    rows = [m for m in rows if start is None or _after(m.created_at, start)]
+    out = {}
+    for key, step in splits:
+        groups = []
+        for letter, name, pct, _steps in step.groups:
+            mine = [m for m in rows if (m.step_key or "").startswith(key + letter)]
+            hit = sum(1 for m in mine if getattr(m, f"{'opened' if step.by == 'abriram' else 'clicked' if step.by == 'clicaram' else 'replied'}_at") is not None)
+            groups.append({"letter": letter, "name": name, "pct": pct, "enviadas": len(mine),
+                           "rate": round(100 * hit / len(mine)) if mine else None})
+        ranked = sorted((g for g in groups if g["rate"] is not None), key=lambda g: g["rate"], reverse=True)
+        leader = ranked[0]["letter"] if len(ranked) > 1 and ranked[0]["rate"] > ranked[1]["rate"] else None
+        elapsed = (now() - start).days if start is not None else 0
+        out[key] = {"by": step.by, "days": step.days, "left": max(0, step.days - elapsed) if start else step.days,
+                    "started": start is not None, "chosen": step.chosen, "leader": leader, "groups": groups}
+    return out
+
+
+def set_split_choice(row: MarketingFlow, key: str, letter: str | None) -> None:
+    """Grava o vencedor de um "Dividir em grupos" na definição (vale para quem entrar daqui em diante)."""
+    import copy
+
+    definition = copy.deepcopy(row.definition or {})
+    target = _definition_step(definition.get("steps") or [], "", key)
+    if target is None or target.get("type") != "dividir":
+        raise ValueError("Esta divisão não existe mais na régua.")
+    letters = SPLIT_LETTERS[:len(target.get("groups") or [])]
+    if letter is not None and letter not in letters:
+        raise ValueError("Grupo não encontrado.")
+    target["chosen"] = letter
+    row.definition = definition
+
+
+def _definition_step(steps: list, prefix: str, key: str):
+    for index, raw in enumerate(steps):
+        here = child_key(prefix, index)
+        if here == key:
+            return raw
+        if not isinstance(raw, dict):
+            continue
+        letters = ("yes", "s"), ("no", "n")
+        if raw.get("type") == "dividir":
+            letters = tuple((letter, letter) for letter in SPLIT_LETTERS)
+        for field_name, suffix in letters:
+            inner = raw.get(field_name)
+            if isinstance(inner, dict):
+                inner = [inner]
+            if inner and key.startswith(here + suffix):
+                found = _definition_step(inner, here + suffix, key)
+                if found is not None:
+                    return found
+    return None

@@ -84,13 +84,14 @@
         {% for sug in suggestions %}
         <div class="mk-suggest" data-mk-suggestion="{{ sug.id }}">
             <div class="mk-minw">
-                <strong>A IA propõe trocar um assunto</strong>
-                <p>“{{ sug.current }}” → <b>“{{ sug.proposed }}”</b></p>
+                {% if sug.field == 'grupo' %}<strong>Dividir em grupos: o Grupo {{ sug.proposed }} ganhou</strong>
+                <p>{{ sug.current }} → <b>todo mundo novo pelo Grupo {{ sug.proposed }}</b></p>{% else %}<strong>A IA propõe trocar um assunto</strong>
+                <p>“{{ sug.current }}” → <b>“{{ sug.proposed }}”</b></p>{% endif %}
                 <small>{{ sug.reason }}</small>
             </div>
             <div class="mk-suggest-actions">
-                <button type="button" class="mk-btn" data-mk-sug="aplicar" data-id="{{ sug.id }}">Trocar</button>
-                <button type="button" class="mk-btn mk-btn-2" data-mk-sug="descartar" data-id="{{ sug.id }}">Manter o atual</button>
+                <button type="button" class="mk-btn" data-mk-sug="aplicar" data-id="{{ sug.id }}">{{ 'Usar o Grupo ' ~ sug.proposed if sug.field == 'grupo' else 'Trocar' }}</button>
+                <button type="button" class="mk-btn mk-btn-2" data-mk-sug="descartar" data-id="{{ sug.id }}">{{ 'Continuar dividindo' if sug.field == 'grupo' else 'Manter o atual' }}</button>
             </div>
         </div>
         {% endfor %}
@@ -101,6 +102,17 @@
             {% if step.kind == 'esperar' %}
             <li class="mk-step-row"><span class="mk-step-ic is-wait" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
                 <div><span class="mk-step-kind">Esperar</span><strong>{% if step.trial_day %}Até o dia {{ step.trial_day }} do teste{% else %}{{ step.days }} dia{{ 's' if step.days != 1 }}{% endif %}</strong></div></li>
+            {% elif step.kind == 'dividir' %}
+            <li class="mk-step-row"><span class="mk-step-ic is-if" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3M15 9l6-6"/></svg></span>
+                <div><span class="mk-step-kind">Dividir em grupos</span><strong>{% if step.chosen %}Todo mundo novo pelo Grupo {{ step.chosen|upper }}{% else %}{% for g in step.groups %}{{ g[2] }}%{{ ' / ' if not loop.last }}{% endfor %} · vencedor depois de {{ step.days }} dias{% endif %}</strong>
+                    <div class="mk-branches">
+                        {% for g in step.groups %}
+                        {% set bmsgs = branch_messages(step, idx|string, g[0]) %}
+                        <div class="mk-branch"><span class="mk-branch-k">{{ g[1] }} · {{ g[2] }}%</span>
+                            {% for skey, msg in bmsgs %}{% set btxt = step_text(row, skey, msg) %}<span>{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Avisar a equipe'}[msg.channel] }}: “{{ btxt[0] or btxt[1]|truncate(70) }}”{% if msg.channel != 'equipe' %} <a class="mk-link-btn" data-mk-fwd href="/marketing/reguas/{{ flow.key }}/passo/{{ skey }}/escrever">Personalizar</a>{% endif %}</span>
+                            {% else %}<span class="mk-muted">Segue sem mensagem</span>{% endfor %}</div>
+                        {% endfor %}
+                    </div></div></li>
             {% elif step.kind in ('se', 'ate') %}
             <li class="mk-step-row"><span class="mk-step-ic is-if" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M18 9a9 9 0 0 1-9 9"/></svg></span>
                 <div><span class="mk-step-kind">{{ 'Se' if step.kind == 'se' else 'Esperar até' }}</span><strong>{{ step.label }}{% if step.kind == 'ate' %} · no máximo {{ step.days }} dia{{ 's' if step.days != 1 }}{% endif %}</strong>
@@ -133,7 +145,7 @@
             {% endif %}
             {% endfor %}
             <li class="mk-step-row is-last"><span class="mk-step-ic is-stop" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></span>
-                <div><span class="mk-step-kind">Parar quando</span><strong>{{ flow.stop_label }}</strong></div></li>
+                <div><span class="mk-step-kind">Parar quando</span>{% if flow.also %}{% for came, leaves in flow.stops %}<strong>{{ leaves }}</strong><small>Para quem entrou por: {{ came|lower }}</small>{% endfor %}{% else %}<strong>{{ flow.stop_label }}</strong>{% endif %}</div></li>
         </ol>
         <p class="mk-small">Nos textos, “{nome}”, “{fazenda}” e “{cidade}” são trocados pelos dados de cada pessoa.{% if row.level == 'sugere' %} Você pode ajustar o texto de cada mensagem antes de aprovar.{% else %} Mensagens que não passarem na conferência esperam você no Relatório da IA.{% endif %}</p>
     </section>

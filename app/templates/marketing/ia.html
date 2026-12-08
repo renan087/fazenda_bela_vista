@@ -32,13 +32,14 @@
         {% for sug in suggestions %}
         <div class="mk-suggest" data-mk-suggestion="{{ sug.id }}">
             <div class="mk-minw">
-                <strong>Piloto · {{ step_label(sug) }}: trocar o assunto?</strong>
-                <p>“{{ sug.current }}” → <b>“{{ sug.proposed }}”</b></p>
+                {% if sug.field == 'grupo' %}<strong>Dividir em grupos · {{ step_label(sug) }}: o Grupo {{ sug.proposed }} ganhou</strong>
+                <p>{{ sug.current }} → <b>todo mundo novo pelo Grupo {{ sug.proposed }}</b></p>{% else %}<strong>Piloto · {{ step_label(sug) }}: trocar o assunto?</strong>
+                <p>“{{ sug.current }}” → <b>“{{ sug.proposed }}”</b></p>{% endif %}
                 <small>{{ sug.reason }}</small>
             </div>
             <div class="mk-suggest-actions">
-                <button type="button" class="mk-btn" data-mk-sug="aplicar" data-id="{{ sug.id }}">Trocar</button>
-                <button type="button" class="mk-btn mk-btn-2" data-mk-sug="descartar" data-id="{{ sug.id }}">Manter o atual</button>
+                <button type="button" class="mk-btn" data-mk-sug="aplicar" data-id="{{ sug.id }}">{{ 'Usar o Grupo ' ~ sug.proposed if sug.field == 'grupo' else 'Trocar' }}</button>
+                <button type="button" class="mk-btn mk-btn-2" data-mk-sug="descartar" data-id="{{ sug.id }}">{{ 'Continuar dividindo' if sug.field == 'grupo' else 'Manter o atual' }}</button>
             </div>
         </div>
         {% endfor %}

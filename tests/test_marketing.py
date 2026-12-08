@@ -583,6 +583,75 @@ def test_custom_flow_step_off_and_own_window(db):
         custom.create(db, {**CUSTOM, "steps": [{**lunch, "window": {"from": "12:00", "to": "13:00", "days": []}}]}, by_email=ADMIN)
 
 
+def test_custom_flow_split_groups_and_winner(db):
+    mail = CUSTOM["steps"][0]
+    zap = {"type": "whatsapp", "body": "Oi, {nome}! Posso te mostrar o SiSFarm em 3 minutos?"}
+    split = {"type": "dividir", "groups": [{"label": "E-mail", "pct": 50}, {"label": "WhatsApp", "pct": 50}],
+             "a": [mail], "b": [zap], "days": 14, "by": "clicaram"}
+    data = {**CUSTOM, "trigger": "lead_novo", "steps": [split]}
+    row = custom.create(db, data, by_email=ADMIN)
+    flow = flows.flow_for(row)
+    assert isinstance(flow.steps[0], flows.Split) and [k for k, _ in flows.iter_messages(flow)] == ["0a", "0b"]
+    row.level = "auto"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    people = [_lead(db, name=f"Pessoa {i}", email=f"p{i}@x.test", phone=f"3599812{i:04d}") for i in range(40)]
+    flows.run(db)
+    keys = [m.step_key for m in db.scalars(select(MarketingMessage).where(MarketingMessage.flow_id == row.id))]
+    assert len(keys) == 40 and 8 <= keys.count("0a") <= 32 and keys.count("0a") + keys.count("0b") == 40
+    assert flows.pick_group(flow.steps[0], "x") == flows.pick_group(flow.steps[0], "x")  # sorteio estável
+    got = trial.run(db, row, people[0])
+    assert got["steps"][0]["kind"] == "dividir" and got["steps"][0]["answer"] in ("a", "b")
+    for m in db.scalars(select(MarketingMessage).where(MarketingMessage.flow_id == row.id)):
+        m.status, m.created_at = "enviada", now()
+        if m.step_key == "0b":
+            m.clicked_at = now()
+    row.approved_at = now() - timedelta(days=15)
+    row.definition = {**row.definition, "edited_at": (now() - timedelta(days=16)).isoformat()}
+    db.flush()
+    info = flows.split_stats(db, row, flow)["0"]
+    assert info["leader"] == "b" and info["left"] == 0 and info["groups"][1]["rate"] == 100
+    pilot.MIN_SPLIT = 1
+    try:
+        assert pilot._split_winners(db) == 1 and pilot._split_winners(db) == 0
+    finally:
+        pilot.MIN_SPLIT = 20
+    sug = db.scalar(select(MarketingSuggestion).where(MarketingSuggestion.field == "grupo"))
+    assert sug.proposed == "B" and "Grupo B" in sug.reason
+    pilot.decide(db, sug, True, by_email=ADMIN)
+    assert row.definition["steps"][0]["chosen"] == "b"
+    assert flows.pick_group(flows.flow_for(row).steps[0], "qualquer") == "b"
+    with pytest.raises(ValueError, match="100%"):
+        custom.create(db, {**data, "steps": [{**split, "groups": [{"pct": 50}, {"pct": 40}]}]}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="pelo menos um grupo"):
+        custom.create(db, {**data, "steps": [{**split, "a": [], "b": []}]}, by_email=ADMIN)
+
+
+def test_custom_flow_several_triggers(db):
+    data = {**CUSTOM, "trigger": "lead_novo", "also": ["cancelou_90", "lead_novo", "nada"]}
+    row = custom.create(db, data, by_email=ADMIN)
+    assert row.definition["also"] == ["cancelou_90"]
+    flow = flows.flow_for(row)
+    assert flow.triggers == ("lead_novo", "cancelou_90") and " ou " in flow.trigger_label
+    assert flow.stops[1] == flows.TRIGGERS["cancelou_90"] and flow.stops[0][1] == flows.TRIGGERS["lead_novo"][1]
+    lead = _lead(db)
+    old = _lead(db, name="Ana Souza", email="ana@x.test", phone="35998120000")
+    old.stage = "cancelou"
+    old.stage_changed_at = now() - timedelta(days=95)
+    db.flush()
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    got = {e.lead_id: e for e in db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))}
+    assert got[lead.id].entry_trigger == "lead_novo" and got[old.id].entry_trigger == "cancelou_90"
+    old.stage = "assinante"  # cada gatilho traz a sua saída
+    got[old.id].next_run_at = now()
+    db.flush()
+    flows.run(db)
+    assert got[old.id].status != "ativa" and got[old.id].stop_reason == flows.TRIGGERS["cancelou_90"][1]
+    assert got[lead.id].status == "ativa"
+    with pytest.raises(ValueError, match="calendário"):
+        custom.create(db, {**data, "also": ["calendario"]}, by_email=ADMIN)
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}

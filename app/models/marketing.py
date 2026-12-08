@@ -127,6 +127,8 @@ class MarketingEnrollment(Base):
     path: Mapped[str | None] = mapped_column(String(60), nullable=True)
     # "Esperar até acontecer": prazo máximo do passo em que a pessoa está esperando
     until_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Gatilho pelo qual a pessoa entrou (réguas com mais de um): decide a saída dela
+    entry_trigger: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
     lead = relationship("MarketingLead")
     flow = relationship("MarketingFlow")

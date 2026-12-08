@@ -29,9 +29,41 @@ def _rates(db: Session, row: MarketingFlow, key: str) -> dict[str, tuple[int, in
     return {variant: (sent, opened) for variant, sent, opened in rows}
 
 
+MIN_SPLIT = 20  # envios por grupo antes de apontar um vencedor
+
+
+def _split_winners(db: Session) -> int:
+    """Dividir em grupos: passado o prazo, o grupo que foi melhor vira sugestão no Relatório da IA."""
+    made = 0
+    for row in db.scalars(select(MarketingFlow).where(MarketingFlow.active.is_(True))):
+        flow = flows.flow_for(row)
+        if flow is None or not row.definition:
+            continue
+        for key, info in flows.split_stats(db, row, flow).items():
+            if info["chosen"] or info["left"] > 0 or not info["leader"]:
+                continue
+            if min(g["enviadas"] for g in info["groups"]) < MIN_SPLIT:
+                continue
+            best = next(g for g in info["groups"] if g["letter"] == info["leader"])
+            others = " e ".join(f"{g['rate']}% do {g['name']}" for g in info["groups"] if g is not best)
+            label = flows.SPLIT_BY.get(info["by"], "Cliques").lower()
+            proposed = info["leader"].upper()
+            if db.scalar(select(MarketingSuggestion.id).where(
+                    MarketingSuggestion.flow_id == row.id, MarketingSuggestion.step_key == key,
+                    MarketingSuggestion.field == "grupo", MarketingSuggestion.proposed == proposed).limit(1)):
+                continue
+            db.add(MarketingSuggestion(
+                flow_id=row.id, step_key=key, field="grupo",
+                current=" / ".join(f"{g['name']} {g['pct']}%" for g in info["groups"])[:200], proposed=proposed,
+                reason=f"O {best['name']} teve {best['rate']}% de {label} contra {others}.", created_at=now()))
+            made += 1
+            db.flush()
+    return made
+
+
 def tick(db: Session) -> dict:
     """Prepara assuntos B que faltam e avalia os testes. Chamado na rodada do Marketing."""
-    summary = {"novos_testes": 0, "sugestoes": 0}
+    summary = {"novos_testes": 0, "sugestoes": _split_winners(db)}
     for row in db.scalars(select(MarketingFlow).where(MarketingFlow.active.is_(True), MarketingFlow.level == "piloto")):
         flow = flows.flow_for(row)
         if flow is None:
@@ -87,6 +119,11 @@ def decide(db: Session, suggestion: MarketingSuggestion, apply: bool, *, by_emai
     suggestion.status = "aplicada" if apply else "descartada"
     suggestion.decided_by_email, suggestion.decided_at = by_email, now()
     row = suggestion.flow
+    if suggestion.field == "grupo":
+        if apply:
+            flows.set_split_choice(row, suggestion.step_key, suggestion.proposed.lower())
+        db.flush()
+        return suggestion
     if apply:
         flows.set_override(row, suggestion.step_key, subject=suggestion.proposed, subject_b=None)
     else:

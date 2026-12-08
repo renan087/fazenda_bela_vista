@@ -2,7 +2,7 @@
 {# Editor visual da régua: paleta (Gatilhos, Regras, Ações) que vira painel do passo, desenho vertical com arrastar e soltar,
    abas Configurações (saída, reentrada, nível) e Atividade, e Testar com 1 pessoa. Tudo montado por marketing_regua_editor.js. #}
 {% block title %}{{ rb.definition.name or ('Editar régua' if row else 'Nova régua') }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_regua_editor.css') }}?v=4">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_regua_editor.css') }}?v=5">{% endblock %}
 {% block main_class %} is-flush{% endblock %}
 {% block content %}
 <div class="re" data-re>
@@ -63,4 +63,4 @@
 <script type="application/json" data-rb-config>{{ rb|tojson }}</script>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=4" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=5" defer></script>{% endblock %}

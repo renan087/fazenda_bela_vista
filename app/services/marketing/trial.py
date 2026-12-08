@@ -46,10 +46,11 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
     elif enrolled is not None and row.id is not None and flows._blocks(flow, enrolled):
         entry = ("info", "Já passou por esta régua; ela não entra de novo agora.")
     elif matches:
-        entry = ("ok", f"Entraria na próxima rodada: {flow.trigger_label.lower()}.")
+        label = flow.trigger_label if matches == flow.trigger else flows.TRIGGERS[matches][0]
+        entry = ("ok", f"Entraria na próxima rodada: {label.lower()}.")
     else:
         entry = ("warn", f"Hoje não entraria. A régua começa quando: {flow.trigger_label.lower()}.")
-    stop = flows._should_stop(flow, lead, facts, db) if matches else None
+    stop = flows._should_stop(flow, lead, facts, db, trigger=matches) if matches else None
     if stop and lead.unsubscribed_at is None:
         notes.append(f"Com os dados de hoje a régua pararia logo no começo: {stop.lower()}.")
     if not row.active:
@@ -99,6 +100,16 @@ def _simulate(db, row, flow, lead, facts, values, seq, prefix, top, offset, star
             offset = _simulate(db, row, flow, lead, facts, values, flows.branch(step.yes if happened else step.no),
                                key + side, top_index, offset, start, out,
                                f"Esperar até: {step.label.lower()}. " + ("Aconteceu." if happened else "Passou o prazo."))
+            continue
+        if isinstance(step, flows.Split):
+            letter = flows.pick_group(step, f"{lead.id}:{flow.key}:{key}")
+            group = next(g for g in step.groups if g[0] == letter)
+            how = "o vencedor escolhido" if step.chosen == letter else f"sorteio, {group[2]}% das pessoas"
+            title = f"Dividir em grupos: cai no {group[1]} ({how})."
+            out.append({**base, "answer": letter, "kind": "dividir", "title": title, "when": _day(offset),
+                        "note": "" if group[3] else "Esse grupo não tem passos; a régua segue."})
+            offset = _simulate(db, row, flow, lead, facts, values, group[3], key + letter, top_index, offset, start,
+                               out, title)
             continue
         if isinstance(step, flows.If):
             answer = flows._condition(db, step.cond, lead, facts)

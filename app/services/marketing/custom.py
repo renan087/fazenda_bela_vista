@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 from app.models.marketing import MarketingFlow
 from app.services.marketing import checks
 from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
-from app.services.marketing.flows import CONDITIONS, EXITS, EXITS_SKIP, TRIGGERS, UNTIL, Flow, If, Msg, Until, Wait
+from app.services.marketing.flows import (
+    CONDITIONS, EXITS, EXITS_SKIP, SPLIT_BY, SPLIT_LETTERS, TRIGGERS, UNTIL, Flow, If, Msg, Split, Until, Wait,
+)
 
 MAX_STEPS = 10  # na linha principal
 MAX_TOTAL = 30  # contando os de dentro dos ramos
@@ -113,6 +115,10 @@ def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
         kind = raw.get("type") if isinstance(raw, dict) else None
         if kind == "esperar":
             out.append({"type": "esperar", "days": _days(raw, where, 1, 60)})
+        elif kind == "dividir":
+            if depth >= MAX_DEPTH:
+                raise ValueError(f"{where}: no máximo {MAX_DEPTH} divisões ou perguntas uma dentro da outra.")
+            out.append(_split(raw, where, depth, count))
         elif kind in ("se", "ate"):
             if depth >= MAX_DEPTH:
                 raise ValueError(f"{where}: no máximo {MAX_DEPTH} perguntas uma dentro da outra.")
@@ -139,6 +145,41 @@ def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
     return out
 
 
+def _split(raw: dict, where: str, depth: int, count: dict) -> dict:
+    """Dividir em grupos: 2 ou 3 grupos com % que somam 100, cada um com os próprios passos."""
+    groups = raw.get("groups")
+    if not isinstance(groups, list) or not 2 <= len(groups) <= len(SPLIT_LETTERS):
+        raise ValueError(f"{where}: divida em 2 ou 3 grupos.")
+    item = {"type": "dividir", "groups": []}
+    total = 0
+    for letter, group in zip(SPLIT_LETTERS, groups):
+        group = group if isinstance(group, dict) else {}
+        try:
+            pct = int(group.get("pct"))
+        except (TypeError, ValueError):
+            raise ValueError(f"{where}: diga quantos % vão para o Grupo {letter.upper()}.") from None
+        if not 1 <= pct <= 99:
+            raise ValueError(f"{where}: cada grupo recebe de 1% a 99% das pessoas.")
+        total += pct
+        item["groups"].append({"label": _text(group.get("label"), 30), "pct": pct})
+        item[letter] = _steps(_side(raw.get(letter)), f"{where} (Grupo {letter.upper()})", depth + 1, count)
+    if total != 100:
+        raise ValueError(f"{where}: a soma dos grupos precisa dar 100% (agora dá {total}%).")
+    if not any(item[letter] for letter in SPLIT_LETTERS[:len(groups)]):
+        raise ValueError(f"{where}: coloque um passo em pelo menos um grupo.")
+    try:
+        days = int(raw.get("days") or 14)
+    except (TypeError, ValueError):
+        days = 14
+    if not 3 <= days <= 60:
+        raise ValueError(f"{where}: escolha o vencedor depois de 3 a 60 dias.")
+    item["days"] = days
+    item["by"] = raw.get("by") if raw.get("by") in SPLIT_BY else "clicaram"
+    chosen = raw.get("chosen")
+    item["chosen"] = chosen if chosen in SPLIT_LETTERS[:len(groups)] else None
+    return item
+
+
 def clean(data: dict) -> dict:
     """Confere e normaliza a definição. Mensagens de erro dizem qual passo corrigir."""
     if not isinstance(data, dict):
@@ -151,6 +192,16 @@ def clean(data: dict) -> dict:
     if trigger not in TRIGGERS:
         raise ValueError("Escolha quando a régua começa.")
     result = {"name": name, "description": description, "trigger": trigger, "steps": []}
+    also = []
+    for extra in data.get("also") or []:
+        if extra in TRIGGERS and extra not in also and extra != trigger:
+            if "calendario" in (trigger, extra):
+                raise ValueError("O calendário do café não junta com outros gatilhos. Use uma régua só para ele.")
+            also.append(extra)
+    if len(also) > 2:
+        raise ValueError("Use no máximo 3 gatilhos na mesma régua.")
+    if also:
+        result["also"] = also
     if trigger == "calendario":
         season = data.get("season") or {}
         try:
@@ -175,15 +226,15 @@ def clean(data: dict) -> dict:
     if not has_message:
         raise ValueError("Coloque pelo menos uma mensagem na régua.")
     if isinstance(data.get("settings"), dict):
-        result["settings"] = _settings(data["settings"], result["trigger"])
+        result["settings"] = _settings(data["settings"], result["trigger"], also)
     if result["steps"][-1]["type"] == "esperar":
         result["steps"].pop()  # esperar no fim não faz nada
     return result
 
 
-def _settings(raw: dict, trigger: str = "") -> dict:
+def _settings(raw: dict, trigger: str = "", also: list | tuple = ()) -> dict:
     """Saída e reentrada (aba Configurações do editor)."""
-    skip = EXITS_SKIP.get(trigger, ())
+    skip = {k for t in (trigger, *also) for k in EXITS_SKIP.get(t, ())}
     exits = [k for k in EXITS if k in (raw.get("exits") or []) and k not in skip]
     reentry = bool(raw.get("reentry"))
     days = None
@@ -212,7 +263,7 @@ def trigger_label(definition: dict) -> str:
         stages = " e ".join(STAGES[s].lower() for s in season["stages"])
         coffee = f" com café {season['coffee']}" if season.get("coffee") else ""
         return f"{season['from']} a {season['to']} de {MONTHS[season['month'] - 1]} · {stages}{coffee}"
-    return TRIGGERS[definition["trigger"]][0]
+    return " ou ".join(TRIGGERS[t][0] for t in (definition["trigger"], *(definition.get("also") or ())) if t in TRIGGERS)
 
 
 def _build_steps(raw_steps) -> tuple:
@@ -223,6 +274,10 @@ def _build_steps(raw_steps) -> tuple:
         elif raw["type"] == "se":
             steps.append(If(raw["cond"], CONDITIONS[raw["cond"]], _build_steps(_side(raw.get("yes"))),
                             _build_steps(_side(raw.get("no")))))
+        elif raw["type"] == "dividir":
+            groups = tuple((letter, f"Grupo {letter.upper()}" + (f" · {g['label']}" if g.get("label") else ""), int(g["pct"]), _build_steps(_side(raw.get(letter))))
+                           for letter, g in zip(SPLIT_LETTERS, raw.get("groups") or []))
+            steps.append(Split(groups, int(raw.get("days") or 14), raw.get("by") or "clicaram", raw.get("chosen")))
         elif raw["type"] == "ate":
             steps.append(Until(raw["cond"], UNTIL[raw["cond"]], int(raw["days"]), _build_steps(_side(raw.get("yes"))),
                                _build_steps(_side(raw.get("no")))))
@@ -242,7 +297,8 @@ def build(key: str, definition: dict) -> Flow:
                 trigger_label(definition), TRIGGERS[definition["trigger"]][1], steps,
                 tone="calendar" if season else "custom", season=season,
                 exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
-                reentry_days=settings.get("reentry_days") if settings.get("reentry") else None)
+                reentry_days=settings.get("reentry_days") if settings.get("reentry") else None,
+                also=tuple(t for t in definition.get("also") or () if t in TRIGGERS))
 
 
 def _new_key(db: Session, name: str) -> str:
@@ -391,6 +447,16 @@ def _preview(steps: list, depth: int = 0, out: list | None = None) -> tuple[list
             n = int(st.get("days") or 0)
             days += n
             out.append({"k": "esperar", "t": f"Esperar {n} {'dia' if n == 1 else 'dias'}", "d": depth})
+        elif kind == "dividir":
+            groups = st.get("groups") or []
+            out.append({"k": "dividir", "t": "Dividir em grupos · " + " / ".join(f"{g.get('pct')}%" for g in groups),
+                        "d": depth})
+            best = 0
+            for letter, g in zip(SPLIT_LETTERS, groups):
+                out.append({"k": "lado", "t": f"Grupo {letter.upper()}", "d": depth + 1, "s": "yes"})
+                _, n = _preview(st.get(letter) or [], depth + 1, out)
+                best = max(best, n)
+            days += best
         elif kind in ("se", "ate"):
             label = CONDITIONS.get(st.get("cond"), "Pergunta") if kind == "se" else \
                 f"Esperar até: {UNTIL.get(st.get('cond'), '')}".rstrip(": ")

@@ -24,6 +24,7 @@
     power: 'M18.4 6.6a9 9 0 1 1-12.7 0M12 2v10', flow: 'M6 3h12v6H6zM6 15h12v6H6zM12 9v6', sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
     activity: 'M22 12h-4l-3 9L9 3l-3 9H2', hour: 'M6 2h12M6 22h12M7 2c0 5 10 5 10 10S7 17 7 22M17 2c0 5-10 5-10 10s10 5 10 10', arrow: 'M5 12h14M12 5l7 7-7 7',
     tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01', ready: 'M4 4h16v16H4zM4 9h16M9 9v11', info: 'M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+    split: 'M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3M15 9l6-6',
     users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   };
   const ic = (k, cls = '') => `<svg class="re-i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || k}"/></svg>`;
@@ -38,9 +39,12 @@
   def.steps = def.steps || [];
   // Sim/Não e "esperar até" guardam uma lista de passos em cada lado (o formato antigo tinha uma mensagem só)
   const side0 = (v) => (Array.isArray(v) ? v : v ? [v] : []);
-  const norm = (arr) => arr.forEach((x) => { if (x && (x.type === 'se' || x.type === 'ate')) { x.yes = side0(x.yes); x.no = side0(x.no); norm(x.yes); norm(x.no); } });
+  const LET = ['a', 'b', 'c'];
+  const sidesOf = (x) => (x && x.type === 'dividir' ? LET.slice(0, (x.groups || []).length) : ['yes', 'no']);
+  const norm = (arr) => arr.forEach((x) => { if (x && (x.type === 'se' || x.type === 'ate' || x.type === 'dividir')) sidesOf(x).forEach((b) => { x[b] = side0(x[b]); norm(x[b]); }); });
   norm(def.steps);
   def.trigger = def.trigger || 'lead_novo';
+  def.also = (def.also || []).filter((k) => k !== def.trigger && cfg.triggers[k]);
   def.settings = Object.assign({ exits: [], reentry: false, reentry_days: 30 }, def.settings || {});
   if (!def.settings.reentry_days) def.settings.reentry_days = 30;
   const cat = !!cfg.catalog; // régua pronta do SiSFarm: só para ver, com "Fazer uma cópia"
@@ -63,7 +67,7 @@
   let baseline = cfg.key ? snap() : '';
   // Caminho de um passo: "2" na linha principal; "2.no.1" é o 2º passo do Não do passo 2 (e assim por diante).
   // Lista: "" é a linha principal; "2.no" é o lado Não do passo 2.
-  const isBr = (x) => !!x && (x.type === 'se' || x.type === 'ate');
+  const isBr = (x) => !!x && (x.type === 'se' || x.type === 'ate' || x.type === 'dividir');
   const listAt = (lp) => {
     let arr = def.steps;
     if (!lp) return arr;
@@ -79,11 +83,16 @@
   const keyOf = (path) => {
     const s = String(path).split('.');
     let key = s[0];
-    for (let k = 1; k < s.length; k += 2) { const prefix = key + (s[k] === 'yes' ? 's' : 'n'); const j = Number(s[k + 1]); key = j === 0 ? prefix : `${prefix}${j}`; }
+    for (let k = 1; k < s.length; k += 2) { const prefix = key + (s[k] === 'yes' ? 's' : s[k] === 'no' ? 'n' : s[k]); const j = Number(s[k + 1]); key = j === 0 ? prefix : `${prefix}${j}`; }
     return key;
   };
-  const sideName = (x, b) => (x && x.type === 'ate' ? (b === 'yes' ? 'Aconteceu' : 'Passou o prazo') : (b === 'yes' ? 'Sim' : 'Não'));
-  const walkAll = (fn, arr = def.steps, lp = '') => arr.forEach((x, i) => { const p = pathIn(lp, i); fn(x, p); if (isBr(x)) ['yes', 'no'].forEach((b) => walkAll(fn, x[b], `${p}.${b}`)); });
+  const grpOf = (x, b) => (x.groups || [])[LET.indexOf(b)] || {};
+  const sideName = (x, b) => {
+    if (x && x.type === 'dividir') { const g = grpOf(x, b); return `Grupo ${b.toUpperCase()}${g.label ? ` · ${g.label}` : ''} · ${g.pct || 0}%`; }
+    return x && x.type === 'ate' ? (b === 'yes' ? 'Aconteceu' : 'Passou o prazo') : (b === 'yes' ? 'Sim' : 'Não');
+  };
+  const sideTone = (x, b) => (x.type === 'dividir' ? (x.chosen && x.chosen !== b ? 'is-grp is-lost' : 'is-grp') : b === 'yes' ? 'is-yes' : x.type === 'ate' ? 'is-wait' : 'is-no');
+  const walkAll = (fn, arr = def.steps, lp = '') => arr.forEach((x, i) => { const p = pathIn(lp, i); fn(x, p); if (isBr(x)) sidesOf(x).forEach((b) => walkAll(fn, x[b], `${p}.${b}`)); });
   const total = () => { let n = 0; walkAll(() => { n += 1; }); return n; };
   const parseIns = (v) => { const [lp, at] = String(v).split('|'); return { list: lp || '', at: Number(at) || 0 }; };
   const remember = () => {
@@ -128,6 +137,7 @@
     if (type === 'esperar') return { type, days: 2 };
     if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: [], no: [] };
     if (type === 'ate') return { type, cond: cfg.untilOrder[0], days: 3, yes: [], no: [] };
+    if (type === 'dividir') return { type, groups: [{ label: '', pct: 50 }, { label: '', pct: 50 }], a: [], b: [], days: 14, by: 'clicaram', chosen: null };
     if (type === 'equipe') return { type, subject: 'Ligar para {nome}', body: '', _new: true };
     return { type, subject: type === 'email' ? '{nome}, ' : '', body: '', cta_label: type === 'email' ? 'Ver como funciona' : 'Ver o SiSFarm', cta_destination: 'inicio', _new: true };
   };
@@ -157,7 +167,7 @@
   const room = (lp, n = 1, type = '') => {
     if (!lp && def.steps.length + n > cfg.max) { say(`Use no máximo ${cfg.max} passos na linha principal. Dá para colocar mais dentro do Sim e do Não.`, true); return false; }
     if (total() + n > cfg.maxTotal) { say(`Use no máximo ${cfg.maxTotal} passos ao todo.`, true); return false; }
-    if ((type === 'se' || type === 'ate') && depthOf(lp) >= cfg.maxDepth) { say(`No máximo ${cfg.maxDepth} perguntas uma dentro da outra.`, true); return false; }
+    if ((type === 'se' || type === 'ate' || type === 'dividir') && depthOf(lp) >= cfg.maxDepth) { say(`No máximo ${cfg.maxDepth} perguntas ou divisões uma dentro da outra.`, true); return false; }
     return true;
   };
   const addStep = (lp, at, type) => {
@@ -228,7 +238,7 @@
     const s = st.test.steps.find((x) => x.key === key);
     if (!s) return `<span class="re-res is-no">${ic('arrow', 'is-sm')}Não passa aqui</span>`;
     const x = get(path);
-    if (isBr(x)) return `<span class="re-res is-ok">${ic('check', 'is-sm')}${esc(sideName(x, s.answer ? 'yes' : 'no'))}</span>`;
+    if (isBr(x)) return `<span class="re-res is-ok">${ic('check', 'is-sm')}${esc(x.type === 'dividir' ? `Cai no Grupo ${String(s.answer || '').toUpperCase()}` : sideName(x, s.answer ? 'yes' : 'no'))}</span>`;
     if (s.skip || s.warn) return `<span class="re-res is-skip">${ic('alert', 'is-sm')}${esc(s.skip ? 'Pulado' : 'Seguraria')}</span>`;
     return `<span class="re-res is-ok">${ic('check', 'is-sm')}${esc(s.when)}</span>`;
   };
@@ -266,7 +276,7 @@
     if (x.type === 'esperar' || isBr(x)) {
       const label = stepName(path);
       const tb = testBadge(path);
-      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type === 'ate' ? 'hour' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
+      return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type === 'ate' ? 'hour' : x.type === 'dividir' ? 'split' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
     }
     return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${tags(x)}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
   };
@@ -282,7 +292,7 @@
     arr.forEach((x, i) => {
       const p = pathIn(lp, i);
       h += conn(lp, i, h0) + card(p);
-      if (isBr(x)) h += `<div class="re-conn" style="height:14px"></div><div class="re-br">${branch(p, 'yes')}${branch(p, 'no')}</div>`;
+      if (isBr(x)) { const sd = sidesOf(x); h += `<div class="re-conn" style="height:14px"></div><div class="re-br${sd.length === 3 ? ' is-3' : ''}">${sd.map((b) => branch(p, b)).join('')}</div>`; }
     });
     return h + conn(lp, arr.length, h0);
   };
@@ -293,7 +303,7 @@
     const body = listAt(lp).length ? seqHtml(lp) : (ro || st.mode !== 'editor'
       ? '<div class="re-slot" style="cursor:default">Sem passos: segue a régua</div>'
       : `<button type="button" class="re-slot${on ? ' is-hot' : ''}" data-plus="${lp}|0" data-drop="${lp}|0">${ic('plus', 'is-sm')}<b>Sem passos</b><span>Solte ou clique para pôr um passo</span></button>`);
-    const tone = b === 'yes' ? 'is-yes' : x.type === 'ate' ? 'is-wait' : 'is-no';
+    const tone = sideTone(x, b);
     return `<div class="re-br-c"><span class="re-br-l ${tone}">${esc(sideName(x, b))}</span>${listAt(lp).length ? '' : '<div class="re-conn" style="height:22px"></div>'}${body}</div>`;
   };
   const paintFlow = () => {
@@ -301,6 +311,13 @@
     const t = trig();
     const tsel = st.sel === 'trig';
     let h = `<div class="re-card${tsel ? ' is-sel' : ''}" data-card="trig" data-trigdrop><div class="re-card-h"><button type="button" class="re-open" data-open="trig">${kb('trig', 'trig')}<b>Quando começa</b></button></div><div class="re-card-b"><span><strong>${esc(t[0])}</strong></span>${def.trigger === 'calendario' && def.season ? `<span>${esc(season())}</span>` : ''}<span class="re-hint">Sai sozinho quando: ${esc((t[1] || '').toLowerCase())}</span>${testBadge('trig')}</div>${band('trig')}</div>`;
+    const canAdd = !ro && st.mode === 'editor' && def.trigger !== 'calendario' && def.also.length < 2;
+    if (def.also.length || canAdd) {
+      const edit = !ro && st.mode === 'editor';
+      const extras = def.also.map((k) => `<span class="re-or" aria-hidden="true">OU</span><div class="re-card re-trig-x${tsel ? ' is-sel' : ''}" data-trigx="${k}"><div class="re-card-h"><button type="button" class="re-open" data-open="trig">${kb('trig', 'trig')}<b>Quando começa</b></button>${edit ? `<button type="button" class="re-ib is-sm" data-trigdel="${k}" aria-label="Tirar o gatilho ${esc(cfg.triggers[k][0])}">${ic('x', 'is-sm')}</button>` : ''}</div><div class="re-card-b"><span><strong>${esc(cfg.triggers[k][0])}</strong></span><span class="re-hint">Sai sozinho quando: ${esc(cfg.triggers[k][1].toLowerCase())}</span></div></div>`).join('');
+      const add = canAdd ? `<button type="button" class="re-trig-add" data-trigadd>${ic('plus', 'is-sm')}<b>Solte outro gatilho</b><span>Vale um OU outro</span></button>` : '';
+      h = `<div class="re-trigs">${h}${extras}${add}</div>${def.also.length ? '<span class="re-or-note">OU · basta um deles</span>' : ''}`;
+    }
     if (!def.steps.length) {
       h += `<div class="re-conn" style="height:36px"></div><div class="re-empty" data-drop="|0"><b>A régua ainda não tem passos</b><p>${ro ? 'Sem passos.' : 'Arraste um envio da paleta para cá, ou clique para escolher. A primeira mensagem sai assim que a pessoa entra.'}</p>${ro ? '' : `<button type="button" class="re-btn is-sm" data-plus="|0">${ic('plus', 'is-sm')}Colocar o primeiro passo</button>`}</div>`;
     } else {
@@ -325,8 +342,8 @@
   // ---------- painel lateral ----------
   const head = (kind, icon, h2, p, close = true) => `<div class="re-ph">${kind ? kb(kind, icon, true) : ''}<div><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>${close ? `<button type="button" class="re-ib" data-close aria-label="Fechar painel">${ic('x')}</button>` : ''}</div>`;
   const PALETTE = {
-    gatilhos: () => Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k })),
-    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Cadastrou talhão? Voltou?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Talhão, clique, teste ou assinatura' }],
+    gatilhos: () => Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k || def.also.includes(k) })),
+    regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Cadastrou talhão? Voltou?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Talhão, clique, teste ou assinatura' }, { kind: 'regra', key: 'dividir', icon: 'split', label: 'Dividir em grupos', sub: 'Teste A/B: cada pessoa cai num grupo' }],
     acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { soon: true, icon: 'arrow', label: 'Mudar etapa do lead' }, { soon: true, icon: 'tag', label: 'Colocar etiqueta' }],
   };
   const palItem = (it) => (it.soon
@@ -346,7 +363,7 @@
       return `Colocando no começo do <b>${esc(sideName(get(owner), b))}</b> de “${esc(stepName(owner))}”`;
     };
     const ins = st.insert ? `<div class="re-where"><span>${insTxt()}</span><button type="button" class="re-btn is-sm" data-noinsert>Cancelar</button></div>` : '';
-    const help = { gatilhos: 'Quando a pessoa entra na régua. Escolha um: ele fica sempre no topo.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem ou avisa a equipe.' }[st.ptab];
+    const help = { gatilhos: 'Quando a pessoa entra na régua. Clique para trocar; arraste para o lado do gatilho do desenho para valer um OU outro.', regras: 'Esperas e perguntas deixam a régua no ritmo certo.', acoes: 'O que a régua faz: manda mensagem ou avisa a equipe.' }[st.ptab];
     return `${small() ? head('', '', 'Blocos', 'Toque num bloco para colocar na régua') : ''}<div class="re-pb">${ins}
       <label class="re-search">${ic('search', 'is-sm')}<input type="search" placeholder="Buscar bloco" value="${esc(st.q)}" data-q aria-label="Buscar bloco"></label>
       ${q ? '' : `<div class="re-ptabs" role="tablist">${tabs.map(([k, i, l]) => `<button type="button" class="re-ptab${st.ptab === k ? ' is-on' : ''}" role="tab" aria-selected="${st.ptab === k}" data-ptab="${k}">${ic(i, 'is-sm')}${l}</button>`).join('')}</div><p class="re-hint">${help}</p>`}
@@ -358,6 +375,7 @@
     if (x.type === 'esperar') return `Esperar ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
     if (x.type === 'se') return cfg.conditions[x.cond] || 'Pergunta';
     if (x.type === 'ate') return `Esperar até: ${(cfg.until[x.cond] || '').toLowerCase()} · no máx. ${x.days} dia${Number(x.days) === 1 ? '' : 's'}`;
+    if (x.type === 'dividir') return x.chosen ? `Dividir em grupos · todos pelo Grupo ${x.chosen.toUpperCase()}` : `Dividir em grupos · ${(x.groups || []).map((g) => `${g.pct}%`).join(' / ')}`;
     return title(x);
   };
   const tokens = (f) => `<div class="re-chips">${['nome', 'fazenda', 'cidade'].map((k) => `<button type="button" class="re-tok" data-tok="${f}:${k}">+ ${k}</button>`).join('')}</div>`;
@@ -392,7 +410,7 @@
     const lp = `${st.sel}.${b}`;
     const n = x[b].length;
     const names = x[b].slice(0, 3).map((_, i) => esc(stepName(pathIn(lp, i)))).join(' → ');
-    return `<div class="re-grp"><div class="re-row"><span class="re-br-l ${b === 'yes' ? 'is-yes' : x.type === 'ate' ? 'is-wait' : 'is-no'}">${esc(sideName(x, b))}</span><span class="re-grow re-hint">${n ? `${n} passo${n > 1 ? 's' : ''}` : 'Sem passos: segue a régua'}</span></div>${n ? `<span class="re-hint">${names}${n > 3 ? ' …' : ''}</span>` : ''}${ro ? '' : `<div class="re-chips"><button type="button" class="re-btn is-sm" data-plus="${lp}|${n}">${ic('plus', 'is-sm')}Colocar passo ${n ? 'no fim' : 'aqui'}</button></div>`}</div>`;
+    return `<div class="re-grp"><div class="re-row"><span class="re-br-l ${sideTone(x, b)}">${esc(sideName(x, b))}</span><span class="re-grow re-hint">${n ? `${n} passo${n > 1 ? 's' : ''}` : 'Sem passos: segue a régua'}</span></div>${n ? `<span class="re-hint">${names}${n > 3 ? ' …' : ''}</span>` : ''}${ro ? '' : `<div class="re-chips"><button type="button" class="re-btn is-sm" data-plus="${lp}|${n}">${ic('plus', 'is-sm')}Colocar passo ${n ? 'no fim' : 'aqui'}</button></div>`}</div>`;
   };
   const panelIf = (x) => `${head('regra', 'se', 'Pergunta Sim / Não', esc(where(st.sel)))}<div class="re-pb">
       <div><span class="re-lbl">O que a régua pergunta</span><div class="re-opts" role="radiogroup" aria-label="Pergunta">${Object.entries(cfg.conditions).map(([k, l]) => `<button type="button" class="re-opt${x.cond === k ? ' is-on' : ''}" role="radio" aria-checked="${x.cond === k}" data-cond="${k}"${ro ? ' disabled' : ''}><span class="re-radio"></span><span><b>${esc(l)}</b></span></button>`).join('')}</div></div>
@@ -403,12 +421,39 @@
       ${ro ? '' : `<div class="re-chips">${[1, 2, 3, 5, 7].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" data-uset="${d}" aria-pressed="${Number(x.days) === d}">${d} dia${d > 1 ? 's' : ''}</button>`).join('')}</div>`}
       ${sideBox(x, 'yes')}${sideBox(x, 'no')}
       <div class="re-grp is-tip">A pessoa anda assim que acontece, sem esperar o prazo inteiro. Quem não fizer em ${esc(x.days)} dia${Number(x.days) === 1 ? '' : 's'} segue pelo “Passou o prazo”.</div></div>`;
+  const panelSplit = (x) => {
+    const dis = ro ? ' disabled' : '';
+    const n = x.groups.length;
+    const sum = x.groups.reduce((a, g) => a + (Number(g.pct) || 0), 0);
+    const by = cfg.splitBy || {};
+    const live = ((cfg.activity || {}).splits || {})[keyOf(st.sel)];
+    let now = '';
+    if (x.chosen) now = `<div class="re-grp is-ok"><b>Todo mundo novo vai pelo Grupo ${x.chosen.toUpperCase()}.</b><span class="re-hint">Quem já estava num grupo continua nele.</span>${cat ? '' : `<div class="re-chips"><button type="button" class="re-btn is-sm" data-schoose="">${ic('split', 'is-sm')}Voltar a dividir</button></div>`}</div>`;
+    else if (live && live.groups.some((g) => g.enviadas)) {
+      const lead = live.groups.find((g) => g.letter === live.leader);
+      const word = (by[x.by] || 'Cliques').toLowerCase();
+      const others = live.groups.filter((g) => g !== lead).map((g) => `${g.rate ?? 0}%`).join(' e ');
+      now = `<div class="re-grp is-tip">${lead ? `Agora: o Grupo ${lead.letter.toUpperCase()} está na frente, com ${lead.rate}% de ${word} contra ${others}.` : 'Agora: os grupos estão empatados.'} ${live.left ? `Ainda é cedo: falta${live.left === 1 ? '' : 'm'} ${live.left} dia${live.left === 1 ? '' : 's'}.` : 'O prazo já passou.'}${lead && cfg.active && !cat ? `<div class="re-chips" style="margin-top:8px"><button type="button" class="re-btn is-sm" data-schoose="${lead.letter}">${ic('check', 'is-sm')}Usar só o Grupo ${lead.letter.toUpperCase()}</button></div>` : ''}</div>`;
+    }
+    const rows = x.groups.map((g, i) => `<div class="re-gr"><span class="re-gl">${LET[i].toUpperCase()}</span><input class="re-in" maxlength="30" placeholder="Nome" aria-label="Nome do Grupo ${LET[i].toUpperCase()}" value="${esc(g.label || '')}" data-glabel="${i}"${dis}><label class="re-pct"><input class="re-in" type="number" inputmode="numeric" min="1" max="99" aria-label="Porcentagem do Grupo ${LET[i].toUpperCase()}" value="${esc(g.pct)}" data-gpct="${i}"${dis}><span>%</span></label>${!ro && n > 2 ? `<button type="button" class="re-ib is-sm" data-gdel="${i}" aria-label="Tirar o Grupo ${LET[i].toUpperCase()}">${ic('x', 'is-sm')}</button>` : ''}</div>`).join('');
+    return `${head('regra', 'split', 'Dividir em grupos', `${esc(where(st.sel))} · cada pessoa cai num grupo, por sorteio`)}<div class="re-pb">
+      <div class="re-grp"><h3>Grupos</h3>${rows}${!ro && n < 3 ? `<div class="re-chips"><button type="button" class="re-btn is-sm" data-gadd>${ic('plus', 'is-sm')}Grupo C</button></div>` : ''}<span class="re-hint" data-gsum${sum !== 100 ? ' style="color:#B42318"' : ''}>${sum !== 100 ? `A soma está em ${sum}%: precisa dar 100%.` : 'Até 3 grupos. A soma precisa dar 100%.'}</span></div>
+      ${sidesOf(x).map((b) => sideBox(x, b)).join('')}
+      <div class="re-grp"><h3>Escolher o vencedor</h3>
+        <span class="re-lbl">Depois de</span><div class="re-chips">${[7, 14, 21, 30].map((d) => `<button type="button" class="re-chip${Number(x.days) === d ? ' is-on' : ''}" aria-pressed="${Number(x.days) === d}" data-sdays="${d}"${dis}>${d} dias</button>`).join('')}</div>
+        <span class="re-lbl">Pelo que teve mais</span><div class="re-chips">${Object.entries(by).map(([k, l]) => `<button type="button" class="re-chip${x.by === k ? ' is-on' : ''}" aria-pressed="${x.by === k}" data-sby="${k}"${dis}>${esc(l)}</button>`).join('')}</div>
+        <span class="re-hint">O SiSFarm avisa quem ganhou no Relatório da IA. Só depois que você confirmar todo mundo novo vai pelo vencedor.</span></div>
+      ${now}</div>`;
+  };
   const panelTrig = () => {
     const cal = def.trigger === 'calendario';
     const s = def.season || {};
     const dis = ro ? ' disabled' : '';
+    const others = Object.entries(cfg.triggers).filter(([k]) => k !== def.trigger && k !== 'calendario');
+    const alsoBox = cal ? '' : `<div class="re-grp"><h3>Também começa quando <span class="re-or is-in">OU</span></h3><span class="re-hint">Basta um deles. Quem se encaixar em mais de um recebe a régua uma vez só, e cada gatilho traz a sua saída.</span><div class="re-chips">${others.map(([k, [l]]) => { const on = def.also.includes(k); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-also="${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('')}</div></div>`;
     return `${head('trig', 'trig', 'Quando começa', 'A pessoa entra quando isto acontece')}<div class="re-pb">
       <div class="re-opts" role="radiogroup" aria-label="Quando começa">${Object.entries(cfg.triggers).map(([k, [l, stop]]) => `<button type="button" class="re-opt${def.trigger === k ? ' is-on' : ''}" role="radio" aria-checked="${def.trigger === k}" data-trig="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>Sai quando: ${esc(stop.toLowerCase())}</small></span></button>`).join('')}</div>
+      ${alsoBox}
       ${cal ? `<div class="re-grp"><h3>Datas e para quem</h3><div class="re-grid2"><div><label class="re-lbl" for="re-m">Mês</label><select id="re-m" class="re-in" data-sf="month"${dis}>${cfg.months.map((m, i) => `<option value="${i + 1}"${Number(s.month) === i + 1 ? ' selected' : ''}>${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('')}</select></div><div class="re-grid2"><div><label class="re-lbl" for="re-f">Do dia</label><input id="re-f" class="re-in" inputmode="numeric" maxlength="2" data-sf="from" value="${esc(s.from)}"${dis}></div><div><label class="re-lbl" for="re-t">Até</label><input id="re-t" class="re-in" inputmode="numeric" maxlength="2" data-sf="to" value="${esc(s.to)}"${dis}></div></div></div>
         <span class="re-lbl">Em que fase a pessoa está</span><div class="re-chips">${Object.entries(cfg.stages).map(([k, l]) => `<button type="button" class="re-chip${(s.stages || []).includes(k) ? ' is-on' : ''}" aria-pressed="${(s.stages || []).includes(k)}" data-stage="${k}"${dis}>${(s.stages || []).includes(k) ? ic('check', 'is-sm') : ''}${esc(l)}</button>`).join('')}</div>
         <span class="re-lbl">Tipo de café</span><div class="re-chips">${[['', 'Todos'], ...cfg.coffees.map((c) => [c, c])].map(([k, l]) => `<button type="button" class="re-chip${(s.coffee || '') === k ? ' is-on' : ''}" aria-pressed="${(s.coffee || '') === k}" data-coffee="${k}"${dis}>${(s.coffee || '') === k ? ic('check', 'is-sm') : ''}${esc(l)}</button>`).join('')}</div></div>` : `<div class="re-grp is-soft"><span class="re-hint">${ic('users', 'is-sm')} Entra quem: ${esc(trig()[0].toLowerCase())}. Quem pediu para sair da lista nunca entra.</span></div>`}
@@ -480,7 +525,7 @@
     if (st.mode === 'ativ' && st.panel !== 'test' && !st.sel) h = panelAtiv();
     else if (st.panel === 'test') h = panelTest();
     else if (st.sel === 'trig') h = panelTrig();
-    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : x.type === 'ate' ? panelUntil(x) : panelMsg(); }
+    else if (st.sel) { const x = view(st.sel); h = x.type === 'esperar' ? panelWait(x) : x.type === 'se' ? panelIf(x) : x.type === 'ate' ? panelUntil(x) : x.type === 'dividir' ? panelSplit(x) : panelMsg(); }
     else h = panelPal();
     box.innerHTML = h;
   };
@@ -513,7 +558,7 @@
         <div class="re-fixed">${ic('lock', 'is-sm')}<span><b>Respondeu a uma mensagem</b> · vale em todas as réguas</span></div>
         <div class="re-fixed">${ic('lock', 'is-sm')}<span><b>Pediu para sair da lista</b> · vale em todas as réguas</span></div>
         <span class="re-lbl" style="margin:8px 0 0">Também sai quando</span>
-        ${Object.entries(cfg.exits).filter(([k]) => !((cfg.exitsSkip || {})[def.trigger] || []).includes(k)).map(([k, l]) => `<label class="re-chk"><input type="checkbox" data-exit="${k}"${s.exits.includes(k) ? ' checked' : ''}${dis}><i>${ck}</i><span>${esc(l)}</span></label>`).join('')}</section>
+        ${Object.entries(cfg.exits).filter(([k]) => ![def.trigger, ...def.also].some((tg) => ((cfg.exitsSkip || {})[tg] || []).includes(k))).map(([k, l]) => `<label class="re-chk"><input type="checkbox" data-exit="${k}"${s.exits.includes(k) ? ' checked' : ''}${dis}><i>${ck}</i><span>${esc(l)}</span></label>`).join('')}</section>
       <section class="re-sec"><h2>Pode entrar de novo?</h2>
         <div class="re-row"><button type="button" class="re-sw" role="switch" aria-checked="${!!s.reentry}" aria-label="Permitir entrar de novo" data-reentry${dis}></button><span>${s.reentry ? 'Sim, se voltar a cumprir “Quando começa”' : 'Não: cada pessoa passa uma vez só'}</span></div>
         ${s.reentry ? `<div class="re-days"><label for="re-rd">Depois de</label><input id="re-rd" class="re-in" inputmode="numeric" maxlength="3" data-rdays value="${esc(s.reentry_days)}"${dis}><span>dias da saída</span></div>` : ''}
@@ -567,8 +612,18 @@
     c?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   };
   const askInsert = (v) => { leaveStep(() => { st.insert = parseIns(v); st.sel = null; st.draft = null; st.ptab = 'acoes'; st.drawer = true; st.menu = null; st.panel = 'pal'; paint(); }); };
+  const addAlso = (k) => {
+    if (k === def.trigger || def.also.includes(k)) { say('Esse gatilho já está na régua.'); return; }
+    if (k === 'calendario' || def.trigger === 'calendario') { say('O calendário do café não junta com outros gatilhos.', true); return; }
+    if (def.also.length >= 2) { say('Use no máximo 3 gatilhos na mesma régua.', true); return; }
+    def.also.push(k); select('trig');
+    A($(`[data-trigx="${k}"]`), [{ opacity: 0, transform: 'translateX(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
+  };
+  const removeAlso = (k) => { def.also = def.also.filter((x) => x !== k); paint(); say('Gatilho tirado. Desfaça com Ctrl+Z.'); };
   const setTrigger = (k) => {
     def.trigger = k;
+    def.also = def.also.filter((x) => x !== k);
+    if (k === 'calendario') def.also = [];
     if (k === 'calendario') def.season = def.season || { month: new Date().getMonth() + 1, from: 1, to: 15, coffee: null, stages: ['lead', 'teste'] };
     else delete def.season;
     select('trig');
@@ -603,6 +658,12 @@
     const uc = t.closest('[data-ucond]'); if (uc && !ro) { get(st.sel).cond = uc.dataset.ucond; paint(); return; }
     const us = t.closest('[data-uset]'); if (us) { get(st.sel).days = Number(us.dataset.uset); paint(); return; }
     const tr = t.closest('[data-trig]'); if (tr && !ro) { setTrigger(tr.dataset.trig); return; }
+    const al = t.closest('[data-also]'); if (al && !ro) { const k = al.dataset.also; if (def.also.includes(k)) removeAlso(k); else addAlso(k); return; }
+    const ga = t.closest('[data-gadd]'); if (ga && !ro) { const x = get(st.sel); if (x.groups.length < 3) { x.groups.push({ label: '', pct: 0 }); x.c = []; [34, 33, 33].forEach((v, i) => { x.groups[i].pct = v; }); paint(); } return; }
+    const gd = t.closest('[data-gdel]'); if (gd && !ro) { dropGroup(Number(gd.dataset.gdel)); return; }
+    const sd = t.closest('[data-sdays]'); if (sd && !ro) { get(st.sel).days = Number(sd.dataset.sdays); paint(); return; }
+    const sb = t.closest('[data-sby]'); if (sb && !ro) { get(st.sel).by = sb.dataset.sby; paint(); return; }
+    const sc = t.closest('[data-schoose]'); if (sc && !cat) { chooseGroup(sc.dataset.schoose || null); return; }
     const sg = t.closest('[data-stage]'); if (sg && !ro) { const s = def.season; const k = sg.dataset.stage; s.stages = s.stages.includes(k) ? s.stages.filter((x) => x !== k) : [...s.stages, k]; if (!s.stages.length) { s.stages = [k]; say('Deixe pelo menos uma fase marcada.', true); } paint(); return; }
     const cf = t.closest('[data-coffee]'); if (cf && !ro) { def.season.coffee = cf.dataset.coffee || null; paint(); return; }
     const ld = t.closest('[data-lead]'); if (ld) { runTest(Number(ld.dataset.lead)); return; }
@@ -610,6 +671,27 @@
     const pr = t.closest('[data-period]'); if (pr) { loadPeriod(pr.dataset.period); return; }
     if (t.closest('[data-people-close]')) { st.people = null; paintPanel(); }
   });
+  const dropGroup = async (i) => {
+    const x = get(st.sel);
+    const lists = sidesOf(x).map((b) => x[b]);
+    if (lists[i].length) {
+      const yes = await confirmDlg({ icon: 'trash', tone: 'red', title: `Tirar o Grupo ${LET[i].toUpperCase()}?`, text: `Os ${lists[i].length} passo${lists[i].length > 1 ? 's' : ''} dele saem junto. Dá para desfazer com Ctrl+Z.`, ok: 'Tirar grupo', cancel: 'Manter', danger: true });
+      if (!yes) return;
+    }
+    x.groups.splice(i, 1); lists.splice(i, 1);
+    LET.forEach((b) => { delete x[b]; });
+    lists.forEach((l, k) => { x[LET[k]] = l; });
+    x.groups.forEach((g) => { g.pct = 50; });
+    if (x.chosen) x.chosen = null;
+    paint();
+  };
+  const chooseGroup = async (letter) => {
+    const x = get(st.sel);
+    if (!cfg.active) { x.chosen = letter; paint(); say(letter ? `Todo mundo novo vai pelo Grupo ${letter.toUpperCase()} quando você salvar.` : 'A régua volta a dividir quando você salvar.'); return; }
+    const ok = await confirmDlg({ icon: 'split', title: letter ? `Mandar todo mundo novo pelo Grupo ${letter.toUpperCase()}?` : 'Voltar a dividir as pessoas?', text: letter ? 'Quem já está num grupo continua nele. Dá para voltar a dividir depois.' : 'Quem entrar daqui em diante volta a cair num grupo por sorteio.', ok: letter ? `Usar o Grupo ${letter.toUpperCase()}` : 'Voltar a dividir', cancel: 'Cancelar' });
+    if (!ok) return;
+    try { const r = await MK.post(`/marketing/reguas/${cfg.key}/grupo`, { step: keyOf(st.sel), group: letter }); x.chosen = letter; baseline = snap(); say(r.message); paint(); } catch (ex) { say(ex.message, true); }
+  };
   const refreshDraft = () => {
     const c = $(`[data-card="${st.sel}"]`);
     if (c) { const tmp = document.createElement('div'); tmp.innerHTML = card(st.sel); c.replaceWith(tmp.firstElementChild); }
@@ -621,6 +703,13 @@
   side.addEventListener('input', (e) => {
     const t = e.target;
     if (t.matches('[data-q]')) { st.q = t.value; repaintKeepFocus(); return; }
+    if (t.matches('[data-glabel]')) { get(st.sel).groups[Number(t.dataset.glabel)].label = t.value; paintFlow(); paintTop(); return; }
+    if (t.matches('[data-gpct]')) {
+      const x = get(st.sel); x.groups[Number(t.dataset.gpct)].pct = Math.max(0, Math.min(99, Number(t.value) || 0));
+      const sum = x.groups.reduce((a, g) => a + g.pct, 0); const el = $('[data-gsum]', side);
+      if (el) { el.textContent = sum !== 100 ? `A soma está em ${sum}%: precisa dar 100%.` : 'Até 3 grupos. A soma precisa dar 100%.'; el.style.color = sum !== 100 ? '#B42318' : ''; }
+      paintFlow(); paintTop(); return;
+    }
     if (t.matches('[data-wf]') && st.draft && st.draft.window) { st.draft.window[t.dataset.wf] = t.value; refreshDraft(); return; }
     if (t.matches('[data-f]') && st.draft) { st.draft[t.dataset.f] = t.value; refreshDraft(); return; }
     if (t.matches('[data-udays]')) { const v = Math.max(1, Math.min(30, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
@@ -660,6 +749,8 @@
   cv.addEventListener('click', (e) => {
     const t = e.target;
     const dt = t.closest('[data-dots]'); if (dt) { st.menu = st.menu === dt.dataset.dots ? null : dt.dataset.dots; paintFlow(); return; }
+    const td = t.closest('[data-trigdel]'); if (td && !ro) { removeAlso(td.dataset.trigdel); return; }
+    if (t.closest('[data-trigadd]') && !ro) { leaveStep(() => { st.ptab = 'gatilhos'; st.sel = null; st.draft = null; st.insert = null; st.panel = 'pal'; st.drawer = true; paint(); say('Arraste um gatilho até “Solte outro gatilho”, ou marque em “Também começa quando”.'); }); return; }
     const mi = t.closest('[data-mi]'); if (mi) { const [k, path] = mi.dataset.mi.split(/:(.+)/); menuAct(k, path); return; }
     const pl = t.closest('[data-plus]'); if (pl) { askInsert(pl.dataset.plus); return; }
     const pp = t.closest('[data-people]'); if (pp) { st.people = pp.dataset.people; st.sel = null; st.drawer = true; paint(); return; }
@@ -693,7 +784,7 @@
     if (k === 'up' || k === 'down') { const j = k === 'up' ? i - 1 : i + 1; [arr[i], arr[j]] = [arr[j], arr[i]]; st.sel = null; st.draft = null; paint(); const c = $(`[data-card="${pathIn(lp, j)}"]`); A(c, [{ transform: `translateY(${k === 'up' ? 24 : -24}px)` }, { transform: 'none' }], { duration: 240 }); return; }
     if (k === 'del') {
       const x = get(path);
-      let inner = 0; if (isBr(x)) walkAll(() => { inner += 1; }, [...x.yes, ...x.no]);
+      let inner = 0; if (isBr(x)) walkAll(() => { inner += 1; }, sidesOf(x).flatMap((b) => x[b]));
       const extra = inner ? ` Os ${inner} passo${inner > 1 ? 's' : ''} de dentro dos caminhos também saem.` : '';
       confirmDlg({ icon: 'trash', tone: 'red', title: 'Apagar este passo?', text: `${where(path)} · ${x.type === 'esperar' || isBr(x) ? stepName(path) : LABEL[x.type]}.${extra} Dá para colocar de novo pela paleta.`, ok: 'Apagar passo', cancel: 'Cancelar', danger: true }).then((yes) => {
         if (!yes) return;
@@ -716,7 +807,7 @@
   document.addEventListener('dragend', endDrag);
   const target = (e) => {
     const d = st.drag; if (!d) return null;
-    if (d.kind === 'trig') return e.target.closest('[data-trigdrop]');
+    if (d.kind === 'trig') return e.target.closest('[data-trigdrop],[data-trigadd]');
     return e.target.closest('[data-drop]');
   };
   cv.addEventListener('dragover', (e) => {
@@ -734,7 +825,7 @@
     if (!tg || !d) return;
     e.preventDefault();
     leaveStep(() => {
-      if (d.kind === 'trig') { setTrigger(d.key); return; }
+      if (d.kind === 'trig') { if (tg.matches('[data-trigadd]')) addAlso(d.key); else setTrigger(d.key); return; }
       const { list: lp, at } = parseIns(tg.dataset.drop);
       if (d.from === 'move') {
         const [slp, si] = splitPath(d.path);
