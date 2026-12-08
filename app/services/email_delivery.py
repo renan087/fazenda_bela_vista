@@ -51,11 +51,12 @@ _RESERVED_HEADERS = {"from", "to", "cc", "bcc", "subject", "reply-to", "date", "
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,76}$")
 _TAG_VALUE = re.compile(r"[^A-Za-z0-9_\-]")
 RETRYABLE_CODES = {"TooManyRequestsException", "ThrottlingException", "Throttling"}
-# A salvaguarda do SMTP só cobre falha de CONFIGURAÇÃO do nosso lado (credencial, conjunto de configuração).
-# Restrições do SES — conta pausada, mensagem rejeitada, limite, supressão — nunca são contornadas pelo SMTP.
+# A salvaguarda do SMTP só cobre falha de CONFIGURAÇÃO do nosso lado (credencial inválida, conjunto de configuração
+# inexistente). Restrições — conta pausada, mensagem rejeitada, limite, supressão e também AccessDenied (a política
+# IAM só libera os remetentes autorizados) — nunca são contornadas pelo SMTP.
 FALLBACK_CODES = {"InvalidClientTokenId", "UnrecognizedClientException", "SignatureDoesNotMatch",
-                  "IncompleteSignature", "MissingAuthenticationToken", "AccessDeniedException", "AccessDenied",
-                  "NotFoundException", "ConfigurationSetDoesNotExistException"}
+                  "IncompleteSignature", "MissingAuthenticationToken", "NotFoundException",
+                  "ConfigurationSetDoesNotExistException"}
 MAX_ATTEMPTS = 3
 
 

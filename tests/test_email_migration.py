@@ -67,7 +67,8 @@ def test_system_notice_goes_through_ses(all_ses):
 
 
 @pytest.mark.parametrize("code", ["AccountSendingPausedException", "SendingPausedException", "MessageRejected",
-                                  "LimitExceededException", "MailFromDomainNotVerifiedException"])
+                                  "LimitExceededException", "MailFromDomainNotVerifiedException",
+                                  "AccessDeniedException"])
 def test_ses_restrictions_are_never_bypassed(all_ses, smtp, code):
     all_ses.script = [_client_error(code)]
     with pytest.raises(RuntimeError):
