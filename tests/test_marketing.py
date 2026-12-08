@@ -375,7 +375,7 @@ def test_real_send_failure_is_kept_for_retry(db, monkeypatch):
     _, message = _ready_lead(db)
     runner.settings(db).email_mode = "real"
     assert messages.send_due(db, runner.settings(db))["falharam"] == 1
-    assert message.status == "falhou" and "SMTP" in message.hold_reason
+    assert message.status == "falhou" and "variáveis de e-mail" in message.hold_reason
     messages.approve(db, message, by_email=ADMIN)
     assert message.status == "agendada"
 

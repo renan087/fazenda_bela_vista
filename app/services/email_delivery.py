@@ -6,8 +6,17 @@ Provedores:
   eventos no SNS (webhook em app/routers/amazon_ses_webhook.py). O rastreio de cliques e aberturas do SES fica
   desligado no Configuration Set: os links saem exatamente como o SiSFarm escreveu (/m/c/...).
 
-Escolha: EMAIL_PROVIDER (e-mails do sistema) e MARKETING_EMAIL_PROVIDER (vazio = o mesmo). Trocar é só mudar a
-variável; não há troca automática de provedor no meio de um envio, para nunca mandar a mesma mensagem duas vezes.
+Escolha: EMAIL_PROVIDER (e-mails do sistema e de segurança) e MARKETING_EMAIL_PROVIDER (vazio = o mesmo).
+
+Categorias (vão como etiqueta "categoria" no SES):
+- "seguranca": códigos de acesso/2FA (web e app), cadastro, senha e códigos de assinatura de documentos.
+- "transacional": os demais avisos do sistema (boas-vindas, cobrança, convites, backup...).
+- "marketing": réguas e campanhas — só ela passa pelos limites, pelo aumento gradual e pela suspensão do Marketing.
+
+Salvaguarda dos e-mails do sistema: se o SES RECUSAR com certeza (nada saiu: erro do provedor ou SES sem
+configuração) e o SMTP ainda estiver configurado, o mesmo e-mail vai pelo SMTP (EMAIL_SMTP_FALLBACK, ligado por
+padrão). Com resposta inconclusiva (EmailSendUncertain) nunca há reenvio — assim nada sai duas vezes. O Marketing
+nunca usa a salvaguarda.
 
 Erros:
 - EmailNotConfigured: o provedor escolhido não tem as variáveis necessárias (nada saiu).
@@ -32,7 +41,8 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 PROVIDERS = ("smtp", "ses")
-CATEGORIES = ("transacional", "marketing")
+CATEGORIES = ("seguranca", "transacional", "marketing")
+SYSTEM_CATEGORIES = ("seguranca", "transacional")
 # Cabeçalhos de descadastro: o SES envia os do SiSFarm; no SMTP da Brevo eles são trocados pelos do provedor
 # (ela injeta o próprio List-Unsubscribe), por isso o SMTP não os repassa — evita cabeçalho duplicado.
 UNSUBSCRIBE_HEADERS = ("List-Unsubscribe", "List-Unsubscribe-Post")
@@ -125,15 +135,32 @@ def send(email: OutgoingEmail, *, db=None) -> SendResult:
     """Envia pelo provedor da categoria. Com SES, grava o MessageId (no `db` dado ou numa sessão própria)."""
     name = provider_for(email.category)
     if name == "ses":
-        if not provider_ready(name):
-            raise EmailNotConfigured("Servico de email nao configurado.")
-        result = _send_ses(email)
+        try:
+            if not provider_ready(name):
+                raise EmailNotConfigured("Servico de email nao configurado.")
+            result = _send_ses(email)
+        except (EmailNotConfigured, EmailSendError) as exc:  # recusa certa: nada saiu
+            if not _can_fall_back(email):
+                raise
+            logger.warning("SES recusou e-mail %s (%s) para %s: %s — enviado pelo SMTP (salvaguarda)",
+                           email.category, email.context, mask_email(email.to), getattr(exc, "code", "") or exc)
+            return _send_smtp(email)
         _record(email, result, db)
         return result
+    return _send_smtp(email)
+
+
+def _send_smtp(email: OutgoingEmail) -> SendResult:
     from app.services import email_service
 
     email_service._send_via_smtp(email)  # confere as variáveis SMTP_* por conta própria
     return SendResult("smtp", None)
+
+
+def _can_fall_back(email: OutgoingEmail) -> bool:
+    s = get_settings()
+    return (email.category in SYSTEM_CATEGORIES and bool(getattr(s, "email_smtp_fallback", True))
+            and provider_ready("smtp"))
 
 
 # ---------------------------------------------------------------- MIME

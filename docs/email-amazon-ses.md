@@ -7,8 +7,27 @@ Camada única de envio (`app/services/email_delivery.py`) com dois provedores, e
 | `EMAIL_PROVIDER` | `smtp` (padrão) ou `ses` | e-mails do sistema (código de acesso, senha, avisos, backup, assinaturas) |
 | `MARKETING_EMAIL_PROVIDER` | vazio (= o mesmo), `smtp` ou `ses` | réguas e campanhas do Marketing |
 
-`smtp` é o envio de sempre pelas variáveis `SMTP_*` (Brevo ou Amelu). Não há troca automática de provedor no meio
-de um envio: um tempo esgotado nunca vira reenvio por outro caminho.
+`smtp` é o envio de sempre pelas variáveis `SMTP_*` (Brevo ou Amelu). Desde 08/12/2026 todos os envios saem pelo
+SES (`EMAIL_PROVIDER=ses`, `MARKETING_EMAIL_PROVIDER=ses`); o SMTP fica só para rollback e para a salvaguarda.
+
+### Categorias
+
+| Categoria | O que é | Limites do Marketing |
+|---|---|---|
+| `seguranca` | código de acesso e 2FA (web e app), código de cadastro, redefinição e troca de senha, senha inicial do admin, códigos de assinatura de documentos | nunca |
+| `transacional` | boas-vindas, cobrança/Pix, teste grátis, convites de assinatura, pedidos de acesso/plano/exclusão, alerta de backup | nunca |
+| `marketing` | réguas, campanhas e "Enviar teste para mim" | limite do dia/mês, aumento gradual, suspensão, 90% da cota do SES |
+
+A categoria sai do contexto do envio (`email_service.email_category`) e vai como etiqueta `categoria` no SES. A
+reputação do cartão do Marketing conta só `marketing` (sem os testes "para mim"); devoluções e reclamações de
+qualquer categoria entram na lista de bloqueio, que vale só para o Marketing — e-mail de segurança nunca é barrado.
+
+### Salvaguarda do SMTP
+
+Se o SES **recusar com certeza** um e-mail `seguranca` ou `transacional` (erro do SES ou SES sem configuração —
+nada saiu) e o SMTP estiver configurado, o mesmo e-mail vai pelo SMTP e o log mostra
+"SES recusou ... enviado pelo SMTP (salvaguarda)". Resposta inconclusiva (tempo esgotado) nunca é reenviada. O
+Marketing nunca usa a salvaguarda. Desligar: `EMAIL_SMTP_FALLBACK=false`.
 
 ## Variáveis
 
@@ -23,6 +42,8 @@ Novas (opcionais, com padrão):
 | `AWS_SES_SNS_TOPIC_ARN` | — (webhook responde 503) | tópico autorizado no webhook |
 | `EMAIL_PROVIDER` | `smtp` | provedor dos e-mails do sistema |
 | `MARKETING_EMAIL_PROVIDER` | vazio | provedor do Marketing |
+| `EMAIL_SMTP_FALLBACK` | `true` | salvaguarda do SMTP para e-mails do sistema |
+| `AWS_SES_DAILY_QUOTA` | `50000` | cota da conta em 24 h |
 | `AWS_SES_MAX_SEND_RATE` | `12` | e-mails por segundo no total (a conta permite 14) |
 | `AWS_SES_MARKETING_MAX_RATE` | `6` | teto do Marketing; o resto fica para o transacional |
 | `AWS_SES_PRICE_PER_1000_USD` | `0.10` | estimativa de custo |
@@ -57,14 +78,15 @@ O tópico precisa permitir publicação pelo SES (política criada pelo assisten
 2. **Teste interno**: Marketing → Configurações de envio → "Enviar um e-mail de teste para mim" com
    `MARKETING_EMAIL_PROVIDER=ses`. Confira o "Mostrar original" (SPF/DKIM/DMARC `pass`, links `app.sisfarm.com.br`).
 3. **Marketing no SES**: `MARKETING_EMAIL_PROVIDER=ses`, limite diário baixo (ex.: 50) e aumento gradual
-   começando em 20–50. O teto dobra a cada 2 dias até o limite do dia.
-4. Acompanhe por uma semana: devoluções < 2%, reclamações < 0,05%. Acima de 5% / 0,1% o Marketing pausa sozinho.
+   começando em 20–50. O teto dobra no máximo uma vez por dia, só com os indicadores bons.
+4. Acompanhe por uma semana: devoluções < 1%, reclamações < 0,05%. Em 2% / 0,1% o Marketing pausa sozinho.
 5. **Sistema no SES**: `EMAIL_PROVIDER=ses`. Teste código de acesso e redefinição de senha logo depois.
 6. Só então pensar em desligar Brevo/Amelu (outra etapa, com aprovação).
 
 ## Rollback
 
-- Imediato, sem deploy: `EMAIL_PROVIDER=smtp` e/ou `MARKETING_EMAIL_PROVIDER=smtp` no Render (reinicia sozinho).
+- Imediato, sem mudar código: `EMAIL_PROVIDER=smtp` e/ou `MARKETING_EMAIL_PROVIDER=smtp` no Render + deploy
+  (variável salva sem deploy não vale).
 - Pausar só o Marketing: Configurações de envio → E-mail "Simulado".
 - O código antigo pode voltar por `git revert` do commit da integração; as tabelas novas (`email_deliveries`,
   `email_suppressions`, `email_webhook_events`) e as colunas novas podem ficar — nada antigo depende delas.
