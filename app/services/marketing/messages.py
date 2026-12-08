@@ -125,6 +125,7 @@ def _send_batch(db: Session, config, base_url: str, summary: dict, *, real_email
         .order_by(MarketingMessage.scheduled_for, MarketingMessage.id)).all()
     if real_email and due:
         email_controls.check_health(db, config)
+        email_controls.advance_warmup(db, config)  # uma vez por dia, gravado no banco
     for message in due:
         lead = message.lead
         if lead.unsubscribed_at is not None:
@@ -151,8 +152,6 @@ def _send_batch(db: Session, config, base_url: str, summary: dict, *, real_email
                 message.scheduled_for = next_window(now() + timedelta(days=1))
                 summary["seguradas"] += 1
                 continue
-            if getattr(config, "email_warmup_start", None) is None:
-                config.email_warmup_start = now().date()
             message.status, message.sent_at, message.simulated = "enviando", now(), False
             db.commit()  # gravado antes de sair: se o processo cair, a mensagem não volta para a fila
         try:

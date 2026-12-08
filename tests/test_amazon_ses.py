@@ -275,7 +275,7 @@ def test_suppressed_address_is_not_sent(db, ses):
     assert message.status == "cancelada" and "bloqueado" in message.hold_reason and not ses.calls
 
 
-def test_daily_limit_and_warmup_hold_marketing(db, ses):
+def test_daily_limit_holds_marketing(db, ses):
     _, message, config = _ready(db)
     config.email_daily_limit = 1
     db.add(MarketingMessage(lead_id=message.lead_id, channel="email", subject="Antes", body="Já saiu hoje.",
@@ -283,11 +283,82 @@ def test_daily_limit_and_warmup_hold_marketing(db, ses):
     db.flush()
     messages.send_due(db, config, BASE)
     assert message.status == "segurada" and "Limite do dia" in message.hold_reason and not ses.calls
-    config.email_daily_limit, config.email_warmup_initial = 300, 50
-    config.email_warmup_start = now().date() - timedelta(days=4)
-    assert email_controls.daily_cap(config) == 200  # 50 → 100 → 200 (dobra a cada 2 dias)
-    config.email_warmup_start = now().date() - timedelta(days=30)
-    assert email_controls.daily_cap(config) == 300
+
+
+def _history(db, lead_id, *, yesterday: int, delivered: int, bounced: int = 0, complained: int = 0, pending: int = 0):
+    """Envios de ontem (Marketing) e eventos do SES dos últimos dias."""
+    moment = now() - timedelta(days=1)
+    for i in range(yesterday):
+        db.add(MarketingMessage(lead_id=lead_id, channel="email", subject="x", body="y", status="enviada",
+                                simulated=False, token=f"h-{i}", sent_at=moment))
+    plan = [("entregue", 3)] * delivered + [("devolvido", 5)] * bounced + [("reclamacao", 6)] * complained
+    plan += [("enviado", 1)] * pending
+    for i, (status, rank) in enumerate(plan):
+        db.add(EmailDelivery(provider="ses", provider_message_id=f"h-{i}", category="marketing",
+                             recipient=f"p{i}@x.test", status=status, status_rank=rank, created_at=moment))
+    db.flush()
+
+
+def test_warmup_follows_real_deliverability(db, ses):
+    lead = _lead(db)
+    config = runner.settings(db)
+    config.email_daily_limit, config.email_warmup_initial = 1000, 50
+    assert email_controls.advance_warmup(db, config).startswith("Começou com 50")
+    assert email_controls.daily_cap(config) == 50
+    assert email_controls.advance_warmup(db, config) is None  # uma avaliação por dia
+    yesterday = now().date() - timedelta(days=1)
+
+    config.email_warmup_checked_on = yesterday  # pouco uso ontem: não sobe
+    _history(db, lead.id, yesterday=10, delivered=10)
+    assert "Mantido em 50" in email_controls.advance_warmup(db, config) and config.email_warmup_level == 50
+
+
+def test_warmup_does_not_rise_without_delivery_events(db, ses):
+    lead = _lead(db)
+    config = runner.settings(db)
+    config.email_warmup_level, config.email_warmup_checked_on = 50, now().date() - timedelta(days=1)
+    _history(db, lead.id, yesterday=50, delivered=0, pending=50)  # webhook parado: só "enviado"
+    assert "sem confirmações de entrega" in email_controls.advance_warmup(db, config)
+    assert config.email_warmup_level == 50
+
+
+def test_warmup_rises_only_with_good_numbers(db, ses):
+    lead = _lead(db)
+    config = runner.settings(db)
+    config.email_daily_limit = 80
+    config.email_warmup_level, config.email_warmup_checked_on = 50, now().date() - timedelta(days=1)
+    _history(db, lead.id, yesterday=45, delivered=100)
+    assert email_controls.advance_warmup(db, config).startswith("Subiu para 80")  # dobra, mas respeita o limite
+    assert config.email_warmup_level == 80 and email_controls.daily_cap(config) == 80
+
+
+def test_warmup_drops_when_reputation_worsens(db, ses):
+    lead = _lead(db)
+    config = runner.settings(db)
+    config.email_warmup_initial = 50
+    config.email_warmup_level, config.email_warmup_checked_on = 400, now().date() - timedelta(days=1)
+    _history(db, lead.id, yesterday=400, delivered=97, bounced=3)  # 3% de devoluções
+    assert email_controls.advance_warmup(db, config).startswith("Reduzido para 200")
+    config.email_warmup_checked_on = now().date() - timedelta(days=1)
+    assert email_controls.advance_warmup(db, config).startswith("Reduzido para 100")
+
+
+def test_warmup_only_applies_on_ses(db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "marketing_email_provider", "smtp")
+    monkeypatch.setattr(get_settings(), "email_provider", "smtp")
+    config = runner.settings(db)
+    config.email_warmup_level = 10
+    assert email_controls.advance_warmup(db, config) is None and email_controls.daily_cap(config) == 300
+
+
+def test_ses_quota_is_reserved_for_transactional(db, ses, monkeypatch):
+    config = runner.settings(db)
+    monkeypatch.setattr(get_settings(), "aws_ses_daily_quota", 10)
+    for i in range(9):
+        db.add(EmailDelivery(provider="ses", provider_message_id=f"q-{i}", category="transacional",
+                             recipient=f"q{i}@x.test", created_at=now()))
+    db.flush()
+    assert "Cota de 24 h" in email_controls.block_reason(db, config)
 
 
 def test_monthly_limit_and_cost_estimate(db):
@@ -305,13 +376,13 @@ def test_monthly_limit_and_cost_estimate(db):
 
 def test_high_bounce_rate_suspends_marketing(db, ses):
     lead, message, config = _ready(db)
-    for i in range(20):
+    for i in range(50):  # 1 em 50 = 2%: já pausa
         db.add(EmailDelivery(provider="ses", provider_message_id=f"old-{i}", category="marketing",
-                             recipient=f"p{i}@x.test", status="devolvido" if i < 2 else "entregue",
-                             status_rank=5 if i < 2 else 3, created_at=now()))
+                             recipient=f"p{i}@x.test", status="devolvido" if i < 1 else "entregue",
+                             status_rank=5 if i < 1 else 3, created_at=now()))
     db.flush()
     messages.send_due(db, config, BASE)
-    assert config.email_suspended_reason and "devoluções" in config.email_suspended_reason
+    assert config.email_suspended_reason and "2,0%" in config.email_suspended_reason
     assert message.status == "segurada" and "suspenso" in message.hold_reason and not ses.calls
     email_controls.resume(config)
     assert config.email_suspended_reason is None
@@ -566,3 +637,33 @@ def test_webhook_route(sessions, signer, monkeypatch):
     assert web.post("/api/webhooks/amazon-ses", content=b"nao-json", headers=headers).status_code == 400
     monkeypatch.setattr(get_settings(), "aws_ses_sns_topic_arn", "")
     assert web.post("/api/webhooks/amazon-ses", content=json.dumps(payload), headers=headers).status_code == 503
+
+
+def test_shared_rate_limit_in_postgres(monkeypatch):
+    """Vazão no banco: dois "workers" (dois limitadores) dividem a mesma fila de vezes."""
+    import os
+
+    from sqlalchemy import create_engine, text
+
+    url = os.environ.get("SISFARM_TEST_PG_URL", "postgresql+psycopg://localhost/sisfarm_test")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("CREATE TABLE IF NOT EXISTS email_rate_slots (bucket VARCHAR(20) PRIMARY KEY, "
+                              "next_at TIMESTAMPTZ NOT NULL DEFAULT now())"))
+            conn.execute(text("DELETE FROM email_rate_slots WHERE bucket = 'teste'"))
+    except Exception as exc:  # sem PostgreSQL local
+        pytest.skip(f"PostgreSQL indisponível: {type(exc).__name__}")
+    monkeypatch.setattr(email_delivery, "RATE_ENGINE", engine)
+    waits = []
+    monkeypatch.setattr(email_delivery.time, "sleep", waits.append)
+    worker_a = email_delivery._RateLimiter("teste", lambda: 2.0)  # 1 envio a cada 0,5 s
+    worker_b = email_delivery._RateLimiter("teste", lambda: 2.0)
+    worker_a.acquire()
+    worker_b.acquire()
+    worker_a.acquire()
+    assert len(waits) == 2 and 0.3 < waits[0] <= 0.5 and 0.8 < waits[1] <= 1.0  # fila única entre processos
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM email_rate_slots WHERE bucket = 'teste'")).scalar() == 1
+        conn.execute(text("DELETE FROM email_rate_slots WHERE bucket = 'teste'"))
+    engine.dispose()

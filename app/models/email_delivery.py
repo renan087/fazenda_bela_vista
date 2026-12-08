@@ -3,6 +3,8 @@
 - EmailDelivery: um envio aceito pelo provedor, com o MessageId devolvido. Os eventos do SES (entrega, devolução,
   reclamação…) atualizam a situação sem nunca voltar atrás (ordem de gravidade, ver email_events.RANK).
 - EmailSuppression: endereços que não recebem mais Marketing (devolução permanente ou reclamação de spam).
+- EmailRateSlot: a vez do próximo envio por "balde" (total e Marketing), no banco — vale para todos os workers e
+  sobrevive a reinícios (email_delivery._RateLimiter).
 - EmailWebhookEvent: cada notificação do SNS processada (MessageId do SNS único) — torna o webhook idempotente.
 """
 
@@ -55,3 +57,10 @@ class EmailWebhookEvent(Base):
     provider_message_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
     outcome: Mapped[str] = mapped_column(String(40), nullable=False, default="", server_default="")
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class EmailRateSlot(Base):
+    __tablename__ = "email_rate_slots"
+
+    bucket: Mapped[str] = mapped_column(String(20), primary_key=True)
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

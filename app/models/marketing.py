@@ -231,6 +231,10 @@ class MarketingSetting(Base):
     email_monthly_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=5000, server_default=text("5000"))
     email_warmup_initial: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
     email_warmup_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Teto atual do aumento gradual (sobe só com entregabilidade boa; cai se piorar) e a última avaliação.
+    email_warmup_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    email_warmup_checked_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    email_warmup_note: Mapped[str | None] = mapped_column(String(200), nullable=True)
     email_suspended_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     email_suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

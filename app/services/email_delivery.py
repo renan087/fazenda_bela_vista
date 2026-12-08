@@ -175,27 +175,61 @@ def build_mime(email: OutgoingEmail, *, from_email: str, from_name: str, provide
 # ---------------------------------------------------------------- Amazon SES
 
 
-class _RateLimiter:
-    """Espaça os envios (por processo). O Render roda uma instância; a vazão fica abaixo da cota da conta."""
+_SLOT_SQL = """
+INSERT INTO email_rate_slots (bucket, next_at) VALUES (:bucket, clock_timestamp() + make_interval(secs => :step))
+ON CONFLICT (bucket) DO UPDATE
+   SET next_at = GREATEST(email_rate_slots.next_at, clock_timestamp()) + make_interval(secs => :step)
+RETURNING EXTRACT(EPOCH FROM (next_at - make_interval(secs => :step) - clock_timestamp()))
+"""
+RATE_ENGINE = None  # trocado nos testes
 
-    def __init__(self, rate_getter):
+
+class _RateLimiter:
+    """Espaça os envios. No PostgreSQL a vez de cada envio fica na tabela email_rate_slots (linha travada na
+    atualização): vale para todos os workers e instâncias e sobrevive a reinícios. Sem PostgreSQL (testes,
+    desenvolvimento) ou se o banco falhar, cai para o controle do próprio processo — nunca trava o envio."""
+
+    def __init__(self, bucket: str, rate_getter):
+        self.bucket = bucket
         self._rate_getter = rate_getter
         self._lock = threading.Lock()
         self._next = 0.0
 
+    def step(self) -> float:
+        return 1.0 / max(0.1, float(self._rate_getter() or 1))
+
+    def _shared_wait(self, step: float) -> float | None:
+        from sqlalchemy import text
+
+        engine = RATE_ENGINE
+        if engine is None:
+            from app.db.session import engine
+        if engine.dialect.name != "postgresql":
+            return None
+        try:
+            with engine.begin() as conn:
+                first = conn.execute(text(_SLOT_SQL), {"bucket": self.bucket, "step": step}).scalar()
+                # espera = quanto falta para a vez reservada (0 se o balde estava livre)
+                return max(0.0, float(first or 0.0))
+        except Exception:
+            logger.warning("Vazão compartilhada indisponível (%s); usando o controle local", self.bucket)
+            return None
+
     def acquire(self) -> None:
-        rate = max(0.1, float(self._rate_getter() or 1))
-        with self._lock:
-            now = time.monotonic()
-            wait = self._next - now
-            self._next = max(now, self._next) + 1.0 / rate
+        step = self.step()
+        wait = self._shared_wait(step)
+        if wait is None:
+            with self._lock:
+                now = time.monotonic()
+                wait = self._next - now
+                self._next = max(now, self._next) + step
         if wait > 0:
-            time.sleep(wait)
+            time.sleep(min(wait, 60.0))
 
 
-_global_limiter = _RateLimiter(lambda: get_settings().aws_ses_max_send_rate)
-_marketing_limiter = _RateLimiter(lambda: min(get_settings().aws_ses_marketing_max_rate,
-                                              get_settings().aws_ses_max_send_rate))
+_global_limiter = _RateLimiter("total", lambda: get_settings().aws_ses_max_send_rate)
+_marketing_limiter = _RateLimiter("marketing", lambda: min(get_settings().aws_ses_marketing_max_rate,
+                                                           get_settings().aws_ses_max_send_rate))
 
 
 @lru_cache(maxsize=2)
