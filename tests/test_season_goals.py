@@ -8,6 +8,7 @@ from app.services.season_goals import (
     goals_summary,
     parse_goals,
     plot_stage,
+    season_display_status,
     status_from_dates,
 )
 
@@ -155,3 +156,51 @@ def test_close_and_reopen_season(env, monkeypatch):
     env.routes.season_reopen_action(season.id, env.request("/x"), csrf_token="x", db=env.db, user=env.user)
     reopened = env.db.query(CropSeason).get(season.id)
     assert reopened.status != "encerrada" and "closing" not in json.loads(reopened.goals_json or "{}")
+
+
+def test_seasons_list_uses_new_layout_with_standard_confirm(env, monkeypatch):
+    _scoped(env, monkeypatch)
+    resp = env.routes.crop_seasons_page(env.request("/safras"), db=env.db, user=env.user, csrf_token="x")
+    html = resp.body.decode("utf-8")
+    assert resp.status_code == 200
+    for piece in ("sfz-kpis", "data-sfz-row", "data-sfz-panel", "Abrir painel da safra", 'data-confirm="Excluir a safra'):
+        assert piece in html
+    assert "return confirm(" not in html and "text-slate-" not in html
+
+
+def test_season_panel_page_and_old_link_redirect(env, monkeypatch):
+    _scoped(env, monkeypatch)
+    season_id = env.scope["active_season_id"]
+    old = env.routes.crop_seasons_page(env.request(f"/safras?view_id={season_id}"), view_id=season_id, db=env.db, user=env.user, csrf_token="x")
+    assert old.headers["location"] == f"/safras/{season_id}"
+    resp = env.routes.crop_season_panel_page(season_id, env.request(f"/safras/{season_id}"), db=env.db, user=env.user, csrf_token="x")
+    html = resp.body.decode("utf-8")
+    assert resp.status_code == 200
+    for piece in ("psf-page", "Setores e plantios", "Insumos previstos x estoque", "Custo lançado", "Ponto de equilíbrio"):
+        assert piece in html
+    assert "Contexto do lançamento" not in html
+
+
+def test_season_panel_data_compares_spending_with_cycle_pace():
+    from types import SimpleNamespace
+    from app.services.season_goals import season_panel_data
+    season = SimpleNamespace(start_date=date(2026, 7, 1), end_date=date(2027, 6, 30), culture="Café", status="ativa")
+    data = season_panel_data(season, today=date(2026, 12, 6), costs={"operational_total": 412380}, cycle_pct=43,
+                             goals={"budget_total": 860000, "sacks": 2430}, area_ha=48.6,
+                             window={"start": "2027-05-01", "end": "2027-08-31", "label": "maio a agosto/2027"})
+    assert data["months"][0] == "jul" and len(data["months"]) == 12
+    assert data["pace"]["used"] == 48 and data["pace"]["tone"] == "warn" and "5 pontos acima" in data["pace"]["label"]
+    assert data["harvest"]["left"] > 80 and data["today_label"] == "06/12" and data["sacks_per_ha"] == 50.0
+
+
+def test_season_display_status_follows_the_dates_but_keeps_closed():
+    today = date(2026, 12, 6)
+    future = SimpleNamespace(status="ativa", start_date=date(2027, 1, 1))
+    started = SimpleNamespace(status="planejada", start_date=date(2026, 7, 1))
+    closed = SimpleNamespace(status="encerrada", start_date=date(2027, 1, 1))
+    running_past_end = SimpleNamespace(status="ativa", start_date=date(2025, 1, 1))
+    assert season_display_status(future, today) == "planejada"
+    assert season_display_status(started, today) == "ativa"
+    assert season_display_status(closed, today) == "encerrada"
+    assert season_display_status(running_past_end, today) == "ativa"
+    assert season_display_status(SimpleNamespace(status="ativa", start_date=None), today) == "ativa"

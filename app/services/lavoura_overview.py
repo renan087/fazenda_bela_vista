@@ -10,6 +10,7 @@ from app.services.climate_water import build_climate_water_context
 from app.services.lavoura_board import build_lavoura_board
 from app.services.fertilization_views import build_input_stock_metrics, compute_schedule_demand
 from app.services.sector_costs import build_sector_cost_context
+from app.services.team.entries import labor_cost_rows
 from app.services.soil_schedule_bridge import build_soil_page_context
 
 
@@ -100,6 +101,7 @@ def build_lavoura_overview_context(
         season_id=season_id,
         start_date=start_date,
         end_date=end_date,
+        labor_rows=labor_cost_rows(repo.db, farm_id),
     )
     cost_by_plot = {r["plot"].id: r for r in cost_ctx["rows"]}
 

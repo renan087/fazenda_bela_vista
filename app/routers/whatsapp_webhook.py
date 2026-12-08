@@ -48,6 +48,21 @@ def _record_statuses(statuses) -> int:
         return electronic_signing.record_whatsapp_status_updates(db, statuses)
 
 
+def _marketing(messages, statuses) -> None:
+    """Marketing: lido conta como abertura; resposta para a régua na hora. Falha aqui não afeta o bot."""
+    try:
+        from app.services.marketing import messages as marketing_messages
+
+        with SESSION_FACTORY() as db:
+            if statuses:
+                marketing_messages.record_whatsapp_statuses(db, statuses)
+            for inbound in messages:
+                marketing_messages.on_whatsapp_reply(db, inbound.wa_id)
+            db.commit()
+    except Exception:
+        logger.exception("Falha ao registrar o WhatsApp no Marketing")
+
+
 def process_queue(ids: list[int]) -> None:
     """Roda depois da resposta HTTP. Tambem recolhe mensagens que ficaram pendentes."""
     client = WhatsAppClient()
@@ -76,6 +91,8 @@ async def whatsapp_receive(request: Request, background_tasks: BackgroundTasks):
     ids = await run_in_threadpool(_store, messages) if messages else []
     if statuses:
         await run_in_threadpool(_record_statuses, statuses)
+    if messages or statuses:
+        await run_in_threadpool(_marketing, messages, statuses)
     logger.info("Webhook WhatsApp recebido: %s aceitas=%s novas=%s", summarize(payload), len(messages), len(ids))
     if ids:
         background_tasks.add_task(process_queue, ids)

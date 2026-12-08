@@ -1,0 +1,104 @@
+{# Ficha do lead (painel lateral). Recarregada por JS ao escolher outro lead. #}
+{% set tone = STAGE_TONES[lead.stage] %}
+<div class="mk-ficha" data-mk-ficha data-lead-id="{{ lead.id }}"
+     data-lead='{{ {"id": lead.id, "name": lead.name, "email": lead.email or "", "phone": lead.phone or "", "farm_name": lead.farm_name or "", "city": lead.city or "", "state": lead.state or "", "coffee_type": lead.coffee_type or "", "area_ha": (lead.area_ha|float if lead.area_ha is not none else ""), "source": lead.source, "notes": lead.notes or ""}|tojson|forceescape }}'>
+    <div class="mk-ficha-top">
+        <span class="mk-avatar is-lg">{{ initials(lead.name) }}</span>
+        <div class="mk-ficha-name">
+            <h2 title="{{ lead.name }}">{{ lead.name }}</h2>
+            <p title="{{ lead.farm_name or '' }}{% if lead.city %} · {{ lead.city }}{% if lead.state %}-{{ lead.state }}{% endif %}{% endif %}">{{ lead.farm_name or 'Fazenda não informada' }}{% if lead.city %} · {{ lead.city }}{% if lead.state %}-{{ lead.state }}{% endif %}{% endif %}</p>
+        </div>
+        <div class="mk-ficha-score"><strong class="is-{{ 'ok' if lead.score >= 75 else ('warn' if lead.score >= 45 else 'low') }}">{{ lead.score }}</strong><small>nota</small></div>
+    </div>
+    <div class="mk-tags">
+        {% if lead.coffee_type %}<span class="mk-tag" title="{{ lead.coffee_type }}">{{ lead.coffee_type }}</span>{% endif %}
+        {% if lead.area_ha %}<span class="mk-tag">{{ '%g'|format(lead.area_ha|float) }} ha</span>{% endif %}
+        <span class="mk-tag" title="Origem: {{ SOURCES.get(lead.source, lead.source) }}">{{ SOURCES.get(lead.source, lead.source) }}</span>
+        {% if lead.organization_id %}<span class="mk-tag is-brand">Cliente SiSFarm</span>{% endif %}
+    </div>
+
+    <dl class="mk-contact">
+        <div class="mk-contact-row">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg>
+            <div><dt>E-mail</dt><dd title="{{ lead.email or '' }}">{{ lead.email or 'Não informado' }}</dd></div>
+            {% if lead.email %}
+            <a class="mk-icon-btn" href="mailto:{{ lead.email }}" aria-label="Escrever e-mail para {{ lead.name }}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></a>
+            <button type="button" class="mk-icon-btn" data-mk-copy="{{ lead.email }}" aria-label="Copiar e-mail"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+            {% endif %}
+        </div>
+        <div class="mk-contact-row">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5"/></svg>
+            <div><dt>Telefone · WhatsApp</dt><dd>{{ lead.phone or 'Não informado' }}</dd></div>
+            {% if lead.phone %}
+            {% set digits = lead.phone|replace('(', '')|replace(')', '')|replace(' ', '')|replace('-', '') %}
+            <a class="mk-icon-btn" href="https://wa.me/55{{ digits }}" target="_blank" rel="noopener" aria-label="Abrir conversa no WhatsApp"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+            <button type="button" class="mk-icon-btn" data-mk-copy="{{ lead.phone }}" aria-label="Copiar telefone"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+            {% endif %}
+        </div>
+        {% if lead.unsubscribed_at %}<p class="mk-contact-alert">Pediu para sair da lista · só contato manual</p>{% endif %}
+    </dl>
+
+    {% set path = ['lead', 'teste', 'assinante'] %}
+    {% set pos = 2 if lead.stage in ('risco', 'cancelou') else path.index(lead.stage) %}
+    <div class="mk-stepper" aria-label="Etapa atual: {{ STAGES[lead.stage] }}">
+        {% for key in path %}
+        <span class="mk-step{% if loop.index0 <= pos %} is-done{% endif %}"><i></i>{{ STAGES[key] }}</span>
+        {% endfor %}
+        <span class="mk-step{% if lead.stage in ('risco', 'cancelou') %} is-{{ tone }}{% endif %}"><i></i>{{ STAGES[lead.stage] if lead.stage in ('risco', 'cancelou') else 'Fiel' }}</span>
+    </div>
+
+    {% if next %}
+    {% set paused = lead.automations_paused %}
+    <section class="mk-next{% if paused %} is-paused{% endif %}" aria-label="Próximo passo da IA">
+        <div class="mk-next-head">
+            <span class="mk-next-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span>
+            <strong>{% if paused %}Automações pausadas{% else %}Próximo passo da IA{% endif %}</strong>
+            <span class="mk-next-when"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{ next.when }}</span>
+        </div>
+        <div class="mk-next-body">
+            <span class="mk-chan is-{{ next.channel }}" title="{{ {'email': 'E-mail', 'whatsapp': 'WhatsApp', 'equipe': 'Equipe', 'espera': 'Régua'}[next.channel] }}" aria-hidden="true">
+                {% if next.channel == 'whatsapp' %}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5"/></svg>
+                {% elif next.channel == 'email' %}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 6l8 7 8-7"/></svg>
+                {% else %}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{% endif %}
+            </span>
+            <div class="mk-next-tx">
+                <p class="mk-bubble">{{ next.text }}</p>
+                {% if next.why %}<small>{{ next.why }}</small>{% endif %}
+            </div>
+        </div>
+        <div class="mk-next-actions">
+            {% if next.message %}<a href="/marketing/mensagens/{{ next.message.id }}/previa" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Ver</a>{% else %}<span class="is-off">Ver</span>{% endif %}
+            <a href="/marketing/ia"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Decidir</a>
+            <button type="button" class="{% if paused %}is-go{% else %}is-stop{% endif %}" data-mk-pause="{{ 0 if paused else 1 }}" aria-pressed="{{ 'true' if paused else 'false' }}">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ 'M6 4l14 8-14 8z' if paused else 'M8 5v14M16 5v14' }}"/></svg>{{ 'Retomar' if paused else 'Pausar' }}</button>
+        </div>
+    </section>
+    {% elif lead.automations_paused %}
+    <div class="mk-note-box"><span>Automações pausadas para esta pessoa.</span><button type="button" class="mk-link-btn" data-mk-pause="0">Retomar</button></div>
+    {% endif %}
+
+    <div class="mk-timeline-wrap">
+        <h3 class="mk-h3">Linha do tempo</h3>
+        {% if events %}
+        <ol class="mk-timeline">
+            {% for event in events %}
+            <li><span class="mk-dot is-{{ event.kind }}" aria-hidden="true"></span>
+                <span><strong>{{ event.title }}</strong><small>{% if event.detail %}{{ event.detail }} · {% endif %}{{ relative(aware(event.created_at)) }}</small></span></li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <p class="mk-muted">Nada registrado ainda.</p>
+        {% endif %}
+    </div>
+
+    <div class="mk-ficha-actions">
+        <label class="mk-sr" for="mk-stage-{{ lead.id }}">Mover para a etapa</label>
+        <select id="mk-stage-{{ lead.id }}" class="mk-input" data-mk-stage>
+            {% for key, label in STAGES.items() %}<option value="{{ key }}"{% if key == lead.stage %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <button type="button" class="mk-btn mk-btn-2" data-mk-edit>Editar dados</button>
+        {% if not lead.organization_id %}
+        <button type="button" class="mk-icon-btn is-danger" data-mk-delete aria-label="Apagar lead e histórico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
+        {% endif %}
+    </div>
+</div>

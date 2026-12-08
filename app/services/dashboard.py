@@ -9,6 +9,7 @@ from app.services.coffee_quotes import latest_coffee_quote_context
 from app.services.finance_overview import build_finance_overview_context, installment_settlement_account_id, installment_settlement_amount
 from app.services.forms import fertilization_application_method_label
 from app.services.sector_costs import build_sector_cost_context
+from app.services.team.entries import labor_cost_rows
 from app.services.harvest_scope import harvest_matches_season
 
 
@@ -568,6 +569,7 @@ def build_dashboard_context(
             season_id=season.id,
             start_date=season.start_date,
             end_date=season.end_date,
+            labor_rows=labor_cost_rows(repository.db, farm_id),
         )
         operational_cost_season = sector_costs["allocated_total"]
         sector_cost_per_ha = {

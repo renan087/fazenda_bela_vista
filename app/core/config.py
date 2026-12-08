@@ -91,6 +91,24 @@ class Settings(BaseSettings):
     smtp_from_email: str | None = None
     smtp_from_name: str = "SiSFarm"
     smtp_use_tls: bool = True
+    # Provedor de envio: "smtp" (Brevo/Amelu pelas variáveis SMTP_*) ou "ses" (Amazon SES v2).
+    # EMAIL_PROVIDER vale para os e-mails do sistema; MARKETING_EMAIL_PROVIDER (vazio = o mesmo) para o Marketing.
+    email_provider: str = "smtp"
+    marketing_email_provider: str | None = None
+    # Se o SES recusar com certeza um e-mail do sistema, ele sai pelo SMTP (enquanto o SMTP existir).
+    email_smtp_fallback: bool = True
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
+    aws_region: str = "us-east-1"
+    aws_ses_from_email: str | None = None
+    aws_ses_from_name: str = "SiSFarm"
+    aws_ses_configuration_set: str | None = None
+    aws_ses_max_send_rate: float = 12.0  # por segundo; a conta permite 14 — sobra folga
+    aws_ses_marketing_max_rate: float = 6.0  # o Marketing nunca usa toda a vazão: o transacional tem prioridade
+    aws_ses_price_per_1000_usd: float = 0.10
+    aws_ses_daily_quota: int = 50_000  # cota da conta em 24 h (o Marketing usa no máximo 90%)
+    # Tópico SNS autorizado para o webhook (um ou mais ARNs separados por vírgula).
+    aws_ses_sns_topic_arn: str | None = None
     two_factor_code_minutes: int = 10
     two_factor_max_attempts: int = 5
     totp_encryption_key: str | None = None

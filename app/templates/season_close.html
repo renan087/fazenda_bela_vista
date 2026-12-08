@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 {% set closed = season.status == 'encerrada' %}
 <div class="szp esc" data-season-close>
     <header class="szp-head">
         <div class="szp-title">
-            <nav aria-label="Caminho" class="szp-crumb"><a href="/safras">Safras</a> / <a href="/safras?view_id={{ season.id }}">{{ season.name }}</a></nav>
+            <nav aria-label="Caminho" class="szp-crumb"><a href="/safras">Safras</a> / <a href="/safras/{{ season.id }}">{{ season.name }}</a></nav>
             <h1>{% if closed %}{{ season.name }} encerrada{% else %}Encerrar {{ season.name }}{% endif %}</h1>
             <p>{{ season.start_date.strftime('%d/%m/%Y') }} a {{ season.end_date.strftime('%d/%m/%Y') }} · {{ data.plots_count }} {{ 'setor' if data.plots_count == 1 else 'setores' }} · {{ data.area|decimal_br }} ha. Os números abaixo vêm de Colheita, Financeiro e Comercialização.</p>
         </div>
@@ -19,7 +21,7 @@
         <p>{{ (snap.produced if snap else data.produced)|decimal_br }} sacas colhidas{% if (snap.cost_per_sack if snap else data.cost_per_sack) %}, custo de {{ (snap.cost_per_sack if snap else data.cost_per_sack)|money_br }} por saca{% endif %}. O resumo está no histórico{% if next_season %} e já aparece como referência na {{ next_season.name }}{% endif %}.</p>
         {% if closing.notes %}<p class="esc-notes">“{{ closing.notes }}”</p>{% endif %}
         <div class="szp-actions">
-            <a href="/safras?view_id={{ season.id }}" class="szw-btn szw-btn-primary">Ver relatório da safra</a>
+            <a href="/safras/{{ season.id }}" class="szw-btn szw-btn-primary">Ver relatório da safra</a>
             <form method="post" action="/safras/{{ season.id }}/reabrir"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="szw-btn">Reabrir safra</button></form>
         </div>
     </section>
@@ -88,7 +90,7 @@
             <label class="esc-ack"><input type="checkbox" name="confirm" value="1" data-esc-ack><span class="szw-box" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>Conferi os números e quero encerrar a safra</label>
             <div class="esc-foot">
                 <span class="esc-foot-txt" data-esc-foot aria-live="polite"></span>
-                <div class="szp-actions"><a href="/safras?view_id={{ season.id }}" class="szw-btn">Agora não</a><button type="submit" class="szw-btn szw-btn-primary" data-esc-submit disabled>Encerrar safra</button></div>
+                <div class="szp-actions"><a href="/safras/{{ season.id }}" class="szw-btn">Agora não</a><button type="submit" class="szw-btn szw-btn-primary" data-esc-submit disabled>Encerrar safra</button></div>
             </div>
         </section>
     </form>

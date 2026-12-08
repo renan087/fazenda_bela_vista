@@ -702,7 +702,7 @@
                 ` : ''}
                 <label class="ft-field">
                     <span>Quem aplicou</span>
-                    <input type="text" name="responsible_name" value="${esc(d.responsibleName)}" placeholder="Ex.: Carlos (Operador)" data-exec-f="responsibleName">
+                    <input type="text" name="responsible_name" value="${esc(d.responsibleName)}" placeholder="Ex.: Carlos (Operador)" data-exec-f="responsibleName" data-quem-fez="concluir-${d.sch.id}" data-qf-label="Quem aplicou" data-qf-ids="${esc((d.sch.responsible_ids || []).join(','))}">
                 </label>
             </div>
 

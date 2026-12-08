@@ -169,6 +169,26 @@ def collect_entries(repository, *, farm_id: int | None, season, plots: list) -> 
             "unit": None, "quantity": 0.0, "input_id": None,
             "link": f"/gestao-financeira/contas?transaction_edit_id={tx.id}",
         })
+    # Mão de obra de Equipe e diárias: custo apurado nos apontamentos, somado por dia, serviço e setor.
+    # O acerto no Financeiro tem origem própria e fica de fora acima: nada conta duas vezes.
+    from app.services.team.entries import labor_cost_rows
+
+    labor: dict[tuple, dict] = {}
+    db = getattr(repository, "db", None)
+    for part in labor_cost_rows(db, farm_id) if db is not None else []:
+        if part["season_id"] != season.id or not _within(part["date"], start, end) or part["plot_id"] not in plot_names:
+            continue
+        key = (part["date"], part["plot_id"], part["description"], part["sub"])
+        row = labor.setdefault(key, {
+            "key": f"labor:{part['date'].isoformat()}:{part['plot_id']}:{normalize(part['description'])[:60]}", "kind": "labor",
+            "date": part["date"], "amount": 0.0, "plot_id": part["plot_id"], "plot": plot_names.get(part["plot_id"]),
+            "item": part["description"], "title": f"{part['description']} · Equipe e diárias", "origin": "Equipe e diárias",
+            "supplier": "", "document": "", "payment": "", "base_category": "Mão de obra", "item_type": "",
+            "text": normalize(part["description"]), "learn_key": normalize(part["description"])[:200],
+            "unit": None, "quantity": 0.0, "input_id": None, "link": "/equipe", "fixed_sub": part["sub"],
+        })
+        row["amount"] = round(row["amount"] + part["amount"], 2)
+    entries.extend(r for r in labor.values() if r["amount"])
     return entries
 
 
@@ -194,6 +214,9 @@ def classify_entries(entries: list[dict], overrides: list) -> None:
         if row is not None and row.subgroup_code in SUB_INDEX:
             sub, conf, source = row.subgroup_code, 100, "user"
             why = "Você confirmou esta categoria."
+        elif entry.get("fixed_sub") in SUB_INDEX:
+            sub, conf, source = entry["fixed_sub"], 100, "module"
+            why = "Veio do trabalho registrado em Equipe e diárias."
         elif entry["learn_key"] in learned:
             sub = learned[entry["learn_key"]].most_common(1)[0][0]
             conf, source = 92, "learned"

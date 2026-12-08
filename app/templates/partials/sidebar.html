@@ -2,52 +2,52 @@
 {%- set mv = menu_visibility or {} -%}
 {%- set page = {'supplies': 'stock'}.get(page, page) -%}
 {%- set sf_top = [
-    {'id': 'inicio', 'label': 'Início', 'short': 'Início', 'raw': '/dashboard', 'plain': True, 'page': 'dashboard', 'icon': 'home', 'show': mv.get('dashboard', True)},
+    {'id': 'inicio', 'label': 'Início', 'short': 'Início', 'raw': '/dashboard', 'plain': True, 'page': 'dashboard', 'icon': 'home', 'show': mv.get('pg_inicio', mv.get('dashboard', True))},
     {'id': 'ajuda', 'label': 'Central de ajuda', 'short': 'Ajuda', 'raw': '/ajuda', 'plain': True, 'page': 'help_center', 'icon': 'info', 'show': True, 'target': '_blank'},
-    {'id': 'agenda', 'label': 'Agenda', 'short': 'Agenda', 'raw': '/fertilizacao/agendamentos', 'page': 'fertilization_schedules', 'icon': 'cal', 'show': mv.get('agenda')},
-    {'id': 'mapa', 'label': 'Mapa da fazenda', 'short': 'Mapa', 'raw': '/mapa', 'page': 'map', 'icon': 'map', 'show': mv.get('nav_map')},
+    {'id': 'agenda', 'label': 'Agenda', 'short': 'Agenda', 'raw': '/fertilizacao/agendamentos', 'page': 'fertilization_schedules', 'icon': 'cal', 'show': mv.get('pg_agenda')},
+    {'id': 'mapa', 'label': 'Mapa da fazenda', 'short': 'Mapa', 'raw': '/mapa', 'page': 'map', 'icon': 'map', 'show': mv.get('pg_mapa')},
 ] -%}
 {%- set sf_groups = [
     {'id': 'propriedade', 'label': 'Propriedade', 'short': 'Propriedade', 'icon': 'farm', 'items': [
-        {'id': 'fazendas', 'label': 'Fazendas', 'raw': '/fazendas', 'page': 'farms', 'show': mv.get('productive_unit')},
-        {'id': 'safras', 'label': 'Safras', 'raw': '/safras', 'page': 'seasons', 'show': mv.get('productive_unit')},
-        {'id': 'setores', 'label': 'Setores e talhões', 'raw': '/setores', 'page': 'plots', 'show': mv.get('productive_unit')},
-        {'id': 'variedades', 'label': 'Variedades', 'raw': '/variedades', 'page': 'varieties', 'show': mv.get('nav_varieties')},
-        {'id': 'equipe', 'label': 'Equipe e diárias', 'soon': True, 'show': True},
+        {'id': 'fazendas', 'label': 'Fazendas', 'raw': '/fazendas', 'page': 'farms', 'show': mv.get('pg_fazendas')},
+        {'id': 'safras', 'label': 'Safras', 'raw': '/safras', 'page': 'seasons', 'show': mv.get('pg_safras')},
+        {'id': 'setores', 'label': 'Setores e talhões', 'raw': '/setores', 'page': 'plots', 'show': mv.get('pg_setores')},
+        {'id': 'variedades', 'label': 'Variedades', 'raw': '/variedades', 'page': 'varieties', 'show': mv.get('pg_variedades')},
+        {'id': 'equipe', 'label': 'Equipe e diárias', 'raw': '/equipe', 'page': 'team', 'show': mv.get('pg_equipe')},
     ]},
     {'id': 'lavoura', 'label': 'Lavoura', 'short': 'Lavoura', 'icon': 'leaf', 'items': [
-        {'id': 'lavoura_visao', 'label': 'Visão geral', 'raw': '/lavoura', 'page': 'lavoura_overview', 'show': mv.get('operations')},
-        {'id': 'adubacao', 'label': 'Adubação', 'raw': '/fertilizacao', 'page': 'fertilization', 'show': mv.get('operations')},
-        {'id': 'solo', 'label': 'Análise de solo', 'raw': '/analise-solo', 'page': 'soil_analyses', 'show': mv.get('nav_soil')},
-        {'id': 'pragas', 'label': 'Pragas e pulverizações', 'raw': '/pragas', 'page': 'pests', 'show': mv.get('nav_pests') or mv.get('operations')},
+        {'id': 'lavoura_visao', 'label': 'Visão geral', 'raw': '/lavoura', 'page': 'lavoura_overview', 'show': mv.get('pg_lavoura')},
+        {'id': 'adubacao', 'label': 'Adubação', 'raw': '/fertilizacao', 'page': 'fertilization', 'show': mv.get('pg_adubacao')},
+        {'id': 'solo', 'label': 'Análise de solo', 'raw': '/analise-solo', 'page': 'soil_analyses', 'show': mv.get('pg_solo')},
+        {'id': 'pragas', 'label': 'Pragas e pulverizações', 'raw': '/pragas', 'page': 'pests', 'show': mv.get('pg_pragas')},
     ]},
     {'id': 'clima_agua', 'label': 'Clima e Água', 'short': 'Clima', 'icon': 'rain', 'items': [
-        {'id': 'clima_balanco', 'label': 'Balanço e previsão', 'raw': '/clima-agua', 'page': 'climate_water', 'show': mv.get('nav_rainfall') or mv.get('nav_irrigation')},
-        {'id': 'irrigacao', 'label': 'Irrigação', 'raw': '/irrigacao', 'page': 'irrigation', 'show': mv.get('nav_irrigation')},
-        {'id': 'chuva', 'label': 'Chuva e alertas', 'raw': '/pluviometria', 'page': 'rainfall', 'show': mv.get('nav_rainfall')},
+        {'id': 'clima_balanco', 'label': 'Balanço e previsão', 'raw': '/clima-agua', 'page': 'climate_water', 'show': mv.get('pg_balanco')},
+        {'id': 'irrigacao', 'label': 'Irrigação', 'raw': '/irrigacao', 'page': 'irrigation', 'show': mv.get('pg_irrigacao')},
+        {'id': 'chuva', 'label': 'Chuva e alertas', 'raw': '/pluviometria', 'page': 'rainfall', 'show': mv.get('pg_chuva')},
     ]},
     {'id': 'colheita', 'label': 'Colheita e venda', 'short': 'Colheita', 'icon': 'bean', 'items': [
-        {'id': 'lotes', 'label': 'Lotes e colheitas', 'raw': '/producao', 'page': 'harvest', 'show': mv.get('production')},
-        {'id': 'classificacao', 'label': 'Classificação do café', 'raw': '/producao/classificacao', 'page': 'coffee_classification', 'show': mv.get('production')},
-        {'id': 'venda', 'label': 'Comercialização', 'raw': '/producao/comercializacao', 'page': 'commercialization', 'show': mv.get('production')},
-        {'id': 'notas', 'label': 'Notas Fiscais', 'raw': '/notas-fiscais', 'plain': False, 'page': 'fiscal_notes', 'show': mv.get('production')},
+        {'id': 'lotes', 'label': 'Lotes e colheitas', 'raw': '/producao', 'page': 'harvest', 'show': mv.get('pg_lotes')},
+        {'id': 'classificacao', 'label': 'Classificação do café', 'raw': '/producao/classificacao', 'page': 'coffee_classification', 'show': mv.get('pg_classificacao')},
+        {'id': 'venda', 'label': 'Comercialização', 'raw': '/producao/comercializacao', 'page': 'commercialization', 'show': mv.get('pg_comercializacao')},
+        {'id': 'notas', 'label': 'Notas Fiscais', 'raw': '/notas-fiscais', 'plain': False, 'page': 'fiscal_notes', 'show': mv.get('pg_notas')},
         {'id': 'relatorio', 'label': 'Relatório da safra', 'soon': True, 'show': True},
     ]},
     {'id': 'insumos', 'label': 'Insumos e máquinas', 'short': 'Insumos', 'icon': 'box', 'items': [
-        {'id': 'visao', 'label': 'Visão geral', 'raw': '/insumos', 'page': 'inputs_overview', 'show': mv.get('inputs')},
-        {'id': 'estoque', 'label': 'Estoque', 'raw': '/insumos/estoque', 'page': 'stock', 'show': mv.get('inputs')},
-        {'id': 'patrimonio', 'label': 'Máquinas e bens', 'raw': '/insumos/patrimonio', 'page': 'assets', 'show': mv.get('assets')},
-        {'id': 'manutencoes', 'label': 'Manutenções', 'raw': '/insumos/patrimonio/manutencoes', 'page': 'asset_maintenance', 'show': mv.get('assets')},
+        {'id': 'visao', 'label': 'Visão geral', 'raw': '/insumos', 'page': 'inputs_overview', 'show': mv.get('pg_insumos')},
+        {'id': 'estoque', 'label': 'Estoque', 'raw': '/insumos/estoque', 'page': 'stock', 'show': mv.get('pg_estoque')},
+        {'id': 'patrimonio', 'label': 'Máquinas e bens', 'raw': '/insumos/patrimonio', 'page': 'assets', 'show': mv.get('pg_maquinas')},
+        {'id': 'manutencoes', 'label': 'Manutenções', 'raw': '/insumos/patrimonio/manutencoes', 'page': 'asset_maintenance', 'show': mv.get('pg_manutencoes')},
     ]},
     {'id': 'financeiro', 'label': 'Financeiro', 'short': 'Financeiro', 'icon': 'coin', 'items': [
-        {'id': 'extrato', 'label': 'Extrato', 'raw': '/gestao-financeira', 'page': 'finance_management', 'show': mv.get('finance')},
-        {'id': 'contas', 'label': 'Contas a pagar e receber', 'raw': '/gestao-financeira/contas', 'page': 'finance_accounts', 'show': mv.get('finance')},
-        {'id': 'financiamentos', 'label': 'Financiamentos rurais', 'raw': '/gestao-financeira/financiamentos', 'page': 'finance_financings', 'show': mv.get('finance')},
-        {'id': 'custos', 'label': 'Custos por setor', 'raw': '/custos-por-setor', 'page': 'sector_costs', 'show': mv.get('finance')},
+        {'id': 'extrato', 'label': 'Extrato', 'raw': '/gestao-financeira', 'page': 'finance_management', 'show': mv.get('pg_extrato')},
+        {'id': 'contas', 'label': 'Contas a pagar e receber', 'raw': '/gestao-financeira/contas', 'page': 'finance_accounts', 'show': mv.get('pg_contas')},
+        {'id': 'financiamentos', 'label': 'Financiamentos rurais', 'raw': '/gestao-financeira/financiamentos', 'page': 'finance_financings', 'show': mv.get('pg_financiamentos')},
+        {'id': 'custos', 'label': 'Custos por setor', 'raw': '/custos-por-setor', 'page': 'sector_costs', 'show': mv.get('pg_custos')},
     ]},
     {'id': 'documentos', 'label': 'Documentos', 'short': 'Documentos', 'icon': 'doc', 'items': [
-        {'id': 'assinatura-digital', 'label': 'Assinatura de documentos', 'raw': '/assinatura-digital', 'plain': False, 'page': 'digital_signing', 'show': True},
-        {'id': 'certificados-digitais', 'label': 'Central de Certificados', 'raw': '/certificados-digitais', 'plain': False, 'page': 'certificate_center', 'show': True},
+        {'id': 'assinatura-digital', 'label': 'Assinatura de documentos', 'raw': '/assinatura-digital', 'plain': False, 'page': 'digital_signing', 'show': mv.get('pg_assinatura_docs')},
+        {'id': 'certificados-digitais', 'label': 'Central de Certificados', 'raw': '/certificados-digitais', 'plain': False, 'page': 'certificate_center', 'show': mv.get('pg_certificados')},
     ]},
     {'id': 'admin', 'label': 'Administração', 'short': 'Admin', 'icon': 'cog', 'admin': True, 'items': [
         {'id': 'usuarios', 'label': 'Usuários', 'raw': '/usuarios', 'page': 'users', 'show': mv.get('users')},
@@ -55,6 +55,7 @@
         {'id': 'avaliacoes', 'label': 'Avaliações do Pezinho', 'raw': '/organizacoes/avaliacoes-pezinho', 'plain': True, 'page': 'whatsapp_surveys', 'show': mv.get('organizations')},
         {'id': 'assinaturas', 'label': 'Assinaturas', 'raw': '/assinaturas', 'page': 'subscriptions', 'show': mv.get('organizations')},
         {'id': 'planos', 'label': 'Planos', 'raw': '/planos', 'page': 'subscription_plans', 'show': mv.get('organizations')},
+        {'id': 'marketing', 'label': 'Marketing', 'raw': '/marketing', 'plain': True, 'page': 'marketing', 'show': mv.get('organizations')},
         {'id': 'manutencao', 'label': 'Manutenção do sistema', 'raw': '/manutencao', 'plain': True, 'page': 'maintenance', 'show': mv.get('organizations')},
         {'id': 'auditoria', 'label': 'Auditoria', 'raw': '/auditoria', 'page': 'audit_logs', 'show': mv.get('audit_logs')},
         {'id': 'testes', 'label': 'Testes automatizados', 'raw': '/qualidade/testes-automatizados', 'page': 'automated_tests', 'show': mv.get('automated_tests')},
@@ -224,7 +225,7 @@
 <div class="sf-pop" id="sf-user-pop" role="dialog" aria-label="Conta" hidden>
     <p class="sf-pop-who"><strong>{{ sf_user_name }}</strong><span>{{ user.email }}</span></p>
     <a href="/meu-perfil" class="sf-pop-i{% if page == 'profile' %} is-current{% endif %}">{{ sf_icon('user') }}<span class="sf-grow">Meu perfil</span></a>
-    {%- if mv.get('finance') %}
+    {%- if mv.get('billing') %}
     <a href="{{ module_href('/minha-assinatura') }}" class="sf-pop-i{% if page == 'my_subscription' %} is-current{% endif %}">{{ sf_icon('card') }}<span class="sf-grow">Minha assinatura{{ module_lock('/minha-assinatura') }}</span></a>
     {%- endif %}
     <span class="sf-pop-soon" aria-disabled="true">{{ sf_icon('sliders') }}<span class="sf-grow">Preferências</span><em>Em breve</em></span>
@@ -283,7 +284,7 @@
                     <div class="sf-m-acct">
                         <a href="/meu-perfil" class="sf-m-row">{{ sf_avatar('sf-av sf-av-l') }}<span class="sf-grow">{{ sf_user_name }}<small>Meu perfil</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
                         <a href="/ajuda" target="_blank" rel="noopener" class="sf-m-row{% if page == 'help_center' %} is-current{% endif %}"{% if page == 'help_center' %} aria-current="page"{% endif %}>{{ sf_icon('info') }}<span class="sf-grow">Central de ajuda<small>Tutoriais e dúvidas</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
-                        {%- if mv.get('finance') %}
+                        {%- if mv.get('billing') %}
                         <a href="{{ module_href('/minha-assinatura') }}" class="sf-m-row{% if page == 'my_subscription' %} is-current{% endif %}"{% if page == 'my_subscription' %} aria-current="page"{% endif %}>{{ sf_icon('card') }}<span class="sf-grow">Minha assinatura{{ module_lock('/minha-assinatura') }}</span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
                         {%- endif %}
                         <a href="/logout" class="sf-m-row is-danger">{{ sf_icon('logout') }}<span class="sf-grow">Sair</span></a>

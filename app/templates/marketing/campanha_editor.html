@@ -1,0 +1,174 @@
+{% extends "marketing/layout.html" %}
+{% from "marketing/_email_visual_fields.html" import rich_toolbar, email_design_controls, cta_fields %}
+{% block title %}{% if campaign and campaign.status == 'rascunho' %}{{ campaign.name }}{% else %}Nova campanha{% endif %}{% endblock %}
+{% block content %}
+{% set c = campaign %}
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow"><a href="/marketing">Marketing</a> › <a href="/marketing/campanhas">Campanhas</a> › {% if c and c.status == 'rascunho' %}Editar rascunho{% else %}Nova campanha{% endif %}</p>
+        <h1 class="mk-title">{% if c and c.status == 'rascunho' %}{{ c.name }}{% else %}Nova campanha{% endif %}</h1>
+    </div>
+    <div class="mk-head-actions">
+        <span class="mk-small" data-mk-camp-saved>{% if c and c.status == 'rascunho' %}Rascunho salvo {{ relative(aware(c.updated_at)) }}{% endif %}</span>
+        {% if not c or c.status == 'rascunho' %}
+        <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-camp-test{% if not smtp_ready %} disabled title="Configure o envio de e-mail para mandar teste"{% endif %}>Enviar teste para mim</button>
+        {% endif %}
+        <a class="mk-btn mk-btn-2 mk-btn-sm" href="/marketing/campanhas">← Voltar para campanhas</a>
+    </div>
+</header>
+
+{% if c and c.status != 'rascunho' %}
+<div class="mk-alert is-info" role="status">Esta campanha já foi confirmada ({{ c.status }}). Veja os resultados ou duplique na <a href="/marketing/campanhas">lista de campanhas</a>.</div>
+{% else %}
+<form class="mk-camp" data-mk-campaign data-id="{{ c.id if c else '' }}" novalidate
+      data-writer="{{ '1' if writer_on else '0' }}">
+    <div class="mk-camp-main">
+        <ol class="mk-card mk-wizard" aria-label="Etapas">
+            {% for label in ('Para quem e por onde', 'Texto com a IA', 'Conferir e enviar') %}
+            <li><button type="button" data-mk-step-go="{{ loop.index }}" class="{{ 'is-on' if loop.first }}"{% if loop.first %} aria-current="step"{% endif %}>
+                <span class="mk-wz-n" data-n="{{ loop.index }}">{{ loop.index }}</span><span>{{ label }}</span></button></li>
+            {% endfor %}
+        </ol>
+
+        <section class="mk-card mk-form" aria-live="polite">
+            <div class="mk-camp-step" data-mk-step="1">
+                <h2 class="mk-h2 is-lg">Para quem e por onde</h2>
+                <div class="mk-grid2">
+                    <label class="mk-field">Nome da campanha
+                        <input class="mk-input" name="name" maxlength="120" required value="{{ c.name if c else '' }}" placeholder="Ex.: Colheita do Conilon">
+                    </label>
+                    <label class="mk-field">Grupo de pessoas
+                        <select class="mk-input" name="audience" data-mk-aud>
+                            {% for key, (label, _) in audiences.items() %}
+                            <option value="{{ key }}"{% if c and c.audience == key %} selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="mk-field">Tipo de café
+                        <select class="mk-input" name="coffee_type" data-mk-aud>
+                            <option value="">Todos</option>
+                            {% for item in ('Arábica', 'Conilon') %}
+                            <option value="{{ item }}"{% if c and c.coffee_type == item %} selected{% endif %}>{{ item }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="mk-field">Estado
+                        <select class="mk-input" name="state" data-mk-aud>
+                            <option value="">Todos</option>
+                            {% for uf in ufs %}<option value="{{ uf }}"{% if c and c.state == uf %} selected{% endif %}>{{ uf }}</option>{% endfor %}
+                        </select>
+                    </label>
+                </div>
+                <div class="mk-field">Canal
+                    <div class="mk-chips" role="group" aria-label="Canal">
+                        {% for key, label in (('email', 'E-mail'), ('whatsapp', 'WhatsApp')) %}
+                        <button type="button" class="mk-chip-btn" data-mk-channel="{{ key }}" aria-pressed="{{ 'true' if (c.channel if c else 'email') == key else 'false' }}">{{ label }}</button>
+                        {% endfor %}
+                    </div>
+                    <input type="hidden" name="channel" value="{{ c.channel if c else 'email' }}">
+                </div>
+                <div class="mk-reach" data-mk-reach>
+                    <div class="mk-reach-item is-main">
+                        <span class="mk-reach-label">Vão receber</span>
+                        <b data-k="count">—</b>
+                        <span class="mk-reach-sub">elegíveis agora</span>
+                    </div>
+                    <div class="mk-reach-item">
+                        <span class="mk-reach-label">Ficam de fora</span>
+                        <b data-k="held">—</b>
+                        <span class="mk-reach-sub">limite da semana</span>
+                    </div>
+                    <div class="mk-reach-item">
+                        <span class="mk-reach-label">Saíram da lista</span>
+                        <b data-k="unsubscribed">—</b>
+                        <span class="mk-reach-sub">nunca recebem</span>
+                    </div>
+                    <div class="mk-reach-item">
+                        <span class="mk-reach-label">Sem contato</span>
+                        <b data-k="no_contact">—</b>
+                        <span class="mk-reach-sub" data-mk-nocontact>sem e-mail</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mk-camp-step" data-mk-step="2" hidden>
+                <div class="mk-row-between mk-wrap">
+                    <h2 class="mk-h2 is-lg">Texto da campanha</h2>
+                    <button type="button" class="mk-btn mk-btn-2 mk-btn-sm" data-mk-write{% if not writer_on %} disabled title="A IA não está configurada no servidor"{% endif %}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#446A36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+                        <span data-mk-write-label>Escrever com a IA</span>
+                    </button>
+                </div>
+                {% if not writer_on %}<p class="mk-alert is-warn">A IA não está configurada no servidor. Escreva o texto à mão; a conferência dos limites continua valendo.</p>{% endif %}
+                <label class="mk-field">O que você quer dizer (a IA escreve a partir disto)
+                    <textarea class="mk-input" name="intent" rows="3" maxlength="600" placeholder="Ex.: Colheita do Conilon chegando. Mostrar que dá para registrar a produção por talhão e emitir a nota de venda.">{{ c.intent or '' if c else '' }}</textarea>
+                </label>
+                <label class="mk-field" data-mk-subject-field>Assunto
+                    <input class="mk-input" name="subject" maxlength="200" value="{{ c.subject if c else '' }}" placeholder="Ex.: ☕ {nome}, sua colheita com nota em 3 passos">
+                </label>
+                <div class="mk-field">Mensagem
+                    {{ rich_toolbar('[name="body"]') }}
+                    <textarea class="mk-input mk-rich-ta" name="body" rows="8" maxlength="4000" placeholder="Oi, {nome}! …">{{ c.body if c else '' }}</textarea>
+                </div>
+                {{ email_design_controls(c.design if c else {}, lib_banners, lib_cards) }}
+                {{ cta_fields((c.cta_label or '') if c else 'Ver como funciona', (c.cta_destination if c else 'inicio'), destinations, lib_ctas) }}
+                <div class="mk-tags">Campos trocados para cada pessoa: <code>{nome}</code><code>{cidade}</code><code>{fazenda}</code><code>link rastreável</code></div>
+            </div>
+
+            <div class="mk-camp-step" data-mk-step="3" hidden>
+                <h2 class="mk-h2 is-lg">Conferir antes de enviar</h2>
+                <dl class="mk-review">
+                    <dt>Para</dt><dd data-r="to">—</dd>
+                    <dt>Canal</dt><dd data-r="channel">—</dd>
+                    <dt>Quando</dt><dd data-r="when">—</dd>
+                    <dt>Como sai</dt><dd data-r="mode">—</dd>
+                </dl>
+                <div class="mk-alert is-err" data-mk-problems hidden></div>
+                <div class="mk-alert is-ok" data-mk-done hidden></div>
+            </div>
+
+            <p class="mk-form-error" data-mk-camp-error hidden></p>
+            <div class="mk-form-foot">
+                <button type="button" class="mk-btn mk-btn-2" data-mk-back>Salvar rascunho</button>
+                <div>
+                    <button type="button" class="mk-btn" data-mk-next>Continuar</button>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="mk-resizer" data-mk-camp-resizer role="separator" aria-orientation="vertical"
+         aria-label="Arrastar para ajustar a largura da prévia do e-mail" tabindex="0"
+         title="Arraste para ampliar ou reduzir a prévia · duplo clique para restaurar"></div>
+
+    <aside class="mk-card mk-camp-side" aria-label="Prévia">
+        <div class="mk-row-between mk-wrap">
+            <h2 class="mk-h2">Prévia · <span data-mk-sample>Pessoa de exemplo</span></h2>
+            <div class="mk-dev-switch" data-mk-pv-switch role="group" aria-label="Tamanho da prévia">
+                <button type="button" class="is-on" data-mk-pv-dev="desktop">Computador</button>
+                <button type="button" data-mk-pv-dev="mobile">Celular</button>
+            </div>
+        </div>
+        <div class="mk-mail-wrap" data-mk-pv-mail>
+            <div class="mk-inbox-sim">
+                <span class="mk-inbox-k">📥 Caixa de entrada</span>
+                <strong data-mk-pv-subject>Assunto do e-mail</strong>
+                <small data-mk-pv-preheader>Pré-cabeçalho (Snippet) aparece aqui</small>
+            </div>
+            <div class="mk-pv-stage" data-mk-pv-stage>
+                <iframe class="mk-pv-frame" data-mk-pv-iframe title="Prévia do e-mail" sandbox=""></iframe>
+            </div>
+        </div>
+        <div class="mk-zap" data-mk-pv-zap hidden>
+            <div class="mk-zap-bubble"><span data-mk-pv-zbody>O texto aparece aqui.</span></div>
+            <small data-mk-pv-template>Enviado pelo modelo de mensagem aprovado na Meta.</small>
+        </div>
+        <div class="mk-divider"></div>
+        <h3 class="mk-h3">A IA confere antes de sair</h3>
+        <ul class="mk-checks" data-mk-checks>
+            {% for item in checklist('email') %}<li>{{ item }}</li>{% endfor %}
+        </ul>
+    </aside>
+</form>
+{% endif %}
+{% endblock %}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.access_pages import BILLING_MANAGE, PAGE_GROUP, delete_code, edit_code, page_for_path, view_code
 from app.core.permissions_catalog import (
     BACKUPS_MANAGE,
     DATA_DELETE,
@@ -20,6 +21,7 @@ from app.core.permissions_catalog import (
     PAGE_PRODUCTIVE_UNIT,
     PAGE_RAINFALL,
     PAGE_SOIL,
+    PAGE_TEAM,
     PAGE_VARIETIES,
     USERS_MANAGE,
     write_permission_for_page,
@@ -54,6 +56,7 @@ WEB_PATH_PERMISSION_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/perfil-agronomico", PAGE_AGRONOMIC),
     ("/mapa", PAGE_MAP),
     ("/mobile", PAGE_MOBILE),
+    ("/equipe", PAGE_TEAM),
     ("/usuarios", USERS_MANAGE),
     ("/backups", BACKUPS_MANAGE),
     ("/dashboard", PAGE_DASHBOARD),
@@ -80,6 +83,9 @@ WEB_PATH_PUBLIC_PREFIXES: frozenset[str] = frozenset(
         "/redoc",
         "/openapi",
         "/favicon",
+        # Marketing: link rastreável, abertura, clique e saída da lista (públicos por natureza)
+        "/l/",
+        "/m/",
     }
 )
 
@@ -113,6 +119,12 @@ WRITE_EXEMPT_PREFIXES: frozenset[str] = frozenset(
     {
         "/contexto",
         "/meu-perfil",
+        # Equipe: vale, acerto, pagamento e valores têm permissões próprias, conferidas nas regras
+        # (app/services/team); quem acerta não precisa poder apontar.
+        "/equipe/vales",
+        "/equipe/acertos",
+        "/equipe/valores",
+        "/equipe/custo-fixo",
     }
 )
 
@@ -164,6 +176,38 @@ def required_permissions_for_web_path(path: str, method: str = "GET", query_para
                 required.append(DATA_DELETE)
             return tuple(required)
     return ()
+
+
+def _requires_write(path: str, method: str, query_params) -> bool:
+    return (method or "GET").upper() not in {"GET", "HEAD", "OPTIONS"} or is_edit_web_request(path, query_params)
+
+
+def required_access_for_web_path(path: str, method: str = "GET", query_params=None) -> tuple[str, ...]:
+    """Permissões que o usuário precisa para abrir/alterar a URL, no acesso por página do menu.
+
+    Páginas do menu pedem ``pg.<chave>`` (e ``pg.<chave>.edit`` / ``del.<grupo>`` ao alterar ou
+    excluir). Assinatura do SiSFarm e Usuários são só de administradores. O resto segue a tabela
+    antiga por módulo.
+    """
+    if not path:
+        return ()
+    path = path.split("?")[0]
+    if path != "/" and path.endswith("/"):
+        path = path.rstrip("/") or "/"
+    if path == "/minha-assinatura" or path.startswith("/minha-assinatura/"):
+        return (BILLING_MANAGE,)
+    key = page_for_path(path)
+    if not key:
+        return required_permissions_for_web_path(path, method, query_params)
+    required = [view_code(key)]
+    if not _requires_write(path, method, query_params):
+        return tuple(required)
+    if any(path == exempt or path.startswith(exempt + "/") for exempt in WRITE_EXEMPT_PREFIXES):
+        return tuple(required)
+    required.append(edit_code(key))
+    if is_delete_web_path(path):
+        required.append(delete_code(PAGE_GROUP[key]))
+    return tuple(required)
 
 
 def required_permission_for_web_path(path: str) -> str | None:

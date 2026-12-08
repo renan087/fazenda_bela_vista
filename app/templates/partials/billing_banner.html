@@ -1,7 +1,7 @@
 {# Aviso de cobranca no topo de todas as paginas da organizacao. #}
 {% set ent = plan_entitlements %}
 {% if ent and not ent.exempt and page not in ['my_subscription', 'plan_upgrade', 'subscribe'] %}
-{% set can_pay = menu_visibility and menu_visibility.get('finance') %}
+{% set can_pay = menu_visibility and menu_visibility.get('billing') %}
 {% if plan_regularization and plan_regularization.exceeds %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
     <p><strong>{{ 'Revise os limites antes do fim do teste.' if ent.billing_state == 'teste' else 'Regularização necessária.' }}</strong> Há cadastros acima dos limites do plano contratado.</p>

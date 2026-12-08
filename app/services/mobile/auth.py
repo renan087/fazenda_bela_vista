@@ -98,9 +98,10 @@ def first_stage(db: Session, user: User, device: DeviceInfo) -> str | None:
 
 
 def new_device_check_enabled() -> bool:
-    """Confirmação por e-mail de aparelho novo (precisa de SMTP configurado)."""
-    settings = get_settings()
-    return bool(settings.mobile_new_device_email_check and settings.smtp_host and settings.smtp_from_email)
+    """Confirmação por e-mail de aparelho novo (precisa do envio de e-mail de segurança configurado)."""
+    from app.services import email_delivery
+
+    return bool(get_settings().mobile_new_device_email_check and email_delivery.ready("seguranca"))
 
 
 def start_challenge(db: Session, user: User, stage: str) -> tuple[str, str | None]:

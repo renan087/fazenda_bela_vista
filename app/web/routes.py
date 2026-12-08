@@ -86,7 +86,8 @@ from app.core.permissions_catalog import (
     all_permission_codes,
     write_permission_for_page,
 )
-from app.core.path_access import required_permission_for_web_path, required_permissions_for_web_path
+from app.core.access_pages import BILLING_MANAGE as ACCESS_BILLING_MANAGE, PAGE_KEYS as ACCESS_PAGE_KEYS, view_code as access_view_code
+from app.core.path_access import required_access_for_web_path, required_permission_for_web_path, required_permissions_for_web_path
 from app.core.csrf import validate_csrf
 from app.core.seo import PUBLIC_PAGES, RENDER_HOST
 from app.core.deps import get_csrf_token, get_current_user_web
@@ -138,6 +139,7 @@ from app.services.season_goals import (
     closing_rows,
     copy_fertilization_program,
     harvest_window,
+    season_panel_data,
     integrations_of,
     parse_integrations,
     planned_inputs_vs_stock,
@@ -153,6 +155,7 @@ from app.services.season_goals import (
     plot_stage,
     plot_yield_history,
     status_from_dates,
+    season_display_status,
 )
 from app.db.session import SessionLocal, get_db
 from app.models import (
@@ -265,6 +268,10 @@ from app.services.subscription_plans import (
     update_plan,
 )
 from app.services.sector_costs import build_sector_cost_context
+from app.services.team.entries import labor_cost_rows
+from app.services.team import who as team_who
+from app.services.team.access import TeamAccess as _TeamAccess
+from app.models.team import TeamWorker
 from app.services.harvest_scope import harvest_matches_season
 from app.services.backup_service import (
     _create_backup_run,
@@ -322,6 +329,16 @@ from app.services.plot_preview_image import (
     plot_preview_thumb_fs_path,
     remove_plot_preview_draft,
     remove_plot_preview_image,
+)
+from app.services.user_access import (
+    access_catalog_for_ui,
+    access_summary,
+    default_access,
+    delete_personal_role,
+    is_admin_user,
+    parse_access_form,
+    save_user_access,
+    user_access_state,
 )
 from app.services.rbac_service import (
     assignable_role_groups_for_editing,
@@ -1079,6 +1096,7 @@ MENU_ITEM_VISIBILITY_RULES = {
     "nav_rainfall": lambda user, pc: bool(user and PAGE_RAINFALL in pc),
     "nav_pests": lambda user, pc: bool(user and PAGE_PESTS in pc),
     "nav_soil": lambda user, pc: bool(user and PAGE_SOIL in pc),
+    "nav_team": lambda user, pc: bool(user and "page.team" in pc),
     "nav_agronomic": lambda user, pc: bool(user and PAGE_AGRONOMIC in pc),
     "nav_map": lambda user, pc: bool(user and PAGE_MAP in pc),
     "nav_mobile": lambda user, pc: bool(user and PAGE_MOBILE in pc),
@@ -1090,6 +1108,9 @@ MENU_ITEM_VISIBILITY_RULES = {
     "organizations": lambda user, pc: bool(user and is_super_admin_email(user.email)),
     "audit_logs": lambda user, pc: bool(user and is_super_admin_email(user.email)),
     "automated_tests": lambda user, pc: bool(user and is_super_admin_email(user.email)),
+    "billing": lambda user, pc: bool(user and ACCESS_BILLING_MANAGE in pc),
+    # Acesso por página do menu: pg_<chave> (ex.: pg_fazendas, pg_notas)
+    **{f"pg_{key}": (lambda code: lambda user, pc: bool(user and code in pc))(access_view_code(key)) for key in ACCESS_PAGE_KEYS},
 }
 
 
@@ -1169,6 +1190,25 @@ def _commercialization_available_sacks(
     return round(max(float(harvest.sacks_produced or 0) - sold, 0.0), 4)
 
 
+def _qf_apply(db: Session, organization_id: int | None, form, current: str | None):
+    """(ids das pessoas ou None, texto do responsável) a partir do campo Quem fez."""
+    if not organization_id or not team_who.has_field(form):
+        return None, current
+    ids, other = team_who.parse_form(form)
+    valid = {w.id for w in db.query(TeamWorker.id).filter(TeamWorker.id.in_(ids or [0]), TeamWorker.organization_id == organization_id)}
+    ids = [i for i in ids if i in valid]
+    _, text = team_who.resolve(db, organization_id, ids, other)
+    return ids, (text or current)
+
+
+def _quem_fez_ctx(db: Session, user: User) -> dict:
+    """Pessoas e turmas da equipe para o campo Quem fez (vazio se a equipe não tem ninguém)."""
+    if not getattr(user, "organization_id", None):
+        return {"people": [], "crews": [], "can_launch": False}
+    access = _TeamAccess.from_codes(permission_codes_for_user(db, user))
+    return team_who.picker_data(db, user.organization_id, access)
+
+
 def _base_context(request: Request, user: User, csrf_token: str, page: str, **kwargs):
     modal_mode = _is_modal_request(request)
     flash = request.session.get("flash") if modal_mode else request.session.pop("flash", None)
@@ -1184,7 +1224,7 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
             if user and (is_super_admin_email(user.email) or user.is_admin)
             else frozenset()
         )
-    page_required_permissions = required_permissions_for_web_path(request.url.path, "GET")
+    page_required_permissions = required_access_for_web_path(request.url.path, "GET")
     page_primary_permission = page_required_permissions[0] if page_required_permissions else None
     page_write_permission = write_permission_for_page(page_primary_permission) if page_primary_permission else None
     can_write_page = (
@@ -1324,14 +1364,15 @@ def _pezinho_context(request: Request, db, user, context: dict) -> dict | None:
         suggestions.append(("Mercado", "Qual é a cotação mais recente do café?"))
     from app.services.dorama_assistant import allowed as dorama_allowed
     provider = "anthropic" if db is not None and dorama_allowed(db, user) else None
+    has_scope = bool(farm and season and getattr(season, "farm_id", farm.id) == farm.id)
     return {
-        "ready": bool(farm and season),
+        "ready": has_scope,
         "available": assistant_available(provider=provider),
         "pending": pending,
         "name": name,
         "greeting": "Bom dia" if hour < 12 else "Boa tarde" if hour < 18 else "Boa noite",
-        "context_label": f"{farm.name} · {season.name}" if farm and season else "",
-        "scope_key": f"{user.id}:{getattr(user, 'organization_id', '')}:{getattr(farm, 'id', '')}:{getattr(season, 'id', '')}",
+        "context_label": f"{farm.name} · {season.name}" if has_scope else "",
+        "scope_key": f"{user.id}:{getattr(user, 'organization_id', '')}:{farm.id}:{season.id}" if has_scope else "",
         "suggestions": suggestions,
     }
 
@@ -1705,7 +1746,7 @@ def _build_global_notifications(
                     important,
                     title="Custo da safra passou de 80% do orçado" if percent < 100 else "Custo da safra passou do orçado",
                     message=f"{active_season.name}: R$ {spent:,.0f} de R$ {budget:,.0f} ({percent}%).".replace(",", "."),
-                    href=f"/safras?view_id={active_season.id}",
+                    href=f"/safras/{active_season.id}",
                     kind="season_budget",
                     identity=f"season-budget:{active_season.id}:{min(percent // 10, 10)}",
                     severity="warning" if percent < 100 else "danger",
@@ -1724,6 +1765,18 @@ def _build_global_notifications(
             add_notification(operational, title="Lembrete do Pezinho", message=reminder.description,
                              href="/mobile/assistente", kind="reminder", severity="info",
                              identity=f"assistant-reminder:{reminder.id}:{int(due.timestamp())}", meta="Lembrete pessoal")
+
+    if user:
+        from app.services.document_signing.owner_notices import owner_inbox_notifications
+        try:
+            signing_items = owner_inbox_notifications(repo.db, user, active_farm.id)
+        except Exception:
+            logging.getLogger(__name__).exception("Falha ao montar avisos de assinatura")
+            signing_items = []
+        for item in signing_items:
+            add_notification(operational, title=item["title"], message=item["message"], href=item["href"],
+                             kind="signing", severity=item["severity"], identity=item["identity"],
+                             meta="Assinatura de documentos")
 
     important.sort(key=lambda item: (item["severity"] != "danger", item["title"]))
     operational.sort(key=lambda item: item["title"])
@@ -4489,7 +4542,7 @@ def _landing_structured_data(site_url: str, catalog) -> str:
         "@type": "SoftwareApplication", "name": "SiSFarm", "url": f"{site_url}/",
         "applicationCategory": "BusinessApplication", "applicationSubCategory": "Gestão agrícola para cafeicultura",
         "operatingSystem": "Web", "inLanguage": "pt-BR", "description": SEO_DESCRIPTION,
-        "image": f"{site_url}/static/images/og-sisfarm.jpg", "publisher": {"@id": organization["@id"]},
+        "image": f"{site_url}/static/images/og-sisfarm-2026.jpg", "publisher": {"@id": organization["@id"]},
     }
     monthly = [plan.price_monthly for plan in catalog if plan.price_monthly]
     if monthly:
@@ -12188,12 +12241,32 @@ def users_page(
         candidate = repo.get_user(edit_id)
         if candidate and candidate.organization_id == user.organization_id:
             edit_user = candidate
-    rbac_role_labels = role_labels_for_user(db, edit_user) if edit_user else []
-    assignable_roles = assignable_roles_for_editing(db, user.organization_id)
-    assignable_role_groups = assignable_role_groups_for_editing(db, user.organization_id)
-    edit_user_role_ids = role_ids_for_user_in_org(db, edit_user) if edit_user else []
     users = [item for item in repo.list_users(organization_id=user.organization_id)
              if item.organization_id == user.organization_id]
+    login_blocked = {item.id: login_throttle.email_blocked_for(item.email) for item in users}
+    people = []
+    for item in users:
+        admin = is_admin_user(item)
+        state = user_access_state(db, item)
+        summary = access_summary(state, admin=admin)
+        people.append({
+            "id": item.id,
+            "name": item.name,
+            "email": item.email,
+            "initials": "".join(part[0] for part in (item.name or "?").split()[:2]).upper() or "?",
+            "is_active": bool(item.is_active),
+            "is_admin": admin,
+            "is_super_admin": is_super_admin_email(item.email),
+            "is_self": item.id == user.id,
+            "two_factor": bool(item.is_two_factor_enabled),
+            "blocked_minutes": max(1, -(-int(login_blocked[item.id] or 0) // 60)) if login_blocked[item.id] else 0,
+            "last_login": _friendly_last_login(item.last_login_at),
+            "last_login_ts": item.last_login_at.timestamp() if item.last_login_at else 0,
+            "has_avatar": bool(item.avatar_data),
+            "summary": summary,
+            "access": state,
+        })
+    entitlements = quota_write_entitlements(db, user.organization_id, today_in_app_timezone())
     return templates.TemplateResponse(
         "users.html",
         _base_context(
@@ -12201,21 +12274,34 @@ def users_page(
             user,
             csrf_token,
             "users",
-            title="Administracao de Usuarios",
+            title="Usuários",
             users=users,
-            login_blocked_user_ids={item.id for item in users if login_throttle.email_blocked_for(item.email)},
+            people=people,
+            access_catalog=access_catalog_for_ui(),
+            new_user_access=default_access("encarregado"),
+            max_users=None if entitlements.exempt else entitlements.max_users,
+            login_blocked_user_ids={item_id for item_id, left in login_blocked.items() if left},
             edit_user=edit_user,
-            rbac_role_labels=rbac_role_labels,
-            assignable_roles=assignable_roles,
-            assignable_role_groups=assignable_role_groups,
-            edit_user_role_ids=edit_user_role_ids,
-            format_app_datetime=format_app_datetime,
             super_admin_email=(settings.super_admin_email or settings.admin_email or "").strip().lower(),
             pending_super_admin_two_factor_disable=pending_super_admin_two_factor_disable,
             pending_super_admin_two_factor_disable_confirmed=pending_super_admin_two_factor_disable_confirmed,
             _repo=repo,
         ),
     )
+
+
+def _friendly_last_login(value) -> dict:
+    """Data (Hoje, Ontem ou dd/mm/aa) e hora em separado: a hora vai na linha de baixo."""
+    if not value:
+        return {"day": "Nunca acessou", "time": ""}
+    day = format_app_datetime(value, "%Y-%m-%d")
+    hour = format_app_datetime(value, "%H:%M")
+    today = today_in_app_timezone()
+    if day == today.isoformat():
+        return {"day": "Hoje", "time": hour}
+    if day == (today - timedelta(days=1)).isoformat():
+        return {"day": "Ontem", "time": hour}
+    return {"day": format_app_datetime(value, "%d/%m/%y"), "time": hour}
 
 
 def _unlock_user_login(request: Request, user: User, target_user: User) -> None:
@@ -12321,9 +12407,11 @@ async def create_user_action(
     )
     if new_user.is_admin or is_super_admin_email(new_user.email):
         sync_roles_from_admin_flag(db, new_user)
+    elif any(key.startswith("lv_") for key in form.keys()):
+        save_user_access(db, new_user, parse_access_form(form))
     else:
         set_user_roles_for_organization(db, new_user, role_ids)
-    _flash(request, "success", "Usuario criado com sucesso.")
+    _flash(request, "success", f"{new_user.name} foi cadastrado. Ele já pode entrar no SiSFarm." if new_user.is_active else f"{new_user.name} foi cadastrado sem acesso ativo.")
     return _redirect("/usuarios")
 
 
@@ -12419,6 +12507,8 @@ async def update_user_action(
 
         if updated_user.is_admin or is_super_admin_email(updated_user.email):
             sync_roles_from_admin_flag(db, updated_user)
+        elif any(key.startswith("lv_") for key in form.keys()):
+            save_user_access(db, updated_user, parse_access_form(form))
         else:
             set_user_roles_for_organization(db, updated_user, role_ids)
 
@@ -12436,8 +12526,8 @@ async def update_user_action(
             )
             return _redirect_with_query("/usuarios", edit_id=user_id)
 
-        _flash(request, "success", "Usuario atualizado com sucesso.")
-        return _redirect("/usuarios")
+        _flash(request, "success", f"Alterações de {updated_user.name} salvas.")
+        return _redirect_with_query("/usuarios", sel=updated_user.id)
     except Exception:
         db.rollback()
         _flash(request, "error", "Nao foi possivel atualizar o usuario agora. Revise os dados e tente novamente.")
@@ -12538,6 +12628,47 @@ def cancel_super_admin_two_factor_disable_action(
     return JSONResponse({"ok": True})
 
 
+@router.post("/usuarios/{user_id}/ativo")
+def toggle_user_active_action(
+    user_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    active: str | None = Form(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    denied = _require_admin(request, user, db)
+    if denied:
+        return denied
+    validate_csrf(request, csrf_token)
+    repo = _repository(db)
+    target_user = repo.get_user(user_id)
+    if not target_user or target_user.organization_id != user.organization_id:
+        _flash(request, "error", "Usuário não encontrado.")
+        return _redirect("/usuarios")
+    wanted = _bool_from_form(active)
+    if not wanted and (target_user.id == user.id or is_super_admin_email(target_user.email)):
+        _flash(request, "error", "Você não pode desativar o próprio acesso." if target_user.id == user.id
+               else "O acesso do super administrador não pode ser desativado.")
+        return _redirect_with_query("/usuarios", sel=user_id)
+    if wanted and not target_user.is_active:
+        limit_error = user_limit_error(db, quota_write_entitlements(db, user.organization_id, today_in_app_timezone()))
+        if limit_error:
+            _flash(request, "error", limit_error)
+            return _redirect_with_query("/usuarios", sel=user_id)
+    target_user.is_active = wanted
+    db.commit()
+    append_audit_event(
+        request=request,
+        actor_user=user,
+        organization_id=target_user.organization_id,
+        event_type="users.activate" if wanted else "users.deactivate",
+        metadata={"target_user_id": target_user.id},
+    )
+    _flash(request, "success", f"{target_user.name} voltou a ter acesso." if wanted else f"{target_user.name} não consegue mais entrar.")
+    return _redirect_with_query("/usuarios", sel=user_id)
+
+
 @router.post("/usuarios/{user_id}/excluir")
 def delete_user_action(
     user_id: int,
@@ -12568,8 +12699,10 @@ def delete_user_action(
                      "novo": None, "motivo": "usuario_excluido"},
         )
         db.flush()
+    target_name, target_org = target_user.name, target_user.organization_id
     repo.delete(target_user)
-    _flash(request, "success", "Usuario excluido com sucesso.")
+    delete_personal_role(db, target_org, user_id)
+    _flash(request, "success", f"{target_name} foi excluído.")
     return _redirect("/usuarios")
 
 
@@ -16781,8 +16914,14 @@ def _count_scoped_recipes(repo: FarmRepository, farm_id: int | None, plot_ids: s
     )
 
 
-@router.get("/fertilizacao/receitas")
 @router.get("/insumos/recomendacao")
+def input_recommendations_legacy_page(request: Request):
+    """Endereço antigo: as receitas moram em Fertilização."""
+    query = request.url.query
+    return _redirect("/fertilizacao/receitas" + (f"?{query}" if query else ""))
+
+
+@router.get("/fertilizacao/receitas")
 def input_recommendations_page(
     request: Request,
     edit_id: int | None = None,
@@ -17233,6 +17372,41 @@ def _season_wizard_payload(repo: FarmRepository, db: Session, scope: dict, crop_
     }
 
 
+def _season_cost_breakdown(season, season_outputs, season_fertilizations) -> dict:
+    """Custo operacional da safra (insumos, combustível e aplicações), igual na lista e no painel."""
+    input_cost = round(
+        sum(
+            float(output.total_cost or 0)
+            for output in season_outputs
+            if output.input_catalog and output.input_catalog.item_type != "combustivel"
+        ),
+        2,
+    )
+    fuel_cost = round(
+        sum(
+            float(output.total_cost or 0)
+            for output in season_outputs
+            if output.input_catalog and output.input_catalog.item_type == "combustivel"
+        ),
+        2,
+    )
+    application_cost = round(sum(float(record.cost or 0) for record in season_fertilizations), 2)
+    consumed_inputs_cost = round(input_cost + fuel_cost, 2)
+    operational_total = round(consumed_inputs_cost + application_cost, 2)
+    cultivated_area = _season_area_hectares(season)
+    return {
+        "input_cost": input_cost,
+        "fuel_cost": fuel_cost,
+        "application_cost": application_cost,
+        "consumed_inputs_cost": consumed_inputs_cost,
+        "operational_total": operational_total,
+        "cost_per_hectare": round(operational_total / cultivated_area, 2) if cultivated_area else 0,
+        "farm_cost": operational_total,
+        "culture_cost": operational_total,
+        "variety_cost": operational_total if season.variety_id else 0,
+    }
+
+
 @router.get("/safras")
 def crop_seasons_page(
     request: Request,
@@ -17245,6 +17419,8 @@ def crop_seasons_page(
     extra = {key: request.query_params.get(key) for key in ("rascunho", "setor") if request.query_params.get(key)}
     if edit_id:
         return _redirect_with_query(f"/safras/{edit_id}/editar", **extra)
+    if view_id:
+        return _redirect(f"/safras/{view_id}")
     if request.query_params.get("novo") == "1":
         return _redirect_with_query("/safras/nova", rascunho="1", **({"setor": extra["setor"]} if "setor" in extra else {}))
     repo = _repository(db)
@@ -17264,55 +17440,20 @@ def crop_seasons_page(
     if edit_season and not _farm_matches_scope(edit_season.farm_id, scope):
         _flash(request, "error", "Esta safra nao pertence ao contexto ativo.")
         edit_season = None
-    view_season = None
-    if not edit_season and view_id:
-        view_season = repo.get_crop_season(view_id)
-        if view_season and not _farm_matches_scope(view_season.farm_id, scope):
-            _flash(request, "error", "Esta safra nao pertence ao contexto ativo.")
-            view_season = None
     season_costs: dict[int, dict] = {}
     for season in crop_seasons:
         season_outputs = [output for output in stock_outputs if output.season_id == season.id]
         season_fertilizations = [record for record in fertilizations if record.season_id == season.id]
-        input_cost = round(
-            sum(
-                float(output.total_cost or 0)
-                for output in season_outputs
-                if output.input_catalog and output.input_catalog.item_type != "combustivel"
-            ),
-            2,
-        )
-        fuel_cost = round(
-            sum(
-                float(output.total_cost or 0)
-                for output in season_outputs
-                if output.input_catalog and output.input_catalog.item_type == "combustivel"
-            ),
-            2,
-        )
-        application_cost = round(sum(float(record.cost or 0) for record in season_fertilizations), 2)
-        consumed_inputs_cost = round(input_cost + fuel_cost, 2)
-        operational_total = round(consumed_inputs_cost + application_cost, 2)
-        cultivated_area = _season_area_hectares(season)
-        season_costs[season.id] = {
-            "input_cost": input_cost,
-            "fuel_cost": fuel_cost,
-            "application_cost": application_cost,
-            "consumed_inputs_cost": consumed_inputs_cost,
-            "operational_total": operational_total,
-            "cost_per_hectare": round(operational_total / cultivated_area, 2) if cultivated_area else 0,
-            "farm_cost": operational_total,
-            "culture_cost": operational_total,
-            "variety_cost": operational_total if season.variety_id else 0,
-        }
+        season_costs[season.id] = _season_cost_breakdown(season, season_outputs, season_fertilizations)
     today = date.today()
     season_timing = {season.id: _season_timing(season, today) for season in crop_seasons}
-    running = [season for season in crop_seasons if season.status == "ativa"]
+    season_status = {season.id: season_display_status(season, today) for season in crop_seasons}
+    running = [season for season in crop_seasons if season_status[season.id] == "ativa"]
     running_area = sum(_season_area_hectares(season) for season in running)
     running_cost = sum(season_costs[season.id]["operational_total"] for season in running)
     season_summary = {
         "counts": {
-            status: sum(1 for season in crop_seasons if season.status == status)
+            status: sum(1 for season in crop_seasons if season_status[season.id] == status)
             for status in ("ativa", "planejada", "encerrada")
         },
         "total": len(crop_seasons),
@@ -17323,16 +17464,6 @@ def crop_seasons_page(
     }
     season_wizard = _season_wizard_payload(repo, db, scope, crop_seasons, edit_season, effective_farm_id, today)
     season_goal_summaries = {season.id: goals_summary(season) for season in crop_seasons}
-    view_extras = None
-    if view_season:
-        view_integrations = integrations_of(view_season)
-        view_extras = {
-            "integrations": view_integrations,
-            "window": harvest_window(view_season),
-            "spent": season_costs.get(view_season.id, {}).get("operational_total", 0) if view_season.id in season_costs else season_cost_total(repo, view_season),
-            "finance": season_finance_expenses(repo, view_season) if view_integrations.get("fin") else 0,
-            "inputs": planned_inputs_vs_stock(repo, view_season) if view_integrations.get("est") else [],
-        }
     return templates.TemplateResponse(
         "seasons.html",
         _base_context(
@@ -17350,11 +17481,64 @@ def crop_seasons_page(
             season_costs=season_costs,
             season_timing=season_timing,
             season_summary=season_summary,
+            season_status=season_status,
             edit_season=edit_season,
-            view_season=view_season,
             season_wizard=season_wizard,
             season_goal_summaries=season_goal_summaries,
-            view_extras=view_extras,
+        ),
+    )
+
+
+@router.get("/safras/{season_id:int}")
+def crop_season_panel_page(
+    season_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    """Painel da safra: ciclo, custos x orçamento, setores e insumos previstos."""
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo)
+    season = repo.get_crop_season(season_id)
+    if not season or not _farm_matches_scope(season.farm_id, scope):
+        _flash(request, "error", "Esta safra não pertence à fazenda selecionada.")
+        return _redirect("/safras")
+    outputs = [output for output in repo.list_stock_outputs(farm_id=season.farm_id) if output.season_id == season.id]
+    fertilizations = [record for record in repo.list_fertilizations(farm_ids=[season.farm_id]) if record.season_id == season.id]
+    costs = _season_cost_breakdown(season, outputs, fertilizations)
+    today = date.today()
+    timing = _season_timing(season, today)
+    goals = goals_summary(season)
+    area = _season_area_hectares(season)
+    panel = season_panel_data(
+        season,
+        today=today,
+        costs=costs,
+        cycle_pct=timing["pct"],
+        goals=goals,
+        area_ha=area,
+        window=harvest_window(season),
+    )
+    return templates.TemplateResponse(
+        "season_panel.html",
+        _base_context(
+            request,
+            user,
+            csrf_token,
+            "seasons",
+            _repo=repo,
+            title=f"Safra {season.name}",
+            season=season,
+            costs=costs,
+            timing=timing,
+            goals=goals,
+            area_ha=area,
+            panel=panel,
+            display_status=season_display_status(season, today),
+            finance_total=season_finance_expenses(repo, season),
+            planned_inputs=planned_inputs_vs_stock(repo, season),
+            is_active_season=scope.get("active_season_id") == season.id,
         ),
     )
 
@@ -17399,6 +17583,7 @@ def sector_costs_page(
         start_date=selected_season.start_date if selected_season else None,
         end_date=selected_season.end_date if selected_season else None,
         linked_plot_ids={plot.id for plot in selected_season.plots} if selected_season and selected_season.plots else None,
+        labor_rows=labor_cost_rows(repo.db, farm_id),
     )
     return templates.TemplateResponse(
         "sector_costs.html",
@@ -17475,6 +17660,7 @@ def agricultural_operations_page(
     pest_id: int | None = None,
     op_type: str | None = None,
     aba: str | None = None,
+    quem: int | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
@@ -17518,6 +17704,18 @@ def agricultural_operations_page(
         operations = [item for item in operations if item.operation_date >= selected_start_date]
     if selected_end_date:
         operations = [item for item in operations if item.operation_date <= selected_end_date]
+    qf_links = team_who.links_map(db, "operacao", [item.id for item in operations])
+    qf_people = {w.id: w for ws in qf_links.values() for w in ws}
+    who_worker = db.get(TeamWorker, quem) if quem else None
+    selected_who = who_worker.id if who_worker and who_worker.organization_id == user.organization_id else None
+    if selected_who:
+        qf_people.setdefault(selected_who, who_worker)
+        operations = [item for item in operations if any(w.id == selected_who for w in qf_links.get(item.id, []))]
+    qf_badges = {rid: team_who.badge(ws) for rid, ws in qf_links.items()}
+    qf_filter_people = sorted(
+        ({"id": w.id, "name": w.name, "short": team_who.short_name(w)} for w in qf_people.values()), key=lambda x: x["name"].lower()
+    )
+    qf_ctx = _quem_fez_ctx(db, user)
     edit_operation = repo.get_agricultural_operation(_int_or_none(edit_id)) if _int_or_none(edit_id) else None
     if edit_operation and not _plot_matches_scope(edit_operation.plot, scope):
         edit_operation = None
@@ -17571,6 +17769,12 @@ def agricultural_operations_page(
             equipment_assets=equipment_assets,
             open_pests=open_pests,
             default_responsible_name=user.display_name or user.name or user.email,
+            quem_fez=qf_ctx,
+            qf_badges=qf_badges,
+            qf_filter_people=qf_filter_people,
+            selected_who=selected_who,
+            qf_edit_ids=",".join(str(i) for i in team_who.link_ids(db, "operacao", edit_operation.id if edit_operation else None)),
+            qf_legacy_count=team_who.legacy_count(db, active_farm.id if active_farm else None) if qf_ctx["people"] else 0,
             open_new_modal=bool(novo),
             preselect_plot_id=plot_id if novo else (preselect_pest.plot_id if preselect_pest else None),
             preselect_pest=preselect_pest,
@@ -17613,6 +17817,14 @@ async def create_agricultural_operation_action(
     if status_val not in {"realizada", "planejada"}:
         status_val = "realizada"
     responsible_name = (str(form.get("responsible_name") or "").strip() or user.display_name or user.name or user.email)[:160]
+    qf_workers = []
+    if team_who.has_field(form):
+        try:
+            qf_workers, qf_text = team_who.resolve(db, user.organization_id, *team_who.parse_form(form))
+        except ValueError as exc:
+            _flash(request, "error", str(exc))
+            return _redirect(_safe_op_redirect(str(form.get("next_url") or ""), fallback="/operacoes"))
+        responsible_name = (qf_text or user.display_name or user.name or user.email)[:160]
     notes = str(form.get("notes") or "").strip() or None
     equipment_asset_id = _int_or_none(form.get("equipment_asset_id"))
     equipment_hours = _float_or_none(form.get("equipment_hours"))
@@ -17698,16 +17910,34 @@ async def create_agricultural_operation_action(
             target_pest=target_pest, pruning_subtype=pruning_subtype, transaction_for=_expense_for,
         )
         created_ops = len(created)
+        launched, launch_notes = 0, []
+        if created and user.organization_id:
+            team_who.save_from_form(db, user.organization_id, "operacao", [op.id for op in created], form)
+            if qf_workers and status_val == "realizada" and str(form.get("qf_launch") or "") == "1":
+                half = {int(v) for v in form.getlist("qf_half") if str(v).isdigit()}
+                launched, launch_notes = team_who.launch_day(
+                    db, _TeamAccess.from_codes(permission_codes_for_user(db, user)), user.organization_id,
+                    scope["active_farm_id"], parsed_date, created, qf_workers, half, user_id=user.id,
+                )
         repo.db.commit()
+    except PermissionError as exc:
+        repo.db.rollback()
+        _flash(request, "error", f"{exc} Nada foi salvo: desligue “Lançar o dia em Equipe e diárias” ou peça a permissão.")
+        return _redirect(_safe_op_redirect(str(form.get("next_url") or ""), fallback="/operacoes"))
     except ValueError as exc:
         repo.db.rollback()
         _flash(request, "error", str(exc))
         fallback_url = "/pragas/pulverizacoes" if operation_type in {"pulverizacao", "manejo_mato"} else "/pragas/tratos"
         return _redirect(_safe_op_redirect(str(form.get("next_url") or ""), fallback=fallback_url))
+    extra = ""
+    if launched:
+        extra = f" O dia já aparece em Equipe e diárias ({launched} {'apontamentos' if launched > 1 else 'apontamento'})."
+    if launch_notes:
+        extra += " Fora do apontamento: " + "; ".join(launch_notes) + "."
     if created_ops > 1:
-        _flash(request, "success", f"{created_ops} registros salvos (rateados por área entre os talhões).")
+        _flash(request, "success", f"{created_ops} registros salvos (rateados por área entre os talhões).{extra}")
     else:
-        _flash(request, "success", "Registro salvo com sucesso.")
+        _flash(request, "success", f"Registro salvo com sucesso.{extra}")
     fallback_url = "/pragas/pulverizacoes" if operation_type in {"pulverizacao", "manejo_mato"} else "/pragas/tratos"
     return _redirect(_safe_op_redirect(str(form.get("next_url") or ""), fallback=fallback_url))
 
@@ -17852,6 +18082,40 @@ def restore_agricultural_operation_expense_action(
     return _redirect("/operacoes")
 
 
+@router.get("/operacoes/ligar-antigos")
+def legacy_who_groups(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    farm_id = scope.get("active_farm_id")
+    if not farm_id or not user.organization_id:
+        return JSONResponse({"groups": [], "records": 0, "people": [], "crews": []})
+    return JSONResponse(team_who.legacy_groups(db, user.organization_id, farm_id), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/operacoes/ligar-antigos")
+async def legacy_who_link(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    form = await request.form()
+    validate_csrf(request, str(form.get("csrf_token") or ""))
+    back = _safe_op_redirect(str(form.get("next_url") or ""), fallback="/pragas/tratos")
+    repo = _repository(db)
+    scope = _global_scope_context(request, repo, user)
+    farm_id = scope.get("active_farm_id")
+    if not farm_id or not user.organization_id:
+        _flash(request, "error", "Selecione uma fazenda para ligar os registros.")
+        return _redirect(back)
+    keys, values = form.getlist("legacy_key"), form.getlist("legacy_who")
+    mapping = {str(k): str(v) for k, v in zip(keys, values) if str(v).strip()}
+    try:
+        count = team_who.link_legacy(db, user.organization_id, farm_id, mapping)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+        return _redirect(back)
+    _flash(request, "success", f"Pronto: {count} {'registros já mostram' if count != 1 else 'registro já mostra'} quem fez.")
+    return _redirect(back)
+
+
 @router.post("/operacoes/{operation_id}/editar")
 def update_agricultural_operation_action(
     operation_id: int,
@@ -17862,6 +18126,9 @@ def update_agricultural_operation_action(
     operation_type: str = Form(...),
     status_value: str = Form("realizada", alias="status"),
     responsible_name: str | None = Form(None),
+    qf_present: str | None = Form(None),
+    qf_worker: list[str] = Form([]),
+    qf_other: str | None = Form(None),
     equipment_asset_id: str | None = Form(None),
     equipment_hours: str | None = Form(None),
     pest_incident_id: str | None = Form(None),
@@ -17981,6 +18248,12 @@ def update_agricultural_operation_action(
         operation.status = status_value if status_value in {"realizada", "planejada"} else "realizada"
         if responsible_name and responsible_name.strip():
             operation.responsible_name = responsible_name.strip()[:160]
+        if qf_present == "1" and user.organization_id:
+            qf_ids = [int(v) for v in qf_worker if str(v).isdigit()]
+            _, qf_text = team_who.resolve(db, user.organization_id, list(dict.fromkeys(qf_ids)), (qf_other or "").strip()[:160])
+            if qf_text:
+                operation.responsible_name = qf_text[:160]
+            team_who.set_links(db, user.organization_id, "operacao", [operation.id], list(dict.fromkeys(qf_ids)))
         operation.equipment_asset_id = _int_or_none(equipment_asset_id)
         operation.equipment_hours = _float_or_none(equipment_hours)
         operation.pest_incident_id = _int_or_none(pest_incident_id)
@@ -18172,7 +18445,7 @@ def season_reopen_action(season_id: int, request: Request, csrf_token: str = For
     status = status_from_dates(season.start_date, season.end_date, date.today())
     repo.update(season, {"status": "ativa" if status == "encerrada" else status, "goals_json": json.dumps(goals, ensure_ascii=False) if goals else None})
     _flash(request, "success", f"{season.name} reaberta. Lembre de encerrar de novo depois de corrigir.")
-    return _redirect_with_query("/safras", view_id=season.id)
+    return _redirect(f"/safras/{season.id}")
 
 
 @router.post("/safras")
@@ -18375,7 +18648,7 @@ def update_crop_season_action(
     back = _pop_return(request, "/safras/")
     if back:
         return _redirect(back)
-    return _redirect_with_query("/safras", view_id=crop_season.id)
+    return _redirect(f"/safras/{crop_season.id}")
 
 
 @router.post("/safras/{season_id}/excluir")
@@ -19504,6 +19777,12 @@ def _render_fertilization_wizard(
         copy_from_fertilization=copy_from_fertilization,
         preselect_recipe_id=preselect_recipe_id,
     )
+    qf_source = (
+        ("agenda", edit_schedule.id) if edit_schedule else ("adubacao", edit_fertilization.id) if edit_fertilization
+        else ("adubacao", copy_from_fertilization.id) if copy_from_fertilization else (None, None)
+    )
+    if isinstance(wizard_data.get("initial"), dict) and qf_source[0]:
+        wizard_data["initial"]["responsibleIds"] = team_who.link_ids(db, qf_source[0], qf_source[1])
 
     is_sched = "schedule" in mode
     if mode == "new_schedule":
@@ -19542,6 +19821,7 @@ def _render_fertilization_wizard(
             ft_wizard_action=form_action,
             ft_wizard_back_url=back_url,
             ft_wizard_data=wizard_data,
+            quem_fez=_quem_fez_ctx(db, user),
         ),
     )
 
@@ -19648,6 +19928,7 @@ async def create_fertilization_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    qf_org = user.organization_id
     del user
     form = await request.form()
     csrf_token = str(form.get("csrf_token") or "")
@@ -19710,6 +19991,8 @@ async def create_fertilization_action(
         _flash(request, "error", "Adicione ao menos um insumo na atividade.")
         return _redirect("/fertilizacao")
 
+    qf_ids, responsible_name = _qf_apply(db, qf_org, form, responsible_name)
+    qf_records = []
     try:
         for plot in selected_plots:
             plot_items = (
@@ -19719,7 +20002,7 @@ async def create_fertilization_action(
             )
             if not plot_items:
                 raise ValueError("Adicione ao menos um insumo com dose válida.")
-            create_fertilization(
+            qf_records.append(create_fertilization(
                 repo,
                 {
                     "plot_id": plot.id,
@@ -19732,10 +20015,13 @@ async def create_fertilization_action(
                     "notes": notes,
                     "items": plot_items,
                 },
-            )
+            ))
     except ValueError as exc:
         _flash(request, "error", str(exc))
         return _redirect("/fertilizacao/nova" if wiz_payload is not None else "/fertilizacao")
+    if qf_ids is not None and qf_records:
+        team_who.set_links(db, qf_org, "adubacao", [r.id for r in qf_records], qf_ids)
+        db.commit()
     _maybe_save_wizard_recipe(
         repo,
         scope=scope,
@@ -19762,6 +20048,7 @@ async def update_fertilization_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    qf_org = user.organization_id
     del user
     form = await request.form()
     csrf_token = str(form.get("csrf_token") or "")
@@ -19817,6 +20104,7 @@ async def update_fertilization_action(
     if not items:
         _flash(request, "error", "Adicione ao menos um insumo na atividade.")
         return _redirect(f"/fertilizacao/{record_id}/editar")
+    qf_ids, responsible_name = _qf_apply(db, qf_org, form, responsible_name)
     try:
         update_fertilization(
             repo,
@@ -19836,6 +20124,9 @@ async def update_fertilization_action(
     except ValueError as exc:
         _flash(request, "error", str(exc))
         return _redirect(f"/fertilizacao/{record_id}/editar")
+    if qf_ids is not None:
+        team_who.set_links(db, qf_org, "adubacao", [fertilization.id], qf_ids)
+        db.commit()
     _flash(request, "success", "Aplicação atualizada e saldo de estoque recalculado.")
     return _redirect("/fertilizacao")
 
@@ -19989,6 +20280,19 @@ def fertilization_schedules_page(
         today=today_in_app_timezone(),
         farm_id=farm_id,
     )
+    qf_sched_links = team_who.links_map(db, "agenda", [sch.id for sch in active_schedules])
+
+    def _qf_mark(node):
+        if isinstance(node, dict):
+            if "scheduled_date_br" in node and "responsible_name" in node and node.get("id") in qf_sched_links:
+                node["responsible_ids"] = [w.id for w in qf_sched_links[node["id"]]]
+            for v in node.values():
+                _qf_mark(v)
+        elif isinstance(node, (list, tuple)):
+            for v in node:
+                _qf_mark(v)
+
+    _qf_mark(sched_ctx)
     return templates.TemplateResponse(
         "fertilization_schedule.html",
         _base_context(
@@ -19998,6 +20302,7 @@ def fertilization_schedules_page(
             "fertilization_schedules",
             _repo=repo,
             title="Agendamentos",
+            quem_fez=_quem_fez_ctx(db, user),
             plots=plots,
             ft_sched_ctx=sched_ctx,
             ft_active_schedules_count=len(active_schedules),
@@ -20202,6 +20507,7 @@ async def create_fertilization_schedule_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    qf_org = user.organization_id
     del user
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
@@ -20269,6 +20575,8 @@ async def create_fertilization_schedule_action(
         _flash(request, "error", "Selecione ao menos um talhão, uma data e um insumo.")
         return _redirect("/fertilizacao/agendamentos/novo" if wiz_payload is not None else "/fertilizacao/agendamentos")
 
+    qf_ids, responsible_name = _qf_apply(db, qf_org, form, responsible_name)
+    qf_records = []
     try:
         for scheduled_date in scheduled_dates:
             for plot in selected_plots:
@@ -20279,7 +20587,7 @@ async def create_fertilization_schedule_action(
                 )
                 if not plot_items:
                     raise ValueError("Adicione ao menos um insumo com dose válida.")
-                create_fertilization_schedule(
+                qf_records.append(create_fertilization_schedule(
                     repo,
                     {
                         "plot_id": plot.id,
@@ -20293,10 +20601,13 @@ async def create_fertilization_schedule_action(
                         "notes": notes,
                         "items": plot_items,
                     },
-                )
+                ))
     except ValueError as exc:
         _flash(request, "error", str(exc))
         return _redirect("/fertilizacao/agendamentos/novo" if wiz_payload is not None else "/fertilizacao/agendamentos")
+    if qf_ids is not None and qf_records:
+        team_who.set_links(db, qf_org, "agenda", [r.id for r in qf_records if r is not None], qf_ids)
+        db.commit()
     _maybe_save_wizard_recipe(
         repo,
         scope=scope,
@@ -20404,6 +20715,7 @@ async def update_fertilization_schedule_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    qf_org = user.organization_id
     del user
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
@@ -20465,6 +20777,7 @@ async def update_fertilization_schedule_action(
         _flash(request, "error", "Adicione ao menos um insumo ao agendamento.")
         return _redirect(f"/fertilizacao/agendamentos/{schedule_id}/editar")
 
+    qf_ids, responsible_name = _qf_apply(db, qf_org, form, responsible_name)
     try:
         update_fertilization_schedule(
             repo,
@@ -20485,6 +20798,9 @@ async def update_fertilization_schedule_action(
     except ValueError as exc:
         _flash(request, "error", str(exc))
         return _redirect(f"/fertilizacao/agendamentos/{schedule_id}/editar")
+    if qf_ids is not None:
+        team_who.set_links(db, qf_org, "agenda", [schedule.id], qf_ids)
+        db.commit()
     _flash(request, "success", "Agendamento atualizado com sucesso.")
     return _redirect(target_url)
 
@@ -20496,6 +20812,7 @@ async def conclude_fertilization_schedule_action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
+    qf_org = user.organization_id
     del user
     form = await request.form()
     validate_csrf(request, str(form.get("csrf_token") or ""))
@@ -20535,6 +20852,11 @@ async def conclude_fertilization_schedule_action(
             _flash(request, "error", f"Estoque insuficiente. Necessário comprar {first['missing']} {first['unit']} de {first['name']}.")
             return _redirect(target_url)
 
+    qf_ids, qf_text = _qf_apply(db, qf_org, form, str(responsible_name) if responsible_name is not None else None)
+    if qf_ids is not None:
+        responsible_name = qf_text
+    else:
+        qf_ids = team_who.link_ids(db, "agenda", schedule.id) or None
     try:
         record = conclude_fertilization_schedule(
             repo,
@@ -20548,6 +20870,9 @@ async def conclude_fertilization_schedule_action(
     except ValueError as exc:
         _flash(request, "error", str(exc))
         return _redirect(target_url)
+    if qf_ids and qf_org and getattr(record, "id", None):
+        team_who.set_links(db, qf_org, "adubacao", [record.id], qf_ids)
+        db.commit()
     leftover = getattr(record, "leftover_schedule", None)
     if leftover is not None:
         names = ", ".join(item.name for item in leftover.items)
@@ -24235,6 +24560,7 @@ def pests_page(
             pest_json=pest_json,
             equipment_assets=equipment_assets,
             responsible_names=responsible_names,
+            quem_fez=_quem_fez_ctx(db, user),
             catalog=catalog,
             open_drawer=open_drawer,
             selected_id=selected,
@@ -24524,6 +24850,13 @@ async def plan_pest_control_action(
     label = next((lbl for key, lbl, _ in AGRICULTURAL_OPERATION_TYPES if key == "pulverizacao"), "Pulverização fitossanitária")
     spray_rate = _float_or_none(form.get("spray_volume_per_ha")) or 400.0
     responsible = (str(form.get("responsible_name") or "").strip() or _pest_user_label(user))[:160]
+    if team_who.has_field(form):
+        try:
+            _, qf_text = team_who.resolve(db, user.organization_id, *team_who.parse_form(form))
+        except ValueError as exc:
+            _flash(request, "error", str(exc))
+            return _redirect(back)
+        responsible = (qf_text or _pest_user_label(user))[:160]
     operation = repo.create(AgriculturalOperation(
         plot_id=plot.id,
         season_id=scope.get("active_season_id"),
@@ -24545,6 +24878,7 @@ async def plan_pest_control_action(
     incident.reinspection_date = application_date + timedelta(days=7)
     incident.treatment = f"{product['name']} em {application_date.strftime('%d/%m/%Y')}"[:180]
     repo.db.add(incident)
+    team_who.save_from_form(db, user.organization_id, "operacao", [operation.id], form)
     repo.db.commit()
     del operation
     _flash(request, "success", f"Pulverização planejada para {application_date.strftime('%d/%m')}. Ela já aparece em Pulverizações; ao marcar como realizada, o produto sai do estoque.")
@@ -24619,14 +24953,23 @@ async def create_pest_round_action(
     if not plot_ids or not keys:
         _flash(request, "error", "Escolha ao menos um talhão e uma praga para observar.")
         return _redirect(f"{PEST_REDIRECT}?aba=rondas")
+    qf_text = ""
+    if team_who.has_field(form):
+        try:
+            _, qf_text = team_who.resolve(db, user.organization_id, *team_who.parse_form(form))
+        except ValueError as exc:
+            _flash(request, "error", str(exc))
+            return _redirect(f"{PEST_REDIRECT}?aba=rondas")
     rnd = repo.create(PestRound(
         farm_id=scope.get("active_farm_id"),
         round_date=today_in_app_timezone(),
-        responsible_name=(str(form.get("responsible_name") or "").strip() or _pest_user_label(user))[:160],
+        responsible_name=(qf_text or str(form.get("responsible_name") or "").strip() or _pest_user_label(user))[:160],
         plot_ids=",".join(str(i) for i in plot_ids),
         pest_keys=",".join(keys),
         status="planejada",
     ))
+    team_who.save_from_form(db, user.organization_id, "ronda", [rnd.id], form)
+    db.commit()
     if str(form.get("mode") or "") == "agora":
         return _redirect(f"/pragas/rondas/{rnd.id}")
     _flash(request, "success", f"Ronda criada para {rnd.responsible_name}. Ela aparece na aba Rondas; abra pelo celular para fazer no campo.")
@@ -25981,6 +26324,9 @@ def _assistant_view_messages(db, messages):
             entry["day_label"] = f"{day} · {entry['time']}"
         if item.get("draft"):
             entry["draft"] = {**item["draft"], "state": _assistant_draft_state(db, item["draft"])}
+        if item.get("team_draft"):
+            from app.services.team.assistant import card_state
+            entry["team_draft"] = {**item["team_draft"], "state": card_state(db, item["team_draft"])}
         view.append(entry)
     return view
 
@@ -26371,7 +26717,7 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
 
     assistant_ref = {}
 
-    def reply(text, *, error=False, tools=None, draft=None, references=None, shared_report_id=None, reminder_proposal=None, module_proposal=None):
+    def reply(text, *, error=False, tools=None, draft=None, references=None, shared_report_id=None, reminder_proposal=None, module_proposal=None, team_draft=None):
         agent = assistant_ref.get("agent")
         item = {"role": "assistant", "content": text[:3500], "at": _assistant_now_iso()}
         if not error and not draft and len(credit_cards) > 1:
@@ -26409,6 +26755,8 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
             item["reminder_proposal"] = reminder_proposal
         if module_proposal:
             item["module_proposal"] = module_proposal
+        if team_draft:
+            item["team_draft"] = team_draft
         if not error and getattr(agent, "record_references", None):
             item["record_references"] = sorted(
                 agent.record_references,
@@ -26791,6 +27139,13 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
     ))
     module_drafts = []
     module_tools = []
+    from app.core.permissions_catalog import PAGE_TEAM
+    from app.services.team.assistant import DRAFT_REPLY as TEAM_DRAFT_REPLY, TeamPezinho
+    team_px = TeamPezinho(db, user=user, farm=farm, season=season, thread_id=thread.id, codes=permission_codes,
+                          today=today_in_app_timezone(),
+                          can_prepare=_assistant_thread_channel(thread) != "whatsapp" and not getattr(entitlements, "read_only", False))
+    if getattr(entitlements, "module_allowed", lambda _p: True)(PAGE_TEAM):
+        module_tools.extend(team_px.tools())
     if (PAGE_RAINFALL in permission_codes and write_permission_for_page(PAGE_RAINFALL) in permission_codes
             and not entitlements.read_only and entitlements.module_allowed(PAGE_RAINFALL)):
         def prepare_rainfall(data, milimetros):
@@ -26916,6 +27271,8 @@ def _assistant_turn(db, user, repo, scope, thread, message, *, image=None, attac
         return thread, item
     if _assistant_thread_channel(thread) == "whatsapp" and re.search(r"\b(encerr(?:ei|ada|ado|amos|ando)|finaliz(?:ei|ada|ado|amos|ando)|fech(?:ei|ada|ado|amos|ando))\b.{0,35}\b(conversa|atendimento|chat)\b|\b(conversa|atendimento|chat)\b.{0,35}\b(encerrad[ao]|finalizad[ao]|fechad[ao])\b", normalized(text)):
         return reply("Ainda não encerrei a conversa. Se quiser encerrá-la, peça para finalizar o atendimento.")
+    if team_px.card:
+        return reply(TEAM_DRAFT_REPLY, team_draft=team_px.card)
     if module_drafts:
         draft, day, amount = module_drafts[-1]
         instruction = "Use os botões abaixo para confirmar ou cancelar." if _assistant_thread_channel(thread) == "whatsapp" else "Responda sim para confirmar ou não para cancelar."
@@ -27039,7 +27396,7 @@ def _pezinho_thread_payload(db, thread):
     messages = _assistant_view_messages(db, _thread_messages(thread))[-30:]
     result = []
     for item in messages:
-        entry = {key: item[key] for key in ("role", "content", "time", "error", "draft", "attachment_id",
+        entry = {key: item[key] for key in ("role", "content", "time", "error", "draft", "team_draft", "attachment_id",
                                              "attachment_name", "audio_id") if key in item}
         if entry.get("role") == "assistant":
             entry["html"] = str(chat_to_html(entry.get("content")))
@@ -27150,6 +27507,64 @@ def pezinho_resolve_draft(request: Request, draft_id: str, action: str,
         db.rollback()
         return JSONResponse({"detail": str(exc)}, status_code=409)
     return JSONResponse(_pezinho_thread_payload(db, thread), headers={"Cache-Control": "no-store"})
+
+
+def _team_resolve(db, user, request, thread_id, draft_id, action):
+    """Confirma ou descarta um cartão da Equipe preparado pelo Pezinho (as regras da Equipe rodam de novo)."""
+    from app.models.assistant_action_draft import AssistantActionDraft
+    from app.services.team.assistant import TeamPezinho
+    if action not in {"confirmar", "descartar"} or len(draft_id) != 32:
+        raise HTTPException(status_code=404)
+    repo, scope = _pezinho_scope(db, user, request)
+    thread = _assistant_thread(db, user, scope, thread_id)
+    if not thread or _assistant_thread_channel(thread) == "whatsapp":
+        raise HTTPException(status_code=404, detail="Conversa não encontrada.")
+    messages = _thread_messages(thread)
+    if not any((m.get("team_draft") or {}).get("id") == draft_id for m in messages):
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado nesta conversa.")
+    row = db.query(AssistantActionDraft).filter_by(id=draft_id, user_id=user.id, organization_id=user.organization_id,
+                                                  thread_id=thread.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado nesta conversa.")
+    px = TeamPezinho(db, user=user, farm=scope["active_farm"], season=scope["active_season"], thread_id=thread.id,
+                     codes=permission_codes_for_user(db, user), today=today_in_app_timezone())
+    text = px.resolve(row, action)
+    for m in messages:
+        if (m.get("team_draft") or {}).get("id") == draft_id:
+            m["team_draft"]["state"] = "confirmed" if action == "confirmar" else "discarded"
+    if action == "confirmar":
+        db.add(AuditLog(actor_user_id=user.id, actor_email=user.email, organization_id=user.organization_id,
+                        event_type=f"assistant.{row.kind}.confirmed", outcome="success",
+                        metadata_json=json.dumps({"draft_id": row.id})))
+    _save_thread(db, thread, messages + [{"role": "assistant", "content": text, "at": _assistant_now_iso()}])
+    return thread
+
+
+@router.post("/mobile/assistente/pezinho/equipe/{draft_id}/{action}")
+def pezinho_resolve_team_draft(request: Request, draft_id: str, action: str, csrf_token: str = Form(...),
+                               thread_id: str = Form(..., max_length=32),
+                               db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    try:
+        thread = _team_resolve(db, user, request, thread_id, draft_id, action)
+    except ValueError as exc:
+        db.rollback()
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+    return JSONResponse(_pezinho_thread_payload(db, thread), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/mobile/assistente/equipe/{draft_id}/{action}")
+def assistant_resolve_team_draft(request: Request, draft_id: str, action: str, csrf_token: str = Form(...),
+                                 thread_id: str = Form(..., max_length=32),
+                                 db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    try:
+        _team_resolve(db, user, request, thread_id, draft_id, action)
+        _flash(request, "success", "Registrado." if action == "confirmar" else "Lançamento descartado.")
+    except ValueError as exc:
+        db.rollback()
+        _flash(request, "error", str(exc))
+    return _redirect(_assistant_url(thread_id))
 
 
 def _set_thread_draft_state(messages, draft_id, state):

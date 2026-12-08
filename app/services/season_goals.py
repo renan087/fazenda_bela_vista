@@ -99,6 +99,17 @@ def status_from_dates(start: date, end: date, today: date, current: str | None =
     return "ativa"
 
 
+def season_display_status(season, today: date) -> str:
+    """Situação mostrada na tela. A gravada pode ficar velha: safra salva como em andamento que só
+    começa no futuro aparece como planejada, e a planejada cujo início já chegou aparece em andamento.
+    Encerrada só muda pelo encerramento ou reabertura."""
+    current = getattr(season, "status", None) or "planejada"
+    start = getattr(season, "start_date", None)
+    if current == "encerrada" or not start:
+        return current
+    return "planejada" if today < start else "ativa"
+
+
 def coffee_year_options(today: date) -> list[dict]:
     """Ano-safra do café (julho a junho): atual e próximo."""
     first = today.year if today.month >= 7 else today.year - 1
@@ -362,3 +373,47 @@ def closing_rows(data: dict) -> list[dict]:
     rows.append({"label": "Vendido", "planned": "—", "real": sold, "diff": (_fmt(data["avg_price"], "money") + "/sc") if data["avg_price"] else "—",
                  "tone": "ok" if data["avg_price"] else "muted", "source": "Comercialização"})
     return rows
+
+
+MONTH_ABBR = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+
+
+def season_panel_data(season, *, today: date, costs: dict, cycle_pct: int, goals: dict | None, area_ha: float, window: dict | None) -> dict:
+    """Números do painel da safra: linha do tempo do ciclo e gasto comparado ao ritmo do ciclo."""
+    start, end = season.start_date, season.end_date
+    data: dict = {"months": [], "today_pct": None, "harvest": None, "pace": None}
+    if start and end and end > start:
+        total = (end - start).days
+
+        def pct(day: date) -> float:
+            return round(max(0, min(total, (day - start).days)) * 100 / total, 2)
+
+        months, cursor = [], date(start.year, start.month, 1)
+        while cursor <= end and len(months) < 24:
+            months.append(MONTH_ABBR[cursor.month - 1])
+            cursor = date(cursor.year + (cursor.month // 12), cursor.month % 12 + 1, 1)
+        data["months"] = months
+        if start <= today <= end:
+            data["today_pct"] = pct(today)
+            data["today_label"] = today.strftime("%d/%m")
+        if window and "caf" in (season.culture or "").lower():
+            h_start, h_end = date.fromisoformat(window["start"]), date.fromisoformat(window["end"])
+            if h_start <= end and h_end >= start:
+                left, right = pct(max(h_start, start)), pct(min(h_end, end))
+                if right > left:
+                    data["harvest"] = {"left": left, "width": round(right - left, 2), "label": window["label"]}
+    spent = float(costs.get("operational_total") or 0)
+    budget = float((goals or {}).get("budget_total") or 0)
+    if budget > 0:
+        used = round(spent * 100 / budget)
+        diff = used - int(cycle_pct or 0)
+        if season_display_status(season, today) != "ativa":
+            tone, label = "neutral", f"{used}% do orçamento usado"
+        elif diff > 2:
+            tone, label = "warn", f"{diff} pontos acima do ritmo do ciclo"
+        else:
+            tone, label = "ok", "Dentro do ritmo do ciclo"
+        data["pace"] = {"used": used, "bar": min(used, 100), "cycle": int(cycle_pct or 0), "tone": tone, "label": label, "budget": budget}
+    if goals and area_ha and goals.get("sacks"):
+        data["sacks_per_ha"] = round(float(goals["sacks"]) / area_ha, 1)
+    return data

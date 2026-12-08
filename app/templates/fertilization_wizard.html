@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 <div class="sf-page pd-page vw-page ft-wiz-page" data-ft-wizard-page>
     <nav class="pd-crumbs" aria-label="Caminho">
@@ -66,5 +68,6 @@
 </dialog>
 
 <script type="application/json" id="ft-wizard-data">{{ ft_wizard_data|tojson }}</script>
-<script src="{{ url_for('static', path='js/fertilization_wizard.js') }}?v=20261126lv1" defer></script>
+{% include "partials/quem_fez.html" %}
+<script src="{{ url_for('static', path='js/fertilization_wizard.js') }}?v=20261206qf1" defer></script>
 {% endblock %}

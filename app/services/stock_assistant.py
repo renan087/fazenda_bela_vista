@@ -175,6 +175,7 @@ class FarmAssistant:
         self.reminder_proposal_ready = False
         self.module_proposal_ready = False
         self.closing_requested = False
+        self.team_draft_ready = False
         self.extra_tools = list(extra_tools)  # [(schema, handler)] de consultas somente leitura
         self.prepare_purchase = prepare_purchase
         self.purchase_rules = purchase_rules or {}  # {tipo: {categoria: [unidades]}}
@@ -439,6 +440,8 @@ class FarmAssistant:
             self.reminder_proposal_ready = True
         if name == "preparar_chuva" and result.get("aguardando_confirmacao"):
             self.module_proposal_ready = True
+        if name.startswith("equipe_preparar") and isinstance(result, dict) and result.get("aguardando_confirmacao"):
+            self.team_draft_ready = True
         if name == "solicitar_encerramento_conversa" and result.get("aguardando_confirmacao"):
             self.closing_requested = True
         if name in ("preparar_consumo", "preparar_compra"):
@@ -519,6 +522,11 @@ class FarmAssistant:
             "para alcançar o resultado desejado e envia o link direto da tela e do tutorial com imagens da Central de Ajuda.\n"
             + (f"Mapa dos tutoriais disponíveis para este usuário (use consultar_ajuda_sisfarm para pegar os passos e links):\n{self.help_catalog}\n" if self.help_catalog else "")
             + "Regras gerais:\n"
+            "- Equipe e diárias: quando houver ferramentas equipe_*, use-as para responder sobre quem trabalhou, onde, "
+            "empreitas, saldos e custo da equipe, e para preparar dia de trabalho, medição de empreita ou vale. Use equipe_listar "
+            "para achar os nomes; se um nome for ambíguo ou faltar dado (serviço, dia, quantidade), pergunte. Os rascunhos "
+            "viram um cartão e só são gravados quando o usuário toca em Confirmar: nunca diga que já registrou. Se a "
+            "ferramenta não trouxer valores em R$, não fale de valores.\n"
             "- Lembretes pontuais aparecem na central do SiSFarm, não são enviados automaticamente pelo WhatsApp. "
             "Use as ferramentas de lembrete quando solicitado e pergunte data e horário se faltarem. A criação, pausa, "
             "retomada ou exclusão exige confirmação explícita. Não prometa recorrência, alertas condicionais ou envio automático.\n"
@@ -645,6 +653,8 @@ class FarmAssistant:
                 return {"resposta": "Aguardando confirmação de encerramento.", "draft_id": None}
             if self.reminder_proposal_ready or self.module_proposal_ready:
                 return {"resposta": "Aguardando confirmação do lembrete.", "draft_id": None}
+            if self.team_draft_ready:
+                return {"resposta": "Preparei o lançamento abaixo. Confira e toque em Confirmar para registrar.", "draft_id": None}
             if self.invoice:
                 lines = ["Identifiquei estes itens na nota. Confira os dados:"]
                 for index, item in enumerate(self.invoice["itens"], 1):

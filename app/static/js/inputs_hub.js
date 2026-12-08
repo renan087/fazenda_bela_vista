@@ -647,9 +647,9 @@
       uploadModal.showModal();
     }
   });
-  document.addEventListener('submit', (e) => {
-    const form = e.target.closest('form[data-io-confirm]');
-    if (form && !window.confirm(form.dataset.ioConfirm)) e.preventDefault();
+  // Formulários com pergunta usam a caixa de confirmação padrão (sf-confirm.js).
+  document.querySelectorAll('form[data-io-confirm]').forEach((form) => {
+    if (form.dataset.ioConfirm) form.dataset.confirm = form.dataset.ioConfirm;
   });
   const MAX_FILE = 10 * 1024 * 1024;
   const fileOk = (f) => (f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) && f.size <= MAX_FILE;

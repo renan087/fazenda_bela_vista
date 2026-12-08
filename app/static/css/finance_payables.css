@@ -11,7 +11,7 @@
 .cp .mut{color:#5B6660}
 .cp .cp-sm{font-size:13px}
 .cp .b{font-weight:600}
-.cp .cp-wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.cp .cp-wrap{margin:0 auto;display:flex;flex-direction:column;gap:20px}
 .cp .cp-head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
 .cp .cp-head h1{font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
 .cp .cp-head p{color:#5B6660;margin-top:4px}
@@ -868,7 +868,7 @@
 @media (prefers-reduced-motion:reduce){.cp .cp-zdn{animation:none}}
 /* página dentro do SiSFarm */
 .cp-layer{position:relative;z-index:1200}
-.cp .cp-wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.cp .cp-wrap{margin:0 auto;display:flex;flex-direction:column;gap:20px}
 .cp[data-busy] .cp-btn.p,.cp[data-busy] .cp-btn.d{opacity:.65;pointer-events:none}
 .cp .cp-start{padding:56px 20px;text-align:center}
 .cp .cp-start h2{font-size:18px;margin-bottom:6px}

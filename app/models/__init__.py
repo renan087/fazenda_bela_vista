@@ -88,6 +88,10 @@ from app.models.coffee_sensory_attribute import CoffeeClassificationSetting, Cof
 from app.models.nfe_repository import CentralNfeDocument, CentralNfeLookupLog
 
 __all__ = [
+    "EmailDelivery",
+    "EmailRateSlot",
+    "EmailSuppression",
+    "EmailWebhookEvent",
     "CentralNfeDocument",
     "CentralNfeLookupLog",
     "NotificationRead",
@@ -223,4 +227,38 @@ from app.models.rural_financing import (
     RuralFinancingDocument,
     RuralFinancingExtraAmortization,
     RuralFinancingInstallment,
+)
+from app.models.team import (
+    LaborAdvance,
+    LaborAllocation,
+    LaborContract,
+    LaborEntry,
+    LaborMeasurement,
+    LaborRate,
+    LaborService,
+    LaborSettlement,
+    LaborSettlementItem,
+    TeamCrew,
+    TeamFixedCostRule,
+    TeamSettings,
+    TeamWorker,
+    TeamWorkerFarm,
+    TeamWorkLink,
+)
+from app.models.email_delivery import EmailDelivery, EmailRateSlot, EmailSuppression, EmailWebhookEvent
+from app.models.marketing import (
+    MarketingBanner,
+    MarketingCampaign,
+    MarketingCard,
+    MarketingCtaPreset,
+    MarketingEnrollment,
+    MarketingEvent,
+    MarketingFlow,
+    MarketingLead,
+    MarketingLink,
+    MarketingLinkClick,
+    MarketingMessage,
+    MarketingSetting,
+    MarketingSuggestion,
+    MarketingTemplate,
 )

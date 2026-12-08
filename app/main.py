@@ -22,6 +22,7 @@ from app.db.init_db import create_tables
 from app.db.migrations import run_migrations
 from app.api.mobile.router import router as mobile_api_router
 from app.services.mobile.maintenance import run_mobile_maintenance_loop
+from app.services.marketing.runner import run_marketing_loop
 from app.db.init_db import seed_admin
 from app.db.init_db import seed_demo_data
 from app.db.session import SessionLocal
@@ -32,6 +33,7 @@ from app.repositories.farm import FarmRepository
 from app.routers.asaas_webhook import router as asaas_webhook_router
 from app.routers.mercadopago_webhook import router as mercadopago_webhook_router
 from app.routers.whatsapp_webhook import router as whatsapp_webhook_router
+from app.routers.amazon_ses_webhook import router as amazon_ses_webhook_router
 from app.routers.whatsapp_record_access import router as whatsapp_record_access_router
 from app.routers.assistant_shared_reports import router as assistant_shared_reports_router
 from app.routers.api import router as api_router
@@ -61,6 +63,8 @@ from app.middleware.subscription_enforcement import SubscriptionEnforcementMiddl
 from app.services.runtime_memory_monitor import get_current_rss_mb, run_runtime_memory_monitor
 from app.web.routes import router as web_router
 from app.web.digital_documents import router as digital_documents_router
+from app.web.team import router as team_router
+from app.web.marketing import router as marketing_router
 
 logger = logging.getLogger(__name__)
 req_mem_logger = logging.getLogger("uvicorn.error")
@@ -120,6 +124,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_billing_notice_loop()),
         asyncio.create_task(run_whatsapp_lifecycle_loop()),
         asyncio.create_task(run_mobile_maintenance_loop()),
+        asyncio.create_task(run_marketing_loop()),
     ]
     if settings.mercadopago_sandbox or settings.mercadopago_live_enabled:
         background_tasks.append(asyncio.create_task(run_mercadopago_loop()))
@@ -396,10 +401,13 @@ app.include_router(authenticator_router)
 app.include_router(asaas_webhook_router)
 app.include_router(mercadopago_webhook_router)
 app.include_router(whatsapp_webhook_router)
+app.include_router(amazon_ses_webhook_router)
 app.include_router(whatsapp_record_access_router)
 app.include_router(assistant_shared_reports_router)
 app.include_router(web_router)
 app.include_router(digital_documents_router)
+app.include_router(team_router)
+app.include_router(marketing_router)
 app.include_router(auth_api_router)
 app.include_router(api_router)
 app.include_router(mobile_api_router)

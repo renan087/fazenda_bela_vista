@@ -1,3 +1,10 @@
+// Caixa de confirmação padrão do SiSFarm (sf-confirm.js); nas páginas públicas, a do navegador.
+const ask = (opts) => {
+  const o = typeof opts === "string" ? { title: opts } : opts;
+  if (window.sfConfirm) return window.sfConfirm(o);
+  return Promise.resolve(window.confirm([o.title, o.text].filter(Boolean).join("\n")));
+};
+
 const vendor = "/static/vendor/pdfjs/";
 const states = {valid: "Válida", invalid: "Inválida", indeterminate: "Indeterminada", unsigned: "Sem assinatura"};
 const formatDate = new Intl.DateTimeFormat("pt-BR", {dateStyle: "short", timeZone: "America/Bahia"});
@@ -461,7 +468,7 @@ function reportInto(container, report, filename) {
   container.hidden = false;
 }
 
-async function request(root, path, {method = "POST", json, pdf, name, title, category, ownerSigns, signingPolicy} = {}) {
+async function request(root, path, {method = "POST", json, pdf, name, title, category, ownerSigns, signingPolicy, notifyApp, notifyEmail} = {}) {
   const headers = {"X-CSRF-Token": root.dataset.csrf, Accept: "application/json"};
   if (json) headers["Content-Type"] = "application/json";
   if (pdf) headers["Content-Type"] = "application/pdf";
@@ -470,6 +477,8 @@ async function request(root, path, {method = "POST", json, pdf, name, title, cat
   if (category) headers["X-Document-Category"] = encodeURIComponent(category);
   if (typeof ownerSigns === "boolean") headers["X-Document-Owner-Signs"] = ownerSigns ? "1" : "0";
   if (signingPolicy) headers["X-Document-Signing-Policy"] = signingPolicy;
+  if (typeof notifyApp === "boolean") headers["X-Document-Notify-App"] = notifyApp ? "1" : "0";
+  if (typeof notifyEmail === "boolean") headers["X-Document-Notify-Email"] = notifyEmail ? "1" : "0";
   const response = await fetch(path, {
     method, headers, body: json ? JSON.stringify(json) : pdf, cache: "no-store",
   });
@@ -627,7 +636,7 @@ function initHome(root) {
   for (const btn of root.querySelectorAll("[data-ds-delete-doc]")) {
     btn.addEventListener("click", async () => {
       const docTitle = btn.dataset.dsDeleteTitle || "este documento";
-      if (!window.confirm(`Excluir "${docTitle}"? Esta ação não pode ser desfeita.`)) return;
+      if (!(await ask(`Excluir "${docTitle}"? Não dá para desfazer.`))) return;
       feedback(listStatus, "Excluindo documento…");
       try {
         await request(root, `/assinatura-digital/documentos/${btn.dataset.dsDeleteDoc}`, {method: "DELETE"});
@@ -1036,6 +1045,23 @@ function initWizard(root) {
   const subtitle = root.querySelector("[data-ds-wiz-subtitle]");
   const pane1 = root.querySelector('[data-ds-wiz-pane="1"]');
   const pane2 = root.querySelector('[data-ds-wiz-pane="2"]');
+  const pane3 = root.querySelector('[data-ds-wiz-pane="3"]');
+  const notifyBlock = root.querySelector("[data-ds-notify-block]");
+  const notifyAppInput = root.querySelector("[data-ds-notify-app]");
+  const notifyEmailInput = root.querySelector("[data-ds-notify-email]");
+  const notifyEmailHint = root.querySelector("[data-ds-notify-email-hint]");
+  const notifySlotSide = root.querySelector("[data-ds-notify-slot-side]");
+  const notifySlotPane = root.querySelector("[data-ds-notify-slot-pane]");
+  const sumNotifyRow = root.querySelector("[data-ds-sum-notify-row]");
+  const sumNotify = root.querySelector("[data-ds-sum-notify]");
+  const rvNotify = root.querySelector("[data-ds-rv-notify]");
+  const mobileMq = window.matchMedia("(max-width: 639px)");
+  const rvTitle = root.querySelector("[data-ds-rv-title]");
+  const rvCat = root.querySelector("[data-ds-rv-cat]");
+  const rvFile = root.querySelector("[data-ds-rv-file]");
+  const rvPolicy = root.querySelector("[data-ds-rv-policy]");
+  const rvPeople = root.querySelector("[data-ds-rv-people]");
+  const rvSignersTitle = root.querySelector("[data-ds-rv-signers-title]");
   const cancelBtn = root.querySelector("[data-ds-wiz-cancel]");
   const backBtn = root.querySelector("[data-ds-wiz-back]");
   const nextBtn = root.querySelector("[data-ds-wiz-next]");
@@ -1520,6 +1546,7 @@ function initWizard(root) {
   function syncUI() {
     const needsStep2 = whoSigns !== "only_me";
     if (!needsStep2) currentStep = 1;
+    if (currentStep === 3 && whoSigns !== "only_others") currentStep = 2;
     const totalSteps = whoSigns === "me_and_others" ? 4 : 3;
     const allowExternal = signingPolicy !== "icp_brasil";
     const wMeta = WHO_META[whoSigns] || WHO_META.only_me;
@@ -1527,13 +1554,32 @@ function initWizard(root) {
 
     pane1.hidden = currentStep !== 1;
     pane2.hidden = currentStep !== 2;
+    if (pane3) pane3.hidden = currentStep !== 3;
     if (cancelBtn) cancelBtn.hidden = currentStep !== 1;
-    if (backBtn) backBtn.hidden = currentStep !== 2;
+    if (backBtn) backBtn.hidden = currentStep === 1;
+    // Avisos ao criador: escolhidos no passo 2 (no quadro resumo; no celular, dentro do passo).
+    // Nos passos seguintes aparece só o que foi escolhido.
+    if (notifyBlock) {
+      notifyBlock.hidden = !(needsStep2 && currentStep === 2);
+      const home = mobileMq.matches ? notifySlotPane : notifySlotSide;
+      if (home && notifyBlock.parentElement !== home) home.appendChild(notifyBlock);
+    }
+    const notifyChoices = [];
+    if (notifyAppInput?.checked) notifyChoices.push("Central de notificações");
+    if (notifyEmailInput?.checked) notifyChoices.push(notifyChoices.length ? "e-mail" : "E-mail");
+    const notifyText = notifyChoices.length ? notifyChoices.join(" e ") : "Nenhum aviso";
+    if (sumNotifyRow) sumNotifyRow.hidden = currentStep !== 3;
+    const notifyShort = [notifyAppInput?.checked ? "Notificações" : "", notifyEmailInput?.checked ? "e-mail" : ""]
+      .filter(Boolean).join(" e ").replace(/^e-mail/, "E-mail") || "Nenhum";
+    if (sumNotify) sumNotify.textContent = notifyShort;
+    if (rvNotify) rvNotify.textContent = notifyText;
+    if (notifyEmailHint && selfUser.email) notifyEmailHint.textContent = `Enviamos para ${selfUser.email}.`;
     if (nextBtn) nextBtn.hidden = !(currentStep === 1 && needsStep2);
     if (submitBtn) submitBtn.hidden = currentStep === 1 && needsStep2;
 
-    if (headingEl) headingEl.textContent = currentStep === 1 ? "Novo documento" : "Quem vai assinar";
-    if (crumbEl) crumbEl.textContent = currentStep === 1 ? "Novo documento" : "Quem vai assinar";
+    const stepTitle = currentStep === 1 ? "Novo documento" : (currentStep === 2 ? "Quem vai assinar" : "Conferir e enviar");
+    if (headingEl) headingEl.textContent = stepTitle;
+    if (crumbEl) crumbEl.textContent = stepTitle;
     if (subtitle) subtitle.textContent = "Envie o PDF, escolha a modalidade e defina quem vai assinar.";
 
     if (whoThumb) whoThumb.style.transform = `translateX(${wMeta.idx * 100}%)`;
@@ -1563,6 +1609,10 @@ function initWizard(root) {
     stepSigners.hidden = !needsStep2;
     if (currentStep === 2) stepSigners.setAttribute("aria-current", "step");
     else stepSigners.removeAttribute("aria-current");
+    stepSigners.classList.toggle("is-done", currentStep > 2);
+    stepSigners.querySelector("span").textContent = currentStep > 2 ? "✓" : "2";
+    if (currentStep === 3) stepSendReview.setAttribute("aria-current", "step");
+    else stepSendReview.removeAttribute("aria-current");
 
     stepReview.hidden = whoSigns === "only_others";
     stepConfirm.hidden = whoSigns === "only_others";
@@ -1579,16 +1629,16 @@ function initWizard(root) {
     }
 
     const submitLabel = whoSigns === "only_others"
-      ? "Enviar convites e abrir documento →"
+      ? (currentStep === 3 ? "Enviar convites e abrir documento →" : "Continuar para Conferir e enviar →")
       : "Continuar para Revisar e assinar →";
     if (submitBtn) submitBtn.textContent = submitLabel;
 
     // Summary sidebar
     if (sumStep) sumStep.textContent = `Passo ${currentStep} de ${totalSteps}`;
     const docName = (titleInput?.value || "").trim() || (selectedFile ? selectedFile.name.replace(/\.pdf$/i, "") : "Nenhum arquivo selecionado");
-    if (sumTitle) sumTitle.textContent = docName;
+    if (sumTitle) { sumTitle.textContent = docName; sumTitle.title = docName; }
     if (sumCat) sumCat.textContent = catSelect?.value || "Outros";
-    if (sumFile) sumFile.textContent = selectedFile ? selectedFile.name : "Aguardando envio";
+    if (sumFile) { sumFile.textContent = selectedFile ? selectedFile.name : "Aguardando envio"; sumFile.title = selectedFile ? selectedFile.name : ""; }
     if (sumPolicy) sumPolicy.textContent = pMeta.label;
     const picked = colleagues.filter((m) => m.selected);
     const activeExternals = allowExternal ? externalSigners : [];
@@ -1600,6 +1650,7 @@ function initWizard(root) {
     }
     if (sumNext) {
       if (currentStep === 1 && needsStep2) sumNext.textContent = "Quem assina";
+      else if (currentStep === 3) sumNext.textContent = "Enviar convites";
       else sumNext.textContent = whoSigns === "only_others" ? "Conferir e enviar" : "Revisar e assinar";
     }
     if (sumPeopleWrap && sumPeopleList) {
@@ -1626,7 +1677,27 @@ function initWizard(root) {
         : submitLabel;
     }
 
+    if (currentStep === 3) renderSendReview(docName, pMeta.label, picked, activeExternals);
     renderSelectedSigners();
+  }
+
+  function renderSendReview(docName, policyLabel, picked, activeExternals) {
+    if (rvTitle) rvTitle.textContent = docName;
+    if (rvCat) rvCat.textContent = catSelect?.value || "Outros";
+    if (rvFile) rvFile.textContent = selectedFile ? selectedFile.name : "Aguardando envio";
+    if (rvPolicy) rvPolicy.textContent = policyLabel;
+    const total = picked.length + activeExternals.length;
+    if (rvSignersTitle) rvSignersTitle.textContent = `Quem vai assinar (${total})`;
+    if (!rvPeople) return;
+    const row = (name, detail) => {
+      const li = element("li");
+      li.append(element("strong", name), element("span", detail));
+      return li;
+    };
+    rvPeople.replaceChildren(
+      ...picked.map((m) => row(m.name, m.channel === "whatsapp" ? `WhatsApp ${m.phone || ""}`.trim() : `E-mail ${m.email || ""}`.trim())),
+      ...activeExternals.map((ext) => row(`${ext.name} (externo)`, ext.channel === "whatsapp" ? `WhatsApp ${ext.phone || ""}`.trim() : `E-mail ${ext.email || ""}`.trim())),
+    );
   }
 
   const pickFile = (file) => {
@@ -1917,6 +1988,9 @@ function initWizard(root) {
   });
 
   titleInput?.addEventListener("input", syncUI);
+  notifyAppInput?.addEventListener("change", syncUI);
+  notifyEmailInput?.addEventListener("change", syncUI);
+  mobileMq.addEventListener?.("change", syncUI);
   catSelect?.addEventListener("change", syncUI);
 
   const goStep2 = () => {
@@ -1933,7 +2007,7 @@ function initWizard(root) {
 
   nextBtn?.addEventListener("click", goStep2);
   backBtn?.addEventListener("click", () => {
-    currentStep = 1;
+    currentStep = Math.max(1, currentStep - 1);
     feedback(statusEl);
     syncUI();
   });
@@ -1961,6 +2035,15 @@ function initWizard(root) {
     }
     if (whoSigns !== "only_me" && !validateStep2Signers()) return;
 
+    // Só outras pessoas assinam: antes de enviar, o usuário confere tudo no passo 3.
+    if (whoSigns === "only_others" && currentStep !== 3) {
+      currentStep = 3;
+      feedback(statusEl);
+      syncUI();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
     if (submitBtn) submitBtn.disabled = true;
     if (mobCta) mobCta.disabled = true;
     feedback(statusEl, "Enviando e preparando o documento…");
@@ -1972,6 +2055,8 @@ function initWizard(root) {
         category: catSelect?.value || "Outros",
         ownerSigns: whoSigns !== "only_others",
         signingPolicy,
+        notifyApp: whoSigns === "only_me" ? true : Boolean(notifyAppInput?.checked),
+        notifyEmail: whoSigns === "only_me" ? false : Boolean(notifyEmailInput?.checked),
       });
       const warnings = [];
       for (const m of chosen) {
@@ -2869,7 +2954,7 @@ function initWorkspace(root) {
   // Cancelar convite / tirar pessoa da equipe
   for (const btn of document.querySelectorAll("[data-dd-cancel-external]")) {
     btn.addEventListener("click", async () => {
-      if (!window.confirm(`Cancelar o convite de ${btn.dataset.ddName}? O link dela deixa de funcionar.`)) return;
+      if (!(await ask({ title: `Cancelar o convite de ${btn.dataset.ddName}?`, text: "O link dela deixa de funcionar.", ok: "Cancelar convite" }))) return;
       try {
         await request(root, `${endpoint}/externos/${btn.dataset.ddCancelExternal}`, {method: "DELETE"});
         reloadDetails();
@@ -2880,7 +2965,7 @@ function initWorkspace(root) {
   }
   for (const btn of document.querySelectorAll("[data-dd-remove-team]")) {
     btn.addEventListener("click", async () => {
-      if (!window.confirm(`Tirar ${btn.dataset.ddName} do documento? A pessoa perde o acesso ao PDF.`)) return;
+      if (!(await ask({ title: `Tirar ${btn.dataset.ddName} do documento?`, text: "A pessoa perde o acesso ao PDF.", ok: "Tirar do documento" }))) return;
       try {
         await request(root, `${endpoint}/participantes/${btn.dataset.ddRemoveTeam}`, {method: "DELETE"});
         reloadDetails();
@@ -4503,7 +4588,7 @@ function initAdminSeal(root) {
   });
 
   deactivateBtn?.addEventListener("click", async () => {
-    if (!window.confirm("Desativar o e-CNPJ A1 institucional e voltar a selar novos documentos com o selo criptográfico interno do SiSFarm?")) return;
+    if (!(await ask({ title: "Desativar o e-CNPJ A1 institucional?", text: "Os novos documentos voltam a ser selados com o selo criptográfico interno do SiSFarm.", ok: "Desativar" }))) return;
     deactivateBtn.disabled = true;
     feedback(deactivateStatus, "Desativando certificado institucional…");
     try {

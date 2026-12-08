@@ -21,8 +21,8 @@
         <button class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm" name="action" value="sincronizar">Sincronizar cobranças</button>
         {% if item == subscription and item.mercadopago_status == 'authorized' %}<button class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm" name="action" value="pausar">Pausar</button>{% endif %}
         {% if item == subscription and item.mercadopago_status == 'paused' %}<button class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm" name="action" value="reativar">Reativar</button>{% endif %}
-        {% if item == subscription and (item.mercadopago_id or is_pix) %}<button class="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-sm text-rose-800" name="action" value="cancelar" onclick="return confirm('Cancelar a assinatura?');">Cancelar assinatura</button>{% endif %}
-        {% if item == subscription and not item.mercadopago_id and not is_pix and item.status in ['criando', 'revisao'] %}<button class="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-sm text-amber-900" name="action" value="liberar" onclick="return confirm('Confirmar se esta tentativa existe no Mercado Pago e liberá-la caso não tenha sido criada?');">Liberar tentativa</button>{% endif %}
+        {% if item == subscription and (item.mercadopago_id or is_pix) %}<button class="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-sm text-rose-800" name="action" value="cancelar" data-confirm="Cancelar a assinatura?" data-confirm-ok="Cancelar assinatura">Cancelar assinatura</button>{% endif %}
+        {% if item == subscription and not item.mercadopago_id and not is_pix and item.status in ['criando', 'revisao'] %}<button class="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-sm text-amber-900" name="action" value="liberar" data-confirm="Verificar esta tentativa no Mercado Pago?" data-confirm-text="Se ela não tiver sido criada lá, fica liberada para tentar de novo." data-confirm-ok="Verificar" data-confirm-tone="neutral">Liberar tentativa</button>{% endif %}
     </form>
     {% endif %}
     {% set charges = subscription_payments.get(item.id, []) %}
@@ -36,8 +36,8 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="subscription_id" value="{{ item.id }}">
                 <input type="hidden" name="payment_id" value="{{ charge.id }}">
-                {% if charge.status == 'CONFIRMED' %}<button class="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800" name="action" value="estornar_pix" onclick="return confirm('Estornar integralmente este pagamento Pix?');">Estornar Pix</button>{% endif %}
-                {% if charge.status == 'PENDING' %}<button class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700" name="action" value="cancelar_pix" onclick="return confirm('Cancelar este código Pix pendente?');">Cancelar Pix</button>{% endif %}
+                {% if charge.status == 'CONFIRMED' %}<button class="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800" name="action" value="estornar_pix" data-confirm="Estornar este pagamento Pix?" data-confirm-text="O valor inteiro volta para quem pagou." data-confirm-ok="Estornar">Estornar Pix</button>{% endif %}
+                {% if charge.status == 'PENDING' %}<button class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700" name="action" value="cancelar_pix" data-confirm="Cancelar este código Pix?" data-confirm-text="Ele ainda não foi pago e deixa de valer." data-confirm-ok="Cancelar código">Cancelar Pix</button>{% endif %}
             </form>
             {% endif %}
         </li>

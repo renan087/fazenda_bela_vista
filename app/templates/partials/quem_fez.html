@@ -1,0 +1,6 @@
+{# Campo "Quem fez": dados da equipe + componente. Incluir em telas com <input data-quem-fez>. #}
+{% if quem_fez and quem_fez.people %}
+<link rel="stylesheet" href="{{ url_for('static', path='css/quem_fez.css') }}?v=1">
+<script type="application/json" id="qf-data">{{ quem_fez|tojson }}</script>
+<script src="{{ url_for('static', path='js/quem_fez.js') }}?v=1" defer></script>
+{% endif %}

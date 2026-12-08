@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 <div class="stock-page-shell sf-page" data-modal-single-pane>
     <section class="stock-page-header">
@@ -193,7 +195,7 @@
             <datalist id="profile-irrigation-systems"><option value="Gotejamento"><option value="Microaspersão"><option value="Pivô central"><option value="Sequeiro"></datalist>
             <datalist id="profile-crop-stages"><option value="Implantação"><option value="Formação"><option value="Produção"><option value="Pós-colheita"><option value="Renovação / recepa"></datalist>
             {% if edit_farm and edit_profile %}
-            <form method="post" action="/perfil-agronomico/{{ edit_farm.id }}/excluir" class="mt-4" onsubmit="return confirm('Remover o perfil agronômico desta fazenda?');">
+            <form method="post" action="/perfil-agronomico/{{ edit_farm.id }}/excluir" class="mt-4" data-confirm="Remover o perfil agronômico desta fazenda?" data-confirm-ok="Remover">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button class="rounded-2xl bg-rose-600 px-4 py-3 font-semibold text-white hover:bg-rose-700">Excluir perfil</button>
             </form>

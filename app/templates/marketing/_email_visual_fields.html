@@ -1,0 +1,131 @@
+{# Barra rica de formatação de texto + controles visuais de e-mail (reutilizado em Campanhas e Réguas) #}
+{% macro rich_toolbar(target_selector='[name="body"]') %}
+<div class="mk-rtb" data-mk-rtb data-target="{{ target_selector }}">
+    <div class="mk-rtb-row">
+        <button type="button" class="mk-tb-btn" data-wrap="**" title="Negrito (Ctrl+B)"><b>B</b></button>
+        <button type="button" class="mk-tb-btn" data-wrap="*" title="Itálico (Ctrl+I)"><i>I</i></button>
+        <button type="button" class="mk-tb-btn" data-wrap="__" title="Sublinhado (Ctrl+U)"><u>U</u></button>
+        <button type="button" class="mk-tb-btn" data-wrap="~~" title="Tachado"><s>S</s></button>
+        <button type="button" class="mk-tb-btn is-hl" data-wrap="==" title="Destaque verde">Destaque</button>
+        <span class="mk-tb-sep" aria-hidden="true"></span>
+        <button type="button" class="mk-tb-btn" data-line="## " title="Subtítulo"><b>H2</b></button>
+        <button type="button" class="mk-tb-btn" data-line="- " title="Lista com check">✓ Lista</button>
+        <button type="button" class="mk-tb-btn" data-line="1. " title="Lista numerada">1. Lista</button>
+        <button type="button" class="mk-tb-btn" data-line="> " title="Bloco de dica/citação">❝ Dica</button>
+        <button type="button" class="mk-tb-btn" data-block="---" title="Linha divisória">— Linha</button>
+        <span class="mk-tb-sep" aria-hidden="true"></span>
+        <button type="button" class="mk-tb-btn is-emoji-toggle" data-mk-emoji-toggle aria-expanded="false">😊 Ícones &amp; Emojis</button>
+    </div>
+    <div class="mk-rtb-row is-vars">
+        <span class="mk-small">Campos do lead:</span>
+        <button type="button" class="mk-var-btn" data-insert="{nome}">{nome}</button>
+        <button type="button" class="mk-var-btn" data-insert="{fazenda}">{fazenda}</button>
+        <button type="button" class="mk-var-btn" data-insert="{cidade}">{cidade}</button>
+        <button type="button" class="mk-link-btn mk-push-r" data-mk-clean-fmt>Limpar formatação</button>
+    </div>
+    <div class="mk-emoji-pop" data-mk-emoji-pop hidden>
+        <div class="mk-emoji-cats">
+            <button type="button" class="mk-ecat is-on" data-ecat="cafe">Café &amp; Lavoura</button>
+            <button type="button" class="mk-ecat" data-ecat="gestao">Gestão &amp; Lucro</button>
+            <button type="button" class="mk-ecat" data-ecat="acao">Sinais &amp; Ação</button>
+            <button type="button" class="mk-ecat" data-ecat="badges">Ícones visuais</button>
+        </div>
+        <div class="mk-emoji-grid" data-mk-emoji-grid></div>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro email_design_controls(design, lib_banners, lib_cards) %}
+{% set d = design or {} %}
+{% set mob = d.get('mobile') or {} %}
+<div class="mk-design-block" data-mk-email-only>
+    <div class="mk-grid2">
+        <label class="mk-field">Pré-cabeçalho (Snippet no Gmail/celular)
+            <input class="mk-input" name="preheader" maxlength="140" value="{{ d.get('preheader', '') }}" placeholder="Ex.: Veja talhões, estoque e custo por saca sem planilha.">
+        </label>
+        <label class="mk-field">Selo superior (opcional)
+            <input class="mk-input" name="badge" maxlength="32" value="{{ d.get('badge', '') }}" placeholder="Ex.: BOAS-VINDAS, SAFRA 2026">
+        </label>
+    </div>
+
+    <div class="mk-grid2">
+        <label class="mk-field">
+            <span class="mk-field-head">Banner de capa <a href="/marketing/biblioteca?aba=banners" target="_blank" rel="noopener">Gerenciar →</a></span>
+            <select class="mk-input" name="banner_id" data-mk-design-input>
+                <option value="">Sem banner (só texto)</option>
+                {% for b in lib_banners %}
+                <option value="{{ b.id }}"{% if d.get('banner_id') == b.id %} selected{% endif %}>{{ b.name }}{% if b.kind == 'image' %} (imagem){% endif %}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="mk-field">
+            <span class="mk-field-head">Cartão de destaque (1 clique) <a href="/marketing/biblioteca?aba=cartoes" target="_blank" rel="noopener">Gerenciar →</a></span>
+            <select class="mk-input" name="card_id" data-mk-design-input>
+                <option value="">Sem cartão de destaque</option>
+                {% for c in lib_cards %}
+                <option value="{{ c.id }}"{% if d.get('card_id') == c.id %} selected{% endif %}>{% if c.icon %}{{ c.icon }} {% endif %}{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+
+    <details class="mk-mob-box"{% if mob %} open{% endif %}>
+        <summary>📱 Ajustes só para o celular <small>(não altera o computador)</small></summary>
+        <div class="mk-mob-grid">
+            <label class="mk-field">Banner no celular
+                <select class="mk-input" name="mobile_banner" data-mk-design-input>
+                    <option value="normal"{% if (mob.get('banner') or 'normal') == 'normal' %} selected{% endif %}>Mostrar igual</option>
+                    <option value="compact"{% if mob.get('banner') == 'compact' %} selected{% endif %}>Mais compacto</option>
+                    <option value="hide"{% if mob.get('banner') == 'hide' %} selected{% endif %}>Ocultar no celular</option>
+                </select>
+            </label>
+            <label class="mk-field">Tamanho da leitura
+                <select class="mk-input" name="mobile_font" data-mk-design-input>
+                    <option value="normal"{% if (mob.get('font') or 'normal') == 'normal' %} selected{% endif %}>Normal</option>
+                    <option value="compact"{% if mob.get('font') == 'compact' %} selected{% endif %}>Compacta</option>
+                    <option value="large"{% if mob.get('font') == 'large' %} selected{% endif %}>Maior (campo)</option>
+                </select>
+            </label>
+            <label class="mk-field">Botão no celular
+                <select class="mk-input" name="mobile_cta" data-mk-design-input>
+                    <option value="full"{% if (mob.get('cta') or 'full') == 'full' %} selected{% endif %}>Largura total</option>
+                    <option value="auto"{% if mob.get('cta') == 'auto' %} selected{% endif %}>Tamanho normal</option>
+                </select>
+            </label>
+            <label class="mk-field">Espaçamento
+                <select class="mk-input" name="mobile_pad" data-mk-design-input>
+                    <option value="normal"{% if (mob.get('pad') or 'normal') == 'normal' %} selected{% endif %}>Confortável</option>
+                    <option value="compact"{% if mob.get('pad') == 'compact' %} selected{% endif %}>Compacto</option>
+                </select>
+            </label>
+        </div>
+    </details>
+</div>
+{% endmacro %}
+
+{% macro cta_fields(cta_label, cta_destination, destinations, lib_ctas) %}
+<div class="mk-stack" data-mk-cta-group>
+    <div class="mk-grid2">
+        <label class="mk-field">
+            <span class="mk-field-head">Textos de botão prontos <a href="/marketing/biblioteca?aba=botoes" target="_blank" rel="noopener">Gerenciar →</a></span>
+            <select class="mk-input" data-mk-cta-preset>
+                <option value="">Escolher um texto pronto…</option>
+                {% for item in lib_ctas %}
+                <option value="{{ item.label }}" data-dest="{{ item.destination }}">{{ item.label }} ({{ item.destination_label }})</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="mk-field">O botão leva para
+            <select class="mk-input" name="cta_destination">
+                {% for key, (label, _) in destinations.items() %}
+                <option value="{{ key }}"{% if cta_destination == key %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    <label class="mk-field">
+        <span class="mk-field-head">Texto do botão <button type="button" class="mk-link-btn" data-mk-cta-quick-save>+ Salvar na biblioteca</button></span>
+        <input class="mk-input" name="cta_label" maxlength="60" value="{{ cta_label }}" placeholder="Ex.: Começar meu teste grátis">
+    </label>
+</div>
+{% endmacro %}

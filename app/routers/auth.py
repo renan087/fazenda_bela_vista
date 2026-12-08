@@ -1090,6 +1090,15 @@ def _finish_signup(request: Request, db: Session, state: dict, password_hash: st
     request.session.pop(SIGNUP_SESSION, None)
     append_audit_event(request=request, actor_user=user, event_type="auth.signup", outcome="success",
                        metadata={"organization_id": user.organization_id, "via": "google" if state.get("google") else "email"})
+    try:  # Marketing: o lead passa a "Em teste", com a origem do link rastreável (se houver)
+        from app.services.marketing.customers import on_signup
+        from app.services.marketing.links import COOKIE as MARKETING_COOKIE
+
+        on_signup(db, user, link_slug=request.cookies.get(MARKETING_COOKIE))
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao registrar o cadastro no Marketing")
     support = (get_settings().support_email or "").strip()
     if support:
         try:

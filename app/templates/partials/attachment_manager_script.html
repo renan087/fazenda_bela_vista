@@ -144,12 +144,9 @@
         });
 
         document.querySelectorAll('[data-attachment-delete-form]').forEach((deleteForm) => {
-            deleteForm.addEventListener('submit', (event) => {
-                const attachmentName = deleteForm.getAttribute('data-attachment-name') || 'este anexo';
-                if (!window.confirm(`Excluir o anexo "${attachmentName}"?`)) {
-                    event.preventDefault();
-                }
-            });
+            // A caixa de confirmação padrão (sf-confirm.js) pergunta antes de enviar.
+            const attachmentName = deleteForm.getAttribute('data-attachment-name') || 'este anexo';
+            deleteForm.dataset.confirm = `Excluir o anexo "${attachmentName}"?`;
         });
     })();
 </script>

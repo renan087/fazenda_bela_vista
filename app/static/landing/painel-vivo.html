@@ -1,0 +1,1574 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Painel SiSFarm</title><style>html { scrollbar-gutter: stable; }
+body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.erp-header-user-chip { display: none; cursor: pointer; }
+@media (min-width: 1024px) {
+:root { --erp-sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1); --erp-sidebar-expanded-width: 18rem; --erp-sidebar-collapsed-width: 5.75rem; --erp-sidebar-shell-duration: 620ms; --erp-sidebar-content-duration: 220ms; --erp-sidebar-label-fade-duration: 520ms; --erp-sidebar-label-fade-delay: 100ms; --erp-sidebar-stage-delay: 80ms; --erp-sidebar-surface: #020617; --erp-main-content-max-expanded: 80rem; --erp-main-content-max-collapsed: min(100%, 96rem); --erp-flyout-close-duration: 280ms; --erp-flyout-close-ease: cubic-bezier(0.22, 1, 0.36, 1); --erp-flyout-open-duration: 200ms; }
+@keyframes erp-sidebar-label-fade-in { 
+  0% { opacity: 0; transform: translateX(-10px); }
+  100% { opacity: 1; transform: translateX(0px); }
+}
+@keyframes erp-sidebar-brand-reveal { 
+  0% { opacity: 0; transform: translateY(-10px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0px) scale(1); }
+}
+.erp-main-shell { margin-left: var(--erp-sidebar-expanded-width); transition: margin-left var(--erp-sidebar-shell-duration) var(--erp-sidebar-ease); }
+main.erp-main-shell .max-w-7xl { transition: max-width var(--erp-sidebar-shell-duration) var(--erp-sidebar-ease); }
+body:not(.erp-sidebar-collapsed):not(.erp-sidebar-collapsing) main.erp-main-shell .max-w-7xl { max-width: var(--erp-main-content-max-expanded); }
+body.erp-sidebar-collapsed .erp-sidebar-nav > :not([hidden]) ~ :not([hidden]), body.erp-sidebar-collapsing .erp-sidebar-nav > :not([hidden]) ~ :not([hidden]) { margin-top: 0px !important; }
+}
+@keyframes dashboardExecutivePageNext { 
+  0% { opacity: 0.72; transform: translateX(24%); }
+  100% { opacity: 1; transform: translateX(0px); }
+}
+@keyframes dashboardExecutivePagePrev { 
+  0% { opacity: 0.72; transform: translateX(-24%); }
+  100% { opacity: 1; transform: translateX(0px); }
+}
+.stock-page-shell { width: 100%; max-width: 100%; min-width: 0px; }
+.stock-page-shell > * { min-width: 0px; max-width: 100%; }
+@keyframes finance-sortable-float { 
+  0% { box-shadow: rgba(15, 23, 42, 0.4) 0px 22px 42px -16px, rgba(15, 23, 42, 0.25) 0px 8px 18px -8px, rgba(68, 106, 54, 0.18) 0px 0px 0px 1px; }
+  50% { box-shadow: rgba(15, 23, 42, 0.48) 0px 38px 70px -18px, rgba(15, 23, 42, 0.32) 0px 16px 30px -10px, rgba(68, 106, 54, 0.24) 0px 0px 0px 1px; }
+  100% { box-shadow: rgba(15, 23, 42, 0.4) 0px 22px 42px -16px, rgba(15, 23, 42, 0.25) 0px 8px 18px -8px, rgba(68, 106, 54, 0.18) 0px 0px 0px 1px; }
+}
+@keyframes finance-sortable-shift { 
+  0% { transform: translateY(6px) scale(0.98); opacity: 0.4; }
+  60% { transform: translateY(-2px) scale(1.01); opacity: 1; }
+  100% { transform: translateY(0px) scale(1); opacity: 1; }
+}
+@keyframes finance-sortable-page-jump { 
+  0% { transform: translateX(22px) scale(0.95); opacity: 0.4; }
+  60% { transform: translateX(-4px) scale(1.02); opacity: 1; }
+  100% { transform: translateX(0px) scale(1); opacity: 1; }
+}
+@keyframes swipePagerCurrentSettleNext { 
+  0% { left: calc(50% - 0.775rem); width: 2.2rem; transform: translateY(-50%); }
+  100% { left: calc(50% - 0.775rem); width: 1.55rem; transform: translateY(-50%); }
+}
+@keyframes swipePagerCurrentSettlePrev { 
+  0% { left: calc(50% - 1.425rem); width: 2.2rem; transform: translateY(-50%); }
+  100% { left: calc(50% - 0.775rem); width: 1.55rem; transform: translateY(-50%); }
+}
+@keyframes swipePagerSideRevealNext { 
+  0% { opacity: 0; transform: translateY(-50%) scale(0.55); }
+  100% { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+@keyframes swipePagerSideRevealPrev { 
+  0% { opacity: 0; transform: translateY(-50%) scale(0.55); }
+  100% { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+@keyframes swipeCardPagerNext { 
+  0% { opacity: 0.78; transform: translateX(18px); }
+  100% { opacity: 1; transform: translateX(0px); }
+}
+@keyframes swipeCardPagerPrev { 
+  0% { opacity: 0.78; transform: translateX(-18px); }
+  100% { opacity: 1; transform: translateX(0px); }
+}
+@media (min-width: 900px) and (max-width: 1180px) {
+.stock-page-header > div > :first-child { width: 100%; min-width: 0px; max-width: 100%; }
+}
+@media (max-width: 899px) {
+.stock-page-shell { isolation: isolate; }
+.stock-page-header > div > :first-child, .stock-panel[data-stock-summary-panel] > div:first-child > :first-child { width: 100%; min-width: 0px; max-width: 100%; }
+.stock-page-header .stock-header-actions.stock-actions-row-mobile-adaptive > :only-child, .stock-page-shell .stock-filter-field-actions.stock-actions-row-mobile-adaptive > :only-child { flex: 1 1 100%; max-width: 100%; }
+}
+.sf-page { --sf-ink: #16201a; --sf-muted: #5b6660; --sf-line: #e3e8e2; --sf-line-strong: #d6ddd5; --sf-soft: #f6f8f5; --sf-brand: #446a36; --sf-brand-dark: #294127; --sf-brand-soft: #eef7ed; display: flex; flex-direction: column; gap: 1.25rem; color: var(--sf-ink); padding-bottom: 5rem; }
+@media (min-width: 640px) {
+.sf-page { gap: 1.5rem; padding-bottom: 0px; }
+}
+@media (max-width: 767px) {
+.ctx-picker-farms:not(.is-open) .ctx-option:not(:has(input:checked)), .ctx-picker-farms:not(.is-open) .ctx-picker-link { display: none; }
+}
+body .stock-page-shell { --sf-ink: #16201a; --sf-muted: #5b6660; --sf-line: #e3e8e2; --sf-line-strong: #d6ddd5; --sf-soft: #f6f8f5; --sf-brand: #446a36; --sf-brand-dark: #294127; --sf-brand-soft: #eef7ed; color: var(--sf-ink); }
+.db-page { gap: 1.25rem; }
+.db-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 0.75rem; background: rgb(238, 241, 237); }
+.db-seg button { min-height: 2rem; padding: 0px 0.75rem; border: 0px; border-radius: 0.5625rem; background: transparent; font-size: 0.75rem; font-weight: 600; color: var(--sf-muted, #5b6660); cursor: pointer; }
+.db-seg button[aria-pressed="true"] { background: rgb(255, 255, 255); color: var(--sf-ink, #16201a); box-shadow: rgba(22, 32, 26, 0.12) 0px 1px 3px; }
+:root { --sf-ink: #16201a; --sf-muted: #5b6660; --sf-line: #e3e8e2; --sf-line-strong: #d6ddd5; --sf-soft: #f6f8f5; --sf-brand: #446a36; --sf-brand-dark: #294127; --sf-brand-soft: #eef7ed; }
+@keyframes db-wx-skel { 
+  100% { background-position: -200% 0px; }
+}
+@keyframes as-record-pulse { 
+  50% { opacity: 0.35; }
+}
+@keyframes as-dot { 
+  0%, 80%, 100% { opacity: 0.35; transform: translateY(0px); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+@keyframes pzw-dot { 
+  0%, 100% { opacity: 0.3; transform: translateY(0px); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+@keyframes pzw-in { 
+  0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes pzw-leave { 
+  0% { transform: none; }
+  25% { transform: translateX(-8px) rotate(-4deg); }
+  100% { transform: translateX(170%) rotate(10deg); }
+}
+@keyframes pzw-return { 
+  0% { transform: translateX(160%) rotate(10deg); }
+  100% { transform: none; }
+}
+@keyframes pzw-peek-in { 
+  0% { transform: translateX(105%); }
+  100% { transform: none; }
+}
+@keyframes pzw-peek-out { 
+  100% { transform: translateX(105%); }
+}
+@keyframes pk-blink { 
+  0%, 90%, 100% { transform: scaleY(1); }
+  93% { transform: scaleY(0.08); }
+}
+@keyframes pk-look { 
+  0%, 18% { transform: translateX(0px); }
+  26%, 44% { transform: translateX(-13px); }
+  52%, 62% { transform: translateX(-13px) translateY(-4px); }
+  70%, 100% { transform: translateX(0px); }
+}
+@keyframes pk-sway { 
+  0%, 100% { transform: rotate(-1.5deg); }
+  50% { transform: rotate(1.5deg); }
+}
+.hd { position: sticky; top: 0px; z-index: 20; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid rgb(227, 232, 226); }
+body:has(.pest-page) .hd { background: rgb(255, 255, 255); }
+.hd:has(.hd-new[open]) { z-index: 1000; }
+.hd-row { display: flex; align-items: center; gap: 12px; height: 68px; padding: 0px 24px; }
+.hd-title { min-width: 0px; flex: 0 1 auto; max-width: 280px; }
+.hd-title small { display: block; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: rgb(138, 148, 142); }
+.hd-title h2 { margin: 0px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; color: rgb(22, 32, 26); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd-search { flex: 1 1 320px; max-width: 440px; margin: 0px auto; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0px 8px 0px 14px; border: 1px solid rgb(227, 232, 226); border-radius: 12px; background: rgb(246, 248, 245); color: rgb(122, 133, 126); font-size: 13.5px; cursor: pointer; text-align: left; transition: background 0.15s, border-color 0.15s; }
+.hd-search:hover { background: rgb(255, 255, 255); border-color: rgb(207, 216, 204); }
+.hd-search svg { width: 17px; height: 17px; flex: 0 0 auto; }
+.hd-search span { flex: 1 1 0%; min-width: 0px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd kbd, .hd-cmd kbd { display: inline-flex; align-items: center; height: 20px; padding: 0px 6px; border: 1px solid rgb(214, 221, 213); border-radius: 6px; background: rgb(255, 255, 255); font: 600 11px Inter, sans-serif; color: rgb(91, 102, 96); }
+.hd-right { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+.hd-btn { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 0px; border-radius: 12px; background: transparent; color: rgb(60, 71, 65); cursor: pointer; }
+.hd-btn:hover, .hd-btn[aria-expanded="true"] { background: rgb(238, 241, 237); color: rgb(22, 32, 26); }
+.hd-btn svg { width: 21px; height: 21px; }
+.hd-pz img { width: 34px; height: 34px; object-fit: contain; }
+.hd-count { position: absolute; top: 5px; right: 4px; min-width: 18px; height: 18px; padding: 0px 4px; border: 2px solid rgb(255, 255, 255); border-radius: 9px; background: rgb(217, 45, 32); color: rgb(255, 255, 255); font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.hd-weather { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0px 12px; border-radius: 12px; background: rgb(242, 247, 252); color: rgb(31, 78, 134); font-size: 13px; text-decoration: none; white-space: nowrap; }
+.hd-weather:hover { background: rgb(231, 240, 250); }
+.hd-weather b { font-weight: 700; }
+.hd-weather span:last-child { color: rgb(91, 126, 166); font-size: 12px; }
+.hd-ctx { align-items: center; gap: 10px; height: 44px; min-width: 0px; max-width: 260px; padding: 0px 10px 0px 6px; border: 1px solid rgb(227, 232, 226); border-radius: 12px; background: rgb(255, 255, 255); text-align: left; color: rgb(22, 32, 26); cursor: pointer; }
+.hd-ctx:hover, .hd-ctx[aria-expanded="true"] { border-color: rgb(185, 203, 176); background: rgb(250, 251, 249); }
+.hd-ctx > svg { width: 15px; height: 15px; flex: 0 0 auto; color: rgb(91, 102, 96); }
+.hd-farm { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(135deg, rgb(68, 106, 54), rgb(127, 166, 90)); color: rgb(255, 255, 255); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.hd-ctx-text { display: flex; flex-direction: column; min-width: 0px; line-height: 1.2; }
+.hd-ctx-text b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd-ctx-text span { font-size: 11.5px; color: rgb(122, 133, 126); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd-new { position: relative; }
+.hd-new-btn { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0px 14px; border-radius: 12px; background: rgb(68, 106, 54); color: rgb(255, 255, 255); font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
+.hd-new-btn::-webkit-details-marker { display: none; }
+.hd-new-btn:hover { background: rgb(58, 92, 46); }
+.hd-new-btn svg { width: 16px; height: 16px; }
+.hd-pop { position: absolute; right: 0px; top: calc(100% + 8px); z-index: 40; min-width: 240px; padding: 6px; border: 1px solid rgb(227, 232, 226); border-radius: 14px; background: rgb(255, 255, 255); box-shadow: rgba(15, 21, 19, 0.18) 0px 24px 60px, rgba(15, 21, 19, 0.06) 0px 2px 6px; }
+.hd-pop hr { margin: 6px 4px; border-width: 1px 0px 0px; border-style: solid none none; border-color: rgb(238, 241, 237) currentcolor currentcolor; border-image: none; }
+.hd-pop-label { margin: 0px; padding: 8px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgb(138, 148, 142); }
+.hd-mi { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; font-size: 13.5px; color: rgb(42, 51, 46); text-decoration: none; }
+.hd-mi:hover, .hd-mi.is-active { background: rgb(243, 245, 242); color: rgb(22, 32, 26); }
+.hd-mi img { width: 22px; height: 22px; border-radius: 6px; background: rgb(238, 243, 235); object-fit: cover; object-position: 50% 75%; }
+.hd-sep { width: 1px; height: 28px; margin: 0px 4px; background: rgb(227, 232, 226); }
+.hd-me { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0px 6px 0px 3px; border: 0px; border-radius: 12px; background: transparent; color: rgb(91, 102, 96); cursor: pointer; }
+.hd-me:hover, .hd-me[aria-expanded="true"] { background: rgb(238, 241, 237); }
+.hd-me > svg { width: 14px; height: 14px; }
+.hd-avatar { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; background: rgb(217, 236, 212); color: rgb(41, 65, 39); font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; box-shadow: rgb(255, 255, 255) 0px 0px 0px 2px, rgb(207, 227, 199) 0px 0px 0px 3px; }
+@media (max-width: 1279px) {
+.hd-weather span:last-child { display: none; }
+.hd-search { max-width: 300px; }
+}
+@media (max-width: 1023px) {
+.hd-search { flex: 0 0 auto; width: 42px; padding: 0px; justify-content: center; margin: 0px 0px 0px auto; }
+.hd-search span, .hd-search kbd { display: none; }
+.hd-right { margin-left: 0px; }
+.hd-weather { display: none; }
+}
+@media (max-width: 767px) {
+.hd-row { gap: 4px; height: 58px; padding: 0px 6px 0px 8px; }
+.hd-title small { display: none; }
+.hd-title { flex: 1 1 auto; }
+.hd-title h2 { font-size: 17px; }
+.hd-search { margin-left: auto; width: 44px; height: 44px; border: 0px; background: transparent; }
+.hd-btn { width: 44px; height: 44px; }
+.hd-avatar { width: 32px; height: 32px; font-size: 13px; }
+}
+@media (max-width: 767px) {
+.hd-row .hd-title { display: none; }
+}
+.cc-form-physical input:not([type="checkbox"], [type="file"], [type="hidden"]) { min-height: 29px; }
+.cc-form input:not([type="checkbox"], [type="file"], [type="hidden"]), .cc-form select, .cc-form textarea, .cc-form-upload-button { box-sizing: border-box; min-width: 0px; width: 100%; min-height: 33px; padding: 4px 11px; border: 1px solid rgb(203, 213, 228); border-radius: 8px; background-color: rgb(244, 247, 250); font-size: 13px; line-height: 1.4; }
+.sf-sprite { position: absolute; width: 0px; height: 0px; overflow: hidden; }
+.sf-sb, .sf-pop, .sf-fly, .sf-tip, .sf-bn, .sf-sheet { font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.sf-ic { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sf-ic-s { width: 16px; height: 16px; }
+:where(.sf-sb, .sf-pop, .sf-fly, .sf-bn, .sf-sheet) button { font: inherit; color: inherit; background: none; border: 0px; padding: 0px; cursor: pointer; text-align: left; }
+.sf-sb :focus-visible, .sf-pop :focus-visible, .sf-fly :focus-visible, .sf-bn :focus-visible, .sf-sheet :focus-visible { outline: rgb(155, 203, 107) solid 2px; outline-offset: 2px; }
+.sf-sb { display: none; }
+@media (min-width: 1024px) {
+:root { --erp-sidebar-collapsed-width: 5.5rem; --erp-sidebar-shell-duration: 340ms; }
+.sf-sb { display: flex; position: fixed; inset: 0px auto 0px 0px; z-index: 40; width: 288px; background: rgb(15, 21, 19); color: rgb(201, 210, 204); transition: width 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sf-full { width: 288px; min-width: 288px; height: 100%; display: flex; flex-direction: column; }
+}
+.sf-top { padding: 16px 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+.sf-brand { height: 60px; display: flex; align-items: center; gap: 10px; padding-left: 10px; border-radius: 14px; overflow: hidden; transition: background 0.2s; }
+.sf-brand:hover { background: rgba(255, 255, 255, 0.05); }
+.sf-brand-ic { width: 50px; height: 50px; object-fit: contain; flex: 0 0 auto; }
+.sf-word { width: 112px; height: 32px; flex: 0 0 auto; overflow: visible; }
+.sf-leaf { transform-origin: 20px 11.6px; transform-box: view-box; }
+.sf-leaf-l { animation: 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.35s 1 normal both running sf-sprout, 7s ease-in-out 1.6s infinite normal none running sf-breeze-l; }
+.sf-leaf-r { animation: 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.5s 1 normal both running sf-sprout, 7s ease-in-out 1.7s infinite normal none running sf-breeze-r; }
+.sf-brand:hover .sf-leaf-l { animation: 0.9s ease-in-out 0s 2 normal none running sf-wave-l; }
+.sf-brand:hover .sf-leaf-r { animation: 0.9s ease-in-out 0.08s 2 normal none running sf-wave-r; }
+.sf-nav { flex: 1 1 0%; min-height: 0px; overflow: hidden auto; padding: 6px 12px 12px; scrollbar-width: none; }
+.sf-nav::-webkit-scrollbar, .sf-r-nav::-webkit-scrollbar { display: none; }
+.sf-sec { display: flex; align-items: center; justify-content: space-between; height: 30px; margin-top: 10px; padding: 0px 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgb(127, 139, 132); }
+.sf-divider { height: 1px; background: rgb(30, 39, 35); margin: 12px 6px; }
+.sf-item { position: relative; }
+.sf-mark { position: absolute; left: -12px; top: 10px; bottom: 10px; width: 4px; border-radius: 0px 4px 4px 0px; background: rgb(155, 203, 107); transform: scaleY(0); transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.sf-item.is-active > .sf-mark, .sf-r-w.is-active > .sf-mark { transform: scaleY(1); }
+.sf-row { position: relative; width: 100%; height: 44px; align-items: center; gap: 12px; box-sizing: border-box; border-radius: 12px; overflow: hidden; white-space: nowrap; font-size: 14px; font-weight: 500; transition: background 0.2s, color 0.2s; display: flex !important; padding: 0px 10px 0px 18px !important; color: rgb(201, 210, 204) !important; }
+.sf-row:hover { background: rgba(255, 255, 255, 0.05) !important; color: rgb(255, 255, 255) !important; }
+.sf-row .sf-lbl { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
+.sf-row.is-active { background: rgba(155, 203, 107, 0.14) !important; color: rgb(255, 255, 255) !important; }
+.sf-row.is-active .sf-ic, .sf-parent.has-active .sf-ic { color: rgb(155, 203, 107); }
+.sf-chev { width: 16px; height: 16px; color: rgb(127, 139, 132); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sf-sub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sf-sub-in { overflow: hidden; min-height: 0px; }
+.sf-sub .sf-tree { position: relative; margin: 2px 0px 6px 27px; padding-left: 12px; }
+.sf-sub .sf-tree::before { content: ""; position: absolute; left: 0px; top: 4px; bottom: 4px; width: 1px; background: rgb(38, 48, 43); }
+.sf-sub-row { position: relative; display: flex; align-items: center; border-radius: 10px; transition: background 0.2s; }
+.sf-sub-row:hover { background: rgba(255, 255, 255, 0.05); }
+.sf-link { flex: 1 1 0%; min-width: 0px; min-height: 38px; display: flex; align-items: center; gap: 8px; padding: 0px 4px 0px 12px; border-radius: 10px; font-size: 13.5px; white-space: nowrap; transition: color 0.2s; color: rgb(167, 178, 171) !important; }
+.sf-link:hover { color: rgb(255, 255, 255) !important; }
+.sf-link span { overflow: hidden; text-overflow: ellipsis; }
+.sf-soon { flex: 1 1 0%; min-height: 38px; display: flex; align-items: center; gap: 8px; padding: 0px 12px; font-size: 13.5px; color: rgb(102, 114, 107); white-space: nowrap; }
+.sf-soon em, .sf-pop-soon em, .sf-m-soon em { font-style: normal; font-size: 10.5px; font-weight: 600; color: rgb(138, 90, 0); background: rgb(255, 246, 229); border-radius: 999px; padding: 2px 7px; }
+.sf-soon em { color: rgb(201, 165, 90); background: rgba(209, 138, 0, 0.14); }
+.sf-pin { width: 32px; height: 32px; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 8px; opacity: 0; transform: scale(0.7); transition: opacity 0.15s, transform 0.2s, color 0.2s, background 0.2s; display: flex !important; color: rgb(127, 139, 132) !important; }
+.sf-sub-row:hover .sf-pin, .sf-pin:focus-visible, .sf-pin.is-pinned { opacity: 1; transform: scale(1); }
+.sf-pin { position: relative; }
+.sf-pin[data-hint]:hover::after { content: attr(data-hint); position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); background: rgb(22, 32, 26); color: rgb(255, 255, 255); font-size: 12px; font-weight: 500; white-space: nowrap; padding: 5px 8px; border-radius: 7px; box-shadow: rgba(0, 0, 0, 0.35) 0px 6px 16px; pointer-events: none; animation: 0.15s ease-out 0s 1 normal both running sf-tip; }
+@keyframes sf-fav-in { 
+  0% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: none; }
+}
+.sf-pin:hover { color: rgb(255, 255, 255) !important; background: rgba(255, 255, 255, 0.08) !important; }
+.sf-foot { padding: 10px 12px 14px; border-top: 1px solid rgb(30, 39, 35); display: flex; flex-direction: column; gap: 8px; }
+.sf-pz { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0px 10px 0px 12px; border-radius: 14px; background: rgba(155, 203, 107, 0.1); border: 1px solid rgba(155, 203, 107, 0.18); white-space: nowrap; overflow: hidden; transition: border-color 0.2s; }
+.sf-pz:hover { border-color: rgba(155, 203, 107, 0.45); }
+.sf-pz img, .sf-r-pz img { width: 32px; height: 32px; flex: 0 0 auto; animation: 3.2s ease-in-out 0s infinite normal none running sf-bob; }
+.sf-pz-txt, .sf-user-txt { display: flex; flex-direction: column; min-width: 0px; }
+.sf-pz-txt strong, .sf-user-txt strong { font-size: 13.5px; color: rgb(255, 255, 255); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.sf-pz-txt span { font-size: 12px; color: rgb(167, 178, 171); }
+.sf-user { width: 100%; height: 52px; align-items: center; gap: 12px; border-radius: 12px; white-space: nowrap; transition: background 0.2s; display: flex !important; padding: 0px 10px 0px 13px !important; }
+.sf-user:hover, .sf-user.is-open { background: rgba(255, 255, 255, 0.05) !important; }
+.sf-user-txt { flex: 1 1 0%; }
+.sf-user-txt span { font-size: 12px; color: rgb(142, 154, 147); overflow: hidden; text-overflow: ellipsis; }
+.sf-av { width: 32px; height: 32px; flex: 0 0 auto; border-radius: 50%; background: rgb(41, 65, 39); color: rgb(155, 203, 107); font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; object-fit: cover; }
+.sf-toggle { position: absolute; right: -14px; top: 32px; width: 28px; height: 28px; box-shadow: rgba(15, 21, 19, 0.18) 0px 4px 12px; align-items: center; justify-content: center; z-index: 2; transition: transform 0.2s; border-radius: 50% !important; background: rgb(255, 255, 255) !important; color: rgb(22, 32, 26) !important; border: 1px solid rgb(227, 232, 226) !important; display: flex !important; }
+.sf-toggle:hover { transform: scale(1.1); }
+.sf-toggle .sf-ic { width: 14px; height: 14px; transform: rotate(180deg); transition: transform 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (max-width: 1023px) {
+:root { --sf-bn-h: calc(62px + env(safe-area-inset-bottom, 0px)); }
+body:has(.sf-bn:not(.is-off)) { padding-bottom: var(--sf-bn-h); }
+body:has(.sf-bn:not(.is-off)) .pzw { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+.sf-bn-peek { position: fixed; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 57; width: 76px; height: 30px; border: 0px; border-radius: 15px; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.92); box-shadow: rgba(15, 21, 19, 0.16) 0px 6px 18px, rgb(227, 232, 226) 0px 0px 0px 1px inset; opacity: 0; pointer-events: none; transform: translate(-50%, 14px) scale(0.9); transition: opacity 0.25s, transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.sf-bn-peek::before { content: ""; width: 34px; height: 5px; border-radius: 3px; background: rgb(154, 165, 158); }
+body:has(.pzw.is-open) .sf-bn-peek { opacity: 0; pointer-events: none; }
+}
+@keyframes sf-in { 
+  0% { opacity: 0; transform: translateX(-6px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sf-slide { 
+  0% { opacity: 0; transform: translateX(-8px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sf-pop { 
+  0% { transform: scale(0.4); }
+  100% { transform: scale(1); }
+}
+@keyframes sf-tip { 
+  0% { opacity: 0; margin-left: -6px; }
+  100% { opacity: 1; margin-left: 0px; }
+}
+@keyframes sf-tile { 
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sf-bob { 
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-2px) rotate(-4deg); }
+}
+@keyframes sf-sprout { 
+  0% { transform: scale(0); }
+  100% { transform: scale(1); }
+}
+@keyframes sf-breeze-l { 
+  0%, 82%, 100% { transform: rotate(0deg); }
+  87% { transform: rotate(-12deg); }
+  92% { transform: rotate(4deg); }
+  96% { transform: rotate(-3deg); }
+}
+@keyframes sf-breeze-r { 
+  0%, 82%, 100% { transform: rotate(0deg); }
+  87% { transform: rotate(10deg); }
+  92% { transform: rotate(-5deg); }
+  96% { transform: rotate(2deg); }
+}
+@keyframes sf-wave-l { 
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-22deg); }
+  65% { transform: rotate(8deg); }
+}
+@keyframes sf-wave-r { 
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(20deg) scale(1.08); }
+  65% { transform: rotate(-10deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+.sf-sb *, .sf-sb, .sf-pop, .sf-fly, .sf-tip, .sf-bn *, .sf-sheet, .sf-sheet *, .sf-m-back { animation: auto ease 0s 1 normal none running none !important; transition: none !important; }
+}
+@media print {
+.sf-sb, .sf-bn, .sf-sheet, .sf-m-back, .sf-pop, .sf-fly, .sf-tip { display: none !important; }
+}
+@keyframes dtRise { 
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dtPopS { 
+  0% { opacity: 0; scale: 0.4; }
+  70% { scale: 1.12; }
+  100% { opacity: 1; scale: 1; }
+}
+@keyframes dtWiggle { 
+  0% { transform: translateY(-6px) rotate(0deg); }
+  30% { transform: translateY(-6px) rotate(-8deg); }
+  60% { transform: translateY(-6px) rotate(6deg); }
+  100% { transform: translateY(-6px) rotate(0deg); }
+}
+@keyframes dtGrow { 
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+@keyframes dtGrowY { 
+  0% { scale: 1 0; }
+  100% { scale: 1; }
+}
+@keyframes dtDraw { 
+  0% { stroke-dashoffset: 400; }
+  100% { stroke-dashoffset: 0; }
+}
+@keyframes dtPing { 
+  0% { r: 3.5; opacity: 1; }
+  100% { r: 9; opacity: 0; }
+}
+@keyframes dtPulse { 
+  0% { box-shadow: rgba(209, 138, 0, 0.45) 0px 0px 0px 0px; }
+  100% { box-shadow: rgba(209, 138, 0, 0) 0px 0px 0px 8px; }
+}
+@keyframes dtPulseR { 
+  0% { box-shadow: rgba(180, 35, 24, 0.4) 0px 0px 0px 0px; }
+  100% { box-shadow: rgba(180, 35, 24, 0) 0px 0px 0px 7px; }
+}
+@keyframes dtBlink { 
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@keyframes dtSlide { 
+  0% { opacity: 0; transform: translateX(12px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dtFade { 
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes dtIn { 
+  0% { opacity: 0; transform: translateY(16px) scale(0.97); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dtSheet { 
+  0% { transform: translateY(100%); }
+  100% { transform: none; }
+}
+@keyframes dtDrop { 
+  0% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dtUp { 
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+:root { --nx-green: #1f7a3a; --nx-green-bg: #e6f4e2; --nx-amber: #8a5a00; --nx-amber-bg: #fff6e5; --nx-red: #b42318; --nx-red-bg: #fdecea; --nx-blue: #1f5fa8; --nx-blue-bg: #e8f1fb; }
+@keyframes nx-pop { 
+  0% { opacity: 0; transform: translateY(10px) scale(0.98); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes nx-in { 
+  0% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: none; }
+}
+.nx-lot:has(.nx-lot-main:hover, .nx-lot-num:hover) .nx-lot-nm { color: rgb(68, 106, 54); text-decoration: underline; text-underline-offset: 3px; }
+@keyframes fc-fill { 
+  0% { background-color: rgb(230, 244, 226); border-color: rgb(155, 203, 107); }
+  100% { background-color: rgb(255, 255, 255); border-color: rgb(213, 220, 212); }
+}
+@keyframes fc-spin { 
+  100% { transform: rotate(360deg); }
+}
+@keyframes sv-flash { 
+  0% { background: rgb(238, 243, 235); }
+  100% { background: transparent; }
+}
+@keyframes sv-pp { 
+  0% { opacity: 0; transform: translateY(-4px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sv-slx { 
+  0% { transform: translateX(24px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes sv-up { 
+  0% { opacity: 0; transform: translate(-50%, 8px); }
+  100% { opacity: 1; transform: translate(-50%, 0px); }
+}
+@keyframes fmComboIn { 
+  0% { opacity: 0; transform: translateY(-4px); }
+  100% { opacity: 1; transform: translateY(0px); }
+}
+@keyframes fzIn { 
+  0% { transform: translateX(24px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fzUp { 
+  0% { transform: translateY(30px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obt-bobl { 
+  0%, 100% { transform: rotate(-90deg) translateY(0px); }
+  50% { transform: rotate(-90deg) translateY(-7px); }
+}
+@keyframes obt-bobr { 
+  0%, 100% { transform: rotate(90deg) translateY(0px); }
+  50% { transform: rotate(90deg) translateY(-7px); }
+}
+@keyframes obt-pulse { 
+  0% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+@keyframes obt-in { 
+  0% { opacity: 0; transform: translateY(8px) scale(0.98); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes obt-bob { 
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes obt-bobd { 
+  0%, 100% { transform: rotate(180deg) translateY(0px); }
+  50% { transform: rotate(180deg) translateY(-7px); }
+}
+@keyframes obt-fade { 
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes obt-rise { 
+  0% { opacity: 0; transform: translateY(18px) scale(0.98); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes obt-dockin { 
+  0% { opacity: 0; transform: translate(-50%, 24px); }
+  100% { opacity: 1; transform: translate(-50%, 0px); }
+}
+@keyframes obt-float { 
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+@keyframes obt-hop { 
+  0%, 100% { transform: translateY(0px); }
+  40% { transform: translateY(-14px); }
+  60% { transform: translateY(0px); }
+}
+@keyframes obt-fill { 
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+@keyframes obt-conf { 
+  0% { opacity: 1; transform: translateY(0px) rotate(0deg); }
+  100% { opacity: 0; transform: translateY(300px) rotate(340deg); }
+}
+@keyframes cg-in { 
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes cg-drop { 
+  0% { opacity: 0; transform: translate(-50%, -10px); }
+  100% { opacity: 1; transform: translate(-50%, 0px); }
+}
+@keyframes cg-ping { 
+  0% { box-shadow: rgba(209, 138, 0, 0.5) 0px 0px 0px 0px; }
+  80%, 100% { box-shadow: rgba(209, 138, 0, 0) 0px 0px 0px 10px; }
+}
+@keyframes obt-wave { 
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-10deg); }
+  75% { transform: rotate(10deg); }
+}
+@keyframes obt-rb-ring { 
+  0% { box-shadow: rgba(68, 106, 54, 0.45) 0px 0px 0px 0px; }
+  80%, 100% { box-shadow: rgba(68, 106, 54, 0) 0px 0px 0px 8px; }
+}
+@keyframes so-pls { 
+  50% { opacity: 0.45; }
+}
+@keyframes soi-scan { 
+  0%, 100% { top: 10px; opacity: 0.85; }
+  50% { top: 86px; opacity: 1; }
+}
+@keyframes soi-spin { 
+  100% { transform: rotate(360deg); }
+}
+@keyframes pzw-rise { 
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+body.sf-welcome .erp-main-shell > .max-w-7xl > :nth-child(2) { animation-delay: 0.38s; }
+body.sf-welcome .erp-main-shell > .max-w-7xl > :nth-child(3) { animation-delay: 0.46s; }
+body.sf-welcome .erp-main-shell > .max-w-7xl > :nth-child(4) { animation-delay: 0.54s; }
+body.sf-welcome .erp-main-shell > .max-w-7xl > :nth-child(n+5) { animation-delay: 0.62s; }
+@keyframes sfwVeil { 
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes sfwSide { 
+  0% { opacity: 0; transform: translateX(-24px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sfwDown { 
+  0% { opacity: 0; transform: translateY(-8px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sfwUp { 
+  0% { opacity: 0; transform: translateY(18px); filter: blur(4px); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes dhRise { 
+  0% { opacity: 0; transform: translateY(16px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dhDraw { 
+  0% { clip-path: inset(-12px 100% -12px -12px); }
+  100% { clip-path: inset(-12px); }
+}
+@keyframes dhPop { 
+  0% { transform: scale(0); }
+  100% { transform: scale(1); }
+}
+@keyframes dhGrowY { 
+  0% { transform: scaleY(0); }
+  100% { transform: scaleY(1); }
+}
+@keyframes dhFade { 
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes dhFadeOut { 
+  100% { opacity: 0; }
+}
+@keyframes dhHalo { 
+  0% { transform: scale(1); opacity: 0.4; }
+  100% { transform: scale(3.4); opacity: 0; }
+}
+@keyframes dhBreath { 
+  0% { opacity: 0.45; }
+  100% { opacity: 1; }
+}
+@keyframes dhRing { 
+  0% { box-shadow: rgba(155, 203, 107, 0.55) 0px 0px 0px 0px; }
+  100% { box-shadow: rgba(155, 203, 107, 0) 0px 0px 0px 10px; }
+}
+@keyframes dhSpin { 
+  100% { transform: rotate(360deg); }
+}
+@keyframes dhDrift { 
+  0% { translate: -1.6px; }
+  100% { translate: 1.6px; }
+}
+@keyframes dhDrop { 
+  0% { translate: 1px -3px; opacity: 0; }
+  30% { opacity: 1; }
+  100% { translate: -1.5px 5px; opacity: 0; }
+}
+@keyframes dhBolt { 
+  0%, 58%, 100% { opacity: 0.15; }
+  62%, 70% { opacity: 1; }
+  66% { opacity: 0.3; }
+}
+@keyframes dhSun { 
+  0% { transform: scale(0.92); }
+  100% { transform: scale(1.06); }
+}
+@keyframes dhSkel { 
+  100% { background-position: -200% 0px; }
+}
+@keyframes dhSlideR { 
+  0% { opacity: 0; transform: translateX(30px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dhSlideL { 
+  0% { opacity: 0; transform: translateX(-30px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes dhModalIn { 
+  0% { opacity: 0; transform: scale(0.86); filter: blur(10px); }
+  100% { opacity: 1; transform: none; filter: blur(0px); }
+}
+@keyframes dhModalOut { 
+  100% { opacity: 0; transform: scale(0.92); filter: blur(6px); }
+}
+@keyframes dhSheetIn { 
+  0% { transform: translateY(100%); }
+  100% { transform: none; }
+}
+@keyframes dhSheetOut { 
+  100% { transform: translateY(100%); }
+}
+.dh-page { gap: 1.125rem; }
+.dh-head { display: flex; flex-direction: column; gap: 0.25rem; padding-bottom: 0.125rem; animation: 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0s 1 normal both running dhRise; }
+.dh-kicker { margin: 0px; font-size: 0.8125rem; font-weight: 500; color: rgb(91, 102, 96); }
+.dh-title { margin: 0px; font-size: clamp(1.5rem, 2.6vw, 1.875rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; color: rgb(22, 32, 26); }
+.dh-sub { margin: 0px; font-size: 0.8125rem; color: rgb(91, 102, 96); }
+.dh-go { display: inline-block; transition: transform 0.25s; }
+.dh-spacer { flex: 1 1 0%; }
+.dh-hero.no-dark { box-sizing: border-box; min-width: 0px; display: flex; flex-wrap: wrap; align-items: stretch; gap: 1.5rem 2rem; padding: 1.75rem; border-radius: 24px; background: rgb(41, 65, 39); color: rgb(255, 255, 255); animation: 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s 1 normal both running dhRise; }
+.dh-hero.no-dark .dh-hero-main { flex: 3 1 380px; min-width: 0px; display: flex; flex-direction: column; justify-content: space-between; gap: 1.375rem; }
+.dh-hero.no-dark .dh-hero-top { display: flex; flex-direction: column; gap: 0.375rem; }
+.dh-hero.no-dark .dh-hero-label { font-size: 0.875rem; font-weight: 500; color: rgb(213, 227, 205); }
+.dh-hero.no-dark .dh-hero-value { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.dh-hero.no-dark .dh-hero-value strong { font-size: clamp(2.25rem, 6.4vw, 3.875rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1; font-variant-numeric: tabular-nums; color: rgb(255, 255, 255); transition: color 0.3s; }
+.dh-hero.no-dark .dh-hero-value strong.is-long { font-size: clamp(1.875rem, 4.6vw, 3rem); }
+.dh-hero.no-dark .dh-hero-pill { padding: 0.3125rem 0.6875rem; border-radius: 999px; background: rgb(155, 203, 107); color: rgb(22, 32, 26); font-size: 0.8125rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background 0.3s; }
+.dh-hero.no-dark .dh-hero-mix { display: flex; flex-direction: column; gap: 0.625rem; }
+.dh-hero.no-dark .dh-hero-bar { display: flex; gap: 4px; height: 10px; }
+.dh-hero.no-dark .dh-hero-bar span { min-width: 0px; border-radius: 999px; transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dh-hero.no-dark .dh-hero-bar .is-cost, .dh-hero.no-dark .dh-hero-legend i.is-cost { background: rgb(240, 179, 62); }
+.dh-hero.no-dark .dh-hero-bar .is-margin, .dh-hero.no-dark .dh-hero-legend i.is-margin { background: rgb(155, 203, 107); }
+.dh-hero.no-dark .dh-hero-legend { display: flex; flex-wrap: wrap; gap: 0.375rem 1.375rem; font-size: 0.84375rem; color: rgb(213, 227, 205); }
+.dh-hero.no-dark .dh-hero-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 0.375rem; border-radius: 50%; }
+.dh-hero.no-dark .dh-hero-legend b { color: rgb(255, 255, 255); font-variant-numeric: tabular-nums; }
+.dh-hero.no-dark .dh-hero-link { border: 0px; background: none; padding: 0px; font-style: inherit; font-variant: inherit; font-stretch: inherit; font-size: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-weight: 600; color: rgb(197, 227, 166); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.dh-hero.no-dark .dh-hero-link:hover { color: rgb(255, 255, 255); }
+.dh-hero.no-dark .dh-sim { flex: 2 1 320px; min-width: 0px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 0.375rem; padding: 1.25rem; border-radius: 18px; background: rgba(255, 255, 255, 0.08); }
+.dh-hero.no-dark .dh-sim-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.375rem 0.75rem; }
+.dh-hero.no-dark .dh-sim-head label { font-size: 0.875rem; font-weight: 600; color: rgb(255, 255, 255); }
+.dh-hero.no-dark .dh-sim-head b { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dh-hero.no-dark .dh-range { width: 100%; height: 44px; margin: 0px; accent-color: rgb(155, 203, 107); cursor: pointer; background: transparent; }
+.dh-hero.no-dark .dh-sim-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8125rem; color: rgb(213, 227, 205); }
+.dh-hero.no-dark .dh-sim-foot b { color: rgb(255, 255, 255); }
+.dh-hero.no-dark .dh-sim-reset { min-height: 36px; padding: 0px 0.75rem; border-radius: 10px; border: 1px solid rgb(94, 125, 85); background: transparent; color: rgb(255, 255, 255); font: 600 0.8125rem Inter, sans-serif; cursor: pointer; transition: background 0.2s, opacity 0.25s; }
+.dh-hero.no-dark .dh-sim-reset:hover { background: rgba(255, 255, 255, 0.1); }
+.dh-hero.no-dark .dh-sim-reset[disabled] { opacity: 0.45; cursor: default; background: transparent; }
+.dh-hero.no-dark :focus-visible { outline: rgb(155, 203, 107) solid 3px; outline-offset: 2px; }
+@media (max-width: 639px) {
+.dh-hero.no-dark { padding: 1.25rem; border-radius: 20px; }
+}
+.dh-row { display: grid; gap: 1.125rem; grid-template-columns: minmax(0px, 1fr); }
+@media (min-width: 1024px) {
+.dh-row { grid-template-columns: repeat(2, minmax(0px, 1fr)); }
+.dh-row.is-2-3 { grid-template-columns: minmax(0px, 2fr) minmax(0px, 3fr); }
+.dh-row > :only-child { grid-column: 1 / -1; }
+}
+.dh-card { box-sizing: border-box; min-width: 0px; display: flex; flex-direction: column; gap: 1rem; padding: 1.375rem; border: 1px solid rgb(227, 232, 226); border-radius: 20px; background: rgb(255, 255, 255); color: rgb(22, 32, 26); animation: 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s 1 normal both running dhRise; }
+.dh-row > .dh-card + .dh-card { animation-delay: 0.2s; }
+@media (max-width: 639px) {
+.dh-card { padding: 1.125rem; border-radius: 18px; }
+}
+.dh-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.625rem; }
+.dh-card-head.is-tight { justify-content: flex-start; }
+.dh-card-head > div:not(.db-seg) { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0px; }
+.dh-card-head h2 { margin: 0px; font-size: 1.0625rem; font-weight: 700; color: rgb(22, 32, 26); }
+.dh-page .db-seg button { min-height: 2.375rem; padding: 0px 0.875rem; font-size: 0.8125rem; transition: background 0.25s, color 0.25s; }
+@media (max-width: 639px) {
+.dh-page .db-seg button { min-height: 2.75rem; }
+}
+.dh-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.375rem; min-height: 44px; margin: -0.5rem 0px; padding: 0px; border: 0px; background: none; font: 600 0.875rem Inter, sans-serif; color: rgb(68, 106, 54); text-decoration: none; cursor: pointer; }
+.dh-link:hover { color: rgb(41, 65, 39); }
+.dh-link:hover .dh-go { transform: translateX(4px); }
+.dh-link:focus-visible, .dh-todo:focus-visible, .dh-sector:focus-visible, .dh-farmrain:focus-visible, .dh-act-toggle:focus-visible, .dh-act-item:focus-visible { outline: rgb(68, 106, 54) solid 2px; outline-offset: 2px; }
+.dh-count { min-width: 1.5rem; height: 1.5rem; box-sizing: border-box; padding: 0px 0.4375rem; border-radius: 999px; background: rgb(255, 246, 229); color: rgb(138, 90, 0); font-size: 0.8125rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; animation: 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) 0.5s 1 normal both running dhPop; }
+.dh-track { display: block; height: 6px; border-radius: 999px; background: rgb(238, 241, 237); overflow: hidden; }
+.dh-track > span { display: block; height: 100%; border-radius: 999px; background: rgb(155, 203, 107); transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.3s; }
+.dh-pill { flex: 0 0 auto; padding: 0.3125rem 0.6875rem; border-radius: 999px; background: rgb(230, 244, 226); color: rgb(31, 122, 58); font-size: 0.78125rem; font-weight: 700; white-space: nowrap; }
+.dh-pend { gap: 0.375rem; padding-left: 0.875rem; padding-right: 0.875rem; }
+.dh-pend > .dh-card-head, .dh-pend > .dh-cycle, .dh-pend > .dh-link { margin-left: 0.625rem; margin-right: 0.625rem; }
+.dh-pend > .dh-card-head { padding-bottom: 0.375rem; }
+.dh-todos { display: flex; flex-direction: column; gap: 2px; }
+.dh-todo { display: flex; align-items: center; gap: 0.75rem; min-height: 58px; padding: 0.375rem 0.625rem; border-radius: 14px; color: rgb(22, 32, 26); text-decoration: none; transition: background 0.2s; animation: 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0s 1 normal both running dhRise; }
+.dh-todo:hover { background: rgb(246, 248, 245); color: rgb(22, 32, 26); }
+.dh-todo:hover .dh-go { transform: translateX(4px); }
+.dh-todo .dh-go { color: rgb(68, 106, 54); font-weight: 700; }
+.dh-todo-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: rgb(68, 106, 54); }
+.dh-todo-dot.is-late { background: rgb(180, 35, 24); }
+.dh-todo-text { flex: 1 1 0%; min-width: 0px; display: flex; flex-direction: column; gap: 2px; }
+.dh-todo-text b { font-size: 0.90625rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-todo-text span { font-size: 0.8125rem; color: rgb(91, 102, 96); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dh-cycle { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 0px 0.5rem; border-top: 1px solid rgb(238, 241, 237); }
+.dh-cycle > div:first-child { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.8125rem; color: rgb(91, 102, 96); }
+.dh-cycle b { font-weight: 600; color: rgb(22, 32, 26); }
+.dh-pend > .dh-link { margin-top: 0px; margin-bottom: -0.25rem; }
+.dh-mkt-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.5rem 1rem; }
+.dh-mkt-top > div { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0px; }
+.dh-mkt-price { margin: 0px; font-size: 2.125rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; color: rgb(22, 32, 26); }
+.dh-mkt-price small { margin-left: 0.5rem; font-size: 0.8125rem; font-weight: 500; letter-spacing: 0px; color: rgb(91, 102, 96); }
+.dh-spark { position: relative; height: 150px; cursor: crosshair; touch-action: pan-y; }
+.dh-spark svg { position: absolute; inset: 0px; width: 100%; height: 100%; overflow: visible; animation: 1.4s ease-out 0.1s 1 normal both running dhDraw; }
+.dh-spark-area { fill: rgb(238, 243, 235); stroke: none; }
+.dh-spark-line { fill: none; stroke: rgb(68, 106, 54); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.dh-spark-veil { position: absolute; inset: 0px 0px 0px 100%; background: rgba(255, 255, 255, 0.7); opacity: 0; pointer-events: none; transition: left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s; }
+.dh-spark-guide { position: absolute; top: 0px; bottom: 0px; left: 100%; width: 1px; background: rgb(201, 210, 198); opacity: 0; pointer-events: none; transition: left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s; }
+.dh-spark-dot { position: absolute; left: 100%; top: 50%; width: 12px; height: 12px; margin: -6px 0px 0px -6px; box-sizing: border-box; border-radius: 50%; background: rgb(68, 106, 54); border: 3px solid rgb(255, 255, 255); box-shadow: rgb(68, 106, 54) 0px 0px 0px 1px; opacity: 0; pointer-events: none; transition: left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s; }
+.dh-spark.is-ready .dh-spark-dot { opacity: 1; }
+.dh-spark-axis { display: flex; justify-content: space-between; margin-top: -0.5rem; font-size: 0.71875rem; color: rgb(91, 102, 96); }
+.dh-spark-axis span.is-on { font-weight: 700; color: rgb(22, 32, 26); }
+@media (max-width: 639px) {
+.dh-spark-axis span:nth-child(2n) { display: none; }
+}
+.dh-tiles { margin: 0px; display: grid; grid-template-columns: repeat(3, minmax(0px, 1fr)); gap: 0.625rem; }
+.dh-tiles > div { min-width: 0px; display: flex; flex-direction: column; gap: 2px; padding: 0.75rem; border-radius: 14px; background: rgb(246, 248, 245); }
+.dh-tiles dt { font-size: 0.75rem; font-weight: 600; color: rgb(91, 102, 96); }
+.dh-tiles dd { margin: 0px; font-size: 0.9375rem; font-weight: 700; font-variant-numeric: tabular-nums; color: rgb(22, 32, 26); overflow-wrap: anywhere; }
+.dh-tiles dd.dh-sub { font-size: 0.75rem; font-weight: 400; color: rgb(91, 102, 96); }
+@media (max-width: 479px) {
+.dh-tiles { grid-template-columns: repeat(2, minmax(0px, 1fr)); }
+.dh-tiles > div:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 639px) {
+.dh-stats.is-5 > :first-child { grid-column: span 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+.dh-page *, .dh-page ::before, .dh-page ::after, dialog.dh-modal, dialog.dh-modal *, dialog.dh-modal::backdrop { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; }
+}
+*, ::before, ::after { --tw-border-spacing-x: 0; --tw-border-spacing-y: 0; --tw-translate-x: 0; --tw-translate-y: 0; --tw-rotate: 0; --tw-skew-x: 0; --tw-skew-y: 0; --tw-scale-x: 1; --tw-scale-y: 1; --tw-pan-x: ; --tw-pan-y: ; --tw-pinch-zoom: ; --tw-scroll-snap-strictness: proximity; --tw-gradient-from-position: ; --tw-gradient-via-position: ; --tw-gradient-to-position: ; --tw-ordinal: ; --tw-slashed-zero: ; --tw-numeric-figure: ; --tw-numeric-spacing: ; --tw-numeric-fraction: ; --tw-ring-inset: ; --tw-ring-offset-width: 0px; --tw-ring-offset-color: #fff; --tw-ring-color: rgb(59 130 246 / 0.5); --tw-ring-offset-shadow: 0 0 #0000; --tw-ring-shadow: 0 0 #0000; --tw-shadow: 0 0 #0000; --tw-shadow-colored: 0 0 #0000; --tw-blur: ; --tw-brightness: ; --tw-contrast: ; --tw-grayscale: ; --tw-hue-rotate: ; --tw-invert: ; --tw-saturate: ; --tw-sepia: ; --tw-drop-shadow: ; --tw-backdrop-blur: ; --tw-backdrop-brightness: ; --tw-backdrop-contrast: ; --tw-backdrop-grayscale: ; --tw-backdrop-hue-rotate: ; --tw-backdrop-invert: ; --tw-backdrop-opacity: ; --tw-backdrop-saturate: ; --tw-backdrop-sepia: ; --tw-contain-size: ; --tw-contain-layout: ; --tw-contain-paint: ; --tw-contain-style: ; }
+::backdrop { --tw-border-spacing-x: 0; --tw-border-spacing-y: 0; --tw-translate-x: 0; --tw-translate-y: 0; --tw-rotate: 0; --tw-skew-x: 0; --tw-skew-y: 0; --tw-scale-x: 1; --tw-scale-y: 1; --tw-pan-x: ; --tw-pan-y: ; --tw-pinch-zoom: ; --tw-scroll-snap-strictness: proximity; --tw-gradient-from-position: ; --tw-gradient-via-position: ; --tw-gradient-to-position: ; --tw-ordinal: ; --tw-slashed-zero: ; --tw-numeric-figure: ; --tw-numeric-spacing: ; --tw-numeric-fraction: ; --tw-ring-inset: ; --tw-ring-offset-width: 0px; --tw-ring-offset-color: #fff; --tw-ring-color: rgb(59 130 246 / 0.5); --tw-ring-offset-shadow: 0 0 #0000; --tw-ring-shadow: 0 0 #0000; --tw-shadow: 0 0 #0000; --tw-shadow-colored: 0 0 #0000; --tw-blur: ; --tw-brightness: ; --tw-contrast: ; --tw-grayscale: ; --tw-hue-rotate: ; --tw-invert: ; --tw-saturate: ; --tw-sepia: ; --tw-drop-shadow: ; --tw-backdrop-blur: ; --tw-backdrop-brightness: ; --tw-backdrop-contrast: ; --tw-backdrop-grayscale: ; --tw-backdrop-hue-rotate: ; --tw-backdrop-invert: ; --tw-backdrop-opacity: ; --tw-backdrop-saturate: ; --tw-backdrop-sepia: ; --tw-contain-size: ; --tw-contain-layout: ; --tw-contain-paint: ; --tw-contain-style: ; }
+*, ::after, ::before { box-sizing: border-box; border-width: 0px; border-style: solid; border-color: rgb(229, 231, 235); }
+::after, ::before { --tw-content: ''; }
+:host, html { line-height: 1.5; text-size-adjust: 100%; tab-size: 4; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"; font-feature-settings: normal; font-variation-settings: normal; -webkit-tap-highlight-color: transparent; }
+body { margin: 0px; line-height: inherit; }
+hr { height: 0px; color: inherit; border-top-width: 1px; }
+h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+a { color: inherit; text-decoration: inherit; }
+b, strong { font-weight: bolder; }
+code, kbd, pre, samp { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-feature-settings: normal; font-variation-settings: normal; font-size: 1em; }
+small { font-size: 80%; }
+button, input, optgroup, select, textarea { font-family: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-size: 100%; font-weight: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; margin: 0px; padding: 0px; }
+button, select { text-transform: none; }
+button, input:where([type="button"]), input:where([type="reset"]), input:where([type="submit"]) { appearance: button; background-color: transparent; background-image: none; }
+::-webkit-inner-spin-button, ::-webkit-outer-spin-button { height: auto; }
+::-webkit-search-decoration { appearance: none; }
+::-webkit-file-upload-button { appearance: button; font: inherit; }
+summary { display: list-item; }
+blockquote, dd, dl, figure, h1, h2, h3, h4, h5, h6, hr, p, pre { margin: 0px; }
+input::placeholder, textarea::placeholder { opacity: 1; color: rgb(156, 163, 175); }
+[role="button"], button { cursor: pointer; }
+:disabled { cursor: default; }
+audio, canvas, embed, iframe, img, object, svg, video { display: block; vertical-align: middle; }
+img, video { max-width: 100%; height: auto; }
+[hidden]:where(:not([hidden="until-found"])) { display: none; }
+[type="text"], input:where(:not([type])), [type="email"], [type="url"], [type="password"], [type="number"], [type="date"], [type="datetime-local"], [type="month"], [type="search"], [type="tel"], [type="time"], [type="week"], [multiple], textarea, select { appearance: none; background-color: rgb(255, 255, 255); border-color: rgb(107, 114, 128); border-width: 1px; border-radius: 0px; padding: 0.5rem 0.75rem; font-size: 1rem; line-height: 1.5rem; --tw-shadow: 0 0 #0000; }
+[type="text"]:focus, input:where(:not([type])):focus, [type="email"]:focus, [type="url"]:focus, [type="password"]:focus, [type="number"]:focus, [type="date"]:focus, [type="datetime-local"]:focus, [type="month"]:focus, [type="search"]:focus, [type="tel"]:focus, [type="time"]:focus, [type="week"]:focus, [multiple]:focus, textarea:focus, select:focus { outline: transparent solid 2px; outline-offset: 2px; --tw-ring-inset: var(--tw-empty,/*!*/ /*!*/); --tw-ring-offset-width: 0px; --tw-ring-offset-color: #fff; --tw-ring-color: #2563eb; --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color); --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color); box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow); border-color: rgb(37, 99, 235); }
+input::placeholder, textarea::placeholder { color: rgb(107, 114, 128); opacity: 1; }
+::-webkit-datetime-edit-fields-wrapper { padding: 0px; }
+::-webkit-date-and-time-value { min-height: 1.5em; text-align: inherit; }
+::-webkit-datetime-edit { display: inline-flex; }
+::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field { padding-top: 0px; padding-bottom: 0px; }
+[multiple], [size]:where(select:not([size="1"])) { background-image: initial; background-position: initial; background-repeat: unset; background-size: initial; padding-right: 0.75rem; print-color-adjust: unset; }
+.relative { position: relative; }
+.mx-auto { margin-left: auto; margin-right: auto; }
+.flex { display: flex; }
+.hidden { display: none; }
+.min-h-screen { min-height: 100vh; }
+.w-full { width: 100%; }
+.min-w-0 { min-width: 0px; }
+.max-w-7xl { max-width: 80rem; }
+.flex-1 { flex: 1 1 0%; }
+.shrink-0 { flex-shrink: 0; }
+.flex-col { flex-direction: column; }
+.bg-slate-100 { --tw-bg-opacity: 1; background-color: rgb(241 245 249 / var(--tw-bg-opacity, 1)); }
+.px-4 { padding-left: 1rem; padding-right: 1rem; }
+.py-6 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+.text-slate-800 { --tw-text-opacity: 1; color: rgb(30 41 59 / var(--tw-text-opacity, 1)); }
+@keyframes ck-in { 
+  0% { opacity: 0; transform: translateY(12px); }
+  100% { opacity: 1; transform: none; }
+}
+html:has(dialog[open]), html.has-open-dialog { overflow: hidden; }
+@keyframes page-loader-spin { 
+  100% { transform: rotate(360deg); }
+}
+</style><style>
+html{overflow:hidden;height:1000px}body{overflow:hidden;height:1000px;pointer-events:none;user-select:none}
+.dh-sim{pointer-events:auto;position:relative}
+html.espera *,html.espera *::before,html.espera *::after{animation-play-state:paused!important}
+html.espera .dh-head,html.espera .dh-hero,html.espera .dh-card{opacity:0}
+.dh-head,.dh-hero,.dh-row>*{animation:dhRise .7s cubic-bezier(.2,.9,.25,1) both}
+.dh-spark svg{animation-delay:1s!important}
+.lpv-dica{position:absolute;z-index:5;pointer-events:none;bottom:calc(100% + 14px);transform:translateX(-50%);display:flex;align-items:center;gap:8px;white-space:nowrap;padding:9px 14px;border-radius:999px;background:#fff;color:#16201A;font:600 14px/1 Inter,system-ui,sans-serif;box-shadow:0 14px 30px -10px rgba(0,0,0,.45);opacity:0;translate:0 8px;transition:opacity .45s,translate .45s cubic-bezier(.2,.9,.25,1),left .25s}
+.lpv-dica:after{content:"";position:absolute;left:50%;top:100%;margin-left:-7px;border:7px solid transparent;border-top-color:#fff}
+.lpv-dica svg{width:18px;height:18px;flex:none;color:#446A36}
+.lpv-dica.on{opacity:1;translate:0 0}
+.lpv-anel{position:absolute;z-index:4;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 0 rgba(155,203,107,.7);opacity:0;transition:opacity .4s,left .25s}
+.lpv-anel.on{opacity:1;animation:lpvPulso 1.6s ease-out infinite}
+@keyframes lpvPulso{0%{box-shadow:0 0 0 0 rgba(155,203,107,.75)}100%{box-shadow:0 0 0 22px rgba(155,203,107,0)}}
+@media (prefers-reduced-motion:reduce){.lpv-anel.on{animation:none;box-shadow:0 0 0 4px rgba(155,203,107,.6)}}
+
+html.cel,html.cel body{height:auto;overflow:hidden;background:transparent}
+html.cel body{margin:0;padding:0}
+html.cel .dh-hero{margin:0!important;border-radius:26px}
+html.cel .lpv-dica:after{top:auto;bottom:100%;border-top-color:transparent;border-bottom-color:#fff}
+html.cel .lpv-dica{translate:0 -8px}html.cel .lpv-dica.on{translate:0 0}
+/* No celular, cada informação na sua linha: o cartão não muda de altura enquanto o preço é arrastado */
+html.cel .dh-hero-value{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;text-align:left!important;flex-wrap:nowrap!important;gap:8px!important}
+html.cel .dh-hero-value strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+html.cel .dh-hero-label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.cel .dh-sim-head{flex-direction:column!important;align-items:flex-start!important;flex-wrap:nowrap!important;gap:4px!important;text-align:left!important}
+html.cel .dh-sim-head b{white-space:nowrap}
+html.cel .dh-sim-foot{flex-direction:column!important;align-items:flex-start!important;flex-wrap:nowrap!important;text-align:left!important}
+html.cel .dh-sim-foot span{white-space:nowrap}
+html.cel .lpv-dica:after{left:calc(50% + var(--ax,0px))}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html.cel .dh-hero-legend{flex-direction:column!important;flex-wrap:nowrap!important;align-items:flex-start!important;gap:6px!important}
+html.cel .dh-hero-legend>*{white-space:nowrap!important}
+</style><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap"></head><body class="bg-slate-100 text-slate-800" data-modal-mode="0" data-can-write-page="1" data-ui-density="comfortable">
+    
+    
+    
+    
+    
+    
+    
+    
+    <div class="min-h-screen min-w-0 lg:flex">
+        <svg width="0" height="0" class="sf-sprite" aria-hidden="true" focusable="false">
+    <symbol id="sf-doc" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10ZM13 3v7h7M8 14h8m-8 3h5"></path></symbol>
+    <symbol id="sf-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"></path></symbol>
+    <symbol id="sf-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V21h14V9.5"></path><path d="M10 21v-6h4v6"></path></symbol>
+    <symbol id="sf-cal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"></rect><path d="M3 9.5h18M8 2.5v4M16 2.5v4"></path></symbol>
+    <symbol id="sf-map" viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5L9 4z"></path><path d="M9 4v13.5M15 6.5V20"></path></symbol>
+    <symbol id="sf-farm" viewBox="0 0 24 24"><path d="M3 21V10l9-6 9 6v11"></path><path d="M8 21v-7h8v7"></path><path d="M8 14l8 7M16 14l-8 7"></path></symbol>
+    <symbol id="sf-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"></path><path d="M5 19 13 11"></path></symbol>
+    <symbol id="sf-bean" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="6.5" ry="9" transform="rotate(35 12 12)"></ellipse><path d="M8.5 17.5c2-2 1-5 3.5-7.5s3-2 3.5-4.5"></path></symbol>
+    <symbol id="sf-box" viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9z"></path><path d="M3 7.5 12 12l9-4.5M12 12v9"></path></symbol>
+    <symbol id="sf-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M15 9.2c-.6-1-1.7-1.6-3-1.6-1.8 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.2-1.7M12 6v1.6M12 16.6V18"></path></symbol>
+    <symbol id="sf-cog" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+    <symbol id="sf-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></symbol>
+    <symbol id="sf-back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"></path></symbol>
+    <symbol id="sf-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol>
+    <symbol id="sf-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></symbol>
+    <symbol id="sf-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z"></path></symbol>
+    <symbol id="sf-rain" viewBox="0 0 24 24"><path d="M7 15a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.3 1.5A3.8 3.8 0 0 1 17 15H7z"></path><path d="M8 18.5 7 21M12.5 18.5l-1 2.5M17 18.5 16 21"></path></symbol>
+    <symbol id="sf-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"></circle><circle cx="18" cy="20" r="1.5"></circle><path d="M2.5 3.5h3l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.4a1.5 1.5 0 0 0 1.5-1.1L21 7.5H6.5"></path></symbol>
+    <symbol id="sf-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"></path></symbol>
+    <symbol id="sf-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></symbol>
+    <symbol id="sf-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><path d="M2.5 10h19"></path></symbol>
+    <symbol id="sf-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"></path><circle cx="15" cy="6" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="17" cy="18" r="2"></circle></symbol>
+    <symbol id="sf-logout" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"></path></symbol>
+    <symbol id="sf-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"></path></symbol>
+    <symbol id="sf-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></symbol>
+</svg>
+
+
+<aside class="sf-sb" data-sf-sidebar="" data-sf-user="1" aria-label="Menu lateral">
+    
+    <div class="sf-full" style="display: flex;">
+        <div class="sf-top" style="display: flex;">
+            <a href="/dashboard" class="sf-brand" aria-label="SiSFarm — ir para o Início" style="display: flex;">
+                <img src="../images/logo-icon.svg?v=20261130" alt="" class="sf-brand-ic" width="50" height="50" style="display: block;">
+                <svg class="sf-word" viewBox="0 0 112 32" role="img" aria-label="SiSFarm"><path d="M1.0919999999999999 20.54H5.824Q5.928 21.554000000000002 6.526 22.087000000000003Q7.124 22.62 8.086 22.62Q9.074 22.62 9.646 22.165Q10.218 21.71 10.218 20.904Q10.218 20.228 9.763 19.786Q9.308 19.344 8.645 19.058Q7.981999999999999 18.772 6.76 18.408Q4.992 17.862000000000002 3.8739999999999997 17.316000000000003Q2.756 16.77 1.9499999999999997 15.704Q1.144 14.638 1.144 12.922Q1.144 10.374 2.9899999999999998 8.931000000000001Q4.835999999999999 7.4879999999999995 7.8 7.4879999999999995Q10.815999999999999 7.4879999999999995 12.661999999999999 8.931000000000001Q14.508 10.374 14.638 12.948H9.828Q9.776 12.064 9.178 11.557Q8.58 11.05 7.643999999999999 11.05Q6.838 11.05 6.343999999999999 11.479000000000001Q5.85 11.908000000000001 5.85 12.714Q5.85 13.598 6.6819999999999995 14.092Q7.513999999999999 14.586 9.282 15.158000000000001Q11.049999999999999 15.756 12.155 16.302Q13.26 16.848 14.065999999999999 17.887999999999998Q14.872 18.928 14.872 20.566Q14.872 22.126 14.079 23.4Q13.286 24.674 11.777999999999999 25.427999999999997Q10.27 26.182 8.216 26.182Q6.2139999999999995 26.182 4.628 25.532Q3.042 24.882 2.093 23.608Q1.144 22.334 1.0919999999999999 20.54ZM22.386 11.492V26.0H17.939999999999998V11.492ZM25.427999999999997 20.54H30.159999999999997Q30.264 21.554000000000002 30.862 22.087000000000003Q31.459999999999997 22.62 32.422 22.62Q33.41 22.62 33.982 22.165Q34.554 21.71 34.554 20.904Q34.554 20.228 34.099000000000004 19.786Q33.644 19.344 32.980999999999995 19.058Q32.318 18.772 31.095999999999997 18.408Q29.328 17.862000000000002 28.21 17.316000000000003Q27.092 16.77 26.285999999999998 15.704Q25.479999999999997 14.638 25.479999999999997 12.922Q25.479999999999997 10.374 27.325999999999997 8.931000000000001Q29.171999999999997 7.4879999999999995 32.135999999999996 7.4879999999999995Q35.152 7.4879999999999995 36.998 8.931000000000001Q38.843999999999994 10.374 38.974 12.948H34.164Q34.111999999999995 12.064 33.513999999999996 11.557Q32.916 11.05 31.979999999999997 11.05Q31.174 11.05 30.68 11.479000000000001Q30.186 11.908000000000001 30.186 12.714Q30.186 13.598 31.018 14.092Q31.849999999999998 14.586 33.617999999999995 15.158000000000001Q35.385999999999996 15.756 36.491 16.302Q37.596 16.848 38.402 17.887999999999998Q39.208 18.928 39.208 20.566Q39.208 22.126 38.415 23.4Q37.622 24.674 36.114 25.427999999999997Q34.605999999999995 26.182 32.552 26.182Q30.549999999999997 26.182 28.964 25.532Q27.378 24.882 26.429 23.608Q25.479999999999997 22.334 25.427999999999997 20.54Z" fill="#5DB33F"></path><path d="M54.419999999999995 7.748000000000001V11.31H46.983999999999995V15.158000000000001H52.547999999999995V18.616H46.983999999999995V26.0H42.538V7.748000000000001ZM62.272 11.284Q63.806 11.284 64.963 11.908000000000001Q66.11999999999999 12.532 66.744 13.546000000000001V11.492H71.19V26.0H66.744V23.946Q66.094 24.96 64.937 25.584Q63.779999999999994 26.208 62.245999999999995 26.208Q60.477999999999994 26.208 59.02199999999999 25.285Q57.565999999999995 24.362000000000002 56.721 22.659Q55.876 20.956 55.876 18.72Q55.876 16.484 56.721 14.794Q57.565999999999995 13.104000000000001 59.02199999999999 12.194Q60.477999999999994 11.284 62.272 11.284ZM63.571999999999996 15.158000000000001Q62.245999999999995 15.158000000000001 61.32299999999999 16.107Q60.4 17.056 60.4 18.72Q60.4 20.384 61.32299999999999 21.359Q62.245999999999995 22.334 63.571999999999996 22.334Q64.898 22.334 65.821 21.372Q66.744 20.41 66.744 18.746000000000002Q66.744 17.082 65.821 16.12Q64.898 15.158000000000001 63.571999999999996 15.158000000000001ZM83.41 11.336V16.042H82.18799999999999Q80.52399999999999 16.042 79.69199999999998 16.757Q78.85999999999999 17.472 78.85999999999999 19.266V26.0H74.41399999999999V11.492H78.85999999999999V13.91Q79.63999999999999 12.714 80.80999999999999 12.025Q81.97999999999999 11.336 83.41 11.336ZM109.95599999999999 17.524V26.0H105.53599999999999V18.122Q105.53599999999999 16.718 104.79499999999999 15.951Q104.05399999999999 15.184000000000001 102.75399999999999 15.184000000000001Q101.454 15.184000000000001 100.713 15.951Q99.972 16.718 99.972 18.122V26.0H95.55199999999999V18.122Q95.55199999999999 16.718 94.81099999999999 15.951Q94.07 15.184000000000001 92.77 15.184000000000001Q91.47 15.184000000000001 90.729 15.951Q89.988 16.718 89.988 18.122V26.0H85.54199999999999V11.492H89.988V13.312000000000001Q90.66399999999999 12.402000000000001 91.75599999999999 11.869Q92.84799999999998 11.336 94.226 11.336Q95.86399999999999 11.336 97.15099999999998 12.038Q98.43799999999999 12.74 99.166 14.040000000000001Q99.91999999999999 12.844000000000001 101.22 12.09Q102.52 11.336 104.05399999999999 11.336Q106.758 11.336 108.357 12.974Q109.95599999999999 14.612 109.95599999999999 17.524Z" fill="#FFFFFF"></path><g transform="translate(0.16 0)"><path class="sf-leaf sf-leaf-l" d="M20 11.6C15.7 11.6 13.7 8.6 13.4 4.6 17.5 4.6 20 7.4 20 11.6Z" fill="#5DB33F"></path><path class="sf-leaf sf-leaf-r" d="M20 11.6C20 6.4 22.5 2.6 26.7 1.8 26.9 7.2 24.3 11.2 20 11.6Z" fill="#7CC254"></path></g></svg>
+            </a>
+        </div>
+
+        <nav class="sf-nav" aria-label="Menu principal" style="display: block;">
+            
+            <div class="sf-item is-active" style="display: block;">
+                <span class="sf-mark" aria-hidden="true" style="display: block;"></span>
+                <a href="/dashboard" class="sf-row is-active" aria-current="page" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-home"></use></svg><span class="sf-lbl" style="display: block;">Início</span>
+                </a>
+            </div>
+            <div class="sf-item" style="display: block;">
+                <span class="sf-mark" aria-hidden="true" style="display: block;"></span>
+                <a href="/ajuda" class="sf-row" target="_blank" rel="noopener" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-info"></use></svg><span class="sf-lbl" style="display: block;">Central de ajuda</span>
+                </a>
+            </div>
+            <div class="sf-item" style="display: block;">
+                <span class="sf-mark" aria-hidden="true" style="display: block;"></span>
+                <a href="/fertilizacao/agendamentos" class="sf-row" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-cal"></use></svg><span class="sf-lbl" style="display: block;">Agenda</span>
+                </a>
+            </div>
+            <div class="sf-item" style="display: block;">
+                <span class="sf-mark" aria-hidden="true" style="display: block;"></span>
+                <a href="/mapa" class="sf-row" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-map"></use></svg><span class="sf-lbl" style="display: block;">Mapa da fazenda</span>
+                </a>
+            </div>
+
+            <div class="sf-sec" style="display: flex;">Módulos</div>
+            <div class="sf-group" data-sf-group="propriedade" data-sf-label="Propriedade" data-sf-icon="farm" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-propriedade" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-farm"></use></svg><span class="sf-lbl" style="display: block;">Propriedade</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-propriedade" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/fazendas" class="sf-link" data-sf-id="fazendas" data-sf-icon="farm" data-sf-group-label="Propriedade" style="display: flex;"><span style="display: block;">Fazendas</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="fazendas" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Fazendas" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/safras" class="sf-link" data-sf-id="safras" data-sf-icon="farm" data-sf-group-label="Propriedade" style="display: flex;"><span style="display: block;">Safras</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="safras" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Safras" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/setores" class="sf-link" data-sf-id="setores" data-sf-icon="farm" data-sf-group-label="Propriedade" style="display: flex;"><span style="display: block;">Setores e talhões</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="setores" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Setores e talhões" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/variedades" class="sf-link" data-sf-id="variedades" data-sf-icon="farm" data-sf-group-label="Propriedade" style="display: flex;"><span style="display: block;">Variedades</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="variedades" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Variedades" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/equipe" class="sf-link" data-sf-id="equipe" data-sf-icon="farm" data-sf-group-label="Propriedade" style="display: flex;"><span style="display: block;">Equipe e diárias</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="equipe" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Equipe e diárias" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div>
+            <div class="sf-group" data-sf-group="lavoura" data-sf-label="Lavoura" data-sf-icon="leaf" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-lavoura" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-leaf"></use></svg><span class="sf-lbl" style="display: block;">Lavoura</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-lavoura" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/lavoura" class="sf-link" data-sf-id="lavoura_visao" data-sf-icon="leaf" data-sf-group-label="Lavoura" style="display: flex;"><span style="display: block;">Visão geral</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="lavoura_visao" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Visão geral" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/fertilizacao" class="sf-link" data-sf-id="adubacao" data-sf-icon="leaf" data-sf-group-label="Lavoura" style="display: flex;"><span style="display: block;">Adubação</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="adubacao" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Adubação" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/analise-solo" class="sf-link" data-sf-id="solo" data-sf-icon="leaf" data-sf-group-label="Lavoura" style="display: flex;"><span style="display: block;">Análise de solo</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="solo" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Análise de solo" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/pragas" class="sf-link" data-sf-id="pragas" data-sf-icon="leaf" data-sf-group-label="Lavoura" style="display: flex;"><span style="display: block;">Pragas e pulverizações</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="pragas" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Pragas e pulverizações" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div>
+            <div class="sf-group" data-sf-group="clima_agua" data-sf-label="Clima e Água" data-sf-icon="rain" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-clima_agua" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-rain"></use></svg><span class="sf-lbl" style="display: block;">Clima e Água</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-clima_agua" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/clima-agua" class="sf-link" data-sf-id="clima_balanco" data-sf-icon="rain" data-sf-group-label="Clima e Água" style="display: flex;"><span style="display: block;">Balanço e previsão</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="clima_balanco" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Balanço e previsão" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/irrigacao" class="sf-link" data-sf-id="irrigacao" data-sf-icon="rain" data-sf-group-label="Clima e Água" style="display: flex;"><span style="display: block;">Irrigação</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="irrigacao" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Irrigação" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/pluviometria" class="sf-link" data-sf-id="chuva" data-sf-icon="rain" data-sf-group-label="Clima e Água" style="display: flex;"><span style="display: block;">Chuva e alertas</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="chuva" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Chuva e alertas" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div>
+            <div class="sf-group" data-sf-group="colheita" data-sf-label="Colheita e venda" data-sf-icon="bean" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-colheita" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-bean"></use></svg><span class="sf-lbl" style="display: block;">Colheita e venda</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-colheita" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/producao" class="sf-link" data-sf-id="lotes" data-sf-icon="bean" data-sf-group-label="Colheita e venda" style="display: flex;"><span style="display: block;">Lotes e colheitas</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="lotes" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Lotes e colheitas" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/producao/classificacao" class="sf-link" data-sf-id="classificacao" data-sf-icon="bean" data-sf-group-label="Colheita e venda" style="display: flex;"><span style="display: block;">Classificação do café</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="classificacao" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Classificação do café" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/producao/comercializacao" class="sf-link" data-sf-id="venda" data-sf-icon="bean" data-sf-group-label="Colheita e venda" style="display: flex;"><span style="display: block;">Comercialização</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="venda" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Comercialização" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/notas-fiscais" class="sf-link" data-sf-id="notas" data-sf-icon="bean" data-sf-group-label="Colheita e venda" style="display: flex;"><span style="display: block;">Notas Fiscais</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="notas" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Notas Fiscais" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <span class="sf-soon" aria-disabled="true" style="display: flex;">Relatório da safra <em style="display: block;">Em breve</em></span>
+    </div>
+</div></div>
+                </div>
+            </div>
+            <div class="sf-group" data-sf-group="insumos" data-sf-label="Insumos e máquinas" data-sf-icon="box" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-insumos" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-box"></use></svg><span class="sf-lbl" style="display: block;">Insumos e máquinas</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-insumos" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/insumos" class="sf-link" data-sf-id="visao" data-sf-icon="box" data-sf-group-label="Insumos e máquinas" style="display: flex;"><span style="display: block;">Visão geral</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="visao" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Visão geral" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/insumos/estoque" class="sf-link" data-sf-id="estoque" data-sf-icon="box" data-sf-group-label="Insumos e máquinas" style="display: flex;"><span style="display: block;">Estoque</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="estoque" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Estoque" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/insumos/patrimonio" class="sf-link" data-sf-id="patrimonio" data-sf-icon="box" data-sf-group-label="Insumos e máquinas" style="display: flex;"><span style="display: block;">Máquinas e bens</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="patrimonio" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Máquinas e bens" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/insumos/patrimonio/manutencoes" class="sf-link" data-sf-id="manutencoes" data-sf-icon="box" data-sf-group-label="Insumos e máquinas" style="display: flex;"><span style="display: block;">Manutenções</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="manutencoes" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Manutenções" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div>
+            <div class="sf-group" data-sf-group="financeiro" data-sf-label="Financeiro" data-sf-icon="coin" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-financeiro" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-coin"></use></svg><span class="sf-lbl" style="display: block;">Financeiro</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-financeiro" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/gestao-financeira" class="sf-link" data-sf-id="extrato" data-sf-icon="coin" data-sf-group-label="Financeiro" style="display: flex;"><span style="display: block;">Extrato</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="extrato" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Extrato" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/gestao-financeira/contas" class="sf-link" data-sf-id="contas" data-sf-icon="coin" data-sf-group-label="Financeiro" style="display: flex;"><span style="display: block;">Contas a pagar e receber</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="contas" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Contas a pagar e receber" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/gestao-financeira/financiamentos" class="sf-link" data-sf-id="financiamentos" data-sf-icon="coin" data-sf-group-label="Financeiro" style="display: flex;"><span style="display: block;">Financiamentos rurais</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="financiamentos" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Financiamentos rurais" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/custos-por-setor" class="sf-link" data-sf-id="custos" data-sf-icon="coin" data-sf-group-label="Financeiro" style="display: flex;"><span style="display: block;">Custos por setor</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="custos" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Custos por setor" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div>
+            <div class="sf-group" data-sf-group="documentos" data-sf-label="Documentos" data-sf-icon="doc" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-documentos" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-doc"></use></svg><span class="sf-lbl" style="display: block;">Documentos</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-documentos" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/assinatura-digital" class="sf-link" data-sf-id="assinatura-digital" data-sf-icon="doc" data-sf-group-label="Documentos" style="display: flex;"><span style="display: block;">Assinatura de documentos</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="assinatura-digital" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Assinatura de documentos" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/certificados-digitais" class="sf-link" data-sf-id="certificados-digitais" data-sf-icon="doc" data-sf-group-label="Documentos" style="display: flex;"><span style="display: block;">Central de Certificados</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="certificados-digitais" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Central de Certificados" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div><div class="sf-divider" style="display: block;"></div>
+            <div class="sf-group" data-sf-group="admin" data-sf-label="Administração" data-sf-icon="cog" style="display: block;">
+                <button type="button" class="sf-row sf-parent" data-sf-toggle="" aria-expanded="false" aria-controls="sf-sub-admin" style="display: flex;">
+                    <svg class="sf-ic" aria-hidden="true"><use href="#sf-cog"></use></svg><span class="sf-lbl" style="display: block;">Administração</span><svg class="sf-ic sf-chev" aria-hidden="true"><use href="#sf-chev"></use></svg>
+                </button>
+                <div class="sf-sub" id="sf-sub-admin" style="display: grid;">
+                    <div class="sf-sub-in" style="display: block;"><div class="sf-tree" style="display: block;">
+    <div class="sf-sub-row" style="display: flex;">
+        <a href="/usuarios" class="sf-link" data-sf-id="usuarios" data-sf-icon="cog" data-sf-group-label="Administração" style="display: flex;"><span style="display: block;">Usuários</span></a>
+        <button type="button" class="sf-pin" data-sf-pin="usuarios" data-hint="Fixar nos favoritos" aria-pressed="false" aria-label="Fixar nos favoritos: Usuários" style="display: flex;"><svg class="sf-ic sf-ic-s" aria-hidden="true"><use href="#sf-star"></use></svg></button>
+    </div>
+</div></div>
+                </div>
+            </div>
+        </nav>
+
+        <div class="sf-foot" style="display: flex;">
+            <a href="/mobile/assistente" class="sf-pz" style="display: flex;">
+                <img src="../img/pezinho/icone-cabecalho.png" alt="" width="32" height="32" style="display: block;">
+                <span class="sf-pz-txt" style="display: flex;"><strong style="display: block;">Pergunte ao Pezinho</strong><span style="display: block;">Dúvidas e lançamentos por voz</span></span>
+            </a>
+            <button type="button" class="sf-user" data-sf-pop-open="sf-user-pop" aria-expanded="false" aria-controls="sf-user-pop" style="display: flex;">
+                <span class="sf-av" aria-hidden="true" style="display: flex;">J</span>
+                <span class="sf-user-txt" style="display: flex;"><strong style="display: block;">José Almeida</strong><span style="display: block;">jose@example.test</span></span>
+            </button>
+        </div>
+    </div>
+
+    
+    
+
+    <button type="button" class="sf-toggle" data-sf-rail-toggle="" aria-label="Recolher menu" aria-expanded="true" style="display: flex;"><svg class="sf-ic" aria-hidden="true"><use href="#sf-chev"></use></svg></button>
+</aside>
+
+
+
+
+
+
+
+<button type="button" class="sf-bn-peek" data-sf-bn-peek="" aria-label="Mostrar menu" tabindex="-1"></button>
+
+
+
+
+
+        <main class="erp-main-shell flex min-h-screen min-w-0 flex-1 flex-col lg:ml-72">
+            
+            <header class="hd" data-hd="" style="display: block;">
+                <div class="hd-row" style="display: flex;">
+                    
+                    
+                    <div class="hd-title" style="display: block;">
+                        <small style="display: block;">SiSFarm</small>
+                        <h2 style="display: block;">Painel da Fazenda</h2>
+                    </div>
+                    <button type="button" class="hd-search" data-hd-search-open="" aria-haspopup="dialog" aria-label="Buscar ou perguntar ao Pezinho" style="display: flex;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+                        <span style="display: block;">Buscar ou perguntar ao Pezinho…</span><kbd style="display: flex;">Ctrl K</kbd>
+                    </button>
+                    <div class="hd-right" style="display: flex;">
+                        <a class="hd-weather" href="/clima-agua" data-hd-weather="" title="Hoje: máx. 24°, mín. 19° · Chuva 96%" style="display: flex;"><span aria-hidden="true" style="display: block;">🌧️</span><b style="display: block;">24°</b><span style="display: block;">Chuva 96%</span></a>
+                        <button type="button" class="hd-ctx hidden md:flex" data-context-picker-open="" aria-haspopup="dialog" aria-controls="context-picker" aria-expanded="false" style="display: flex;">
+                            <span class="hd-farm" aria-hidden="true" style="display: flex;">BE</span>
+                            <span class="hd-ctx-text" style="display: flex;"><b style="display: block;">Boa Esperança</b><span style="display: block;">Safra 2026/2027</span></span>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                        </button>
+                        <details class="hd-new hidden md:block" data-sf-dropdown="" style="display: block;">
+                            <summary class="hd-new-btn" style="display: inline-flex;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Novo</summary>
+                            <div class="hd-pop hd-new-pop" style="display: block;">
+                                <p class="hd-pop-label" style="display: block;">Registrar</p>
+                                <a href="/fertilizacao/nova" class="hd-mi" style="display: flex;">Adubação</a>
+                                <a href="/pragas/pulverizacoes?novo=1" class="hd-mi" style="display: flex;">Pulverização</a>
+                                <a href="/pragas?novo=1" class="hd-mi" style="display: flex;">Ocorrência de praga</a>
+                                <a href="/irrigacao?novo=1" class="hd-mi" style="display: flex;">Irrigação</a>
+                                <a href="/pluviometria?novo=1" class="hd-mi" style="display: flex;">Chuva</a>
+                                <a href="/insumos/comprados/nova" class="hd-mi" style="display: flex;">Compra de insumo</a>
+                                <a href="/gestao-financeira/contas" class="hd-mi" style="display: flex;">Conta a pagar</a>
+                                <hr style="display: block;">
+                                <a href="/mobile/assistente" class="hd-mi" style="display: flex;"><img src="../img/pezinho/cabeca-pronto.svg" alt="" width="22" height="22" style="display: block;">Pedir ao Pezinho</a>
+                            </div>
+                        </details>
+                        <span class="hd-sep hidden md:block" aria-hidden="true" style="display: block;"></span>
+                        <a href="/mobile/assistente" class="hd-btn hd-pz hidden lg:inline-flex" aria-label="Abrir assistente Pezinho" title="Assistente Pezinho" style="display: flex;">
+                            <img src="../img/pezinho/icone-cabecalho.png" alt="" width="34" height="34" style="display: block;">
+                        </a>
+                        <div class="relative shrink-0" style="display: block;">
+                            <button type="button" class="hd-btn hd-bell" data-header-notifications-toggle="" aria-expanded="false" aria-haspopup="dialog" aria-controls="erp-header-notifications-flyout" aria-label="Abrir notificações" title="Notificações" style="display: inline-flex;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"></path></svg>
+                                <span class="hd-count" style="display: flex;">10</span>
+                            </button>
+                        </div>
+                        <div class="erp-header-user-group relative shrink-0" style="display: block;">
+                            <button type="button" class="erp-header-user-chip hd-me" data-header-session-toggle="" aria-expanded="false" aria-haspopup="true" aria-controls="erp-header-session-flyout" title="José Almeida" aria-label="Menu da sessao — José Almeida" style="display: inline-flex;">
+                                <span class="hd-avatar" aria-hidden="true" style="display: flex;">J</span>
+                                <svg class="hidden lg:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            
+            
+            
+            
+            
+            
+            <div class="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-6 sm:px-6 md:py-8">
+                
+
+
+
+
+                
+
+
+
+
+
+
+                
+                
+                
+                
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="stock-page-shell sf-page db-page dh-page">
+    <header class="dh-head">
+        <p class="dh-kicker">Domingo, 6 de dezembro · Boa Esperança · 2026/2027 · 20,00 ha · 7 setores</p>
+        <h1 class="dh-title"><span data-db-greeting="">Bom dia</span>, José. <span>Sua fazenda hoje.</span></h1>
+    </header>
+
+    
+    
+    
+    
+    
+    <section class="dh-hero no-dark" aria-label="Resultado previsto da safra" data-dt-season="" data-sacks="460.0" data-cost="625940.0" data-price="1666.55">
+        <div class="dh-hero-main">
+            <div class="dh-hero-top">
+                <span class="dh-hero-label" data-dh-hero-label="">Sobra prevista no fim da safra</span>
+                <div class="dh-hero-value">
+                    <strong class="is-long" data-dt-margin="" data-count="140673.0">R$ 140.673,00</strong>
+                    <span class="dh-hero-pill " title="Sobra em relação à receita" data-dt-margin-pct="">18% da receita</span>
+                </div>
+            </div>
+            <div class="dh-hero-mix">
+                <div class="dh-hero-bar" role="img" aria-label="Custo R$ 625.940,00 de uma receita de R$ 766.613,00">
+                    <span class="is-cost" data-dt-cost-bar="" style="width: 81.7%"></span>
+                    <span class="is-margin" data-dt-margin-bar="" style="width: 18.3%"></span>
+                </div>
+                <div class="dh-hero-legend">
+                    <span><i class="is-cost" aria-hidden="true"></i>Custo <b>R$ 625.940,00</b> · <button type="button" class="dh-hero-link" data-db-cost-open="">Detalhar</button></span>
+                    <span><i class="is-margin" aria-hidden="true"></i>Receita <b data-dt-revenue="">R$ 766.613,00</b></span>
+                    <span>Colheita <b>460 sacas</b></span>
+                </div>
+            </div>
+        </div>
+        <div class="dh-sim">
+            <div class="dh-sim-head"><label for="dt-price">E se a saca valer…</label><b data-dt-price-label="">R$ 1.666,55</b></div>
+            <input id="dt-price" class="dh-range" type="range" min="490" max="2660" step="1" value="1667" data-dt-price="" data-min="490" data-max="2660">
+            <div class="dh-sim-foot">
+                <span>Você empata em <b>R$ 1.360,74</b></span>
+                <button type="button" class="dh-sim-reset" data-dt-price-reset="" data-value="1666.55" disabled="">Voltar ao preço de hoje</button>
+            </div>
+        </div>
+    </section>
+    
+    
+
+    <div class="dh-row is-2-3">
+        
+        <section class="dh-card dh-pend" aria-label="Precisa de você" data-dt-pend="">
+            <div class="dh-card-head is-tight"><h2>Precisa de você</h2><span class="dh-count" data-count="4">4</span></div>
+            
+            <div class="dh-todos">
+                
+                
+                <a class="dh-todo" href="/gestao-financeira/contas?finance_tab=payables" style="animation-delay: 220ms">
+                    <span class="dh-todo-dot is-late" aria-hidden="true"></span>
+                    <span class="dh-todo-text"><b title="Fungicida para ferrugem">Fungicida para ferrugem</b><span title="Venceu em 4 dez · Contas">R$ 7.850,00 · Venceu em 4 dez · Contas</span></span>
+                    <span class="dh-go" aria-hidden="true">→</span>
+                </a>
+                
+                <a class="dh-todo" href="/fertilizacao/agendamentos?edit_id=1" style="animation-delay: 290ms">
+                    <span class="dh-todo-dot is-late" aria-hidden="true"></span>
+                    <span class="dh-todo-text"><b title="Aplicação atrasada — Setor 6">Aplicação atrasada — Setor 6</b><span title="Adubação sólida programada para 04/12">Adubação sólida programada para 04/12</span></span>
+                    <span class="dh-go" aria-hidden="true">→</span>
+                </a>
+                
+                <a class="dh-todo" href="/pragas?edit_id=1" style="animation-delay: 360ms">
+                    <span class="dh-todo-dot is-late" aria-hidden="true"></span>
+                    <span class="dh-todo-text"><b title="Ferrugem-alaranjada — Setor 1">Ferrugem-alaranjada — Setor 1</b><span title="Doença nível 3 registrada em 29/11">Doença nível 3 registrada em 29/11</span></span>
+                    <span class="dh-go" aria-hidden="true">→</span>
+                </a>
+                
+                <a class="dh-todo" href="/gestao-financeira/contas?finance_tab=payables" style="animation-delay: 430ms">
+                    <span class="dh-todo-dot " aria-hidden="true"></span>
+                    <span class="dh-todo-text"><b title="Peças do trator">Peças do trator</b><span title="Vence hoje · Contas">R$ 2.460,00 · Vence hoje · Contas</span></span>
+                    <span class="dh-go" aria-hidden="true">→</span>
+                </a>
+                
+            </div>
+            
+            <div class="dh-spacer"></div>
+            
+            <div class="dh-cycle">
+                <div><b>Ciclo da safra</b><span>faltam 206 dias</span></div>
+                <div class="dh-track" role="img" aria-label="43% do ciclo da safra já passou"><span style="width: 43%"></span></div>
+            </div>
+            
+            
+            <button type="button" class="dh-link" data-dt-pend-open="">Ver todas as 4 pendências <span class="dh-go" aria-hidden="true">→</span></button>
+            
+        </section>
+
+        
+        
+        <section class="dh-card" aria-label="Mercado do café" data-db-market="" data-sacks="460.0">
+            <div class="dh-card-head"><h2>Mercado do café</h2>
+                <div class="db-seg" role="group" aria-label="Tipo de café"><button type="button" aria-pressed="true" data-db-coffee="arabica">Arábica</button><button type="button" aria-pressed="false" data-db-coffee="robusta">Robusta</button></div>
+            </div>
+            <div class="dh-mkt-top">
+                <div>
+                    <p class="dh-sub"><span data-db-coffee-name="">Arábica</span> · saca de 60 kg · CEPEA/ESALQ</p>
+                    <p class="dh-mkt-price"><span data-db-coffee-price="">R$ 1.666,55</span><small data-db-coffee-date="">em 04/12</small></p>
+                </div>
+                <span class="dh-pill" data-db-var="">+2,6% em 12 meses</span>
+            </div>
+            <div class="dh-spark is-ready" data-db-spark="">
+                <svg viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Cotação dos últimos 12 meses" style=""><path class="dh-spark-area" data-db-spark-area="" d="M0.0 59.4 L75.0 68.2 L150.0 86.7 L225.0 9.3 L300.0 26.9 L300.0 96 L0.0 96 Z"></path><path class="dh-spark-line" data-db-spark-line="" d="M0.0 59.4 L75.0 68.2 L150.0 86.7 L225.0 9.3 L300.0 26.9" vector-effect="non-scaling-stroke"></path></svg>
+                <span class="dh-spark-veil" data-db-spark-veil="" aria-hidden="true" style="left: 100%;"></span>
+                <span class="dh-spark-guide" data-db-spark-guide="" aria-hidden="true" style="left: 100%;"></span>
+                <span class="dh-spark-dot" data-db-spark-dot="" aria-hidden="true" style="left: 100%; top: 27.9866%;"></span>
+                
+            </div>
+            <div class="dh-spark-axis" data-db-spark-axis="" aria-hidden="true"><span>ago</span><span>set</span><span>out</span><span>nov</span><span class="is-on">dez</span></div>
+            <dl class="dh-tiles">
+                <div><dt>Mín. 12 meses</dt><dd data-db-min="">R$ 1.598,17</dd><dd class="dh-sub" data-db-min-when="">out/26</dd></div>
+                <div><dt>Máx. 12 meses</dt><dd data-db-max="">R$ 1.698,86</dd><dd class="dh-sub" data-db-max-when="">nov/26</dd></div>
+                
+                <div><dt>Seu café hoje</dt><dd data-db-own="">R$ 766.613,00</dd><dd class="dh-sub">460 sacas estimadas</dd></div>
+                
+            </dl>
+            <button type="button" class="dh-link" data-db-history-open="">Ver histórico completo <span class="dh-go" aria-hidden="true">→</span></button>
+        </section>
+        
+    </div>
+
+    <div class="dh-row">
+        
+        <section class="dh-card" aria-label="Mapa dos setores" data-db-tiles="">
+            <div class="dh-card-head">
+                <div><h2>Mapa vivo dos setores</h2><p class="dh-sub" data-db-metric-label="">Do setor que mais produz ao que menos produz</p></div>
+                
+                
+                
+            </div>
+            
+            
+            
+            
+        </section>
+        
+
+        
+        <section class="dh-card" aria-label="Caixa das próximas semanas">
+            <div class="dh-card-head"><div><h2>Caixa das próximas semanas</h2><p class="dh-sub">Quanto fica no caixa ao fim de cada semana</p></div></div>
+            
+            
+            
+            
+            
+            
+            
+        </section>
+        
+    </div>
+
+    
+
+    
+    
+    
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+            </div>
+            
+        </main>
+    </div>
+    
+    
+    
+    
+    
+    
+    
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script>window.__safra = () => {// Dashboard — topo (safra + pendências) e modal "Todas as pendências".
+(() => {
+    const $ = (s, r = document) => r.querySelector(s);
+    const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const money = (v, cents = true) => (v < 0 ? '− ' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+
+    // Números que contam do zero ao abrir.
+    const countUp = (el) => {
+        const target = Number(el.dataset.count) || 0;
+        const isMoney = el.hasAttribute('data-money') || el.hasAttribute('data-dt-margin');
+        const fmt = (v) => (isMoney ? money(v) : String(Math.round(v)));
+        if (reduce || !target) { el.textContent = fmt(target); return; }
+        const start = performance.now();
+        const step = (now) => {
+            const k = Math.min(1, (now - start) / 1100);
+            el.textContent = fmt(target * (1 - Math.pow(1 - k, 3)));
+            if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    };
+
+    // ---- Safra ----
+    const season = $('[data-dt-season]');
+    if (season) {
+        const marginEl = $('[data-dt-margin]', season);
+        const fit = (el) => el && el.classList.toggle('is-long', el.textContent.length > 12);
+        if (marginEl) { countUp(marginEl); fit(marginEl); }
+        const input = $('[data-dt-price]', season);
+        if (input) {
+            // Simulador: arrastar o preço da saca recalcula a sobra na hora.
+            const sacks = Number(season.dataset.sacks) || 0, cost = Number(season.dataset.cost) || 0, base = Number(season.dataset.price) || 0;
+            const label = $('[data-dh-hero-label]', season), reset = $('[data-dt-price-reset]', season), pct = $('[data-dt-margin-pct]', season);
+            let price = base, raf = null;
+            const update = () => {
+                const revenue = sacks * price, margin = revenue - cost;
+                const top = Math.max(revenue, cost) || 1, costPct = Math.min(100, cost / top * 100);
+                const atBase = Math.abs(price - base) < 0.5;
+                $('[data-dt-price-label]', season).textContent = money(price);
+                $('[data-dt-revenue]', season).textContent = money(revenue);
+                $('[data-dt-cost-bar]', season).style.width = costPct.toFixed(1) + '%';
+                $('[data-dt-margin-bar]', season).style.width = (margin >= 0 ? 100 - costPct : 0).toFixed(1) + '%';
+                marginEl.textContent = money(margin);
+                fit(marginEl);
+                pct.textContent = revenue ? Math.round(margin / revenue * 100) + '% da receita' : '—';
+                [marginEl, pct].forEach((el) => el.classList.toggle('is-bad', margin < 0));
+                label.textContent = atBase ? (margin < 0 ? 'Prejuízo previsto no fim da safra' : 'Sobra prevista no fim da safra') : `${margin < 0 ? 'Prejuízo' : 'Sobra'} se a saca valer ${money(price)}`;
+                reset.disabled = atBase;
+                input.setAttribute('aria-valuetext', money(price) + ' por saca');
+            };
+            input.addEventListener('input', () => { cancelAnimationFrame(raf); price = Number(input.value) || 0; update(); });
+            reset.addEventListener('click', () => {
+                cancelAnimationFrame(raf);
+                const from = price, start = performance.now();
+                if (reduce) { price = base; input.value = Math.round(base); update(); return; }
+                const step = (now) => {
+                    const k = Math.min(1, (now - start) / 600);
+                    price = k === 1 ? base : from + (base - from) * (1 - Math.pow(1 - k, 3));
+                    input.value = Math.round(price);
+                    update();
+                    if (k < 1) raf = requestAnimationFrame(step);
+                };
+                raf = requestAnimationFrame(step);
+            });
+            reset.disabled = true;
+        }
+    }
+
+})();};(() => {
+  const H = document.documentElement, reduz = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /* #cel: no celular da página, só o cartão da sobra, no tamanho real do painel no celular. */
+  const cel = location.hash === '#cel';
+  const altura = () => { if (parent !== window) parent.postMessage({ sisfarm: 'altura', h: Math.ceil(document.querySelector('.dh-hero').getBoundingClientRect().bottom) + 2 }, '*'); };
+  if (cel) {
+    H.classList.add('cel');
+    document.body.replaceChildren(document.querySelector('.dh-hero'));
+    addEventListener('resize', altura); addEventListener('load', altura); setTimeout(altura, 50);
+    if ('ResizeObserver' in window) new ResizeObserver(altura).observe(document.querySelector('.dh-hero'));
+  } else {
+    const ajusta = () => { H.style.zoom = (innerWidth / 1600).toFixed(4); };
+    ajusta(); addEventListener('resize', ajusta);
+  }
+  H.classList.add('espera');
+  [...document.querySelectorAll('.dh-head,.dh-hero,.dh-row>*')].forEach((e, i) => { e.style.animationDelay = (i * 0.11).toFixed(2) + 's'; });
+  const marg = document.querySelector('[data-dt-margin]');
+  if (marg) marg.textContent = 'R$ 0,00';
+  let tocou = false, mexeu = false;
+  const sim = document.querySelector('.dh-sim'), inp = document.querySelector('[data-dt-price]');
+  const dica = document.createElement('div'), anel = document.createElement('span');
+  dica.className = 'lpv-dica'; anel.className = 'lpv-anel';
+  dica.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M12 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M15 10V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.7-2.3L4 14.5a1.6 1.6 0 0 1 2.4-2.1L9 15"/></svg>Arraste e veja a sobra mudar';
+  if (sim && inp) { sim.append(dica, anel); }
+  const poe = () => {
+    if (!inp) return;
+    const a = inp.getBoundingClientRect(), s = sim.getBoundingClientRect(), z = parseFloat(H.style.zoom) || 1;
+    const k = (inp.value - inp.min) / (inp.max - inp.min), t = 22;
+    const x = (a.left - s.left) / z + t / 2 + k * (a.width / z - t), y = (a.top - s.top + a.height / 2) / z;
+    const sw = s.width / z, dw = dica.offsetWidth || 230; dica.style.left = (cel ? Math.max(dw / 2 + 4, Math.min(sw - dw / 2 - 4, x)) : x) + 'px'; dica.style.setProperty('--ax', (cel ? x - Math.max(dw / 2 + 4, Math.min(sw - dw / 2 - 4, x)) : 0) + 'px'); dica.style.bottom = 'auto'; dica.style.top = (cel ? y + 28 : y - 62) + 'px';
+    anel.style.left = x + 'px'; anel.style.top = y + 'px';
+  };
+  const some = () => { mexeu = true; dica.classList.remove('on'); anel.classList.remove('on'); };
+  if (inp) {
+    inp.addEventListener('pointerdown', some); inp.addEventListener('keydown', some);
+    inp.addEventListener('input', poe);
+  }
+  const mostra = () => {
+    if (mexeu || !inp) return;
+    poe(); dica.classList.add('on'); anel.classList.add('on');
+    if (reduz) return;
+    /* Um toque de exemplo: a saca sobe, desce e volta, e a sobra acompanha. */
+    const base = +inp.value, alvos = [base + 260, base - 200, base + 3], t0 = performance.now();
+    const passo = (agora) => {
+      if (mexeu) return;
+      const t = (agora - t0) / 900, i = Math.min(alvos.length - 1, Math.floor(t)), de = i ? alvos[i - 1] : base, k = Math.min(1, t - i), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      inp.value = Math.round(de + (alvos[i] - de) * e); inp.dispatchEvent(new Event('input'));
+      if (t < alvos.length) requestAnimationFrame(passo); else { const r = document.querySelector('[data-dt-price-reset]'); if (r && !r.disabled) r.click(); }
+    };
+    requestAnimationFrame(passo);
+  };
+  const toca = () => {
+    if (tocou) return; tocou = true;
+    H.classList.remove('espera');
+    window.__safra();
+    setTimeout(mostra, reduz ? 400 : 2300);
+  };
+  addEventListener('message', (e) => { if (e.data === 'sisfarm:play') toca(); });
+  if (window.parent === window) setTimeout(toca, 500);
+})();
+</script></body></html>

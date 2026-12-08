@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% from "partials/nx_icons.html" import nxi %}
 {% block content %}
 {% set setup_steps = setup_steps if setup_steps is defined and setup_steps else [] %}
@@ -282,7 +284,7 @@
                 {% endfor %}
               </div>
               {% if active_cert and can_write_page and can_manage_cert %}
-              <form method="post" action="/producao/nfe/configuracao/certificado/{{ active_cert.id }}/desativar" onsubmit="return confirm('Desativar o certificado? As notas só poderão ser emitidas com um novo certificado.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="nx-link-btn is-danger">Desativar o certificado atual</button></form>
+              <form method="post" action="/producao/nfe/configuracao/certificado/{{ active_cert.id }}/desativar" data-confirm="Desativar o certificado?" data-confirm-text="As notas só poderão ser emitidas com um novo certificado." data-confirm-ok="Desativar"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="nx-link-btn is-danger">Desativar o certificado atual</button></form>
               {% endif %}
             </section>
             {% endif %}
@@ -569,5 +571,5 @@
     </div>
   </div>
 </div>
-<script src="/static/js/notas_fiscais.js?v=20261123ex2" defer></script>
+<script src="/static/js/notas_fiscais.js?v=20261206sfc1" defer></script>
 {% endblock %}

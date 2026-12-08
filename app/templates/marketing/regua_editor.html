@@ -1,0 +1,66 @@
+{% extends "marketing/layout.html" %}
+{# Editor visual da régua: paleta (Gatilhos, Regras, Ações) que vira painel do passo, desenho vertical com arrastar e soltar,
+   abas Configurações (saída, reentrada, nível) e Atividade, e Testar com 1 pessoa. Tudo montado por marketing_regua_editor.js. #}
+{% block title %}{{ rb.definition.name or ('Editar régua' if row else 'Nova régua') }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_regua_editor.css') }}?v=6">{% endblock %}
+{% block main_class %} is-flush{% endblock %}
+{% block content %}
+<div class="re" data-re>
+<header class="re-top">
+    <a class="re-back" href="/marketing/reguas{{ '?regua=' ~ row.key if row else '' }}" data-re-back aria-label="Voltar para Réguas automáticas"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></a>
+    <div class="re-name">
+        <small>Réguas automáticas</small>
+        <div class="re-name-r">
+            <b data-re-title>{{ rb.definition.name or 'Nova régua' }}</b>
+            <button type="button" class="re-ib is-sm" data-re-rename aria-label="Renomear régua"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+        </div>
+    </div>
+    <span class="re-pill" data-re-status></span>
+    <span class="re-dirty" data-re-dirty hidden><i></i>Alterações não salvas</span>
+    <nav class="re-tabs" aria-label="Modo do editor" data-re-tabs></nav>
+    <div class="re-acts" data-re-acts></div>
+</header>
+
+<div class="re-body">
+    <aside class="re-side" data-re-side aria-label="Blocos e configuração do passo">
+        <div class="re-side-grab" aria-hidden="true"></div>
+        <div class="re-side-in" data-re-panel></div>
+    </aside>
+    <main class="re-cv" aria-label="Desenho da régua" data-re-cv>
+        <div class="re-ban" data-re-ban hidden><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></svg><span><b>Régua pronta do SiSFarm.</b> Dá para ver o desenho e os números, mas não mudar.</span><button type="button" class="re-btn is-sm" data-copy>Fazer uma cópia</button></div>
+        <div class="re-flow" data-re-flow></div>
+        <div class="re-zoom" data-re-zoom>
+            <button type="button" class="re-ib" data-undo aria-label="Desfazer" title="Desfazer (Ctrl+Z)" disabled><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8"/></svg></button>
+            <button type="button" class="re-ib" data-redo aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" disabled><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 7v6h-6M21 13a9 9 0 1 1-3-7.7L21 8"/></svg></button>
+            <span class="re-zoom-sep" aria-hidden="true"></span>
+            <button type="button" class="re-ib re-zoom-z" data-zoom="-1" aria-label="Diminuir o desenho">−</button>
+            <span class="re-zoom-z" data-re-zoomv>100%</span>
+            <button type="button" class="re-ib re-zoom-z" data-zoom="1" aria-label="Aumentar o desenho">+</button>
+            <button type="button" class="re-ib re-zoom-z" data-fit aria-label="Ajustar à tela" title="Ajustar à tela"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+            <span class="re-zoom-sep re-zoom-z" aria-hidden="true"></span>
+            <button type="button" class="re-ib" data-compact aria-label="Visão compacta" title="Visão compacta" aria-pressed="false"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+        </div>
+        <button type="button" class="re-fab" data-re-fab><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Blocos</button>
+    </main>
+    <section class="re-cfg" data-re-cfg hidden aria-label="Configurações da régua"></section>
+</div>
+<div class="re-shade" data-re-shade hidden></div>
+
+<p class="re-err" role="alert" data-re-err hidden></p>
+
+<div class="rb-pickbd" data-rb-pickbd hidden>
+    <div class="cp-dlg-box rb-pick" role="dialog" aria-modal="true" aria-labelledby="rb-pick-t" data-rb-pick>
+        <header class="cp-dlg-h"><div><h2 id="rb-pick-t">Usar um modelo</h2><p>Da Biblioteca. Depois você ajusta o texto à vontade.</p></div>
+            <button type="button" class="mk-icon-btn" data-rb-pickclose aria-label="Fechar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+        <div class="cp-pick"><div class="cp-pick-l"><div class="cp-pick-list" role="listbox" aria-label="Modelos" data-rb-plist></div></div><div class="cp-pick-pv" data-rb-ppv></div></div>
+        <footer class="cp-dlg-f"><button type="button" class="mk-btn mk-btn-2" data-rb-pickclose>Cancelar</button><button type="button" class="mk-btn" data-rb-pickuse>Usar este modelo</button></footer>
+    </div>
+</div>
+
+<div class="re-dlgbd" data-re-dlgbd hidden>
+    <div class="re-dlg" role="dialog" aria-modal="true" aria-labelledby="re-dlg-t" data-re-dlg></div>
+</div>
+<script type="application/json" data-rb-config>{{ rb|tojson }}</script>
+</div>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=5" defer></script>{% endblock %}

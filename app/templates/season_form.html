@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 <div class="szp" data-szp>
     {% if done_season %}
@@ -15,8 +17,8 @@
         <p>{% if done_info.active %}Ela já é a safra ativa no topo. {% endif %}Próximos passos sugeridos:</p>
         <div class="szp-next">
             <a href="/fertilizacao/agendamentos" class="szp-next-card"><strong>{% if done_info.copied %}Revisar adubação{% else %}Programar adubação{% endif %}</strong><span>{% if done_info.copied %}{{ done_info.copied }} {{ 'aplicação' if done_info.copied == 1 else 'aplicações' }} em rascunho{% else %}Monte o programa desta safra{% endif %}</span></a>
-            <a href="/safras?view_id={{ done_season.id }}#insumos" class="szp-next-card"><strong>Ver o que comprar</strong><span>Insumos previstos x estoque</span></a>
-            <a href="/safras?view_id={{ done_season.id }}" class="szp-next-card"><strong>Abrir painel da safra</strong><span>Metas, custos{% if done_info.window %} e colheita ({{ done_info.window.label }}){% else %} e colheita{% endif %}</span></a>
+            <a href="/safras/{{ done_season.id }}#insumos" class="szp-next-card"><strong>Ver o que comprar</strong><span>Insumos previstos x estoque</span></a>
+            <a href="/safras/{{ done_season.id }}" class="szp-next-card"><strong>Abrir painel da safra</strong><span>Metas, custos{% if done_info.window %} e colheita ({{ done_info.window.label }}){% else %} e colheita{% endif %}</span></a>
         </div>
         <a href="/safras" class="szw-btn">Ir para a lista de safras</a>
     </section>

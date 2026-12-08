@@ -14,7 +14,7 @@ def test_sector_costs_is_in_finance_menu_with_finance_permission():
     template = SIDEBAR.read_text()
     assert "/custos-por-setor" not in _group(template, "propriedade")
     finance = _group(template, "financeiro")
-    assert "'raw': '/custos-por-setor', 'page': 'sector_costs', 'show': mv.get('finance')" in finance
+    assert "'raw': '/custos-por-setor', 'page': 'sector_costs', 'show': mv.get('pg_custos')" in finance
     assert required_permission_for_web_path("/custos-por-setor") == PAGE_FINANCE
 
 

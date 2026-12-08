@@ -36,6 +36,7 @@ def build_sector_cost_context(
     start_date: date | None = None,
     end_date: date | None = None,
     linked_plot_ids: set[int] | None = None,
+    labor_rows: list[dict] | None = None,
 ) -> dict:
     """Calcula somente custos efetivamente vinculados a um setor.
 
@@ -55,6 +56,7 @@ def build_sector_cost_context(
             "stock_movements": 0,
             "applications": 0,
             "manual_expenses_cost": 0.0,
+            "labor_cost": 0.0,
             "details": [],
         }
 
@@ -109,10 +111,24 @@ def build_sector_cost_context(
             row["manual_expenses_cost"] += _number(transaction.amount)
             row["details"].append({"category": "operacoes", "date": transaction.launch_date, "description": transaction.product_service or transaction.category, "origin": transaction.source or "Contas", "amount": _number(transaction.amount)})
 
+    # Mão de obra apontada em Equipe e diárias (custo apurado). O acerto no Financeiro tem
+    # origem própria e não entra acima, então nada conta duas vezes.
+    for part in labor_rows or []:
+        if season_id is not None and part["season_id"] != season_id:
+            continue
+        if not _within_period(part["date"], start_date, end_date):
+            continue
+        row = rows.get(part["plot_id"])
+        if row is None:
+            unallocated_cost += part["amount"]
+            continue
+        row["labor_cost"] += part["amount"]
+        row["details"].append({"category": "mao_obra", "date": part["date"], "description": part["description"], "origin": "Equipe e diárias", "amount": part["amount"]})
+
     sector_rows = []
     for row in rows.values():
         row["details"].sort(key=lambda item: item["date"], reverse=True)
-        total = round(row["inputs_cost"] + row["fuel_cost"] + row["manual_expenses_cost"], 2)
+        total = round(row["inputs_cost"] + row["fuel_cost"] + row["manual_expenses_cost"] + row["labor_cost"], 2)
         area = row["area_hectares"]
         sector_rows.append(
             {
@@ -121,6 +137,7 @@ def build_sector_cost_context(
                 "fuel_cost": round(row["fuel_cost"], 2),
                 "total_cost": total,
                 "manual_expenses_cost": round(row["manual_expenses_cost"], 2),
+                "labor_cost": round(row["labor_cost"], 2),
                 "cost_per_hectare": round(total / area, 2) if area else 0.0,
             }
         )
@@ -148,4 +165,5 @@ def build_sector_cost_context(
         "fuel_total": round(sum(row["fuel_cost"] for row in sector_rows), 2),
         "application_total": 0.0,
         "manual_expenses_total": round(sum(row["manual_expenses_cost"] for row in sector_rows), 2),
+        "labor_total": round(sum(row["labor_cost"] for row in sector_rows), 2),
     }

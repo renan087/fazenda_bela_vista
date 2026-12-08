@@ -31,11 +31,30 @@ def _ctx(**extra):
 
 def test_pezinho_context_needs_assistant_permission():
     request = NS(url=NS(path="/dashboard"))
-    user = NS(id=1, display_name="Renan Correia", name="Renan")
+    user = NS(id=1, organization_id=7, display_name="Renan Correia", name="Renan")
     assert _pezinho_context(request, None, user, _ctx(permission_codes={PAGE_MOBILE})) is None
     data = _pezinho_context(request, None, user, _ctx())
     assert data["name"] == "Renan" and data["ready"] is False and data["pending"] is None
+    assert data["scope_key"] == ""
     assert [item[0] for item in data["suggestions"]] == ["Estoque", "Safra"]
+
+
+def test_pezinho_scope_key_requires_matching_farm_and_season():
+    request = NS(url=NS(path="/dashboard"))
+    user = NS(id=1, organization_id=7, display_name="Renan", name="Renan")
+    farm = NS(id=10, name="Bela Vista")
+    season_ok = NS(id=20, farm_id=10, name="Safra 2026")
+    season_other = NS(id=21, farm_id=99, name="Safra Outra")
+
+    only_farm = _pezinho_context(request, None, user, _ctx(active_farm=farm, active_season=None))
+    assert only_farm["ready"] is False and only_farm["scope_key"] == ""
+
+    mismatch = _pezinho_context(request, None, user, _ctx(active_farm=farm, active_season=season_other))
+    assert mismatch["ready"] is False and mismatch["scope_key"] == ""
+
+    ready = _pezinho_context(request, None, user, _ctx(active_farm=farm, active_season=season_ok))
+    assert ready["ready"] is True and ready["scope_key"] == "1:7:10:20"
+    assert ready["context_label"] == "Bela Vista · Safra 2026"
 
 
 def test_pezinho_hidden_on_assistant_page_and_modals():

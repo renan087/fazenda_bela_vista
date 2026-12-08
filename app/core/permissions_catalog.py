@@ -19,6 +19,7 @@ PAGE_SOIL = "page.soil"
 PAGE_AGRONOMIC = "page.agronomic"
 PAGE_MAP = "page.map"
 PAGE_MOBILE = "page.mobile"
+PAGE_TEAM = "page.team"
 
 # Alteracoes por pagina/modulo
 WRITE_PRODUCTIVE_UNIT = "write.productive_unit"
@@ -36,6 +37,15 @@ WRITE_SOIL = "write.soil"
 WRITE_AGRONOMIC = "write.agronomic"
 WRITE_MAP = "write.map"
 WRITE_MOBILE = "write.mobile"
+WRITE_TEAM = "write.team"
+
+# Equipe e diarias: permissoes separadas (o encarregado aponta sem ver valores)
+TEAM_VALUES = "team.values"
+TEAM_PERSONAL = "team.personal"
+TEAM_ADVANCES = "team.advances"
+TEAM_SETTLE = "team.settle"
+TEAM_PAY = "team.pay"
+TEAM_EXTRA_PERMISSION_CODES: frozenset[str] = frozenset({TEAM_VALUES, TEAM_PERSONAL, TEAM_ADVANCES, TEAM_SETTLE, TEAM_PAY})
 
 # Permissao transversal de alto risco
 DATA_DELETE = "data.delete"
@@ -62,6 +72,7 @@ PAGE_PERMISSION_CODES: frozenset[str] = frozenset(
         PAGE_AGRONOMIC,
         PAGE_MAP,
         PAGE_MOBILE,
+        PAGE_TEAM,
     }
 )
 
@@ -81,6 +92,7 @@ PAGE_WRITE_PERMISSION_MAP: dict[str, str] = {
     PAGE_AGRONOMIC: WRITE_AGRONOMIC,
     PAGE_MAP: WRITE_MAP,
     PAGE_MOBILE: WRITE_MOBILE,
+    PAGE_TEAM: WRITE_TEAM,
 }
 
 WRITE_PERMISSION_CODES: frozenset[str] = frozenset(PAGE_WRITE_PERMISSION_MAP.values())
@@ -102,6 +114,7 @@ PERMISSION_DEFINITIONS: tuple[tuple[str, str], ...] = (
     (PAGE_AGRONOMIC, "Perfil agronomico."),
     (PAGE_MAP, "Mapa da fazenda."),
     (PAGE_MOBILE, "Campo mobile."),
+    (PAGE_TEAM, "Equipe e diarias: pessoas, presenca e apontamentos."),
     (WRITE_PRODUCTIVE_UNIT, "Alterar dados de unidade produtiva: fazendas, safras e setores."),
     (WRITE_OPERATIONS, "Alterar operacoes: fertilizacao e recomendacoes de insumos."),
     (WRITE_INPUTS, "Alterar insumos: compras, estoque e suprimentos."),
@@ -117,10 +130,21 @@ PERMISSION_DEFINITIONS: tuple[tuple[str, str], ...] = (
     (WRITE_AGRONOMIC, "Alterar perfil agronomico."),
     (WRITE_MAP, "Alterar dados do mapa da fazenda."),
     (WRITE_MOBILE, "Alterar dados pelo campo mobile."),
+    (WRITE_TEAM, "Cadastrar pessoas e equipes e apontar o dia."),
+    (TEAM_VALUES, "Equipe: ver e alterar valores em R$."),
+    (TEAM_PERSONAL, "Equipe: ver dados pessoais (CPF, telefone, Pix)."),
+    (TEAM_ADVANCES, "Equipe: lancar vales, inclusive acima do saldo."),
+    (TEAM_SETTLE, "Equipe: fazer e cancelar acertos."),
+    (TEAM_PAY, "Equipe: confirmar pagamentos."),
     (DATA_DELETE, "Permitir exclusoes de dados em paginas autorizadas."),
     (USERS_MANAGE, "Gerenciar usuarios e permissoes da organizacao."),
     (BACKUPS_MANAGE, "Acessar backups (organizacao padrao SiSFarm)."),
 )
+
+# Acesso por pagina do menu (pg.*, pg.*.edit, del.*, billing.manage): ver app/core/access_pages.py
+from app.core.access_pages import access_permission_definitions  # noqa: E402
+
+PERMISSION_DEFINITIONS = PERMISSION_DEFINITIONS + access_permission_definitions()
 
 
 def all_permission_codes() -> frozenset[str]:
@@ -133,4 +157,6 @@ def operational_permission_codes() -> frozenset[str]:
 
 
 def write_permission_for_page(page_permission: str) -> str | None:
+    if page_permission and page_permission.startswith("pg.") and not page_permission.endswith(".edit"):
+        return page_permission + ".edit"
     return PAGE_WRITE_PERMISSION_MAP.get(page_permission)

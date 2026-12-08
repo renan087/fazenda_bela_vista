@@ -11,7 +11,7 @@
 .fr .fr-mut{color:#5B6660}
 .fr .fr-sm{font-size:13px}
 .fr .fr-b{font-weight:600}
-.fr .fr-wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.fr .fr-wrap{margin:0 auto;display:flex;flex-direction:column;gap:20px}
 .fr .fr-head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
 .fr .fr-head h1{font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
 .fr .fr-head p{color:#5B6660;margin-top:4px}
@@ -483,7 +483,7 @@
 .fr .fr-tip,.fr .fr-sw i,.fr .fr-sw i::after{transition:none}}
 /* página dentro do SiSFarm */
 .fr-layer{position:relative;z-index:1200}
-.fr .fr-wrap{max-width:1240px;margin:0 auto}
+.fr .fr-wrap{margin:0 auto}
 .fr .fr[data-busy] .fr-btn.p,.fr .fr[data-busy] .fr-btn.d{opacity:.65;pointer-events:none}
 .fr .fr-start{padding:56px 20px;text-align:center}
 .fr .fr-start h2{font-size:18px;margin-bottom:6px}

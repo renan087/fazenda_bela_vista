@@ -8,7 +8,7 @@ from app.services import email_service
 
 
 def _assert_sisfarm_shell(html: str) -> None:
-    assert "logo-wordmark.png" in html
+    assert "logo-email.png" in html
     assert "Gestão agrícola inteligente" in html
     assert "Este é um e-mail automático do SiSFarm" in html
     assert "@media only screen and (max-width: 600px)" in html

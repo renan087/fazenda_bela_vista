@@ -4,7 +4,6 @@ import logging
 import re
 import smtplib
 from datetime import datetime
-from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -148,6 +147,18 @@ def _render_transactional_html(
     )
 
 
+# Envios de autenticação e segurança: nunca passam pelos limites do Marketing e têm a salvaguarda do SMTP.
+SECURITY_CONTEXTS = frozenset({
+    "two_factor", "password_reset", "codigo de cadastro", "document_signing", "document_signing_electronic_otp",
+})
+
+
+def email_category(error_context: str, category: str | None = None) -> str:
+    if category and category != "transacional":
+        return category
+    return "seguranca" if error_context in SECURITY_CONTEXTS else "transacional"
+
+
 def _send_email(
     recipient_email: str,
     subject: str,
@@ -156,20 +167,44 @@ def _send_email(
     *,
     html_body: str | None = None,
     reply_to: str | None = None,
-) -> None:
+    category: str = "transacional",
+    headers: dict[str, str] | None = None,
+    attachments: list | None = None,
+    reference: str | None = None,
+    marketing_message_id: int | None = None,
+    db=None,
+):
+    """Envia pelo provedor configurado (EMAIL_PROVIDER / MARKETING_EMAIL_PROVIDER). Devolve o SendResult.
+
+    A categoria sai do contexto: códigos e senhas viram "seguranca"; o resto do sistema, "transacional".
+    """
+    from app.services import email_delivery
+
+    category = email_category(error_context, category)
+    email = email_delivery.OutgoingEmail(
+        to=recipient_email, subject=subject, text=body, html=html_body, reply_to=reply_to, category=category,
+        context=error_context, headers=dict(headers or {}), attachments=list(attachments or []),
+        reference=reference, marketing_message_id=marketing_message_id,
+    )
+    try:
+        return email_delivery.send(email, db=db)
+    except (email_delivery.EmailNotConfigured, email_delivery.EmailSendError,
+            email_delivery.EmailSendUncertain) as exc:
+        if category == "marketing":
+            raise
+        raise RuntimeError(_generic_error_message(error_context)) from exc
+
+
+def _send_via_smtp(email) -> None:
+    """Provedor "smtp" (Brevo/Amelu): o mesmo envio de sempre pelas variáveis SMTP_*."""
+    from app.services import email_delivery
+
     settings = get_settings()
     if not settings.smtp_host or not settings.smtp_from_email:
         raise RuntimeError("Servico de email nao configurado.")
-
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
-    message["To"] = recipient_email
-    if reply_to:
-        message["Reply-To"] = reply_to
-    message.set_content(body)
-    if html_body:
-        message.add_alternative(html_body, subtype="html")
+    recipient_email, error_context = email.to, email.context
+    message = email_delivery.build_mime(email, from_email=settings.smtp_from_email,
+                                        from_name=settings.smtp_from_name, provider="smtp")
 
     try:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as server:
@@ -193,7 +228,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError("Falha de autenticacao no servico de email.") from exc
@@ -205,7 +240,7 @@ def _send_email(
                 "smtp_host": settings.smtp_host,
                 "smtp_port": settings.smtp_port,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError(_generic_error_message(error_context)) from exc
@@ -218,7 +253,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError("Remetente de email invalido ou nao autorizado.") from exc
@@ -231,7 +266,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
             },
         )
         raise RuntimeError("Servico de email recusou a mensagem enviada.") from exc
@@ -244,7 +279,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
                 "smtp_use_tls": settings.smtp_use_tls,
             },
         )
@@ -258,7 +293,7 @@ def _send_email(
                 "smtp_port": settings.smtp_port,
                 "smtp_username": settings.smtp_username,
                 "smtp_from_email": settings.smtp_from_email,
-                "recipient_email": recipient_email,
+                "recipient_email": email_delivery.mask_email(recipient_email),
                 "smtp_use_tls": settings.smtp_use_tls,
             },
         )
@@ -578,6 +613,58 @@ def build_document_signing_internal_invite_email(
         footnotes=["Você precisará estar conectado à sua conta SiSFarm para abrir e assinar este documento."],
         context_line=f"Você recebeu este e-mail por estar vinculado a {farm_name} no SiSFarm.",
         show_support=True,
+        base_url=base_url,
+    )
+    return subject, text_body, html_body
+
+
+def build_document_signing_owner_notice_email(
+    *,
+    owner_name: str,
+    signer_name: str,
+    doc_title: str,
+    doc_url: str,
+    pending: int,
+    base_url: str | None = None,
+) -> tuple[str, str, str]:
+    """Aviso ao criador: alguém assinou ou o documento foi concluído por todos."""
+    env = _resolve_email_env(base_url=base_url)
+    completed = pending <= 0
+    if completed:
+        subject = f"Documento assinado por todos: {doc_title}"
+        title = "Todas as assinaturas foram concluídas"
+        intro = (f"Olá, {owner_name}. O documento \"{doc_title}\" foi assinado por todos. "
+                 "O arquivo final já está disponível para conferência e download.")
+        cta_label = "Conferir e baixar o documento →"
+    else:
+        remaining = "Falta 1 assinatura" if pending == 1 else f"Faltam {pending} assinaturas"
+        subject = f"{signer_name} assinou: {doc_title}"
+        title = "Nova assinatura no seu documento"
+        intro = f"Olá, {owner_name}. {signer_name} acabou de assinar o documento \"{doc_title}\". {remaining}."
+        cta_label = "Acompanhar assinaturas →"
+    text_body = (
+        f"{intro}\n\nAcesse pelo link abaixo:\n{doc_url}\n\n"
+        "SiSFarm · Gestão agrícola inteligente\n"
+        f"{env['base_url']}\n"
+    )
+    details = [{"label": "Documento", "value": doc_title, "bold": True},
+               {"label": "Última assinatura", "value": signer_name}]
+    if not completed:
+        details.append({"label": "Pendentes", "value": str(pending)})
+    html_body = _render_transactional_html(
+        subject=subject,
+        preheader=intro,
+        badge_label="Assinatura digital",
+        badge_tone="success" if completed else "info",
+        eyebrow="Documento concluído" if completed else "Acompanhamento",
+        title=title,
+        intro_paragraphs=[intro],
+        details=details,
+        cta={"label": cta_label, "url": doc_url},
+        cta_tone="brand",
+        fallback_url=doc_url,
+        footnotes=["Você recebe este aviso porque criou o documento e pediu avisos por e-mail."],
+        show_support=False,
         base_url=base_url,
     )
     return subject, text_body, html_body

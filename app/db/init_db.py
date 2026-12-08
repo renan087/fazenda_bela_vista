@@ -1674,6 +1674,40 @@ def _sync_schema() -> None:
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS cbs_rate VARCHAR(10) NOT NULL DEFAULT ''",
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS ibs_uf_rate VARCHAR(10) NOT NULL DEFAULT ''",
         "ALTER TABLE nfe_fiscal_operations ADD COLUMN IF NOT EXISTS ibs_municipal_rate VARCHAR(10) NOT NULL DEFAULT ''",
+        # Marketing (fase 2): níveis da IA, campanhas e envio real
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS overrides JSON",
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS definition JSON",
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS origin VARCHAR(10) NOT NULL DEFAULT 'catalogo'",
+        "ALTER TABLE marketing_flows ADD COLUMN IF NOT EXISTS created_by_email VARCHAR(254)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS campaign_id INTEGER REFERENCES marketing_campaigns(id) ON DELETE SET NULL",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS step_key VARCHAR(12)",
+        "ALTER TABLE marketing_enrollments ADD COLUMN IF NOT EXISTS path VARCHAR(60)",
+        "ALTER TABLE marketing_enrollments ADD COLUMN IF NOT EXISTS until_at TIMESTAMPTZ",
+        "ALTER TABLE marketing_enrollments ADD COLUMN IF NOT EXISTS entry_trigger VARCHAR(30)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS variant VARCHAR(1)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS provider_id VARCHAR(160)",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ",
+        "CREATE INDEX IF NOT EXISTS ix_marketing_messages_campaign_id ON marketing_messages (campaign_id)",
+        "CREATE INDEX IF NOT EXISTS ix_marketing_messages_provider_id ON marketing_messages (provider_id)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_mode VARCHAR(10) NOT NULL DEFAULT 'simulado'",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS whatsapp_mode VARCHAR(10) NOT NULL DEFAULT 'simulado'",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS whatsapp_template VARCHAR(80)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS reply_to VARCHAR(254)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_daily_limit INTEGER NOT NULL DEFAULT 300",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_monthly_limit INTEGER NOT NULL DEFAULT 5000",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_warmup_initial INTEGER NOT NULL DEFAULT 50",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_warmup_start DATE",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_warmup_level INTEGER",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_warmup_checked_on DATE",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_warmup_note VARCHAR(200)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_suspended_reason VARCHAR(200)",
+        "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_suspended_at TIMESTAMPTZ",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(20)",
+        "ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS design JSON",
+        "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS design JSON",
+        "ALTER TABLE marketing_cards ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE marketing_cta_presets ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
         """
         CREATE TABLE IF NOT EXISTS one_time_data_migrations (
             migration_key VARCHAR(120) PRIMARY KEY,
@@ -1766,6 +1800,8 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS sealed_sha256 VARCHAR(64)"))
         connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS seal_mode VARCHAR(24)"))
         connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS sealed_at TIMESTAMPTZ"))
+        connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS notify_owner_app BOOLEAN NOT NULL DEFAULT TRUE"))
+        connection.execute(text("ALTER TABLE signing_documents ADD COLUMN IF NOT EXISTS notify_owner_email BOOLEAN NOT NULL DEFAULT FALSE"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_signing_documents_verification_code ON signing_documents (verification_code)"))
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS cpf_masked VARCHAR(24)"))
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS cpf_encrypted TEXT"))

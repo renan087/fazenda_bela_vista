@@ -462,63 +462,388 @@
 {% include "partials/plot_wizard_dialog.html" %}
 {% if edit_plot %}
 {% set cur = edit_plot.active_planting %}
-<dialog id="plot-renew-modal" class="app-modal w-full max-w-2xl rounded-[2rem] p-0 shadow-2xl" aria-labelledby="plot-renew-title">
-    <form method="post" action="/setores/{{ edit_plot.id }}/renovar-plantio" class="flex max-h-[90vh] flex-col bg-white" data-renew-form>
+{% set cur_variety = cur.variety if cur and cur.variety else edit_plot.variety %}
+{% set cur_culture = cur.culture if cur and cur.culture else 'Café' %}
+{% set renew_cultures = ['Café', 'Milho', 'Soja', 'Feijão'] %}
+{% set renew_recent = [] %}
+{% for p in (plots or []) %}{% if p.farm_id == edit_plot.farm_id and p.variety and p.variety not in renew_recent and renew_recent|length < 3 %}{% set _ = renew_recent.append(p.variety) %}{% endif %}{% endfor %}
+{% set renew_timeline = [] %}
+{% for pp in edit_plot.past_plantings|sort(attribute='ended_on') %}{% set _ = renew_timeline.append({'label': (pp.variety.name if pp.variety else pp.culture), 'from': pp.planting_date.isoformat() if pp.planting_date else None, 'to': pp.ended_on.isoformat() if pp.ended_on else None, 'kind': 'old'}) %}{% endfor %}
+{% set _ = renew_timeline.append({'label': (cur_variety.name if cur_variety else cur_culture), 'color': (cur_variety.map_color or '#446A36') if cur_variety else None, 'from': edit_plot.planting_date.isoformat() if edit_plot.planting_date else None, 'to': None, 'kind': 'cur'}) %}
+{% set ck_svg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>' %}
+{% set reason_icons = {
+    'renovacao': '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/>',
+    'troca_cultura': '<path d="M7 7h13l-4-4M17 17H4l4 4"/>',
+    'perda': '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+    'erradicacao': '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>',
+    'outro': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+} %}
+{% set reason_texts = {
+    'renovacao': 'Sai a lavoura velha, entra a nova.',
+    'troca_cultura': 'Ex.: sai café, entra milho.',
+    'perda': 'Geada, seca, doença ou praga.',
+    'erradicacao': 'A lavoura foi arrancada.',
+    'outro': 'Explique nas observações.',
+} %}
+<dialog id="plot-renew-modal" class="plr-dialog" aria-labelledby="plot-renew-title">
+    <form method="post" action="/setores/{{ edit_plot.id }}/renovar-plantio" class="plr-sheet" data-renew-form novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <header class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 pb-4 pt-6">
+        <span class="plr-strip" aria-hidden="true"></span>
+        <span class="pl-sheet-handle" aria-hidden="true"></span>
+        <header class="plr-head">
             <div class="min-w-0">
-                <p class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-400">Setor · {{ edit_plot.name }}</p>
-                <h3 id="plot-renew-title" class="mt-1 text-xl font-semibold text-slate-900">Renovar plantio</h3>
-                <p class="mt-1 text-sm text-slate-500">O plantio atual vai para o histórico e o novo passa a valer para o setor. Use quando a lavoura for trocada; para corrigir um dado, edite o plantio atual.</p>
+                <p class="plr-eyebrow">Setor · {{ edit_plot.name }}{% if edit_plot.area_hectares %} · {{ '%.2f'|format(edit_plot.area_hectares|float) | replace('.', ',') }} ha{% endif %}</p>
+                <h3 id="plot-renew-title" class="plr-title">Renovar plantio</h3>
+                <p class="plr-sub" data-renew-sub>O plantio de hoje vai para o histórico e o novo passa a valer para o setor.</p>
             </div>
-            <button type="button" data-renew-close class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Fechar"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            <button type="button" data-renew-close class="plr-x" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </header>
-        <div class="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-            <section>
-                <div class="flex items-center gap-3"><span class="grid h-7 w-7 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white">1</span><h4 class="font-semibold text-slate-900">Encerrar plantio atual</h4></div>
-                <p class="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">{{ cur.culture if cur else 'Café' }}{% if cur and cur.variety %} · {{ cur.variety.name }}{% endif %}{% if edit_plot.planting_date %} · plantado em {{ edit_plot.planting_date.strftime('%d/%m/%Y') }}{% endif %} · {{ edit_plot.plant_count or '—' }} plantas</p>
-                <div class="mt-3 grid gap-4 sm:grid-cols-2">
-                    <label><span class="mb-2 block text-sm font-medium">Data de encerramento</span><input type="date" name="ended_on" required value="{{ today_date.isoformat() if today_date else '' }}" min="{{ edit_plot.planting_date.isoformat() if edit_plot.planting_date else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-renew-end></label>
-                    <label><span class="mb-2 block text-sm font-medium">Motivo</span><select name="end_reason" required class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50">{% for code, label in planting_end_reasons.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+        <ol class="plr-prog" aria-label="Etapas">
+            <li data-renew-prog="1"><span class="c"><b>1</b>{{ ck_svg|safe }}</span><span class="t">Por que renovar</span></li>
+            <li class="ln" aria-hidden="true" data-renew-ln="1"></li>
+            <li data-renew-prog="2"><span class="c"><b>2</b>{{ ck_svg|safe }}</span><span class="t">Novo plantio</span></li>
+            <li class="ln" aria-hidden="true" data-renew-ln="2"></li>
+            <li data-renew-prog="3"><span class="c"><b>3</b>{{ ck_svg|safe }}</span><span class="t">Conferir</span></li>
+        </ol>
+        <div class="plr-body" data-renew-body>
+            <section class="plr-pane" data-renew-step="1">
+                <fieldset class="plr-q">
+                    <legend class="plr-q-t">Por que a lavoura está saindo?</legend>
+                    <p class="plr-q-s">Isso fica guardado no histórico do setor.</p>
+                    <div class="plr-reasons">
+                        {% for code in ['renovacao', 'troca_cultura', 'perda', 'erradicacao', 'outro'] if code in planting_end_reasons %}
+                        <label class="plr-reason">
+                            <input type="radio" name="end_reason" value="{{ code }}" class="plr-sr" {% if loop.first %}checked{% endif %} required>
+                            <span class="ck">{{ ck_svg|safe }}</span>
+                            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">{{ reason_icons[code]|safe }}</svg></span>
+                            <span class="txt"><b>{{ planting_end_reasons[code] if code != 'outro' else 'Outro motivo' }}</b><small>{{ reason_texts[code] }}</small></span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <fieldset class="plr-q plr-sep">
+                    <legend class="plr-q-t">Quando ela saiu?</legend>
+                    <p class="plr-q-s">Data em que o plantio de hoje foi encerrado ({{ cur_variety.name if cur_variety else cur_culture }}{% if edit_plot.planting_date %}, plantado em {{ edit_plot.planting_date.strftime('%d/%m/%Y') }}{% endif %}).</p>
+                    <div class="plr-chips">
+                        <label class="plr-chip"><input type="radio" name="renew_end_pick" value="today" class="plr-sr" checked><span class="ok">{{ ck_svg|safe }}</span>Hoje</label>
+                        <label class="plr-chip"><input type="radio" name="renew_end_pick" value="yesterday" class="plr-sr"><span class="ok">{{ ck_svg|safe }}</span><span data-renew-yesterday>Ontem</span></label>
+                        <label class="plr-chip"><input type="radio" name="renew_end_pick" value="other" class="plr-sr"><span class="ok">{{ ck_svg|safe }}</span>Outra data <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></label>
+                    </div>
+                    <div class="plr-grid" style="margin-top:12px" data-renew-end-other hidden>
+                        <label class="plr-field"><span>Data de encerramento</span><input type="date" name="ended_on" required value="{{ today_date.isoformat() if today_date else '' }}" min="{{ edit_plot.planting_date.isoformat() if edit_plot.planting_date else '' }}" class="plr-in" data-renew-end aria-describedby="plr-end-err"></label>
+                    </div>
+                    <em id="plr-end-err" class="plr-err" style="margin-top:8px" hidden></em>
+                </fieldset>
+            </section>
+
+            <section class="plr-pane" data-renew-step="2" hidden>
+                <fieldset class="plr-q">
+                    <legend class="plr-lbl">Cultura</legend>
+                    <div class="plr-chips">
+                        {% for c in renew_cultures %}<label class="plr-chip"><input type="radio" name="renew_culture_pick" value="{{ c }}" class="plr-sr" {% if cur_culture == c %}checked{% endif %}><span class="ok">{{ ck_svg|safe }}</span>{{ c }}</label>{% endfor %}
+                        <label class="plr-chip"><input type="radio" name="renew_culture_pick" value="" class="plr-sr" {% if cur_culture not in renew_cultures %}checked{% endif %}><span class="ok">{{ ck_svg|safe }}</span>Outra…</label>
+                    </div>
+                    <div class="plr-grid" style="margin-top:10px" data-renew-culture-other {% if cur_culture in renew_cultures %}hidden{% endif %}>
+                        <label class="plr-field"><span>Qual cultura?</span><input name="culture" list="plot-renew-cultures" value="{{ cur_culture }}" required maxlength="80" class="plr-in" data-renew-culture><datalist id="plot-renew-cultures">{% for c in ['Café', 'Milho', 'Soja', 'Feijão', 'Arroz', 'Trigo', 'Cana-de-açúcar', 'Algodão', 'Laranja', 'Eucalipto'] %}<option value="{{ c }}">{% endfor %}</datalist></label>
+                    </div>
+                </fieldset>
+                <div class="plr-grid">
+                    <div class="plr-field">
+                        <label class="plr-lbl" for="plr-variety" style="margin:0">Variedade</label>
+                        <div class="plr-select">
+                            <i class="plr-dot" data-renew-vdot aria-hidden="true"></i>
+                            <select id="plr-variety" name="variety_id" class="plr-in" data-renew-variety><option value="">Não informar</option>{% for variety in form_varieties %}<option value="{{ variety.id }}" data-color="{{ variety.map_color or '' }}" {% if edit_plot.variety_id == variety.id %}selected{% endif %}>{{ variety.name }}</option>{% endfor %}</select>
+                        </div>
+                        {% if renew_recent %}<p class="plr-help" style="margin:0">Recentes: {% for v in renew_recent %}<button type="button" class="plr-link is-ink" data-renew-pick-variety="{{ v.id }}"><i class="plr-dot" style="background:{{ v.map_color or '#446A36' }}"></i>{{ v.name }}</button>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+                    </div>
+                    <label class="plr-field"><span>Data de plantio</span><input type="date" name="planting_date" required class="plr-in" data-renew-start aria-describedby="plr-start-err"><em id="plr-start-err" class="plr-err" hidden></em></label>
+                </div>
+                <div>
+                    <div class="plr-grid3">
+                        <label class="plr-field"><span>Entre linhas (m)</span><input type="number" step="0.01" min="0" inputmode="decimal" name="spacing_row_meters" value="{{ edit_plot.spacing_row_meters or '' }}" class="plr-in" data-renew-row></label>
+                        <label class="plr-field"><span>Entre plantas (cm)</span><input type="number" step="0.01" min="0" inputmode="decimal" name="spacing_plant_centimeters" value="{{ (edit_plot.spacing_plant_meters * 100)|round(2) if edit_plot.spacing_plant_meters else '' }}" class="plr-in" data-renew-plantsp></label>
+                        <label class="plr-field"><span>Número de plantas</span><input type="number" name="plant_count" min="1" inputmode="numeric" required value="{{ edit_plot.plant_count or '' }}" class="plr-in" data-renew-plants aria-describedby="plr-plants-err"></label>
+                    </div>
+                    <em id="plr-plants-err" class="plr-err" style="margin-top:6px" hidden></em>
+                    <p class="plr-help" data-renew-calc hidden>Pelo espaçamento e pela área do setor ({{ '%.2f'|format((edit_plot.area_hectares or 0)|float) | replace('.', ',') }} ha), cabem cerca de <b data-renew-calc-n></b>. <button type="button" class="plr-link" data-renew-calc-use>Usar este número</button></p>
+                </div>
+                <p class="plr-help" style="margin:0"><button type="button" class="plr-link" data-renew-more aria-expanded="false" aria-controls="plr-more">+ Mais detalhes</button> <span style="color:#7A857E">(produção estimada e observações)</span></p>
+                <div id="plr-more" class="plr-more" hidden>
+                    <div class="plr-grid">
+                        <label class="plr-field"><span>Produção estimada (sacas)</span><input type="number" step="0.01" min="0" inputmode="decimal" name="estimated_yield_sacks" value="{{ edit_plot.estimated_yield_sacks or '' }}" class="plr-in"></label>
+                        <label class="plr-field"><span>Observações <small>(opcional)</small></span><input name="notes" maxlength="500" class="plr-in" placeholder="Ex.: renovação com mudas clonais"></label>
+                    </div>
                 </div>
             </section>
-            <section>
-                <div class="flex items-center gap-3"><span class="grid h-7 w-7 place-items-center rounded-full bg-brand-500 text-xs font-bold text-white">2</span><h4 class="font-semibold text-slate-900">Novo plantio</h4></div>
-                <p class="mt-2 text-xs text-slate-500">Já trouxemos os dados do plantio atual; ajuste o que mudou.</p>
-                <div class="mt-3 grid gap-4 sm:grid-cols-2">
-                    <label><span class="mb-2 block text-sm font-medium">Cultura</span><input name="culture" list="plot-renew-cultures" value="{{ cur.culture if cur else 'Café' }}" required maxlength="80" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"><datalist id="plot-renew-cultures">{% for c in ['Café', 'Milho', 'Soja', 'Feijão', 'Arroz', 'Trigo', 'Cana-de-açúcar', 'Algodão', 'Laranja', 'Eucalipto'] %}<option value="{{ c }}">{% endfor %}</datalist></label>
-                    <label><span class="mb-2 block text-sm font-medium">Variedade</span><select name="variety_id" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"><option value="">Não informar</option>{% for variety in form_varieties %}<option value="{{ variety.id }}" {% if edit_plot.variety_id == variety.id %}selected{% endif %}>{{ variety.name }}</option>{% endfor %}</select></label>
-                    <label><span class="mb-2 block text-sm font-medium">Data de plantio</span><input type="date" name="planting_date" required class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" data-renew-start></label>
-                    <label><span class="mb-2 block text-sm font-medium">Número de plantas</span><input type="number" name="plant_count" min="1" required value="{{ edit_plot.plant_count or '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label>
-                    <label><span class="mb-2 block text-sm font-medium">Espaçamento entre linhas (m)</span><input type="number" step="0.01" name="spacing_row_meters" value="{{ edit_plot.spacing_row_meters or '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label>
-                    <label><span class="mb-2 block text-sm font-medium">Espaçamento entre plantas (cm)</span><input type="number" step="0.01" name="spacing_plant_centimeters" value="{{ (edit_plot.spacing_plant_meters * 100)|round(2) if edit_plot.spacing_plant_meters else '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label>
-                    <label><span class="mb-2 block text-sm font-medium">Produção estimada (sacas)</span><input type="number" step="0.01" name="estimated_yield_sacks" value="{{ edit_plot.estimated_yield_sacks or '' }}" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50"></label>
-                    <label class="sm:col-span-2"><span class="mb-2 block text-sm font-medium">Observações <span class="font-normal text-slate-400">(opcional)</span></span><input name="notes" maxlength="500" class="min-h-[3.25rem] w-full rounded-2xl border-slate-200 bg-slate-50" placeholder="Ex.: renovação com mudas clonais"></label>
+
+            <section class="plr-pane" data-renew-step="3" hidden>
+                <div>
+                    <span class="plr-cap">Linha do tempo do setor</span>
+                    <div class="plr-tl" data-renew-tl></div>
                 </div>
+                <div class="plr-rv" data-renew-review></div>
+                <div class="plr-info"><span class="ic" aria-hidden="true">i</span><span data-renew-info></span></div>
             </section>
         </div>
-        <footer class="flex flex-col-reverse gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row sm:justify-end">
-            <button type="button" data-renew-close class="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">Cancelar</button>
-            <button class="rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">Encerrar e iniciar novo plantio</button>
+        <footer class="plr-foot">
+            <span class="plr-foot-step" data-renew-steptext>Passo 1 de 3</span>
+            <div class="plr-foot-btns">
+                <button type="button" class="sf-btn sf-btn-secondary" data-renew-back hidden>Voltar</button>
+                <button type="button" class="sf-btn sf-btn-primary" data-renew-next>Continuar</button>
+                <button type="submit" class="sf-btn sf-btn-primary" data-renew-submit hidden>Renovar plantio</button>
+            </div>
         </footer>
     </form>
 </dialog>
+<script type="application/json" id="plot-renew-data">{{ {'timeline': renew_timeline, 'plants': edit_plot.plant_count, 'area': (edit_plot.area_hectares|float) if edit_plot.area_hectares else None, 'row': (edit_plot.spacing_row_meters|float) if edit_plot.spacing_row_meters else None, 'plantSp': ((edit_plot.spacing_plant_meters|float) * 100)|round(2) if edit_plot.spacing_plant_meters else None, 'varietyName': cur_variety.name if cur_variety else None, 'varietyColor': (cur_variety.map_color or '#446A36') if cur_variety else None, 'culture': cur_culture, 'plantedOn': edit_plot.planting_date.isoformat() if edit_plot.planting_date else None} | tojson }}</script>
 <script>
 (() => {
     const modal = document.getElementById('plot-renew-modal');
     if (!modal) return;
-    const end = modal.querySelector('[data-renew-end]');
-    const start = modal.querySelector('[data-renew-start]');
-    const syncMin = () => { start.min = end.value || ''; };
+    const D = JSON.parse(document.getElementById('plot-renew-data').textContent || '{}');
+    const form = modal.querySelector('[data-renew-form]');
+    const $ = (s) => modal.querySelector(s);
+    const end = $('[data-renew-end]');
+    const endErr = $('#plr-end-err');
+    const start = $('[data-renew-start]');
+    const startErr = $('#plr-start-err');
+    const culture = $('[data-renew-culture]');
+    const variety = $('[data-renew-variety]');
+    const vdot = $('[data-renew-vdot]');
+    const row = $('[data-renew-row]');
+    const plantSp = $('[data-renew-plantsp]');
+    const plants = $('[data-renew-plants]');
+    const plantsErr = $('#plr-plants-err');
+    const calc = $('[data-renew-calc]');
+    const SUBS = {
+        1: 'O plantio de hoje vai para o histórico e o novo passa a valer para o setor.',
+        2: 'Já trouxemos os dados do plantio de hoje; mude só o que for diferente.',
+        3: 'Confira antes de confirmar. Nada muda no setor até você tocar em Renovar plantio.',
+    };
+    let step = 1;
+
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const br = (v) => (v ? v.split('-').reverse().join('/') : '—');
+    const num = (v) => (v || v === 0 ? Number(v).toLocaleString('pt-BR') : '—');
+    const dec = (v) => (v || v === 0 ? Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '');
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    $('[data-renew-yesterday]').textContent = `Ontem · ${String(yesterday.getDate()).padStart(2, '0')}/${String(yesterday.getMonth() + 1).padStart(2, '0')}`;
+    const age = (from, to) => {
+        if (!from) return '—';
+        const a = new Date(`${from}T00:00:00`);
+        const b = to ? new Date(`${to}T00:00:00`) : today;
+        let m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+        if (b.getDate() < a.getDate()) m -= 1;
+        if (m < 1) return 'menos de 1 mês';
+        const y = Math.floor(m / 12);
+        const r = m % 12;
+        return [y ? `${y} ${y === 1 ? 'ano' : 'anos'}` : '', r ? `${r} ${r === 1 ? 'mês' : 'meses'}` : ''].filter(Boolean).join(' e ');
+    };
+    const dot = (color) => {
+        const i = document.createElement('i');
+        i.className = color ? 'plr-dot' : 'plr-dot is-none';
+        if (color) i.style.background = color;
+        return i;
+    };
+    const setErr = (input, el, msg) => {
+        input?.classList.toggle('is-err', Boolean(msg));
+        input?.setAttribute('aria-invalid', msg ? 'true' : 'false');
+        el.hidden = !msg;
+        el.textContent = msg || '';
+        return !msg;
+    };
+
+    // Passo 1: data de encerramento
+    const endPick = () => form.querySelector('input[name="renew_end_pick"]:checked')?.value;
+    const syncEnd = () => {
+        const pick = endPick();
+        $('[data-renew-end-other]').hidden = pick !== 'other';
+        if (pick === 'today') end.value = iso(today);
+        if (pick === 'yesterday') end.value = iso(yesterday);
+        start.min = end.value || '';
+        setErr(end, endErr, '');
+    };
+    form.querySelectorAll('input[name="renew_end_pick"]').forEach((r) => r.addEventListener('change', () => { syncEnd(); if (endPick() === 'other') end.focus(); }));
+    end.addEventListener('change', () => { start.min = end.value || ''; setErr(end, endErr, ''); });
+    const checkStep1 = () => {
+        if (!end.value) return setErr(end, endErr, 'Informe a data em que a lavoura saiu.');
+        if (D.plantedOn && end.value < D.plantedOn) return setErr(end, endErr, `A lavoura saiu depois de ser plantada (${br(D.plantedOn)}). Confira a data.`);
+        return setErr(end, endErr, '');
+    };
+
+    // Passo 2: cultura, variedade e plantas
+    const syncCulture = () => {
+        const pick = form.querySelector('input[name="renew_culture_pick"]:checked');
+        const other = !pick || pick.value === '';
+        $('[data-renew-culture-other]').hidden = !other;
+        if (!other) culture.value = pick.value;
+    };
+    form.querySelectorAll('input[name="renew_culture_pick"]').forEach((r) => r.addEventListener('change', () => {
+        syncCulture();
+        if (r.value === '' && r.checked) { culture.value = ''; culture.focus(); }
+    }));
+    const syncVariety = () => {
+        const opt = variety.selectedOptions[0];
+        const color = opt && opt.value ? (opt.dataset.color || '#446A36') : '';
+        vdot.className = color ? 'plr-dot' : 'plr-dot is-none';
+        vdot.style.background = color;
+    };
+    variety.addEventListener('change', syncVariety);
+    modal.querySelectorAll('[data-renew-pick-variety]').forEach((b) => b.addEventListener('click', () => {
+        variety.value = b.dataset.renewPickVariety;
+        syncVariety();
+    }));
+    const suggestion = () => {
+        const r = parseFloat(row.value);
+        const p = parseFloat(plantSp.value) / 100;
+        if (!D.area || !(r > 0) || !(p > 0)) return null;
+        return Math.round((D.area * 10000) / (r * p));
+    };
+    const syncCalc = () => {
+        const n = suggestion();
+        calc.hidden = !n || String(n) === String(plants.value);
+        if (n) $('[data-renew-calc-n]').textContent = `${num(n)} plantas`;
+    };
+    [row, plantSp, plants].forEach((el) => el.addEventListener('input', syncCalc));
+    $('[data-renew-calc-use]').addEventListener('click', () => {
+        const n = suggestion();
+        if (n) { plants.value = n; setErr(plants, plantsErr, ''); syncCalc(); }
+    });
+    start.addEventListener('change', () => setErr(start, startErr, ''));
+    plants.addEventListener('input', () => setErr(plants, plantsErr, ''));
+    const more = $('[data-renew-more]');
+    more.addEventListener('click', () => {
+        const open = more.getAttribute('aria-expanded') !== 'true';
+        more.setAttribute('aria-expanded', String(open));
+        more.textContent = open ? '− Menos detalhes' : '+ Mais detalhes';
+        $('#plr-more').hidden = !open;
+    });
+    const checkStep2 = () => {
+        let ok = true;
+        if (!culture.value.trim()) { ok = false; culture.classList.add('is-err'); $('[data-renew-culture-other]').hidden = false; }
+        else culture.classList.remove('is-err');
+        if (!start.value) ok = setErr(start, startErr, 'Informe a data de plantio.') && ok;
+        else if (end.value && start.value < end.value) ok = setErr(start, startErr, `O novo plantio começa depois do encerramento (${br(end.value)}).`) && ok;
+        else setErr(start, startErr, '');
+        if (!(parseInt(plants.value, 10) >= 1)) ok = setErr(plants, plantsErr, 'Informe quantas plantas o novo plantio tem.') && ok;
+        else setErr(plants, plantsErr, '');
+        return ok;
+    };
+
+    // Passo 3: conferir
+    const buildReview = () => {
+        const reasonInput = form.querySelector('input[name="end_reason"]:checked');
+        const reason = reasonInput?.closest('label')?.querySelector('b')?.textContent || '—';
+        const opt = variety.selectedOptions[0];
+        const newV = opt && opt.value ? opt.textContent : 'Não informada';
+        const newColor = opt && opt.value ? (opt.dataset.color || '#446A36') : '';
+        const newLabel = opt && opt.value ? newV : culture.value.trim();
+        const sp = (r, p) => (r || p ? `${dec(r) || '—'} m × ${dec(p) || '—'} cm` : '—');
+        const rows = [
+            ['Motivo', null, reason],
+            ['Encerramento', null, br(end.value)],
+            ['Cultura', D.culture, culture.value.trim()],
+            ['Variedade', [D.varietyName || 'Não informada', D.varietyColor], [newV, newColor]],
+            ['Data de plantio', br(D.plantedOn), br(start.value)],
+            ['Plantas', num(D.plants), num(plants.value)],
+            ['Espaçamento', sp(D.row, D.plantSp), sp(row.value, plantSp.value)],
+            ['Idade da lavoura', age(D.plantedOn, end.value), 'recomeça do zero'],
+        ];
+        const box = $('[data-renew-review]');
+        box.textContent = '';
+        rows.forEach(([k, a, b]) => {
+            const r = document.createElement('div');
+            const cell = (cls, v) => {
+                const s = document.createElement('span');
+                s.className = cls;
+                if (Array.isArray(v)) { s.append(dot(v[1]), v[0]); } else s.textContent = v ?? '';
+                return s;
+            };
+            const aText = Array.isArray(a) ? a[0] : a;
+            const bText = Array.isArray(b) ? b[0] : b;
+            const same = a !== null && aText === bText;
+            const kEl = cell('k', k);
+            const bEl = cell('b', b);
+            if (same) { const eq = document.createElement('span'); eq.className = 'eq'; eq.textContent = 'igual'; bEl.append(eq); }
+            r.append(kEl, cell('a', a === null ? '' : a), cell('ar', a === null || same ? '' : '→'), bEl);
+            box.append(r);
+        });
+        // linha do tempo
+        const tl = $('[data-renew-tl]');
+        tl.textContent = '';
+        const items = (D.timeline || []).map((t) => ({ ...t }));
+        const cur = items[items.length - 1];
+        if (cur) cur.to = end.value;
+        items.push({ label: newLabel || 'Novo plantio', color: null, from: start.value, to: null, kind: 'new' });
+        const years = (t) => {
+            const a = t.from ? new Date(`${t.from}T00:00:00`) : null;
+            const b = t.to ? new Date(`${t.to}T00:00:00`) : null;
+            return a && b ? Math.max((b - a) / 31557600000, 1) : 1;
+        };
+        items.forEach((t) => {
+            const seg = document.createElement('span');
+            seg.className = `is-${t.kind}`;
+            seg.style.flex = t.kind === 'new' ? '0 0 26%' : `${years(t)} 1 0`;
+            const bar = document.createElement('span');
+            bar.className = 'bar';
+            if (t.kind === 'cur' && t.color) bar.append(dot(t.color));
+            const txt = document.createElement('span');
+            txt.className = 't';
+            const y1 = t.from ? t.from.slice(0, 4) : '';
+            const y2 = t.kind === 'new' ? '' : (t.to ? t.to.slice(0, 4) : '');
+            txt.textContent = t.kind === 'new' ? `${t.label} →` : `${t.label}${y1 ? ` · ${y1}–${y2}` : ''}`;
+            bar.append(txt);
+            bar.title = txt.textContent;
+            const yr = document.createElement('span');
+            yr.className = 'yr';
+            yr.textContent = t.kind === 'new' ? br(t.from) : (y1 || '');
+            seg.append(bar, yr);
+            tl.append(seg);
+        });
+        $('[data-renew-info]').textContent = `Colheitas, adubações e custos já lançados continuam ligados ao plantio de ${D.varietyName || D.culture}. Os próximos lançamentos vão para o ${newLabel || 'novo plantio'}.`;
+    };
+
+    const show = (n) => {
+        step = n;
+        modal.querySelectorAll('[data-renew-step]').forEach((p) => { p.hidden = Number(p.dataset.renewStep) !== n; });
+        modal.querySelectorAll('[data-renew-prog]').forEach((li) => {
+            const i = Number(li.dataset.renewProg);
+            li.classList.toggle('is-on', i === n);
+            li.classList.toggle('is-ok', i < n);
+            if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+        });
+        modal.querySelectorAll('[data-renew-ln]').forEach((ln) => ln.classList.toggle('is-ok', Number(ln.dataset.renewLn) < n));
+        $('[data-renew-sub]').textContent = SUBS[n];
+        $('[data-renew-steptext]').textContent = `Passo ${n} de 3`;
+        $('[data-renew-back]').hidden = n === 1;
+        $('[data-renew-next]').hidden = n === 3;
+        $('[data-renew-next]').textContent = n === 2 ? 'Conferir' : 'Continuar';
+        $('[data-renew-submit]').hidden = n !== 3;
+        if (n === 3) buildReview();
+        $('[data-renew-body]').scrollTop = 0;
+    };
+    $('[data-renew-next]').addEventListener('click', () => {
+        if (step === 1 && !checkStep1()) { $('[data-renew-end-other]').hidden = false; end.focus(); return; }
+        if (step === 2 && !checkStep2()) { modal.querySelector('.plr-pane:not([hidden]) .is-err')?.focus(); return; }
+        show(step + 1);
+    });
+    $('[data-renew-back]').addEventListener('click', () => show(step - 1));
+
+    const reset = () => {
+        syncEnd();
+        syncCulture();
+        syncVariety();
+        syncCalc();
+        show(1);
+    };
     const openedDirect = new URLSearchParams(window.location.search).get('renovar') === '1';
     const closeRenew = () => {
         modal.close();
         if (openedDirect) window.location.href = '/setores';
     };
-    end.addEventListener('change', syncMin);
-    syncMin();
     document.addEventListener('click', (event) => {
-        if (event.target.closest('[data-renew-open]')) { modal.showModal(); return; }
+        if (event.target.closest('[data-renew-open]')) { reset(); modal.showModal(); return; }
         if (event.target.closest('[data-renew-close]') || event.target === modal) closeRenew();
     });
     modal.addEventListener('cancel', (event) => {
@@ -528,7 +853,14 @@
             closeRenew();
         }
     });
-    modal.querySelector('[data-renew-form]').addEventListener('submit', () => window.showPageLoader?.('Renovando plantio', 'Guardando o plantio atual no histórico.'));
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && step < 3 && event.target.tagName === 'INPUT') { event.preventDefault(); $('[data-renew-next]').click(); }
+    });
+    form.addEventListener('submit', (event) => {
+        if (step !== 3 || !checkStep1() || !checkStep2()) { event.preventDefault(); return; }
+        window.showPageLoader?.('Renovando plantio', 'Guardando o plantio atual no histórico.');
+    });
+    reset();
     if (openedDirect) {
         window.requestAnimationFrame(() => modal.showModal());
     }
@@ -536,95 +868,74 @@
 </script>
 {% endif %}
 
-<dialog id="plots-map-preview-modal" class="app-modal rounded-[2rem] p-0 shadow-2xl w-full max-w-5xl overflow-hidden">
-    <div class="max-h-[92vh] overflow-y-auto bg-white p-5 sm:p-7">
-        <div class="flex items-start justify-between gap-4">
+<dialog id="plots-map-preview-modal" class="plm-dialog" aria-labelledby="plm-title">
+    <div class="plm-sheet">
+        <span class="plr-strip" aria-hidden="true"></span>
+        <span class="pl-sheet-handle" aria-hidden="true"></span>
+        <header class="plm-head">
             <div class="min-w-0">
-                <h3 class="text-xl font-semibold text-slate-900 sm:text-2xl">Mapa do setor</h3>
-                <p class="mt-1 text-sm font-medium text-slate-600" data-plots-map-modal-name></p>
+                <p class="plr-eyebrow">Setor · <span data-plots-map-modal-name></span></p>
+                <h3 id="plm-title" class="plr-title">Mapa do setor</h3>
+                <p class="plr-sub" data-plm-sub hidden></p>
             </div>
-            <button type="button" class="modal-close-button shrink-0" aria-label="Fechar mapa" data-plots-map-modal-close>
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M18 6 6 18"/>
-                    <path d="m6 6 12 12"/>
-                </svg>
-            </button>
-        </div>
-
-        <div class="mt-4 space-y-4" data-plots-map-modal-view-image>
-            <div data-plot-preview-wrap class="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 aspect-video max-h-[min(72vh,600px)] w-full">
-                <div class="pointer-events-none absolute inset-0 z-[1] hidden flex-col items-center justify-center gap-2 bg-slate-100/88 backdrop-blur-[2px]" data-plot-preview-loading data-plots-map-modal-img-loading aria-hidden="true">
-                    <span class="h-9 w-9 shrink-0 animate-spin rounded-full border-2 border-slate-200 border-t-brand-500" aria-hidden="true"></span>
-                    <span class="text-xs font-medium text-slate-500">Carregando mapa</span>
+            <div class="plm-head-right">
+                <div class="plm-seg" role="group" aria-label="Modo do mapa">
+                    <button type="button" data-plm-mode="view" aria-pressed="true">Ver</button>
+                    <button type="button" data-plm-mode="edit" aria-pressed="false">Editar contorno</button>
                 </div>
-                <img data-plots-map-modal-img src="" alt="" class="relative z-0 hidden h-full w-full object-cover">
-            </div>
-            <p class="hidden text-center text-sm text-slate-500" data-plots-map-modal-no-preview>Nenhuma imagem de referência disponível; você ainda pode editar o perímetro no mapa.</p>
-            <div class="flex flex-wrap gap-2" data-plots-map-modal-enter-edit-wrap>
-                <button type="button" class="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50" data-plots-map-modal-start-edit>
-                    Editar perímetro no mapa
+                <button type="button" class="plr-x" aria-label="Fechar mapa" data-plots-map-modal-close>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
                 </button>
             </div>
+        </header>
+
+        <div class="plm-alert" role="alert" data-plm-alert hidden>
+            <span class="plm-alert-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+            <div class="min-w-0"><p class="plm-alert-t" data-plm-alert-title></p><p class="plm-alert-d" data-plm-alert-text></p></div>
+            <button type="button" class="plm-alert-x" aria-label="Fechar aviso" data-plm-alert-close><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
 
-        <div class="mt-4 hidden flex flex-col gap-4 max-md:gap-2" data-plots-map-modal-view-editor>
-            <p class="hidden text-sm text-slate-600 md:order-1 md:block">
-                Clique no mapa para adicionar vértices, arraste os pontos para ajustar e use <span class="font-medium">Remover ponto</span> no vértice selecionado (mínimo de três pontos).
-            </p>
-
-            <div class="order-1 max-md:flex max-md:flex-row max-md:items-start max-md:gap-2 md:order-4 md:flex md:flex-wrap md:gap-2">
-                <div class="max-md:flex max-md:min-w-0 max-md:flex-1 max-md:flex-wrap max-md:gap-2 md:contents">
-                    <button type="button" class="rounded-2xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200" data-plots-modal-remove-point>Remover ponto</button>
-                    <button type="button" class="rounded-2xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200" data-plots-map-modal-cancel-edit>Cancelar edição</button>
-                    <button type="button" class="rounded-2xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700" data-plots-map-modal-done-edit>Concluir</button>
+        <div class="plm-body">
+            <div class="plm-view" data-plots-map-modal-view-image>
+                <div data-plot-preview-wrap class="plm-img">
+                    <div class="pointer-events-none absolute inset-0 z-[1] hidden flex-col items-center justify-center gap-2 bg-slate-100/88 backdrop-blur-[2px]" data-plot-preview-loading data-plots-map-modal-img-loading aria-hidden="true">
+                        <span class="h-9 w-9 shrink-0 animate-spin rounded-full border-2 border-slate-200 border-t-brand-500" aria-hidden="true"></span>
+                        <span class="text-xs font-medium text-slate-500">Carregando mapa</span>
+                    </div>
+                    <img data-plots-map-modal-img src="" alt="" class="relative z-0 hidden h-full w-full object-cover">
                 </div>
-                <button
-                    type="button"
-                    class="relative z-10 inline-flex h-10 w-10 shrink-0 animate-pulse items-center justify-center rounded-full border border-slate-200 bg-white text-brand-600 shadow-sm ring-2 ring-brand-500/15 md:hidden"
-                    aria-label="Como editar o polígono no mapa"
-                    aria-haspopup="dialog"
-                    data-plots-preview-map-hint-open
-                >
-                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="10"/>
-                        <path d="M12 16v-4"/>
-                        <path d="M12 8h.01"/>
-                    </svg>
-                </button>
+                <p class="plm-empty hidden" data-plots-map-modal-no-preview>Ainda não há imagem deste setor. Toque em <b>Editar contorno</b> para desenhar no mapa.</p>
+                <div class="plm-view-actions" data-plots-map-modal-enter-edit-wrap>
+                    <button type="button" class="sf-btn sf-btn-secondary" data-plots-map-modal-start-edit>Editar contorno no mapa</button>
+                </div>
             </div>
 
-            <div class="grid gap-2 text-sm text-slate-600 max-md:order-2 sm:grid-cols-2 md:order-2">
-                <p>Vértices: <span class="font-semibold text-slate-900" data-plots-preview-editor-vertices>0</span></p>
-                <p>Área aproximada: <span class="font-semibold text-slate-900" data-plots-preview-editor-area>0,00</span> ha</p>
+            <div class="plm-editor hidden" data-plots-map-modal-view-editor>
+                <div id="plots-preview-boundary-map" class="plm-map"></div>
+                <aside class="plm-side">
+                    <p class="plm-side-t">Como desenhar</p>
+                    <ol class="plm-steps">
+                        <li>Toque no mapa para marcar os cantos do setor.</li>
+                        <li>Arraste um ponto para ajustar.</li>
+                        <li>Para apagar, toque no ponto e em <b>Remover ponto</b>.</li>
+                    </ol>
+                    <dl class="plm-stats">
+                        <div><dt>Pontos</dt><dd data-plots-preview-editor-vertices>0</dd></div>
+                        <div><dt>Área desenhada</dt><dd><span data-plots-preview-editor-area>0,00</span> ha</dd></div>
+                        <div><dt>Área cadastrada</dt><dd data-plm-registered>—</dd></div>
+                    </dl>
+                    <button type="button" class="sf-btn sf-btn-secondary plm-remove" data-plots-modal-remove-point>Remover ponto</button>
+                </aside>
             </div>
-
-            <div id="plots-preview-boundary-map" class="relative z-0 max-md:order-3 max-md:h-[min(58vh,520px)] max-md:min-h-[240px] h-[min(52vh,440px)] min-h-[220px] overflow-hidden rounded-2xl border border-slate-200 md:order-3"></div>
         </div>
-    </div>
 
-    <div
-        class="fixed inset-0 z-[200] hidden items-center justify-center bg-slate-900/55 p-4 sm:p-6"
-        data-plots-preview-map-hint-overlay
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="plots-preview-map-hint-title"
-    >
-        <div class="absolute inset-0 cursor-default" data-plots-preview-map-hint-backdrop aria-hidden="true"></div>
-        <div class="relative z-10 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl" data-plots-preview-map-hint-panel>
-            <button type="button" class="modal-close-button absolute right-3 top-3" aria-label="Fechar dica" data-plots-preview-map-hint-close>
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M18 6 6 18"/>
-                    <path d="m6 6 12 12"/>
-                </svg>
-            </button>
-            <h4 id="plots-preview-map-hint-title" class="pr-10 text-lg font-semibold text-slate-900">Editar o polígono</h4>
-            <p class="mt-3 text-sm leading-relaxed text-slate-600">
-                Clique no mapa para adicionar vértices, arraste os pontos para ajustar e use Remover ponto no vértice selecionado (mínimo de três pontos).
-            </p>
-            <button type="button" class="mt-5 w-full rounded-2xl bg-brand-500 py-3 text-sm font-semibold text-white hover:bg-brand-700" data-plots-preview-map-hint-close>
-                Entendi
-            </button>
-        </div>
+        <footer class="plm-foot">
+            <p class="plm-foot-note">As mudanças só valem quando você concluir.</p>
+            <div class="plm-foot-btns">
+                <button type="button" class="sf-btn sf-btn-secondary" data-plots-map-modal-cancel-edit>Cancelar</button>
+                <button type="button" class="sf-btn sf-btn-primary" data-plots-map-modal-done-edit>Concluir contorno</button>
+            </div>
+        </footer>
     </div>
 </dialog>
 
@@ -687,12 +998,39 @@
         const draftPreviewImg = document.querySelector('[data-plots-draft-preview-img]');
         const newPreviewCard = document.querySelector('[data-plots-new-preview-card]');
         const newPreviewImg = document.querySelector('[data-plots-new-preview-img]');
-        const plotsMapHintOverlay = plotsMapModal?.querySelector('[data-plots-preview-map-hint-overlay]');
-        const plotsMapHintOpenBtn = plotsMapModal?.querySelector('[data-plots-preview-map-hint-open]');
-        const plotsMapHintBackdrop = plotsMapModal?.querySelector('[data-plots-preview-map-hint-backdrop]');
-        const plotsMapHintCloseBtns = plotsMapModal
-            ? Array.from(plotsMapModal.querySelectorAll('[data-plots-preview-map-hint-close]'))
-            : [];
+        const plmAlert = plotsMapModal?.querySelector('[data-plm-alert]');
+        const PLM_ALERTS = {
+            file: ['error', 'Não foi possível ler o arquivo', 'Envie o contorno em KML ou GeoJSON (.kml, .geojson ou .json). Se ele veio do Google Earth, exporte de novo como KML.'],
+            points: ['error', 'Faltam pontos para fechar o contorno', 'Marque pelo menos três cantos do setor no mapa e toque em Concluir de novo.'],
+            image: ['error', 'Não deu para gerar a imagem do mapa', 'O contorno foi guardado. Confira sua conexão e toque em Concluir de novo; se continuar, salve o setor e a imagem é gerada depois.'],
+            farm: ['warn', 'Escolha a fazenda primeiro', 'O mapa usa o limite da fazenda como referência. Selecione a fazenda no início do cadastro e volte ao mapa.'],
+        };
+        const hidePlotsMapAlert = () => { if (plmAlert) plmAlert.hidden = true; };
+        const showPlotsMapAlert = (key) => {
+            const [kind, title, text] = PLM_ALERTS[key];
+            if (!plmAlert) return;
+            plmAlert.classList.toggle('is-warn', kind === 'warn');
+            plmAlert.querySelector('[data-plm-alert-title]').textContent = title;
+            plmAlert.querySelector('[data-plm-alert-text]').textContent = text;
+            plmAlert.hidden = false;
+        };
+        plmAlert?.querySelector('[data-plm-alert-close]')?.addEventListener('click', hidePlotsMapAlert);
+        const plmSyncMode = () => {
+            const editing = Boolean(plotsMapModal && !plotsMapModal.querySelector('[data-plots-map-modal-view-editor]')?.classList.contains('hidden'));
+            plotsMapModal?.classList.toggle('is-editing', editing);
+            plotsMapModal?.querySelectorAll('[data-plm-mode]').forEach((btn) => btn.setAttribute('aria-pressed', String((btn.dataset.plmMode === 'edit') === editing)));
+        };
+        const plmEditorPane = plotsMapModal?.querySelector('[data-plots-map-modal-view-editor]');
+        if (plmEditorPane) new MutationObserver(plmSyncMode).observe(plmEditorPane, { attributes: true, attributeFilter: ['class'] });
+        const plmSyncHeader = () => {
+            const sub = plotsMapModal?.querySelector('[data-plm-sub]');
+            const reg = plotsMapModal?.querySelector('[data-plm-registered]');
+            const farmName = farmSelectEl?.tagName === 'SELECT' ? (farmSelectEl.selectedOptions[0]?.value ? farmSelectEl.selectedOptions[0].textContent.trim() : '') : (plotsForm?.querySelector('.stw-static strong')?.textContent.trim() || '');
+            const areaRaw = (plotsForm?.querySelector('input[name="area_hectares"]')?.value || '').trim();
+            const area = areaRaw ? `${areaRaw} ha cadastrados` : '';
+            if (sub) { sub.textContent = [farmName, area].filter(Boolean).join(' · '); sub.hidden = !sub.textContent; }
+            if (reg) reg.textContent = areaRaw ? `${areaRaw} ha` : '—';
+        };
 
         const showPlotPreviewLoading = (overlay) => {
             if (!overlay) return;
@@ -818,7 +1156,7 @@
             if (!raw) return false;
             const farmId = farmSelectEl?.value?.trim();
             if (!farmId) {
-                window.alert('Selecione a fazenda antes de gerar ou importar a prévia do mapa.');
+                showPlotsMapAlert('farm');
                 return false;
             }
             const fd = new FormData();
@@ -1057,7 +1395,7 @@
                         text = await file.text();
                     } catch (err) {
                         console.warn(err);
-                        window.alert('Não foi possível ler o arquivo.');
+                        showStatus('Não foi possível ler o arquivo. Envie o contorno em KML ou GeoJSON (.kml, .geojson ou .json); se ele veio do Google Earth, exporte de novo como KML.', 'error');
                         return;
                     }
                     const lower = (file.name || '').toLowerCase();
@@ -1078,13 +1416,6 @@
                         clipped = result.changed;
                     }
                     const trimmed = JSON.stringify(geometry);
-                    const ok = true; // o mapa embutido mostra o contorno; a imagem é gerada ao salvar
-                    if (!ok) {
-                        window.alert(
-                            'Não foi possível gerar a prévia do mapa. Verifique o GeoJSON, se a fazenda está selecionada e se o polígono é válido.',
-                        );
-                        return;
-                    }
                     if (!plotBoundaryHidden) return;
                     plotBoundaryHidden.value = trimmed;
                     sendOriginalFile = !clipped;
@@ -1155,20 +1486,6 @@
             return '';
         };
 
-        const closePlotsMapHintOverlay = () => {
-            if (!plotsMapHintOverlay) return;
-            plotsMapHintOverlay.classList.add('hidden');
-            plotsMapHintOverlay.classList.remove('flex');
-        };
-
-        const openPlotsMapHintOverlay = () => {
-            if (!plotsMapHintOverlay) return;
-            plotsMapHintOverlay.classList.remove('hidden');
-            plotsMapHintOverlay.classList.add('flex');
-            const firstClose = plotsMapHintCloseBtns[0];
-            window.setTimeout(() => firstClose?.focus(), 0);
-        };
-
         const teardownPlotsMapModalEditor = () => {
             if (plotsMapModalEditor) {
                 plotsMapModalEditor.destroy();
@@ -1184,7 +1501,7 @@
             boundarySnapshotBeforeMapEdit = null;
             plotsMapViewImage?.classList.remove('hidden');
             plotsMapViewEditor?.classList.add('hidden');
-            closePlotsMapHintOverlay();
+            hidePlotsMapAlert();
         };
 
         const finishClosePlotsMapModal = () => {
@@ -1204,7 +1521,7 @@
             plotsMapModalEditor?.syncToHidden();
             teardownPlotsMapModalEditor();
             boundarySnapshotBeforeMapEdit = null;
-            closePlotsMapHintOverlay();
+            hidePlotsMapAlert();
             finishClosePlotsMapModal();
         };
 
@@ -1226,7 +1543,10 @@
                 plotsMapModalImg.classList.add('hidden');
                 plotsMapModalNoPreview?.classList.remove('hidden');
             }
-            if (plotsMapModalName) plotsMapModalName.textContent = PLOTS_EDIT_MAP.plotName || '';
+            if (plotsMapModalName) plotsMapModalName.textContent = PLOTS_EDIT_MAP.plotName || plotsForm?.querySelector('input[name="name"]')?.value?.trim() || 'Novo setor';
+            plmSyncHeader();
+            hidePlotsMapAlert();
+            plmSyncMode();
             plotsMapModal.showModal();
             if (directEdit) {
                 plotsMapViewImage?.classList.add('hidden');
@@ -1239,7 +1559,9 @@
 
         const startPlotsMapPolygonEdit = async () => {
             const farmId = farmSelectEl?.value?.trim();
-            if (!farmId || typeof window.initFarmBoundaryEditor !== 'function') return;
+            if (!farmId) { showPlotsMapAlert('farm'); return; }
+            if (typeof window.initFarmBoundaryEditor !== 'function') return;
+            hidePlotsMapAlert();
             boundarySnapshotBeforeMapEdit = plotBoundaryHidden ? plotBoundaryHidden.value : '';
             teardownPlotsMapModalEditor();
             seedPlotBoundaryHidden();
@@ -1284,7 +1606,7 @@
                 plotBoundaryHidden.value = boundarySnapshotBeforeMapEdit;
             }
             boundarySnapshotBeforeMapEdit = null;
-            closePlotsMapHintOverlay();
+            hidePlotsMapAlert();
             finishClosePlotsMapModal();
         });
 
@@ -1293,17 +1615,22 @@
                 plotsMapModalEditor?.syncToHidden();
                 const raw = (plotBoundaryHidden?.value || '').trim();
                 if (!raw) {
-                    window.alert('Desenhe um polígono com pelo menos três pontos antes de concluir.');
+                    showPlotsMapAlert('points');
                     return;
                 }
+                if (!farmSelectEl?.value?.trim()) {
+                    showPlotsMapAlert('farm');
+                    return;
+                }
+                hidePlotsMapAlert();
                 const ok = await postPlotBoundaryPreview();
                 if (!ok) {
-                    window.alert('Não foi possível gerar a prévia do mapa. Tente novamente.');
+                    showPlotsMapAlert('image');
                     return;
                 }
                 teardownPlotsMapModalEditor();
                 boundarySnapshotBeforeMapEdit = null;
-                closePlotsMapHintOverlay();
+                hidePlotsMapAlert();
                 finishClosePlotsMapModal();
                 if (launchModal && !launchModal.open) {
                     launchModal.showModal();
@@ -1321,9 +1648,11 @@
             btn.addEventListener('click', () => openPlotsMapModal({ directEdit: btn.dataset.plotsMapDirectEdit === '1' })),
         );
 
-        plotsMapHintOpenBtn?.addEventListener('click', () => openPlotsMapHintOverlay());
-        plotsMapHintBackdrop?.addEventListener('click', () => closePlotsMapHintOverlay());
-        plotsMapHintCloseBtns.forEach((b) => b.addEventListener('click', () => closePlotsMapHintOverlay()));
+        plotsMapModal?.querySelectorAll('[data-plm-mode]').forEach((btn) => btn.addEventListener('click', () => {
+            const editing = plotsMapModal.classList.contains('is-editing');
+            if (btn.dataset.plmMode === 'edit' && !editing) void startPlotsMapPolygonEdit();
+            if (btn.dataset.plmMode === 'view' && editing) { resetPlotsMapModalLayout({ discardEdits: true }); hidePlotsMapAlert(); }
+        }));
 
         plotsMapModal?.addEventListener('cancel', (event) => {
             event.preventDefault();

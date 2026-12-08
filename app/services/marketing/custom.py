@@ -1,0 +1,495 @@
+"""Réguas próprias: criadas na tela ("Nova régua") ou sugeridas pela IA ("Pedir régua à IA").
+
+A definição fica em MarketingFlow.definition (JSON) e usa os mesmos blocos do catálogo: um gatilho conhecido,
+mensagens (e-mail, WhatsApp, avisar a equipe), esperas e um "Se" com as condições conhecidas. Tudo passa pela
+mesma conferência de textos. Régua nova começa desligada e no nível Sugere; a sugerida pela IA só vale depois que
+alguém confere os passos e aprova. Só dá para editar ou apagar com a régua desligada.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.marketing import MarketingFlow
+from app.services.marketing import checks
+from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
+from app.services.marketing.flows import (
+    CONDITIONS, EXITS, EXITS_SKIP, SPLIT_BY, SPLIT_LETTERS, TRIGGERS, UNTIL, Flow, If, Msg, Split, Until, Wait,
+)
+
+MAX_STEPS = 10  # na linha principal
+MAX_TOTAL = 30  # contando os de dentro dos ramos
+MAX_DEPTH = 3  # Sim/Não dentro de Sim/Não
+CHANNEL_LABEL = {"email": "e-mail", "whatsapp": "WhatsApp", "equipe": "aviso para a equipe"}
+MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+          "novembro", "dezembro")
+
+
+def _text(value, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _message(raw: dict, where: str) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: confira a mensagem.")
+    channel = raw.get("type") or raw.get("channel")
+    if channel not in CHANNEL_LABEL:
+        raise ValueError(f"{where}: escolha e-mail, WhatsApp ou avisar a equipe.")
+    subject = _text(raw.get("subject"), 200) if channel != "whatsapp" else ""
+    body = str(raw.get("body") or "").strip()[:2000]
+    if channel == "equipe":
+        if len(subject) < 4:
+            raise ValueError(f"{where}: diga o que a equipe deve fazer.")
+        if len(body) < 4:
+            body = "Aviso da régua para a equipe."
+    else:
+        issues = checks.problems(subject, body, channel, template=True)
+        if issues:
+            raise ValueError(f"{where}: {issues[0][0].lower()}{issues[0][1:]}")
+    cta_label = _text(raw.get("cta_label"), 60) or None
+    destination = raw.get("cta_destination") if raw.get("cta_destination") in DESTINATIONS else "inicio"
+    result = {"type": channel, "subject": subject, "body": body,
+              "cta_label": cta_label if channel != "equipe" else None,
+              "cta_destination": destination if channel != "equipe" and cta_label else None}
+    if raw.get("off"):
+        result["off"] = True
+    if raw.get("window") and channel != "equipe":
+        result["window"] = _window(raw["window"], where)
+    return result
+
+
+def _hhmm(value, where: str) -> str:
+    text = str(value or "").strip()
+    parts = text.split(":")
+    try:
+        hour, minute = int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: confira o horário de envio (ex.: 12:00).") from None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError(f"{where}: confira o horário de envio (ex.: 12:00).")
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _window(raw, where: str) -> dict:
+    """Horário próprio do passo: das HH:MM às HH:MM, nos dias marcados (0 = segunda ... 6 = domingo)."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: confira o horário de envio.")
+    start, end = _hhmm(raw.get("from"), where), _hhmm(raw.get("to"), where)
+    if end <= start:
+        raise ValueError(f"{where}: o fim do horário de envio precisa ser depois do começo.")
+    days = sorted({int(d) for d in (raw.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6})
+    if not days:
+        raise ValueError(f"{where}: marque pelo menos um dia para o envio.")
+    return {"from": start, "to": end, "days": days}
+
+
+def _side(value) -> list:
+    """Um lado do Sim/Não: aceita o formato antigo (uma mensagem só) e o novo (lista de passos)."""
+    if not value:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _days(raw: dict, where: str, low: int, high: int) -> int:
+    try:
+        days = int(raw.get("days"))
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: diga quantos dias esperar.") from None
+    if not low <= days <= high:
+        raise ValueError(f"{where}: espere de {low} a {high} dias.")
+    return days
+
+
+def _steps(raw_steps: list, where_prefix: str, depth: int, count: dict) -> list:
+    out = []
+    for number, raw in enumerate(raw_steps, start=1):
+        where = f"{where_prefix}Passo {number}" if not where_prefix else f"{where_prefix}, passo {number}"
+        count["total"] += 1
+        if count["total"] > MAX_TOTAL:
+            raise ValueError(f"Use no máximo {MAX_TOTAL} passos ao todo, contando os de dentro do Sim e do Não.")
+        kind = raw.get("type") if isinstance(raw, dict) else None
+        if kind == "esperar":
+            out.append({"type": "esperar", "days": _days(raw, where, 1, 60)})
+        elif kind == "dividir":
+            if depth >= MAX_DEPTH:
+                raise ValueError(f"{where}: no máximo {MAX_DEPTH} divisões ou perguntas uma dentro da outra.")
+            out.append(_split(raw, where, depth, count))
+        elif kind in ("se", "ate"):
+            if depth >= MAX_DEPTH:
+                raise ValueError(f"{where}: no máximo {MAX_DEPTH} perguntas uma dentro da outra.")
+            if kind == "se":
+                cond = raw.get("cond")
+                if cond not in CONDITIONS:
+                    raise ValueError(f"{where}: escolha a condição.")
+                item = {"type": "se", "cond": cond}
+                labels = ("Sim", "Não")
+            else:
+                cond = raw.get("cond")
+                if cond not in UNTIL:
+                    raise ValueError(f"{where}: escolha o que esperar.")
+                item = {"type": "ate", "cond": cond, "days": _days(raw, where, 1, 30)}
+                labels = ("Aconteceu", "Passou o prazo")
+            yes = _steps(_side(raw.get("yes")), f"{where} ({labels[0]})", depth + 1, count)
+            no = _steps(_side(raw.get("no")), f"{where} ({labels[1]})", depth + 1, count)
+            if kind == "se" and not yes and not no:
+                raise ValueError(f"{where}: coloque um passo no Sim ou no Não.")
+            out.append({**item, "yes": yes, "no": no})
+        else:
+            out.append(_message(raw, where))
+            count["messages"] += 1
+    return out
+
+
+def _split(raw: dict, where: str, depth: int, count: dict) -> dict:
+    """Dividir em grupos: 2 ou 3 grupos com % que somam 100, cada um com os próprios passos."""
+    groups = raw.get("groups")
+    if not isinstance(groups, list) or not 2 <= len(groups) <= len(SPLIT_LETTERS):
+        raise ValueError(f"{where}: divida em 2 ou 3 grupos.")
+    item = {"type": "dividir", "groups": []}
+    total = 0
+    for letter, group in zip(SPLIT_LETTERS, groups):
+        group = group if isinstance(group, dict) else {}
+        try:
+            pct = int(group.get("pct"))
+        except (TypeError, ValueError):
+            raise ValueError(f"{where}: diga quantos % vão para o Grupo {letter.upper()}.") from None
+        if not 1 <= pct <= 99:
+            raise ValueError(f"{where}: cada grupo recebe de 1% a 99% das pessoas.")
+        total += pct
+        item["groups"].append({"label": _text(group.get("label"), 30), "pct": pct})
+        item[letter] = _steps(_side(raw.get(letter)), f"{where} (Grupo {letter.upper()})", depth + 1, count)
+    if total != 100:
+        raise ValueError(f"{where}: a soma dos grupos precisa dar 100% (agora dá {total}%).")
+    if not any(item[letter] for letter in SPLIT_LETTERS[:len(groups)]):
+        raise ValueError(f"{where}: coloque um passo em pelo menos um grupo.")
+    try:
+        days = int(raw.get("days") or 14)
+    except (TypeError, ValueError):
+        days = 14
+    if not 3 <= days <= 60:
+        raise ValueError(f"{where}: escolha o vencedor depois de 3 a 60 dias.")
+    item["days"] = days
+    item["by"] = raw.get("by") if raw.get("by") in SPLIT_BY else "clicaram"
+    chosen = raw.get("chosen")
+    item["chosen"] = chosen if chosen in SPLIT_LETTERS[:len(groups)] else None
+    return item
+
+
+def clean(data: dict) -> dict:
+    """Confere e normaliza a definição. Mensagens de erro dizem qual passo corrigir."""
+    if not isinstance(data, dict):
+        raise ValueError("Não deu para ler a régua.")
+    name = _text(data.get("name"), 80)
+    if len(name) < 3:
+        raise ValueError("Dê um nome para a régua.")
+    description = _text(data.get("description"), 200)
+    trigger = data.get("trigger")
+    if trigger not in TRIGGERS:
+        raise ValueError("Escolha quando a régua começa.")
+    result = {"name": name, "description": description, "trigger": trigger, "steps": []}
+    also = []
+    for extra in data.get("also") or []:
+        if extra in TRIGGERS and extra not in also and extra != trigger:
+            if "calendario" in (trigger, extra):
+                raise ValueError("O calendário do café não junta com outros gatilhos. Use uma régua só para ele.")
+            also.append(extra)
+    if len(also) > 2:
+        raise ValueError("Use no máximo 3 gatilhos na mesma régua.")
+    if also:
+        result["also"] = also
+    if trigger == "calendario":
+        season = data.get("season") or {}
+        try:
+            month, first, last = int(season.get("month")), int(season.get("from", 1)), int(season.get("to", 15))
+        except (TypeError, ValueError):
+            raise ValueError("Escolha o mês e os dias do calendário.") from None
+        if not (1 <= month <= 12 and 1 <= first <= last <= 31):
+            raise ValueError("Confira o mês e os dias do calendário.")
+        coffee = season.get("coffee") or None
+        if coffee not in (None, "Arábica", "Conilon"):
+            coffee = None
+        stages = [s for s in (season.get("stages") or []) if s in STAGES] or ["lead", "teste"]
+        result["season"] = {"month": month, "from": first, "to": last, "coffee": coffee, "stages": stages}
+    steps = data.get("steps") or []
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("Coloque pelo menos uma mensagem na régua.")
+    if len(steps) > MAX_STEPS:
+        raise ValueError(f"Use no máximo {MAX_STEPS} passos.")
+    count = {"total": 0, "messages": 0}
+    result["steps"] = _steps(steps, "", 0, count)
+    has_message = count["messages"] > 0
+    if not has_message:
+        raise ValueError("Coloque pelo menos uma mensagem na régua.")
+    if isinstance(data.get("settings"), dict):
+        result["settings"] = _settings(data["settings"], result["trigger"], also)
+    if result["steps"][-1]["type"] == "esperar":
+        result["steps"].pop()  # esperar no fim não faz nada
+    return result
+
+
+def _settings(raw: dict, trigger: str = "", also: list | tuple = ()) -> dict:
+    """Saída e reentrada (aba Configurações do editor)."""
+    skip = {k for t in (trigger, *also) for k in EXITS_SKIP.get(t, ())}
+    exits = [k for k in EXITS if k in (raw.get("exits") or []) and k not in skip]
+    reentry = bool(raw.get("reentry"))
+    days = None
+    if reentry:
+        try:
+            days = int(raw.get("reentry_days"))
+        except (TypeError, ValueError):
+            raise ValueError("Diga depois de quantos dias a pessoa pode entrar de novo.") from None
+        if not 1 <= days <= 365:
+            raise ValueError("A pessoa pode entrar de novo depois de 1 a 365 dias.")
+    return {"exits": exits, "reentry": reentry, "reentry_days": days}
+
+
+def _msg(raw: dict | None) -> Msg | None:
+    if not raw:
+        return None
+    cta = (raw["cta_label"], raw["cta_destination"] or "inicio") if raw.get("cta_label") else None
+    w = raw.get("window")
+    window = (w["from"], w["to"], tuple(w["days"])) if w else None
+    return Msg(raw["type"], raw.get("subject") or "", raw.get("body") or "", cta, off=bool(raw.get("off")), window=window)
+
+
+def trigger_label(definition: dict) -> str:
+    if definition["trigger"] == "calendario":
+        season = definition["season"]
+        stages = " e ".join(STAGES[s].lower() for s in season["stages"])
+        coffee = f" com café {season['coffee']}" if season.get("coffee") else ""
+        return f"{season['from']} a {season['to']} de {MONTHS[season['month'] - 1]} · {stages}{coffee}"
+    return " ou ".join(TRIGGERS[t][0] for t in (definition["trigger"], *(definition.get("also") or ())) if t in TRIGGERS)
+
+
+def _build_steps(raw_steps) -> tuple:
+    steps = []
+    for raw in raw_steps or []:
+        if raw["type"] == "esperar":
+            steps.append(Wait(days=int(raw["days"])))
+        elif raw["type"] == "se":
+            steps.append(If(raw["cond"], CONDITIONS[raw["cond"]], _build_steps(_side(raw.get("yes"))),
+                            _build_steps(_side(raw.get("no")))))
+        elif raw["type"] == "dividir":
+            groups = tuple((letter, f"Grupo {letter.upper()}" + (f" · {g['label']}" if g.get("label") else ""), int(g["pct"]), _build_steps(_side(raw.get(letter))))
+                           for letter, g in zip(SPLIT_LETTERS, raw.get("groups") or []))
+            steps.append(Split(groups, int(raw.get("days") or 14), raw.get("by") or "clicaram", raw.get("chosen")))
+        elif raw["type"] == "ate":
+            steps.append(Until(raw["cond"], UNTIL[raw["cond"]], int(raw["days"]), _build_steps(_side(raw.get("yes"))),
+                               _build_steps(_side(raw.get("no")))))
+        else:
+            steps.append(_msg(raw))
+    return tuple(steps)
+
+
+def build(key: str, definition: dict) -> Flow:
+    steps = _build_steps(definition.get("steps"))
+    season = None
+    if definition["trigger"] == "calendario":
+        s = definition["season"]
+        season = (s["month"], s["from"], s["to"], s.get("coffee"), tuple(s["stages"]))
+    settings = definition.get("settings") or {}
+    return Flow(key, definition["name"], definition.get("description") or "", definition["trigger"],
+                trigger_label(definition), TRIGGERS[definition["trigger"]][1], steps,
+                tone="calendar" if season else "custom", season=season,
+                exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
+                reentry_days=settings.get("reentry_days") if settings.get("reentry") else None,
+                also=tuple(t for t in definition.get("also") or () if t in TRIGGERS))
+
+
+def _new_key(db: Session, name: str) -> str:
+    base = "p_" + (slugify(name, 28).replace("-", "_") or "regua")
+    taken = set(db.scalars(select(MarketingFlow.key)))
+    key = base
+    while key in taken:
+        key = f"{base[:30]}_{secrets.token_hex(2)}"
+    return key
+
+
+def create(db: Session, data: dict, *, by_email: str | None, origin: str = "manual") -> MarketingFlow:
+    definition = {**clean(data), "edited_at": now().isoformat()}
+    row = MarketingFlow(key=_new_key(db, definition["name"]), active=False, level="sugere", definition=definition,
+                        origin=origin, created_by_email=by_email, created_at=now())
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _editable(row: MarketingFlow | None) -> MarketingFlow:
+    if row is None or not row.definition:
+        raise ValueError("Só as réguas criadas por você ou pela IA podem ser editadas.")
+    if row.active:
+        raise ValueError("Desligue a régua antes de mudar ou apagar.")
+    return row
+
+
+def update(db: Session, row: MarketingFlow | None, data: dict) -> MarketingFlow:
+    row = _editable(row)
+    row.definition = {**clean(data), "edited_at": now().isoformat()}
+    row.overrides = None  # os passos mudaram: ajustes antigos não valem mais
+    db.flush()
+    return row
+
+
+def delete(db: Session, row: MarketingFlow | None) -> None:
+    db.delete(_editable(row))
+    db.flush()
+
+
+def as_form(row: MarketingFlow | None) -> dict:
+    """Definição pronta para o editor (régua nova vem com um exemplo simples)."""
+    if row is not None and row.definition:
+        return row.definition
+    return {"name": "", "description": "", "trigger": "lead_novo", "steps": [
+        {"type": "email", "subject": "{nome}, ", "body": "Oi, {nome}! ", "cta_label": "Ver como funciona",
+         "cta_destination": "inicio"},
+    ]}
+
+
+# ---------- a IA propõe ----------
+
+def propose(db: Session, request: str, *, by_email: str | None) -> MarketingFlow:
+    """A IA monta uma régua a partir do pedido. Fica desligada, marcada como sugerida, esperando aprovação."""
+    from app.services.marketing import writer
+
+    request = " ".join((request or "").split())
+    if len(request) < 15:
+        raise ValueError("Conte em uma ou duas frases para quem é a régua e o que ela deve fazer.")
+    triggers = "; ".join(f"{k} = {v[0]}" for k, v in TRIGGERS.items())
+    conditions = "; ".join(f"{k} = {v}" for k, v in CONDITIONS.items())
+    destinations = ", ".join(DESTINATIONS)
+    reply = writer.complete(
+        f"Você monta réguas de relacionamento do SiSFarm. {writer.PRODUCT} {writer.RULES}",
+        f"Pedido: {request}\n\n"
+        f"Gatilhos possíveis: {triggers}. Para 'calendario' informe season com month (1-12), from e to (dias), "
+        f"coffee (Arábica, Conilon ou null) e stages (lead, teste, assinante, risco, cancelou).\n"
+        f"Passos possíveis: mensagem {{type: email|whatsapp|equipe, subject, body, cta_label, cta_destination}}; "
+        f"{{type: esperar, days}}; {{type: se, cond, yes: mensagem ou null, no: mensagem ou null}}. "
+        f"Condições: {conditions}. Destinos do botão: {destinations}. WhatsApp não tem subject. "
+        f"No máximo 6 passos, sem duas mensagens seguidas sem esperar.\n\n"
+        'Responda só com JSON: {"name": "...", "description": "...", "trigger": "...", "season": null, "steps": [...]}',
+    )
+    data = writer.parse_json(reply)
+    if not data:
+        raise ValueError("A IA não devolveu uma régua que dê para ler. Tente pedir de outro jeito.")
+    try:
+        return create(db, data, by_email=by_email, origin="ia")
+    except ValueError as exc:
+        raise ValueError(f"A IA montou uma régua fora das regras ({exc}). Peça de novo ou crie à mão.") from None
+
+
+def discard(db: Session, row: MarketingFlow | None) -> None:
+    if row is None or row.origin != "ia" or row.approved_at is not None:
+        raise ValueError("Só dá para descartar uma régua sugerida que ainda não foi aprovada.")
+    delete(db, row)
+
+
+def coffee_options() -> tuple:
+    return tuple(c for c in COFFEE_TYPES if c in ("Arábica", "Conilon"))
+
+
+def dumps(definition: dict) -> str:
+    return json.dumps(definition, ensure_ascii=False)
+
+
+# ---------- começar de uma régua pronta ----------
+
+def _msg_def(m: Msg | None) -> dict | None:
+    if m is None:
+        return None
+    return {"type": m.channel, "subject": m.subject or "", "body": m.body or "",
+            "cta_label": m.cta[0] if m.cta else None, "cta_destination": m.cta[1] if m.cta else None}
+
+
+def definition_of(flow: Flow) -> dict:
+    """A definição editável de uma régua pronta do catálogo (para começar uma régua própria a partir dela)."""
+    from app.services.marketing.flows import If, Wait
+
+    steps, elapsed = [], 0
+    for st in flow.steps:
+        if isinstance(st, Wait):
+            days = int(st.days or 0) or (int(st.trial_day) - elapsed if st.trial_day else 0)  # "até o dia N do teste"
+            if days > 0:
+                days = max(1, min(60, days))
+                elapsed += days
+                steps.append({"type": "esperar", "days": days})
+        elif isinstance(st, If):
+            steps.append({"type": "se", "cond": st.cond, "yes": [m for m in (_msg_def(st.yes),) if m],
+                          "no": [m for m in (_msg_def(st.no),) if m]})
+        else:
+            steps.append(_msg_def(st))
+    data = {"name": flow.name, "description": flow.description, "trigger": flow.trigger, "steps": steps}
+    if flow.season:
+        month, first, last, coffee, stages = flow.season
+        data["season"] = {"month": month, "from": first, "to": last, "coffee": coffee, "stages": list(stages)}
+    return data
+
+
+GALLERY = {"lead_novo": "atrair", "teste": "teste", "teste_sem_talhao": "teste", "cobranca": "cobranca",
+           "risco": "voltar", "cancelou_90": "voltar", "calendario": "calendario"}
+GALLERY_LABELS = {"atrair": "Atrair", "teste": "Teste grátis", "cobranca": "Cobrança", "voltar": "Voltar a usar",
+                  "calendario": "Calendário do café"}
+_SAMPLE = {"nome": "Pedro", "fazenda": "Fazenda São José", "cidade": "Patrocínio"}
+_KIND = {"email": "E-mail", "whatsapp": "WhatsApp", "equipe": "Avisar a equipe"}
+
+
+def _preview(steps: list, depth: int = 0, out: list | None = None) -> tuple[list, int]:
+    """Desenho resumido para a galeria: uma linha por passo (com recuo nos ramos) e quantos dias a régua leva."""
+    out = [] if out is None else out
+    days = 0
+    for st in steps or []:
+        kind = st.get("type")
+        if kind == "esperar":
+            n = int(st.get("days") or 0)
+            days += n
+            out.append({"k": "esperar", "t": f"Esperar {n} {'dia' if n == 1 else 'dias'}", "d": depth})
+        elif kind == "dividir":
+            groups = st.get("groups") or []
+            out.append({"k": "dividir", "t": "Dividir em grupos · " + " / ".join(f"{g.get('pct')}%" for g in groups),
+                        "d": depth})
+            best = 0
+            for letter, g in zip(SPLIT_LETTERS, groups):
+                out.append({"k": "lado", "t": f"Grupo {letter.upper()}", "d": depth + 1, "s": "yes"})
+                _, n = _preview(st.get(letter) or [], depth + 1, out)
+                best = max(best, n)
+            days += best
+        elif kind in ("se", "ate"):
+            label = CONDITIONS.get(st.get("cond"), "Pergunta") if kind == "se" else \
+                f"Esperar até: {UNTIL.get(st.get('cond'), '')}".rstrip(": ")
+            out.append({"k": kind, "t": label, "d": depth})
+            best = 0
+            for side, word in (("yes", "Sim"), ("no", "Não")):
+                out.append({"k": "lado", "t": word, "d": depth + 1, "s": side})
+                _, n = _preview(st.get(side) or [], depth + 1, out)
+                best = max(best, n)
+            days += best + (int(st.get("days") or 0) if kind == "ate" else 0)
+        elif kind in _KIND:
+            title = re.sub(r"^(?:(?:oi|olá|bom dia),?\s*)?\{nome\}[!,.]?\s*", "", st.get("subject") or st.get("body") or "",
+                           flags=re.I)
+            title = re.sub(r"\{(\w+)\}", lambda x: _SAMPLE.get(x.group(1), ""), title).strip()
+            out.append({"k": kind, "t": f"{_KIND[kind]} · {title[:90]}" if title else _KIND[kind], "d": depth})
+    return out, days
+
+
+def ready_options() -> list[dict]:
+    """Réguas prontas da SiSFarm que dão para copiar (as que o editor entende), com o resumo para a galeria."""
+    from app.services.marketing.flows import FLOWS, iter_messages
+
+    out = []
+    for flow in FLOWS:
+        if flow.trigger not in TRIGGERS:
+            continue
+        msgs = sum(1 for _ in iter_messages(flow))
+        data = definition_of(flow) or {}
+        lines, days = _preview(data.get("steps") or [])
+        counts = {}
+        for _key, m in iter_messages(flow):
+            counts[m.channel] = counts.get(m.channel, 0) + 1
+        out.append({"key": flow.key, "name": flow.name, "description": flow.description,
+                    "trigger": flow.trigger_label, "messages": msgs, "days": max(1, days),
+                    "group": GALLERY.get(flow.trigger, "atrair"), "counts": counts, "lines": lines})
+    return out

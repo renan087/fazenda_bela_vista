@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Sair da lista · SiSFarm</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261130">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/marketing.css') }}?v=1">
+</head>
+<body class="mk-body mk-public">
+<main class="mk-card mk-public-box">
+    <p class="mk-eyebrow">SiSFarm</p>
+    {% if not found %}
+    <h1 class="mk-title">Link não encontrado</h1>
+    <p class="mk-muted">Este link de saída não vale mais. Se quiser parar de receber mensagens, responda qualquer e-mail nosso pedindo para sair.</p>
+    {% elif done %}
+    <h1 class="mk-title">Pronto, você saiu da lista</h1>
+    <p class="mk-muted">Você não vai mais receber mensagens automáticas do SiSFarm. Se tiver conta, os avisos da sua assinatura continuam chegando.</p>
+    {% else %}
+    <h1 class="mk-title">Sair da lista?</h1>
+    <p class="mk-muted">Você deixa de receber as mensagens automáticas do SiSFarm (dicas, novidades e convites).</p>
+    <form method="post" action="/m/sair/{{ token }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="mk-btn mk-btn-block">Sim, quero sair</button>
+    </form>
+    {% endif %}
+    <a class="mk-link-btn" href="/">Ir para o site do SiSFarm</a>
+</main>
+</body>
+</html>

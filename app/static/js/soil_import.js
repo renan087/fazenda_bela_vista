@@ -784,11 +784,19 @@
       var chosen = S.samples.filter(function (s) { return s.selected; })[0];
       if (!chosen || !B().applyImportedSampleToForm) return;
       var res = B().applyImportedSampleToForm(chosen, { confirmedOverwrite: false });
+      var closeImport = function () { if (B().closeLayer) B().closeLayer('importar'); };
       if (res === 'needs_overwrite_confirm') {
-        if (!window.confirm('O formulário já tem valores preenchidos. Deseja substituí-los pelos dados lidos deste laudo?')) return;
-        B().applyImportedSampleToForm(chosen, { confirmedOverwrite: true });
+        var q = 'O formulário já tem valores preenchidos. Deseja substituí-los pelos dados lidos deste laudo?';
+        (window.sfConfirm
+          ? window.sfConfirm({ title: 'Substituir os valores do formulário?', text: 'Os valores já preenchidos dão lugar aos dados lidos deste laudo.', ok: 'Substituir', tone: 'neutral' })
+          : Promise.resolve(window.confirm(q))).then(function (yes) {
+          if (!yes) return;
+          B().applyImportedSampleToForm(chosen, { confirmedOverwrite: true });
+          closeImport();
+        });
+        return;
       }
-      if (B().closeLayer) B().closeLayer('importar');
+      closeImport();
       return;
     }
     if (t.closest('[data-soi-confirm]')) { confirmSaveAll(); return; }

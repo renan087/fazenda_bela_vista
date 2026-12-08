@@ -623,10 +623,13 @@
             setTimeout(() => $('[data-cw-dr-close]', panel).focus(), 30);
         };
         const del = (url, what) => {
-            if (!window.confirm(`Excluir ${what}? Não dá para desfazer.`)) return;
-            const f = $('[data-cw-delete]');
-            f.action = url;
-            f.submit();
+            const q = `Excluir ${what}? Não dá para desfazer.`;
+            (window.sfConfirm ? window.sfConfirm({ title: q }) : Promise.resolve(window.confirm(q))).then((yes) => {
+                if (!yes) return;
+                const f = $('[data-cw-delete]');
+                f.action = url;
+                f.submit();
+            });
         };
         return {
             close: () => layer.close(),

@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# Formulário: mantém a largura de leitura confortável (1280 px), mesmo com a página mais larga #}
+{% block content_width %}max-w-7xl{% endblock %}
 {% block content %}
 {% set display_label = user.display_name or user.name or 'Usuário' %}
 {% set name_parts = (user.name or user.display_name or 'U').split() %}
@@ -144,7 +146,7 @@
                     <span>Último acesso {% if user.last_login_at %}em {{ user.last_login_at|datetime_sp }}{% else %}ainda não registrado{% endif %}</span>
                 </div>
                 <div class="mp-foot-links">
-                    {% if (menu_visibility or {}).get('finance') %}
+                    {% if (menu_visibility or {}).get('billing') %}
                     <a href="/minha-assinatura" class="mp-foot-link">Minha assinatura ↗</a>
                     {% endif %}
                     {% if (menu_visibility or {}).get('users') %}

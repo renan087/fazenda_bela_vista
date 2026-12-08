@@ -242,7 +242,7 @@ def test_landing_page_for_visitors_and_redirect_for_logged_users(monkeypatch):
     assert 'Teste grátis por 14 dias' in html and 'href="/cadastro"' in html and 'Depoimento' not in html
     assert 'href="/termos"' in html and 'O que cada plano inclui' in html
     assert 'Incluído no Essencial' in html and 'Não incluído no Essencial' in html and 'Contas a receber' in html
-    assert '1 de 20 módulos' in html
+    assert '1 de 21 módulos' in html
 
 
 def test_landing_page_shows_trial_from_catalog(monkeypatch):
@@ -257,7 +257,7 @@ def test_landing_page_shows_trial_from_catalog(monkeypatch):
         name, ctx = routes.home(request=NS(session={}), db=db)
         html = routes.templates.env.get_template(name).render(**ctx)
     assert 'Teste grátis por 14 dias' in html and 'Como funciona o teste grátis?' in html
-    assert 'Todos os 20 módulos' in html and 'data-cycle-btn="MONTHLY"' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
+    assert 'Todos os 21 módulos' in html and 'data-cycle-btn="MONTHLY"' in html and 'data-cycle-btn="YEARLY"' in html and 'R$ 799,00' in html
     assert 'data-cycle-btn="QUARTERLY"' not in html and 'data-cycle-btn="SEMIANNUALLY"' not in html
     assert 'Trimestral' not in html and 'Semestral' not in html and 'trimestral' not in html and 'semestral' not in html
 
@@ -289,7 +289,7 @@ def test_seo_robots_sitemap_and_noindex_outside_landing(monkeypatch):
 
     for path in ("/login", "/login/recuperar-senha", "/dashboard", "/cadastro", "/static/generated/map.png"):
         assert response_for(path).headers["X-Robots-Tag"] == "noindex, nofollow"
-    for path in ("/", "/termos", "/privacidade", "/favicon.ico", "/static/images/og-sisfarm.jpg"):
+    for path in ("/", "/termos", "/privacidade", "/favicon.ico", "/static/images/og-sisfarm-2026.jpg"):
         assert "X-Robots-Tag" not in response_for(path).headers
     assert "X-Robots-Tag" not in response_for("/cadastro", signup=True).headers
     assert "noindex" in response_for("/cadastro", method="POST").headers["X-Robots-Tag"]

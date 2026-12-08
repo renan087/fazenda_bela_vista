@@ -276,7 +276,7 @@
                 ` : ''}
                 <label class="ft-field">
                     <span>Responsável / Equipe</span>
-                    <input type="text" value="${esc(wiz.responsible)}" data-ftw-field="responsible" placeholder="Ex.: Carlos (Operador)" maxlength="160">
+                    <input type="text" value="${esc(wiz.responsible)}" data-ftw-field="responsible" placeholder="Ex.: Carlos (Operador)" maxlength="160" data-quem-fez="adubacao" data-qf-ids="${esc((init.responsibleIds || []).join(','))}">
                 </label>
             </div>
 
@@ -603,7 +603,7 @@
                 <div><span class="pd-eyebrow">Operação</span><strong>${totals.ops} ${IS_SCHED ? (totals.ops > 1 ? 'agendamentos' : 'agendamento') : (totals.ops > 1 ? 'aplicações' : 'aplicação')}</strong><small>${totals.plots.length} talh${totals.plots.length > 1 ? 'ões' : 'ão'} × ${totals.datesCount} data${totals.datesCount > 1 ? 's' : ''}</small></div>
                 <div><span class="pd-eyebrow">Área atendida</span><strong>${fmtNum(totals.area, 1)} ha</strong><small>${totals.plants ? `${fmtQty(totals.plants)} pés` : 'Área da safra'}</small></div>
                 <div><span class="pd-eyebrow">${IS_SCHED ? 'Custo estimado' : 'Custo total'}</span><strong>${fmtBRL(totals.estCost)}</strong><small>${fmtBRL(costPerHaSingle)}/ha por aplic.</small></div>
-                <div><span class="pd-eyebrow">Responsável</span><strong>${esc(wiz.responsible || 'Não informado')}</strong><small>${esc(wiz.recipeName || 'Receita personalizada')}</small></div>
+                <div><span class="pd-eyebrow">Quem fez</span><strong>${esc(wiz.responsible || 'Não informado')}</strong><small>${esc(wiz.recipeName || 'Receita personalizada')}</small></div>
             </div>
 
             <div class="ftw-rev-box">

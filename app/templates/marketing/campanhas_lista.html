@@ -1,0 +1,97 @@
+{% extends "marketing/layout.html" %}
+{% block title %}Campanhas{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1">{% endblock %}
+{% block content %}
+<div class="cp lb" data-cp>
+<header class="mk-head">
+    <div>
+        <p class="mk-eyebrow"><a href="/marketing">Marketing</a> › Campanhas</p>
+        <h1 class="mk-title">Campanhas</h1>
+        <p class="mk-muted lb-sub">Nada sai sem você conferir.</p>
+    </div>
+    <div class="mk-head-actions">
+        <button type="button" class="mk-btn" data-cp-new>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Nova campanha
+        </button>
+    </div>
+</header>
+
+<section class="lb-sum cp-sum" aria-label="Resumo das campanhas" data-cp-sum></section>
+
+<div class="lb-grid-wrap">
+    <section class="lb-main" aria-label="Lista de campanhas">
+        <div class="lb-bar">
+            <nav class="lb-tabs" aria-label="Filtrar por situação" data-cp-tabs></nav>
+            <div class="lb-tools">
+                <label class="lb-search"><span class="sr-only">Buscar campanha</span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"/></svg>
+                    <input type="search" placeholder="Buscar" data-cp-q>
+                </label>
+                <label><span class="sr-only">Canal</span>
+                    <select class="lb-sort" data-cp-ch>
+                        <option value="all">Todos os canais</option>
+                        <option value="email">E-mail</option>
+                        <option value="whatsapp">WhatsApp</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+        <div class="cp-table" role="listbox" aria-label="Campanhas" data-cp-list></div>
+    </section>
+    <aside class="lb-side" aria-label="Campanha escolhida" data-cp-side></aside>
+</div>
+
+<dialog class="cp-dlg" data-cp-dlg aria-labelledby="cp-new-title">
+    <form class="cp-dlg-box" data-cp-form novalidate>
+        <div class="cp-view" data-cp-view="form">
+            <header class="cp-dlg-h">
+                <div><h2 id="cp-new-title">Nova campanha</h2><p>Primeiro, para quem e por onde. A mensagem você escreve no próximo passo.</p></div>
+                <button type="button" class="mk-icon-btn" data-cp-close aria-label="Fechar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </header>
+            <div class="cp-dlg-body">
+                <label class="mk-field"><span>Nome da campanha</span>
+                    <input class="mk-input" name="name" maxlength="120" placeholder="Ex.: Colheita do Conilon" autocomplete="off">
+                    <small class="mk-small">Só a equipe vê esse nome.</small>
+                </label>
+                <label class="mk-field"><span>Grupo de pessoas</span>
+                    <select class="mk-input" name="audience" data-cp-aud></select>
+                </label>
+                <fieldset class="cp-fs"><legend>Por onde</legend><div class="cp-cards" data-cp-chans></div></fieldset>
+                <fieldset class="cp-fs"><legend>Como começar</legend><div class="cp-cards" data-cp-starts></div></fieldset>
+                <div class="cp-model" data-cp-model hidden></div>
+                <div class="cp-reach" data-cp-reach aria-live="polite"></div>
+                <p class="mk-form-error" data-cp-err role="alert" hidden></p>
+            </div>
+            <footer class="cp-dlg-f">
+                <button type="button" class="mk-btn mk-btn-2" data-cp-close>Cancelar</button>
+                <button type="submit" class="mk-btn" data-cp-go>Escrever a mensagem →</button>
+            </footer>
+        </div>
+        <div class="cp-view" data-cp-view="pick" hidden>
+            <header class="cp-dlg-h">
+                <button type="button" class="mk-icon-btn" data-cp-back aria-label="Voltar"><svg class="lb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <div><h2>Escolher um modelo</h2><p>Da Biblioteca. Depois você ajusta o texto à vontade.</p></div>
+            </header>
+            <div class="cp-pick">
+                <div class="cp-pick-l">
+                    <label class="lb-search"><span class="sr-only">Buscar modelo</span>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"/></svg>
+                        <input type="search" placeholder="Buscar modelo" data-cp-pq>
+                    </label>
+                    <div class="cp-pick-list" role="listbox" aria-label="Modelos" data-cp-plist></div>
+                </div>
+                <div class="cp-pick-pv" data-cp-ppv></div>
+            </div>
+            <footer class="cp-dlg-f">
+                <span class="lb-hint">Dica: dois cliques já escolhem.</span>
+                <button type="button" class="mk-btn mk-btn-2" data-cp-back>Voltar</button>
+                <button type="button" class="mk-btn" data-cp-usemodel>Usar este modelo</button>
+            </footer>
+        </div>
+    </form>
+</dialog>
+<script type="application/json" data-cp-config>{{ cp|tojson }}</script>
+</div>
+{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_campaigns.js') }}?v=2" defer></script>{% endblock %}

@@ -199,9 +199,7 @@
     });
 
     // Confirmações e botões ocupados
-    $$('form[data-as-confirm]').forEach((f) => f.addEventListener('submit', (e) => {
-        if (!window.confirm(f.dataset.asConfirm)) e.preventDefault();
-    }));
+    $$('form[data-as-confirm]').forEach((f) => { f.dataset.confirm = f.dataset.asConfirm; });
     $$('form[data-as-busy]').forEach((f) => f.addEventListener('submit', () => {
         const b = f.querySelector('button');
         if (b) { b.disabled = true; b.lastChild.textContent = f.dataset.asBusy; }

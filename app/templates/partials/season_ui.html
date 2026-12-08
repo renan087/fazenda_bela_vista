@@ -1,0 +1,42 @@
+{# Ícones e menu ⋯ da safra (lista e painel). #}
+{% macro ico(name) -%}
+{%- set p = {
+  'panel': '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  'edit': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  'check': '<path d="M20 6 9 17l-5-5"/>',
+  'reopen': '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  'trash': '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>',
+  'plus': '<path d="M12 5v14M5 12h14"/>',
+  'search': '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  'dots': '',
+}.get(name, '') -%}
+{%- if name == 'dots' -%}<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+{%- else -%}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ p|safe }}</svg>{%- endif -%}
+{%- endmacro %}
+{% macro season_menu(season, costs, csrf_token, in_panel=False, status=None) -%}
+<details class="sfz-menu" data-sfz-menu>
+    <summary class="sfz-ghost" aria-label="Mais ações da safra {{ season.name }}">{{ ico('dots') }}</summary>
+    <div class="sfz-menu-panel" role="menu">
+        {% if not in_panel %}<a class="sfz-mi" role="menuitem" href="/safras/{{ season.id }}"><span class="sfz-mic">{{ ico('panel') }}</span>Abrir painel da safra</a>{% endif %}
+        {% if not in_panel %}<a class="sfz-mi" role="menuitem" href="/safras/{{ season.id }}/editar"><span class="sfz-mic">{{ ico('edit') }}</span>Editar safra</a>{% endif %}
+        {% if season.status != 'encerrada' %}
+        <a class="sfz-mi" role="menuitem" href="/safras/{{ season.id }}/encerrar"><span class="sfz-mic">{{ ico('check') }}</span>Encerrar safra</a>
+        {% else %}
+        <a class="sfz-mi" role="menuitem" href="/safras/{{ season.id }}/encerrar"><span class="sfz-mic">{{ ico('check') }}</span>Ver fechamento</a>
+        <form method="post" action="/safras/{{ season.id }}/reabrir" data-confirm="Reabrir a safra {{ season.name }}?" data-confirm-text="A safra volta a aceitar lançamentos. Dá para encerrar de novo depois." data-confirm-ok="Reabrir safra" data-confirm-tone="neutral">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="sfz-mi" role="menuitem"><span class="sfz-mic">{{ ico('reopen') }}</span>Reabrir safra</button>
+        </form>
+        {% endif %}
+        <div class="sfz-msep" role="separator"></div>
+        <form method="post" action="/safras/{{ season.id }}/excluir"
+              data-confirm="Excluir a safra {{ season.name }}?"
+              data-confirm-text="A safra sai da lista e os setores deixam de estar ligados a ela. Não dá para desfazer."
+              data-confirm-ok="Excluir safra" data-confirm-tone="danger"
+              data-confirm-impact='{{ [["Setores ligados", season.plots|length ~ ""], ["Custos lançados", costs.get("operational_total", 0)|money_br], ["Situação", {"ativa": "Em andamento", "planejada": "Planejada", "encerrada": "Encerrada"}.get(status or season.status, status or season.status)]]|tojson|forceescape }}'>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="sfz-mi is-danger" role="menuitem"><span class="sfz-mic">{{ ico('trash') }}</span>Excluir safra</button>
+        </form>
+    </div>
+</details>
+{%- endmacro %}

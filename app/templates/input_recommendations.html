@@ -102,7 +102,7 @@
                         </summary>
                         <div class="sf-menu-panel">
                             <a href="/fertilizacao/receitas?edit_id={{ r.id }}" class="sf-menu-link">Editar receita</a>
-                            <form method="post" action="/fertilizacao/receitas/{{ r.id }}/excluir" onsubmit="return confirm('Excluir a receita {{ r.name }}?');">
+                            <form method="post" action="/fertilizacao/receitas/{{ r.id }}/excluir" data-confirm="Excluir a receita {{ r.name }}?" data-confirm-ok="Excluir">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <button type="submit" class="sf-menu-danger">Excluir</button>
                             </form>

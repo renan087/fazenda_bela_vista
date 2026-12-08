@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/nx_icons.html" import nxi %}
+{% from "partials/production_nav.html" import production_tabs %}
 {% block content %}
 {% set c = summary.count %}
 <div class="sf-page nx-page" data-nx-page="list" data-csrf="{{ csrf_token }}" data-can-write="{{ '1' if can_write_page else '0' }}">
@@ -13,6 +14,7 @@
       <a class="sf-btn sf-btn-primary" href="/producao/comercializacao">{{ nxi('plus', 18, 2) }}Emitir NF</a>
     </div>
   </header>
+  <div class="pd-page">{{ production_tabs('notes') }}</div>
 
   {% if env_test %}
   <div class="nx-banner is-blue" role="status">
@@ -186,5 +188,5 @@
   </div>
 </div>
 <script type="application/json" id="nx-data">{{ notes_public|tojson }}</script>
-<script src="/static/js/notas_fiscais.js?v=20261123ex5" defer></script>
+<script src="/static/js/notas_fiscais.js?v=20261206sfc1" defer></script>
 {% endblock %}
