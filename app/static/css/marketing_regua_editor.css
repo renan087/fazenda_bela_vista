@@ -96,8 +96,9 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 .re-k-off { border-radius: 8px; background: #F1F3F0; color: #7A857E; }
 
 /* desenho */
-.re-cv { flex: 1; position: relative; min-width: 0; overflow: auto; background-color: #F6F8F5; background-image: radial-gradient(#D3DBD1 1.2px, transparent 1.3px); background-size: 20px 20px; }
-.re-flow { display: flex; flex-direction: column; align-items: center; padding: 28px 16px 96px; transform-origin: top center; min-width: min-content; }
+.re-cv { flex: 1; position: relative; min-width: 0; overflow: auto; display: flex; flex-direction: column; background-color: #F6F8F5; background-image: radial-gradient(#D3DBD1 1.2px, transparent 1.3px); background-size: 20px 20px; }
+/* a área do desenho ocupa sempre a altura toda: o controle de zoom (sticky) fica no canto mesmo com o desenho pequeno */
+.re-flow { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; padding: 28px 16px 96px; transform-origin: top center; min-width: min-content; }
 .re-card { width: 300px; max-width: 100%; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 16px; position: relative; text-align: left; transition: border-color .15s, box-shadow .2s; }
 .re-card.is-sm { width: 270px; }
 .re-card.is-sel { border-color: #446A36; box-shadow: 0 0 0 3px #DCE8D5; }
@@ -146,7 +147,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 .re-empty.is-hot { border-style: solid; border-color: #446A36; }
 .re-empty b { font-size: 14px; }
 .re-empty p { margin: 0; font-size: 13px; color: #5B6660; }
-.re-zoom { position: sticky; float: right; bottom: 16px; margin: -60px 16px 16px 0; display: flex; align-items: center; gap: 2px; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 12px; padding: 2px; z-index: 3; }
+.re-zoom { position: sticky; align-self: flex-end; flex: none; bottom: 16px; margin: -60px 16px 16px 0; display: flex; align-items: center; gap: 2px; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 12px; padding: 2px; z-index: 3; }
 .re-zoom span { font-size: 12px; font-weight: 600; width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .re-zoom .re-zoom-sep { width: 1px; height: 22px; background: #E3E8E2; margin: 0 4px; }
 .re-zoom .re-ib:disabled { opacity: .35; cursor: default; }
@@ -267,7 +268,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
     .re.is-drawer .re-side { transform: none; visibility: visible; }
     .re-side-grab { display: block; width: 40px; height: 4px; border-radius: 2px; background: #D6DDD5; margin: 8px auto 0; flex: none; }
     .re.is-drawer .re-shade { display: block; position: fixed; inset: 0; background: rgba(15, 21, 19, .32); z-index: 60; }
-    .re-fab { display: inline-flex; position: sticky; float: left; bottom: 16px; margin: -60px 0 16px 16px; height: 44px; padding: 0 16px; border-radius: 999px; border: 0; background: #446A36; color: #FFFFFF; font-weight: 700; font-size: 14px; align-items: center; gap: 8px; box-shadow: 0 10px 24px rgba(15, 21, 19, .2); z-index: 3; cursor: pointer; }
+    .re-fab { display: inline-flex; position: sticky; align-self: flex-start; flex: none; bottom: 16px; margin: -60px 0 16px 16px; height: 44px; padding: 0 16px; border-radius: 999px; border: 0; background: #446A36; color: #FFFFFF; font-weight: 700; font-size: 14px; align-items: center; gap: 8px; box-shadow: 0 10px 24px rgba(15, 21, 19, .2); z-index: 3; cursor: pointer; }
     .re.is-ro .re-fab { display: none; }
     .re-cfg-w { grid-template-columns: 1fr; }
 }

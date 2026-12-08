@@ -13,10 +13,10 @@ Categorias (vão como etiqueta "categoria" no SES):
 - "transacional": os demais avisos do sistema (boas-vindas, cobrança, convites, backup...).
 - "marketing": réguas e campanhas — só ela passa pelos limites, pelo aumento gradual e pela suspensão do Marketing.
 
-Salvaguarda dos e-mails do sistema: se o SES RECUSAR com certeza (nada saiu: erro do provedor ou SES sem
-configuração) e o SMTP ainda estiver configurado, o mesmo e-mail vai pelo SMTP (EMAIL_SMTP_FALLBACK, ligado por
-padrão). Com resposta inconclusiva (EmailSendUncertain) nunca há reenvio — assim nada sai duas vezes. O Marketing
-nunca usa a salvaguarda.
+Salvaguarda dos e-mails do sistema (EMAIL_SMTP_FALLBACK, desligada em produção): só quando o SES falha por
+CONFIGURAÇÃO nossa (sem variáveis, credencial inválida, conjunto de configuração inexistente — nada saiu) e o SMTP
+ainda está configurado. Restrições do SES (conta pausada, mensagem rejeitada, limites, lista de supressão) nunca são
+contornadas; resposta inconclusiva (EmailSendUncertain) nunca é reenviada. O Marketing nunca usa a salvaguarda.
 
 Erros:
 - EmailNotConfigured: o provedor escolhido não tem as variáveis necessárias (nada saiu).
@@ -51,6 +51,11 @@ _RESERVED_HEADERS = {"from", "to", "cc", "bcc", "subject", "reply-to", "date", "
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,76}$")
 _TAG_VALUE = re.compile(r"[^A-Za-z0-9_\-]")
 RETRYABLE_CODES = {"TooManyRequestsException", "ThrottlingException", "Throttling"}
+# A salvaguarda do SMTP só cobre falha de CONFIGURAÇÃO do nosso lado (credencial, conjunto de configuração).
+# Restrições do SES — conta pausada, mensagem rejeitada, limite, supressão — nunca são contornadas pelo SMTP.
+FALLBACK_CODES = {"InvalidClientTokenId", "UnrecognizedClientException", "SignatureDoesNotMatch",
+                  "IncompleteSignature", "MissingAuthenticationToken", "AccessDeniedException", "AccessDenied",
+                  "NotFoundException", "ConfigurationSetDoesNotExistException"}
 MAX_ATTEMPTS = 3
 
 
@@ -140,7 +145,7 @@ def send(email: OutgoingEmail, *, db=None) -> SendResult:
                 raise EmailNotConfigured("Servico de email nao configurado.")
             result = _send_ses(email)
         except (EmailNotConfigured, EmailSendError) as exc:  # recusa certa: nada saiu
-            if not _can_fall_back(email):
+            if not _can_fall_back(email, exc):
                 raise
             logger.warning("SES recusou e-mail %s (%s) para %s: %s — enviado pelo SMTP (salvaguarda)",
                            email.category, email.context, mask_email(email.to), getattr(exc, "code", "") or exc)
@@ -157,10 +162,12 @@ def _send_smtp(email: OutgoingEmail) -> SendResult:
     return SendResult("smtp", None)
 
 
-def _can_fall_back(email: OutgoingEmail) -> bool:
+def _can_fall_back(email: OutgoingEmail, exc: Exception) -> bool:
     s = get_settings()
-    return (email.category in SYSTEM_CATEGORIES and bool(getattr(s, "email_smtp_fallback", True))
-            and provider_ready("smtp"))
+    if email.category not in SYSTEM_CATEGORIES or not bool(getattr(s, "email_smtp_fallback", True)):
+        return False
+    config_failure = isinstance(exc, EmailNotConfigured) or getattr(exc, "code", "") in FALLBACK_CODES
+    return config_failure and provider_ready("smtp")
 
 
 # ---------------------------------------------------------------- MIME

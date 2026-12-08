@@ -66,8 +66,17 @@ def test_system_notice_goes_through_ses(all_ses):
     assert {"Name": "categoria", "Value": "transacional"} in all_ses.calls[-1]["EmailTags"]
 
 
-def test_ses_refusal_falls_back_to_smtp_for_system_emails(all_ses, smtp, sessions):
-    all_ses.script = [_client_error("AccountSendingPausedException")]
+@pytest.mark.parametrize("code", ["AccountSendingPausedException", "SendingPausedException", "MessageRejected",
+                                  "LimitExceededException", "MailFromDomainNotVerifiedException"])
+def test_ses_restrictions_are_never_bypassed(all_ses, smtp, code):
+    all_ses.script = [_client_error(code)]
+    with pytest.raises(RuntimeError):
+        email_service._send_email("maria@cafe.test", "Seu código", "Código 123456", "two_factor")
+    assert smtp.send_message.call_count == 0  # restrição do SES: nada sai por outro caminho
+
+
+def test_ses_configuration_failure_falls_back_to_smtp(all_ses, smtp, sessions):
+    all_ses.script = [_client_error("InvalidClientTokenId")]
     result = email_service._send_email("maria@cafe.test", "Seu código", "Código 123456", "two_factor")
     assert result.provider == "smtp" and smtp.send_message.call_count == 1
     with sessions() as s:
@@ -89,7 +98,7 @@ def test_uncertain_ses_answer_never_falls_back(all_ses, smtp):
 
 def test_fallback_can_be_turned_off(all_ses, smtp, monkeypatch):
     monkeypatch.setattr(get_settings(), "email_smtp_fallback", False)
-    all_ses.script = [_client_error("MessageRejected")]
+    all_ses.script = [_client_error("InvalidClientTokenId")]
     with pytest.raises(RuntimeError):
         email_service._send_email("maria@cafe.test", "Seu código", "Código", "two_factor")
     assert smtp.send_message.call_count == 0
@@ -97,8 +106,11 @@ def test_fallback_can_be_turned_off(all_ses, smtp, monkeypatch):
 
 def test_marketing_never_falls_back(all_ses, smtp, monkeypatch):
     monkeypatch.setattr(get_settings(), "marketing_email_provider", "ses")
-    all_ses.script = [_client_error("MessageRejected")]
+    all_ses.script = [_client_error("InvalidClientTokenId")]
     with pytest.raises(email_delivery.EmailSendError):
+        email_service._send_email("maria@cafe.test", "Oferta", "Texto", "marketing", category="marketing")
+    monkeypatch.setattr(get_settings(), "aws_access_key_id", None)
+    with pytest.raises(email_delivery.EmailNotConfigured):
         email_service._send_email("maria@cafe.test", "Oferta", "Texto", "marketing", category="marketing")
     assert smtp.send_message.call_count == 0
 
