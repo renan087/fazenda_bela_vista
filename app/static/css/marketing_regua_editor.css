@@ -145,6 +145,22 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 .re-empty p { margin: 0; font-size: 13px; color: #5B6660; }
 .re-zoom { position: sticky; float: right; bottom: 16px; margin: -60px 16px 16px 0; display: flex; align-items: center; gap: 2px; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 12px; padding: 2px; z-index: 3; }
 .re-zoom span { font-size: 12px; font-weight: 600; width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.re-zoom .re-zoom-sep { width: 1px; height: 22px; background: #E3E8E2; margin: 0 4px; }
+.re-zoom .re-ib:disabled { opacity: .35; cursor: default; }
+.re-zoom .re-ib[aria-pressed="true"] { background: #EEF3EB; color: #294127; }
+.re-flow.is-compact .re-card { width: 250px; }
+.re-flow.is-compact .re-card.is-sm { width: 220px; }
+.re-flow.is-compact .re-card-b > :not(.re-res):not(.re-pend):not(.re-tags) { display: none; }
+.re-flow.is-compact .re-card-b:not(:has(> .re-res, > .re-pend, > .re-tags)) { display: none; }
+.re-flow.is-compact .re-br { grid-template-columns: repeat(2, minmax(220px, 1fr)); }
+.re-card.is-off { opacity: .6; border-style: dashed; }
+.re-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.re-res.is-time { background: #E8F1FB; color: #1F5FA8; }
+.re-wdays { display: flex; gap: 6px; flex-wrap: wrap; }
+.re-day { width: 40px; height: 40px; border-radius: 10px; border: 1px solid #D6DDD5; background: #FFFFFF; font-size: 12px; font-weight: 700; color: #5B6660; cursor: pointer; }
+.re-day.is-on { background: #EEF3EB; border-color: #446A36; color: #294127; }
+.re-time { display: flex; align-items: center; gap: 8px; }
+.re-time .re-in { width: 110px; }
 .re-fab { display: none; }
 
 /* resultados do teste e atividade nos cartões */
@@ -266,7 +282,8 @@ textarea.re-in { resize: vertical; min-height: 120px; }
     .re-levels, .re-grid2 { grid-template-columns: 1fr; }
     .re-days { padding-left: 0; }
     .re-dlg { padding: 18px; }
-    .re-zoom { display: none; }
+
+    .re-zoom .re-zoom-z { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .re *, .re-side { transition: none !important; animation: none !important; }

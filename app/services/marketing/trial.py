@@ -125,7 +125,9 @@ def _message(row, lead, step, key, values, offset, branch) -> dict:
             "branch": branch, "subject": subject.format_map(values), "body": body.format_map(values),
             "cta": cta_label, "cta_to": DESTINATIONS.get(cta_dest or "", ("",))[0] if cta_label else None,
             "variant": variant, "note": ""}
-    if step.channel == "email" and not lead.email:
+    if step.off:
+        item["note"], item["skip"] = "Passo desligado: a régua pula.", True
+    elif step.channel == "email" and not lead.email:
         item["note"], item["skip"] = "Pulado: a pessoa não tem e-mail.", True
     elif step.channel == "whatsapp" and not lead.phone:
         item["note"], item["skip"] = "Pulado: a pessoa não tem telefone.", True
@@ -139,6 +141,9 @@ def _message(row, lead, step, key, values, offset, branch) -> dict:
             item["note"] = "Espera a sua aprovação no Relatório da IA."
         else:
             item["note"] = "Sairia sozinha no próximo horário de envio."
+        if step.window:
+            names = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+            item["note"] += f" Horário deste passo: {step.window[0]} às {step.window[1]} ({', '.join(names[d] for d in step.window[2])})."
         if variant:
             item["note"] += f" Recebe o assunto {variant} do teste do Piloto."
     return item

@@ -21,7 +21,7 @@ from app.services.marketing import customers
 from app.services.marketing import leads as lead_svc
 from app.core.timezone import get_app_timezone
 from app.services.marketing import checks
-from app.services.marketing.common import aware, next_window, now
+from app.services.marketing.common import aware, next_step_window, next_window, now
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class Msg:
     body: str
     cta: tuple[str, str] | None = None  # (texto do botão, destino)
     look: str | None = None  # visual padrão do e-mail (capa, quadro e pré-cabeçalho), ver LOOKS
+    off: bool = False  # passo desligado: a régua pula sem apagar
+    window: tuple | None = None  # horário só deste passo: ("12:00", "13:30", (0, 1, 2, 3, 4, 5))
 
     @property
     def kind(self) -> str:
@@ -670,6 +672,8 @@ def _walk(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: Market
             frames.append([index, "s" if answer else "n", 0])
             continue
         if isinstance(step, Msg):
+            if step.off:
+                continue  # desligado no editor: segue para o próximo passo
             message = _prepare(db, enrollment, flow, step, lead, key)
             if message is not None:
                 # pendente: volta a andar quando a mensagem for decidida; automático: segue no próximo passo
@@ -856,7 +860,7 @@ def _prepare(db: Session, enrollment: MarketingEnrollment, flow: Flow, step: Msg
             message.hold_reason = ("A IA segurou para você conferir: " + issues[0])[:160]
         else:
             message.status = "agendada"
-            message.scheduled_for = next_window(now())
+            message.scheduled_for = next_send(db, message, now(), step)
             message.decided_by_email = "IA · " + ("Piloto" if row.level == "piloto" else "Automática")
             message.decided_at = now()
     db.add(message)
@@ -874,6 +878,17 @@ def personal_values(lead: MarketingLead) -> _Defaults:
 
     return _Defaults(nome=first_name(lead.name) or "tudo bem", cidade=lead.city or "sua região",
                      fazenda=lead.farm_name or "sua fazenda")
+
+
+def next_send(db: Session, message: MarketingMessage, moment, step: Msg | None = None):
+    """Quando a mensagem pode sair: no horário próprio do passo, se tiver; senão no horário geral."""
+    if step is None and message.flow_id and message.step_key:
+        row = db.get(MarketingFlow, message.flow_id)
+        flow = flow_for(row)
+        step = find_step(flow, message.step_key) if flow is not None else None
+    if step is not None and step.window:
+        return next_step_window(moment, step.window)
+    return next_window(moment)
 
 
 def _finish(db: Session, enrollment: MarketingEnrollment, reason: str) -> None:

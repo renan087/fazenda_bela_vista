@@ -9806,6 +9806,11 @@ html[data-sf-theme="dark"] .re-empty { border: 2px dashed #3F6634; background: r
 html[data-sf-theme="dark"] .re-empty.is-hot { border-color: #446A36; }
 html[data-sf-theme="dark"] .re-empty p { color: #A3ADA6; }
 html[data-sf-theme="dark"] .re-zoom { background: #121916; border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .re-zoom .re-zoom-sep { background: #2A3530; }
+html[data-sf-theme="dark"] .re-zoom .re-ib[aria-pressed="true"] { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .re-res.is-time { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .re-day { border: 1px solid #2A3530; background: #121916; color: #A3ADA6; }
+html[data-sf-theme="dark"] .re-day.is-on { background: #1D2A1D; border-color: #446A36; color: #9BCB6B; }
 html[data-sf-theme="dark"] .re-res.is-ok { background: #1D2A1D; color: #7FD69B; }
 html[data-sf-theme="dark"] .re-res.is-skip { background: #2A2110; color: #F2BD5C; }
 html[data-sf-theme="dark"] .re-res.is-no { background: #1A231F; color: #A3ADA6; }

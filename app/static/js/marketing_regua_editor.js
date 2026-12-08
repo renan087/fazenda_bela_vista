@@ -48,7 +48,10 @@
     mode: ro ? 'ativ' : 'editor', panel: ro ? 'ativ' : 'pal', ptab: def.steps.length ? 'acoes' : 'acoes', q: '', sel: null, draft: null,
     insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null,
     saving: false, drawer: false, people: null, pick: null, pSel: null, leaving: false,
+    compact: (() => { try { return localStorage.getItem('reCompact') === '1'; } catch (_) { return false; } })(),
   };
+  // desfazer / refazer: fotos do desenho a cada mudança
+  const hist = { list: [], at: -1, busy: false };
   if (ro) root.classList.add('is-ro');
 
   // ---------- definição ----------
@@ -82,6 +85,44 @@
   const walkAll = (fn, arr = def.steps, lp = '') => arr.forEach((x, i) => { const p = pathIn(lp, i); fn(x, p); if (isBr(x)) ['yes', 'no'].forEach((b) => walkAll(fn, x[b], `${p}.${b}`)); });
   const total = () => { let n = 0; walkAll(() => { n += 1; }); return n; };
   const parseIns = (v) => { const [lp, at] = String(v).split('|'); return { list: lp || '', at: Number(at) || 0 }; };
+  const remember = () => {
+    if (ro || hist.busy) return;
+    const cur = JSON.stringify(payload());
+    if (cur === hist.list[hist.at]) { histBtns(); return; }
+    hist.list = hist.list.slice(0, hist.at + 1);
+    hist.list.push(cur);
+    if (hist.list.length > 80) hist.list.shift();
+    hist.at = hist.list.length - 1;
+    histBtns();
+  };
+  const histBtns = () => {
+    const u = $('[data-undo]'); const r = $('[data-redo]');
+    if (u) u.disabled = ro || hist.at <= 0;
+    if (r) r.disabled = ro || hist.at >= hist.list.length - 1;
+    const c = $('[data-compact]'); if (c) c.setAttribute('aria-pressed', String(st.compact));
+  };
+  const travel = (dir) => {
+    const to = hist.at + dir;
+    if (ro || to < 0 || to >= hist.list.length) return;
+    leaveStep(() => {
+      hist.at = to;
+      const snapDef = JSON.parse(hist.list[to]);
+      Object.keys(def).forEach((k) => { delete def[k]; });
+      Object.assign(def, snapDef);
+      st.sel = null; st.draft = null; st.insert = null; st.menu = null;
+      hist.busy = true; paint(); hist.busy = false; histBtns();
+      say(dir < 0 ? 'Desfeito.' : 'Refeito.');
+    });
+  };
+  const fit = () => {
+    const box = $('[data-re-flow]'); const cvEl = $('[data-re-cv]');
+    box.style.zoom = 1;
+    const w = box.scrollWidth; const h = box.scrollHeight;
+    const z = Math.min(1, (cvEl.clientWidth - 24) / w, (cvEl.clientHeight - 24) / h);
+    st.zoom = Math.max(0.4, Math.floor(z * 20) / 20);
+    paintFlow();
+    cvEl.scrollTo({ left: Math.max(0, (cvEl.scrollWidth - cvEl.clientWidth) / 2), top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  };
   const blank = (type) => {
     if (type === 'esperar') return { type, days: 2 };
     if (type === 'se') return { type, cond: Object.keys(cfg.conditions)[0], yes: [], no: [] };
@@ -165,6 +206,15 @@
     if (m.type === 'whatsapp') return 'WhatsApp';
     return 'Avisar a equipe';
   };
+  const DAYS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+  const DAYN = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+  const hm = (t) => { const [h, m] = String(t).split(':'); return Number(m) ? `${Number(h)}h${m}` : `${Number(h)}h`; };
+  const tags = (x) => {
+    const out = [];
+    if (x.off) out.push(`<span class="re-res is-no">${ic('power', 'is-sm')}Desligado · pulado</span>`);
+    if (x.window) out.push(`<span class="re-res is-time">${ic('esperar', 'is-sm')}${hm(x.window.from)} às ${hm(x.window.to)}</span>`);
+    return out.length ? `<div class="re-tags">${out.join('')}</div>` : '';
+  };
   const testBadge = (path) => {
     if (!st.test) return '';
     if (path === 'trig') { const [tone] = st.test.entry; return `<span class="re-res ${tone === 'ok' ? 'is-ok' : 'is-skip'}">${ic(tone === 'ok' ? 'check' : 'alert', 'is-sm')}${tone === 'ok' ? 'Entraria' : 'Hoje não entraria'}</span>`; }
@@ -195,7 +245,8 @@
     if (st.menu !== path) return '';
     const [lp, i] = splitPath(path);
     const n = listAt(lp).length;
-    const items = [['edit', 'pencil', 'Editar'], ['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === n - 1], ['del', 'trash', 'Apagar']];
+    const x = get(path);
+    const items = [['edit', 'pencil', 'Editar'], ...(isMsg(x) ? [['off', 'power', x.off ? 'Ligar passo' : 'Desligar passo']] : []), ['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === n - 1], ['del', 'trash', 'Apagar']];
     return `<div class="re-menu" role="menu" data-menu>${items.map(([k, icon, l, off]) => `<button type="button" role="menuitem" class="re-mi${k === 'del' ? ' is-danger' : ''}" data-mi="${k}:${path}"${off ? ' disabled' : ''}>${ic(icon, 'is-sm')}${l}</button>`).join('')}</div>`;
   };
   const card = (path) => {
@@ -205,13 +256,13 @@
     const pend = !ro && (x._new || (sel && draftDirty()));
     const drag = !ro && st.mode === 'editor' ? ' draggable="true"' : '';
     const dots = !ro && st.mode === 'editor' ? `<button type="button" class="re-ib is-sm" data-dots="${path}" aria-label="Mais ações do passo" aria-haspopup="menu" aria-expanded="${st.menu === path}">${ic('more', 'is-dot')}</button>` : '';
-    const cls = `re-card${sel ? ' is-sel' : ''}${pend ? ' is-pend' : ''}${top ? '' : ' is-sm'}`;
+    const cls = `re-card${sel ? ' is-sel' : ''}${pend ? ' is-pend' : ''}${top ? '' : ' is-sm'}${x.off ? ' is-off' : ''}`;
     if (x.type === 'esperar' || isBr(x)) {
       const label = stepName(path);
       const tb = testBadge(path);
       return `<div class="${cls} is-pill" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('regra', x.type === 'ate' ? 'hour' : x.type)}<b>${esc(label)}</b></button>${dots}</div>${tb ? `<div class="re-card-b" style="padding-top:0">${tb}</div>` : ''}${band(path)}${menu(path)}</div>`;
     }
-    return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
+    return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${tags(x)}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
   };
   const conn = (lp, at, h = 48) => {
     const on = st.insert && st.insert.list === lp && st.insert.at === at;
@@ -252,7 +303,9 @@
     h += `${def.steps.length ? '' : '<div class="re-conn" style="height:28px"></div>'}<span class="re-exit">${ic('exit', 'is-sm')}Saída</span>`;
     box.innerHTML = h;
     box.style.zoom = st.zoom;
+    box.classList.toggle('is-compact', st.compact);
     $('[data-re-zoomv]').textContent = `${Math.round(st.zoom * 100)}%`;
+    remember();
     const mn = $('[data-menu]', box);
     if (mn) { const r = mn.getBoundingClientRect(); const cv = $('[data-re-cv]').getBoundingClientRect(); if (r.bottom > cv.bottom - 8) mn.classList.add('is-up'); A(mn, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 140 }); }
   };
@@ -311,8 +364,19 @@
     const tools = m.type === 'equipe' ? '' : `<div class="re-chips">${m.type === 'email' ? `<button type="button" class="re-btn is-sm" data-preview>${ic('eye', 'is-sm')}Ver prévia</button>` : ''}${ro ? '' : `<button type="button" class="re-btn is-sm" data-pick>${ic('swap', 'is-sm')}Usar modelo</button>`}</div>`;
     const where2 = where(st.sel);
     return `${head('acao', m.type, LABEL[m.type], esc(where2))}<div class="re-pb"><div>${thumb(m)}</div>${tools}${subj}${body}${cta}
-      ${m.type !== 'equipe' ? `<div class="re-grp is-soft"><span class="re-hint">${ic('info', 'is-sm')} Sai no horário de envio (${esc(cfg.windows.join(' ou '))}). Nunca mais de ${cfg.weekly} mensagens por semana para a mesma pessoa.</span></div>` : ''}</div>
+      ${stepBox(m)}</div>
       ${ro ? '' : `<div class="re-pf">${draftDirty() ? '<span class="re-hint" style="color:#8A5A00">Alterações não salvas</span>' : ''}<button type="button" class="re-btn" data-cancel>Cancelar</button><button type="button" class="re-btn is-pri" data-savestep>Salvar passo</button></div>`}`;
+  };
+  const stepBox = (m) => {
+    const dis = ro ? ' disabled' : '';
+    const w = m.window;
+    const sw = `<div class="re-grp"><div class="re-row"><button type="button" class="re-sw${m.off ? '' : ' is-on'}" role="switch" aria-checked="${!m.off}" data-stoff aria-label="Passo ligado"${dis}></button><b class="re-grow">${m.off ? 'Passo desligado' : 'Passo ligado'}</b></div><span class="re-hint">${m.off ? 'A régua pula este passo e segue para o próximo. Nada é apagado: ligue de novo quando quiser.' : 'Desligado, a pessoa passa direto para o próximo passo. Nada é apagado.'}</span></div>`;
+    if (m.type === 'equipe') return sw;
+    const opt = (on, val, label, sub) => `<button type="button" class="re-opt${on ? ' is-on' : ''}" role="radio" aria-checked="${on}" data-win="${val}"${dis}><span class="re-radio"></span><span><b>${label}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`;
+    const own = w ? `<div class="re-time"><label class="re-lbl" for="re-wf" style="margin:0">Das</label><input id="re-wf" class="re-in" type="time" value="${esc(w.from)}" data-wf="from"${dis}><label class="re-lbl" for="re-wt" style="margin:0">às</label><input id="re-wt" class="re-in" type="time" value="${esc(w.to)}" data-wf="to"${dis}></div>
+      <div class="re-wdays" role="group" aria-label="Dias da semana">${DAYS.map((d, i) => `<button type="button" class="re-day${w.days.includes(i) ? ' is-on' : ''}" aria-pressed="${w.days.includes(i)}" aria-label="${DAYN[i]}" data-wday="${i}"${dis}>${d}</button>`).join('')}</div>` : '';
+    return `${sw}<div class="re-grp"><h3>Horário de envio</h3><div class="re-opts" role="radiogroup" aria-label="Horário de envio">${opt(!w, 0, 'Igual ao da régua', cfg.windows.join(' ou '))}${opt(!!w, 1, 'Só neste passo', 'Ex.: hora do almoço, quando o produtor olha o celular')}</div>${own}
+      <span class="re-hint">${ic('info', 'is-sm')} Nunca mais de ${cfg.weekly} mensagens por semana para a mesma pessoa, em qualquer horário.</span></div>`;
   };
   const panelWait = (x) => `${head('regra', 'esperar', 'Esperar', esc(where(st.sel)))}<div class="re-pb">
       <div><label class="re-lbl" for="re-days">Quantos dias</label><input id="re-days" class="re-in" type="number" inputmode="numeric" min="1" max="60" value="${esc(x.days)}" data-days style="width:120px"${ro ? ' disabled' : ''}></div>
@@ -500,6 +564,9 @@
     const ds = t.closest('[data-dset]'); if (ds) { get(st.sel).days = Number(ds.dataset.dset); paint(); return; }
     const cd = t.closest('[data-cond]'); if (cd && !ro) { get(st.sel).cond = cd.dataset.cond; paint(); return; }
     const ins = t.closest('[data-plus]'); if (ins && !ro) { askInsert(ins.dataset.plus); return; }
+    if (t.closest('[data-stoff]') && st.draft && !ro) { st.draft.off = !st.draft.off; if (!st.draft.off) delete st.draft.off; paintPanel(); refreshDraft(); return; }
+    const wn = t.closest('[data-win]'); if (wn && st.draft && !ro) { if (wn.dataset.win === '1') st.draft.window = st.draft.window || { from: '12:00', to: '13:30', days: [0, 1, 2, 3, 4, 5] }; else delete st.draft.window; paintPanel(); refreshDraft(); return; }
+    const wd = t.closest('[data-wday]'); if (wd && st.draft && st.draft.window && !ro) { const d = Number(wd.dataset.wday); const w = st.draft.window; w.days = w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d].sort(); paintPanel(); refreshDraft(); return; }
     const uc = t.closest('[data-ucond]'); if (uc && !ro) { get(st.sel).cond = uc.dataset.ucond; paint(); return; }
     const us = t.closest('[data-uset]'); if (us) { get(st.sel).days = Number(us.dataset.uset); paint(); return; }
     const tr = t.closest('[data-trig]'); if (tr && !ro) { setTrigger(tr.dataset.trig); return; }
@@ -520,6 +587,7 @@
   side.addEventListener('input', (e) => {
     const t = e.target;
     if (t.matches('[data-q]')) { st.q = t.value; repaintKeepFocus(); return; }
+    if (t.matches('[data-wf]') && st.draft && st.draft.window) { st.draft.window[t.dataset.wf] = t.value; refreshDraft(); return; }
     if (t.matches('[data-f]') && st.draft) { st.draft[t.dataset.f] = t.value; refreshDraft(); return; }
     if (t.matches('[data-udays]')) { const v = Math.max(1, Math.min(30, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
     if (t.matches('[data-days]')) { const v = Math.max(1, Math.min(60, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
@@ -542,6 +610,10 @@
     if (m.type === 'equipe' && (m.subject || '').trim().length < 4) { fail('Diga o que a equipe deve fazer.'); $('[data-f="subject"]')?.focus(); return; }
     if (m.type !== 'equipe' && (m.body || '').trim().length < 10) { fail('Escreva a mensagem (pelo menos uma frase).'); $('[data-f="body"]')?.focus(); return; }
     if (PRICE.test(`${m.subject || ''} ${m.body || ''}`)) { fail('Tire preço ou desconto do texto: não podem ir na régua.'); return; }
+    if (m.window) {
+      if (!m.window.from || !m.window.to || m.window.to <= m.window.from) { fail('No horário deste passo, o fim precisa ser depois do começo.'); return; }
+      if (!m.window.days.length) { fail('Marque pelo menos um dia para o envio.'); return; }
+    }
     const x = clone(m); delete x._new;
     put(st.sel, x);
     st.draft = clone(x);
@@ -558,7 +630,11 @@
     const pl = t.closest('[data-plus]'); if (pl) { askInsert(pl.dataset.plus); return; }
     const pp = t.closest('[data-people]'); if (pp) { st.people = pp.dataset.people; st.sel = null; st.drawer = true; paint(); return; }
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
-    const z = t.closest('[data-zoom]'); if (z) { st.zoom = Math.max(0.6, Math.min(1.2, Math.round((st.zoom + Number(z.dataset.zoom) * 0.1) * 10) / 10)); paintFlow(); return; }
+    if (t.closest('[data-undo]')) { travel(-1); return; }
+    if (t.closest('[data-redo]')) { travel(1); return; }
+    if (t.closest('[data-fit]')) { fit(); return; }
+    if (t.closest('[data-compact]')) { st.compact = !st.compact; try { localStorage.setItem('reCompact', st.compact ? '1' : '0'); } catch (_) { /* ok */ } paintFlow(); return; }
+    const z = t.closest('[data-zoom]'); if (z) { st.zoom = Math.max(0.4, Math.min(1.2, Math.round((st.zoom + Number(z.dataset.zoom) * 0.1) * 10) / 10)); paintFlow(); return; }
     if (t.closest('[data-re-fab]')) { st.sel = null; st.draft = null; st.insert = null; st.drawer = true; paint(); return; }
     if (!t.closest('.re-card, .re-menu') && st.menu) { st.menu = null; paintFlow(); }
   });
@@ -567,6 +643,14 @@
     const [lp, i] = splitPath(path);
     const arr = listAt(lp);
     if (k === 'edit') { leaveStep(() => select(path)); return; }
+    if (k === 'off') {
+      leaveStep(() => {
+        const x = arr[i]; x.off = !x.off; if (!x.off) delete x.off;
+        if (st.sel === path) st.draft = clone(x);
+        paint(); say(x.off ? 'Passo desligado: a régua pula sem apagar. Salve a régua para valer.' : 'Passo ligado de novo.');
+      });
+      return;
+    }
     if (k === 'dup') {
       let n = 0; walkAll(() => { n += 1; }, [arr[i]]);
       if (!room(lp, n)) { paintFlow(); return; }
@@ -775,6 +859,14 @@
   // menus e janelas fecham ao clicar fora e com Esc
   document.addEventListener('pointerdown', (e) => { if (st.menu && !e.target.closest('[data-menu],[data-dots]')) { st.menu = null; paintFlow(); } });
   document.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y') && st.mode === 'editor' && !ro) {
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return; // nos campos vale o desfazer do próprio campo
+      if (!dlgBd.hidden || !pickBd.hidden) return;
+      e.preventDefault();
+      travel(k === 'y' || e.shiftKey ? 1 : -1);
+      return;
+    }
     if (e.key !== 'Escape') return;
     if (!dlgBd.hidden) { closeDlg(false); return; }
     if (!pickBd.hidden) { closePick(); return; }

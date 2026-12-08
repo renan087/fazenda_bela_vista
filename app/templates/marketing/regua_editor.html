@@ -2,7 +2,7 @@
 {# Editor visual da régua: paleta (Gatilhos, Regras, Ações) que vira painel do passo, desenho vertical com arrastar e soltar,
    abas Configurações (saída, reentrada, nível) e Atividade, e Testar com 1 pessoa. Tudo montado por marketing_regua_editor.js. #}
 {% block title %}{{ rb.definition.name or ('Editar régua' if row else 'Nova régua') }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_regua_editor.css') }}?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_regua_editor.css') }}?v=3">{% endblock %}
 {% block main_class %} is-flush{% endblock %}
 {% block content %}
 <div class="re" data-re>
@@ -29,9 +29,15 @@
     <main class="re-cv" aria-label="Desenho da régua" data-re-cv>
         <div class="re-flow" data-re-flow></div>
         <div class="re-zoom" data-re-zoom>
-            <button type="button" class="re-ib" data-zoom="-1" aria-label="Diminuir o desenho">−</button>
-            <span data-re-zoomv>100%</span>
-            <button type="button" class="re-ib" data-zoom="1" aria-label="Aumentar o desenho">+</button>
+            <button type="button" class="re-ib" data-undo aria-label="Desfazer" title="Desfazer (Ctrl+Z)" disabled><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8"/></svg></button>
+            <button type="button" class="re-ib" data-redo aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" disabled><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 7v6h-6M21 13a9 9 0 1 1-3-7.7L21 8"/></svg></button>
+            <span class="re-zoom-sep" aria-hidden="true"></span>
+            <button type="button" class="re-ib re-zoom-z" data-zoom="-1" aria-label="Diminuir o desenho">−</button>
+            <span class="re-zoom-z" data-re-zoomv>100%</span>
+            <button type="button" class="re-ib re-zoom-z" data-zoom="1" aria-label="Aumentar o desenho">+</button>
+            <button type="button" class="re-ib re-zoom-z" data-fit aria-label="Ajustar à tela" title="Ajustar à tela"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+            <span class="re-zoom-sep re-zoom-z" aria-hidden="true"></span>
+            <button type="button" class="re-ib" data-compact aria-label="Visão compacta" title="Visão compacta" aria-pressed="false"><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
         </div>
         <button type="button" class="re-fab" data-re-fab><svg class="re-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Blocos</button>
     </main>
@@ -56,4 +62,4 @@
 <script type="application/json" data-rb-config>{{ rb|tojson }}</script>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=2" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_regua_editor.js') }}?v=3" defer></script>{% endblock %}

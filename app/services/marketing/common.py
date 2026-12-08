@@ -72,6 +72,26 @@ def in_window(moment: datetime, windows=SEND_WINDOWS) -> bool:
     return any(start <= local.hour < end for start, end in windows)
 
 
+def next_step_window(moment: datetime, window: tuple) -> datetime:
+    """Horário próprio de um passo: (início "HH:MM", fim "HH:MM", dias da semana 0=seg...6=dom)."""
+    start_txt, end_txt, days = window
+    sh, sm = (int(x) for x in start_txt.split(":"))
+    eh, em = (int(x) for x in end_txt.split(":"))
+    tz = get_app_timezone()
+    local = aware(moment).astimezone(tz)
+    for offset in range(0, 8):
+        day = (local + timedelta(days=offset)).date()
+        if day.weekday() not in days:
+            continue
+        start = datetime.combine(day, time(sh, sm), tzinfo=tz)
+        end = datetime.combine(day, time(eh, em), tzinfo=tz)
+        if start <= local < end:
+            return local
+        if start > local:
+            return start
+    return local + timedelta(hours=1)
+
+
 def next_window(moment: datetime, windows=SEND_WINDOWS) -> datetime:
     """O próprio momento, se estiver num horário de envio; senão o início do próximo horário."""
     local = aware(moment).astimezone(get_app_timezone())

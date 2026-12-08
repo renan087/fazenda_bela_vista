@@ -50,9 +50,39 @@ def _message(raw: dict, where: str) -> dict:
             raise ValueError(f"{where}: {issues[0][0].lower()}{issues[0][1:]}")
     cta_label = _text(raw.get("cta_label"), 60) or None
     destination = raw.get("cta_destination") if raw.get("cta_destination") in DESTINATIONS else "inicio"
-    return {"type": channel, "subject": subject, "body": body,
-            "cta_label": cta_label if channel != "equipe" else None,
-            "cta_destination": destination if channel != "equipe" and cta_label else None}
+    result = {"type": channel, "subject": subject, "body": body,
+              "cta_label": cta_label if channel != "equipe" else None,
+              "cta_destination": destination if channel != "equipe" and cta_label else None}
+    if raw.get("off"):
+        result["off"] = True
+    if raw.get("window") and channel != "equipe":
+        result["window"] = _window(raw["window"], where)
+    return result
+
+
+def _hhmm(value, where: str) -> str:
+    text = str(value or "").strip()
+    parts = text.split(":")
+    try:
+        hour, minute = int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: confira o horário de envio (ex.: 12:00).") from None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError(f"{where}: confira o horário de envio (ex.: 12:00).")
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _window(raw, where: str) -> dict:
+    """Horário próprio do passo: das HH:MM às HH:MM, nos dias marcados (0 = segunda ... 6 = domingo)."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: confira o horário de envio.")
+    start, end = _hhmm(raw.get("from"), where), _hhmm(raw.get("to"), where)
+    if end <= start:
+        raise ValueError(f"{where}: o fim do horário de envio precisa ser depois do começo.")
+    days = sorted({int(d) for d in (raw.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6})
+    if not days:
+        raise ValueError(f"{where}: marque pelo menos um dia para o envio.")
+    return {"from": start, "to": end, "days": days}
 
 
 def _side(value) -> list:
@@ -170,7 +200,9 @@ def _msg(raw: dict | None) -> Msg | None:
     if not raw:
         return None
     cta = (raw["cta_label"], raw["cta_destination"] or "inicio") if raw.get("cta_label") else None
-    return Msg(raw["type"], raw.get("subject") or "", raw.get("body") or "", cta)
+    w = raw.get("window")
+    window = (w["from"], w["to"], tuple(w["days"])) if w else None
+    return Msg(raw["type"], raw.get("subject") or "", raw.get("body") or "", cta, off=bool(raw.get("off")), window=window)
 
 
 def trigger_label(definition: dict) -> str:

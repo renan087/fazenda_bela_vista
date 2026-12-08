@@ -27,6 +27,7 @@ from app.services.marketing import (
     campaigns, checks, custom, customers, flows, links, messages, pilot, runner, trial, writer,
 )
 from app.services.marketing import leads as lead_svc
+from app.core.timezone import get_app_timezone
 from app.services.marketing.common import aware, in_window, next_window, now
 
 ADMIN = "dono@sisfarm.test"
@@ -546,6 +547,40 @@ def test_custom_flow_nested_branches_and_wait_until(db):
         deep = {"type": "se", "cond": "clicou", "yes": [deep], "no": []}
     with pytest.raises(ValueError, match="uma dentro da outra"):
         custom.create(db, {**CUSTOM, "steps": [deep]}, by_email=ADMIN)
+
+
+def test_custom_flow_step_off_and_own_window(db):
+    from datetime import datetime
+
+    from app.services.marketing.common import next_step_window
+
+    org, user = _customer(db)
+    customers.sync(db)
+    first = {**CUSTOM["steps"][0], "off": True}
+    lunch = {"type": "whatsapp", "body": "Oi, {nome}! Passando para ver se ficou alguma dúvida no SiSFarm.",
+             "window": {"from": "12:00", "to": "13:30", "days": [0, 1, 2, 3, 4, 5]}}
+    row = custom.create(db, {**CUSTOM, "steps": [first, lunch]}, by_email=ADMIN)
+    steps = row.definition["steps"]
+    assert steps[0]["off"] is True and "off" not in steps[1]
+    assert steps[1]["window"] == {"from": "12:00", "to": "13:30", "days": [0, 1, 2, 3, 4, 5]}
+    flow = flows.flow_for(row)
+    assert flow.steps[0].off and flow.steps[1].window == ("12:00", "13:30", (0, 1, 2, 3, 4, 5))
+    row.level = "auto"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    sent = db.scalars(select(MarketingMessage).where(MarketingMessage.flow_id == row.id)).all()
+    assert [m.step_key for m in sent] == ["1"]  # o e-mail desligado foi pulado
+    when = sent[0].scheduled_for  # o SQLite guarda a hora local, sem fuso
+    assert when.weekday() != 6 and (12, 0) <= (when.hour, when.minute) < (13, 30)
+    sunday = next_step_window(datetime(2026, 12, 12, 14, 0, tzinfo=get_app_timezone()), flow.steps[1].window)
+    assert (sunday.weekday(), sunday.hour, sunday.minute) == (0, 12, 0)  # sábado depois do horário: só na segunda
+    got = trial.run(db, row, sent[0].lead)
+    assert got["steps"][0]["skip"] and "desligado" in got["steps"][0]["note"] and "12:00 às 13:30" in got["steps"][1]["note"]
+    bad = {**lunch, "window": {"from": "14:00", "to": "13:00", "days": [1]}}
+    with pytest.raises(ValueError, match="depois do começo"):
+        custom.create(db, {**CUSTOM, "steps": [bad]}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="pelo menos um dia"):
+        custom.create(db, {**CUSTOM, "steps": [{**lunch, "window": {"from": "12:00", "to": "13:00", "days": []}}]}, by_email=ADMIN)
 
 
 def test_custom_flow_extra_exit_finishes(db):

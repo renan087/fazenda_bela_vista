@@ -53,7 +53,7 @@ def approve(db: Session, message: MarketingMessage, *, by_email: str | None, bod
         lead_svc.record(db, lead, "ia", "Equipe avisada para falar com a pessoa", message.subject, signal=False)
     else:
         message.status = "agendada"
-        message.scheduled_for = next_window(now())
+        message.scheduled_for = flows.next_send(db, message, now())
     flows.resume_after_decision(db, message)
     db.flush()
     return message
@@ -141,7 +141,7 @@ def _send_batch(db: Session, config, base_url: str, summary: dict, *, real_email
         if sent_last_week(db, lead.id) >= limit:
             message.status = "segurada"
             message.hold_reason = f"Já recebeu {limit} mensage{'m' if limit == 1 else 'ns'} nesta semana"
-            message.scheduled_for = next_window(now() + timedelta(days=1))
+            message.scheduled_for = flows.next_send(db, message, now() + timedelta(days=1))
             summary["seguradas"] += 1
             continue
         real = real_email and message.channel == "email"
