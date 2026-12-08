@@ -43,11 +43,12 @@
   def.trigger = def.trigger || 'lead_novo';
   def.settings = Object.assign({ exits: [], reentry: false, reentry_days: 30 }, def.settings || {});
   if (!def.settings.reentry_days) def.settings.reentry_days = 30;
-  const ro = !!cfg.active;
+  const cat = !!cfg.catalog; // régua pronta do SiSFarm: só para ver, com "Fazer uma cópia"
+  const ro = !!cfg.active || cat;
   const st = {
     mode: ro ? 'ativ' : 'editor', panel: ro ? 'ativ' : 'pal', ptab: def.steps.length ? 'acoes' : 'acoes', q: '', sel: null, draft: null,
     insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null,
-    saving: false, drawer: false, people: null, pick: null, pSel: null, leaving: false,
+    saving: false, drawer: false, period: 'tudo', loading: false, people: null, pick: null, pSel: null, leaving: false,
     compact: (() => { try { return localStorage.getItem('reCompact') === '1'; } catch (_) { return false; } })(),
   };
   // desfazer / refazer: fotos do desenho a cada mudança
@@ -180,7 +181,8 @@
   const paintTop = () => {
     const s = $('[data-re-status]');
     const lv = (cfg.levels[st.level] || ['Sugere'])[0];
-    if (cfg.active) { s.className = 're-pill is-on'; s.innerHTML = `${ic('power', 'is-sm')}Ligada · ${esc(lv)}`; }
+    if (cat) { s.className = `re-pill${cfg.active ? ' is-on' : ''}`; s.innerHTML = `${ic('ready', 'is-sm')}Pronta do SiSFarm · ${cfg.active ? 'Ligada' : 'Desligada'}`; }
+    else if (cfg.active) { s.className = 're-pill is-on'; s.innerHTML = `${ic('power', 'is-sm')}Ligada · ${esc(lv)}`; }
     else if (cfg.origin === 'ia' && !cfg.approved) { s.className = 're-pill is-ia'; s.textContent = 'Sugerida pela IA'; }
     else { s.className = 're-pill'; s.textContent = cfg.key ? 'Desligada' : 'Nova, ainda não salva'; }
     $('[data-re-dirty]').hidden = !(cfg.key && dirty());
@@ -188,7 +190,11 @@
     $('[data-re-rename]').hidden = ro;
     $('[data-re-tabs]').innerHTML = [['editor', 'flow', 'Editor'], ['config', 'sliders', 'Configurações'], ['ativ', 'activity', 'Atividade']]
       .map(([k, i, l]) => `<button type="button" class="re-tab${st.mode === k ? ' is-on' : ''}" data-mode="${k}"${st.mode === k ? ' aria-current="page"' : ''}>${ic(i, 'is-sm')}${l}</button>`).join('');
-    $('[data-re-acts]').innerHTML = ro
+    const ban = $('[data-re-ban]');
+    if (ban) ban.hidden = !cat || st.mode === 'config';
+    $('[data-re-acts]').innerHTML = cat
+      ? `<button type="button" class="re-btn" data-act="test">${ic('flask', 'is-sm')}Testar</button><button type="button" class="re-btn is-pri" data-act="copy">${ic('copy', 'is-sm')}Fazer uma cópia para mudar</button>`
+      : ro
       ? `<button type="button" class="re-btn" data-act="test">${ic('flask', 'is-sm')}Testar</button><button type="button" class="re-btn" data-act="off">${ic('power', 'is-sm')}Desligar para editar</button>`
       : `<button type="button" class="re-btn" data-act="test">${ic('flask', 'is-sm')}Testar</button><button type="button" class="re-btn" data-act="save"${st.saving ? ' disabled' : ''}>${ic('save', 'is-sm')}Salvar régua</button><button type="button" class="re-btn is-pri" data-act="on"${st.saving ? ' disabled' : ''}>${ic('power', 'is-sm')}Ligar régua</button>`;
     document.title = `${(def.name || '').trim() || 'Nova régua'} · SiSFarm Marketing`;
@@ -423,17 +429,44 @@
       <div class="re-pf"><button type="button" class="re-btn" data-close>Fechar teste</button></div>`;
   };
   const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  const PERIODS = [['7', '7 dias'], ['30', '30 dias'], ['tudo', cat ? 'Tudo' : 'Desde a edição']];
+  const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '—');
+  const num = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const CHN = { email: 'E-mail', whatsapp: 'WhatsApp', equipe: 'Equipe' };
+  const report = (a) => {
+    const rows = (a.report || []);
+    if (!rows.length) return '';
+    return `<div class="re-grp"><div class="re-row"><b class="re-grow">Relatório por passo</b><a class="re-btn is-sm" href="/marketing/reguas/${encodeURIComponent(cfg.key)}/atividade.csv?dias=${st.period}" download>${ic('down', 'is-sm')}Baixar planilha</a></div>
+      <div class="re-rep" role="table" aria-label="Relatório por passo"><div class="re-rep-r is-h" role="row"><span role="columnheader">Passo</span><span role="columnheader" title="Enviadas">Env.</span><span role="columnheader" title="Abriram">Abr.</span><span role="columnheader" title="Clicaram">Clic.</span><span role="columnheader" title="Responderam">Resp.</span><span role="columnheader">Saíram</span></div>
+      ${rows.map((r) => `<div class="re-rep-r${r.off ? ' is-off' : ''}" role="row"><span role="cell" title="${esc(`${CHN[r.channel] || ''} · ${fill(r.name)}`)}">${ic(r.channel, 'is-sm')}<i>${esc(fill(r.name))}</i></span><span role="cell">${num(r.enviadas)}</span><span role="cell">${r.channel === 'email' ? pct(r.abriram, r.enviadas) : '—'}</span><span role="cell">${r.channel === 'equipe' ? '—' : pct(r.clicaram, r.enviadas)}</span><span role="cell">${r.channel === 'whatsapp' ? pct(r.responderam, r.enviadas) : '—'}</span><span role="cell">${num(r.sairam)}</span></div>`).join('')}</div></div>`;
+  };
   const panelAtiv = () => {
     const a = cfg.activity;
-    if (!a || (!a.totals.entraram && !cfg.active)) {
+    if (!a || (!a.totals.entraram && !cfg.active && !cat)) {
       return `${head('', '', 'Como a régua está', '', false)}<div class="re-pb"><div class="re-grp is-soft"><b>Ainda sem números</b><span class="re-hint">${cfg.key ? 'Ligue a régua para começar a ver quem entra e o que cada envio rende.' : 'Salve e ligue a régua para começar a ver os números.'}</span><button type="button" class="re-btn is-sm" data-mode="editor">Voltar para o editor</button></div></div>`;
     }
     const since = a.since ? new Date(a.since).toLocaleDateString('pt-BR') : '';
+    const sub = cat ? (cfg.since ? `Pronta do SiSFarm · ligada desde ${new Date(cfg.since).toLocaleDateString('pt-BR')}` : 'Pronta do SiSFarm · desligada')
+      : st.period === 'tudo' ? (since ? `Desde a última edição, em ${since}` : 'Desde que a régua foi criada') : `Desde ${since}`;
     const k = a.totals;
-    return `${head('', '', 'Como a régua está', since ? `Desde a última edição, em ${since}` : 'Desde que a régua foi criada', false)}<div class="re-pb">
-      <div class="re-kpis"><div class="re-kpi"><span>Entraram</span><b>${k.entraram}</b></div><div class="re-kpi"><span>Na régua agora</span><b>${k.agora}</b></div><div class="re-kpi"><span>Chegaram ao fim</span><b>${k.fim}</b></div><div class="re-kpi"><span>Saíram antes</span><b>${k.sairam}</b></div></div>
+    const chips = `<div class="re-seg" role="group" aria-label="Período">${PERIODS.map(([v, l]) => `<button type="button" class="re-seg-b${st.period === v ? ' is-on' : ''}" aria-pressed="${st.period === v}" data-period="${v}"${st.loading ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+    return `${head('', '', 'Como a régua está', sub, false)}<div class="re-pb${st.loading ? ' is-busy' : ''}">${chips}
+      <div class="re-kpis"><div class="re-kpi"><span>Entraram</span><b>${num(k.entraram)}</b></div><div class="re-kpi"><span>Na régua agora</span><b>${num(k.agora)}</b></div><div class="re-kpi"><span>Chegaram ao fim</span><b>${num(k.fim)}</b></div><div class="re-kpi"><span>Saíram antes</span><b>${num(k.sairam)}</b></div></div>
       ${k.aguardam ? `<div class="re-grp is-warn"><b>${k.aguardam} mensage${k.aguardam === 1 ? 'm aguarda' : 'ns aguardam'} você</b><a href="/marketing/ia" style="color:#5C3D00;font-weight:600">Abrir o Relatório da IA</a></div>` : ''}
+      ${report(a)}
       ${st.people !== null ? peopleList() : '<p class="re-hint">Clique na faixa de um passo para ver quem está ali agora.</p>'}</div>`;
+  };
+  const loadPeriod = async (v) => {
+    if (!cfg.key || st.loading || v === st.period) return;
+    st.period = v; st.loading = true; paintPanel();
+    try {
+      const r = await fetch(`/marketing/reguas/${encodeURIComponent(cfg.key)}/atividade?dias=${v}`, { credentials: 'same-origin' });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || 'Não deu para carregar os números. Tente de novo.');
+      cfg.activity = j.activity;
+    } catch (ex) { say(ex.message || 'Não deu para carregar os números. Tente de novo.', true); }
+    st.loading = false; paintFlow(); paintPanel();
+    A($('.re-kpis'), [{ opacity: .4 }, { opacity: 1 }], { duration: 200 });
   };
   const peopleList = () => {
     const key = st.people;
@@ -574,6 +607,7 @@
     const cf = t.closest('[data-coffee]'); if (cf && !ro) { def.season.coffee = cf.dataset.coffee || null; paint(); return; }
     const ld = t.closest('[data-lead]'); if (ld) { runTest(Number(ld.dataset.lead)); return; }
     const mo = t.closest('[data-mode]'); if (mo) { setMode(mo.dataset.mode); return; }
+    const pr = t.closest('[data-period]'); if (pr) { loadPeriod(pr.dataset.period); return; }
     if (t.closest('[data-people-close]')) { st.people = null; paintPanel(); }
   });
   const refreshDraft = () => {
@@ -843,7 +877,10 @@
     if (k === 'save') { const r = await save(); if (r) { say(r.message || 'Régua salva.'); paint(); } }
     if (k === 'on') turnOn();
     if (k === 'off') turnOff();
+    if (k === 'copy') copyFlow();
   });
+  const copyFlow = () => { try { sessionStorage.setItem('mkNav', 'fwd'); } catch (_) { /* ok */ } window.location.href = `/marketing/reguas/nova?de=${encodeURIComponent(cfg.key)}`; };
+  $('[data-re-ban]')?.addEventListener('click', (e) => { if (e.target.closest('[data-copy]')) copyFlow(); });
   $('[data-re-rename]').addEventListener('click', () => {
     const b = $('[data-re-title]');
     const inp = document.createElement('input');

@@ -24,7 +24,20 @@
   if (rnDlg) {
     const rc = JSON.parse($('[data-rn-config]').textContent || '{}');
     const ready = rc.ready || [];
-    const s = { start: 'ready', key: (ready.find((r) => r.key === 'teste_gratis') || ready[0] || {}).key };
+    const s = { start: 'ready', group: '', key: (ready.find((r) => r.key === 'boas_vindas') || ready[0] || {}).key };
+    const GROUPS = [['', 'Todos'], ['atrair', 'Atrair'], ['teste', 'Teste grátis'], ['cobranca', 'Cobrança'], ['voltar', 'Voltar a usar'], ['calendario', 'Calendário do café']];
+    const CH = { email: ['e-mail', 'e-mails'], whatsapp: ['WhatsApp', 'WhatsApp'], equipe: ['aviso à equipe', 'avisos à equipe'] };
+    const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+    const LP = { email: P.email, whatsapp: P.whatsapp, equipe: P.equipe, esperar: P.esperar, se: P.se, ate: P.flag };
+    const preview = (r) => {
+      if (!r) return '<p class="lb-hint">Escolha um modelo para ver os passos.</p>';
+      const chips = Object.entries(r.counts || {}).map(([k, n]) => `<span class="rn-chip is-${k}">${ic(LP[k] || P.email)}${plural(n, ...(CH[k] || [k, k]))}</span>`).join('');
+      const lines = (r.lines || []).map((l) => l.k === 'lado'
+        ? `<li class="rn-ln is-side is-${l.s}" style="--d:${l.d}"><span>${esc(l.t)}</span></li>`
+        : `<li class="rn-ln is-${l.k}" style="--d:${l.d}">${ic(LP[l.k] || P.email)}<span>${esc(l.t)}</span></li>`).join('');
+      return `<div class="rn-pv-h"><b>${esc(r.name)}</b><small>Começa quando: ${esc(r.trigger)}</small><div class="rn-chips">${chips}</div></div>
+        <ol class="rn-lines"><li class="rn-ln is-start" style="--d:0">${ic(P.flag)}<span>${esc(r.trigger)}</span></li>${lines}</ol>`;
+    };
     const IDEAS = ['Para quem começou o teste e não cadastrou talhão, mostrar como é fácil e oferecer ajuda.',
       'Antes da colheita do Conilon, lembrar de registrar a produção por talhão e a nota de venda.',
       'Para assinantes que ficaram 10 dias sem entrar, perguntar se precisam de ajuda.'];
@@ -32,10 +45,15 @@
       $('[data-rn-starts]').innerHTML = [['ready', 'Pronta da SiSFarm', 'Uma régua que já funciona. Você só ajusta.', P.ready, 'Recomendado'],
         ['ia', 'Pedir à IA', rc.writerOn ? 'Conte o que quer e a IA monta os passos e os textos.' : 'A IA não está configurada no servidor.', P.ia, ''],
         ['zero', 'Do zero', 'Você monta passo a passo.', P.zero, '']].map(([k, l, sub, d, tag]) => `<button type="button" class="cp-opt rn-opt${s.start === k ? ' is-on' : ''}" role="radio" aria-checked="${s.start === k}" data-start="${k}"${k === 'ia' && !rc.writerOn ? ' disabled' : ''}>${ic(d)}<span><b>${l}${tag ? ` <em class="rn-tag">${tag}</em>` : ''}</b><small>${sub}</small></span></button>`).join('');
-      $('[data-rn-ready]').innerHTML = ready.map((r) => `<button type="button" class="cp-pi${r.key === s.key ? ' is-on' : ''}" role="option" aria-selected="${r.key === s.key}" data-rkey="${r.key}"><span class="lb-kind lb-k-model">${ic(P.ready)}</span><span><b>${esc(r.name)}</b><small>${esc(r.trigger)} · ${r.messages} ${r.messages === 1 ? 'mensagem' : 'mensagens'}</small></span></button>`).join('');
+      const shown = ready.filter((r) => !s.group || r.group === s.group);
+      if (shown.length && !shown.some((r) => r.key === s.key)) s.key = shown[0].key;
+      $('[data-rn-groups]').innerHTML = GROUPS.filter(([k]) => !k || ready.some((r) => r.group === k)).map(([k, l]) => `<button type="button" class="rn-grp${s.group === k ? ' is-on' : ''}" aria-pressed="${s.group === k}" data-grp="${k}">${l}</button>`).join('');
+      $('[data-rn-ready]').innerHTML = shown.map((r) => `<button type="button" class="rn-card${r.key === s.key ? ' is-on' : ''}" role="option" aria-selected="${r.key === s.key}" data-rkey="${r.key}"><b>${esc(r.name)}</b><small>${esc(r.description)}</small><em>${plural(r.messages, 'mensagem', 'mensagens')} · ${plural(r.days, 'dia', 'dias')}</em></button>`).join('');
+      $('[data-rn-pv]').innerHTML = preview(ready.find((r) => r.key === s.key));
+      rnDlg.classList.toggle('is-wide', s.start === 'ready');
       $('[data-rn-ideas]').innerHTML = '<span class="lb-hint">Ideias:</span>' + IDEAS.map((t, i) => `<button type="button" class="mc-pill rn-idea" data-idea="${i}">${esc(t.split(',')[0])}</button>`).join('');
       $$('[data-rn-pane]').forEach((p) => { p.hidden = p.dataset.rnPane !== s.start; });
-      $('[data-rn-go]').textContent = s.start === 'ia' ? 'Montar com a IA →' : 'Continuar →';
+      $('[data-rn-go]').textContent = s.start === 'ia' ? 'Montar com a IA →' : s.start === 'ready' ? 'Usar este modelo →' : 'Continuar →';
     };
     const open = () => { $('[data-rn-err]').hidden = true; paint(); rnDlg.showModal(); };
     const close = () => { const a = A($('.cp-dlg-box', rnDlg), [{ opacity: 1 }, { opacity: 0, transform: 'translateY(10px) scale(.98)' }], { duration: 160, fill: 'forwards' }); const d = () => { rnDlg.close(); if (a) a.cancel(); }; if (a) a.onfinish = d; else d(); };
@@ -45,7 +63,8 @@
       const t = e.target;
       if (t === rnDlg || t.closest('[data-rn-close]')) { close(); return; }
       const st = t.closest('[data-start]'); if (st && !st.disabled) { s.start = st.dataset.start; paint(); const p = $(`[data-rn-pane="${s.start}"]`); A(p, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }]); setTimeout(() => (s.start === 'ia' ? $('[data-rn-ia]') : s.start === 'zero' ? $('[data-rn-name]') : null)?.focus(), 30); return; }
-      const rk = t.closest('[data-rkey]'); if (rk) { s.key = rk.dataset.rkey; paint(); return; }
+      const gp = t.closest('[data-grp]'); if (gp) { s.group = gp.dataset.grp; paint(); A($('[data-rn-ready]'), [{ opacity: 0 }, { opacity: 1 }], { duration: 180 }); return; }
+      const rk = t.closest('[data-rkey]'); if (rk) { s.key = rk.dataset.rkey; paint(); A($('[data-rn-pv]'), [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200 }); $(`[data-rkey="${s.key}"]`)?.focus(); return; }
       const idea = t.closest('[data-idea]'); if (idea) { $('[data-rn-ia]').value = IDEAS[Number(idea.dataset.idea)]; $('[data-rn-ia]').focus(); }
     });
     rnDlg.addEventListener('dblclick', (e) => { const rk = e.target.closest('[data-rkey]'); if (rk) fwd(`/marketing/reguas/nova?de=${encodeURIComponent(rk.dataset.rkey)}`); });

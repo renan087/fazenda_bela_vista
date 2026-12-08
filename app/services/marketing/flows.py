@@ -920,9 +920,10 @@ def _after(value, since) -> bool:
     return value >= since
 
 
-def activity(db: Session, row: MarketingFlow) -> dict:
-    """Números da régua desde a última edição: quem entrou, quem está em cada passo e o que cada envio rendeu."""
-    from datetime import datetime
+def activity(db: Session, row: MarketingFlow, days: int | None = None) -> dict:
+    """Números da régua desde a última edição (ou dos últimos `days` dias, se for depois dela): quem entrou, quem está
+    em cada passo, o que cada envio rendeu e quem saiu em cada passo."""
+    from datetime import datetime, timedelta
 
     since = None
     edited = (row.definition or {}).get("edited_at")
@@ -931,11 +932,15 @@ def activity(db: Session, row: MarketingFlow) -> dict:
             since = aware(datetime.fromisoformat(edited))
         except ValueError:
             since = None
+    if days:
+        recent = now() - timedelta(days=days)
+        since = recent if since is None or recent > since else since
     enrollments = db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id)).all()
     if since is not None:
         enrollments = [e for e in enrollments if _after(e.started_at, since)]
     flow = flow_for(row)
     here: dict[str, int] = {}
+    left: dict[str, int] = {}
     people: dict[str, list] = {}
     totals = {"entraram": len(enrollments), "agora": 0, "fim": 0, "sairam": 0, "aguardam": 0}
     for e in enrollments:
@@ -950,6 +955,12 @@ def activity(db: Session, row: MarketingFlow) -> dict:
             totals["fim"] += 1
         else:
             totals["sairam"] += 1
+            if flow is not None:
+                try:
+                    key = position_key(flow, e)
+                except (LookupError, IndexError, ValueError):
+                    key = ""
+                left[key] = left.get(key, 0) + 1
     query = select(MarketingMessage).where(MarketingMessage.flow_id == row.id)
     steps: dict[str, dict] = {}
     for m in db.scalars(query):
@@ -963,4 +974,23 @@ def activity(db: Session, row: MarketingFlow) -> dict:
         item["responderam"] += m.replied_at is not None
         item["aguardam"] += m.status == "pendente"
         totals["aguardam"] += m.status == "pendente"
-    return {"since": since.isoformat() if since else None, "totals": totals, "here": here, "people": people, "steps": steps}
+    report = []
+    if flow is not None:
+        last, owner = "", {}  # quem saiu num "esperar" conta no envio que veio antes dele
+        for key, step, _depth in walk(flow.steps):
+            if isinstance(step, Msg):
+                last = key
+            owner[key] = last
+        by_msg: dict[str, int] = {}
+        for key, n in left.items():
+            if owner.get(key):
+                by_msg[owner[key]] = by_msg.get(owner[key], 0) + n
+        left = by_msg
+        for key, msg in iter_messages(flow):
+            item = steps.get(key, {})
+            report.append({"key": key, "channel": msg.channel, "name": msg.subject or msg.body[:80],
+                           "off": msg.off, "enviadas": item.get("enviadas", 0), "abriram": item.get("abriram", 0),
+                           "clicaram": item.get("clicaram", 0), "responderam": item.get("responderam", 0),
+                           "sairam": left.get(key, 0)})
+    return {"since": since.isoformat() if since else None, "days": days, "totals": totals, "here": here,
+            "people": people, "steps": steps, "left": left, "report": report}

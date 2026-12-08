@@ -191,7 +191,8 @@ def marketing_flows(request: Request, regua: str = "", db: Session = Depends(get
                  ready_flows=custom.ready_options())
 
 
-def _editor(request: Request, db: Session, user: User, row=None, definition: dict | None = None):
+def _editor(request: Request, db: Session, user: User, row=None, definition: dict | None = None,
+            catalog: bool = False):
     """Editor visual da régua: paleta e painel à esquerda, desenho da régua à direita; Configurações e Atividade."""
     from app.services.marketing.common import LEVELS, SEND_WINDOWS
 
@@ -199,7 +200,8 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
     if row is None and definition is None:
         data = {**data, "steps": []}
     cfg = {
-        "key": row.key if row else "", "active": bool(row.active) if row else False,
+        "key": row.key if row else "", "active": bool(row.active) if row else False, "catalog": catalog,
+        "since": row.approved_at.isoformat() if catalog and row is not None and row.active and row.approved_at else None,
         "origin": row.origin if row else "manual",
         "approved": bool(row and row.approved_at),
         "activity": flows.activity(db, row) if row is not None and row.id else None,
@@ -291,9 +293,63 @@ def marketing_flow_edit(key: str, request: Request, db: Session = Depends(get_db
     if not is_super_admin_email(user.email):
         return _redirect_home()
     row = flows.ensure(db).get(key)
+    if row is not None and not row.definition:  # pronta do SiSFarm: abre só para ver, com "Fazer uma cópia"
+        flow = next((f for f in flows.FLOWS if f.key == key), None)
+        definition = custom.definition_of(flow) if flow is not None else None
+        if definition is not None:
+            return _editor(request, db, user, row, definition=definition, catalog=True)
     if row is None or not row.definition:
         return RedirectResponse("/marketing/reguas", status_code=303)
     return _editor(request, db, user, row)  # ligada: abre só para ver (Atividade); mudar pede desligar
+
+
+PERIODS = {"7": 7, "30": 30, "tudo": None}
+
+
+@router.get("/marketing/reguas/{key}/atividade")
+def marketing_flow_activity(key: str, dias: str = "tudo", db: Session = Depends(get_db),
+                            user: User = Depends(get_current_user_web)):
+    """Números da régua num período (7 dias, 30 dias ou desde a última edição), para a aba Atividade."""
+    if not is_super_admin_email(user.email):
+        return _json({"ok": False, "error": "Só o super administrador usa o Marketing."}, 403)
+    row = flows.ensure(db).get(key)
+    if row is None:
+        return _json({"ok": False, "error": "Régua não encontrada. Atualize a página."}, 404)
+    return _json({"ok": True, "activity": flows.activity(db, row, PERIODS.get(dias))})
+
+
+@router.get("/marketing/reguas/{key}/atividade.csv")
+def marketing_flow_activity_csv(key: str, dias: str = "tudo", db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    """Planilha do relatório por passo (abre no Excel: separada por ponto e vírgula, com acentos)."""
+    import csv
+    import io
+
+    if not is_super_admin_email(user.email):
+        return Response(status_code=403)
+    row = flows.ensure(db).get(key)
+    if row is None:
+        return Response("Régua não encontrada.", status_code=404)
+    data = flows.activity(db, row, PERIODS.get(dias))
+    names = {"email": "E-mail", "whatsapp": "WhatsApp", "equipe": "Avisar a equipe"}
+    out = io.StringIO()
+    out.write("\ufeff")
+    w = csv.writer(out, delimiter=";")
+    w.writerow(["Passo", "Canal", "Enviadas", "Abriram", "Clicaram", "Responderam", "Saíram", "Taxa de abertura",
+                "Taxa de clique"])
+    pct = lambda n, d: f"{round(100 * n / d)}%" if d else ""  # noqa: E731
+    for item in data["report"]:
+        sent = item["enviadas"]
+        w.writerow([item["name"] + (" (desligado)" if item["off"] else ""), names.get(item["channel"], item["channel"]),
+                    sent, item["abriram"], item["clicaram"], item["responderam"], item["sairam"],
+                    pct(item["abriram"], sent) if item["channel"] == "email" else "", pct(item["clicaram"], sent)])
+    t = data["totals"]
+    w.writerow([])
+    w.writerow(["Entraram", t["entraram"]]); w.writerow(["Na régua agora", t["agora"]])
+    w.writerow(["Chegaram ao fim", t["fim"]]); w.writerow(["Saíram antes", t["sairam"]])
+    period = {"7": "7-dias", "30": "30-dias"}.get(dias, "desde-a-edicao")
+    return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers={
+        **PRIVATE, "Content-Disposition": f'attachment; filename="regua-{key}-{period}.csv"'})
 
 
 @router.get("/marketing/links", response_class=HTMLResponse)

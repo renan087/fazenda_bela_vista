@@ -9,6 +9,7 @@ alguém confere os passos e aprova. Só dá para editar ou apagar com a régua d
 from __future__ import annotations
 
 import json
+import re
 import secrets
 
 from sqlalchemy import select
@@ -372,8 +373,44 @@ def definition_of(flow: Flow) -> dict:
     return data
 
 
+GALLERY = {"lead_novo": "atrair", "teste": "teste", "teste_sem_talhao": "teste", "cobranca": "cobranca",
+           "risco": "voltar", "cancelou_90": "voltar", "calendario": "calendario"}
+GALLERY_LABELS = {"atrair": "Atrair", "teste": "Teste grátis", "cobranca": "Cobrança", "voltar": "Voltar a usar",
+                  "calendario": "Calendário do café"}
+_SAMPLE = {"nome": "Pedro", "fazenda": "Fazenda São José", "cidade": "Patrocínio"}
+_KIND = {"email": "E-mail", "whatsapp": "WhatsApp", "equipe": "Avisar a equipe"}
+
+
+def _preview(steps: list, depth: int = 0, out: list | None = None) -> tuple[list, int]:
+    """Desenho resumido para a galeria: uma linha por passo (com recuo nos ramos) e quantos dias a régua leva."""
+    out = [] if out is None else out
+    days = 0
+    for st in steps or []:
+        kind = st.get("type")
+        if kind == "esperar":
+            n = int(st.get("days") or 0)
+            days += n
+            out.append({"k": "esperar", "t": f"Esperar {n} {'dia' if n == 1 else 'dias'}", "d": depth})
+        elif kind in ("se", "ate"):
+            label = CONDITIONS.get(st.get("cond"), "Pergunta") if kind == "se" else \
+                f"Esperar até: {UNTIL.get(st.get('cond'), '')}".rstrip(": ")
+            out.append({"k": kind, "t": label, "d": depth})
+            best = 0
+            for side, word in (("yes", "Sim"), ("no", "Não")):
+                out.append({"k": "lado", "t": word, "d": depth + 1, "s": side})
+                _, n = _preview(st.get(side) or [], depth + 1, out)
+                best = max(best, n)
+            days += best + (int(st.get("days") or 0) if kind == "ate" else 0)
+        elif kind in _KIND:
+            title = re.sub(r"^(?:(?:oi|olá|bom dia),?\s*)?\{nome\}[!,.]?\s*", "", st.get("subject") or st.get("body") or "",
+                           flags=re.I)
+            title = re.sub(r"\{(\w+)\}", lambda x: _SAMPLE.get(x.group(1), ""), title).strip()
+            out.append({"k": kind, "t": f"{_KIND[kind]} · {title[:90]}" if title else _KIND[kind], "d": depth})
+    return out, days
+
+
 def ready_options() -> list[dict]:
-    """Réguas prontas da SiSFarm que dão para copiar (as que o editor entende)."""
+    """Réguas prontas da SiSFarm que dão para copiar (as que o editor entende), com o resumo para a galeria."""
     from app.services.marketing.flows import FLOWS, iter_messages
 
     out = []
@@ -381,6 +418,12 @@ def ready_options() -> list[dict]:
         if flow.trigger not in TRIGGERS:
             continue
         msgs = sum(1 for _ in iter_messages(flow))
+        data = definition_of(flow) or {}
+        lines, days = _preview(data.get("steps") or [])
+        counts = {}
+        for _key, m in iter_messages(flow):
+            counts[m.channel] = counts.get(m.channel, 0) + 1
         out.append({"key": flow.key, "name": flow.name, "description": flow.description,
-                    "trigger": flow.trigger_label, "messages": msgs})
+                    "trigger": flow.trigger_label, "messages": msgs, "days": max(1, days),
+                    "group": GALLERY.get(flow.trigger, "atrair"), "counts": counts, "lines": lines})
     return out

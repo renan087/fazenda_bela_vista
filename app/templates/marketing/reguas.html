@@ -48,6 +48,9 @@
             {% set suggested = row.origin == 'ia' and not row.approved_at and not row.active %}
             <div class="mk-head-actions">
             <button type="button" class="mk-btn mk-btn-2" data-mk-try="{{ flow.key }}">Testar com um lead</button>
+            {% if not row.definition or row.active %}
+            <a class="mk-btn mk-btn-2" href="/marketing/reguas/{{ flow.key }}/editar">Ver no editor</a>
+            {% endif %}
             {% if row.definition and not row.active %}
             <a class="mk-btn mk-btn-2" href="/marketing/reguas/{{ flow.key }}/editar">Editar</a>
             {% if not suggested %}<button type="button" class="mk-btn mk-btn-2" data-mk-flow-del="{{ flow.key }}"
@@ -254,7 +257,8 @@
         </header>
         <div class="cp-dlg-body">
             <div class="rn-starts" role="radiogroup" aria-label="Como começar" data-rn-starts></div>
-            <div class="rn-pane" data-rn-pane="ready"><div class="rn-ready" role="listbox" aria-label="Réguas prontas" data-rn-ready></div></div>
+            <div class="rn-pane" data-rn-pane="ready"><div class="rn-groups" role="group" aria-label="Tipo de régua" data-rn-groups></div>
+                <div class="rn-gal"><div class="rn-ready" role="listbox" aria-label="Modelos de régua" data-rn-ready></div><div class="rn-pv" aria-live="polite" data-rn-pv></div></div></div>
             <div class="rn-pane" data-rn-pane="ia" hidden>
                 <label class="mk-field"><span>O que a régua deve fazer?</span>
                     <textarea class="mk-input" rows="3" maxlength="400" data-rn-ia placeholder="Ex.: Para quem começou o teste e não cadastrou talhão, mostrar como é fácil e oferecer ajuda."></textarea>
@@ -280,5 +284,5 @@
 <script type="application/json" data-rn-config>{{ {'ready': ready_flows, 'writerOn': writer_on}|tojson }}</script>
 {% endblock %}
 
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=4">{% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_reguas.js') }}?v=3" defer></script>{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_library.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_campaigns.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/marketing_reguas.css') }}?v=5">{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_reguas.js') }}?v=4" defer></script>{% endblock %}

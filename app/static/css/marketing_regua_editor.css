@@ -309,3 +309,25 @@ textarea.re-in { resize: vertical; min-height: 120px; }
     .re-acts .re-btn .re-i, .re-tab .re-i { display: none; }
     .re-dirty { font-size: 0; } .re-dirty i { font-size: 12px; }
 }
+
+/* régua pronta do SiSFarm: aviso de só ver */
+.re-ban { position: sticky; top: 12px; left: 0; z-index: 6; margin: 12px auto 0; width: fit-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 14px; box-shadow: 0 8px 24px rgba(22, 32, 26, .08); font-size: 13px; color: #5B6660; }
+.re-ban[hidden] { display: none; }
+.re-ban b { color: #16201A; }
+.re-ban > .re-i { color: #446A36; flex: none; }
+/* Atividade: período e relatório por passo */
+.re-seg { display: flex; gap: 4px; padding: 3px; background: #F6F8F5; border: 1px solid #E3E8E2; border-radius: 12px; }
+.re-seg-b { all: unset; box-sizing: border-box; flex: 1; text-align: center; cursor: pointer; min-height: 36px; padding: 0 8px; border-radius: 9px; font-size: 13px; font-weight: 600; color: #5B6660; display: inline-flex; align-items: center; justify-content: center; transition: background-color .16s, color .16s, box-shadow .16s; }
+.re-seg-b:hover { color: #16201A; }
+.re-seg-b.is-on { background: #FFFFFF; color: #294127; box-shadow: 0 1px 3px rgba(22, 32, 26, .12); }
+.re-seg-b:focus-visible { outline: 2px solid #446A36; outline-offset: 1px; }
+.re-pb.is-busy .re-kpis, .re-pb.is-busy .re-rep { opacity: .5; transition: opacity .16s; }
+.re-rep { display: grid; font-size: 12px; font-variant-numeric: tabular-nums; }
+.re-rep-r { display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, 40px); gap: 4px; align-items: center; padding: 7px 0; border-top: 1px solid #EEF1ED; text-align: right; color: #16201A; }
+.re-rep-r.is-h { border-top: 0; padding-top: 0; color: #7A857E; font-weight: 600; }
+.re-rep-r > span:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
+.re-rep-r > span:first-child i { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.re-rep-r > span:first-child .re-i { flex: none; color: #446A36; }
+.re-rep-r.is-off { color: #7A857E; }
+@media (max-width: 639px) { .re-ban { flex-wrap: wrap; top: 8px; } .re-rep-r { grid-template-columns: minmax(0, 1fr) repeat(5, 34px); } }
+a.re-btn { text-decoration: none; }

@@ -828,6 +828,41 @@ def test_flow_editor_screens(client, monkeypatch):
     assert asked.status_code == 400 and "IA" in asked.json()["error"]
 
 
+def test_flow_gallery_catalog_view_and_activity_report(client):
+    headers = _login(client)
+    ready = {r["key"]: r for r in custom.ready_options()}
+    boas = ready["boas_vindas"]
+    assert boas["group"] == "atrair" and boas["days"] == 3 and boas["counts"] == {"email": 2, "whatsapp": 1}
+    assert [line["t"] for line in boas["lines"]][:3] == ["E-mail · o SiSFarm em 3 minutos", "Esperar 3 dias",
+                                                        "Clicou em algum link?"]
+    assert not any("{" in line["t"] for r in ready.values() for line in r["lines"])
+    assert ready["florada"]["group"] == "calendario" and ready["cartao_recusado"]["group"] == "cobranca"
+    page = client.get("/marketing/reguas?regua=boas_vindas").text
+    assert "data-rn-groups" in page and "/marketing/reguas/boas_vindas/editar" in page and "Ver no editor" in page
+    view = client.get("/marketing/reguas/boas_vindas/editar", follow_redirects=False)
+    assert view.status_code == 200 and '"catalog": true' in view.text and "data-re-ban" in view.text
+    with client.sessions() as s:
+        row = flows.ensure(s)["boas_vindas"]
+        lead = MarketingLead(name="Pedro Alves", email="pedro@x.test")
+        s.add(lead)
+        s.flush()
+        s.add(MarketingMessage(lead_id=lead.id, flow_id=row.id, step_key="0", channel="email", subject="Oi",
+                               body="y" * 20, status="enviada", token="tk-galeria", opened_at=now(), clicked_at=now()))
+        s.add(MarketingEnrollment(lead_id=lead.id, flow_id=row.id, step=2, status="encerrada", stop_reason="Pediu para sair"))
+        s.commit()
+    got = client.get("/marketing/reguas/boas_vindas/atividade?dias=7").json()
+    assert got["ok"] and got["activity"]["days"] == 7
+    first = got["activity"]["report"][0]
+    assert first["key"] == "0" and first["enviadas"] == 1 and first["abriram"] == 1 and first["sairam"] == 1
+    assert len(got["activity"]["report"]) == 3 and got["activity"]["totals"]["sairam"] == 1
+    sheet = client.get("/marketing/reguas/boas_vindas/atividade.csv?dias=30")
+    assert sheet.status_code == 200 and "attachment" in sheet.headers["content-disposition"]
+    assert "regua-boas_vindas-30-dias.csv" in sheet.headers["content-disposition"]
+    lines = sheet.text.lstrip("\ufeff").splitlines()
+    assert lines[0].startswith("Passo;Canal;Enviadas") and ";E-mail;1;1;1;0;1;100%;100%" in lines[1]
+    assert client.get("/marketing/reguas/nada/atividade").status_code == 404
+
+
 def test_flow_editor_draft_test(client):
     headers = _login(client)
     made = client.post("/marketing/leads", headers=headers, json={"name": "Ana Paula Ribeiro", "email": "ana@x.test",
