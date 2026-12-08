@@ -793,6 +793,42 @@ def test_custom_flow_dates_trial_extension_handoff_and_team_task(db):
     assert flows._extend_trial(db, other, 7, flow) is False
 
 
+def test_custom_flow_campaign_click_and_origin_triggers(db):
+    from app.models.marketing import MarketingLink
+
+    assert flows.trigger_info("origem:feira")[0] == "Lead novo vindo de Feira · QR Code"
+    assert flows.trigger_info("campanha:7")[0] == "Clicou no link de uma campanha"
+    assert flows.trigger_info("campanha:7", {"campanha:7": "Colheita"})[0] == "Clicou no link da campanha “Colheita”"
+    assert flows.trigger_info("origem:nada") is None and flows.trigger_info("campanha:x") is None
+
+    campaign = MarketingCampaign(name="Colheita 2026", status="enviada")
+    link = MarketingLink(slug="feira-sul", destination="inicio", source="feira", campaign="Feira Sul de Minas")
+    db.add_all([campaign, link])
+    db.flush()
+    clicked = _lead(db)
+    db.add(MarketingMessage(lead_id=clicked.id, channel="email", subject="Oi", body="Oi", status="enviada",
+                            token="tk-camp", campaign_id=campaign.id, clicked_at=now() - timedelta(days=1)))
+    by_link = _lead(db, name="Ana Souza", email="ana@x.test", phone="35998120000", source="feira")
+    by_link.source_link_id = link.id
+    old = _lead(db, name="Beto Lima", email="beto@x.test", phone="35998120003", source="feira")
+    old.created_at = now() - timedelta(days=30)
+    db.flush()
+
+    keys = [f"campanha:{campaign.id}", f"link:{link.id}"]
+    row = custom.create(db, {**CUSTOM, "name": "Quem clicou ou veio da feira", "trigger": keys[0],
+                             "also": [keys[1], "origem:feira"],
+                             "names": {keys[0]: "Colheita 2026", keys[1]: "Feira Sul de Minas", "lixo": "x"}},
+                        by_email=ADMIN)
+    assert row.definition["names"] == {keys[0]: "Colheita 2026", keys[1]: "Feira Sul de Minas"}
+    flow = flows.flow_for(row)
+    assert flow.trigger_label.startswith("Clicou no link da campanha “Colheita 2026” ou Lead novo pelo link “Feira")
+    assert flow.stops[1][0] == "Lead novo pelo link “Feira Sul de Minas”"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    got = {e.lead_id: e.entry_trigger for e in db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))}
+    assert got == {clicked.id: keys[0], by_link.id: keys[1]}  # o lead antigo da feira não entra
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}

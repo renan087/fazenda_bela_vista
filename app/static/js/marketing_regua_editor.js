@@ -43,7 +43,18 @@
   const SG = cfg.stages || {};
   const TAGS = cfg.tags || [];
   const parts = (k) => { const s0 = String(k || ''); const i = s0.indexOf(':'); if (i < 0) return [s0]; const rest = s0.slice(i + 1); const j = rest.indexOf(':'); return j < 0 ? [s0.slice(0, i), rest] : [s0.slice(0, i), rest.slice(0, j), rest.slice(j + 1)]; };
-  const fam = (k) => { const p = parts(k)[0]; return ['usou', 'nao_usou', 'etapa', 'etiqueta', 'data'].includes(p) && parts(k).length > 1 ? p : null; };
+  // "link:N" fica na mesma família de "origem:X" (Lead novo de uma origem ou link)
+  const fam = (k) => { const p = parts(k)[0]; if (parts(k).length < 2) return null; if (p === 'link') return 'origem'; return ['usou', 'nao_usou', 'etapa', 'etiqueta', 'data', 'campanha', 'origem'].includes(p) ? p : null; };
+  const CAMP = cfg.campaigns || [];
+  const LINKS = cfg.links || [];
+  const SRC = cfg.sources || {};
+  const nameOf = (k) => {
+    const p = parts(k);
+    const list = p[0] === 'campanha' ? CAMP : p[0] === 'link' ? LINKS : null;
+    if (!list) return null;
+    const hit = list.find((c) => String(c[0]) === p[1]);
+    return hit ? hit[1] : ((def.names || {})[k] || null);
+  };
   const low1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
   const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const dias = (n) => `${n} dia${Number(n) === 1 ? '' : 's'}`;
@@ -53,6 +64,9 @@
     if (p[0] === 'usou' && U[p[1]]) return [`${U[p[1]][0]} pela primeira vez`, 'Pediu para sair da lista'];
     if (p[0] === 'nao_usou' && U[p[1]] && Number(p[2]) >= 1) return [`${dias(p[2])} de conta sem ${U[p[1]][1]}`, `${U[p[1]][0]} ou a conta parou`];
     if (p[0] === 'etapa' && SG[p[1]]) return [`Passou para a etapa ${SG[p[1]]}`, `Saiu da etapa ${SG[p[1]]}`];
+    if (p[0] === 'campanha' && p[1]) return [nameOf(k) ? `Clicou no link da campanha “${nameOf(k)}”` : 'Clicou no link de uma campanha', 'Pediu para sair da lista'];
+    if (p[0] === 'origem' && SRC[p[1]]) return [`Lead novo vindo de ${SRC[p[1]]}`, 'Pediu para sair da lista'];
+    if (p[0] === 'link' && p[1]) return [nameOf(k) ? `Lead novo pelo link “${nameOf(k)}”` : 'Lead novo por um link rastreável', 'Pediu para sair da lista'];
     if (k === 'data:aniversario') return ['Aniversário da conta no SiSFarm (todo ano)', 'Cancelou a assinatura'];
     if (p[0] === 'data' && p[1] === 'fim_teste' && Number(p[2]) >= 1) return [`Falta${Number(p[2]) === 1 ? '' : 'm'} ${dias(p[2])} para o teste grátis acabar`, 'Assinou ou o teste acabou'];
     return null;
@@ -74,7 +88,7 @@
     return '';
   };
   // famílias: [chave, nome, chave padrão]
-  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante'], ['data', 'Data importante', 'Teste acabando ou aniversário da conta', 'data:fim_teste:2']];
+  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante'], ['data', 'Data importante', 'Teste acabando ou aniversário da conta', 'data:fim_teste:2'], ['campanha', 'Clicou no link de uma campanha', CAMP.length ? 'Até 7 dias depois do clique' : 'Envie uma campanha primeiro', CAMP.length ? `campanha:${CAMP[0][0]}` : null], ['origem', 'Lead novo de uma origem ou link', 'Instagram, feira, indicação, link rastreável…', 'origem:instagram']].filter((f) => f[3] || f[0] === 'campanha');
   const CFAM = [['usou', 'Já fez algo no SiSFarm?', 'usou:talhao'], ['etapa', 'Está numa etapa?', 'etapa:assinante'], ['etiqueta', 'Tem uma etiqueta?', `etiqueta:${TAGS[0] || ''}`]];
   const UFAM = [['usou', 'Fazer algo no SiSFarm', 'usou:colheita'], ['etapa', 'Passar para uma etapa', 'etapa:assinante'], ['etiqueta', 'Ganhar uma etiqueta', `etiqueta:${TAGS[0] || ''}`]];
   const ACTS = { etapa: 'arrow', etiqueta: 'tag', teste: 'hour', regua: 'swap' };
@@ -112,7 +126,13 @@
   // ---------- definição ----------
   const isMsg = (x) => x && ['email', 'whatsapp', 'equipe'].includes(x.type);
   const clone = (x) => JSON.parse(JSON.stringify(x));
-  const payload = () => JSON.parse(JSON.stringify(def, (k, v) => (k === '_new' ? undefined : v)));
+  const payload = () => {
+    const d = JSON.parse(JSON.stringify(def, (k, v) => (k === '_new' ? undefined : v)));
+    const names = {};
+    [d.trigger, ...(d.also || [])].forEach((k) => { const n = nameOf(k); if (n) names[k] = n; });
+    if (Object.keys(names).length) d.names = names; else delete d.names;
+    return d;
+  };
   const snap = () => JSON.stringify([payload(), st.level]);
   let baseline = cfg.key ? snap() : '';
   // Caminho de um passo: "2" na linha principal; "2.no.1" é o 2º passo do Não do passo 2 (e assim por diante).
@@ -399,12 +419,13 @@
   const head = (kind, icon, h2, p, close = true) => `<div class="re-ph">${kind ? kb(kind, icon, true) : ''}<div><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>${close ? `<button type="button" class="re-ib" data-close aria-label="Fechar painel">${ic('x')}</button>` : ''}</div>`;
   const PALETTE = {
     gatilhos: () => [...Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k || def.also.includes(k) })),
-      ...TFAM.map(([f, l, sub, k]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub, cur: fam(def.trigger) === f || def.also.some((x) => fam(x) === f) }))],
+      ...TFAM.map(([f, l, sub, k]) => (k ? { kind: 'trig', key: k, icon: 'trig', label: l, sub, cur: fam(def.trigger) === f || def.also.some((x) => fam(x) === f) } : { soon: true, soonText: 'Sem campanha', icon: 'trig', label: l })),
+      { soon: true, icon: 'whatsapp', label: 'Respondeu no WhatsApp' }, { soon: true, icon: 'users', label: 'Atende a um filtro (região, área…)' }],
     regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Usou o SiSFarm? Tem etiqueta?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Uso do SiSFarm, clique, etapa ou etiqueta' }, { kind: 'regra', key: 'dividir', icon: 'split', label: 'Dividir em grupos', sub: 'Teste A/B: cada pessoa cai num grupo' }],
     acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { kind: 'acao', key: 'etapa', icon: 'arrow', label: 'Mudar etapa do lead', sub: 'Só de quem ainda não tem conta' }, { kind: 'acao', key: 'etiqueta', icon: 'tag', label: 'Colocar ou tirar etiqueta', sub: 'Separa interesses para perguntas e filtros' }, { kind: 'acao', key: 'teste', icon: 'hour', label: 'Estender o teste grátis', sub: 'Mais dias para quem ainda não usou' }, { kind: 'acao', key: 'regua', icon: 'swap', label: 'Passar para outra régua', sub: 'Último passo: a outra régua continua' }],
   };
   const palItem = (it) => (it.soon
-    ? `<div class="re-pal is-off" aria-disabled="true">${kb('off', it.icon)}<span>${esc(it.label)}</span><span class="re-soon">Em breve</span></div>`
+    ? `<div class="re-pal is-off" aria-disabled="true">${kb('off', it.icon)}<span>${esc(it.label)}</span><span class="re-soon">${esc(it.soonText || 'Em breve')}</span></div>`
     : `<button type="button" class="re-pal${it.cur ? ' is-cur' : ''}" draggable="true" data-pal="${it.kind}:${it.key}"${it.cur ? ' aria-current="true"' : ''}>${kb(it.kind, it.icon)}<span>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span><span class="re-grip">${ic('grip', 'is-dot is-sm')}</span></button>`);
   const panelPal = () => {
     const q = st.q.trim().toLowerCase();
@@ -476,6 +497,8 @@
     const p = parts(k);
     const what = (f === 'usou' || f === 'nao_usou') ? `<span class="re-lbl">O que no SiSFarm</span><div class="re-chips">${Object.entries(U).map(([u, [past]]) => chip(p[1] === u, 'data-kp', `${slot}|${f}:${u}${f === 'nao_usou' ? `:${p[2]}` : ''}`, past)).join('')}</div>` : '';
     const days = f === 'nao_usou' ? `<span class="re-lbl">Depois de quantos dias de conta</span><div class="re-chips">${[3, 7, 14, 30].map((d) => chip(Number(p[2]) === d, 'data-kp', `${slot}|nao_usou:${p[1]}:${d}`, dias(d))).join('')}</div>` : '';
+    const camp = f === 'campanha' ? `<span class="re-lbl">Qual campanha</span><div class="re-chips">${CAMP.map(([id, n]) => chip(p[1] === String(id), 'data-kp', `${slot}|campanha:${id}`, n)).join('')}</div>` : '';
+    const orig = f === 'origem' ? `<span class="re-lbl">De onde veio</span><div class="re-chips">${Object.entries(SRC).filter(([sk]) => sk !== 'direto').map(([sk, sl]) => chip(p[0] === 'origem' && p[1] === sk, 'data-kp', `${slot}|origem:${sk}`, sl)).join('')}</div>${LINKS.length ? `<span class="re-lbl">Ou por um link rastreável</span><div class="re-chips">${LINKS.map(([id, n, src]) => chip(p[0] === 'link' && p[1] === String(id), 'data-kp', `${slot}|link:${id}`, `${n} · ${src}`)).join('')}</div>` : ''}` : '';
     const date = f === 'data' ? `<span class="re-lbl">Qual data</span><div class="re-chips">${chip(p[1] === 'fim_teste', 'data-kp', `${slot}|data:fim_teste:${p[2] || 2}`, 'Teste grátis acabando')}${chip(p[1] === 'aniversario', 'data-kp', `${slot}|data:aniversario`, 'Aniversário da conta')}</div>${p[1] === 'fim_teste' ? `<span class="re-lbl">Quantos dias antes de acabar</span><div class="re-chips">${[1, 2, 3, 5, 7].map((d) => chip(Number(p[2]) === d, 'data-kp', `${slot}|data:fim_teste:${d}`, dias(d))).join('')}</div>` : ''}` : '';
     const stage = f === 'etapa' ? `<span class="re-lbl">Qual etapa</span><div class="re-chips">${Object.entries(SG).map(([sk, sl]) => chip(p[1] === sk, 'data-kp', `${slot}|etapa:${sk}`, sl)).join('')}</div>` : '';
     const tag = f === 'etiqueta' ? `<label class="re-lbl" for="re-ktag">Qual etiqueta</label><input id="re-ktag" class="re-in" maxlength="30" placeholder="Ex.: Interessado em NF-e" list="re-tags" value="${esc(p[1] || '')}" data-ktag="${slot}"${ro ? ' disabled' : ''}>${tagList()}${TAGS.length ? `<div class="re-chips">${TAGS.slice(0, 8).map((t) => chip(p[1] === t, 'data-kp', `${slot}|etiqueta:${t}`, t)).join('')}</div>` : ''}` : '';
@@ -483,13 +506,16 @@
       : f === 'nao_usou' ? '<span class="re-hint">Vale para quem está em teste ou é assinante. Sai assim que fizer.</span>'
       : f === 'etapa' && slot !== 'cond' ? '<span class="re-hint">Entra quem mudar de etapa (até 7 dias depois). Sai se mudar de novo.</span>' : '';
     const dnote = f === 'data' ? `<span class="re-hint">${p[1] === 'aniversario' ? 'Assinantes, na semana em que a conta faz 1, 2, 3… anos. Volta todo ano.' : 'Quem está em teste grátis, quando faltar isso ou menos para acabar. Sai se assinar.'}</span>` : '';
-    return `<div class="re-grp is-soft re-fam">${what}${days}${date}${stage}${tag}${note}${dnote}</div>`;
+    const cnote = f === 'campanha' ? '<span class="re-hint">Entra quem clicar no botão da campanha (até 7 dias depois do clique). Só aparecem campanhas já enviadas.</span>' : f === 'origem' ? '<span class="re-hint">Entra o lead novo (até 7 dias depois de chegar) que veio dessa origem ou desse link.</span>' : '';
+    return `<div class="re-grp is-soft re-fam">${what}${days}${camp}${orig}${date}${stage}${tag}${note}${dnote}${cnote}</div>`;
   };
   // outra escolha da mesma família, para não repetir o gatilho principal
   const altKey = (k) => {
     const p = parts(k);
     if (p[0] === 'etapa') return `etapa:${Object.keys(SG).find((x) => x !== p[1])}`;
     if (p[0] === 'data') return p[1] === 'aniversario' ? 'data:fim_teste:2' : 'data:aniversario';
+    if (p[0] === 'campanha') { const c = CAMP.find((x) => String(x[0]) !== p[1]); return c ? `campanha:${c[0]}` : k; }
+    if (p[0] === 'origem' || p[0] === 'link') return `origem:${Object.keys(SRC).find((x) => x !== p[1] && x !== 'direto')}`;
     const u = Object.keys(U).find((x) => x !== p[1]);
     return p[0] === 'nao_usou' ? `nao_usou:${u}:${p[2]}` : `usou:${u}`;
   };
@@ -568,11 +594,11 @@
     const s = def.season || {};
     const dis = ro ? ' disabled' : '';
     const others = Object.entries(cfg.triggers).filter(([k]) => k !== def.trigger && k !== 'calendario');
-    const famAlso = TFAM.map(([f, l, , k]) => { const on = def.also.some((x) => fam(x) === f); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-alsof="${f}|${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('');
+    const famAlso = TFAM.filter((f) => f[3]).map(([f, l, , k]) => { const on = def.also.some((x) => fam(x) === f); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-alsof="${f}|${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('');
     const alsoParams = def.also.map((k, i) => (fam(k) ? `<div class="re-grp"><h3>${esc(tinfo(k)[0])} <span class="re-or is-in">OU</span></h3>${famBox(k, String(i))}</div>` : '')).join('');
     const alsoBox = cal ? '' : `<div class="re-grp"><h3>Também começa quando <span class="re-or is-in">OU</span></h3><span class="re-hint">Basta um deles. Quem se encaixar em mais de um recebe a régua uma vez só, e cada gatilho traz a sua saída.</span><div class="re-chips">${others.map(([k, [l]]) => { const on = def.also.includes(k); const off = !on && def.also.length >= 2; return `<button type="button" class="re-chip${on ? ' is-on' : ''}" aria-pressed="${on}" data-also="${k}"${dis || (off ? ' disabled' : '')}>${on ? ic('check', 'is-sm') : ic('plus', 'is-sm')}${esc(l)}</button>`; }).join('')}${famAlso}</div></div>${alsoParams}`;
     return `${head('trig', 'trig', 'Quando começa', 'A pessoa entra quando isto acontece')}<div class="re-pb">
-      <div class="re-opts" role="radiogroup" aria-label="Quando começa">${Object.entries(cfg.triggers).map(([k, [l, stop]]) => `<button type="button" class="re-opt${def.trigger === k ? ' is-on' : ''}" role="radio" aria-checked="${def.trigger === k}" data-trig="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>Sai quando: ${esc(stop.toLowerCase())}</small></span></button>`).join('')}${TFAM.map(([f, l, sub, k]) => famOpt(fam(def.trigger) === f, 'data-trig', fam(def.trigger) === f ? def.trigger : k, l, fam(def.trigger) === f ? `${tinfo(def.trigger)[0]} · sai quando: ${tinfo(def.trigger)[1].toLowerCase()}` : sub)).join('')}</div>
+      <div class="re-opts" role="radiogroup" aria-label="Quando começa">${Object.entries(cfg.triggers).map(([k, [l, stop]]) => `<button type="button" class="re-opt${def.trigger === k ? ' is-on' : ''}" role="radio" aria-checked="${def.trigger === k}" data-trig="${k}"${dis}><span class="re-radio"></span><span><b>${esc(l)}</b><small>Sai quando: ${esc(stop.toLowerCase())}</small></span></button>`).join('')}${TFAM.filter((f) => f[3]).map(([f, l, sub, k]) => famOpt(fam(def.trigger) === f, 'data-trig', fam(def.trigger) === f ? def.trigger : k, l, fam(def.trigger) === f ? `${tinfo(def.trigger)[0]} · sai quando: ${tinfo(def.trigger)[1].toLowerCase()}` : sub)).join('')}</div>
       ${famBox(def.trigger, 'main')}
       ${alsoBox}
       ${cal ? `<div class="re-grp"><h3>Datas e para quem</h3><div class="re-grid2"><div><label class="re-lbl" for="re-m">Mês</label><select id="re-m" class="re-in" data-sf="month"${dis}>${cfg.months.map((m, i) => `<option value="${i + 1}"${Number(s.month) === i + 1 ? ' selected' : ''}>${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('')}</select></div><div class="re-grid2"><div><label class="re-lbl" for="re-f">Do dia</label><input id="re-f" class="re-in" inputmode="numeric" maxlength="2" data-sf="from" value="${esc(s.from)}"${dis}></div><div><label class="re-lbl" for="re-t">Até</label><input id="re-t" class="re-in" inputmode="numeric" maxlength="2" data-sf="to" value="${esc(s.to)}"${dis}></div></div></div>

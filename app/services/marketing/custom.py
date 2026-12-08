@@ -254,6 +254,11 @@ def clean(data: dict) -> dict:
         raise ValueError("Use no máximo 3 gatilhos na mesma régua.")
     if also:
         result["also"] = also
+    names = data.get("names") if isinstance(data.get("names"), dict) else {}
+    names = {k: _text(names.get(k), 80) for k in (trigger, *also) if _text(names.get(k), 80)
+             and str(k).startswith(("campanha:", "link:"))}
+    if names:
+        result["names"] = names
     if trigger == "calendario":
         season = data.get("season") or {}
         try:
@@ -316,7 +321,8 @@ def trigger_label(definition: dict) -> str:
         stages = " e ".join(STAGES[s].lower() for s in season["stages"])
         coffee = f" com café {season['coffee']}" if season.get("coffee") else ""
         return f"{season['from']} a {season['to']} de {MONTHS[season['month'] - 1]} · {stages}{coffee}"
-    return " ou ".join(trigger_info(t)[0] for t in (definition["trigger"], *(definition.get("also") or ())) if is_trigger(t))
+    names = definition.get("names") or {}
+    return " ou ".join(trigger_info(t, names)[0] for t in (definition["trigger"], *(definition.get("also") or ())) if is_trigger(t))
 
 
 def _build_steps(raw_steps) -> tuple:
@@ -359,7 +365,8 @@ def build(key: str, definition: dict) -> Flow:
                 tone="calendar" if season else "custom", season=season,
                 exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
                 reentry_days=settings.get("reentry_days") if settings.get("reentry") else None,
-                also=tuple(t for t in definition.get("also") or () if is_trigger(t)))
+                also=tuple(t for t in definition.get("also") or () if is_trigger(t)),
+                names=tuple((definition.get("names") or {}).items()))
 
 
 def _new_key(db: Session, name: str) -> str:

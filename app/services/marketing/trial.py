@@ -46,7 +46,7 @@ def run(db: Session, row: MarketingFlow, lead: MarketingLead, weekly_limit: int 
     elif enrolled is not None and row.id is not None and flows._blocks(flow, enrolled):
         entry = ("info", "Já passou por esta régua; ela não entra de novo agora.")
     elif matches:
-        label = flow.trigger_label if matches == flow.trigger else flows.trigger_info(matches)[0]
+        label = flow.trigger_label if matches == flow.trigger else flows.trigger_info(matches, dict(flow.names))[0]
         entry = ("ok", f"Entraria na próxima rodada: {label.lower()}.")
     else:
         entry = ("warn", f"Hoje não entraria. A régua começa quando: {flow.trigger_label.lower()}.")

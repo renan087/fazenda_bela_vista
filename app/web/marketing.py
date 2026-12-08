@@ -215,6 +215,11 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "stages": STAGES, "coffees": list(custom.coffee_options()), "max": custom.MAX_STEPS,
         "uses": {k: list(v) for k, v in flows.USES.items()}, "tags": lead_svc.all_tags(db),
         "flows": [[r.key, f.name, bool(r.active)] for f, r in flows.all_flows(db) if not row or r.key != row.key],
+        "campaigns": [[c.id, c.name] for c in db.scalars(select(MarketingCampaign).where(MarketingCampaign.status == "enviada")
+                                                          .order_by(MarketingCampaign.id.desc()).limit(30))],
+        "links": [[k.id, k.campaign or k.slug, SOURCES.get(k.source, k.source)] for k in db.scalars(
+            select(MarketingLink).where(MarketingLink.archived.is_(False)).order_by(MarketingLink.id.desc()).limit(30))],
+        "sources": SOURCES,
         "levels": {k: list(v) for k, v in LEVELS.items()},
         "windows": [f"{a}h às {b}h" for a, b in SEND_WINDOWS], "weekly": runner.settings(db).weekly_limit,
         "models": [tpl_svc.serialize(t) for t in tpl_svc.list_templates(db)],

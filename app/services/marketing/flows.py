@@ -22,7 +22,7 @@ from app.services.marketing import customers
 from app.services.marketing import leads as lead_svc
 from app.core.timezone import get_app_timezone
 from app.services.marketing import checks
-from app.services.marketing.common import STAGES, aware, next_step_window, next_window, now
+from app.services.marketing.common import SOURCES, STAGES, aware, next_step_window, next_window, now
 
 
 @dataclass(frozen=True)
@@ -168,6 +168,8 @@ class Flow:
     reentry_days: int | None = None
     # Régua própria: outros gatilhos que também colocam a pessoa na régua (vale um OU outro)
     also: tuple = ()
+    # Nomes das campanhas e links escolhidos nos gatilhos: (("campanha:3", "Colheita 2026"), ...)
+    names: tuple = ()
 
     @property
     def triggers(self) -> tuple:
@@ -176,8 +178,9 @@ class Flow:
     @property
     def stops(self) -> list[tuple[str, str]]:
         """(por onde entrou, quando sai) de cada gatilho: cada um traz a sua saída."""
-        return [((trigger_info(t) or (self.trigger_label,))[0],
-                 self.stop_label if t == self.trigger else (trigger_info(t) or ("", self.stop_label))[1])
+        names = dict(self.names)
+        return [((trigger_info(t, names) or (self.trigger_label,))[0],
+                 self.stop_label if t == self.trigger else (trigger_info(t, names) or ("", self.stop_label))[1])
                 for t in self.triggers]
 
 
@@ -443,11 +446,25 @@ def _plural(n: int, word: str = "dia") -> str:
     return f"{n} {word}{'s' if n != 1 else ''}"
 
 
-def trigger_info(key) -> tuple[str, str] | None:
-    """(quando entra, quando sai) de um gatilho, inclusive os que levam escolha (ex.: "usou:colheita")."""
+CLICK_FRESH = timedelta(days=7)  # "clicou no link da campanha" vale até 7 dias depois do clique
+LEAD_FRESH = timedelta(days=7)  # "veio por uma origem ou link" vale para lead de até 7 dias
+
+
+def trigger_info(key, names: dict | None = None) -> tuple[str, str] | None:
+    """(quando entra, quando sai) de um gatilho, inclusive os que levam escolha (ex.: "usou:colheita").
+    `names`: nome das campanhas e links escolhidos, guardado na régua."""
     if key in TRIGGERS:
         return TRIGGERS[key]
     p = _parts(key)
+    name = (names or {}).get(key)
+    if p[0] == "campanha" and len(p) == 2 and p[1].isdigit():
+        return (f"Clicou no link da campanha “{name}”" if name else "Clicou no link de uma campanha",
+                "Pediu para sair da lista")
+    if p[0] == "origem" and len(p) == 2 and p[1] in SOURCES:
+        return f"Lead novo vindo de {SOURCES[p[1]]}", "Pediu para sair da lista"
+    if p[0] == "link" and len(p) == 2 and p[1].isdigit():
+        return (f"Lead novo pelo link “{name}”" if name else "Lead novo por um link rastreável",
+                "Pediu para sair da lista")
     if p[0] == "usou" and len(p) == 2 and p[1] in USES:
         return f"{USES[p[1]][0]} pela primeira vez", "Pediu para sair da lista"
     if p[0] == "nao_usou" and len(p) == 3 and p[1] in USES and _days_ok(p[2]):
@@ -594,6 +611,15 @@ def _matches_one(trigger: str, flow: Flow, lead: MarketingLead, facts: customers
     moment = now()
     changed = aware(lead.stage_changed_at) or aware(lead.created_at) or moment
     p = _parts(trigger)
+    if p[0] == "campanha" and len(p) == 2 and p[1].isdigit():
+        return db is not None and bool(db.scalar(select(MarketingMessage.id).where(
+            MarketingMessage.lead_id == lead.id, MarketingMessage.campaign_id == int(p[1]),
+            MarketingMessage.clicked_at.is_not(None), MarketingMessage.clicked_at >= moment - CLICK_FRESH).limit(1)))
+    if p[0] in ("origem", "link") and len(p) == 2:
+        fresh = moment - (aware(lead.created_at) or moment) <= LEAD_FRESH
+        if p[0] == "origem":
+            return fresh and lead.source == p[1]
+        return fresh and p[1].isdigit() and lead.source_link_id == int(p[1])
     if p[0] == "usou" and len(p) == 2:
         first = first_use(db, lead, p[1]) if db is not None else None
         return first is not None and moment - first <= USE_FRESH
@@ -671,7 +697,7 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Se
         return extra
     trigger = trigger if trigger in flow.triggers else flow.trigger
     p = _parts(trigger)
-    if p[0] == "usou":
+    if p[0] in ("usou", "campanha", "origem", "link"):
         stop = False
     elif p[0] == "nao_usou" and len(p) == 3:
         stop = facts.used(lead, p[1]) or lead.stage not in ACCOUNT_STAGES
@@ -939,7 +965,7 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
                 if trigger:
                     db.add(MarketingEnrollment(lead_id=lead.id, flow_id=row.id, step=0, status="ativa",
                                                next_run_at=now(), started_at=now(), entry_trigger=trigger))
-                    label = flow.trigger_label if trigger == flow.trigger else trigger_info(trigger)[0]
+                    label = flow.trigger_label if trigger == flow.trigger else trigger_info(trigger, dict(flow.names))[0]
                     lead_svc.record(db, lead, "ia", f"Entrou na régua {flow.name}", label, signal=False)
                     summary["inscritos"] += 1
         db.flush()
