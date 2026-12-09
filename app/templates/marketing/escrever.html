@@ -1,7 +1,7 @@
 {% extends "marketing/layout.html" %}
 {# Editor de mensagem em passos: o mesmo para campanhas e para cada mensagem de régua. #}
 {% block title %}{{ page_title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=9">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/marketing_composer.css') }}?v=10">{% endblock %}
 {% block main_class %} is-flush{% endblock %}
 {% set I = {
     'ia': 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
@@ -156,6 +156,14 @@
                     </div>
                     <div class="mc-ed" data-mc-ed="email" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do e-mail" spellcheck="true" data-ph="Escreva aqui como num e-mail normal…"></div>
                     <div class="mc-ed is-wa" data-mc-ed="whatsapp" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do WhatsApp" spellcheck="true" data-ph="Escreva a mensagem…"></div>
+                    <div class="mc-lnk" data-mc-lnk role="toolbar" aria-label="Link do texto" hidden>
+                        <svg class="mc-lnk-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                        <a class="mc-lnk-url" data-mc-lnk-url href="#" target="_blank" rel="noopener noreferrer" title="Abrir em outra aba"></a>
+                        <span class="mc-lnk-sep" aria-hidden="true"></span>
+                        <button type="button" class="mc-lnk-b" data-mc-lnk-edit title="Editar link" aria-label="Editar link"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button>
+                        <button type="button" class="mc-lnk-b" data-mc-lnk-copy title="Copiar endereço" aria-label="Copiar endereço"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>
+                        <button type="button" class="mc-lnk-b" data-mc-lnk-del title="Tirar link" aria-label="Tirar link"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l1.5-1.5M14 11a5 5 0 0 0-7.5-.5L5 12M4 4l16 16"/></svg></button>
+                    </div>
                     {% if cfg.writerOn %}
                     <div class="mc-iarow">
                         <svg viewBox="0 0 24 24" class="mc-i is-brand" aria-hidden="true"><path d="{{ I.ia }}"/></svg>
@@ -285,7 +293,7 @@
                             <span class="mc-dots" aria-hidden="true"><i></i><i></i><i></i></span>
                             <span class="mc-inbox-t"><b data-mc-pv-subj>Assunto do e-mail</b> <span data-mc-pv-pre></span></span>
                         </div>
-                        <iframe class="mc-iframe" data-mc-iframe title="Prévia do e-mail" sandbox=""></iframe>
+                        <iframe class="mc-iframe" data-mc-iframe title="Prévia do e-mail" sandbox="allow-same-origin"></iframe>
                     </div>
                     <p class="mc-hint">Clique no assunto para ir direto ao campo. A prévia é o e-mail de verdade, como sai.</p>
                 </div>
@@ -328,4 +336,4 @@
     </div>
 </div>
 {% endblock %}
-{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=21" defer></script>{% endblock %}
+{% block scripts_extra %}<script src="{{ url_for('static', path='js/marketing_composer.js') }}?v=22" defer></script>{% endblock %}

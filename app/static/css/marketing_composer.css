@@ -99,7 +99,7 @@
 .mc-note { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; }
 .mc-note.is-info { background: #E8F1FB; color: #1F5FA8; }
 .mc-note.is-warn { background: #FFF6E5; color: #8A5A00; }
-.mc-box { border: 1px solid #E3E8E2; border-radius: 12px; background: #FFFFFF; }
+.mc-box { position: relative; border: 1px solid #E3E8E2; border-radius: 12px; background: #FFFFFF; }
 .mc-box:focus-within { border-color: #C9D9C1; box-shadow: 0 0 0 3px #EEF3EB; }
 .mc-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; background: #F6F8F5; border-bottom: 1px solid #E3E8E2; border-radius: 12px 12px 0 0; }
 .mc-tb { height: 34px; min-width: 34px; padding: 0 7px; border: 0; border-radius: 8px; background: transparent; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 13px; cursor: pointer; color: #16201A; transition: background-color .16s, box-shadow .16s; }
@@ -315,6 +315,24 @@
     .mc-libbd { padding: 0; align-items: flex-end; }
     .mc-libdlg { width: 100%; max-height: 92vh; border-radius: 18px 18px 0 0; }
 }
+/* Link no texto: mãozinha e balão com Abrir, Editar, Copiar e Tirar (como no Google Docs e no Gmail) */
+.mc-ed a { cursor: pointer; border-radius: 4px; transition: background-color .15s ease; }
+.mc-ed a:hover, .mc-ed a.is-lnk { background: #EEF3EB; }
+.mc-lnk { position: absolute; z-index: 25; display: flex; width: max-content; align-items: center; gap: 2px; max-width: calc(100% - 16px); padding: 4px 4px 4px 10px; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 12px; box-shadow: 0 12px 32px rgba(22, 32, 26, .16); animation: mcPop .16s cubic-bezier(.2, .8, .2, 1); }
+.mc-lnk[hidden] { display: none; }
+.mc-lnk-ic { flex: none; width: 16px; height: 16px; fill: none; stroke: #7A857E; stroke-width: 1.8; margin-right: 4px; }
+.mc-lnk-url { min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: #446A36; text-decoration: none; padding: 6px 4px; border-radius: 8px; }
+.mc-lnk-url:hover { text-decoration: underline; }
+.mc-lnk-sep { flex: none; width: 1px; height: 20px; background: #E3E8E2; margin: 0 4px; }
+.mc-lnk-b { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent; color: #5B6660; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.mc-lnk-b:hover { background: #F6F8F5; color: #16201A; }
+.mc-lnk-b[data-mc-lnk-del]:hover { background: #FDECEA; color: #B42318; }
+.mc-lnk-b svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 639px) {
+    .mc-lnk-b { width: 44px; height: 44px; }
+    .mc-lnk-url { max-width: 140px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .mc-pop, .mc-mini, .mc-libbd, .mc-libdlg { animation: none; }
     .mc-frame, .mc-seg button, .mc-tb, .mc-step, .mc-th, .mc-tile, .mc-sw-track, .mc-sw-dot, .mc-grip, .mc-grip span, .mc-status { transition: none; }

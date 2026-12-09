@@ -350,7 +350,7 @@
   };
   document.addEventListener('selectionchange', () => {
     const s = getSelection(); const ed = cur();
-    if (ed && s.rangeCount && ed.contains(s.anchorNode)) { range = s.getRangeAt(0).cloneRange(); readFmt(); }
+    if (ed && s.rangeCount && ed.contains(s.anchorNode)) { range = s.getRangeAt(0).cloneRange(); readFmt(); syncLnk(); }
   });
   const linkAt = () => { let n = range ? range.startContainer : null; while (n && n !== cur()) { if (n.nodeName === 'A') return n; n = n.parentNode; } return null; };
   const replaceAll = (el, html) => {
@@ -376,6 +376,7 @@
     });
     $$('[data-pop]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.pop === st.pop)));
     if (st.pop === 'link') {
+      hideLnk();
       const a = linkAt();
       $('[data-mc-link]').value = a ? a.getAttribute('href') : '';
       st.linkPlain = a ? a.style.textDecoration === 'none' : false; paintPlain();
@@ -417,6 +418,41 @@
   };
   $('[data-mc-linkok]').addEventListener('click', linkOk);
   $('[data-mc-link]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); linkOk(); } });
+  // Balão do link (como no Google Docs e no Gmail): com o cursor no link, mostra o endereço e Editar, Copiar e Tirar.
+  const lnk = $('[data-mc-lnk]'); const lnkBox = lnk.parentNode;
+  const fullUrl = (h) => (/^(https?:|mailto:|tel:)/i.test(h) ? h : 'https://' + h.replace(/^\/+/, ''));
+  const hideLnk = () => { if (st.lnkA) st.lnkA.classList.remove('is-lnk'); st.lnkA = null; lnk.hidden = true; };
+  const showLnk = (a) => {
+    if (st.lnkA && st.lnkA !== a) st.lnkA.classList.remove('is-lnk');
+    const fresh = lnk.hidden || st.lnkA !== a;
+    st.lnkA = a; a.classList.add('is-lnk');
+    const href = a.getAttribute('href') || '';
+    const u = $('[data-mc-lnk-url]'); u.textContent = href.replace(/^https?:\/\//, '').replace(/\/$/, '') || '(sem endereço)'; u.href = fullUrl(href); u.title = `Abrir ${href} em outra aba`;
+    lnk.hidden = false;
+    const b = lnkBox.getBoundingClientRect(); const r = a.getClientRects()[0] || a.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.left - b.left, lnkBox.clientWidth - lnk.offsetWidth - 8));
+    lnk.style.left = left + 'px'; lnk.style.top = (r.bottom - b.top + 6) + 'px';
+    if (fresh) A(lnk, [{ opacity: 0, transform: 'translateY(-4px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 160 });
+  };
+  function syncLnk() {
+    const a = st.pop === 'link' ? null : linkAt();
+    if (a && mail()) showLnk(a); else if (!lnk.hidden) hideLnk();
+  }
+  const pickLnk = () => { const a = st.lnkA; if (!a) return null; const r = document.createRange(); r.selectNodeContents(a); range = r; return a; };
+  lnk.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  $('[data-mc-lnk-edit]').addEventListener('click', () => { if (!pickLnk()) return; const r = range; hideLnk(); range = r; setPop('link', $('[data-pop="link"]')); });
+  $('[data-mc-lnk-copy]').addEventListener('click', async () => {
+    const a = st.lnkA; if (!a) return;
+    try { await navigator.clipboard.writeText(fullUrl(a.getAttribute('href') || '')); say('Endereço do link copiado.'); } catch (_) { say('Não deu para copiar. Selecione o endereço e copie.', true); }
+  });
+  $('[data-mc-lnk-del]').addEventListener('click', () => { if (!pickLnk()) return; hideLnk(); exec('unlink'); say('Link tirado. O texto continua.'); });
+  // Clique no link do texto também abre o balão (o link nunca navega enquanto se escreve).
+  [edMail, edWa].forEach((ed) => ed.addEventListener('click', (e) => {
+    const a = e.target.closest('a'); if (!a || !ed.contains(a)) return;
+    e.preventDefault(); if (mail()) showLnk(a);
+  }));
+  document.addEventListener('mousedown', (e) => { if (!lnk.hidden && !lnk.contains(e.target) && !(e.target.closest && e.target.closest('.mc-ed a'))) hideLnk(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lnk.hidden) hideLnk(); });
   $('[data-mc-unlink]').addEventListener('click', () => { closePop(); const a = linkAt(); if (a) { const r = document.createRange(); r.selectNodeContents(a); range = r; } exec('unlink'); });
   document.addEventListener('pointerdown', (e) => { if (st.pop && !e.target.closest('[data-pop-box]') && !e.target.closest('[data-pop]')) closePop(); });
 
@@ -698,6 +734,17 @@
       if (seq === pvSeq) $('[data-mc-iframe]').srcdoc = r.html || '';
     } catch (_) { /* mantém a última prévia */ }
   };
+  // Na prévia o link não navega (abriria uma página em branco dentro do quadro): só diz para onde leva.
+  $('[data-mc-iframe]').addEventListener('load', (ev) => {
+    let doc = null; try { doc = ev.target.contentDocument; } catch (_) { return; }
+    if (!doc) return;
+    doc.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('a'); if (!a) return;
+      e.preventDefault();
+      const h = a.getAttribute('href') || '';
+      say(h && h !== '#' ? `Na prévia o link não abre. Ele leva para ${h.replace(/^https?:\/\//, '')}.` : 'Na prévia o botão não abre. No envio ele leva para o destino escolhido.');
+    });
+  });
   const schedule = () => {
     paintChecks(); paintSide();
     clearTimeout(pvTimer); pvTimer = setTimeout(paintPreview, 380);

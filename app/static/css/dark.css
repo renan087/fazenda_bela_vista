@@ -9643,6 +9643,15 @@ html[data-sf-theme="dark"] .mc-bg-coffee { background: linear-gradient(135deg, #
 html[data-sf-theme="dark"] .mc-bg-dark { background: linear-gradient(135deg, #0F1513, #24332A); }
 html[data-sf-theme="dark"] .mc-bg-photo { background-color: #294127; }
 html[data-sf-theme="dark"] .mc-bg-none { background: #1A231F; }
+html[data-sf-theme="dark"] .mc-ed a:hover, html[data-sf-theme="dark"] .mc-ed a.is-lnk { background: #1D2A1D; }
+html[data-sf-theme="dark"] .mc-lnk { background: #121916; border: 1px solid #222C27; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); }
+html[data-sf-theme="dark"] .mc-lnk-ic { fill: none; stroke: #8C978F; }
+html[data-sf-theme="dark"] .mc-lnk-url { color: #9BCB6B; }
+html[data-sf-theme="dark"] .mc-lnk-sep { background: #2A3530; }
+html[data-sf-theme="dark"] .mc-lnk-b { background: transparent; color: #A3ADA6; }
+html[data-sf-theme="dark"] .mc-lnk-b:hover { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .mc-lnk-b[data-mc-lnk-del]:hover { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .mc-lnk-b svg { fill: none; stroke: currentColor; }
 html[data-sf-theme="dark"] .mc [data-tone="ok"] { color: #7FD69B; }
 html[data-sf-theme="dark"] .mc [data-tone="warn"] { color: #F2BD5C; }
 html[data-sf-theme="dark"] .mc [data-tone="bad"] { color: #F4A097; }

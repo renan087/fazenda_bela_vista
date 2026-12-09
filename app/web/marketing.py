@@ -1052,6 +1052,8 @@ async def marketing_email_preview_render(request: Request, db: Session = Depends
             subject=subject, body=body, base_url=base, cta_label=cta_label, cta_url="#",
             unsubscribe_url="#", design=resolved, force_mobile=is_mobile, fluid_preview=not is_mobile,
         )
+        # Na prévia o link não navega: dentro do quadro ele abriria uma página em branco ou bloqueada.
+        html = html.replace("<head>", '<head><base target="_blank">', 1)
         return {"html": html, "subject": subject, "preheader": resolved.get("preheader") or ""}
     return await _action(request, db, user, run)
 
