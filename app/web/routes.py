@@ -1401,7 +1401,9 @@ def _system_area_context(db_session, user, entitlements: Entitlements) -> dict:
     locked = not entitlements.module_allowed(livestock.PLAN_MODULE)
     preferred = get_user_preferences(user).get("system_area") if user is not None else None
     return {
-        "livestock_switcher": available,
+        # O alternador aparece sempre; sem fazenda com pecuária, escolher Pecuária leva a marcar a atividade.
+        "livestock_switcher": user is not None,
+        "livestock_available": available,
         "livestock_locked": locked,
         "system_area": livestock.effective_area(preferred, available and not locked),
     }
@@ -5298,8 +5300,15 @@ def switch_system_area_action(
         return _redirect("/dashboard")
     if area == livestock.LIVESTOCK:
         ctx = _system_area_context(db, user, _entitlements_for(db, user))
-        if not ctx["livestock_switcher"]:
-            _flash(request, "error", "Marque Pecuária nas atividades de uma fazenda para usar este lado do sistema.")
+        if not ctx["livestock_available"]:
+            farm_ids = [
+                row[0]
+                for row in db.query(Farm.id).filter(Farm.organization_id == getattr(user, "organization_id", None)).limit(2).all()
+            ]
+            if len(farm_ids) == 1:
+                _flash(request, "error", "Para usar a Pecuária, marque Pecuária de corte em Atividades e salve.")
+                return _redirect(f"/fazendas/{farm_ids[0]}?painel=identificacao")
+            _flash(request, "error", "Para usar a Pecuária, abra a fazenda que tem gado, toque em Editar nos dados principais e marque Pecuária de corte em Atividades.")
             return _redirect("/fazendas")
         if ctx["livestock_locked"]:
             return _redirect(upgrade_url(livestock.PLAN_MODULE))

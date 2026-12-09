@@ -74,7 +74,7 @@ def test_switch_area_requires_a_livestock_farm(env, monkeypatch):
     resp = env.routes.switch_system_area_action(env.request("/meu-perfil/area-sistema"), csrf_token="x", area="pecuaria", db=env.db, user=env.user)
     if not farm.organization_id:
         return
-    assert resp.headers["location"] == "/fazendas"
+    assert resp.headers["location"] == f"/fazendas/{farm.id}?painel=identificacao"
     assert get_user_preferences(env.user)["system_area"] == "agricultura"
 
     farm.activities = "agricultura,pecuaria"
@@ -137,3 +137,10 @@ def test_sidebar_switches_menu_by_area(env):
 
     locked = _render_sidebar(env, system_area="agricultura", livestock_switcher=True, livestock_locked=True)
     assert 'name="area" value="pecuaria"' not in locked
+
+
+def test_switcher_always_shown_even_without_livestock_farm(env):
+    ctx = env.routes._system_area_context(env.db, env.user, UNRESTRICTED)
+    assert ctx["livestock_switcher"] is True
+    assert ctx["livestock_available"] is False
+    assert ctx["system_area"] == "agricultura"
