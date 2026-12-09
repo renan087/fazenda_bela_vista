@@ -5317,27 +5317,6 @@ def switch_system_area_action(
     return _redirect(livestock.HOME_PATH if area == livestock.LIVESTOCK else "/dashboard")
 
 
-@router.get("/pecuaria")
-def livestock_home(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user_web),
-    csrf_token: str = Depends(get_csrf_token),
-):
-    repo = _repository(db)
-    farms = livestock.livestock_farms(db, user.organization_id)
-    context = _base_context(request, user, csrf_token, "livestock_home", _repo=repo, livestock_farm_list=farms)
-    if not context.get("livestock_switcher"):
-        _flash(request, "error", "Marque Pecuária nas atividades de uma fazenda para usar este lado do sistema.")
-        return _redirect("/fazendas")
-    if context.get("system_area") != livestock.LIVESTOCK:
-        # Quem abre o endereço direto passa a usar o lado da Pecuária.
-        _, serialized = merge_user_preferences(user, {"system_area": livestock.LIVESTOCK})
-        repo.update(user, {"preferences_json": serialized})
-        context["system_area"] = livestock.LIVESTOCK
-    return templates.TemplateResponse("livestock_home.html", context)
-
-
 @router.get("/dashboard")
 def dashboard(
     request: Request,

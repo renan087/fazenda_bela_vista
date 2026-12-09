@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=1">{% endblock %}
+{% block content %}
+{%- set a = animal %}
+<div class="sf-page pk-page" data-pk-page="animal" data-csrf="{{ csrf_token }}">
+  <a class="pk-back" href="/pecuaria/animais">{{ pk_icon('back') }}Animais e lotes</a>
+  <header class="sf-page-header" style="margin-top:-8px">
+    <div class="pk-hero">
+      <span class="pk-hero-ic"><img src="{{ url_for('static', path='images/areas/pecuaria.svg') }}" alt="" width="40" height="40"></span>
+      <div style="min-width:0">
+        <h1 class="sf-page-title">{{ a.title }}</h1>
+        <div class="pk-pills">
+          <span class="pk-pill t-brown">{{ a.cat_label }}{% if a.breed %} · {{ a.breed }}{% endif %}</span>
+          {%- if a.status != 'ativo' %}<span class="pk-pill t-err">{{ a.status_label }}{% if a.exit %} · {{ a.exit }}{% endif %}</span>{% elif not a.here %}<span class="pk-pill t-mute">Em outra fazenda</span>{% endif %}
+          {%- if a.sisbov %}<span class="pk-pill t-mute">SISBOV {{ a.sisbov }}</span>{% endif %}
+        </div>
+      </div>
+    </div>
+    {%- if a.status == 'ativo' and a.here %}
+    <div class="pk-acts">
+      {%- if a.sex == 'F' and a.cat != 'bezerro' %}<button type="button" class="sf-btn sf-btn-secondary" data-pk-act="parto">{{ pk_icon('baby') }}Registrar parto</button>{% endif %}
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-act="troca_pasto">{{ pk_icon('move') }}Mover de pasto</button>
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-act="troca_lote">{{ pk_icon('tag') }}Trocar de lote</button>
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-act="transferencia">{{ pk_icon('swap') }}Transferir</button>
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-act="morte" style="color:#B42318">{{ pk_icon('cross') }}Registrar morte</button>
+    </div>
+    {%- endif %}
+  </header>
+
+  <section class="pk-card pk-sum" aria-label="Resumo do animal">
+    <div class="pk-kpi"><span>Idade</span><b>{{ a.age }}</b><small>nascimento: {{ a.birth }}</small></div>
+    <div class="pk-kpi"><span>Lote e pasto</span><b style="font-size:18px">{{ a.lot }}</b><small>{% if a.pasture_id %}<a class="pk-link" href="/pecuaria/pastos?pasto={{ a.pasture_id }}">{{ a.pasture }}</a>{% else %}{{ a.pasture }}{% endif %}</small></div>
+    <div class="pk-kpi"><span>Filhos registrados</span><b>{{ a.children_text }}</b><small>{{ a.last_child }}</small></div>
+    <div class="pk-kpi"><span>Último peso</span><b>—</b><small>pesagens chegam na próxima etapa</small></div>
+  </section>
+
+  <section class="pk-card" style="overflow:hidden">
+    <div class="pk-tabs" role="tablist" aria-label="Ficha do animal">
+      <button type="button" role="tab" class="pk-tab is-on" data-pk-tab="R" aria-selected="true">Resumo</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="M" aria-selected="false">Movimentos</button>
+      <span class="pk-tab is-soon">Pesagens <em class="pk-soon">Em breve</em></span>
+      <span class="pk-tab is-soon">Sanidade <em class="pk-soon">Em breve</em></span>
+    </div>
+    <div data-pk-pane="R" role="tabpanel" class="pk-grid2" style="padding:20px;gap:28px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+      <div>
+        <div class="pk-cardhead" style="margin-bottom:10px"><h2 class="pk-h2">Dados do animal</h2>{% if a.status == 'ativo' and a.here %}<button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-act="editar">{{ pk_icon('pen') }}Editar</button>{% endif %}</div>
+        <dl class="pk-dl">
+          <dt>Brinco</dt><dd>{{ a.tag or 'Sem brinco' }}</dd>
+          <dt>SISBOV / PNIB</dt><dd>{{ a.sisbov or '—' }}</dd>
+          <dt>Sexo</dt><dd>{{ a.sex_label }}</dd>
+          <dt>Raça</dt><dd>{{ a.breed or '—' }}</dd>
+          <dt>Origem</dt><dd>{{ a.origin }}</dd>
+          <dt>Pelagem e sinais</dt><dd>{{ a.marks or '—' }}</dd>
+          {%- if a.is_breeder %}<dt>Reprodutor</dt><dd>Sim</dd>{% endif %}
+        </dl>
+      </div>
+      <div>
+        <h2 class="pk-h2" style="margin-bottom:10px">Família</h2>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="pk-fam"><span class="pk-pill t-mute">Mãe</span>{% if a.mother %}<a class="pk-tag" href="/pecuaria/animais/{{ a.mother.id }}">{{ a.mother.tag }}</a><span class="pk-muted">{{ a.mother.note }}</span>{% else %}<b>{{ a.mother_tag or '—' }}</b>{% if a.mother_tag %}<span class="pk-muted">fora do sistema</span>{% endif %}{% endif %}</div>
+          <div class="pk-fam"><span class="pk-pill t-mute">Pai</span><b>{{ a.father or '—' }}</b></div>
+          {%- if a.sex == 'F' or a.children %}
+          <p class="pk-lab" style="margin:8px 0 0">Filhos</p>
+          <div class="pk-kids">
+            {%- for c in a.children %}<a class="pk-chip" href="/pecuaria/animais/{{ c.id }}">{{ c.tag }} <small>{{ c.note }}</small></a>{% else %}<span class="pk-muted">Nenhum filho registrado.</span>{% endfor %}
+          </div>
+          {%- endif %}
+        </div>
+      </div>
+    </div>
+    <div data-pk-pane="M" role="tabpanel" hidden style="padding:20px">
+      {%- if a.timeline %}
+      <ol class="pk-tl">
+        {%- for t in a.timeline %}
+        <li><span class="pk-muted" style="padding-top:2px">{{ t.date_full }}</span><span class="pk-tl-dot"><i class="t-{{ t.tone }}"></i><em></em></span>
+          <span><b style="display:block">{{ t.label }}</b><span class="pk-muted">{{ t.detail or t.who }}{% if t.by %} · {{ t.by }}{% endif %}</span></span></li>
+        {%- endfor %}
+      </ol>
+      {%- else %}
+      <p class="pk-muted" style="margin:0">Nenhum movimento registrado para este animal.</p>
+      {%- endif %}
+    </div>
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=1" defer></script>
+{% endblock %}

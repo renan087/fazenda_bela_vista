@@ -78,13 +78,13 @@
 {%- set sf_groups = [
     {'id': 'propriedade', 'label': 'Propriedade', 'short': 'Propriedade', 'icon': 'farm', 'items': [
         (sf_prop|selectattr('id', 'equalto', 'fazendas')|first),
-        {'id': 'pastos', 'label': 'Pastos e piquetes', 'soon': True, 'show': True},
+        {'id': 'pastos', 'label': 'Pastos e piquetes', 'raw': '/pecuaria/pastos', 'page': 'livestock_pastures', 'show': True},
         (sf_prop|selectattr('id', 'equalto', 'equipe')|first),
     ]},
-    {'id': 'rebanho', 'label': 'Rebanho', 'short': 'Rebanho', 'icon': 'cow', 'preview': True, 'items': [
-        {'id': 'animais', 'label': 'Animais e lotes', 'soon': True, 'show': True},
+    {'id': 'rebanho', 'label': 'Rebanho', 'short': 'Rebanho', 'icon': 'cow', 'items': [
+        {'id': 'animais', 'label': 'Animais e lotes', 'raw': '/pecuaria/animais', 'page': 'livestock_animals', 'show': True},
+        {'id': 'entrada', 'label': 'Entrada por planilha', 'raw': '/pecuaria/entrada', 'page': 'livestock_import', 'show': True},
         {'id': 'pesagens', 'label': 'Pesagens', 'soon': True, 'show': True},
-        {'id': 'movimentos', 'label': 'Nascimentos e mortes', 'soon': True, 'show': True},
     ]},
     {'id': 'sanidade', 'label': 'Sanidade', 'short': 'Sanidade', 'icon': 'syringe', 'preview': True, 'items': [
         {'id': 'vacinas', 'label': 'Vacinas e tratamentos', 'soon': True, 'show': True},
@@ -110,7 +110,11 @@
     {'label': 'Compra de insumo', 'hint': 'Entrada no estoque', 'href': module_href('/insumos/comprados/nova'), 'icon': 'cart', 'tone': 'green'},
     {'label': 'Conta a pagar', 'hint': 'Vai para o financeiro', 'href': module_href('/gestao-financeira/contas'), 'icon': 'coin', 'tone': 'amber'},
 ] -%}
-{%- if sf_pec %}{% set sf_actions = sf_actions|selectattr('label', 'in', ['Chuva', 'Compra de insumo', 'Conta a pagar'])|list %}{% endif -%}
+{%- if sf_pec %}{% set sf_actions = [
+    {'label': 'Nascimento', 'hint': 'Bezerro novo no rebanho', 'href': '/pecuaria/animais?registrar=nascimento', 'icon': 'cow', 'tone': 'green'},
+    {'label': 'Troca de pasto', 'hint': 'Lote ou animais para outro pasto', 'href': '/pecuaria/animais?registrar=troca_pasto', 'icon': 'map', 'tone': 'blue'},
+    {'label': 'Morte', 'hint': 'Com a causa, para o saldo do rebanho', 'href': '/pecuaria/animais?registrar=morte', 'icon': 'cow', 'tone': 'amber'},
+] + sf_actions|selectattr('label', 'in', ['Chuva', 'Compra de insumo', 'Conta a pagar'])|list %}{% endif -%}
 {%- set sf_user_name = session_display_name if session_display_name is defined else (user.name or user.email) -%}
 {%- set sf_initial = (user.display_name or user.name or user.email or 'U')[:1]|upper -%}
 

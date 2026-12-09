@@ -64,6 +64,7 @@ from app.services.runtime_memory_monitor import get_current_rss_mb, run_runtime_
 from app.web.routes import router as web_router
 from app.web.digital_documents import router as digital_documents_router
 from app.web.team import router as team_router
+from app.web.livestock import router as livestock_router
 from app.web.marketing import router as marketing_router
 
 logger = logging.getLogger(__name__)
@@ -407,6 +408,7 @@ app.include_router(assistant_shared_reports_router)
 app.include_router(web_router)
 app.include_router(digital_documents_router)
 app.include_router(team_router)
+app.include_router(livestock_router)
 app.include_router(marketing_router)
 app.include_router(auth_api_router)
 app.include_router(api_router)

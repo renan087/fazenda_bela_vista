@@ -1,97 +1,84 @@
 {% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=1">{% endblock %}
 {% block content %}
-<style>
-.lh-page { max-width: 1180px; }
-.lh-farms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.lh-farm { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border-radius: 999px; background: #F6EEE4; color: #6B4420; font-size: 13px; font-weight: 600; }
-.lh-farm:hover { background: #EFDFCB; }
-.lh-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #fff; border: 1px solid #E3E8E2; border-radius: 18px; overflow: hidden; }
-.lh-kpi { padding: 18px 20px; border-left: 1px solid #EEF1ED; min-width: 0; }
-.lh-kpi:first-child { border-left: 0; }
-.lh-kpi span { display: block; font-size: 12.5px; color: #5B6660; }
-.lh-kpi b { display: block; margin-top: 4px; font-size: 22px; line-height: 1.2; letter-spacing: -.01em; }
-.lh-kpi small { display: block; margin-top: 4px; font-size: 12px; color: #7A857E; }
-.lh-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.lh-card { background: #fff; border: 1px solid #E3E8E2; border-radius: 18px; padding: 20px; }
-.lh-card h2 { margin: 0; font-size: 16px; font-weight: 700; }
-.lh-card > p, .lh-empty p { margin: 4px 0 0; font-size: 13.5px; color: #5B6660; line-height: 1.5; }
-.lh-empty { display: flex; gap: 16px; align-items: flex-start; }
-.lh-empty-ic { width: 64px; height: 64px; flex: none; border-radius: 18px; background: linear-gradient(145deg, #FBF5EE, #EFDFCB); display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1px rgba(22,32,26,.05); }
-.lh-empty-ic img { width: 42px; height: 42px; }
-.lh-list { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; }
-.lh-li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-top: 1px solid #EEF1ED; }
-.lh-li:first-child { border-top: 0; }
-.lh-li-ic { width: 36px; height: 36px; flex: none; border-radius: 10px; background: #F6F8F5; color: #5B6660; display: flex; align-items: center; justify-content: center; }
-.lh-li-t { flex: 1; min-width: 0; }
-.lh-li-t b { display: block; font-size: 14px; font-weight: 600; }
-.lh-li-t small { display: block; font-size: 12.5px; color: #5B6660; margin-top: 1px; }
-.lh-soon { flex: none; font-size: 11px; font-weight: 600; color: #8A5A00; background: #FFF6E5; border-radius: 999px; padding: 3px 9px; }
-.lh-go { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #E3E8E2; font-size: 13px; font-weight: 600; color: #16201A; transition: background .15s; }
-.lh-go:hover { background: #F6F8F5; }
-.lh-fade { animation: lhIn .3s ease-out both; }
-@keyframes lhIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (max-width: 1023px) { .lh-grid { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 639px) { .lh-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lh-kpi:nth-child(3) { border-left: 0; } .lh-kpi:nth-child(n+3) { border-top: 1px solid #EEF1ED; } .lh-empty { flex-direction: column; } }
-@media (prefers-reduced-motion: reduce) { .lh-fade { animation: none; } .lh-go { transition: none; } }
-</style>
-{%- macro lh_icon(key) -%}
-<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-{%- if key == 'pasto' %}<path d="M3 20h18"/><path d="M6 20c0-4 1-7 3-9M10 20c0-5 1.5-9 4-12M15 20c0-3 1-6 3-8"/>
-{%- elif key == 'gado' %}<path d="M7 7.5C4.5 7.5 3 6 3 4c1.5 1 3 1.4 4.5 1.4M17 7.5c2.5 0 4-1.5 4-3.5-1.5 1-3 1.4-4.5 1.4"/><path d="M7 7h10l-.8 6.5M7 7l.8 6.5"/><rect x="7" y="13" width="10" height="7" rx="3.5"/>
-{%- elif key == 'peso' %}<path d="M6 7h12l2 13H4L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>
-{%- elif key == 'vacina' %}<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4M5 19l-3 3M14 4l6 6"/>
-{%- elif key == 'venda' %}<path d="M2.5 6h11v10h-11zM13.5 9.5h4l3 3.5v3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>
-{%- elif key == 'coin' %}<circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-1-1.7-1.6-3-1.6-1.8 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.2-1.7M12 6v1.6M12 16.6V18"/>
-{%- elif key == 'equipe' %}<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>
-{%- elif key == 'box' %}<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>
-{%- endif %}
-</svg>
-{%- endmacro %}
-{% set farms = livestock_farm_list or [] %}
-{% set mv = menu_visibility or {} %}
-<div class="sf-page lh-page">
-    <header class="sf-page-header">
-        <div class="min-w-0">
-            <h1 class="sf-page-title">Início da Pecuária</h1>
-            <p class="sf-page-subtitle">Rebanho, pastos e manejos das fazendas com pecuária.</p>
-            <div class="lh-farms">{% for f in farms %}<a class="lh-farm" href="/fazendas/{{ f.id }}">{{ f.name }}</a>{% endfor %}</div>
-        </div>
-    </header>
+{%- set h = herd %}
+<div class="sf-page pk-page">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Início da Pecuária</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · hoje, {{ today_label }}</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria') }}
+    </div>
+    <div class="pk-acts">
+      <a class="sf-btn sf-btn-secondary" href="/pecuaria/entrada">{{ pk_icon('sheet') }}Entrada por planilha</a>
+      <a class="sf-btn sf-btn-primary" href="/pecuaria/animais?registrar=1">{{ pk_icon('plus') }}Registrar movimento</a>
+    </div>
+  </header>
 
-    <section class="lh-sum lh-fade" aria-label="Resumo da pecuária">
-        <div class="lh-kpi"><span>Fazendas com pecuária</span><b>{{ farms|length }}</b><small>Marcadas nas atividades</small></div>
-        <div class="lh-kpi"><span>Cabeças no rebanho</span><b>—</b><small>Cadastro do rebanho em breve</small></div>
-        <div class="lh-kpi"><span>Pastos</span><b>—</b><small>Desenho no mapa em breve</small></div>
-        <div class="lh-kpi"><span>Manejos da semana</span><b>—</b><small>Agenda do curral em breve</small></div>
+  <section class="pk-card pk-sum" aria-label="Resumo">
+    <div class="pk-kpi"><span>Cabeças na fazenda</span><b>{{ h.heads_text }}</b><small>No mês: {{ h.month_text }}</small></div>
+    <div class="pk-kpi"><span>Área de pasto</span><b>{{ h.area_text }}</b><small>{{ h.pasture_count }} pasto{{ 's' if h.pasture_count != 1 }} e piquete{{ 's' if h.pasture_count != 1 }}</small></div>
+    <div class="pk-kpi"><span>Lotação média</span><b>{{ h.rate_text }}</b><small>{% if h.over %}{{ h.over|length }} acima da capacidade{% else %}nos pastos ocupados{% endif %}</small></div>
+    <div class="pk-kpi"><span>Sem brinco individual</span><b{% if h.untagged %} class="is-warn"{% endif %}>{{ h.untagged }}</b><small>identificação individual obrigatória por fases</small></div>
+  </section>
+
+  {%- if not h.heads and not h.pasture_count %}
+  <section class="pk-card pk-empty pk-fade">
+    <span class="pk-empty-ic"><img src="{{ url_for('static', path='images/areas/pecuaria.svg') }}" alt="" width="42" height="42"></span>
+    <h2 class="pk-h2">Vamos montar o rebanho da {{ livestock_farm.name }}</h2>
+    <p>Comece desenhando os pastos no mapa. Depois cadastre os animais um a um ou de uma vez, pela planilha que você já usa.</p>
+    <div class="pk-acts">
+      <a class="sf-btn sf-btn-secondary" href="/pecuaria/pastos?novo=1">{{ pk_icon('grass') }}Cadastrar pastos</a>
+      <a class="sf-btn sf-btn-primary" href="/pecuaria/entrada">{{ pk_icon('sheet') }}Enviar planilha do gado</a>
+    </div>
+  </section>
+  {%- else %}
+  <div class="pk-grid2">
+    <section class="pk-card pk-pad">
+      <div class="pk-cardhead"><h2 class="pk-h2">Rebanho por categoria</h2><a class="pk-link" href="/pecuaria/animais">Ver animais</a></div>
+      <p class="pk-muted" style="margin:4px 0 12px">A categoria muda sozinha pela idade e pelo sexo do animal.</p>
+      {%- for c in h.categories %}
+      <a class="pk-catrow" href="/pecuaria/animais?categoria={{ c.key }}">
+        <span>{{ c.label }}</span>
+        <span class="pk-bar"><i style="width:{{ c.pct }}%"></i></span>
+        <b>{{ c.count_text }}</b>
+      </a>
+      {%- endfor %}
     </section>
 
-    <div class="lh-grid">
-        <section class="lh-card lh-fade" aria-labelledby="lh-next">
-            <div class="lh-empty">
-                <span class="lh-empty-ic"><img src="{{ url_for('static', path='images/areas/pecuaria.svg') }}" alt="" width="42" height="42"></span>
-                <div class="min-w-0">
-                    <h2 id="lh-next">A Pecuária está chegando por etapas</h2>
-                    <p>O menu já está pronto. As telas do gado entram uma a uma; cada item abaixo aparece no menu quando estiver disponível.</p>
-                </div>
-            </div>
-            <ul class="lh-list">
-                <li class="lh-li"><span class="lh-li-ic">{{ lh_icon('pasto') }}</span><span class="lh-li-t"><b>Pastos e piquetes</b><small>Desenhados no mesmo mapa dos talhões, com área e capim</small></span><span class="lh-soon">Em breve</span></li>
-                <li class="lh-li"><span class="lh-li-ic">{{ lh_icon('gado') }}</span><span class="lh-li-t"><b>Animais e lotes</b><small>Brinco, categoria, lote e pasto de cada animal</small></span><span class="lh-soon">Em breve</span></li>
-                <li class="lh-li"><span class="lh-li-ic">{{ lh_icon('peso') }}</span><span class="lh-li-t"><b>Pesagens</b><small>Ganho de peso por dia e previsão de abate</small></span><span class="lh-soon">Em breve</span></li>
-                <li class="lh-li"><span class="lh-li-ic">{{ lh_icon('vacina') }}</span><span class="lh-li-t"><b>Vacinas e carências</b><small>Calendário sanitário e baixa do remédio no estoque</small></span><span class="lh-soon">Em breve</span></li>
-                <li class="lh-li"><span class="lh-li-ic">{{ lh_icon('venda') }}</span><span class="lh-li-t"><b>Compra e venda</b><small>GTA, nota fiscal e romaneio do frigorífico</small></span><span class="lh-soon">Em breve</span></li>
-            </ul>
-        </section>
+    <section class="pk-card pk-pad">
+      <div class="pk-cardhead"><h2 class="pk-h2">Pastos agora</h2><a class="pk-link" href="/pecuaria/pastos">Ver pastos</a></div>
+      <p class="pk-muted" style="margin:4px 0 8px">Ocupados e em descanso, com os dias de cada um.</p>
+      {%- for p in h.pastures[:6] %}
+      <a class="pk-li" href="/pecuaria/pastos?pasto={{ p.id }}">
+        <span class="pk-dot t-{{ p.tone }}"></span>
+        <span class="pk-li-t"><b>{{ p.name }}</b><span>{% if p.heads %}{{ p.lots }} · {{ p.when }}{% else %}Sem gado · {{ p.when }}{% endif %}</span></span>
+        <span class="pk-pill t-{{ p.tone }}">{{ p.status }}</span>
+      </a>
+      {%- else %}
+      <div class="pk-li"><span class="pk-li-t"><span>Nenhum pasto cadastrado ainda.</span></span><a class="pk-link" href="/pecuaria/pastos?novo=1">Desenhar pasto</a></div>
+      {%- endfor %}
+    </section>
+  </div>
 
-        <section class="lh-card lh-fade" aria-labelledby="lh-now">
-            <h2 id="lh-now">Já funciona deste lado</h2>
-            <p>Estas áreas são as mesmas da Agricultura: o que você lança aqui aparece lá também.</p>
-            <ul class="lh-list">
-                {%- if mv.get('pg_extrato') %}<li class="lh-li"><span class="lh-li-ic">{{ lh_icon('coin') }}</span><span class="lh-li-t"><b>Financeiro</b><small>Contas, extrato e financiamentos</small></span><a class="lh-go" href="{{ module_href('/gestao-financeira') }}">Abrir</a></li>{% endif %}
-                {%- if mv.get('pg_equipe') %}<li class="lh-li"><span class="lh-li-ic">{{ lh_icon('equipe') }}</span><span class="lh-li-t"><b>Equipe e diárias</b><small>Peões, diárias e acertos</small></span><a class="lh-go" href="{{ module_href('/equipe') }}">Abrir</a></li>{% endif %}
-                {%- if mv.get('pg_estoque') %}<li class="lh-li"><span class="lh-li-ic">{{ lh_icon('box') }}</span><span class="lh-li-t"><b>Estoque</b><small>Sal mineral, ração, vacinas e remédios</small></span><a class="lh-go" href="{{ module_href('/insumos/estoque') }}">Abrir</a></li>{% endif %}
-            </ul>
-        </section>
+  <section class="pk-card pk-pad">
+    <div class="pk-cardhead"><h2 class="pk-h2">Últimas movimentações</h2><a class="pk-link" href="/pecuaria/animais?aba=movimentos">Ver todas</a></div>
+    {%- if h.movements %}
+    <div class="pk-tablewrap" style="margin-top:12px">
+      <table class="pk-t">
+        <thead><tr><th>Data</th><th>Movimento</th><th>Animais</th><th class="pk-hide-sm">Detalhe</th><th class="pk-hide-sm">Quem lançou</th></tr></thead>
+        <tbody>
+          {%- for m in h.movements %}
+          <tr><td>{{ m.date }}</td><td><span class="pk-pill t-{{ m.tone }}">{{ m.label }}</span></td><td>{{ m.who }}</td><td class="pk-hide-sm">{{ m.detail or '—' }}</td><td class="pk-hide-sm">{{ m.by or '—' }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
     </div>
+    {%- else %}
+    <p class="pk-muted" style="margin:8px 0 0">Nada registrado ainda. Nascimentos, mortes e trocas de pasto aparecem aqui.</p>
+    {%- endif %}
+  </section>
+  {%- endif %}
 </div>
 {% endblock %}

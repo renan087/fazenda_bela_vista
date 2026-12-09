@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=1">{% endblock %}
+{% block content %}
+{%- set s = pk_state %}{% set h = s.summary %}
+<div class="sf-page pk-page" data-pk-page="pastos" data-csrf="{{ csrf_token }}">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Pastos e piquetes</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · desenhados no mesmo mapa dos talhões</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/pastos') }}
+    </div>
+    <div class="pk-acts">
+      {%- if s.pastures %}<button type="button" class="sf-btn sf-btn-secondary" data-pk-move>{{ pk_icon('move') }}Mover lote</button>{% endif %}
+      <button type="button" class="sf-btn sf-btn-primary" data-pk-new-pasture>{{ pk_icon('pen') }}Desenhar pasto</button>
+    </div>
+  </header>
+
+  <section class="pk-card pk-sum" aria-label="Resumo dos pastos">
+    <div class="pk-kpi"><span>Área de pasto</span><b>{{ h.area_text }}</b><small>{{ h.pasture_count }} pasto{{ 's' if h.pasture_count != 1 }} · {{ h.resting }} em descanso</small></div>
+    <div class="pk-kpi"><span>Lotação média</span><b>{{ h.rate_text }}</b><small>nos pastos ocupados</small></div>
+    <div class="pk-kpi"><span>Acima da capacidade</span><b{% if h.over %} class="is-warn"{% endif %}>{{ h.over|length }}</b><small>{{ h.over|join(', ') if h.over else 'nenhum pasto' }}</small></div>
+    <div class="pk-kpi"><span>Cabeças nos pastos</span><b>{{ h.heads_text }}</b><small>{% if s.loose %}{{ s.loose }} sem lote{% else %}todas com lote{% endif %}</small></div>
+  </section>
+
+  {%- if s.pastures %}
+  <div class="pk-pzgrid">
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+      <section class="pk-card" style="padding:12px">
+        <div class="pk-map" data-pk-map role="region" aria-label="Mapa dos pastos"><div class="pk-map-empty" data-pk-mapempty hidden><span>Os pastos ainda não têm desenho. Toque em Editar e desenhe no mapa para vê-los aqui.</span></div></div>
+        <div class="pk-legend"><span><i class="pk-dot t-info"></i>Ocupado</span><span><i class="pk-dot t-ok"></i>Descanso</span><span><i class="pk-dot t-warn"></i>Acima da capacidade</span></div>
+      </section>
+      <section class="pk-card" style="overflow:hidden">
+        <div class="pk-tablewrap">
+          <table class="pk-t">
+            <thead><tr><th>Pasto</th><th class="pk-hide-sm">Capim</th><th class="pk-num">Área</th><th>Situação</th><th class="pk-hide-sm">Gado</th><th class="pk-num">Lotação</th></tr></thead>
+            <tbody data-pk-prows></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <aside class="pk-card pk-side" data-pk-side aria-label="Pasto escolhido" aria-live="polite"></aside>
+  </div>
+  {%- else %}
+  <section class="pk-card pk-empty pk-fade">
+    <span class="pk-empty-ic">{{ pk_icon('grass', 30) }}</span>
+    <h2 class="pk-h2">Nenhum pasto cadastrado</h2>
+    <p>Desenhe os pastos e piquetes no mapa da fazenda. Com a área e o capim, o SiSFarm calcula a lotação e mostra quando um pasto passa da conta.</p>
+    <div class="pk-acts"><button type="button" class="sf-btn sf-btn-primary" data-pk-new-pasture>{{ pk_icon('pen') }}Desenhar o primeiro pasto</button></div>
+  </section>
+  {%- endif %}
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script>window.__GOOGLE_MAPS_API_KEY = {{ google_maps_web_key | tojson }};</script>
+<script src="{{ url_for('static', path='js/farm_boundary_editor.js') }}?v=20261130fz3"></script>
+<script src="/static/js/pecuaria.js?v=1" defer></script>
+{% endblock %}

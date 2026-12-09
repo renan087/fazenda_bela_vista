@@ -101,11 +101,13 @@ def test_livestock_home_renders_with_farms(env, monkeypatch):
         return data
 
     monkeypatch.setattr(env.routes, "_base_context", ctx)
-    resp = env.routes.livestock_home(env.request("/pecuaria"), db=env.db, user=env.user, csrf_token="x")
+    from app.web import livestock as web_livestock
+
+    resp = web_livestock.livestock_home(env.request("/pecuaria"), db=env.db, user=env.user)
     html = resp.body.decode("utf-8")
     assert resp.status_code == 200
     assert "Início da Pecuária" in html and farm.name in html
-    assert "Em breve" in html and "Financeiro" in html
+    assert "Vamos montar o rebanho" in html
 
 
 def _render_sidebar(env, **extra):

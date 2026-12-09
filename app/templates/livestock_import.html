@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=1">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="entrada" data-csrf="{{ csrf_token }}">
+  <a class="pk-back" href="/pecuaria/animais">{{ pk_icon('back') }}Animais e lotes</a>
+  <header class="sf-page-header" style="margin-top:-8px">
+    <div>
+      <h1 class="sf-page-title">Entrada por planilha</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · para quem já tem o gado anotado: envie, confira e confirme</p>
+    </div>
+  </header>
+
+  <ol class="pk-steps" aria-label="Etapas">
+    <li class="pk-step is-on" data-pk-step="1"><i>1</i>Enviar planilha</li>
+    <li class="pk-step" data-pk-step="2"><i>2</i>Resolver linhas</li>
+    <li class="pk-step" data-pk-step="3"><i>3</i>Conferir e confirmar</li>
+  </ol>
+
+  <section class="pk-card pk-up pk-fade" data-pk-stage="1">
+    <label class="pk-drop" data-pk-drop>
+      <span class="pk-drop-ic">{{ pk_icon('upload', 26) }}</span>
+      <b style="font-size:16px" data-pk-droptxt>Arraste a planilha aqui</b>
+      <span class="pk-muted">Excel (.xlsx) ou CSV, até 5.000 animais</span>
+      <span class="sf-btn sf-btn-primary" style="cursor:pointer">Escolher arquivo</span>
+      <input type="file" accept=".xlsx,.xlsm,.csv,.txt" data-pk-file class="sr-only">
+      <span class="pk-err" data-pk-err1 role="alert"></span>
+    </label>
+    <div>
+      <h2 class="pk-h2">Como montar a planilha</h2>
+      <p class="pk-muted" style="margin:4px 0 12px">Uma linha por animal. Só o brinco ou o lote são obrigatórios; o resto ajuda. Sem a data de nascimento, informe a categoria.</p>
+      <table class="pk-t">
+        <thead><tr><th>Coluna</th><th>Exemplo</th></tr></thead>
+        <tbody>
+          <tr><td>Brinco</td><td>0482</td></tr><tr><td>Sexo</td><td>F ou M</td></tr><tr><td>Nascimento</td><td>12/09/2020, 09/2020 ou só 2020</td></tr>
+          <tr><td>Categoria</td><td>vaca, novilha, garrote…</td></tr><tr><td>Raça</td><td>Nelore</td></tr><tr><td>Lote</td><td>Matrizes A</td></tr>
+          <tr><td>Pasto</td><td>Maternidade</td></tr><tr><td>Mãe</td><td>0107</td></tr><tr><td>SISBOV</td><td>opcional</td></tr>
+        </tbody>
+      </table>
+      <a class="sf-btn sf-btn-secondary sf-btn-sm" href="/pecuaria/entrada/modelo.csv" style="margin-top:12px">{{ pk_icon('download') }}Baixar planilha modelo</a>
+    </div>
+  </section>
+
+  <section class="pk-card pk-fade" data-pk-stage="2" hidden style="overflow:hidden">
+    <div style="padding:16px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #EEF1ED">
+      <span class="pk-drop-ic" style="width:40px;height:40px;border-radius:12px">{{ pk_icon('sheet', 20) }}</span>
+      <div style="min-width:0"><b data-pk-fname></b><div class="pk-muted" data-pk-fsum></div><div class="pk-muted" data-pk-missing></div></div>
+    </div>
+    <div class="pk-tablewrap">
+      <table class="pk-t">
+        <thead><tr><th>Linha</th><th>Brinco</th><th>Sexo</th><th class="pk-hide-sm">Nascimento</th><th>Lote</th><th class="pk-hide-sm">Pasto</th><th>O que fazer</th></tr></thead>
+        <tbody data-pk-irows></tbody>
+      </table>
+    </div>
+    <div class="pk-foot">
+      <span data-pk-nexthelp></span>
+      <span class="pk-acts"><button type="button" class="sf-btn sf-btn-secondary" data-pk-goto="1">Trocar arquivo</button><button type="button" class="sf-btn sf-btn-primary" data-pk-next>Conferir entrada</button></span>
+    </div>
+  </section>
+
+  <section class="pk-card pk-up pk-fade" data-pk-stage="3" hidden style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+    <div>
+      <h2 class="pk-h2">O que vai entrar</h2>
+      <p class="pk-muted" style="margin:4px 0 12px" data-pk-count3></p>
+      <div data-pk-impact3 style="display:flex;flex-direction:column;gap:10px"></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="pk-field"><label class="pk-lab" for="pk-entry-date">Data da entrada</label><input id="pk-entry-date" type="date" class="pk-in" name="entry_date" value="{{ pk_state.today }}" max="{{ pk_state.today }}"></div>
+      <div class="pk-field"><span class="pk-lab">Origem</span>
+        <div class="pk-seg" data-pk-seg="origin"><button type="button" class="pk-opt is-on" data-v="existente" aria-pressed="true">Já estavam na fazenda</button><button type="button" class="pk-opt" data-v="comprado" aria-pressed="false">Comprados</button></div>
+        <span class="pk-help">"Já estavam" é para o primeiro cadastro: não conta como compra.</span></div>
+      <p class="pk-err" data-pk-err3 role="alert"></p>
+      <div class="pk-acts" style="justify-content:flex-end;margin-top:auto"><button type="button" class="sf-btn sf-btn-secondary" data-pk-goto="2">Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-confirm disabled>Confirmar entrada</button></div>
+    </div>
+  </section>
+
+  <section class="pk-card pk-done" data-pk-stage="4" hidden>
+    <span class="pk-ok-ic">{{ pk_icon('check', 30) }}</span>
+    <h2 class="pk-h2" style="font-size:20px" data-pk-donetxt></h2>
+    <p class="pk-muted" style="margin:0;max-width:460px">Eles já aparecem em Animais e lotes. A entrada fica registrada nas movimentações do mês.</p>
+    <div class="pk-acts"><a class="sf-btn sf-btn-secondary" href="/pecuaria/animais">Ver animais</a><button type="button" class="sf-btn sf-btn-primary" data-pk-again>Enviar outra planilha</button></div>
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=1" defer></script>
+{% endblock %}

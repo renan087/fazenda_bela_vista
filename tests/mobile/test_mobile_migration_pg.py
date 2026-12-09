@@ -40,7 +40,7 @@ def test_downgrade_then_upgrade_backfills_existing_rows(world):
         assert conn.execute(text("SELECT count(*) FROM sync_changes")).scalar() == 0
         conn.execute(text("UPDATE rainfall_records SET notes = 'x' WHERE rainfall_date = '2026-08-01'"))
         assert conn.execute(text("SELECT count(*) FROM sync_changes")).scalar() == 1
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0009"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0010"
 
 
 def test_upgrade_is_idempotent(world):
