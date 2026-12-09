@@ -8497,6 +8497,30 @@ body.erp-sidebar-collapsed .sf-toggle .sf-ic { transform: rotate(0); }
 .sf-pop-ic.is-blue { background: #E8F1FB; color: #1F5FA8; } .sf-pop-ic.is-amber { background: #FFF6E5; color: #8A5A00; }
 .sf-pop-sep { height: 1px; background: #EEF1ED; margin: 6px 4px; }
 .sf-pop-soon { min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 14px; color: #7A857E; }
+/* alternador Agricultura ⇄ Pecuária (menu do perfil) */
+.sf-area { padding: 2px 2px 6px; }
+.sf-area-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #5B6660; margin: 6px 8px 8px; }
+.sf-area-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sf-area-g form { margin: 0; display: contents; }
+.sf-area-o { position: relative; width: 100%; min-height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; box-sizing: border-box; border: 1.5px solid #E3E8E2; border-radius: 14px; background: #fff; color: #16201A !important; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s; }
+.sf-area-o:hover { background: #F6F8F5; }
+.sf-area-o:focus-visible { outline: 2px solid #446A36; outline-offset: 2px; }
+.sf-area-o.is-on { border-color: #446A36; background: #EEF3EB; }
+.sf-area-ic { width: 54px; height: 54px; border-radius: 16px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1px rgba(22,32,26,.05), 0 3px 10px rgba(22,32,26,.08); transition: transform .2s ease; }
+.sf-area-ic.is-agricultura { background: linear-gradient(145deg, #F4F8F1, #DFEBD7); }
+.sf-area-ic.is-pecuaria { background: linear-gradient(145deg, #FBF5EE, #EFDFCB); }
+.sf-area-ic img { width: 36px; height: 36px; }
+.sf-area-o:hover .sf-area-ic { transform: scale(1.06); }
+.sf-area-ok { position: absolute; top: 7px; right: 7px; width: 19px; height: 19px; border-radius: 50%; background: #446A36; color: #fff; display: flex; align-items: center; justify-content: center; }
+.sf-area-ok svg { width: 11px; height: 11px; }
+.sf-m-acct + .sf-area, .sf-tiles + .sf-area { margin-top: 14px; }
+.sf-areatag { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 12px 0 9px; border-radius: 12px; border: 1px solid #26302B; background: rgba(255,255,255,.04); color: #E8EDE9; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; transition: background .15s, border-color .15s; }
+.sf-areatag:hover, .sf-areatag.is-open { background: rgba(155,203,107,.1); border-color: #33412F; }
+.sf-areatag:focus-visible { outline: 2px solid #9BCB6B; outline-offset: 2px; }
+.sf-areatag img { width: 22px; height: 22px; flex: none; }
+.sf-areatag-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-areatag-x { font-size: 12px; font-weight: 500; color: #9BCB6B; }
+@media (prefers-reduced-motion: reduce) { .sf-area-o, .sf-area-ic, .sf-areatag { transition: none; } .sf-area-o:hover .sf-area-ic { transform: none; } }
 .sf-fly { background: #18201C; color: #C9D2CC; border: 1px solid #26302B; box-shadow: 0 18px 40px rgba(0,0,0,.45); width: 252px; }
 .sf-fly-t { display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px; font-size: 13px; font-weight: 600; color: #fff; border-bottom: 1px solid #26302B; margin-bottom: 4px; }
 .sf-fly-empty { margin: 6px 10px 10px; font-size: 12.5px; line-height: 1.45; color: #A7B2AB; }

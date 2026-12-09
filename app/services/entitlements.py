@@ -45,6 +45,7 @@ PLAN_MODULE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/certificados-digitais", "plan.certificates"),
     ("/mobile/assistente/whatsapp", "plan.whatsapp"),
     ("/mobile/assistente", "plan.assistant"),
+    ("/pecuaria", "plan.livestock"),
 )
 
 
@@ -252,6 +253,7 @@ MODULE_PITCH: dict[str, str] = {
     "plan.certificates": "Guarde os certificados digitais A1 da fazenda com segurança e defina quem pode usar cada um.",
     "plan.assistant": "Pergunte e lance pelo Pezinho no SiSFarm, por texto ou áudio, sempre conferindo antes de gravar.",
     "plan.whatsapp": "Fale com o Pezinho pelo WhatsApp: consultas, lançamentos por áudio e foto de nota, com confirmação.",
+    "plan.livestock": "Controle o gado no mesmo sistema do café: rebanho, pastos, pesagens, vacinas e vendas, com o menu próprio da Pecuária.",
 }
 
 # Detalhe de cada modulo na landing page: grupos (titulo, itens) em linguagem do produtor.
@@ -327,5 +329,9 @@ MODULE_DETAILS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     ),
     "plan.whatsapp": (
         ("No WhatsApp", ("Consultas e lançamentos sem abrir o sistema", "Áudio e foto de nota fiscal, sempre com confirmação")),
+    ),
+    "plan.livestock": (
+        ("Menu próprio", ("Escolha entre Agricultura e Pecuária no menu do perfil", "Financeiro, equipe, estoque e máquinas iguais nos dois lados")),
+        ("Rebanho e pastos", ("Fazendas com pecuária marcada nas atividades", "Rebanho, pastos, sanidade e vendas chegando por etapas")),
     ),
 }

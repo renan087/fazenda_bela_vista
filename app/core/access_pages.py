@@ -58,7 +58,7 @@ BILLING_MANAGE = "billing.manage"
 # (grupo, rótulo, [(chave, rótulo, prefixos de URL, código antigo do módulo)])
 ACCESS_GROUPS: tuple[tuple[str, str, tuple[tuple[str, str, tuple[str, ...], str | None], ...]], ...] = (
     ("inicio", "Início e agenda", (
-        ("inicio", "Início", ("/dashboard", "/meu-perfil", "/contexto"), perms.PAGE_DASHBOARD),
+        ("inicio", "Início", ("/dashboard", "/meu-perfil", "/contexto", "/pecuaria"), perms.PAGE_DASHBOARD),
         ("agenda", "Agenda", ("/fertilizacao/agendamentos",), perms.PAGE_AGENDA),
         ("mapa", "Mapa da fazenda", ("/mapa",), perms.PAGE_MAP),
     )),

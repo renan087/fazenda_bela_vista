@@ -53,6 +53,7 @@ VALID_QUIET_START = ("19:00", "20:00", "21:00", "22:00", "23:00")
 VALID_QUIET_END = ("05:00", "06:00", "07:00", "08:00", "09:00")
 VALID_DENSITIES = ("comfortable", "compact")
 VALID_CONTEXT_MODES = ("last", "fixed")
+VALID_SYSTEM_AREAS = ("agricultura", "pecuaria")
 
 
 def default_user_preferences() -> dict[str, Any]:
@@ -71,6 +72,7 @@ def default_user_preferences() -> dict[str, Any]:
         "default_farm_id": None,
         "density": "comfortable",
         "google_login_enabled": True,
+        "system_area": "agricultura",
     }
 
 
@@ -118,6 +120,9 @@ def _normalize_preferences(raw: dict[str, Any] | None) -> dict[str, Any]:
     if "google_login_enabled" in raw:
         prefs["google_login_enabled"] = bool(raw["google_login_enabled"])
 
+    if raw.get("system_area") in VALID_SYSTEM_AREAS:
+        prefs["system_area"] = str(raw["system_area"])
+
     return prefs
 
 
@@ -142,7 +147,7 @@ def merge_user_preferences(user: Any, patch: dict[str, Any]) -> tuple[dict[str, 
                         current["notifications"][key][channel] = bool(entry[channel])
     if isinstance(patch.get("quiet_hours"), dict):
         current["quiet_hours"].update(patch["quiet_hours"])
-    for scalar in ("start_page", "context_mode", "default_farm_id", "density", "google_login_enabled"):
+    for scalar in ("start_page", "context_mode", "default_farm_id", "density", "google_login_enabled", "system_area"):
         if scalar in patch:
             current[scalar] = patch[scalar]
 

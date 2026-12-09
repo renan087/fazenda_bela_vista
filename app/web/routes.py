@@ -428,6 +428,7 @@ from app.services.lavoura_overview import build_lavoura_overview_context
 from app.services import rainfall as rainfall_rules
 from app.services import pest_field
 from app.services import irrigation as irrigation_rules
+from app.services import livestock
 from app.services.climate_water import get_forecast_days_safe
 from app.services.climate_water_hub import (
     DEFAULT_NEED_MM_DAY,
@@ -1311,6 +1312,7 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
         request.session.pop("context_notice", None)  # aviso antigo de fazenda, que não é mais exibido
         context["context_previous_available"] = bool(scope_context.get("previous_context_available"))
     context["plan_entitlements"] = _entitlements_for(db_session, user)
+    context.update(_system_area_context(db_session, user, context["plan_entitlements"]))
     context.setdefault("today_date", today_in_app_timezone())
     if db_session is not None:
         context["plan_regularization"] = regularization_status(db_session, context["plan_entitlements"], context["today_date"])
@@ -1386,6 +1388,23 @@ def _entitlements_for(db_session, user) -> Entitlements:
     except Exception:
         logger.exception("Falha ao calcular os direitos do plano")
         return Entitlements(organization_id=getattr(user, "organization_id", None), billing_state="restrito")
+
+
+def _system_area_context(db_session, user, entitlements: Entitlements) -> dict:
+    """Lado do sistema (Agricultura ou Pecuária) e se o alternador aparece no menu do perfil."""
+    available = False
+    if db_session is not None and user is not None:
+        try:
+            available = livestock.org_has_livestock(db_session, getattr(user, "organization_id", None))
+        except Exception:
+            logger.exception("Falha ao conferir a pecuária da conta")
+    locked = not entitlements.module_allowed(livestock.PLAN_MODULE)
+    preferred = get_user_preferences(user).get("system_area") if user is not None else None
+    return {
+        "livestock_switcher": available,
+        "livestock_locked": locked,
+        "system_area": livestock.effective_area(preferred, available and not locked),
+    }
 
 
 @pass_context
@@ -4665,7 +4684,8 @@ def home(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse("landing.html", {
         "request": request, "plans_catalog": catalog, "premium_plan_id": _premium_plan_id(catalog),
         "plan_prices_of": plan_prices, "plan_modules_of": plan_modules,
-        "plan_modules_catalog": PLAN_MODULES, "module_pitch": MODULE_PITCH, "module_details": MODULE_DETAILS,
+        # A Pecuária ainda está em construção: fica fora da vitrine pública até ter as telas do rebanho.
+        "plan_modules_catalog": tuple(m for m in PLAN_MODULES if m[0] != "plan.livestock"), "module_pitch": MODULE_PITCH, "module_details": MODULE_DETAILS,
         "trial_days": SELF_SIGNUP_TRIAL_DAYS,
         "contact_href": f"mailto:{support}?subject=Quero%20conhecer%20o%20SisFarm" if support else "/cadastro",
         "signup_href": "/cadastro",
@@ -5263,6 +5283,52 @@ def _roll_finance_recurrences(db: Session, farm_id: int | None) -> None:
         db.rollback()
 
 
+@router.post("/meu-perfil/area-sistema")
+def switch_system_area_action(
+    request: Request,
+    csrf_token: str = Form(...),
+    area: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Troca o lado do sistema (Agricultura ou Pecuária) e lembra a escolha do usuário."""
+    validate_csrf(request, csrf_token)
+    if area not in livestock.SYSTEM_AREAS:
+        _flash(request, "error", "Escolha Agricultura ou Pecuária.")
+        return _redirect("/dashboard")
+    if area == livestock.LIVESTOCK:
+        ctx = _system_area_context(db, user, _entitlements_for(db, user))
+        if not ctx["livestock_switcher"]:
+            _flash(request, "error", "Marque Pecuária nas atividades de uma fazenda para usar este lado do sistema.")
+            return _redirect("/fazendas")
+        if ctx["livestock_locked"]:
+            return _redirect(upgrade_url(livestock.PLAN_MODULE))
+    _, serialized = merge_user_preferences(user, {"system_area": area})
+    _repository(db).update(user, {"preferences_json": serialized})
+    return _redirect(livestock.HOME_PATH if area == livestock.LIVESTOCK else "/dashboard")
+
+
+@router.get("/pecuaria")
+def livestock_home(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    repo = _repository(db)
+    farms = livestock.livestock_farms(db, user.organization_id)
+    context = _base_context(request, user, csrf_token, "livestock_home", _repo=repo, livestock_farm_list=farms)
+    if not context.get("livestock_switcher"):
+        _flash(request, "error", "Marque Pecuária nas atividades de uma fazenda para usar este lado do sistema.")
+        return _redirect("/fazendas")
+    if context.get("system_area") != livestock.LIVESTOCK:
+        # Quem abre o endereço direto passa a usar o lado da Pecuária.
+        _, serialized = merge_user_preferences(user, {"system_area": livestock.LIVESTOCK})
+        repo.update(user, {"preferences_json": serialized})
+        context["system_area"] = livestock.LIVESTOCK
+    return templates.TemplateResponse("livestock_home.html", context)
+
+
 @router.get("/dashboard")
 def dashboard(
     request: Request,
@@ -5280,6 +5346,10 @@ def dashboard(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
+    if get_user_preferences(user).get("system_area") == livestock.LIVESTOCK and (
+        _system_area_context(db, user, _entitlements_for(db, user))["system_area"] == livestock.LIVESTOCK
+    ):
+        return _redirect(livestock.HOME_PATH)
     repo = _repository(db)
     scope = _global_scope_context(request, repo)
     _roll_finance_recurrences(db, scope["active_farm_id"])
@@ -8072,6 +8142,9 @@ def farm_detail_page(
             csrf_token,
             "farms",
             farm=farm,
+            farm_activity_options=livestock.FARM_ACTIVITIES,
+            farm_activities=livestock.parse_activities(farm.activities),
+            farm_activities_label=livestock.activities_label(farm),
             active_tab=active_tab,
             open_panel=painel if painel in _FARM_PANELS else "",
             location_uf=uf,
@@ -8111,6 +8184,8 @@ def update_farm_identity_action(
     location_city: str = Form(""),
     total_area: str = Form(...),
     notes: str | None = Form(None),
+    activities: list[str] | None = Form(None),
+    activities_sent: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -8119,6 +8194,12 @@ def update_farm_identity_action(
     if error:
         return error
     back = f"/fazendas/{farm.id}?painel=identificacao"
+    activities_value = farm.activities
+    if isinstance(activities_sent, str) and activities_sent:
+        activities_value = livestock.serialize_activities(activities if isinstance(activities, list) else [])
+        if not activities_value:
+            _flash(request, "error", "Marque pelo menos uma atividade da fazenda.")
+            return _redirect(back)
     name = (name or "").strip()
     if not name:
         _flash(request, "error", "Informe o nome da fazenda.")
@@ -8149,7 +8230,7 @@ def update_farm_identity_action(
     if limit_error:
         _flash(request, "error", limit_error)
         return _redirect(back)
-    _repository(db).update(farm, {"name": name, "location": f"{city}, {uf}", "total_area": round(area, 2), "notes": (notes or "").strip() or None})
+    _repository(db).update(farm, {"name": name, "location": f"{city}, {uf}", "total_area": round(area, 2), "notes": (notes or "").strip() or None, "activities": activities_value})
     _flash(request, "success", "Identificação atualizada.")
     return _redirect(f"/fazendas/{farm.id}")
 

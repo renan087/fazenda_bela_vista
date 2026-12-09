@@ -1350,6 +1350,7 @@ def _sync_schema() -> None:
         "ALTER TABLE farms ADD COLUMN IF NOT EXISTS car_app_ha NUMERIC(12,2)",
         "ALTER TABLE farms ADD COLUMN IF NOT EXISTS car_checked_at DATE",
         "ALTER TABLE farms ADD COLUMN IF NOT EXISTS area_ack_ha NUMERIC(12,2)",
+        "ALTER TABLE farms ADD COLUMN IF NOT EXISTS activities VARCHAR(60) DEFAULT 'agricultura'",
         "ALTER TABLE farm_attachments ADD COLUMN IF NOT EXISTS doc_type VARCHAR(60)",
         "ALTER TABLE farm_attachments ADD COLUMN IF NOT EXISTS reference VARCHAR(120)",
         "ALTER TABLE farm_attachments ADD COLUMN IF NOT EXISTS valid_until DATE",

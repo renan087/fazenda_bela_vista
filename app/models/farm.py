@@ -33,6 +33,8 @@ class Farm(Base):
     car_checked_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Área do mapa que o produtor conferiu e decidiu manter diferente da cadastrada.
     area_ack_ha: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # Atividades da fazenda (app/services/livestock.py): "agricultura", "pecuaria" ou as duas, separadas por vírgula.
+    activities: Mapped[str | None] = mapped_column(String(60), nullable=True, default="agricultura", server_default=text("'agricultura'"))
 
     organization = relationship("Organization", back_populates="farms")
     attachments = relationship("FarmAttachment", back_populates="farm", cascade="all, delete-orphan")

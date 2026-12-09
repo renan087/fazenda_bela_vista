@@ -56,6 +56,7 @@ PLAN_MODULES: tuple[tuple[str, str], ...] = (
     ("plan.certificates", "Central de certificados"),
     ("plan.assistant", "Assistente Pezinho (web)"),
     ("plan.whatsapp", "Pezinho no WhatsApp"),
+    ("plan.livestock", "Pecuária (rebanho e pastos)"),
 )
 PLAN_MODULE_CODES = frozenset(code for code, _ in PLAN_MODULES)
 # Modulos que so existem no plano (a permissao do usuario vem do modulo da pagina, ex.: NF-e usa Colheita).
@@ -71,6 +72,7 @@ PLAN_MODULE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Financeiro", (perms.PAGE_FINANCE,)),
     ("Documentos", ("plan.documents", "plan.certificates")),
     ("Campo e Pezinho", (perms.PAGE_MOBILE, "plan.assistant", "plan.whatsapp")),
+    ("Pecuária", ("plan.livestock",)),
 )
 
 # Recursos avancados dentro de um modulo: o plano pode ter o modulo e nao ter o recurso.

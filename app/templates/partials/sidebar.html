@@ -63,6 +63,43 @@
         {'id': 'api', 'label': 'API e documentação', 'raw': '/docs', 'page': 'docs', 'target': '_blank', 'show': mv.get('docs')},
     ]},
 ] -%}
+{#- Lado da Pecuária (app/services/livestock.py): menu próprio; grupos comuns vêm da lista acima. -#}
+{%- set sf_area = system_area if system_area is defined else 'agricultura' -%}
+{%- set sf_pec = sf_area == 'pecuaria' -%}
+{%- set sf_home = '/pecuaria' if sf_pec else '/dashboard' -%}
+{%- if sf_pec %}
+{%- set sf_top = [
+    {'id': 'inicio', 'label': 'Início', 'short': 'Início', 'raw': '/pecuaria', 'plain': True, 'page': 'livestock_home', 'icon': 'home', 'show': True},
+    {'id': 'ajuda', 'label': 'Central de ajuda', 'short': 'Ajuda', 'raw': '/ajuda', 'plain': True, 'page': 'help_center', 'icon': 'info', 'show': True, 'target': '_blank'},
+    {'id': 'mapa', 'label': 'Mapa da fazenda', 'short': 'Mapa', 'raw': '/mapa', 'page': 'map', 'icon': 'map', 'show': mv.get('pg_mapa')},
+] -%}
+{%- set sf_shared = sf_groups|selectattr('id', 'in', ['insumos', 'financeiro', 'documentos', 'admin'])|list -%}
+{%- set sf_prop = (sf_groups|selectattr('id', 'equalto', 'propriedade')|first)['items'] -%}
+{%- set sf_groups = [
+    {'id': 'propriedade', 'label': 'Propriedade', 'short': 'Propriedade', 'icon': 'farm', 'items': [
+        (sf_prop|selectattr('id', 'equalto', 'fazendas')|first),
+        {'id': 'pastos', 'label': 'Pastos e piquetes', 'soon': True, 'show': True},
+        (sf_prop|selectattr('id', 'equalto', 'equipe')|first),
+    ]},
+    {'id': 'rebanho', 'label': 'Rebanho', 'short': 'Rebanho', 'icon': 'cow', 'preview': True, 'items': [
+        {'id': 'animais', 'label': 'Animais e lotes', 'soon': True, 'show': True},
+        {'id': 'pesagens', 'label': 'Pesagens', 'soon': True, 'show': True},
+        {'id': 'movimentos', 'label': 'Nascimentos e mortes', 'soon': True, 'show': True},
+    ]},
+    {'id': 'sanidade', 'label': 'Sanidade', 'short': 'Sanidade', 'icon': 'syringe', 'preview': True, 'items': [
+        {'id': 'vacinas', 'label': 'Vacinas e tratamentos', 'soon': True, 'show': True},
+        {'id': 'carencias', 'label': 'Carências', 'soon': True, 'show': True},
+    ]},
+    {'id': 'reproducao', 'label': 'Reprodução', 'short': 'Reprodução', 'icon': 'heart', 'preview': True, 'items': [
+        {'id': 'iatf', 'label': 'Estação de monta e IATF', 'soon': True, 'show': True},
+        {'id': 'partos', 'label': 'Partos e desmama', 'soon': True, 'show': True},
+    ]},
+    {'id': 'compra_venda', 'label': 'Compra e venda', 'short': 'Venda', 'icon': 'truck', 'preview': True, 'items': [
+        {'id': 'compras_gado', 'label': 'Compras de gado', 'soon': True, 'show': True},
+        {'id': 'vendas_gado', 'label': 'Vendas e GTA', 'soon': True, 'show': True},
+    ]},
+] + sf_shared -%}
+{%- endif %}
 {%- set sf_actions = [
     {'label': 'Chuva', 'hint': 'Quantos milímetros choveu', 'href': '/pluviometria?novo=1', 'icon': 'rain', 'tone': 'blue'},
     {'label': 'Irrigação', 'hint': 'Lâmina e tempo por talhão', 'href': module_href('/irrigacao?novo=1'), 'icon': 'rain', 'tone': 'blue'},
@@ -73,6 +110,7 @@
     {'label': 'Compra de insumo', 'hint': 'Entrada no estoque', 'href': module_href('/insumos/comprados/nova'), 'icon': 'cart', 'tone': 'green'},
     {'label': 'Conta a pagar', 'hint': 'Vai para o financeiro', 'href': module_href('/gestao-financeira/contas'), 'icon': 'coin', 'tone': 'amber'},
 ] -%}
+{%- if sf_pec %}{% set sf_actions = sf_actions|selectattr('label', 'in', ['Chuva', 'Compra de insumo', 'Conta a pagar'])|list %}{% endif -%}
 {%- set sf_user_name = session_display_name if session_display_name is defined else (user.name or user.email) -%}
 {%- set sf_initial = (user.display_name or user.name or user.email or 'U')[:1]|upper -%}
 
@@ -91,6 +129,26 @@
         {%- endif %}
     </div>
     {%- endfor %}
+</div>
+{%- endmacro -%}
+
+{#- Alternador Agricultura ⇄ Pecuária (menu do perfil e menu do celular). -#}
+{%- macro sf_area_switch() -%}
+<div class="sf-area" role="group" aria-label="Área do sistema">
+    <p class="sf-area-h">Área do sistema</p>
+    <div class="sf-area-g">
+        {%- for code, label, img in [('agricultura', 'Agricultura', 'agricultura'), ('pecuaria', 'Pecuária', 'pecuaria')] %}
+        {%- set on = sf_area == code %}
+        {%- if code == 'pecuaria' and livestock_locked %}
+        <a href="{{ module_href('/pecuaria') }}" class="sf-area-o"><span class="sf-area-ic is-{{ img }}"><img src="{{ url_for('static', path='images/areas/' ~ img ~ '.svg') }}" alt="" width="34" height="34"></span>{{ label }}{{ module_lock('/pecuaria') }}</a>
+        {%- else %}
+        <form method="post" action="/meu-perfil/area-sistema">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="area" value="{{ code }}">
+            <button type="submit" class="sf-area-o{% if on %} is-on{% endif %}" aria-pressed="{{ 'true' if on else 'false' }}"><span class="sf-area-ic is-{{ img }}"><img src="{{ url_for('static', path='images/areas/' ~ img ~ '.svg') }}" alt="" width="34" height="34"></span>{{ label }}{% if on %}<span class="sf-area-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>{% endif %}</button>
+        </form>
+        {%- endif %}
+        {%- endfor %}
+    </div>
 </div>
 {%- endmacro -%}
 
@@ -119,6 +177,10 @@
     <symbol id="sf-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
     <symbol id="sf-logout" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></symbol>
     <symbol id="sf-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="sf-cow" viewBox="0 0 24 24"><path d="M7 7.5C4.5 7.5 3 6 3 4c1.5 1 3 1.4 4.5 1.4M17 7.5c2.5 0 4-1.5 4-3.5-1.5 1-3 1.4-4.5 1.4"/><path d="M7 7h10l-.8 6.5"/><path d="M7 7l.8 6.5"/><rect x="7" y="13" width="10" height="7" rx="3.5"/><path d="M10 16.5h.01M14 16.5h.01"/></symbol>
+    <symbol id="sf-syringe" viewBox="0 0 24 24"><path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4M5 19l-3 3M14 4l6 6"/></symbol>
+    <symbol id="sf-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10z"/></symbol>
+    <symbol id="sf-truck" viewBox="0 0 24 24"><path d="M2.5 6h11v10h-11zM13.5 9.5h4l3 3.5v3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></symbol>
     <symbol id="sf-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
 </svg>
 
@@ -127,10 +189,13 @@
     {# ---------- menu aberto ---------- #}
     <div class="sf-full">
         <div class="sf-top">
-            <a href="/dashboard" class="sf-brand" aria-label="SiSFarm — ir para o Início">
+            <a href="{{ sf_home }}" class="sf-brand" aria-label="SiSFarm — ir para o Início">
                 <img src="{{ url_for('static', path='images/logo-icon.svg?v=20261130') }}" alt="" class="sf-brand-ic" width="50" height="50">
                 <svg class="sf-word" viewBox="0 0 112 32" role="img" aria-label="SiSFarm"><path d="M1.0919999999999999 20.54H5.824Q5.928 21.554000000000002 6.526 22.087000000000003Q7.124 22.62 8.086 22.62Q9.074 22.62 9.646 22.165Q10.218 21.71 10.218 20.904Q10.218 20.228 9.763 19.786Q9.308 19.344 8.645 19.058Q7.981999999999999 18.772 6.76 18.408Q4.992 17.862000000000002 3.8739999999999997 17.316000000000003Q2.756 16.77 1.9499999999999997 15.704Q1.144 14.638 1.144 12.922Q1.144 10.374 2.9899999999999998 8.931000000000001Q4.835999999999999 7.4879999999999995 7.8 7.4879999999999995Q10.815999999999999 7.4879999999999995 12.661999999999999 8.931000000000001Q14.508 10.374 14.638 12.948H9.828Q9.776 12.064 9.178 11.557Q8.58 11.05 7.643999999999999 11.05Q6.838 11.05 6.343999999999999 11.479000000000001Q5.85 11.908000000000001 5.85 12.714Q5.85 13.598 6.6819999999999995 14.092Q7.513999999999999 14.586 9.282 15.158000000000001Q11.049999999999999 15.756 12.155 16.302Q13.26 16.848 14.065999999999999 17.887999999999998Q14.872 18.928 14.872 20.566Q14.872 22.126 14.079 23.4Q13.286 24.674 11.777999999999999 25.427999999999997Q10.27 26.182 8.216 26.182Q6.2139999999999995 26.182 4.628 25.532Q3.042 24.882 2.093 23.608Q1.144 22.334 1.0919999999999999 20.54ZM22.386 11.492V26.0H17.939999999999998V11.492ZM25.427999999999997 20.54H30.159999999999997Q30.264 21.554000000000002 30.862 22.087000000000003Q31.459999999999997 22.62 32.422 22.62Q33.41 22.62 33.982 22.165Q34.554 21.71 34.554 20.904Q34.554 20.228 34.099000000000004 19.786Q33.644 19.344 32.980999999999995 19.058Q32.318 18.772 31.095999999999997 18.408Q29.328 17.862000000000002 28.21 17.316000000000003Q27.092 16.77 26.285999999999998 15.704Q25.479999999999997 14.638 25.479999999999997 12.922Q25.479999999999997 10.374 27.325999999999997 8.931000000000001Q29.171999999999997 7.4879999999999995 32.135999999999996 7.4879999999999995Q35.152 7.4879999999999995 36.998 8.931000000000001Q38.843999999999994 10.374 38.974 12.948H34.164Q34.111999999999995 12.064 33.513999999999996 11.557Q32.916 11.05 31.979999999999997 11.05Q31.174 11.05 30.68 11.479000000000001Q30.186 11.908000000000001 30.186 12.714Q30.186 13.598 31.018 14.092Q31.849999999999998 14.586 33.617999999999995 15.158000000000001Q35.385999999999996 15.756 36.491 16.302Q37.596 16.848 38.402 17.887999999999998Q39.208 18.928 39.208 20.566Q39.208 22.126 38.415 23.4Q37.622 24.674 36.114 25.427999999999997Q34.605999999999995 26.182 32.552 26.182Q30.549999999999997 26.182 28.964 25.532Q27.378 24.882 26.429 23.608Q25.479999999999997 22.334 25.427999999999997 20.54Z" fill="#5DB33F"/><path d="M54.419999999999995 7.748000000000001V11.31H46.983999999999995V15.158000000000001H52.547999999999995V18.616H46.983999999999995V26.0H42.538V7.748000000000001ZM62.272 11.284Q63.806 11.284 64.963 11.908000000000001Q66.11999999999999 12.532 66.744 13.546000000000001V11.492H71.19V26.0H66.744V23.946Q66.094 24.96 64.937 25.584Q63.779999999999994 26.208 62.245999999999995 26.208Q60.477999999999994 26.208 59.02199999999999 25.285Q57.565999999999995 24.362000000000002 56.721 22.659Q55.876 20.956 55.876 18.72Q55.876 16.484 56.721 14.794Q57.565999999999995 13.104000000000001 59.02199999999999 12.194Q60.477999999999994 11.284 62.272 11.284ZM63.571999999999996 15.158000000000001Q62.245999999999995 15.158000000000001 61.32299999999999 16.107Q60.4 17.056 60.4 18.72Q60.4 20.384 61.32299999999999 21.359Q62.245999999999995 22.334 63.571999999999996 22.334Q64.898 22.334 65.821 21.372Q66.744 20.41 66.744 18.746000000000002Q66.744 17.082 65.821 16.12Q64.898 15.158000000000001 63.571999999999996 15.158000000000001ZM83.41 11.336V16.042H82.18799999999999Q80.52399999999999 16.042 79.69199999999998 16.757Q78.85999999999999 17.472 78.85999999999999 19.266V26.0H74.41399999999999V11.492H78.85999999999999V13.91Q79.63999999999999 12.714 80.80999999999999 12.025Q81.97999999999999 11.336 83.41 11.336ZM109.95599999999999 17.524V26.0H105.53599999999999V18.122Q105.53599999999999 16.718 104.79499999999999 15.951Q104.05399999999999 15.184000000000001 102.75399999999999 15.184000000000001Q101.454 15.184000000000001 100.713 15.951Q99.972 16.718 99.972 18.122V26.0H95.55199999999999V18.122Q95.55199999999999 16.718 94.81099999999999 15.951Q94.07 15.184000000000001 92.77 15.184000000000001Q91.47 15.184000000000001 90.729 15.951Q89.988 16.718 89.988 18.122V26.0H85.54199999999999V11.492H89.988V13.312000000000001Q90.66399999999999 12.402000000000001 91.75599999999999 11.869Q92.84799999999998 11.336 94.226 11.336Q95.86399999999999 11.336 97.15099999999998 12.038Q98.43799999999999 12.74 99.166 14.040000000000001Q99.91999999999999 12.844000000000001 101.22 12.09Q102.52 11.336 104.05399999999999 11.336Q106.758 11.336 108.357 12.974Q109.95599999999999 14.612 109.95599999999999 17.524Z" fill="#FFFFFF"/><g transform="translate(0.16 0)"><path class="sf-leaf sf-leaf-l" d="M20 11.6C15.7 11.6 13.7 8.6 13.4 4.6 17.5 4.6 20 7.4 20 11.6Z" fill="#5DB33F"/><path class="sf-leaf sf-leaf-r" d="M20 11.6C20 6.4 22.5 2.6 26.7 1.8 26.9 7.2 24.3 11.2 20 11.6Z" fill="#7CC254"/></g></svg>
             </a>
+            {%- if livestock_switcher %}
+            <button type="button" class="sf-areatag" data-sf-pop-open="sf-user-pop" aria-expanded="false" aria-controls="sf-user-pop"><img src="{{ url_for('static', path='images/areas/' ~ sf_area ~ '.svg') }}" alt="" width="22" height="22"><span class="sf-areatag-t">{{ 'Pecuária' if sf_pec else 'Agricultura' }}</span><span class="sf-areatag-x">Trocar</span></button>
+            {%- endif %}
         </div>
 
         <nav class="sf-nav" aria-label="Menu principal">
@@ -152,8 +217,9 @@
             <div class="sf-sec">Módulos</div>
             {%- for g in sf_groups %}
             {%- set live = g['items']|selectattr('show')|rejectattr('soon')|list %}
-            {%- if live %}
+            {%- if live or g.preview %}
             {%- set active = live|selectattr('page', 'equalto', page)|list|length > 0 %}
+            {%- if sf_pec and g.id == 'insumos' %}<div class="sf-sec">Iguais nos dois lados</div>{% endif %}
             {%- if g.admin %}<div class="sf-divider"></div>{% endif %}
             <div class="sf-group{% if active %} has-active{% endif %}" data-sf-group="{{ g.id }}" data-sf-label="{{ g.label }}" data-sf-icon="{{ g.icon }}">
                 <button type="button" class="sf-row sf-parent{% if active %} has-active is-open{% endif %}" data-sf-toggle aria-expanded="{{ 'true' if active else 'false' }}" aria-controls="sf-sub-{{ g.id }}">
@@ -181,7 +247,7 @@
 
     {# ---------- menu recolhido (trilho) ---------- #}
     <div class="sf-rail">
-        <a href="/dashboard" class="sf-r-brand" data-sf-tip="SiSFarm · Início" aria-label="SiSFarm — ir para o Início">
+        <a href="{{ sf_home }}" class="sf-r-brand" data-sf-tip="SiSFarm · Início" aria-label="SiSFarm — ir para o Início">
             <img src="{{ url_for('static', path='images/logo-icon.svg?v=20261130') }}" alt="" width="48" height="48">
         </a>
         <nav class="sf-r-nav" aria-label="Menu principal (recolhido)">
@@ -200,7 +266,7 @@
             <span class="sf-r-sep" aria-hidden="true"></span>
             {%- for g in sf_groups %}
             {%- set live = g['items']|selectattr('show')|rejectattr('soon')|list %}
-            {%- if live %}
+            {%- if live or g.preview %}
             {%- set active = live|selectattr('page', 'equalto', page)|list|length > 0 %}
             {%- if g.admin %}<span class="sf-r-sep" aria-hidden="true"></span>{% endif %}
             <div class="sf-r-w{% if active %} is-active{% endif %}">
@@ -224,6 +290,7 @@
 {# Painéis flutuantes (posicionados pelo JS) #}
 <div class="sf-pop" id="sf-user-pop" role="dialog" aria-label="Conta" hidden>
     <p class="sf-pop-who"><strong>{{ sf_user_name }}</strong><span>{{ user.email }}</span></p>
+    {%- if livestock_switcher %}{{ sf_area_switch() }}<div class="sf-pop-sep"></div>{% endif %}
     <a href="/meu-perfil" class="sf-pop-i{% if page == 'profile' %} is-current{% endif %}">{{ sf_icon('user') }}<span class="sf-grow">Meu perfil</span></a>
     {%- if mv.get('billing') %}
     <a href="{{ module_href('/minha-assinatura') }}" class="sf-pop-i{% if page == 'my_subscription' %} is-current{% endif %}">{{ sf_icon('card') }}<span class="sf-grow">Minha assinatura{{ module_lock('/minha-assinatura') }}</span></a>
@@ -241,7 +308,8 @@
 {# ======================= CELULAR ======================= #}
 {%- set sf_m_second = (sf_top|selectattr('id', 'equalto', 'agenda')|selectattr('show')|list or sf_top|selectattr('id', 'equalto', 'mapa')|selectattr('show')|list) -%}
 <nav class="sf-bn{% if request.url.path.startswith('/mobile/assistente') %} is-off{% endif %}" data-sf-bn aria-label="Navegação principal">
-    <a href="/dashboard" class="sf-bn-i{% if page == 'dashboard' %} is-active{% endif %}"{% if page == 'dashboard' %} aria-current="page"{% endif %}><span class="sf-bn-pill">{{ sf_icon('home') }}</span>Início</a>
+    {%- set sf_home_page = 'livestock_home' if sf_pec else 'dashboard' %}
+    <a href="{{ sf_home }}" class="sf-bn-i{% if page == sf_home_page %} is-active{% endif %}"{% if page == sf_home_page %} aria-current="page"{% endif %}><span class="sf-bn-pill">{{ sf_icon('home') }}</span>Início</a>
     {%- if sf_m_second %}{% set s2 = sf_m_second[0] %}
     <a href="{{ sf_href(s2) }}" class="sf-bn-i{% if page == s2.page %} is-active{% endif %}"{% if page == s2.page %} aria-current="page"{% endif %}><span class="sf-bn-pill">{{ sf_icon(s2.icon) }}</span>{{ s2.short }}</a>
     {%- else %}<span></span>{% endif %}
@@ -271,8 +339,8 @@
                         {%- endfor %}
                         {%- for g in sf_groups if not g.admin %}
                         {%- set live = g['items']|selectattr('show')|rejectattr('soon')|list %}
-                        {%- if live %}
-                        <button type="button" class="sf-tile{% if live|selectattr('page', 'equalto', page)|list %} has-active{% endif %}" data-sf-m-open="{{ g.id }}"><span class="sf-tile-ic">{{ sf_icon(g.icon) }}</span><span><strong>{{ g.label }}</strong><small>{{ live|length }} página{{ 's' if live|length > 1 }}</small></span></button>
+                        {%- if live or g.preview %}
+                        <button type="button" class="sf-tile{% if live|selectattr('page', 'equalto', page)|list %} has-active{% endif %}" data-sf-m-open="{{ g.id }}"><span class="sf-tile-ic">{{ sf_icon(g.icon) }}</span><span><strong>{{ g.label }}</strong><small>{% if live %}{{ live|length }} página{{ 's' if live|length > 1 }}{% else %}Em breve{% endif %}</small></span></button>
                         {%- endif %}
                         {%- endfor %}
                     </div>
@@ -281,6 +349,7 @@
                     <button type="button" class="sf-m-row sf-m-adm" data-sf-m-open="admin">{{ sf_icon('cog') }}<span class="sf-grow">Administração<small>Usuários, planos, backups e mais</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</button>
                     {%- endif %}
                     {%- endfor %}
+                    {%- if livestock_switcher %}{{ sf_area_switch() }}{% endif %}
                     <div class="sf-m-acct">
                         <a href="/meu-perfil" class="sf-m-row">{{ sf_avatar('sf-av sf-av-l') }}<span class="sf-grow">{{ sf_user_name }}<small>Meu perfil</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
                         <a href="/ajuda" target="_blank" rel="noopener" class="sf-m-row{% if page == 'help_center' %} is-current{% endif %}"{% if page == 'help_center' %} aria-current="page"{% endif %}>{{ sf_icon('info') }}<span class="sf-grow">Central de ajuda<small>Tutoriais e dúvidas</small></span>{{ sf_icon('chev', 'sf-ic sf-m-chev') }}</a>
@@ -293,7 +362,7 @@
             </div>
             <div class="sf-pnl">
                 {%- for g in sf_groups %}
-                {%- if g['items']|selectattr('show')|rejectattr('soon')|list %}
+                {%- if g['items']|selectattr('show')|rejectattr('soon')|list or g.preview %}
                 <div class="sf-m-sub" data-sf-m-sub="{{ g.id }}" hidden>
                     <div class="sf-m-sub-h">
                         <button type="button" class="sf-icb" data-sf-m-back aria-label="Voltar para o menu">{{ sf_icon('back') }}</button>

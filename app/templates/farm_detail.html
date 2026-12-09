@@ -96,6 +96,7 @@
                     <dl class="fz-dl">
                         <div><dt class="fz-dt">Localização</dt><dd class="fz-dd"><span class="v">{{ farm.location }}</span></dd></div>
                         <div><dt class="fz-dt">Área total</dt><dd class="fz-dd"><span class="v">{{ area_txt }} ha</span></dd></div>
+                        <div><dt class="fz-dt">Atividades</dt><dd class="fz-dd"><span class="v">{{ farm_activities_label }}</span></dd></div>
                         <div><dt class="fz-dt">CAR</dt><dd class="fz-dd"><span class="v">{{ 'Cadastrado' if farm.car_registration_number else 'Não informado' }}</span><span class="fz-pill {{ 'ok' if farm.car_registration_number else 'warn' }}">{{ (farm.car_status or 'Informado') if farm.car_registration_number else 'Pendente' }}</span></dd></div>
                         <div><dt class="fz-dt">CCIR</dt><dd class="fz-dd"><span class="v">{{ farm.ccir_number or 'Não informado' }}</span></dd></div>
                         <div><dt class="fz-dt">Altitude</dt><dd class="fz-dd"><span class="v">{{ (fp.br_number(profile.altitude_meters, 0) ~ ' m') if profile and profile.altitude_meters is not none else 'Não informada' }}</span></dd></div>
@@ -287,6 +288,12 @@
             <div class="fz-field fz-combo" data-fz-city><label class="fz-lab" for="d-mun">Município</label><input id="d-mun" class="fz-in" name="location_city" value="{{ location_city }}" autocomplete="off" required data-fz-city-input><ul class="fz-combo-list" data-fz-city-list hidden></ul><span class="fz-help">Digite para buscar</span></div>
         </div>
         <div class="fz-field"><label class="fz-lab" for="d-area">Área total (ha)</label><input id="d-area" class="fz-in" name="total_area" inputmode="decimal" data-fz-decimal value="{{ area_txt }}" required><span class="fz-help">{% if polygon_area %}Área do mapa: {{ polygon_area|decimal_br(2) }} ha{% else %}Sem mapa para comparar.{% endif %}{% if farm.car_declared_area is not none %} · no CAR: {{ fp.br_ha(farm.car_declared_area) }}{% endif %}</span></div>
+        <fieldset class="fz-field" style="border:0;margin:0;padding:0;min-width:0">
+            <legend class="fz-lab">Atividades da fazenda</legend>
+            <input type="hidden" name="activities_sent" value="1">
+            {% for code, label in farm_activity_options %}<label class="fz-chk"><input type="checkbox" name="activities" value="{{ code }}" {% if code in farm_activities %}checked{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-11"></path></svg><span>{{ label }}</span></label>{% endfor %}
+            <span class="fz-help">Com Pecuária marcada, o menu do seu perfil ganha a troca entre Agricultura e Pecuária.</span>
+        </fieldset>
         <div class="fz-field"><label class="fz-lab" for="d-obs">Observações gerais</label><textarea id="d-obs" class="fz-in" name="notes" rows="3" placeholder="Acesso, ponto de referência, contato do administrador…">{{ farm.notes or '' }}</textarea></div>
     </div>
     <div class="fz-df"><button type="button" class="fz-btn" data-fz-close>Cancelar</button><button type="submit" class="fz-btn pri">Salvar alterações</button></div>

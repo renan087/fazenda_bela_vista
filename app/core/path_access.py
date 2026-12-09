@@ -62,6 +62,7 @@ WEB_PATH_PERMISSION_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/dashboard", PAGE_DASHBOARD),
     ("/meu-perfil", PAGE_DASHBOARD),
     ("/contexto", PAGE_DASHBOARD),
+    ("/pecuaria", PAGE_DASHBOARD),
 )
 
 WEB_PATH_PUBLIC_PREFIXES: frozenset[str] = frozenset(
