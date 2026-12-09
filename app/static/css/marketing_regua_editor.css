@@ -378,6 +378,11 @@ a.re-btn { text-decoration: none; }
 .re-drop.is-pick { display: inline-flex; pointer-events: auto; cursor: pointer; min-height: 44px; font-family: inherit; transition: background-color .15s, color .15s, border-color .15s; }
 .re-drop.is-pick:hover, .re-drop.is-pick:focus-visible { border-style: solid; border-color: #446A36; background: #446A36; color: #FFFFFF; outline: none; box-shadow: 0 0 0 4px #DCE8D5; }
 .re.is-moving .re-card.is-movesrc { opacity: .45; outline: 2px dashed #9BCB6B; outline-offset: 3px; }
+/* gatilho "Atende a um filtro" */
+.re-farea { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #5B6660; }
+.re-farea .re-in { width: 84px; text-align: right; }
+.re-fcount { border-radius: 12px; background: #FFFFFF; border: 1px solid #E3E8E2; padding: 10px 12px; font-size: 13px; color: #5B6660; }
+.re-fcount b { color: #16201A; font-size: 15px; font-variant-numeric: tabular-nums; }
 @media (max-width: 639px) {
     .re-trigs { flex-direction: column; width: 100%; max-width: 342px; }
     .re-trigs > .re-card { width: 100%; }

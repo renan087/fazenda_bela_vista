@@ -13,6 +13,7 @@ from app.models.marketing import (
     MarketingMessage,
 )
 from app.services.marketing import flows
+from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import LEVELS, SOURCES, STAGES, aware, now
 
 PERIODS = {"7": 7, "30": 30, "90": 90}
@@ -80,8 +81,15 @@ def activity(db: Session, limit: int = 30) -> list[MarketingEvent]:
                       .order_by(MarketingEvent.created_at.desc(), MarketingEvent.id.desc()).limit(limit)).all()
 
 
-def lead_list(db: Session, *, stage: str = "", source: str = "", q: str = "", page: int = 1, per_page: int = 50):
+def lead_list(db: Session, *, stage: str = "", source: str = "", q: str = "", tag: str = "", page: int = 1,
+              per_page: int = 50):
     query = select(MarketingLead)
+    if tag:
+        # etiquetas ficam numa lista JSON: filtra aqui, sem depender do banco (PostgreSQL e SQLite dos testes)
+        wanted = lead_svc.clean_tag(tag).casefold()
+        ids = [i for i, tags in db.execute(select(MarketingLead.id, MarketingLead.tags).where(MarketingLead.tags.is_not(None)))
+               if any(isinstance(t, str) and t.casefold() == wanted for t in tags or [])]
+        query = query.where(MarketingLead.id.in_(ids or [0]))
     if stage in STAGES:
         query = query.where(MarketingLead.stage == stage)
     if source in SOURCES:

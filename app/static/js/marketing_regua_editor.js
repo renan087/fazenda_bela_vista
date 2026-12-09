@@ -48,16 +48,32 @@
   const goalLabel = (k) => { const p = parts(k); return p[0] === 'usou' && U[p[1]] ? U[p[1]][0] : (GOALS[k] || ''); };
   const parts = (k) => { const s0 = String(k || ''); const i = s0.indexOf(':'); if (i < 0) return [s0]; const rest = s0.slice(i + 1); const j = rest.indexOf(':'); return j < 0 ? [s0.slice(0, i), rest] : [s0.slice(0, i), rest.slice(0, j), rest.slice(j + 1)]; };
   // "link:N" fica na mesma família de "origem:X" (Lead novo de uma origem ou link)
-  const fam = (k) => { const p = parts(k)[0]; if (parts(k).length < 2) return null; if (p === 'link') return 'origem'; return ['usou', 'nao_usou', 'etapa', 'etiqueta', 'data', 'campanha', 'origem'].includes(p) ? p : null; };
+  const fam = (k) => { const p = parts(k)[0]; if (parts(k).length < 2) return null; if (p === 'link') return 'origem'; return ['usou', 'nao_usou', 'etapa', 'etiqueta', 'data', 'campanha', 'origem', 'respondeu', 'filtro'].includes(p) ? p : null; };
   const CAMP = cfg.campaigns || [];
   const LINKS = cfg.links || [];
   const SRC = cfg.sources || {};
   const nameOf = (k) => {
     const p = parts(k);
-    const list = p[0] === 'campanha' ? CAMP : p[0] === 'link' ? LINKS : null;
+    const list = p[0] === 'campanha' || (p[0] === 'respondeu' && p[1] !== 'qualquer') ? CAMP : p[0] === 'link' ? LINKS : null;
     if (!list) return null;
     const hit = list.find((c) => String(c[0]) === p[1]);
     return hit ? hit[1] : ((def.names || {})[k] || null);
+  };
+  // "Atende a um filtro": os critérios ficam em def.filter (uma régua tem um filtro só)
+  const FKEY = 'filtro:1';
+  const FBLANK = () => ({ states: [], coffee: [], stages: [], sources: [], tags: [], area_min: null, area_max: null });
+  const numBR = (n) => String(n).replace('.', ',');
+  const flabel = (f) => {
+    if (!f) return '';
+    const out = [];
+    if ((f.states || []).length) out.push(f.states.join(', '));
+    if ((f.coffee || []).length) out.push(`café ${f.coffee.join(' ou ')}`);
+    const lo = f.area_min; const hi = f.area_max; const has = (v) => v !== null && v !== undefined && v !== '';
+    if (has(lo) && has(hi)) out.push(`${numBR(lo)} a ${numBR(hi)} ha`); else if (has(lo)) out.push(`${numBR(lo)} ha ou mais`); else if (has(hi)) out.push(`até ${numBR(hi)} ha`);
+    if ((f.stages || []).length) out.push(f.stages.map((x) => (SG[x] || x).toLowerCase()).join(' ou '));
+    if ((f.sources || []).length) out.push(`de ${f.sources.map((x) => SRC[x] || x).join(' ou ')}`);
+    if ((f.tags || []).length) out.push(`etiqueta ${f.tags.map((t) => `“${t}”`).join(' ou ')}`);
+    return out.join(' · ');
   };
   const low1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
   const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -71,6 +87,8 @@
     if (p[0] === 'campanha' && p[1]) return [nameOf(k) ? `Clicou no link da campanha “${nameOf(k)}”` : 'Clicou no link de uma campanha', 'Pediu para sair da lista'];
     if (p[0] === 'origem' && SRC[p[1]]) return [`Lead novo vindo de ${SRC[p[1]]}`, 'Pediu para sair da lista'];
     if (p[0] === 'link' && p[1]) return [nameOf(k) ? `Lead novo pelo link “${nameOf(k)}”` : 'Lead novo por um link rastreável', 'Pediu para sair da lista'];
+    if (p[0] === 'respondeu' && p[1]) return [p[1] === 'qualquer' ? 'Respondeu no WhatsApp' : (nameOf(k) ? `Respondeu no WhatsApp à campanha “${nameOf(k)}”` : 'Respondeu no WhatsApp a uma campanha'), 'Pediu para sair da lista'];
+    if (k === FKEY) { const l = flabel(def.filter); return [l ? `Atende ao filtro: ${l}` : 'Atende a um filtro', 'Deixou de atender ao filtro']; }
     if (k === 'data:aniversario') return ['Aniversário da conta no SiSFarm (todo ano)', 'Cancelou a assinatura'];
     if (p[0] === 'data' && p[1] === 'fim_teste' && Number(p[2]) >= 1) return [`Falta${Number(p[2]) === 1 ? '' : 'm'} ${dias(p[2])} para o teste grátis acabar`, 'Assinou ou o teste acabou'];
     return null;
@@ -92,7 +110,7 @@
     return '';
   };
   // famílias: [chave, nome, chave padrão]
-  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante'], ['data', 'Data importante', 'Teste acabando ou aniversário da conta', 'data:fim_teste:2'], ['campanha', 'Clicou no link de uma campanha', CAMP.length ? 'Até 7 dias depois do clique' : 'Envie uma campanha primeiro', CAMP.length ? `campanha:${CAMP[0][0]}` : null], ['origem', 'Lead novo de uma origem ou link', 'Instagram, feira, indicação, link rastreável…', 'origem:instagram']].filter((f) => f[3] || f[0] === 'campanha');
+  const TFAM = [['usou', 'Fez algo no SiSFarm', 'Primeira vez: talhão, colheita, NF-e…', 'usou:talhao'], ['nao_usou', 'Não fez algo no SiSFarm', 'Conta com N dias sem fazer', 'nao_usou:talhao:3'], ['etapa', 'Passou para uma etapa', 'Lead, em teste, assinante…', 'etapa:assinante'], ['data', 'Data importante', 'Teste acabando ou aniversário da conta', 'data:fim_teste:2'], ['campanha', 'Clicou no link de uma campanha', CAMP.length ? 'Até 7 dias depois do clique' : 'Envie uma campanha primeiro', CAMP.length ? `campanha:${CAMP[0][0]}` : null], ['origem', 'Lead novo de uma origem ou link', 'Instagram, feira, indicação, link rastreável…', 'origem:instagram'], ['respondeu', 'Respondeu no WhatsApp', 'Até 7 dias depois da resposta', 'respondeu:qualquer'], ['filtro', 'Atende a um filtro', 'Estado, café, área, etapa, origem, etiqueta', FKEY]].filter((f) => f[3] || f[0] === 'campanha');
   const CFAM = [['usou', 'Já fez algo no SiSFarm?', 'usou:talhao'], ['etapa', 'Está numa etapa?', 'etapa:assinante'], ['etiqueta', 'Tem uma etiqueta?', `etiqueta:${TAGS[0] || ''}`]];
   const UFAM = [['usou', 'Fazer algo no SiSFarm', 'usou:colheita'], ['etapa', 'Passar para uma etapa', 'etapa:assinante'], ['etiqueta', 'Ganhar uma etiqueta', `etiqueta:${TAGS[0] || ''}`]];
   const ACTS = { etapa: 'arrow', etiqueta: 'tag', teste: 'hour', regua: 'swap' };
@@ -114,12 +132,13 @@
   def.trigger = def.trigger || 'lead_novo';
   def.also = (def.also || []).filter((k) => k !== def.trigger && tinfo(k));
   def.settings = Object.assign({ exits: [], reentry: false, reentry_days: 30 }, def.settings || {});
+  def.filter = Object.assign(FBLANK(), def.filter || {});
   if (!def.settings.reentry_days) def.settings.reentry_days = 30;
   const cat = !!cfg.catalog; // régua pronta do SiSFarm: só para ver, com "Fazer uma cópia"
   const ro = !!cfg.active || cat;
   const st = {
     mode: ro ? 'ativ' : 'editor', panel: ro ? 'ativ' : 'pal', ptab: def.steps.length ? 'acoes' : 'acoes', q: '', sel: null, draft: null,
-    insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null, moving: null,
+    insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null, moving: null, fcount: null, allUf: false,
     saving: false, drawer: false, period: 'tudo', loading: false, people: null, pick: null, pSel: null, leaving: false,
     compact: (() => { try { return localStorage.getItem('reCompact') === '1'; } catch (_) { return false; } })(),
   };
@@ -460,8 +479,7 @@
   const head = (kind, icon, h2, p, close = true) => `<div class="re-ph">${kind ? kb(kind, icon, true) : ''}<div><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>${close ? `<button type="button" class="re-ib" data-close aria-label="Fechar painel">${ic('x')}</button>` : ''}</div>`;
   const PALETTE = {
     gatilhos: () => [...Object.entries(cfg.triggers).map(([k, [l, stop]]) => ({ kind: 'trig', key: k, icon: 'trig', label: l, sub: `Sai quando: ${stop.toLowerCase()}`, cur: def.trigger === k || def.also.includes(k) })),
-      ...TFAM.map(([f, l, sub, k]) => (k ? { kind: 'trig', key: k, icon: 'trig', label: l, sub, cur: fam(def.trigger) === f || def.also.some((x) => fam(x) === f) } : { soon: true, soonText: 'Sem campanha', icon: 'trig', label: l })),
-      { soon: true, icon: 'whatsapp', label: 'Respondeu no WhatsApp' }, { soon: true, icon: 'users', label: 'Atende a um filtro (região, área…)' }],
+      ...TFAM.map(([f, l, sub, k]) => (k ? { kind: 'trig', key: k, icon: 'trig', label: l, sub, cur: fam(def.trigger) === f || def.also.some((x) => fam(x) === f) } : { soon: true, soonText: 'Sem campanha', icon: 'trig', label: l }))],
     regras: () => [{ kind: 'regra', key: 'esperar', icon: 'esperar', label: 'Esperar', sub: 'De 1 a 60 dias' }, { kind: 'regra', key: 'se', icon: 'se', label: 'Pergunta Sim / Não', sub: 'Clicou? Usou o SiSFarm? Tem etiqueta?' }, { kind: 'regra', key: 'ate', icon: 'hour', label: 'Esperar até acontecer', sub: 'Uso do SiSFarm, clique, etapa ou etiqueta' }, { kind: 'regra', key: 'dividir', icon: 'split', label: 'Dividir em grupos', sub: 'Teste A/B: cada pessoa cai num grupo' }],
     acoes: () => [{ kind: 'acao', key: 'email', icon: 'email', label: 'Enviar e-mail' }, { kind: 'acao', key: 'whatsapp', icon: 'whatsapp', label: 'Enviar WhatsApp' }, { kind: 'acao', key: 'equipe', icon: 'equipe', label: 'Avisar a equipe', sub: 'Vira tarefa no Relatório da IA' }, { kind: 'acao', key: 'etapa', icon: 'arrow', label: 'Mudar etapa do lead', sub: 'Só de quem ainda não tem conta' }, { kind: 'acao', key: 'etiqueta', icon: 'tag', label: 'Colocar ou tirar etiqueta', sub: 'Separa interesses para perguntas e filtros' }, { kind: 'acao', key: 'teste', icon: 'hour', label: 'Estender o teste grátis', sub: 'Mais dias para quem ainda não usou' }, { kind: 'acao', key: 'regua', icon: 'swap', label: 'Passar para outra régua', sub: 'Último passo: a outra régua continua' }],
   };
@@ -543,6 +561,9 @@
     const date = f === 'data' ? `<span class="re-lbl">Qual data</span><div class="re-chips">${chip(p[1] === 'fim_teste', 'data-kp', `${slot}|data:fim_teste:${p[2] || 2}`, 'Teste grátis acabando')}${chip(p[1] === 'aniversario', 'data-kp', `${slot}|data:aniversario`, 'Aniversário da conta')}</div>${p[1] === 'fim_teste' ? `<span class="re-lbl">Quantos dias antes de acabar</span><div class="re-chips">${[1, 2, 3, 5, 7].map((d) => chip(Number(p[2]) === d, 'data-kp', `${slot}|data:fim_teste:${d}`, dias(d))).join('')}</div>` : ''}` : '';
     const stage = f === 'etapa' ? `<span class="re-lbl">Qual etapa</span><div class="re-chips">${Object.entries(SG).map(([sk, sl]) => chip(p[1] === sk, 'data-kp', `${slot}|etapa:${sk}`, sl)).join('')}</div>` : '';
     const tag = f === 'etiqueta' ? `<label class="re-lbl" for="re-ktag">Qual etiqueta</label><input id="re-ktag" class="re-in" maxlength="30" placeholder="Ex.: Interessado em NF-e" list="re-tags" value="${esc(p[1] || '')}" data-ktag="${slot}"${ro ? ' disabled' : ''}>${tagList()}${TAGS.length ? `<div class="re-chips">${TAGS.slice(0, 8).map((t) => chip(p[1] === t, 'data-kp', `${slot}|etiqueta:${t}`, t)).join('')}</div>` : ''}` : '';
+    const resp = f === 'respondeu' ? `<span class="re-lbl">A qual mensagem</span><div class="re-chips">${chip(p[1] === 'qualquer', 'data-kp', `${slot}|respondeu:qualquer`, 'Qualquer mensagem')}${CAMP.map(([id, n]) => chip(p[1] === String(id), 'data-kp', `${slot}|respondeu:${id}`, n)).join('')}</div><span class="re-hint">Entra quem responder no WhatsApp (até 7 dias depois). Na resposta, as outras réguas param e a conversa vira tarefa da equipe; esta começa depois, para seguir o contato.</span>` : '';
+    const filt = f === 'filtro' ? filterBox() : '';
+    if (resp || filt) return `<div class="re-grp is-soft re-fam">${resp}${filt}</div>`;
     const note = f === 'usou' && slot !== 'cond' ? '<span class="re-hint">Entra quem fizer pela primeira vez a partir de agora (até 7 dias depois). Quem já fazia antes não entra.</span>'
       : f === 'nao_usou' ? '<span class="re-hint">Vale para quem está em teste ou é assinante. Sai assim que fizer.</span>'
       : f === 'etapa' && slot !== 'cond' ? '<span class="re-hint">Entra quem mudar de etapa (até 7 dias depois). Sai se mudar de novo.</span>' : '';
@@ -550,12 +571,44 @@
     const cnote = f === 'campanha' ? '<span class="re-hint">Entra quem clicar no botão da campanha (até 7 dias depois do clique). Só aparecem campanhas já enviadas.</span>' : f === 'origem' ? '<span class="re-hint">Entra o lead novo (até 7 dias depois de chegar) que veio dessa origem ou desse link.</span>' : '';
     return `<div class="re-grp is-soft re-fam">${what}${days}${camp}${orig}${date}${stage}${tag}${note}${dnote}${cnote}</div>`;
   };
+  const filterBox = () => {
+    const f = def.filter;
+    const on = (field, v) => (f[field] || []).includes(v);
+    const fx = (field, v, l) => chip(on(field, v), 'data-fx', `${field}|${v}`, l);
+    const area = (k, l) => `<label class="re-farea"><span>${l}</span><input class="re-in" inputmode="decimal" maxlength="9" placeholder="—" value="${esc(f[k] ?? '')}" data-farea="${k}"${ro ? ' disabled' : ''}><span>ha</span></label>`;
+    if ((st.fcount === null || st.fcount === undefined) && flabel(f)) { st.fcount = '…'; countFilter(); }
+    const ufs = cfg.ufs || [];
+    const main = ['MG', 'ES', 'SP', 'BA', 'RO', 'PR', 'GO', 'RJ'].filter((u) => ufs.includes(u));
+    const rest = ufs.filter((u) => !main.includes(u));
+    return `<span class="re-lbl">Estado</span><div class="re-chips re-uf">${main.map((u) => fx('states', u, u)).join('')}${st.allUf ? rest.map((u) => fx('states', u, u)).join('') : `<button type="button" class="re-chip" data-allufs${ro ? ' disabled' : ''}>Outros estados</button>`}</div>
+      <span class="re-lbl">Café</span><div class="re-chips">${(cfg.filterCoffees || []).map((c) => fx('coffee', c, c)).join('')}</div>
+      <span class="re-lbl">Área</span><div class="re-row">${area('area_min', 'De')}${area('area_max', 'até')}</div>
+      <span class="re-lbl">Etapa</span><div class="re-chips">${Object.entries(SG).map(([k, l]) => fx('stages', k, l)).join('')}</div>
+      <span class="re-lbl">Origem</span><div class="re-chips">${Object.entries(SRC).map(([k, l]) => fx('sources', k, l)).join('')}</div>
+      ${TAGS.length ? `<span class="re-lbl">Etiqueta</span><div class="re-chips">${TAGS.slice(0, 12).map((t) => fx('tags', t, t)).join('')}</div>` : ''}
+      <div class="re-fcount" data-fcount aria-live="polite">${st.fcount === null || st.fcount === undefined ? 'Escolha pelo menos um critério.' : st.fcount}</div>
+      <span class="re-hint">Dentro de cada item vale qualquer opção marcada; entre os itens, todos precisam valer. Ao ligar a régua, entra todo mundo que atende hoje; depois, quem passar a atender. Sai quem deixar de atender.</span>`;
+  };
+  let fTimer = null;
+  const countFilter = () => {
+    clearTimeout(fTimer);
+    fTimer = setTimeout(async () => {
+      const box = $('[data-fcount]');
+      try {
+        const r = await MK.post('/marketing/reguas/filtro/contar', { filter: def.filter });
+        st.fcount = `<b>${r.count.toLocaleString('pt-BR')}</b> lead${r.count === 1 ? ' atende' : 's atendem'} hoje`;
+      } catch (ex) { st.fcount = esc(ex.message || 'Escolha pelo menos um critério.'); }
+      const b2 = $('[data-fcount]'); if (b2 || box) (b2 || box).innerHTML = st.fcount;
+    }, 250);
+  };
   // outra escolha da mesma família, para não repetir o gatilho principal
   const altKey = (k) => {
     const p = parts(k);
     if (p[0] === 'etapa') return `etapa:${Object.keys(SG).find((x) => x !== p[1])}`;
     if (p[0] === 'data') return p[1] === 'aniversario' ? 'data:fim_teste:2' : 'data:aniversario';
     if (p[0] === 'campanha') { const c = CAMP.find((x) => String(x[0]) !== p[1]); return c ? `campanha:${c[0]}` : k; }
+    if (p[0] === 'respondeu') { const c = CAMP.find((x) => String(x[0]) !== p[1]); return p[1] !== 'qualquer' ? 'respondeu:qualquer' : c ? `respondeu:${c[0]}` : k; }
+    if (k === FKEY) return k;
     if (p[0] === 'origem' || p[0] === 'link') return `origem:${Object.keys(SRC).find((x) => x !== p[1] && x !== 'direto')}`;
     const u = Object.keys(U).find((x) => x !== p[1]);
     return p[0] === 'nao_usou' ? `nao_usou:${u}:${p[2]}` : `usou:${u}`;
@@ -855,6 +908,8 @@
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
     const ds = t.closest('[data-dset]'); if (ds) { get(st.sel).days = Number(ds.dataset.dset); paint(); return; }
     const cd = t.closest('[data-cond]'); if (cd && !ro) { const x = get(st.sel); if (!fam(cd.dataset.cond) || fam(cd.dataset.cond) !== fam(x.cond)) { x.cond = cd.dataset.cond; paint(); } return; }
+    const fxb = t.closest('[data-fx]'); if (fxb && !ro) { const [field, v] = fxb.dataset.fx.split('|'); const list = def.filter[field] || []; def.filter[field] = list.includes(v) ? list.filter((x) => x !== v) : [...list, v]; paint(); countFilter(); return; }
+    if (t.closest('[data-allufs]') && !ro) { st.allUf = true; paint(); return; }
     const kp = t.closest('[data-kp]'); if (kp && !ro) { const v = kp.dataset.kp; const i = v.indexOf('|'); setKey(v.slice(0, i), v.slice(i + 1)); return; }
     const ad = t.closest('[data-adays]'); if (ad && !ro) { get(st.sel).days = Number(ad.dataset.adays); paint(); return; }
     const afl = t.closest('[data-aflow]'); if (afl && !ro) { const x = get(st.sel); x.flow = afl.dataset.aflow; x.name = flowName(x.flow) || ''; paint(); return; }
@@ -927,6 +982,7 @@
     if (t.matches('[data-f]') && st.draft) { st.draft[t.dataset.f] = t.value; refreshDraft(); return; }
     if (t.matches('[data-udays]')) { const v = Math.max(1, Math.min(30, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
     if (t.matches('[data-atag]')) { get(st.sel).tag = t.value.replace(/:/g, ' ').replace(/\s+/g, ' ').trimStart().slice(0, 30); paintFlow(); paintTop(); return; }
+    if (t.matches('[data-farea]')) { const v = t.value.replace(/[^\d,.]/g, ''); if (v !== t.value) t.value = v; def.filter[t.dataset.farea] = v === '' ? null : Number(v.replace(',', '.')); paintFlow(); paintTop(); countFilter(); return; }
     if (t.matches('[data-ktag]')) { const v = t.value.replace(/:/g, ' ').replace(/\s+/g, ' ').trimStart().slice(0, 30); if (t.dataset.ktag === 'cond') get(st.sel).cond = `etiqueta:${v}`; paintFlow(); paintTop(); return; }
     if (t.matches('[data-days]')) { const v = Math.max(1, Math.min(60, Number(t.value) || 1)); get(st.sel).days = v; paintFlow(); paintTop(); return; }
     if (t.matches('[data-sf]')) { const k = t.dataset.sf; def.season[k] = Number(t.value) || t.value; paintFlow(); paintTop(); return; }

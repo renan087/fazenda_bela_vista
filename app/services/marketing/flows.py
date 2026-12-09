@@ -172,6 +172,8 @@ class Flow:
     names: tuple = ()
     # Meta da régua (chave de GOALS ou "usou:X"); None = a meta padrão do gatilho; "" = sem meta
     goal: str | None = None
+    # Gatilho "Atende a um filtro": critérios guardados como tupla de pares (ver filter_match)
+    filter: tuple = ()
 
     @property
     def triggers(self) -> tuple:
@@ -464,6 +466,59 @@ def _plural(n: int, word: str = "dia") -> str:
 
 CLICK_FRESH = timedelta(days=7)  # "clicou no link da campanha" vale até 7 dias depois do clique
 LEAD_FRESH = timedelta(days=7)  # "veio por uma origem ou link" vale para lead de até 7 dias
+REPLY_FRESH = timedelta(days=7)  # "respondeu no WhatsApp" vale até 7 dias depois da resposta
+FILTER_KEY = "filtro:1"  # uma régua tem no máximo um filtro; os critérios ficam na definição
+FILTER_COFFEES = ("Arábica", "Conilon")
+
+
+def filter_match(criteria, lead: MarketingLead) -> bool:
+    """O lead atende a todos os critérios escolhidos? (dentro de cada critério, vale qualquer opção marcada)"""
+    f = dict(criteria or ())
+    if not f:
+        return False
+    if f.get("states") and (lead.state or "").upper() not in f["states"]:
+        return False
+    if f.get("coffee") and not any(c in (lead.coffee_type or "") for c in f["coffee"]):
+        return False
+    area = float(lead.area_ha) if lead.area_ha is not None else None
+    if f.get("area_min") is not None and (area is None or area < f["area_min"]):
+        return False
+    if f.get("area_max") is not None and (area is None or area > f["area_max"]):
+        return False
+    if f.get("stages") and lead.stage not in f["stages"]:
+        return False
+    if f.get("sources") and lead.source not in f["sources"]:
+        return False
+    if f.get("tags") and not any(lead_svc.has_tag(lead, t) for t in f["tags"]):
+        return False
+    return True
+
+
+def _num(n) -> str:
+    return f"{n:g}".replace(".", ",")
+
+
+def filter_label(criteria) -> str:
+    f = dict(criteria or ())
+    parts = []
+    if f.get("states"):
+        parts.append(", ".join(f["states"]))
+    if f.get("coffee"):
+        parts.append("café " + " ou ".join(f["coffee"]))
+    lo, hi = f.get("area_min"), f.get("area_max")
+    if lo is not None and hi is not None:
+        parts.append(f"{_num(lo)} a {_num(hi)} ha")
+    elif lo is not None:
+        parts.append(f"{_num(lo)} ha ou mais")
+    elif hi is not None:
+        parts.append(f"até {_num(hi)} ha")
+    if f.get("stages"):
+        parts.append(" ou ".join(STAGES[x].lower() for x in f["stages"] if x in STAGES))
+    if f.get("sources"):
+        parts.append("de " + " ou ".join(SOURCES[x] for x in f["sources"] if x in SOURCES))
+    if f.get("tags"):
+        parts.append("etiqueta " + " ou ".join(f"“{t}”" for t in f["tags"]))
+    return " · ".join(parts)
 
 
 def trigger_info(key, names: dict | None = None) -> tuple[str, str] | None:
@@ -481,6 +536,13 @@ def trigger_info(key, names: dict | None = None) -> tuple[str, str] | None:
     if p[0] == "link" and len(p) == 2 and p[1].isdigit():
         return (f"Lead novo pelo link “{name}”" if name else "Lead novo por um link rastreável",
                 "Pediu para sair da lista")
+    if p[0] == "respondeu" and len(p) == 2 and (p[1] == "qualquer" or p[1].isdigit()):
+        if p[1] == "qualquer":
+            return "Respondeu no WhatsApp", "Pediu para sair da lista"
+        return (f"Respondeu no WhatsApp à campanha “{name}”" if name else "Respondeu no WhatsApp a uma campanha",
+                "Pediu para sair da lista")
+    if key == FILTER_KEY:
+        return (f"Atende ao filtro: {name}" if name else "Atende a um filtro"), "Deixou de atender ao filtro"
     if p[0] == "usou" and len(p) == 2 and p[1] in USES:
         return f"{USES[p[1]][0]} pela primeira vez", "Pediu para sair da lista"
     if p[0] == "nao_usou" and len(p) == 3 and p[1] in USES and _days_ok(p[2]):
@@ -714,6 +776,17 @@ def _matches_one(trigger: str, flow: Flow, lead: MarketingLead, facts: customers
         return db is not None and bool(db.scalar(select(MarketingMessage.id).where(
             MarketingMessage.lead_id == lead.id, MarketingMessage.campaign_id == int(p[1]),
             MarketingMessage.clicked_at.is_not(None), MarketingMessage.clicked_at >= moment - CLICK_FRESH).limit(1)))
+    if p[0] == "respondeu" and len(p) == 2:
+        if db is None:
+            return False
+        query = select(MarketingMessage.id).where(
+            MarketingMessage.lead_id == lead.id, MarketingMessage.channel == "whatsapp",
+            MarketingMessage.replied_at.is_not(None), MarketingMessage.replied_at >= moment - REPLY_FRESH)
+        if p[1].isdigit():
+            query = query.where(MarketingMessage.campaign_id == int(p[1]))
+        return bool(db.scalar(query.limit(1)))
+    if trigger == FILTER_KEY:
+        return filter_match(flow.filter, lead)
     if p[0] in ("origem", "link") and len(p) == 2:
         fresh = moment - (aware(lead.created_at) or moment) <= LEAD_FRESH
         if p[0] == "origem":
@@ -796,8 +869,10 @@ def _should_stop(flow: Flow, lead: MarketingLead, facts: customers.Facts, db: Se
         return extra
     trigger = trigger if trigger in flow.triggers else flow.trigger
     p = _parts(trigger)
-    if p[0] in ("usou", "campanha", "origem", "link"):
+    if p[0] in ("usou", "campanha", "origem", "link", "respondeu"):
         stop = False
+    elif trigger == FILTER_KEY:
+        stop = not filter_match(flow.filter, lead)
     elif p[0] == "nao_usou" and len(p) == 3:
         stop = facts.used(lead, p[1]) or lead.stage not in ACCOUNT_STAGES
     elif p[0] == "etapa" and len(p) == 2:

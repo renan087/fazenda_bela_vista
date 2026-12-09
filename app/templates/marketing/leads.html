@@ -27,17 +27,24 @@
                 <label class="mk-search">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                     <span class="mk-sr">Buscar lead</span>
-                    <input type="search" name="q" value="{{ q }}" placeholder="Buscar nome, e-mail ou fazenda" autocomplete="off">
+                    <input type="search" name="q" value="{{ q }}" placeholder="Buscar lead" title="Busca por nome, e-mail, fazenda ou cidade" autocomplete="off">
                 </label>
                 <label class="mk-sr" for="mk-origem">Origem</label>
                 <select id="mk-origem" name="origem" class="mk-input mk-select-sm" data-mk-autosubmit>
                     <option value="">Origem: todas</option>
                     {% for key, label in SOURCES.items() %}<option value="{{ key }}"{% if key == source %} selected{% endif %}>{{ label }}</option>{% endfor %}
                 </select>
+                {% if tags %}
+                <label class="mk-sr" for="mk-etiqueta">Etiqueta</label>
+                <select id="mk-etiqueta" name="etiqueta" class="mk-input mk-select-sm" data-mk-autosubmit>
+                    <option value="">Etiqueta: todas</option>
+                    {% for t in tags %}<option value="{{ t }}"{% if t == tag %} selected{% endif %}>{{ t }}</option>{% endfor %}
+                </select>
+                {% endif %}
                 {% if stage %}<input type="hidden" name="etapa" value="{{ stage }}">{% endif %}
             </div>
             <nav class="mk-chips" aria-label="Etapa">
-                {% set base_q = ('&q=' ~ q|urlencode if q else '') ~ ('&origem=' ~ source if source else '') %}
+                {% set base_q = ('&q=' ~ q|urlencode if q else '') ~ ('&origem=' ~ source if source else '') ~ ('&etiqueta=' ~ tag|urlencode if tag else '') %}
                 <a class="mk-chip{% if not stage %} is-on{% endif %}" href="/marketing/leads?etapa={{ base_q }}">Todos <span>{{ counts.get('todos', 0) }}</span></a>
                 {% for key, label in STAGES.items() %}
                 <a class="mk-chip{% if stage == key %} is-on{% endif %}" href="/marketing/leads?etapa={{ key }}{{ base_q }}">{{ label }} <span>{{ counts.get(key, 0) }}</span></a>
@@ -82,7 +89,7 @@
         <div class="mk-empty">
             {% if q or stage or source %}
             <strong>Nenhum lead com esse filtro.</strong>
-            <span>Tente outra etapa ou limpe a busca.</span>
+            <span>Tente outra etapa{% if tag %} ou outra etiqueta{% endif %}, ou limpe a busca.</span>
             <a class="mk-btn mk-btn-2" href="/marketing/leads">Limpar filtros</a>
             {% else %}
             <strong>Ainda não há leads.</strong>

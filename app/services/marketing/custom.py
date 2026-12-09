@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 
 from app.models.marketing import MarketingFlow
 from app.services.marketing import checks
-from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
+from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, SOURCES, STAGES, UFS, now, slugify
 from app.services.marketing.flows import (
     CONDITIONS, EXITS, EXITS_SKIP, SPLIT_BY, SPLIT_LETTERS, TRIGGERS, UNTIL, USES, Act, Flow, If, Msg, Split, Until,
-    Wait, condition_label, is_goal, is_trigger, trigger_info, until_label,
+    FILTER_COFFEES, FILTER_KEY, Wait, condition_label, filter_label, is_goal, is_trigger, trigger_info, until_label,
 )
 from app.services.marketing.leads import clean_tag
 
@@ -232,6 +232,42 @@ def _split(raw: dict, where: str, depth: int, count: dict) -> dict:
     return item
 
 
+def _filter(raw) -> dict:
+    """Critérios do gatilho "Atende a um filtro". Vale pelo menos um; dentro de cada um, qualquer opção marcada."""
+    raw = raw if isinstance(raw, dict) else {}
+
+    def pick(key, allowed):
+        values = raw.get(key) if isinstance(raw.get(key), list) else []
+        return [v for v in dict.fromkeys(str(x) for x in values) if v in allowed]
+
+    out = {"states": pick("states", UFS), "coffee": pick("coffee", FILTER_COFFEES), "stages": pick("stages", STAGES),
+           "sources": pick("sources", SOURCES)}
+    tags = raw.get("tags") if isinstance(raw.get("tags"), list) else []
+    out["tags"] = [t for t in dict.fromkeys(clean_tag(str(x)) for x in tags) if len(t) >= 2][:10]
+    for key in ("area_min", "area_max"):
+        value = raw.get(key)
+        if value in (None, ""):
+            out[key] = None
+            continue
+        try:
+            number = float(str(value).replace(",", "."))
+        except ValueError:
+            raise ValueError("Filtro: escreva a área em hectares só com números.") from None
+        if not 0 <= number <= 100000:
+            raise ValueError("Filtro: a área vai de 0 a 100.000 hectares.")
+        out[key] = number
+    if out["area_min"] is not None and out["area_max"] is not None and out["area_min"] > out["area_max"]:
+        raise ValueError("Filtro: a área mínima precisa ser menor que a máxima.")
+    if not any(out[k] for k in ("states", "coffee", "stages", "sources", "tags")) and out["area_min"] is None \
+            and out["area_max"] is None:
+        raise ValueError("Filtro: escolha pelo menos um critério (estado, café, área, etapa, origem ou etiqueta).")
+    return out
+
+
+def _filter_tuple(f: dict | None) -> tuple:
+    return tuple((k, tuple(v) if isinstance(v, list) else v) for k, v in (f or {}).items())
+
+
 def clean(data: dict) -> dict:
     """Confere e normaliza a definição. Mensagens de erro dizem qual passo corrigir."""
     if not isinstance(data, dict):
@@ -256,7 +292,10 @@ def clean(data: dict) -> dict:
         result["also"] = also
     names = data.get("names") if isinstance(data.get("names"), dict) else {}
     names = {k: _text(names.get(k), 80) for k in (trigger, *also) if _text(names.get(k), 80)
-             and str(k).startswith(("campanha:", "link:"))}
+             and str(k).startswith(("campanha:", "link:", "respondeu:"))}
+    if FILTER_KEY in (trigger, *also):
+        result["filter"] = _filter(data.get("filter"))
+        names[FILTER_KEY] = filter_label(_filter_tuple(result["filter"]))[:80]
     if names:
         result["names"] = names
     if trigger == "calendario":
@@ -373,7 +412,8 @@ def build(key: str, definition: dict) -> Flow:
                 reentry_days=settings.get("reentry_days") if settings.get("reentry") else None,
                 also=tuple(t for t in definition.get("also") or () if is_trigger(t)),
                 names=tuple((definition.get("names") or {}).items()),
-                goal=settings.get("goal") if "goal" in settings else None)
+                goal=settings.get("goal") if "goal" in settings else None,
+                filter=_filter_tuple(definition.get("filter")))
 
 
 def _new_key(db: Session, name: str) -> str:
@@ -434,7 +474,6 @@ def propose(db: Session, request: str, *, by_email: str | None) -> MarketingFlow
     request = " ".join((request or "").split())
     if len(request) < 15:
         raise ValueError("Conte em uma ou duas frases para quem é a régua e o que ela deve fazer.")
-    from app.services.marketing.common import SOURCES
     from app.services.marketing.flows import GOALS, all_flows
     from app.services.marketing.leads import all_tags
 
@@ -455,6 +494,9 @@ def propose(db: Session, request: str, *, by_email: str | None) -> MarketingFlow
         "- 'usou:<uso>' = fez pela primeira vez; 'nao_usou:<uso>:<dias 1-60>' = conta com N dias sem fazer; "
         "'etapa:<etapa>' = passou para a etapa; 'data:fim_teste:<dias 1-14>' = faltam N dias para o teste acabar; "
         f"'data:aniversario' = a conta faz aniversário; 'origem:<origem>' = lead novo vindo de: {listing(SOURCES.items())}.\n"
+        "- 'respondeu:qualquer' = respondeu no WhatsApp (até 7 dias depois). 'filtro:1' = atende a um filtro: "
+        "informe filter {states: [UF], coffee: [Arábica, Conilon], area_min, area_max (hectares), stages, sources, "
+        "tags}; vale pelo menos um critério; entra quem atende e sai quem deixa de atender.\n"
         f"- Usos: {listing((k, v[1]) for k, v in USES.items())}.\n\n"
         "PASSOS (steps, em ordem)\n"
         "- Mensagem: {type: email|whatsapp, subject, body, cta_label, cta_destination}. WhatsApp não tem subject. "

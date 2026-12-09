@@ -867,6 +867,48 @@ def test_flow_goal_counts_where_the_person_was(db):
     assert a["totals"]["meta_ja"] == 1 and a["totals"]["meta"] == 1
 
 
+def test_custom_flow_whatsapp_reply_and_audience_filter(db):
+    from app.services.marketing import reports
+
+    # Filtro por etiqueta na lista de leads
+    lead = _lead(db)
+    other = _lead(db, name="Ana", email="ana@fazenda.test", phone="35998124472", state="ES", coffee_type="Conilon",
+                  area_ha="5")
+    lead_svc.add_tag(db, lead, "Quer NF-e")
+    rows, total = reports.lead_list(db, tag="quer nf-e")
+    assert total == 1 and rows[0] is lead
+    assert reports.lead_list(db, tag="Outra")[1] == 0
+
+    # Respondeu no WhatsApp: entra até 7 dias depois da resposta (qualquer mensagem ou a de uma campanha)
+    probe = flows.Flow("x", "X", "", "respondeu:qualquer", "", "", ())
+    facts = customers.Facts(db)
+    assert flows.trigger_info("respondeu:qualquer")[0] == "Respondeu no WhatsApp"
+    assert not flows._matches_one("respondeu:qualquer", probe, lead, facts, db)
+    db.add(MarketingMessage(lead_id=lead.id, channel="whatsapp", body="Oi", status="enviada", token="tk-resp",
+                            created_at=now(), sent_at=now(), replied_at=now()))
+    db.flush()
+    assert flows._matches_one("respondeu:qualquer", probe, lead, facts, db)
+    assert not flows._matches_one("respondeu:99", probe, lead, facts, db)
+    assert flows._should_stop(probe, lead, facts, db, trigger="respondeu:qualquer") is None
+
+    # Atende a um filtro: estado, café e área; sai quem deixa de atender
+    with pytest.raises(ValueError, match="pelo menos um critério"):
+        custom.create(db, {**CUSTOM, "trigger": "filtro:1", "filter": {}}, by_email=ADMIN)
+    with pytest.raises(ValueError, match="menor que a máxima"):
+        custom.create(db, {**CUSTOM, "trigger": "filtro:1", "filter": {"area_min": 50, "area_max": 10}}, by_email=ADMIN)
+    row = custom.create(db, {**CUSTOM, "name": "Arábica de MG", "trigger": "filtro:1",
+                             "filter": {"states": ["MG", "XX"], "coffee": ["Arábica"], "area_min": "10"}}, by_email=ADMIN)
+    assert row.definition["filter"]["states"] == ["MG"] and row.definition["filter"]["area_min"] == 10
+    flow = flows.flow_for(row)
+    assert flow.trigger_label == "Atende ao filtro: MG · café Arábica · 10 ha ou mais"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    flows.run(db)
+    entered = {e.lead_id for e in db.scalars(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))}
+    assert entered == {lead.id}
+    lead.state = "ES"
+    assert flows._should_stop(flow, lead, customers.Facts(db), db, trigger="filtro:1") == "Deixou de atender ao filtro"
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}
@@ -1046,6 +1088,12 @@ def test_lead_flow_through_the_screens(client):
     assert "ana@pedrabranca.test" in card.text and "(28) 99903-6615" in card.text and "Instagram" in card.text
     assert client.post(f"/marketing/leads/{lead_id}/etapa", headers=headers, json={"stage": "teste"}).json()["ok"]
     tagged = client.post(f"/marketing/leads/{lead_id}/etiquetas", headers=headers, json={"tag": "Quer NF-e"})
+    listed = client.get("/marketing/leads", params={"etiqueta": "quer nf-e"})
+    assert "Etiqueta: todas" in listed.text and "Ana Paula Ribeiro" in listed.text
+    assert "Ana Paula Ribeiro" not in client.get("/marketing/leads", params={"etiqueta": "Quer NF-e", "q": "zzz"}).text
+    counted = client.post("/marketing/reguas/filtro/contar", headers=headers, json={"filter": {"states": ["ES"]}}).json()
+    assert counted["ok"] and counted["count"] == 1 and counted["label"] == "ES"
+    assert client.post("/marketing/reguas/filtro/contar", headers=headers, json={"filter": {}}).status_code == 400
     assert tagged.json()["ok"] and "Quer NF-e" in client.get(f"/marketing/leads/{lead_id}/ficha").text
     assert client.post(f"/marketing/leads/{lead_id}/etiquetas", headers=headers, json={"tag": "quer nf-e"}).status_code == 400
     assert client.post(f"/marketing/leads/{lead_id}/etiquetas", headers=headers,

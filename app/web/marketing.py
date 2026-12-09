@@ -143,15 +143,17 @@ def _ficha_context(db: Session, lead: MarketingLead) -> dict:
 
 @router.get("/marketing/leads", response_class=HTMLResponse)
 def marketing_leads(request: Request, etapa: str = "", origem: str = "", q: str = "", pagina: int = 1,
-                    lead: int | None = None, db: Session = Depends(get_db),
+                    lead: int | None = None, etiqueta: str = "", db: Session = Depends(get_db),
                     user: User = Depends(get_current_user_web)):
     if not is_super_admin_email(user.email):
         return _redirect_home()
     page = max(1, min(pagina, 1000))
-    rows, total = reports.lead_list(db, stage=etapa, source=origem, q=q, page=page)
+    tags = lead_svc.all_tags(db)
+    tag = next((t for t in tags if t.casefold() == lead_svc.clean_tag(etiqueta).casefold()), "") if etiqueta else ""
+    rows, total = reports.lead_list(db, stage=etapa, source=origem, q=q, tag=tag, page=page)
     current = db.get(MarketingLead, lead) if lead else (rows[0] if rows else None)
     return _page(request, db, user, "marketing/leads.html", "leads", rows=rows, total=total, page=page,
-                 pages=max(1, -(-total // 50)), stage=etapa if etapa in STAGES else "", source=origem, q=q,
+                 pages=max(1, -(-total // 50)), stage=etapa if etapa in STAGES else "", source=origem, q=q, tag=tag, tags=tags,
                  counts=reports.stage_counts(db), summary=reports.lead_summary(db),
                  coffee_types=COFFEE_TYPES, ufs=UFS, ficha=_ficha_context(db, current) if current else None)
 
@@ -207,7 +209,8 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "origin": row.origin if row else "manual",
         "approved": bool(row and row.approved_at),
         "activity": flows.activity(db, row) if row is not None and row.id else None,
-        "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "goals": flows.GOALS, "goalByTrigger": flows.GOAL_BY_TRIGGER, "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
+        "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "goals": flows.GOALS, "goalByTrigger": flows.GOAL_BY_TRIGGER,
+        "ufs": list(UFS), "filterCoffees": list(flows.FILTER_COFFEES), "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
         "level": row.level if row and row.level in LEVELS else "sugere", "definition": data,
         "triggers": {k: list(v) for k, v in flows.TRIGGERS.items()}, "conditions": flows.CONDITIONS,
         "until": flows.UNTIL, "splitBy": flows.SPLIT_BY, "untilOrder": list(flows.UNTIL), "maxTotal": custom.MAX_TOTAL, "maxDepth": custom.MAX_DEPTH,
@@ -254,6 +257,19 @@ def marketing_flow_try(key: str, request: Request, lead: int = 0, db: Session = 
     db.rollback()  # o teste não grava nada
     return templates.TemplateResponse("marketing/_teste_regua.html", {"request": request, "t": result},
                                       headers=PRIVATE)
+
+@router.post("/marketing/reguas/filtro/contar")
+async def marketing_flow_filter_count(request: Request, db: Session = Depends(get_db),
+                                      user: User = Depends(get_current_user_web)):
+    """Quantos leads atendem hoje ao filtro do gatilho (para ver o tamanho antes de ligar). Não grava nada."""
+    def run(payload):
+        criteria = custom._filter_tuple(custom._filter(payload.get("filter")))
+        leads = db.scalars(select(MarketingLead).where(MarketingLead.unsubscribed_at.is_(None))).all()
+        return {"count": sum(1 for lead in leads if flows.filter_match(criteria, lead)),
+                "label": flows.filter_label(criteria)}
+
+    return await _action(request, db, user, run)
+
 
 @router.post("/marketing/reguas/testar-rascunho")
 async def marketing_flow_try_draft(request: Request, db: Session = Depends(get_db),
