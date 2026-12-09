@@ -64,7 +64,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 .re-grp h3 { margin: 0; font-size: 13px; font-weight: 700; }
 
 /* paleta */
-.re-search { display: flex; align-items: center; gap: 8px; height: 42px; border: 1px solid #D6DDD5; border-radius: 10px; padding: 0 12px; color: #7A857E; }
+.re-search { flex: none; display: flex; align-items: center; gap: 8px; height: 42px; border: 1px solid #D6DDD5; border-radius: 10px; padding: 0 12px; color: #7A857E; }
 .re-search input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; font-size: 15px; color: #16201A; }
 .re-search:focus-within { border-color: #446A36; box-shadow: 0 0 0 2px #DCE8D5; }
 .re-ptabs { display: flex; gap: 2px; border-bottom: 1px solid #EEF1ED; margin: 0 -16px; padding: 0 12px; }
@@ -207,7 +207,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 .re-opt b { font-size: 13.5px; }
 .re-opt small { font-size: 12px; color: #5B6660; }
 .re-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.re-chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #D6DDD5; background: #FFFFFF; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.re-chip { min-height: 36px; padding: 6px 12px; border-radius: 18px; text-align: left; max-width: 100%; border: 1px solid #D6DDD5; background: #FFFFFF; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .re-chip.is-on { background: #EEF3EB; border-color: #446A36; color: #294127; }
 .re-tok { min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px dashed #9BCB6B; background: #FFFFFF; color: #294127; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .re-tok:hover { background: #EEF3EB; }
@@ -359,3 +359,12 @@ a.re-btn { text-decoration: none; }
 .re-pct { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #5B6660; }
 .re-pct .re-in { width: 68px; text-align: right; }
 .re-grp.is-ok { background: #E6F4E2; border-color: #CDE7C6; color: #1F7A3A; font-size: 13px; }
+@media (max-width: 639px) {
+    .re-trigs { flex-direction: column; width: 100%; max-width: 342px; }
+    .re-trigs > .re-card { width: 100%; }
+    .re-trig-add, .re-flow.is-compact .re-trig-add { width: 100%; min-height: 56px; }
+    /* Sim / Não lado a lado cabendo na tela; ramos de dentro e 3 grupos ficam para arrastar de lado */
+    .re-flow .re-br, .re-flow.is-compact .re-br { grid-template-columns: repeat(2, minmax(150px, 1fr)); width: calc(100vw - 20px); min-width: 0; }
+    .re-flow .re-br.is-3, .re-flow.is-compact .re-br.is-3 { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
+    .re-flow .re-br .re-br, .re-flow .re-br.is-3 { width: max-content; min-width: 100%; }
+}

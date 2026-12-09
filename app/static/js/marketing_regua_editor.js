@@ -934,6 +934,7 @@
     const pl = t.closest('[data-plus]'); if (pl) { askInsert(pl.dataset.plus); return; }
     const pp = t.closest('[data-people]'); if (pp) { st.people = pp.dataset.people; st.sel = null; st.drawer = true; paint(); return; }
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
+    const cd = t.closest('[data-card]'); if (cd && !t.closest('button, a, input, select, textarea, label')) { leaveStep(() => select(cd.dataset.card)); return; }
     if (t.closest('[data-undo]')) { travel(-1); return; }
     if (t.closest('[data-redo]')) { travel(1); return; }
     if (t.closest('[data-fit]')) { fit(); return; }
@@ -1195,5 +1196,7 @@
   matchMedia('(max-width: 1023px)').addEventListener('change', () => paint());
 
   paint();
+  // no celular a régua abre centrada na linha principal; os ramos largos ficam para arrastar de lado
+  { const cvEl = $('[data-re-cv]'); if (cvEl && cvEl.scrollWidth > cvEl.clientWidth) cvEl.scrollLeft = (cvEl.scrollWidth - cvEl.clientWidth) / 2; }
   if (!def.steps.length && !ro) { st.insert = null; }
 })();
