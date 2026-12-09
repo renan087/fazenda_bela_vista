@@ -131,6 +131,10 @@ class MarketingEnrollment(Base):
     until_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Gatilho pelo qual a pessoa entrou (réguas com mais de um): decide a saída dela
     entry_trigger: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # Meta da régua: quando a pessoa chegou lá e em que ponto estava ("ja" = já tinha feito ao entrar;
+    # "depois" = fez nos dias seguintes à saída)
+    goal_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    goal_step: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
     lead = relationship("MarketingLead")
     flow = relationship("MarketingFlow")

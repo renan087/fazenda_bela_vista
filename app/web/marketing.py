@@ -207,7 +207,7 @@ def _editor(request: Request, db: Session, user: User, row=None, definition: dic
         "origin": row.origin if row else "manual",
         "approved": bool(row and row.approved_at),
         "activity": flows.activity(db, row) if row is not None and row.id else None,
-        "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
+        "exits": flows.EXITS, "exitsSkip": flows.EXITS_SKIP, "goals": flows.GOALS, "goalByTrigger": flows.GOAL_BY_TRIGGER, "destLabels": {k: v[0] for k, v in DESTINATIONS.items()},
         "level": row.level if row and row.level in LEVELS else "sugere", "definition": data,
         "triggers": {k: list(v) for k, v in flows.TRIGGERS.items()}, "conditions": flows.CONDITIONS,
         "until": flows.UNTIL, "splitBy": flows.SPLIT_BY, "untilOrder": list(flows.UNTIL), "maxTotal": custom.MAX_TOTAL, "maxDepth": custom.MAX_DEPTH,
@@ -360,18 +360,21 @@ def marketing_flow_activity_csv(key: str, dias: str = "tudo", db: Session = Depe
     out = io.StringIO()
     out.write("\ufeff")
     w = csv.writer(out, delimiter=";")
-    w.writerow(["Passo", "Canal", "Enviadas", "Abriram", "Clicaram", "Responderam", "Saíram", "Taxa de abertura",
-                "Taxa de clique"])
+    w.writerow(["Passo", "Canal", "Enviadas", "Abriram", "Clicaram", "Responderam", "Saíram", "Chegaram à meta",
+                "Taxa de abertura", "Taxa de clique"])
     pct = lambda n, d: f"{round(100 * n / d)}%" if d else ""  # noqa: E731
     for item in data["report"]:
         sent = item["enviadas"]
         w.writerow([item["name"] + (" (desligado)" if item["off"] else ""), names.get(item["channel"], item["channel"]),
                     sent, item["abriram"], item["clicaram"], item["responderam"], item["sairam"],
-                    pct(item["abriram"], sent) if item["channel"] == "email" else "", pct(item["clicaram"], sent)])
+                    item.get("meta", 0), pct(item["abriram"], sent) if item["channel"] == "email" else "", pct(item["clicaram"], sent)])
     t = data["totals"]
     w.writerow([])
     w.writerow(["Entraram", t["entraram"]]); w.writerow(["Na régua agora", t["agora"]])
     w.writerow(["Chegaram ao fim", t["fim"]]); w.writerow(["Saíram antes", t["sairam"]])
+    if data.get("goal"):
+        w.writerow(["Meta", data["goal_label"]]); w.writerow(["Chegaram à meta", t["meta"]])
+        w.writerow(["Depois de sair da régua", t["meta_depois"]]); w.writerow(["Já tinham feito ao entrar", t["meta_ja"]])
     period = {"7": "7-dias", "30": "30-dias"}.get(dias, "desde-a-edicao")
     return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers={
         **PRIVATE, "Content-Disposition": f'attachment; filename="regua-{key}-{period}.csv"'})

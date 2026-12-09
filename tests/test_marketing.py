@@ -829,6 +829,44 @@ def test_custom_flow_campaign_click_and_origin_triggers(db):
     assert got == {clicked.id: keys[0], by_link.id: keys[1]}  # o lead antigo da feira não entra
 
 
+def test_flow_goal_counts_where_the_person_was(db):
+    # Meta padrão por gatilho, escolha nas Configurações e validação
+    assert flows.default_goal("lead_novo") == "teste" and flows.default_goal("nao_usou:nfe:7") == "usou:nfe"
+    assert flows.goal_label("usou:nfe") == "Começou uma nota fiscal"
+    with pytest.raises(ValueError, match="meta"):
+        custom.create(db, {**CUSTOM, "settings": {"goal": "xyz"}}, by_email=ADMIN)
+    none = custom.create(db, {**CUSTOM, "name": "Sem meta", "settings": {"goal": ""}}, by_email=ADMIN)
+    assert flows.goal_of(flows.flow_for(none)) == "" and flows.activity(db, none)["goal"] == ""
+
+    data = {**CUSTOM, "name": "Lead até o teste", "trigger": "lead_novo", "steps": CUSTOM["steps"][:2] + [
+        {"type": "whatsapp", "body": "Oi, {nome}! Quer ajuda para começar o teste grátis do SiSFarm?"}]}
+    row = custom.create(db, data, by_email=ADMIN)
+    row.level = "automatico"
+    flows.set_active(db, row.key, True, by_email=ADMIN)
+    lead = _lead(db)
+    flows.run(db)
+    enrollment = db.scalar(select(MarketingEnrollment).where(MarketingEnrollment.flow_id == row.id))
+    assert enrollment.goal_step is None and enrollment.goal_at is None
+
+    # Começou o teste: conta na meta no ponto em que estava (depois do 1º envio) e sai da régua
+    lead.stage = "teste"
+    db.flush()
+    flows.run(db)
+    assert enrollment.goal_at is not None
+    a = flows.activity(db, row)
+    assert a["goal"] == "teste" and a["goal_label"] == "Começou o teste grátis"
+    assert a["totals"]["meta"] == 1 and a["report"][0]["meta"] == 1 and a["report"][1]["meta"] == 0
+
+    # Quem já cumpre a meta ao entrar fica fora da conta
+    other = _lead(db, name="Ana", email="ana@fazenda.test", phone="35998124472")
+    other.stage = "teste"
+    flows._enrolled(db, flows.flow_for(row), other, customers.Facts(db), flow_id=row.id, entry_trigger="lead_novo")
+    db.flush()
+    flows.run(db)
+    a = flows.activity(db, row)
+    assert a["totals"]["meta_ja"] == 1 and a["totals"]["meta"] == 1
+
+
 def test_custom_flow_extra_exit_finishes(db):
     lead = _lead(db)
     data = {**CUSTOM, "trigger": "lead_novo", "settings": {"exits": ["assinou"]}}
@@ -881,6 +919,36 @@ def test_ai_proposes_a_flow_that_waits_for_approval(db, monkeypatch):
         custom.propose(db, "Uma régua qualquer para os leads", by_email=ADMIN)
     with pytest.raises(ValueError, match="frases"):
         custom.propose(db, "oi", by_email=ADMIN)
+
+
+def test_ai_uses_every_block_and_fixes_itself_once(db, monkeypatch):
+    import json as _json
+
+    rich = {"name": "Teste com nota fiscal", "description": "Mostra a NF-e e testa dois assuntos.",
+            "trigger": "nao_usou:nfe:5", "also": ["origem:feira"], "settings": {"goal": "usou:nfe"}, "steps": [
+                {"type": "dividir", "groups": [{"label": "Curto", "pct": 50}, {"label": "Longo", "pct": 50}],
+                 "a": [{"type": "email", "subject": "{nome}, a nota do café", "body": "Oi, {nome}! A nota sai daqui."}],
+                 "b": [{"type": "whatsapp", "body": "Oi, {nome}! Te mostro como sai a nota da venda do café?"}],
+                 "by": "clicaram", "days": 14},
+                {"type": "ate", "cond": "usou:nfe", "days": 7,
+                 "yes": [{"type": "etiqueta", "tag": "Usa NF-e"}],
+                 "no": [{"type": "equipe", "subject": "Ligar para {nome}", "who": "Renan", "due": 2, "nowait": True}]},
+            ]}
+    prompts = []
+    answers = iter([_json.dumps({**rich, "trigger": "nunca"}), _json.dumps(rich)])
+
+    def fake(system, user):
+        prompts.append(user)
+        return next(answers)
+
+    monkeypatch.setattr(writer, "complete", fake)
+    row = custom.propose(db, "Para quem não começou a nota fiscal, mostrar como faz e testar dois textos", by_email=ADMIN)
+    assert len(prompts) == 2 and "fora das regras" in prompts[1]
+    for word in ("type: ate", "type: dividir", "type: equipe", "type: etiqueta", "goal", "etiqueta:<texto>"):
+        assert word in prompts[0]
+    steps = row.definition["steps"]
+    assert [x["type"] for x in steps] == ["dividir", "ate"] and row.definition["settings"]["goal"] == "usou:nfe"
+    assert flows.goal_of(flows.flow_for(row)) == "usou:nfe"
 
 
 def test_try_flow_with_a_lead_writes_nothing(db):
@@ -1115,7 +1183,7 @@ def test_flow_gallery_catalog_view_and_activity_report(client):
     assert sheet.status_code == 200 and "attachment" in sheet.headers["content-disposition"]
     assert "regua-boas_vindas-30-dias.csv" in sheet.headers["content-disposition"]
     lines = sheet.text.lstrip("\ufeff").splitlines()
-    assert lines[0].startswith("Passo;Canal;Enviadas") and ";E-mail;1;1;1;0;1;100%;100%" in lines[1]
+    assert lines[0].startswith("Passo;Canal;Enviadas") and ";E-mail;1;1;1;0;1;0;100%;100%" in lines[1]
     assert client.get("/marketing/reguas/nada/atividade").status_code == 404
 
 

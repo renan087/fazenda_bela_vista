@@ -20,7 +20,7 @@ from app.services.marketing import checks
 from app.services.marketing.common import COFFEE_TYPES, DESTINATIONS, STAGES, now, slugify
 from app.services.marketing.flows import (
     CONDITIONS, EXITS, EXITS_SKIP, SPLIT_BY, SPLIT_LETTERS, TRIGGERS, UNTIL, USES, Act, Flow, If, Msg, Split, Until,
-    Wait, condition_label, is_trigger, trigger_info, until_label,
+    Wait, condition_label, is_goal, is_trigger, trigger_info, until_label,
 )
 from app.services.marketing.leads import clean_tag
 
@@ -302,7 +302,13 @@ def _settings(raw: dict, trigger: str = "", also: list | tuple = ()) -> dict:
             raise ValueError("Diga depois de quantos dias a pessoa pode entrar de novo.") from None
         if not 1 <= days <= 365:
             raise ValueError("A pessoa pode entrar de novo depois de 1 a 365 dias.")
-    return {"exits": exits, "reentry": reentry, "reentry_days": days}
+    result = {"exits": exits, "reentry": reentry, "reentry_days": days}
+    if "goal" in raw and raw["goal"] is not None:
+        goal = str(raw["goal"]).strip()
+        if goal and not is_goal(goal):
+            raise ValueError("Escolha a meta da régua na lista.")
+        result["goal"] = goal
+    return result
 
 
 def _msg(raw: dict | None) -> Msg | None:
@@ -366,7 +372,8 @@ def build(key: str, definition: dict) -> Flow:
                 exits=tuple(k for k in settings.get("exits") or () if k in EXITS),
                 reentry_days=settings.get("reentry_days") if settings.get("reentry") else None,
                 also=tuple(t for t in definition.get("also") or () if is_trigger(t)),
-                names=tuple((definition.get("names") or {}).items()))
+                names=tuple((definition.get("names") or {}).items()),
+                goal=settings.get("goal") if "goal" in settings else None)
 
 
 def _new_key(db: Session, name: str) -> str:
@@ -427,31 +434,75 @@ def propose(db: Session, request: str, *, by_email: str | None) -> MarketingFlow
     request = " ".join((request or "").split())
     if len(request) < 15:
         raise ValueError("Conte em uma ou duas frases para quem é a régua e o que ela deve fazer.")
-    triggers = "; ".join(f"{k} = {v[0]}" for k, v in TRIGGERS.items())
-    conditions = "; ".join(f"{k} = {v}" for k, v in CONDITIONS.items())
-    uses = "; ".join(f"{k} = {v[1]}" for k, v in USES.items())
-    destinations = ", ".join(DESTINATIONS)
-    reply = writer.complete(
-        f"Você monta réguas de relacionamento do SiSFarm. {writer.PRODUCT} {writer.RULES}",
+    from app.services.marketing.common import SOURCES
+    from app.services.marketing.flows import GOALS, all_flows
+    from app.services.marketing.leads import all_tags
+
+    def listing(items) -> str:
+        return "; ".join(f"{k} = {v}" for k, v in items)
+
+    others = [(row.key, flow.name) for flow, row in all_flows(db) if row.active]
+    tags = all_tags(db)
+    brief = (
         f"Pedido: {request}\n\n"
-        f"Gatilhos possíveis: {triggers}. Para 'calendario' informe season com month (1-12), from e to (dias), "
-        f"coffee (Arábica, Conilon ou null) e stages (lead, teste, assinante, risco, cancelou). "
-        f"Também valem: 'usou:<uso>' (fez pela primeira vez), 'nao_usou:<uso>:<dias 1-60>' (conta com N dias sem "
-        f"fazer) e 'etapa:<etapa>' (passou para a etapa). Usos: {uses}.\n"
-        f"Passos possíveis: mensagem {{type: email|whatsapp|equipe, subject, body, cta_label, cta_destination}}; "
-        f"{{type: esperar, days}}; {{type: se, cond, yes: mensagem ou null, no: mensagem ou null}}. "
-        f"{{type: etapa, stage}} muda a etapa de quem não tem conta; {{type: etiqueta, tag, remove}} põe ou tira "
-        f"uma etiqueta; {{type: teste, days 1-14}} estende o teste grátis; {{type: regua, flow}} passa para outra régua (só no fim). Gatilhos de data: 'data:fim_teste:<dias 1-14>' e 'data:aniversario'. Condições: {conditions}; também 'usou:<uso>', 'etapa:<etapa>' e 'etiqueta:<texto>'. Destinos do botão: {destinations}. WhatsApp não tem subject. "
-        f"No máximo 6 passos, sem duas mensagens seguidas sem esperar.\n\n"
-        'Responda só com JSON: {"name": "...", "description": "...", "trigger": "...", "season": null, "steps": [...]}',
+        "COMO A RÉGUA É ESCRITA (JSON)\n"
+        '{"name": "...", "description": "...", "trigger": "...", "also": [], "season": null, '
+        '"settings": {"goal": "...", "exits": []}, "steps": [...]}\n\n'
+        "GATILHO (trigger: quando a pessoa entra; also: até 2 gatilhos a mais, vale um OU outro)\n"
+        f"- Prontos: {listing((k, v[0]) for k, v in TRIGGERS.items())}.\n"
+        "- Para 'calendario' informe season {month 1-12, from, to (dias do mês), coffee (Arábica, Conilon ou null), "
+        "stages (lead, teste, assinante, risco, cancelou)}.\n"
+        "- 'usou:<uso>' = fez pela primeira vez; 'nao_usou:<uso>:<dias 1-60>' = conta com N dias sem fazer; "
+        "'etapa:<etapa>' = passou para a etapa; 'data:fim_teste:<dias 1-14>' = faltam N dias para o teste acabar; "
+        f"'data:aniversario' = a conta faz aniversário; 'origem:<origem>' = lead novo vindo de: {listing(SOURCES.items())}.\n"
+        f"- Usos: {listing((k, v[1]) for k, v in USES.items())}.\n\n"
+        "PASSOS (steps, em ordem)\n"
+        "- Mensagem: {type: email|whatsapp, subject, body, cta_label, cta_destination}. WhatsApp não tem subject. "
+        f"Destinos do botão: {', '.join(DESTINATIONS)}. Use {{nome}}, {{fazenda}} e {{cidade}} no texto.\n"
+        "- Avisar a equipe (vira tarefa): {type: equipe, subject (o que fazer), body (detalhes), who (responsável, "
+        "opcional), due (prazo em dias 0-30), nowait (true = a régua segue sem esperar a tarefa)}.\n"
+        "- {type: esperar, days 1-60}.\n"
+        "- Pergunta Sim/Não: {type: se, cond, yes: [passos], no: [passos]} (um dos lados pode ficar vazio).\n"
+        "- Esperar até acontecer: {type: ate, cond, days 1-30 (prazo máximo), yes: [passos se aconteceu], "
+        "no: [passos se o prazo acabou]}.\n"
+        "- Dividir em grupos (teste A/B): {type: dividir, groups: [{label, pct}, ...] (2 ou 3 grupos somando 100), "
+        "a: [passos], b: [passos], c: [passos], by: clicaram|abriram|responderam, days 3-60 (quando escolher o "
+        "vencedor)}.\n"
+        "- Ações: {type: etapa, stage} muda a etapa de quem não tem conta; {type: etiqueta, tag, remove} põe ou tira "
+        "uma etiqueta; {type: teste, days 1-14} estende o teste grátis; {type: regua, flow} passa para outra régua "
+        "(só como último passo de uma lista).\n"
+        f"- Perguntas (se): {listing(CONDITIONS.items())}; também 'usou:<uso>', 'etapa:<etapa>' e 'etiqueta:<texto>'.\n"
+        f"- Esperar até (ate): {listing(UNTIL.items())}; também 'usou:<uso>', 'etapa:<etapa>' e 'etiqueta:<texto>'.\n"
+        + (f"- Etiquetas que já existem: {', '.join(tags[:30])}.\n" if tags else "")
+        + (f"- Réguas ligadas para onde dá para passar a pessoa: {listing(others[:20])}.\n" if others else
+           "- Não há outra régua ligada: não use {type: regua}.\n")
+        + "\nCONFIGURAÇÕES (settings)\n"
+        f"- goal (meta, o resultado que a régua busca): {listing(GOALS.items())}; ou 'usou:<uso>'.\n"
+        f"- exits (também sai quando, opcional): {listing(EXITS.items())}.\n\n"
+        "REGRAS\n"
+        f"- No máximo {MAX_STEPS} passos na linha principal e {MAX_TOTAL} ao todo; perguntas e divisões uma dentro "
+        f"da outra até {MAX_DEPTH} níveis.\n"
+        "- Nunca duas mensagens seguidas sem um esperar entre elas. Use pergunta, esperar até ou divisão só quando "
+        "o pedido pedir um caminho diferente para cada pessoa ou um teste.\n"
+        "- Textos curtos, sem preço, desconto ou promessa.\n\n"
+        "Responda só com o JSON."
     )
-    data = writer.parse_json(reply)
-    if not data:
+    system = f"Você monta réguas de relacionamento do SiSFarm. {writer.PRODUCT} {writer.RULES}"
+    error = ""
+    for attempt in range(2):  # se a primeira vier fora das regras, a IA corrige uma vez
+        prompt = brief if not error else (f"{brief}\n\nSua resposta anterior veio fora das regras: {error}. "
+                                           "Corrija e responda só com o JSON.")
+        data = writer.parse_json(writer.complete(system, prompt))
+        if not data:
+            error = "não era um JSON que dê para ler"
+            continue
+        try:
+            return create(db, data, by_email=by_email, origin="ia")
+        except ValueError as exc:
+            error = str(exc)
+    if error == "não era um JSON que dê para ler":
         raise ValueError("A IA não devolveu uma régua que dê para ler. Tente pedir de outro jeito.")
-    try:
-        return create(db, data, by_email=by_email, origin="ia")
-    except ValueError as exc:
-        raise ValueError(f"A IA montou uma régua fora das regras ({exc}). Peça de novo ou crie à mão.") from None
+    raise ValueError(f"A IA montou uma régua fora das regras ({error}). Peça de novo ou crie à mão.")
 
 
 def discard(db: Session, row: MarketingFlow | None) -> None:

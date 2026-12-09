@@ -42,6 +42,10 @@
   const U = cfg.uses || {};
   const SG = cfg.stages || {};
   const TAGS = cfg.tags || [];
+  // Meta da régua (aba Configurações; números na Atividade). Sem escolha, vale a meta padrão do gatilho.
+  const GOALS = cfg.goals || {};
+  const defaultGoal = (t) => { const p = parts(t); if ((cfg.goalByTrigger || {})[t]) return cfg.goalByTrigger[t]; if (p[0] === 'nao_usou' && U[p[1]]) return `usou:${p[1]}`; if (['campanha', 'origem', 'link'].includes(p[0])) return 'teste'; return 'clicou'; };
+  const goalLabel = (k) => { const p = parts(k); return p[0] === 'usou' && U[p[1]] ? U[p[1]][0] : (GOALS[k] || ''); };
   const parts = (k) => { const s0 = String(k || ''); const i = s0.indexOf(':'); if (i < 0) return [s0]; const rest = s0.slice(i + 1); const j = rest.indexOf(':'); return j < 0 ? [s0.slice(0, i), rest] : [s0.slice(0, i), rest.slice(0, j), rest.slice(j + 1)]; };
   // "link:N" fica na mesma família de "origem:X" (Lead novo de uma origem ou link)
   const fam = (k) => { const p = parts(k)[0]; if (parts(k).length < 2) return null; if (p === 'link') return 'origem'; return ['usou', 'nao_usou', 'etapa', 'etiqueta', 'data', 'campanha', 'origem'].includes(p) ? p : null; };
@@ -321,11 +325,12 @@
   const band = (path) => {
     const a = cfg.activity;
     if (st.mode !== 'ativ' || !a) return '';
-    if (path === 'trig') return `<button type="button" class="re-band" data-people="trig"><span><b>${a.totals.entraram}</b> entraram</span><span><b>${a.totals.sairam}</b> saíram antes</span></button>`;
+    if (path === 'trig') return `<button type="button" class="re-band" data-people="trig"><span><b>${a.totals.entraram}</b> entraram</span><span><b>${a.totals.sairam}</b> saíram antes</span>${a.goal ? `<span class="re-band-goal">${ic('check', 'is-sm')}<b>${a.totals.meta}</b> na meta</span>` : ''}</button>`;
     const key = keyOf(path);
     const here = a.here[key] || 0;
     const s = a.steps[key];
     const parts = [`<span>Agora aqui <b>${here}</b></span>`];
+    const g = (a.goals || {})[key]; if (g) parts.push(`<span class="re-band-goal">${ic('check', 'is-sm')}Meta <b>${g}</b></span>`);
     if (s) {
       parts.push(`<span>Enviadas <b>${s.enviadas}</b></span>`);
       if (s.enviadas) parts.push(`<span>Abriram <b>${Math.round((100 * s.abriram) / s.enviadas)}%</b></span>`, `<span>Cliques <b>${Math.round((100 * s.clicaram) / s.enviadas)}%</b></span>`);
@@ -629,8 +634,18 @@
     const rows = (a.report || []);
     if (!rows.length) return '';
     return `<div class="re-grp"><div class="re-row"><b class="re-grow">Relatório por passo</b><a class="re-btn is-sm" href="/marketing/reguas/${encodeURIComponent(cfg.key)}/atividade.csv?dias=${st.period}" download>${ic('down', 'is-sm')}Baixar planilha</a></div>
-      <div class="re-rep" role="table" aria-label="Relatório por passo"><div class="re-rep-r is-h" role="row"><span role="columnheader">Passo</span><span role="columnheader" title="Enviadas">Env.</span><span role="columnheader" title="Abriram">Abr.</span><span role="columnheader" title="Clicaram">Clic.</span><span role="columnheader" title="Responderam">Resp.</span><span role="columnheader">Saíram</span></div>
-      ${rows.map((r) => `<div class="re-rep-r${r.off ? ' is-off' : ''}" role="row"><span role="cell" title="${esc(`${CHN[r.channel] || ''} · ${fill(r.name)}`)}">${ic(r.channel, 'is-sm')}<i>${esc(fill(r.name))}</i></span><span role="cell">${num(r.enviadas)}</span><span role="cell">${r.channel === 'email' ? pct(r.abriram, r.enviadas) : '—'}</span><span role="cell">${r.channel === 'equipe' ? '—' : pct(r.clicaram, r.enviadas)}</span><span role="cell">${r.channel === 'whatsapp' ? pct(r.responderam, r.enviadas) : '—'}</span><span role="cell">${num(r.sairam)}</span></div>`).join('')}</div></div>`;
+      <div class="re-rep" role="table" aria-label="Relatório por passo"><div class="re-rep-r is-h" role="row"><span role="columnheader">Passo</span><span role="columnheader" title="Enviadas">Env.</span><span role="columnheader" title="Abriram">Abr.</span><span role="columnheader" title="Clicaram">Clic.</span><span role="columnheader" title="Responderam">Resp.</span><span role="columnheader">Saíram</span><span role="columnheader" title="Chegaram à meta logo depois deste envio">Meta</span></div>
+      ${rows.map((r) => `<div class="re-rep-r${r.off ? ' is-off' : ''}" role="row"><span role="cell" title="${esc(`${CHN[r.channel] || ''} · ${fill(r.name)}`)}">${ic(r.channel, 'is-sm')}<i>${esc(fill(r.name))}</i></span><span role="cell">${num(r.enviadas)}</span><span role="cell">${r.channel === 'email' ? pct(r.abriram, r.enviadas) : '—'}</span><span role="cell">${r.channel === 'equipe' ? '—' : pct(r.clicaram, r.enviadas)}</span><span role="cell">${r.channel === 'whatsapp' ? pct(r.responderam, r.enviadas) : '—'}</span><span role="cell">${num(r.sairam)}</span><span role="cell"${r.meta ? ' class="is-goal"' : ''}>${num(r.meta)}</span></div>`).join('')}</div></div>`;
+  };
+  const goalCard = (a) => {
+    const k = a.totals;
+    if (!a.goal) return `<div class="re-grp is-soft"><b>Sem meta</b><span class="re-hint">Escolha em Configurações o resultado que a régua busca para ver quantos chegam lá.</span></div>`;
+    const base = Math.max(0, (k.entraram || 0) - (k.meta_ja || 0));
+    const rate = base ? Math.round((100 * (k.meta || 0)) / base) : 0;
+    const extra = [k.meta_antes ? `${num(k.meta_antes)} antes do primeiro envio` : '', k.meta_depois ? `${num(k.meta_depois)} depois de sair da régua` : '', k.meta_ja ? `${num(k.meta_ja)} já tinha${k.meta_ja === 1 ? '' : 'm'} feito ao entrar (fora da conta)` : ''].filter(Boolean);
+    return `<div class="re-goal"><div class="re-row"><span class="re-goal-i">${ic('check', 'is-sm')}</span><span class="re-grow"><small>Meta</small><b>${esc(a.goal_label)}</b></span><strong>${base ? `${rate}%` : '—'}</strong></div>
+      <div class="re-goal-bar" role="img" aria-label="${rate}% chegaram à meta"><i style="width:${rate}%"></i></div>
+      <span class="re-hint"><b>${num(k.meta)}</b> de ${num(base)} chegaram lá${extra.length ? ` · ${extra.join(' · ')}` : ''}.</span></div>`;
   };
   const panelAtiv = () => {
     const a = cfg.activity;
@@ -644,6 +659,7 @@
     const chips = `<div class="re-seg" role="group" aria-label="Período">${PERIODS.map(([v, l]) => `<button type="button" class="re-seg-b${st.period === v ? ' is-on' : ''}" aria-pressed="${st.period === v}" data-period="${v}"${st.loading ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
     return `${head('', '', 'Como a régua está', sub, false)}<div class="re-pb${st.loading ? ' is-busy' : ''}">${chips}
       <div class="re-kpis"><div class="re-kpi"><span>Entraram</span><b>${num(k.entraram)}</b></div><div class="re-kpi"><span>Na régua agora</span><b>${num(k.agora)}</b></div><div class="re-kpi"><span>Chegaram ao fim</span><b>${num(k.fim)}</b></div><div class="re-kpi"><span>Saíram antes</span><b>${num(k.sairam)}</b></div></div>
+      ${goalCard(a)}
       ${k.aguardam ? `<div class="re-grp is-warn"><b>${k.aguardam} mensage${k.aguardam === 1 ? 'm aguarda' : 'ns aguardam'} você</b><a href="/marketing/ia" style="color:#5C3D00;font-weight:600">Abrir o Relatório da IA</a></div>` : ''}
       ${report(a)}
       ${st.people !== null ? peopleList() : '<p class="re-hint">Clique na faixa de um passo para ver quem está ali agora.</p>'}</div>`;
@@ -706,6 +722,10 @@
         <div class="re-fixed">${ic('lock', 'is-sm')}<span><b>Pediu para sair da lista</b> · vale em todas as réguas</span></div>
         <span class="re-lbl" style="margin:8px 0 0">Também sai quando</span>
         ${Object.entries(cfg.exits).filter(([k]) => ![def.trigger, ...def.also].some((tg) => ((cfg.exitsSkip || {})[tg] || []).includes(k))).map(([k, l]) => `<label class="re-chk"><input type="checkbox" data-exit="${k}"${s.exits.includes(k) ? ' checked' : ''}${dis}><i>${ck}</i><span>${esc(l)}</span></label>`).join('')}</section>
+      <section class="re-sec"><h2>Meta da régua</h2><p>O resultado que a régua busca. A Atividade conta quantos chegaram lá e em que passo estavam.</p>
+        <label class="re-lbl" for="re-goal">Conta como meta quando a pessoa</label>
+        <select id="re-goal" class="re-in" data-goal${dis}>${(() => { const cur = s.goal === undefined || s.goal === null ? defaultGoal(def.trigger) : s.goal; const o = (k, l) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`; return `<optgroup label="Resultado">${Object.entries(GOALS).map(([k, l]) => o(k, l)).join('')}</optgroup><optgroup label="Fez no SiSFarm">${Object.entries(U).map(([k, v]) => o(`usou:${k}`, v[0])).join('')}</optgroup>${o('', 'Sem meta')}`; })()}</select>
+        <p>Quem já tinha feito isso ao entrar não conta. Quem faz até 14 dias depois de sair conta como “depois de sair”.</p></section>
       <section class="re-sec"><h2>Pode entrar de novo?</h2>
         <div class="re-row"><button type="button" class="re-sw" role="switch" aria-checked="${!!s.reentry}" aria-label="Permitir entrar de novo" data-reentry${dis}></button><span>${s.reentry ? 'Sim, se voltar a cumprir “Quando começa”' : 'Não: cada pessoa passa uma vez só'}</span></div>
         ${s.reentry ? `<div class="re-days"><label for="re-rd">Depois de</label><input id="re-rd" class="re-in" inputmode="numeric" maxlength="3" data-rdays value="${esc(s.reentry_days)}"${dis}><span>dias da saída</span></div>` : ''}
@@ -727,6 +747,7 @@
   });
   cfgBox.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.matches('[data-goal]')) { def.settings.goal = t.value; paintTop(); }
     if (t.matches('[data-exit]')) { const k = t.dataset.exit; const s = def.settings; s.exits = t.checked ? [...new Set([...s.exits, k])] : s.exits.filter((x) => x !== k); paintTop(); }
   });
   cfgBox.addEventListener('click', (e) => {

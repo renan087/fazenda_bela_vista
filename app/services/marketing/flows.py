@@ -170,6 +170,8 @@ class Flow:
     also: tuple = ()
     # Nomes das campanhas e links escolhidos nos gatilhos: (("campanha:3", "Colheita 2026"), ...)
     names: tuple = ()
+    # Meta da régua (chave de GOALS ou "usou:X"); None = a meta padrão do gatilho; "" = sem meta
+    goal: str | None = None
 
     @property
     def triggers(self) -> tuple:
@@ -432,6 +434,20 @@ USE_BASE = "Já fazia antes de a régua acompanhar"
 USE_FRESH = timedelta(days=7)  # "fez pela primeira vez" vale até 7 dias depois
 STAGE_FRESH = timedelta(days=7)  # "passou para a etapa" vale até 7 dias depois
 ACCOUNT_STAGES = ("teste", "assinante", "risco")  # conta em uso (para "N dias sem fazer")
+# Meta da régua: o resultado que ela busca (aparece na Atividade). "usou:X" também vale (USES).
+GOALS = {
+    "teste": "Começou o teste grátis",
+    "assinou": "Virou assinante",
+    "voltou": "Voltou a usar o SiSFarm",
+    "talhao": "Cadastrou o primeiro talhão",
+    "pagou": "Pagou a cobrança",
+    "clicou": "Clicou num link das mensagens",
+}
+GOAL_BY_TRIGGER = {"lead_novo": "teste", "teste": "assinou", "teste_sem_talhao": "talhao", "cobranca": "pagou",
+                    "risco": "voltou", "cancelou_90": "assinou", "calendario": "clicou",
+                    "etapa:lead": "teste", "etapa:teste": "assinou", "etapa:risco": "voltou",
+                    "etapa:cancelou": "assinou", "data:fim_teste": "assinou"}
+GOAL_AFTER_DAYS = 14  # quem chega à meta até 14 dias depois de sair ainda conta ("depois de sair")
 
 
 def _parts(key) -> list[str]:
@@ -539,6 +555,89 @@ def act_label(do: str, value: str, name: str = "") -> str:
     if do == "tirar_etiqueta":
         return f"Tirar a etiqueta “{value}”"
     return f"Colocar a etiqueta “{value}”"
+
+
+def is_goal(key) -> bool:
+    p = _parts(key)
+    return key in GOALS or (p[0] == "usou" and len(p) == 2 and p[1] in USES)
+
+
+def default_goal(trigger: str) -> str:
+    """Meta sugerida para um gatilho ("" = nenhuma)."""
+    p = _parts(trigger)
+    if trigger in GOAL_BY_TRIGGER:
+        return GOAL_BY_TRIGGER[trigger]
+    if p[0] == "nao_usou" and len(p) == 3 and p[1] in USES:
+        return f"usou:{p[1]}"
+    if p[0] in ("campanha", "origem", "link"):
+        return "teste"
+    return "clicou"
+
+
+def goal_of(flow: Flow) -> str:
+    return default_goal(flow.trigger) if flow.goal is None else flow.goal
+
+
+def goal_label(key: str) -> str:
+    p = _parts(key)
+    if p[0] == "usou" and len(p) == 2 and p[1] in USES:
+        return USES[p[1]][0]
+    return GOALS.get(key, "")
+
+
+def goal_met(db: Session, goal: str, lead: MarketingLead, facts: customers.Facts, since=None) -> bool:
+    p = _parts(goal)
+    if goal == "teste":
+        return lead.stage in ("teste", "assinante")
+    if goal in ("assinou", "voltou"):
+        return lead.stage == "assinante"
+    if goal == "talhao":
+        return facts.has_plot(lead)
+    if goal == "pagou":
+        return not facts.overdue(lead)
+    if goal == "clicou":
+        return _clicked_since(db, lead, since)
+    if p[0] == "usou" and len(p) == 2:
+        return facts.used(lead, p[1])
+    return False
+
+
+def _enrolled(db: Session, flow: Flow, lead: MarketingLead, facts: customers.Facts, **values) -> MarketingEnrollment:
+    """Põe a pessoa na régua. Quem já cumpre a meta ao entrar fica marcado ("ja") e não conta na Atividade."""
+    enrollment = MarketingEnrollment(lead_id=lead.id, step=0, status="ativa", next_run_at=now(), started_at=now(),
+                                     **values)
+    goal = goal_of(flow)
+    if goal and goal != "clicou" and goal_met(db, goal, lead, facts):
+        enrollment.goal_step = "ja"
+    db.add(enrollment)
+    return enrollment
+
+
+def scan_goals(db: Session, facts: customers.Facts, active: list) -> int:
+    """Marca quem chegou à meta da régua: em que passo estava ou se foi nos dias seguintes à saída."""
+    rules = {row.id: flow for flow, row in active if goal_of(flow)}
+    if not rules:
+        return 0
+    limit = now() - timedelta(days=GOAL_AFTER_DAYS)
+    found = 0
+    for e in db.scalars(select(MarketingEnrollment).where(
+            MarketingEnrollment.flow_id.in_(list(rules)), MarketingEnrollment.goal_at.is_(None),
+            MarketingEnrollment.goal_step.is_(None))):
+        flow = rules[e.flow_id]
+        if e.status != "ativa" and (e.finished_at is None or aware(e.finished_at) < limit):
+            continue
+        if e.lead is None or not goal_met(db, goal_of(flow), e.lead, facts, e.started_at):
+            continue
+        if e.status == "ativa":
+            try:
+                e.goal_step = position_key(flow, e)[:60]
+            except (LookupError, IndexError, ValueError):
+                e.goal_step = ""
+        else:
+            e.goal_step = "depois"
+        e.goal_at = now()
+        found += 1
+    return found
 
 
 def flow_for(row: MarketingFlow | None) -> Flow | None:
@@ -886,8 +985,7 @@ def _move(db: Session, enrollment: MarketingEnrollment, flow: Flow, lead: Market
         return False
     enrollment.path = None
     _finish(db, enrollment, f"Passou para a régua {target_flow.name}"[:120])
-    db.add(MarketingEnrollment(lead_id=lead.id, flow_id=target.id, step=0, status="ativa", next_run_at=now(),
-                               started_at=now(), entry_trigger=target_flow.trigger))
+    _enrolled(db, target_flow, lead, facts, flow_id=target.id, entry_trigger=target_flow.trigger)
     lead_svc.record(db, lead, "ia", f"Entrou na régua {target_flow.name}", f"Veio da régua {flow.name}", signal=False)
     db.flush()
     return True
@@ -963,12 +1061,12 @@ def run(db: Session, facts: customers.Facts | None = None) -> dict:
                     continue
                 trigger = _matches(db, flow, lead, facts)
                 if trigger:
-                    db.add(MarketingEnrollment(lead_id=lead.id, flow_id=row.id, step=0, status="ativa",
-                                               next_run_at=now(), started_at=now(), entry_trigger=trigger))
+                    _enrolled(db, flow, lead, facts, flow_id=row.id, entry_trigger=trigger)
                     label = flow.trigger_label if trigger == flow.trigger else trigger_info(trigger, dict(flow.names))[0]
                     lead_svc.record(db, lead, "ia", f"Entrou na régua {flow.name}", label, signal=False)
                     summary["inscritos"] += 1
         db.flush()
+        scan_goals(db, facts, active)
     due = db.scalars(select(MarketingEnrollment).where(
         MarketingEnrollment.status == "ativa", MarketingEnrollment.next_run_at <= now())).all()
     for enrollment in due:
@@ -1358,8 +1456,18 @@ def activity(db: Session, row: MarketingFlow, days: int | None = None) -> dict:
     here: dict[str, int] = {}
     left: dict[str, int] = {}
     people: dict[str, list] = {}
-    totals = {"entraram": len(enrollments), "agora": 0, "fim": 0, "sairam": 0, "aguardam": 0}
+    totals = {"entraram": len(enrollments), "agora": 0, "fim": 0, "sairam": 0, "aguardam": 0,
+              "meta": 0, "meta_depois": 0, "meta_ja": 0}
+    goals: dict[str, int] = {}  # quem chegou à meta, pelo ponto da régua em que estava
     for e in enrollments:
+        if e.goal_step == "ja":
+            totals["meta_ja"] += 1
+        elif e.goal_at is not None:
+            totals["meta"] += 1
+            if e.goal_step == "depois":
+                totals["meta_depois"] += 1
+            else:
+                goals[e.goal_step or ""] = goals.get(e.goal_step or "", 0) + 1
         if e.status == "ativa":
             totals["agora"] += 1
             key = position_key(flow, e) if flow is not None else str(max(0, (e.step or 0) - 1))
@@ -1402,14 +1510,21 @@ def activity(db: Session, row: MarketingFlow, days: int | None = None) -> dict:
             if owner.get(key):
                 by_msg[owner[key]] = by_msg.get(owner[key], 0) + n
         left = by_msg
+        by_goal: dict[str, int] = {}
+        for key, n in goals.items():
+            mine = owner.get(key, "")
+            by_goal[mine] = by_goal.get(mine, 0) + n
+        totals["meta_antes"] = by_goal.pop("", 0)  # antes do primeiro envio
         for key, msg in iter_messages(flow):
             item = steps.get(key, {})
             report.append({"key": key, "channel": msg.channel, "name": msg.subject or msg.body[:80],
                            "off": msg.off, "enviadas": item.get("enviadas", 0), "abriram": item.get("abriram", 0),
                            "clicaram": item.get("clicaram", 0), "responderam": item.get("responderam", 0),
-                           "sairam": left.get(key, 0)})
+                           "sairam": left.get(key, 0), "meta": by_goal.get(key, 0)})
+    goal = goal_of(flow) if flow is not None else ""
     return {"since": since.isoformat() if since else None, "days": days, "totals": totals, "here": here,
-            "people": people, "steps": steps, "left": left, "report": report,
+            "people": people, "steps": steps, "left": left, "report": report, "goals": goals,
+            "goal": goal, "goal_label": goal_label(goal) if goal else "",
             "splits": split_stats(db, row, flow) if flow is not None else {}}
 
 
