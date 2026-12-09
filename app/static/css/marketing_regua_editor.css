@@ -98,7 +98,7 @@ textarea.re-in { resize: vertical; min-height: 120px; }
 /* desenho */
 .re-cv { flex: 1; position: relative; min-width: 0; overflow: auto; display: flex; flex-direction: column; background-color: #F6F8F5; background-image: radial-gradient(#D3DBD1 1.2px, transparent 1.3px); background-size: 20px 20px; }
 /* a área do desenho ocupa sempre a altura toda: o controle de zoom (sticky) fica no canto mesmo com o desenho pequeno */
-.re-flow { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; padding: 28px 16px 96px; transform-origin: top center; min-width: min-content; }
+.re-flow { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; padding: 28px 480px 360px; transform-origin: top center; min-width: min-content; }
 .re-card { width: 300px; max-width: 100%; background: #FFFFFF; border: 1px solid #E3E8E2; border-radius: 16px; position: relative; text-align: left; transition: border-color .15s, box-shadow .2s; }
 .re-card.is-sm { width: 270px; }
 .re-card.is-sel { border-color: #446A36; box-shadow: 0 0 0 3px #DCE8D5; }
@@ -393,4 +393,11 @@ a.re-btn { text-decoration: none; }
     .re-flow .re-br, .re-flow.is-compact .re-br { grid-template-columns: repeat(2, minmax(150px, 1fr)); width: calc(100vw - 20px); min-width: 0; }
     .re-flow .re-br.is-3, .re-flow.is-compact .re-br.is-3 { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
     .re-flow .re-br .re-br, .re-flow .re-br.is-3 { width: max-content; min-width: 100%; }
+}
+
+/* Arrastar o fundo para mover o desenho (mãozinha aberta; fechada enquanto arrasta) */
+@media (hover: hover) and (pointer: fine) {
+    .re-cv { cursor: grab; }
+    .re-cv .re-card, .re-cv .re-trig-add, .re-cv .re-slot, .re-cv .re-menu { cursor: default; }
+    .re-cv.is-panning, .re-cv.is-panning * { cursor: grabbing !important; user-select: none; }
 }

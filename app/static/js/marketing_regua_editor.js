@@ -220,7 +220,9 @@
   const fit = () => {
     const box = $('[data-re-flow]'); const cvEl = $('[data-re-cv]');
     box.style.zoom = 1;
-    const w = box.scrollWidth; const h = box.scrollHeight;
+    // a folga em volta (para arrastar o desenho) não conta no encaixe
+    const cs = getComputedStyle(box); const px = (k) => parseFloat(cs[k]) || 0;
+    const w = box.scrollWidth - px('paddingLeft') - px('paddingRight') + 32; const h = box.scrollHeight - px('paddingBottom') + 96;
     const z = Math.min(1, (cvEl.clientWidth - 24) / w, (cvEl.clientHeight - 24) / h);
     st.zoom = Math.max(0.4, Math.floor(z * 20) / 20);
     paintFlow();
@@ -1038,6 +1040,33 @@
     cv.scrollLeft += r1.left + lx * nz - e.clientX;
     cv.scrollTop += r1.top + ly * nz - e.clientY;
   }, { passive: false });
+  // Arrastar o fundo (clicar, segurar e mover) leva o desenho para qualquer lado, como num quadro.
+  // Só com o mouse e fora dos cartões e botões; no toque, o dedo já rola o desenho.
+  const PAN_SKIP = '.re-card, button, a, input, select, textarea, label, [draggable="true"], [data-trigadd], .re-menu, .re-move';
+  let pan = null; let panned = false;
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || st.mode === 'config' || e.target.closest(PAN_SKIP)) return;
+    pan = { id: e.pointerId, x: e.clientX, y: e.clientY, l: cv.scrollLeft, t: cv.scrollTop, on: false };
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    const dx = e.clientX - pan.x; const dy = e.clientY - pan.y;
+    if (!pan.on) {
+      if (Math.abs(dx) + Math.abs(dy) < 4) return;
+      pan.on = true; cv.classList.add('is-panning'); try { cv.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
+      const sl = getSelection(); if (sl && sl.removeAllRanges) sl.removeAllRanges();
+    }
+    e.preventDefault();
+    cv.scrollLeft = pan.l - dx; cv.scrollTop = pan.t - dy;
+  });
+  const panEnd = (e) => {
+    if (!pan || (e && e.pointerId !== pan.id)) return;
+    panned = pan.on; pan = null; cv.classList.remove('is-panning');
+    if (panned) setTimeout(() => { panned = false; }, 0);
+  };
+  cv.addEventListener('pointerup', panEnd); cv.addEventListener('pointercancel', panEnd); cv.addEventListener('lostpointercapture', panEnd);
+  // o clique que fecha um arrasto não conta como clique no fundo
+  cv.addEventListener('click', (e) => { if (panned) { e.stopPropagation(); e.preventDefault(); panned = false; } }, true);
   cv.addEventListener('click', (e) => {
     const t = e.target;
     const dt = t.closest('[data-dots]'); if (dt) { st.menu = st.menu === dt.dataset.dots ? null : dt.dataset.dots; paintFlow(); return; }
