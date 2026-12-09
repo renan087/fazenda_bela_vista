@@ -434,10 +434,21 @@
     lnk.style.left = left + 'px'; lnk.style.top = (r.bottom - b.top + 6) + 'px';
     if (fresh) A(lnk, [{ opacity: 0, transform: 'translateY(-4px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 160 });
   };
+  // O balão só abre com clique no link; se o cursor sai do link (setas, digitação), ele fecha.
   function syncLnk() {
-    const a = st.pop === 'link' ? null : linkAt();
-    if (a && mail()) showLnk(a); else if (!lnk.hidden) hideLnk();
+    if (!lnk.hidden && linkAt() !== st.lnkA) hideLnk();
   }
+  // Tirar o link: desembrulha o <a> e deixa o texto (o comando do navegador falha com o cursor parado dentro do link).
+  const unwrapLink = (a) => {
+    const ed = cur(); if (!a || !ed.contains(a)) return false;
+    snap(ed);
+    const parent = a.parentNode; const first = a.firstChild; const last = a.lastChild;
+    while (a.firstChild) parent.insertBefore(a.firstChild, a);
+    a.remove();
+    if (first) { const r = document.createRange(); r.setStartBefore(first); r.setEndAfter(last); range = r; }
+    snap(ed); readFmt(); touched();
+    return true;
+  };
   const pickLnk = () => { const a = st.lnkA; if (!a) return null; const r = document.createRange(); r.selectNodeContents(a); range = r; return a; };
   lnk.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   $('[data-mc-lnk-edit]').addEventListener('click', () => { if (!pickLnk()) return; const r = range; hideLnk(); range = r; setPop('link', $('[data-pop="link"]')); });
@@ -445,7 +456,7 @@
     const a = st.lnkA; if (!a) return;
     try { await navigator.clipboard.writeText(fullUrl(a.getAttribute('href') || '')); say('Endereço do link copiado.'); } catch (_) { say('Não deu para copiar. Selecione o endereço e copie.', true); }
   });
-  $('[data-mc-lnk-del]').addEventListener('click', () => { if (!pickLnk()) return; hideLnk(); exec('unlink'); say('Link tirado. O texto continua.'); });
+  $('[data-mc-lnk-del]').addEventListener('click', () => { const a = st.lnkA; hideLnk(); if (unwrapLink(a)) say('Link tirado. O texto continua.'); });
   // Clique no link do texto também abre o balão (o link nunca navega enquanto se escreve).
   [edMail, edWa].forEach((ed) => ed.addEventListener('click', (e) => {
     const a = e.target.closest('a'); if (!a || !ed.contains(a)) return;
@@ -453,7 +464,7 @@
   }));
   document.addEventListener('mousedown', (e) => { if (!lnk.hidden && !lnk.contains(e.target) && !(e.target.closest && e.target.closest('.mc-ed a'))) hideLnk(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lnk.hidden) hideLnk(); });
-  $('[data-mc-unlink]').addEventListener('click', () => { closePop(); const a = linkAt(); if (a) { const r = document.createRange(); r.selectNodeContents(a); range = r; } exec('unlink'); });
+  $('[data-mc-unlink]').addEventListener('click', () => { const a = linkAt(); closePop(); if (!unwrapLink(a)) exec('unlink'); });
   document.addEventListener('pointerdown', (e) => { if (st.pop && !e.target.closest('[data-pop-box]') && !e.target.closest('[data-pop]')) closePop(); });
 
   [edMail, edWa].forEach((ed) => {
