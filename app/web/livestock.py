@@ -1,8 +1,10 @@
-"""SiSFarm Pecuária (web): Início, Pastos e piquetes, Animais e lotes, ficha do animal e entrada por planilha.
+"""SiSFarm Pecuária (web): Início, Pastos e piquetes, Animais e lotes, ficha do animal, entrada por planilha,
+manejo no curral, pesagens e sanidade (vacinas, tratamentos e carências).
 
 As páginas abrem com os dados em JSON (``<script type="application/json">``) e as ações respondem em
 JSON. Toda ação que mexe no rebanho passa por prévia (``confirm: false``) antes de gravar.
-Regras em app/services/livestock_herd.py e app/services/livestock_import.py.
+Regras em app/services/livestock_herd.py, livestock_import.py, livestock_weights.py, livestock_health.py e
+livestock_corral.py.
 """
 
 from __future__ import annotations
@@ -19,7 +21,8 @@ from app.core.deps import get_current_user_web
 from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import Plot, User
-from app.services import livestock, livestock_herd as herd, livestock_import
+from app.services import livestock, livestock_corral as corral, livestock_health as health, livestock_herd as herd, livestock_import
+from app.services import livestock_weights as weights
 from app.services.livestock_herd import HerdError
 from app.services.user_preferences import merge_user_preferences
 from app.web import routes as web
@@ -131,8 +134,12 @@ def livestock_animal(animal_id: int, request: Request, db: Session = Depends(get
         web._flash(request, "error", str(exc))
         return web._redirect("/pecuaria/animais")
     state = herd.herd_state(db, farm, today)
+    animal["weights"] = weights.animal_weights(db, farm, animal_id)
+    animal["health"] = health.animal_health(db, farm, animal_id, today)
+    lot_rows = weights.lot_rows(db, farm, today)
+    animal["lot_gmd"] = next((r["gmd_text"] for r in lot_rows if r["id"] == animal["lot_id"]), "—")
     context["animal"] = animal
-    context["pk_state"] = {**state, "animal": animal}
+    context["pk_state"] = {**state, "animal": animal, "products": health.stock_products(db, farm, today)}
     return _render("livestock_animal.html", context)
 
 
@@ -151,6 +158,46 @@ def livestock_import_page(request: Request, db: Session = Depends(get_db), user:
 def livestock_import_template(user: User = Depends(get_current_user_web)):
     return Response(livestock_import.template_csv(), media_type="text/csv; charset=utf-8",
                     headers={**PRIVATE, "Content-Disposition": 'attachment; filename="planilha-modelo-rebanho.csv"'})
+
+
+@router.get("/pecuaria/curral")
+def livestock_corral(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_corral.html", "livestock_corral", "Manejo no curral")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    context["pk_state"] = {**corral.state(db, farm, today), "recent": corral.recent(db, farm), "user_id": user.id}
+    return _render("livestock_corral.html", context)
+
+
+@router.get("/pecuaria/pesagens")
+def livestock_weights(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_weights.html", "livestock_weights", "Pesagens")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = weights.summary(db, farm, today)
+    context["w"] = data
+    context["pk_state"] = {"farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat(), "chart": data["chart"],
+                           "lots": data["lot_choices"], "arows": data["animals"], "animals": herd.herd_state(db, farm, today)["animals"]}
+    return _render("livestock_weights.html", context)
+
+
+@router.get("/pecuaria/sanidade")
+def livestock_health(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    tab = request.query_params.get("aba") or ""
+    farm, context = _page(request, db, user, "livestock_health.html", "livestock_carences" if tab == "carencias" else "livestock_health", "Vacinas e tratamentos")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = health.summary(db, farm, today)
+    state = herd.herd_state(db, farm, today)
+    context["h"] = data
+    context["tab"] = tab if tab in ("calendario", "carencias", "aplicacoes", "produtos") else "calendario"
+    context["pk_state"] = {"farm": state["farm"], "today": today.isoformat(), "products": health.stock_products(db, farm, today),
+                           "animals": state["animals"], "lots": state["lots"], "rules": data["rules"],
+                           "categories": [{"key": k, "label": v} for k, v in herd.CATEGORIES], "kinds": [{"key": k, "label": v} for k, v in health.KINDS.items()]}
+    return _render("livestock_health.html", context)
 
 
 # ---------------------------------------------------------------- ações
@@ -223,6 +270,91 @@ async def livestock_import_confirm(request: Request, db: Session = Depends(get_d
             db.rollback()
         return result
     return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/curral/conferir")
+async def livestock_corral_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = corral.preview(db, farm, p, today, confirm=confirm, user_id=user.id)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/pesagens/registrar")
+async def livestock_weight(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = weights.record_single(db, farm, p.get("animal_id"), p.get("kg"), p.get("date"), user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/pesagens/meta")
+async def livestock_weight_target(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        lot = weights.set_target(db, farm, p.get("lot_id"), p.get("kg"))
+        return {"message": f"Meta do lote {lot.name}: {weights.kg_text(float(lot.target_weight_kg)) if lot.target_weight_kg else 'sem meta'}."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/pesagens/balanca")
+async def livestock_scale_read(request: Request, arquivo: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    try:
+        validate_csrf(request, request.headers.get("X-CSRF-Token"))
+        farm = _farm(request, db, user)
+        if farm is None:
+            raise HerdError("Marque Pecuária de corte nas atividades de uma fazenda primeiro.")
+        content = await arquivo.read(MAX_UPLOAD + 1)
+        if len(content) > MAX_UPLOAD:
+            raise HerdError("O arquivo passa de 8 MB.")
+        return _json({"ok": True, **weights.read_scale(db, farm, arquivo.filename or "", content, today_in_app_timezone())})
+    except ValueError as exc:
+        return _json({"ok": False, "error": str(exc)}, 400)
+
+
+@router.post("/pecuaria/pesagens/balanca/confirmar")
+async def livestock_scale_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: weights.save_scale(db, farm, p, user.id, today))
+
+
+@router.post("/pecuaria/sanidade/produto")
+async def livestock_product_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        prod = health.save_product(db, farm, p)
+        view = next((x for x in health.stock_products(db, farm, today) if x["input_id"] == prod.input_id), None)
+        return {"product": view, "message": f"{view['name'] if view else 'Produto'}: dose e carência salvas."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/sanidade/aplicar")
+async def livestock_apply(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = health.apply(db, farm, p, user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/sanidade/regra")
+async def livestock_rule(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        if p.get("delete"):
+            return {"message": health.delete_rule(db, farm, p.get("id"))}
+        rule = health.save_rule(db, farm, p, herd._opt_id(p.get("id")))
+        return {"message": f"Regra {rule.title} salva no calendário."}
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/sanidade/tarefa")
+async def livestock_task(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: {"message": health.close_task(db, farm, p.get("id"), p.get("status") or "feito")})
 
 
 def state_json(data) -> str:

@@ -1555,7 +1555,8 @@ def create_manual_stock_output(repository: FarmRepository, form: dict, *, commit
             break
         lot_available = _available_stock_for_input(lot)
         consumed = min(lot_available, remaining)
-        unit_cost = float(lot.total_cost or 0) / max(float(lot.total_quantity or 0), 1)
+        lot_qty = float(lot.total_quantity or 0)
+        unit_cost = float(lot.total_cost or 0) / lot_qty if lot_qty > 0 else 0.0
         lot.available_quantity = round(lot_available - consumed, 2)
         allocation = StockOutput(
             input_id=input_catalog.id,

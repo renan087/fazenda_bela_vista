@@ -1,4 +1,4 @@
-/* SiSFarm Pecuária (etapa 1): Início, Pastos e piquetes, Animais e lotes, ficha e entrada por planilha. Prefixo pk-. */
+/* SiSFarm Pecuária (etapas 1 e 2): Início, Pastos, Animais e lotes, ficha, entrada por planilha, curral, pesagens e sanidade. Prefixo pk-. */
 .pk-page { display: flex; flex-direction: column; gap: 20px; color: #16201A; }
 .pk-farms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .pk-farm { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #E3E8E2; background: #fff; color: #5B6660; font-size: 13px; font-weight: 600; transition: background .15s; }
@@ -229,3 +229,88 @@ textarea.pk-in { height: auto; min-height: 76px; padding: 10px 12px; resize: ver
   .pk-scrim, .pk-drawer, .pk-fade, .pk-selbar, .pk-toast, .pk-ok-ic { animation: none; }
   .pk-bar i, .pk-chip, .pk-tab, .pk-opt, .pk-step, .pk-farm { transition: none; }
 }
+
+/* Etapa 2 · curral, pesagens e sanidade */
+.pk-plan { display: flex; flex-direction: column; gap: 20px; }
+.pk-plan-top { gap: 16px; align-items: start; }
+.pk-wrap { flex-wrap: wrap; }
+.pk-do { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pk-doi { border: 1.5px solid #E3E8E2; border-radius: 14px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; cursor: pointer; background: #fff; text-align: left; font: inherit; color: inherit; min-height: 64px; transition: border-color .15s, background .15s; }
+.pk-doi:hover { background: #F6F8F5; }
+.pk-doi.is-on { border-color: #446A36; background: #EEF3EB; }
+.pk-doi-t { flex: 1; min-width: 0; }
+.pk-doi-t b { display: block; font-size: 14.5px; }
+.pk-doi-t small { display: block; color: #5B6660; font-size: 12.5px; margin-top: 1px; }
+.pk-doi .dt-chk { pointer-events: none; }
+.pk-prods, .pk-prodlist { display: flex; flex-direction: column; gap: 8px; }
+.pk-prodlist { padding: 0 16px 16px; }
+.pk-drawer .pk-prodlist { padding: 0; }
+.pk-prod { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #E3E8E2; border-radius: 12px; background: #fff; min-height: 56px; }
+.pk-prod.is-new { border-style: dashed; background: #FBFCFA; }
+.pk-prod-t { flex: 1; min-width: 0; }
+.pk-prod-t b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-prod-t span { display: block; color: #5B6660; font-size: 12.5px; }
+.pk-applyrow { cursor: pointer; }
+.pk-dose { width: 92px; height: 40px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.pk-cur { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pk-trunk { display: flex; flex-direction: column; gap: 14px; }
+.pk-trunk .pk-acts { justify-content: flex-end; }
+.pk-big { height: 60px; font-size: 26px; font-weight: 700; letter-spacing: .03em; font-variant-numeric: tabular-nums; border-width: 2px; border-color: #446A36; }
+.pk-next { min-height: 48px; }
+.pk-passed { overflow: hidden; }
+.pk-missing { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.pk-g-up { color: #1F7A3A; font-weight: 600; }
+.pk-g-dn { color: #B42318; font-weight: 600; }
+.pk-chart svg { display: block; }
+.pk-cgrid { stroke: #EEF1ED; stroke-width: 1; }
+.pk-caxis { fill: #7A857E; font: 11px Inter, system-ui, sans-serif; }
+.pk-cline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.pk-cdot { fill: #FFFFFF; stroke-width: 2; }
+.pk-clabel { font: 700 12px Inter, system-ui, sans-serif; stroke: none; }
+.pk-lg { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.pk-cline.pk-s0, .pk-cdot.pk-s0 { stroke: #446A36; } .pk-clabel.pk-s0 { fill: #446A36; } .pk-lg.pk-s0 { background: #446A36; }
+.pk-cline.pk-s1, .pk-cdot.pk-s1 { stroke: #1F5FA8; } .pk-clabel.pk-s1 { fill: #1F5FA8; } .pk-lg.pk-s1 { background: #1F5FA8; }
+.pk-cline.pk-s2, .pk-cdot.pk-s2 { stroke: #D18A00; } .pk-clabel.pk-s2 { fill: #A86F00; } .pk-lg.pk-s2 { background: #D18A00; }
+.pk-cline.pk-s3, .pk-cdot.pk-s3 { stroke: #7A4E22; } .pk-clabel.pk-s3 { fill: #7A4E22; } .pk-lg.pk-s3 { background: #7A4E22; }
+.pk-cline.pk-s4, .pk-cdot.pk-s4 { stroke: #B42318; } .pk-clabel.pk-s4 { fill: #B42318; } .pk-lg.pk-s4 { background: #B42318; }
+.pk-cline.pk-s5, .pk-cdot.pk-s5 { stroke: #5B6660; } .pk-clabel.pk-s5 { fill: #5B6660; } .pk-lg.pk-s5 { background: #5B6660; }
+.pk-ready { display: flex; flex-direction: column; gap: 12px; }
+.pk-ready-when { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pk-ready-when b { font-size: 28px; }
+.pk-cal { display: flex; flex-direction: column; }
+.pk-cal-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 18px; border-top: 1px solid #EEF1ED; }
+.pk-cal-row:first-child { border-top: 0; }
+.pk-cal-t { display: block; font-size: 14.5px; }
+.pk-cal-date { border-radius: 12px; background: #F6F8F5; text-align: center; padding: 6px 0; line-height: 1.15; }
+.pk-cal-date b { display: block; font-size: 20px; }
+.pk-cal-date small { font-size: 11.5px; color: #5B6660; text-transform: uppercase; font-weight: 600; }
+.pk-cal-date.t-warn { background: #FFF6E5; } .pk-cal-date.t-err { background: #FDECEA; } .pk-cal-date.t-info { background: #E8F1FB; }
+.pk-cal-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.pk-months { display: flex; flex-wrap: wrap; gap: 6px; }
+.pk-months .pk-chip { min-width: 52px; justify-content: center; }
+.pk-wgrid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+@media (max-width: 1023px) {
+  .pk-cur { grid-template-columns: minmax(0, 1fr); }
+  .pk-wgrid { grid-template-columns: minmax(0, 1fr); }
+  .pk-do { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .pk-do { grid-template-columns: minmax(0, 1fr); }
+  .pk-cal-row { grid-template-columns: 52px minmax(0, 1fr); padding: 12px 14px; }
+  .pk-cal-acts { grid-column: 2; justify-content: flex-start; }
+  .pk-trunk .pk-acts .sf-btn { flex: 1; justify-content: center; }
+  .pk-big { height: 56px; font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-doi { transition: none; }
+}
+/* Gráfico no modo escuro (o gerador não acerta traço e texto de SVG). */
+html[data-sf-theme="dark"] .pk-page .pk-cgrid { stroke: #222C27; }
+html[data-sf-theme="dark"] .pk-page .pk-caxis { fill: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s0, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s0 { fill: #9BCB6B; background: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s1, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s1 { fill: #8DBEF2; background: #8DBEF2; }
+html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s2, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s2 { fill: #F2BD5C; background: #F2BD5C; }
+html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s3, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s3, html[data-sf-theme="dark"] .pk-page .pk-cline.pk-s3, html[data-sf-theme="dark"] .pk-page .pk-cdot.pk-s3 { fill: #D9A877; background: #D9A877; stroke: #D9A877; }
+html[data-sf-theme="dark"] .pk-page .pk-cdot.pk-s3 { fill: #121916; }
+html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s4, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s4 { fill: #F4A097; background: #F4A097; }
+html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s5, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s5 { fill: #A3ADA6; background: #A3ADA6; }

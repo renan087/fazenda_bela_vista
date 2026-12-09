@@ -262,4 +262,5 @@ from app.models.marketing import (
     MarketingSuggestion,
     MarketingTemplate,
 )
-from app.models.livestock import LivestockAnimal, LivestockLot, LivestockMovement, LivestockPasture, livestock_movement_animals
+from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockHealthRule, LivestockHealthTask, LivestockLot, LivestockMovement,
+                                  LivestockPasture, LivestockProduct, LivestockSession, LivestockWeighing, livestock_movement_animals)

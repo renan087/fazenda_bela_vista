@@ -879,6 +879,8 @@ def _origin_label(output) -> str | None:
         return "pela Adubação"
     if origin == "whatsapp":
         return "pelo WhatsApp"
+    if origin == "pecuaria":
+        return "pela Pecuária"
     return None
 
 

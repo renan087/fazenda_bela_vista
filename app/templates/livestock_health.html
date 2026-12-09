@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=3">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="sanidade" data-csrf="{{ csrf_token }}" data-pk-tab0="{{ tab }}">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Vacinas e tratamentos</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · o que vence, o que foi aplicado e quem está em carência</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/sanidade') }}
+    </div>
+    <div class="pk-acts">
+      <a class="sf-btn sf-btn-secondary" href="/pecuaria/curral">{{ pk_icon('scale') }}Manejo no curral</a>
+      <button type="button" class="sf-btn sf-btn-primary" data-pk-apply>{{ pk_icon('plus') }}Registrar aplicação</button>
+    </div>
+  </header>
+
+  <section class="pk-card pk-sum" aria-label="Resumo da sanidade">
+    <div class="pk-kpi"><span>Próximos 30 dias</span><b>{{ h.soon }}</b><small>vacinas e tratamentos a fazer</small></div>
+    <div class="pk-kpi"><span>Em carência agora</span><b{% if h.carence %} class="is-warn"{% endif %}>{{ h.carence }}</b><small>não podem ir para o abate</small></div>
+    <div class="pk-kpi"><span>Aplicações no mês</span><b>{{ h.month_apps }}</b><small>{{ h.month_sessions }} manejo{{ 's' if h.month_sessions != 1 }} no curral</small></div>
+    <div class="pk-kpi"><span>Gasto com sanidade no mês</span><b>{{ h.month_cost }}</b><small>baixa automática no estoque</small></div>
+  </section>
+
+  <section class="pk-card" style="overflow:hidden">
+    <div class="pk-tabs" role="tablist" aria-label="Sanidade">
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="calendario">{{ pk_icon('calendar') }}Calendário</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="carencias">{{ pk_icon('alert') }}Carências{% if h.carence %} <em class="pk-pill t-warn" style="height:20px">{{ h.carence }}</em>{% endif %}</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="aplicacoes">{{ pk_icon('syringe') }}Aplicações feitas</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="produtos">{{ pk_icon('list') }}Produtos</button>
+    </div>
+
+    <div data-pk-pane="calendario" role="tabpanel" hidden>
+      {%- if h.calendar %}
+      <div class="pk-cal">
+        {%- for c in h.calendar %}
+        <div class="pk-cal-row">
+          <span class="pk-cal-date t-{{ c.tone }}"><b>{{ c.day }}</b><small>{{ c.month }}</small></span>
+          <span style="min-width:0"><b class="pk-cal-t">{{ c.title }}</b><span class="pk-muted" style="display:block">{{ c.sub }}</span></span>
+          <span class="pk-cal-acts">
+            <span class="pk-pill t-{{ c.tone }}">{{ c.tag }}</span>
+            {%- if c.task_id %}
+            <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-task="{{ c.task_id }}" data-status="feito">{{ pk_icon('check') }}Feito</button>
+            <button type="button" class="pk-x" style="margin:0" data-pk-task="{{ c.task_id }}" data-status="cancelado" aria-label="Tirar do calendário: {{ c.title }}">{{ pk_icon('x') }}</button>
+            {%- endif %}
+          </span>
+        </div>
+        {%- endfor %}
+      </div>
+      {%- else %}
+      <div class="pk-empty"><p>Nada marcado ainda. Os reforços entram sozinhos quando você aplica uma vacina com reforço; as vacinas de todo ano entram pelas regras da fazenda.</p></div>
+      {%- endif %}
+      <div class="pk-foot"><span>As regras da fazenda dizem o que aplicar, em quem e em quais meses.</span><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-rules>{{ pk_icon('calendar') }}Regras do calendário</button></div>
+    </div>
+
+    <div data-pk-pane="carencias" role="tabpanel" hidden>
+      <div class="pk-note t-warn" style="margin:14px 16px 0">{{ pk_icon('alert') }}<span>Animal em carência não pode ir para o abate nem ser vendido para abate antes da data. Na venda (próxima etapa) o SiSFarm vai bloquear.</span></div>
+      {%- if h.carences %}
+      <div class="pk-tablewrap" style="margin-top:8px"><table class="pk-t"><thead><tr><th>Quem</th><th>Produto</th><th class="pk-hide-sm">Aplicado em</th><th>Livre para abate em</th><th class="pk-num">Faltam</th></tr></thead><tbody>
+        {%- for c in h.carences %}<tr><td>{% if c.animal_id %}<a class="pk-tag" href="/pecuaria/animais/{{ c.animal_id }}">{{ c.who }}</a>{% else %}<b>{{ c.who }}</b>{% endif %}</td><td>{{ c.product }}</td><td class="pk-hide-sm">{{ c.applied }}</td><td><b>{{ c.until }}</b></td><td class="pk-num">{{ c.days }} dia{{ 's' if c.days != 1 }}</td></tr>{% endfor %}
+      </tbody></table></div>
+      {%- else %}
+      <p class="pk-muted pk-pad" style="margin:0">Nenhum animal em carência agora.</p>
+      {%- endif %}
+    </div>
+
+    <div data-pk-pane="aplicacoes" role="tabpanel" class="pk-tablewrap" hidden>
+      {%- if h.history %}
+      <table class="pk-t"><thead><tr><th>Data</th><th>Produto</th><th>Quem</th><th class="pk-num">Quantidade</th><th class="pk-num pk-hide-sm">Custo</th><th class="pk-hide-sm">Registrou</th></tr></thead><tbody>
+        {%- for r in h.history %}<tr><td>{{ r.date }}</td><td>{{ r.product }}</td><td>{{ r.who }}</td><td class="pk-num">{{ r.qty }}</td><td class="pk-num pk-hide-sm">{{ r.cost }}</td><td class="pk-hide-sm">{{ r.user }}</td></tr>{% endfor %}
+      </tbody></table>
+      {%- else %}
+      <p class="pk-muted pk-pad" style="margin:0">Nenhuma aplicação registrada ainda.</p>
+      {%- endif %}
+    </div>
+
+    <div data-pk-pane="produtos" role="tabpanel" hidden>
+      <p class="pk-muted pk-pad" style="margin:0;padding-bottom:6px">Produtos com saldo no estoque desta fazenda. Diga a dose e a carência de cada um para usar no gado.</p>
+      <div data-pk-prodlist class="pk-prodlist"></div>
+    </div>
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=2" defer></script>
+<script src="/static/js/pecuaria-curral.js?v=1" defer></script>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=3">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="pesagens" data-csrf="{{ csrf_token }}">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Pesagens</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · quanto o gado está ganhando por dia, lote a lote</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/pesagens') }}
+    </div>
+    <div class="pk-acts">
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-scale>{{ pk_icon('upload') }}Trazer da balança</button>
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-one>{{ pk_icon('pen') }}Peso de um animal</button>
+      <a class="sf-btn sf-btn-primary" href="/pecuaria/curral">{{ pk_icon('scale') }}Nova pesagem no curral</a>
+    </div>
+  </header>
+
+  <section class="pk-card pk-sum" aria-label="Resumo das pesagens">
+    <div class="pk-kpi"><span>Peso médio do rebanho</span><b>{{ w.avg_text }}</b><small>{{ w.weighed_text }}</small></div>
+    <div class="pk-kpi"><span>Ganho por dia</span><b>{{ w.gmd_text }}</b><small>média das últimas pesagens (90 dias)</small></div>
+    <div class="pk-kpi"><span>Arrobas no pasto</span><b>{{ w.arrobas_text }}</b><small>peso vivo ÷ 30, estimativa</small></div>
+    <div class="pk-kpi"><span>Sem pesar há 90 dias</span><b{% if w.stale %} class="is-warn"{% endif %}>{{ w.stale }}</b><small>{{ w.stale_text }}</small></div>
+  </section>
+
+  <div class="pk-grid2 pk-wgrid">
+    <section class="pk-card pk-pad">
+      <div class="pk-cardhead" style="margin-bottom:8px"><h2 class="pk-h2">Peso médio por lote</h2><span class="pk-muted">últimos 6 meses</span></div>
+      <div data-pk-chart class="pk-chart"></div>
+    </section>
+    <section class="pk-card pk-pad pk-ready">
+      {%- set r = w.next_ready %}
+      {%- if r %}
+      <h2 class="pk-h2">Quando o {{ r.name }} fica pronto</h2>
+      <p class="pk-muted" style="margin:0">Meta de abate: {{ r.target_text }}. No ritmo de hoje ({{ r.gmd_text }} por dia):</p>
+      <div class="pk-ready-when"><b>{{ r.forecast }}</b><span class="pk-muted">daqui a uns {{ (r.forecast_days / 30)|round|int }} {{ 'mês' if (r.forecast_days / 30)|round|int == 1 else 'meses' }}</span></div>
+      <div class="pk-bar"><i class="is-ok" style="width:{{ r.forecast_pct or 0 }}%"></i></div>
+      <div class="pk-muted" style="display:flex;justify-content:space-between"><span>{{ r.avg_text }} hoje</span><span>{{ r.target_text }}</span></div>
+      {%- else %}
+      <h2 class="pk-h2">Previsão de abate</h2>
+      <p class="pk-muted" style="margin:0">Diga a meta de peso de um lote (ex.: 540 kg) e o SiSFarm calcula quando ele chega lá, pelo ganho por dia das pesagens.</p>
+      {%- endif %}
+      <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-target style="align-self:flex-start;max-width:100%">{{ pk_icon('pen') }}Meta de abate dos lotes</button>
+    </section>
+  </div>
+
+  <section class="pk-card" style="overflow:hidden">
+    <div class="pk-tabs" role="tablist" aria-label="Pesagens">
+      <button type="button" role="tab" class="pk-tab is-on" data-pk-tab="L" aria-selected="true">Por lote</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="S" aria-selected="false">Pesagens feitas</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="A" aria-selected="false">Por animal</button>
+    </div>
+    <div data-pk-pane="L" role="tabpanel" class="pk-tablewrap">
+      {%- if w.lots %}
+      <table class="pk-t"><thead><tr><th>Lote</th><th class="pk-hide-sm">Pasto</th><th class="pk-num">Pesados</th><th class="pk-num">Peso médio</th><th class="pk-num">Ganho por dia</th><th class="pk-hide-sm">Última</th><th class="pk-hide-sm">Fica pronto</th><th class="pk-hide-sm"></th></tr></thead><tbody>
+        {%- for l in w.lots %}
+        <tr><td><b>{{ l.name }}</b></td><td class="pk-hide-sm">{{ l.pasture }}</td><td class="pk-num">{{ l.weighed_text }}</td><td class="pk-num">{{ l.avg_text }}</td>
+          <td class="pk-num"><span class="pk-g-{{ l.gmd_tone or 'none' }}">{{ l.gmd_text }}</span></td><td class="pk-hide-sm">{{ l.last }}</td>
+          <td class="pk-hide-sm">{{ l.forecast if l.target else '—' }}</td>
+          <td class="pk-hide-sm">{% if l.carence %}<span class="pk-pill t-warn">{{ l.carence }} em carência</span>{% elif l.stale %}<span class="pk-pill t-mute">Pesar</span>{% endif %}</td></tr>
+        {%- endfor %}
+      </tbody></table>
+      {%- else %}
+      <p class="pk-muted pk-pad" style="margin:0">Nenhum lote ainda. Crie os lotes em Animais e lotes.</p>
+      {%- endif %}
+    </div>
+    <div data-pk-pane="S" role="tabpanel" class="pk-tablewrap" hidden>
+      {%- if w.sessions %}
+      <table class="pk-t"><thead><tr><th>Data</th><th>Quem</th><th class="pk-num">Animais</th><th class="pk-num">Média</th><th class="pk-hide-sm">Como</th><th class="pk-hide-sm">Registrou</th></tr></thead><tbody>
+        {%- for s in w.sessions %}<tr><td>{{ s.date }}</td><td>{{ s.who }}</td><td class="pk-num">{{ s.count }}</td><td class="pk-num">{{ s.avg }}</td><td class="pk-hide-sm">{{ s.how }}</td><td class="pk-hide-sm">{{ s.user }}</td></tr>{% endfor %}
+      </tbody></table>
+      {%- else %}
+      <div class="pk-empty"><p>Nenhuma pesagem ainda. Pese no curral, traga o arquivo da balança ou anote o peso de um animal.</p></div>
+      {%- endif %}
+    </div>
+    <div data-pk-pane="A" role="tabpanel" hidden>
+      <div class="pk-filters" data-pk-sort>
+        <button type="button" class="pk-chip is-on" data-sort="low">Ganho mais baixo</button>
+        <button type="button" class="pk-chip" data-sort="high">Ganho mais alto</button>
+        <button type="button" class="pk-chip" data-sort="drop">Perderam peso</button>
+      </div>
+      <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Brinco</th><th>Lote</th><th class="pk-num">Último peso</th><th class="pk-num pk-hide-sm">Pesado em</th><th class="pk-num">Ganho por dia</th></tr></thead><tbody data-pk-arows></tbody></table></div>
+    </div>
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=2" defer></script>
+<script src="/static/js/pecuaria-curral.js?v=1" defer></script>
+{% endblock %}

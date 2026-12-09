@@ -224,7 +224,7 @@ def test_actions_and_pages_render(env, farm):
         assert farm.name in html
     ficha = web_livestock.livestock_animal(body["id"], env.request(f"/pecuaria/animais/{body['id']}"), db=env.db, user=env.user)
     html = ficha.body.decode("utf-8")
-    assert ficha.status_code == 200 and "Brinco 0482" in html and "Registrar parto" in html and "Em breve" in html
+    assert ficha.status_code == 200 and "Brinco 0482" in html and "Registrar parto" in html and "Registrar peso" in html
 
 
 def test_pages_without_livestock_farm_redirect(env, monkeypatch):

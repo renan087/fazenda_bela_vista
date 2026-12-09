@@ -3,7 +3,7 @@
 - Categoria sai da idade e do sexo (nada é gravado): até 12 meses bezerro(a); fêmea que já pariu é
   vaca, senão novilha; macho reprodutor é touro, até 24 meses garrote, depois boi. Sem data de
   nascimento vale a categoria informada na entrada (``category_hint``).
-- Lotação em UA/ha: cada categoria vale uma fração da unidade animal (450 kg) até as pesagens chegarem.
+- Lotação em UA/ha: com pesagem, o animal vale peso ÷ 450 kg; sem pesagem, a fração da categoria.
 - Toda movimentação tem prévia (``confirm=False`` devolve o antes → depois) e só grava confirmada.
 """
 
@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.farm import Farm
-from app.models.livestock import LivestockAnimal, LivestockLot, LivestockMovement, LivestockPasture, livestock_movement_animals
+from app.models.livestock import LivestockAnimal, LivestockLot, LivestockMovement, LivestockPasture, LivestockWeighing, livestock_movement_animals
 from app.models.user import User
 from app.services import livestock
 
@@ -195,12 +195,41 @@ def _lots(db: Session, farm: Farm) -> list[LivestockLot]:
     return db.query(LivestockLot).filter(LivestockLot.farm_id == farm.id, LivestockLot.is_active.is_(True)).order_by(LivestockLot.name).all()
 
 
-def _load(animals, today: date) -> dict[int | None, dict]:
+UA_KG = 450.0
+
+
+def last_weights(db: Session, farm_id: int, animal_ids=None) -> dict[int, tuple[date, float]]:
+    """Última pesagem de cada animal: {animal_id: (data, kg)}."""
+    q = db.query(LivestockWeighing.animal_id, LivestockWeighing.weigh_date, LivestockWeighing.weight_kg, LivestockWeighing.id).filter(LivestockWeighing.farm_id == farm_id)
+    if animal_ids is not None:
+        ids = list(animal_ids)
+        if not ids:
+            return {}
+        q = q.filter(LivestockWeighing.animal_id.in_(ids))
+    out: dict[int, tuple[date, float, int]] = {}
+    for aid, day, kg, wid in q.all():
+        cur = out.get(aid)
+        if cur is None or (day, wid) > (cur[0], cur[2]):
+            out[aid] = (day, float(kg), wid)
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
+def ua_of(a: LivestockAnimal, today: date, kg: dict | None = None) -> float:
+    w = (kg or {}).get(a.id)
+    return w[1] / UA_KG if w else UA[category(a, today)]
+
+
+def _kg(db: Session, animals) -> dict:
+    animals = list(animals)
+    return last_weights(db, animals[0].farm_id, [a.id for a in animals]) if animals else {}
+
+
+def _load(animals, today: date, kg: dict | None = None) -> dict[int | None, dict]:
     load: dict[int | None, dict] = defaultdict(lambda: {"heads": 0, "ua": 0.0})
     for a in animals:
         slot = load[a.pasture_id]
         slot["heads"] += 1
-        slot["ua"] += UA[category(a, today)]
+        slot["ua"] += ua_of(a, today, kg)
     return load
 
 
@@ -233,7 +262,7 @@ def _last_entry(db: Session, farm: Farm) -> dict[int, date]:
 
 def pasture_rows(db: Session, farm: Farm, today: date, animals=None) -> list[dict]:
     animals = _active(db, farm) if animals is None else animals
-    load = _load(animals, today)
+    load = _load(animals, today, _kg(db, animals))
     lots = _lots(db, farm)
     lots_by_pasture: dict[int, list[LivestockLot]] = defaultdict(list)
     for lot in lots:
@@ -498,14 +527,15 @@ def _pick_animals(db: Session, farm: Farm, payload: dict) -> tuple[list[Livestoc
 
 def _pasture_impact(db: Session, farm: Farm, animals, moving, to_pasture: LivestockPasture | None, today: date):
     """Linhas de antes → depois dos pastos de onde o gado sai e para onde vai."""
-    load = _load(animals, today)
+    kg = _kg(db, animals)
+    load = _load(animals, today, kg)
     lines, warnings = [], []
     moving_ua: dict[int | None, float] = defaultdict(float)
     moving_heads: Counter = Counter()
     for a in moving:
         if to_pasture and a.pasture_id == to_pasture.id:
             continue
-        moving_ua[a.pasture_id] += UA[category(a, today)]
+        moving_ua[a.pasture_id] += ua_of(a, today, kg)
         moving_heads[a.pasture_id] += 1
     pastures = {p.id: p for p in _pastures(db, farm, only_active=False)}
     for pid, ua in moving_ua.items():
@@ -732,7 +762,8 @@ def summary(db: Session, farm: Farm, today: date) -> dict:
     )
     pastures = pasture_rows(db, farm, today, animals)
     area = sum(p["area"] for p in pastures)
-    total_ua = sum(UA[category(a, today)] for a in animals if a.pasture_id)
+    kg = _kg(db, animals)
+    total_ua = sum(ua_of(a, today, kg) for a in animals if a.pasture_id)
     occupied_area = sum(p["area"] for p in pastures if p["heads"])
     births, deaths = int(month.get("nascimento", 0)), int(month.get("morte", 0))
     entries = int(month.get("entrada", 0))

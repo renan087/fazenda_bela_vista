@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=3">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="curral" data-csrf="{{ csrf_token }}">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Manejo no curral</h1>
+      <p class="sf-page-subtitle">Passe os animais pelo tronco: brinco, peso e o que foi aplicado. Nada é gravado antes de você conferir.</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/curral') }}
+    </div>
+  </header>
+
+  <ol class="pk-steps" aria-label="Etapas do manejo">
+    <li class="pk-step is-on" data-pk-stepdot="1"><i>1</i>Planejar</li>
+    <li class="pk-step" data-pk-stepdot="2"><i>2</i>Passar os animais</li>
+    <li class="pk-step" data-pk-stepdot="3"><i>3</i>Conferir e gravar</li>
+  </ol>
+
+  <div data-pk-resume hidden></div>
+
+  {#- 1. Planejar #}
+  <section class="pk-card pk-pad pk-fade pk-plan" data-pk-stage="1">
+    <div class="pk-g2 pk-plan-top">
+      <div class="pk-field"><span class="pk-lab">Quem vai passar</span>
+        <div class="pk-seg pk-wrap" data-pk-lots></div>
+        <span class="pk-help">Pode juntar mais de um lote. Quem não estiver na lista também pode passar: o SiSFarm avisa.</span></div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Data</span><input class="pk-in" type="date" data-pk-date max="{{ pk_state.today }}" value="{{ pk_state.today }}"></label>
+        <label class="pk-field"><span class="pk-lab">Curral</span><input class="pk-in" type="text" data-pk-corral maxlength="80" placeholder="Ex.: Curral da Sede"></label>
+      </div>
+    </div>
+    <div class="pk-field"><span class="pk-lab">O que vai fazer</span><div class="pk-do" data-pk-actions></div></div>
+    <div class="pk-field" data-pk-prodbox>
+      <span class="pk-lab">Produtos que vão ser aplicados</span>
+      <div class="pk-prods" data-pk-chosen></div>
+      <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-pick style="width:max-content">{{ pk_icon('plus') }}Escolher do estoque</button>
+      <span class="pk-help">Os produtos vêm do estoque de Insumos. A dose e a carência ficam no cadastro do produto no gado.</span>
+    </div>
+    <div class="pk-note t-warn" data-pk-b19 hidden>{{ pk_icon('alert') }}<span>Brucelose (B19): só em bezerras de 3 a 8 meses e aplicada pelo veterinário cadastrado, que emite o atestado. Escolha a vacina B19 do estoque.</span></div>
+    <p class="pk-err" data-pk-err1 role="alert"></p>
+    <div class="pk-acts" style="justify-content:flex-end"><button type="button" class="sf-btn sf-btn-primary" data-pk-start>Começar a passar os animais{{ pk_icon('chev') }}</button></div>
+  </section>
+
+  {#- 2. Passar no tronco #}
+  <div class="pk-cur pk-fade" data-pk-stage="2" hidden>
+    <section class="pk-card pk-pad pk-trunk">
+      <div class="pk-cardhead"><h2 class="pk-h2">No tronco agora</h2><span class="pk-pill t-ok" data-pk-count></span></div>
+      <div class="pk-bar" aria-hidden="true"><i class="is-ok" data-pk-progress style="width:0"></i></div>
+      <div class="pk-field pk-combo" data-pk-tagbox>
+        <label class="pk-lab" for="pk-tag">Brinco</label>
+        <input class="pk-in pk-big" id="pk-tag" type="text" inputmode="numeric" autocomplete="off" data-pk-tag placeholder="Digite o brinco">
+        <div class="pk-combo-list" data-pk-taglist hidden></div>
+      </div>
+      <div class="pk-pills" data-pk-animalinfo></div>
+      <div class="pk-field" data-pk-kgbox>
+        <label class="pk-lab" for="pk-kg">Peso agora (kg)</label>
+        <input class="pk-in pk-big" id="pk-kg" type="text" inputmode="decimal" autocomplete="off" data-pk-kg placeholder="0">
+        <span class="pk-help" data-pk-gain></span>
+      </div>
+      <div data-pk-rowwarn></div>
+      <div class="pk-field" data-pk-applybox><span class="pk-lab">Aplicado neste animal</span><div class="pk-prods" data-pk-apply></div></div>
+      <div class="pk-g2" data-pk-extra hidden>
+        <label class="pk-field"><span class="pk-lab">Observação</span><input class="pk-in" type="text" maxlength="160" data-pk-note placeholder="Ex.: mancando"></label>
+        <label class="pk-field"><span class="pk-lab">Apartar para o lote</span><select class="pk-in" data-pk-apart></select></label>
+      </div>
+      <p class="pk-err" data-pk-err2 role="alert"></p>
+      <div class="pk-acts">
+        <button type="button" class="sf-btn sf-btn-secondary" data-pk-more>Observação ou apartar</button>
+        <button type="button" class="sf-btn sf-btn-primary pk-next" data-pk-next>{{ pk_icon('check') }}Gravar e próximo</button>
+      </div>
+    </section>
+    <section class="pk-card pk-passed">
+      <div class="pk-cardhead pk-pad" style="padding-bottom:12px"><h2 class="pk-h2">Já passaram</h2><span class="pk-muted" data-pk-avg></span></div>
+      <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Brinco</th><th class="pk-num">Peso</th><th class="pk-num pk-hide-sm">Ganho por dia</th><th class="pk-hide-sm">Aplicado</th><th><span class="sr-only">Tirar</span></th></tr></thead>
+        <tbody data-pk-passed></tbody></table></div>
+      <div class="pk-foot"><span data-pk-left></span><span class="pk-acts"><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-backplan>Voltar ao plano</button><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-check>Terminar e conferir</button></span></div>
+    </section>
+  </div>
+
+  {#- 3. Conferir #}
+  <div class="pk-cur pk-fade" data-pk-stage="3" hidden>
+    <section class="pk-card pk-pad" style="display:flex;flex-direction:column;gap:14px">
+      <h2 class="pk-h2">Confira antes de gravar</h2>
+      <div data-pk-impact3><p class="pk-muted">Calculando…</p></div>
+      <p class="pk-err" data-pk-err3 role="alert"></p>
+    </section>
+    <section class="pk-card pk-pad" style="display:flex;flex-direction:column;gap:12px">
+      <div data-pk-missing></div>
+      <div class="pk-acts" style="justify-content:flex-end;margin-top:auto"><button type="button" class="sf-btn sf-btn-secondary" data-pk-backpass>Voltar ao tronco</button><button type="button" class="sf-btn sf-btn-primary" data-pk-confirm disabled>{{ pk_icon('check') }}Confirmar manejo</button></div>
+    </section>
+  </div>
+
+  {#- 4. Pronto #}
+  <section class="pk-card pk-done pk-fade" data-pk-stage="4" hidden>
+    <span class="pk-ok-ic">{{ pk_icon('check', 30) }}</span>
+    <h2 class="pk-h2" style="font-size:20px">Manejo gravado</h2>
+    <p class="pk-muted" data-pk-donetxt style="margin:0;max-width:520px"></p>
+    <div class="pk-acts" style="justify-content:center"><a class="sf-btn sf-btn-secondary" href="/pecuaria/pesagens">Ver pesagens</a><a class="sf-btn sf-btn-secondary" href="/pecuaria/sanidade">Ver sanidade</a><button type="button" class="sf-btn sf-btn-primary" data-pk-again>Novo manejo</button></div>
+  </section>
+
+  <section class="pk-card" data-pk-recentbox>
+    <div class="pk-cardhead pk-pad" style="padding-bottom:12px"><h2 class="pk-h2">Últimos manejos</h2></div>
+    {%- if pk_state.recent %}
+    <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Data</th><th>Lotes</th><th class="pk-num">Animais</th><th class="pk-hide-sm">O que foi feito</th><th class="pk-num pk-hide-sm">Custo</th><th class="pk-hide-sm">Registrou</th></tr></thead><tbody>
+      {%- for r in pk_state.recent %}<tr><td>{{ r.date }}</td><td>{{ r.lots }}</td><td class="pk-num">{{ r.heads }}</td><td class="pk-hide-sm">{{ r.actions }}</td><td class="pk-num pk-hide-sm">{{ r.cost }}</td><td class="pk-hide-sm">{{ r.user }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {%- else %}
+    <p class="pk-muted pk-pad" style="margin:0;padding-top:0">Nenhum manejo ainda. O primeiro aparece aqui assim que for gravado.</p>
+    {%- endif %}
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=2" defer></script>
+<script src="/static/js/pecuaria-curral.js?v=1" defer></script>
+{% endblock %}

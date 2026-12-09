@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=3">{% endblock %}
 {% block content %}
 {%- set a = animal %}
 <div class="sf-page pk-page" data-pk-page="animal" data-csrf="{{ csrf_token }}">
@@ -13,12 +13,15 @@
         <div class="pk-pills">
           <span class="pk-pill t-brown">{{ a.cat_label }}{% if a.breed %} · {{ a.breed }}{% endif %}</span>
           {%- if a.status != 'ativo' %}<span class="pk-pill t-err">{{ a.status_label }}{% if a.exit %} · {{ a.exit }}{% endif %}</span>{% elif not a.here %}<span class="pk-pill t-mute">Em outra fazenda</span>{% endif %}
+          {%- if a.health.carence_until %}<span class="pk-pill t-warn">Em carência até {{ a.health.carence_until }}</span>{% endif %}
           {%- if a.sisbov %}<span class="pk-pill t-mute">SISBOV {{ a.sisbov }}</span>{% endif %}
         </div>
       </div>
     </div>
     {%- if a.status == 'ativo' and a.here %}
     <div class="pk-acts">
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-act2="peso">{{ pk_icon('scale') }}Registrar peso</button>
+      <button type="button" class="sf-btn sf-btn-secondary" data-pk-act2="aplicar">{{ pk_icon('syringe') }}Registrar aplicação</button>
       {%- if a.sex == 'F' and a.cat != 'bezerro' %}<button type="button" class="sf-btn sf-btn-secondary" data-pk-act="parto">{{ pk_icon('baby') }}Registrar parto</button>{% endif %}
       <button type="button" class="sf-btn sf-btn-secondary" data-pk-act="troca_pasto">{{ pk_icon('move') }}Mover de pasto</button>
       <button type="button" class="sf-btn sf-btn-secondary" data-pk-act="troca_lote">{{ pk_icon('tag') }}Trocar de lote</button>
@@ -32,15 +35,15 @@
     <div class="pk-kpi"><span>Idade</span><b>{{ a.age }}</b><small>nascimento: {{ a.birth }}</small></div>
     <div class="pk-kpi"><span>Lote e pasto</span><b style="font-size:18px">{{ a.lot }}</b><small>{% if a.pasture_id %}<a class="pk-link" href="/pecuaria/pastos?pasto={{ a.pasture_id }}">{{ a.pasture }}</a>{% else %}{{ a.pasture }}{% endif %}</small></div>
     <div class="pk-kpi"><span>Filhos registrados</span><b>{{ a.children_text }}</b><small>{{ a.last_child }}</small></div>
-    <div class="pk-kpi"><span>Último peso</span><b>—</b><small>pesagens chegam na próxima etapa</small></div>
+    <div class="pk-kpi"><span>Último peso</span><b>{{ a.weights.last_text }}</b><small>{% if a.weights.last_date %}{{ a.weights.last_date }}{% if a.weights.diff_text %} · <span class="{{ 'pk-g-dn' if a.weights.diff_drop else 'pk-g-up' }}">{{ a.weights.diff_text }}</span>{% endif %}{% else %}sem pesagem ainda{% endif %}</small></div>
   </section>
 
   <section class="pk-card" style="overflow:hidden">
     <div class="pk-tabs" role="tablist" aria-label="Ficha do animal">
       <button type="button" role="tab" class="pk-tab is-on" data-pk-tab="R" aria-selected="true">Resumo</button>
       <button type="button" role="tab" class="pk-tab" data-pk-tab="M" aria-selected="false">Movimentos</button>
-      <span class="pk-tab is-soon">Pesagens <em class="pk-soon">Em breve</em></span>
-      <span class="pk-tab is-soon">Sanidade <em class="pk-soon">Em breve</em></span>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="P" aria-selected="false">Pesagens</button>
+      <button type="button" role="tab" class="pk-tab" data-pk-tab="S" aria-selected="false">Sanidade</button>
     </div>
     <div data-pk-pane="R" role="tabpanel" class="pk-grid2" style="padding:20px;gap:28px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
       <div>
@@ -81,8 +84,31 @@
       <p class="pk-muted" style="margin:0">Nenhum movimento registrado para este animal.</p>
       {%- endif %}
     </div>
+    <div data-pk-pane="P" role="tabpanel" hidden style="padding:20px">
+      {%- if a.weights.rows %}
+      <div class="pk-grid2 pk-wgrid" style="gap:24px">
+        <div><div class="pk-chart" data-pk-wchart></div><p class="pk-muted" style="margin:6px 0 0">Ganho por dia nos últimos meses: <b>{{ a.weights.gmd_long_text }}</b> · lote: {{ a.lot_gmd }}</p></div>
+        <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Data</th><th class="pk-num">Peso</th><th class="pk-num">Ganho por dia</th></tr></thead><tbody>
+          {%- for w in a.weights.rows %}<tr><td>{{ w.date }}</td><td class="pk-num">{% if loop.first %}<b>{{ w.kg_text }}</b>{% else %}{{ w.kg_text }}{% endif %}</td><td class="pk-num"><span class="pk-g-{{ w.gmd_tone or 'none' }}">{{ w.gmd_text }}</span></td></tr>{% endfor %}
+        </tbody></table></div>
+      </div>
+      {%- else %}
+      <p class="pk-muted" style="margin:0">Nenhuma pesagem deste animal. Pese no curral ou em Registrar peso.</p>
+      {%- endif %}
+    </div>
+    <div data-pk-pane="S" role="tabpanel" hidden style="padding:20px"><div style="display:flex;flex-direction:column;gap:12px">
+      {%- if a.health.carence_until %}<div class="pk-note t-warn">{{ pk_icon('alert') }}<span>Em carência até <b>{{ a.health.carence_until }}</b> por causa de {{ a.health.carence_product }}. Não pode ir para o abate antes disso.</span></div>{% endif %}
+      {%- if a.health.rows %}
+      <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Data</th><th>Produto</th><th class="pk-num">Dose</th><th class="pk-hide-sm">Motivo</th><th>Carência até</th></tr></thead><tbody>
+        {%- for r in a.health.rows %}<tr><td>{{ r.date }}</td><td>{{ r.product }}</td><td class="pk-num">{{ r.dose }}</td><td class="pk-hide-sm">{{ r.reason }}</td><td>{{ r.until }}</td></tr>{% endfor %}
+      </tbody></table></div>
+      {%- else %}
+      <p class="pk-muted" style="margin:0">Nenhuma vacina ou tratamento registrado para este animal.</p>
+      {%- endif %}
+    </div></div>
   </section>
   <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
 </div>
-<script src="/static/js/pecuaria.js?v=1" defer></script>
+<script src="/static/js/pecuaria.js?v=2" defer></script>
+<script src="/static/js/pecuaria-curral.js?v=1" defer></script>
 {% endblock %}

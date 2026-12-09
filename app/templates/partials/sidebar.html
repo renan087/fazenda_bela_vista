@@ -84,11 +84,12 @@
     {'id': 'rebanho', 'label': 'Rebanho', 'short': 'Rebanho', 'icon': 'cow', 'items': [
         {'id': 'animais', 'label': 'Animais e lotes', 'raw': '/pecuaria/animais', 'page': 'livestock_animals', 'show': True},
         {'id': 'entrada', 'label': 'Entrada por planilha', 'raw': '/pecuaria/entrada', 'page': 'livestock_import', 'show': True},
-        {'id': 'pesagens', 'label': 'Pesagens', 'soon': True, 'show': True},
+        {'id': 'curral', 'label': 'Manejo no curral', 'raw': '/pecuaria/curral', 'page': 'livestock_corral', 'show': True},
+        {'id': 'pesagens', 'label': 'Pesagens', 'raw': '/pecuaria/pesagens', 'page': 'livestock_weights', 'show': True},
     ]},
-    {'id': 'sanidade', 'label': 'Sanidade', 'short': 'Sanidade', 'icon': 'syringe', 'preview': True, 'items': [
-        {'id': 'vacinas', 'label': 'Vacinas e tratamentos', 'soon': True, 'show': True},
-        {'id': 'carencias', 'label': 'Carências', 'soon': True, 'show': True},
+    {'id': 'sanidade', 'label': 'Sanidade', 'short': 'Sanidade', 'icon': 'syringe', 'items': [
+        {'id': 'vacinas', 'label': 'Vacinas e tratamentos', 'raw': '/pecuaria/sanidade', 'page': 'livestock_health', 'show': True},
+        {'id': 'carencias', 'label': 'Carências', 'raw': '/pecuaria/sanidade?aba=carencias', 'page': 'livestock_carences', 'show': True},
     ]},
     {'id': 'reproducao', 'label': 'Reprodução', 'short': 'Reprodução', 'icon': 'heart', 'preview': True, 'items': [
         {'id': 'iatf', 'label': 'Estação de monta e IATF', 'soon': True, 'show': True},
@@ -111,6 +112,7 @@
     {'label': 'Conta a pagar', 'hint': 'Vai para o financeiro', 'href': module_href('/gestao-financeira/contas'), 'icon': 'coin', 'tone': 'amber'},
 ] -%}
 {%- if sf_pec %}{% set sf_actions = [
+    {'label': 'Manejo no curral', 'hint': 'Peso, vacina e vermífugo no tronco', 'href': '/pecuaria/curral', 'icon': 'cow', 'tone': 'green'},
     {'label': 'Nascimento', 'hint': 'Bezerro novo no rebanho', 'href': '/pecuaria/animais?registrar=nascimento', 'icon': 'cow', 'tone': 'green'},
     {'label': 'Troca de pasto', 'hint': 'Lote ou animais para outro pasto', 'href': '/pecuaria/animais?registrar=troca_pasto', 'icon': 'map', 'tone': 'blue'},
     {'label': 'Morte', 'hint': 'Com a causa, para o saldo do rebanho', 'href': '/pecuaria/animais?registrar=morte', 'icon': 'cow', 'tone': 'amber'},

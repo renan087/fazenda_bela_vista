@@ -56,6 +56,7 @@ class LivestockLot(_Sync, Base):
     description: Mapped[str | None] = mapped_column(String(200), nullable=True)
     pasture_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_pastures.id", ondelete="SET NULL"), nullable=True, index=True)
     pasture_since: Mapped[date | None] = mapped_column(Date, nullable=True)
+    target_weight_kg: Mapped[float | None] = mapped_column(Numeric(6, 1), nullable=True)  # meta de abate (etapa 2)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
 
     pasture = relationship("LivestockPasture")
@@ -127,3 +128,119 @@ class LivestockMovement(_Sync, Base):
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
     animals = relationship("LivestockAnimal", secondary=livestock_movement_animals)
+
+
+# ---------------------------------------------------------------- Etapa 2: curral (migration 0011)
+
+
+class LivestockProduct(_Sync, Base):
+    """Como um insumo do estoque é usado no gado: dose, carência e reforço (um por insumo na organização)."""
+
+    __tablename__ = "livestock_products"
+    __table_args__ = (UniqueConstraint("organization_id", "input_id", name="uq_livestock_products_org_input"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    input_id: Mapped[int] = mapped_column(ForeignKey("input_catalog.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="vacina")  # vacina, vermifugo, remedio, outro
+    dose_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="fixa")  # fixa | peso
+    dose_ml: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    dose_per_kg: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)  # dose_ml a cada X kg
+    withdrawal_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    booster_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    input_catalog = relationship("InputCatalog")
+
+
+class LivestockSession(_Sync, Base):
+    """Um manejo no curral: quem passou, o que foi feito; as pesagens e aplicações apontam para ele."""
+
+    __tablename__ = "livestock_sessions"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_date: Mapped[date] = mapped_column(Date, nullable=False)
+    corral: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    lot_names: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    actions: Mapped[str | None] = mapped_column(String(120), nullable=True)  # pesar,vacinar,...
+    head_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_cost: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockWeighing(_Sync, Base):
+    __tablename__ = "livestock_weighings"
+    __table_args__ = (Index("ix_livestock_weighings_animal_date", "animal_id", "weigh_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    animal_id: Mapped[int] = mapped_column(ForeignKey("livestock_animals.id", ondelete="CASCADE"), nullable=False)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_sessions.id", ondelete="SET NULL"), nullable=True, index=True)
+    weigh_date: Mapped[date] = mapped_column(Date, nullable=False)
+    weight_kg: Mapped[float] = mapped_column(Numeric(7, 1), nullable=False)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(12), nullable=False, default="curral")  # curral, avulsa, balanca
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockApplication(_Sync, Base):
+    __tablename__ = "livestock_applications"
+    __table_args__ = (Index("ix_livestock_applications_animal_date", "animal_id", "applied_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    animal_id: Mapped[int] = mapped_column(ForeignKey("livestock_animals.id", ondelete="CASCADE"), nullable=False)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_sessions.id", ondelete="SET NULL"), nullable=True, index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_products.id", ondelete="SET NULL"), nullable=True, index=True)
+    product_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    applied_date: Mapped[date] = mapped_column(Date, nullable=False)
+    dose: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    dose_unit: Mapped[str] = mapped_column(String(10), nullable=False, default="ml")
+    reason: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    withdrawal_until: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    cost: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockHealthTask(_Sync, Base):
+    """Algo marcado para fazer (reforço de vacina, tratamento a repetir)."""
+
+    __tablename__ = "livestock_health_tasks"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_products.id", ondelete="SET NULL"), nullable=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True)
+    head_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_sessions.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="pendente")  # pendente, feito, cancelado
+    notes: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class LivestockHealthRule(_Sync, Base):
+    """Regra da fazenda para o calendário: o que aplicar, em quem e em quais meses."""
+
+    __tablename__ = "livestock_health_rules"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_products.id", ondelete="SET NULL"), nullable=True)
+    months: Mapped[str] = mapped_column(String(40), nullable=False)  # "2,5,9"
+    day: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    target: Mapped[str] = mapped_column(String(20), nullable=False, default="todos")  # todos | lotes | categorias
+    target_values: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")

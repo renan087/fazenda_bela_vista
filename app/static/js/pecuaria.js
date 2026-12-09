@@ -1,4 +1,5 @@
 /* SiSFarm Pecuária (etapa 1): Pastos e piquetes, Animais e lotes, ficha do animal e entrada por planilha.
+ * As telas da etapa 2 (curral, pesagens, sanidade) ficam em pecuaria-curral.js e usam window.PK.
  * Toda ação que mexe no rebanho mostra a prévia (antes → depois) e só grava ao confirmar. */
 (function () {
   'use strict';
@@ -835,4 +836,7 @@
   if (KIND === 'pastos') initPastures();
   if (KIND === 'entrada') initImport();
   window.pkOpenMovement = openMovement;
+  // Usado pelas telas da etapa 2 (pecuaria-curral.js): mesma gaveta, prévia e avisos.
+  window.PK = { S, CSRF, today, reduce, esc, $, $$, ic, ICON, fmtInt, brDate, api, toast, reloadWith, drawer, closeDrawer, impactHTML,
+    livePreview, options, seg, wireSegs, segVal, animalCombo, openMovement };
 })();
