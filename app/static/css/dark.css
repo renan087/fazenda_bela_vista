@@ -9904,6 +9904,10 @@ html[data-sf-theme="dark"] .re-goal-bar i { background: #1F7A3A; }
 html[data-sf-theme="dark"] .re-goal .re-hint b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .re-band-goal { color: #7FD69B; }
 html[data-sf-theme="dark"] .re-rep-r .is-goal { color: #7FD69B; }
+html[data-sf-theme="dark"] .re-moveban { border-color: #3F6634; background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .re-moveban b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .re-drop.is-pick:hover, html[data-sf-theme="dark"] .re-drop.is-pick:focus-visible { border-color: #446A36; background: #4E7A3E; color: #FFFFFF; box-shadow: 0 0 0 4px #2A4626; }
+html[data-sf-theme="dark"] .re.is-moving .re-card.is-movesrc { outline: 2px dashed #3F6634; }
 /* marketing_reguas.css */
 html[data-sf-theme="dark"] .rn-tag { color: #7FD69B; background: #1D2A1D; }
 html[data-sf-theme="dark"] .rn-grp { border: 1px solid #222C27; color: #A3ADA6; }

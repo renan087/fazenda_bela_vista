@@ -119,7 +119,7 @@
   const ro = !!cfg.active || cat;
   const st = {
     mode: ro ? 'ativ' : 'editor', panel: ro ? 'ativ' : 'pal', ptab: def.steps.length ? 'acoes' : 'acoes', q: '', sel: null, draft: null,
-    insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null,
+    insert: null, level: cfg.level || 'sugere', zoom: 1, test: null, testLead: null, leads: [], drag: null, menu: null, moving: null,
     saving: false, drawer: false, period: 'tudo', loading: false, people: null, pick: null, pSel: null, leaving: false,
     compact: (() => { try { return localStorage.getItem('reCompact') === '1'; } catch (_) { return false; } })(),
   };
@@ -266,6 +266,32 @@
     const [x] = arr.splice(from, 1);
     arr.splice(to > from ? to - 1 : to, 0, x);
   };
+  // Quantos níveis de pergunta/divisão o passo leva junto (0 = não é pergunta nem divisão)
+  const levels = (x) => (isBr(x) ? 1 + Math.max(0, ...sidesOf(x).flatMap((b) => (x[b] || []).map(levels))) : 0);
+  const inside = (lp, path) => lp === String(path) || String(lp).startsWith(`${path}.`);
+  // Leva um passo (com o que tiver dentro) para outro ponto da régua, inclusive outro caminho. Devolve o novo caminho.
+  const relocate = (path, lp, at) => {
+    const [slp, si] = splitPath(path);
+    const x = get(path);
+    if (!x) return null;
+    if (inside(lp, path)) { say('Não dá para pôr um passo dentro dele mesmo.', true); return null; }
+    if (slp === lp) { moveStep(lp, si, at); return pathIn(lp, at > si ? at - 1 : at); }
+    if (!lp && def.steps.length + 1 > cfg.max) { say(`Use no máximo ${cfg.max} passos na linha principal.`, true); return null; }
+    if (levels(x) && depthOf(lp) + levels(x) > cfg.maxDepth) { say(`No máximo ${cfg.maxDepth} perguntas ou divisões uma dentro da outra.`, true); return null; }
+    const dest = listAt(lp); // a lista de destino continua a mesma mesmo se a origem mudar de posição
+    if (x.type === 'regua') {
+      if (dest.length && dest[dest.length - 1].type === 'regua') { say('Já há um “Passar para outra régua” no fim desse caminho.', true); return null; }
+      at = dest.length; // passar para outra régua é sempre o último
+    } else if (at > 0 && at === dest.length && dest[at - 1] && dest[at - 1].type === 'regua') at -= 1;
+    const src = listAt(slp);
+    src.splice(si, 1);
+    dest.splice(at, 0, x);
+    let found = null; walkAll((y, p) => { if (y === x) found = p; });
+    const owner = slp ? get(slp.slice(0, slp.lastIndexOf('.'))) : null;
+    if (owner && owner.type === 'se' && !sidesOf(owner).some((b) => (owner[b] || []).length)) say('A pergunta ficou sem passos no Sim e no Não: coloque um passo nela ou apague antes de salvar.', true);
+    else if (isMsg(x) && found !== null) { const [nl, ni] = splitPath(found); const arr = listAt(nl); if (isMsg(arr[ni - 1]) || isMsg(arr[ni + 1])) say('Ficaram duas mensagens seguidas: ponha uma espera entre elas.'); }
+    return found;
+  };
 
   // ---------- topo ----------
   const paintTop = () => {
@@ -343,7 +369,7 @@
     const [lp, i] = splitPath(path);
     const n = listAt(lp).length;
     const x = get(path);
-    const items = [['edit', 'pencil', 'Editar'], ...(isMsg(x) ? [['off', 'power', x.off ? 'Ligar passo' : 'Desligar passo']] : []), ['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === n - 1], ['del', 'trash', 'Apagar']];
+    const items = [['edit', 'pencil', 'Editar'], ...(isMsg(x) ? [['off', 'power', x.off ? 'Ligar passo' : 'Desligar passo']] : []), ['dup', 'copy', 'Duplicar'], ['up', 'up', 'Subir', i === 0], ['down', 'down', 'Descer', i === n - 1], ['move', 'swap', 'Mover para outro ponto'], ['del', 'trash', 'Apagar']];
     return `<div class="re-menu" role="menu" data-menu>${items.map(([k, icon, l, off]) => `<button type="button" role="menuitem" class="re-mi${k === 'del' ? ' is-danger' : ''}" data-mi="${k}:${path}"${off ? ' disabled' : ''}>${ic(icon, 'is-sm')}${l}</button>`).join('')}</div>`;
   };
   const card = (path) => {
@@ -362,6 +388,12 @@
     return `<div class="${cls}" data-card="${path}"${drag}><div class="re-card-h"><button type="button" class="re-open" data-open="${path}">${kb('acao', x.type)}<b>${esc(title(x))}</b></button>${dots}</div><div class="re-card-b">${pend ? `<span class="re-pend">${ic('alert', 'is-sm')}Defina e salve este passo</span>` : ''}${tags(x)}${thumb(x)}${testBadge(path)}</div>${band(path)}${menu(path)}</div>`;
   };
   const conn = (lp, at, h = 48) => {
+    if (st.moving) {
+      const [mlp, mi] = splitPath(st.moving);
+      const same = mlp === lp && (at === mi || at === mi + 1);
+      const ok = !same && !inside(lp, st.moving);
+      return `<div class="re-conn" style="height:${h}px">${ok ? `<button type="button" class="re-drop is-pick" data-plus="${lp}|${at}">${ic('plus', 'is-sm')}Pôr aqui</button>` : ''}</div>`;
+    }
     const on = st.insert && st.insert.list === lp && st.insert.at === at;
     const plus = !ro && st.mode === 'editor' ? `<button type="button" class="re-plus${on ? ' is-on' : ''}" data-plus="${lp}|${at}" aria-label="Colocar um passo aqui"><span>${ic('plus', 'is-sm')}</span></button><span class="re-drop">${ic('plus', 'is-sm')}Solte o passo aqui</span>` : '';
     return `<div class="re-conn" style="height:${h}px" data-drop="${lp}|${at}">${plus}</div>`;
@@ -406,6 +438,10 @@
     }
     h += `${def.steps.length ? '' : '<div class="re-conn" style="height:28px"></div>'}<span class="re-exit">${ic('exit', 'is-sm')}Saída</span>`;
     box.innerHTML = h;
+    const mb = $('[data-re-move]');
+    if (mb) { const was = !mb.hidden; mb.hidden = !st.moving; if (st.moving) { $('[data-re-movename]').textContent = `“${stepName(st.moving)}”`; if (!was) A(mb, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 180 }); } }
+    root.classList.toggle('is-moving', !!st.moving);
+    if (st.moving) $(`[data-card="${st.moving}"]`, box)?.classList.add('is-movesrc');
     box.style.zoom = st.zoom;
     box.classList.toggle('is-compact', st.compact);
     $('[data-re-zoomv]').textContent = `${Math.round(st.zoom * 100)}%`;
@@ -952,7 +988,8 @@
     const td = t.closest('[data-trigdel]'); if (td && !ro) { removeAlso(td.dataset.trigdel); return; }
     if (t.closest('[data-trigadd]') && !ro) { leaveStep(() => { st.ptab = 'gatilhos'; st.sel = null; st.draft = null; st.insert = null; st.panel = 'pal'; st.drawer = true; paint(); say('Arraste um gatilho até “Solte outro gatilho”, ou marque em “Também começa quando”.'); }); return; }
     const mi = t.closest('[data-mi]'); if (mi) { const [k, path] = mi.dataset.mi.split(/:(.+)/); menuAct(k, path); return; }
-    const pl = t.closest('[data-plus]'); if (pl) { askInsert(pl.dataset.plus); return; }
+    const pl = t.closest('[data-plus]'); if (pl) { if (st.moving) { const { list: lp2, at: at2 } = parseIns(pl.dataset.plus); finishMove(st.moving, lp2, at2); return; } askInsert(pl.dataset.plus); return; }
+    if (t.closest('[data-movecancel]')) { st.moving = null; paintFlow(); say('Movimento cancelado.'); return; }
     const pp = t.closest('[data-people]'); if (pp) { st.people = pp.dataset.people; st.sel = null; st.drawer = true; paint(); return; }
     const op = t.closest('[data-open]'); if (op) { leaveStep(() => select(op.dataset.open)); return; }
     const cd = t.closest('[data-card]'); if (cd && !t.closest('button, a, input, select, textarea, label')) { leaveStep(() => select(cd.dataset.card)); return; }
@@ -969,6 +1006,7 @@
     const [lp, i] = splitPath(path);
     const arr = listAt(lp);
     if (k === 'edit') { leaveStep(() => select(path)); return; }
+    if (k === 'move') { leaveStep(() => { st.moving = path; st.sel = null; st.draft = null; st.insert = null; st.drawer = false; paint(); }); return; }
     if (k === 'off') {
       leaveStep(() => {
         const x = arr[i]; x.off = !x.off; if (!x.off) delete x.off;
@@ -1002,6 +1040,15 @@
     try { e.dataTransfer.setData('text/plain', JSON.stringify(data)); e.dataTransfer.effectAllowed = 'copyMove'; } catch (_) { /* ok */ }
     requestAnimationFrame(() => root.classList.add('is-dragging'));
   };
+  const finishMove = (path, lp, at) => {
+    st.moving = null;
+    const to = relocate(path, lp, at);
+    st.sel = null; st.draft = null; paint();
+    if (to === null) return;
+    const c = $(`[data-card="${to}"]`);
+    A(c, [{ opacity: 0.4, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
+    c?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  };
   const endDrag = () => { st.drag = null; root.classList.remove('is-dragging'); $$('.is-hot', root).forEach((x) => x.classList.remove('is-hot')); $$('.is-drag', root).forEach((x) => x.classList.remove('is-drag')); };
   side.addEventListener('dragstart', (e) => { const pl = e.target.closest('[data-pal]'); if (!pl || ro) { e.preventDefault(); return; } const v = pl.dataset.pal; const kind = v.slice(0, v.indexOf(':')); const key = v.slice(v.indexOf(':') + 1); pl.classList.add('is-drag'); startDrag(e, { from: 'pal', kind, key }); });
   cv.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-card][draggable="true"]'); if (!c) return; if (draftDirty()) { e.preventDefault(); say('Salve ou cancele o passo aberto antes de mover.', true); return; } c.classList.add('is-drag'); e.stopPropagation(); startDrag(e, { from: 'move', path: c.dataset.card }); });
@@ -1028,12 +1075,7 @@
     leaveStep(() => {
       if (d.kind === 'trig') { if (tg.matches('[data-trigadd]')) addAlso(d.key); else setTrigger(d.key); return; }
       const { list: lp, at } = parseIns(tg.dataset.drop);
-      if (d.from === 'move') {
-        const [slp, si] = splitPath(d.path);
-        if (slp !== lp) { say('Para levar um passo para outro caminho, apague e coloque de novo pela paleta.', true); return; }
-        const to = at > si ? at - 1 : at; moveStep(lp, si, at); st.sel = null; st.draft = null; paint();
-        A($(`[data-card="${pathIn(lp, to)}"]`), [{ opacity: 0.4, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 240 }); return;
-      }
+      if (d.from === 'move') { finishMove(d.path, lp, at); return; }
       insertAt(lp, at, d.key);
     });
   });
@@ -1211,6 +1253,7 @@
     if (!dlgBd.hidden) { closeDlg(false); return; }
     if (!pickBd.hidden) { closePick(); return; }
     if (st.menu) { st.menu = null; paintFlow(); return; }
+    if (st.moving) { st.moving = null; paintFlow(); say('Movimento cancelado.'); return; }
     if (st.insert) { st.insert = null; paint(); return; }
     if (st.drawer && small()) { leaveStep(() => { st.drawer = false; st.sel = null; st.draft = null; paint(); }); }
   });

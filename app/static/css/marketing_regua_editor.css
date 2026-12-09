@@ -370,10 +370,20 @@ a.re-btn { text-decoration: none; }
 .re-goal .re-hint b { font-size: inherit; color: #16201A; }
 .re-band-goal { color: #1F7A3A; display: inline-flex; align-items: center; gap: 4px; }
 .re-rep-r .is-goal { color: #1F7A3A; font-weight: 700; }
+/* mover um passo para outro ponto (pelo menu ⋮, sem arrastar) */
+.re-moveban { border-color: #9BCB6B; background: #EEF3EB; color: #294127; }
+.re-moveban b { color: #16201A; }
+.re-moveban > span { flex: 1; min-width: 0; }
+.re-moveban[hidden] { display: none; }
+.re-drop.is-pick { display: inline-flex; pointer-events: auto; cursor: pointer; min-height: 44px; font-family: inherit; transition: background-color .15s, color .15s, border-color .15s; }
+.re-drop.is-pick:hover, .re-drop.is-pick:focus-visible { border-style: solid; border-color: #446A36; background: #446A36; color: #FFFFFF; outline: none; box-shadow: 0 0 0 4px #DCE8D5; }
+.re.is-moving .re-card.is-movesrc { opacity: .45; outline: 2px dashed #9BCB6B; outline-offset: 3px; }
 @media (max-width: 639px) {
     .re-trigs { flex-direction: column; width: 100%; max-width: 342px; }
     .re-trigs > .re-card { width: 100%; }
     .re-trig-add, .re-flow.is-compact .re-trig-add { width: 100%; min-height: 56px; }
+    .re-moveban { position: fixed; top: 76px; left: 12px; right: 12px; width: auto; max-width: none; margin: 0; z-index: 40; flex-wrap: nowrap; font-size: 12.5px; }
+    .re-moveban > .re-i { display: none; }
     /* Sim / Não lado a lado cabendo na tela; ramos de dentro e 3 grupos ficam para arrastar de lado */
     .re-flow .re-br, .re-flow.is-compact .re-br { grid-template-columns: repeat(2, minmax(150px, 1fr)); width: calc(100vw - 20px); min-width: 0; }
     .re-flow .re-br.is-3, .re-flow.is-compact .re-br.is-3 { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
