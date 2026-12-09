@@ -192,6 +192,7 @@ class MarketingCampaign(Base):
     audience: Mapped[str] = mapped_column(String(30), nullable=False, default="leads_testes")
     coffee_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     state: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    tag: Mapped[str | None] = mapped_column(String(30), nullable=True)  # só quem tem esta etiqueta
     channel: Mapped[str] = mapped_column(String(12), nullable=False, default="email")
     intent: Mapped[str | None] = mapped_column(Text, nullable=True)
     subject: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")

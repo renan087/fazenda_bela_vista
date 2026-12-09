@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.marketing import MarketingCampaign, MarketingLead, MarketingMessage
 from app.services.marketing import checks
+from app.services.marketing import leads as lead_svc
 from app.services.marketing.common import (
     CHANNELS, COFFEE_TYPES, DESTINATIONS, UFS, WEEKLY_LIMIT, first_name, next_window, now,
 )
@@ -45,11 +46,13 @@ def audience_label(campaign_or_data) -> str:
         parts.append(get("coffee_type"))
     if get("state"):
         parts.append(get("state"))
+    if get("tag"):
+        parts.append(f"etiqueta “{get('tag')}”")
     return " · ".join(parts)
 
 
 def recipients(db: Session, audience: str, coffee: str | None, state: str | None, channel: str,
-               weekly_limit: int = WEEKLY_LIMIT) -> Audience:
+               weekly_limit: int = WEEKLY_LIMIT, tag: str | None = None) -> Audience:
     from app.services.marketing.messages import sent_last_week
 
     label, stages = AUDIENCES.get(audience, AUDIENCES["leads_testes"])
@@ -62,6 +65,8 @@ def recipients(db: Session, audience: str, coffee: str | None, state: str | None
     if coffee:
         key = "Conilon" if coffee == "Conilon" else "Arábica"
         leads = [lead for lead in leads if key in (lead.coffee_type or "")]
+    if tag:
+        leads = [lead for lead in leads if lead_svc.has_tag(lead, tag)]
     eligible, held, unsubscribed, no_contact = [], 0, 0, 0
     for lead in leads:
         if lead.unsubscribed_at is not None:
@@ -83,6 +88,9 @@ def clean(data: dict) -> dict:
     channel = data.get("channel") if data.get("channel") in CHANNELS else "email"
     coffee = data.get("coffee_type") if data.get("coffee_type") in COFFEE_TYPES else None
     state = (data.get("state") or "").upper() or None
+    tag = lead_svc.clean_tag(str(data.get("tag") or "")) or None
+    if tag and len(tag) < 2:
+        tag = None
     if state and state not in UFS:
         state = None
     destination = data.get("cta_destination") if data.get("cta_destination") in DESTINATIONS else "inicio"
@@ -97,7 +105,7 @@ def clean(data: dict) -> dict:
     }
     design = library.normalize_design(raw_design) if channel == "email" else {}
     return {
-        "name": name, "audience": audience, "channel": channel, "coffee_type": coffee, "state": state,
+        "name": name, "audience": audience, "channel": channel, "coffee_type": coffee, "state": state, "tag": tag,
         "intent": (str(data.get("intent") or "").strip() or None),
         "subject": " ".join(str(data.get("subject") or "").split())[:200] if channel == "email" else "",
         "body": str(data.get("body") or "").strip()[:4000],
@@ -144,7 +152,8 @@ def schedule(db: Session, campaign: MarketingCampaign, *, by_email: str | None, 
     issues = checks.problems(campaign.subject, campaign.body, campaign.channel, template=True)
     if issues:
         raise ValueError(issues[0])
-    group = recipients(db, campaign.audience, campaign.coffee_type, campaign.state, campaign.channel, weekly_limit)
+    group = recipients(db, campaign.audience, campaign.coffee_type, campaign.state, campaign.channel, weekly_limit,
+                       tag=campaign.tag)
     if not group.eligible:
         raise ValueError("Ninguém deste grupo pode receber agora. Mude o grupo ou o canal.")
     from app.services.marketing import library
@@ -230,6 +239,7 @@ def duplicate(db: Session, campaign: MarketingCampaign, *, by_email: str | None)
         audience=campaign.audience,
         coffee_type=campaign.coffee_type,
         state=campaign.state,
+        tag=campaign.tag,
         channel=campaign.channel,
         intent=campaign.intent,
         subject=campaign.subject,

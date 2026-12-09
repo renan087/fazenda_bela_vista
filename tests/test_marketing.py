@@ -307,6 +307,13 @@ def test_campaign_from_draft_to_sent(db):
     campaign = campaigns.save(db, data, by_email=ADMIN)
     group = campaigns.recipients(db, "leads_testes", "Conilon", "ES", "email")
     assert [l.id for l in group.eligible] == [hot.id] and group.unsubscribed == 1 and group.no_contact == 1
+    # Só quem tem a etiqueta escolhida
+    assert campaigns.recipients(db, "leads_testes", "Conilon", "ES", "email", tag="Quer NF-e").eligible == []
+    lead_svc.add_tag(db, hot, "Quer NF-e")
+    assert campaigns.recipients(db, "leads_testes", "Conilon", "ES", "email", tag="quer nf-e").eligible == [hot]
+    tagged = campaigns.save(db, {**data, "name": "Só NF-e", "tag": " Quer NF-e "}, by_email=ADMIN)
+    assert tagged.tag == "Quer NF-e" and campaigns.audience_label(tagged).endswith("etiqueta “Quer NF-e”")
+    assert campaigns.duplicate(db, tagged, by_email=ADMIN).tag == "Quer NF-e"
     with pytest.raises(ValueError):
         campaigns.save(db, {**data, "name": "x"}, by_email=ADMIN)
     assert campaigns.schedule(db, campaign, by_email=ADMIN) == 1

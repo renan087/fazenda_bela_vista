@@ -50,7 +50,7 @@
     ncTheme: 'green', nqTone: 'brand', busy: false, savedAt: (cfg.ctx && cfg.ctx.savedAt) ? 'salvo ' + cfg.ctx.savedAt : '',
     subject: D.subject || '', cta: D.cta_label || '', dest: D.cta_destination || 'inicio',
     waLink: cfg.channel === 'whatsapp' ? !!(D.cta_label || '').trim() || !D.body : true,
-    intent: D.intent || '', camp: { name: D.name || '', audience: D.audience || 'leads_testes', coffee_type: D.coffee_type || '', state: D.state || '' },
+    intent: D.intent || '', camp: { name: D.name || '', audience: D.audience || 'leads_testes', coffee_type: D.coffee_type || '', state: D.state || '', tag: D.tag || '' },
     id: D.id || null,
   };
   if (st.ch === 'whatsapp' && !st.cta) st.cta = 'Ver o SiSFarm';
@@ -674,7 +674,7 @@
       design: wa ? {} : { preheader: design.preheader || '', badge: design.badge || '', banner_id: design.banner_id || '', card_id: design.card_id || '', banner_title: design.banner_title || '', mobile: design.mobile || undefined },
       intent: st.intent,
     };
-    if (isCamp) Object.assign(out, { id: st.id, name: st.camp.name.trim() || autoName(), audience: st.camp.audience, coffee_type: st.camp.coffee_type, state: st.camp.state });
+    if (isCamp) Object.assign(out, { id: st.id, name: st.camp.name.trim() || autoName(), audience: st.camp.audience, coffee_type: st.camp.coffee_type, state: st.camp.state, tag: st.camp.tag });
     return out;
   };
   // Texto corrido (sem marcações) para a linha de prévia da caixa de entrada.

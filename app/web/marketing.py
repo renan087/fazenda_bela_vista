@@ -875,6 +875,7 @@ def _campaign_page(request: Request, db: Session, user: User, campaign: Marketin
     data = {
         "id": c.id if c else None, "name": c.name if c else "", "audience": c.audience if c else "leads_testes",
         "coffee_type": (c.coffee_type or "") if c else "", "state": (c.state or "") if c else "",
+        "tag": (c.tag or "") if c else "",
         "intent": (c.intent or "") if c else "", "subject": (c.subject or "") if c else "",
         "body": (c.body or "") if c else "", "cta_label": (c.cta_label or "") if c else "Ver como funciona",
         "cta_destination": (c.cta_destination or "inicio") if c else "inicio",
@@ -889,6 +890,7 @@ def _campaign_page(request: Request, db: Session, user: User, campaign: Marketin
         urls={"save": "/marketing/campanhas", "back": "/marketing/campanhas", "audience": "/marketing/campanhas/publico",
               "test": "/marketing/campanhas/teste"},
         audiences=[[k, v[0]] for k, v in campaigns.AUDIENCES.items()], coffees=list(COFFEE_TYPES), ufs=list(UFS),
+        tags=sorted({*lead_svc.all_tags(db), *([c.tag] if c and c.tag else [])}, key=str.casefold),
         ctx={"title": data["name"] or "Nova campanha", "draftKey": f"mk-camp-{data['id'] or 'nova'}",
              "para": campaigns.audience_label(data), "savedAt": relative(aware(c.updated_at)) if c else ""},
     )
@@ -947,7 +949,7 @@ def _audience_info(db: Session, data: dict) -> dict:
     values = campaigns.clean({**data, "name": data.get("name") or "Prévia"})
     config = runner.settings(db)
     group = campaigns.recipients(db, values["audience"], values["coffee_type"], values["state"], values["channel"],
-                                 config.weekly_limit)
+                                 config.weekly_limit, tag=values["tag"])
     sample = group.eligible[0] if group.eligible else None
     shown = campaigns.preview(values, sample)
     real = messages.email_ready(config) if values["channel"] == "email" else messages.whatsapp_ready(config)

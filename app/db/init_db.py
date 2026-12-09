@@ -1709,6 +1709,7 @@ def _sync_schema() -> None:
         "ALTER TABLE marketing_settings ADD COLUMN IF NOT EXISTS email_suspended_at TIMESTAMPTZ",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(20)",
         "ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS design JSON",
+        "ALTER TABLE marketing_campaigns ADD COLUMN IF NOT EXISTS tag VARCHAR(30)",
         "ALTER TABLE marketing_messages ADD COLUMN IF NOT EXISTS design JSON",
         "ALTER TABLE marketing_cards ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
