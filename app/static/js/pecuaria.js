@@ -67,6 +67,16 @@
     document.body.appendChild(t);
     setTimeout(() => t.remove(), 4200);
   }
+  /* Relê os dados da página (lotes com contagem, pastos, animais) sem recarregar, para a janela continuar aberta com números certos. */
+  async function refreshState() {
+    try {
+      const html = await fetch(window.location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' } }).then((r) => (r.ok ? r.text() : ''));
+      const el = html && new DOMParser().parseFromString(html, 'text/html').getElementById('pk-state');
+      if (!el) return;
+      const fresh = JSON.parse(el.textContent || '{}');
+      Object.keys(fresh).forEach((k) => { S[k] = fresh[k]; });
+    } catch (e) { /* sem rede: segue com os dados de antes */ }
+  }
   function reloadWith(msg, url) {
     try { sessionStorage.setItem('pk-toast', msg || ''); } catch (e) { /* sem sessionStorage */ }
     if (url) window.location.href = url; else window.location.reload();
@@ -398,12 +408,13 @@
     d.addEventListener('change', summary);
     d.addEventListener('click', () => setTimeout(summary, 0));
     summary();
-    livePreview(d, '/pecuaria/movimentos', build, (res) => {
+    livePreview(d, '/pecuaria/movimentos', build, async (res) => {
       const more = $('[data-pk-more]', d);
       if (more && more.checked) {
-        /* Registrar outro: mesmo tipo e mesma data; o resto volta em branco. */
+        /* Registrar outro: mesmo tipo e mesma data; o resto volta em branco, com a contagem dos lotes já atualizada. */
         savedCount += 1;
         const dt = val('date');
+        await refreshState();
         render();
         const dateEl = $('[name="date"]', fields);
         if (dateEl && dt) dateEl.value = dt;
