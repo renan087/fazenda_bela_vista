@@ -84,8 +84,7 @@
     open = null;
     scrim.remove();
     drawer.remove();
-    document.body.style.overflow = '';
-    document.documentElement.classList.remove('pk-lock');
+    document.documentElement.classList.remove('pk-noscroll');
     if (onClose) onClose();
     if (back && back.focus) back.focus();
   }
@@ -118,8 +117,7 @@
     d.innerHTML = `<div class="pk-dh">${modal ? `<span class="pk-mico">${ic(icon || 'check', 22)}</span>` : ''}<div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div><button type="button" class="pk-x" data-pk-close aria-label="Fechar">${ic('x', 20)}</button></div>
       <div class="pk-db${bodyClass ? ` ${bodyClass}` : ''}">${body}</div><div class="pk-df">${left ? `<span class="pk-df-left">${left}</span>` : ''}${foot || ''}</div>`;
     document.body.append(scrim, d);
-    document.body.style.overflow = 'hidden';
-    document.documentElement.classList.add('pk-lock');
+    document.documentElement.classList.add('pk-noscroll'); // trava a rolagem da página de trás (pk-lock já é o cadeado de carência)
     scrim.addEventListener('click', softClose);
     $$('[data-pk-close]', d).forEach((b) => b.addEventListener('click', closeDrawer));
     const dirty = (e) => { if (e.isTrusted) d.dataset.dirty = '1'; };

@@ -359,7 +359,7 @@ a.pk-doc:hover { background: #F6F8F5; }
 }
 
 /* Janelas no meio da tela (formulários de cadastro e registro) — desenho aprovado em 09/12 */
-html.pk-lock, html.pk-lock body { overflow: hidden; }
+html.pk-noscroll body { overflow: hidden; }
 .pk-drawer.pk-modal { top: 50%; left: 50%; right: auto; bottom: auto; width: min(var(--pk-mw, 760px), calc(100vw - 48px)); max-height: calc(100vh - 64px); border-radius: 24px; transform: translate(-50%, -50%);
   box-shadow: 0 30px 80px -20px rgba(15, 21, 19, .45), 0 10px 24px -10px rgba(15, 21, 19, .25); animation: pkModalIn .24s cubic-bezier(.2, .8, .3, 1); }
 .pk-modal.pk-m-s { --pk-mw: 540px; } .pk-modal.pk-m-m { --pk-mw: 820px; } .pk-modal.pk-m-l { --pk-mw: 940px; } .pk-modal.pk-m-xl { --pk-mw: 1180px; }
