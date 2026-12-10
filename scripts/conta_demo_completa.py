@@ -7,7 +7,8 @@ O que cria (organização própria, separada das contas reais):
 - financeiro: contas, compradores, lançamentos com comprovantes em PDF;
 - pecuária: pastos, lotes, ~140 animais, compra com GTA e nota, pesagens, manejos no curral, vacinas e
   remédios com carência, calendário sanitário, nascimentos, mortes, trocas de pasto e de lote,
-  transferência entre fazendas e vendas (abate fechada pelo romaneio, recria e uma esperando romaneio).
+  transferência entre fazendas, vendas (abate fechada pelo romaneio, recria e uma esperando romaneio) e reprodução
+  (estação de monta, IATF com diagnóstico, ressincronização, sêmen no estoque, monta com touro e partos previstos).
 
 Todo PDF leva a marca "DOCUMENTO FICTÍCIO — DEMONSTRAÇÃO": nenhum vale como documento real.
 
@@ -47,6 +48,7 @@ from app.models import (  # noqa: E402
     PurchasedInput, RainfallRecord, Role, SubscriptionPlan, User,
 )
 from app.models.livestock import LivestockAnimal, LivestockLot, LivestockSale, LivestockWeighing  # noqa: E402
+from app.services import livestock_breeding as breeding  # noqa: E402
 from app.services import livestock_corral as corral  # noqa: E402
 from app.services import livestock_health as health  # noqa: E402
 from app.services import livestock_herd as herd  # noqa: E402
@@ -602,8 +604,71 @@ def _livestock(db, org, user, farms, accounts, today):
                               "input_ids": [vet["Vacina contra raiva"].id, vet["Vacina contra clostridioses"].id], "rows": rows},
                    d3, confirm=True, user_id=uid)
 
+    # reprodução: estação de monta, IATF, ressincronização, diagnósticos e sêmen no estoque
+    _breeding(db, org, farm, L, cows, novilhas[6:9], uid, today, rnd, d_tl)
+
     # Retiro São José: cria própria
     _retiro(db, org, retiro, uid, today, rnd)
+
+
+def _breeding(db, org, farm, L, cows, heifers, uid, today, rnd, d_tl):
+    lot = L["Matrizes A"]
+    netuno = _stock(db, org, farm, "Sêmen Nelore PO Netuno", "Veterinários", "dose", 60, 2280.0, today - timedelta(days=90))
+    angus = _stock(db, org, farm, "Sêmen Angus Black Jack", "Veterinários", "dose", 30, 1650.0, today - timedelta(days=90))
+    s0 = today - timedelta(days=75)
+    breeding.save_season(db, farm, {"name": f"Estação {s0.year}/{str(s0.year + 1)[2:]}", "starts_on": _iso(s0),
+                                    "ends_on": _iso(today + timedelta(days=60))}, s0)
+    db.flush()
+    calved = {c.id for c in cows[:8]}
+    apt = [c for c in cows if c.id not in calved and c.lot_id == lot.id]
+    g1, g2 = apt[:16], apt[16:]
+    ecc = ["2.5", "3", "3", "3.5", "3.5", "4"]
+
+    def visit(day, actions, rows, pid=None, step=None):
+        corral.preview(db, farm, {"date": _iso(day), "corral": "Curral da Sede", "lot_ids": [lot.id], "actions": actions, "input_ids": [],
+                                  "rows": rows, "protocol_id": pid, "step": step}, day, confirm=True, user_id=uid)
+        db.flush()
+
+    # bezerros da estação passada (~7 meses): três já desmamados e pesados, os outros prontos para desmamar
+    for i, cow in enumerate(apt[:7]):
+        day = today - timedelta(days=214 + i * 6)
+        herd.movement(db, farm, {"kind": "nascimento", "mother_id": cow.id, "sex": "MF"[i % 2], "tag": f"0{720 + i}",
+                                 "father": "Sêmen Nelore PO Netuno", "date": _iso(day)}, uid, day, confirm=True)
+    db.flush()
+    calves = [a for a in herd._active(db, farm) if a.tag in ("0726", "0725", "0724")]
+    visit(today - timedelta(days=1), ["pesar", "desmama"], [{"animal_id": c.id, "kg": str(196 + 9 * i)} for i, c in enumerate(calves)])
+
+    # IATF 1: protocolo completo, inseminação e diagnóstico (10 prenhes, 5 vazias, 1 duvidosa)
+    d0 = today - timedelta(days=62)
+    p1 = breeding.protocol(db, farm, {"model": "3", "d0": _iso(d0), "animal_ids": [c.id for c in g1], "semen_input_id": netuno.id,
+                                      "sire": "Sêmen Nelore PO Netuno", "name": "IATF 1 · Matrizes A"}, uid, d0, confirm=True)["protocol_id"]
+    breeding.mark_step(db, farm, p1, 0)
+    breeding.mark_step(db, farm, p1, 1)
+    visit(d0 + timedelta(days=10), ["inseminar"], [{"animal_id": c.id, "repro": {"ia": True, "sire": "Sêmen Nelore PO Netuno",
+                                                   "semen_input_id": netuno.id, "ecc": rnd.choice(ecc)}} for c in g1], p1, 2)
+    res = ["prenhe"] * 10 + ["vazia"] * 5 + ["duvidosa"]
+    visit(d0 + timedelta(days=40), ["diagnostico"], [{"animal_id": c.id, "repro": {"dg": r, "source": "iatf"}} for c, r in zip(g1, res)], p1, 3)
+    empty = [c for c, r in zip(g1, res) if r == "vazia"]
+
+    # ressincronização de 3 vazias com outro sêmen: inseminadas, diagnóstico daqui a uns 20 dias; 2 vazias esperam decisão
+    r0 = today - timedelta(days=20)
+    p2 = breeding.protocol(db, farm, {"model": "ressinc", "d0": _iso(r0), "animal_ids": [c.id for c in empty[:3]], "semen_input_id": angus.id,
+                                      "sire": "Sêmen Angus Black Jack", "name": "Ressinc 1 · Matrizes A"}, uid, r0, confirm=True)["protocol_id"]
+    breeding.mark_step(db, farm, p2, 0)
+    breeding.mark_step(db, farm, p2, 1)
+    visit(r0 + timedelta(days=10), ["inseminar"], [{"animal_id": c.id, "repro": {"ia": True, "sire": "Sêmen Angus Black Jack",
+                                                   "semen_input_id": angus.id, "ecc": "3"}} for c in empty[:3]], p2, 2)
+
+    # IATF 2: começou anteontem (o implante já foi colocado; a retirada aparece em Para fazer)
+    if g2:
+        n0 = today - timedelta(days=2)
+        p3 = breeding.protocol(db, farm, {"model": "4", "d0": _iso(n0), "animal_ids": [c.id for c in g2], "semen_input_id": netuno.id,
+                                          "sire": "Sêmen Nelore PO Netuno", "name": "IATF 2 · Matrizes A"}, uid, n0, confirm=True)["protocol_id"]
+        breeding.mark_step(db, farm, p3, 0)
+
+    # novilhas que vieram prenhes do touro (toque na troca de lote)
+    visit(d_tl, ["diagnostico"], [{"animal_id": h.id, "repro": {"dg": "prenhe", "source": "touro", "gest_days": str(205 + 20 * i), "ecc": "3.5"}}
+                                  for i, h in enumerate(heifers)])
 
 
 def _retiro(db, org, farm, uid, today, rnd):
@@ -628,6 +693,16 @@ def _retiro(db, org, farm, uid, today, rnd):
         day = today - timedelta(days=50 - i * 9)
         herd.movement(db, farm, {"kind": "nascimento", "mother_id": cow.id, "sex": "FM"[i % 2], "tag": f"R{200 + i}", "date": _iso(day)},
                       uid, day, confirm=True)
+    db.flush()
+    # monta natural: o touro está com as vacas que não pariram agora
+    t0 = today - timedelta(days=45)
+    breeding.save_season(db, farm, {"name": f"Estação {t0.year}/{str(t0.year + 1)[2:]}", "starts_on": _iso(t0),
+                                    "ends_on": _iso(today + timedelta(days=75))}, t0)
+    db.flush()
+    calved = {c.id for c in cows}
+    breeding.protocol(db, farm, {"model": "touro", "d0": _iso(t0), "end": _iso(today + timedelta(days=75)), "sire": "Touro Bravo",
+                                 "animal_ids": [a.id for a in herd._active(db, farm) if a.lot_id == lot.id and a.sex == "F" and a.id not in calved]},
+                      uid, t0, confirm=True)
 
 
 def _last_id(db, table: str, farm_id: int) -> int:
@@ -664,6 +739,11 @@ def _drop(db) -> None:
         return
     farm_ids = [f.id for f in db.query(Farm).filter_by(organization_id=org.id)]
     # Pecuária: tabelas do Alembic, apagadas na ordem das dependências.
+    db.execute(text("DELETE FROM livestock_breeding_events WHERE organization_id = :o"), {"o": org.id})
+    db.execute(text("DELETE FROM livestock_protocol_animals WHERE protocol_id IN (SELECT id FROM livestock_protocols WHERE organization_id = :o)"),
+               {"o": org.id})
+    db.execute(text("DELETE FROM livestock_protocols WHERE organization_id = :o"), {"o": org.id})
+    db.execute(text("DELETE FROM livestock_breeding_seasons WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_sale_items WHERE sale_id IN (SELECT id FROM livestock_sales WHERE organization_id = :o)"), {"o": org.id})
     for table in ("livestock_documents", "livestock_sales", "livestock_purchases", "livestock_applications",
                   "livestock_weighings", "livestock_health_tasks", "livestock_health_rules", "livestock_sessions", "livestock_products",
