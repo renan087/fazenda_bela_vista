@@ -456,6 +456,10 @@ input.pk-switch.pk-sw-sm:checked::after { transform: translateX(14px); }
 .pk-modal:has(.pk-an) .pk-df { background: #FBFCFA; }
 .pk-modal:has(.pk-an) .pk-df .sf-btn-primary { background: linear-gradient(180deg, #4E7A3E, #3F6332); border-color: #3F6332; box-shadow: 0 6px 16px -8px rgba(41, 65, 39, .8), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .pk-modal:has(.pk-an) .pk-df .sf-btn-primary:disabled { opacity: .55; box-shadow: none; }
+.pk-more { min-height: 44px; font-size: 13px; font-weight: 600; color: #3D4A42; white-space: nowrap; }
+.pk-more input.pk-switch { width: 38px; height: 22px; }
+.pk-more input.pk-switch::after { width: 16px; height: 16px; }
+.pk-more input.pk-switch:checked::after { transform: translateX(16px); }
 @media (max-width: 639px) { .pk-modal .pk-db.pk-an { padding: 16px; } .pk-prev .pk-prev-badge { display: none; } }
 /* tipos de movimento: botões lisos numa linha */
 .pk-mkinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 8px; padding: 16px 24px; border-bottom: 1px solid #EEF1ED; }
@@ -622,3 +626,4 @@ input.pk-switch.pk-sw-sm:checked::after { transform: translateX(14px); }
 }
 @media (prefers-reduced-motion: reduce) { .pk-sd-chip, .pk-sd-mv { transition: none; } }
 .pk-sd [hidden] { display: none !important; }
+html.pk-noscroll .pk-toast { bottom: auto; top: 24px; }

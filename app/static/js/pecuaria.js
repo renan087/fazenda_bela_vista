@@ -122,7 +122,7 @@
     document.documentElement.classList.add('pk-noscroll'); // trava a rolagem da página de trás (pk-lock já é o cadeado de carência)
     scrim.addEventListener('click', softClose);
     $$('[data-pk-close]', d).forEach((b) => b.addEventListener('click', closeDrawer));
-    const dirty = (e) => { if (e.isTrusted) d.dataset.dirty = '1'; };
+    const dirty = (e) => { if (e.isTrusted && !e.target.closest('.pk-df')) d.dataset.dirty = '1'; };
     d.addEventListener('input', dirty);
     d.addEventListener('change', dirty);
     open = { scrim, drawer: d, onClose, back };
@@ -451,10 +451,12 @@
           <div class="pk-field"><label class="pk-lab" for="pk-an-marks">Pelagem e sinais</label><input id="pk-an-marks" class="pk-in" name="marks" value="${esc(a.marks)}" placeholder="Ex.: branca, mancha na testa"></div>
         </div>`)}
       <p class="pk-err" data-pk-err role="alert"></p>`;
+    let savedCount = 0;
     const d = drawer({
       title: edit ? `Editar ${a.tag_text || 'animal'}` : 'Novo animal', icon: 'cow', size: 'm', bodyClass: 'pk-an',
       sub: edit ? 'Lote e pasto mudam por movimento, para ficar no histórico.' : 'Para muitos de uma vez, use a entrada por planilha.', body,
-      left: 'Nada é gravado antes de você salvar.',
+      left: edit ? 'Nada é gravado antes de você salvar.' : '<label class="pk-swrow pk-more"><input type="checkbox" class="pk-switch" data-pk-more checked> Cadastrar outro depois deste</label>',
+      onClose: () => { if (savedCount) reloadWith(savedCount === 1 ? '1 animal cadastrado.' : `${savedCount} animais cadastrados.`); },
       foot: `<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>${ic('check', 16)} ${edit ? 'Salvar' : 'Salvar animal'}</button>`,
     });
     wireSegs(d);
@@ -510,6 +512,25 @@
       btn.disabled = true;
       try {
         const res = await api('/pecuaria/animais', payload);
+        const more = $('[data-pk-more]', d);
+        if (!edit && more && more.checked) {
+          /* Cadastrar outro: mantém sexo, nascimento, raça, lote, pasto e origem; limpa o resto e sugere o próximo brinco. */
+          savedCount += 1;
+          const tag = v('tag');
+          const m = tag.match(/^(.*?)(\d+)$/);
+          $('[name="tag"]', d).value = m ? m[1] + String(Number(m[2]) + 1).padStart(m[2].length, '0') : '';
+          ['sisbov', 'mother_tag', 'father', 'marks'].forEach((n) => { const el = $(`[name="${n}"]`, d); if (el) el.value = ''; });
+          $('[data-pk-combo="mother"]', d).removeAttribute('data-id');
+          $$('input.pk-switch[name]', d).forEach((x) => { if (x.name !== 'birth_estimated') x.checked = false; });
+          $('[data-pk-err]', d).textContent = '';
+          d.removeAttribute('data-dirty');
+          sync();
+          toast(`${res.message} Pode cadastrar o próximo.`);
+          $('[name="tag"]', d).focus();
+          $('[name="tag"]', d).select();
+          btn.disabled = false;
+          return;
+        }
         reloadWith(res.message, edit ? null : `/pecuaria/animais/${res.id}`);
       } catch (err) {
         $('[data-pk-err]', d).textContent = err.message;

@@ -10196,6 +10196,7 @@ html[data-sf-theme="dark"] .pk-an .pk-seg-track .pk-opt.is-on { color: #E8EDE9; 
 html[data-sf-theme="dark"] .pk-an .pk-swcard .pk-help { color: #8C978F; }
 html[data-sf-theme="dark"] .pk-modal:has(.pk-an) .pk-df { background: #1A231F; }
 html[data-sf-theme="dark"] .pk-modal:has(.pk-an) .pk-df .sf-btn-primary { background: linear-gradient(180deg, #4E7A3E, #3F6332); border-color: #3F6332; }
+html[data-sf-theme="dark"] .pk-more { color: #E8EDE9; }
 html[data-sf-theme="dark"] .pk-mkinds { border-bottom: 1px solid #222C27; }
 html[data-sf-theme="dark"] .pk-mk { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .pk-mk:hover { background: #1A231F; }

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=12">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=14">{% endblock %}
 {% block content %}
 {%- set s = pk_state %}{% set h = herd %}
 <div class="sf-page pk-page" data-pk-page="animais" data-csrf="{{ csrf_token }}">
@@ -147,5 +147,5 @@
   </section>
   <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
 </div>
-<script src="/static/js/pecuaria.js?v=9" defer></script>
+<script src="/static/js/pecuaria.js?v=10" defer></script>
 {% endblock %}
