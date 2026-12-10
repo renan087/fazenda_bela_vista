@@ -281,6 +281,7 @@
   function openMovement(ctx = {}) {
     let kind = ctx.kind || 'nascimento';
     const fixed = (ctx.animal_ids && ctx.animal_ids.length) ? ctx.animal_ids : null;
+    let savedCount = 0;
     const kinds = ctx.lockKind ? KINDS.filter((k) => k[0] === kind) : KINDS.filter((k) => !fixed || k[0] !== 'nascimento');
     if (fixed && kind === 'nascimento') kind = 'troca_pasto';
     const body = `
@@ -294,9 +295,16 @@
     const d = drawer({
       title: ctx.lockKind ? titles[kind] : 'Registrar movimento', sub: 'Escolha o tipo, preencha e confira o que muda.', body,
       icon: 'swap', size: 'l', bodyClass: 'pk-db-flush',
-      left: '<span data-pk-sum></span>',
+      left: (fixed ? '' : '<label class="pk-swrow pk-more"><input type="checkbox" class="pk-switch" data-pk-more checked> Registrar outro depois deste</label>') + '<span data-pk-sum></span>',
+      onClose: () => {
+        if (!savedCount) return;
+        const u = new URL(window.location.href);
+        u.searchParams.delete('registrar');
+        reloadWith(savedCount === 1 ? '1 movimento registrado.' : `${savedCount} movimentos registrados.`, u.pathname + u.search);
+      },
       foot: `<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-ok disabled>${ic('check', 16)} Confirmar</button>`,
     });
+    const okHTML = $('[data-pk-ok]', d).innerHTML;
     const fields = $('[data-pk-fields]', d);
     const sec = (icon, title, inner) => `<section class="pk-msec"><div class="pk-mst">${ic(icon, 15)}${title}</div>${inner}</section>`;
     const whoBlock = () => {
@@ -390,7 +398,26 @@
     d.addEventListener('change', summary);
     d.addEventListener('click', () => setTimeout(summary, 0));
     summary();
-    livePreview(d, '/pecuaria/movimentos', build, (res) => reloadWith(res.message, ctx.after), impactCards);
+    livePreview(d, '/pecuaria/movimentos', build, (res) => {
+      const more = $('[data-pk-more]', d);
+      if (more && more.checked) {
+        /* Registrar outro: mesmo tipo e mesma data; o resto volta em branco. */
+        savedCount += 1;
+        const dt = val('date');
+        render();
+        const dateEl = $('[name="date"]', fields);
+        if (dateEl && dt) dateEl.value = dt;
+        d.removeAttribute('data-dirty');
+        $('[data-pk-ok]', d).innerHTML = okHTML;
+        summary();
+        toast(`${res.message} Pode registrar o próximo.`);
+        d.dispatchEvent(new Event('pk-refresh'));
+        const first = $('input:not([type="hidden"]):not([type="date"]), select', fields);
+        if (first) first.focus();
+        return;
+      }
+      reloadWith(res.message, ctx.after);
+    }, impactCards);
   }
 
   // ------------------------------------------------------------ cadastro do animal
