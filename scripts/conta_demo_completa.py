@@ -16,6 +16,9 @@ Uso (banco local):
 
 ``--recriar`` apaga a organização de demonstração e monta tudo de novo (datas relativas a hoje).
 Em produção só com autorização do responsável, acrescentando ``--confirmo-producao``.
+
+Acesso: liberação de implantação (90 dias) no plano interno "Demonstração (interno)", arquivado, com todos
+os módulos — inclusive a Pecuária — e sem limites de fazendas, usuários ou hectares. ``--recriar`` renova o prazo.
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ from app.services import livestock_weights as weights  # noqa: E402
 from app.services.forms import evaluate_area_divergence  # noqa: E402
 from app.services.access_grants import MAX_GRANT_DAYS, active_grant, create_grant  # noqa: E402
 from app.services.rbac_service import ROLE_SLUG_ADMIN, ensure_organization_roles, seed_permissions, set_user_roles_for_organization  # noqa: E402
-from app.services.subscription_plans import plan_modules  # noqa: E402
+from app.services.subscription_plans import FEATURES_MARKER, PLAN_FEATURES, PLAN_MODULES  # noqa: E402
 
 ORG_NAME = "Agropecuária Demonstração"
 ORG_SLUG = "demonstracao-sisfarm"
@@ -129,9 +132,26 @@ def _square(x0, y0, x1, y1) -> str:
     return json.dumps({"type": "Polygon", "coordinates": [pts + [pts[0]]]})
 
 
-def _best_plan(db) -> SubscriptionPlan | None:
-    plans = db.query(SubscriptionPlan).all()
-    return max(plans, key=lambda p: (len(plan_modules(p)), p.id)) if plans else None
+DEMO_PLAN_CODE = "demonstracao-interna"
+
+
+def _demo_plan(db) -> SubscriptionPlan:
+    """Plano interno só da demonstração: todos os módulos e recursos, sem limites.
+
+    Fica arquivado (fora da vitrine e da contratação). Os planos comerciais com assinantes não podem
+    ser editados, e a demonstração não deve depender de quais módulos cada um vende.
+    """
+    plan = db.query(SubscriptionPlan).filter_by(code=DEMO_PLAN_CODE).first()
+    if plan is None:
+        plan = SubscriptionPlan(code=DEMO_PLAN_CODE, version=1, name="Demonstração (interno)", status="arquivado",
+                                description="Uso interno: conta de demonstração com todos os módulos e sem limites. Não é vendido.",
+                                trial_days=0, display_order=999, icon="crown", is_featured=False)
+        db.add(plan)
+    plan.modules_json = json.dumps([*(code for code, _ in PLAN_MODULES), *(code for code, _, _ in PLAN_FEATURES), FEATURES_MARKER])
+    plan.max_farms = plan.max_users = plan.max_hectares = None
+    plan.max_assistant_messages = plan.max_nfe_per_month = plan.max_documents_per_month = None
+    db.flush()
+    return plan
 
 
 # ---------------------------------------------------------------- conta
@@ -685,15 +705,10 @@ def run(email: str, password: str, recreate: bool, production: bool) -> str:
         user.preferences_json = json.dumps({"system_area": "pecuaria"})
         note = ""
         if not active_grant(db, org.id, today):
-            plan = _best_plan(db)
-            if plan is None and production:
-                raise SystemExit("Nenhum plano cadastrado: a conta ficaria sem acesso. Nada foi gravado.")
-            if plan is not None:
-                create_grant(db, organization_id=org.id, reason="implantacao", plan_id=plan.id, user=None, today=today,
-                             ends_on=today + timedelta(days=MAX_GRANT_DAYS),
-                             justification="Conta de demonstração com dados fictícios para apresentar o sistema.")
-            else:
-                note = " (sem planos neste banco: fora de produção os módulos ficam abertos)"
+            create_grant(db, organization_id=org.id, reason="implantacao", plan_id=_demo_plan(db).id, user=None, today=today,
+                         ends_on=today + timedelta(days=MAX_GRANT_DAYS),
+                         justification="Conta de demonstração com dados fictícios para apresentar o sistema.")
+            note = f" (acesso liberado até {(today + timedelta(days=MAX_GRANT_DAYS)).strftime('%d/%m/%Y')}, todos os módulos e sem limites)"
         db.commit()
         heads = db.query(LivestockAnimal).filter(LivestockAnimal.organization_id == org.id, LivestockAnimal.status == "ativo").count()
     return f"Pronto: {email} / senha definida, organização '{ORG_NAME}', 3 fazendas, {heads} animais no rebanho{note}."
