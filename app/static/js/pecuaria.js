@@ -21,6 +21,14 @@
     baby: '<circle cx="12" cy="8" r="4"/><path d="M6 21a6 6 0 0 1 12 0"/>', cross: '<path d="M12 3v18M7 8h10"/>', move: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>', swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', chev: '<path d="m9 6 6 6-6 6"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
+    idcard: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M14 10h4M14 14h3"/>',
+    pin: '<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    family: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="10" r="2.2"/><path d="M3 20a5 5 0 0 1 10 0M14 20a3.5 3.5 0 0 1 7 0"/>',
+    cow: '<path d="M5 8c-1.5 0-3-1-3-3 2 0 3 .5 4 1.5M19 8c1.5 0 3-1 3-3-2 0-3 .5-4 1.5"/><path d="M6 7.5C6 6 8.7 5 12 5s6 1 6 2.5V14c0 3.3-2.7 6-6 6s-6-2.7-6-6z"/><path d="M9.5 15.5h5"/><circle cx="9.5" cy="10.5" r=".6"/><circle cx="14.5" cy="10.5" r=".6"/>',
+    syringe: '<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4M5 19l-3 3M14 4l6 6"/>',
+    scale: '<path d="M12 3v18M5 21h14M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
+    box: '<path d="m21 8-9-5-9 5v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>', target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>', layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
   };
   const ic = (name, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`;
@@ -66,7 +74,9 @@
     if (pending) { sessionStorage.removeItem('pk-toast'); toast(pending); }
   } catch (e) { /* sem sessionStorage */ }
 
-  // ------------------------------------------------------------ gaveta
+  // ------------------------------------------------------------ janela (no meio da tela) e gaveta (consulta)
+  /* Cadastrar e registrar abrem em janela no meio da tela (size s, m, l, xl); consultar um item abre em gaveta (as: 'drawer').
+     No celular as duas viram painel de baixo para cima. Clique fora e Esc perguntam antes de descartar o que foi preenchido. */
   let open = null;
   function closeDrawer() {
     if (!open) return;
@@ -75,31 +85,52 @@
     scrim.remove();
     drawer.remove();
     document.body.style.overflow = '';
+    document.documentElement.classList.remove('pk-lock');
     if (onClose) onClose();
     if (back && back.focus) back.focus();
   }
-  function drawer({ title, sub, body, foot, label, onClose }) {
+  function softClose() {
+    if (!open) return;
+    const d = open.drawer;
+    if (!d.classList.contains('pk-modal') || d.dataset.dirty !== '1') { closeDrawer(); return; }
+    const foot = $('.pk-df', d);
+    if ($('.pk-discard', foot)) { closeDrawer(); return; }
+    const bar = document.createElement('div');
+    bar.className = 'pk-discard';
+    bar.setAttribute('role', 'alert');
+    bar.innerHTML = '<span>Descartar o que você preencheu?</span><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-keep>Continuar preenchendo</button><button type="button" class="sf-btn sf-btn-sm pk-btn-danger" data-drop>Descartar</button>';
+    foot.prepend(bar);
+    $('[data-keep]', bar).addEventListener('click', () => bar.remove());
+    $('[data-drop]', bar).addEventListener('click', closeDrawer);
+    $('[data-keep]', bar).focus();
+  }
+  function drawer({ title, sub, body, foot, label, onClose, as, size, icon, bodyClass, left }) {
     closeDrawer();
+    const modal = as !== 'drawer';
     const back = document.activeElement;
     const scrim = document.createElement('div');
     scrim.className = 'pk-scrim';
     const d = document.createElement('div');
-    d.className = 'pk-drawer';
+    d.className = modal ? `pk-drawer pk-modal pk-m-${size || 'm'}` : 'pk-drawer';
     d.setAttribute('role', 'dialog');
     d.setAttribute('aria-modal', 'true');
     d.setAttribute('aria-label', label || title);
-    d.innerHTML = `<div class="pk-dh"><div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div><button type="button" class="pk-x" data-pk-close aria-label="Fechar">${ic('x', 20)}</button></div>
-      <div class="pk-db">${body}</div><div class="pk-df">${foot || ''}</div>`;
+    d.innerHTML = `<div class="pk-dh">${modal ? `<span class="pk-mico">${ic(icon || 'check', 22)}</span>` : ''}<div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div><button type="button" class="pk-x" data-pk-close aria-label="Fechar">${ic('x', 20)}</button></div>
+      <div class="pk-db${bodyClass ? ` ${bodyClass}` : ''}">${body}</div><div class="pk-df">${left ? `<span class="pk-df-left">${left}</span>` : ''}${foot || ''}</div>`;
     document.body.append(scrim, d);
     document.body.style.overflow = 'hidden';
-    scrim.addEventListener('click', closeDrawer);
+    document.documentElement.classList.add('pk-lock');
+    scrim.addEventListener('click', softClose);
     $$('[data-pk-close]', d).forEach((b) => b.addEventListener('click', closeDrawer));
+    const dirty = (e) => { if (e.isTrusted) d.dataset.dirty = '1'; };
+    d.addEventListener('input', dirty);
+    d.addEventListener('change', dirty);
     open = { scrim, drawer: d, onClose, back };
     setTimeout(() => { const f = $('input:not([type=hidden]):not([type=checkbox]), select, textarea', $('.pk-db', d)); if (f && window.innerWidth > 639) f.focus(); }, reduce ? 0 : 80);
     return d;
   }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && open) { e.preventDefault(); closeDrawer(); }
+    if (e.key === 'Escape' && open) { e.preventDefault(); softClose(); }
   });
 
   function impactHTML(res) {
@@ -159,7 +190,7 @@
   }
 
   const options = (list, sel, empty) => (empty ? `<option value="">${esc(empty)}</option>` : '') + list.map((o) => `<option value="${esc(o.id)}"${String(o.id) === String(sel) ? ' selected' : ''}>${esc(o.name)}</option>`).join('');
-  const seg = (name, list, sel) => `<div class="pk-seg" data-pk-seg="${name}">${list.map(([v, l]) => `<button type="button" class="pk-opt${v === sel ? ' is-on' : ''}" data-v="${esc(v)}" aria-pressed="${v === sel}">${esc(l)}</button>`).join('')}</div>`;
+  const seg = (name, list, sel) => `<div class="pk-seg${list.length <= 3 ? ' pk-seg-track' : ''}" data-pk-seg="${name}">${list.map(([v, l]) => `<button type="button" class="pk-opt${v === sel ? ' is-on' : ''}" data-v="${esc(v)}" aria-pressed="${v === sel}">${esc(l)}</button>`).join('')}</div>`;
   function wireSegs(d) {
     $$('[data-pk-seg]', d).forEach((g) => g.addEventListener('click', (e) => {
       const b = e.target.closest('.pk-opt');
@@ -217,13 +248,16 @@
     const kinds = ctx.lockKind ? KINDS.filter((k) => k[0] === kind) : KINDS.filter((k) => !fixed || k[0] !== 'nascimento');
     if (fixed && kind === 'nascimento') kind = 'troca_pasto';
     const body = `
-      ${ctx.lockKind ? '' : `<div class="pk-kinds" role="group" aria-label="Tipo de movimento">${kinds.map(([k, l, t, i]) => `<button type="button" class="pk-opt${k === kind ? ' is-on' : ''}" data-kind="${k}" aria-pressed="${k === kind}"><span class="pk-kind-ic t-${t}">${ic(i)}</span>${l}</button>`).join('')}</div>`}
-      <div data-pk-fields></div>
-      <div data-pk-impact></div>
-      <p class="pk-err" data-pk-err role="alert"></p>`;
+      ${ctx.lockKind ? '' : `<div class="pk-mbar"><div class="pk-tiles" role="group" aria-label="Tipo de movimento">${kinds.map(([k, l, t, i]) => `<button type="button" class="pk-tile${k === kind ? ' is-on' : ''}" data-kind="${k}" data-tone="${t}" aria-pressed="${k === kind}"><i>${ic(i, 19)}</i><span>${l}</span></button>`).join('')}</div></div>`}
+      <div class="pk-msplit">
+        <div class="pk-mform"><div data-pk-fields></div><p class="pk-err" data-pk-err role="alert"></p></div>
+        <aside class="pk-mimpact" aria-live="polite"><header><span class="pk-gico">${ic('layers', 17)}</span><div><b>O que muda</b><small><i class="pk-live"></i>Atualiza enquanto você preenche</small></div></header>
+          <div data-pk-impact></div><p class="pk-mnote">Nada é gravado antes de você confirmar.</p></aside>
+      </div>`;
     const titles = { nascimento: 'Registrar nascimento', morte: 'Registrar morte', troca_pasto: 'Mover de pasto', troca_lote: 'Trocar de lote', transferencia: 'Transferir animais' };
     const d = drawer({
-      title: ctx.lockKind ? titles[kind] : 'Registrar movimento', sub: 'Nada é gravado antes de você conferir.', body,
+      title: ctx.lockKind ? titles[kind] : 'Registrar movimento', sub: 'Escolha o tipo, preencha e confira o que muda.', body,
+      icon: 'swap', size: 'l', bodyClass: 'pk-db-flush',
       foot: '<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-ok disabled>Confirmar</button>',
     });
     const fields = $('[data-pk-fields]', d);
@@ -239,10 +273,10 @@
     const render = () => {
       let html = '';
       if (kind === 'nascimento') {
-        html = `<div class="pk-g2"><div class="pk-field"><label class="pk-lab" for="pk-mv-mae">Mãe (brinco)</label><div class="pk-combo" data-pk-combo="mother"><input id="pk-mv-mae" class="pk-in" autocomplete="off" placeholder="Digite o brinco"></div></div>${dateField}</div>
-          <div class="pk-g2"><div class="pk-field"><span class="pk-lab">Sexo do bezerro</span>${seg('sex', [['M', 'Macho'], ['F', 'Fêmea']], '')}</div>
-          <div class="pk-field"><label class="pk-lab" for="pk-mv-tag">Brinco</label><input id="pk-mv-tag" class="pk-in" name="tag" placeholder="Depois, na brincagem"></div></div>
-          <div class="pk-field"><label class="pk-lab" for="pk-mv-pai">Pai (opcional)</label><input id="pk-mv-pai" class="pk-in" name="father" placeholder="Touro ou sêmen"></div>`;
+        html = `<div class="pk-field"><label class="pk-lab" for="pk-mv-mae">Mãe (brinco)</label><div class="pk-combo" data-pk-combo="mother"><input id="pk-mv-mae" class="pk-in" autocomplete="off" placeholder="Digite o brinco da mãe"></div></div>
+          <div class="pk-g2"><div class="pk-field"><span class="pk-lab">Sexo do bezerro</span>${seg('sex', [['M', 'Macho'], ['F', 'Fêmea']], '')}</div>${dateField}</div>
+          <div class="pk-g2"><div class="pk-field"><label class="pk-lab" for="pk-mv-tag">Brinco ${optTag}</label><input id="pk-mv-tag" class="pk-in" name="tag" placeholder="Depois, na brincagem"></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-mv-pai">Pai ${optTag}</label><input id="pk-mv-pai" class="pk-in" name="father" placeholder="Touro ou sêmen"></div></div>`;
       } else if (kind === 'morte') {
         html = `${whoBlock()}${dateField}<div class="pk-field"><span class="pk-lab">Causa</span>${seg('cause', (S.causes || []).map((c) => [c, c]), '')}</div>
           <div class="pk-field"><label class="pk-lab" for="pk-mv-obs">Observação (opcional)</label><input id="pk-mv-obs" class="pk-in" name="notes"></div>`;
@@ -322,55 +356,87 @@
     return `${c} (${age})`;
   }
 
+  const CATS = { vaca: 'Vaca', novilha: 'Novilha', bezerro: 'Bezerro(a)', garrote: 'Garrote', boi: 'Boi', touro: 'Touro' };
+  const CAT_SEX = { vaca: 'F', novilha: 'F', garrote: 'M', boi: 'M', touro: 'M' };
+  const optTag = '<em class="pk-optag">opcional</em>';
+  const grp = (icon, title, sub, inner) => `<section class="pk-mgrp"><header><span class="pk-gico">${ic(icon, 17)}</span><div><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div></header>${inner}</section>`;
+
   function openAnimal(a) {
     const edit = !!(a && a.id);
     a = a || {};
     const lots = S.lots || [];
+    let catAuto = !a.category_fixed;
     const body = `
-      <div class="pk-g2">
-        <div class="pk-field"><label class="pk-lab" for="pk-an-tag">Brinco</label><input id="pk-an-tag" class="pk-in" name="tag" value="${esc(a.tag)}" placeholder="Ex.: 0512"><span class="pk-help">Vazio se ainda não tem</span></div>
-        <div class="pk-field"><label class="pk-lab" for="pk-an-sis">SISBOV / PNIB</label><input id="pk-an-sis" class="pk-in" name="sisbov" value="${esc(a.sisbov)}" placeholder="Opcional"></div>
-      </div>
-      <div class="pk-g2">
-        <div class="pk-field"><span class="pk-lab">Sexo</span>${seg('sex', [['F', 'Fêmea'], ['M', 'Macho']], a.sex || '')}</div>
-        <div class="pk-field"><label class="pk-lab" for="pk-an-birth">Nascimento</label><input id="pk-an-birth" type="date" class="pk-in" name="birth_date" value="${esc(a.birth_iso)}" max="${today}">
-          <label class="pk-help" style="display:flex;gap:8px;align-items:center;cursor:pointer"><span class="dt-chk" style="margin:-11px -11px -11px -11px"><input type="checkbox" class="dt-check" name="birth_estimated"${a.birth_estimated ? ' checked' : ''}></span>Data aproximada</label></div>
-      </div>
-      <div class="pk-field" data-pk-hint><label class="pk-lab" for="pk-an-hint">Categoria (sem data de nascimento)</label><select id="pk-an-hint" class="pk-in" name="category_hint">
-        <option value="">Escolha</option>${['vaca', 'novilha', 'bezerro', 'garrote', 'boi', 'touro'].map((k) => `<option value="${k}"${a.category_hint === k ? ' selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></div>
-      <div class="pk-note t-brown" data-pk-cat hidden></div>
-      <div class="pk-g2">
-        <div class="pk-field"><label class="pk-lab" for="pk-an-breed">Raça</label><input id="pk-an-breed" class="pk-in" name="breed" value="${esc(a.breed)}" list="pk-breeds" placeholder="Ex.: Nelore"><datalist id="pk-breeds"><option>Nelore</option><option>Angus x Nelore</option><option>Guzerá</option><option>Tabapuã</option><option>Brahman</option><option>Senepol</option><option>Girolando</option><option>Mestiço</option></datalist></div>
-        <div class="pk-field"><label class="pk-lab" for="pk-an-mae">Mãe (brinco)</label><div class="pk-combo" data-pk-combo="mother"${a.mother ? ` data-id="${a.mother.id}"` : ''}><input id="pk-an-mae" class="pk-in" name="mother_tag" autocomplete="off" value="${esc(a.mother ? a.mother.tag : a.mother_tag)}" placeholder="Opcional"></div></div>
-      </div>
-      <div class="pk-g2">
-        <div class="pk-field"><label class="pk-lab" for="pk-an-pai">Pai</label><input id="pk-an-pai" class="pk-in" name="father" value="${esc(a.father)}" placeholder="Opcional"></div>
-        <div class="pk-field"><label class="pk-lab" for="pk-an-marks">Pelagem e sinais</label><input id="pk-an-marks" class="pk-in" name="marks" value="${esc(a.marks)}" placeholder="Opcional"></div>
-      </div>
-      ${edit ? '' : `<div class="pk-g2">
-        <div class="pk-field"><label class="pk-lab" for="pk-an-lot">Lote</label><select id="pk-an-lot" class="pk-in" name="lot_id">${options(lots, '', 'Sem lote')}</select></div>
-        <div class="pk-field"><label class="pk-lab" for="pk-an-pz">Pasto</label><select id="pk-an-pz" class="pk-in" name="pasture_id">${options(S.pastures || [], '', 'Sem pasto')}</select><span class="pk-help">Vem do lote, se ele tiver pasto</span></div>
-      </div>
-      <div class="pk-field"><label class="pk-lab" for="pk-an-or">Origem</label><select id="pk-an-or" class="pk-in" name="origin"><option value="existente">Já estava na fazenda</option><option value="nascido">Nascido na fazenda</option><option value="comprado">Comprado</option></select><span class="pk-help">Gado comprado com nota e GTA: use Compras de gado.</span></div>`}
-      <label class="pk-opt" style="justify-content:flex-start" data-pk-flag="M"><span class="dt-chk"><input type="checkbox" class="dt-check" name="is_breeder"${a.is_breeder ? ' checked' : ''}></span>É reprodutor (touro)</label>
-      <label class="pk-opt" style="justify-content:flex-start" data-pk-flag="F"><span class="dt-chk"><input type="checkbox" class="dt-check" name="has_calved"${a.has_calved ? ' checked' : ''}></span>Já pariu (conta como vaca)</label>
+      <div class="pk-prev" data-pk-prev><span class="pk-avatar">${ic('cow', 26)}</span><div><b data-pk-prev-t></b><span data-pk-prev-s></span></div><span class="pk-prev-badge" data-pk-prev-b></span></div>
+      ${grp('idcard', 'Identificação', 'Brinco, sexo e idade', `
+        <div class="pk-g3">
+          <div class="pk-field"><label class="pk-lab" for="pk-an-tag">Brinco</label><input id="pk-an-tag" class="pk-in" name="tag" value="${esc(a.tag)}" placeholder="Ex.: 0512"><span class="pk-help">Vazio se ainda não tem</span></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-an-sis">SISBOV / PNIB ${optTag}</label><input id="pk-an-sis" class="pk-in" name="sisbov" value="${esc(a.sisbov)}" placeholder="Nº do SISBOV"></div>
+          <div class="pk-field"><span class="pk-lab">Sexo</span>${seg('sex', [['F', 'Fêmea'], ['M', 'Macho']], a.sex || '')}</div>
+        </div>
+        <div class="pk-g2">
+          <div class="pk-field"><label class="pk-lab" for="pk-an-birth">Nascimento</label><input id="pk-an-birth" type="date" class="pk-in" name="birth_date" value="${esc(a.birth_iso)}" max="${today}">
+            <label class="pk-swrow pk-swrow-sm"><input type="checkbox" class="pk-switch pk-sw-sm" name="birth_estimated"${a.birth_estimated ? ' checked' : ''}>Data aproximada</label></div>
+          <div class="pk-field"><span class="pk-lab">Categoria <button type="button" class="pk-lablink" data-pk-catmode></button></span>
+            <div class="pk-in pk-auto" data-pk-catauto></div>
+            <select class="pk-in" name="category_hint" data-pk-catsel aria-label="Categoria"><option value="">Escolha</option>${Object.entries(CATS).map(([k, l]) => `<option value="${k}"${a.category_hint === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+            <span class="pk-help" data-pk-cathelp></span></div>
+        </div>
+        <label class="pk-swcard" data-pk-flag="M"><span class="pk-prod-t"><b>É reprodutor (touro)</b><br><span class="pk-help">Conta como touro a partir de 12 meses</span></span><input type="checkbox" class="pk-switch" name="is_breeder"${a.is_breeder ? ' checked' : ''}></label>
+        <label class="pk-swcard" data-pk-flag="F"><span class="pk-prod-t"><b>Já pariu</b><br><span class="pk-help">Passa a contar como vaca</span></span><input type="checkbox" class="pk-switch" name="has_calved"${a.has_calved ? ' checked' : ''}></label>`)}
+      ${edit ? '' : grp('pin', 'Onde fica', 'Lote, pasto e de onde veio', `
+        <div class="pk-g3">
+          <div class="pk-field"><label class="pk-lab" for="pk-an-lot">Lote</label><select id="pk-an-lot" class="pk-in" name="lot_id">${options(lots, '', 'Sem lote')}</select></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-an-pz">Pasto</label><select id="pk-an-pz" class="pk-in" name="pasture_id">${options(S.pastures || [], '', 'Sem pasto')}</select><span class="pk-help">Vem do lote, se ele tiver pasto</span></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-an-or">Origem</label><select id="pk-an-or" class="pk-in" name="origin"><option value="existente">Já estava na fazenda</option><option value="nascido">Nascido na fazenda</option><option value="comprado">Comprado</option></select></div>
+        </div>
+        <span class="pk-help">Gado comprado com nota e GTA: use Compras de gado.</span>`)}
+      ${grp('family', 'Família e sinais', 'Tudo opcional', `
+        <div class="pk-g2">
+          <div class="pk-field"><label class="pk-lab" for="pk-an-breed">Raça</label><input id="pk-an-breed" class="pk-in" name="breed" value="${esc(a.breed)}" list="pk-breeds" placeholder="Ex.: Nelore"><datalist id="pk-breeds"><option>Nelore</option><option>Angus x Nelore</option><option>Guzerá</option><option>Tabapuã</option><option>Brahman</option><option>Senepol</option><option>Girolando</option><option>Mestiço</option></datalist></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-an-mae">Mãe (brinco)</label><div class="pk-combo" data-pk-combo="mother"${a.mother ? ` data-id="${a.mother.id}"` : ''}><input id="pk-an-mae" class="pk-in" name="mother_tag" autocomplete="off" value="${esc(a.mother ? a.mother.tag : a.mother_tag)}" placeholder="Digite o brinco"></div></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-an-pai">Pai</label><input id="pk-an-pai" class="pk-in" name="father" value="${esc(a.father)}" placeholder="Touro ou sêmen"></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-an-marks">Pelagem e sinais</label><input id="pk-an-marks" class="pk-in" name="marks" value="${esc(a.marks)}" placeholder="Ex.: branca, mancha na testa"></div>
+        </div>`)}
       <p class="pk-err" data-pk-err role="alert"></p>`;
     const d = drawer({
-      title: edit ? `Editar ${a.tag_text || 'animal'}` : 'Novo animal', sub: edit ? 'Lote e pasto mudam por movimento, para ficar no histórico.' : 'Para muitos de uma vez, use a entrada por planilha.', body,
-      foot: `<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>${edit ? 'Salvar' : 'Salvar animal'}</button>`,
+      title: edit ? `Editar ${a.tag_text || 'animal'}` : 'Novo animal', icon: 'cow', size: 'm',
+      sub: edit ? 'Lote e pasto mudam por movimento, para ficar no histórico.' : 'Para muitos de uma vez, use a entrada por planilha.', body,
+      left: 'Nada é gravado antes de você salvar.',
+      foot: `<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>${ic('check', 16)} ${edit ? 'Salvar' : 'Salvar animal'}</button>`,
     });
     wireSegs(d);
     animalCombo(d, 'mother', (x) => x.sex === 'F' && x.id !== a.id && (x.months == null || x.months >= 12));
     const v = (n) => { const el = $(`[name="${n}"]`, d); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; };
+    const catSel = $('[data-pk-catsel]', d);
     const sync = () => {
       const sex = segVal(d, 'sex');
       $$('[data-pk-flag]', d).forEach((x) => { x.hidden = x.dataset.pkFlag !== sex; });
-      $('[data-pk-hint]', d).hidden = !!v('birth_date');
+      $$('option', catSel).forEach((o) => { o.hidden = !!(o.value && sex && CAT_SEX[o.value] && CAT_SEX[o.value] !== sex); });
+      if (catSel.selectedOptions[0] && catSel.selectedOptions[0].hidden) catSel.value = '';
       const g = guessCategory(sex, v('birth_date'), '', v('has_calved'), v('is_breeder'));
-      const box = $('[data-pk-cat]', d);
-      box.hidden = !g;
-      box.textContent = g ? `Categoria calculada: ${g}. Ela muda sozinha com a idade.` : '';
+      const auto = catAuto && !!v('birth_date');
+      $('[data-pk-catauto]', d).hidden = !auto;
+      catSel.hidden = auto;
+      $('[data-pk-catauto]', d).innerHTML = g ? `${esc(g)}<em>automática</em>` : '<span style="color:#7A857E;font-weight:500">Escolha o sexo</span>';
+      const link = $('[data-pk-catmode]', d);
+      link.hidden = !v('birth_date');
+      link.textContent = catAuto ? 'Escolher eu mesmo' : 'Voltar ao automático';
+      $('[data-pk-cathelp]', d).textContent = !v('birth_date') ? 'Sem data de nascimento, escolha a categoria.' : (catAuto ? 'Muda sozinha com a idade.' : 'Fica fixa: não muda com a idade.');
+      const catTxt = auto ? g.replace(/ \(.*/, '') : (catSel.value ? catSel.selectedOptions[0].textContent : '');
+      $('[data-pk-prev-t]', d).textContent = v('tag') ? `Brinco ${v('tag')}` : 'Animal sem brinco';
+      $('[data-pk-prev-s]', d).textContent = [catTxt, v('breed'), ($('[name="lot_id"]', d) || {}).selectedOptions?.[0]?.value ? $('[name="lot_id"]', d).selectedOptions[0].textContent : ''].filter(Boolean).join(' · ') || 'Preencha para ver a ficha';
+      $('[data-pk-prev-b]', d).textContent = sex === 'F' ? 'Fêmea' : (sex === 'M' ? 'Macho' : 'Sexo?');
     };
+    $('[data-pk-catmode]', d).addEventListener('click', () => {
+      catAuto = !catAuto;
+      if (!catAuto && !catSel.value) {
+        const g = guessCategory(segVal(d, 'sex'), v('birth_date'), '', v('has_calved'), v('is_breeder')).replace(/ \(.*/, '').toLowerCase();
+        catSel.value = g === 'bezerra' ? 'bezerro' : (CATS[g] ? g : '');
+      }
+      sync();
+      if (!catAuto) catSel.focus();
+    });
     d.addEventListener('change', sync);
     d.addEventListener('input', sync);
     sync();
@@ -382,9 +448,10 @@
     $('[data-pk-save]', d).addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       const mother = $('[data-pk-combo="mother"]', d).dataset.id;
+      const manual = !catAuto && !!v('birth_date');
       const payload = {
         id: a.id || null, tag: v('tag'), sisbov: v('sisbov'), sex: segVal(d, 'sex'), birth_date: v('birth_date'), birth_estimated: v('birth_estimated'),
-        category_hint: v('birth_date') ? '' : v('category_hint'), breed: v('breed'), mother_id: mother ? Number(mother) : null,
+        category_hint: (v('birth_date') && !manual) ? '' : v('category_hint'), category_mode: manual ? 'manual' : 'auto', breed: v('breed'), mother_id: mother ? Number(mother) : null,
         mother_tag: mother ? '' : v('mother_tag'), father: v('father'), marks: v('marks'), lot_id: v('lot_id') || null,
         pasture_id: v('pasture_id') || null, origin: v('origin') || 'existente', is_breeder: v('is_breeder'), has_calved: v('has_calved'),
       };
@@ -403,7 +470,7 @@
     const edit = !!(l && l.id);
     l = l || {};
     const d = drawer({
-      title: edit ? `Editar lote ${l.name}` : 'Novo lote', sub: 'Lote é o grupo que anda junto de pasto em pasto.',
+      title: edit ? `Editar lote ${l.name}` : 'Novo lote', icon: 'layers', size: 's', sub: 'Lote é o grupo que anda junto de pasto em pasto.',
       body: `<div class="pk-field"><label class="pk-lab" for="pk-lt-n">Nome</label><input id="pk-lt-n" class="pk-in" name="name" value="${esc(l.name)}" placeholder="Ex.: Recria 1"></div>
         <div class="pk-field"><label class="pk-lab" for="pk-lt-d">Descrição (opcional)</label><input id="pk-lt-d" class="pk-in" name="description" value="${esc(l.description)}" placeholder="Ex.: garrotes de 12 a 18 meses"></div>
         ${edit ? '' : `<div class="pk-field"><label class="pk-lab" for="pk-lt-p">Pasto</label><select id="pk-lt-p" class="pk-in" name="pasture_id">${options(S.pastures || [], '', 'Sem pasto por enquanto')}</select></div>`}
@@ -634,9 +701,11 @@
     const num = (v, dig) => (v ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: dig, maximumFractionDigits: dig }) : '');
     const d = drawer({
       title: edit ? `Editar ${p.name}` : 'Novo pasto', sub: 'Desenhe no mapa: a área é calculada sozinha.',
-      body: `<div class="pk-drawmap" id="pk-draw-map" aria-label="Mapa para desenhar o pasto"></div>
-        <div class="pk-drawbar"><span class="pk-muted" data-pk-drawinfo>Toque no mapa para marcar os cantos do pasto.</span>
-          <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-draw-undo style="margin-left:auto">Desfazer</button><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-draw-clear>Limpar</button></div>
+      icon: 'map', size: 'xl', bodyClass: 'pk-db-flush',
+      body: `<div class="pk-mmap"><div class="pk-drawmapwrap"><div class="pk-drawmap" id="pk-draw-map" aria-label="Mapa para desenhar o pasto"></div>
+        <div class="pk-drawbar pk-drawfloat"><span data-pk-drawinfo>Toque no mapa para marcar os cantos do pasto.</span>
+          <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-draw-undo style="margin-left:auto">Desfazer</button><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-draw-clear>Limpar</button></div></div>
+        <div class="pk-mform">
         <input type="hidden" data-pk-geo value="${esc(p.geometry ? JSON.stringify(p.geometry) : '')}">
         <div class="pk-field"><label class="pk-lab" for="pk-pz-n">Nome</label><input id="pk-pz-n" class="pk-in" name="name" value="${esc(p.name)}" placeholder="Ex.: Piquete 8"></div>
         <div class="pk-g2">
@@ -647,9 +716,10 @@
           <div class="pk-field"><label class="pk-lab" for="pk-pz-u">Capacidade (UA/ha)</label><input id="pk-pz-u" class="pk-in" name="capacity_ua_ha" inputmode="numeric" data-mask="dec1" value="${num(p.capacity, 1)}"><span class="pk-help" data-pk-caphelp>Quantas unidades animais o pasto aguenta por hectare</span></div>
           <div class="pk-field"><label class="pk-lab" for="pk-pz-w">Água</label><select id="pk-pz-w" class="pk-in" name="water"><option value="">Escolha</option>${(S.waters || []).map((w) => `<option${w === p.water ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></div>
         </div>
-        <div class="pk-field"><label class="pk-lab" for="pk-pz-o">Observação (opcional)</label><textarea id="pk-pz-o" class="pk-in" name="notes" rows="2">${esc(p.notes)}</textarea></div>
-        <p class="pk-err" data-pk-err role="alert"></p>`,
-      foot: '<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>Salvar pasto</button>',
+        <div class="pk-field"><label class="pk-lab" for="pk-pz-o">Observação ${optTag}</label><textarea id="pk-pz-o" class="pk-in" name="notes" rows="2">${esc(p.notes)}</textarea></div>
+        <p class="pk-err" data-pk-err role="alert"></p></div></div>`,
+      left: 'A área vem do desenho; dá para ajustar à mão.',
+      foot: `<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>${ic('check', 16)} Salvar pasto</button>`,
       onClose: () => { if (editor && editor.destroy) editor.destroy(); },
     });
     let editor = null;

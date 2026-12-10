@@ -136,6 +136,8 @@ def age_months(birth: date | None, today: date) -> int | None:
 
 
 def category(animal: LivestockAnimal, today: date) -> str:
+    if getattr(animal, "category_fixed", False) and (animal.category_hint or "").strip() in UA:
+        return animal.category_hint.strip()  # escolhida pelo produtor: não muda com a idade
     months = age_months(animal.birth_date, today)
     if months is None:
         hint = (animal.category_hint or "").strip()
@@ -454,6 +456,9 @@ def _animal_fields(db: Session, farm: Farm, payload: dict, today: date, animal_i
     if birth and birth > today:
         raise HerdError("A data de nascimento não pode ser depois de hoje.")
     hint = _clean(payload.get("category_hint"), 20)
+    fixed = payload.get("category_mode") == "manual"
+    if fixed and (hint not in UA or (hint in ("novilha", "vaca") and sex != "F") or (hint in ("garrote", "boi", "touro") and sex != "M")):
+        raise HerdError("Escolha a categoria do animal (combinando com o sexo).")
     if not birth and hint not in UA:
         raise HerdError("Informe a data de nascimento (pode ser aproximada) ou a categoria do animal.")
     mother_id = _opt_id(payload.get("mother_id"))
@@ -468,7 +473,7 @@ def _animal_fields(db: Session, farm: Farm, payload: dict, today: date, animal_i
         _get(db, LivestockPasture, farm, pasture_id, "Pasto não encontrado.")
     return {
         "tag": tag, "sisbov": _clean(payload.get("sisbov"), 30), "sex": sex, "birth_date": birth,
-        "birth_estimated": bool(payload.get("birth_estimated")), "category_hint": hint if not birth else None,
+        "birth_estimated": bool(payload.get("birth_estimated")), "category_hint": hint if (fixed or not birth) else None, "category_fixed": fixed,
         "breed": _clean(payload.get("breed"), 60), "marks": _clean(payload.get("marks"), 160),
         "lot_id": lot_id, "pasture_id": pasture_id, "mother_id": mother_id,
         "mother_tag": None if mother_id else mother_tag, "father": _clean(payload.get("father"), 80),
@@ -492,7 +497,7 @@ def create_animal(db: Session, farm: Farm, payload: dict, user_id: int | None, t
 def update_animal(db: Session, farm: Farm, animal_id: int, payload: dict, today: date) -> LivestockAnimal:
     animal = _get(db, LivestockAnimal, farm, animal_id, "Animal não encontrado.")
     fields = _animal_fields(db, farm, {**payload, "lot_id": animal.lot_id, "pasture_id": animal.pasture_id}, today, animal.id)
-    for key in ("tag", "sisbov", "sex", "birth_date", "birth_estimated", "category_hint", "breed", "marks", "mother_id", "mother_tag", "father", "is_breeder", "has_calved", "notes"):
+    for key in ("tag", "sisbov", "sex", "birth_date", "birth_estimated", "category_hint", "category_fixed", "breed", "marks", "mother_id", "mother_tag", "father", "is_breeder", "has_calved", "notes"):
         setattr(animal, key, fields[key])
     animal.updated_at = _now()
     animal.version = (animal.version or 1) + 1
@@ -869,7 +874,7 @@ def animal_detail(db: Session, farm: Farm, animal_id: int, today: date) -> dict:
         "sisbov": a.sisbov or "", "sex": a.sex, "sex_label": SEXES[a.sex], "cat": key, "cat_label": category_label(a, key),
         "breed": a.breed or "", "age": age_label(a, today), "birth": fmt_day(a.birth_date) + (" (aproximada)" if a.birth_estimated else "") if a.birth_date else "Não informado",
         "birth_iso": a.birth_date.isoformat() if a.birth_date else "", "birth_estimated": a.birth_estimated,
-        "category_hint": a.category_hint or "", "is_breeder": a.is_breeder, "has_calved": a.has_calved,
+        "category_hint": a.category_hint or "", "category_fixed": a.category_fixed, "is_breeder": a.is_breeder, "has_calved": a.has_calved,
         "marks": a.marks or "", "father": a.father or "", "notes": a.notes or "",
         "origin": ORIGINS.get(a.origin, a.origin), "status": a.status, "status_label": STATUS_LABELS.get(a.status, a.status),
         "exit": f"{fmt_day(a.exit_date)} · {a.exit_cause}" if a.exit_date else "",

@@ -10144,6 +10144,59 @@ html[data-sf-theme="dark"] a.pk-doc:hover { background: #1A231F; }
 html[data-sf-theme="dark"] .pk-in.pk-ro, html[data-sf-theme="dark"] .pk-ro { background: #1A231F; color: #A3ADA6; }
 html[data-sf-theme="dark"] .pk-row-warn td { background: #2A2110; }
 html[data-sf-theme="dark"] .is-need input { border-color: #D18A00; }
+html[data-sf-theme="dark"] .pk-drawer.pk-modal { box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.60), 0 10px 24px -10px rgba(0, 0, 0, 0.55); }
+html[data-sf-theme="dark"] .pk-modal .pk-dh { background: linear-gradient(180deg, #1A231F 0%, #121916 100%); }
+html[data-sf-theme="dark"] .pk-mico { color: #fff; background: linear-gradient(145deg, #5C8A4A, #294127); }
+html[data-sf-theme="dark"] .pk-modal .pk-df { background: #1A231F; }
+html[data-sf-theme="dark"] .pk-modal .pk-df .sf-btn-primary { background: linear-gradient(180deg, #4E7A3E, #3F6332); border-color: #3F6332; }
+html[data-sf-theme="dark"] .pk-df-left { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-discard { background: #2A2110; color: #F2BD5C; }
+html[data-sf-theme="dark"] .pk-modal input.pk-in, html[data-sf-theme="dark"] .pk-modal select.pk-in, html[data-sf-theme="dark"] .pk-modal textarea.pk-in, html[data-sf-theme="dark"] .pk-modal div.pk-in { border-color: #2A3530; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.09); }
+html[data-sf-theme="dark"] .pk-modal input.pk-in:hover, html[data-sf-theme="dark"] .pk-modal select.pk-in:hover { border-color: #2A3530; }
+html[data-sf-theme="dark"] .pk-modal input.pk-in:focus, html[data-sf-theme="dark"] .pk-modal select.pk-in:focus, html[data-sf-theme="dark"] .pk-modal textarea.pk-in:focus { border-color: #446A36; }
+html[data-sf-theme="dark"] .pk-modal .pk-lab { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-optag { color: #8C978F; background: #1A231F; }
+html[data-sf-theme="dark"] .pk-lablink { background: transparent; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-mgrp { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .pk-mgrp > header small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-gico { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-prev { background: linear-gradient(135deg, #1D2A1D, #1A231F); border: 1px solid #2A4626; }
+html[data-sf-theme="dark"] .pk-prev span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-avatar { background: #121916; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-prev-badge { color: #9BCB6B; background: #121916; border: 1px solid #2A4626; }
+html[data-sf-theme="dark"] .pk-auto { background: #1A231F !important; }
+html[data-sf-theme="dark"] .pk-auto em { color: #9BCB6B; background: #1D2A1D; }
+html[data-sf-theme="dark"] .pk-mine { color: #8DBEF2; background: #12202F; }
+html[data-sf-theme="dark"] .pk-seg.pk-seg-track { background: #1A231F; }
+html[data-sf-theme="dark"] .pk-seg-track .pk-opt { background: transparent; color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-seg-track .pk-opt:hover { background: rgba(255, 255, 255, .55); }
+html[data-sf-theme="dark"] .pk-seg-track .pk-opt.is-on { background: #121916; color: #E8EDE9; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.31), 0 0 0 1px rgba(0, 0, 0, 0.07); }
+html[data-sf-theme="dark"] input.pk-switch { background: #2A3530; }
+html[data-sf-theme="dark"] input.pk-switch::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+html[data-sf-theme="dark"] input.pk-switch:checked { background: #4E7A3E; }
+html[data-sf-theme="dark"] .pk-swrow.pk-swrow-sm { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-swcard { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .pk-tile { border: 1px solid #222C27; background: linear-gradient(180deg, #121916, #1A231F); color: #E8EDE9; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.11); }
+html[data-sf-theme="dark"] .pk-tile:hover { border-color: #2A3530; box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.60); }
+html[data-sf-theme="dark"] .pk-tile[data-tone="ok"] { --k: #7FD69B; --kb: #1D2A1D; }
+html[data-sf-theme="dark"] .pk-tile[data-tone="err"] { --k: #F4A097; --kb: #2C1715; }
+html[data-sf-theme="dark"] .pk-tile[data-tone="info"] { --k: #8DBEF2; --kb: #12202F; }
+html[data-sf-theme="dark"] .pk-tile[data-tone="mute"] { --k: #A3ADA6; --kb: #1A231F; }
+html[data-sf-theme="dark"] .pk-tile[data-tone="brown"] { --k: #F2BD5C; --kb: #2A2110; }
+html[data-sf-theme="dark"] .pk-tile i { background: var(--kb); color: var(--k); }
+html[data-sf-theme="dark"] .pk-tile.is-on { background: #121916; border-color: color-mix(in srgb, var(--k) 45%, #121916); color: #E8EDE9; box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 10%, transparent), 0 8px 18px -12px rgba(0, 0, 0, 0.55); }
+html[data-sf-theme="dark"] .pk-tile.is-on::after { background: color-mix(in srgb, var(--k) 80%, #121916) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='#121916' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E") no-repeat center / 11px; }
+html[data-sf-theme="dark"] .pk-mbar { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pk-mimpact { border: 1px solid #2A4626; background: linear-gradient(180deg, #1A231F, #121916); }
+html[data-sf-theme="dark"] .pk-mimpact > header small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-live { background: #1F7A3A; }
+html[data-sf-theme="dark"] .pk-mimpact .pk-imp { background: #121916; border-color: #2A4626; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.09); }
+html[data-sf-theme="dark"] .pk-mimpact .pk-imp b { background: #1D2A1D; }
+html[data-sf-theme="dark"] .pk-mimpact-empty { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-mnote { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-mimpact [data-pk-impact]:empty::before { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-drawfloat { background: rgba(11, 16, 14, .94); box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.60); color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-mmap .pk-mform { border-left: 1px solid #222C27; }
 /* quem_fez.css */
 html[data-sf-theme="dark"] .qf-field { border: 1px solid #2A3530; background: #121916; }
 html[data-sf-theme="dark"] .qf-field.is-open, html[data-sf-theme="dark"] .qf-field:focus-within { border-color: #446A36; }

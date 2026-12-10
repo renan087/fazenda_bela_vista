@@ -79,7 +79,7 @@
   function openProduct(p, onSaved) {
     const du = p.dose_unit || 'ml';
     const d = drawer({
-      title: `Dose e carência · ${p.name}`, sub: 'Fica guardado para os próximos manejos. A carência vem da bula do produto.',
+      title: `Dose e carência · ${p.name}`, icon: 'syringe', size: 's', sub: 'Fica guardado para os próximos manejos. A carência vem da bula do produto.',
       body: `
         <div class="pk-field"><span class="pk-lab">O que é</span>${seg('kind', KIND_OPTS, p.kind || 'vacina')}</div>
         <div class="pk-field"><span class="pk-lab">Como vai a dose</span>${seg('mode', [['fixa', 'Igual para todos'], ['peso', 'Pelo peso do animal']], p.dose_mode || 'fixa')}</div>
@@ -132,7 +132,7 @@
     const prods = (S.products || []).filter((p) => p.configured);
     const lots = (S.lots || []).filter((l) => l.heads);
     const d = drawer({
-      title: 'Registrar aplicação', sub: 'Para algo rápido fora do curral. Nada é gravado antes de você conferir.',
+      title: 'Registrar aplicação', icon: 'syringe', size: 'm', sub: 'Para algo rápido fora do curral. Nada é gravado antes de você conferir.',
       body: `
         <label class="pk-field"><span class="pk-lab">Produto do estoque</span><select class="pk-in" name="input_id">${prods.length ? prods.map((p) => `<option value="${p.input_id}"${String(p.input_id) === String(ctx.input_id) ? ' selected' : ''}>${esc(p.name)} · tem ${esc(p.available_text)}</option>`).join('') : '<option value="">Nenhum produto com dose cadastrada</option>'}</select>
           <span class="pk-help" data-pk-how></span></label>
@@ -169,7 +169,7 @@
   /* Lista de produtos do estoque para escolher (e cadastrar a dose de quem ainda não tem). */
   function openPicker(onPick, onlyConfigure) {
     const d = drawer({
-      title: onlyConfigure ? 'Produtos do estoque' : 'Escolher do estoque', sub: 'Só aparecem produtos com saldo nesta fazenda.',
+      title: onlyConfigure ? 'Produtos do estoque' : 'Escolher do estoque', icon: 'box', size: 'm', sub: 'Só aparecem produtos com saldo nesta fazenda.',
       body: '<div class="pk-search" style="margin:0;width:100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pk-in" type="search" placeholder="Buscar produto" data-pk-q></div><div class="pk-prodlist" data-pk-list></div>',
       foot: '<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Fechar</button>',
     });
@@ -195,7 +195,7 @@
   // ------------------------------------------------------------ peso avulso
   function openWeight(ctx = {}) {
     const d = drawer({
-      title: 'Peso de um animal', sub: 'Para pesar um animal fora do manejo do lote.',
+      title: 'Peso de um animal', icon: 'scale', size: 's', sub: 'Para pesar um animal fora do manejo do lote.',
       body: `${ctx.animal_id ? `<div class="pk-field"><span class="pk-lab">Animal</span><div class="pk-in" style="display:flex;align-items:center">${esc(ctx.who || '')}</div></div>`
         : '<div class="pk-field pk-combo" data-pk-combo="animal"><span class="pk-lab">Brinco</span><input class="pk-in" type="text" autocomplete="off" placeholder="Digite o brinco"></div>'}
         <div class="pk-g2">
@@ -488,7 +488,7 @@
   function openTargets() {
     const lots = S.lots || [];
     const d = drawer({
-      title: 'Meta de abate dos lotes', sub: 'Peso que o lote precisa chegar para ir para o abate. Serve para a previsão.',
+      title: 'Meta de abate dos lotes', icon: 'target', size: 's', sub: 'Peso que o lote precisa chegar para ir para o abate. Serve para a previsão.',
       body: lots.length ? lots.map((l) => `<label class="pk-field"><span class="pk-lab">${esc(l.name)}</span><input class="pk-in" inputmode="numeric" data-mask="int" data-lot="${l.id}" value="${l.target ? Math.round(l.target) : ''}" placeholder="Ex.: 540 kg"></label>`).join('') + '<p class="pk-err" data-pk-err role="alert"></p>'
         : '<p class="pk-muted">Nenhum lote ainda.</p>',
       foot: '<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>Salvar metas</button>',
@@ -508,7 +508,7 @@
   }
   function openScale() {
     const d = drawer({
-      title: 'Trazer da balança', sub: 'Arquivo exportado da balança (CSV ou Excel) com as colunas Brinco e Peso. Data é opcional.',
+      title: 'Trazer da balança', icon: 'upload', size: 'm', sub: 'Arquivo exportado da balança (CSV ou Excel) com as colunas Brinco e Peso. Data é opcional.',
       body: `<label class="pk-drop" style="min-height:160px" data-pk-drop><span class="pk-drop-ic">${ic('upload', 26)}</span><b>Escolher o arquivo</b><span class="pk-muted">CSV ou Excel, até 8 MB</span><input type="file" accept=".csv,.txt,.xlsx,.xlsm" hidden data-pk-file></label>
         <div data-pk-res></div><p class="pk-err" data-pk-err role="alert"></p>`,
       foot: '<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-ok disabled>Gravar pesagens</button>',
@@ -559,7 +559,7 @@
     const rules = S.rules || [];
     const prods = (S.products || []).filter((p) => p.configured && p.id);
     const d = drawer({
-      title: 'Regras do calendário', sub: 'O que aplicar todo ano, em quem e em quais meses. Entra no calendário sozinho.',
+      title: 'Regras do calendário', as: 'drawer', sub: 'O que aplicar todo ano, em quem e em quais meses. Entra no calendário sozinho.',
       body: `${rules.length ? `<div class="pk-prodlist">${rules.map((r) => `<div class="pk-prod"><span class="pk-prod-t"><b>${esc(r.title)}</b><span>${esc(r.who)} · ${esc(r.months_text)} · dia ${r.day}</span></span><button type="button" class="pk-x" style="margin:0" data-del="${r.id}" aria-label="Tirar a regra ${esc(r.title)}">${ic('x', 18)}</button></div>`).join('')}</div>` : '<p class="pk-muted" style="margin:0">Nenhuma regra ainda.</p>'}
         <p class="pk-lab" style="margin:8px 0 0;font-size:15px">Nova regra</p>
         <label class="pk-field"><span class="pk-lab">Nome</span><input class="pk-in" name="title" maxlength="160" placeholder="Ex.: Vermifugação das águas"></label>

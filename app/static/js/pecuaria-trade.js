@@ -54,7 +54,7 @@
     const docs = (row.docs || []).map((d) => `<a class="pk-doc" href="/pecuaria/documentos/${d.id}" target="_blank" rel="noopener"><span class="pk-kind-ic t-ok">${ic('list')}</span><span class="pk-prod-t"><b>${esc(d.kind)}</b><span>${esc(d.name)}</span></span></a>`).join('');
     const kinds = ownerType === 'venda' ? [['gta', 'GTA'], ['nota', 'Nota'], ['romaneio', 'Romaneio']] : [['gta', 'GTA'], ['nota', 'Nota']];
     const d = drawer({
-      title: ownerType === 'venda' ? `Venda para ${row.buyer}` : `Compra de ${row.seller}`, sub: `${row.date} · ${row.heads} ${row.heads === 1 ? 'cabeça' : 'cabeças'} · ${row.value}`,
+      as: 'drawer', title: ownerType === 'venda' ? `Venda para ${row.buyer}` : `Compra de ${row.seller}`, sub: `${row.date} · ${row.heads} ${row.heads === 1 ? 'cabeça' : 'cabeças'} · ${row.value}`,
       body: `${imp(rows)}<p class="pk-lab" style="margin:4px 0 0">Documentos</p>${docs || '<p class="pk-muted" style="margin:0">Nenhum documento anexado.</p>'}
         <div class="pk-field"><span class="pk-lab">Anexar</span>${seg('kind', kinds, 'gta')}</div>
         <label class="pk-doc pk-docpick"><span class="pk-kind-ic t-mute">${ic('upload')}</span><span class="pk-prod-t"><b data-pk-fname>Escolher o arquivo</b><span>PDF ou foto, até 8 MB</span></span><input type="file" accept=".pdf,image/*" hidden data-pk-file></label>

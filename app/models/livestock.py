@@ -74,7 +74,8 @@ class LivestockAnimal(_Sync, Base):
     sex: Mapped[str] = mapped_column(String(1), nullable=False)  # F ou M
     birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     birth_estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    category_hint: Mapped[str | None] = mapped_column(String(20), nullable=True)  # quando não há nascimento
+    category_hint: Mapped[str | None] = mapped_column(String(20), nullable=True)  # quando não há nascimento, ou a escolhida
+    category_fixed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")  # escolhida pelo produtor
     breed: Mapped[str | None] = mapped_column(String(60), nullable=True)
     marks: Mapped[str | None] = mapped_column(String(160), nullable=True)  # pelagem e sinais
     lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True, index=True)

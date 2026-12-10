@@ -233,3 +233,12 @@ def test_pages_without_livestock_farm_redirect(env, monkeypatch):
     env.db.commit()
     resp = web_livestock.livestock_pastures(env.request("/pecuaria/pastos"), db=env.db, user=env.user)
     assert resp.status_code == 303 and resp.headers["location"] == "/fazendas"
+
+
+def test_category_chosen_by_the_farmer_stays_fixed(env, farm):
+    a = _animal(env, farm, sex="M", birth_date="2025-06-10", tag="0777", category_mode="manual", category_hint="boi")
+    assert a.category_fixed and herd.category(a, TODAY) == "boi"
+    with pytest.raises(HerdError, match="combinando com o sexo"):
+        _animal(env, farm, sex="M", birth_date="2025-06-10", tag="0778", category_mode="manual", category_hint="vaca")
+    herd.update_animal(env.db, farm, a.id, {"sex": "M", "birth_date": "2025-06-10", "tag": "0777"}, TODAY)
+    assert not a.category_fixed and herd.category(a, TODAY) == "garrote"
