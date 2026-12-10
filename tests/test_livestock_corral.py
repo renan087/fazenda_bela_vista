@@ -195,3 +195,26 @@ def test_pages_and_actions(env, farm):
     assert "Em carência até 13/01/2027" in html and "Pesagens" in html
     bad = asyncio.run(web_livestock.livestock_product_save(_json_request(env, "/pecuaria/sanidade/produto", {"input_id": iver.id, "dose_mode": "peso", "dose_ml": "1"}), db=env.db, user=env.user))
     assert bad.status_code == 400
+
+
+def test_corral_overview_queue_and_done(env, farm):
+    lot, (a1, a2, _a3) = _herd(env, farm)
+    iver, vac = _setup_products(env, farm)
+    env.db.add(LivestockWeighing(organization_id=farm.organization_id, farm_id=farm.id, animal_id=a2.id, weigh_date=date(2026, 8, 1), weight_kg=380, lot_id=lot.id))
+    env.db.commit()
+    ov = corral.overview(env.db, farm, TODAY)
+    q = next(x for x in ov["queue"] if x["name"] == "Engorda 2")
+    assert q["tone"] == "late" and "pesar" in q["acts"] and q["why"][0]["label"] == "Pesagem há 130 dias"
+    assert ov["summary"]["queue"] == 1 and ov["done"] == []
+    payload = {"date": TODAY.isoformat(), "corral": "Curral da Sede", "lot_ids": [lot.id], "actions": ["pesar", "vacinar"], "input_ids": [vac.id],
+               "rows": [{"animal_id": a1.id, "kg": "450", "apply": [vac.id]}, {"animal_id": a2.id, "kg": "370", "apply": [vac.id]}]}
+    corral.preview(env.db, farm, payload, TODAY, confirm=True, user_id=env.user.id)
+    env.db.commit()
+    ov = corral.overview(env.db, farm, TODAY)
+    d = ov["done"][0]
+    assert d["title"] == "Engorda 2" and d["heads"] == 2 and d["avg"] == "410 kg" and d["mon"] == "dez"
+    labels = [r["label"] for r in d["rows"]]
+    assert labels[0] == "Pesagem" and "Vacina clostridioses" in labels and labels[-1] == "Atenção"  # a2 perdeu peso
+    assert ov["summary"]["sessions"] == 1 and ov["summary"]["cost"] != "R$ 0,00"
+    reforco = next(x for x in ov["queue"] if x["name"] == "Engorda 2")
+    assert any(w["label"].startswith("Reforço") for w in reforco["why"]) and vac.id in reforco["inputs"]

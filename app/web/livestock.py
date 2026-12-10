@@ -169,7 +169,7 @@ def livestock_corral(request: Request, db: Session = Depends(get_db), user: User
     if farm is None:
         return context
     today = today_in_app_timezone()
-    context["pk_state"] = {**corral.state(db, farm, today), "recent": corral.recent(db, farm), "user_id": user.id}
+    context["pk_state"] = {**corral.state(db, farm, today), **corral.overview(db, farm, today), "user_id": user.id}
     return _render("livestock_corral.html", context)
 
 

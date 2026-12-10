@@ -14,7 +14,9 @@
     syringe: '<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4M14 4l6 6"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
     alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    shield: '<path d="M12 3 4 6v6c0 4.4 3.4 8.1 8 9 4.6-.9 8-4.6 8-9V6z"/><path d="M9.5 12h5M12 9.5v5"/>', drop: '<path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   };
   const ic = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON2[n] || ''}</svg>`;
   const num = (v, d = 0) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -221,10 +223,15 @@
     const byId = new Map(animals.map((a) => [a.id, a]));
     const lotName = new Map((S.lots || []).map((l) => [l.id, l.name]));
     const prodById = () => new Map((S.products || []).map((p) => [p.input_id, p]));
-    const ACT_IC = { pesar: ['scale', 't-ok', 'Peso e ganho por dia de cada animal'], vacinar: ['syringe', 't-info', 'Vacina do estoque, dose por animal'],
-      vermifugar: ['syringe', 't-ok', 'Dose pelo peso do animal'], medicar: ['syringe', 't-err', 'Remédio para quem precisa'],
-      brucelose: ['alert', 't-brown', 'Bezerras de 3 a 8 meses, com o veterinário'], contar: ['list', 't-mute', 'Confere quem está no lote'],
-      lote: ['tag', 't-brown', 'Apartar para outro lote na saída'] };
+    const QUEUE = S.queue || [];
+    const DONE = S.done || [];
+    const ACT_IC = { pesar: ['scale', 't-green', 'Peso e ganho por dia'], vacinar: ['syringe', 't-info', 'Vacina do estoque'],
+      vermifugar: ['drop', 't-ok', 'Dose pelo peso do animal'], medicar: ['syringe', 't-err', 'Só em quem precisa'],
+      brucelose: ['shield', 't-pink', 'Bezerras de 3 a 8 meses'], contar: ['list', 't-mute', 'Confere quem está no lote'],
+      lote: ['tag', 't-warn', 'Apartar na saída'] };
+    const KIND_IC = { vacina: ['syringe', 't-info'], vermifugo: ['drop', 't-ok'], remedio: ['syringe', 't-err'] };
+    const STOCK_FACTOR = { l: 1000, lt: 1000, litro: 1000, litros: 1000, kg: 1000 };
+    const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
     let st = load() || fresh();
     let cur = null; // animal no tronco
     function fresh() { return { step: 1, plan: { lots: [], date: today, corral: localStorage.getItem('pk-curral-nome') || '', actions: ['pesar'], inputs: [] }, rows: [] }; }
@@ -235,19 +242,137 @@
     const chosen = () => st.plan.inputs.map((i) => prodById().get(i)).filter(Boolean);
     const inLots = (a) => !st.plan.lots.length || st.plan.lots.includes(a.lot_id || 0);
     const total = () => (st.plan.lots.length ? animals.filter(inLots).length : 0);
+    const inProgress = () => st.rows.length > 0;
+    const askDiscard = async () => {
+      const text = `Os ${plural(st.rows.length, 'animal já passado', 'animais já passados')} saem da lista. Nada foi gravado no sistema.`;
+      return window.sfConfirm ? window.sfConfirm({ title: 'Descartar o manejo em andamento?', text, ok: 'Descartar' }) : window.confirm(`Descartar o manejo em andamento? ${text}`);
+    };
 
-    // ---- passo 1: planejar
+    // ============ painel do curral
+    let tab = new URLSearchParams(window.location.search).get('aba') === 'feitos' ? 'feitos' : 'fila';
+    let selQ = -1; let selD = -1;
+    const isoMinus = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+    function setTab(t) {
+      tab = t;
+      $$('[data-pk-tab]').forEach((b) => { const on = b.dataset.pkTab === t; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); });
+      $$('[data-pk-pane]').forEach((x) => { x.hidden = x.dataset.pkPane !== t; });
+      filter();
+    }
+    function filter() {
+      const q = $('[data-pk-qf]').value.trim().toLowerCase(); const h = Number($('[data-pk-qh]').value);
+      const showQ = $$('[data-q]').filter((b) => { const ok = (!q || b.dataset.text.includes(q)) && Number(b.dataset.days) <= h; b.hidden = !ok; return ok; });
+      $('[data-pk-qempty]').hidden = showQ.length > 0;
+      const dq = $('[data-pk-df]').value.trim().toLowerCase(); const dh = Number($('[data-pk-dh]').value); const lim = dh ? isoMinus(today, dh) : '';
+      const months = new Set();
+      const showD = $$('[data-d]').filter((b) => { const ok = (!dq || b.dataset.text.includes(dq)) && (!lim || b.dataset.iso >= lim); b.hidden = !ok; if (ok) months.add(b.dataset.month); return ok; });
+      $$('.pkc-day').forEach((d) => { d.hidden = !months.has(d.dataset.month); });
+      $('[data-pk-dempty]').hidden = showD.length > 0;
+      if (!showQ.some((b) => Number(b.dataset.q) === selQ)) selQ = showQ.length ? Number(showQ[0].dataset.q) : -1;
+      if (!showD.some((b) => Number(b.dataset.d) === selD)) selD = showD.length ? Number(showD[0].dataset.d) : -1;
+      drawPanel();
+    }
+    const dueRow = (w) => `<div class="pkc-due"><span class="pkc-ico ${esc('t-' + w.tone)}">${ic(w.icon, 16)}</span><div><b>${esc(w.label)}</b><span>${esc(w.desc)}</span></div><em class="${w.due_text.startsWith('atrasado') ? 'is-late' : ''}">${esc(w.due_text)}</em></div>`;
+    function queuePanel(q) {
+      const bars = q.bars.length ? `<div class="pkc-chart">${q.bars.map((x, i) => `<div title="${esc(num(x.kg))} kg"><i style="height:${x.pct}%"${i === q.bars.length - 1 ? ' class="is-last"' : ''}></i><small>${esc(x.label)}</small></div>`).join('')}</div>`
+        : '<p class="pk-muted" style="margin:0">Este lote ainda não tem pesagens.</p>';
+      return `<div class="pkc-ph2"><small>Lote selecionado</small><h2>${esc(q.name)}</h2><p>${esc(q.sub)}${q.last !== '—' ? ` · última pesagem em ${esc(q.last)}` : ''}</p></div>
+        <div class="pkc-ps"><h3>Por que precisa passar</h3>${q.why.map(dueRow).join('')}</div>
+        <div class="pkc-ps"><h3>Peso médio do lote</h3>${bars}
+          <div class="pkc-mini"><div><small>Último peso</small><b>${esc(q.avg)}</b></div><div><small>Ganho/dia</small><b class="pk-g-${esc(q.gmd_tone || 'none')}">${esc(q.gmd)}</b></div><div><small>Previsto hoje</small><b>${esc(q.prev)}</b></div></div>
+          ${q.carence ? `<p class="pkc-carence">${ic('alert', 14)}${plural(q.carence, 'animal está', 'animais estão')} em carência para abate.</p>` : ''}</div>
+        <div class="pkc-pf2"><button type="button" class="sf-btn sf-btn-primary" data-pk-planq>${ic('plus')}Planejar manejo deste lote</button><span>Já abre com o lote e o que ele precisa marcados.</span></div>`;
+    }
+    function donePanel(d) {
+      const bins = d.bins.length ? `<div class="pkc-ps"><h3>Como ficou o peso</h3><div class="pkc-dist">${d.bins.map((b) => `<div><span>${esc(b.label)}</span><i style="width:${Math.max(4, b.pct)}%"></i><em>${b.n}</em></div>`).join('')}</div></div>` : '';
+      const rows = d.rows.length ? d.rows.map((r) => `<div class="pkc-due"><span class="pkc-ico ${esc('t-' + r.tone)}">${ic(r.icon, 16)}</span><div><b>${esc(r.label)}</b><span>${esc(r.desc)}</span></div><em class="${r.alert ? 'is-late' : ''}">${esc(r.value)}</em></div>`).join('')
+        : `<p class="pk-muted" style="margin:0">${esc(d.kg === 'só contagem' ? 'Só contagem: ' + d.heads_text + ' conferidos.' : 'Sem pesagem nem aplicação neste manejo.')}</p>`;
+      return `<div class="pkc-ph2"><small>Manejo de ${esc(d.date)}</small><h2>${esc(d.title)}</h2><p>${esc(d.heads_text)}${d.corral ? ' · ' + esc(d.corral) : ''} · registrado por ${esc(d.user)}</p></div>
+        <div class="pkc-ps"><div class="pkc-mini"><div><small>Peso médio</small><b>${esc(d.avg)}</b></div><div><small>Ganho/dia</small><b class="pk-g-${esc(d.gmd === '—' ? 'none' : d.gmd_tone)}">${esc(d.gmd)}</b></div><div><small>Custo</small><b>${esc(d.cost)}</b></div></div></div>
+        ${bins}<div class="pkc-ps"><h3>O que foi feito</h3>${rows}</div>
+        <div class="pkc-pf2 is-row"><a class="sf-btn sf-btn-secondary" href="/pecuaria/pesagens">${ic('scale', 15)}Ver pesagens</a><a class="sf-btn sf-btn-secondary" href="/pecuaria/sanidade">${ic('syringe', 15)}Ver sanidade</a></div>`;
+    }
+    function drawPanel() {
+      $$('[data-q]').forEach((b) => b.classList.toggle('is-sel', Number(b.dataset.q) === selQ));
+      $$('[data-d]').forEach((b) => b.classList.toggle('is-sel', Number(b.dataset.d) === selD));
+      const box = $('[data-pk-panel]');
+      const item = tab === 'fila' ? QUEUE[selQ] : DONE[selD];
+      box.innerHTML = item ? (tab === 'fila' ? queuePanel(item) : donePanel(item))
+        : `<div class="pkc-panempty"><span class="pkc-ico t-mute">${ic(tab === 'fila' ? 'check' : 'list', 18)}</span><b>${tab === 'fila' ? 'Nada para planejar agora' : 'Escolha um manejo'}</b><p>${tab === 'fila' ? 'Quando um lote precisar passar no tronco, ele aparece aqui com o motivo.' : 'Toque num manejo da lista para ver o resultado.'}</p><button type="button" class="sf-btn sf-btn-primary" data-pk-new>${ic('plus')}Novo manejo</button></div>`;
+      box.classList.remove('pk-fade'); void box.offsetWidth; box.classList.add('pk-fade');
+    }
+    $$('[data-pk-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.pkTab)));
+    ['[data-pk-qf]', '[data-pk-df]'].forEach((k) => $(k).addEventListener('input', filter));
+    ['[data-pk-qh]', '[data-pk-dh]'].forEach((k) => $(k).addEventListener('change', filter));
+    const narrow = () => window.matchMedia('(max-width: 1023px)').matches;
+    $('[data-pk-qlist]').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; selQ = Number(b.dataset.q); drawPanel(); if (narrow()) $('[data-pk-panel]').scrollIntoView({ behavior: P.reduce ? 'auto' : 'smooth', block: 'start' }); });
+    $('[data-pk-dlist]').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (!b) return; selD = Number(b.dataset.d); drawPanel(); if (narrow()) $('[data-pk-panel]').scrollIntoView({ behavior: P.reduce ? 'auto' : 'smooth', block: 'start' }); });
+    page.addEventListener('click', (e) => {
+      if (e.target.closest('[data-pk-new]')) startPlan(null);
+      if (e.target.closest('[data-pk-planq]')) startPlan(QUEUE[selQ]);
+    });
+    async function startPlan(q) {
+      if (inProgress()) {
+        if (!(await askDiscard())) return;
+      }
+      st = fresh();
+      if (q) {
+        st.plan.lots = [q.id];
+        st.plan.actions = q.acts.length ? q.acts.slice() : ['pesar'];
+        st.plan.inputs = (q.inputs || []).filter((i) => prodById().has(i));
+      }
+      save(); drawPlan(); go(1);
+    }
+    function drawLive() {
+      const box = $('[data-pk-live]');
+      if (!inProgress()) { box.hidden = true; box.innerHTML = ''; return; }
+      const names = st.plan.lots.map((id) => lotName.get(id) || (id === 0 ? 'Animais avulsos' : '')).filter(Boolean);
+      const acts = st.plan.actions.map((k) => ((S.actions || []).find((a) => a.key === k) || {}).label).filter(Boolean).join(', ').toLowerCase();
+      const tot = total(); const n = st.rows.filter((r) => { const a = byId.get(r.animal_id); return a && inLots(a); }).length;
+      box.hidden = false;
+      box.innerHTML = `<span class="pkc-pulse">${ic('scale', 20)}</span><div class="pkc-livet"><b>Manejo em andamento${names.length ? ' · ' + esc(names.join(' e ')) : ''}</b><span>${esc(brDate(st.plan.date))}${acts ? ' · ' + esc(acts) : ''} · guardado neste aparelho</span></div>
+        <div class="pkc-lbar" aria-hidden="true"><i style="width:${tot ? Math.min(100, Math.round(n / tot * 100)) : 100}%"></i></div><span class="pkc-ln">${num(st.rows.length)}${tot ? ` <small>de ${num(tot)}</small>` : ' <small>passaram</small>'}</span>
+        <button type="button" class="sf-btn sf-btn-secondary" data-pk-drop>Descartar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-go>Continuar no tronco${ic('chev', 15)}</button>`;
+    }
+    $('[data-pk-live]').addEventListener('click', async (e) => {
+      if (e.target.closest('[data-pk-go]')) go(st.step >= 2 ? Math.min(st.step, 3) : 2);
+      if (e.target.closest('[data-pk-drop]')) { if (!(await askDiscard())) return; st = fresh(); clear(); drawLive(); toast('Manejo em andamento descartado.'); }
+    });
+
+    // ============ passo 1: planejar
+    function stockNeed(p, n) {
+      const sel = animals.filter(inLots).map((a) => a.kg).filter(Boolean);
+      const avg = sel.length ? sel.reduce((t, x) => t + x, 0) / sel.length : null;
+      const each = doseFor(p, avg);
+      if (each == null || !n) return null;
+      const need = each * n; const have = p.available * (STOCK_FACTOR[String(p.unit || '').toLowerCase()] || 1);
+      return { text: `${p.dose_mode === 'peso' ? '~' : ''}${num(need, need % 1 ? 1 : 0)} ${p.dose_unit}`, short: need > have + 1e-6, cover: each ? Math.floor(have / each) : 0 };
+    }
     function drawPlan() {
-      $('[data-pk-lots]').innerHTML = (S.lots || []).length ? (S.lots || []).map((l) => `<button type="button" class="pk-chip${st.plan.lots.includes(l.id) ? ' is-on' : ''}" data-lot="${l.id}" aria-pressed="${st.plan.lots.includes(l.id)}">${esc(l.name)} <small>${l.heads}</small></button>`).join('')
-        : '<span class="pk-muted">Nenhum lote ainda. Sem lote, qualquer animal pode passar.</span>';
+      const lots = S.lots || [];
+      $('[data-pk-lots]').innerHTML = lots.length ? lots.map((l) => { const on = st.plan.lots.includes(l.id);
+        return `<button type="button" class="pkc-lot${on ? ' is-on' : ''}${l.heads ? '' : ' is-off'}" data-lot="${l.id}" aria-pressed="${on}"><span class="pkc-chk">${ic('check', 13)}</span><b>${esc(l.name)}</b><span>${esc(l.pasture || 'Sem pasto')}</span><strong>${num(l.heads)}<u>${l.heads === 1 ? 'cabeça' : 'cabeças'}</u></strong></button>`; }).join('')
+        : '<p class="pk-muted" style="margin:0">Nenhum lote ainda. Sem lote, qualquer animal pode passar.</p>';
       $('[data-pk-actions]').innerHTML = (S.actions || []).map((a) => { const [icon, tone, sub] = ACT_IC[a.key] || ['list', 't-mute', '']; const on = has(a.key);
-        return `<button type="button" class="pk-doi${on ? ' is-on' : ''}" data-act="${a.key}" aria-pressed="${on}"><span class="pk-kind-ic ${tone}">${ic(icon)}</span><span class="pk-doi-t"><b>${esc(a.label)}</b><small>${esc(sub)}</small></span><span class="dt-chk" aria-hidden="true"><input type="checkbox" class="dt-check" tabindex="-1" ${on ? 'checked' : ''}><span></span></span></button>`; }).join('');
+        return `<button type="button" class="pkc-do${on ? ' is-on' : ''}" data-act="${a.key}" aria-pressed="${on}"><span class="pkc-chk">${ic('check', 13)}</span><span class="pkc-ico ${tone}">${ic(icon, 18)}</span><span class="pkc-dot"><b>${esc(a.label)}</b><small>${esc(sub)}</small></span></button>`; }).join('');
       const needs = ['vacinar', 'vermifugar', 'medicar', 'brucelose'].some(has);
       $('[data-pk-prodbox]').hidden = !needs;
       $('[data-pk-b19]').hidden = !has('brucelose');
-      $('[data-pk-chosen]').innerHTML = chosen().length ? productsHTML(chosen(), (p) => `<button type="button" class="pk-x" style="margin:0" data-rm="${p.input_id}" aria-label="Tirar ${esc(p.name)}">${ic('x', 18)}</button>`) : '<span class="pk-muted">Nenhum produto escolhido.</span>';
+      const n = total();
+      $('[data-pk-chosen]').innerHTML = chosen().map((p) => { const [icon, tone] = KIND_IC[p.kind] || ['syringe', 't-mute']; const need = stockNeed(p, n);
+        return `<div class="pkc-prod"><span class="pkc-ico ${tone}">${ic(icon, 17)}</span><div><b>${esc(p.name)}</b><small>${esc(p.how)}</small></div>
+          <div class="pkc-need">${need ? `precisa <b>${esc(need.text)}</b><br>` : ''}<span class="${p.available > 0 ? (need && need.short ? 'is-warn' : '') : 'is-late'}">${p.available > 0 ? 'tem ' + esc(p.available_text) : 'sem saldo'}</span></div>
+          <button type="button" class="pk-x" style="margin:0" data-rm="${p.input_id}" aria-label="Tirar ${esc(p.name)}">${ic('x', 18)}</button></div>`; }).join('');
       $('[data-pk-date]').value = st.plan.date;
       $('[data-pk-corral]').value = st.plan.corral || '';
+      // resumo
+      const nl = st.plan.lots.length;
+      const lines = st.plan.actions.map((k) => { const [icon, tone] = ACT_IC[k] || ['list', 't-mute']; const label = ((S.actions || []).find((a) => a.key === k) || {}).label || k;
+        return `<div class="pkc-li"><span class="pkc-ico ${tone}">${ic(icon, 15)}</span>${esc(label)}<em>${n ? num(n) : '—'}</em></div>`; }).join('');
+      const prods = chosen().map((p) => { const need = stockNeed(p, n); const [icon, tone] = KIND_IC[p.kind] || ['syringe', 't-mute'];
+        return `<div class="pkc-li"><span class="pkc-ico ${tone}">${ic(icon, 15)}</span>${esc(p.name)}<em class="${p.available <= 0 || (need && need.short) ? 'is-warn' : 'is-ok'}">${need ? esc(need.text) : (p.available > 0 ? 'tem saldo' : 'sem saldo')}</em></div>`; }).join('');
+      $('[data-pk-plansum]').innerHTML = `<div class="pkc-big"><b>${num(n)}</b><span>${nl ? `animais em ${plural(nl, 'lote', 'lotes')}` : 'escolha os lotes'}</span></div><div class="pkc-list">${lines || '<p class="pk-muted" style="margin:10px 0">Marque o que vai fazer.</p>'}${prods}</div>`;
+      const warns = chosen().map((p) => ({ p, need: stockNeed(p, n) })).filter((x) => x.p.available <= 0 || (x.need && x.need.short));
+      $('[data-pk-planwarn]').innerHTML = warns.map(({ p, need }) => `<div class="pk-note t-warn">${ic('alert')}<span><b>${esc(p.name)} ${p.available <= 0 ? 'está sem saldo.' : 'não dá para todos.'}</b> ${p.available <= 0 ? 'Lance a compra em Insumos antes de gravar.' : `O estoque cobre uns ${num(need.cover)} animais. Dá para seguir e o SiSFarm avisa na conferência.`}</span></div>`).join('');
     }
     $('[data-pk-lots]').addEventListener('click', (e) => { const b = e.target.closest('[data-lot]'); if (!b) return; const id = Number(b.dataset.lot);
       st.plan.lots = st.plan.lots.includes(id) ? st.plan.lots.filter((x) => x !== id) : [...st.plan.lots, id]; save(); drawPlan(); });
@@ -266,7 +391,7 @@
       go(2);
     });
 
-    // ---- passo 2: tronco
+    // ============ passo 2: tronco
     const tagIn = $('[data-pk-tag]'); const kgIn = $('[data-pk-kg]'); const list = $('[data-pk-taglist]');
     const norm = (t) => String(t || '').toLowerCase().replace(/^0+/, '');
     function find(q) {
@@ -288,10 +413,10 @@
       if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); list.hidden = true; }
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      const a = find(tagIn.value.trim()) || (() => { const b = $$('button[data-id]', list); return b.length === 1 ? byId.get(Number(b[0].dataset.id)) : null; })();
+      const a = find(tagIn.value.trim()) || (() => { const bt = $$('button[data-id]', list); return bt.length === 1 ? byId.get(Number(bt[0].dataset.id)) : null; })();
       if (a) pick(a); else $('[data-pk-err2]').textContent = `Brinco ${tagIn.value.trim()} não está no rebanho. Confira o número ou cadastre o animal em Animais e lotes.`;
     });
-    list.addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) pick(byId.get(Number(b.dataset.id))); });
+    list.addEventListener('click', (e) => { const bt = e.target.closest('button[data-id]'); if (bt) pick(byId.get(Number(bt.dataset.id))); });
     document.addEventListener('click', (e) => { if (!$('[data-pk-tagbox]').contains(e.target)) list.hidden = true; });
     function pick(a) {
       list.hidden = true;
@@ -300,7 +425,7 @@
       if (old) { // já passou: volta para corrigir
         st.rows = st.rows.filter((r) => r !== old); save(); drawPassed();
         kgIn.value = old.kg || ''; $('[data-pk-note]').value = old.note || ''; $('[data-pk-apart]').value = old.to_lot_id || '';
-        drawApply(old); toast(`Corrigindo o ${a.tag_text}`);
+        drawApply(old); gain(); toast(`Corrigindo o ${a.tag_text}`);
       }
       setTimeout(() => (has('pesar') ? kgIn : $('[data-pk-next]')).focus(), 30);
     }
@@ -309,23 +434,24 @@
       $('[data-pk-err2]').textContent = '';
       if (!keepText) tagIn.value = a ? a.tag_text : '';
       const info = $('[data-pk-animalinfo]');
-      if (!a) { info.innerHTML = ''; $('[data-pk-rowwarn]').innerHTML = ''; drawApply(); gain(); return; }
-      info.innerHTML = `<span class="pk-pill t-brown">${esc(a.cat_label)} · ${esc(a.age)}</span><span class="pk-pill t-mute">${esc(a.lot)} · ${esc(a.pasture)}</span>`
-        + `<span class="pk-pill t-mute">${a.kg ? `último peso ${num(a.kg)} kg em ${esc(brDate(a.kg_date).slice(0, 5))}` : 'sem pesagem'}</span>${a.carence ? `<span class="pk-pill t-warn">em carência até ${esc(a.carence)}</span>` : ''}`;
+      if (!a) { info.hidden = true; info.innerHTML = ''; $('[data-pk-rowwarn]').innerHTML = ''; drawApply(); return; }
+      info.hidden = false;
+      info.innerHTML = `<span class="pkc-tagc">${esc(a.tag_text)}</span><div class="pkc-whot"><b>${esc(a.cat_label)} · ${esc(a.age)}</b><span>${esc(a.lot)} · ${a.kg ? `último peso ${num(a.kg)} kg em ${esc(brDate(a.kg_date).slice(0, 5))}` : 'sem pesagem'}</span>${a.carence ? `<span class="pkc-car">em carência até ${esc(a.carence)}</span>` : ''}</div><div class="pkc-gain" data-pk-gain></div>`;
       const warns = [];
       if (st.plan.lots.length && !inLots(a)) warns.push(`Este animal é do lote ${a.lot}. Ele passa no manejo e continua no lote dele (para mudar, use Apartar).`);
-      $('[data-pk-rowwarn]').innerHTML = warns.map((w) => `<div class="pk-note t-warn">${ic('alert')}<span>${esc(w)}</span></div>`).join('');
+      $('[data-pk-rowwarn]').innerHTML = warns.map((w) => `<div class="pk-note t-info">${ic('alert')}<span>${esc(w)}</span></div>`).join('');
       drawApply(); gain();
     }
     function gain() {
       const el = $('[data-pk-gain]');
+      if (!el) return;
       const kg = parseBr(kgIn.value);
-      if (!cur || !kg) { el.textContent = ''; el.className = 'pk-help'; return; }
-      if (kg < 15 || kg > 1500) { el.textContent = 'Confira o peso.'; el.className = 'pk-help pk-g-dn'; return; }
-      if (!cur.kg) { el.textContent = 'Primeira pesagem deste animal.'; el.className = 'pk-help'; drawApply(); return; }
+      if (!cur || !kg) { el.innerHTML = ''; return; }
+      if (kg < 15 || kg > 1500) { el.innerHTML = '<strong class="pk-g-dn">Confira o peso</strong>'; return; }
+      if (!cur.kg) { el.innerHTML = '<strong>1ª pesagem</strong><span>deste animal</span>'; drawApply(); return; }
       const dd = days(cur.kg_date, st.plan.date); const diff = kg - cur.kg;
-      el.textContent = `${diff >= 0 ? '+' : '−'}${num(Math.abs(diff))} kg em ${dd} dia${dd === 1 ? '' : 's'}` + (dd >= 7 ? ` · ${diff < 0 ? '−' : ''}${num(Math.abs(diff / dd), 2)} kg por dia` : '') + (diff < 0 ? ' · perdeu peso, vale apartar e olhar' : '');
-      el.className = `pk-help ${diff < 0 ? 'pk-g-dn' : 'pk-g-up'}`;
+      const per = dd >= 7 ? `${diff < 0 ? '−' : '+'}${num(Math.abs(diff / dd), 2)} kg/dia` : `${diff < 0 ? '−' : '+'}${num(Math.abs(diff))} kg`;
+      el.innerHTML = `<strong class="pk-g-${diff < 0 ? 'dn' : 'up'}">${per}</strong><span>${diff < 0 ? '−' : '+'}${num(Math.abs(diff))} kg em ${plural(dd, 'dia', 'dias')}${diff < 0 ? ' · vale apartar e olhar' : ''}</span>`;
       drawApply();
     }
     kgIn.addEventListener('input', () => { onlyInt(kgIn); gain(); });
@@ -341,9 +467,10 @@
         const auto = doseFor(p, kg);
         const manual = keep && keep.doses && keep.doses[p.input_id] != null ? keep.doses[p.input_id] : null;
         const b19 = /brucel/i.test(p.name) && cur && (cur.sex !== 'F' || cur.months == null || cur.months < 3 || cur.months > 8);
-        return `<label class="pk-prod pk-applyrow"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ap="${p.input_id}" ${checked && !b19 ? 'checked' : ''}><span></span></span>
-          <span class="pk-prod-t"><b>${esc(p.name)}</b><span>${b19 ? 'Só bezerras de 3 a 8 meses' : (auto == null && !manual ? 'sem peso para calcular: informe a dose' : esc(p.dose_mode === 'peso' ? 'pelo peso' : 'dose fixa'))}</span></span>
-          <input class="pk-in pk-dose" data-dose="${p.input_id}" inputmode="numeric" data-mask="dec1" value="${manual != null ? esc(num(manual, 1)) : (auto != null ? esc(num(auto, 1)) : '')}" aria-label="Dose de ${esc(p.name)} (${esc(p.dose_unit)})" data-auto="${manual != null ? '' : '1'}"><span class="pk-muted">${esc(p.dose_unit)}</span></label>`;
+        const [icon, tone] = KIND_IC[p.kind] || ['syringe', 't-mute'];
+        return `<label class="pkc-ap"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ap="${p.input_id}" ${checked && !b19 ? 'checked' : ''}><span></span></span>
+          <span class="pkc-ico ${tone}">${ic(icon, 16)}</span><span class="pkc-apt"><b>${esc(p.name)}</b><small>${b19 ? 'Só bezerras de 3 a 8 meses' : (auto == null && !manual ? 'sem peso para calcular: informe a dose' : esc(p.dose_mode === 'peso' ? `pelo peso${kg ? ': ' + num(kg) + ' kg' : ''}` : 'dose fixa'))}</small></span>
+          <input class="pk-in pkc-dose" data-dose="${p.input_id}" inputmode="numeric" data-mask="dec1" value="${manual != null ? esc(num(manual, 1)) : (auto != null ? esc(num(auto, 1)) : '')}" aria-label="Dose de ${esc(p.name)} (${esc(p.dose_unit)})" data-auto="${manual != null ? '' : '1'}"><span class="pkc-unit">${esc(p.dose_unit)}</span></label>`;
       }).join('');
     }
     function readApply() {
@@ -351,7 +478,7 @@
       if (!boxes.length) return null;
       const doses = {};
       $$('[data-dose]').forEach((i) => { if (!i.dataset.auto && i.value) doses[Number(i.dataset.dose)] = parseBr(i.value); });
-      return { apply: boxes.filter((b) => b.checked).map((b) => Number(b.dataset.ap)), doses };
+      return { apply: boxes.filter((x) => x.checked).map((x) => Number(x.dataset.ap)), doses };
     }
     $('[data-pk-apply]').addEventListener('input', (e) => { if (e.target.matches('[data-dose]')) { maskDec(e.target, 1); e.target.dataset.auto = ''; } });
     $('[data-pk-more]').addEventListener('click', () => { const x = $('[data-pk-extra]'); x.hidden = !x.hidden; if (!x.hidden) $('[data-pk-note]').focus(); });
@@ -366,8 +493,8 @@
       const ap = readApply() || { apply: [], doses: {} };
       const kgRef = kg || cur.kg;
       for (const iid of ap.apply) {
-        const p = prodById().get(iid);
-        if (ap.doses[iid] == null && doseFor(p, kgRef) == null) { err.textContent = `Informe a dose de ${p.name}: sem peso para calcular.`; return; }
+        const pr = prodById().get(iid);
+        if (ap.doses[iid] == null && doseFor(pr, kgRef) == null) { err.textContent = `Informe a dose de ${pr.name}: sem peso para calcular.`; return; }
       }
       delete err.dataset.skip;
       const doses = {};
@@ -380,27 +507,32 @@
     }
     function rowGain(r) {
       const a = byId.get(r.animal_id); const kg = parseBr(r.kg);
-      if (!a || !kg || !a.kg) return { text: '—', tone: '' };
+      if (!a || !kg || !a.kg) return null;
       const dd = days(a.kg_date, st.plan.date);
-      if (dd < 7) return { text: '—', tone: '' };
-      const g = (kg - a.kg) / dd;
-      return { text: `${g < 0 ? '−' : ''}${num(Math.abs(g), 2)} kg`, tone: g < 0 ? 'dn' : 'up' };
+      return dd >= 7 ? (kg - a.kg) / dd : null;
     }
     function drawPassed() {
       const rows = [...st.rows].reverse();
       const pm = prodById();
-      $('[data-pk-passed]').innerHTML = rows.length ? rows.map((r) => { const a = byId.get(r.animal_id) || { tag_text: '?' }; const g = rowGain(r);
-        const ap = r.apply.map((i) => (pm.get(i) || {}).name).filter(Boolean).join(', ');
-        return `<tr class="pk-fade is-click" data-row="${r.animal_id}"><td><b>${esc(a.tag_text)}</b>${r.to_lot_id ? ` <span class="pk-pill t-brown">→ ${esc(lotName.get(r.to_lot_id) || '')}</span>` : ''}</td><td class="pk-num">${r.kg ? num(parseBr(r.kg)) + ' kg' : '—'}</td><td class="pk-num pk-hide-sm"><span class="pk-g-${g.tone || 'none'}">${g.text}</span></td><td class="pk-hide-sm pk-muted">${esc(ap || '—')}</td><td><button type="button" class="pk-x" style="margin:0" data-del="${r.animal_id}" aria-label="Tirar ${esc(a.tag_text)} da lista">${ic('x', 18)}</button></td></tr>`; }).join('')
-        : '<tr><td colspan="5" class="pk-muted">Ninguém passou ainda. Digite o brinco do primeiro animal.</td></tr>';
+      $('[data-pk-passed]').innerHTML = rows.length ? rows.map((r, i) => { const a = byId.get(r.animal_id) || { tag_text: '?', lot: '' }; const g = rowGain(r);
+        const nap = r.apply.filter((x) => pm.has(x)).length;
+        const sub = [a.lot, r.to_lot_id ? `apartado → ${lotName.get(r.to_lot_id) || ''}` : (nap ? plural(nap, 'aplicação', 'aplicações') : ''), st.plan.lots.length && a.lot_id !== undefined && !inLots(a) ? 'fora do plano' : ''].filter(Boolean).join(' · ');
+        return `<div class="pkc-row${i === 0 ? ' is-new' : ''}" data-row="${r.animal_id}" role="button" tabindex="0" aria-label="Corrigir ${esc(a.tag_text)}"><span class="pkc-tg">${esc(a.tag_text)}</span><span class="pkc-rs">${esc(sub)}</span>
+          <b>${r.kg ? num(parseBr(r.kg)) + ' kg' : '—'}${g != null ? `<small class="pk-g-${g < 0 ? 'dn' : 'up'}">${g < 0 ? '−' : '+'}${num(Math.abs(g), 2)}</small>` : ''}</b>
+          <button type="button" class="pk-x" style="margin:0" data-del="${r.animal_id}" aria-label="Tirar ${esc(a.tag_text)} da lista">${ic('x', 16)}</button></div>`; }).join('')
+        : '<p class="pkc-none">Ninguém passou ainda. Digite o brinco do primeiro animal.</p>';
       const n = st.rows.length; const tot = total();
       const inPlan = st.rows.filter((r) => { const a = byId.get(r.animal_id); return a && inLots(a); }).length;
-      $('[data-pk-count]').textContent = tot ? `${inPlan} de ${tot} passaram` : `${n} passaram`;
+      $('[data-pk-count]').innerHTML = tot ? `<b>${num(inPlan)}</b> de ${num(tot)}` : `<b>${num(n)}</b> passaram`;
+      $('[data-pk-npassed]').textContent = plural(n, 'animal', 'animais');
       $('[data-pk-progress]').style.width = tot ? `${Math.min(100, Math.round((inPlan / tot) * 100))}%` : (n ? '100%' : '0');
-      $('[data-pk-left]').textContent = tot ? (tot - inPlan > 0 ? `Faltam ${tot - inPlan} do${st.plan.lots.length > 1 ? 's lotes' : ' lote'}` : 'Todos do lote passaram') : `${n} ${n === 1 ? 'animal' : 'animais'}`;
+      $('[data-pk-left]').textContent = tot ? (tot - inPlan > 0 ? `Faltam ${num(tot - inPlan)}` : 'Todos do lote passaram') : plural(n, 'animal', 'animais');
       const kgs = st.rows.map((r) => parseBr(r.kg)).filter(Boolean);
-      const gs = st.rows.map((r) => { const a = byId.get(r.animal_id); const kg = parseBr(r.kg); if (!a || !kg || !a.kg) return null; const dd = days(a.kg_date, st.plan.date); return dd >= 7 ? (kg - a.kg) / dd : null; }).filter((x) => x != null);
-      $('[data-pk-avg]').textContent = kgs.length ? `média ${num(kgs.reduce((s, x) => s + x, 0) / kgs.length)} kg` + (gs.length ? ` · ganho ${num(gs.reduce((s, x) => s + x, 0) / gs.length, 2)} kg/dia` : '') : '';
+      const gs = st.rows.map(rowGain).filter((x) => x != null);
+      const doses = st.rows.reduce((t, r) => t + r.apply.filter((x) => pm.has(x)).length, 0);
+      $('[data-pk-kpis]').innerHTML = `<div><small>Peso médio</small><b>${kgs.length ? num(kgs.reduce((t, x) => t + x, 0) / kgs.length) + ' kg' : '—'}</b></div>`
+        + `<div><small>Ganho/dia</small><b class="pk-g-${gs.length ? (gs.reduce((t, x) => t + x, 0) < 0 ? 'dn' : 'up') : 'none'}">${gs.length ? num(gs.reduce((t, x) => t + x, 0) / gs.length, 2) + ' kg' : '—'}</b></div>`
+        + `<div><small>Doses</small><b>${num(doses)}</b></div>`;
     }
     $('[data-pk-passed]').addEventListener('click', (e) => {
       const del = e.target.closest('[data-del]');
@@ -408,21 +540,22 @@
       const tr = e.target.closest('[data-row]');
       if (tr) pick(byId.get(Number(tr.dataset.row)));
     });
-    $('[data-pk-backplan]').addEventListener('click', () => go(1));
+    $('[data-pk-passed]').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('[data-row]')) pick(byId.get(Number(e.target.dataset.row))); });
     $('[data-pk-check]').addEventListener('click', () => { if (!st.rows.length) { $('[data-pk-err2]').textContent = 'Nenhum animal passou ainda.'; return; } go(3); });
 
-    // ---- passo 3: conferir
+    // ============ passo 3: conferir
     const payload = () => ({ date: st.plan.date, corral: st.plan.corral, lot_ids: st.plan.lots, actions: st.plan.actions, input_ids: st.plan.inputs, rows: st.rows });
     async function check() {
       const box = $('[data-pk-impact3]'); const err = $('[data-pk-err3]'); const ok = $('[data-pk-confirm]');
+      $('[data-pk-checkwhen]').textContent = brDate(st.plan.date) + (st.plan.corral ? ` · ${st.plan.corral}` : '');
       box.innerHTML = '<p class="pk-muted">Calculando…</p>'; err.textContent = ''; ok.disabled = true;
       try {
         const res = await api('/pecuaria/curral/conferir', { ...payload(), confirm: false });
         box.innerHTML = impactHTML(res);
         const miss = res.missing || [];
-        $('[data-pk-missing]').innerHTML = (miss.length ? `<h2 class="pk-h2">Falta${miss.length === 1 ? '' : 'ram'} ${miss.length} ${miss.length === 1 ? 'animal' : 'animais'}</h2><p class="pk-muted" style="margin:4px 0 8px">Estão no lote, mas não passaram pelo tronco. Ficam para outro dia.</p><div class="pk-missing">${miss.slice(0, 40).map((m) => `<div class="pk-prod"><b>${esc(m.tag)}</b><span class="pk-muted" style="flex:1">${esc(m.cat)} · ${esc(m.kg)}</span></div>`).join('')}${miss.length > 40 ? `<p class="pk-muted">e mais ${miss.length - 40}…</p>` : ''}</div>`
-          : `<h2 class="pk-h2">${st.plan.lots.length ? 'Todos do lote passaram' : 'Animais avulsos'}</h2><p class="pk-muted" style="margin:4px 0 0">${st.plan.lots.length ? 'Ninguém ficou para trás.' : 'Sem lote escolhido, não há lista de quem faltou.'}</p>`)
-          + ((res.apart || []).length ? `<h2 class="pk-h2" style="margin-top:14px">Apartados</h2>${res.apart.map((a) => `<div class="pk-prod"><b>${esc(a.tag)}</b><span class="pk-muted" style="flex:1">${esc(a.note || '')}</span><span class="pk-pill t-brown">vai para ${esc(a.lot)}</span></div>`).join('')}` : '');
+        $('[data-pk-missing]').innerHTML = (miss.length ? `<h2>Falta${miss.length === 1 ? '' : 'ram'} ${plural(miss.length, 'animal', 'animais')}</h2><p>Estão no lote, mas não passaram pelo tronco. Ficam para outro dia.</p><div class="pkc-miss">${miss.slice(0, 40).map((m) => `<span title="${esc(m.cat)} · ${esc(m.kg)}">${esc(m.tag)}</span>`).join('')}${miss.length > 40 ? `<span class="is-more">+${miss.length - 40}</span>` : ''}</div>`
+          : `<h2>${st.plan.lots.length ? 'Todos do lote passaram' : 'Animais avulsos'}</h2><p>${st.plan.lots.length ? 'Ninguém ficou para trás.' : 'Sem lote escolhido, não há lista de quem faltou.'}</p>`)
+          + ((res.apart || []).length ? `<div class="pkc-list">${res.apart.map((x) => `<div class="pkc-li"><span class="pkc-ico t-warn">${ic('tag', 15)}</span>${esc(x.tag)}<em>${esc(x.lot)}</em></div>`).join('')}</div>` : '');
         ok.disabled = !res.ok;
         if (!res.ok) err.textContent = 'Resolva o aviso em vermelho antes de gravar (ex.: lançar a compra do produto em Insumos).';
       } catch (e) { box.innerHTML = ''; err.textContent = e.message; }
@@ -433,36 +566,30 @@
       try {
         const res = await api('/pecuaria/curral/conferir', { ...payload(), confirm: true });
         clear();
-        $('[data-pk-donetxt]').textContent = res.message;
-        st = fresh();
-        go(4, true);
+        const u = new URL(window.location.href); u.searchParams.set('aba', 'feitos'); u.searchParams.delete('novo');
+        reloadWith(res.message, u.pathname + u.search);
       } catch (err) { $('[data-pk-err3]').textContent = err.message; btn.disabled = false; btn.innerHTML = label; }
     });
-    $('[data-pk-again]').addEventListener('click', () => { st = fresh(); save(); drawPlan(); go(1); });
 
-    // ---- navegação entre passos
-    function go(n, keepState) {
-      if (!keepState) { st.step = n; save(); }
-      $$('[data-pk-stage]').forEach((s) => { s.hidden = Number(s.dataset.pkStage) !== n; });
-      $$('[data-pk-stepdot]').forEach((s) => { const k = Number(s.dataset.pkStepdot); s.classList.toggle('is-on', k === n); s.classList.toggle('is-done', k < n); s.querySelector('i').textContent = k < n ? '✓' : String(k); });
-      $('[data-pk-recentbox]').hidden = n === 2 || n === 3;
+    // ============ navegação
+    function go(n) {
+      const hub = n === 0;
+      if (!hub) { st.step = n; save(); }
+      $('[data-pk-stage="0"]').hidden = !hub;
+      $('[data-pk-flow]').hidden = hub;
+      $$('[data-pk-flow] [data-pk-stage]').forEach((x) => { x.hidden = Number(x.dataset.pkStage) !== n; });
+      $$('[data-pk-stepdot]').forEach((x) => { const k = Number(x.dataset.pkStepdot); x.classList.toggle('is-on', k === n); x.classList.toggle('is-done', k < n); x.querySelector('i').textContent = k < n ? '✓' : String(k); });
+      $('[data-pk-pause]').hidden = n < 2;
+      if (hub) { drawLive(); filter(); }
+      if (n === 1) drawPlan();
       if (n === 2) { $('[data-pk-kgbox]').hidden = !has('pesar'); setCur(null); drawPassed(); setTimeout(() => tagIn.focus(), 50); }
       if (n === 3) check();
       window.scrollTo({ top: 0, behavior: P.reduce ? 'auto' : 'smooth' });
     }
-    // ---- retomada de manejo guardado
-    if (st.rows.length) {
-      const box = $('[data-pk-resume]');
-      box.hidden = false;
-      box.innerHTML = `<div class="pk-note t-info">${ic('list')}<span style="flex:1">Tem um manejo em andamento de ${esc(brDate(st.plan.date))} com ${st.rows.length} ${st.rows.length === 1 ? 'animal já passado' : 'animais já passados'}. Ele está guardado neste aparelho.</span><button type="button" class="sf-btn sf-btn-primary sf-btn-sm" data-go>Continuar</button><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-drop>Descartar</button></div>`;
-      $('[data-go]', box).addEventListener('click', () => { box.hidden = true; go(st.step >= 2 ? Math.min(st.step, 3) : 2); });
-      $('[data-drop]', box).addEventListener('click', async () => {
-        const yes = window.sfConfirm ? await window.sfConfirm({ title: 'Descartar o manejo em andamento?', text: `Os ${st.rows.length} animais já passados saem da lista. Nada foi gravado no sistema.`, ok: 'Descartar' }) : window.confirm('Descartar o manejo em andamento?');
-        if (!yes) return;
-        st = fresh(); clear(); box.hidden = true; drawPlan(); go(1, true);
-      });
-      drawPlan(); go(1, true);
-    } else { drawPlan(); go(1, true); }
+    $('[data-pk-home]').addEventListener('click', () => go(0));
+    $('[data-pk-pause]').addEventListener('click', () => { go(0); toast('Manejo pausado. Ficou guardado neste aparelho.'); });
+    setTab(tab);
+    if (new URLSearchParams(window.location.search).get('novo') === '1') startPlan(null); else go(0);
   }
 
   // ------------------------------------------------------------ PESAGENS

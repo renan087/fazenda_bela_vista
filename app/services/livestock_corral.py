@@ -13,7 +13,8 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from app.models.farm import Farm
-from app.models.livestock import LivestockAnimal, LivestockApplication, LivestockLot, LivestockSession, LivestockWeighing
+from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockHealthRule, LivestockHealthTask, LivestockLot, LivestockProduct,
+                                  LivestockSession, LivestockWeighing)
 from app.services import livestock_health as health
 from app.services import livestock_herd as herd
 from app.services import livestock_weights as weights
@@ -264,3 +265,199 @@ def recent(db: Session, farm: Farm, limit: int = 8) -> list[dict]:
     return [{"id": s.id, "date": herd.fmt_day(s.session_date), "lots": s.lot_names or "—", "heads": s.head_count,
              "actions": ", ".join(ACTIONS.get(a, a) for a in (s.actions or "").split(",") if a) or "—",
              "cost": health.money(float(s.total_cost)) if s.total_cost else "—", "user": users.get(s.created_by_user_id, "—")} for s in rows]
+
+
+# ---------------------------------------------------------------- painel do curral
+WEIGH_EVERY = 90  # dias entre pesagens: mesma régua de "pesagem antiga" das Pesagens
+QUEUE_DAYS = 60  # o que vence nos próximos 60 dias entra em "Para passar"
+KIND_ACTION = {"vacina": "vacinar", "vermifugo": "vermifugar", "remedio": "medicar"}
+MONTH_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _when(due: date, today: date) -> dict:
+    d = (due - today).days
+    if d < 0:
+        return {"when": "Atrasado", "when_sub": f"há {_plural(-d, 'dia', 'dias')}", "tone": "late"}
+    if d == 0:
+        return {"when": "Hoje", "when_sub": herd.fmt_day(due, False), "tone": "soon"}
+    if d <= 7:
+        return {"when": "Esta semana", "when_sub": f"até {herd.fmt_day(due, False)}", "tone": "soon"}
+    return {"when": herd.fmt_day(due, False), "when_sub": f"em {_plural(d, 'dia', 'dias')}", "tone": ""}
+
+
+def _queue(db: Session, farm: Farm, today: date, animals, lots, lot_info: dict) -> list[dict]:
+    by_lot: dict[int, list] = defaultdict(list)
+    for a in animals:
+        if a.lot_id:
+            by_lot[a.lot_id].append(a)
+    end = today + timedelta(days=QUEUE_DAYS)
+    reasons: dict[int, list[dict]] = defaultdict(list)
+
+    def add(lot_id, due, label, desc, icon, tone, action=None, input_id=None):
+        if lot_id in lot_info and due <= end:
+            reasons[lot_id].append({"label": label, "desc": desc, "icon": icon, "tone": tone, "action": action, "input_id": input_id,
+                                    "due": due, "due_text": ("atrasado " if due < today else "") + herd.fmt_day(due, False)})
+
+    for lot in lots:
+        info = lot_info.get(lot.id)
+        if not info or not by_lot.get(lot.id):
+            continue
+        last = date.fromisoformat(info["last_iso"]) if info["last_iso"] else None
+        if last is None:
+            add(lot.id, today, "Ainda sem pesagem", "nenhum animal do lote foi pesado", "scale", "err", "pesar")
+        else:
+            due = last + timedelta(days=WEIGH_EVERY)
+            ago = (today - last).days
+            add(lot.id, due, f"Pesagem há {ago} dias" if due <= today else "Pesar", f"a régua é pesar a cada {WEIGH_EVERY} dias", "scale",
+                "err" if due < today else "green", "pesar")
+    products = {p.id: p for p in db.query(LivestockProduct).filter(LivestockProduct.organization_id == farm.organization_id).all()}
+    for t in db.query(LivestockHealthTask).filter(LivestockHealthTask.farm_id == farm.id, LivestockHealthTask.status == "pendente",
+                                                  LivestockHealthTask.due_date <= end).all():
+        p = products.get(t.product_id)
+        add(t.lot_id, t.due_date, t.title, "marcado no manejo" if t.session_id else "agenda de sanidade", "syringe", "info",
+            KIND_ACTION.get(p.kind, "medicar") if p else None, p.input_id if p else None)
+    for r in db.query(LivestockHealthRule).filter(LivestockHealthRule.farm_id == farm.id, LivestockHealthRule.is_active.is_(True)).all():
+        months = sorted({int(m) for m in r.months.split(",") if m.strip().isdigit() and 1 <= int(m) <= 12})
+        days = [health._month_date(y, m, r.day or 1) for y in (today.year, today.year + 1) for m in months]
+        nxt = min((d for d in days if today <= d <= end), default=None)
+        if nxt is None:
+            continue
+        p = products.get(r.product_id)
+        for lot_id in {a.lot_id for a in health.rule_targets(r, animals, today) if a.lot_id}:
+            add(lot_id, nxt, r.title, "calendário sanitário da fazenda", "shield", "ok", KIND_ACTION.get(p.kind, "medicar") if p else None,
+                p.input_id if p else None)
+    vaccinated = {aid for (aid,) in db.query(LivestockApplication.animal_id).filter(
+        LivestockApplication.farm_id == farm.id, LivestockApplication.product_name.ilike("%brucel%")).all()}
+    b19: dict[int, list[date]] = defaultdict(list)
+    for a in animals:
+        months_old = herd.age_months(a.birth_date, today) if a.birth_date else None
+        if a.sex == "F" and a.lot_id and a.id not in vaccinated and months_old is not None and 3 <= months_old <= 8:
+            b19[a.lot_id].append(health._add_months(a.birth_date, 8))
+    for lot_id, limits in b19.items():
+        add(lot_id, min(limits), f"{_plural(len(limits), 'bezerra', 'bezerras')} na idade da B19", "obrigatória · com o veterinário cadastrado",
+            "shield", "pink", "brucelose")
+    out = []
+    for lot_id, rs in reasons.items():
+        info = lot_info[lot_id]
+        rs.sort(key=lambda r: r["due"])
+        first = rs[0]["due"]
+        acts = list(dict.fromkeys(r["action"] for r in rs if r["action"]))
+        inputs = list(dict.fromkeys(r["input_id"] for r in rs if r["input_id"]))
+        out.append({**info, **_when(first, today), "due": first.isoformat(), "days": (first - today).days, "acts": acts, "inputs": inputs,
+                    "why": [{k: v for k, v in r.items() if k != "due"} for r in rs]})
+    out.sort(key=lambda r: r["due"])
+    return out
+
+
+def _session_detail(s: LivestockSession, weighs: list, apps: list, hist: dict) -> dict:
+    kgs = [float(w.weight_kg) for w in weighs]
+    gains = []
+    lost = 0
+    for w in weighs:
+        prev = [p for p in hist.get(w.animal_id, []) if p[0] < w.weigh_date]
+        if prev and (w.weigh_date - prev[-1][0]).days >= 7:
+            g = (float(w.weight_kg) - prev[-1][1]) / (w.weigh_date - prev[-1][0]).days
+            gains.append(g)
+            lost += g < 0
+    bins = []
+    if len(kgs) >= 4:
+        lo, hi = min(kgs), max(kgs)
+        step = max(1.0, (hi - lo) / 4)
+        edges = [lo + step * i for i in range(5)]
+        counts = [0, 0, 0, 0]
+        for k in kgs:
+            counts[min(3, int((k - lo) / step))] += 1
+        top = max(counts) or 1
+        bins = [{"label": f"{round(edges[i])}–{round(edges[i + 1])} kg", "n": c, "pct": round(c / top * 100)} for i, c in enumerate(counts)]
+    by_prod: dict[str, dict] = {}
+    for ap in apps:
+        b = by_prod.setdefault(ap.product_name, {"n": 0, "dose": 0.0, "unit": ap.dose_unit, "until": None})
+        b["n"] += 1
+        b["dose"] += float(ap.dose or 0)
+        if ap.withdrawal_until and (b["until"] is None or ap.withdrawal_until > b["until"]):
+            b["until"] = ap.withdrawal_until
+    rows = []
+    if weighs:
+        rows.append({"icon": "scale", "tone": "green", "label": "Pesagem", "desc": _plural(len(weighs), "animal pesado", "animais pesados"), "value": str(len(weighs))})
+    for name, b in by_prod.items():
+        rows.append({"icon": "syringe", "tone": "info", "label": name,
+                     "desc": _plural(b["n"], "dose", "doses") + (f" · carência até {herd.fmt_day(b['until'])}" if b["until"] else ""),
+                     "value": f"{herd.fmt_num(b['dose'])} {b['unit']}"})
+    if lost:
+        rows.append({"icon": "alert", "tone": "warn", "label": "Atenção", "desc": f"{_plural(lost, 'animal perdeu', 'animais perderam')} peso", "value": str(lost), "alert": True})
+    avg = sum(kgs) / len(kgs) if kgs else None
+    g = sum(gains) / len(gains) if gains else None
+    return {"avg": weights.kg_text(avg) if avg else "—", "gmd": weights.gmd_text(g) if g is not None else "—", "gmd_tone": "dn" if g is not None and g < 0 else "up",
+            "bins": bins, "rows": rows}
+
+
+def overview(db: Session, farm: Farm, today: date) -> dict:
+    """Painel do curral: o que precisa passar no tronco (e por quê), os manejos feitos e os números do mês."""
+    animals = herd._active(db, farm)
+    lots = herd._lots(db, farm)
+    hist = weights.history(db, farm.id, [a.id for a in animals])
+    rows = weights.lot_rows(db, farm, today, animals, hist)
+    chart = weights.chart(db, farm, today)
+    series = {s["name"]: s["points"] for s in chart["series"]}
+    lot_info = {}
+    for r in rows:
+        if not r["id"] or not r["heads"]:
+            continue
+        lot = next(l for l in lots if l.id == r["id"])
+        last = date.fromisoformat(r["last_iso"]) if r["last_iso"] else None
+        prev = r["avg"] + r["gmd"] * (today - last).days if r["avg"] and r["gmd"] is not None and last else None
+        pts = [(chart["labels"][i], p) for i, p in enumerate(series.get(lot.name, [])) if p is not None][-5:]
+        lo, hi = min((p for _, p in pts), default=0), max((p for _, p in pts), default=0)
+        lot_info[lot.id] = {"id": lot.id, "name": lot.name, "initials": herd._initials(lot.name), "heads": r["heads"], "pasture": r["pasture"],
+                            "sub": f"{r['pasture'] if r['pasture'] != '—' else 'Sem pasto'} · {_plural(r['heads'], 'cabeça', 'cabeças')}",
+                            "last_iso": r["last_iso"], "last": r["last"], "avg": r["avg_text"], "gmd": r["gmd_text"], "gmd_tone": r["gmd_tone"],
+                            "prev": f"~{weights.kg_text(prev)}" if prev else "—", "carence": r["carence"],
+                            "bars": [{"label": lbl.split("/")[0], "kg": p, "pct": round(30 + 70 * (p - lo) / (hi - lo)) if hi > lo else 70} for lbl, p in pts]}
+    queue = _queue(db, farm, today, animals, lots, lot_info)
+    sessions = db.query(LivestockSession).filter(LivestockSession.farm_id == farm.id).order_by(
+        LivestockSession.session_date.desc(), LivestockSession.id.desc()).limit(40).all()
+    ids = [s.id for s in sessions]
+    weighs = defaultdict(list)
+    apps = defaultdict(list)
+    if ids:
+        for w in db.query(LivestockWeighing).filter(LivestockWeighing.session_id.in_(ids)).all():
+            weighs[w.session_id].append(w)
+        for ap in db.query(LivestockApplication).filter(LivestockApplication.session_id.in_(ids)).all():
+            apps[ap.session_id].append(ap)
+    users = herd._users(db, [s.created_by_user_id for s in sessions])
+    done = []
+    for s in sessions:
+        det = _session_detail(s, weighs[s.id], apps[s.id], hist)
+        cost = health.money(float(s.total_cost)) if s.total_cost else "R$ 0,00"
+        acts = [a for a in (s.actions or "").split(",") if a]
+        done.append({"id": s.id, "iso": s.session_date.isoformat(), "day": f"{s.session_date.day:02d}", "mon": MONTHS[s.session_date.month - 1],
+                     "month": f"{MONTH_FULL[s.session_date.month - 1]} de {s.session_date.year}",
+                     "date": herd.fmt_day(s.session_date), "title": s.lot_names or "Animais avulsos", "corral": s.corral or "",
+                     "user": users.get(s.created_by_user_id, "—"), "cost": cost, "heads": s.head_count,
+                     "heads_text": _plural(s.head_count, "animal", "animais"), "acts": acts,
+                     "kg": f"média {det['avg']}" if weighs[s.id] else ("só contagem" if acts == ["contar"] else "sem pesagem"), **det})
+    month_start = today.replace(day=1)
+    in_month = [s for s in sessions if s.session_date >= month_start]
+    cost_month = sum(float(c or 0) for (c,) in db.query(LivestockApplication.cost).filter(
+        LivestockApplication.farm_id == farm.id, LivestockApplication.applied_date >= month_start).all())
+    treated = db.query(LivestockApplication.animal_id).filter(LivestockApplication.farm_id == farm.id,
+                                                             LivestockApplication.applied_date >= month_start).distinct().count()
+    recent_g = [weights.gmd(p) for p in hist.values() if p and (today - p[-1][0]).days <= WEIGH_EVERY]
+    g = weights._avg(recent_g)
+    soon = [q for q in queue if q["days"] <= 30]
+    return {
+        "summary": {
+            "sessions": len(in_month), "sessions_sub": f"{_plural(sum(s.head_count for s in in_month), 'animal passou', 'animais passaram')}",
+            "month": MONTH_FULL[today.month - 1].lower(),
+            "gmd": weights.gmd_text(g) if g is not None else "—", "gmd_tone": "dn" if g is not None and g < 0 else "up",
+            "queue": len(soon), "queue_sub": (f"{sum(1 for q in soon if q['tone'] == 'late')} atrasado · " if any(q["tone"] == "late" for q in soon) else "")
+                                             + _plural(sum(q["heads"] for q in soon), "animal", "animais"),
+            "cost": health.money(cost_month), "cost_sub": f"{health.money(cost_month / treated)} por animal tratado" if treated else "nenhuma aplicação no mês",
+        },
+        "queue": queue, "done": done, "lots_info": list(lot_info.values()),
+    }
