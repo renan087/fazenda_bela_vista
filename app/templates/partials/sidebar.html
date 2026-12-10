@@ -95,9 +95,9 @@
         {'id': 'iatf', 'label': 'Estação de monta e IATF', 'soon': True, 'show': True},
         {'id': 'partos', 'label': 'Partos e desmama', 'soon': True, 'show': True},
     ]},
-    {'id': 'compra_venda', 'label': 'Compra e venda', 'short': 'Venda', 'icon': 'truck', 'preview': True, 'items': [
-        {'id': 'compras_gado', 'label': 'Compras de gado', 'soon': True, 'show': True},
-        {'id': 'vendas_gado', 'label': 'Vendas e GTA', 'soon': True, 'show': True},
+    {'id': 'compra_venda', 'label': 'Compra e venda', 'short': 'Venda', 'icon': 'truck', 'items': [
+        {'id': 'compras_gado', 'label': 'Compras de gado', 'raw': '/pecuaria/compras', 'page': 'livestock_purchases', 'show': True},
+        {'id': 'vendas_gado', 'label': 'Vendas e GTA', 'raw': '/pecuaria/vendas', 'page': 'livestock_sales', 'show': True},
     ]},
 ] + sf_shared -%}
 {%- endif %}
@@ -116,6 +116,8 @@
     {'label': 'Nascimento', 'hint': 'Bezerro novo no rebanho', 'href': '/pecuaria/animais?registrar=nascimento', 'icon': 'cow', 'tone': 'green'},
     {'label': 'Troca de pasto', 'hint': 'Lote ou animais para outro pasto', 'href': '/pecuaria/animais?registrar=troca_pasto', 'icon': 'map', 'tone': 'blue'},
     {'label': 'Morte', 'hint': 'Com a causa, para o saldo do rebanho', 'href': '/pecuaria/animais?registrar=morte', 'icon': 'cow', 'tone': 'amber'},
+    {'label': 'Venda de gado', 'hint': 'Com GTA, nota e conta a receber', 'href': '/pecuaria/vendas?nova=1', 'icon': 'coin', 'tone': 'green'},
+    {'label': 'Compra de gado', 'hint': 'Entra no rebanho e no pasto', 'href': '/pecuaria/compras?nova=1', 'icon': 'cart', 'tone': 'blue'},
 ] + sf_actions|selectattr('label', 'in', ['Chuva', 'Compra de insumo', 'Conta a pagar'])|list %}{% endif -%}
 {%- set sf_user_name = session_display_name if session_display_name is defined else (user.name or user.email) -%}
 {%- set sf_initial = (user.display_name or user.name or user.email or 'U')[:1]|upper -%}

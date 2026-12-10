@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid as uuid_lib
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Table, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Table, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -85,10 +85,12 @@ class LivestockAnimal(_Sync, Base):
     origin: Mapped[str] = mapped_column(String(20), nullable=False, default="existente")  # nascido, comprado, existente
     is_breeder: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     has_calved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ativo", index=True)  # ativo, morto, transferido
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ativo", index=True)  # ativo, morto, transferido, vendido
     exit_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     exit_cause: Mapped[str | None] = mapped_column(String(80), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    entry_cost: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)  # custo de compra por cabeça (etapa 3)
+    purchase_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_purchases.id", ondelete="SET NULL"), nullable=True, index=True)
 
     lot = relationship("LivestockLot")
     pasture = relationship("LivestockPasture")
@@ -244,3 +246,113 @@ class LivestockHealthRule(_Sync, Base):
     target: Mapped[str] = mapped_column(String(20), nullable=False, default="todos")  # todos | lotes | categorias
     target_values: Mapped[str | None] = mapped_column(String(200), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+
+
+# ---------------------------------------------------------------- Etapa 3: compra e venda (migration 0012)
+
+
+class LivestockPurchase(_Sync, Base):
+    """Compra de gado: o que chegou, quanto custou e para onde foi."""
+
+    __tablename__ = "livestock_purchases"
+    __table_args__ = (Index("ix_livestock_purchases_farm_date", "farm_id", "arrival_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    arrival_date: Mapped[date] = mapped_column(Date, nullable=False)
+    seller_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    seller_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    categories: Mapped[str] = mapped_column(Text, nullable=False, default="[]")  # [{"cat","sex","heads","kg"}]
+    head_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_kg: Mapped[float | None] = mapped_column(Numeric(12, 1), nullable=True)
+    price_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="kg")  # kg, arroba, cabeca
+    price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    animals_value: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    freight: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+    commission: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+    total_cost: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    installments: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    first_due: Mapped[date | None] = mapped_column(Date, nullable=True)
+    gta_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    gta_series: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    nfe_number: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True)
+    pasture_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_pastures.id", ondelete="SET NULL"), nullable=True)
+    quarantine_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    finance_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("finance_transactions.id", ondelete="SET NULL"), nullable=True)
+    freight_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("finance_transactions.id", ondelete="SET NULL"), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockSale(_Sync, Base):
+    """Venda de gado: animais, comprador, preço, GTA, nota e, no abate, o fechamento pelo romaneio."""
+
+    __tablename__ = "livestock_sales"
+    __table_args__ = (Index("ix_livestock_sales_farm_date", "farm_id", "sale_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    sale_date: Mapped[date] = mapped_column(Date, nullable=False)  # embarque
+    buyer_id: Mapped[int | None] = mapped_column(ForeignKey("coffee_buyers.id", ondelete="SET NULL"), nullable=True)
+    buyer_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    buyer_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(12), nullable=False, default="abate")  # abate, recria, reproducao
+    price_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="arroba")  # arroba (carcaça), kg (vivo), cabeca
+    price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    yield_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    funrural_pct: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=0)
+    head_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    live_kg: Mapped[float | None] = mapped_column(Numeric(12, 1), nullable=True)
+    gross: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    net: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    estimated_net: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    carcass_kg: Mapped[float | None] = mapped_column(Numeric(12, 1), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="fechada")  # romaneio (esperando), fechada
+    closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    gta_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    gta_series: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    gta_valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    nfe_number: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    finance_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("finance_transactions.id", ondelete="SET NULL"), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    items = relationship("LivestockSaleItem", cascade="all, delete-orphan", order_by="LivestockSaleItem.id")
+
+
+class LivestockSaleItem(_Sync, Base):
+    __tablename__ = "livestock_sale_items"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sale_id: Mapped[int] = mapped_column(ForeignKey("livestock_sales.id", ondelete="CASCADE"), nullable=False, index=True)
+    animal_id: Mapped[int] = mapped_column(ForeignKey("livestock_animals.id", ondelete="CASCADE"), nullable=False, index=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True)
+    live_kg: Mapped[float | None] = mapped_column(Numeric(7, 1), nullable=True)
+    carcass_kg: Mapped[float | None] = mapped_column(Numeric(7, 1), nullable=True)
+    grading: Mapped[str | None] = mapped_column(String(80), nullable=True)  # tipificação do frigorífico
+
+    animal = relationship("LivestockAnimal")
+
+
+class LivestockDocument(Base):
+    """PDF da GTA, da nota ou do romaneio. Fica fora da sincronização do app (arquivo pesado)."""
+
+    __tablename__ = "livestock_documents"
+    __table_args__ = (Index("ix_livestock_documents_owner", "owner_type", "owner_id"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    owner_type: Mapped[str] = mapped_column(String(10), nullable=False)  # venda, compra
+    owner_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # gta, nota, romaneio
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -41,8 +41,9 @@ KINDS = {
     "troca_lote": ("Troca de lote", "mute"),
     "transferencia": ("Transferência", "brown"),
     "entrada": ("Entrada", "brown"),
+    "venda": ("Venda", "ok"),
 }
-STATUS_LABELS = {"ativo": "No rebanho", "morto": "Morto", "transferido": "Transferido"}
+STATUS_LABELS = {"ativo": "No rebanho", "morto": "Morto", "transferido": "Transferido", "vendido": "Vendido"}
 
 
 class HerdError(ValueError):

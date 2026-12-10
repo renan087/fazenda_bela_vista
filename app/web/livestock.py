@@ -1,17 +1,17 @@
 """SiSFarm Pecuária (web): Início, Pastos e piquetes, Animais e lotes, ficha do animal, entrada por planilha,
-manejo no curral, pesagens e sanidade (vacinas, tratamentos e carências).
+manejo no curral, pesagens, sanidade (vacinas, tratamentos e carências) e compra e venda de gado.
 
 As páginas abrem com os dados em JSON (``<script type="application/json">``) e as ações respondem em
 JSON. Toda ação que mexe no rebanho passa por prévia (``confirm: false``) antes de gravar.
 Regras em app/services/livestock_herd.py, livestock_import.py, livestock_weights.py, livestock_health.py e
-livestock_corral.py.
+livestock_corral.py e livestock_trade.py.
 """
 
 from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
@@ -20,9 +20,9 @@ from app.core.csrf import ensure_csrf_token, validate_csrf
 from app.core.deps import get_current_user_web
 from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
-from app.models import Plot, User
+from app.models import LivestockAnimal, Plot, User
 from app.services import livestock, livestock_corral as corral, livestock_health as health, livestock_herd as herd, livestock_import
-from app.services import livestock_weights as weights
+from app.services import livestock_trade as trade, livestock_weights as weights
 from app.services.livestock_herd import HerdError
 from app.services.user_preferences import merge_user_preferences
 from app.web import routes as web
@@ -138,6 +138,8 @@ def livestock_animal(animal_id: int, request: Request, db: Session = Depends(get
     animal["health"] = health.animal_health(db, farm, animal_id, today)
     lot_rows = weights.lot_rows(db, farm, today)
     animal["lot_gmd"] = next((r["gmd_text"] for r in lot_rows if r["id"] == animal["lot_id"]), "—")
+    animal_obj = db.get(LivestockAnimal, animal_id)
+    animal["trade"] = trade.animal_trade(db, farm, animal_obj) if animal_obj else {}
     context["animal"] = animal
     context["pk_state"] = {**state, "animal": animal, "products": health.stock_products(db, farm, today)}
     return _render("livestock_animal.html", context)
@@ -198,6 +200,60 @@ def livestock_health(request: Request, db: Session = Depends(get_db), user: User
                            "animals": state["animals"], "lots": state["lots"], "rules": data["rules"],
                            "categories": [{"key": k, "label": v} for k, v in herd.CATEGORIES], "kinds": [{"key": k, "label": v} for k, v in health.KINDS.items()]}
     return _render("livestock_health.html", context)
+
+
+@router.get("/pecuaria/vendas")
+def livestock_sales(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_sales.html", "livestock_sales", "Vendas e GTA")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = trade.sales_summary(db, farm, today)
+    context["v"] = data
+    context["pk_state"] = {"farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat(), **trade.sale_state(db, farm, today),
+                           "sales": data["rows"], "open_new": request.query_params.get("nova") == "1"}
+    return _render("livestock_sales.html", context)
+
+
+@router.get("/pecuaria/vendas/{sale_id}/fechar")
+def livestock_sale_close_page(sale_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_sale_close.html", "livestock_sales", "Fechar abate")
+    if farm is None:
+        return context
+    try:
+        data = trade.close_state(db, farm, sale_id)
+    except HerdError as exc:
+        web._flash(request, "error", str(exc))
+        return web._redirect("/pecuaria/vendas")
+    context["c"] = data
+    context["pk_state"] = {"farm": {"id": farm.id, "name": farm.name}, "today": today_in_app_timezone().isoformat(), **data}
+    return _render("livestock_sale_close.html", context)
+
+
+@router.get("/pecuaria/compras")
+def livestock_purchases(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_purchases.html", "livestock_purchases", "Compras de gado")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = trade.purchases_summary(db, farm, today)
+    context["b"] = data
+    context["pk_state"] = {"farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat(), **trade.purchase_state(db, farm, today),
+                           "purchases": data["rows"], "open_new": request.query_params.get("nova") == "1"}
+    return _render("livestock_purchases.html", context)
+
+
+@router.get("/pecuaria/documentos/{doc_id}")
+def livestock_document(doc_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm = _farm(request, db, user)
+    try:
+        if farm is None:
+            raise HerdError("Fazenda não encontrada.")
+        doc = trade.get_document(db, farm, doc_id)
+    except HerdError:
+        return Response("Documento não encontrado.", status_code=404, headers=PRIVATE)
+    safe = "".join(ch for ch in doc.filename if ch.isalnum() or ch in "._- ") or "documento"
+    return Response(doc.file_data, media_type=doc.content_type, headers={**PRIVATE, "Content-Disposition": f'inline; filename="{safe}"'})
 
 
 # ---------------------------------------------------------------- ações
@@ -355,6 +411,72 @@ async def livestock_rule(request: Request, db: Session = Depends(get_db), user: 
 @router.post("/pecuaria/sanidade/tarefa")
 async def livestock_task(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     return await _action(request, db, user, lambda p, farm, today: {"message": health.close_task(db, farm, p.get("id"), p.get("status") or "feito")})
+
+
+@router.post("/pecuaria/vendas/conferir")
+async def livestock_sale_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = trade.sale_preview(db, farm, p, today, confirm=confirm, user_id=user.id)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/vendas/{sale_id}/fechar")
+async def livestock_sale_close(sale_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = trade.close_preview(db, farm, sale_id, p, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/vendas/{sale_id}/romaneio")
+async def livestock_sale_romaneio(sale_id: int, request: Request, arquivo: UploadFile = File(...), db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    try:
+        validate_csrf(request, request.headers.get("X-CSRF-Token"))
+        farm = _farm(request, db, user)
+        if farm is None:
+            raise HerdError("Marque Pecuária de corte nas atividades de uma fazenda primeiro.")
+        content = await arquivo.read(MAX_UPLOAD + 1)
+        if len(content) > MAX_UPLOAD:
+            raise HerdError("O arquivo passa de 8 MB.")
+        return _json(trade.read_romaneio(db, farm, sale_id, arquivo.filename or "", content))
+    except ValueError as exc:
+        return _json({"ok": False, "error": str(exc)}, 400)
+
+
+@router.post("/pecuaria/compras/conferir")
+async def livestock_purchase_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = trade.purchase_preview(db, farm, p, today, confirm=confirm, user_id=user.id)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/documentos")
+async def livestock_document_upload(request: Request, owner_type: str = Form(...), owner_id: int = Form(...), kind: str = Form(...),
+                                    arquivo: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    try:
+        validate_csrf(request, request.headers.get("X-CSRF-Token"))
+        farm = _farm(request, db, user)
+        if farm is None:
+            raise HerdError("Marque Pecuária de corte nas atividades de uma fazenda primeiro.")
+        content = await arquivo.read(trade.DOC_MAX_BYTES + 1)
+        doc = trade.save_document(db, farm, owner_type, owner_id, kind, arquivo.filename or "", arquivo.content_type or "", content)
+        db.commit()
+        return _json({"ok": True, "id": doc.id, "message": f"{trade.DOC_KINDS[kind]} anexada."})
+    except ValueError as exc:
+        db.rollback()
+        return _json({"ok": False, "error": str(exc)}, 400)
 
 
 def state_json(data) -> str:

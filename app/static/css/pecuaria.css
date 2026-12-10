@@ -314,3 +314,40 @@ html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s3, html[data-sf-theme="dark"]
 html[data-sf-theme="dark"] .pk-page .pk-cdot.pk-s3 { fill: #121916; }
 html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s4, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s4 { fill: #F4A097; background: #F4A097; }
 html[data-sf-theme="dark"] .pk-page .pk-clabel.pk-s5, html[data-sf-theme="dark"] .pk-page .pk-lg.pk-s5 { fill: #A3ADA6; background: #A3ADA6; }
+
+/* Etapa 3 · compra e venda */
+.pk-stack { display: flex; flex-direction: column; gap: 20px; }
+.pk-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.pk-form { display: flex; flex-direction: column; gap: 16px; }
+.pk-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pk-total b { font-size: 28px; font-variant-numeric: tabular-nums; }
+.pk-sel-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #F6F8F5; font-size: 12.5px; color: #5B6660; font-weight: 600; border-bottom: 1px solid #EEF1ED; }
+.pk-sel-list { max-height: 560px; overflow-y: auto; }
+.pk-sel { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid #EEF1ED; min-height: 52px; cursor: pointer; }
+.pk-sel:first-child { border-top: 0; }
+.pk-sel:hover { background: #FBFCFA; }
+.pk-sel.is-off { background: #FBFAF6; color: #7A857E; cursor: not-allowed; }
+.pk-lock { display: inline-flex; align-items: center; gap: 6px; color: #8A5A00; font-size: 12.5px; font-weight: 600; }
+.pk-doc { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1.5px solid #E3E8E2; border-radius: 12px; background: #fff; color: inherit; text-decoration: none; min-height: 60px; }
+.pk-doc.is-on { border-color: #446A36; background: #EEF3EB; }
+.pk-doc.is-soon { opacity: .65; cursor: not-allowed; }
+.pk-docpick { cursor: pointer; border-style: dashed; transition: border-color .15s, background .15s; }
+.pk-docpick:hover { background: #F6F8F5; }
+.pk-docpick.is-on { border-style: solid; }
+a.pk-doc:hover { background: #F6F8F5; }
+.pk-grp { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, .7fr) minmax(0, 1fr) 40px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pk-ro { display: flex; align-items: center; background: #F6F8F5; color: #5B6660; }
+.pk-row-warn td { background: #FFF6E5; }
+.pk-check { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
+.is-need input { border-color: #D18A00; }
+@media (max-width: 1023px) {
+  .pk-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .pk-grp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px; }
+  .pk-grp select { grid-column: 1 / -1; }
+  .pk-total b { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-docpick { transition: none; }
+}

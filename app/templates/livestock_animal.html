@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=4">{% endblock %}
 {% block content %}
 {%- set a = animal %}
 <div class="sf-page pk-page" data-pk-page="animal" data-csrf="{{ csrf_token }}">
@@ -54,6 +54,8 @@
           <dt>Sexo</dt><dd>{{ a.sex_label }}</dd>
           <dt>Raça</dt><dd>{{ a.breed or '—' }}</dd>
           <dt>Origem</dt><dd>{{ a.origin }}</dd>
+          {%- if a.trade and a.trade.purchase %}<dt>Compra</dt><dd>{{ a.trade.purchase }}{% if a.trade.entry_cost %} · custo {{ a.trade.entry_cost }}{% endif %}</dd>{% endif %}
+          {%- if a.trade and a.trade.sale %}<dt>Venda</dt><dd>{{ a.trade.sale }}</dd>{% endif %}
           <dt>Pelagem e sinais</dt><dd>{{ a.marks or '—' }}</dd>
           {%- if a.is_breeder %}<dt>Reprodutor</dt><dd>Sim</dd>{% endif %}
         </dl>
@@ -109,6 +111,6 @@
   </section>
   <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
 </div>
-<script src="/static/js/pecuaria.js?v=2" defer></script>
+<script src="/static/js/pecuaria.js?v=3" defer></script>
 <script src="/static/js/pecuaria-curral.js?v=1" defer></script>
 {% endblock %}

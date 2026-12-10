@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=4">{% endblock %}
+{% block content %}
+{%- set s = c.sale %}
+<div class="sf-page pk-page" data-pk-page="fechar" data-csrf="{{ csrf_token }}">
+  <a class="pk-back" href="/pecuaria/vendas">{{ pk_icon('back') }}Vendas e GTA</a>
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Fechar abate · {{ s.buyer }}</h1>
+      <p class="sf-page-subtitle">Embarque {{ s.date }} · {{ s.heads }} {{ 'animal' if s.heads == 1 else 'animais' }}{% if s.gta %} · GTA {{ s.gta }}{% endif %}{% if s.nfe %} · NF {{ s.nfe }}{% endif %}</p>
+    </div>
+    <div class="pk-acts">
+      <label class="sf-btn sf-btn-secondary" style="cursor:pointer">{{ pk_icon('upload') }}Trazer o romaneio (planilha)<input type="file" accept=".csv,.txt,.xlsx,.xlsm" hidden data-pk-romfile></label>
+    </div>
+  </header>
+  {%- if s.status != 'romaneio' %}
+  <div class="pk-note t-info">{{ pk_icon('check') }}<span>Este abate já foi fechado. Se o frigorífico mandou correção, ajuste a carcaça e confirme de novo.</span></div>
+  {%- endif %}
+
+  <section class="pk-card pk-sum" aria-label="Resumo do abate">
+    <div class="pk-kpi"><span>Carcaça total</span><b data-pk-k1>—</b><small data-pk-k1s>digite ou traga o romaneio</small></div>
+    <div class="pk-kpi"><span>Rendimento real</span><b data-pk-k2>—</b><small>esperado {{ '%.1f'|format(s.yield)|replace('.', ',') }}%</small></div>
+    <div class="pk-kpi"><span>Valor final</span><b data-pk-k3>—</b><small data-pk-k3s>estimado na venda</small></div>
+    <div class="pk-kpi"><span>Funrural retido</span><b data-pk-k4>—</b><small>{{ '%.1f'|format(s.funrural)|replace('.', ',') }}%</small></div>
+  </section>
+
+  <div class="pk-split">
+    <section class="pk-card" style="overflow:hidden">
+      <div class="pk-cardhead pk-pad" style="border-bottom:1px solid #EEF1ED"><h2 class="pk-h2">Carcaça por animal</h2><span class="pk-muted" data-pk-matched></span></div>
+      <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Brinco</th><th class="pk-num pk-hide-sm">Peso na fazenda</th><th class="pk-num">Carcaça (kg)</th><th class="pk-num pk-hide-sm">Rendimento</th><th>Tipificação</th><th></th></tr></thead>
+        <tbody data-pk-rows></tbody></table></div>
+      <div class="pk-pad" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-addrow>{{ pk_icon('plus') }}Linha sem brinco</button>
+        <span class="pk-help" style="margin:0">Linha do romaneio que veio só com a sequência do abate.</span>
+      </div>
+    </section>
+    <section class="pk-card pk-pad pk-side">
+      <h2 class="pk-h2">O que muda</h2>
+      <div data-pk-impact><p class="pk-muted" style="margin:0">Digite a carcaça de cada animal (ou traga a planilha do romaneio) para ver o valor final.</p></div>
+      <p class="pk-err" data-pk-err role="alert"></p>
+      <div class="pk-acts" style="justify-content:flex-end;margin-top:auto"><a class="sf-btn sf-btn-secondary" href="/pecuaria/vendas">Depois</a><button type="button" class="sf-btn sf-btn-primary" data-pk-confirm disabled>{{ pk_icon('check') }}Confirmar fechamento</button></div>
+    </section>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=3" defer></script>
+<script src="/static/js/pecuaria-trade.js?v=1" defer></script>
+{% endblock %}

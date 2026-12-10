@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=4">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="vendas" data-csrf="{{ csrf_token }}">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Vendas e GTA</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · venda de gado com GTA, nota e conta a receber, sem digitar nada duas vezes</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/vendas') }}
+    </div>
+    <div class="pk-acts" data-pk-listonly><button type="button" class="sf-btn sf-btn-primary" data-pk-new>{{ pk_icon('plus') }}Nova venda</button></div>
+  </header>
+
+  <div data-pk-stage="list" class="pk-stack">
+    <section class="pk-card pk-sum" aria-label="Resumo das vendas">
+      <div class="pk-kpi"><span>Vendido em {{ pk_state.today[:4] }}</span><b>{{ v.year_heads }} {{ 'cabeça' if v.year_heads == 1 else 'cabeças' }}</b><small>{{ v.year_value }} líquido</small></div>
+      <div class="pk-kpi"><span>Preço médio</span><b>{{ v.avg_price }}</b><small>arroba de carcaça · abates fechados</small></div>
+      <div class="pk-kpi"><span>A receber</span><b>{{ v.receivable }}</b><small>{{ v.receivable_n }} venda{{ 's' if v.receivable_n != 1 }} · no Financeiro</small></div>
+      <div class="pk-kpi"><span>Prontos para vender</span><b>{{ v.ready }}</b><small>na meta de peso e sem carência</small></div>
+    </section>
+    <section class="pk-card" style="overflow:hidden">
+      {%- if v.rows %}
+      <div class="pk-filters" data-pk-filter>
+        <button type="button" class="pk-chip is-on" data-f="">Todas</button>
+        {%- if v.counts.romaneio %}<button type="button" class="pk-chip" data-f="romaneio">Esperando o romaneio <small>{{ v.counts.romaneio }}</small></button>{% endif %}
+        {%- if v.counts.receber %}<button type="button" class="pk-chip" data-f="receber">A receber <small>{{ v.counts.receber }}</small></button>{% endif %}
+        {%- if v.counts.paga %}<button type="button" class="pk-chip" data-f="paga">Pagas <small>{{ v.counts.paga }}</small></button>{% endif %}
+      </div>
+      <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Embarque</th><th>Comprador</th><th class="pk-hide-sm">Para</th><th class="pk-num">Cabeças</th><th class="pk-num">Valor</th><th class="pk-hide-sm">GTA</th><th class="pk-hide-sm">Nota</th><th>Situação</th><th></th></tr></thead><tbody>
+        {%- for r in v.rows %}
+        <tr data-status="{{ r.status }}" data-sale="{{ r.id }}" class="is-click">
+          <td>{{ r.date }}</td>
+          <td><b>{{ r.buyer }}</b>{% if r.city %}<span class="pk-muted" style="display:block">{{ r.city }}</span>{% endif %}</td>
+          <td class="pk-hide-sm">{{ r.purpose }}</td>
+          <td class="pk-num">{{ r.heads }}</td>
+          <td class="pk-num">{{ r.value }}{% if r.estimated %}<span class="pk-muted" style="display:block">estimado</span>{% endif %}</td>
+          <td class="pk-hide-sm">{{ r.gta or '—' }}</td>
+          <td class="pk-hide-sm">{{ r.nfe or '—' }}</td>
+          <td><span class="pk-pill t-{{ r.tone }}">{{ r.label }}</span></td>
+          <td>{% if r.status == 'romaneio' %}<a class="sf-btn sf-btn-secondary sf-btn-sm" href="/pecuaria/vendas/{{ r.id }}/fechar">Fechar abate</a>{% endif %}</td>
+        </tr>
+        {%- endfor %}
+      </tbody></table></div>
+      {%- else %}
+      <div class="pk-empty"><p>Nenhuma venda ainda. Em Nova venda você escolhe os animais, o comprador e o preço; o SiSFarm tira os animais do rebanho e lança a conta a receber.</p></div>
+      {%- endif %}
+    </section>
+  </div>
+
+  {#- Nova venda em 4 passos #}
+  <ol class="pk-steps" aria-label="Etapas da venda" data-pk-wizard hidden>
+    <li class="pk-step is-on" data-pk-stepdot="1"><i>1</i>Animais</li>
+    <li class="pk-step" data-pk-stepdot="2"><i>2</i>Comprador e preço</li>
+    <li class="pk-step" data-pk-stepdot="3"><i>3</i>GTA e nota</li>
+    <li class="pk-step" data-pk-stepdot="4"><i>4</i>Conferir</li>
+  </ol>
+
+  <div class="pk-split pk-fade" data-pk-stage="1" hidden>
+    <section class="pk-card" style="overflow:hidden">
+      <div class="pk-pad" style="display:flex;flex-direction:column;gap:12px;border-bottom:1px solid #EEF1ED">
+        <h2 class="pk-h2">Quem vai ser vendido</h2>
+        <div class="pk-filters" style="padding:0" data-pk-lotchips></div>
+        <div class="pk-search" style="margin:0;width:100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pk-in" type="search" placeholder="Buscar brinco" data-pk-q aria-label="Buscar brinco"></div>
+      </div>
+      <div class="pk-sel-head"><span class="dt-chk"><input type="checkbox" class="dt-check" data-pk-all aria-label="Marcar todos os que aparecem"><span></span></span><span style="flex:1">Brinco</span><span class="pk-num" style="width:96px">Último peso</span><span style="width:150px" class="pk-hide-sm">Situação</span></div>
+      <div class="pk-sel-list" data-pk-sel></div>
+    </section>
+    <section class="pk-card pk-pad pk-side">
+      <h2 class="pk-h2">Separados para a venda</h2>
+      <div class="pk-total"><b data-pk-heads>0 cabeças</b><span class="pk-muted" data-pk-live></span></div>
+      <div data-pk-selsum></div>
+      <p class="pk-err" data-pk-err1 role="alert"></p>
+      <div class="pk-acts" style="justify-content:flex-end"><button type="button" class="sf-btn sf-btn-secondary" data-pk-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-go="2">Continuar{{ pk_icon('chev') }}</button></div>
+    </section>
+  </div>
+
+  <div class="pk-split pk-fade" data-pk-stage="2" hidden>
+    <section class="pk-card pk-pad pk-form">
+      <div class="pk-field pk-combo" data-pk-buyerbox>
+        <label class="pk-lab" for="pk-buyer">Comprador</label>
+        <input class="pk-in" id="pk-buyer" type="text" autocomplete="off" maxlength="180" data-pk-buyer placeholder="Frigorífico, fazenda ou pessoa">
+        <div class="pk-combo-list" data-pk-buyerlist hidden></div>
+        <span class="pk-help" data-pk-buyerhelp>Vem do cadastro de compradores (o mesmo das vendas de café). Pode escrever um nome novo.</span>
+      </div>
+      <label class="pk-field"><span class="pk-lab">Cidade do comprador</span><input class="pk-in" type="text" maxlength="120" data-pk-buyercity placeholder="Ex.: Araguari · MG"></label>
+      <div class="pk-field"><span class="pk-lab">Para quê</span><div data-pk-purpose></div></div>
+      <div class="pk-field"><span class="pk-lab">Como é o preço</span><div data-pk-mode></div><span class="pk-help" data-pk-modehelp></span></div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab" data-pk-pricelab>Preço da arroba</span><input class="pk-in" data-pk-price inputmode="numeric" data-mask="dec2" placeholder="0,00"></label>
+        <label class="pk-field" data-pk-yieldbox><span class="pk-lab">Rendimento esperado (%)</span><input class="pk-in" data-pk-yield inputmode="numeric" data-mask="dec1" placeholder="53,0"><span class="pk-help" data-pk-yieldhelp></span></label>
+      </div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Data do embarque</span><input class="pk-in" type="date" data-pk-date max="{{ pk_state.today }}" value="{{ pk_state.today }}"></label>
+        <label class="pk-field"><span class="pk-lab">Recebimento (dias depois)</span><input class="pk-in" data-pk-due inputmode="numeric" data-mask="int" value="30"></label>
+      </div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Conta do Financeiro</span><select class="pk-in" data-pk-account></select></label>
+        <label class="pk-field" data-pk-totalbox><span class="pk-lab">Peso total do embarque (kg)</span><input class="pk-in" data-pk-totalkg inputmode="numeric" data-mask="int" placeholder="Pelas pesagens"><span class="pk-help">deixe vazio para usar as últimas pesagens</span></label>
+      </div>
+      <label class="pk-prod pk-applyrow"><span class="dt-chk"><input type="checkbox" class="dt-check" data-pk-funrural checked><span></span></span>
+        <span class="pk-prod-t"><b>Funrural retido pelo comprador</b><span>o comprador desconta e recolhe</span></span>
+        <input class="pk-in pk-dose" data-pk-funpct inputmode="numeric" data-mask="dec1" value="1,5" aria-label="Funrural (%)"><span class="pk-muted">%</span></label>
+      <span class="pk-help" style="margin-top:-8px">1,5% é o do produtor pessoa física. Confira com o contador se é o seu caso.</span>
+    </section>
+    <section class="pk-card pk-pad pk-side">
+      <h2 class="pk-h2">Quanto deve entrar</h2>
+      <div class="pk-total"><b data-pk-net>—</b><span class="pk-muted" data-pk-netsub></span></div>
+      <div data-pk-calc></div>
+      <p class="pk-err" data-pk-err2 role="alert"></p>
+      <div class="pk-acts" style="justify-content:space-between"><button type="button" class="sf-btn sf-btn-secondary" data-pk-go="1">Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-go="3">Continuar{{ pk_icon('chev') }}</button></div>
+    </section>
+  </div>
+
+  <div class="pk-split pk-fade" data-pk-stage="3" hidden>
+    <section class="pk-card pk-pad pk-form">
+      <h2 class="pk-h2">GTA — Guia de Trânsito Animal</h2>
+      <p class="pk-muted" style="margin:0">A GTA é emitida no sistema do <b>{{ pk_state.agency }}</b>. O SiSFarm deixa os dados prontos para copiar e guarda o número e o PDF.</p>
+      <div data-pk-gtadata></div>
+      <div class="pk-acts"><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-copy>{{ pk_icon('list') }}Copiar dados</button></div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Número da GTA</span><input class="pk-in" data-pk-gta maxlength="40" placeholder="Ex.: 415302"></label>
+        <label class="pk-field"><span class="pk-lab">Série</span><input class="pk-in" data-pk-gtaserie maxlength="10" placeholder="Ex.: B"></label>
+      </div>
+      <label class="pk-field"><span class="pk-lab">Vale até</span><input class="pk-in" type="date" data-pk-gtavalid></label>
+      <label class="pk-doc pk-docpick"><span class="pk-kind-ic t-mute">{{ pk_icon('upload') }}</span><span class="pk-prod-t"><b data-pk-gtafilename>Anexar o PDF da GTA</b><span>PDF ou foto, até 8 MB · pode anexar depois</span></span><input type="file" accept=".pdf,image/*" hidden data-pk-gtafile></label>
+    </section>
+    <section class="pk-card pk-pad pk-form">
+      <h2 class="pk-h2">Nota fiscal</h2>
+      <div class="pk-doc is-soon" aria-disabled="true"><span class="pk-kind-ic t-mute">{{ pk_icon('list') }}</span><span class="pk-prod-t"><b>Emitir a nota pelo SiSFarm <em class="pk-soon">Em breve</em></b><span>venda de gado com comprador e valores já preenchidos</span></span></div>
+      <div class="pk-doc is-on"><span class="pk-kind-ic t-ok">{{ pk_icon('pen') }}</span><span class="pk-prod-t"><b>Já tenho a nota</b><span>nota avulsa da Secretaria da Fazenda ou de outro sistema: anote o número</span></span></div>
+      <label class="pk-field"><span class="pk-lab">Número da nota</span><input class="pk-in" data-pk-nfe maxlength="60" placeholder="Ex.: 1.204"></label>
+      <label class="pk-doc pk-docpick"><span class="pk-kind-ic t-mute">{{ pk_icon('upload') }}</span><span class="pk-prod-t"><b data-pk-nfefilename>Anexar o PDF da nota</b><span>PDF ou foto, até 8 MB · opcional</span></span><input type="file" accept=".pdf,image/*" hidden data-pk-nfefile></label>
+      <p class="pk-err" data-pk-err3 role="alert"></p>
+      <div class="pk-acts" style="justify-content:space-between;margin-top:auto"><button type="button" class="sf-btn sf-btn-secondary" data-pk-go="2">Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-go="4">Conferir{{ pk_icon('chev') }}</button></div>
+    </section>
+  </div>
+
+  <section class="pk-card pk-pad pk-fade pk-check" data-pk-stage="4" hidden>
+    <h2 class="pk-h2">O que muda</h2>
+    <div data-pk-impact></div>
+    <p class="pk-err" data-pk-err4 role="alert"></p>
+    <div class="pk-acts" style="justify-content:space-between"><button type="button" class="sf-btn sf-btn-secondary" data-pk-go="3">Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-confirm disabled>{{ pk_icon('check') }}Confirmar venda</button></div>
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=3" defer></script>
+<script src="/static/js/pecuaria-trade.js?v=1" defer></script>
+{% endblock %}

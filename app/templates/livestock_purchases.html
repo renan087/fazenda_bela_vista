@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=4">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="compras" data-csrf="{{ csrf_token }}">
+  <header class="sf-page-header">
+    <div>
+      <h1 class="sf-page-title">Compras de gado</h1>
+      <p class="sf-page-subtitle">{{ livestock_farm.name }} · o gado que chega entra no rebanho, no pasto e na conta a pagar de uma vez</p>
+      {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/compras') }}
+    </div>
+    <div class="pk-acts" data-pk-listonly><button type="button" class="sf-btn sf-btn-primary" data-pk-new>{{ pk_icon('plus') }}Nova compra</button></div>
+  </header>
+
+  <div data-pk-stage="list" class="pk-stack">
+    <section class="pk-card pk-sum" aria-label="Resumo das compras">
+      <div class="pk-kpi"><span>Comprado em {{ pk_state.today[:4] }}</span><b>{{ b.year_heads }} {{ 'cabeça' if b.year_heads == 1 else 'cabeças' }}</b><small>{{ b.year_value }}</small></div>
+      <div class="pk-kpi"><span>Preço médio</span><b>{{ b.avg_kg }}</b><small>peso vivo na chegada</small></div>
+      <div class="pk-kpi"><span>A pagar</span><b>{{ b.payable }}</b><small>{{ b.payable_n }} compra{{ 's' if b.payable_n != 1 }} · no Financeiro</small></div>
+      <div class="pk-kpi"><span>Em quarentena</span><b{% if b.quarantine %} class="is-warn"{% endif %}>{{ b.quarantine }}</b><small>animais separados</small></div>
+    </section>
+    <section class="pk-card" style="overflow:hidden">
+      {%- if b.rows %}
+      <div class="pk-tablewrap"><table class="pk-t"><thead><tr><th>Chegada</th><th>Vendedor</th><th class="pk-hide-sm">O que veio</th><th class="pk-num">Cabeças</th><th class="pk-num pk-hide-sm">Peso médio</th><th class="pk-num">Valor</th><th class="pk-hide-sm">GTA</th><th>Situação</th></tr></thead><tbody>
+        {%- for r in b.rows %}
+        <tr data-buy="{{ r.id }}" class="is-click">
+          <td>{{ r.date }}</td>
+          <td><b>{{ r.seller }}</b>{% if r.city %}<span class="pk-muted" style="display:block">{{ r.city }}</span>{% endif %}</td>
+          <td class="pk-hide-sm">{{ r.what }}</td>
+          <td class="pk-num">{{ r.heads }}</td>
+          <td class="pk-num pk-hide-sm">{{ r.avg }}</td>
+          <td class="pk-num">{{ r.value }}</td>
+          <td class="pk-hide-sm">{{ r.gta or '—' }}</td>
+          <td><span class="pk-pill t-{{ r.tone }}">{{ r.label }}</span></td>
+        </tr>
+        {%- endfor %}
+      </tbody></table></div>
+      {%- else %}
+      <div class="pk-empty"><p>Nenhuma compra ainda. Em Nova compra o gado entra no rebanho já com brinco, lote, pasto e custo; as parcelas vão para contas a pagar.</p></div>
+      {%- endif %}
+    </section>
+  </div>
+
+  <ol class="pk-steps" aria-label="Etapas da compra" data-pk-wizard hidden>
+    <li class="pk-step is-on" data-pk-stepdot="1"><i>1</i>Compra</li>
+    <li class="pk-step" data-pk-stepdot="2"><i>2</i>Animais</li>
+    <li class="pk-step" data-pk-stepdot="3"><i>3</i>Conferir</li>
+  </ol>
+
+  <div class="pk-split pk-fade" data-pk-stage="1" hidden>
+    <section class="pk-card pk-pad pk-form">
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Vendedor</span><input class="pk-in" data-pk-seller maxlength="180" placeholder="Fazenda, leilão ou pessoa"></label>
+        <label class="pk-field"><span class="pk-lab">Data da chegada</span><input class="pk-in" type="date" data-pk-date max="{{ pk_state.today }}" value="{{ pk_state.today }}"></label>
+      </div>
+      <label class="pk-field"><span class="pk-lab">Cidade do vendedor</span><input class="pk-in" data-pk-sellercity maxlength="120" placeholder="Ex.: Prata · MG"></label>
+      <div class="pk-field"><span class="pk-lab">O que veio</span>
+        <div class="pk-groups" data-pk-groups></div>
+        <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-addgroup style="width:max-content">{{ pk_icon('plus') }}Outra categoria</button>
+      </div>
+      <div class="pk-field"><span class="pk-lab">Como foi o preço</span><div data-pk-mode></div></div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab" data-pk-pricelab>Preço do kg</span><input class="pk-in" data-pk-price inputmode="numeric" data-mask="dec2" placeholder="0,00"></label>
+        <label class="pk-field"><span class="pk-lab">Conta do Financeiro</span><select class="pk-in" data-pk-account></select></label>
+      </div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Parcelas</span><input class="pk-in" data-pk-inst inputmode="numeric" data-mask="int" value="1"></label>
+        <label class="pk-field"><span class="pk-lab">Primeiro vencimento</span><input class="pk-in" type="date" data-pk-firstdue><span class="pk-help">vazio = pago na chegada</span></label>
+      </div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">Frete</span><input class="pk-in" data-pk-freight inputmode="numeric" data-mask="dec2" placeholder="0,00"></label>
+        <label class="pk-field"><span class="pk-lab">Comissão do corretor</span><input class="pk-in" data-pk-commission inputmode="numeric" data-mask="dec2" placeholder="0,00"></label>
+      </div>
+      <div class="pk-g2">
+        <label class="pk-field"><span class="pk-lab">GTA de entrada</span><input class="pk-in" data-pk-gta maxlength="40" placeholder="Número"></label>
+        <label class="pk-field"><span class="pk-lab">Série</span><input class="pk-in" data-pk-gtaserie maxlength="10"></label>
+      </div>
+      <label class="pk-field"><span class="pk-lab">Nota do vendedor</span><input class="pk-in" data-pk-nfe maxlength="60" placeholder="Número da nota"></label>
+      <div class="pk-g2">
+        <label class="pk-doc pk-docpick"><span class="pk-kind-ic t-mute">{{ pk_icon('upload') }}</span><span class="pk-prod-t"><b data-pk-gtafilename>PDF da GTA</b><span>opcional</span></span><input type="file" accept=".pdf,image/*" hidden data-pk-gtafile></label>
+        <label class="pk-doc pk-docpick"><span class="pk-kind-ic t-mute">{{ pk_icon('upload') }}</span><span class="pk-prod-t"><b data-pk-nfefilename>PDF da nota</b><span>opcional</span></span><input type="file" accept=".pdf,image/*" hidden data-pk-nfefile></label>
+      </div>
+    </section>
+    <section class="pk-card pk-pad pk-side">
+      <h2 class="pk-h2">Quanto custou</h2>
+      <div class="pk-total"><b data-pk-total>—</b><span class="pk-muted">com frete e comissão</span></div>
+      <div data-pk-calc></div>
+      <p class="pk-err" data-pk-err1 role="alert"></p>
+      <div class="pk-acts" style="justify-content:flex-end"><button type="button" class="sf-btn sf-btn-secondary" data-pk-cancel>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-go="2">Continuar{{ pk_icon('chev') }}</button></div>
+    </section>
+  </div>
+
+  <div class="pk-split pk-fade" data-pk-stage="2" hidden>
+    <section class="pk-card pk-pad pk-form">
+      <h2 class="pk-h2" data-pk-headsh>Os animais</h2>
+      <div class="pk-field"><span class="pk-lab">Brincos</span><div data-pk-tagmode></div></div>
+      <div class="pk-g2" data-pk-seqbox>
+        <label class="pk-field"><span class="pk-lab">Do brinco</span><input class="pk-in" data-pk-tagstart inputmode="numeric" maxlength="20" value="{{ pk_state.next_tag }}"></label>
+        <div class="pk-field"><span class="pk-lab">Até</span><div class="pk-in pk-ro" data-pk-tagend>—</div></div>
+      </div>
+      <div class="pk-g2">
+        <div class="pk-field"><span class="pk-lab">Lote</span><select class="pk-in" data-pk-lot></select>
+          <input class="pk-in" data-pk-newlot maxlength="80" placeholder="Nome do lote novo" style="margin-top:8px"></div>
+        <label class="pk-field"><span class="pk-lab">Pasto</span><select class="pk-in" data-pk-pasture></select></label>
+      </div>
+      <label class="pk-prod pk-applyrow"><span class="dt-chk"><input type="checkbox" class="dt-check" data-pk-quar checked><span></span></span>
+        <span class="pk-prod-t"><b>Quarentena de {{ pk_state.quarantine_days }} dias</b><span>entra no calendário: vermifugar e vacinar na chegada e o fim da quarentena</span></span></label>
+    </section>
+    <section class="pk-card pk-pad pk-side">
+      <h2 class="pk-h2">Pasto</h2>
+      <div data-pk-pastimpact><p class="pk-muted" style="margin:0">Escolha o pasto para ver a lotação.</p></div>
+      <p class="pk-err" data-pk-err2 role="alert"></p>
+      <div class="pk-acts" style="justify-content:space-between;margin-top:auto"><button type="button" class="sf-btn sf-btn-secondary" data-pk-go="1">Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-go="3">Conferir{{ pk_icon('chev') }}</button></div>
+    </section>
+  </div>
+
+  <section class="pk-card pk-pad pk-fade pk-check" data-pk-stage="3" hidden>
+    <h2 class="pk-h2">O que muda</h2>
+    <div data-pk-impact></div>
+    <p class="pk-err" data-pk-err3 role="alert"></p>
+    <div class="pk-acts" style="justify-content:space-between"><button type="button" class="sf-btn sf-btn-secondary" data-pk-go="2">Voltar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-confirm disabled>{{ pk_icon('check') }}Confirmar compra</button></div>
+  </section>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=3" defer></script>
+<script src="/static/js/pecuaria-trade.js?v=1" defer></script>
+{% endblock %}

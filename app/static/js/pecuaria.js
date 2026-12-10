@@ -246,7 +246,7 @@
         const farms = S.farms || [];
         html = `${whoBlock()}<div class="pk-field"><label class="pk-lab" for="pk-mv-farm">Para onde</label><select id="pk-mv-farm" class="pk-in" name="to_farm_id">${options(farms, '', '')}<option value="fora">Fora da conta (outra propriedade)</option></select></div>
           <div class="pk-field" data-pk-dest hidden><label class="pk-lab" for="pk-mv-dest">Nome da propriedade de destino</label><input id="pk-mv-dest" class="pk-in" name="destination"></div>
-          <div class="pk-g2"><div class="pk-field"><label class="pk-lab" for="pk-mv-gta">Número da GTA</label><input id="pk-mv-gta" class="pk-in" name="gta_number" placeholder="Ex.: MG 123456"><span class="pk-help">A emissão da GTA entra na etapa de compra e venda.</span></div>${dateField}</div>`;
+          <div class="pk-g2"><div class="pk-field"><label class="pk-lab" for="pk-mv-gta">Número da GTA</label><input id="pk-mv-gta" class="pk-in" name="gta_number" placeholder="Ex.: MG 123456"><span class="pk-help">Para venda use Vendas e GTA.</span></div>${dateField}</div>`;
       }
       fields.innerHTML = `<div class="pk-fade" style="display:flex;flex-direction:column;gap:14px">${html}</div>`;
       wireSegs(fields);
@@ -343,7 +343,7 @@
         <div class="pk-field"><label class="pk-lab" for="pk-an-lot">Lote</label><select id="pk-an-lot" class="pk-in" name="lot_id">${options(lots, '', 'Sem lote')}</select></div>
         <div class="pk-field"><label class="pk-lab" for="pk-an-pz">Pasto</label><select id="pk-an-pz" class="pk-in" name="pasture_id">${options(S.pastures || [], '', 'Sem pasto')}</select><span class="pk-help">Vem do lote, se ele tiver pasto</span></div>
       </div>
-      <div class="pk-field"><label class="pk-lab" for="pk-an-or">Origem</label><select id="pk-an-or" class="pk-in" name="origin"><option value="existente">Já estava na fazenda</option><option value="nascido">Nascido na fazenda</option><option value="comprado">Comprado</option></select><span class="pk-help">Compra com nota e GTA entra na etapa de compra e venda.</span></div>`}
+      <div class="pk-field"><label class="pk-lab" for="pk-an-or">Origem</label><select id="pk-an-or" class="pk-in" name="origin"><option value="existente">Já estava na fazenda</option><option value="nascido">Nascido na fazenda</option><option value="comprado">Comprado</option></select><span class="pk-help">Gado comprado com nota e GTA: use Compras de gado.</span></div>`}
       <label class="pk-opt" style="justify-content:flex-start" data-pk-flag="M"><span class="dt-chk"><input type="checkbox" class="dt-check" name="is_breeder"${a.is_breeder ? ' checked' : ''}></span>É reprodutor (touro)</label>
       <label class="pk-opt" style="justify-content:flex-start" data-pk-flag="F"><span class="dt-chk"><input type="checkbox" class="dt-check" name="has_calved"${a.has_calved ? ' checked' : ''}></span>Já pariu (conta como vaca)</label>
       <p class="pk-err" data-pk-err role="alert"></p>`;

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=4">{% endblock %}
 {% block content %}
 <div class="sf-page pk-page" data-pk-page="sanidade" data-csrf="{{ csrf_token }}" data-pk-tab0="{{ tab }}">
   <header class="sf-page-header">
@@ -54,7 +54,7 @@
     </div>
 
     <div data-pk-pane="carencias" role="tabpanel" hidden>
-      <div class="pk-note t-warn" style="margin:14px 16px 0">{{ pk_icon('alert') }}<span>Animal em carência não pode ir para o abate nem ser vendido para abate antes da data. Na venda (próxima etapa) o SiSFarm vai bloquear.</span></div>
+      <div class="pk-note t-warn" style="margin:14px 16px 0">{{ pk_icon('alert') }}<span>Animal em carência não pode ir para o abate nem ser vendido para abate antes da data. Na venda para abate o SiSFarm não deixa marcar esses animais.</span></div>
       {%- if h.carences %}
       <div class="pk-tablewrap" style="margin-top:8px"><table class="pk-t"><thead><tr><th>Quem</th><th>Produto</th><th class="pk-hide-sm">Aplicado em</th><th>Livre para abate em</th><th class="pk-num">Faltam</th></tr></thead><tbody>
         {%- for c in h.carences %}<tr><td>{% if c.animal_id %}<a class="pk-tag" href="/pecuaria/animais/{{ c.animal_id }}">{{ c.who }}</a>{% else %}<b>{{ c.who }}</b>{% endif %}</td><td>{{ c.product }}</td><td class="pk-hide-sm">{{ c.applied }}</td><td><b>{{ c.until }}</b></td><td class="pk-num">{{ c.days }} dia{{ 's' if c.days != 1 }}</td></tr>{% endfor %}
@@ -81,6 +81,6 @@
   </section>
   <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
 </div>
-<script src="/static/js/pecuaria.js?v=2" defer></script>
+<script src="/static/js/pecuaria.js?v=3" defer></script>
 <script src="/static/js/pecuaria-curral.js?v=1" defer></script>
 {% endblock %}
