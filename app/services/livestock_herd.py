@@ -729,12 +729,40 @@ def _users(db: Session, ids) -> dict[int, str]:
     return {uid: (name or email or "").split(" ")[0] for uid, name, email in rows}
 
 
-def movement_rows(db: Session, farm: Farm, limit: int = 12, animal_id: int | None = None, since: date | None = None) -> list[dict]:
+MOVE_GROUPS = {"nascimento": "entrada", "entrada": "entrada", "morte": "saida", "venda": "saida", "transferencia": "saida",
+               "troca_pasto": "mudanca", "troca_lote": "mudanca"}
+MOVE_ICONS = {"nascimento": "baby", "entrada": "in", "morte": "cross", "venda": "coin", "transferencia": "swap", "troca_pasto": "move", "troca_lote": "tag"}
+MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+
+
+def _month_end(start: date) -> date:
+    return date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+
+
+def parse_month(value: str | None, today: date) -> date:
+    """'2026-11' → 01/11/2026; vazio, inválido ou no futuro → mês de hoje."""
+    try:
+        y, m = (int(x) for x in str(value or "").split("-")[:2])
+        start = date(y, m, 1)
+    except (TypeError, ValueError):
+        return today.replace(day=1)
+    return min(start, today.replace(day=1))
+
+
+def _initials(name: str) -> str:
+    parts = [p for p in (name or "").split() if p]
+    return "".join(p[0] for p in parts[:2]).upper() or "?"
+
+
+def movement_rows(db: Session, farm: Farm, limit: int = 12, animal_id: int | None = None, since: date | None = None,
+                  until: date | None = None, today: date | None = None) -> list[dict]:
     q = db.query(LivestockMovement).filter(LivestockMovement.farm_id == farm.id)
     if animal_id:
         q = q.join(livestock_movement_animals, livestock_movement_animals.c.movement_id == LivestockMovement.id).filter(livestock_movement_animals.c.animal_id == animal_id)
     if since:
         q = q.filter(LivestockMovement.move_date >= since)
+    if until:
+        q = q.filter(LivestockMovement.move_date < until)
     moves = q.order_by(LivestockMovement.move_date.desc(), LivestockMovement.id.desc()).limit(limit).all()
     names = _users(db, (m.created_by_user_id for m in moves))
     pastures = {p.id: p.name for p in _pastures(db, farm, only_active=False)}
@@ -752,8 +780,16 @@ def movement_rows(db: Session, farm: Farm, limit: int = 12, animal_id: int | Non
             detail = " · ".join(x for x in (m.details, to and f"para {to}") if x)
         who = f"Lote {lots[m.lot_id]} · {m.head_count}" if m.lot_id in lots else (
             f"{m.head_count} animais" if m.head_count != 1 else (tag_label(m.animals[0]) if m.animals else "1 animal"))
+        by = names.get(m.created_by_user_id, "")
+        if today and m.move_date == today:
+            day = f"Hoje · {fmt_day(m.move_date, False)}"
+        elif today and (today - m.move_date).days == 1:
+            day = f"Ontem · {fmt_day(m.move_date, False)}"
+        else:
+            day = fmt_day(m.move_date, False)
         rows.append({"id": m.id, "date": fmt_day(m.move_date, False), "date_full": fmt_day(m.move_date), "kind": m.kind, "label": label,
-                     "tone": tone, "who": who, "heads": m.head_count, "detail": detail, "by": names.get(m.created_by_user_id, "")})
+                     "tone": tone, "who": who, "heads": m.head_count, "detail": detail, "by": by, "by_initials": _initials(by),
+                     "group": MOVE_GROUPS.get(m.kind, "mudanca"), "icon": MOVE_ICONS.get(m.kind, "swap"), "day": day})
     return rows
 
 
@@ -793,23 +829,39 @@ def summary(db: Session, farm: Farm, today: date) -> dict:
     }
 
 
-def balance(db: Session, farm: Farm, today: date) -> list[dict]:
-    """Saldo do mês por categoria: hoje, entradas e saídas do mês e o início (hoje − entradas + saídas)."""
-    month_start = today.replace(day=1)
+def balance(db: Session, farm: Farm, today: date, month_start: date | None = None) -> list[dict]:
+    """Saldo do mês por categoria: início, entradas, saídas e fim do mês (no mês corrente, hoje).
+
+    O fim de um mês passado sai do rebanho de hoje desfazendo as entradas e saídas depois dele.
+    A categoria é a de hoje (muda com a idade, e isso não é entrada nem saída)."""
+    month_start = month_start or today.replace(day=1)
+    end = _month_end(month_start)
     animals = _active(db, farm)
     now_counts = _cat_counts(animals, today)
     ins: Counter = Counter()
     outs: Counter = Counter()
+    later: Counter = Counter()
     moves = db.query(LivestockMovement).filter(LivestockMovement.farm_id == farm.id, LivestockMovement.move_date >= month_start,
-                                               LivestockMovement.kind.in_(("nascimento", "entrada", "morte", "transferencia"))).all()
+                                               LivestockMovement.kind.in_(("nascimento", "entrada", "morte", "transferencia", "venda"))).all()
     for m in moves:
-        bucket = ins if m.kind in ("nascimento", "entrada") else outs
+        entering = m.kind in ("nascimento", "entrada")
         for a in m.animals:
-            bucket[category(a, today)] += 1
+            key = category(a, today)
+            if m.move_date >= end:
+                later[key] += -1 if entering else 1
+            elif entering:
+                ins[key] += 1
+            else:
+                outs[key] += 1
     rows = []
     for key in CATEGORY_KEYS:
-        rows.append({"label": CATEGORY_PLURAL[key], "start": now_counts[key] - ins[key] + outs[key], "ins": ins[key], "outs": outs[key], "now": now_counts[key]})
-    rows.append({"label": "Total", "start": sum(r["start"] for r in rows), "ins": sum(ins.values()), "outs": sum(outs.values()), "now": len(animals), "total": True})
+        final = now_counts[key] + later[key]
+        rows.append({"key": key, "label": CATEGORY_PLURAL[key], "start": final - ins[key] + outs[key], "ins": ins[key], "outs": outs[key], "now": final})
+    top = max([r["now"] for r in rows] + [1])
+    for r in rows:
+        r["bar"] = round(r["now"] * 100 / top)
+    rows.append({"label": "Total", "start": sum(r["start"] for r in rows), "ins": sum(ins.values()), "outs": sum(outs.values()),
+                 "now": sum(r["now"] for r in rows), "total": True})
     return rows
 
 
@@ -823,7 +875,7 @@ def animal_row(a: LivestockAnimal, today: date, lots: dict, pastures: dict) -> d
     }
 
 
-def herd_state(db: Session, farm: Farm, today: date) -> dict:
+def herd_state(db: Session, farm: Farm, today: date, month: date | None = None) -> dict:
     animals = _active(db, farm)
     lots = _lots(db, farm)
     pastures = _pastures(db, farm)
@@ -854,10 +906,29 @@ def herd_state(db: Session, farm: Farm, today: date) -> dict:
         "farms": [{"id": f.id, "name": f.name} for f in others],
         "categories": [{"key": k, "label": CATEGORY_PLURAL[k], "count": counts[k]} for k in CATEGORY_KEYS],
         "causes": list(DEATH_CAUSES),
-        "movements": movement_rows(db, farm, 40, since=today.replace(day=1)),
-        "balance": balance(db, farm, today),
+        **month_movements(db, farm, today, month),
         "today": today.isoformat(),
-        "month": today.strftime("%m/%Y"),
+    }
+
+
+def month_movements(db: Session, farm: Farm, today: date, month: date | None = None) -> dict:
+    """Aba Movimentações e saldo: movimentos do mês (por dia), contagem por grupo e o saldo."""
+    start = month or today.replace(day=1)
+    end = _month_end(start)
+    moves = movement_rows(db, farm, 500, since=start, until=end, today=today)
+    current = start == today.replace(day=1)
+    prev = date(start.year - (start.month == 1), (start.month - 2) % 12 + 1, 1)
+    groups = Counter(m["group"] for m in moves)
+    return {
+        "movements": moves,
+        "balance": balance(db, farm, today, start),
+        "month": start.strftime("%m/%Y"),
+        "month_label": f"{MONTHS[start.month - 1].capitalize()} de {start.year}",
+        "month_prev": prev.strftime("%Y-%m"),
+        "month_next": None if current else end.strftime("%Y-%m"),
+        "month_current": current,
+        "balance_day": fmt_day(today, False) if current else fmt_day(date.fromordinal(end.toordinal() - 1), False),
+        "group_counts": {"todos": len(moves), "entrada": groups["entrada"], "saida": groups["saida"], "mudanca": groups["mudanca"]},
     }
 
 

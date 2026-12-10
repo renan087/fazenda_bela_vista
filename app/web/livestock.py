@@ -117,7 +117,8 @@ def livestock_animals(request: Request, db: Session = Depends(get_db), user: Use
     if farm is None:
         return context
     today = today_in_app_timezone()
-    context["pk_state"] = herd.herd_state(db, farm, today)
+    month = herd.parse_month(request.query_params.get("mes"), today)
+    context["pk_state"] = herd.herd_state(db, farm, today, month)
     context["herd"] = herd.summary(db, farm, today)
     return _render("livestock_animals.html", context)
 

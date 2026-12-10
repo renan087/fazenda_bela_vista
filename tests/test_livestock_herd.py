@@ -126,6 +126,27 @@ def test_birth_death_and_balance(env, farm):
     assert [t["kind"] for t in detail["timeline"]] == ["entrada"]
 
 
+
+def test_month_movements_and_past_month_balance(env, farm):
+    assert herd.parse_month("2026-11", TODAY) == date(2026, 11, 1)
+    assert herd.parse_month("2027-03", TODAY) == date(2026, 12, 1)
+    assert herd.parse_month("xx", TODAY) == date(2026, 12, 1)
+    pz = _pasture(env, farm)
+    mother = _animal(env, farm, pasture_id=pz.id)
+    herd.movement(env.db, farm, {"kind": "nascimento", "mother_id": mother.id, "sex": "F"}, env.user.id, TODAY, confirm=True)
+    env.db.commit()
+    cur = herd.month_movements(env.db, farm, TODAY, date(2026, 12, 1))
+    assert cur["month_label"] == "Dezembro de 2026" and cur["month_next"] is None and cur["month_prev"] == "2026-11"
+    assert cur["group_counts"]["entrada"] >= 1 and cur["movements"][0]["group"] == "entrada"
+    assert cur["movements"][0]["day"].startswith("Hoje")
+    total = [r for r in cur["balance"] if r.get("total")][0]
+    assert total["now"] == total["start"] + total["ins"] - total["outs"]
+    nov = herd.month_movements(env.db, farm, TODAY, date(2026, 11, 1))
+    assert nov["movements"] == [] and nov["month_next"] == "2026-12"
+    nov_total = [r for r in nov["balance"] if r.get("total")][0]
+    assert nov_total["now"] == total["start"]
+
+
 def test_transfer_to_another_livestock_farm(env, farm):
     other = Farm(name="Retiro do Gado", location="MG", total_area=100, organization_id=farm.organization_id, activities="pecuaria")
     env.db.add(other)

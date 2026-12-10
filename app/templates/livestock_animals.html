@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=9">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=10">{% endblock %}
 {% block content %}
 {%- set s = pk_state %}{% set h = herd %}
 <div class="sf-page pk-page" data-pk-page="animais" data-csrf="{{ csrf_token }}">
@@ -84,40 +84,68 @@
     </div>
 
     <div data-pk-pane="M" role="tabpanel" hidden>
-      <div class="pk-grid2" style="padding:16px;grid-template-columns:minmax(0,1fr) minmax(0,380px)">
-        <div style="min-width:0">
-          <div class="pk-cardhead"><h2 class="pk-h2">Movimentações de {{ s.month }}</h2><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-register>{{ pk_icon('plus') }}Registrar</button></div>
+      {%- set gc = s.group_counts %}
+      <div class="pk-sd">
+        <div class="pk-sd-main">
+          <div class="pk-sd-bar">
+            <nav class="pk-sd-month" aria-label="Mês">
+              <a href="/pecuaria/animais?aba=movimentos&amp;mes={{ s.month_prev }}" aria-label="Mês anterior">{{ pk_icon('back') }}</a>
+              <b>{{ s.month_label }}</b>
+              {%- if s.month_next %}<a href="/pecuaria/animais?aba=movimentos&amp;mes={{ s.month_next }}" aria-label="Próximo mês">{{ pk_icon('chev') }}</a>
+              {%- else %}<span class="is-off" aria-hidden="true">{{ pk_icon('chev') }}</span>{%- endif %}
+            </nav>
+            <div class="pk-sd-chips" role="group" aria-label="Filtrar por tipo">
+              {%- for k, l in [('todos', 'Todos'), ('entrada', 'Entradas'), ('saida', 'Saídas'), ('mudanca', 'Mudanças')] %}
+              <button type="button" class="pk-sd-chip{% if k == 'todos' %} is-on{% endif %}" data-pk-mvf="{{ k }}" aria-pressed="{{ 'true' if k == 'todos' else 'false' }}">{{ l }} <i>{{ gc[k] }}</i></button>
+              {%- endfor %}
+            </div>
+            <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm pk-sd-reg" data-pk-register>{{ pk_icon('plus') }}Registrar</button>
+          </div>
           {%- if s.movements %}
-          <div class="pk-tablewrap" style="margin-top:10px">
-            <table class="pk-t">
-              <thead><tr><th>Data</th><th>Movimento</th><th>Animais</th><th class="pk-hide-sm">Detalhe</th><th class="pk-hide-sm">Quem</th></tr></thead>
-              <tbody>
-                {%- for m in s.movements %}
-                <tr><td>{{ m.date }}</td><td><span class="pk-pill t-{{ m.tone }}">{{ m.label }}</span></td><td>{{ m.who }}</td><td class="pk-hide-sm">{{ m.detail or '—' }}</td><td class="pk-hide-sm">{{ m.by or '—' }}</td></tr>
-                {%- endfor %}
-              </tbody>
-            </table>
+          <div class="pk-sd-list" data-pk-mvlist>
+            {%- for m in s.movements %}
+            {%- if loop.changed(m.day) %}<div class="pk-sd-day" data-pk-day>{{ m.day }}</div>{% endif %}
+            <div class="pk-sd-mv" data-group="{{ m.group }}">
+              <span class="pk-sd-ic t-{{ m.tone }}">{{ pk_icon(m.icon, 18) }}</span>
+              <div class="pk-sd-tx"><div class="pk-sd-t">{{ m.label }}<span class="pk-sd-n">{{ m.heads }} cab</span></div><div class="pk-sd-s">{{ m.who }}{% if m.detail %} · {{ m.detail }}{% endif %}</div></div>
+              {%- if m.by %}<span class="pk-sd-who"><span class="pk-sd-av" aria-hidden="true">{{ m.by_initials }}</span><span class="pk-hide-sm">{{ m.by }}</span></span>{%- endif %}
+            </div>
+            {%- endfor %}
+            <p class="pk-muted pk-sd-none" data-pk-mvnone hidden>Nenhuma movimentação deste tipo no mês.</p>
           </div>
           {%- else %}
-          <p class="pk-muted" style="margin:10px 0 0">Nenhuma movimentação neste mês.</p>
+          <div class="pk-sd-empty"><span class="pk-sd-ic t-mute">{{ pk_icon('list', 18) }}</span><div><b>Nenhuma movimentação em {{ s.month_label|lower }}</b><p>Nascimentos, mortes, trocas e transferências aparecem aqui, dia a dia.</p></div></div>
           {%- endif %}
         </div>
-        <div class="pk-card pk-pad">
-          <h2 class="pk-h2">Saldo por categoria</h2>
-          <p class="pk-muted" style="margin:4px 0 10px">Para conferir com a declaração de rebanho do órgão estadual.</p>
-          <table class="pk-t">
-            <thead><tr><th>Categoria</th><th class="pk-num">Início</th><th class="pk-num">Entr.</th><th class="pk-num">Saíd.</th><th class="pk-num">Hoje</th></tr></thead>
-            <tbody>
-              {%- for b in s.balance %}
-              <tr{% if b.total %} style="font-weight:700"{% endif %}><td>{{ b.label }}</td><td class="pk-num">{{ b.start }}</td><td class="pk-num">{{ b.ins }}</td><td class="pk-num">{{ b.outs }}</td><td class="pk-num"><b>{{ b.now }}</b></td></tr>
-              {%- endfor %}
-            </tbody>
-          </table>
-        </div>
+        {%- set tot = s.balance[-1] %}
+        <aside class="pk-sd-side">
+          <div><h2 class="pk-sd-h">Saldo do mês</h2><p class="pk-sd-sub">Confira com a declaração de rebanho do órgão estadual.</p></div>
+          <div class="pk-sd-hero">
+            <span class="pk-sd-k">Cabeças {{ 'hoje' if s.month_current else 'no fim do mês' }}</span>
+            <div class="pk-sd-v"><b>{{ tot.now }}</b><span>em {{ s.balance_day }}</span>
+              {%- set dlt = tot.now - tot.start %}<span class="pk-sd-delta{% if dlt < 0 %} is-dn{% elif dlt == 0 %} is-zero{% endif %}">{{ '+' if dlt > 0 else ('−' if dlt < 0 else '') }}{{ dlt|abs }} no mês</span></div>
+            <div class="pk-sd-flow"><div><small>Início</small><b>{{ tot.start }}</b></div><div class="is-up"><small>Entradas</small><b>+{{ tot.ins }}</b></div><div class="is-dn"><small>Saídas</small><b>−{{ tot.outs }}</b></div><div class="is-now"><small>{{ 'Hoje' if s.month_current else 'Fim' }}</small><b>{{ tot.now }}</b></div></div>
+          </div>
+          <div class="pk-sd-cat">
+            <table>
+              <thead><tr><th>Categoria</th><th>Início</th><th>Entr.</th><th>Saíd.</th><th>{{ 'Hoje' if s.month_current else 'Fim' }}</th></tr></thead>
+              <tbody>
+                {%- for b in s.balance if not b.total %}
+                <tr><td>{{ b.label }}<span class="pk-sd-bar2"><i style="width:{{ b.bar }}%"></i></span></td><td>{{ b.start }}</td>
+                  <td{% if b.ins %} class="is-up"{% endif %}>{% if b.ins %}+{{ b.ins }}{% else %}<span class="pk-sd-z">—</span>{% endif %}</td>
+                  <td{% if b.outs %} class="is-dn"{% endif %}>{% if b.outs %}−{{ b.outs }}{% else %}<span class="pk-sd-z">—</span>{% endif %}</td>
+                  <td class="is-now">{{ b.now }}</td></tr>
+                {%- endfor %}
+              </tbody>
+              <tfoot><tr><td>Total</td><td>{{ tot.start }}</td><td class="is-up">+{{ tot.ins }}</td><td class="is-dn">−{{ tot.outs }}</td><td>{{ tot.now }}</td></tr></tfoot>
+            </table>
+          </div>
+          <div class="pk-sd-note">{{ pk_icon('alert', 16) }}<span>Transferência entre as suas fazendas conta como saída aqui e entrada lá. A categoria muda sozinha com a idade, e isso não conta como entrada nem saída.</span></div>
+        </aside>
       </div>
     </div>
   </section>
   <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
 </div>
-<script src="/static/js/pecuaria.js?v=7" defer></script>
+<script src="/static/js/pecuaria.js?v=8" defer></script>
 {% endblock %}

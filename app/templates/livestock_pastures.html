@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=9">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=10">{% endblock %}
 {% block content %}
 {%- set s = pk_state %}{% set h = s.summary %}
 <div class="sf-page pk-page" data-pk-page="pastos" data-csrf="{{ csrf_token }}">
@@ -53,5 +53,5 @@
 </div>
 <script>window.__GOOGLE_MAPS_API_KEY = {{ google_maps_web_key | tojson }};</script>
 <script src="{{ url_for('static', path='js/farm_boundary_editor.js') }}?v=20261130fz3"></script>
-<script src="/static/js/pecuaria.js?v=7" defer></script>
+<script src="/static/js/pecuaria.js?v=8" defer></script>
 {% endblock %}
