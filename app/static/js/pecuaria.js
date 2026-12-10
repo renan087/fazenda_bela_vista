@@ -411,7 +411,7 @@
   const CATS = { vaca: 'Vaca', novilha: 'Novilha', bezerro: 'Bezerro(a)', garrote: 'Garrote', boi: 'Boi', touro: 'Touro' };
   const CAT_SEX = { vaca: 'F', novilha: 'F', garrote: 'M', boi: 'M', touro: 'M' };
   const optTag = '<em class="pk-optag">opcional</em>';
-  const grp = (icon, title, sub, inner) => `<section class="pk-msec"><div class="pk-mst">${ic(icon, 15)}${title}${sub ? `<em>· ${sub}</em>` : ''}</div>${inner}</section>`;
+  const grp = (icon, title, sub, inner) => `<section class="pk-mgrp"><header><span class="pk-gico">${ic(icon, 17)}</span><div><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div></header>${inner}</section>`;
 
   function openAnimal(a) {
     const edit = !!(a && a.id);
@@ -419,7 +419,8 @@
     const lots = S.lots || [];
     let catAuto = !a.category_fixed;
     const body = `
-      ${grp('idcard', 'Identificação', '', `
+      <div class="pk-prev" data-pk-prev><span class="pk-avatar">${ic('cow', 26)}</span><div><b data-pk-prev-t></b><span data-pk-prev-s></span></div><span class="pk-prev-badge" data-pk-prev-b></span></div>
+      ${grp('idcard', 'Identificação', 'Brinco, sexo e idade', `
         <div class="pk-g3">
           <div class="pk-field"><label class="pk-lab" for="pk-an-tag">Brinco</label><input id="pk-an-tag" class="pk-in" name="tag" value="${esc(a.tag)}" placeholder="Ex.: 0512"><span class="pk-help">Vazio se ainda não tem</span></div>
           <div class="pk-field"><label class="pk-lab" for="pk-an-sis">SISBOV / PNIB ${optTag}</label><input id="pk-an-sis" class="pk-in" name="sisbov" value="${esc(a.sisbov)}" placeholder="Nº do SISBOV"></div>
@@ -433,16 +434,16 @@
             <select class="pk-in" name="category_hint" data-pk-catsel aria-label="Categoria"><option value="">Escolha</option>${Object.entries(CATS).map(([k, l]) => `<option value="${k}"${a.category_hint === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
             <span class="pk-help" data-pk-cathelp></span></div>
         </div>
-        <label class="pk-swcard" data-pk-flag="M"><span><b>É reprodutor (touro)</b><small>Conta como touro a partir de 12 meses</small></span><input type="checkbox" class="pk-switch" name="is_breeder"${a.is_breeder ? ' checked' : ''}></label>
-        <label class="pk-swcard" data-pk-flag="F"><span><b>Já pariu</b><small>Passa a contar como vaca</small></span><input type="checkbox" class="pk-switch" name="has_calved"${a.has_calved ? ' checked' : ''}></label>`)}
-      ${edit ? '' : grp('pin', 'Onde fica', '', `
+        <label class="pk-swcard" data-pk-flag="M"><span class="pk-prod-t"><b>É reprodutor (touro)</b><br><span class="pk-help">Conta como touro a partir de 12 meses</span></span><input type="checkbox" class="pk-switch" name="is_breeder"${a.is_breeder ? ' checked' : ''}></label>
+        <label class="pk-swcard" data-pk-flag="F"><span class="pk-prod-t"><b>Já pariu</b><br><span class="pk-help">Passa a contar como vaca</span></span><input type="checkbox" class="pk-switch" name="has_calved"${a.has_calved ? ' checked' : ''}></label>`)}
+      ${edit ? '' : grp('pin', 'Onde fica', 'Lote, pasto e de onde veio', `
         <div class="pk-g3">
           <div class="pk-field"><label class="pk-lab" for="pk-an-lot">Lote</label><select id="pk-an-lot" class="pk-in" name="lot_id">${options(lots, '', 'Sem lote')}</select></div>
           <div class="pk-field"><label class="pk-lab" for="pk-an-pz">Pasto</label><select id="pk-an-pz" class="pk-in" name="pasture_id">${options(S.pastures || [], '', 'Sem pasto')}</select><span class="pk-help">Vem do lote, se ele tiver pasto</span></div>
           <div class="pk-field"><label class="pk-lab" for="pk-an-or">Origem</label><select id="pk-an-or" class="pk-in" name="origin"><option value="existente">Já estava na fazenda</option><option value="nascido">Nascido na fazenda</option><option value="comprado">Comprado</option></select></div>
         </div>
         <span class="pk-help">Gado comprado com nota e GTA: use Compras de gado.</span>`)}
-      ${grp('family', 'Família e sinais', 'tudo opcional', `
+      ${grp('family', 'Família e sinais', 'Tudo opcional', `
         <div class="pk-g2">
           <div class="pk-field"><label class="pk-lab" for="pk-an-breed">Raça</label><input id="pk-an-breed" class="pk-in" name="breed" value="${esc(a.breed)}" list="pk-breeds" placeholder="Ex.: Nelore"><datalist id="pk-breeds"><option>Nelore</option><option>Angus x Nelore</option><option>Guzerá</option><option>Tabapuã</option><option>Brahman</option><option>Senepol</option><option>Girolando</option><option>Mestiço</option></datalist></div>
           <div class="pk-field"><label class="pk-lab" for="pk-an-mae">Mãe (brinco)</label><div class="pk-combo" data-pk-combo="mother"${a.mother ? ` data-id="${a.mother.id}"` : ''}><input id="pk-an-mae" class="pk-in" name="mother_tag" autocomplete="off" value="${esc(a.mother ? a.mother.tag : a.mother_tag)}" placeholder="Digite o brinco"></div></div>
@@ -451,9 +452,9 @@
         </div>`)}
       <p class="pk-err" data-pk-err role="alert"></p>`;
     const d = drawer({
-      title: edit ? `Editar ${a.tag_text || 'animal'}` : 'Novo animal', icon: 'cow', size: 'm',
+      title: edit ? `Editar ${a.tag_text || 'animal'}` : 'Novo animal', icon: 'cow', size: 'm', bodyClass: 'pk-an',
       sub: edit ? 'Lote e pasto mudam por movimento, para ficar no histórico.' : 'Para muitos de uma vez, use a entrada por planilha.', body,
-      left: '<span class="pk-tagc" data-pk-sumtag></span><span data-pk-sum></span>',
+      left: 'Nada é gravado antes de você salvar.',
       foot: `<button type="button" class="sf-btn sf-btn-secondary" data-pk-close>Cancelar</button><button type="button" class="sf-btn sf-btn-primary" data-pk-save>${ic('check', 16)} ${edit ? 'Salvar' : 'Salvar animal'}</button>`,
     });
     wireSegs(d);
@@ -469,15 +470,15 @@
       const auto = catAuto && !!v('birth_date');
       $('[data-pk-catauto]', d).hidden = !auto;
       catSel.hidden = auto;
-      $('[data-pk-catauto]', d).innerHTML = g ? `${esc(g.replace(/ \(.*/, ''))} <small>· ${esc((g.match(/\((.*)\)/) || [, ''])[1])}</small><em>automática</em>` : '<span style="color:#7A857E;font-weight:500">Escolha o sexo</span>';
+      $('[data-pk-catauto]', d).innerHTML = g ? `${esc(g)}<em>automática</em>` : '<span style="color:#7A857E;font-weight:500">Escolha o sexo</span>';
       const link = $('[data-pk-catmode]', d);
       link.hidden = !v('birth_date');
       link.textContent = catAuto ? 'Escolher eu mesmo' : 'Voltar ao automático';
       $('[data-pk-cathelp]', d).textContent = !v('birth_date') ? 'Sem data de nascimento, escolha a categoria.' : (catAuto ? 'Muda sozinha com a idade.' : 'Fica fixa: não muda com a idade.');
       const catTxt = auto ? g.replace(/ \(.*/, '') : (catSel.value ? catSel.selectedOptions[0].textContent : '');
-      const lotSel2 = $('[name="lot_id"]', d);
-      $('[data-pk-sumtag]', d).textContent = v('tag') || 'Sem brinco';
-      $('[data-pk-sum]', d).textContent = [catTxt, sex === 'F' ? 'Fêmea' : (sex === 'M' ? 'Macho' : ''), v('breed'), lotSel2 && lotSel2.value ? lotSel2.selectedOptions[0].textContent : ''].filter(Boolean).join(' · ');
+      $('[data-pk-prev-t]', d).textContent = v('tag') ? `Brinco ${v('tag')}` : 'Animal sem brinco';
+      $('[data-pk-prev-s]', d).textContent = [catTxt, v('breed'), ($('[name="lot_id"]', d) || {}).selectedOptions?.[0]?.value ? $('[name="lot_id"]', d).selectedOptions[0].textContent : ''].filter(Boolean).join(' · ') || 'Preencha para ver a ficha';
+      $('[data-pk-prev-b]', d).textContent = sex === 'F' ? 'Fêmea' : (sex === 'M' ? 'Macho' : 'Sexo?');
     };
     $('[data-pk-catmode]', d).addEventListener('click', () => {
       catAuto = !catAuto;

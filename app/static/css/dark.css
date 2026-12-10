@@ -10177,6 +10177,25 @@ html[data-sf-theme="dark"] .pk-swrow.pk-swrow-sm { color: #A3ADA6; }
 html[data-sf-theme="dark"] .pk-swcard { border: 1px solid #222C27; background: #121916; }
 html[data-sf-theme="dark"] .pk-swcard b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .pk-swcard small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-mgrp { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .pk-mgrp > header b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-mgrp > header small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-gico { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-prev { background: linear-gradient(135deg, #1D2A1D, #1A231F); border: 1px solid #2A4626; }
+html[data-sf-theme="dark"] .pk-prev b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-prev span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-avatar { background: #121916; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-prev .pk-prev-badge { color: #9BCB6B; background: #121916; border: 1px solid #2A4626; }
+html[data-sf-theme="dark"] .pk-an input.pk-in, html[data-sf-theme="dark"] .pk-an select.pk-in, html[data-sf-theme="dark"] .pk-an div.pk-in { border-color: #2A3530; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.09); }
+html[data-sf-theme="dark"] .pk-an input.pk-in:hover, html[data-sf-theme="dark"] .pk-an select.pk-in:hover { border-color: #2A3530; }
+html[data-sf-theme="dark"] .pk-an input.pk-in:focus, html[data-sf-theme="dark"] .pk-an select.pk-in:focus { border-color: #446A36; }
+html[data-sf-theme="dark"] .pk-an .pk-lab { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-an .pk-auto { border-color: #2A3530 !important; }
+html[data-sf-theme="dark"] .pk-an .pk-seg.pk-seg-track { background: #1A231F; }
+html[data-sf-theme="dark"] .pk-an .pk-seg-track .pk-opt.is-on { color: #E8EDE9; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.31), 0 0 0 1px rgba(0, 0, 0, 0.07); }
+html[data-sf-theme="dark"] .pk-an .pk-swcard .pk-help { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-modal:has(.pk-an) .pk-df { background: #1A231F; }
+html[data-sf-theme="dark"] .pk-modal:has(.pk-an) .pk-df .sf-btn-primary { background: linear-gradient(180deg, #4E7A3E, #3F6332); border-color: #3F6332; }
 html[data-sf-theme="dark"] .pk-mkinds { border-bottom: 1px solid #222C27; }
 html[data-sf-theme="dark"] .pk-mk { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .pk-mk:hover { background: #1A231F; }
