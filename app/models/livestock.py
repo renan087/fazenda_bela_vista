@@ -432,3 +432,24 @@ class LivestockBreedingEvent(_Sync, Base):
     weight_kg: Mapped[float | None] = mapped_column(Numeric(6, 1), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockCostShare(_Sync, Base):
+    """Parte de uma despesa do Financeiro (ou saída do estoque) sem lote que coube a um lote do gado (etapa 6).
+    lot_id vazio com method "fora" marca que a despesa não é do gado."""
+
+    __tablename__ = "livestock_cost_shares"
+    __table_args__ = (Index("ix_livestock_cost_shares_farm_date", "farm_id", "share_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    finance_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("finance_transactions.id", ondelete="CASCADE"), nullable=True, index=True)
+    stock_output_id: Mapped[int | None] = mapped_column(ForeignKey("stock_outputs.id", ondelete="CASCADE"), nullable=True, index=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True, index=True)
+    category: Mapped[str] = mapped_column(String(20), nullable=False)  # nutricao, mao_obra, pasto, sanidade, reproducao, outros
+    method: Mapped[str] = mapped_column(String(10), nullable=False)  # ua, cabeca, area, manual, fora
+    share_date: Mapped[date] = mapped_column(Date, nullable=False)
+    amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    heads: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=20">{% endblock %}
+{% block content %}
+{%- set sm = k.summary %}
+<div class="sf-page pk-page" data-pk-page="custos" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Custos do gado</h1>
+        <p class="sf-page-subtitle">Quanto custa cada arroba, para onde vai o dinheiro e quanto sobrou em cada venda.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/custos') }}
+      </div>
+      <div class="pkc-hacts">
+        <label class="pks-per">{{ pk_icon('calendar', 15) }}<select data-pk-period aria-label="Período">{% for p in k.periods %}<option value="{{ p.key }}"{% if p.key == k.period %} selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></label>
+        <a class="sf-btn sf-btn-secondary" href="/pecuaria/custos/planilha.csv?periodo={{ k.period }}" download>{{ pk_icon('download') }}Baixar planilha</a>
+        <button type="button" class="sf-btn sf-btn-primary" data-pk-share>{{ pk_icon('split') }}Ratear despesas{% if k.pending_count %}<em class="pks-badge">{{ k.pending_count }}</em>{% endif %}</button>
+      </div>
+    </header>
+
+    <div class="pks-band">
+      <span class="pkc-pulse">{{ pk_icon('trend', 20) }}</span>
+      <div class="pkc-livet"><b>{{ k.band.title }}</b><span>{{ k.band.sub }}</span></div>
+      {%- if k.band.unit != '—' %}
+      <div class="pks-vs">
+        <div><small>Custo da @</small><strong>{{ k.band.unit }}</strong></div>
+        {%- if k.band.price != '—' %}<div><small>Preço de venda</small><strong>{{ k.band.price }}</strong></div>{% endif %}
+        {%- if k.band.gap %}<span class="pks-gap{% if not k.band.good %} is-bad{% endif %}">{{ k.band.gap }}</span>{% endif %}
+      </div>
+      {%- endif %}
+    </div>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo dos custos · {{ k.range }}">
+      <div class="pkc-m"><small><span class="pkc-ico t-err">{{ pk_icon('coin', 14) }}</span>Custo no período</small><b>{{ sm.total }}</b><span>{{ sm.per_head }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-green">{{ pk_icon('scale', 14) }}</span>Arrobas produzidas</small><b>{{ sm.at }}</b><span>{{ sm.at_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-warn">{{ pk_icon('chart', 14) }}</span>Custo da @ produzida</small><b>{{ sm.unit }}</b><span>sem a compra do gado</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-ok">{{ pk_icon('trend', 14) }}</span>Resultado das vendas</small><b>{{ sm.result }}</b><span>{{ sm.result_sub }}</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="lotes">{{ pk_icon('list', 15) }}Por lote<em>{{ k.lots|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="origem">{{ pk_icon('coin', 15) }}De onde vem o custo<em>{{ k.origin|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="vendas">{{ pk_icon('truck', 15) }}Vendas<em>{{ k.sales|length }}</em></button>
+        </div>
+        <div data-pk-pane="lotes">
+          <div class="pkr-tablewrap"><table class="pk-t pks-t"><thead><tr><th>Lote</th><th class="n">@ produzidas</th><th class="n">Custo</th><th class="n">Custo da @</th><th class="n pk-hide-sm">Ganho por dia</th></tr></thead><tbody data-pk-lrows></tbody></table></div>
+          <div class="pkc-empty" data-pk-lempty hidden><span class="pkc-ico t-mute">{{ pk_icon('list', 18) }}</span><b>Nenhum custo no período</b><p>Compras de gado, aplicações no curral, inseminações e despesas rateadas aparecem aqui por lote.</p></div>
+          <div class="pkc-day">Custo da @ = o que o lote gastou no período (sem a compra) ÷ arrobas que ele ganhou (30 kg de peso vivo = 1 @)</div>
+        </div>
+        <div data-pk-pane="origem" hidden>
+          <div data-pk-orows></div>
+          <div class="pkc-empty" data-pk-oempty hidden><span class="pkc-ico t-mute">{{ pk_icon('coin', 18) }}</span><b>Nenhum custo no período</b><p>O que sai do estoque e do curral entra sozinho; o que foi pago no Financeiro entra pelo Ratear despesas.</p></div>
+          <div class="pkc-day">Total no período: {{ k.total_text }} · o que vem do estoque e do curral entra sozinho; o Financeiro entra pelo rateio</div>
+        </div>
+        <div data-pk-pane="vendas" hidden>
+          <div data-pk-srows></div>
+          <div class="pkc-empty" data-pk-sempty hidden><span class="pkc-ico t-mute">{{ pk_icon('truck', 18) }}</span><b>Nenhuma venda no período</b><p>Cada venda de gado aparece aqui com quanto sobrou, do recebido ao custo dos animais vendidos.</p></div>
+          <div class="pkc-day">Custo dos animais vendidos = compra + tudo o que eles gastaram até a saída</div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-custos.js?v=1" defer></script>
+{% endblock %}

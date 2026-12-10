@@ -50,6 +50,7 @@ from app.models import (  # noqa: E402
 from app.models.livestock import LivestockAnimal, LivestockLot, LivestockSale, LivestockWeighing  # noqa: E402
 from app.services import livestock_breeding as breeding  # noqa: E402
 from app.services import livestock_corral as corral  # noqa: E402
+from app.services import livestock_costs as costs  # noqa: E402
 from app.services import livestock_health as health  # noqa: E402
 from app.services import livestock_herd as herd  # noqa: E402
 from app.services import livestock_trade as trade  # noqa: E402
@@ -610,6 +611,49 @@ def _livestock(db, org, user, farms, accounts, today):
     # Retiro São José: cria própria
     _retiro(db, org, retiro, uid, today, rnd)
 
+    # custos do gado: despesas pagas no Financeiro sem lote — parte já rateada, parte esperando
+    _cattle_costs(db, farm, acc, uid, today)
+
+
+def _cattle_costs(db, farm, acc, uid, today):
+    bills = [  # dias atrás, valor, categoria, produto/serviço, contraparte
+        (300, 3200.0, "Mão de obra", "Salário do vaqueiro — janeiro", "José Aparecido (vaqueiro)"),
+        (270, 3200.0, "Mão de obra", "Salário do vaqueiro — fevereiro", "José Aparecido (vaqueiro)"),
+        (240, 3200.0, "Mão de obra", "Salário do vaqueiro — março", "José Aparecido (vaqueiro)"),
+        (210, 3200.0, "Mão de obra", "Salário do vaqueiro — abril", "José Aparecido (vaqueiro)"),
+        (180, 3200.0, "Mão de obra", "Salário do vaqueiro — maio", "José Aparecido (vaqueiro)"),
+        (150, 3200.0, "Mão de obra", "Salário do vaqueiro — junho", "José Aparecido (vaqueiro)"),
+        (120, 3200.0, "Mão de obra", "Salário do vaqueiro — julho", "José Aparecido (vaqueiro)"),
+        (90, 3200.0, "Mão de obra", "Salário do vaqueiro — agosto", "José Aparecido (vaqueiro)"),
+        (200, 9800.0, "Fertilizantes", "Adubação de pastagem — ureia", "Casa do Adubo (fictícia)"),
+        (160, 4600.0, "Manutenção de Benfeitorias", "Reforma de cerca do Retiro", "Cercas Cerrado (fictício)"),
+        (130, 1850.0, "Combustíveis", "Diesel do trator — roçada de pasto", "Posto Cerrado (fictício)"),
+        (60, 3200.0, "Mão de obra", "Salário do vaqueiro — setembro", "José Aparecido (vaqueiro)"),
+        (30, 3200.0, "Mão de obra", "Salário do vaqueiro — outubro", "José Aparecido (vaqueiro)"),
+        (20, 7400.0, "Outros Custos de Insumos", "Sal mineral — 60 sacos", "Agropecuária Boi Forte (fictícia)"),
+        (8, 1380.0, "Combustíveis", "Diesel — trato do gado", "Posto Cerrado (fictício)"),
+    ]
+    ids = []
+    for back, amount, category, product, who in bills:
+        tx = FinanceTransaction(farm_id=farm.id, finance_account_id=acc.id, operation_type="despesa", launch_date=today - timedelta(days=back),
+                                amount=amount, category=category, product_service=product, description=product, counterparty_name=who,
+                                payment_method="pix", payment_condition="a_vista", installment_count=1, source="manual", is_reversed=False,
+                                created_at=_now())
+        db.add(tx)
+        db.flush()
+        ids.append((back, category, tx.id))
+    # o que é do café fica fora; salários e manutenção antigos já rateados; os do último mês esperam
+    coffee = [p["key"] for p in costs.pending(db, farm, date(1900, 1, 1), today)
+              if p["kind"] == "tx" and not any(p["key"] == f"t{i}" for _, _, i in ids)]
+    if coffee:
+        costs.share(db, farm, {"keys": coffee, "dismiss": True}, uid, today, confirm=True)
+    labor = [f"t{i}" for back, c, i in ids if c == "Mão de obra" and back >= 60]
+    costs.share(db, farm, {"keys": labor, "method": "ua"}, uid, today, confirm=True)
+    pasture = [f"t{i}" for back, c, i in ids if c in ("Fertilizantes", "Manutenção de Benfeitorias")]
+    costs.share(db, farm, {"keys": pasture, "method": "area"}, uid, today, confirm=True)
+    diesel = [f"t{i}" for back, c, i in ids if c == "Combustíveis" and back > 100]
+    costs.share(db, farm, {"keys": diesel, "method": "ua", "cattle_pct": "60"}, uid, today, confirm=True)
+
 
 def _breeding(db, org, farm, L, cows, heifers, uid, today, rnd, d_tl):
     lot = L["Matrizes A"]
@@ -739,6 +783,7 @@ def _drop(db) -> None:
         return
     farm_ids = [f.id for f in db.query(Farm).filter_by(organization_id=org.id)]
     # Pecuária: tabelas do Alembic, apagadas na ordem das dependências.
+    db.execute(text("DELETE FROM livestock_cost_shares WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_breeding_events WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_protocol_animals WHERE protocol_id IN (SELECT id FROM livestock_protocols WHERE organization_id = :o)"),
                {"o": org.id})

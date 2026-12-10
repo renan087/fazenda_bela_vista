@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=20">{% endblock %}
+{% block content %}
+<div class="sf-page pk-page" data-pk-page="indicadores" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Indicadores</h1>
+        <p class="sf-page-subtitle">Os números que dizem se a fazenda está indo bem, com a explicação de cada um.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/indicadores') }}
+      </div>
+      <div class="pkc-hacts">
+        <button type="button" class="sf-btn sf-btn-secondary" data-pk-print>{{ pk_icon('print') }}Imprimir ou salvar em PDF</button>
+      </div>
+    </header>
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-filt">
+          <label class="pks-per">{{ pk_icon('calendar', 15) }}<select data-pk-period aria-label="Período">{% for p in i.periods %}<option value="{{ p.key }}"{% if p.key == i.period %} selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></label>
+          <label class="pks-per">{{ pk_icon('list', 15) }}<select data-pk-lot aria-label="Lote"><option value="">Todos os lotes</option>{% for l in i.lot_choices %}<option value="{{ l.id }}"{% if l.id == i.lot %} selected{% endif %}>{{ l.name }}</option>{% endfor %}</select></label>
+          <span class="pks-hint">Seta: comparação com o período anterior</span>
+        </div>
+        <div data-pk-ind></div>
+        <div class="pks-chartbox">
+          <div class="pks-sec">{{ pk_icon('chart', 14) }}Custo da @ produzida × preço da @ vendida, mês a mês</div>
+          <div class="pks-two" data-pk-chart role="img" aria-label="Custo da arroba produzida e preço da arroba vendida, mês a mês"></div>
+          <div class="pks-lg"><span><i class="c"></i>Custo da @ produzida</span><span><i class="p"></i>Preço da @ nos meses com venda</span></div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-custos.js?v=1" defer></script>
+{% endblock %}

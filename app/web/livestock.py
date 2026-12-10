@@ -22,7 +22,7 @@ from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import LivestockAnimal, Plot, User
 from app.services import livestock, livestock_corral as corral, livestock_health as health, livestock_herd as herd, livestock_import
-from app.services import livestock_breeding as breeding, livestock_trade as trade, livestock_weights as weights
+from app.services import livestock_breeding as breeding, livestock_costs as costs, livestock_trade as trade, livestock_weights as weights
 from app.services.livestock_herd import HerdError
 from app.services.user_preferences import merge_user_preferences
 from app.web import routes as web
@@ -196,6 +196,41 @@ def livestock_calving(request: Request, db: Session = Depends(get_db), user: Use
     context["c"] = data
     context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
     return _render("livestock_calving.html", context)
+
+
+@router.get("/pecuaria/custos")
+def livestock_costs(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_costs.html", "livestock_costs", "Custos do gado")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = costs.overview(db, farm, today, request.query_params.get("periodo"))
+    context["k"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_costs.html", context)
+
+
+@router.get("/pecuaria/custos/planilha.csv")
+def livestock_costs_csv(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm = _farm(request, db, user)
+    if farm is None:
+        return web._redirect("/fazendas")
+    rows = costs.csv_rows(db, farm, today_in_app_timezone(), request.query_params.get("periodo"))
+    body = "\ufeff" + "\n".join(";".join('"' + str(c).replace('"', "'") + '"' for c in r) for r in rows)
+    return Response(body, media_type="text/csv; charset=utf-8",
+                    headers={**PRIVATE, "Content-Disposition": 'attachment; filename="custos-do-gado.csv"'})
+
+
+@router.get("/pecuaria/indicadores")
+def livestock_indicators(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_indicators.html", "livestock_indicators", "Indicadores")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = costs.indicators(db, farm, today, request.query_params.get("periodo"), request.query_params.get("lote"))
+    context["i"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_indicators.html", context)
 
 
 @router.get("/pecuaria/pesagens")
@@ -389,6 +424,22 @@ async def livestock_season_save(request: Request, db: Session = Depends(get_db),
 @router.post("/pecuaria/reproducao/decidir")
 async def livestock_breeding_decide(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     return await _action(request, db, user, lambda p, farm, today: breeding.decide(db, farm, p, user.id, today))
+
+
+@router.post("/pecuaria/custos/ratear")
+async def livestock_cost_share(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = costs.share(db, farm, p, user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/custos/desfazer")
+async def livestock_cost_undo(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: costs.undo(db, farm, p.get("ref")))
 
 
 @router.post("/pecuaria/pesagens/registrar")
