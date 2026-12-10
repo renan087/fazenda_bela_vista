@@ -264,4 +264,5 @@ from app.models.marketing import (
 )
 from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockHealthRule, LivestockHealthTask, LivestockLot, LivestockMovement,
                                   LivestockPasture, LivestockProduct, LivestockSession, LivestockWeighing, livestock_movement_animals,
-                                  LivestockDocument, LivestockPurchase, LivestockSale, LivestockSaleItem)
+                                  LivestockDocument, LivestockPurchase, LivestockSale, LivestockSaleItem, LivestockBreedingSeason,
+                                  LivestockProtocol, LivestockBreedingEvent, livestock_protocol_animals)

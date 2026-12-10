@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=19">{% endblock %}
+{% block content %}
+{%- set sm = b.summary %}
+<div class="sf-page pk-page" data-pk-page="reproducao" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Estação de monta e IATF</h1>
+        <p class="sf-page-subtitle">O que fazer em cada fêmea, quem emprenhou e quando vão nascer os bezerros.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/reproducao') }}
+      </div>
+      <div class="pkc-hacts">
+        <button type="button" class="sf-btn sf-btn-secondary" data-pk-bull>{{ pk_icon('cow') }}Monta com touro</button>
+        <button type="button" class="sf-btn sf-btn-primary" data-pk-newprot>{{ pk_icon('plus') }}Novo protocolo de IATF</button>
+      </div>
+    </header>
+
+    <div class="pkr-band">
+      <span class="pkc-pulse">{{ pk_icon('calendar', 20) }}</span>
+      {%- if b.season %}
+      <div class="pkc-livet"><b>{{ b.season.text }}</b><span>{% if b.season.running %}Dia {{ b.season.day }} de {{ b.season.days }}{% else %}Estação {{ 'terminada' if b.season.day else 'ainda não começou' }}{% endif %} · {{ b.protocols|selectattr('status', 'equalto', 'ativo')|list|length }} protocolo(s) em andamento</span></div>
+      <div class="pkr-tl" aria-hidden="true"><i style="width:{{ b.season.pct }}%"></i></div>
+      {%- else %}
+      <div class="pkc-livet"><b>Sem estação de monta marcada</b><span>Diga o período (ex.: novembro a fevereiro) para acompanhar a prenhez da estação.</span></div>
+      {%- endif %}
+      <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-season>{{ pk_icon('pen', 14) }}{{ 'Ajustar estação' if b.season else 'Marcar estação' }}</button>
+    </div>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo da reprodução">
+      <div class="pkc-m"><small><span class="pkc-ico t-pink">{{ pk_icon('heart', 14) }}</span>Prenhez da estação</small><b>{{ sm.rate }}</b><span>{{ sm.rate_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-info">{{ pk_icon('syringe', 14) }}</span>Inseminadas</small><b>{{ sm.ia }}</b><span>{{ sm.ia_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-warn">{{ pk_icon('alert', 14) }}</span>Diagnóstico a fazer</small><b>{{ sm.dg }} <i>{{ 'fêmea' if sm.dg == 1 else 'fêmeas' }}</i></b><span>{{ sm.dg_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-green">{{ pk_icon('baby', 14) }}</span>Partos previstos</small><b>{{ sm.births }}</b><span>{{ sm.births_sub }}</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="todo">{{ pk_icon('alert', 15) }}Para fazer<em class="t-warn">{{ b.todo|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="mat">{{ pk_icon('venus', 15) }}Matrizes<em>{{ b.matrizes|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="prot">{{ pk_icon('list', 15) }}Protocolos<em>{{ b.protocols|length }}</em></button>
+        </div>
+        <div data-pk-pane="todo">
+          <div data-pk-todo></div>
+          <div class="pkc-empty" data-pk-todoempty hidden>
+            <span class="pkc-ico t-ok">{{ pk_icon('check', 18) }}</span>
+            <b>Nada para fazer na reprodução agora</b>
+            <p>Aqui aparecem os passos dos protocolos de IATF, os diagnósticos de prenhez e as vazias que esperam uma decisão.</p>
+          </div>
+        </div>
+        <div data-pk-pane="mat" hidden>
+          <div class="pkc-filt">
+            <label class="pkc-search">{{ pk_icon('search', 15) }}<input type="search" placeholder="Buscar brinco" data-pk-mf aria-label="Buscar brinco"></label>
+            <select class="pk-in pkc-sel" data-pk-mlot aria-label="Lote"><option value="">Todos os lotes</option></select>
+          </div>
+          <div class="pkr-chips" data-pk-chips role="group" aria-label="Situação"></div>
+          <div class="pkr-tablewrap"><table class="pk-t pkr-t"><thead><tr><th>Brinco</th><th>Situação</th><th class="pk-hide-sm">Último parto</th><th class="pk-hide-sm">Escore</th><th>Próximo passo</th></tr></thead><tbody data-pk-mrows></tbody></table></div>
+          <div class="pkc-empty" data-pk-mempty hidden><span class="pkc-ico t-mute">{{ pk_icon('venus', 18) }}</span><b>Nenhuma fêmea neste filtro</b><p>Vacas e novilhas do rebanho aparecem aqui com a situação reprodutiva.</p></div>
+        </div>
+        <div data-pk-pane="prot" hidden>
+          <div data-pk-prots></div>
+          <div class="pkc-empty" data-pk-protempty hidden><span class="pkc-ico t-mute">{{ pk_icon('list', 18) }}</span><b>Nenhum protocolo ainda</b><p>Comece em Novo protocolo de IATF: o SiSFarm monta as datas e avisa cada ida ao curral.</p></div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-repro.js?v=2" defer></script>
+{% endblock %}

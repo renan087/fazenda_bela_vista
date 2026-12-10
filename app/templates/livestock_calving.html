@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=19">{% endblock %}
+{% block content %}
+{%- set sm = c.summary %}
+<div class="sf-page pk-page" data-pk-page="partos" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Partos e desmama</h1>
+        <p class="sf-page-subtitle">Quem vai parir, os bezerros que nasceram e quem já pode desmamar.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/partos') }}
+      </div>
+      <div class="pkc-hacts">
+        <a class="sf-btn sf-btn-secondary" href="/pecuaria/curral?novo=1&amp;acoes=pesar,lote,desmama{% if c.ready_lots %}&amp;lotes={{ c.ready_lots|join(',') }}{% endif %}">{{ pk_icon('scale') }}Planejar desmama</a>
+        <a class="sf-btn sf-btn-primary" href="/pecuaria/animais?registrar=nascimento">{{ pk_icon('baby') }}Registrar parto</a>
+      </div>
+    </header>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo de partos e desmama">
+      <div class="pkc-m"><small><span class="pkc-ico t-green">{{ pk_icon('baby', 14) }}</span>Nascimentos</small><b>{{ sm.births }}</b><span>{{ sm.births_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-pink">{{ pk_icon('heart', 14) }}</span>Partos nos próximos 60 dias</small><b>{{ sm.next }}</b><span>{{ sm.next_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-warn">{{ pk_icon('scale', 14) }}</span>Prontos para desmamar</small><b>{{ sm.ready }}</b><span>{{ sm.ready_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-info">{{ pk_icon('coin', 14) }}</span>Peso à desmama</small><b>{{ sm.wean }}</b><span>{{ sm.wean_sub }}</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="due">{{ pk_icon('calendar', 15) }}Partos previstos<em>{{ c.due|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="born">{{ pk_icon('baby', 15) }}Nascimentos<em>{{ c.births|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="wean">{{ pk_icon('scale', 15) }}Desmama<em class="{{ 't-warn' if c.ready }}">{{ c.ready|length }}</em></button>
+        </div>
+        <div data-pk-pane="due">
+          {%- if c.bars %}
+          <div class="pkc-ps pkr-bars"><h3>Partos previstos por mês</h3>
+            <div class="pkr-months">{% for m in c.bars %}<div class="{{ 'is-now' if m.now }}" title="{{ m.n }} parto(s) em {{ m.label }}/{{ m.year }}"><b>{{ m.n }}</b><i style="height:{{ [m.pct, 6]|max }}%"></i><small>{{ m.label }}</small></div>{% endfor %}</div>
+          </div>
+          {%- endif %}
+          <div data-pk-due></div>
+          <div class="pkc-empty" data-pk-dueempty{% if c.due %} hidden{% endif %}><span class="pkc-ico t-mute">{{ pk_icon('calendar', 18) }}</span><b>Nenhum parto previsto</b><p>As vacas com diagnóstico de prenhez aparecem aqui com a data prevista (inseminação + 290 dias).</p></div>
+        </div>
+        <div data-pk-pane="born" hidden>
+          <div class="pkr-tablewrap"><table class="pk-t pkr-t"><thead><tr><th>Bezerro</th><th>Mãe</th><th class="pk-hide-sm">Pai</th><th>Nasceu</th><th class="pk-hide-sm">Situação</th></tr></thead><tbody>
+            {%- for r in c.births %}<tr><td><a href="/pecuaria/animais/{{ r.id }}"><b>{{ r.tag }}</b></a><small>{{ r.sex }}</small></td><td><a href="/pecuaria/animais/{{ r.mother_id }}">{{ r.mother }}</a></td><td class="pk-hide-sm">{{ r.father }}</td><td>{{ r.date }}</td><td class="pk-hide-sm"><span class="pk-pill {{ 't-ok' if r.alive else 't-mute' }}">{{ r.status }}</span></td></tr>{% endfor %}
+          </tbody></table></div>
+          <div class="pkc-empty"{% if c.births %} hidden{% endif %}><span class="pkc-ico t-mute">{{ pk_icon('baby', 18) }}</span><b>Nenhum nascimento nos últimos 12 meses</b><p>Registre o parto pelo botão Registrar parto: o bezerro entra no rebanho já ligado à mãe.</p></div>
+        </div>
+        <div data-pk-pane="wean" hidden>
+          <div class="pkr-tablewrap"><table class="pk-t pkr-t"><thead><tr><th>Bezerro</th><th>Mãe</th><th class="pk-num">Último peso</th><th class="pk-num pk-hide-sm">Ajustado 205 dias</th></tr></thead><tbody>
+            {%- for r in c.ready %}<tr><td><a href="/pecuaria/animais/{{ r.id }}"><b>{{ r.tag }}</b></a><small>{{ r.cat }} · {{ r.lot }}</small></td><td>{{ r.mother }}</td><td class="pk-num">{{ r.kg }}</td><td class="pk-num pk-hide-sm">{{ r.adj }}</td></tr>{% endfor %}
+          </tbody></table></div>
+          <div class="pkc-empty"{% if c.ready %} hidden{% endif %}><span class="pkc-ico t-ok">{{ pk_icon('check', 18) }}</span><b>Nenhum bezerro pronto para desmamar</b><p>Bezerros com {{ 7 }} meses ou mais aparecem aqui. A desmama é feita no curral: peso, separação em lotes e troca de categoria.</p></div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-repro.js?v=2" defer></script>
+{% endblock %}

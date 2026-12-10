@@ -357,6 +357,7 @@
         const w = $('[data-pk-combo="mother"]', fields);
         if (m && w) { w.dataset.id = m.id; $('input', w).value = m.tag_text; }
       }
+      if (ctx.father && $('#pk-mv-pai', fields) && !$('#pk-mv-pai', fields).value) $('#pk-mv-pai', fields).value = ctx.father;
       const farmSel = $('[name="to_farm_id"]', fields);
       if (farmSel) {
         const sync = () => { $('[data-pk-dest]', fields).hidden = farmSel.value !== 'fora'; };
@@ -706,7 +707,10 @@
       if (b.dataset.lotAct === 'editar') openLot(l);
       if (b.dataset.lotAct === 'ver') { st.lot = String(l.id); if (lotF) lotF.value = st.lot; st.cat = ''; st.page = 1; showTab('A'); draw(); }
     });
-    if (params.get('registrar')) openMovement({ kind: params.get('registrar') === '1' ? undefined : params.get('registrar') });
+    if (params.get('registrar') === 'nascimento' && params.get('mae')) {
+      openMovement({ kind: 'nascimento', mother_id: Number(params.get('mae')), father: params.get('pai') || '', lockKind: true,
+        after: params.get('volta') === 'partos' ? '/pecuaria/partos' : undefined });
+    } else if (params.get('registrar')) openMovement({ kind: params.get('registrar') === '1' ? undefined : params.get('registrar') });
     if (params.get('novo')) openAnimal();
   }
 

@@ -357,3 +357,78 @@ class LivestockDocument(Base):
     content_type: Mapped[str] = mapped_column(String(120), nullable=False)
     file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------- etapa 5: reprodução (migration 0014)
+
+
+class LivestockBreedingSeason(_Sync, Base):
+    """Estação de monta da fazenda (ex.: novembro a fevereiro)."""
+
+    __tablename__ = "livestock_breeding_seasons"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    starts_on: Mapped[date] = mapped_column(Date, nullable=False)
+    ends_on: Mapped[date] = mapped_column(Date, nullable=False)
+    notes: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+livestock_protocol_animals = Table(
+    "livestock_protocol_animals",
+    Base.metadata,
+    Column("protocol_id", ForeignKey("livestock_protocols.id", ondelete="CASCADE"), primary_key=True),
+    Column("animal_id", ForeignKey("livestock_animals.id", ondelete="CASCADE"), primary_key=True, index=True),
+    info=ALEMBIC,
+)
+
+
+class LivestockProtocol(_Sync, Base):
+    """Protocolo de IATF (passos com datas a partir do D0) ou monta com touro, para um grupo de fêmeas."""
+
+    __tablename__ = "livestock_protocols"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    season_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_breeding_seasons.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False, default="iatf")  # iatf | touro
+    model: Mapped[str] = mapped_column(String(12), nullable=False, default="3")  # 3, 4, ressinc, touro
+    d0: Mapped[date] = mapped_column(Date, nullable=False)
+    steps: Mapped[str] = mapped_column(Text, nullable=False)  # JSON: [{"day": 0, "label": "...", "action": "protocolo"}]
+    done: Mapped[str] = mapped_column(String(60), nullable=False, default="", server_default="")  # índices dos passos feitos: "0,1"
+    semen_input_id: Mapped[int | None] = mapped_column(ForeignKey("input_catalog.id", ondelete="SET NULL"), nullable=True)
+    sire: Mapped[str | None] = mapped_column(String(80), nullable=True)  # nome do sêmen ou do touro
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="ativo")  # ativo, encerrado
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    animals = relationship("LivestockAnimal", secondary=livestock_protocol_animals)
+
+
+class LivestockBreedingEvent(_Sync, Base):
+    """Inseminação, diagnóstico de prenhez, decisão sobre vazia ou desmama de um animal."""
+
+    __tablename__ = "livestock_breeding_events"
+    __table_args__ = (Index("ix_livestock_breeding_events_animal_date", "animal_id", "event_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    animal_id: Mapped[int] = mapped_column(ForeignKey("livestock_animals.id", ondelete="CASCADE"), nullable=False)
+    protocol_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_protocols.id", ondelete="SET NULL"), nullable=True, index=True)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_sessions.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(14), nullable=False)  # inseminacao, diagnostico, decisao, desmama
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    result: Mapped[str | None] = mapped_column(String(14), nullable=True)  # prenhe/vazia/duvidosa · ressincronizar/touro/descarte
+    source: Mapped[str | None] = mapped_column(String(10), nullable=True)  # de quem é a prenhez: iatf, touro, nao_sei
+    sire: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    ecc: Mapped[float | None] = mapped_column(Numeric(2, 1), nullable=True)  # escore corporal 1 a 5
+    expected_calving: Mapped[date | None] = mapped_column(Date, nullable=True)
+    weight_kg: Mapped[float | None] = mapped_column(Numeric(6, 1), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

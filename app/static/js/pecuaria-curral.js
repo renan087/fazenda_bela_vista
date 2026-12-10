@@ -14,7 +14,7 @@
     syringe: '<path d="m18 2 4 4M17 7l3-3M19 9 8.7 19.3a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4L15 5"/><path d="m9 11 4 4M14 4l6 6"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
     alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10z"/>',
     shield: '<path d="M12 3 4 6v6c0 4.4 3.4 8.1 8 9 4.6-.9 8-4.6 8-9V6z"/><path d="M9.5 12h5M12 9.5v5"/>', drop: '<path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/>',
     chev: '<path d="m9 6 6 6-6 6"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   };
@@ -228,13 +228,15 @@
     const ACT_IC = { pesar: ['scale', 't-green', 'Peso e ganho por dia'], vacinar: ['syringe', 't-info', 'Vacina do estoque'],
       vermifugar: ['drop', 't-ok', 'Dose pelo peso do animal'], medicar: ['syringe', 't-err', 'Só em quem precisa'],
       brucelose: ['shield', 't-pink', 'Bezerras de 3 a 8 meses'], contar: ['list', 't-mute', 'Confere quem está no lote'],
-      lote: ['tag', 't-warn', 'Apartar na saída'] };
+      lote: ['tag', 't-warn', 'Apartar na saída'], protocolo: ['syringe', 't-warn', 'Implante e hormônios da IATF'],
+      inseminar: ['heart', 't-pink', 'Sêmen e escore corporal'], diagnostico: ['heart', 't-pink', 'Prenhe, vazia ou duvidosa'],
+      desmama: ['scale', 't-green', 'Bezerros: peso e separação'] };
     const KIND_IC = { vacina: ['syringe', 't-info'], vermifugo: ['drop', 't-ok'], remedio: ['syringe', 't-err'] };
     const STOCK_FACTOR = { l: 1000, lt: 1000, litro: 1000, litros: 1000, kg: 1000 };
     const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
     let st = load() || fresh();
     let cur = null; // animal no tronco
-    function fresh() { return { step: 1, plan: { lots: [], date: today, corral: localStorage.getItem('pk-curral-nome') || '', actions: ['pesar'], inputs: [] }, rows: [] }; }
+    function fresh() { return { step: 1, plan: { lots: [], date: today, corral: localStorage.getItem('pk-curral-nome') || '', actions: ['pesar'], inputs: [], protocol_id: null, step: null }, rows: [] }; }
     function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
     function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* sem espaço */ } }
     function clear() { try { localStorage.removeItem(KEY); } catch (e) { /* nada */ } }
@@ -316,9 +318,10 @@
       }
       st = fresh();
       if (q) {
-        st.plan.lots = [q.id];
+        st.plan.lots = q.lots ? q.lots.slice() : [q.id];
         st.plan.actions = q.acts.length ? q.acts.slice() : ['pesar'];
         st.plan.inputs = (q.inputs || []).filter((i) => prodById().has(i));
+        if (q.protocol_id) { st.plan.protocol_id = q.protocol_id; st.plan.step = q.step; }
       }
       save(); drawPlan(); go(1);
     }
@@ -354,7 +357,7 @@
         : '<p class="pk-muted" style="margin:0">Nenhum lote ainda. Sem lote, qualquer animal pode passar.</p>';
       $('[data-pk-actions]').innerHTML = (S.actions || []).map((a) => { const [icon, tone, sub] = ACT_IC[a.key] || ['list', 't-mute', '']; const on = has(a.key);
         return `<button type="button" class="pkc-do${on ? ' is-on' : ''}" data-act="${a.key}" aria-pressed="${on}"><span class="pkc-chk">${ic('check', 13)}</span><span class="pkc-ico ${tone}">${ic(icon, 18)}</span><span class="pkc-dot"><b>${esc(a.label)}</b><small>${esc(sub)}</small></span></button>`; }).join('');
-      const needs = ['vacinar', 'vermifugar', 'medicar', 'brucelose'].some(has);
+      const needs = ['vacinar', 'vermifugar', 'medicar', 'brucelose', 'protocolo'].some(has);
       $('[data-pk-prodbox]').hidden = !needs;
       $('[data-pk-b19]').hidden = !has('brucelose');
       const n = total();
@@ -425,7 +428,7 @@
       if (old) { // já passou: volta para corrigir
         st.rows = st.rows.filter((r) => r !== old); save(); drawPassed();
         kgIn.value = old.kg || ''; $('[data-pk-note]').value = old.note || ''; $('[data-pk-apart]').value = old.to_lot_id || '';
-        drawApply(old); gain(); toast(`Corrigindo o ${a.tag_text}`);
+        drawApply(old); if (old.repro) { rep = { ...freshRep(a), ...old.repro }; drawRepro(); } gain(); toast(`Corrigindo o ${a.tag_text}`);
       }
       setTimeout(() => (has('pesar') ? kgIn : $('[data-pk-next]')).focus(), 30);
     }
@@ -436,12 +439,66 @@
       const info = $('[data-pk-animalinfo]');
       if (!a) { info.hidden = true; info.innerHTML = ''; $('[data-pk-rowwarn]').innerHTML = ''; drawApply(); return; }
       info.hidden = false;
-      info.innerHTML = `<span class="pkc-tagc">${esc(a.tag_text)}</span><div class="pkc-whot"><b>${esc(a.cat_label)} · ${esc(a.age)}</b><span>${esc(a.lot)} · ${a.kg ? `último peso ${num(a.kg)} kg em ${esc(brDate(a.kg_date).slice(0, 5))}` : 'sem pesagem'}</span>${a.carence ? `<span class="pkc-car">em carência até ${esc(a.carence)}</span>` : ''}</div><div class="pkc-gain" data-pk-gain></div>`;
+      info.innerHTML = `<span class="pkc-tagc">${esc(a.tag_text)}</span><div class="pkc-whot"><b>${esc(a.cat_label)} · ${esc(a.age)}</b><span>${esc(a.lot)} · ${a.kg ? `último peso ${num(a.kg)} kg em ${esc(brDate(a.kg_date).slice(0, 5))}` : 'sem pesagem'}</span>${a.carence ? `<span class="pkc-car">em carência até ${esc(a.carence)}</span>` : ''}${a.repro && (has('inseminar') || has('diagnostico') || has('protocolo')) ? `<span class="pkc-car" style="color:#A3366B">${esc(a.repro)}</span>` : ''}</div><div class="pkc-gain" data-pk-gain></div>`;
       const warns = [];
       if (st.plan.lots.length && !inLots(a)) warns.push(`Este animal é do lote ${a.lot}. Ele passa no manejo e continua no lote dele (para mudar, use Apartar).`);
+      if ((has('inseminar') || has('diagnostico')) && a.sex !== 'F') warns.push('Macho: passa sem inseminação nem diagnóstico.');
+      if (has('desmama') && a.cat !== 'bezerro') warns.push('Não é bezerro: passa sem desmama.');
       $('[data-pk-rowwarn]').innerHTML = warns.map((w) => `<div class="pk-note t-info">${ic('alert')}<span>${esc(w)}</span></div>`).join('');
-      drawApply(); gain();
+      rep = freshRep(a); drawApply(); drawRepro(); gain();
     }
+    // ---- reprodução no tronco: inseminar e diagnóstico de prenhez
+    let rep = {};
+    const prot = () => (S.breeding_protocols || []).find((x) => x.id === st.plan.protocol_id) || null;
+    let lastSire = null;
+    /* Na inseminação só entra sêmen (o do protocolo primeiro); touro é da monta natural. */
+    function semenList() {
+      const p = prot();
+      const list = (S.sires || []).filter((x) => x.input_id).map((x) => ({ name: x.name, input_id: x.input_id, text: x.text }));
+      if (p && p.sire && !list.some((x) => x.name === p.sire)) list.unshift({ name: p.sire, input_id: p.semen_input_id || null, text: 'do protocolo' });
+      if (p && p.semen_input_id) list.sort((a, b) => (b.input_id === p.semen_input_id) - (a.input_id === p.semen_input_id));
+      return list.length ? list : [{ name: 'Sêmen fora do estoque', input_id: null, text: 'registra sem baixa' }];
+    }
+    function freshRep(a) {
+      const p = prot();
+      const sire = lastSire || semenList()[0] || null;
+      return { ia: !!(a && a.sex === 'F'), sire: sire ? sire.name : '', semen_input_id: sire ? sire.input_id : null, ecc: null, dg: '', source: a && a.ia_date ? 'iatf' : 'touro', gest_days: '' };
+    }
+    function drawRepro() {
+      const box = $('[data-pk-repro]');
+      const show = cur && cur.sex === 'F' && (has('inseminar') || has('diagnostico'));
+      box.hidden = !show;
+      if (!show) { box.innerHTML = ''; return; }
+      const ecc = `<div class="pkc-l">Escore corporal (1 magra · 5 gorda)</div><div class="pkr-eccs" role="group" aria-label="Escore corporal">${['2', '2,5', '3', '3,5', '4', '4,5'].map((v) => `<button type="button" class="${rep.ecc === v ? 'is-on' : ''}" data-ecc="${v}" aria-pressed="${rep.ecc === v}">${v}</button>`).join('')}</div>`;
+      let html = '';
+      if (has('inseminar')) {
+        const p = prot();
+        const sires = semenList();
+        html += `<div class="pkc-l">Inseminar com</div><div class="pkr-opts">${sires.map((x, i) => `<button type="button" class="pkr-opt${rep.ia && rep.sire === x.name ? ' is-on' : ''}" data-sire="${i}" aria-pressed="${rep.ia && rep.sire === x.name}"><b>${esc(x.name)}</b><small>${esc(x.text || '')}</small></button>`).join('')}
+          <button type="button" class="pkr-opt${rep.ia ? '' : ' is-on'}" data-sire="no" aria-pressed="${!rep.ia}"><b>Não inseminar</b><small>passa sem IA</small></button></div>
+          ${(S.sires || []).some((x) => x.input_id) ? '' : '<p class="pk-help" style="margin:0">Sem sêmen no estoque: a inseminação fica registrada sem baixa. Cadastre o sêmen em Insumos (unidade: dose).</p>'}`;
+        box.dataset.sires = JSON.stringify(sires);
+      }
+      if (has('diagnostico')) {
+        html += `<div class="pkc-l">Resultado do diagnóstico</div><div class="pkr-big3">${[['prenhe', 'Prenhe', cur.ia_date ? 'parto ~' + brDate(addDays(cur.ia_date, 290)).slice(0, 5) : 'vai para Partos'], ['vazia', 'Vazia', 'lista de decisão'], ['duvidosa', 'Duvidosa', 'repetir em 15 dias']].map(([k, l, sub]) => `<button type="button" class="pkr-bb${rep.dg === k ? ' is-on' : ''}" data-dg="${k}" aria-pressed="${rep.dg === k}">${l}<small>${esc(sub)}</small></button>`).join('')}</div>`;
+        if (rep.dg === 'prenhe') {
+          html += `<div class="pkc-l">De quem é a prenhez</div><div class="pkr-opts">${[['iatf', 'Da IATF', cur.ia_sire ? 'pai: ' + cur.ia_sire : (cur.ia_date ? 'inseminada ' + brDate(cur.ia_date).slice(0, 5) : 'sem inseminação')], ['touro', 'Do touro', 'monta natural'], ['nao_sei', 'Não sei', 'sem pai na ficha']].map(([k, l, sub]) => `<button type="button" class="pkr-opt${rep.source === k ? ' is-on' : ''}" data-src="${k}" aria-pressed="${rep.source === k}"><b>${l}</b><small>${esc(sub)}</small></button>`).join('')}</div>`
+            + (rep.source !== 'iatf' ? `<label class="pk-field" style="max-width:260px"><span class="pk-lab">Dias de prenhez <em class="pk-optag">opcional</em></span><input class="pk-in" inputmode="numeric" data-gest value="${esc(rep.gest_days || '')}" placeholder="Ex.: 60"></label>` : '');
+        }
+      }
+      box.innerHTML = html + ecc;
+    }
+    const addDays = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+    $('[data-pk-repro]').addEventListener('click', (e) => {
+      const box = e.currentTarget;
+      const s = e.target.closest('[data-sire]');
+      if (s) { if (s.dataset.sire === 'no') rep.ia = false; else { const x = JSON.parse(box.dataset.sires || '[]')[Number(s.dataset.sire)]; rep.ia = true; rep.sire = x.name; rep.semen_input_id = x.input_id || null; lastSire = { name: x.name, input_id: x.input_id || null }; } }
+      const g = e.target.closest('[data-dg]'); if (g) rep.dg = g.dataset.dg;
+      const src = e.target.closest('[data-src]'); if (src) rep.source = src.dataset.src;
+      const ec = e.target.closest('[data-ecc]'); if (ec) rep.ecc = rep.ecc === ec.dataset.ecc ? null : ec.dataset.ecc;
+      if (s || g || src || ec) drawRepro();
+    });
+    $('[data-pk-repro]').addEventListener('input', (e) => { if (e.target.matches('[data-gest]')) { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 3); rep.gest_days = e.target.value; } });
     function gain() {
       const el = $('[data-pk-gain]');
       if (!el) return;
@@ -496,10 +553,14 @@
         const pr = prodById().get(iid);
         if (ap.doses[iid] == null && doseFor(pr, kgRef) == null) { err.textContent = `Informe a dose de ${pr.name}: sem peso para calcular.`; return; }
       }
+      const female = cur.sex === 'F';
+      if (has('diagnostico') && female && !rep.dg) { err.textContent = 'Escolha o resultado: Prenhe, Vazia ou Duvidosa.'; return; }
       delete err.dataset.skip;
       const doses = {};
       Object.entries(ap.doses).forEach(([k, v]) => { if (v != null) doses[k] = String(v).replace('.', ','); });
-      st.rows.push({ animal_id: cur.id, kg: kg != null ? String(kg) : '', apply: ap.apply, doses, note: $('[data-pk-note]').value.trim(), to_lot_id: Number($('[data-pk-apart]').value) || null, at: Date.now() });
+      st.rows.push({ animal_id: cur.id, kg: kg != null ? String(kg) : '', apply: ap.apply, doses, note: $('[data-pk-note]').value.trim(), to_lot_id: Number($('[data-pk-apart]').value) || null, at: Date.now(),
+        repro: female && (has('inseminar') || has('diagnostico')) ? { ia: has('inseminar') && rep.ia, sire: rep.sire === 'Sêmen fora do estoque' ? '' : rep.sire, semen_input_id: rep.semen_input_id, ecc: rep.ecc ? rep.ecc.replace(',', '.') : null,
+          dg: has('diagnostico') ? rep.dg : '', source: rep.source, gest_days: rep.gest_days } : null });
       save();
       kgIn.value = ''; $('[data-pk-note]').value = ''; $('[data-pk-apart]').value = ''; $('[data-pk-extra]').hidden = true;
       setCur(null); drawPassed();
@@ -516,7 +577,7 @@
       const pm = prodById();
       $('[data-pk-passed]').innerHTML = rows.length ? rows.map((r, i) => { const a = byId.get(r.animal_id) || { tag_text: '?', lot: '' }; const g = rowGain(r);
         const nap = r.apply.filter((x) => pm.has(x)).length;
-        const sub = [a.lot, r.to_lot_id ? `apartado → ${lotName.get(r.to_lot_id) || ''}` : (nap ? plural(nap, 'aplicação', 'aplicações') : ''), st.plan.lots.length && a.lot_id !== undefined && !inLots(a) ? 'fora do plano' : ''].filter(Boolean).join(' · ');
+        const sub = [a.lot, r.to_lot_id ? `apartado → ${lotName.get(r.to_lot_id) || ''}` : (nap ? plural(nap, 'aplicação', 'aplicações') : ''), r.repro ? [r.repro.ia ? 'IA ' + (r.repro.sire || '') : '', r.repro.dg ? ({ prenhe: 'prenhe', vazia: 'vazia', duvidosa: 'duvidosa' }[r.repro.dg]) : ''].filter(Boolean).join(' · ') : '', st.plan.lots.length && a.lot_id !== undefined && !inLots(a) ? 'fora do plano' : ''].filter(Boolean).join(' · ');
         return `<div class="pkc-row${i === 0 ? ' is-new' : ''}" data-row="${r.animal_id}" role="button" tabindex="0" aria-label="Corrigir ${esc(a.tag_text)}"><span class="pkc-tg">${esc(a.tag_text)}</span><span class="pkc-rs">${esc(sub)}</span>
           <b>${r.kg ? num(parseBr(r.kg)) + ' kg' : '—'}${g != null ? `<small class="pk-g-${g < 0 ? 'dn' : 'up'}">${g < 0 ? '−' : '+'}${num(Math.abs(g), 2)}</small>` : ''}</b>
           <button type="button" class="pk-x" style="margin:0" data-del="${r.animal_id}" aria-label="Tirar ${esc(a.tag_text)} da lista">${ic('x', 16)}</button></div>`; }).join('')
@@ -544,7 +605,8 @@
     $('[data-pk-check]').addEventListener('click', () => { if (!st.rows.length) { $('[data-pk-err2]').textContent = 'Nenhum animal passou ainda.'; return; } go(3); });
 
     // ============ passo 3: conferir
-    const payload = () => ({ date: st.plan.date, corral: st.plan.corral, lot_ids: st.plan.lots, actions: st.plan.actions, input_ids: st.plan.inputs, rows: st.rows });
+    const payload = () => ({ date: st.plan.date, corral: st.plan.corral, lot_ids: st.plan.lots, actions: st.plan.actions, input_ids: st.plan.inputs, rows: st.rows,
+      protocol_id: st.plan.protocol_id || null, step: st.plan.step == null ? null : st.plan.step });
     async function check() {
       const box = $('[data-pk-impact3]'); const err = $('[data-pk-err3]'); const ok = $('[data-pk-confirm]');
       $('[data-pk-checkwhen]').textContent = brDate(st.plan.date) + (st.plan.corral ? ` · ${st.plan.corral}` : '');
@@ -589,7 +651,15 @@
     $('[data-pk-home]').addEventListener('click', () => go(0));
     $('[data-pk-pause]').addEventListener('click', () => { go(0); toast('Manejo pausado. Ficou guardado neste aparelho.'); });
     setTab(tab);
-    if (new URLSearchParams(window.location.search).get('novo') === '1') startPlan(null); else go(0);
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get('novo') === '1') {
+      const acts = (qs.get('acoes') || '').split(',').filter((k) => (S.actions || []).some((a) => a.key === k));
+      const lots = (qs.get('lotes') || '').split(',').filter((x) => x !== '').map(Number).filter((x) => (S.lots || []).some((l) => l.id === x));
+      if (acts.length || lots.length) {
+        startPlan({ lots, acts, inputs: [], protocol_id: Number(qs.get('protocolo')) || null, step: qs.get('passo') === null ? null : Number(qs.get('passo')) });
+        const u = new URL(window.location.href); ['novo', 'acoes', 'lotes', 'protocolo', 'passo'].forEach((k) => u.searchParams.delete(k)); window.history.replaceState(null, '', u.pathname + u.search);
+      } else startPlan(null);
+    } else go(0);
   }
 
   // ------------------------------------------------------------ PESAGENS

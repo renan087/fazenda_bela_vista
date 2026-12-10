@@ -22,7 +22,7 @@ from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import LivestockAnimal, Plot, User
 from app.services import livestock, livestock_corral as corral, livestock_health as health, livestock_herd as herd, livestock_import
-from app.services import livestock_trade as trade, livestock_weights as weights
+from app.services import livestock_breeding as breeding, livestock_trade as trade, livestock_weights as weights
 from app.services.livestock_herd import HerdError
 from app.services.user_preferences import merge_user_preferences
 from app.web import routes as web
@@ -171,6 +171,31 @@ def livestock_corral(request: Request, db: Session = Depends(get_db), user: User
     today = today_in_app_timezone()
     context["pk_state"] = {**corral.state(db, farm, today), **corral.overview(db, farm, today), "user_id": user.id}
     return _render("livestock_corral.html", context)
+
+
+@router.get("/pecuaria/reproducao")
+def livestock_breeding(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_breeding.html", "livestock_breeding", "Estação de monta e IATF")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = breeding.overview(db, farm, today)
+    data["history"] = breeding.history_map(db, farm, today, [r["id"] for r in data["matrizes"]])
+    context["b"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_breeding.html", context)
+
+
+@router.get("/pecuaria/partos")
+def livestock_calving(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_calving.html", "livestock_calving", "Partos e desmama")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = breeding.calving(db, farm, today)
+    context["c"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_calving.html", context)
 
 
 @router.get("/pecuaria/pesagens")
@@ -338,6 +363,32 @@ async def livestock_corral_save(request: Request, db: Session = Depends(get_db),
             db.rollback()
         return result
     return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/reproducao/protocolo")
+async def livestock_protocol_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = breeding.protocol(db, farm, p, user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/reproducao/passo")
+async def livestock_protocol_step(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: breeding.step_action(db, farm, p))
+
+
+@router.post("/pecuaria/reproducao/estacao")
+async def livestock_season_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: breeding.save_season(db, farm, p, today))
+
+
+@router.post("/pecuaria/reproducao/decidir")
+async def livestock_breeding_decide(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: breeding.decide(db, farm, p, user.id, today))
 
 
 @router.post("/pecuaria/pesagens/registrar")

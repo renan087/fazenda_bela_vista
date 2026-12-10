@@ -15,12 +15,14 @@ from sqlalchemy.orm import Session
 from app.models.farm import Farm
 from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockHealthRule, LivestockHealthTask, LivestockLot, LivestockProduct,
                                   LivestockSession, LivestockWeighing)
+from app.services import livestock_breeding as breeding
 from app.services import livestock_health as health
 from app.services import livestock_herd as herd
 from app.services import livestock_weights as weights
 
 ACTIONS = {"pesar": "Pesar", "vacinar": "Vacinar", "vermifugar": "Vermifugar", "medicar": "Medicar", "brucelose": "Brucelose (B19)",
-           "contar": "Só contar", "lote": "Trocar de lote"}
+           "contar": "Só contar", "lote": "Trocar de lote", "protocolo": "Passo da IATF", "inseminar": "Inseminar",
+           "diagnostico": "Diagnóstico de prenhez", "desmama": "Desmamar"}
 MAX_ROWS = 3000
 
 
@@ -32,6 +34,7 @@ def state(db: Session, farm: Farm, today: date) -> dict:
     kg = herd.last_weights(db, farm.id, [a.id for a in animals])
     carence = health.carence_by_animal(db, farm, today)
     heads = Counter(a.lot_id for a in animals)
+    repro = breeding.status_map(db, farm, today)
     rows = []
     for a in animals:
         key = herd.category(a, today)
@@ -41,6 +44,8 @@ def state(db: Session, farm: Farm, today: date) -> dict:
             "cat_label": herd.category_label(a, key), "age": herd.age_label(a, today), "sex": a.sex, "months": herd.age_months(a.birth_date, today),
             "lot_id": a.lot_id, "lot": lot_names.get(a.lot_id, "Sem lote"), "pasture": pastures.get(a.pasture_id, "Sem pasto"),
             "kg": w[1] if w else None, "kg_date": w[0].isoformat() if w else "", "carence": herd.fmt_day(carence[a.id][0]) if a.id in carence else "",
+            "repro": repro.get(a.id, {}).get("text", ""), "repro_key": repro.get(a.id, {}).get("key", ""), "ia_date": repro.get(a.id, {}).get("ia", ""),
+            "ia_sire": repro.get(a.id, {}).get("sire", ""),
         })
     return {
         "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat(), "animals": rows,
@@ -48,7 +53,24 @@ def state(db: Session, farm: Farm, today: date) -> dict:
                 + ([{"id": 0, "name": "Animais avulsos", "heads": heads.get(None, 0), "pasture": ""}] if heads.get(None) else []),
         "products": health.stock_products(db, farm, today), "actions": [{"key": k, "label": v} for k, v in ACTIONS.items()],
         "kinds": [{"key": k, "label": v} for k, v in health.KINDS.items()],
+        "sires": _sires(db, farm, today, animals), "breeding_protocols": _protocol_choices(db, farm, today),
     }
+
+
+def _sires(db: Session, farm: Farm, today: date, animals) -> list[dict]:
+    """Opções de sêmen (estoque) e de touro para o tronco."""
+    out = [{"name": p["name"], "input_id": p["input_id"], "text": f"{p['available_text']}"} for p in health.stock_products(db, farm, today)
+           if breeding.is_semen(p["name"]) and p["available"] > 0]
+    out += [{"name": f"Touro {herd.tag_label(a)}", "input_id": None, "text": "monta"} for a in animals if a.sex == "M" and herd.category(a, today) == "touro"]
+    return out
+
+
+def _protocol_choices(db: Session, farm: Farm, today: date) -> list[dict]:
+    from app.models.livestock import LivestockProtocol
+    rows = db.query(LivestockProtocol).filter(LivestockProtocol.farm_id == farm.id, LivestockProtocol.status == "ativo").all()
+    members = breeding._members(db, [p.id for p in rows])
+    return [{"id": p.id, "name": p.name, "sire": p.sire or "", "semen_input_id": p.semen_input_id, "animal_ids": members.get(p.id, []),
+             "steps": [{"i": s["i"], "label": s["label"], "action": s["action"], "done": s["done"]} for s in breeding._steps(p)]} for p in rows]
 
 
 def _ids(values) -> list[int]:
@@ -107,13 +129,21 @@ def _parse(db: Session, farm: Farm, payload: dict, today: date) -> dict:
         to_lot = herd._opt_id(r.get("to_lot_id"))
         if to_lot and to_lot not in lots:
             raise herd.HerdError("O lote de destino não existe mais. Atualize a página.")
+        rep = r.get("repro") if isinstance(r.get("repro"), dict) else {}
         rows.append({"animal": a, "kg": kg, "last": last, "applied": applied, "note": herd._clean(r.get("note"), 160),
-                     "to_lot": lots.get(to_lot) if to_lot and to_lot != a.lot_id else None})
+                     "to_lot": lots.get(to_lot) if to_lot and to_lot != a.lot_id else None,
+                     "repro": {k: rep.get(k) for k in ("ia", "sire", "semen_input_id", "ecc", "dg", "source", "gest_days")}})
     if no_dose:
         raise herd.HerdError(f"Sem peso para calcular a dose de {', '.join(sorted(set(no_dose))[:5])}. Pese ou informe a dose.")
+    actions = [a for a in (payload.get("actions") or []) if a in ACTIONS]
+    breeding.parse_rows(rows, actions, active, day)
+    for r in rows:
+        sid = herd._opt_id(r["repro"].get("semen_input_id"))
+        if sid and r["repro"].get("ia") and sid not in products:
+            raise herd.HerdError("O sêmen escolhido não está mais no estoque. Atualize a página.")
     return {"day": day, "rows": rows, "lot_ids": lot_ids, "lots": lots, "active": active, "products": products, "chosen": chosen,
-            "corral": herd._clean(payload.get("corral"), 80), "actions": [a for a in (payload.get("actions") or []) if a in ACTIONS],
-            "booster": payload.get("booster", True) is not False}
+            "corral": herd._clean(payload.get("corral"), 80), "actions": actions,
+            "booster": payload.get("booster", True) is not False, "protocol_id": payload.get("protocol_id"), "step": payload.get("step")}
 
 
 def preview(db: Session, farm: Farm, payload: dict, today: date, *, confirm: bool = False, user_id: int | None = None) -> dict:
@@ -144,11 +174,16 @@ def preview(db: Session, farm: Farm, payload: dict, today: date, *, confirm: boo
         drops = [herd.tag_label(r["animal"]) for r in weighed if r["last"] and r["kg"] < r["last"][-1][1]]
         if drops:
             warnings.append(f"Perderam peso: {', '.join(drops[:8])}{'…' if len(drops) > 8 else ''}.")
+    rep_lines, rep_warns, semen_use = breeding.corral_preview(db, farm, p, today)
+    lines += rep_lines
+    warnings += rep_warns
     # estoque e carência
     used: dict[int, float] = defaultdict(float)
     for r in rows:
         for prod, dose in r["applied"]:
             used[prod["input_id"]] += dose
+    for iid, n in semen_use.items():
+        used[iid] += n
     errors = []
     cost = 0.0
     for iid, total in used.items():
@@ -158,6 +193,7 @@ def preview(db: Session, farm: Farm, payload: dict, today: date, *, confirm: boo
         if error:
             errors.append(error)
         cost += health.to_stock(total, prod["unit"]) * prod["unit_cost"]
+    p["semen_use"] = semen_use
     if cost:
         lines.append({"label": "Custo do manejo (preço médio do estoque)", "value": health.money(round(cost, 2))})
     carence: dict[str, list] = {}
@@ -238,6 +274,7 @@ def _save(db: Session, farm: Farm, p: dict, user_id, today: date, used: dict, bo
         for (iid, lot_id), heads in heads_by_lot.items():
             if iid == prod["input_id"]:
                 health._task(db, farm, f"Reforço: {prod['name']}", due, prod["id"], lot_id, heads, s.id)
+    breeding.corral_save(db, farm, p, s, user_id, today)
     s.total_cost = round(sum(stock_cost.values()), 2)
     by_dest: dict[int, list[LivestockAnimal]] = defaultdict(list)
     for r in rows:
