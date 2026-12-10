@@ -10286,6 +10286,56 @@ html[data-sf-theme="dark"] .pk-sd-note svg { color: #9BCB6B; }
 @media (max-width: 1023px) {
   html[data-sf-theme="dark"] .pk-sd-side { border-top: 1px solid #222C27; }
 }
+html[data-sf-theme="dark"] .pk-fc-box { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .pk-fc-bh { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pk-fc-bi { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-fc-bh h2 { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-bh small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-fc-f { border-right: 1px solid #222C27; border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pk-fc-fi { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-fc-f small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-fc-f b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-f b.is-none { color: #9AA39D; }
+html[data-sf-theme="dark"] .pk-fc-tagc { color: #9BCB6B; background: #1D2A1D; }
+html[data-sf-theme="dark"] .pk-fc-f b.pk-fc-sex.is-m { color: #8DBEF2; }
+html[data-sf-theme="dark"] .pk-fc-f b.pk-fc-sex.is-f { color: #F4A097; }
+html[data-sf-theme="dark"] .pk-fc-rows { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pk-fc-row { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-row + .pk-fc-row { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pk-fc-row b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-amt { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-badges { border-top: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] .pk-fc-badge { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .pk-fc-badge.is-ok { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .pk-fc-p { border: 1px solid #222C27; background: #121916; color: inherit; }
+html[data-sf-theme="dark"] a.pk-fc-p:hover { background: #1A231F; border-color: #3A4740; }
+html[data-sf-theme="dark"] .pk-fc-p.is-empty { background: #1A231F; }
+html[data-sf-theme="dark"] .pk-fc-av.is-f { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .pk-fc-av.is-m { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .pk-fc-av.is-x { background: #1A231F; color: #9AA39D; }
+html[data-sf-theme="dark"] .pk-fc-p small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-fc-p b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-p.is-empty b { color: #9AA39D; }
+html[data-sf-theme="dark"] .pk-fc-p > div > span { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-fc-go { color: #9AA39D; }
+html[data-sf-theme="dark"] .pk-fc-add { background: transparent; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-fc-link::before { border: 1.5px solid #3A4740; }
+html[data-sf-theme="dark"] .pk-fc-link::after { border-left: 1.5px solid #3A4740; }
+html[data-sf-theme="dark"] .pk-fc-me { background: #1D2A1D; border: 1px solid #2A4626; }
+html[data-sf-theme="dark"] .pk-fc-me .pk-fc-av { background: #121916; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-fc-me b { color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-fc-me span:last-child { color: #9BCB6B; }
+html[data-sf-theme="dark"] .pk-fc-link2::after { border-left: 1.5px solid #3A4740; }
+html[data-sf-theme="dark"] .pk-fc-kids { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pk-fc-kh { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-fc-kh i { color: #A3ADA6; background: #1A231F; }
+html[data-sf-theme="dark"] .pk-fc-k { border: 1px solid #222C27; color: #E8EDE9; background: #121916; }
+html[data-sf-theme="dark"] .pk-fc-k:hover { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .pk-fc-k small { color: #8C978F; }
+html[data-sf-theme="dark"] .pk-fc-kempty { color: #8C978F; }
+@media (max-width: 639px) {
+  html[data-sf-theme="dark"] .pk-fc-f:nth-last-child(2) { border-bottom: 1px solid #222C27; }
+}
 /* quem_fez.css */
 html[data-sf-theme="dark"] .qf-field { border: 1px solid #2A3530; background: #121916; }
 html[data-sf-theme="dark"] .qf-field.is-open, html[data-sf-theme="dark"] .qf-field:focus-within { border-color: #446A36; }
