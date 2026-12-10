@@ -25,6 +25,14 @@
   };
   const ic = (name, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`;
   const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR');
+  /* Máscara do SiSFarm para decimais (preenche da direita: 220 → 2,20); vale para toda a Pecuária. */
+  document.addEventListener('input', (e) => {
+    const m = e.target.dataset && e.target.dataset.mask;
+    if (m !== 'dec1' && m !== 'dec2') return;
+    const dg = m === 'dec1' ? 1 : 2;
+    const digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 11);
+    e.target.value = digits ? (parseInt(digits, 10) / 10 ** dg).toLocaleString('pt-BR', { minimumFractionDigits: dg, maximumFractionDigits: dg }) : '';
+  }, true);
   const brDate = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 
   async function api(url, body) {
@@ -320,7 +328,7 @@
     const lots = S.lots || [];
     const body = `
       <div class="pk-g2">
-        <div class="pk-field"><label class="pk-lab" for="pk-an-tag">Brinco</label><input id="pk-an-tag" class="pk-in" name="tag" value="${esc(a.tag)}" placeholder="Deixe vazio se ainda não tem"></div>
+        <div class="pk-field"><label class="pk-lab" for="pk-an-tag">Brinco</label><input id="pk-an-tag" class="pk-in" name="tag" value="${esc(a.tag)}" placeholder="Ex.: 0512"><span class="pk-help">Vazio se ainda não tem</span></div>
         <div class="pk-field"><label class="pk-lab" for="pk-an-sis">SISBOV / PNIB</label><input id="pk-an-sis" class="pk-in" name="sisbov" value="${esc(a.sisbov)}" placeholder="Opcional"></div>
       </div>
       <div class="pk-g2">
@@ -633,10 +641,10 @@
         <div class="pk-field"><label class="pk-lab" for="pk-pz-n">Nome</label><input id="pk-pz-n" class="pk-in" name="name" value="${esc(p.name)}" placeholder="Ex.: Piquete 8"></div>
         <div class="pk-g2">
           <div class="pk-field"><label class="pk-lab" for="pk-pz-c">Capim</label><select id="pk-pz-c" class="pk-in" name="grass"><option value="">Escolha</option>${(S.grasses || []).map((g) => `<option${g === p.grass ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></div>
-          <div class="pk-field"><label class="pk-lab" for="pk-pz-a">Área (ha)</label><input id="pk-pz-a" class="pk-in" name="area_ha" inputmode="decimal" value="${num(p.area, 2)}"><span class="pk-help" data-pk-areahelp>Calculada pelo desenho, se houver</span></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-pz-a">Área (ha)</label><input id="pk-pz-a" class="pk-in" name="area_ha" inputmode="numeric" data-mask="dec2" value="${num(p.area, 2)}"><span class="pk-help" data-pk-areahelp>Calculada pelo desenho, se houver</span></div>
         </div>
         <div class="pk-g2">
-          <div class="pk-field"><label class="pk-lab" for="pk-pz-u">Capacidade (UA/ha)</label><input id="pk-pz-u" class="pk-in" name="capacity_ua_ha" inputmode="decimal" value="${num(p.capacity, 1)}"><span class="pk-help" data-pk-caphelp>Quantas unidades animais o pasto aguenta por hectare</span></div>
+          <div class="pk-field"><label class="pk-lab" for="pk-pz-u">Capacidade (UA/ha)</label><input id="pk-pz-u" class="pk-in" name="capacity_ua_ha" inputmode="numeric" data-mask="dec1" value="${num(p.capacity, 1)}"><span class="pk-help" data-pk-caphelp>Quantas unidades animais o pasto aguenta por hectare</span></div>
           <div class="pk-field"><label class="pk-lab" for="pk-pz-w">Água</label><select id="pk-pz-w" class="pk-in" name="water"><option value="">Escolha</option>${(S.waters || []).map((w) => `<option${w === p.water ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></div>
         </div>
         <div class="pk-field"><label class="pk-lab" for="pk-pz-o">Observação (opcional)</label><textarea id="pk-pz-o" class="pk-in" name="notes" rows="2">${esc(p.notes)}</textarea></div>
