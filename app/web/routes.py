@@ -26588,7 +26588,7 @@ def area_records_properties_page(
     return templates.TemplateResponse(
         "area_records.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="imoveis", ar_view="imoveis",
-                      ar_data=area_records.overview(db, user.organization_id)),
+                      ar_data=area_records.reports_overview(db, user.organization_id)),
     )
 
 

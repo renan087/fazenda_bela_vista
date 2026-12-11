@@ -1,24 +1,25 @@
-/* Análise de área · Imóveis, clientes e laudos salvos */
+/* Análise de área · Imóveis, clientes e laudos salvos (lista + painel de detalhes, padrão SiSFarm) */
 (() => {
-  const root = document.querySelector('[data-ar]');
+  const root = document.querySelector('[data-ri]');
   if (!root) return;
   const $ = (s, el = root) => el.querySelector(s);
   const $$ = (s, el = root) => Array.from(el.querySelectorAll(s));
   const VIEW = root.dataset.view;
   const csrf = root.dataset.csrf;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let data = JSON.parse(document.getElementById('ar-data').textContent || '{}');
+  const wide = () => matchMedia('(min-width: 1024px)').matches;
+  let data = JSON.parse(document.getElementById('ri-data').textContent || '{}');
   data.reports = data.reports || [];
   const params = new URLSearchParams(location.search);
-  const ui = { tab: params.get('aba') === 'clientes' ? 'clientes' : 'imoveis', q: '', client: params.get('cliente') || '', prop: params.get('imovel') || '' };
+  const ui = { tab: params.get('aba') === 'clientes' ? 'clientes' : 'imoveis', q: '', client: params.get('cliente') || '', prop: params.get('imovel') || '', sel: null };
 
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const fmtHa = (n) => `${Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ha`;
-  const initials = (name) => String(name || '?').trim().split(/\s+/).filter((w) => w.length > 2 || /^[A-ZÀ-Ú]/.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const initials = (name) => String(name || '?').trim().split(/\s+/).filter((w) => w.length > 2).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || String(name || '?')[0].toUpperCase();
   const P = {
     map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
-    dots: 'M12 6h.01M12 12h.01M12 18h.01',
     edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
     doc: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
@@ -30,11 +31,16 @@
     check: 'M5 12.5 10 17l9-10',
     alert: 'M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
     back: 'M15 18l-6-6 6-6',
+    copy: 'M9 9h10v10H9zM5 15V5h10',
+    plus: 'M12 5v14M5 12h14',
+    x: 'm6 6 12 12M18 6 6 18',
+    chev: 'm9 6 6 6-6 6',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+  const byId = (list, id) => list.find((x) => String(x.id) === String(id));
 
   // ------------------------------------------------------------ avisos
-  const toastEl = $('[data-ar-toast]');
+  const toastEl = $('[data-ri-toast]');
   let toastT;
   const toast = (msg, warn) => {
     toastEl.textContent = msg;
@@ -43,7 +49,6 @@
     clearTimeout(toastT);
     toastT = setTimeout(() => toastEl.classList.remove('is-on'), warn ? 6000 : 3200);
   };
-
   const post = async (url, fields) => {
     const body = new FormData();
     body.append('csrf_token', csrf);
@@ -55,231 +60,343 @@
     if (out.data) data = { ...out.data, reports: out.data.reports || [] };
     return out;
   };
+  const show = (el, on) => { if (el) el.hidden = !on; };
 
   // ------------------------------------------------------------ filtros
-  const fClient = $('[data-ar-f-client]');
-  const fProp = $('[data-ar-f-prop]');
+  const fClient = $('[data-ri-f-client]');
+  const fProp = $('[data-ri-f-prop]');
+  const qEl = $('[data-ri-q]');
   const fillFilters = () => {
     const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
+    if (ui.client && !byId(data.clients, ui.client)) ui.client = '';
+    if (ui.prop && !byId(data.properties, ui.prop)) ui.prop = '';
     fClient.innerHTML = opt('', 'Todos os clientes') + data.clients.map((c) => opt(c.id, c.name, String(c.id) === ui.client)).join('');
-    if (fProp) fProp.innerHTML = opt('', 'Todos os imóveis') + data.properties.map((p) => opt(p.id, p.name, String(p.id) === ui.prop)).join('');
-    if (ui.client && !data.clients.some((c) => String(c.id) === ui.client)) ui.client = '';
-    if (fProp && ui.prop && !data.properties.some((p) => String(p.id) === ui.prop)) ui.prop = '';
+    if (fProp) fProp.innerHTML = opt('', 'Todas as fazendas') + data.properties.map((p) => opt(p.id, p.name, String(p.id) === ui.prop)).join('');
     show(fClient, VIEW === 'laudos' || ui.tab === 'imoveis');
   };
-  const show = (el, on) => { if (el) el.hidden = !on; };
-  $('[data-ar-q]').addEventListener('input', (e) => { ui.q = norm(e.target.value); renderList(); });
+  qEl.addEventListener('input', () => { ui.q = norm(qEl.value); renderList(); });
   fClient.addEventListener('change', () => { ui.client = fClient.value; renderList(); });
   if (fProp) fProp.addEventListener('change', () => { ui.prop = fProp.value; renderList(); });
   const match = (...vals) => !ui.q || vals.some((v) => norm(v).includes(ui.q));
 
   // ------------------------------------------------------------ resumo
   const renderSummary = () => {
-    const cell = (b, s) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`;
+    const kpi = (label, value, note, warn) => `<div class="ri-kpi"><div class="ri-kpi-l">${esc(label)}</div><div class="ri-kpi-v ri-num">${esc(value)}</div><div class="ri-kpi-n${warn ? ' is-warn' : ''}">${esc(note)}</div></div>`;
     const props = data.properties;
+    const reps = data.reports;
     let html;
     if (VIEW === 'imoveis') {
-      const ha = props.reduce((t, p) => t + (p.area_ha || 0), 0);
-      const without = props.filter((p) => !p.has_geometry).length;
-      html = cell(props.length, props.length === 1 ? 'imóvel cadastrado' : 'imóveis cadastrados') + cell(data.clients.length, data.clients.length === 1 ? 'cliente' : 'clientes')
-        + cell(fmtHa(ha), 'de área com perímetro') + cell(without, without === 1 ? 'imóvel sem perímetro' : 'imóveis sem perímetro');
+      const withGeo = props.filter((p) => p.has_geometry);
+      const ha = withGeo.reduce((t, p) => t + (p.area_ha || 0), 0);
+      const without = props.length - withGeo.length;
+      const noClient = props.filter((p) => !p.client_id).length;
+      html = kpi('Imóveis', props.length, noClient ? `${noClient} sem cliente` : 'todos com cliente')
+        + kpi('Clientes', data.clients.length, data.clients.length ? plural(data.clients.filter((c) => c.properties).length, 'com imóvel', 'com imóveis') : 'nenhum ainda')
+        + kpi('Área com perímetro', fmtHa(ha), plural(withGeo.length, 'imóvel pronto para analisar', 'imóveis prontos para analisar'))
+        + kpi('Sem perímetro', without, without ? 'informe o CAR ou o arquivo' : 'tudo pronto', without > 0);
     } else {
-      const r = data.reports;
-      const farms = new Set(r.map((x) => x.property_id || x.property_name)).size;
-      const clients = new Set(r.filter((x) => x.client_id || x.client_name).map((x) => x.client_id || x.client_name)).size;
-      html = cell(r.length, r.length === 1 ? 'laudo salvo' : 'laudos salvos') + cell(farms, farms === 1 ? 'fazenda' : 'fazendas')
-        + cell(clients, clients === 1 ? 'cliente' : 'clientes') + cell(r.length ? r[0].created_at : '—', 'último laudo');
+      const farms = new Set(reps.map((r) => r.property_id || r.property_name)).size;
+      const clients = new Set(reps.filter((r) => r.client_id || r.client_name).map((r) => r.client_id || r.client_name)).size;
+      const month = new Date().toISOString().slice(0, 7);
+      const thisMonth = reps.filter((r) => (r.created_iso || '').slice(0, 7) === month).length;
+      html = kpi('Laudos salvos', reps.length, thisMonth ? `${thisMonth} neste mês` : 'nenhum neste mês')
+        + kpi('Fazendas', farms, 'com laudo salvo') + kpi('Clientes', clients, 'atendidos')
+        + kpi('Último laudo', reps.length ? reps[0].created_at : '—', reps.length ? reps[0].property_name : 'faça uma análise');
     }
-    $('[data-ar-sum]').innerHTML = html;
-    $$('[data-ar-count]').forEach((b) => { b.textContent = b.dataset.arCount === 'imoveis' ? props.length : data.clients.length; });
+    $('[data-ri-sum]').innerHTML = html;
+    $$('[data-ri-count]').forEach((b) => { b.textContent = b.dataset.riCount === 'imoveis' ? props.length : data.clients.length; });
   };
 
-  // ------------------------------------------------------------ listas
-  const list = $('[data-ar-list]');
-  const empty = (icon, title, text, btn) => `<div class="ar-empty"><span class="ic">${ic(icon, 24)}</span><b>${esc(title)}</b><p>${esc(text)}</p>${btn || ''}</div>`;
-  const kebab = (kind, id, label) => `<button type="button" class="ar-ib" data-ar-kebab="${kind}" data-id="${id}" aria-label="Mais ações de ${esc(label)}" aria-haspopup="menu" aria-expanded="false">${ic('dots', 20, 2.6)}</button>`;
+  // ------------------------------------------------------------ lista
+  const list = $('[data-ri-list]');
+  const empty = (icon, title, text, btn) => `<div class="ri-empty"><span class="ic">${ic(icon, 24)}</span><b>${esc(title)}</b><p>${esc(text)}</p>${btn || ''}</div>`;
+  const kind = () => (VIEW === 'laudos' ? 'report' : ui.tab === 'clientes' ? 'client' : 'prop');
+  const isOn = (k, id) => ui.sel && ui.sel.kind === k && ui.sel.id === id;
 
   const rowProp = (p) => {
-    const per = p.has_geometry ? `<span class="ar-chip is-ok">${ic('check', 13, 2.4)}${esc(p.area_label)}</span>` : '<span class="ar-chip is-warn">Sem perímetro</span>';
-    const sub = [p.location, p.car_number ? `CAR ${p.car_number.slice(0, 7)}…${p.car_number.slice(-4)}` : ''].filter(Boolean).join(' · ') || 'Sem município';
+    const sub = [p.client_name || 'Sem cliente', p.location].filter(Boolean).join(' · ');
+    const per = p.has_geometry ? `<span class="ri-pill is-ok">${ic('check', 12, 2.6)}${esc(p.area_label)}</span>` : '<span class="ri-pill is-warn">Sem perímetro</span>';
     const go = p.has_geometry || p.car_number
-      ? `<a class="ar-ib is-go" href="/analise-area?imovel=${p.id}" aria-label="Analisar ${esc(p.name)} no mapa" title="Analisar no mapa">${ic('map', 18)}</a>` : '';
-    return `<div class="ar-row" role="listitem"><div class="ar-name"><span class="ar-av">${esc(initials(p.name))}</span><span class="ar-name-tx"><b>${esc(p.name)}</b><small>${esc(sub)}</small></span></div>
-      <div class="ar-cell">${p.client_name ? esc(p.client_name) : '<span class="ar-muted">Sem cliente</span>'}</div><div class="ar-cell">${per}</div>
-      <div class="ar-cell">${p.reports ? `${p.reports} ${p.reports === 1 ? 'laudo' : 'laudos'}` : '<span class="ar-muted">Nenhum laudo</span>'}</div>
-      <div class="ar-acts">${go}${kebab('prop', p.id, p.name)}</div></div>`;
+      ? `<a class="ri-ib" href="/analise-area?imovel=${p.id}" aria-label="Analisar ${esc(p.name)} no mapa" title="Analisar no mapa" data-stop>${ic('map', 18)}</a>` : '<span style="width:40px"></span>';
+    return `<div class="ri-row${isOn('prop', p.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="prop" data-id="${p.id}" aria-label="${esc(p.name)}">
+      <span class="ri-av">${esc(initials(p.name))}</span>
+      <div class="ri-row-t"><div class="ri-row-title">${esc(p.name)}</div><div class="ri-row-sub">${esc(sub)}</div></div>
+      <div class="ri-row-end">${per}<span>${p.reports ? plural(p.reports, 'laudo', 'laudos') : 'Nenhum laudo'}</span></div>${go}</div>`;
   };
   const rowClient = (c) => {
-    const sub = [c.document_label, c.phone, c.email].filter(Boolean).join(' · ') || 'Sem contato';
-    return `<div class="ar-row" role="listitem"><div class="ar-name"><span class="ar-av">${esc(initials(c.name))}</span><span class="ar-name-tx"><b>${esc(c.name)}</b><small>${esc(sub)}</small></span></div>
-      <div class="ar-cell">${c.properties ? `${c.properties} ${c.properties === 1 ? 'imóvel' : 'imóveis'}` : '<span class="ar-muted">Nenhum imóvel</span>'}</div>
-      <div class="ar-cell">${c.reports ? `${c.reports} ${c.reports === 1 ? 'laudo' : 'laudos'}` : '<span class="ar-muted">Nenhum laudo</span>'}</div><div class="ar-cell"></div>
-      <div class="ar-acts">${kebab('client', c.id, c.name)}</div></div>`;
+    const sub = [c.document_label, c.phone].filter(Boolean).join(' · ') || 'Sem documento';
+    return `<div class="ri-row${isOn('client', c.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="client" data-id="${c.id}" aria-label="${esc(c.name)}">
+      <span class="ri-av is-user">${esc(initials(c.name))}</span>
+      <div class="ri-row-t"><div class="ri-row-title">${esc(c.name)}</div><div class="ri-row-sub">${esc(sub)}</div></div>
+      <div class="ri-row-end"><span class="ri-pill">${plural(c.properties, 'imóvel', 'imóveis')}</span><span>${c.reports ? plural(c.reports, 'laudo', 'laudos') : 'Nenhum laudo'}</span></div>
+      <span class="ri-ib is-plain" aria-hidden="true">${ic('chev', 18)}</span></div>`;
   };
   const rowReport = (r) => {
-    const sub = [`Nº ${r.number}`, r.location, r.purpose].filter(Boolean).join(' · ');
-    return `<div class="ar-row" role="listitem"><div class="ar-name"><span class="ar-av is-doc">${ic('doc', 19)}</span><span class="ar-name-tx"><b>${esc(r.property_name || 'Imóvel sem nome')}</b><small>${esc(sub)}</small></span></div>
-      <div class="ar-cell">${r.client_name ? esc(r.client_name) : '<span class="ar-muted">Sem cliente</span>'}</div><div class="ar-cell">${r.area_ha != null ? esc(r.area_label) : ''}</div>
-      <div class="ar-cell">${esc(r.created_at)}</div>
-      <div class="ar-acts"><a class="ar-ib is-go" href="/analise-area/laudos/${r.id}/pdf" download aria-label="Baixar o laudo ${esc(r.number)}" title="Baixar PDF">${ic('down', 18)}</a>${kebab('report', r.id, `laudo ${r.number}`)}</div></div>`;
+    const sub = [r.client_name || 'Sem cliente', r.created_at].filter(Boolean).join(' · ');
+    return `<div class="ri-row${isOn('report', r.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="report" data-id="${r.id}" aria-label="Laudo ${esc(r.number)} · ${esc(r.property_name)}">
+      <span class="ri-av is-doc">${ic('doc', 19)}</span>
+      <div class="ri-row-t"><div class="ri-row-title">${esc(r.property_name || 'Imóvel sem nome')}</div><div class="ri-row-sub">${esc(sub)}</div></div>
+      <div class="ri-row-end"><span class="ri-pill is-info ri-num">Nº ${esc(r.number)}</span><span class="ri-num">${r.area_ha != null ? esc(r.area_label) : ''}</span></div>
+      <a class="ri-ib" href="/analise-area/laudos/${r.id}/pdf" download aria-label="Baixar o laudo ${esc(r.number)}" title="Baixar PDF" data-stop>${ic('down', 18)}</a></div>`;
   };
-  const head = (cols) => `<div class="ar-row is-head" aria-hidden="true">${cols.map((c) => `<div>${esc(c)}</div>`).join('')}<div></div></div>`;
+
+  const visible = () => {
+    if (VIEW === 'laudos') {
+      return data.reports.filter((r) => (!ui.client || String(r.client_id) === ui.client) && (!ui.prop || String(r.property_id) === ui.prop)
+        && match(r.property_name, r.client_name, r.location, r.car_number, r.number, r.purpose));
+    }
+    if (ui.tab === 'clientes') return data.clients.filter((c) => match(c.name, c.document, c.document_label, c.phone, c.email));
+    return data.properties.filter((p) => (!ui.client || String(p.client_id) === ui.client) && match(p.name, p.client_name, p.location, p.car_number, p.registration));
+  };
 
   const renderList = () => {
-    closeMenu();
-    let html = '';
-    if (VIEW === 'laudos') {
-      const rows = data.reports.filter((r) => (!ui.client || String(r.client_id) === ui.client) && (!ui.prop || String(r.property_id) === ui.prop)
-        && match(r.property_name, r.client_name, r.location, r.car_number, r.number, r.purpose));
-      if (!data.reports.length) html = empty('doc', 'Nenhum laudo salvo ainda', 'Faça uma análise e, ao gerar o laudo, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ar-btn is-primary" href="/analise-area">Nova análise</a>');
-      else if (!rows.length) html = empty('doc', 'Nenhum laudo com esse filtro', 'Troque o cliente, o imóvel ou a busca.');
-      else html = head(['Imóvel', 'Cliente', 'Área', 'Data']) + rows.map(rowReport).join('');
-    } else if (ui.tab === 'clientes') {
-      const rows = data.clients.filter((c) => match(c.name, c.document, c.document_label, c.phone, c.email));
-      if (!data.clients.length) html = empty('user', 'Nenhum cliente cadastrado', 'Cadastre os produtores ou empresas para quem você faz os laudos. Assim os imóveis e laudos ficam organizados por cliente.', '<button type="button" class="ar-btn is-primary" data-ar-new-client>Novo cliente</button>');
-      else if (!rows.length) html = empty('user', 'Nenhum cliente com essa busca', 'Confira o nome ou o documento.');
-      else html = head(['Cliente', 'Imóveis', 'Laudos', '']) + rows.map(rowClient).join('');
+    const rows = visible();
+    const k = kind();
+    const total = { report: data.reports.length, client: data.clients.length, prop: data.properties.length }[k];
+    $('[data-ri-list-title]').innerHTML = `${{ report: 'Laudos', client: 'Clientes', prop: 'Imóveis' }[k]}<span class="ri-num">${rows.length === total ? total : `${rows.length} de ${total}`}</span>`;
+    let html;
+    if (!total) {
+      html = {
+        report: empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/analise-area">Nova análise</a>'),
+        client: empty('user', 'Nenhum cliente cadastrado', 'Cadastre os produtores ou empresas para quem você faz os laudos.', '<button type="button" class="ri-btn is-primary" data-ri-new-client>Novo cliente</button>'),
+        prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', '<button type="button" class="ri-btn is-primary" data-ri-new-prop>Novo imóvel</button>'),
+      }[k];
+    } else if (!rows.length) {
+      html = empty(k === 'report' ? 'doc' : k === 'client' ? 'user' : 'home', 'Nada com esse filtro', 'Troque a busca ou os filtros.');
     } else {
-      const rows = data.properties.filter((p) => (!ui.client || String(p.client_id) === ui.client) && match(p.name, p.client_name, p.location, p.car_number, p.registration));
-      if (!data.properties.length) html = empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar, sem buscar tudo de novo.', '<button type="button" class="ar-btn is-primary" data-ar-new-prop>Novo imóvel</button>');
-      else if (!rows.length) html = empty('home', 'Nenhum imóvel com esse filtro', 'Troque o cliente ou a busca.');
-      else html = head(['Imóvel', 'Cliente', 'Perímetro', 'Laudos']) + rows.map(rowProp).join('');
+      html = rows.map({ report: rowReport, client: rowClient, prop: rowProp }[k]).join('');
     }
     list.innerHTML = html;
+    // no computador o painel sempre mostra um item (o escolhido ou o primeiro da lista)
+    if (wide()) {
+      if (!ui.sel || ui.sel.kind !== k || !rows.some((x) => x.id === ui.sel.id)) ui.sel = rows.length ? { kind: k, id: rows[0].id } : null;
+      $$('[data-row]').forEach((r) => r.classList.toggle('is-on', !!ui.sel && Number(r.dataset.id) === ui.sel.id));
+      renderSide();
+    }
   };
-  const renderAll = () => { fillFilters(); renderSummary(); renderList(); };
+  const renderAll = () => { fillFilters(); renderSummary(); renderList(); if (!wide() && sideOpen) renderSide(); };
 
-  $$('[data-ar-tab]').forEach((t) => t.addEventListener('click', () => {
-    ui.tab = t.dataset.arTab;
-    $$('[data-ar-tab]').forEach((b) => { b.classList.toggle('is-on', b === t); b.setAttribute('aria-selected', String(b === t)); });
-    $('[data-ar-q]').placeholder = ui.tab === 'clientes' ? 'Buscar por nome, CPF/CNPJ ou telefone' : 'Buscar por nome, município ou CAR';
-    renderAll();
-  }));
+  const setTab = (t) => {
+    ui.tab = t;
+    $$('[data-ri-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.riTab === t)));
+    qEl.placeholder = t === 'clientes' ? 'Buscar por nome, CPF/CNPJ ou telefone' : 'Buscar por nome, município ou CAR';
+  };
+  $$('[data-ri-tab]').forEach((t) => t.addEventListener('click', () => { setTab(t.dataset.riTab); renderAll(); }));
 
-  // ------------------------------------------------------------ menu ⋯
-  let menu = null;
-  let menuBtn = null;
-  function closeMenu() {
-    if (!menu) return;
-    const m = menu;
-    m.classList.remove('is-on');
-    setTimeout(() => m.remove(), reduce ? 0 : 150);
-    if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
-    menu = null;
+  // ------------------------------------------------------------ painel de detalhes
+  const side = $('[data-ri-side]');
+  const sideIn = $('[data-ri-side-in]');
+  const sideScrim = $('[data-ri-side-scrim]');
+  let sideOpen = false;
+  let sideLast = null;
+  const kv = (label, value, raw) => (value ? `<div class="ri-kv"><span>${esc(label)}</span><b>${raw ? value : esc(value)}</b></div>` : '');
+  const copyBtn = (text, label) => `<button type="button" class="ri-copy" data-copy="${esc(text)}" aria-label="Copiar ${esc(label)}">${esc(text)}${ic('copy', 15)}</button>`;
+  const miniReports = (reps) => (reps.length
+    ? `<div class="ri-mini">${reps.slice(0, 6).map((r) => `<a class="ri-mini-it" href="/analise-area/laudos/${r.id}/pdf" download><span><b>Nº ${esc(r.number)} · ${esc(r.property_name)}</b><small>${esc([r.created_at, r.purpose].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('down', 17)}</span></a>`).join('')}</div>`
+    : '<div class="ri-mini-none">Nenhum laudo salvo ainda.</div>');
+  const head = (av, avCls, title, sub) => `<div class="ri-side-head"><span class="ri-av ${avCls}">${av}</span><div class="ri-side-tt"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
+    <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>`;
+
+  const sideProp = (p) => {
+    const reps = data.reports.filter((r) => r.property_id === p.id);
+    const canGo = p.has_geometry || p.car_number;
+    const per = p.has_geometry ? `<span class="ri-pill is-ok">${ic('check', 12, 2.6)}Perímetro salvo</span>` : '<span class="ri-pill is-warn">Sem perímetro</span>';
+    return `${head(esc(initials(p.name)), '', p.name, p.location || 'Município não informado')}
+      <div>${per}</div>
+      <div class="ri-acts">
+        ${canGo ? `<a class="ri-btn is-primary" href="/analise-area?imovel=${p.id}">${ic('map', 17)}Analisar no mapa</a>` : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-id="${p.id}">${ic('up', 17)}Informar o perímetro</button>`}
+        <button type="button" class="ri-btn" data-act="edit-prop" data-id="${p.id}">${ic('edit', 16)}Editar</button>
+        <a class="ri-btn" href="/analise-area/laudos?imovel=${p.id}">${ic('doc', 16)}Laudos</a>
+      </div>
+      <div class="ri-kvs">
+        ${kv('Cliente', p.client_name ? `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` : '<span style="color:var(--ri-mut);font-weight:500">Sem cliente</span>', true)}
+        ${kv('Área', p.area_ha ? fmtHa(p.area_ha) : '')}
+        ${kv('CAR', p.car_number ? copyBtn(p.car_number, 'número do CAR') : '', true)}
+        ${kv('Matrícula', p.registration)}
+        ${kv('Perímetro de', p.geometry_source)}
+      </div>
+      ${p.notes ? `<div class="ri-note">${esc(p.notes)}</div>` : ''}
+      <p class="ri-sec">Laudos <span>${reps.length}</span></p>
+      ${miniReports(reps)}
+      <button type="button" class="ri-link is-danger" data-act="del-prop" data-id="${p.id}">${ic('trash', 16)}Excluir imóvel</button>`;
+  };
+  const sideClient = (c) => {
+    const props = data.properties.filter((p) => p.client_id === c.id);
+    const reps = data.reports.filter((r) => r.client_id === c.id);
+    return `${head(esc(initials(c.name)), 'is-user', c.name, c.document_label || 'Sem CPF/CNPJ')}
+      <div class="ri-acts">
+        <button type="button" class="ri-btn is-primary" data-act="new-prop-for" data-id="${c.id}">${ic('plus', 17, 2.2)}Novo imóvel deste cliente</button>
+        <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar</button>
+        <a class="ri-btn" href="/analise-area/laudos?cliente=${c.id}">${ic('doc', 16)}Laudos</a>
+      </div>
+      <div class="ri-kvs">
+        ${kv('CPF/CNPJ', c.document_label ? copyBtn(c.document_label, 'documento') : '', true)}
+        ${kv('Telefone', c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '', true)}
+        ${kv('E-mail', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '', true)}
+      </div>
+      ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
+      <p class="ri-sec">Imóveis <span>${props.length}</span></p>
+      ${props.length ? `<div class="ri-mini">${props.map((p) => `<button type="button" class="ri-mini-it" data-act="go-prop" data-id="${p.id}"><span><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('chev', 17)}</span></button>`).join('')}</div>` : '<div class="ri-mini-none">Nenhum imóvel deste cliente.</div>'}
+      <p class="ri-sec">Laudos <span>${reps.length}</span></p>
+      ${miniReports(reps)}
+      <button type="button" class="ri-link is-danger" data-act="del-client" data-id="${c.id}">${ic('trash', 16)}Excluir cliente</button>`;
+  };
+  const sideReport = (r) => `${head(ic('doc', 22), 'is-doc', r.property_name || 'Imóvel sem nome', `Laudo nº ${r.number} · ${r.created_at}`)}
+      <div class="ri-acts">
+        <a class="ri-btn is-primary" href="/analise-area/laudos/${r.id}/pdf" download>${ic('down', 17)}Baixar PDF</a>
+        <a class="ri-btn" href="/analise-area/laudos/${r.id}/pdf?ver=1" target="_blank" rel="noopener">${ic('eye', 16)}Ver</a>
+        ${r.has_geometry ? `<a class="ri-btn" href="/analise-area?laudo=${r.id}">${ic('map', 16)}Reabrir no mapa</a>` : ''}
+      </div>
+      <div class="ri-kvs">
+        ${kv('Fazenda', r.property_id ? `<a href="/analise-area/imoveis?imovel=${r.property_id}">${esc(r.property_name)}</a>` : r.property_name, !!r.property_id)}
+        ${kv('Cliente', r.client_name || 'Sem cliente')}
+        ${kv('Município', r.location)}
+        ${kv('Área', r.area_ha != null ? r.area_label : '')}
+        ${kv('Finalidade', r.purpose)}
+        ${kv('CAR', r.car_number ? copyBtn(r.car_number, 'número do CAR') : '', true)}
+        ${kv('Emitido em', r.created_at)}
+      </div>
+      <button type="button" class="ri-link is-danger" data-act="del-report" data-id="${r.id}">${ic('trash', 16)}Excluir laudo</button>`;
+
+  function renderSide() {
+    const s = ui.sel;
+    const item = s && byId({ prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
+    const html = item ? { prop: sideProp, client: sideClient, report: sideReport }[s.kind](item)
+      : `<div class="ri-side-empty">${{ report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
+    if (reduce || !wide()) { sideIn.innerHTML = html; return; }
+    sideIn.classList.add('is-swap');
+    setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; }, 90);
   }
-  const menuItems = (kind, id) => {
-    const item = (icon, label, act, cls = '') => `<button type="button" class="ar-mi ${cls}" role="menuitem" data-act="${act}" data-id="${id}">${ic(icon, 17)}${esc(label)}</button>`;
-    const link = (icon, label, href, extra = '') => `<a class="ar-mi" role="menuitem" href="${href}"${extra}>${ic(icon, 17)}${esc(label)}</a>`;
-    const sep = '<div class="ar-mi-sep" role="separator"></div>';
-    if (kind === 'prop') {
-      const p = data.properties.find((x) => x.id === id) || {};
-      return (p.has_geometry || p.car_number ? link('map', 'Analisar no mapa', `/analise-area?imovel=${id}`) : '') + item('edit', 'Editar', 'edit-prop')
-        + link('doc', 'Ver laudos', `/analise-area/laudos?imovel=${id}`) + sep + item('trash', 'Excluir', 'del-prop', 'is-danger');
-    }
-    if (kind === 'client') {
-      return item('edit', 'Editar', 'edit-client') + item('home', 'Ver imóveis', 'client-props') + link('doc', 'Ver laudos', `/analise-area/laudos?cliente=${id}`)
-        + sep + item('trash', 'Excluir', 'del-client', 'is-danger');
-    }
-    const r = data.reports.find((x) => x.id === id) || {};
-    return link('eye', 'Ver o PDF', `/analise-area/laudos/${id}/pdf?ver=1`, ' target="_blank" rel="noopener"') + link('down', 'Baixar PDF', `/analise-area/laudos/${id}/pdf`, ' download')
-      + (r.has_geometry ? link('map', 'Reabrir no mapa', `/analise-area?laudo=${id}`) : '') + sep + item('trash', 'Excluir', 'del-report', 'is-danger');
+  const openSheet = () => {
+    if (wide()) return;
+    sideLast = document.activeElement;
+    sideOpen = true;
+    sideIn.scrollTop = 0;
+    sideScrim.hidden = false;
+    requestAnimationFrame(() => { side.classList.add('is-open'); sideScrim.classList.add('is-on'); });
+    setTimeout(() => { const x = sideIn.querySelector('[data-side-close]'); if (x) x.focus({ preventScroll: true }); }, 60);
   };
-  const openMenu = (btn) => {
-    if (menu && menuBtn === btn) { closeMenu(); return; }
-    closeMenu();
-    menuBtn = btn;
-    menu = document.createElement('div');
-    menu.className = 'ar-menu';
-    menu.setAttribute('role', 'menu');
-    menu.innerHTML = menuItems(btn.dataset.arKebab, Number(btn.dataset.id));
-    root.appendChild(menu);
-    const r = btn.getBoundingClientRect();
-    const h = menu.offsetHeight;
-    const w = menu.offsetWidth;
-    const up = r.bottom + h + 12 > innerHeight && r.top - h - 8 > 0;
-    menu.classList.toggle('is-up', up);
-    menu.style.top = `${up ? r.top - h - 6 : r.bottom + 6}px`;
-    menu.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.right - w))}px`;
-    btn.setAttribute('aria-expanded', 'true');
-    requestAnimationFrame(() => menu && menu.classList.add('is-on'));
-    const first = menu.querySelector('.ar-mi');
-    if (first) first.focus({ preventScroll: true });
+  const closeSheet = () => {
+    if (!sideOpen) return;
+    sideOpen = false;
+    side.classList.remove('is-open');
+    sideScrim.classList.remove('is-on');
+    setTimeout(() => { sideScrim.hidden = true; }, reduce ? 0 : 220);
+    if (sideLast && document.contains(sideLast)) sideLast.focus({ preventScroll: true });
   };
-  document.addEventListener('click', (e) => {
-    const k = e.target.closest('[data-ar-kebab]');
-    if (k) { openMenu(k); return; }
-    if (menu && !menu.contains(e.target)) closeMenu();
+  sideScrim.addEventListener('click', closeSheet);
+  const select = (k, id, sheet = true) => {
+    ui.sel = { kind: k, id };
+    $$('[data-row]').forEach((r) => r.classList.toggle('is-on', r.dataset.row === k && Number(r.dataset.id) === id));
+    renderSide();
+    if (sheet) openSheet();
+  };
+  list.addEventListener('click', (e) => {
+    if (e.target.closest('[data-stop]')) return;
+    const row = e.target.closest('[data-row]');
+    if (row) select(row.dataset.row, Number(row.dataset.id));
   });
-  root.addEventListener('scroll', closeMenu, { passive: true });
-  addEventListener('resize', closeMenu);
+  list.addEventListener('keydown', (e) => {
+    const row = e.target.closest('[data-row]');
+    if (!row || e.target !== row) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(row.dataset.row, Number(row.dataset.id)); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const sib = e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+      if (sib && sib.dataset.row) { sib.focus(); if (wide()) select(sib.dataset.row, Number(sib.dataset.id), false); }
+    }
+  });
+  addEventListener('resize', () => {
+    if (wide() && sideOpen) { sideOpen = false; side.classList.remove('is-open'); sideScrim.classList.remove('is-on'); sideScrim.hidden = true; }
+    if (wide() && !sideIn.innerHTML) renderList();
+  });
 
   // ------------------------------------------------------------ confirmação
-  const dlg = $('[data-ar-dlg]');
+  const dlg = $('[data-ri-dlg]');
   const confirmDel = (title, text) => new Promise((resolve) => {
-    $('[data-ar-dlg-t]').textContent = title;
-    $('[data-ar-dlg-p]').textContent = text;
+    $('[data-ri-dlg-t]').textContent = title;
+    $('[data-ri-dlg-p]').textContent = text;
     const last = document.activeElement;
     dlg.hidden = false;
     requestAnimationFrame(() => dlg.classList.add('is-on'));
-    const yes = $('[data-ar-dlg-yes]');
-    const no = $('[data-ar-dlg-no]');
+    const yes = $('[data-ri-dlg-yes]');
+    const no = $('[data-ri-dlg-no]');
     setTimeout(() => no.focus(), 30);
-    const done = (v) => {
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); done(false); } };
+    function done(v) {
       dlg.classList.remove('is-on');
       setTimeout(() => { dlg.hidden = true; }, reduce ? 0 : 180);
-      yes.onclick = null; no.onclick = null; dlg.onclick = null; document.removeEventListener('keydown', onKey);
-      if (last) last.focus({ preventScroll: true });
+      yes.onclick = null; no.onclick = null; dlg.onclick = null;
+      document.removeEventListener('keydown', onKey, true);
+      if (last && document.contains(last)) last.focus({ preventScroll: true });
       resolve(v);
-    };
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    }
     yes.onclick = () => done(true);
     no.onclick = () => done(false);
     dlg.onclick = (e) => { if (e.target === dlg) done(false); };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
   });
-  const runDelete = async (url, title, text, ok) => {
+  const runDelete = async (url, title, text) => {
     if (!(await confirmDel(title, text))) return;
-    try { const out = await post(url); renderAll(); toast(out.message || ok); } catch (err) { toast(err.message, true); }
+    try { const out = await post(url); closeSheet(); ui.sel = null; renderAll(); toast(out.message || 'Excluído.'); } catch (err) { toast(err.message, true); }
   };
 
-  root.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-act]');
-    if (!a) {
-      if (e.target.closest('[data-ar-new-prop]')) openProp(null);
-      else if (e.target.closest('[data-ar-new-client]')) openClient(null);
+  root.addEventListener('click', async (e) => {
+    const cp = e.target.closest('[data-copy]');
+    if (cp) {
+      try { await navigator.clipboard.writeText(cp.dataset.copy); toast('Copiado.'); } catch { toast('Não consegui copiar. Selecione e copie à mão.', true); }
       return;
     }
+    if (e.target.closest('[data-side-close]')) { closeSheet(); return; }
+    const a = e.target.closest('[data-act]');
+    if (!a) {
+      if (e.target.closest('[data-ri-new-prop]')) openProp(null);
+      else if (e.target.closest('[data-ri-new-client]')) openClient(null);
+      return;
+    }
+    e.preventDefault();
     const id = Number(a.dataset.id);
-    closeMenu();
-    const p = data.properties.find((x) => x.id === id);
-    const c = data.clients.find((x) => x.id === id);
-    const r = data.reports.find((x) => x.id === id);
+    const p = byId(data.properties, id);
+    const c = byId(data.clients, id);
+    const r = byId(data.reports, id);
     switch (a.dataset.act) {
       case 'edit-prop': openProp(p); break;
       case 'edit-client': openClient(c); break;
-      case 'client-props':
-        ui.client = String(id);
-        $('[data-ar-tab="imoveis"]').click();
+      case 'new-prop-for': openProp(null, { client_id: id }); break;
+      case 'go-client':
+        closeSheet();
+        setTab('clientes');
+        ui.sel = { kind: 'client', id };
+        renderAll();
+        if (!wide()) select('client', id);
+        break;
+      case 'go-prop':
+        closeSheet();
+        ui.client = '';
+        setTab('imoveis');
+        ui.sel = { kind: 'prop', id };
+        renderAll();
+        if (!wide()) select('prop', id);
         break;
       case 'del-prop':
-        runDelete(`/analise-area/imoveis/${id}/excluir`, `Excluir ${p.name}?`, p.reports ? `O cadastro e o perímetro saem da lista. Os ${p.reports} laudo(s) já salvos continuam em Laudos.` : 'O cadastro e o perímetro saem da lista. Isso não pode ser desfeito.', 'Imóvel excluído.');
+        runDelete(`/analise-area/imoveis/${id}/excluir`, `Excluir ${p.name}?`, p.reports ? `O cadastro e o perímetro saem da lista. ${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'O cadastro e o perímetro saem da lista. Isso não pode ser desfeito.');
         break;
       case 'del-client':
-        runDelete(`/analise-area/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `Os ${c.properties} imóvel(is) dele ficam sem cliente, mas continuam cadastrados. Os laudos continuam salvos.` : 'O cliente sai da lista. Isso não pode ser desfeito.', 'Cliente excluído.');
+        runDelete(`/analise-area/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.` : 'O cliente sai da lista. Isso não pode ser desfeito.');
         break;
       case 'del-report':
-        runDelete(`/analise-area/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.', 'Laudo excluído.');
+        runDelete(`/analise-area/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');
         break;
       default:
     }
   });
 
-  // ------------------------------------------------------------ painel lateral
-  const panel = $('[data-ar-panel]');
-  const scrim = $('[data-ar-scrim]');
-  const form = $('[data-ar-form]');
-  const pBody = $('[data-ar-p-body]');
-  const saveBtn = $('[data-ar-save]');
+  // ------------------------------------------------------------ gaveta de formulário
+  const panel = $('[data-ri-panel]');
+  const scrim = $('[data-ri-scrim]');
+  const form = $('[data-ri-form]');
+  const pBody = $('[data-ri-p-body]');
+  const saveBtn = $('[data-ri-save]');
   let pState = null;
   let pLast = null;
   const openPanel = () => {
@@ -288,6 +405,7 @@
       panel.hidden = false; scrim.hidden = false;
       requestAnimationFrame(() => { panel.classList.add('is-on'); scrim.classList.add('is-on'); });
     }
+    pBody.scrollTop = 0;
     setTimeout(() => { const f = pBody.querySelector('input:not([type=file]):not([type=checkbox]),select'); if (f) f.focus(); }, 80);
   };
   const closePanel = () => {
@@ -296,80 +414,26 @@
     panel.classList.remove('is-on'); scrim.classList.remove('is-on');
     setTimeout(() => { panel.hidden = true; scrim.hidden = true; }, reduce ? 0 : 240);
     pState = null;
-    if (pLast) pLast.focus({ preventScroll: true });
+    if (pLast && document.contains(pLast)) pLast.focus({ preventScroll: true });
   };
-  $$('[data-ar-close]').forEach((b) => b.addEventListener('click', closePanel));
+  $$('[data-ri-close]').forEach((b) => b.addEventListener('click', closePanel));
   scrim.addEventListener('click', closePanel);
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (menu) { closeMenu(); if (menuBtn) menuBtn.focus(); return; }
-    if (!dlg.hidden) return;
-    if (pState && pState.kind === 'client' && pState.back) { pState.back(); return; }
-    closePanel();
+    if (e.key !== 'Escape' || !dlg.hidden) return;
+    if (!panel.hidden) { closePanel(); return; }
+    closeSheet();
   });
   const setPanelError = (msg) => {
-    let el = pBody.querySelector('.ar-error');
+    let el = pBody.querySelector('.ri-error');
     if (!msg) { if (el) el.remove(); return; }
-    if (!el) { el = document.createElement('div'); el.className = 'ar-error'; el.setAttribute('role', 'alert'); pBody.prepend(el); }
+    if (!el) { el = document.createElement('div'); el.className = 'ri-error'; el.setAttribute('role', 'alert'); pBody.prepend(el); }
     el.textContent = msg;
     pBody.scrollTop = 0;
   };
-  const busy = (on, label) => {
-    saveBtn.disabled = on;
-    saveBtn.textContent = on ? 'Salvando…' : label;
-  };
-  const field = (name, label, value, attrs = '', req = false, hint = '') => `<div class="ar-field"><label for="ar-${name}">${esc(label)}${req ? ' <i>*</i>' : ''}</label>
-    <input class="ar-input" id="ar-${name}" name="${name}" value="${esc(value || '')}" ${attrs}>${hint ? `<span class="ar-hint">${esc(hint)}</span>` : ''}</div>`;
+  const busy = (on, label) => { saveBtn.disabled = on; saveBtn.textContent = on ? 'Salvando…' : label; };
+  const field = (name, label, value, attrs = '', req = false) => `<div class="ri-field"><label for="ri-${name}">${esc(label)}${req ? ' <i>*</i>' : ''}</label>
+    <input class="ri-in" id="ri-${name}" name="${name}" value="${esc(value || '')}" ${attrs}></div>`;
   const clientOptions = (sel) => `<option value="">Sem cliente</option>${data.clients.map((c) => `<option value="${c.id}"${String(c.id) === String(sel || '') ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}`;
-
-  // imóvel ------------------------------------------------------------
-  let propDraft = null;
-  function openProp(p, keep) {
-    const v = keep || p || {};
-    pState = { kind: 'prop', id: p ? p.id : (keep && keep.id) || null };
-    $('[data-ar-p-title]').textContent = pState.id ? 'Editar imóvel' : 'Novo imóvel';
-    $('[data-ar-p-sub]').textContent = pState.id ? 'Mudanças valem para as próximas análises.' : 'Com o perímetro salvo, a análise abre com um toque.';
-    const src = data.properties.find((x) => x.id === pState.id) || {};
-    const per = src.has_geometry
-      ? `<div class="ar-per"><span class="ic">${ic('check', 18, 2.4)}</span><div><b>Perímetro salvo · ${esc(src.area_label)}</b><span>${esc(src.geometry_source || 'Mapa do imóvel')}</span></div></div>`
-      : `<div class="ar-per is-none"><span class="ic">${ic('alert', 18)}</span><div><b>Ainda sem perímetro</b><span>Busque pelo CAR ou envie o arquivo do mapa.</span></div></div>`;
-    pBody.innerHTML = `
-      ${field('name', 'Nome do imóvel', v.name, 'maxlength="160" required placeholder="Ex.: Fazenda Boa Vista" autocomplete="off"', true)}
-      <div class="ar-field"><label for="ar-client">Cliente</label>
-        <div class="ar-inline"><select class="ar-input" id="ar-client" name="client_id">${clientOptions(v.client_id)}</select>
-        <button type="button" class="ar-btn" data-ar-sub-client>${ic('user', 16)}Novo</button></div></div>
-      <div class="ar-grid2">
-        ${field('location', 'Município / UF', v.location, 'maxlength="160" placeholder="Ex.: Patrocínio · MG"')}
-        ${field('registration', 'Matrícula', v.registration, 'maxlength="120" placeholder="Opcional"')}
-      </div>
-      ${field('car_number', 'Número do CAR', v.car_number, 'maxlength="80" spellcheck="false" autocomplete="off" placeholder="Ex.: MG-3148004-…"')}
-      <div class="ar-sec">Perímetro</div>
-      ${per}
-      <label class="ar-check"><span class="dt-chk"><input type="checkbox" class="dt-check" name="buscar_car" data-ar-buscar ${!src.has_geometry ? 'checked' : ''}></span><span>${src.has_geometry ? 'Buscar de novo no CAR ao salvar' : 'Buscar o perímetro no CAR ao salvar'}</span></label>
-      <label class="ar-file">${ic('up', 18)}<span data-ar-file-name>Ou envie o arquivo do mapa (KML, KMZ, GeoJSON ou .zip)</span>
-        <input type="file" name="arquivo" accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only" data-ar-file></label>
-      <div class="ar-field"><label for="ar-notes">Observações</label><textarea class="ar-input" id="ar-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
-    const file = pBody.querySelector('[data-ar-file]');
-    file.addEventListener('change', () => {
-      const f = file.files[0];
-      pBody.querySelector('[data-ar-file-name]').textContent = f ? f.name : 'Ou envie o arquivo do mapa (KML, KMZ, GeoJSON ou .zip)';
-      if (f) pBody.querySelector('[data-ar-buscar]').checked = false;
-    });
-    pBody.querySelector('[data-ar-sub-client]').addEventListener('click', () => {
-      propDraft = { ...readForm(), id: pState.id, file: file.files[0] || null };
-      openClient(null, (newId) => {
-        if (newId) propDraft.client_id = newId;
-        const keepFile = propDraft.file;
-        openProp(propDraft.id ? data.properties.find((x) => x.id === propDraft.id) : null, propDraft);
-        if (keepFile) {
-          const dt = new DataTransfer(); dt.items.add(keepFile);
-          const inp = pBody.querySelector('[data-ar-file]'); inp.files = dt.files; inp.dispatchEvent(new Event('change'));
-        }
-      });
-    });
-    busy(false, 'Salvar imóvel');
-    openPanel();
-  }
   const readForm = () => {
     const out = {};
     Array.from(form.elements).forEach((el) => {
@@ -379,25 +443,72 @@
     return out;
   };
 
-  // cliente ------------------------------------------------------------
+  let propDraft = null;
+  function openProp(p, keep) {
+    const v = { ...(p || {}), ...(keep || {}) };
+    pState = { kind: 'prop', id: p ? p.id : (keep && keep.id) || null };
+    $('[data-ri-p-title]').textContent = pState.id ? 'Editar imóvel' : 'Novo imóvel';
+    $('[data-ri-p-sub]').textContent = pState.id ? 'Mudanças valem para as próximas análises.' : 'Com o perímetro salvo, a análise abre com um toque.';
+    const src = byId(data.properties, pState.id) || {};
+    const per = src.has_geometry
+      ? `<div class="ri-per"><span class="ic">${ic('check', 18, 2.4)}</span><div><b>Perímetro salvo · ${esc(src.area_label)}</b><span>${esc(src.geometry_source || 'Mapa do imóvel')}</span></div></div>`
+      : `<div class="ri-per is-none"><span class="ic">${ic('alert', 18)}</span><div><b>Ainda sem perímetro</b><span>Busque pelo CAR ou envie o arquivo do mapa.</span></div></div>`;
+    pBody.innerHTML = `
+      ${field('name', 'Nome do imóvel', v.name, 'maxlength="160" required placeholder="Ex.: Fazenda Boa Vista" autocomplete="off"', true)}
+      <div class="ri-field"><label for="ri-client">Cliente</label>
+        <div class="ri-inline"><select class="ri-in" id="ri-client" name="client_id">${clientOptions(v.client_id)}</select>
+        <button type="button" class="ri-btn" data-ri-sub-client>${ic('user', 16)}Novo</button></div></div>
+      <div class="ri-grid2">
+        ${field('location', 'Município / UF', v.location, 'maxlength="160" placeholder="Ex.: Patrocínio · MG"')}
+        ${field('registration', 'Matrícula', v.registration, 'maxlength="120" placeholder="Opcional"')}
+      </div>
+      ${field('car_number', 'Número do CAR', v.car_number, 'maxlength="80" spellcheck="false" autocomplete="off" placeholder="Ex.: MG-3148004-…"')}
+      <p class="ri-sec" style="margin-top:6px">Perímetro</p>
+      ${per}
+      <label class="ri-check"><span class="dt-chk"><input type="checkbox" class="dt-check" name="buscar_car" data-ri-buscar ${!src.has_geometry ? 'checked' : ''}></span><span>${src.has_geometry ? 'Buscar de novo no CAR ao salvar' : 'Buscar o perímetro no CAR ao salvar'}</span></label>
+      <label class="ri-file">${ic('up', 18)}<span data-ri-file-name>Ou envie o arquivo do mapa (KML, KMZ, GeoJSON ou .zip)</span>
+        <input type="file" name="arquivo" accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only" data-ri-file></label>
+      <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
+    const file = pBody.querySelector('[data-ri-file]');
+    file.addEventListener('change', () => {
+      const f = file.files[0];
+      pBody.querySelector('[data-ri-file-name]').textContent = f ? f.name : 'Ou envie o arquivo do mapa (KML, KMZ, GeoJSON ou .zip)';
+      if (f) pBody.querySelector('[data-ri-buscar]').checked = false;
+    });
+    pBody.querySelector('[data-ri-sub-client]').addEventListener('click', () => {
+      propDraft = { ...readForm(), id: pState.id, file: file.files[0] || null };
+      openClient(null, (newId) => {
+        if (newId) propDraft.client_id = newId;
+        const keepFile = propDraft.file;
+        openProp(propDraft.id ? byId(data.properties, propDraft.id) : null, propDraft);
+        if (keepFile) {
+          const dt = new DataTransfer(); dt.items.add(keepFile);
+          const inp = pBody.querySelector('[data-ri-file]'); inp.files = dt.files; inp.dispatchEvent(new Event('change'));
+        }
+      });
+    });
+    busy(false, 'Salvar imóvel');
+    openPanel();
+  }
+
   function openClient(c, onBack) {
     const v = c || {};
     const nested = typeof onBack === 'function';
     pState = { kind: 'client', id: c ? c.id : null, back: nested ? () => onBack(null) : null, onSaved: nested ? onBack : null };
-    $('[data-ar-p-title]').textContent = c ? 'Editar cliente' : 'Novo cliente';
-    $('[data-ar-p-sub]').textContent = nested ? 'Depois de salvar, você volta para o imóvel.' : 'Produtor ou empresa para quem você faz os laudos.';
+    $('[data-ri-p-title]').textContent = c ? 'Editar cliente' : 'Novo cliente';
+    $('[data-ri-p-sub]').textContent = nested ? 'Depois de salvar, você volta para o imóvel.' : 'Produtor ou empresa para quem você faz os laudos.';
     pBody.innerHTML = `
-      ${nested ? `<button type="button" class="ar-back" data-ar-back>${ic('back', 16, 2.2)}Voltar ao imóvel</button>` : ''}
+      ${nested ? `<button type="button" class="ri-back" data-ri-back>${ic('back', 16, 2.2)}Voltar ao imóvel</button>` : ''}
       ${field('name', 'Nome', v.name, 'maxlength="160" required placeholder="Nome completo ou razão social" autocomplete="off"', true)}
-      ${field('document', 'CPF ou CNPJ', v.document_label, 'inputmode="numeric" maxlength="18" placeholder="Opcional" data-ar-doc')}
-      <div class="ar-grid2">
+      ${field('document', 'CPF ou CNPJ', v.document_label, 'inputmode="numeric" maxlength="18" placeholder="Opcional" data-ri-doc')}
+      <div class="ri-grid2">
         ${field('phone', 'Telefone', v.phone, 'type="tel" maxlength="30" placeholder="(00) 00000-0000"')}
         ${field('email', 'E-mail', v.email, 'type="email" maxlength="160" placeholder="Opcional"')}
       </div>
-      <div class="ar-field"><label for="ar-notes">Observações</label><textarea class="ar-input" id="ar-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
-    const back = pBody.querySelector('[data-ar-back]');
+      <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
+    const back = pBody.querySelector('[data-ri-back]');
     if (back) back.addEventListener('click', () => pState.back());
-    const doc = pBody.querySelector('[data-ar-doc]');
+    const doc = pBody.querySelector('[data-ri-doc]');
     doc.addEventListener('input', () => {
       const d = doc.value.replace(/\D/g, '').slice(0, 14);
       doc.value = d.length <= 11
@@ -421,15 +532,20 @@
         const out = await post('/analise-area/clientes/salvar', { ...f, id: pState.id || '' });
         busy(false, label);
         if (pState.onSaved) { toast('Cliente salvo e escolhido no imóvel.'); pState.onSaved(out.id); renderAll(); return; }
+        ui.sel = { kind: 'client', id: out.id };
         renderAll(); closePanel(); toast(out.message || 'Cliente salvo.');
       } else {
-        const fileEl = pBody.querySelector('[data-ar-file]');
+        const fileEl = pBody.querySelector('[data-ri-file]');
         const fields = { ...f, id: pState.id || '' };
         if (fileEl && fileEl.files[0]) fields.arquivo = fileEl.files[0];
         if (!fields.car_number) fields.buscar_car = '';
         saveBtn.textContent = fields.buscar_car || fields.arquivo ? 'Lendo o perímetro…' : 'Salvando…';
+        const wasId = pState.id;
+        const before = new Set(data.properties.map((p) => p.id));
         const out = await post('/analise-area/imoveis/salvar', fields);
         busy(false, label);
+        const created = data.properties.find((p) => !before.has(p.id));
+        if (VIEW === 'imoveis') { setTab('imoveis'); ui.sel = { kind: 'prop', id: wasId || (created && created.id) }; }
         renderAll(); closePanel(); toast(out.message || 'Imóvel salvo.', out.warn);
       }
     } catch (err) {
@@ -438,6 +554,8 @@
     }
   });
 
+  // abre já no item pedido pela URL (?imovel=ID na página de Imóveis)
+  if (VIEW === 'imoveis' && ui.prop && byId(data.properties, ui.prop)) { ui.sel = { kind: 'prop', id: Number(ui.prop) }; ui.prop = ''; }
+  if (VIEW === 'imoveis') setTab(ui.tab);
   renderAll();
-  if (VIEW === 'imoveis' && ui.tab === 'clientes') $('[data-ar-tab="clientes"]').click();
 })();

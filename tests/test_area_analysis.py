@@ -1042,7 +1042,7 @@ def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, mon
     page = area_app.get("/analise-area").text
     assert 'data-aa-mode="imovel"' in page and "Fazenda Boa Vista · Ana Souza" in page and "(sem perímetro)" in page
     listing = area_app.get("/analise-area/imoveis")
-    assert listing.status_code == 200 and "Imóveis e clientes" in listing.text and "Fazenda Boa Vista" in listing.text
+    assert listing.status_code == 200 and "Fazendas e clientes cadastrados" in listing.text and "Fazenda Boa Vista" in listing.text
 
     gone = area_app.post(f"/analise-area/clientes/{cid}/excluir", data={"csrf_token": csrf}).json()
     assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
@@ -1068,7 +1068,7 @@ def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
     assert second.headers.get("x-imovel") == pid  # mesmo imóvel, sem cadastrar outro
 
     page = area_app.get("/analise-area/laudos")
-    data = json.loads(page.text.split('<script type="application/json" id="ar-data">')[1].split("</script>")[0])
+    data = json.loads(page.text.split('<script type="application/json" id="ri-data">')[1].split("</script>")[0])
     assert len(data["reports"]) == 2 and len(data["properties"]) == 1
     assert {r["client_name"] for r in data["reports"]} == {"Ana Souza"} and data["properties"][0]["reports"] == 2
     assert data["properties"][0]["has_geometry"] and data["properties"][0]["car_number"] == "BA-2920205-ABC"
