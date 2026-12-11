@@ -719,3 +719,17 @@ def test_restriction_legend_by_year_or_single_color():
     many = [{"key": f"prodes:{y}", "color": "#E8892E"} for y in range(2010, 2022)]
     names = [n for n, _ in ar.restr_legend({"overlays": many})]
     assert names[0] == "PRODES 2010 a 2014" and names[-1] == "PRODES 2021" and len(names) == 8
+
+
+def test_overlay_is_clipped_to_the_exact_perimeter_without_changing_hectares():
+    from PIL import Image
+
+    # 4×4 pixels de 30 m todos pintados; o imóvel é só um triângulo dentro deles
+    step = aa.MAPBIOMAS_STEP
+    left, top = -43.0, -13.0
+    tri = {"type": "MultiPolygon", "coordinates": [[[[left, top], [left + 4 * step, top], [left, top - 4 * step], [left, top]]]]}
+    out = aa.clip_layer(Image.new("L", (4, 4), 255), tri, left, top, step)
+    assert out.size == (4 * aa.OVERLAY_MAX_SCALE, 4 * aa.OVERLAY_MAX_SCALE)  # desenhado em resolução maior que a grade
+    w, h = out.size
+    assert out.getpixel((w // 8, h // 8)) == 255  # dentro do triângulo
+    assert out.getpixel((w - 2, h - 2)) == 0  # pixel da borda, mas fora do contorno: não pinta

@@ -107,7 +107,7 @@ def _grid(image: str, width: int, height: int, left: float, top: float) -> list[
 
 
 def summarize(groups: list[float], inside: bytes, width: int, height: int, top: float,
-              fractions: dict[str, list[float]], area_ha: float) -> dict[str, Any]:
+              fractions: dict[str, list[float]], area_ha: float, clip: tuple[dict[str, Any], float] | None = None) -> dict[str, Any]:
     """Conta os grupos e a composição média dentro do perímetro (peso pela latitude, como no uso do solo)."""
     counts = [0.0] * len(SOIL_GROUPS)
     layers = [bytearray(width * height) for _ in SOIL_GROUPS]
@@ -152,6 +152,8 @@ def summarize(groups: list[float], inside: bytes, width: int, height: int, top: 
         })
         layer = Image.new("L", (width, height), 0)
         layer.frombytes(bytes(layers[index]))
+        if clip:
+            layer = aa.clip_layer(layer, clip[0], clip[1], top, STEP)
         overlays.append({"key": group["key"], "image": aa._overlay_png(layer, group["color"])})
     mix = None
     if weight_f > 0:
@@ -195,7 +197,7 @@ def analyze_soil(geometry: Any) -> dict[str, Any]:
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
     fractions = {k: v for k, v in grids.items() if k != "group"}
-    result = summarize(grids["group"], mask.tobytes(), width, height, top, fractions, perimeter["area_ha"])
+    result = summarize(grids["group"], mask.tobytes(), width, height, top, fractions, perimeter["area_ha"], clip=(shape, left))
     return {
         "area_ha": perimeter["area_ha"],
         **result,

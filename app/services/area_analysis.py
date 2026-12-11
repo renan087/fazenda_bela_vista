@@ -30,7 +30,7 @@ from typing import Any
 from xml.etree import ElementTree
 
 import httpx
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 logger = logging.getLogger(__name__)
 
@@ -746,7 +746,7 @@ def analyze_land_use(geometry: Any, corrections: Any = None) -> dict[str, Any]:
             "hectares_label": f"{_fmt(hectares)} ha", "share_label": f"{_fmt(share, 1)}%",
         })
         layers[index].frombytes(bytes(layer_px[index]))
-        overlays.append({"key": group["key"], "image": _overlay_png(layers[index], group["color"])})
+        overlays.append({"key": group["key"], "image": _overlay_png(clip_layer(layers[index], shape, left, top, step), group["color"])})
     classes.sort(key=lambda item: item["hectares"], reverse=True)
     covered = 100.0 * (total_weight - unknown) / total_weight
     corrections_out = []
@@ -930,7 +930,7 @@ def analyze_relief(geometry: Any) -> dict[str, Any]:
         })
         layer = Image.new("L", (width, height), 0)
         layer.frombytes(bytes(layer_px[index]))
-        overlays.append({"key": group["key"], "image": _overlay_png(layer, group["color"])})
+        overlays.append({"key": group["key"], "image": _overlay_png(clip_layer(layer, shape, left, top, step), group["color"])})
     aptitude = []
     for item in APTITUDE:
         weight = sum(by_key[k] for k in item["keys"])
@@ -955,6 +955,31 @@ def analyze_relief(geometry: Any) -> dict[str, Any]:
         "source": source,
         "note": "Declividade calculada do modelo de terreno do satélite (30 m). Terraços, curvas pequenas e grotas estreitas podem não aparecer: confira em campo.",
     }
+
+
+OVERLAY_TARGET_PX = 1600  # lado maior da imagem desenhada no mapa
+OVERLAY_MAX_SCALE = 48
+
+
+def clip_layer(layer: Image.Image, shape: dict[str, Any], left: float, top: float, step: float) -> Image.Image:
+    """Só o desenho: amplia a grade (vizinho mais próximo) e recorta no contorno exato do perímetro.
+
+    A conta de hectares continua na grade original; aqui só evita que os pixels de 30 m
+    da borda pintem fora do imóvel (em áreas pequenas eles ficam grandes na tela).
+    """
+    width, height = layer.size
+    scale = max(1, min(OVERLAY_MAX_SCALE, math.ceil(OVERLAY_TARGET_PX / max(width, height))))
+    if scale > 1:
+        layer = layer.resize((width * scale, height * scale), Image.NEAREST)
+    mask = Image.new("L", layer.size, 0)
+    draw = ImageDraw.Draw(mask)
+    to_px = lambda p: ((p[0] - left) / step * scale, (top - p[1]) / step * scale)  # noqa: E731
+    for polygon in shape["coordinates"]:
+        outer, *holes = polygon
+        draw.polygon([to_px(p) for p in outer], fill=255)
+        for hole in holes:
+            draw.polygon([to_px(p) for p in hole], fill=0)
+    return ImageChops.multiply(layer, mask)
 
 
 def _overlay_png(layer: Image.Image, color: str) -> str:
