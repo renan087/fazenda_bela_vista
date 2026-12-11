@@ -178,11 +178,9 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
 .aa-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;background:rgba(22,32,26,.06);font-size:12px;font-weight:600;color:#3A443E;white-space:nowrap;margin-top:2px}
 .aa-chip i{width:8px;height:8px;border-radius:50%;background:#C9A227}
 .aa-tabs-wrap{position:relative;margin:16px 0 10px}
-.aa-more-btn{flex:0 0 40px;padding:0}
 .aa-bdg{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#D18A00;color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .aa-bdg.is-block{background:#B42318}
 .aa-pop{position:absolute;z-index:9;min-width:210px;padding:6px;border-radius:14px;background:#fff;border:1px solid #E3E8E2;box-shadow:0 16px 40px rgba(10,16,13,.22)}
-.aa-more-pop{right:0;top:calc(100% + 6px)}
 .aa-pop-it{display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:9px;font-size:13px;color:#7A857E}
 .aa-soon{margin-left:auto;font-size:10.5px;font-weight:700;color:#8A5C00;background:#FFF6E5;border-radius:999px;padding:2px 8px}
 .aa-foot{position:relative;display:flex;align-items:center;gap:8px;margin:0 -22px -16px;padding:8px 14px 10px 18px;border-top:1px solid var(--aa-line)}
@@ -224,6 +222,34 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
 .aa-mix-3 b{font-size:18px;font-weight:800;color:#16201A;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .aa-pre .aa-sec{margin-bottom:8px}
 .aa-pre:not([hidden])+.aa-comp{margin-top:0}
+.aa-comp:empty{display:none}
+/* clima */
+.aa-cl-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px;border-radius:16px;background:rgba(255,255,255,.72)}
+.aa-cl-sum span{position:relative;display:flex;flex-direction:column;gap:2px;padding-left:14px;font-size:12px;color:#5B6660}
+.aa-cl-sum i{position:absolute;left:0;top:4px;width:8px;height:8px;border-radius:2px}
+.aa-cl-sum b{font-size:17px;font-weight:800;color:#16201A;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.aa-cl-card{margin-top:10px;padding:14px 14px 12px;border-radius:16px;background:rgba(255,255,255,.72)}
+.aa-cl-lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:#5B6660;margin-bottom:12px}
+.aa-cl-lg span{display:inline-flex;align-items:center;gap:6px}
+.aa-cl-lg i{width:10px;height:10px;border-radius:3px}
+.aa-cl-lg i.ln{width:14px;height:2px;border-radius:1px;background:#D18A00}
+.aa-cl-lg i.dt{width:8px;height:8px;border-radius:50%;background:#16201A}
+.aa-cl-ch{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;height:120px;align-items:end}
+.aa-cl-m{position:relative;height:100%;border:0;padding:0;background:transparent;border-radius:6px;cursor:pointer}
+.aa-cl-m:hover{background:rgba(22,32,26,.04)}
+.aa-cl-m[aria-pressed=true]{background:rgba(31,95,168,.08)}
+.aa-cl-m:focus-visible{outline:2px solid #446A36;outline-offset:1px}
+.aa-cl-r{position:absolute;left:18%;right:18%;bottom:0;border-radius:4px 4px 2px 2px;background:#1F5FA8}
+.aa-cl-d{position:absolute;left:18%;right:18%;border-radius:3px 3px 0 0;background:rgba(180,35,24,.14)}
+.aa-cl-e{position:absolute;left:4%;right:4%;height:2px;border-radius:1px;background:#D18A00}
+.aa-cl-t{position:absolute;left:28%;right:28%;border-radius:6px;background:linear-gradient(#E8892E,#F6D06A)}
+.aa-cl-tm{position:absolute;left:50%;width:8px;height:8px;margin:0 0 -4px -4px;border-radius:50%;background:#16201A;box-shadow:0 0 0 2px #fff}
+.aa-cl-ax{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:6px;font-size:10.5px;color:#7A857E;text-align:center}
+.aa-cl-ax .on{color:#16201A;font-weight:700}
+.aa-cl-sel{display:flex;align-items:baseline;gap:8px;margin-top:12px;font-size:12.5px;min-width:0}
+.aa-cl-sel span{color:#5B6660;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.aa-cl-seg{margin-top:10px}
+@media (prefers-reduced-motion:no-preference){.aa-cl-r,.aa-cl-d,.aa-cl-e,.aa-cl-t,.aa-cl-tm{transition:height .3s ease,bottom .3s ease}}
 /* restrições */
 .aa-vd{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;padding:14px;border-radius:16px;margin-top:2px}
 .aa-vd .ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
@@ -309,6 +335,7 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
  .aa-pk-cta{margin:10px -16px -14px;padding:12px 16px 14px}
  .aa-hero b{font-size:30px}
  .aa-tabs-wrap{margin:12px 0 8px}
+ .aa-tab{padding:0 8px}
 }
 /* laudo em PDF */
 .aa-ld{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.48);opacity:0;visibility:hidden}
@@ -536,7 +563,7 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
           <label class="aa-swl"><span>Relevo e aptidão</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="relevo"></label>
           <label class="aa-swl"><span>Textura do solo</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="solo"></label>
           <label class="aa-swl"><span>Restrições ambientais</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="restr" aria-describedby="aa-restr-note"></label>
-          <label class="aa-swl is-off"><span>Clima e chuva<span class="aa-tag is-soon">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
+          <label class="aa-swl"><span>Clima e chuva</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="clima"></label>
         </div>
         <p id="aa-uso-note" class="sr-only">O uso do solo é sempre analisado.</p>
         <p id="aa-restr-note" class="sr-only">Consulta as bases escolhidas na aba Restrições (todas, na primeira vez).</p>
@@ -588,12 +615,8 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
             <button type="button" role="tab" class="aa-tab" aria-selected="true" data-aa-tab="uso">Uso do solo</button>
             <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="relevo">Relevo</button>
             <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="solo">Solo</button>
+            <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="clima">Clima</button>
             <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="restr">Restrições<span class="aa-bdg" data-aa-restr-bdg hidden></span></button>
-            <button type="button" class="aa-tab aa-more-btn" data-aa-more aria-haspopup="menu" aria-expanded="false" aria-label="Mais análises"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
-          </div>
-          <div class="aa-pop aa-more-pop" data-aa-more-pop role="menu" aria-label="Mais análises" hidden>
-            
-            <div class="aa-pop-it" role="menuitem" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8Z"/></svg>Clima<span class="aa-soon">Em breve</span></div>
           </div>
         </div>
         <div class="aa-body" data-aa-body>
@@ -686,5 +709,5 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=18"></script>
+<script src="/static/js/area_analysis.js?v=19"></script>
 {% endblock %}

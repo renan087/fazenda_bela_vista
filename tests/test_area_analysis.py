@@ -392,6 +392,69 @@ def test_soil_works_without_fractions_and_route_answers(area_app, monkeypatch):
     assert area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
 
+# --------------------------------------------------------------------------- clima
+
+from app.services import area_climate  # noqa: E402
+
+# Série mensal fictícia de um lugar semiárido (valores como o Earth Engine guarda: temperatura e
+# evapotranspiração em décimos).
+_RAIN = [120, 105, 130, 60, 15, 5, 3, 2, 10, 45, 110, 140]
+_PET = [150, 135, 140, 125, 115, 105, 115, 140, 165, 175, 155, 150]
+
+
+def _climate_rows():
+    from datetime import datetime, timezone
+
+    rows = [["id", "longitude", "latitude", "time", "aet", "def", "pdsi", "pet", "pr", "tmmn", "tmmx"]]
+    for year in range(1985, 2024):
+        for m in range(12):
+            ms = int(datetime(year, m + 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+            rain = _RAIN[m] + (500 if year < 1991 else 0)  # fora do período: não pode entrar na média
+            rows.append([f"{year}{m + 1:02d}", -43.4, -13.9, ms, 0, max(0, _PET[m] - _RAIN[m]) * 10, 0, _PET[m] * 10, rain, 190 + m, 310 + m])
+    return rows
+
+
+def test_climate_monthly_normals_dry_season_and_type():
+    r = area_climate.summarize(_climate_rows())
+    s = r["summary"]
+    assert s["rain_year"] == sum(_RAIN) and s["deficit_year"] == sum(max(0, p - q) for p, q in zip(_PET, _RAIN))
+    assert r["months"][0]["tmax"] == 31.0 and r["months"][6]["pet"] == 115
+    assert s["type"] == "Clima semiárido" and r["dry"]["months"] == 6 and r["dry"]["label"] == "maio a outubro"
+    assert r["wet"]["label"] == "novembro a abril" and r["hottest"]["month"] == "dezembro"
+    assert r["hint"].startswith("Chuva concentrada de novembro a abril")
+
+
+def test_climate_query_and_route(area_app, monkeypatch):
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k", "project_id": "p1"})
+    monkeypatch.setattr(aa, "_ee_headers", lambda creds: {})
+    seen = {}
+
+    class Resp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"result": _climate_rows()}
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen["url"], seen["expr"] = url, json["expression"]
+        return Resp()
+
+    monkeypatch.setattr(area_climate.httpx, "post", post)
+    data = area_climate.analyze_climate(SQUARE)
+    assert seen["url"].endswith("/projects/p1/value:compute")
+    call = seen["expr"]["values"]["0"]["functionInvocationValue"]
+    assert call["functionName"] == "ImageCollection.getRegion" and data["summary"]["rain_year"] == sum(_RAIN)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    response = area_app.post("/analise-area/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    assert response.status_code == 200 and response.json()["data"]["period"] == "1991 a 2020"
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
+    response = area_app.post("/analise-area/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+
+
 # --------------------------------------------------------------------------- laudo em PDF
 
 import app.models.area_report  # noqa: E402,F401  (tabela dos laudos no create_all)

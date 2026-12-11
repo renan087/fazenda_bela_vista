@@ -418,10 +418,11 @@
 
   // ---------------------------------------------------------------- análise
   // Cada aba (uso do solo, relevo) tem suas camadas; só as da aba aberta ficam no mapa.
-  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, solo: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
+  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, solo: { data: null, overlays: {}, visible: {}, loading: false }, clima: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
   const LAZY = {
     relevo: { url: '/analise-area/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
     solo: { url: '/analise-area/solo', wait: ['Lendo o mapa de solos…', 'Isso leva alguns segundos.'] },
+    clima: { url: '/analise-area/clima', wait: ['Calculando o clima de 30 anos…', 'Isso leva alguns segundos.'] },
     restr: { url: '/analise-area/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(',') }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
   };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -461,7 +462,6 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && pops.el) { const b = pops.btn; closePop(); b.focus({ preventScroll: true }); }
   });
-  $('[data-aa-more]').addEventListener('click', (e) => openPop($('[data-aa-more-pop]'), e.currentTarget));
   $('[data-aa-src-btn]').addEventListener('click', (e) => openPop($('[data-aa-src-pop]'), e.currentTarget));
   $('[data-aa-foot-act]').addEventListener('click', () => restrAgain());
   const detachOverlays = (v) => Object.values(v.overlays).forEach((o) => map.removeLayer(o));
@@ -470,6 +470,7 @@
     state.overlays = {};
     state.visible = {};
     Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false });
+    climaUi.month = -1;
     restrBadge();
   };
   const fmtNum = (n) => Number(n).toLocaleString('pt-BR');
@@ -908,8 +909,64 @@
     Object.assign(bf, { data: null, loading: false, error: '', layer: null, visible: true });
   };
 
+  // Clima: médias de 30 anos, gráfico por mês (chuva × evapotranspiração ou temperatura).
+  const climaUi = { view: 'chuva', month: -1 };
+  const renderClima = (v) => {
+    const d = v.data;
+    const rows = $('[data-aa-rows]');
+    const ms = d.months;
+    if (climaUi.month < 0) climaUi.month = ms.reduce((a, m, i) => (m.deficit > ms[a].deficit ? i : a), 0);
+    const k = climaUi.month;
+    const H = 120;
+    const top = Math.max(...ms.map((m) => Math.max(m.rain, m.pet, m.rain + m.deficit))) * 1.05 || 1;
+    const t0 = Math.floor(Math.min(...ms.map((m) => m.tmin)) - 2);
+    const t1 = Math.ceil(Math.max(...ms.map((m) => m.tmax)) + 2);
+    const px = (val, lo, hi) => `${Math.max(0, (val - lo) / (hi - lo) * H)}px`;
+    const f1 = (n) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const s = d.summary;
+    const chuva = climaUi.view === 'chuva';
+    const bars = ms.map((m, i) => {
+      const inner = chuva
+        ? `<span class="aa-cl-d" style="bottom:${px(m.rain, 0, top)};height:${px(m.deficit, 0, top)}"></span><span class="aa-cl-r" style="height:${px(m.rain, 0, top)}"></span><span class="aa-cl-e" style="bottom:${px(m.pet, 0, top)}"></span>`
+        : `<span class="aa-cl-t" style="bottom:${px(m.tmin, t0, t1)};height:${px(m.tmax - m.tmin, 0, t1 - t0)}"></span><span class="aa-cl-tm" style="bottom:${px(m.tmean, t0, t1)}"></span>`;
+      const lbl = chuva ? `${m.name}: chuva ${m.rain} mm, evapotranspiração ${m.pet} mm` : `${m.name}: ${f1(m.tmin)} a ${f1(m.tmax)} °C`;
+      return `<button type="button" class="aa-cl-m" data-m="${i}" aria-pressed="${i === k}" aria-label="${esc(lbl)}" title="${esc(lbl)}">${inner}</button>`;
+    }).join('');
+    const sel = ms[k];
+    const selSub = chuva
+      ? `chuva ${sel.rain} mm · evaporação ${sel.pet} mm · ${sel.deficit ? `faltam ${sel.deficit} mm` : 'sobra água'}`
+      : `mínima ${f1(sel.tmin)} °C · média ${f1(sel.tmean)} °C · máxima ${f1(sel.tmax)} °C`;
+    const row = (c, n, sub, val) => `<div class="aa-lr is-static"><span class="sw" style="background:${c}"></span><span class="n">${esc(n)}<small>${esc(sub)}</small></span><span class="v">${esc(val)}</span><span class="p"></span></div>`;
+    const plural = (n) => `${n} ${n === 1 ? 'mês' : 'meses'}`;
+    rows.innerHTML = `<div class="aa-chips"><span class="aa-chip">Média de ${esc(d.period)}</span><span class="aa-chip">${esc(s.type)}</span></div>`
+      + `<div class="aa-cl-sum"><span><i style="background:#1F5FA8"></i>Chuva por ano<b>${esc(s.rain_label)}</b></span><span><i style="background:#D18A00"></i>Temperatura<b>${esc(s.temp_label)}</b></span><span><i style="background:#B42318"></i>Falta de água<b>${esc(s.deficit_label)}</b></span></div>`
+      + `<div class="aa-seg aa-cl-seg" role="radiogroup" aria-label="O que ver no gráfico"><button type="button" role="radio" aria-checked="${chuva}" data-v="chuva">Chuva e evaporação</button><button type="button" role="radio" aria-checked="${!chuva}" data-v="temp">Temperatura</button></div>`
+      + '<div class="aa-cl-card">'
+      + (chuva
+        ? '<div class="aa-cl-lg"><span><i style="background:#1F5FA8"></i>Chuva</span><span><i class="ln"></i>Evapotranspiração</span><span><i style="background:rgba(180,35,24,.14)"></i>Falta água</span></div>'
+        : '<div class="aa-cl-lg"><span><i style="background:linear-gradient(#E8892E,#F6D06A)"></i>Mínima a máxima</span><span><i class="dt"></i>Média</span></div>')
+      + `<div class="aa-cl-ch" role="group" aria-label="${chuva ? 'Chuva e evapotranspiração por mês' : 'Temperatura por mês'}">${bars}</div>`
+      + `<div class="aa-cl-ax">${ms.map((m, i) => `<span class="${i === k ? 'on' : ''}">${esc(m.name[0])}</span>`).join('')}</div>`
+      + `<div class="aa-cl-sel" aria-live="polite"><b>${esc(sel.name)}</b><span>${esc(selSub)}</span></div></div>`
+      + '<div style="margin-top:6px">'
+      + (d.wet.months ? row('#1F5FA8', 'Estação chuvosa', `${d.wet.label} · ${d.wet.share}% da chuva do ano`, plural(d.wet.months)) : '')
+      + (d.dry.months ? row('#D18A00', 'Estação seca', `${d.dry.label} · menos de 60 mm por mês`, plural(d.dry.months)) : '')
+      + row('#B42318', 'Mês mais quente', `${d.hottest.month} · máxima média`, d.hottest.label)
+      + row('#5B8DBF', 'Mês mais frio', `${d.coldest.month} · mínima média`, d.coldest.label)
+      + `</div><div class="aa-rc-tip" style="margin-top:6px">${IC.tip}<span></span></div>`;
+    rows.querySelector('.aa-rc-tip span').textContent = d.hint;
+    rows.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => { climaUi.view = b.dataset.v; renderClima(v); }));
+    rows.querySelectorAll('.aa-cl-m').forEach((b) => b.addEventListener('click', () => {
+      climaUi.month = Number(b.dataset.m);
+      renderClima(v);
+      const again = $(`[data-aa-rows] .aa-cl-m[data-m="${climaUi.month}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }));
+  };
+
   const renderRows = (v) => {
     if (tab === 'restr') { renderRestr(v); return; }
+    if (tab === 'clima') { renderClima(v); return; }
     const rows = $('[data-aa-rows]');
     rows.innerHTML = '';
     v.data.classes.forEach((c) => {
@@ -1014,6 +1071,7 @@
     renderExtra(v);
     if (tab === 'uso') setFoot(`${v.data.source} · ${v.data.image_year}`, `${v.data.source}, imagem de ${v.data.image_year}. Benfeitorias: Google Open Buildings.`, v.data.note || 'Estimativa por satélite. Confira em campo antes de usar no projeto.');
     else if (tab === 'relevo') setFoot(v.data.source, v.data.source, v.data.note || '');
+    else if (tab === 'clima') setFoot(`TerraClimate · ${v.data.period}`, v.data.source, v.data.note || '');
     else if (tab === 'solo') setFoot(`MapBiomas Solo · coleção ${v.data.collection}`, v.data.source, v.data.note || '');
     else setFoot('Consulta indicativa · não é certidão', v.data.source, 'Resultado indicativo: não substitui a certidão dos órgãos.');
   };
