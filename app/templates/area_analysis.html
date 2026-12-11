@@ -139,6 +139,7 @@
 .aa-sw[data-k="google_hybrid"]{background:linear-gradient(115deg,transparent 46%,#f5d36b 47% 51%,transparent 52%),linear-gradient(25deg,transparent 60%,#fff 61% 63%,transparent 64%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232)}
 .aa-sw[data-k="google_road"]{background:linear-gradient(115deg,transparent 46%,#fff 47% 52%,transparent 53%),linear-gradient(25deg,transparent 58%,#f8d675 59% 63%,transparent 64%),linear-gradient(135deg,#eef1ea,#cfe3c3 60%,#aad3df)}
 .aa-base-pop{position:absolute;left:0;top:calc(100% + 8px);width:300px;border-radius:18px;padding:12px;opacity:0;transform:translateY(-4px) scale(.98);transform-origin:top left;pointer-events:none;visibility:hidden}
+.aa-base-pop.aa-glass{background:rgba(255,255,255,.97)}
 .aa-base.is-open .aa-base-pop{opacity:1;transform:none;pointer-events:auto;visibility:visible}
 .aa-base-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .aa-base-opt{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:6px;border-radius:13px;border:1.5px solid transparent;background:rgba(255,255,255,.55);cursor:pointer;text-align:left;font:600 12.5px/1.25 Inter,system-ui,sans-serif;color:#16201A;min-height:44px}
@@ -551,9 +552,9 @@
       <div class="aa-base-pop aa-glass" data-aa-base-pop role="radiogroup" aria-label="Mapa de fundo">
         <div class="aa-ey" style="margin:2px 2px 8px">Mapa de fundo</div>
         <div class="aa-base-grid">
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Padrão</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Padrão</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Mais nítido</small></span></button>
           <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_hybrid"><span class="aa-sw" data-k="google_hybrid"></span><span>Google Híbrido<small>Com estradas e cidades</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Alternativa</small></span></button>
           <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_road"><span class="aa-sw" data-k="google_road"></span><span>Mapa de ruas<small>Google</small></span></button>
         </div>
         <div class="aa-base-foot" data-aa-base-foot></div>
@@ -750,5 +751,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=25"></script>
+<script src="/static/js/area_analysis.js?v=26"></script>
 {% endblock %}

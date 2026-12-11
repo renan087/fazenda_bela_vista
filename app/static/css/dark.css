@@ -11783,6 +11783,7 @@ html[data-sf-theme="dark"] .aa-base-btn:hover { background: #121916; }
 html[data-sf-theme="dark"] .aa-sw[data-k="google_sat"], html[data-sf-theme="dark"] .aa-sw[data-k="esri"] { background: radial-gradient(circle at 30% 30%,#7c8f4e 0 18%,transparent 19%),radial-gradient(circle at 70% 65%,#4f6b3a 0 22%,transparent 23%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232); }
 html[data-sf-theme="dark"] .aa-sw[data-k="google_hybrid"] { background: linear-gradient(115deg,transparent 46%,#f5d36b 47% 51%,transparent 52%),linear-gradient(25deg,transparent 60%,#121916 61% 63%,transparent 64%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232); }
 html[data-sf-theme="dark"] .aa-sw[data-k="google_road"] { background: linear-gradient(115deg,transparent 46%,#121916 47% 52%,transparent 53%),linear-gradient(25deg,transparent 58%,#f8d675 59% 63%,transparent 64%),linear-gradient(135deg,#1A231F,#cfe3c3 60%,#aad3df); }
+html[data-sf-theme="dark"] .aa-base-pop.aa-glass { background: rgba(11, 16, 14, .97); }
 html[data-sf-theme="dark"] .aa-base-opt { background: rgba(255,255,255,.55); color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-base-opt small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-base-opt:hover { background: #121916; }

@@ -115,21 +115,13 @@
   window.addEventListener('pagehide', () => flushUsage(false, true));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushUsage(false, true); });
 
-  const REASONS = {
-    limite_dia: 'O limite diário do Google foi atingido. Até amanhã o fundo fica no Esri.',
-    limite_mes: 'A franquia do mês do Google está perto do fim. O fundo fica no Esri até o mês virar.',
-    cota_google: 'O Google recusou as imagens por cota. Até amanhã o fundo fica no Esri.',
-    fora: 'As imagens do Google não estão respondendo agora. Mudei o fundo para o Esri.',
-    sem_chave: '',
-  };
   const fallBack = (reason) => {
     if (reason === 'cota_google' || reason === 'limite_dia' || reason === 'limite_mes') {
       base.usage = { ...base.usage, enabled: false, reason, key: undefined };
     } else {
       base.outage = true; // só nesta visita; ao recarregar a página tenta o Google de novo
     }
-    setBase(base.key);
-    if (REASONS[reason]) toast(REASONS[reason]);
+    setBase('esri');
     renderFoot();
   };
 
@@ -160,6 +152,7 @@
   };
 
   async function setBase(key) {
+    if (BASES[key]?.google && !googleOn()) key = 'esri';
     const cfg = BASES[key] || BASES.esri;
     let layers = null;
     let google = null;
@@ -177,12 +170,12 @@
       } catch (err) {
         const quota = err.status === 429 || err.status === 403;
         if (quota) { flushUsage(true); base.usage = { ...base.usage, enabled: false, reason: 'cota_google', key: undefined }; } else { base.outage = true; }
-        toast(REASONS[quota ? 'cota_google' : 'fora']);
       }
     }
     if (!layers) {
       clearBase();
-      layers = esriLayers[cfg.google ? cfg.fallback : 'esri']();
+      layers = esriLayers.esri();
+      key = 'esri';
     }
     layers.forEach((l) => l.addTo(map));
     base.layers = layers;
@@ -193,7 +186,6 @@
       glogo.hidden = false;
       refreshAttribution();
     }
-    try { localStorage.setItem('aa-base', base.key); } catch { /* ok */ }
     renderPicker();
   }
 
@@ -203,21 +195,26 @@
   const renderPicker = () => {
     const cfg = BASES[base.key];
     $('[data-aa-base-sw]').dataset.k = base.key;
-    $('[data-aa-base-name]').textContent = cfg.name + (cfg.google && !base.google ? ' · Esri' : '');
+    $('[data-aa-base-name]').textContent = cfg.name;
     baseBtn.title = `Mapa de fundo: ${$('[data-aa-base-name]').textContent}`;
     baseBtn.setAttribute('aria-label', `Mapa de fundo: ${$('[data-aa-base-name]').textContent}. Trocar`);
-    $$('[data-aa-base-opt]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.aaBaseOpt === base.key)));
+    const gOff = !(base.usage && base.usage.enabled && base.usage.key);
+    $$('[data-aa-base-opt]').forEach((b) => {
+      b.setAttribute('aria-checked', String(b.dataset.aaBaseOpt === base.key));
+      b.disabled = !!BASES[b.dataset.aaBaseOpt].google && gOff;
+    });
   };
   const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
   const renderFoot = () => {
     const u = base.usage || {};
     const foot = $('[data-aa-base-foot]');
-    if (u.reason === 'sem_chave') { foot.innerHTML = 'Google indisponível: falta a chave da Map Tiles API. Usando o Esri.'; return; }
+    if (base.key) renderPicker();
+    foot.hidden = !u.enabled;
+    if (!u.enabled) { foot.innerHTML = ''; return; }
     const daily = u.daily_limit || 0;
     const pct = daily ? Math.min(100, (100 * (u.used_today || 0)) / daily) : 0;
     foot.innerHTML = `<b>Consumo do Google hoje:</b> ${fmt(u.used_today)}${daily ? ` de ${fmt(daily)}` : ''} tiles · mês: ${fmt(u.used_month)}${u.monthly_limit ? ` de ${fmt(u.monthly_limit)}` : ''}`
-      + `<div class="aa-meter${pct >= 80 ? ' is-warn' : ''}"><span style="width:${pct}%"></span></div>`
-      + (u.enabled ? '' : `<div style="margin-top:6px;color:#8A5C00">${REASONS[u.reason] || 'Google pausado.'}</div>`);
+      + `<div class="aa-meter${pct >= 80 ? ' is-warn' : ''}"><span style="width:${pct}%"></span></div>`;
   };
   const openPicker = (on) => {
     baseBox.classList.toggle('is-open', on);
@@ -227,15 +224,10 @@
   baseBtn.addEventListener('click', () => openPicker(!baseBox.classList.contains('is-open')));
   document.addEventListener('click', (e) => { if (!baseBox.contains(e.target)) openPicker(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && baseBox.classList.contains('is-open')) { openPicker(false); baseBtn.focus(); } });
-  $$('[data-aa-base-opt]').forEach((b) => b.addEventListener('click', () => { openPicker(false); if (b.dataset.aaBaseOpt !== base.key || !base.google) setBase(b.dataset.aaBaseOpt); }));
+  $$('[data-aa-base-opt]').forEach((b) => b.addEventListener('click', () => { if (b.disabled) return; openPicker(false); if (b.dataset.aaBaseOpt !== base.key) setBase(b.dataset.aaBaseOpt); }));
 
-  {
-    let start = 'google_sat';
-    try { start = localStorage.getItem('aa-base') || start; } catch { /* ok */ }
-    if (!BASES[start]) start = 'google_sat';
-    if (!googleOn() && tiles.reason && tiles.reason !== 'sem_chave' && BASES[start].google) setTimeout(() => toast(REASONS[tiles.reason]), 600);
-    setBase(start);
-  }
+  try { localStorage.removeItem('aa-base'); } catch { /* ok */ }
+  setBase('esri');
 
   const state = { mode: 'car', file: null, perimeter: null, result: null, overlays: {}, visible: {}, shape: null, draw: null, opacity: 0.8 };
   const show = (el, on) => { if (el) el.hidden = !on; };
