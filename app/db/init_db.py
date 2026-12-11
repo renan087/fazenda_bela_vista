@@ -11,6 +11,7 @@ from app.core.security import get_password_hash
 from app.db.base import Base
 from app.db.session import engine
 import app.models.map_tile_usage  # noqa: F401  (tabela do controle de tiles da Análise de área)
+import app.models.area_report  # noqa: F401  (laudos em PDF da Análise de área)
 from app.models import (
     AgronomicProfile,
     AuditLog,

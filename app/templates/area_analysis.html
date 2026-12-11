@@ -148,6 +148,7 @@
 .aa-meter.is-warn span{background:#D18A00}
 .aa-toast{position:absolute;z-index:8;left:50%;top:18px;transform:translate(-50%,-8px);max-width:min(460px,calc(100% - 40px));padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.4;color:#5C3D00;background:#FFF6E5;border:1px solid #F2D49B;box-shadow:0 10px 30px rgba(10,16,13,.25);opacity:0;pointer-events:none}
 .aa-toast.is-on{opacity:1;transform:translate(-50%,0)}
+.aa-toast.is-ok{color:#14532D;background:#E6F4E2;border-color:#B7DDB0}
 .aa-glogo{position:absolute;z-index:4;left:10px;bottom:8px;width:66px;height:26px;pointer-events:none}
 /* relevo: aptidão, altitude e Código Florestal */
 .aa-apts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
@@ -170,6 +171,45 @@
 .aa-range::-moz-range-progress{height:6px;border-radius:6px;background:#446A36}
 .aa-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:#fff;border:2px solid #446A36;box-shadow:0 2px 6px rgba(10,16,13,.25)}
 .aa-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #446A36}
+/* laudo em PDF */
+.aa-ld{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.48);opacity:0;visibility:hidden}
+.aa-ld.is-on{opacity:1;visibility:visible}
+.aa-ld *,.aa-ld *::before,.aa-ld *::after{box-sizing:border-box}
+.aa-ld-box{width:min(640px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;background:#fff;border-radius:18px;box-shadow:0 24px 70px rgba(10,16,13,.35);transform:translateY(10px) scale(.98)}
+.aa-ld.is-on .aa-ld-box{transform:none}
+.aa-ld-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 14px;border-bottom:1px solid #EEF1ED}
+.aa-ld-head h2{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em}
+.aa-ld-head p{margin:3px 0 0;font-size:13px;color:#5B6660}
+.aa-ld-x{flex:none;margin-left:auto;width:44px;height:44px;margin:-8px -10px 0 auto;border:0;border-radius:12px;background:none;color:#5B6660;cursor:pointer;display:grid;place-items:center}
+.aa-ld-x:hover{background:#F6F8F5}
+.aa-ld-body{padding:16px 22px;overflow-y:auto}
+.aa-ld-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.aa-ld-grid .is-wide{grid-column:1/-1}
+.aa-ld textarea.aa-input{height:84px;padding:10px 12px;resize:vertical;line-height:1.45}
+.aa-ld-hint{display:block;margin-top:4px;font-size:11.5px;color:#7A857E;font-weight:400}
+.aa-ld-sec{margin:18px 0 8px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#7A857E}
+.aa-ld-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.aa-ld-opt{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 12px 8px 14px;border:1px solid #E3E8E2;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer}
+.aa-ld-opt.is-off{color:#7A857E;cursor:default;background:#F6F8F5}
+.aa-ld-opt small{display:block;font-weight:400;color:#7A857E;font-size:11.5px}
+.aa-ld-logo{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px dashed #C9D2C6;border-radius:12px}
+.aa-ld-logo img{max-width:120px;max-height:40px;object-fit:contain}
+.aa-ld-logo span{flex:1;min-width:0;font-size:12.5px;color:#5B6660}
+.aa-ld-foot{display:flex;align-items:center;gap:10px;padding:14px 22px;border-top:1px solid #EEF1ED}
+.aa-ld-foot .aa-error{flex:1;margin:0}
+.aa-ld-foot .aa-btn{box-shadow:none;border-color:#E3E8E2;background:#fff}
+.aa-ld-foot .aa-btn.is-primary{margin-left:auto;background:#446A36;border-color:#446A36;color:#fff}
+.aa-ld-foot .aa-btn.is-primary:hover{background:#3A5C2E}
+.aa-ld-foot .aa-btn[disabled]{opacity:.6;cursor:progress}
+.aa-ld-spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.45);border-top-color:currentColor;animation:aa-ld-spin .8s linear infinite}
+@keyframes aa-ld-spin{to{transform:rotate(360deg)}}
+@media (max-width:639px){
+ .aa-ld{align-items:flex-end;padding:0}
+ .aa-ld-box{width:100%;max-height:92vh;border-radius:18px 18px 0 0;transform:translateY(24px)}
+ .aa-ld-grid,.aa-ld-opts{grid-template-columns:1fr}
+ .aa-ld-foot{flex-wrap:wrap}.aa-ld-foot .aa-error{flex-basis:100%}.aa-ld-foot .aa-btn{flex:1}
+}
+@media (prefers-reduced-motion:no-preference){.aa-ld{transition:opacity .2s,visibility .2s}.aa-ld-box{transition:transform .22s ease}}
 @media (prefers-reduced-motion:no-preference){
  .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
  .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
@@ -221,7 +261,7 @@
       <div class="aa-actions" data-aa-actions hidden>
         <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}KML</button>
         <button type="button" class="aa-btn" disabled title="Em breve">{{ ic('pen', 16) }}Corrigir<span class="lbl-long aa-tag is-soon">Em breve</span></button>
-        <button type="button" class="aa-btn" disabled title="Em breve">{{ ic('doc', 16) }}Laudo<span class="lbl-long aa-tag is-soon">Em breve</span></button>
+        <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}Laudo</button>
         <button type="button" class="aa-btn is-primary" data-aa-new>{{ ic('plus', 16, 2.2) }}Nova análise</button>
       </div>
     </div>
@@ -332,5 +372,41 @@
     </aside>
   </div>
 </div>
-<script src="/static/js/area_analysis.js?v=5"></script>
+<div class="aa-ld" data-aa-ld hidden role="dialog" aria-modal="true" aria-labelledby="aa-ld-title">
+  <form class="aa-ld-box" data-aa-ld-form novalidate>
+    <div class="aa-ld-head">
+      <div><h2 id="aa-ld-title">Confira os dados do laudo</h2><p>O PDF usa a análise que está na tela; nada é recalculado.</p></div>
+      <button type="button" class="aa-ld-x" data-aa-ld-close aria-label="Fechar">{{ ic('x', 18) }}</button>
+    </div>
+    <div class="aa-ld-body">
+      <div class="aa-ld-grid">
+        <div class="aa-field is-wide"><label for="aa-ld-imovel">Nome do imóvel</label><input id="aa-ld-imovel" class="aa-input" name="imovel" maxlength="120" required placeholder="Ex.: Fazenda Boa Vista"></div>
+        <div class="aa-field"><label for="aa-ld-prop">Proprietário</label><input id="aa-ld-prop" class="aa-input" name="proprietario" maxlength="120" placeholder="Nome completo"></div>
+        <div class="aa-field"><label for="aa-ld-fin">Finalidade</label><input id="aa-ld-fin" class="aa-input" name="finalidade" maxlength="80" list="aa-ld-fins" value="Crédito rural">
+          <datalist id="aa-ld-fins"><option value="Crédito rural"><option value="Custeio agrícola"><option value="Investimento"><option value="Compra e venda"><option value="Arrendamento"></datalist></div>
+        <div class="aa-field"><label for="aa-ld-tec">Responsável técnico</label><input id="aa-ld-tec" class="aa-input" name="tecnico" maxlength="120" placeholder="Ex.: Eng. Agr. Maria Souza"></div>
+        <div class="aa-field"><label for="aa-ld-reg">Registro CREA/CFTA</label><input id="aa-ld-reg" class="aa-input" name="registro" maxlength="60" placeholder="Ex.: CREA-BA 12345/D"></div>
+        <div class="aa-field"><label for="aa-ld-mf">Módulo fiscal do município (ha)</label><input id="aa-ld-mf" class="aa-input" name="modulo_fiscal" inputmode="decimal" maxlength="8" placeholder="Opcional"><span class="aa-ld-hint">Para mostrar a área em módulos fiscais</span></div>
+        <div class="aa-field"><label>Logotipo do escritório</label>
+          <div class="aa-ld-logo"><img data-aa-ld-logo-img alt="" hidden><span data-aa-ld-logo-name>Opcional · PNG ou JPG</span>
+            <button type="button" class="aa-btn" data-aa-ld-logo-pick style="min-height:36px;box-shadow:none;border-color:#E3E8E2;background:#fff">{{ ic('up', 15) }}Escolher</button>
+            <button type="button" class="aa-ld-x" data-aa-ld-logo-clear aria-label="Tirar o logotipo" hidden style="margin:0">{{ ic('x', 16) }}</button></div>
+          <input type="file" accept="image/png,image/jpeg" data-aa-ld-logo hidden></div>
+        <div class="aa-field is-wide"><label for="aa-ld-obs">Parecer do responsável técnico</label><textarea id="aa-ld-obs" class="aa-input" name="observacoes" maxlength="1500" placeholder="Ex.: Vistoria realizada em 05/12. Pastagem em bom estado, cercas e aguadas em todos os piquetes."></textarea></div>
+      </div>
+      <div class="aa-ld-sec">O que entra no laudo</div>
+      <div class="aa-ld-opts">
+        <label class="aa-ld-opt is-off"><span class="dt-chk"><input type="checkbox" class="dt-check" checked disabled></span><span>Uso do solo<small>Sempre incluído</small></span></label>
+        <label class="aa-ld-opt"><span class="dt-chk"><input type="checkbox" class="dt-check" name="incluir_relevo" checked data-aa-ld-relevo></span><span>Relevo<small data-aa-ld-relevo-hint>Declividade e aptidão</small></span></label>
+        <label class="aa-ld-opt is-off"><span class="dt-chk"><input type="checkbox" class="dt-check" disabled></span><span>Restrições<small><span class="aa-tag is-soon">Em breve</span></small></span></label>
+      </div>
+    </div>
+    <div class="aa-ld-foot">
+      <div class="aa-error" data-aa-ld-error role="alert" hidden></div>
+      <button type="button" class="aa-btn" data-aa-ld-close>Cancelar</button>
+      <button type="submit" class="aa-btn is-primary" data-aa-ld-go>{{ ic('doc', 16) }}<span>Gerar PDF</span></button>
+    </div>
+  </form>
+</div>
+<script src="/static/js/area_analysis.js?v=6"></script>
 {% endblock %}

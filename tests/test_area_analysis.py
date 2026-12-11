@@ -327,3 +327,103 @@ def test_relief_needs_earth_engine_and_route_answers(area_app, monkeypatch):
     assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/analise-area/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+
+
+# --------------------------------------------------------------------------- laudo em PDF
+
+import app.models.area_report  # noqa: E402,F401  (tabela dos laudos no create_all)
+from app.services import area_report as ar  # noqa: E402
+
+
+def _overlay(color: str = "#F2C230") -> str:
+    from PIL import Image
+
+    image = Image.new("RGBA", (4, 4), (242, 194, 48, 255))
+    return aa._overlay_png(image.getchannel("A"), color)
+
+
+def _laudo_payload(relevo: bool = True, imovel: str = "Fazenda Teste") -> dict:
+    shape = aa.normalize_geometry(SQUARE)
+    bounds = [[-13.95, -43.46], [-13.9409, -43.4508]]
+    payload = {
+        "form": {"imovel": imovel, "proprietario": "Ana", "tecnico": "Maria Souza", "registro": "CREA-BA 1/D", "modulo_fiscal": "50",
+                 "observacoes": "Vistoria feita.", "incluir_relevo": relevo},
+        "perimeter": {"geometry": shape, "location": "Malhada, BA", "car_number": "BA-2920205-ABC", "car_status": "AT", "source": "CAR (SICAR)"},
+        "uso": {"classes": [{"key": "pastagem", "name": "Pastagem", "detail": "Capim", "color": "#F2C230", "hectares": 70.0, "share": 70.0},
+                            {"key": "vegetacao", "name": "Vegetação nativa", "detail": "Mata", "color": "#2F8F4E", "hectares": 30.0, "share": 30.0}],
+                "overlays": [{"key": "pastagem", "image": _overlay()}], "overlay_bounds": bounds,
+                "source": "MapBiomas Coleção 10 (2024) · Projeto MapBiomas", "source_key": "mapbiomas", "image_year": 2024},
+        "relevo": None,
+    }
+    if relevo:
+        payload["relevo"] = {
+            "classes": [{"key": "plano", "hectares": 60.0, "share": 60.0}, {"key": "ondulado", "hectares": 40.0, "share": 40.0}],
+            "overlays": [], "overlay_bounds": bounds,
+            "aptitude": [{"key": "apta", "name": "Mecanizável", "detail": "Até 8%", "hectares": 60.0, "share": 60.0},
+                         {"key": "restrita", "name": "Com cuidado", "detail": "8 a 20%", "hectares": 40.0, "share": 40.0},
+                         {"key": "inapta", "name": "Não mecanizável", "detail": "Acima de 20%", "hectares": 0.0, "share": 0.0}],
+            "summary": {"elevation_min": 440, "elevation_max": 470, "elevation_mean": 455, "mean_slope": 6.1},
+            "legal": {"restricted_ha": 2.5, "app_ha": 0.0}, "source": "NASADEM · NASA",
+        }
+    return payload
+
+
+def _pages(pdf: bytes) -> list[str]:
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(pdf)
+    return [doc[i].get_textpage().get_text_range() for i in range(len(doc))]
+
+
+def test_report_summary_and_pdf_with_and_without_relief():
+    meta = {"number": "2026-0001", "code": "ABCD-2345", "issued": "11/12/2026", "issued_long": "11 de dezembro de 2026",
+            "month_label": "Dezembro de 2026", "verify_url": "https://exemplo/laudo/ABCD-2345"}
+    payload = _laudo_payload()
+    summary = ar.build_summary(payload)
+    assert summary["car_status"] == "Ativo" and summary["uf"] == "BA" and summary["native_share"] > 29
+    states = {title: state for state, title, _ in ar.conclusions(summary)}
+    assert states["Vegetação nativa acima da Reserva Legal mínima"] == "ok"
+    assert states["Há área com restrição de encosta"] == "warn"
+    assert ar.synthesis(summary).startswith("Imóvel com predominância de pastagem em relevo plano a ondulado")
+
+    pdf = ar.build_pdf(summary, meta, uso=payload["uso"], relevo=payload["relevo"], geometry=payload["perimeter"]["geometry"], fetcher=lambda z, t: {})
+    pages = _pages(pdf)
+    assert pdf.startswith(b"%PDF") and len(pages) == 5
+    assert "Uso e ocupação" in pages[0] and "BA-2920205-ABC" in pages[0]
+    assert "Resumo executivo" in pages[1] and "módulos fiscais" in pages[1]
+    assert "Relevo e aptidão" in pages[3] and "2,50 ha" in pages[3]
+    assert "ABCD-2345" in pages[4] and "Vistoria feita." in pages[4]
+
+    no_relief = _laudo_payload(relevo=False)
+    summary = ar.build_summary(no_relief)
+    pdf = ar.build_pdf(summary, meta, uso=no_relief["uso"], relevo=None, geometry=no_relief["perimeter"]["geometry"], fetcher=lambda z, t: {})
+    assert len(_pages(pdf)) == 4
+
+    with pytest.raises(ar.AreaReportError, match="nome do imóvel"):
+        ar.build_summary(_laudo_payload(imovel=" "))
+
+
+def test_report_route_numbers_reports_and_public_page_verifies(area_app, monkeypatch):
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": "{}"}).status_code == 403
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    first = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    assert first.status_code == 200 and first.content.startswith(b"%PDF")
+    year = first.headers["x-laudo"].split("-")[0]
+    assert first.headers["x-laudo"] == f"{year}-0001" and "fazenda-teste.pdf" in first.headers["content-disposition"]
+    second = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(relevo=False))})
+    assert second.headers["x-laudo"] == f"{year}-0002"
+
+    missing = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(imovel=""))})
+    assert missing.status_code == 422 and "nome do imóvel" in missing.json()["message"]
+
+    from app.models.area_report import AreaReport
+
+    db = next(area_app.app.dependency_overrides[get_db]())
+    code = db.query(AreaReport).order_by(AreaReport.id).first().code
+    area_app.cookies.clear()
+    page = area_app.get(f"/laudo/{code.lower()}")
+    assert page.status_code == 200 and "é autêntico" in page.text and "Fazenda Teste" in page.text and "Vistoria" not in page.text
+    assert area_app.get("/laudo/XXXX-0000").status_code == 404

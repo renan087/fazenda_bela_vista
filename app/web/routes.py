@@ -302,7 +302,7 @@ from app.services.dashboard_map_preview import (
 )
 from app.services.car_public_lookup import CarPublicLookupError, lookup_public_car, normalize_car_number
 from app.services.farm_kml_export import farm_boundary_to_kml
-from app.services import area_analysis, map_tiles
+from app.services import area_analysis, area_report, map_tiles
 from app.services.finance_payables import roll_recurrences
 from app.services.finance_overview import (
     _in_extract_period,
@@ -26242,6 +26242,7 @@ async def area_analysis_perimeter(
                 data["geometry"], source="CAR (SICAR)", label=data.get("location") or "", location=data.get("location") or "",
                 car_number=data.get("car_number") or "",
             )
+            result["car_status"] = data.get("status") or ""
         elif mode == "arquivo":
             if arquivo is None or not arquivo.filename:
                 raise area_analysis.AreaAnalysisError("Escolha o arquivo do perímetro.")
@@ -26335,6 +26336,70 @@ def area_analysis_kml(
     slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()).strip("-") or "area"
     return Response(content, media_type="application/vnd.google-earth.kml+xml",
                     headers={"Content-Disposition": f'attachment; filename="analise-{slug[:60]}.kml"'})
+
+
+@router.post("/analise-area/laudo")
+async def area_analysis_report(
+    request: Request,
+    csrf_token: str = Form(...),
+    dados: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        payload = json.loads(dados or "{}")
+        if not isinstance(payload, dict):
+            raise ValueError
+        summary = area_report.build_summary(payload)
+    except (ValueError, area_report.AreaReportError) as exc:
+        message = str(exc) if isinstance(exc, area_report.AreaReportError) else "Não consegui ler os dados do laudo. Refaça a análise."
+        return JSONResponse({"ok": False, "message": message}, status_code=422)
+    from zoneinfo import ZoneInfo
+
+    from app.models.area_report import AreaReport
+
+    now = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    sequence = (db.query(func.max(AreaReport.sequence)).filter(AreaReport.year == now.year).scalar() or 0) + 1
+    code = area_report.new_code()
+    while db.query(AreaReport.id).filter(AreaReport.code == code).first():
+        code = area_report.new_code()
+    stored = {k: v for k, v in summary.items() if k != "observacoes"}
+    report = AreaReport(year=now.year, sequence=sequence, code=code, created_by=user.email or "", summary=stored)
+    meta = {
+        "number": f"{now.year}-{sequence:04d}", "code": code, "issued": now.strftime("%d/%m/%Y"),
+        "issued_long": area_report.date_long(now), "month_label": f"{area_report.MONTHS[now.month - 1].capitalize()} de {now.year}",
+        "verify_url": f"{app_public_base()}/laudo/{code}",
+    }
+    form = payload.get("form") or {}
+    try:
+        pdf = await run_in_threadpool(
+            area_report.build_pdf, summary, meta,
+            uso=payload.get("uso") or {}, relevo=payload.get("relevo") if summary["relevo"] else None,
+            geometry=(payload.get("perimeter") or {}).get("geometry"), logo=area_report.decode_logo(form.get("logo")),
+        )
+    except Exception:
+        logger.exception("Falha ao gerar o laudo da análise de área")
+        return JSONResponse({"ok": False, "message": "Não consegui montar o laudo agora. Tente de novo em alguns minutos."}, status_code=502)
+    db.add(report)
+    db.commit()
+    name = f"laudo-{meta['number']}-{area_report.file_slug(summary['imovel'])}.pdf"
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Laudo": meta["number"]})
+
+
+@router.get("/laudo/{code}", include_in_schema=False)
+def area_report_verify(request: Request, code: str, db: Session = Depends(get_db)):
+    from app.models.area_report import AreaReport
+
+    report = db.query(AreaReport).filter(AreaReport.code == code.strip().upper()[:12]).first()
+    return templates.TemplateResponse(
+        "area_report_verify.html",
+        {"request": request, "report": report, "s": (report.summary if report else {}), "fmt": area_report._fmt},
+        status_code=200 if report else 404,
+    )
 
 
 @router.post("/mapa/setores/{plot_id}/salvar")

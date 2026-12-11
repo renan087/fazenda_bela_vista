@@ -1,0 +1,974 @@
+"""Laudo em PDF da Análise de área (uso do solo e relevo), no padrão de relatório técnico.
+
+O laudo usa só o que a análise já calculou (nada é reprocessado): perímetro, classes de uso,
+camadas coloridas e, se o usuário incluir, o relevo. A imagem de satélite de fundo vem do
+Esri World Imagery (sem chave nem custo); se não responder, o mapa sai em fundo neutro.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import math
+import secrets
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+import qrcode
+from PIL import Image, ImageDraw
+from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas as pdfcanvas
+
+from app.services import area_analysis
+
+ESRI_TILE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+IMAGERY_CREDIT = "Imagem Esri World Imagery (Esri, Maxar, Earthstar Geographics)"
+MAX_TILES = 72
+MAX_LOGO_BYTES = 1_500_000
+
+# Página em "pixels de desenho" (794 × 1123, como no canvas aprovado) convertida para pontos do A4.
+PAGE_W, PAGE_H = 794.0, 1123.0
+K = 595.2756 / PAGE_W
+MARGIN = 56.0
+
+INK, MUTED, FAINT = "#16201A", "#5B6660", "#7A857E"
+LINE, LINE_SOFT, SOFT = "#E3E8E2", "#EEF1ED", "#F6F8F5"
+GOLD, GOLD_LIGHT = "#B8925A", "#D9C29B"
+OK, OK_BG, WARN, WARN_BG, ERR = "#1F7A3A", "#E6F4E2", "#D18A00", "#FFF6E5", "#B42318"
+PERIMETER = (255, 122, 26)
+
+NATIVE_KEYS = ("vegetacao", "campo_nativo")
+NOT_OPEN_KEYS = NATIVE_KEYS + ("agua",)
+AMAZONIA_LEGAL = {"AC", "AM", "AP", "PA", "RO", "RR", "MT", "TO", "MA"}
+CAR_STATUS = {"AT": "Ativo", "PE": "Pendente", "SU": "Suspenso", "CA": "Cancelado"}
+MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
+_FONT_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts" / "inter"
+_FONTS = {400: "Inter_400Regular", 500: "Inter_500Medium", 600: "Inter_600SemiBold", 700: "Inter_700Bold", 800: "Inter_800ExtraBold"}
+_fonts_ready = False
+
+
+class AreaReportError(ValueError):
+    pass
+
+
+def _register_fonts() -> None:
+    global _fonts_ready
+    if _fonts_ready:
+        return
+    for weight, name in _FONTS.items():
+        pdfmetrics.registerFont(TTFont(f"Inter-{weight}", str(_FONT_DIR / f"{name}.ttf")))
+    _fonts_ready = True
+
+
+def _fmt(value: float, digits: int = 2) -> str:
+    return area_analysis._fmt(value, digits)
+
+
+def _clean(value: Any, limit: int = 160) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def new_code() -> str:
+    alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    raw = "".join(secrets.choice(alphabet) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def date_long(when: datetime) -> str:
+    return f"{when.day} de {MONTHS[when.month - 1]} de {when.year}"
+
+
+def split_location(location: str) -> tuple[str, str]:
+    text = _clean(location)
+    for sep in (",", "/", " - "):
+        if sep in text:
+            city, uf = text.rsplit(sep, 1)
+            return city.strip(), uf.strip().upper()[:2]
+    return text, ""
+
+
+def car_uf(car_number: str) -> str:
+    head = _clean(car_number)[:2].upper()
+    return head if head.isalpha() else ""
+
+
+def car_status_label(status: str) -> str:
+    text = _clean(status)
+    return CAR_STATUS.get(text.upper(), text.capitalize() if text else "")
+
+
+def _centroid(geometry: dict[str, Any]) -> tuple[float, float]:
+    west, south, east, north = area_analysis.geometry_bounds(geometry)
+    return (west + east) / 2, (south + north) / 2
+
+
+def dms(lon: float, lat: float) -> str:
+    def part(value: float, pos: str, neg: str) -> str:
+        sign = pos if value >= 0 else neg
+        value = abs(value)
+        deg = int(value)
+        minutes = int(round((value - deg) * 60))
+        if minutes == 60:
+            deg, minutes = deg + 1, 0
+        return f"{deg}°{minutes:02d}′{sign}"
+    return f"{part(lat, 'N', 'S')} · {part(lon, 'L', 'O')}"
+
+
+# --------------------------------------------------------------------------- dados do laudo
+
+def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
+    """Junta o que a tela mandou num resumo validado (é o que vai no PDF e na página de verificação)."""
+    form = payload.get("form") or {}
+    perimeter = payload.get("perimeter") or {}
+    uso = payload.get("uso") or {}
+    relevo = payload.get("relevo") if form.get("incluir_relevo", True) else None
+    try:
+        geometry = area_analysis.normalize_geometry(perimeter.get("geometry"))
+    except area_analysis.AreaAnalysisError as exc:
+        raise AreaReportError("Faça a análise da área antes de gerar o laudo.") from exc
+    area = area_analysis.geometry_area_ha(geometry)
+    classes = [c for c in (uso.get("classes") or []) if isinstance(c, dict) and c.get("name")]
+    if not classes:
+        raise AreaReportError("Faça a análise da área antes de gerar o laudo.")
+    if not _clean(form.get("imovel")):
+        raise AreaReportError("Informe o nome do imóvel.")
+
+    location = _clean(perimeter.get("location"))
+    city, uf = split_location(location)
+    car_number = _clean(perimeter.get("car_number"), 80)
+    uf = uf or car_uf(car_number)
+    native = sum(float(c.get("hectares") or 0) for c in classes if c.get("key") in NATIVE_KEYS)
+    opened = sum(float(c.get("hectares") or 0) for c in classes if c.get("key") not in NOT_OPEN_KEYS)
+    lon, lat = _centroid(geometry)
+    modulo = 0.0
+    try:
+        modulo = float(str(form.get("modulo_fiscal") or "0").replace(".", "").replace(",", "."))
+    except ValueError:
+        modulo = 0.0
+    summary = {
+        "imovel": _clean(form.get("imovel"), 120),
+        "proprietario": _clean(form.get("proprietario"), 120),
+        "finalidade": _clean(form.get("finalidade"), 80) or "Crédito rural",
+        "tecnico": _clean(form.get("tecnico"), 120),
+        "registro": _clean(form.get("registro"), 60),
+        "observacoes": " ".join(str(form.get("observacoes") or "").split("\n"))[:1500].strip(),
+        "city": city,
+        "uf": uf,
+        "location": f"{city} · {uf}" if city and uf else (city or uf or "—"),
+        "car_number": car_number,
+        "car_status": car_status_label(perimeter.get("car_status") or ""),
+        "perimeter_source": _clean(perimeter.get("source"), 120) or "Perímetro informado",
+        "area_ha": round(area, 2),
+        "modulo_fiscal": modulo if modulo > 0 else None,
+        "coordinate": dms(lon, lat),
+        "classes": [
+            {"key": _clean(c.get("key"), 30), "name": _clean(c.get("name"), 60), "detail": _clean(c.get("detail"), 120),
+             "color": _color(c.get("color")), "hectares": float(c.get("hectares") or 0), "share": float(c.get("share") or 0)}
+            for c in classes
+        ],
+        "native_ha": round(native, 2),
+        "native_share": round(100 * native / area, 1) if area else 0.0,
+        "open_ha": round(opened, 2),
+        "open_share": round(100 * opened / area, 1) if area else 0.0,
+        "uso_source": _clean(uso.get("source"), 200),
+        "uso_source_key": _clean(uso.get("source_key"), 30),
+        "image_year": uso.get("image_year"),
+        "relevo": _relief_summary(relevo) if isinstance(relevo, dict) and relevo.get("aptitude") else None,
+    }
+    return summary
+
+
+def _relief_summary(relevo: dict[str, Any]) -> dict[str, Any]:
+    by_key = {c.get("key"): c for c in relevo.get("classes") or [] if isinstance(c, dict)}
+    classes = []
+    for group in area_analysis.RELIEF_CLASSES:
+        item = by_key.get(group["key"]) or {}
+        classes.append({"key": group["key"], "name": group["name"], "detail": group["detail"].split(" · ")[0], "color": group["color"],
+                        "hectares": float(item.get("hectares") or 0), "share": float(item.get("share") or 0)})
+    summary = relevo.get("summary") or {}
+    legal = relevo.get("legal") or {}
+    return {
+        "classes": classes,
+        "aptitude": [{"key": _clean(a.get("key"), 20), "name": _clean(a.get("name"), 60), "detail": _clean(a.get("detail"), 40),
+                      "hectares": float(a.get("hectares") or 0), "share": float(a.get("share") or 0)} for a in relevo.get("aptitude") or []],
+        "elevation_min": summary.get("elevation_min"), "elevation_max": summary.get("elevation_max"),
+        "elevation_mean": summary.get("elevation_mean"), "mean_slope": float(summary.get("mean_slope") or 0),
+        "restricted_ha": float(legal.get("restricted_ha") or 0), "app_ha": float(legal.get("app_ha") or 0),
+        "source": _clean(relevo.get("source"), 200),
+    }
+
+
+def _color(value: Any) -> str:
+    text = str(value or "")
+    if len(text) == 7 and text.startswith("#"):
+        try:
+            int(text[1:], 16)
+            return text
+        except ValueError:
+            pass
+    return "#9AA39C"
+
+
+def conclusions(s: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """(estado, título, detalhe) — estado ok/warn."""
+    items = []
+    if s["car_number"]:
+        status = s["car_status"] or "consultado"
+        state = "ok" if status in ("Ativo", "consultado") else "warn"
+        items.append((state, f"CAR {status.lower()} no SICAR" if s["car_status"] else "Perímetro do CAR (SICAR)",
+                      f"Perímetro de {_fmt(s['area_ha'])} ha conferido com o cadastro público."))
+    else:
+        items.append(("ok", "Perímetro informado", f"{s['perimeter_source']} · {_fmt(s['area_ha'])} ha."))
+    if s["uf"] in AMAZONIA_LEGAL:
+        items.append(("warn", "Reserva Legal: imóvel na Amazônia Legal",
+                      f"{_fmt(s['native_share'], 1)}% de vegetação nativa. Na Amazônia Legal o mínimo vai de 20% a 80% conforme a vegetação."))
+    elif s["native_share"] >= 20:
+        items.append(("ok", "Vegetação nativa acima da Reserva Legal mínima",
+                      f"{_fmt(s['native_share'], 1)}% de vegetação nativa, acima dos 20% exigidos fora da Amazônia Legal."))
+    else:
+        items.append(("warn", "Vegetação nativa abaixo da Reserva Legal mínima",
+                      f"{_fmt(s['native_share'], 1)}% de vegetação nativa; o mínimo fora da Amazônia Legal é 20%."))
+    r = s["relevo"]
+    if r:
+        if r["restricted_ha"] <= 0 and r["app_ha"] <= 0:
+            items.append(("ok", "Sem restrição de encosta", "Nenhuma área acima de 25° de declividade (art. 11 e art. 4º do Código Florestal)."))
+        else:
+            items.append(("warn", "Há área com restrição de encosta",
+                          f"{_fmt(r['restricted_ha'])} ha de uso restrito (25° a 45°) e {_fmt(r['app_ha'])} ha de APP de encosta (acima de 45°)."))
+    items.append(("warn", "Restrições ambientais ainda não consultadas", "PRODES, embargos do IBAMA e áreas protegidas entram numa próxima versão do laudo."))
+    return items
+
+
+def synthesis(s: dict[str, Any]) -> str:
+    top = max(s["classes"], key=lambda c: c["hectares"])
+    text = f"Imóvel com predominância de {top['name'].lower()}"
+    r = s["relevo"]
+    if r:
+        ranked = [c for c in sorted(r["classes"], key=lambda c: c["hectares"], reverse=True) if c["hectares"] > 0]
+        order = [c["key"] for c in area_analysis.RELIEF_CLASSES]
+        if ranked:
+            first = ranked[0]
+            if len(ranked) > 1 and ranked[1]["share"] >= 15:
+                pair = sorted(ranked[:2], key=lambda c: order.index(c["key"]))
+                text += f" em relevo {pair[0]['name'].lower()} a {pair[1]['name'].lower()}"
+            else:
+                text += f" em relevo {first['name'].lower()}"
+        apt = next((a for a in r["aptitude"] if a["key"] == "apta"), None)
+        if apt and apt["share"] >= 80:
+            text += ", apto à mecanização"
+    if s["uf"] not in AMAZONIA_LEGAL:
+        text += ", e vegetação nativa " + ("acima do mínimo legal" if s["native_share"] >= 20 else "abaixo do mínimo de Reserva Legal")
+    return text + "."
+
+
+# --------------------------------------------------------------------------- mapas
+
+def _merc(lon: float, lat: float) -> tuple[float, float]:
+    """Coordenadas em pixels do mapa mundial no zoom 0 (256 px)."""
+    lat = max(min(lat, 85.0), -85.0)
+    x = (lon + 180.0) / 360.0 * 256.0
+    s = math.sin(math.radians(lat))
+    y = (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * 256.0
+    return x, y
+
+
+def _fetch_tile(client: httpx.Client, z: int, x: int, y: int) -> Image.Image | None:
+    n = 2 ** z
+    try:
+        response = client.get(ESRI_TILE.format(z=z, x=x % n, y=y))
+        if response.status_code != 200 or not response.content:
+            return None
+        return Image.open(io.BytesIO(response.content)).convert("RGB")
+    except Exception:
+        return None
+
+
+TileFetcher = Callable[[int, list[tuple[int, int]]], dict[tuple[int, int], Image.Image]]
+
+
+def esri_fetcher(z: int, tiles: list[tuple[int, int]]) -> dict[tuple[int, int], Image.Image]:
+    with httpx.Client(timeout=httpx.Timeout(8.0, connect=4.0), headers={"User-Agent": "SiSFarm-laudo"}) as client:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            images = list(pool.map(lambda t: _fetch_tile(client, z, t[0], t[1]), tiles))
+    return {t: img for t, img in zip(tiles, images) if img is not None}
+
+
+def render_map(
+    geometry: dict[str, Any],
+    width: int,
+    height: int,
+    *,
+    overlays: list[dict[str, Any]] | None = None,
+    overlay_bounds: Any = None,
+    fit: tuple[float, float, float, float] = (0.08, 0.08, 0.92, 0.92),
+    fetcher: TileFetcher | None = None,
+    overlay_alpha: float = 0.78,
+    perimeter_width: float = 3.0,
+) -> tuple[Image.Image, float, bool]:
+    """Desenha o mapa (satélite + camadas + perímetro). Devolve imagem, metros por pixel e se teve satélite."""
+    west, south, east, north = area_analysis.geometry_bounds(geometry)
+    x0, y1 = _merc(west, south)
+    x1, y0 = _merc(east, north)
+    bw, bh = max(x1 - x0, 1e-9), max(y1 - y0, 1e-9)
+    fx0, fy0, fx1, fy1 = fit
+    scale = min(width * (fx1 - fx0) / bw, height * (fy1 - fy0) / bh)  # px de saída por px do zoom 0
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    ox = cx - (width * (fx0 + fx1) / 2) / scale
+    oy = cy - (height * (fy0 + fy1) / 2) / scale
+
+    def to_px(lon: float, lat: float) -> tuple[float, float]:
+        mx, my = _merc(lon, lat)
+        return (mx - ox) * scale, (my - oy) * scale
+
+    lat_c = (south + north) / 2
+    meters_per_px = (40075016.686 * math.cos(math.radians(lat_c)) / 256.0) / scale
+
+    base = Image.new("RGB", (width, height), (226, 230, 223))
+    has_imagery = False
+    z = max(0, min(18, int(math.ceil(math.log2(max(scale, 1e-9))))))
+    while z > 0:
+        tx0, tx1 = int(math.floor(ox * 2 ** z / 256)), int(math.floor((ox + width / scale) * 2 ** z / 256))
+        ty0, ty1 = int(math.floor(oy * 2 ** z / 256)), int(math.floor((oy + height / scale) * 2 ** z / 256))
+        if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= MAX_TILES:
+            break
+        z -= 1
+    tiles = [(tx, ty) for ty in range(max(ty0, 0), min(ty1, 2 ** z - 1) + 1) for tx in range(tx0, tx1 + 1)]
+    try:
+        got = (fetcher or esri_fetcher)(z, tiles) if tiles else {}
+    except Exception:
+        got = {}
+    if got and len(got) >= len(tiles) * 0.6:
+        mosaic = Image.new("RGB", ((tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256), (226, 230, 223))
+        for (tx, ty), img in got.items():
+            mosaic.paste(img.resize((256, 256)), ((tx - tx0) * 256, (ty - ty0) * 256))
+        f = 2 ** z / 256 * 256  # px do mosaico por px do zoom 0
+        left = ox * f - tx0 * 256
+        top = oy * f - ty0 * 256
+        crop = mosaic.crop((round(left), round(top), round(left + width / scale * f), round(top + height / scale * f)))
+        base = crop.resize((width, height), Image.LANCZOS)
+        has_imagery = True
+
+    canvas = base.convert("RGBA")
+    if overlays and overlay_bounds:
+        try:
+            (o_south, o_west), (o_north, o_east) = overlay_bounds
+            ax, ay = to_px(float(o_west), float(o_north))
+            bx, by = to_px(float(o_east), float(o_south))
+            box = (round(ax), round(ay), round(bx), round(by))
+            size = (max(box[2] - box[0], 1), max(box[3] - box[1], 1))
+            for item in overlays:
+                layer = _decode_png(item.get("image"))
+                if layer is None:
+                    continue
+                layer = layer.resize(size, Image.NEAREST)
+                alpha = layer.getchannel("A").point(lambda v: int(v * overlay_alpha))
+                layer.putalpha(alpha)
+                sheet = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+                sheet.paste(layer, box[:2])
+                canvas = Image.alpha_composite(canvas, sheet)
+        except (TypeError, ValueError):
+            pass
+
+    # Perímetro desenhado em 2× e reduzido, para a linha sair lisa.
+    ss = 2
+    line = Image.new("RGBA", (width * ss, height * ss), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(line)
+    halo, stroke = max(1, round((perimeter_width + 2.4) * ss)), max(1, round(perimeter_width * ss))
+    for polygon in geometry["coordinates"]:
+        for ring in polygon:
+            pts = [(px * ss, py * ss) for px, py in (to_px(p[0], p[1]) for p in ring)]
+            if len(pts) > 1:
+                draw.line(pts + [pts[0]], fill=(255, 255, 255, 230), width=halo, joint="curve")
+    for polygon in geometry["coordinates"]:
+        for ring in polygon:
+            pts = [(px * ss, py * ss) for px, py in (to_px(p[0], p[1]) for p in ring)]
+            if len(pts) > 1:
+                draw.line(pts + [pts[0]], fill=PERIMETER + (255,), width=stroke, joint="curve")
+    canvas = Image.alpha_composite(canvas, line.resize((width, height), Image.LANCZOS))
+    return canvas.convert("RGB"), meters_per_px, has_imagery
+
+
+def _decode_png(data: Any) -> Image.Image | None:
+    text = str(data or "")
+    if not text.startswith("data:image/png;base64,"):
+        return None
+    try:
+        return Image.open(io.BytesIO(base64.b64decode(text.split(",", 1)[1]))).convert("RGBA")
+    except Exception:
+        return None
+
+
+def decode_logo(data: Any) -> Image.Image | None:
+    text = str(data or "")
+    if not text.startswith("data:image/") or "," not in text:
+        return None
+    try:
+        raw = base64.b64decode(text.split(",", 1)[1])
+        if len(raw) > MAX_LOGO_BYTES:
+            return None
+        image = Image.open(io.BytesIO(raw))
+        image.load()
+        return image.convert("RGBA")
+    except Exception:
+        return None
+
+
+def _cover_shade(image: Image.Image) -> Image.Image:
+    w, h = image.size
+    stops = [(0.0, 0.82), (0.34, 0.18), (0.55, 0.12), (0.80, 0.93), (1.0, 0.96)]
+    column = Image.new("L", (1, h))
+    for y in range(h):
+        t = y / max(h - 1, 1)
+        for (a, va), (b, vb) in zip(stops, stops[1:]):
+            if a <= t <= b:
+                v = va + (vb - va) * (t - a) / (b - a)
+                break
+        column.putpixel((0, y), int(255 * v))
+    mask = column.resize((w, h))
+    dark = Image.new("RGB", (w, h), (9, 14, 11))
+    return Image.composite(dark, image, mask)
+
+
+def _scale_bar(meters_per_px: float, max_px: float) -> tuple[float, str]:
+    """Barra em dois trechos iguais; devolve o tamanho de um trecho (px) e o rótulo do total."""
+    target = meters_per_px * max_px
+    best = 25
+    for step in (25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000):
+        if step * 2 <= target:
+            best = step
+    total = best * 2
+    label = f"{_fmt(total / 1000, 0 if total % 1000 == 0 else 1)} km" if total >= 1000 else f"{total} m"
+    return best / meters_per_px, label
+
+
+# --------------------------------------------------------------------------- PDF
+
+def _hex(color: str) -> tuple[float, float, float]:
+    return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+class _Page:
+    """Desenha em coordenadas do canvas aprovado (794 × 1123, origem no alto à esquerda)."""
+
+    def __init__(self, c: pdfcanvas.Canvas):
+        self.c = c
+
+    def color(self, fill: str | None = None, stroke: str | None = None, alpha: float = 1.0) -> None:
+        if fill:
+            self.c.setFillColorRGB(*_hex(fill), alpha=alpha)
+        if stroke:
+            self.c.setStrokeColorRGB(*_hex(stroke), alpha=alpha)
+
+    def rect(self, x: float, y: float, w: float, h: float, fill: str, radius: float = 0, alpha: float = 1.0) -> None:
+        self.color(fill=fill, alpha=alpha)
+        if radius:
+            self.c.roundRect(x * K, (PAGE_H - y - h) * K, w * K, h * K, radius * K, stroke=0, fill=1)
+        else:
+            self.c.rect(x * K, (PAGE_H - y - h) * K, w * K, h * K, stroke=0, fill=1)
+
+    def line(self, x0: float, y0: float, x1: float, y1: float, color: str = LINE, width: float = 1.0) -> None:
+        self.color(stroke=color)
+        self.c.setLineWidth(width * K)
+        self.c.line(x0 * K, (PAGE_H - y0) * K, x1 * K, (PAGE_H - y1) * K)
+
+    def text(self, x: float, y: float, text: str, size: float = 10.5, weight: int = 400, color: str = INK,
+             align: str = "left", spacing: float = 0.0, upper: bool = False, alpha: float = 1.0) -> float:
+        """y é a linha de base. Devolve a largura em px."""
+        text = text.upper() if upper else text
+        font = f"Inter-{weight}"
+        width = pdfmetrics.stringWidth(text, font, size) + spacing * max(len(text) - 1, 0)
+        if align == "right":
+            x -= width
+        elif align == "center":
+            x -= width / 2
+        t = self.c.beginText()
+        t.setTextOrigin(x * K, (PAGE_H - y) * K)
+        t.setFont(font, size * K)
+        t.setCharSpace(spacing * K)
+        self.c.setFillColorRGB(*_hex(color), alpha=alpha)
+        t.textOut(text)
+        self.c.drawText(t)
+        return width
+
+    def para(self, x: float, y: float, text: str, width: float, size: float = 10.5, weight: int = 400, color: str = INK,
+             leading: float | None = None, max_lines: int = 0) -> float:
+        """Texto quebrado em linhas; y é a base da primeira linha. Devolve o y da linha seguinte."""
+        leading = leading or size * 1.5
+        lines = simpleSplit(text, f"Inter-{weight}", size, width)
+        if max_lines and len(lines) > max_lines:
+            lines = lines[:max_lines]
+            lines[-1] = lines[-1].rstrip(" .,") + "…"
+        for line in lines:
+            self.text(x, y, line, size, weight, color)
+            y += leading
+        return y
+
+    def image(self, img: Image.Image, x: float, y: float, w: float, h: float, quality: int = 86) -> None:
+        buffer = io.BytesIO()
+        img.convert("RGB").save(buffer, format="JPEG", quality=quality, optimize=True)
+        buffer.seek(0)
+        self.c.drawImage(ImageReader(buffer), x * K, (PAGE_H - y - h) * K, w * K, h * K)
+
+    def png(self, img: Image.Image, x: float, y: float, w: float, h: float) -> None:
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        buffer.seek(0)
+        self.c.drawImage(ImageReader(buffer), x * K, (PAGE_H - y - h) * K, w * K, h * K, mask="auto")
+
+    def circle(self, x: float, y: float, r: float, fill: str) -> None:
+        self.color(fill=fill)
+        self.c.circle(x * K, (PAGE_H - y) * K, r * K, stroke=0, fill=1)
+
+
+def _width(text: str, size: float, weight: int, spacing: float = 0.0) -> float:
+    return pdfmetrics.stringWidth(text, f"Inter-{weight}", size) + spacing * max(len(text) - 1, 0)
+
+
+def _fit_text(text: str, size: float, weight: int, width: float) -> str:
+    if _width(text, size, weight) <= width:
+        return text
+    while text and _width(text + "…", size, weight) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def _map_chrome(p: _Page, x: float, y: float, w: float, h: float, meters_per_px_out: float, scale_px: float) -> None:
+    """Seta do norte e barra de escala sobre o mapa (meters_per_px_out em metros por px de desenho)."""
+    p.circle(x + w - 26, y + 26, 13, "#FFFFFF")
+    c = p.c
+    p.color(fill=INK)
+    cx, cy = (x + w - 26) * K, (PAGE_H - y - 26) * K
+    path = c.beginPath()
+    path.moveTo(cx, cy + 8.5 * K)
+    path.lineTo(cx + 5 * K, cy - 5.5 * K)
+    path.lineTo(cx, cy - 2.5 * K)
+    path.lineTo(cx - 5 * K, cy - 5.5 * K)
+    path.close()
+    c.drawPath(path, stroke=0, fill=1)
+    seg, label = _scale_bar(meters_per_px_out, scale_px)
+    bw = seg * 2 + 22 + _width(label, 6.5, 600)
+    p.rect(x + 12, y + h - 30, bw, 18, "#FFFFFF", radius=3, alpha=0.94)
+    p.rect(x + 20, y + h - 18, seg, 3, INK)
+    p.rect(x + 20 + seg, y + h - 18, seg, 3, "#FFFFFF")
+    p.color(stroke=INK)
+    c.setLineWidth(0.5 * K)
+    c.rect((x + 20 + seg) * K, (PAGE_H - y - h + 15) * K, seg * K, 3 * K, stroke=1, fill=0)
+    p.text(x + 20, y + h - 21, "0", 6.5, 600)
+    p.text(x + 26 + seg * 2, y + h - 14, label, 6.5, 600)
+
+
+def _top(p: _Page, s: dict[str, Any], section: str) -> None:
+    w = p.text(MARGIN, 40, _fit_text(s["imovel"].upper(), 8, 700, 260), 8, 700, INK, spacing=1.2)
+    p.text(MARGIN + w + 4, 40, " · LAUDO DE USO E OCUPAÇÃO DO SOLO", 8, 500, FAINT, spacing=1.2)
+    p.text(PAGE_W - MARGIN, 40, section, 8, 500, FAINT, align="right", spacing=1.2, upper=True)
+    p.line(MARGIN, 50, PAGE_W - MARGIN, 50, LINE)
+
+
+def _bottom(p: _Page, meta: dict[str, Any], n: int, total: int) -> None:
+    p.text(MARGIN, PAGE_H - 26, f"Laudo nº {meta['number']} · Emitido em {meta['issued']} · Verificação {meta['code']}", 7.5, 400, FAINT, spacing=0.3)
+    w = p.text(PAGE_W - MARGIN, PAGE_H - 26, f" / {total:02d}", 9, 500, "#B8B8B0", align="right", spacing=0.9)
+    p.text(PAGE_W - MARGIN - w, PAGE_H - 26, f"{n:02d}", 9, 700, INK, align="right", spacing=0.9)
+
+
+def _section(p: _Page, y: float, number: int, title: str) -> None:
+    w = p.text(MARGIN, y, f"{number:02d}", 26, 800, GOLD, spacing=-0.5)
+    p.text(MARGIN + w + 12, y, title, 20, 700, INK, spacing=-0.3)
+
+
+def _eyebrow(p: _Page, x: float, y: float, text: str, color: str = FAINT, size: float = 7.5) -> None:
+    p.text(x, y, text, size, 700, color, spacing=size * 0.18, upper=True)
+
+
+def _callout(p: _Page, x: float, y: float, text: str, width: float, size: float = 12) -> float:
+    end = p.para(x + 14, y + size, text, width - 14, size, 600, INK, leading=size * 1.5)
+    p.rect(x, y - 2, 2, end - y - size * 0.2, GOLD)
+    return end
+
+
+def _check(p: _Page, x: float, y: float, state: str, title: str, detail: str, width: float) -> float:
+    color = OK if state == "ok" else WARN
+    p.circle(x + 10, y + 14, 10, color)
+    p.text(x + 10, y + 18, "✓" if state == "ok" else "!", 11, 700, "#FFFFFF", align="center")
+    p.text(x + 32, y + 13, title, 11, 700, INK)
+    end = p.para(x + 32, y + 27, detail, width - 32, 9.5, 400, MUTED, leading=13)
+    bottom = end + 2
+    p.line(x, bottom, x + width, bottom, LINE_SOFT)
+    return bottom + 8
+
+
+def _kpi_row(p: _Page, y: float, items: list[tuple[str, str, str, str]], x: float = MARGIN, width: float = PAGE_W - 2 * MARGIN,
+             value_size: float = 24) -> float:
+    p.rect(x, y, width, 2, INK)
+    cell = width / len(items)
+    for i, (label, value, unit, sub) in enumerate(items):
+        cx = x + i * cell + (14 if i else 0)
+        if i:
+            p.line(x + i * cell, y + 2, x + i * cell, y + 84, LINE)
+        _eyebrow(p, cx, y + 20, label)
+        w = p.text(cx, y + 20 + value_size + 6, value, value_size, 700, INK, spacing=-0.4)
+        if unit:
+            p.text(cx + w + 3, y + 20 + value_size + 6, unit, 11, 600, MUTED)
+        if sub:
+            p.text(cx, y + 20 + value_size + 22, _fit_text(sub, 9, 400, cell - 18), 9, 400, MUTED)
+    p.line(x, y + 86, x + width, y + 86, LINE)
+    return y + 86
+
+
+def _donut(p: _Page, cx: float, cy: float, r: float, items: list[dict[str, Any]], big: str, small: str) -> None:
+    c = p.c
+    start = 90.0
+    total = sum(max(i["share"], 0) for i in items) or 1
+    for item in items:
+        extent = -360.0 * max(item["share"], 0) / total
+        if abs(extent) < 0.05:
+            continue
+        p.color(fill=item["color"])
+        c.wedge((cx - r) * K, (PAGE_H - cy - r) * K, (cx + r) * K, (PAGE_H - cy + r) * K, start, extent, stroke=0, fill=1)
+        start += extent
+    p.circle(cx, cy, r * 0.66, "#FFFFFF")
+    p.text(cx, cy + 4, big, 20, 700, INK, align="center", spacing=-0.4)
+    p.text(cx, cy + 18, small, 7, 600, MUTED, align="center", spacing=1, upper=True)
+
+
+def _qr(url: str) -> Image.Image:
+    qr = qrcode.QRCode(border=0, box_size=10, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(url)
+    qr.make(fit=True)
+    return qr.make_image(fill_color="#16201A", back_color="white").convert("RGB")
+
+
+def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, Any], relevo: dict[str, Any] | None,
+              geometry: Any, logo: Image.Image | None = None, fetcher: TileFetcher | None = None) -> bytes:
+    """meta: number, code, issued (dd/mm/aaaa), issued_long, month_label, verify_url."""
+    _register_fonts()
+    geometry = area_analysis.normalize_geometry(geometry)
+    s = summary
+    r = s["relevo"]
+    total = 5 if r else 4
+    buffer = io.BytesIO()
+    c = pdfcanvas.Canvas(buffer, pagesize=(PAGE_W * K, PAGE_H * K))
+    c.setTitle(f"Laudo {meta['number']} · {s['imovel']}")
+    c.setAuthor(s["tecnico"] or "SiSFarm")
+    c.setSubject("Laudo técnico de uso e ocupação do solo")
+    c.setCreator("SiSFarm · Análise de área")
+    p = _Page(c)
+    dpi = 2.4  # px de imagem por px de desenho
+
+    # ------------------------------------------------------------- 01 capa
+    cover, _, _ = render_map(geometry, int(PAGE_W * 1.6), int(PAGE_H * 1.6), fit=(0.14, 0.09, 0.86, 0.52),
+                             fetcher=fetcher, perimeter_width=3.4)
+    p.image(_cover_shade(cover), 0, 0, PAGE_W, PAGE_H, quality=84)
+    if logo is not None:
+        lw, lh = logo.size
+        box_w, box_h = 150.0, 48.0
+        ratio = min(box_w / lw, box_h / lh)
+        p.png(logo, MARGIN, 44, lw * ratio, lh * ratio)
+    p.text(PAGE_W - MARGIN, 52, f"LAUDO Nº {meta['number']}", 8, 500, "#FFFFFF", align="right", spacing=1.3, alpha=0.75)
+    p.text(PAGE_W - MARGIN, 64, meta["month_label"].upper(), 8, 700, "#FFFFFF", align="right", spacing=1.3)
+    base = PAGE_H - 150
+    p.text(MARGIN, base - 200, f"LAUDO TÉCNICO · {s['finalidade'].upper()}", 8.5, 600, GOLD_LIGHT, spacing=1.9)
+    p.text(MARGIN, base - 160, "Uso e ocupação", 44, 800, "#FFFFFF", spacing=-1.3)
+    p.text(MARGIN, base - 114, "do solo", 44, 800, "#FFFFFF", spacing=-1.3)
+    p.rect(MARGIN, base - 92, 56, 2, GOLD)
+    p.text(MARGIN, base - 52, _fit_text(s["imovel"], 22, 700, PAGE_W - 2 * MARGIN), 22, 700, "#FFFFFF", spacing=-0.2)
+    where = s["city"] + (f", {s['uf']}" if s["uf"] else "")
+    p.text(MARGIN, base - 32, f"{where + ' · ' if where else ''}{_fmt(s['area_ha'])} hectares", 12, 400, "#FFFFFF", alpha=0.78)
+    p.c.setStrokeColorRGB(1, 1, 1, alpha=0.22)
+    p.c.setLineWidth(K)
+    p.c.line(MARGIN * K, 125 * K, (PAGE_W - MARGIN) * K, 125 * K)
+    cols = [("Cadastro Ambiental Rural", s["car_number"] or s["perimeter_source"], 2.2),
+            ("Proprietário", s["proprietario"] or "—", 1), ("Responsável técnico", _tech(s) or "—", 1)]
+    total_w = PAGE_W - 2 * MARGIN - 40
+    x = MARGIN
+    for label, value, frac in cols:
+        w = total_w * frac / 4.2
+        p.text(x, PAGE_H - 108 + 6, label.upper(), 7, 600, "#FFFFFF", spacing=1.1, alpha=0.55)
+        p.para(x, PAGE_H - 92 + 6, value, w, 10, 600, "#FFFFFF", leading=13, max_lines=2)
+        x += w + 20
+    c.showPage()
+
+    # ------------------------------------------------------------- 02 resumo executivo
+    n = 2
+    _top(p, s, "Resumo executivo")
+    _section(p, 112, 1, "Resumo executivo")
+    p.para(MARGIN, 140, "Leitura do perímetro por imagens de satélite: quanto da área está aberta para produção, quanto é vegetação nativa"
+           + (" e o quanto o relevo permite mecanizar." if r else "."), 560, 11.5, 400, MUTED, leading=17)
+    open_names = [cl["name"].lower() for cl in sorted(s["classes"], key=lambda i: -i["hectares"]) if cl["key"] not in NOT_OPEN_KEYS][:2]
+    mf = s["modulo_fiscal"]
+    kpis = [("Área do imóvel", _fmt(s["area_ha"]), "ha", f"{_fmt(s['area_ha'] / mf)} módulos fiscais" if mf else s["perimeter_source"]),
+            ("Área aberta", _fmt(s["open_ha"]), "ha", _open_sub(s["open_share"], open_names)),
+            ("Vegetação nativa", _fmt(s["native_ha"]), "ha", f"{_fmt(s['native_share'], 1)}% da área")]
+    if r:
+        apt = next((a for a in r["aptitude"] if a["key"] == "apta"), {"share": 0, "hectares": 0})
+        kpis.append(("Mecanizável", _fmt(apt["share"], 1), "%", f"{_fmt(apt['hectares'])} ha até 8% de declive"))
+    else:
+        kpis.append(("Imagem", str(s["image_year"] or "—"), "", "ano da classificação"))
+    y = _kpi_row(p, 186, kpis)
+    y += 30
+    _eyebrow(p, MARGIN, y, "Conclusões")
+    cy = y + 6
+    left_w = PAGE_W - 2 * MARGIN - 250 - 30
+    for state, title, detail in conclusions(s):
+        cy = _check(p, MARGIN, cy, state, title, detail, left_w)
+    cy = _callout(p, MARGIN, cy + 12, synthesis(s), left_w, 12.5)
+    mini, _, _ = render_map(geometry, int(250 * dpi), int(330 * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"),
+                            fetcher=fetcher, perimeter_width=2.4 * dpi / 2)
+    p.image(mini, PAGE_W - MARGIN - 250, y - 8, 250, 330)
+    p.para(PAGE_W - MARGIN - 250, y + 336, "Perímetro sobre imagem de satélite e classificação do uso do solo.", 250, 8.5, 400, FAINT, leading=12)
+    gy = max(cy + 20, y + 380)
+    _eyebrow(p, MARGIN, gy, "Identificação")
+    grid = [
+        [("Imóvel", s["imovel"], 1), ("Município / UF", s["location"], 1), ("Proprietário", s["proprietario"] or "—", 1), ("Finalidade", s["finalidade"], 1)],
+        [("Cadastro Ambiental Rural" if s["car_number"] else "Origem do perímetro", s["car_number"] or s["perimeter_source"], 3),
+         ("Situação do CAR" if s["car_number"] else "Área", (s["car_status"] or "Consultado") if s["car_number"] else f"{_fmt(s['area_ha'])} ha", 1)],
+        [("Coordenada central", s["coordinate"], 1), ("Ano da imagem", str(s["image_year"] or "—"), 1), ("Responsável técnico", _tech(s) or "—", 2)],
+    ]
+    col = (PAGE_W - 2 * MARGIN - 3 * 18) / 4
+    ry = gy + 8
+    for row in grid:
+        x = MARGIN
+        for label, value, span in row:
+            w = col * span + 18 * (span - 1)
+            _eyebrow(p, x, ry + 16, label)
+            color = OK if label == "Situação do CAR" and value == "Ativo" else INK
+            p.text(x, ry + 31, _fit_text(value, 11, 600, w), 11, 600, color)
+            p.line(x, ry + 42, x + w, ry + 42, LINE_SOFT)
+            x += w + 18
+        ry += 44
+    _bottom(p, meta, n, total)
+    c.showPage()
+
+    # ------------------------------------------------------------- 03 uso do solo
+    n += 1
+    _top(p, s, "Uso do solo")
+    _section(p, 112, 2, "Uso e cobertura do solo")
+    year = f" ({s['image_year']})" if s["image_year"] else ""
+    lead = (f"Classificação do MapBiomas{year}, feita para o Brasil, recortada no perímetro. Cada pixel corresponde a 30 × 30 m."
+            if s["uso_source_key"] == "mapbiomas" else
+            f"Classificação do ESA WorldCover{year}, recortada no perímetro. Cada pixel corresponde a 10 × 10 m.")
+    p.para(MARGIN, 140, lead, 560, 11.5, 400, MUTED, leading=17)
+    mw, mh = PAGE_W - 2 * MARGIN, 410.0
+    big, mpp, imagery = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"),
+                                   fetcher=fetcher, perimeter_width=3 * dpi / 2)
+    my = 172
+    p.image(big, MARGIN, my, mw, mh)
+    _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
+    legend = [(cl["name"], cl["color"]) for cl in s["classes"]]
+    lh = 24 + 15 * (len(legend) + 1)
+    lw = max(_width(name, 9, 400) for name, _ in legend + [("Perímetro", "")]) + 34
+    p.rect(MARGIN + 12, my + 12, lw, lh, "#FFFFFF", radius=4, alpha=0.95)
+    _eyebrow(p, MARGIN + 24, my + 28, "Legenda", size=6.5)
+    ly = my + 44
+    for name, color in legend:
+        p.rect(MARGIN + 24, ly - 8, 9, 9, color, radius=2)
+        p.text(MARGIN + 40, ly, name, 9)
+        ly += 15
+    p.color(stroke="#FF7A1A")
+    c.setLineWidth(2 * K)
+    c.roundRect((MARGIN + 25) * K, (PAGE_H - ly) * K, 7 * K, 7 * K, 1.5 * K, stroke=1, fill=0)
+    p.text(MARGIN + 40, ly, "Perímetro", 9)
+    credit = (IMAGERY_CREDIT if imagery else "Sem imagem de satélite disponível") + " · Classificação " + ("MapBiomas" if s["uso_source_key"] == "mapbiomas" else "ESA WorldCover")
+    p.text(MARGIN + mw - 10, my + mh - 8, credit, 6.5, 500, "#FFFFFF", align="right")
+
+    ty = my + mh + 34
+    table_w = mw - 160 - 34
+    _eyebrow(p, MARGIN, ty, "Classe")
+    _eyebrow(p, MARGIN + table_w - 130, ty, "Área", )
+    p.text(MARGIN + table_w, ty, "PARTICIPAÇÃO", 7.5, 700, FAINT, align="right", spacing=1.35)
+    p.line(MARGIN, ty + 8, MARGIN + table_w, ty + 8, INK)
+    rows = sorted(s["classes"], key=lambda i: -i["hectares"])
+    row_h = 34 if len(rows) <= 6 else 28
+    yy = ty + 8
+    for cl in rows:
+        p.rect(MARGIN, yy + 11, 10, 10, cl["color"], radius=2)
+        p.text(MARGIN + 19, yy + 20, _fit_text(cl["name"], 10.5, 600, table_w - 270), 10.5, 600)
+        if row_h > 30:
+            p.text(MARGIN + 19, yy + 31, _fit_text(cl["detail"], 9, 400, table_w - 270), 9, 400, FAINT)
+        p.text(MARGIN + table_w - 130, yy + 20, f"{_fmt(cl['hectares'])} ha", 10.5, 400, INK, align="right")
+        p.text(MARGIN + table_w, yy + 20, f"{_fmt(cl['share'], 1)}%", 10.5, 400, INK, align="right")
+        p.rect(MARGIN + table_w - 110, yy + 25, 110, 4, LINE_SOFT, radius=2)
+        p.rect(MARGIN + table_w - 110, yy + 25, max(110 * cl["share"] / 100, 1.5), 4, cl["color"], radius=2)
+        yy += row_h
+        p.line(MARGIN, yy, MARGIN + table_w, yy, LINE_SOFT)
+    p.line(MARGIN, yy, MARGIN + table_w, yy, INK)
+    p.text(MARGIN, yy + 20, "Total do perímetro", 10.5, 700)
+    p.text(MARGIN + table_w - 130, yy + 20, f"{_fmt(s['area_ha'])} ha", 10.5, 700, align="right")
+    p.text(MARGIN + table_w, yy + 20, "100,0%", 10.5, 700, align="right")
+    _donut(p, PAGE_W - MARGIN - 80, ty + 82, 75, rows, f"{_fmt(s['open_share'], 1)}%", "área aberta")
+    ny = max(yy + 44, ty + 190)
+    half = (mw - 24) / 2
+    if s["uf"] in AMAZONIA_LEGAL:
+        rl = f"A vegetação nativa ocupa {_fmt(s['native_ha'])} ha ({_fmt(s['native_share'], 1)}%). Na Amazônia Legal a Reserva Legal vai de 20% a 80% conforme a vegetação."
+    else:
+        need = s["area_ha"] * 0.2
+        diff = s["native_ha"] - need
+        rl = (f"A vegetação nativa ({_fmt(s['native_ha'])} ha) supera em {_fmt(diff)} ha o mínimo de Reserva Legal de 20% ({_fmt(need)} ha)."
+              if diff >= 0 else
+              f"A vegetação nativa ({_fmt(s['native_ha'])} ha) fica {_fmt(-diff)} ha abaixo do mínimo de Reserva Legal de 20% ({_fmt(need)} ha).")
+    _callout(p, MARGIN, ny, rl, half, 11.5)
+    note = ("Pastagem e lavoura podem se confundir em imagens de satélite. “Mosaico de usos” indica pixels onde o MapBiomas não separa pasto de lavoura com segurança."
+            if s["uso_source_key"] == "mapbiomas" else
+            "Este mapa pode confundir pasto formado com lavoura. Confira em campo antes de usar no projeto.")
+    p.para(MARGIN + half + 24, ny + 9, note, half, 8.5, 400, FAINT, leading=12.5)
+    _bottom(p, meta, n, total)
+    c.showPage()
+
+    section_no = 3
+    # ------------------------------------------------------------- 04 relevo
+    if r:
+        n += 1
+        _top(p, s, "Relevo e aptidão")
+        _section(p, 112, section_no, "Relevo e aptidão à mecanização")
+        section_no += 1
+        p.para(MARGIN, 140, "Declividade calculada do modelo de terreno NASADEM (30 m) pelo método de Horn e agrupada nas classes de relevo da Embrapa.",
+               560, 11.5, 400, MUTED, leading=17)
+        rw, rh = 300.0, 380.0
+        rel_map, mpp, _ = render_map(geometry, int(rw * dpi), int(rh * dpi), overlays=(relevo or {}).get("overlays"),
+                                     overlay_bounds=(relevo or {}).get("overlay_bounds"), fetcher=fetcher, perimeter_width=2.6 * dpi / 2)
+        my = 180
+        p.image(rel_map, MARGIN, my, rw, rh)
+        _map_chrome(p, MARGIN, my, rw, rh, mpp * dpi, 50)
+        ky = my + rh + 14
+        p.rect(MARGIN, ky, rw, 2, INK)
+        third = rw / 3
+        stats = [("Altitude", f"{r['elevation_min']}–{r['elevation_max']}", "m"), ("Média", f"{r['elevation_mean']}", "m"),
+                 ("Declive", _fmt(r["mean_slope"], 1), "%")]
+        for i, (label, value, unit) in enumerate(stats):
+            x = MARGIN + i * third + (10 if i else 0)
+            _eyebrow(p, x, ky + 20, label)
+            w = p.text(x, ky + 40, value, 15, 700)
+            p.text(x + w + 2, ky + 40, unit, 9, 600, MUTED)
+        rx = MARGIN + rw + 28
+        rwid = PAGE_W - MARGIN - rx
+        _eyebrow(p, rx, my + 8, "Classes de relevo (Embrapa)")
+        p.line(rx, my + 16, rx + rwid, my + 16, INK)
+        yy = my + 16
+        top_share = max((cl["share"] for cl in r["classes"]), default=1) or 1
+        for cl in r["classes"]:
+            yy += 30
+            w = p.text(rx, yy - 11, cl["name"], 10, 600)
+            p.text(rx + w + 6, yy - 11, cl["detail"], 8.5, 400, FAINT)
+            bar_x, bar_w = rx + 150, rwid - 150 - 128
+            p.rect(bar_x, yy - 20, bar_w, 10, "#F1F3EF", radius=2)
+            if cl["hectares"] > 0:
+                p.rect(bar_x, yy - 20, max(bar_w * cl["share"] / top_share, 1.5), 10, cl["color"], radius=2)
+            wv = p.text(rx + rwid, yy - 11, f" · {_fmt(cl['share'], 1)}%", 10, 400, FAINT, align="right")
+            p.text(rx + rwid - wv, yy - 11, f"{_fmt(cl['hectares'])} ha", 10, 400, INK, align="right")
+            p.line(rx, yy, rx + rwid, yy, LINE_SOFT)
+        yy += 30
+        _eyebrow(p, rx, yy, "Aptidão à mecanização")
+        colors = {"apta": OK, "restrita": WARN, "inapta": ERR}
+        labels = {"apta": "Mecanizável", "restrita": "Com cuidado", "inapta": "Não mecanizável"}
+        cw = (rwid - 20) / 3
+        for i, a in enumerate(r["aptitude"][:3]):
+            x = rx + i * (cw + 10)
+            col_ = colors.get(a["key"], OK)
+            p.rect(x, yy + 10, cw, 84, SOFT)
+            p.rect(x, yy + 10, cw, 3, col_)
+            _eyebrow(p, x + 10, yy + 30, labels.get(a["key"], a["name"]), col_)
+            p.text(x + 10, yy + 43, a["detail"].lower(), 8.5, 400, FAINT)
+            w = p.text(x + 10, yy + 66, _fmt(a["hectares"]), 17, 700)
+            p.text(x + 12 + w, yy + 66, "ha", 9, 600, MUTED)
+            p.text(x + 10, yy + 82, f"{_fmt(a['share'], 1)}% da área", 8.5, 400, MUTED)
+        by = max(ky + 70, yy + 120)
+        free = r["restricted_ha"] <= 0 and r["app_ha"] <= 0
+        p.rect(MARGIN, by, PAGE_W - 2 * MARGIN, 58, OK_BG if free else WARN_BG, radius=4)
+        p.circle(MARGIN + 28, by + 29, 12, OK if free else WARN)
+        p.text(MARGIN + 28, by + 33, "✓" if free else "!", 11, 700, "#FFFFFF", align="center")
+        if free:
+            title = "Código Florestal · sem restrição de encosta"
+            detail = "Nenhuma área entre 25° e 45° (uso restrito, art. 11) nem acima de 45° (APP de encosta, art. 4º, V)."
+        else:
+            title = "Código Florestal · há restrição de encosta"
+            detail = (f"{_fmt(r['restricted_ha'])} ha entre 25° e 45° (uso restrito, art. 11) e "
+                      f"{_fmt(r['app_ha'])} ha acima de 45° (APP de encosta, art. 4º, V).")
+        p.text(MARGIN + 52, by + 25, title, 11, 700)
+        p.para(MARGIN + 52, by + 40, detail, PAGE_W - 2 * MARGIN - 70, 9.5, 400, "#2A4A33" if free else "#6B4A00", leading=13)
+        p.para(MARGIN, by + 82, "Terraços, curvas de nível e grotas estreitas, menores que 30 m, podem não aparecer no modelo de terreno.",
+               PAGE_W - 2 * MARGIN, 8.5, 400, FAINT)
+        _bottom(p, meta, n, total)
+        c.showPage()
+
+    # ------------------------------------------------------------- método, ressalvas e assinatura
+    n += 1
+    _top(p, s, "Método e responsabilidade")
+    _section(p, 112, section_no, "Fontes e método")
+    sources = [("Perímetro", s["perimeter_source"], f"Consultado em {meta['issued']} · área calculada no elipsoide"),
+               ("Uso do solo", (s["uso_source"].split(" · ")[0] or "Classificação por satélite"),
+                " · ".join(s["uso_source"].split(" · ")[1:]) or "Imagem de satélite")]
+    if r:
+        sources.append(("Relevo", (r["source"].split(" · ")[0] or "Modelo de terreno"), "30 m · declividade pelo método de Horn · classes da Embrapa"))
+    sources.append(("Imagem de fundo", "Esri World Imagery", "Esri, Maxar, Earthstar Geographics · data da imagem varia por região"))
+    ty = 150
+    _eyebrow(p, MARGIN, ty, "Tema")
+    _eyebrow(p, MARGIN + 120, ty, "Fonte")
+    _eyebrow(p, MARGIN + 330, ty, "Detalhes")
+    p.line(MARGIN, ty + 8, PAGE_W - MARGIN, ty + 8, INK)
+    yy = ty + 8
+    for theme, source, detail in sources:
+        lines = simpleSplit(detail, "Inter-400", 9.5, PAGE_W - MARGIN - (MARGIN + 330))
+        src_lines = simpleSplit(source, "Inter-600", 10, 200)
+        height = max(len(lines), len(src_lines)) * 13 + 16
+        p.text(MARGIN, yy + 21, theme, 10, 400, MUTED)
+        for i, line in enumerate(src_lines):
+            p.text(MARGIN + 120, yy + 21 + i * 13, line, 10, 600)
+        for i, line in enumerate(lines):
+            p.text(MARGIN + 330, yy + 21 + i * 13, line, 9.5, 400, MUTED)
+        yy += height
+        p.line(MARGIN, yy, PAGE_W - MARGIN, yy, LINE_SOFT)
+    sy = yy + 56
+    _section(p, sy, section_no + 1, "Ressalvas")
+    bullets = ["Estimativa por sensoriamento remoto: não substitui vistoria de campo.",
+               "Não substitui georreferenciamento certificado (SIGEF/INCRA) nem certidões ambientais.",
+               "Os percentuais valem para o perímetro informado na data da consulta."]
+    by = sy + 24
+    for b in bullets:
+        p.circle(MARGIN + 3, by - 3.5, 1.6, INK)
+        by = p.para(MARGIN + 12, by, b, PAGE_W - 2 * MARGIN - 12, 10, 400, "#2A332E", leading=17)
+    py = by + 38
+    _section(p, py, section_no + 2, "Parecer do responsável técnico")
+    text = s["observacoes"] or "Sem observações do responsável técnico."
+    end = _callout(p, MARGIN, py + 22, text, PAGE_W - 2 * MARGIN, 12)
+    sig = min(max(end + 70, py + 150), PAGE_H - 250)
+    half = (PAGE_W - 2 * MARGIN - 40) / 2
+    p.line(MARGIN, sig, MARGIN + half, sig, INK)
+    p.text(MARGIN, sig + 18, s["tecnico"] or "Responsável técnico", 11, 700)
+    p.text(MARGIN, sig + 31, s["registro"] or "Registro profissional", 9, 400, MUTED)
+    p.line(MARGIN + half + 40, sig, PAGE_W - MARGIN, sig, INK)
+    place = f"{s['city']} ({s['uf']}), " if s["city"] and s["uf"] else (f"{s['city']}, " if s["city"] else "")
+    p.text(MARGIN + half + 40, sig + 18, place + meta["issued_long"], 11, 700)
+    p.text(MARGIN + half + 40, sig + 31, "Local e data", 9, 400, MUTED)
+    qy = PAGE_H - 64 - 100
+    p.rect(MARGIN, qy, PAGE_W - 2 * MARGIN, 100, SOFT, radius=4)
+    p.image(_qr(meta["verify_url"]), MARGIN + 18, qy + 16, 68, 68, quality=95)
+    _eyebrow(p, MARGIN + 104, qy + 34, "Autenticidade")
+    p.text(MARGIN + 104, qy + 52, f"Código de verificação {meta['code']}", 11, 600)
+    p.para(MARGIN + 104, qy + 68, f"Aponte a câmera para o QR code ou acesse {meta['verify_url']} para conferir este laudo. Gerado no SiSFarm · Análise de área.",
+           PAGE_W - 2 * MARGIN - 122, 8.5, 400, FAINT, leading=12)
+    _bottom(p, meta, n, total)
+    c.showPage()
+    c.save()
+    return buffer.getvalue()
+
+
+def _open_sub(share: float, names: list[str]) -> str:
+    text = f"{_fmt(share, 1)}% · {' e '.join(names)}" if names else f"{_fmt(share, 1)}% da área"
+    if len(names) > 1 and _width(text, 9, 400) > 150:
+        text = f"{_fmt(share, 1)}% · {names[0]}"
+    return text
+
+
+def _tech(s: dict[str, Any]) -> str:
+    return " · ".join(part for part in (s["tecnico"], s["registro"]) if part)
+
+
+def file_slug(name: str) -> str:
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return "-".join("".join(ch if ch.isalnum() else " " for ch in text).split())[:60] or "imovel"

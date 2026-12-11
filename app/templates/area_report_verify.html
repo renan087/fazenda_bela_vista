@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% if report %}Laudo nº {{ report.number }}{% else %}Laudo não encontrado{% endif %} · Verificação</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#F3F5F2;font-family:Inter,system-ui,sans-serif;color:#16201A;-webkit-font-smoothing:antialiased}
+.lv-wrap{max-width:720px;margin:0 auto;padding:32px 16px 48px}
+.lv-card{background:#fff;border:1px solid #E3E8E2;border-radius:18px;overflow:hidden;animation:lv-in .35s ease both}
+@keyframes lv-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.lv-card{animation:none}}
+.lv-head{padding:24px 28px;border-bottom:1px solid #EEF1ED;display:flex;gap:16px;align-items:center}
+.lv-badge{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#fff;background:#1F7A3A}
+.lv-badge.is-bad{background:#B42318}
+.lv-head h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em}
+.lv-head p{margin:2px 0 0;color:#5B6660;font-size:14px}
+.lv-body{padding:8px 28px 24px}
+.lv-ey{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#7A857E;margin:20px 0 6px}
+.lv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
+.lv-item{padding:10px 0;border-bottom:1px solid #EEF1ED;min-width:0}
+.lv-item small{display:block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7A857E;font-weight:700}
+.lv-item b{display:block;font-size:15px;font-weight:600;margin-top:3px;overflow-wrap:anywhere}
+.lv-wide{grid-column:1/-1}
+.lv-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #EEF1ED;font-size:15px}
+.lv-row i{flex:none;width:12px;height:12px;border-radius:3px}
+.lv-row span{flex:1;min-width:0}
+.lv-row b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lv-note{margin-top:20px;font-size:13px;color:#7A857E;line-height:1.5}
+@media (max-width:639px){.lv-grid{grid-template-columns:1fr}.lv-head,.lv-body{padding-left:18px;padding-right:18px}}
+</style>
+</head>
+<body>
+<main class="lv-wrap">
+  <div class="lv-card">
+  {% if report %}
+    <div class="lv-head">
+      <span class="lv-badge" aria-hidden="true">✓</span>
+      <div><h1>Laudo nº {{ report.number }} é autêntico</h1><p>Emitido em {{ report.created_at.strftime('%d/%m/%Y') if report.created_at else '' }} · código {{ report.code }}</p></div>
+    </div>
+    <div class="lv-body">
+      <div class="lv-ey">Imóvel</div>
+      <div class="lv-grid">
+        <div class="lv-item"><small>Imóvel</small><b>{{ s.imovel }}</b></div>
+        <div class="lv-item"><small>Município / UF</small><b>{{ s.location }}</b></div>
+        {% if s.car_number %}<div class="lv-item lv-wide"><small>Cadastro Ambiental Rural</small><b>{{ s.car_number }}</b></div>{% endif %}
+        <div class="lv-item"><small>Área do perímetro</small><b>{{ fmt(s.area_ha or 0) }} ha</b></div>
+        <div class="lv-item"><small>Responsável técnico</small><b>{{ s.tecnico or '—' }}{% if s.registro %} · {{ s.registro }}{% endif %}</b></div>
+      </div>
+      <div class="lv-ey">Uso do solo</div>
+      {% for c in s.classes or [] %}
+      <div class="lv-row"><i style="background:{{ c.color }}"></i><span>{{ c.name }}</span><b>{{ fmt(c.hectares) }} ha · {{ fmt(c.share, 1) }}%</b></div>
+      {% endfor %}
+      {% if s.relevo %}
+      <div class="lv-ey">Aptidão à mecanização</div>
+      {% for a in s.relevo.aptitude %}
+      <div class="lv-row"><span>{{ a.name }} <span style="color:#7A857E">({{ a.detail|lower }})</span></span><b>{{ fmt(a.hectares) }} ha · {{ fmt(a.share, 1) }}%</b></div>
+      {% endfor %}
+      {% endif %}
+      <p class="lv-note">Confira se estes números são os mesmos do laudo em mãos. Estimativa por imagens de satélite; não substitui vistoria de campo.</p>
+    </div>
+  {% else %}
+    <div class="lv-head">
+      <span class="lv-badge is-bad" aria-hidden="true">!</span>
+      <div><h1>Laudo não encontrado</h1><p>Confira o código de verificação impresso no rodapé do laudo.</p></div>
+    </div>
+  {% endif %}
+  </div>
+</main>
+</body>
+</html>

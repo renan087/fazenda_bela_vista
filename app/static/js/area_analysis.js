@@ -40,8 +40,9 @@
   const base = { key: null, layers: [], google: null, session: null, pending: 0, errors: [], usage: tiles, gAttr: '' };
   const toastEl = $('[data-aa-toast]');
   let toastTimer;
-  const toast = (msg) => {
+  const toast = (msg, kind) => {
     toastEl.textContent = msg;
+    toastEl.classList.toggle('is-ok', kind === 'ok');
     toastEl.classList.add('is-on');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('is-on'), 6000);
@@ -602,6 +603,137 @@
     document.body.appendChild(form);
     form.submit();
     form.remove();
+  });
+
+  // ---------------------------------------------------------------- laudo em PDF
+  const ld = document.querySelector('[data-aa-ld]');
+  const ldForm = ld.querySelector('[data-aa-ld-form]');
+  const ldErr = ld.querySelector('[data-aa-ld-error]');
+  const ldGo = ld.querySelector('[data-aa-ld-go]');
+  const ldLogoInput = ld.querySelector('[data-aa-ld-logo]');
+  const ldLogoImg = ld.querySelector('[data-aa-ld-logo-img]');
+  const ldLogoName = ld.querySelector('[data-aa-ld-logo-name]');
+  const ldLogoClear = ld.querySelector('[data-aa-ld-logo-clear]');
+  const LD_KEEP = ['finalidade', 'tecnico', 'registro', 'modulo_fiscal'];
+  let ldLogo = '';
+  let ldLast = null;
+  const ldSaved = () => { try { return JSON.parse(localStorage.getItem('aa-laudo') || '{}'); } catch { return {}; } };
+  const ldSetError = (msg) => { ldErr.textContent = msg || ''; ldErr.hidden = !msg; };
+  const ldSetLogo = (data, name) => {
+    ldLogo = data || '';
+    ldLogoImg.hidden = !ldLogo;
+    if (ldLogo) ldLogoImg.src = ldLogo; else ldLogoImg.removeAttribute('src');
+    ldLogoName.textContent = ldLogo ? (name || 'Logotipo escolhido') : 'Opcional · PNG ou JPG';
+    ldLogoClear.hidden = !ldLogo;
+  };
+  const ldBusy = (on) => {
+    ldGo.disabled = on;
+    ldGo.querySelector('span').textContent = on ? 'Gerando o laudo…' : 'Gerar PDF';
+    const icon = ldGo.querySelector('svg, .aa-ld-spin');
+    if (on && icon && icon.tagName.toLowerCase() === 'svg') { const sp = document.createElement('i'); sp.className = 'aa-ld-spin'; sp.setAttribute('aria-hidden', 'true'); icon.replaceWith(sp); ldGo._icon = icon; }
+    if (!on && ldGo._icon) { ldGo.querySelector('.aa-ld-spin')?.replaceWith(ldGo._icon); ldGo._icon = null; }
+  };
+  const ldOpen = () => {
+    if (!state.perimeter || !views.uso.data) return;
+    const saved = ldSaved();
+    LD_KEEP.forEach((k) => { if (saved[k] != null && ldForm.elements[k]) ldForm.elements[k].value = saved[k]; });
+    const car = state.perimeter.car_number || '';
+    if (car && saved.imoveis && saved.imoveis[car]) {
+      ldForm.elements.imovel.value = saved.imoveis[car].imovel || '';
+      ldForm.elements.proprietario.value = saved.imoveis[car].proprietario || '';
+    }
+    ldSetLogo(saved.logo || '', saved.logo_name || '');
+    const hint = ld.querySelector('[data-aa-ld-relevo-hint]');
+    hint.textContent = views.relevo.data ? 'Declividade e aptidão' : 'Será calculado agora';
+    ldSetError('');
+    ldBusy(false);
+    ldLast = document.activeElement;
+    ld.hidden = false;
+    requestAnimationFrame(() => ld.classList.add('is-on'));
+    setTimeout(() => ldForm.elements.imovel.focus(), 60);
+  };
+  const ldClose = () => {
+    ld.classList.remove('is-on');
+    setTimeout(() => { ld.hidden = true; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);
+    if (ldLast) ldLast.focus();
+  };
+  $('[data-aa-laudo]').addEventListener('click', ldOpen);
+  ld.querySelectorAll('[data-aa-ld-close]').forEach((b) => b.addEventListener('click', ldClose));
+  ld.addEventListener('click', (e) => { if (e.target === ld && !ldGo.disabled) ldClose(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ld.hidden && !ldGo.disabled) ldClose(); });
+  ld.querySelector('[data-aa-ld-logo-pick]').addEventListener('click', () => ldLogoInput.click());
+  ldLogoClear.addEventListener('click', () => ldSetLogo('', ''));
+  ldLogoInput.addEventListener('change', () => {
+    const file = ldLogoInput.files[0];
+    ldLogoInput.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg)$/.test(file.type)) { ldSetError('Use um logotipo em PNG ou JPG.'); return; }
+    if (file.size > 1024 * 1024) { ldSetError('O logotipo passa de 1 MB. Use uma imagem menor.'); return; }
+    const reader = new FileReader();
+    reader.onload = () => { ldSetError(''); ldSetLogo(String(reader.result), file.name); };
+    reader.readAsDataURL(file);
+  });
+  ldForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (ldGo.disabled) return;
+    const f = ldForm.elements;
+    if (!f.imovel.value.trim()) { ldSetError('Informe o nome do imóvel.'); f.imovel.focus(); return; }
+    ldSetError('');
+    ldBusy(true);
+    const withRelief = f.incluir_relevo.checked;
+    if (withRelief && !views.relevo.data) {
+      await loadRelief();
+      if (!views.relevo.data) { ldBusy(false); ldSetError('Não consegui calcular o relevo agora. Tente de novo ou desmarque Relevo.'); return; }
+    }
+    const form = { imovel: f.imovel.value.trim(), proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
+      tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
+      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, logo: ldLogo };
+    const saved = ldSaved();
+    LD_KEEP.forEach((k) => { saved[k] = form[k]; });
+    saved.logo = ldLogo;
+    saved.logo_name = ldLogo ? ldLogoName.textContent : '';
+    const car = state.perimeter.car_number || '';
+    if (car) { saved.imoveis = saved.imoveis || {}; saved.imoveis[car] = { imovel: form.imovel, proprietario: form.proprietario }; }
+    try { localStorage.setItem('aa-laudo', JSON.stringify(saved)); } catch { /* sem espaço: segue sem guardar */ }
+    const pick = (d, keys) => Object.fromEntries(keys.map((k) => [k, d ? d[k] : null]));
+    const dados = {
+      form,
+      perimeter: pick(state.perimeter, ['geometry', 'label', 'location', 'car_number', 'car_status', 'source']),
+      uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year']),
+      relevo: withRelief ? pick(views.relevo.data, ['classes', 'overlays', 'overlay_bounds', 'aptitude', 'summary', 'legal', 'source']) : null,
+    };
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    body.append('dados', JSON.stringify(dados));
+    try {
+      let res;
+      try {
+        res = await fetch('/analise-area/laudo', { method: 'POST', body, credentials: 'same-origin' });
+      } catch {
+        throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.');
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || 'Não consegui gerar o laudo agora. Tente de novo em alguns minutos.');
+      }
+      const blob = await res.blob();
+      const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'laudo.pdf';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      ldBusy(false);
+      ldClose();
+      const num = res.headers.get('X-Laudo');
+      toast(num ? `Laudo nº ${num} gerado. Confira o PDF baixado.` : 'Laudo gerado. Confira o PDF baixado.', 'ok');
+    } catch (err) {
+      ldBusy(false);
+      ldSetError(err.message);
+    }
   });
 
   $('[data-aa-new]').addEventListener('click', () => {
