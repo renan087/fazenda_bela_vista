@@ -1,0 +1,264 @@
+"""Clientes, imóveis e laudos salvos da Análise de área (regras usadas pelas rotas)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.models.area_record import AreaClient, AreaProperty, AreaSavedReport
+
+
+class AreaRecordError(ValueError):
+    """Erro com mensagem pronta para mostrar ao usuário."""
+
+
+def _clean(value: Any, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def digits(value: Any) -> str:
+    return re.sub(r"\D", "", str(value or ""))
+
+
+def fmt_document(doc: str) -> str:
+    d = digits(doc)
+    if len(d) == 11:
+        return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
+    if len(d) == 14:
+        return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+    return d
+
+
+def fmt_ha(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " ha"
+
+
+def _org_filter(query, model, org_id: int | None):
+    return query.filter(model.organization_id.is_(None) if org_id is None else model.organization_id == org_id)
+
+
+# --------------------------------------------------------------------------- clientes
+
+def list_clients(db: Session, org_id: int | None) -> list[AreaClient]:
+    return _org_filter(db.query(AreaClient), AreaClient, org_id).order_by(func.lower(AreaClient.name)).all()
+
+
+def get_client(db: Session, org_id: int | None, client_id: Any) -> AreaClient | None:
+    try:
+        cid = int(client_id)
+    except (TypeError, ValueError):
+        return None
+    return _org_filter(db.query(AreaClient), AreaClient, org_id).filter(AreaClient.id == cid).first()
+
+
+def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "", client_id: Any = None) -> AreaClient:
+    name = _clean(data.get("name"), 160)
+    if len(name) < 2:
+        raise AreaRecordError("Informe o nome do cliente.")
+    doc = digits(data.get("document"))
+    if doc and len(doc) not in (11, 14):
+        raise AreaRecordError("O CPF tem 11 números e o CNPJ tem 14. Confira o documento.")
+    email = _clean(data.get("email"), 160)
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise AreaRecordError("Confira o e-mail do cliente.")
+    if client_id:
+        client = get_client(db, org_id, client_id)
+        if client is None:
+            raise AreaRecordError("Não achei esse cliente. Atualize a página e tente de novo.")
+    else:
+        client = AreaClient(organization_id=org_id, created_by=user_email)
+        db.add(client)
+    client.name = name
+    client.document = doc
+    client.phone = _clean(data.get("phone"), 30)
+    client.email = email
+    client.notes = str(data.get("notes") or "").strip()[:1500]
+    db.flush()
+    return client
+
+
+def delete_client(db: Session, org_id: int | None, client_id: Any) -> None:
+    client = get_client(db, org_id, client_id)
+    if client is None:
+        raise AreaRecordError("Não achei esse cliente. Atualize a página.")
+    db.delete(client)
+
+
+def client_dict(c: AreaClient, counts: dict | None = None) -> dict:
+    counts = counts or {}
+    return {
+        "id": c.id, "name": c.name, "document": c.document, "document_label": fmt_document(c.document),
+        "phone": c.phone or "", "email": c.email or "", "notes": c.notes or "",
+        "properties": counts.get("properties", {}).get(c.id, 0), "reports": counts.get("reports", {}).get(c.id, 0),
+    }
+
+
+# --------------------------------------------------------------------------- imóveis
+
+def list_properties(db: Session, org_id: int | None) -> list[AreaProperty]:
+    return _org_filter(db.query(AreaProperty), AreaProperty, org_id).order_by(func.lower(AreaProperty.name)).all()
+
+
+def get_property(db: Session, org_id: int | None, prop_id: Any) -> AreaProperty | None:
+    try:
+        pid = int(prop_id)
+    except (TypeError, ValueError):
+        return None
+    return _org_filter(db.query(AreaProperty), AreaProperty, org_id).filter(AreaProperty.id == pid).first()
+
+
+def save_property(db: Session, org_id: int | None, data: dict, user_email: str = "", prop_id: Any = None, perimeter: dict | None = None) -> AreaProperty:
+    """Grava o imóvel. `perimeter` (de describe_perimeter) troca o desenho guardado quando vem."""
+    name = _clean(data.get("name"), 160)
+    if len(name) < 2:
+        raise AreaRecordError("Informe o nome do imóvel.")
+    client_id = data.get("client_id")
+    client = get_client(db, org_id, client_id) if client_id not in (None, "", "0", 0) else None
+    if client_id not in (None, "", "0", 0) and client is None:
+        raise AreaRecordError("Não achei o cliente escolhido. Atualize a página e tente de novo.")
+    if prop_id:
+        prop = get_property(db, org_id, prop_id)
+        if prop is None:
+            raise AreaRecordError("Não achei esse imóvel. Atualize a página e tente de novo.")
+    else:
+        prop = AreaProperty(organization_id=org_id, created_by=user_email)
+        db.add(prop)
+    prop.name = name
+    prop.client_id = client.id if client else None
+    prop.location = _clean(data.get("location"), 160)
+    prop.car_number = _clean(data.get("car_number"), 80).upper()
+    prop.registration = _clean(data.get("registration"), 120)
+    prop.notes = str(data.get("notes") or "").strip()[:1500]
+    if perimeter:
+        set_perimeter(prop, perimeter)
+    db.flush()
+    return prop
+
+
+def set_perimeter(prop: AreaProperty, perimeter: dict) -> None:
+    prop.geometry = perimeter.get("geometry")
+    area = perimeter.get("area_ha")
+    if not area and prop.geometry:
+        from app.services.area_analysis import geometry_area_ha, normalize_geometry
+
+        try:
+            area = geometry_area_ha(normalize_geometry(prop.geometry))
+        except Exception:
+            area = None
+    prop.area_ha = round(float(area or 0), 4) or None
+    prop.geometry_source = _clean(perimeter.get("source"), 160)
+    if not prop.location and perimeter.get("location"):
+        prop.location = _clean(perimeter.get("location"), 160)
+    if not prop.car_number and perimeter.get("car_number"):
+        prop.car_number = _clean(perimeter.get("car_number"), 80).upper()
+
+
+def delete_property(db: Session, org_id: int | None, prop_id: Any) -> None:
+    prop = get_property(db, org_id, prop_id)
+    if prop is None:
+        raise AreaRecordError("Não achei esse imóvel. Atualize a página.")
+    db.delete(prop)
+
+
+def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None, reports: dict | None = None) -> dict:
+    client = (clients or {}).get(p.client_id) if p.client_id else None
+    return {
+        "id": p.id, "name": p.name, "client_id": p.client_id, "client_name": client.name if client else "",
+        "location": p.location or "", "car_number": p.car_number or "", "registration": p.registration or "",
+        "notes": p.notes or "", "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha), "has_geometry": bool(p.geometry),
+        "geometry_source": p.geometry_source or "", "reports": (reports or {}).get(p.id, 0),
+    }
+
+
+def counts(db: Session, org_id: int | None) -> dict:
+    props_by_client = dict(_org_filter(db.query(AreaProperty.client_id, func.count(AreaProperty.id)), AreaProperty, org_id)
+                           .filter(AreaProperty.client_id.isnot(None)).group_by(AreaProperty.client_id).all())
+    rep_q = _org_filter(db.query(AreaSavedReport.client_id, func.count(AreaSavedReport.id)), AreaSavedReport, org_id)
+    reports_by_client = dict(rep_q.filter(AreaSavedReport.client_id.isnot(None)).group_by(AreaSavedReport.client_id).all())
+    rep_p = _org_filter(db.query(AreaSavedReport.property_id, func.count(AreaSavedReport.id)), AreaSavedReport, org_id)
+    reports_by_prop = dict(rep_p.filter(AreaSavedReport.property_id.isnot(None)).group_by(AreaSavedReport.property_id).all())
+    return {"properties": props_by_client, "reports": reports_by_client, "reports_by_property": reports_by_prop}
+
+
+def overview(db: Session, org_id: int | None) -> dict:
+    clients = list_clients(db, org_id)
+    by_id = {c.id: c for c in clients}
+    cnt = counts(db, org_id)
+    props = [property_dict(p, by_id, cnt["reports_by_property"]) for p in list_properties(db, org_id)]
+    return {"clients": [client_dict(c, cnt) for c in clients], "properties": props}
+
+
+# --------------------------------------------------------------------------- laudos salvos
+
+def list_saved_reports(db: Session, org_id: int | None) -> list[AreaSavedReport]:
+    return _org_filter(db.query(AreaSavedReport), AreaSavedReport, org_id).order_by(AreaSavedReport.created_at.desc(), AreaSavedReport.id.desc()).all()
+
+
+def get_saved_report(db: Session, org_id: int | None, report_id: Any) -> AreaSavedReport | None:
+    try:
+        rid = int(report_id)
+    except (TypeError, ValueError):
+        return None
+    return _org_filter(db.query(AreaSavedReport), AreaSavedReport, org_id).filter(AreaSavedReport.id == rid).first()
+
+
+def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None = None, clients: dict[int, AreaClient] | None = None) -> dict:
+    prop = (props or {}).get(r.property_id) if r.property_id else None
+    client = (clients or {}).get(r.client_id) if r.client_id else None
+    return {
+        "id": r.id, "number": r.number, "property_id": r.property_id if prop else None, "client_id": r.client_id if client else None,
+        "property_name": prop.name if prop else r.property_name, "client_name": client.name if client else r.client_name,
+        "location": r.location or "", "car_number": r.car_number or "", "area_ha": r.area_ha, "area_label": fmt_ha(r.area_ha),
+        "purpose": r.purpose or "", "created_at": r.created_at.strftime("%d/%m/%Y") if r.created_at else "",
+        "created_iso": r.created_at.isoformat() if r.created_at else "", "file_name": r.file_name, "has_geometry": bool(r.geometry),
+    }
+
+
+def reports_overview(db: Session, org_id: int | None) -> dict:
+    data = overview(db, org_id)
+    props = {p.id: p for p in list_properties(db, org_id)}
+    clients = {c.id: c for c in list_clients(db, org_id)}
+    data["reports"] = [saved_report_dict(r, props, clients) for r in list_saved_reports(db, org_id)]
+    return data
+
+
+def store_report(db: Session, org_id: int | None, *, report_id: int | None, number: str, summary: dict, form: dict, perimeter: dict,
+                 pdf: bytes, file_name: str, user_email: str) -> AreaSavedReport:
+    """Guarda o laudo emitido. Liga ao imóvel/cliente escolhidos ou cadastra o imóvel novo quando pedido."""
+    prop = get_property(db, org_id, form.get("imovel_id")) if form.get("imovel_id") else None
+    client = get_client(db, org_id, form.get("cliente_id")) if form.get("cliente_id") else None
+    if prop is None and form.get("cadastrar_imovel"):
+        prop = save_property(db, org_id, {
+            "name": summary.get("imovel") or form.get("imovel"), "client_id": client.id if client else None,
+            "location": (perimeter or {}).get("location") or "", "car_number": (perimeter or {}).get("car_number") or "",
+        }, user_email)
+        if perimeter and perimeter.get("geometry"):
+            set_perimeter(prop, perimeter)
+    if prop is not None and client is None and prop.client_id:
+        client = db.get(AreaClient, prop.client_id)
+    if prop is not None and not prop.geometry and perimeter and perimeter.get("geometry"):
+        set_perimeter(prop, perimeter)
+    saved = AreaSavedReport(
+        organization_id=org_id, report_id=report_id, property_id=prop.id if prop else None, client_id=client.id if client else None,
+        number=number, property_name=_clean(summary.get("imovel") or (prop.name if prop else ""), 160),
+        client_name=_clean(client.name if client else (summary.get("proprietario") or ""), 160),
+        location=_clean((perimeter or {}).get("location") or (prop.location if prop else ""), 160),
+        car_number=_clean((perimeter or {}).get("car_number") or (prop.car_number if prop else ""), 80),
+        area_ha=summary.get("area_ha"), purpose=_clean(summary.get("finalidade"), 80),
+        geometry=(perimeter or {}).get("geometry"), file_name=file_name[:200], pdf=pdf, created_by=user_email,
+    )
+    db.add(saved)
+    db.flush()
+    return saved
+
+
+def delete_saved_report(db: Session, org_id: int | None, report_id: Any) -> None:
+    r = get_saved_report(db, org_id, report_id)
+    if r is None:
+        raise AreaRecordError("Não achei esse laudo. Atualize a página.")
+    db.delete(r)

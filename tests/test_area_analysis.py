@@ -22,6 +22,8 @@ from app.core.csrf import ensure_csrf_token
 from app.db.base import Base
 from app.db.session import get_db
 from app.models import Organization, User
+import app.models.area_record  # noqa: F401  (tabelas de imóveis, clientes e laudos salvos)
+import app.models.area_report  # noqa: F401
 from app.services import area_analysis as aa
 from app.web import routes
 
@@ -1008,3 +1010,75 @@ def test_legend_separates_annual_and_perennial_crops(monkeypatch):
     assert classes["lavoura"]["name"] == "Lavoura anual" and classes["lavoura_perene"]["name"] == "Lavoura perene"
     assert classes["lavoura"]["color"] != classes["lavoura_perene"]["color"]
     assert 40 < classes["lavoura"]["share"] < 60 and 40 < classes["lavoura_perene"]["share"] < 60
+
+
+def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, monkeypatch):
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana"}).status_code == 403
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+
+    bad = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana", "document": "123"})
+    assert bad.status_code == 422 and "CPF" in bad.json()["message"]
+    client = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()
+    assert client["ok"] and client["data"]["clients"][0]["document_label"] == "123.456.789-09"
+    cid = client["id"]
+
+    assert area_app.post("/analise-area/imoveis/salvar", data={"csrf_token": csrf, "name": " "}).status_code == 422
+    kml = (b'<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>'
+           + " ".join(f"{x},{y}" for x, y in SQUARE["coordinates"][0]).encode() + b"</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>")
+    saved = area_app.post("/analise-area/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "client_id": str(cid), "location": "Malhada · BA"},
+                          files={"arquivo": ("mapa.kml", kml, "application/vnd.google-earth.kml+xml")}).json()
+    prop = saved["data"]["properties"][0]
+    assert prop["has_geometry"] and prop["client_name"] == "Ana Souza" and 99 < prop["area_ha"] < 101.5
+
+    bare = area_app.post("/analise-area/imoveis/salvar", data={"csrf_token": csrf, "name": "Sítio Sem Mapa"}).json()
+    bare_id = next(p["id"] for p in bare["data"]["properties"] if p["name"] == "Sítio Sem Mapa")
+    none = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(bare_id)})
+    assert none.status_code == 422 and "ainda não tem perímetro" in none.json()["message"]
+
+    opened = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"])}).json()["data"]
+    assert opened["label"] == "Fazenda Boa Vista" and opened["property_id"] == prop["id"] and opened["client_id"] == cid
+
+    page = area_app.get("/analise-area").text
+    assert 'data-aa-mode="imovel"' in page and "Fazenda Boa Vista · Ana Souza" in page and "(sem perímetro)" in page
+    listing = area_app.get("/analise-area/imoveis")
+    assert listing.status_code == 200 and "Imóveis e clientes" in listing.text and "Fazenda Boa Vista" in listing.text
+
+    gone = area_app.post(f"/analise-area/clientes/{cid}/excluir", data={"csrf_token": csrf}).json()
+    assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
+
+
+def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    cid = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza"}).json()["id"]
+
+    plain = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    assert plain.status_code == 200 and "x-laudo-salvo" not in plain.headers
+
+    payload = _laudo_payload()
+    payload["form"].update({"salvar": True, "cliente_id": str(cid), "cadastrar_imovel": True})
+    kept = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)})
+    assert kept.status_code == 200 and kept.headers["x-laudo-salvo"] and kept.headers["x-imovel"]
+    rid, pid = kept.headers["x-laudo-salvo"], kept.headers["x-imovel"]
+
+    again = _laudo_payload(relevo=False)
+    again["form"].update({"salvar": True, "imovel_id": pid})
+    second = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(again)})
+    assert second.headers.get("x-imovel") == pid  # mesmo imóvel, sem cadastrar outro
+
+    page = area_app.get("/analise-area/laudos")
+    data = json.loads(page.text.split('<script type="application/json" id="ar-data">')[1].split("</script>")[0])
+    assert len(data["reports"]) == 2 and len(data["properties"]) == 1
+    assert {r["client_name"] for r in data["reports"]} == {"Ana Souza"} and data["properties"][0]["reports"] == 2
+    assert data["properties"][0]["has_geometry"] and data["properties"][0]["car_number"] == "BA-2920205-ABC"
+
+    pdf = area_app.get(f"/analise-area/laudos/{rid}/pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and "attachment" in pdf.headers["content-disposition"]
+    assert "inline" in area_app.get(f"/analise-area/laudos/{rid}/pdf?ver=1").headers["content-disposition"]
+    reopened = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "laudo", "laudo_id": rid}).json()["data"]
+    assert reopened["label"] == "Fazenda Teste" and str(reopened["property_id"]) == pid and reopened["client_id"] == cid
+
+    assert area_app.post(f"/analise-area/laudos/{rid}/excluir", data={"csrf_token": csrf}).json()["ok"]
+    assert area_app.get(f"/analise-area/laudos/{rid}/pdf").status_code == 404
+

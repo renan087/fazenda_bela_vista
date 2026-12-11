@@ -12,6 +12,7 @@ from app.db.base import Base
 from app.db.session import engine
 import app.models.map_tile_usage  # noqa: F401  (tabela do controle de tiles da Análise de área)
 import app.models.area_report  # noqa: F401  (laudos em PDF da Análise de área)
+import app.models.area_record  # noqa: F401  (clientes, imóveis e laudos salvos da Análise de área)
 from app.models import (
     AgronomicProfile,
     AuditLog,

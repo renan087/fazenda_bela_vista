@@ -249,7 +249,7 @@
   });
 
   const goLabel = () => {
-    const label = { car: 'Buscar perímetro', arquivo: 'Ler arquivo', desenho: 'Começar a desenhar' }[state.mode];
+    const label = { car: 'Buscar perímetro', arquivo: 'Ler arquivo', desenho: 'Começar a desenhar', imovel: 'Usar este imóvel' }[state.mode];
     $('[data-aa-go-label]').textContent = label;
   };
 
@@ -355,7 +355,9 @@
     if (state.mode === 'desenho') { startDrawing(); return; }
     const btn = $('[data-aa-go]');
     let fields;
-    if (state.mode === 'car') {
+    if (state.mode === 'imovel') {
+      fields = { mode: 'imovel', imovel_id: $('[data-aa-prop]').value };
+    } else if (state.mode === 'car') {
       const car = $('[data-aa-car]').value.trim();
       if (!car) { setError(errEntry, 'Digite o número do recibo do CAR.'); $('[data-aa-car]').focus(); return; }
       fields = { mode: 'car', car };
@@ -363,7 +365,7 @@
       if (!state.file) { setError(errEntry, 'Escolha o arquivo do perímetro.'); return; }
       fields = { mode: 'arquivo', arquivo: state.file };
     }
-    busy(btn, true, state.mode === 'car' ? 'Buscando no SICAR…' : 'Lendo arquivo…');
+    busy(btn, true, { car: 'Buscando no SICAR…', imovel: 'Abrindo o imóvel…' }[state.mode] || 'Lendo arquivo…');
     try {
       usePerimeter(await post('/analise-area/perimetro', fields));
     } catch (e) {
@@ -373,6 +375,31 @@
     }
   });
   $('[data-aa-car]').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-aa-go]').click(); });
+
+  // Imóveis e clientes cadastrados (Imóveis) e abertura direta: /analise-area?imovel=ID ou ?laudo=ID
+  const records = (() => { try { return JSON.parse(document.getElementById('aa-records').textContent || '{}'); } catch { return {}; } })();
+  records.properties = records.properties || [];
+  records.clients = records.clients || [];
+  const autoStart = async (fields) => {
+    const btn = $('[data-aa-go]');
+    busy(btn, true, fields.mode === 'laudo' ? 'Abrindo o laudo…' : 'Abrindo o imóvel…');
+    try {
+      usePerimeter(await post('/analise-area/perimetro', fields));
+      history.replaceState(null, '', location.pathname);
+      busy(btn, false);
+      $('[data-aa-analyze]').click();
+    } catch (e) {
+      busy(btn, false);
+      setError(errEntry, e.message);
+    }
+  };
+  if (records.start && records.start.imovel && $('[data-aa-prop]')) {
+    $('[data-aa-mode="imovel"]').click();
+    $('[data-aa-prop]').value = records.start.imovel;
+    autoStart({ mode: 'imovel', imovel_id: records.start.imovel });
+  } else if (records.start && records.start.laudo) {
+    autoStart({ mode: 'laudo', laudo_id: records.start.laudo });
+  }
 
   $('[data-aa-back]').addEventListener('click', () => {
     if (state.shape) map.removeLayer(state.shape);
@@ -1760,6 +1787,43 @@
   const ldLogoName = ld.querySelector('[data-aa-ld-logo-name]');
   const ldLogoClear = ld.querySelector('[data-aa-ld-logo-clear]');
   const LD_KEEP = ['finalidade', 'tecnico', 'registro', 'modulo_fiscal'];
+  const ldSave = ld.querySelector('[data-aa-ld-save]');
+  const ldProp = ld.querySelector('[data-aa-ld-prop]');
+  const ldCli = ld.querySelector('[data-aa-ld-cli]');
+  const ldNew = ld.querySelector('[data-aa-ld-new]');
+  const ldEsc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ldLinkSync = () => {
+    show(ld.querySelector('[data-aa-ld-link]'), ldSave.checked);
+    show(ld.querySelector('[data-aa-ld-newwrap]'), !ldProp.value);
+  };
+  const ldAuto = { imovel: '', proprietario: '' };
+  const ldFillAuto = (name, value) => {
+    const el = ldForm.elements[name];
+    if (!value || (el.value.trim() && el.value.trim() !== ldAuto[name])) return;
+    el.value = value;
+    ldAuto[name] = value;
+  };
+  const ldLinkFill = () => {
+    const pid = state.perimeter && state.perimeter.property_id ? String(state.perimeter.property_id) : '';
+    const cid = state.perimeter && state.perimeter.client_id ? String(state.perimeter.client_id) : '';
+    ldProp.innerHTML = '<option value="">Não está em Imóveis</option>' + records.properties.map((p) => `<option value="${p.id}">${ldEsc(p.name)}</option>`).join('');
+    ldCli.innerHTML = '<option value="">Sem cliente</option>' + records.clients.map((c) => `<option value="${c.id}">${ldEsc(c.name)}</option>`).join('');
+    ldProp.value = pid;
+    ldCli.value = cid || (records.properties.find((p) => String(p.id) === pid) || {}).client_id || '';
+    if (pid) ldFillAuto('imovel', (records.properties.find((p) => String(p.id) === pid) || {}).name);
+    if (ldCli.value) ldFillAuto('proprietario', (records.clients.find((c) => String(c.id) === ldCli.value) || {}).name);
+    ldLinkSync();
+  };
+  ldSave.addEventListener('change', ldLinkSync);
+  ldProp.addEventListener('change', () => {
+    const p = records.properties.find((x) => String(x.id) === ldProp.value);
+    if (p) { ldFillAuto('imovel', p.name); if (p.client_id) { ldCli.value = String(p.client_id); ldCli.dispatchEvent(new Event('change')); } }
+    ldLinkSync();
+  });
+  ldCli.addEventListener('change', () => {
+    const c = records.clients.find((x) => String(x.id) === ldCli.value);
+    if (c) ldFillAuto('proprietario', c.name);
+  });
   let ldLogo = '';
   let ldLast = null;
   const ldSaved = () => { try { return JSON.parse(localStorage.getItem('aa-laudo') || '{}'); } catch { return {}; } };
@@ -1788,6 +1852,7 @@
       ldForm.elements.proprietario.value = saved.imoveis[car].proprietario || '';
     }
     ldSetLogo(saved.logo || '', saved.logo_name || '');
+    ldLinkFill();
     const hint = ld.querySelector('[data-aa-ld-relevo-hint]');
     hint.textContent = views.relevo.data ? 'Declividade e aptidão' : 'Será calculado agora';
     ld.querySelector('[data-aa-ld-restr-hint]').textContent = views.restr.data ? `${views.restr.data.checks.length} ${views.restr.data.checks.length === 1 ? 'base consultada' : 'bases consultadas'}` : 'Consulta agora as bases escolhidas';
@@ -1838,7 +1903,8 @@
     }
     const form = { imovel: f.imovel.value.trim(), proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
       tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
-      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, incluir_benfeitorias: f.incluir_benfeitorias.checked, logo: ldLogo };
+      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, incluir_benfeitorias: f.incluir_benfeitorias.checked, logo: ldLogo,
+      salvar: ldSave.checked, imovel_id: ldSave.checked ? ldProp.value : '', cliente_id: ldSave.checked ? ldCli.value : '', cadastrar_imovel: ldSave.checked && !ldProp.value && ldNew.checked };
     const saved = ldSaved();
     LD_KEEP.forEach((k) => { saved[k] = form[k]; });
     saved.logo = ldLogo;
@@ -1890,7 +1956,14 @@
       ldBusy(false);
       ldClose();
       const num = res.headers.get('X-Laudo');
-      toast(num ? `Laudo nº ${num} gerado. Confira o PDF baixado.` : 'Laudo gerado. Confira o PDF baixado.', 'ok');
+      const kept = res.headers.get('X-Laudo-Salvo');
+      const newProp = res.headers.get('X-Imovel');
+      if (newProp && state.perimeter && !records.properties.some((p) => String(p.id) === newProp)) {
+        records.properties.push({ id: Number(newProp), name: form.imovel, client_id: form.cliente_id ? Number(form.cliente_id) : null });
+      }
+      if (newProp && state.perimeter) { state.perimeter.property_id = Number(newProp); state.perimeter.client_id = form.cliente_id ? Number(form.cliente_id) : state.perimeter.client_id; }
+      const tail = kept ? ' e salvo em Laudos' : '';
+      toast(num ? `Laudo nº ${num} gerado${tail}. Confira o PDF baixado.` : `Laudo gerado${tail}. Confira o PDF baixado.`, 'ok');
     } catch (err) {
       ldBusy(false);
       ldSetError(err.message);

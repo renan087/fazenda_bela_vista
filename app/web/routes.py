@@ -26215,9 +26215,14 @@ def area_analysis_page(
     denied = _require_super_admin(request, user)
     if denied:
         return denied
+    from app.services import area_records
+
+    records = area_records.overview(db, user.organization_id)
+    start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or ""}
     return templates.TemplateResponse(
         "area_analysis.html",
         _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", ax_active="nova", map_tiles=map_tiles.status(db),
+                      aa_records={"properties": records["properties"], "clients": [{"id": c["id"], "name": c["name"]} for c in records["clients"]], "start": start},
                       restr_bases=area_restrictions.bases(),
                       fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
     )
@@ -26230,13 +26235,18 @@ async def area_analysis_perimeter(
     mode: str = Form("car"),
     car: str = Form(""),
     geometry: str = Form(""),
+    imovel_id: str = Form(""),
+    laudo_id: str = Form(""),
     arquivo: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
     if denied:
         return denied
+    if mode in ("imovel", "laudo"):
+        return await _area_saved_perimeter(db, user, mode, imovel_id if mode == "imovel" else laudo_id)
     try:
         if mode == "car":
             data = await run_in_threadpool(lookup_public_car, car)
@@ -26258,6 +26268,47 @@ async def area_analysis_perimeter(
     except Exception:
         logger.exception("Falha ao ler perimetro da analise de area")
         return JSONResponse({"ok": False, "message": "Não consegui ler o perímetro agora. Tente de novo em alguns minutos."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
+async def _area_saved_perimeter(db: Session, user: User, mode: str, ref: str) -> JSONResponse:
+    """Perímetro de um imóvel cadastrado ou de um laudo salvo (busca no CAR se o imóvel ainda não tem desenho)."""
+    from app.services import area_records
+
+    org = user.organization_id
+    try:
+        if mode == "laudo":
+            saved = area_records.get_saved_report(db, org, ref)
+            if saved is None or not saved.geometry:
+                raise area_analysis.AreaAnalysisError("Não achei o perímetro desse laudo. Ele pode ter sido excluído.")
+            prop = area_records.get_property(db, org, saved.property_id) if saved.property_id else None
+            result = area_analysis.describe_perimeter(saved.geometry, source=f"Laudo nº {saved.number}", label=saved.property_name,
+                                                      location=saved.location, car_number=saved.car_number)
+            result["property_id"] = prop.id if prop else None
+            result["client_id"] = saved.client_id if area_records.get_client(db, org, saved.client_id) else (prop.client_id if prop else None)
+            return JSONResponse({"ok": True, "data": result})
+        prop = area_records.get_property(db, org, ref)
+        if prop is None:
+            raise area_analysis.AreaAnalysisError("Não achei esse imóvel. Atualize a página e tente de novo.")
+        if prop.geometry:
+            result = area_analysis.describe_perimeter(prop.geometry, source="Imóvel cadastrado", label=prop.name, location=prop.location, car_number=prop.car_number)
+        elif prop.car_number:
+            data = await run_in_threadpool(lookup_public_car, prop.car_number)
+            result = area_analysis.describe_perimeter(data["geometry"], source="CAR (SICAR)", label=prop.name,
+                                                      location=prop.location or data.get("location") or "", car_number=data.get("car_number") or prop.car_number)
+            result["car_status"] = data.get("status") or ""
+            area_records.set_perimeter(prop, result)
+            db.commit()
+        else:
+            raise area_analysis.AreaAnalysisError("Esse imóvel ainda não tem perímetro. Abra o cadastro e informe o CAR ou envie o arquivo do mapa.")
+    except (area_analysis.AreaAnalysisError, CarPublicLookupError) as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha ao abrir o perimetro salvo da analise de area")
+        return JSONResponse({"ok": False, "message": "Não consegui abrir o perímetro agora. Tente de novo em alguns minutos."}, status_code=502)
+    result["label"] = prop.name
+    result["property_id"] = prop.id
+    result["client_id"] = prop.client_id
     return JSONResponse({"ok": True, "data": result})
 
 
@@ -26503,9 +26554,189 @@ async def area_analysis_report(
         logger.exception("Falha ao gerar o laudo da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui montar o laudo agora. Tente de novo em alguns minutos."}, status_code=502)
     db.add(report)
-    db.commit()
+    db.flush()
     name = f"laudo-{meta['number']}-{area_report.file_slug(summary['imovel'])}.pdf"
-    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Laudo": meta["number"]})
+    headers = {"Content-Disposition": f'attachment; filename="{name}"', "X-Laudo": meta["number"]}
+    if form.get("salvar"):
+        from app.services import area_records
+
+        try:
+            saved = area_records.store_report(db, user.organization_id, report_id=report.id, number=meta["number"], summary=summary, form=form,
+                                              perimeter=payload.get("perimeter") or {}, pdf=pdf, file_name=name, user_email=user.email or "")
+            headers["X-Laudo-Salvo"] = str(saved.id)
+            if saved.property_id:
+                headers["X-Imovel"] = str(saved.property_id)
+        except area_records.AreaRecordError as exc:
+            db.rollback()
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    db.commit()
+    return Response(pdf, media_type="application/pdf", headers=headers)
+
+
+@router.get("/analise-area/imoveis")
+def area_records_properties_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return templates.TemplateResponse(
+        "area_records.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="imoveis", ar_view="imoveis",
+                      ar_data=area_records.overview(db, user.organization_id)),
+    )
+
+
+@router.get("/analise-area/laudos")
+def area_records_reports_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return templates.TemplateResponse(
+        "area_records.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Laudos", ax_active="laudos", ar_view="laudos",
+                      ar_data=area_records.reports_overview(db, user.organization_id)),
+    )
+
+
+def _area_record_reply(db: Session, user: User, action, ok_message: str) -> JSONResponse:
+    from app.services import area_records
+
+    try:
+        action()
+        db.commit()
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar cadastro da analise de area")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+    return JSONResponse({"ok": True, "message": ok_message, "data": area_records.reports_overview(db, user.organization_id)})
+
+
+@router.post("/analise-area/clientes/salvar")
+async def area_records_client_save(request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    form = dict(await request.form())
+    holder = {}
+
+    def run():
+        holder["c"] = area_records.save_client(db, user.organization_id, form, user.email or "", form.get("id") or None)
+
+    reply = _area_record_reply(db, user, run, "Cliente salvo.")
+    if "c" in holder and reply.status_code == 200:
+        body = json.loads(reply.body)
+        body["id"] = holder["c"].id
+        return JSONResponse(body)
+    return reply
+
+
+@router.post("/analise-area/clientes/{client_id}/excluir")
+def area_records_client_delete(request: Request, client_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return _area_record_reply(db, user, lambda: area_records.delete_client(db, user.organization_id, client_id), "Cliente excluído.")
+
+
+@router.post("/analise-area/imoveis/salvar")
+async def area_records_property_save(
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    perimeter = None
+    note = ""
+    try:
+        if arquivo is not None and arquivo.filename:
+            content = await arquivo.read(area_analysis.MAX_UPLOAD_BYTES + 1)
+            name = arquivo.filename.rsplit("/", 1)[-1]
+            perimeter = area_analysis.describe_perimeter(area_analysis.parse_upload(name, content), source=f"Arquivo {name}")
+        elif form.get("buscar_car") and form.get("car_number", "").strip():
+            try:
+                data = await run_in_threadpool(lookup_public_car, form["car_number"])
+                perimeter = area_analysis.describe_perimeter(data["geometry"], source="CAR (SICAR)", location=data.get("location") or "",
+                                                             car_number=data.get("car_number") or "")
+            except CarPublicLookupError as exc:
+                note = f" Não consegui buscar o perímetro no CAR: {exc}"
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha ao ler perimetro do imovel")
+        note = " Não consegui ler o perímetro agora; o imóvel foi salvo sem ele."
+    reply = _area_record_reply(db, user, lambda: area_records.save_property(db, user.organization_id, form, user.email or "", form.get("id") or None, perimeter),
+                               "Imóvel salvo." + note)
+    if reply.status_code == 200 and note:
+        body = json.loads(reply.body)
+        body["warn"] = True
+        return JSONResponse(body)
+    return reply
+
+
+@router.post("/analise-area/imoveis/{prop_id}/excluir")
+def area_records_property_delete(request: Request, prop_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return _area_record_reply(db, user, lambda: area_records.delete_property(db, user.organization_id, prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
+
+
+@router.post("/analise-area/laudos/{report_id}/excluir")
+def area_records_report_delete(request: Request, report_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return _area_record_reply(db, user, lambda: area_records.delete_saved_report(db, user.organization_id, report_id), "Laudo excluído.")
+
+
+@router.get("/analise-area/laudos/{report_id}/pdf")
+def area_records_report_pdf(request: Request, report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    saved = area_records.get_saved_report(db, user.organization_id, report_id)
+    if saved is None:
+        return JSONResponse({"ok": False, "message": "Não achei esse laudo."}, status_code=404)
+    mode = "inline" if request.query_params.get("ver") else "attachment"
+    return Response(saved.pdf, media_type="application/pdf", headers={"Content-Disposition": f'{mode}; filename="{saved.file_name}"'})
 
 
 @router.get("/laudo/{code}", include_in_schema=False)

@@ -4,6 +4,7 @@
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
 {%- elif name == 'up' %}<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>
 {%- elif name == 'poly' %}<path d="M4 7 9 4l11 4-2 12-12-2z"/>
+{%- elif name == 'home' %}<path d="M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6"/>
 {%- elif name == 'dl' %}<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>
 {%- elif name == 'pen' %}<path d="m4 20 4-1L19 8l-3-3L5 16zM14 7l3 3"/>
 {%- elif name == 'doc' %}<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>
@@ -458,6 +459,10 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-ld-opt{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 12px 8px 14px;border:1px solid #E3E8E2;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer}
 .aa-ld-opt.is-off{color:#7A857E;cursor:default;background:#F6F8F5}
 .aa-ld-opt small{display:block;font-weight:400;color:#7A857E;font-size:11.5px}
+.aa-ld [hidden]{display:none!important}
+.aa-ld-save{min-height:56px}
+.aa-ld-link{margin-top:12px}
+.aa-prop-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:32px;font-size:12.5px;font-weight:600;color:#446A36;text-decoration:none}.aa-prop-link:hover{text-decoration:underline}
 .aa-ld-logo{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px dashed #C9D2C6;border-radius:12px}
 .aa-ld-logo img{max-width:120px;max-height:40px;object-fit:contain}
 .aa-ld-logo span{flex:1;min-width:0;font-size:12.5px;color:#5B6660}
@@ -645,6 +650,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
         <h1 class="aa-h1" id="aa-entry-title">De onde vem o perímetro?</h1>
       </div>
       <div class="aa-methods" role="group" aria-label="Como informar a área">
+        {% if aa_records.properties %}<button type="button" class="aa-method" data-aa-mode="imovel" aria-pressed="false"><span class="mi">{{ ic('home', 20) }}</span><span><b>Imóvel cadastrado</b><small>{{ aa_records.properties|length }} {{ 'fazenda salva' if aa_records.properties|length == 1 else 'fazendas salvas' }} no SiSFarm</small></span></button>{% endif %}
         <button type="button" class="aa-method" data-aa-mode="car" aria-pressed="true"><span class="mi">{{ ic('search', 20) }}</span><span><b>Código do CAR</b><small>Busca o perímetro direto no SICAR</small></span></button>
         <button type="button" class="aa-method" data-aa-mode="arquivo" aria-pressed="false"><span class="mi">{{ ic('up', 20) }}</span><span><b>Enviar arquivo</b><small>KML, KMZ, GeoJSON ou shapefile (.zip)</small></span></button>
         <button type="button" class="aa-method" data-aa-mode="desenho" aria-pressed="false"><span class="mi">{{ ic('poly', 20) }}</span><span><b>Desenhar no mapa</b><small>Marque cada canto do imóvel</small></span></button>
@@ -661,6 +667,13 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
           <input type="file" data-aa-file accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only">
         </label>
       </div>
+      {% if aa_records.properties %}<div class="aa-field" data-aa-pane="imovel" hidden>
+        <label for="aa-prop">Imóvel</label>
+        <select class="aa-input" id="aa-prop" data-aa-prop>
+          {% for p in aa_records.properties %}<option value="{{ p.id }}"{% if not p.has_geometry and not p.car_number %} disabled{% endif %}>{{ p.name }}{% if p.client_name %} · {{ p.client_name }}{% endif %}{% if not p.has_geometry and not p.car_number %} (sem perímetro){% endif %}</option>{% endfor %}
+        </select>
+        <a class="aa-prop-link" href="/analise-area/imoveis">Ver e cadastrar imóveis</a>
+      </div>{% endif %}
       <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel e toque em “Começar a desenhar”. Clique em cada canto: a área fecha sozinha. Arraste os cantos para ajustar e toque em “Concluir”.</div>
       <div class="aa-entry-incl">
         <div class="aa-ey" style="margin-bottom:6px">Incluído na análise</div>
@@ -789,6 +802,13 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
           <input type="file" accept="image/png,image/jpeg" data-aa-ld-logo hidden></div>
         <div class="aa-field is-wide"><label for="aa-ld-obs">Parecer do responsável técnico</label><textarea id="aa-ld-obs" class="aa-input" name="observacoes" maxlength="1500" placeholder="Ex.: Vistoria realizada em 05/12. Pastagem em bom estado, cercas e aguadas em todos os piquetes."></textarea></div>
       </div>
+      <div class="aa-ld-sec">Salvar no SiSFarm</div>
+      <label class="aa-ld-opt aa-ld-save"><span class="dt-chk"><input type="checkbox" class="dt-check" name="salvar" checked data-aa-ld-save></span><span>Salvar o laudo no SiSFarm<small>Fica em Laudos para baixar de novo ou reabrir no mapa</small></span></label>
+      <div class="aa-ld-grid aa-ld-link" data-aa-ld-link>
+        <div class="aa-field"><label for="aa-ld-prop-sel">Fazenda</label><select id="aa-ld-prop-sel" class="aa-input" name="imovel_id" data-aa-ld-prop></select></div>
+        <div class="aa-field"><label for="aa-ld-cli-sel">Cliente</label><select id="aa-ld-cli-sel" class="aa-input" name="cliente_id" data-aa-ld-cli></select></div>
+        <label class="aa-ld-opt is-wide" data-aa-ld-newwrap><span class="dt-chk"><input type="checkbox" class="dt-check" name="cadastrar_imovel" checked data-aa-ld-new></span><span>Cadastrar esta fazenda em Imóveis<small>Guarda o perímetro para as próximas análises</small></span></label>
+      </div>
       <div class="aa-ld-sec">O que entra no laudo</div>
       <div class="aa-ld-opts">
         <label class="aa-ld-opt is-off"><span class="dt-chk"><input type="checkbox" class="dt-check" checked disabled></span><span>Uso do solo<small>Sempre incluído</small></span></label>
@@ -804,5 +824,6 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=34"></script>
+<script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
+<script src="/static/js/area_analysis.js?v=35"></script>
 {% endblock %}

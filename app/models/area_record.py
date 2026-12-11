@@ -1,0 +1,70 @@
+"""Cadastros da Análise de área: clientes, imóveis e laudos salvos (por organização)."""
+
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, func
+from sqlalchemy.orm import Mapped, deferred, mapped_column
+
+from app.db.base import Base
+
+
+class AreaClient(Base):
+    """Cliente do técnico (produtor ou empresa dono do imóvel analisado)."""
+
+    __tablename__ = "area_clients"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    document: Mapped[str] = mapped_column(String(20), default="")  # CPF ou CNPJ, só números
+    phone: Mapped[str] = mapped_column(String(30), default="")
+    email: Mapped[str] = mapped_column(String(160), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaProperty(Base):
+    """Imóvel cadastrado para análise: nome da fazenda, cliente, CAR e perímetro."""
+
+    __tablename__ = "area_properties"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    client_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_clients.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    location: Mapped[str] = mapped_column(String(160), default="")  # município e UF
+    car_number: Mapped[str] = mapped_column(String(80), default="")
+    registration: Mapped[str] = mapped_column(String(120), default="")  # matrícula
+    notes: Mapped[str] = mapped_column(Text, default="")
+    area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    geometry_source: Mapped[str] = mapped_column(String(160), default="")
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaSavedReport(Base):
+    """Laudo guardado: o PDF emitido e o perímetro para reabrir a análise no mapa."""
+
+    __tablename__ = "area_saved_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    report_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_reports.id", ondelete="SET NULL"), nullable=True, index=True)
+    property_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="SET NULL"), nullable=True, index=True)
+    client_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_clients.id", ondelete="SET NULL"), nullable=True, index=True)
+    number: Mapped[str] = mapped_column(String(20), default="")
+    property_name: Mapped[str] = mapped_column(String(160), default="")  # guardados para o laudo continuar legível se o cadastro mudar
+    client_name: Mapped[str] = mapped_column(String(160), default="")
+    location: Mapped[str] = mapped_column(String(160), default="")
+    car_number: Mapped[str] = mapped_column(String(80), default="")
+    area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    purpose: Mapped[str] = mapped_column(String(80), default="")
+    geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    file_name: Mapped[str] = mapped_column(String(200), default="laudo.pdf")
+    pdf: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
