@@ -192,7 +192,7 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
                   features=samples, classProperty=g.c("label"), inputProperties=g.c(FEATURES))
     klass = g.f("Image.classify", image=features, classifier=trained, outputName=g.c("c"))
     probs = g.f("Image.classify", image=features, outputName=g.c("p"),
-                classifier=g.f("Classifier.setOutputMode", classifier=trained, outputMode=g.c("MULTIPROBABILITY")))
+                classifier=g.f("Classifier.setOutputMode", classifier=trained, mode=g.c("MULTIPROBABILITY")))
     best = g.f("Image.arrayFlatten", image=g.f("Image.arrayReduce", input=probs, reducer=g.f("Reducer.max"), axes=g.c([0])),
                coordinateLabels=g.c([["p"]]))
     conf = g.f("Image.min", image1=g.f("Image.round", value=g.f("Image.multiply", image1=best, image2=g.k(15))), image2=g.k(15))
