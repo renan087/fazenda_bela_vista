@@ -44,6 +44,7 @@ GOLD, GOLD_LIGHT = "#B8925A", "#D9C29B"
 OK, OK_BG, WARN, WARN_BG, ERR = "#1F7A3A", "#E6F4E2", "#D18A00", "#FFF6E5", "#B42318"
 PERIMETER = (255, 122, 26)
 
+BF_COLOR = "#E4572E"
 NATIVE_KEYS = ("vegetacao", "campo_nativo")
 NOT_OPEN_KEYS = NATIVE_KEYS + ("agua",)
 AMAZONIA_LEGAL = {"AC", "AM", "AP", "PA", "RO", "RR", "MT", "TO", "MA"}
@@ -185,8 +186,27 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "relevo": _relief_summary(relevo) if isinstance(relevo, dict) and relevo.get("aptitude") else None,
         "restricoes": _restr_summary(restricoes) if isinstance(restricoes, dict) and restricoes.get("checks") else None,
         "correcoes": _corr_summary(uso.get("corrections")),
+        "benfeitorias": _bf_summary(payload.get("benfeitorias") if form.get("incluir_benfeitorias", True) else None),
     }
     return summary
+
+
+def _bf_summary(data: Any) -> dict[str, Any] | None:
+    if not isinstance(data, dict) or data.get("count") is None:
+        return None
+    try:
+        count = int(data.get("count") or 0)
+        area_m2 = float(data.get("area_m2") or 0)
+    except (TypeError, ValueError):
+        return None
+    return {
+        "count": count,
+        "count_label": _clean(data.get("count_label"), 40) or f"{count} construções",
+        "area_m2": round(area_m2, 1),
+        "area_label": _clean(data.get("area_label"), 30),
+        "sizes": [{"name": _clean(z.get("name"), 60), "count": int(z.get("count") or 0), "area_label": _clean(z.get("area_label"), 30)}
+                  for z in data.get("sizes") or [] if isinstance(z, dict) and z.get("count")],
+    }
 
 
 def _corr_summary(items: Any) -> list[dict[str, Any]]:
@@ -282,6 +302,11 @@ def conclusions(s: dict[str, Any]) -> list[tuple[str, str, str]]:
     else:
         items.append(("warn", "Vegetação nativa abaixo da Reserva Legal mínima",
                       f"{_fmt(s['native_share'], 1)}% de vegetação nativa; o mínimo fora da Amazônia Legal é 20%."))
+    bfs = s.get("benfeitorias")
+    if bfs:
+        items.append(("ok", "Benfeitorias vistas no satélite",
+                      f"{bfs['count_label']} somando {bfs['area_label']}; confira em campo." if bfs["count"]
+                      else "Nenhuma construção encontrada nas imagens; confira em campo."))
     fixes = s.get("correcoes") or []
     if fixes:
         total = sum(c["hectares"] for c in fixes)
@@ -388,6 +413,7 @@ def render_map(
     fetcher: TileFetcher | None = None,
     overlay_alpha: float = 0.78,
     perimeter_width: float = 3.0,
+    extra: list[tuple[Any, Any]] | None = None,
 ) -> tuple[Image.Image, float, bool]:
     """Desenha o mapa (satélite + camadas + perímetro). Devolve imagem, metros por pixel e se teve satélite."""
     west, south, east, north = area_analysis.geometry_bounds(geometry)
@@ -433,25 +459,33 @@ def render_map(
         has_imagery = True
 
     canvas = base.convert("RGBA")
-    if overlays and overlay_bounds:
+
+    def paint(images: list[Any], bounds: Any, opacity: float) -> None:
+        nonlocal canvas
         try:
-            (o_south, o_west), (o_north, o_east) = overlay_bounds
+            (o_south, o_west), (o_north, o_east) = bounds
             ax, ay = to_px(float(o_west), float(o_north))
             bx, by = to_px(float(o_east), float(o_south))
             box = (round(ax), round(ay), round(bx), round(by))
             size = (max(box[2] - box[0], 1), max(box[3] - box[1], 1))
-            for item in overlays:
-                layer = _decode_png(item.get("image"))
+            for data in images:
+                layer = _decode_png(data)
                 if layer is None:
                     continue
                 layer = layer.resize(size, Image.NEAREST)
-                alpha = layer.getchannel("A").point(lambda v: int(v * overlay_alpha))
+                alpha = layer.getchannel("A").point(lambda v: int(v * opacity))
                 layer.putalpha(alpha)
                 sheet = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
                 sheet.paste(layer, box[:2])
                 canvas = Image.alpha_composite(canvas, sheet)
         except (TypeError, ValueError):
             pass
+
+    if overlays and overlay_bounds:
+        paint([item.get("image") for item in overlays], overlay_bounds, overlay_alpha)
+    for image, bounds in extra or []:
+        if image and bounds:
+            paint([image], bounds, 1.0)
 
     # Perímetro desenhado em 2× e reduzido, para a linha sair lisa.
     ss = 2
@@ -723,7 +757,7 @@ def _qr(url: str) -> Image.Image:
 
 def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, Any], relevo: dict[str, Any] | None,
               geometry: Any, logo: Image.Image | None = None, fetcher: TileFetcher | None = None,
-              restricoes: dict[str, Any] | None = None) -> bytes:
+              restricoes: dict[str, Any] | None = None, benfeitorias: dict[str, Any] | None = None) -> bytes:
     """meta: number, code, issued (dd/mm/aaaa), issued_long, month_label, verify_url."""
     _register_fonts()
     geometry = area_analysis.normalize_geometry(geometry)
@@ -797,7 +831,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     for state, title, detail in conclusions(s):
         cy = _check(p, MARGIN, cy, state, title, detail, left_w)
     cy = _callout(p, MARGIN, cy + 12, synthesis(s), left_w, 12.5)
-    mini, _, _ = render_map(geometry, int(250 * dpi), int(330 * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"),
+    bf_extra = [((benfeitorias or {}).get("overlay"), (benfeitorias or {}).get("overlay_bounds"))] if s.get("benfeitorias") else None
+    mini, _, _ = render_map(geometry, int(250 * dpi), int(330 * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"), extra=bf_extra,
                             fetcher=fetcher, perimeter_width=2.4 * dpi / 2)
     p.image(mini, PAGE_W - MARGIN - 250, y - 8, 250, 330)
     p.para(PAGE_W - MARGIN - 250, y + 336, "Perímetro sobre imagem de satélite e classificação do uso do solo.", 250, 8.5, 400, FAINT, leading=12)
@@ -836,12 +871,14 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
             f"Classificação do ESA WorldCover{year}, recortada no perímetro. Cada pixel corresponde a 10 × 10 m.")
     p.para(MARGIN, 140, lead, 560, 11.5, 400, MUTED, leading=17)
     mw, mh = PAGE_W - 2 * MARGIN, 410.0
-    big, mpp, imagery = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"),
+    big, mpp, imagery = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=uso.get("overlays"), overlay_bounds=uso.get("overlay_bounds"), extra=bf_extra,
                                    fetcher=fetcher, perimeter_width=3 * dpi / 2)
     my = 172
     p.image(big, MARGIN, my, mw, mh)
     _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
     legend = [(cl["name"], cl["color"]) for cl in s["classes"]]
+    if s.get("benfeitorias") and s["benfeitorias"]["count"]:
+        legend.append(("Benfeitorias (construções)", BF_COLOR))
     lh = 24 + 15 * (len(legend) + 1)
     lw = max(_width(name, 9, 400) for name, _ in legend + [("Perímetro", "")]) + 34
     p.rect(MARGIN + 12, my + 12, lw, lh, "#FFFFFF", radius=4, alpha=0.95)
@@ -897,6 +934,10 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     note = ("Pastagem e lavoura podem se confundir em imagens de satélite. “Mosaico de usos” indica pixels onde o MapBiomas não separa pasto de lavoura com segurança."
             if s["uso_source_key"] == "mapbiomas" else
             "Este mapa pode confundir pasto formado com lavoura. Confira em campo antes de usar no projeto.")
+    bfs = s.get("benfeitorias")
+    if bfs:
+        note = (f"Benfeitorias vistas no satélite: {bfs['count_label']}, {bfs['area_label']} construídos. " if bfs["count"] else
+                "Nenhuma construção encontrada no satélite. ") + note
     if s.get("correcoes"):
         note = _fit_para("Números corrigidos pelo técnico sobre a classificação do satélite: " + corrections_text(s) + ".", 420)
     p.para(MARGIN + half + 24, ny + 9, note, half, 8.5, 400, FAINT, leading=12.5)
@@ -1059,6 +1100,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
                 + (f" · {len(s['correcoes'])} {'correção' if len(s['correcoes']) == 1 else 'correções'} do técnico" if s.get("correcoes") else ""))]
     if r:
         sources.append(("Relevo", (r["source"].split(" · ")[0] or "Modelo de terreno"), "30 m · declividade pelo método de Horn · classes da Embrapa"))
+    if s.get("benfeitorias"):
+        sources.append(("Benfeitorias", "Google Open Buildings v3", "Construções vistas por IA em imagens de 2016 a 2023 · confiança mínima de 70%"))
     if rs:
         sources.append(("Restrições", "IBAMA, ICMBio, FUNAI, INCRA, SFB e INPE", "Embargos, UCs, terras indígenas, assentamentos, florestas públicas e PRODES · bases públicas"))
     sources.append(("Imagem de fundo", "Esri World Imagery", "Esri, Maxar, Earthstar Geographics · data da imagem varia por região"))

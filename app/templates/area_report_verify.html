@@ -55,6 +55,9 @@ body{margin:0;background:#F3F5F2;font-family:Inter,system-ui,sans-serif;color:#1
       {% for c in s.classes or [] %}
       <div class="lv-row"><i style="background:{{ c.color }}"></i><span>{{ c.name }}</span><b>{{ fmt(c.hectares) }} ha · {{ fmt(c.share, 1) }}%</b></div>
       {% endfor %}
+      {% if s.benfeitorias %}
+      <div class="lv-row"><i style="background:#E4572E"></i><span>Benfeitorias (construções no satélite)</span><b>{{ s.benfeitorias.count_label }}{% if s.benfeitorias.count %} · {{ s.benfeitorias.area_label }}{% endif %}</b></div>
+      {% endif %}
       {% if s.correcoes %}
       <div class="lv-ey">Correções do técnico</div>
       {% for c in s.correcoes %}

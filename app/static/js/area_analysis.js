@@ -479,6 +479,89 @@
     });
   };
 
+  // Benfeitorias (Open Buildings): carregadas depois do uso do solo, aparecem como uma linha a mais na lista.
+  const bf = { data: null, loading: false, error: '', layer: null, visible: true };
+  const bfLayer = (data) => {
+    const layer = L.geoJSON({ type: 'FeatureCollection', features: data.buildings }, {
+      interactive: false,
+      style: { color: '#FFFFFF', weight: 1, opacity: state.opacity, fillColor: data.color, fillOpacity: 0.95 * state.opacity },
+    });
+    layer.setOpacity = (o) => layer.setStyle({ opacity: o, fillOpacity: 0.95 * o });
+    return layer;
+  };
+  const bfAttach = () => {
+    const v = views.uso;
+    if (!bf.layer || !v.data) return;
+    v.overlays.benfeitorias = bf.layer;
+    v.visible.benfeitorias = bf.visible;
+    if (tab === 'uso') { bf.layer.setOpacity(bf.visible ? state.opacity : 0); bf.layer.addTo(map); if (state.shape) state.shape.bringToFront(); }
+  };
+  const bfRow = () => {
+    const row = document.createElement('div');
+    row.className = 'aa-row aa-bf';
+    if (bf.loading) {
+      row.innerHTML = '<span class="dot" style="background:#E4572E"></span><span class="nm">Benfeitorias<small>Procurando construções no satélite…</small></span><span class="aa-spin aa-bf-spin" aria-hidden="true"></span>';
+      return row;
+    }
+    if (bf.error) {
+      row.innerHTML = '<span class="dot" style="background:#E4572E"></span><span class="nm">Benfeitorias<small data-e></small></span><button type="button" class="aa-bf-retry">Tentar de novo</button>';
+      row.querySelector('[data-e]').textContent = bf.error;
+      row.querySelector('button').addEventListener('click', loadBuildings);
+      return row;
+    }
+    const d = bf.data;
+    if (!d) return null;
+    row.innerHTML = '<span class="dot" style="background:#E4572E"></span><span class="nm">Benfeitorias<small data-d></small></span><span class="hv"><span data-h></span><small data-p></small></span>';
+    row.querySelector('[data-d]').textContent = d.count ? 'Construções vistas do satélite · confira no mapa' : 'Nenhuma construção encontrada no satélite';
+    row.querySelector('[data-h]').textContent = d.count ? d.area_label : '—';
+    row.querySelector('[data-p]').textContent = d.count_label;
+    if (d.count) {
+      const sw = document.createElement('input');
+      sw.type = 'checkbox';
+      sw.setAttribute('role', 'switch');
+      sw.className = 'aa-switch';
+      sw.checked = bf.visible;
+      sw.setAttribute('aria-label', 'Mostrar as construções no mapa');
+      sw.addEventListener('change', () => {
+        bf.visible = sw.checked;
+        views.uso.visible.benfeitorias = sw.checked;
+        if (bf.layer) bf.layer.setOpacity(sw.checked ? state.opacity : 0);
+      });
+      row.appendChild(sw);
+      const wrap = document.createElement('div');
+      wrap.appendChild(row);
+      const sizes = document.createElement('div');
+      sizes.className = 'aa-bf-sizes';
+      sizes.innerHTML = d.sizes.filter((z) => z.count).map((z) => `<span>${esc(z.name)}<b>${z.count} · ${esc(z.area_label)}</b></span>`).join('');
+      wrap.appendChild(sizes);
+      return wrap;
+    }
+    return row;
+  };
+  async function loadBuildings() {
+    if (!state.perimeter || bf.loading) return;
+    const perimeter = state.perimeter;
+    Object.assign(bf, { loading: true, error: '' });
+    if (tab === 'uso' && views.uso.data) renderRows(views.uso);
+    try {
+      const data = await post('/analise-area/benfeitorias', { geometry: JSON.stringify(perimeter.geometry) });
+      if (state.perimeter !== perimeter) return;
+      bf.data = data;
+      bf.layer = data.count ? bfLayer(data) : null;
+      bfAttach();
+    } catch (e) {
+      if (state.perimeter !== perimeter) return;
+      bf.error = e.message;
+    } finally {
+      if (state.perimeter === perimeter) bf.loading = false;
+    }
+    if (tab === 'uso' && views.uso.data) renderRows(views.uso);
+  }
+  const bfReset = () => {
+    if (bf.layer) map.removeLayer(bf.layer);
+    Object.assign(bf, { data: null, loading: false, error: '', layer: null, visible: true });
+  };
+
   const renderRows = (v) => {
     if (tab === 'restr') { renderRestr(v); return; }
     const rows = $('[data-aa-rows]');
@@ -502,6 +585,7 @@
       });
       rows.appendChild(row);
     });
+    if (tab === 'uso') { const extra = bfRow(); if (extra) rows.appendChild(extra); }
   };
 
   const renderExtra = (v) => {
@@ -552,6 +636,7 @@
     v.overlays = {};
     v.visible = {};
     data.overlays.forEach((o) => { v.visible[o.key] = true; v.overlays[o.key] = L.imageOverlay(o.image, data.overlay_bounds, { opacity: state.opacity, interactive: false }); });
+    if (key === 'uso' && bf.layer) { v.overlays.benfeitorias = bf.layer; v.visible.benfeitorias = bf.visible; }
   };
 
   const renderResult = (r) => {
@@ -595,6 +680,7 @@
     fxExit();
     collapse(false, false);
     state.fixes = [];
+    bfReset();
     clearOverlays();
     show($('[data-aa-confirm]'), false);
     show($('[data-aa-entry]'), false);
@@ -609,6 +695,7 @@
     try {
       state.result = await post('/analise-area/analisar', { geometry: JSON.stringify(p.geometry) });
       renderResult(state.result);
+      if ($('[data-aa-bf-opt]').checked) loadBuildings();
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
       show($('[data-aa-actions]'), true);
@@ -1008,7 +1095,7 @@
     }
     const form = { imovel: f.imovel.value.trim(), proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
       tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
-      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, logo: ldLogo };
+      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, incluir_benfeitorias: f.incluir_benfeitorias.checked, logo: ldLogo };
     const saved = ldSaved();
     LD_KEEP.forEach((k) => { saved[k] = form[k]; });
     saved.logo = ldLogo;
@@ -1022,6 +1109,7 @@
       perimeter: pick(state.perimeter, ['geometry', 'label', 'location', 'car_number', 'car_status', 'source']),
       uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year', 'corrections']),
       relevo: withRelief ? pick(views.relevo.data, ['classes', 'overlays', 'overlay_bounds', 'aptitude', 'summary', 'legal', 'source']) : null,
+      benfeitorias: bf.data && f.incluir_benfeitorias.checked ? pick(bf.data, ['count', 'count_label', 'area_m2', 'area_label', 'share', 'sizes', 'overlay', 'overlay_bounds', 'source', 'min_confidence']) : null,
       restricoes: withRestr ? pick(views.restr.data, ['checks', 'overlays', 'overlay_bounds', 'bioma', 'counts', 'consulted_at', 'source']) : null,
     };
     const body = new FormData();
@@ -1062,6 +1150,7 @@
     fxExit();
     collapse(false, false);
     state.fixes = [];
+    bfReset();
     clearOverlays();
     if (state.shape) map.removeLayer(state.shape);
     Object.assign(state, { perimeter: null, result: null, shape: null });

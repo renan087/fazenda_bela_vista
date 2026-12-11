@@ -330,6 +330,10 @@
  .aa-peek svg{transform:rotate(90deg)}
  .aa.is-collapsed .aa-peek{transform:translate(50%,0)}
 }
+.aa-bf-spin{width:18px;height:18px;border-width:2px;flex:none}
+.aa-bf-retry{flex:none;min-height:36px;padding:0 10px;border:1px solid rgba(22,32,26,.14);border-radius:9px;background:#fff;font:600 12px Inter,sans-serif;color:#16201A;cursor:pointer}
+.aa-bf-sizes{display:flex;flex-direction:column;gap:2px;margin:-2px 0 6px 22px;padding:0 0 8px;font-size:11.5px;color:#66716A}
+.aa-bf-sizes span{display:flex;justify-content:space-between;gap:12px}.aa-bf-sizes b{font-weight:600;color:#3A443E;font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 
 <div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}'>
@@ -404,7 +408,8 @@
         <div class="aa-ey" style="margin-bottom:2px">O que analisar</div>
         <div class="aa-switches">
           <label class="aa-swl"><span>Uso do solo</span><input type="checkbox" role="switch" class="aa-switch" checked disabled aria-describedby="aa-uso-note"></label>
-          {% for label in ["Relevo e aptidão", "Textura do solo", "Clima e chuva", "Restrições ambientais", "Benfeitorias"] %}
+          <label class="aa-swl"><span>Benfeitorias</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-bf-opt aria-label="Procurar construções (benfeitorias)"></label>
+          {% for label in ["Relevo e aptidão", "Textura do solo", "Clima e chuva", "Restrições ambientais"] %}
           <label class="aa-swl is-off"><span>{{ label }}<span class="aa-tag is-soon" style="align-self:flex-start">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
           {% endfor %}
         </div>
@@ -531,6 +536,7 @@
         <label class="aa-ld-opt is-off"><span class="dt-chk"><input type="checkbox" class="dt-check" checked disabled></span><span>Uso do solo<small>Sempre incluído</small></span></label>
         <label class="aa-ld-opt"><span class="dt-chk"><input type="checkbox" class="dt-check" name="incluir_relevo" checked data-aa-ld-relevo></span><span>Relevo<small data-aa-ld-relevo-hint>Declividade e aptidão</small></span></label>
         <label class="aa-ld-opt"><span class="dt-chk"><input type="checkbox" class="dt-check" name="incluir_restricoes" checked></span><span>Restrições<small data-aa-ld-restr-hint>Embargos, UCs, TIs e PRODES</small></span></label>
+        <label class="aa-ld-opt"><span class="dt-chk"><input type="checkbox" class="dt-check" name="incluir_benfeitorias" checked></span><span>Benfeitorias<small>Construções vistas no satélite</small></span></label>
       </div>
     </div>
     <div class="aa-ld-foot">
@@ -540,5 +546,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=9"></script>
+<script src="/static/js/area_analysis.js?v=10"></script>
 {% endblock %}

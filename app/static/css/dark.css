@@ -11868,6 +11868,9 @@ html[data-sf-theme="dark"] .aa-hide:hover { background: rgba(22,32,26,.06); colo
 html[data-sf-theme="dark"] .aa-peek { border: 1px solid rgba(34, 44, 39, 0.7); color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-peek svg { color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-peek-tx small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-bf-retry { background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-bf-sizes { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-bf-sizes b { color: #E8EDE9; }
 /* backups.html */
 html[data-sf-theme="dark"] .app-hint-popover::backdrop { background: rgba(15, 23, 42, 0.35); }
 html[data-sf-theme="dark"] .backup-progress-overlay { background: rgba(18, 32, 47, 0.82); }

@@ -573,3 +573,55 @@ def test_restrictions_route_and_report_page(area_app, monkeypatch):
     pages = _pages(pdf)
     assert len(pages) == 6
     assert "Restrições ambientais" in pages[4] and "Termo de embargo 123-C" in pages[4] and "Caatinga" in pages[1]
+
+
+# --------------------------------------------------------------------------- benfeitorias
+
+from app.services import area_buildings as ab  # noqa: E402
+
+
+def _house(cx: float, cy: float, half: float = 0.0001) -> dict:
+    return {"type": "Polygon", "coordinates": [[[cx - half, cy - half], [cx + half, cy - half], [cx + half, cy + half], [cx - half, cy + half], [cx - half, cy - half]]]}
+
+
+def _fake_buildings(bounds):
+    w, s, e, n = bounds
+    mid_x, mid_y = (w + e) / 2, (s + n) / 2
+    return [
+        {"geometry": _house(mid_x, mid_y), "properties": {"confidence": 0.9, "area_in_meters": 150.0}},
+        {"geometry": _house(mid_x + 0.001, mid_y), "properties": {"confidence": 0.8, "area_in_meters": 640.0}},
+        {"geometry": _house(mid_x - 0.001, mid_y, 0.0004), "properties": {"confidence": 0.95, "area_in_meters": 2400.0}},
+        {"geometry": _house(mid_x, mid_y + 0.001), "properties": {"confidence": 0.5, "area_in_meters": 90.0}},  # baixa confiança
+        {"geometry": _house(e + 0.01, mid_y), "properties": {"confidence": 0.99, "area_in_meters": 300.0}},  # fora do perímetro
+    ]
+
+
+def test_buildings_keep_confident_ones_inside_the_perimeter():
+    result = ab.analyze_buildings(SQUARE, fetch=_fake_buildings)
+    assert result["count"] == 3 and result["count_label"] == "3 construções"
+    assert result["area_m2"] == 3190.0 and result["area_label"] == "3.190 m²"
+    assert [z["count"] for z in result["sizes"]] == [1, 1, 1]
+    assert result["largest"][0]["area_label"] == "2.400 m²"
+    assert len(result["buildings"]) == 3 and result["overlay"].startswith("data:image/png")
+    assert ab.analyze_buildings(SQUARE, fetch=lambda b: [])["count_label"] == "0 construções"
+
+
+def test_buildings_route_and_report(area_app, monkeypatch):
+    monkeypatch.setattr(ab, "_fetch", _fake_buildings)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    data = area_app.post("/analise-area/benfeitorias", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["data"]
+    assert data["count"] == 3
+
+    def down(bounds):
+        raise httpx.ConnectError("fora do ar")
+
+    monkeypatch.setattr(ab, "_fetch", down)
+    bad = area_app.post("/analise-area/benfeitorias", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    assert bad.status_code == 422 and "construções" in bad.json()["message"]
+    summary = ar.build_summary({"form": {"imovel": "Faz"}, "perimeter": {"geometry": SQUARE},
+                                "uso": {"classes": [{"key": "pastagem", "name": "Pastagem", "hectares": 100, "share": 100}]}, "benfeitorias": data})
+    assert summary["benfeitorias"]["count"] == 3 and summary["benfeitorias"]["area_label"] == "3.190 m²"
+    assert any(t == "Benfeitorias vistas no satélite" for _, t, _ in ar.conclusions(summary))
+    off = ar.build_summary({"form": {"imovel": "Faz", "incluir_benfeitorias": False}, "perimeter": {"geometry": SQUARE},
+                            "uso": {"classes": [{"key": "pastagem", "name": "Pastagem", "hectares": 100, "share": 100}]}, "benfeitorias": data})
+    assert off["benfeitorias"] is None
