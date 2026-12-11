@@ -121,6 +121,8 @@
 .aa.is-result .aa-base{top:208px}
 .aa-base-btn{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 6px;border-radius:12px;border:1px solid rgba(255,255,255,.7);cursor:pointer;font:600 13px Inter,system-ui,sans-serif;color:#16201A}
 .aa-base-btn:hover{background:#fff}
+.aa-base-btn .lbl{display:none}
+.aa-base-btn{padding:0 8px 0 6px}
 .aa-base-btn:focus-visible,.aa-base-opt:focus-visible,.aa-range:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .aa-sw{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid rgba(22,32,26,.12);background-size:cover;background-position:center}
 .aa-sw[data-k="google_sat"],.aa-sw[data-k="esri"]{background:radial-gradient(circle at 30% 30%,#7c8f4e 0 18%,transparent 19%),radial-gradient(circle at 70% 65%,#4f6b3a 0 22%,transparent 23%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232)}
@@ -209,6 +211,17 @@
 .aa-sec{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5B6660}
 .aa-sec span{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:600}
 .aa-bf-sizes{margin:-4px 0 6px 32px}
+.aa-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.aa-chips .aa-chip{margin-top:0}.aa-chips .aa-chip b{margin-left:2px}
+.aa-mix{padding:14px;border-radius:16px;background:rgba(255,255,255,.72)}
+.aa-mix-bar{display:flex;gap:2px;height:10px;border-radius:6px;overflow:hidden;margin-top:10px;background:rgba(22,32,26,.06)}
+.aa-mix-bar i{display:block}
+.aa-mix-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.aa-mix-3 span{position:relative;display:flex;flex-direction:column;gap:2px;padding-left:14px;font-size:12px;color:#5B6660}
+.aa-mix-3 i{position:absolute;left:0;top:4px;width:8px;height:8px;border-radius:2px}
+.aa-mix-3 b{font-size:18px;font-weight:800;color:#16201A;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.aa-pre .aa-sec{margin-bottom:8px}
+.aa-pre:not([hidden])+.aa-comp{margin-top:0}
 /* restrições */
 .aa-vd{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;padding:14px;border-radius:16px;margin-top:2px}
 .aa-vd .ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
@@ -359,8 +372,6 @@
  .aa-zoom{display:none}
  .aa-base{left:auto;right:10px;top:10px}
  .aa.is-result .aa-base{top:176px}
- .aa-base-btn .lbl{display:none}
- .aa-base-btn{padding:0 6px}
  .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-result{height:62%}
@@ -572,15 +583,17 @@
           <div class="aa-tabs" role="tablist" aria-label="Tipo de análise">
             <button type="button" role="tab" class="aa-tab" aria-selected="true" data-aa-tab="uso">Uso do solo</button>
             <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="relevo">Relevo</button>
+            <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="solo">Solo</button>
             <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="restr">Restrições<span class="aa-bdg" data-aa-restr-bdg hidden></span></button>
             <button type="button" class="aa-tab aa-more-btn" data-aa-more aria-haspopup="menu" aria-expanded="false" aria-label="Mais análises"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
           </div>
           <div class="aa-pop aa-more-pop" data-aa-more-pop role="menu" aria-label="Mais análises" hidden>
-            <div class="aa-pop-it" role="menuitem" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17h18M5 13c2-3 5-3 7 0s5 3 7 0"/></svg>Solo<span class="aa-soon">Em breve</span></div>
+            
             <div class="aa-pop-it" role="menuitem" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8Z"/></svg>Clima<span class="aa-soon">Em breve</span></div>
           </div>
         </div>
         <div class="aa-body" data-aa-body>
+          <div class="aa-pre" data-aa-pre hidden></div>
           <div class="aa-comp" data-aa-comp role="img"></div>
           <div class="aa-rows" data-aa-rows role="tabpanel"></div>
           <div class="aa-extra" data-aa-extra hidden></div>
@@ -669,5 +682,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=16"></script>
+<script src="/static/js/area_analysis.js?v=17"></script>
 {% endblock %}

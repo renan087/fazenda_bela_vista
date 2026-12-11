@@ -204,6 +204,8 @@
     const cfg = BASES[base.key];
     $('[data-aa-base-sw]').dataset.k = base.key;
     $('[data-aa-base-name]').textContent = cfg.name + (cfg.google && !base.google ? ' · Esri' : '');
+    baseBtn.title = `Mapa de fundo: ${$('[data-aa-base-name]').textContent}`;
+    baseBtn.setAttribute('aria-label', `Mapa de fundo: ${$('[data-aa-base-name]').textContent}. Trocar`);
     $$('[data-aa-base-opt]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.aaBaseOpt === base.key)));
   };
   const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
@@ -416,9 +418,10 @@
 
   // ---------------------------------------------------------------- análise
   // Cada aba (uso do solo, relevo) tem suas camadas; só as da aba aberta ficam no mapa.
-  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
+  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, solo: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
   const LAZY = {
     relevo: { url: '/analise-area/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
+    solo: { url: '/analise-area/solo', wait: ['Lendo o mapa de solos…', 'Isso leva alguns segundos.'] },
     restr: { url: '/analise-area/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(',') }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
   };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -934,8 +937,31 @@
     if (tab === 'uso') { const extra = bfRow(); if (extra) rows.appendChild(extra); }
   };
 
+  const renderPre = (v) => {
+    const box = $('[data-aa-pre]');
+    if (tab !== 'solo' || !v.data) { box.hidden = true; box.innerHTML = ''; return; }
+    const d = v.data;
+    const main = d.classes.find((c) => c.key === d.main);
+    let html = `<div class="aa-chips"><span class="aa-chip">Camada ${esc(d.depth)}</span>${d.mix ? `<span class="aa-chip">Argila média <b>${d.mix.clay}%</b></span>` : (main ? `<span class="aa-chip">Mais comum <b>${esc(main.name)}</b></span>` : '')}</div>`;
+    if (d.mix) {
+      const parts = [['sand', 'Areia', '#E9C98B'], ['silt', 'Silte', '#B9A58C'], ['clay', 'Argila', '#9C4A2F']];
+      html += `<div class="aa-mix" role="img" aria-label="Composição média: ${d.mix.sand}% areia, ${d.mix.silt}% silte, ${d.mix.clay}% argila"><div class="aa-ey">Composição média da área</div>`
+        + `<div class="aa-mix-bar">${parts.map(([k, , c]) => `<i style="width:${d.mix[k]}%;background:${c}"></i>`).join('')}</div>`
+        + `<div class="aa-mix-3">${parts.map(([k, n, c]) => `<span><i style="background:${c}"></i>${n}<b>${d.mix[k]}%</b></span>`).join('')}</div></div>`;
+    }
+    html += '<div class="aa-sec">Textura do solo<span>toque para ver no mapa</span></div>';
+    box.innerHTML = html;
+    box.hidden = false;
+  };
+
   const renderExtra = (v) => {
     const box = $('[data-aa-extra]');
+    if (tab === 'solo' && v.data) {
+      box.innerHTML = `<div class="aa-rc-tip" style="margin-top:6px">${IC.tip}<span></span></div>`;
+      box.querySelector('span').textContent = v.data.hint;
+      box.hidden = false;
+      return;
+    }
     if (tab !== 'relevo' || !v.data) { box.hidden = true; box.innerHTML = ''; return; }
     const d = v.data;
     const apt = d.aptitude.map((a) => `<div class="aa-apt is-${a.key}"><span>${a.name}<small>${a.detail}</small></span><b>${a.hectares_label}<small>${a.share_label}</small></b></div>`).join('');
@@ -971,6 +997,7 @@
     if (picking || !v.data) {
       $('[data-aa-comp]').innerHTML = '';
       $('[data-aa-extra]').hidden = true;
+      $('[data-aa-pre]').hidden = true;
       if (tab === 'restr') { if (v.loading) renderRestrLoading(); else renderRestrPicker(); return; }
       const wait = (LAZY[tab] || {}).wait || ['', ''];
       rows.innerHTML = v.loading
@@ -982,10 +1009,12 @@
     if (tab === 'restr') prodesFocus();
     if (state.shape) state.shape.bringToFront();
     renderComp(v.data.classes || []);
+    renderPre(v);
     renderRows(v);
     renderExtra(v);
     if (tab === 'uso') setFoot(`${v.data.source} · ${v.data.image_year}`, `${v.data.source}, imagem de ${v.data.image_year}. Benfeitorias: Google Open Buildings.`, v.data.note || 'Estimativa por satélite. Confira em campo antes de usar no projeto.');
     else if (tab === 'relevo') setFoot(v.data.source, v.data.source, v.data.note || '');
+    else if (tab === 'solo') setFoot(`MapBiomas Solo · coleção ${v.data.collection}`, v.data.source, v.data.note || '');
     else setFoot('Consulta indicativa · não é certidão', v.data.source, 'Resultado indicativo: não substitui a certidão dos órgãos.');
   };
 

@@ -26301,6 +26301,29 @@ async def area_analysis_relief(
     return JSONResponse({"ok": True, "data": data})
 
 
+@router.post("/analise-area/solo")
+async def area_analysis_soil(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_soil
+
+    try:
+        data = await run_in_threadpool(area_soil.analyze_soil, geometry)
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha na textura do solo da análise de área")
+        return JSONResponse({"ok": False, "message": "Não consegui buscar a textura do solo agora. Tente de novo em alguns minutos."}, status_code=502)
+    return JSONResponse({"ok": True, "data": data})
+
+
 @router.post("/analise-area/benfeitorias")
 async def area_analysis_buildings(
     request: Request,

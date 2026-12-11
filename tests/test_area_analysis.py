@@ -337,6 +337,61 @@ def test_relief_needs_earth_engine_and_route_answers(area_app, monkeypatch):
     assert area_app.post("/analise-area/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
 
+# --------------------------------------------------------------------------- textura do solo
+
+from app.services import area_soil  # noqa: E402
+
+
+def _fake_soil(monkeypatch, *, fractions=True):
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+    monkeypatch.setattr(aa, "_ee_headers", lambda creds: {})
+
+    def images(collection_id, headers):
+        assert "collection4" in collection_id
+        if "fraction" in collection_id and not fractions:
+            raise RuntimeError("sem frações")
+        kind = collection_id.rsplit("_soil_", 1)[1].replace("_v1", "")
+        return [f"{collection_id}/{kind}_{d}_v1" for d in ("000_010", "010_020", "020_030", "000_030", "030_060")]
+
+    monkeypatch.setattr(area_soil, "_images", images)
+    monkeypatch.setattr(area_soil, "_band", lambda image, headers: "b1")
+    asked = []
+
+    def pixels(image, band, width, height, left, top, step):
+        asked.append(image.rsplit("/", 1)[1])
+        if "textural_group" in image:  # metade oeste argilosa (3), metade leste média (6)
+            return _npy_int16([3 if x < width // 2 else 6 for _ in range(height) for x in range(width)])
+        value = {"sand": 30, "silt": 20, "clay": 50}[image.rsplit("/", 1)[1].split("_")[0]]
+        return _npy_int16([value] * (width * height))
+
+    monkeypatch.setattr(aa, "_ee_get_pixels", pixels)
+    return asked
+
+
+def test_soil_texture_groups_and_mean_composition(monkeypatch):
+    asked = _fake_soil(monkeypatch)
+    result = area_soil.analyze_soil(SQUARE)
+    assert "textural_group_000_030_v1" in asked and "clay_fraction_020_030_v1" in asked and "clay_fraction_000_030_v1" not in asked
+    keys = [c["key"] for c in result["classes"]]
+    assert keys == ["argilosa", "media"] and abs(sum(c["share"] for c in result["classes"]) - 100) < 0.2
+    assert 40 < result["classes"][0]["share"] < 60
+    assert result["mix"] == {"sand": 30, "silt": 20, "clay": 50}
+    assert result["collection"] == "4" and "MapBiomas Solo" in result["source"] and result["depth"] == "0 a 30 cm"
+    assert result["hint"].endswith("antes da adubação.") and {o["key"] for o in result["overlays"]} == set(keys)
+
+
+def test_soil_works_without_fractions_and_route_answers(area_app, monkeypatch):
+    _fake_soil(monkeypatch, fractions=False)
+    result = area_soil.analyze_soil(SQUARE)
+    assert result["mix"] is None and result["classes"]
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    response = area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+
+
 # --------------------------------------------------------------------------- laudo em PDF
 
 import app.models.area_report  # noqa: E402,F401  (tabela dos laudos no create_all)
