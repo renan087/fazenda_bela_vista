@@ -77,13 +77,15 @@
 .aa-hint{padding:12px 14px;background:rgba(22,32,26,.05);border-radius:12px;font-size:13px;line-height:1.5;color:#5B6660}
 .aa-switches{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
 .aa-swl{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:13px;cursor:pointer;min-width:0}
-.aa-swl>span{min-width:0;display:flex;flex-direction:column;gap:2px}
+.aa-swl>span{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;line-height:1.3}
 .aa-swl.is-off{cursor:not-allowed;color:#7A857E}
-.aa-switch{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:999px;background:#C9D2C6;position:relative;cursor:pointer}
-.aa-switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,21,19,.3)}
-.aa-switch:checked{background:#446A36}.aa-switch:checked::after{transform:translateX(18px)}
-.aa-switch:disabled{opacity:.45;cursor:not-allowed}
-.aa-switch:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+input[type="checkbox"].aa-switch{appearance:none;-webkit-appearance:none;flex:none;display:block;width:44px;height:26px;margin:0;padding:0;border:0;border-radius:999px;background:#C9D2C6;background-image:none;color:#446A36;box-shadow:none;position:relative;cursor:pointer;vertical-align:middle}
+input[type="checkbox"].aa-switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,21,19,.3)}
+input[type="checkbox"].aa-switch:checked,input[type="checkbox"].aa-switch:checked:hover,input[type="checkbox"].aa-switch:checked:focus{background-color:#446A36;background-image:none}
+input[type="checkbox"].aa-switch:checked::after{transform:translateX(18px)}
+input[type="checkbox"].aa-switch:disabled{opacity:.45;cursor:not-allowed}
+input[type="checkbox"].aa-switch:focus{outline:none;box-shadow:none}
+input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .aa-error{padding:10px 12px;border-radius:12px;background:#FDECEA;color:#B42318;font-size:13px;line-height:1.45}
 .aa-confirm{position:absolute;z-index:6;left:564px;right:20px;bottom:20px;border-radius:18px;padding:14px 16px 14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .aa-confirm .ok{width:40px;height:40px;border-radius:12px;background:#E6F4E2;color:#1F7A3A;display:flex;align-items:center;justify-content:center;flex:none}
@@ -516,7 +518,7 @@
       </div>
       <div class="aa-field" data-aa-pane="car">
         <label for="aa-car">Número do recibo do CAR</label>
-        <input class="aa-input" id="aa-car" data-aa-car autocomplete="off" spellcheck="false" placeholder="UF-0000000-XXXX…">
+        <input class="aa-input" id="aa-car" data-aa-car autocomplete="off" spellcheck="false" placeholder="Cole aqui o número do recibo">
       </div>
       <div data-aa-pane="arquivo" hidden>
         <label class="aa-drop" data-aa-drop>
@@ -532,7 +534,7 @@
           <label class="aa-swl"><span>Uso do solo</span><input type="checkbox" role="switch" class="aa-switch" checked disabled aria-describedby="aa-uso-note"></label>
           <label class="aa-swl"><span>Benfeitorias</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-bf-opt aria-label="Procurar construções (benfeitorias)"></label>
           {% for label in ["Relevo e aptidão", "Textura do solo", "Clima e chuva", "Restrições ambientais"] %}
-          <label class="aa-swl is-off"><span>{{ label }}<span class="aa-tag is-soon" style="align-self:flex-start">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
+          <label class="aa-swl is-off"><span>{{ label }}<span class="aa-tag is-soon">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
           {% endfor %}
         </div>
         <p id="aa-uso-note" class="sr-only">O uso do solo é sempre analisado.</p>

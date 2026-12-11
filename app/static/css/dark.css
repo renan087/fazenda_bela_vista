@@ -11754,9 +11754,9 @@ html[data-sf-theme="dark"] .aa-drop.is-over { border-color: #446A36; background:
 html[data-sf-theme="dark"] .aa-drop b { color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-hint { background: rgba(22,32,26,.05); color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-swl.is-off { color: #8C978F; }
-html[data-sf-theme="dark"] .aa-switch { background: #2A3530; }
-html[data-sf-theme="dark"] .aa-switch::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.60); }
-html[data-sf-theme="dark"] .aa-switch:checked { background: #4E7A3E; }
+html[data-sf-theme="dark"] input[type="checkbox"].aa-switch { background: #2A3530; background-image: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] input[type="checkbox"].aa-switch::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.60); }
+html[data-sf-theme="dark"] input[type="checkbox"].aa-switch:checked, html[data-sf-theme="dark"] input[type="checkbox"].aa-switch:checked:hover, html[data-sf-theme="dark"] input[type="checkbox"].aa-switch:checked:focus { background-color: #4E7A3E; background-image: none; }
 html[data-sf-theme="dark"] .aa-error { background: #2C1715; color: #F4A097; }
 html[data-sf-theme="dark"] .aa-confirm .ok { background: #1D2A1D; color: #7FD69B; }
 html[data-sf-theme="dark"] .aa-confirm .tx small { color: #A3ADA6; }
