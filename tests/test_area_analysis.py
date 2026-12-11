@@ -496,6 +496,40 @@ def test_restrictions_measure_overlap_and_rate_each_base(monkeypatch):
 
 
 
+
+def test_corrections_move_hectares_to_the_chosen_class(monkeypatch):
+    """Corrigir: a área desenhada muda de classe; a mais recente vale na sobreposição; só mede quando não tem classe."""
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
+    calls = []
+
+    def window(west, south, east, north):
+        calls.append(1)
+        return bytearray([30] * 400), 20, 20, west, north, max(east - west, north - south) / 20 + 1e-9
+
+    monkeypatch.setattr(aa, "_read_window", window)
+    w, e, s, n = -43.46, -43.4508, -13.95, -13.9409
+    left = _inner(0, 0.5)
+    base = aa.analyze_land_use(SQUARE)
+    total = base["area_ha"]
+    measured = aa.analyze_land_use(SQUARE, [{"geometry": left}])
+    assert measured["classes"] == base["classes"]  # sem classe: só mede
+    assert measured["corrections"][0]["before"][0]["key"] == "pastagem"
+    assert abs(measured["corrections"][0]["hectares"] - total / 2) < total * 0.06
+    fixed = aa.analyze_land_use(SQUARE, json.dumps([
+        {"geometry": left, "to": "lavoura", "reason": "vistoria"},
+        {"geometry": _inner(0, 0.25), "to": "vegetacao"},
+    ]))
+    by = {c["key"]: c["hectares"] for c in fixed["classes"]}
+    assert abs(by["vegetacao"] - total / 4) < total * 0.06 and abs(by["lavoura"] - total / 4) < total * 0.06
+    assert fixed["corrections"][0]["reason"] == "vistoria" and fixed["corrections"][0]["to_name"] == "Lavoura"
+    assert fixed["corrections"][1]["before"][0]["key"] == "lavoura"  # a segunda vê o resultado da primeira
+    assert len(calls) == 1  # a leitura do satélite foi reaproveitada
+    with pytest.raises(aa.AreaAnalysisError):
+        aa.analyze_land_use(SQUARE, [{"geometry": left, "to": "marte"}])
+    summary = ar.build_summary({"form": {"imovel": "Faz"}, "perimeter": {"geometry": SQUARE}, "uso": fixed})
+    assert summary["correcoes"][0] == {"hectares": fixed["corrections"][0]["hectares"], "from": "Pastagem ou campo", "to": "Lavoura", "reason": "vistoria"}
+    assert any(t == "Uso do solo conferido pelo técnico" for _, t, _ in ar.conclusions(summary))
+
 def test_restriction_layers_are_cut_to_the_perimeter(monkeypatch):
     """A mancha da base pública pode passar do perímetro; no mapa só aparece a parte de dentro."""
     _fake_sources(monkeypatch)

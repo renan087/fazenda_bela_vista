@@ -182,6 +182,8 @@
 .aa-rs-sum b{font-size:14px}
 .aa-rs-sum.is-ok{background:#E6F4E2;color:#1F5130}.aa-rs-sum.is-warn{background:#FFF6E5;color:#6B4A00}.aa-rs-sum.is-block{background:#FDECEA;color:#8F1C13}
 .aa.is-restr [data-aa-comp]{display:none}
+.aa.is-restr .aa-note{display:none}
+.aa.is-restr .aa-src{font-size:10px;line-height:1.4;padding-top:6px}
 .aa-rs-sum{margin:12px 0 4px}
 /* laudo em PDF */
 .aa-ld{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.48);opacity:0;visibility:hidden}
@@ -259,9 +261,55 @@
  .aa-hero b{font-size:34px}
  .aa-h1{font-size:20px}
 }
+.aa-fx{display:flex;flex-direction:column;gap:12px;min-height:0;flex:1}
+.aa-fx-head{display:flex;align-items:flex-start;gap:10px}
+.aa-fx-title{font-size:19px;font-weight:700;letter-spacing:-.01em;margin-top:4px}
+.aa-fx-x{margin-left:auto;flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#2A332E;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.aa-fx-x:hover{background:rgba(22,32,26,.06)}
+.aa-fx-steps{display:flex;align-items:center;gap:8px}
+.aa-fx-st{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#7A857E;white-space:nowrap}
+.aa-fx-st i{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;background:rgba(22,32,26,.08)}
+.aa-fx-st.is-on{color:#16201A}.aa-fx-st.is-on i{background:#294127;color:#fff}.aa-fx-st.is-ok i{background:#E6F4E2;color:#1F7A3A}
+.aa-fx-line{flex:1;height:1px;background:rgba(22,32,26,.12)}
+.aa-fx-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.aa-fx-p{margin:0 0 4px;font-size:13px;line-height:1.55;color:#5B6660}.aa-fx-p b{color:#16201A}
+.aa-fx-tip{padding:12px 14px;border-radius:12px;background:#EEF3EB;font-size:12.5px;color:#294127;line-height:1.5}
+.aa-fx-opts{display:flex;flex-direction:column;gap:8px}
+.aa-fx-opt{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;border:1px solid rgba(22,32,26,.1);border-radius:12px;background:rgba(255,255,255,.7);font:600 13px Inter,sans-serif;color:#16201A;cursor:pointer;text-align:left}
+.aa-fx-opt small{display:block;font-weight:400;font-size:11.5px;color:#66716A}
+.aa-fx-opt[aria-checked=true]{border:1.5px solid #446A36;background:#fff;box-shadow:0 4px 14px rgba(68,106,54,.16)}
+.aa-fx-opt:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-fx-opt .sw{width:14px;height:14px;border-radius:4px;flex:none}
+.aa-fx-opt .ck{margin-left:auto;width:22px;height:22px;border-radius:50%;border:1.5px solid #C9D2C6;flex:none;display:flex;align-items:center;justify-content:center;color:#fff}
+.aa-fx-opt[aria-checked=true] .ck{background:#446A36;border-color:#446A36}
+.aa-fx-imp{display:grid;grid-template-columns:12px 1fr auto;gap:2px 10px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(22,32,26,.07);font-size:13px}
+.aa-fx-imp .sw{width:12px;height:12px;border-radius:3px}
+.aa-fx-imp .v{font-variant-numeric:tabular-nums;font-weight:700;text-align:right;white-space:nowrap}
+.aa-fx-imp .v s{color:#7A857E;font-weight:500;text-decoration:none;margin-right:4px}
+.aa-fx-imp .d{grid-column:2/4;font-size:11.5px;font-weight:600}
+.aa-fx-imp .d.up{color:#1F7A3A}.aa-fx-imp .d.dn{color:#B42318}
+.aa-fx-done{margin-top:auto;padding-top:10px}
+.aa-fx-done .aa-ey{margin-bottom:8px}
+.aa-fx-item{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;border-radius:12px;background:rgba(22,32,26,.04);font-size:12.5px;margin-bottom:6px}
+.aa-fx-item .sw{width:12px;height:12px;border-radius:3px;flex:none}
+.aa-fx-item .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aa-fx-item button{flex:none;min-height:36px;padding:0 10px;border:1px solid rgba(22,32,26,.14);border-radius:9px;background:#fff;font:600 12px Inter,sans-serif;color:#16201A;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.aa-fx-foot-note{margin:6px 0 0;font-size:11.5px;line-height:1.5;color:#66716A}
+.aa-fx-foot{display:flex;gap:10px}.aa-fx-foot .aa-btn{box-shadow:none}.aa-fx-foot .is-primary{flex:1}
+.aa-fx-foot .aa-btn:disabled{opacity:.5;cursor:not-allowed}
+.aa.is-fixing .aa-done{display:none!important}
+.aa-btn[aria-pressed=true]{background:#16201A;border-color:#16201A;color:#fff}
+.aa-fxbar{background:rgba(15,21,19,.88);color:#fff;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 14px 44px rgba(10,16,13,.4);white-space:nowrap}
+.aa-fxbar-tx b{font-weight:700;margin-right:8px}.aa-fxbar-tx span{color:#C9D1CC}
+.aa-fxbar-btn{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;font:600 12.5px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.aa-fxbar-btn.is-go{background:#9BCB6B;border-color:#9BCB6B;color:#16201A}
+.aa-fxbar-btn:disabled{opacity:.45;cursor:not-allowed}
+@media (min-width:1024px){.aa-fxbar{left:calc((100% - 440px) / 2)}}
+@media (max-width:639px){.aa-fxbar{bottom:auto;top:122px;white-space:normal}.aa-fxbar-tx b{display:block}.aa-fxbar-tx span{font-size:12px}}
+@media (prefers-reduced-motion:no-preference){.aa-fx-opt{transition:border-color .2s,box-shadow .2s,background-color .2s}.aa-fx [data-aa-fx-pane]{animation:aa-in .25s ease-out}}
 </style>
 
-<div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}'>
+<div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}'>
   <div class="aa-stage">
     <div class="aa-map" id="aa-map" role="application" aria-label="Mapa de satélite da análise"></div>
 
@@ -272,7 +320,7 @@
       </div>
       <div class="aa-actions" data-aa-actions hidden>
         <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}KML</button>
-        <button type="button" class="aa-btn" disabled title="Em breve">{{ ic('pen', 16) }}Corrigir<span class="lbl-long aa-tag is-soon">Em breve</span></button>
+        <button type="button" class="aa-btn" data-aa-fix aria-pressed="false">{{ ic('pen', 16) }}<span data-aa-fix-label>Corrigir</span></button>
         <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}Laudo</button>
         <button type="button" class="aa-btn is-primary" data-aa-new>{{ ic('plus', 16, 2.2) }}Nova análise</button>
       </div>
@@ -349,6 +397,12 @@
       <button type="button" class="aa-btn is-flat" data-aa-draw-cancel aria-label="Parar de desenhar">{{ ic('x', 16) }}</button>
     </div>
 
+    <div class="aa-drawbar aa-fxbar" data-aa-fxbar hidden role="toolbar" aria-label="Desenhar a área a corrigir">
+      <span class="aa-fxbar-tx"><b>Desenhe a área errada</b><span data-aa-fx-hint>clique nos cantos no mapa</span></span>
+      <button type="button" class="aa-fxbar-btn" data-aa-fx-undo disabled>{{ ic('undo', 15) }}Desfazer ponto</button>
+      <button type="button" class="aa-fxbar-btn is-go" data-aa-fx-close-shape disabled>{{ ic('check', 15, 2.4) }}Concluir</button>
+    </div>
+
     <div class="aa-confirm aa-glass" data-aa-confirm hidden>
       <span class="ok">{{ ic('check', 18, 2.2) }}</span>
       <div class="tx"><div class="aa-ey">Confira o perímetro</div><b data-aa-confirm-area>—</b><small data-aa-confirm-src></small></div>
@@ -379,6 +433,43 @@
         <div class="aa-extra" data-aa-extra hidden></div>
         <div class="aa-note">{{ ic('info', 15) }}<span data-aa-note>Estimativa por satélite. Confira em campo antes de usar no projeto.</span></div>
         <div class="aa-src" data-aa-src></div>
+      </div>
+      <div class="aa-fx" data-aa-fx hidden>
+        <div class="aa-fx-head">
+          <div style="min-width:0"><div class="aa-ey">Corrigir o uso do solo</div><div class="aa-fx-title" data-aa-fx-title>Marque a área errada</div></div>
+          <button type="button" class="aa-fx-x" data-aa-fx-exit aria-label="Sair da correção">{{ ic('x', 18) }}</button>
+        </div>
+        <div class="aa-fx-steps" aria-hidden="true">
+          <span class="aa-fx-st" data-aa-fx-st="1"><i>1</i>Desenhar</span><span class="aa-fx-line"></span>
+          <span class="aa-fx-st" data-aa-fx-st="2"><i>2</i>Classe</span><span class="aa-fx-line"></span>
+          <span class="aa-fx-st" data-aa-fx-st="3"><i>3</i>Conferir</span>
+        </div>
+        <div class="aa-fx-body">
+          <div data-aa-fx-pane="1">
+            <p class="aa-fx-p">Marque no mapa os cantos da área que o satélite classificou errado — por exemplo, um pasto que saiu como lavoura. Só a parte dentro do perímetro conta.</p>
+            <div class="aa-fx-tip">Dica: aproxime o mapa e aumente a transparência para ver a foto de satélite por baixo das cores.</div>
+          </div>
+          <div data-aa-fx-pane="2" hidden>
+            <p class="aa-fx-p" data-aa-fx-measured></p>
+            <div class="aa-fx-opts" data-aa-fx-opts role="radiogroup" aria-label="Classe certa"></div>
+          </div>
+          <div data-aa-fx-pane="3" hidden>
+            <p class="aa-fx-p" data-aa-fx-sum></p>
+            <div data-aa-fx-impact></div>
+            <div class="aa-field" style="margin-top:10px"><label for="aa-fx-reason">Motivo <span style="font-weight:400;color:#66716A">(vai no laudo)</span></label>
+              <input id="aa-fx-reason" class="aa-input" data-aa-fx-reason maxlength="200" placeholder="Ex.: confirmado em vistoria de campo"></div>
+          </div>
+          <div class="aa-error" data-aa-fx-error role="alert" hidden></div>
+          <div class="aa-fx-done">
+            <div class="aa-ey" data-aa-fx-count>Correções feitas · 0</div>
+            <div data-aa-fx-list></div>
+            <p class="aa-fx-foot-note">O resultado do satélite fica guardado. O laudo usa os números corrigidos e avisa que houve correção do técnico.</p>
+          </div>
+        </div>
+        <div class="aa-fx-foot">
+          <button type="button" class="aa-btn is-flat" data-aa-fx-back hidden>Voltar</button>
+          <button type="button" class="aa-btn is-primary" data-aa-fx-next disabled>Concluir o desenho</button>
+        </div>
       </div>
       <div class="aa-error" data-aa-result-error role="alert" hidden style="margin-top:12px"></div>
     </aside>
@@ -420,5 +511,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=7"></script>
+<script src="/static/js/area_analysis.js?v=8"></script>
 {% endblock %}

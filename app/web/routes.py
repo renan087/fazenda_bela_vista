@@ -26217,7 +26217,8 @@ def area_analysis_page(
         return denied
     return templates.TemplateResponse(
         "area_analysis.html",
-        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", map_tiles=map_tiles.status(db)),
+        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", map_tiles=map_tiles.status(db),
+                      fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
     )
 
 

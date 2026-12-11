@@ -758,7 +758,8 @@ def analyze_land_use(geometry: Any, corrections: Any = None) -> dict[str, Any]:
                 continue
             group = GROUPS[index] if index < len(GROUPS) else {"key": "", "name": "Sem classificação", "color": "#C9D2C6"}
             ha = area * value / total_weight
-            before.append({"key": group["key"], "name": group["name"], "color": group["color"], "hectares": round(ha, 2), "hectares_label": f"{_fmt(ha)} ha"})
+            name = group.get("wc_name", group["name"]) if read["worldcover"] else group["name"]
+            before.append({"key": group["key"], "name": name, "color": group["color"], "hectares": round(ha, 2), "hectares_label": f"{_fmt(ha)} ha"})
         before.sort(key=lambda item: item["hectares"], reverse=True)
         target = GROUPS[GROUP_INDEX[fix["to"]]] if fix["to"] else None
         corrections_out.append({

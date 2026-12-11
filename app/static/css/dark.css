@@ -11836,6 +11836,33 @@ html[data-sf-theme="dark"] .aa-ld-foot .aa-btn.is-primary:hover { background: #5
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .aa-sheet-handle { background: rgba(22,32,26,.2); }
 }
+html[data-sf-theme="dark"] .aa-fx-x { background: transparent; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-fx-x:hover { background: rgba(22,32,26,.06); }
+html[data-sf-theme="dark"] .aa-fx-st { color: #8C978F; }
+html[data-sf-theme="dark"] .aa-fx-st i { background: rgba(22,32,26,.08); }
+html[data-sf-theme="dark"] .aa-fx-st.is-on { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-fx-st.is-on i { background: #294127; color: #fff; }
+html[data-sf-theme="dark"] .aa-fx-st.is-ok i { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .aa-fx-line { background: rgba(22,32,26,.12); }
+html[data-sf-theme="dark"] .aa-fx-p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-fx-p b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-fx-tip { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .aa-fx-opt { background: rgba(11, 16, 14, .7); color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-fx-opt small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-fx-opt[aria-checked=true] { background: #121916; }
+html[data-sf-theme="dark"] .aa-fx-opt .ck { border: 1.5px solid #3A4740; color: #fff; }
+html[data-sf-theme="dark"] .aa-fx-opt[aria-checked=true] .ck { background: #4E7A3E; border-color: #446A36; }
+html[data-sf-theme="dark"] .aa-fx-imp .v s { color: #8C978F; }
+html[data-sf-theme="dark"] .aa-fx-imp .d.up { color: #7FD69B; }
+html[data-sf-theme="dark"] .aa-fx-imp .d.dn { color: #F4A097; }
+html[data-sf-theme="dark"] .aa-fx-item { background: rgba(22,32,26,.04); }
+html[data-sf-theme="dark"] .aa-fx-item button { background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-fx-foot-note { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-btn[aria-pressed=true] { background: #294127; border-color: #3A5C2E; color: #fff; }
+html[data-sf-theme="dark"] .aa-fxbar { background: rgba(15,21,19,.88); color: #fff; }
+html[data-sf-theme="dark"] .aa-fxbar-tx span { color: #C9D1CC; }
+html[data-sf-theme="dark"] .aa-fxbar-btn { background: transparent; color: #fff; }
+html[data-sf-theme="dark"] .aa-fxbar-btn.is-go { background: #9BCB6B; border-color: #3F6634; color: #16201A; }
 /* backups.html */
 html[data-sf-theme="dark"] .app-hint-popover::backdrop { background: rgba(15, 23, 42, 0.35); }
 html[data-sf-theme="dark"] .backup-progress-overlay { background: rgba(18, 32, 47, 0.82); }

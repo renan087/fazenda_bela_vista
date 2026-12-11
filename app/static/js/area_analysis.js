@@ -592,6 +592,8 @@
   $('[data-aa-analyze]').addEventListener('click', async () => {
     const p = state.perimeter;
     if (!p) return;
+    fxExit();
+    state.fixes = [];
     clearOverlays();
     show($('[data-aa-confirm]'), false);
     show($('[data-aa-entry]'), false);
@@ -647,6 +649,257 @@
     document.body.appendChild(form);
     form.submit();
     form.remove();
+  });
+
+  // ---------------------------------------------------------------- corrigir
+  // O técnico desenha a área que o satélite errou, escolhe a classe certa e confere o impacto antes de salvar.
+  const fixClasses = (() => { try { return JSON.parse(root.dataset.fixClasses || '[]'); } catch { return []; } })();
+  const fxRoot = $('[data-aa-fx]');
+  const fxBar = $('[data-aa-fxbar]');
+  const fxBtn = $('[data-aa-fix]');
+  const fxNext = $('[data-aa-fx-next]');
+  const fxErr = $('[data-aa-fx-error]');
+  const fx = { on: false, step: 1, points: [], measured: null, pick: '', preview: null, busy: false, layer: L.layerGroup(), doneLayer: L.layerGroup() };
+  state.fixes = [];
+  const fmtHa = (n) => `${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ha`;
+  const fmtPct = (n) => `${Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+  const fxShape = () => { const r = fx.points.map((p) => [p.lng, p.lat]); r.push(r[0]); return { type: 'Polygon', coordinates: [r] }; };
+  const fxPost = (extra) => post('/analise-area/analisar', {
+    geometry: JSON.stringify(state.perimeter.geometry),
+    correcoes: JSON.stringify(extra ? [...state.fixes, extra] : state.fixes),
+  });
+  const pickedClass = () => fixClasses.find((c) => c.key === fx.pick);
+
+  const fxDraw = () => {
+    fx.layer.clearLayers();
+    const pts = fx.points;
+    const cls = fx.step > 1 ? pickedClass() : null;
+    if (pts.length >= 3) {
+      L.polygon(pts, fx.step > 1
+        ? { color: '#294127', weight: 2.5, fillColor: cls ? cls.color : '#FFFFFF', fillOpacity: cls ? 0.75 : 0.3, interactive: false }
+        : { color: '#FFFFFF', weight: 2.5, dashArray: '7 5', fillColor: '#FFFFFF', fillOpacity: 0.2, interactive: false }).addTo(fx.layer);
+    } else if (pts.length === 2) {
+      L.polyline(pts, { color: '#FFFFFF', weight: 2.5, dashArray: '7 5', interactive: false }).addTo(fx.layer);
+    }
+    if (fx.step === 1) {
+      pts.forEach((p, i) => {
+        const m = L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="aa-vertex${i === 0 ? ' is-first' : ''}"></div>`, iconSize: i === 0 ? [18, 18] : [14, 14] }), keyboard: false });
+        if (i === 0) m.on('click', (e) => { L.DomEvent.stop(e); if (fx.points.length >= 3) fxGo(); });
+        m.addTo(fx.layer);
+      });
+    }
+  };
+
+  const fxDrawDone = () => {
+    fx.doneLayer.clearLayers();
+    (state.result?.corrections || []).forEach((c) => L.geoJSON(c.geometry, { style: { color: '#FFFFFF', weight: 2, dashArray: '4 4', fill: false }, interactive: false }).addTo(fx.doneLayer));
+  };
+
+  const fxList = () => {
+    const list = $('[data-aa-fx-list]');
+    const items = state.result?.corrections || [];
+    $('[data-aa-fx-count]').textContent = `Correções feitas · ${items.length}`;
+    list.innerHTML = items.length ? '' : '<p class="aa-fx-foot-note" style="margin:0 0 4px">Nenhuma ainda.</p>';
+    items.forEach((c, i) => {
+      const from = (c.before || []).map((b) => b.name).slice(0, 2).join(', ') || '—';
+      const row = document.createElement('div');
+      row.className = 'aa-fx-item';
+      row.innerHTML = `<span class="sw" style="background:${esc(c.to_color)}"></span><span class="tx"><b>${esc(c.hectares_label)}</b> ${esc(from)} → ${esc(c.to_name)}</span><button type="button" aria-label="Desfazer a correção de ${esc(c.hectares_label)}">${UNDO_ICON}Desfazer</button>`;
+      row.title = c.reason ? `Motivo: ${c.reason}` : '';
+      row.querySelector('button').addEventListener('click', () => fxUndo(i));
+      list.appendChild(row);
+    });
+  };
+  const UNDO_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>';
+  const CHECK_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+
+  const fxOptions = () => {
+    const box = $('[data-aa-fx-opts]');
+    const before = fx.measured?.before || [];
+    const only = before.length === 1 ? before[0].key : '';
+    box.innerHTML = '';
+    fixClasses.filter((c) => c.key !== only).forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'aa-fx-opt';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(fx.pick === c.key));
+      b.innerHTML = `<span class="sw" style="background:${esc(c.color)}"></span><span>${esc(c.name)}<small>${esc(c.detail)}</small></span><span class="ck">${CHECK_ICON}</span>`;
+      b.addEventListener('click', () => { fx.pick = c.key; fxOptions(); fxDraw(); fxRender(); });
+      box.appendChild(b);
+    });
+  };
+
+  const fxImpact = () => {
+    const before = Object.fromEntries((state.result?.classes || []).map((c) => [c.key, c]));
+    const after = Object.fromEntries((fx.preview?.classes || []).map((c) => [c.key, c]));
+    const area = Number(state.result?.area_ha || 0);
+    const rows = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .map((k) => ({ c: after[k] || before[k], a: Number(before[k]?.hectares || 0), b: Number(after[k]?.hectares || 0) }))
+      .filter((r) => Math.abs(r.b - r.a) >= 0.01)
+      .sort((x, y) => (x.b - x.a) - (y.b - y.a));
+    $('[data-aa-fx-impact]').innerHTML = rows.map((r) => {
+      const up = r.b > r.a;
+      return `<div class="aa-fx-imp"><span class="sw" style="background:${esc(r.c.color)}"></span><span style="font-weight:600">${esc(r.c.name)}</span>`
+        + `<span class="v"><s>${fmtHa(r.a)}</s>→ ${fmtHa(r.b)}</span>`
+        + `<span class="d ${up ? 'up' : 'dn'}">${up ? '+' : '−'}${fmtHa(Math.abs(r.b - r.a))} · ${fmtPct(area ? (100 * r.b) / area : 0)} da área</span></div>`;
+    }).join('') || '<p class="aa-fx-p">A área marcada já é desta classe; nada muda.</p>';
+    const from = (fx.measured?.before || []).map((b) => b.name).slice(0, 2).join(' e ');
+    $('[data-aa-fx-sum]').innerHTML = `<b>${esc(fx.measured.hectares_label)}</b> passam de <b>${esc(from || 'sem classe')}</b> para <b>${esc(pickedClass()?.name || '')}</b>. Confira como ficam os números:`;
+  };
+
+  const fxRender = () => {
+    show(fxRoot, fx.on);
+    root.classList.toggle('is-fixing', fx.on);
+    fxBtn.setAttribute('aria-pressed', String(fx.on));
+    $('[data-aa-fix-label]').textContent = fx.on ? 'Corrigindo' : 'Corrigir';
+    show(fxBar, fx.on && fx.step === 1);
+    if (!fx.on) return;
+    const n = fx.points.length;
+    $('[data-aa-fx-title]').textContent = ['', 'Marque a área errada', 'Escolha a classe certa', 'Confira antes de salvar'][fx.step];
+    $$('[data-aa-fx-st]').forEach((el) => {
+      const k = Number(el.dataset.aaFxSt);
+      el.classList.toggle('is-on', k === fx.step);
+      el.classList.toggle('is-ok', k < fx.step);
+    });
+    $$('[data-aa-fx-pane]').forEach((el) => show(el, Number(el.dataset.aaFxPane) === fx.step));
+    $('[data-aa-fx-hint]').textContent = n === 0 ? 'clique nos cantos no mapa' : n < 3 ? `${n} ${n === 1 ? 'ponto' : 'pontos'} · marque pelo menos 3` : `${n} pontos`;
+    $('[data-aa-fx-undo]').disabled = n === 0 || fx.busy;
+    $('[data-aa-fx-close-shape]').disabled = n < 3 || fx.busy;
+    show($('[data-aa-fx-back]'), fx.step > 1);
+    if (!fx.busy) {
+      fxNext.textContent = ['', 'Concluir o desenho', 'Ver o impacto', 'Confirmar correção'][fx.step];
+      fxNext.disabled = (fx.step === 1 && n < 3) || (fx.step === 2 && !fx.pick);
+    }
+  };
+
+  const fxReset = () => {
+    Object.assign(fx, { step: 1, points: [], measured: null, pick: '', preview: null });
+    $('[data-aa-fx-reason]').value = '';
+    setError(fxErr, '');
+    fxDraw();
+  };
+  const fxClick = (e) => { if (fx.on && fx.step === 1 && !fx.busy) { fx.points.push(e.latlng); fxDraw(); fxRender(); } };
+  const fxKey = (e) => { if (e.key === 'Escape' && fx.on && !document.querySelector('.aa-ld.is-on')) fxExit(); };
+
+  function fxEnter() {
+    if (!state.result || fx.on) return;
+    fx.on = true;
+    if (tab !== 'uso') showTab('uso');
+    fx.layer.addTo(map);
+    fx.doneLayer.addTo(map);
+    map.on('click', fxClick);
+    map.getContainer().style.cursor = 'crosshair';
+    document.addEventListener('keydown', fxKey);
+    fxReset();
+    fxDrawDone();
+    fxList();
+    fxRender();
+    $('[data-aa-fx-exit]').focus({ preventScroll: true });
+  }
+  function fxExit() {
+    if (!fx.on) return;
+    fx.on = false;
+    fxReset();
+    map.off('click', fxClick);
+    map.removeLayer(fx.layer);
+    map.removeLayer(fx.doneLayer);
+    map.getContainer().style.cursor = '';
+    document.removeEventListener('keydown', fxKey);
+    fxRender();
+    if (state.result) showTab(tab);
+  }
+
+  const fxBusy = (on) => {
+    fx.busy = on;
+    busy(fxNext, on, on ? 'Calculando…' : '');
+    if (!on) fxRender();
+  };
+  const fxApply = (data) => {
+    state.result = data;
+    loadView('uso', data);
+    showTab('uso');
+    fxDrawDone();
+    fxList();
+  };
+
+  async function fxGo() {
+    if (fx.busy) return;
+    setError(fxErr, '');
+    if (fx.step === 1) {
+      if (fx.points.length < 3) return;
+      fxBusy(true);
+      try {
+        const data = await fxPost({ geometry: fxShape() });
+        const m = data.corrections[data.corrections.length - 1];
+        if (!m || m.hectares < 0.01) {
+          setError(fxErr, 'A área marcada fica fora do perímetro. Desenhe dentro da linha laranja.');
+        } else {
+          fx.measured = m;
+          fx.pick = '';
+          fx.step = 2;
+          fxOptions();
+          const parts = m.before.slice(0, 3).map((b) => `<b>${esc(b.name)}</b> (${esc(b.hectares_label)})`).join(', ');
+          $('[data-aa-fx-measured]').innerHTML = `Área marcada: <b>${esc(m.hectares_label)}</b> · hoje é ${parts}. Qual é a classe certa?`;
+        }
+      } catch (e) { setError(fxErr, e.message); }
+      fxBusy(false);
+      fxDraw();
+      return;
+    }
+    if (fx.step === 2) {
+      if (!fx.pick) return;
+      fxBusy(true);
+      try {
+        fx.preview = await fxPost({ geometry: fxShape(), to: fx.pick });
+        fx.step = 3;
+        fxImpact();
+      } catch (e) { setError(fxErr, e.message); }
+      fxBusy(false);
+      if (fx.step === 3) $('[data-aa-fx-reason]').focus({ preventScroll: true });
+      return;
+    }
+    const reason = $('[data-aa-fx-reason]').value.trim();
+    const preview = fx.preview;
+    preview.corrections[preview.corrections.length - 1].reason = reason;
+    state.fixes.push({ geometry: fxShape(), to: fx.pick, reason });
+    fxApply(preview);
+    fxReset();
+    fxRender();
+    toast('Correção salva. Os números do uso do solo foram atualizados.', 'ok');
+  }
+
+  async function fxUndo(index) {
+    if (fx.busy) return;
+    const keep = state.fixes.filter((_, i) => i !== index);
+    fxBusy(true);
+    setError(fxErr, '');
+    try {
+      const saved = state.fixes;
+      state.fixes = keep;
+      try {
+        fxApply(await fxPost(null));
+        toast('Correção desfeita.', 'ok');
+      } catch (e) {
+        state.fixes = saved;
+        throw e;
+      }
+    } catch (e) { setError(fxErr, e.message); }
+    fxBusy(false);
+  }
+
+  fxBtn.addEventListener('click', () => (fx.on ? fxExit() : fxEnter()));
+  $('[data-aa-fx-exit]').addEventListener('click', fxExit);
+  fxNext.addEventListener('click', fxGo);
+  $('[data-aa-fx-close-shape]').addEventListener('click', fxGo);
+  $('[data-aa-fx-undo]').addEventListener('click', () => { fx.points.pop(); fxDraw(); fxRender(); });
+  $('[data-aa-fx-back]').addEventListener('click', () => {
+    if (fx.busy) return;
+    setError(fxErr, '');
+    fx.step = Math.max(1, fx.step - 1);
+    if (fx.step === 1) { fx.measured = null; fx.pick = ''; }
+    fxDraw();
+    fxRender();
   });
 
   // ---------------------------------------------------------------- laudo em PDF
@@ -749,7 +1002,7 @@
     const dados = {
       form,
       perimeter: pick(state.perimeter, ['geometry', 'label', 'location', 'car_number', 'car_status', 'source']),
-      uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year']),
+      uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year', 'corrections']),
       relevo: withRelief ? pick(views.relevo.data, ['classes', 'overlays', 'overlay_bounds', 'aptitude', 'summary', 'legal', 'source']) : null,
       restricoes: withRestr ? pick(views.restr.data, ['checks', 'overlays', 'overlay_bounds', 'bioma', 'counts', 'consulted_at', 'source']) : null,
     };
@@ -788,6 +1041,8 @@
   });
 
   $('[data-aa-new]').addEventListener('click', () => {
+    fxExit();
+    state.fixes = [];
     clearOverlays();
     if (state.shape) map.removeLayer(state.shape);
     Object.assign(state, { perimeter: null, result: null, shape: null });
