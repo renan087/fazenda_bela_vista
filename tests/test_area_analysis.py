@@ -290,3 +290,40 @@ def test_map_tiles_blocked_by_google_and_missing_key(area_app, monkeypatch):
     monkeypatch.setattr(settings, "google_map_tiles_api_key", "chave-tiles")
     data = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "3", "blocked": "1"}).json()["data"]
     assert data["reason"] == "cota_google" and not data["enabled"]
+
+
+# --------------------------------------------------------------------------- relevo
+
+def _npy_int16(values: list[int]) -> bytes:
+    header = "{'descr': [('elevation', '<i2')], 'fortran_order': False, 'shape': (%d,), }" % len(values)
+    header = header + " " * (63 - (10 + len(header)) % 64) + "\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(header)) + header.encode() + struct.pack("<%dh" % len(values), *values)
+
+
+def test_relief_classifies_slope_by_embrapa_ranges_and_aptitude(monkeypatch):
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+
+    def dem(asset, band, width, height, left, top, step):
+        assert band == "elevation" and "NASADEM" in asset
+        # sobe 3 m a cada pixel (~30 m) para leste: ~10% de declividade (relevo ondulado)
+        return _npy_int16([500 + 3 * x for _ in range(height) for x in range(width)])
+
+    monkeypatch.setattr(aa, "_ee_get_pixels", dem)
+    result = aa.analyze_relief(SQUARE)
+    assert [c["key"] for c in result["classes"]] == ["ondulado"]
+    assert 9 < result["summary"]["mean_slope"] < 11
+    apt = {a["key"]: a for a in result["aptitude"]}
+    assert apt["restrita"]["share"] == 100.0 and apt["apta"]["hectares"] == 0
+    assert result["legal"]["app_ha"] == 0 and "NASADEM" in result["source"]
+    assert result["summary"]["elevation_min"] >= 500
+
+
+def test_relief_needs_earth_engine_and_route_answers(area_app, monkeypatch):
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
+    with pytest.raises(aa.AreaAnalysisError, match="Earth Engine"):
+        aa.analyze_relief(SQUARE)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    response = area_app.post("/analise-area/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403

@@ -146,6 +146,17 @@
 .aa-toast{position:absolute;z-index:8;left:50%;top:18px;transform:translate(-50%,-8px);max-width:min(460px,calc(100% - 40px));padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.4;color:#5C3D00;background:#FFF6E5;border:1px solid #F2D49B;box-shadow:0 10px 30px rgba(10,16,13,.25);opacity:0;pointer-events:none}
 .aa-toast.is-on{opacity:1;transform:translate(-50%,0)}
 .aa-glogo{position:absolute;z-index:4;left:10px;bottom:8px;width:66px;height:26px;pointer-events:none}
+/* relevo: aptidão, altitude e Código Florestal */
+.aa-apts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.aa-apt{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:12px;background:rgba(22,32,26,.05);font-size:12px;line-height:1.3;color:#16201A}
+.aa-apt span{font-weight:600}.aa-apt small{display:block;font-weight:500;font-size:11px;color:#5B6660}
+.aa-apt b{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.aa-apt.is-apta{background:#E6F4E2}.aa-apt.is-restrita{background:#FFF6E5}.aa-apt.is-inapta{background:#FDECEA}
+.aa-alt{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:12px;color:#5B6660}
+.aa-alt b{color:#16201A;font-weight:600}
+.aa-legal{margin:12px 0 0;padding:10px 12px 10px 28px;border-radius:12px;background:#FFF6E5;color:#5C3D00;font-size:12px;line-height:1.45}
+.aa-legal-ok{margin:12px 0 0;font-size:12px;color:#1F7A3A}
+@media (max-width:639px){.aa-apts{grid-template-columns:1fr}.aa-apt{flex-direction:row;justify-content:space-between;align-items:center}.aa-apt b{text-align:right}}
 /* transparência da classificação */
 .aa-opacity{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:12.5px;color:#5B6660}
 .aa-opacity label{flex:none;font-weight:600;color:#16201A}
@@ -301,8 +312,8 @@
         <div class="aa-hero"><b data-aa-area>—</b><span>hectares</span></div>
         <div class="aa-comp" data-aa-comp role="img"></div>
         <div class="aa-tabs" role="tablist" aria-label="Tipo de análise">
-          <button type="button" role="tab" class="aa-tab" aria-selected="true">Uso do solo</button>
-          <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Relevo</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="true" data-aa-tab="uso">Uso do solo</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="relevo">Relevo</button>
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Solo</button>
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Clima</button>
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Restrições</button>
@@ -310,6 +321,7 @@
         <div class="aa-opacity"><label for="aa-op">Transparência</label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="20" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>20%</output></div>
         <span id="aa-op-hint" class="sr-only">Deixa a classificação do MapBiomas mais transparente para comparar com a imagem de satélite</span>
         <div class="aa-rows" data-aa-rows role="tabpanel"></div>
+        <div class="aa-extra" data-aa-extra hidden></div>
         <div class="aa-note">{{ ic('info', 15) }}<span data-aa-note>Estimativa por satélite. Confira em campo antes de usar no projeto.</span></div>
         <div class="aa-src" data-aa-src></div>
       </div>
@@ -317,5 +329,5 @@
     </aside>
   </div>
 </div>
-<script src="/static/js/area_analysis.js?v=4"></script>
+<script src="/static/js/area_analysis.js?v=5"></script>
 {% endblock %}

@@ -705,6 +705,177 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
     }
 
 
+# --------------------------------------------------------------------------- relevo
+
+DEM_ASSETS = ("projects/earthengine-public/assets/NASA/NASADEM_HGT/001", "projects/earthengine-public/assets/USGS/SRTMGL1_003")
+DEM_SOURCE = {
+    DEM_ASSETS[0]: "NASADEM 30 m (NASA, domínio público), via Google Earth Engine",
+    DEM_ASSETS[1]: "SRTM 30 m (NASA/USGS, domínio público), via Google Earth Engine",
+}
+DEM_STEP = 1.0 / 3600.0  # 1 segundo de arco (~30 m), a resolução do modelo de terreno
+
+# Classes de relevo da Embrapa (Sistema Brasileiro de Classificação de Solos), por declividade em %.
+RELIEF_CLASSES = [
+    {"key": "plano", "name": "Plano", "detail": "0 a 3% · mecanização sem restrição", "color": "#5BA35B", "max": 3.0},
+    {"key": "suave", "name": "Suave ondulado", "detail": "3 a 8% · mecanização sem restrição", "color": "#A8CF5E", "max": 8.0},
+    {"key": "ondulado", "name": "Ondulado", "detail": "8 a 20% · mecanizável com cuidado (curvas de nível)", "color": "#F2C230", "max": 20.0},
+    {"key": "forte", "name": "Forte ondulado", "detail": "20 a 45% · mecanização difícil; pasto e culturas perenes", "color": "#E8892E", "max": 45.0},
+    {"key": "montanhoso", "name": "Montanhoso", "detail": "45 a 75% · não mecanizável", "color": "#C9472E", "max": 75.0},
+    {"key": "escarpado", "name": "Escarpado", "detail": "Acima de 75% · não mecanizável", "color": "#7A2E3A", "max": float("inf")},
+]
+# Aptidão à mecanização a partir das mesmas faixas.
+APTITUDE = [
+    {"key": "apta", "name": "Mecanizável", "detail": "Até 8%", "keys": ("plano", "suave")},
+    {"key": "restrita", "name": "Mecanizável com cuidado", "detail": "8 a 20%", "keys": ("ondulado",)},
+    {"key": "inapta", "name": "Não mecanizável", "detail": "Acima de 20%", "keys": ("forte", "montanhoso", "escarpado")},
+]
+USO_RESTRITO_PCT = math.tan(math.radians(25)) * 100  # 25° ≈ 46,6% (Código Florestal, art. 11)
+APP_PCT = 100.0  # 45° = 100% (Código Florestal, art. 4º, V)
+
+
+def _parse_npy_numbers(data: bytes, count: int) -> list[float]:
+    """Lê os valores de uma banda do .npy do Earth Engine como números (altitude etc.)."""
+    if data[:6] != b"\x93NUMPY":
+        raise RuntimeError("resposta do Earth Engine fora do formato esperado")
+    if data[6] == 1:
+        header_len, start = struct.unpack("<H", data[8:10])[0], 10
+    else:
+        header_len, start = struct.unpack("<I", data[8:12])[0], 12
+    header = data[start:start + header_len].decode("latin-1")
+    body = data[start + header_len:]
+    kind = re.search(r"'([<>|=]?)([uif])(\d+)'", header)
+    if not kind:
+        raise RuntimeError("tipo de pixel desconhecido")
+    order, letter, size = kind.group(1), kind.group(2), int(kind.group(3))
+    code = {("u", 1): "B", ("i", 1): "b", ("u", 2): "H", ("i", 2): "h", ("u", 4): "I", ("i", 4): "i", ("f", 4): "f", ("f", 8): "d"}[(letter, size)]
+    if len(body) < count * size:
+        raise RuntimeError("resposta do Earth Engine incompleta")
+    fmt = (">" if order == ">" else "<") + code
+    return [value for (value,) in struct.iter_unpack(fmt, body[:count * size])]
+
+
+def _read_dem(west: float, south: float, east: float, north: float) -> tuple[list[float], int, int, float, float, float, str]:
+    """Grade de altitude (m) com 1 pixel de folga em volta, para a declividade da borda."""
+    if not _ee_credentials():
+        raise AreaAnalysisError("O relevo precisa do Google Earth Engine configurado.")
+    step = DEM_STEP
+    col0, col1 = math.floor(west / step) - 1, math.ceil(east / step) + 1
+    row0, row1 = math.floor(-north / step) - 1, math.ceil(-south / step) + 1
+    width, height = col1 - col0, row1 - row0
+    if width * height > 6_000_000:
+        raise AreaAnalysisError("A área é grande demais para este teste.")
+    left, top = col0 * step, -row0 * step
+    last: Exception | None = None
+    for asset in DEM_ASSETS:
+        try:
+            data = _ee_get_pixels(asset, "elevation", width, height, left, top, step)
+            return _parse_npy_numbers(data, width * height), width, height, left, top, step, DEM_SOURCE[asset]
+        except Exception as exc:  # tenta o próximo modelo de terreno
+            logger.warning("Modelo de terreno %s indisponível: %s", asset, exc)
+            last = exc
+    raise AreaAnalysisError("Não consegui baixar o relevo agora. Tente de novo em alguns minutos.") from last
+
+
+def analyze_relief(geometry: Any) -> dict[str, Any]:
+    perimeter = describe_perimeter(geometry, source="")
+    shape = perimeter["geometry"]
+    west, south, east, north = geometry_bounds(shape)
+    dem, width, height, left, top, step, source = _read_dem(west, south, east, north)
+
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
+    for polygon in shape["coordinates"]:
+        outer, *holes = polygon
+        draw.polygon([to_px(p) for p in outer], fill=1)
+        for hole in holes:
+            draw.polygon([to_px(p) for p in hole], fill=0)
+    inside = mask.tobytes()
+
+    counts = [0.0] * len(RELIEF_CLASSES)
+    layer_px = [bytearray(width * height) for _ in RELIEF_CLASSES]
+    restricted = app = total = 0.0
+    slope_sum = 0.0
+    elev_min, elev_max, elev_sum = float("inf"), float("-inf"), 0.0
+    dy_m = step * 110574.0
+    limits = [c["max"] for c in RELIEF_CLASSES]
+    for y in range(1, height - 1):
+        base = y * width
+        row_inside = inside[base:base + width]
+        if not any(row_inside):
+            continue
+        lat = top - (y + 0.5) * step
+        weight = math.cos(math.radians(lat))
+        dx_m = step * 111320.0 * weight
+        up, mid, down = base - width, base, base + width
+        for x in range(1, width - 1):
+            if not row_inside[x]:
+                continue
+            # Método de Horn (3×3), o mesmo dos programas de SIG.
+            a, b, c = dem[up + x - 1], dem[up + x], dem[up + x + 1]
+            d, e, f = dem[mid + x - 1], dem[mid + x], dem[mid + x + 1]
+            g, h, i = dem[down + x - 1], dem[down + x], dem[down + x + 1]
+            dzdx = ((c + 2 * f + i) - (a + 2 * d + g)) / (8 * dx_m)
+            dzdy = ((g + 2 * h + i) - (a + 2 * b + c)) / (8 * dy_m)
+            slope = 100.0 * math.hypot(dzdx, dzdy)
+            index = next(k for k, top_pct in enumerate(limits) if slope < top_pct)
+            counts[index] += weight
+            layer_px[index][base + x] = 255
+            total += weight
+            slope_sum += slope * weight
+            elev_sum += e * weight
+            elev_min = min(elev_min, e)
+            elev_max = max(elev_max, e)
+            if slope >= APP_PCT:
+                app += weight
+            elif slope >= USO_RESTRITO_PCT:
+                restricted += weight
+    if total <= 0:
+        raise AreaAnalysisError("O modelo de terreno não tem dados para esta área.")
+
+    area = perimeter["area_ha"]
+    ha = lambda w: area * w / total  # noqa: E731
+    classes, overlays = [], []
+    by_key: dict[str, float] = {}
+    for index, group in enumerate(RELIEF_CLASSES):
+        by_key[group["key"]] = counts[index]
+        if counts[index] <= 0:
+            continue
+        share = 100.0 * counts[index] / total
+        classes.append({
+            "key": group["key"], "name": group["name"], "detail": group["detail"], "color": group["color"],
+            "hectares": round(ha(counts[index]), 2), "share": round(share, 1),
+            "hectares_label": f"{_fmt(ha(counts[index]))} ha", "share_label": f"{_fmt(share, 1)}%",
+        })
+        layer = Image.new("L", (width, height), 0)
+        layer.frombytes(bytes(layer_px[index]))
+        overlays.append({"key": group["key"], "image": _overlay_png(layer, group["color"])})
+    aptitude = []
+    for item in APTITUDE:
+        weight = sum(by_key[k] for k in item["keys"])
+        share = 100.0 * weight / total
+        aptitude.append({"key": item["key"], "name": item["name"], "detail": item["detail"], "hectares": round(ha(weight), 2), "share": round(share, 1),
+                         "hectares_label": f"{_fmt(ha(weight))} ha", "share_label": f"{_fmt(share, 1)}%"})
+    mean_slope = slope_sum / total
+    return {
+        "area_ha": area,
+        "classes": classes,
+        "overlays": overlays,
+        "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
+        "aptitude": aptitude,
+        "summary": {
+            "elevation_min": round(elev_min), "elevation_max": round(elev_max), "elevation_mean": round(elev_sum / total),
+            "mean_slope": round(mean_slope, 1), "mean_slope_label": f"{_fmt(mean_slope, 1)}%",
+        },
+        "legal": {
+            "restricted_ha": round(ha(restricted), 2), "restricted_label": f"{_fmt(ha(restricted))} ha",
+            "app_ha": round(ha(app), 2), "app_label": f"{_fmt(ha(app))} ha",
+        },
+        "source": source,
+        "note": "Declividade calculada do modelo de terreno do satélite (30 m). Terraços, curvas pequenas e grotas estreitas podem não aparecer: confira em campo.",
+    }
+
+
 def _overlay_png(layer: Image.Image, color: str) -> str:
     rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
     image = Image.new("RGBA", layer.size, rgb + (0,))

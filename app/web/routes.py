@@ -26276,6 +26276,27 @@ async def area_analysis_run(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.post("/analise-area/relevo")
+async def area_analysis_relief(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        data = await run_in_threadpool(area_analysis.analyze_relief, geometry)
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha no relevo da análise de área")
+        return JSONResponse({"ok": False, "message": "Não consegui calcular o relevo agora. Tente de novo em alguns minutos."}, status_code=502)
+    return JSONResponse({"ok": True, "data": data})
+
+
 @router.post("/analise-area/mapa-uso")
 def area_analysis_tile_usage(
     request: Request,

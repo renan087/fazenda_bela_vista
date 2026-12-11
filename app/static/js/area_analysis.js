@@ -414,51 +414,140 @@
   $('[data-aa-draw-cancel]').addEventListener('click', stopDrawing);
 
   // ---------------------------------------------------------------- análise
-  const clearOverlays = () => { Object.values(state.overlays).forEach((o) => map.removeLayer(o)); state.overlays = {}; };
+  // Cada aba (uso do solo, relevo) tem suas camadas; só as da aba aberta ficam no mapa.
+  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false } };
+  let tab = 'uso';
+  const detachOverlays = (v) => Object.values(v.overlays).forEach((o) => map.removeLayer(o));
+  const clearOverlays = () => {
+    Object.values(views).forEach((v) => { detachOverlays(v); v.overlays = {}; v.visible = {}; v.data = null; });
+    state.overlays = {};
+    state.visible = {};
+  };
+  const fmtNum = (n) => Number(n).toLocaleString('pt-BR');
 
-  const renderResult = (r) => {
-    $('[data-aa-area]').textContent = r.area_label.replace(' ha', '');
+  const renderComp = (classes) => {
     const comp = $('[data-aa-comp]');
     comp.innerHTML = '';
-    comp.setAttribute('aria-label', 'Composição: ' + r.classes.map((c) => `${c.share_label} ${c.name.toLowerCase()}`).join(', '));
-    r.classes.forEach((c) => {
+    comp.setAttribute('aria-label', 'Composição: ' + classes.map((c) => `${c.share_label} ${c.name.toLowerCase()}`).join(', '));
+    classes.forEach((c) => {
       const s = document.createElement('span');
       s.style.background = c.color;
       s.style.width = '0%';
       comp.appendChild(s);
       requestAnimationFrame(() => { s.style.width = `${c.share}%`; });
     });
+  };
+
+  const renderRows = (v) => {
     const rows = $('[data-aa-rows]');
     rows.innerHTML = '';
-    r.classes.forEach((c) => {
+    v.data.classes.forEach((c) => {
       const row = document.createElement('div');
       row.className = 'aa-row';
-      row.innerHTML = '<span class="dot"></span><span class="nm"><span data-n></span><small data-d></small></span><span class="hv"><span data-h></span><small data-p></small></span><input type="checkbox" role="switch" class="aa-switch" checked>';
+      row.innerHTML = '<span class="dot"></span><span class="nm"><span data-n></span><small data-d></small></span><span class="hv"><span data-h></span><small data-p></small></span><input type="checkbox" role="switch" class="aa-switch">';
       row.querySelector('.dot').style.background = c.color;
       row.querySelector('[data-n]').textContent = c.name;
       row.querySelector('[data-d]').textContent = c.detail;
       row.querySelector('[data-h]').textContent = c.hectares_label;
       row.querySelector('[data-p]').textContent = c.share_label;
       const sw = row.querySelector('input');
+      sw.checked = v.visible[c.key] !== false;
       sw.setAttribute('aria-label', `Mostrar ${c.name.toLowerCase()} no mapa`);
       sw.addEventListener('change', () => {
-        const layer = state.overlays[c.key];
-        state.visible[c.key] = sw.checked;
+        const layer = v.overlays[c.key];
+        v.visible[c.key] = sw.checked;
         if (layer) layer.setOpacity(sw.checked ? state.opacity : 0);
       });
       rows.appendChild(row);
     });
-    $('[data-aa-src]').textContent = `${r.source} · imagem de ${r.image_year}`;
-    if (r.note) $('[data-aa-note]').textContent = r.note;
-    clearOverlays();
-    state.visible = {};
-    r.overlays.forEach((o) => { state.visible[o.key] = true; state.overlays[o.key] = L.imageOverlay(o.image, r.overlay_bounds, { opacity: state.opacity, interactive: false }).addTo(map); });
-    if (state.shape) state.shape.bringToFront();
   };
+
+  const renderExtra = (v) => {
+    const box = $('[data-aa-extra]');
+    if (tab !== 'relevo' || !v.data) { box.hidden = true; box.innerHTML = ''; return; }
+    const d = v.data;
+    const apt = d.aptitude.map((a) => `<div class="aa-apt is-${a.key}"><span>${a.name}<small>${a.detail}</small></span><b>${a.hectares_label}<small>${a.share_label}</small></b></div>`).join('');
+    const legal = [];
+    if (d.legal.restricted_ha > 0) legal.push(`<li><b>${d.legal.restricted_label}</b> entre 25° e 45° — uso restrito (Código Florestal, art. 11)</li>`);
+    if (d.legal.app_ha > 0) legal.push(`<li><b>${d.legal.app_label}</b> acima de 45° — APP de encosta (art. 4º)</li>`);
+    box.innerHTML = `<div class="aa-ey" style="margin-top:16px">Aptidão à mecanização</div><div class="aa-apts">${apt}</div>`
+      + `<div class="aa-alt"><span>Altitude <b>${fmtNum(d.summary.elevation_min)} a ${fmtNum(d.summary.elevation_max)} m</b></span><span>Média <b>${fmtNum(d.summary.elevation_mean)} m</b></span><span>Declividade média <b>${d.summary.mean_slope_label}</b></span></div>`
+      + (legal.length ? `<ul class="aa-legal">${legal.join('')}</ul>` : '<p class="aa-legal-ok">Nenhuma área acima de 25° (sem restrição de encosta no Código Florestal).</p>');
+    box.hidden = false;
+  };
+
+  const showTab = (next) => {
+    detachOverlays(views[tab]);
+    tab = next;
+    $$('[data-aa-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aaTab === tab)));
+    const v = views[tab];
+    state.overlays = v.overlays;
+    state.visible = v.visible;
+    const rows = $('[data-aa-rows]');
+    if (!v.data) {
+      $('[data-aa-comp]').innerHTML = '';
+      $('[data-aa-extra]').hidden = true;
+      rows.innerHTML = v.loading
+        ? '<div class="aa-loading" style="padding:28px 0"><span class="aa-spin" aria-hidden="true"></span><div><b style="display:block;color:#16201A;font-size:15px">Calculando a declividade…</b>Isso leva alguns segundos.</div></div>'
+        : '';
+      return;
+    }
+    Object.entries(v.overlays).forEach(([k, o]) => { o.setOpacity(v.visible[k] === false ? 0 : state.opacity); o.addTo(map); });
+    if (state.shape) state.shape.bringToFront();
+    renderComp(v.data.classes);
+    renderRows(v);
+    renderExtra(v);
+    $('[data-aa-src]').textContent = tab === 'uso' ? `${v.data.source} · imagem de ${v.data.image_year}` : v.data.source;
+    if (v.data.note) $('[data-aa-note]').textContent = v.data.note;
+  };
+
+  const loadView = (key, data) => {
+    const v = views[key];
+    detachOverlays(v);
+    v.data = data;
+    v.overlays = {};
+    v.visible = {};
+    data.overlays.forEach((o) => { v.visible[o.key] = true; v.overlays[o.key] = L.imageOverlay(o.image, data.overlay_bounds, { opacity: state.opacity, interactive: false }); });
+  };
+
+  const renderResult = (r) => {
+    $('[data-aa-area]').textContent = r.area_label.replace(' ha', '');
+    loadView('uso', r);
+    tab = 'uso';
+    showTab('uso');
+  };
+
+  const loadRelief = async () => {
+    const v = views.relevo;
+    if (v.data || v.loading || !state.perimeter) return;
+    v.loading = true;
+    if (tab === 'relevo') showTab('relevo');
+    try {
+      const data = await post('/analise-area/relevo', { geometry: JSON.stringify(state.perimeter.geometry) });
+      loadView('relevo', data);
+    } catch (e) {
+      v.loading = false;
+      if (tab === 'relevo') {
+        const rows = $('[data-aa-rows]');
+        rows.innerHTML = '<div class="aa-error" role="alert" style="margin-top:12px"></div>';
+        rows.firstChild.textContent = e.message;
+      }
+      return;
+    }
+    v.loading = false;
+    if (tab === 'relevo') showTab('relevo');
+  };
+
+  $$('[data-aa-tab]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.aaTab === tab) return;
+    showTab(b.dataset.aaTab);
+    if (b.dataset.aaTab === 'relevo') loadRelief();
+  }));
 
   $('[data-aa-analyze]').addEventListener('click', async () => {
     const p = state.perimeter;
     if (!p) return;
+    clearOverlays();
     show($('[data-aa-confirm]'), false);
     show($('[data-aa-entry]'), false);
     show($('[data-aa-result]'), true);
@@ -492,7 +581,7 @@
     opInput.style.setProperty('--p', `${pct}%`);
     $('[data-aa-opacity-out]').textContent = `${pct}%`;
     opInput.setAttribute('aria-valuetext', `${pct}% de transparência`);
-    Object.entries(state.overlays).forEach(([k, layer]) => layer.setOpacity(state.visible[k] === false ? 0 : state.opacity));
+    Object.entries(state.overlays).forEach(([k, layer]) => { if (map.hasLayer(layer)) layer.setOpacity(state.visible[k] === false ? 0 : state.opacity); });
   };
   opInput.addEventListener('input', () => setTransparency(Number(opInput.value)));
   setTransparency(Number(opInput.value));
