@@ -1619,21 +1619,20 @@
       return wrap;
     }
     const open = chkOpen();
-    const eng = chk.data.engine || {};
     const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="dt-chk"><input type="checkbox" class="dt-check" data-eng${chk.showEng ? ' checked' : ''}></span><span class="aa-ck-tx"><b>Mostrar o mapa do motor</b><small>O que o SiSFarm vê a cada 10 m</small></span></label>`;
     const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => { chk.showEng = e.target.checked; chkDraw(); });
-    const engLine = eng.agreement_pct == null ? '' : engMap + `<p class="aa-ck-eng"><b>Motor SiSFarm</b> concorda com o MapBiomas em <b>${esc(String(eng.agreement_pct).replace('.', ','))}%</b> da área. Ele vê: ${(eng.classes || []).slice(0, 3).map((c) => `<span><i style="background:${esc(c.color)}"></i>${esc(c.name)} ${esc(String(c.share).replace('.', ','))}%</span>`).join(' ')}</p>`;
+    const engLine = engMap;
     if (!open.length) {
       wrap.insertAdjacentHTML('beforeend', chk.done.size
         ? line('Sugestões aplicadas', 'Desfaça uma a uma em Corrigir, se precisar')
-        : line('Nenhuma divergência clara com o MapBiomas', `Motor SiSFarm e Dynamic World, imagens de ${esc(chk.data.year)}`));
+        : line('Nada para corrigir', `A imagem de ${esc(chk.data.year)} confirma o mapa`));
       wrap.insertAdjacentHTML('beforeend', engLine);
       bindEng();
       return wrap;
     }
     const n = open.length;
     const high = open.filter((x) => x.confidence === 'alta').length;
-    wrap.insertAdjacentHTML('beforeend', engLine + `<p class="aa-ck-p">O SiSFarm achou <b>${n} ${n === 1 ? 'área' : 'áreas'}</b> em que a imagem de ${esc(chk.data.year)} mostra outra coisa${high ? ` (${high} com confiança alta, já marcadas)` : ''}. Marque as que quer corrigir:</p>`);
+    wrap.insertAdjacentHTML('beforeend', engLine + `<p class="aa-ck-p"><b>${n} ${n === 1 ? 'área' : 'áreas'} para revisar.</b> Marque as que quer corrigir.</p>`);
     bindEng();
     const list = document.createElement('div');
     list.className = 'aa-ck-list';
