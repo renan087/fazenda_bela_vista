@@ -547,6 +547,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-fx-p{margin:0 0 4px;font-size:13px;line-height:1.55;color:#5B6660}.aa-fx-p b{color:#16201A}
 .aa-fx-tip{padding:12px 14px;border-radius:12px;background:#EEF3EB;font-size:12.5px;color:#294127;line-height:1.5}
 .aa-fx-opts{display:flex;flex-direction:column;gap:8px}
+.aa-fx-pick{display:flex;flex-direction:column;gap:6px}
 .aa-fx-opt{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;border:1px solid rgba(22,32,26,.1);border-radius:12px;background:rgba(255,255,255,.7);font:600 13px Inter,sans-serif;color:#16201A;cursor:pointer;text-align:left}
 .aa-fx-opt small{display:block;font-weight:400;font-size:11.5px;color:#66716A}
 .aa-fx-opt[aria-checked=true]{border:1.5px solid #446A36;background:#fff;box-shadow:0 4px 14px rgba(68,106,54,.16)}
@@ -573,7 +574,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-btn[aria-pressed=true]{background:#16201A;border-color:#16201A;color:#fff}
 @media (min-width:1024px){.aa-dp.is-fx{right:470px;width:min(560px,calc(100% - 510px))}}
 @media (max-width:639px){.aa-dp.is-fx{top:122px;bottom:auto;left:8px;right:8px;border-radius:18px}}
-@media (prefers-reduced-motion:no-preference){.aa-fx-opt{transition:border-color .2s,box-shadow .2s,background-color .2s}.aa-fx [data-aa-fx-pane]{animation:aa-in .25s ease-out}}
+@media (prefers-reduced-motion:no-preference){.aa-fx-opt{transition:border-color .2s,box-shadow .2s,background-color .2s}.aa-fx [data-aa-fx-pane],.aa-fx-pick{animation:aa-in .25s ease-out}}
 .aa-hide{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#5B6660;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .aa-hide:hover{background:rgba(22,32,26,.06);color:#16201A}
 .aa-hide:focus-visible,.aa-peek:focus-visible{outline:2px solid #446A36;outline-offset:2px}
@@ -763,20 +764,19 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
           <button type="button" class="aa-fx-x" data-aa-fx-exit aria-label="Sair da correção">{{ ic('x', 18) }}</button>
         </div>
         <div class="aa-fx-steps" aria-hidden="true">
-          <span class="aa-fx-st" data-aa-fx-st="1"><i>1</i>Desenhar</span><span class="aa-fx-line"></span>
-          <span class="aa-fx-st" data-aa-fx-st="2"><i>2</i>Classe</span><span class="aa-fx-line"></span>
-          <span class="aa-fx-st" data-aa-fx-st="3"><i>3</i>Conferir</span>
+          <span class="aa-fx-st" data-aa-fx-st="1"><i>1</i>Desenhar e escolher</span><span class="aa-fx-line"></span>
+          <span class="aa-fx-st" data-aa-fx-st="2"><i>2</i>Conferir</span>
         </div>
         <div class="aa-fx-body">
           <div data-aa-fx-pane="1">
-            <p class="aa-fx-p">Marque no mapa os cantos da área que o satélite classificou errado — por exemplo, um pasto que saiu como lavoura. Só a parte dentro do perímetro conta.</p>
-            <div class="aa-fx-tip">Dica: aproxime o mapa e diminua as Cores (no canto do mapa) para ver a foto de satélite por baixo.</div>
+            <p class="aa-fx-p" data-aa-fx-intro>Marque no mapa os cantos da área que o satélite classificou errado — por exemplo, um pasto que saiu como lavoura. Só a parte dentro do perímetro conta.</p>
+            <div class="aa-fx-tip" data-aa-fx-tip>Dica: aproxime o mapa e diminua as Cores (no canto do mapa) para ver a foto de satélite por baixo.</div>
+            <div class="aa-fx-pick" data-aa-fx-pick hidden>
+              <p class="aa-fx-p"><b>O que é esta área de verdade?</b> O que o satélite marcou ali o sistema já sabe.</p>
+              <div class="aa-fx-opts" data-aa-fx-opts role="radiogroup" aria-label="Classe certa"></div>
+            </div>
           </div>
           <div data-aa-fx-pane="2" hidden>
-            <p class="aa-fx-p" data-aa-fx-measured></p>
-            <div class="aa-fx-opts" data-aa-fx-opts role="radiogroup" aria-label="Classe certa"></div>
-          </div>
-          <div data-aa-fx-pane="3" hidden>
             <p class="aa-fx-p" data-aa-fx-sum></p>
             <div data-aa-fx-impact></div>
             <div class="aa-field" style="margin-top:10px"><label for="aa-fx-reason">Motivo <span style="font-weight:400;color:#66716A">(vai no laudo)</span></label>
@@ -874,5 +874,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
   </form>
 </div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=38"></script>
+<script src="/static/js/area_analysis.js?v=39"></script>
 {% endblock %}

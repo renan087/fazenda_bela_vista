@@ -1482,10 +1482,8 @@
 
   const fxOptions = () => {
     const box = $('[data-aa-fx-opts]');
-    const before = fx.measured?.before || [];
-    const only = before.length === 1 ? before[0].key : '';
     box.innerHTML = '';
-    fixClasses.filter((c) => c.key !== only).forEach((c) => {
+    fixClasses.forEach((c) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'aa-fx-opt';
@@ -1524,7 +1522,10 @@
     if (!fx.on) return;
     const n = fxEd.points.length;
     panelUpdate(fxBar, fxEd, fx.busy);
-    $('[data-aa-fx-title]').textContent = ['', 'Marque a área errada', 'Escolha a classe certa', 'Confira antes de salvar'][fx.step];
+    $('[data-aa-fx-title]').textContent = ['', n >= 3 ? 'Escolha a classe certa' : 'Marque a área errada', 'Confira antes de salvar'][fx.step];
+    // Área fechada: a escolha da classe aparece no mesmo passo, no lugar da explicação do desenho.
+    show($('[data-aa-fx-pick]'), n >= 3);
+    show($('[data-aa-fx-tip]'), n < 3);
     $$('[data-aa-fx-st]').forEach((el) => {
       const k = Number(el.dataset.aaFxSt);
       el.classList.toggle('is-on', k === fx.step);
@@ -1533,14 +1534,15 @@
     $$('[data-aa-fx-pane]').forEach((el) => show(el, Number(el.dataset.aaFxPane) === fx.step));
     show($('[data-aa-fx-back]'), fx.step > 1);
     if (!fx.busy) {
-      fxNext.textContent = ['', 'Concluir o desenho', 'Ver o impacto', 'Confirmar correção'][fx.step];
-      fxNext.disabled = (fx.step === 1 && n < 3) || (fx.step === 2 && !fx.pick);
+      fxNext.textContent = ['', n >= 3 && !fx.pick ? 'Escolha a classe certa' : 'Conferir', 'Confirmar correção'][fx.step];
+      fxNext.disabled = fx.step === 1 && (n < 3 || !fx.pick);
     }
   };
 
   const fxReset = () => {
     Object.assign(fx, { step: 1, measured: null, pick: '', preview: null });
     fxEd.reset();
+    fxOptions();
     $('[data-aa-fx-reason]').value = '';
     setError(fxErr, '');
     fxDraw();
@@ -1599,35 +1601,28 @@
     setError(fxErr, '');
     if (fx.step === 1) {
       if (fxEd.points.length < 3) return;
+      if (!fx.pick) {
+        // "Concluir" da barra do mapa sem classe escolhida: leva até a escolha, sem ir ao servidor.
+        const first = $('[data-aa-fx-opts] .aa-fx-opt');
+        first?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        first?.focus({ preventScroll: true });
+        return;
+      }
       fxBusy(true);
       try {
-        const data = await fxPost({ geometry: fxShape() });
-        const m = data.corrections[data.corrections.length - 1];
+        // Um só cálculo: o servidor mede o que o satélite marcou ali (antes) e o impacto da classe escolhida.
+        const preview = await fxPost({ geometry: fxShape(), to: fx.pick });
+        const m = preview.corrections[preview.corrections.length - 1];
         if (!m || m.hectares < 0.01) {
           setError(fxErr, 'A área marcada fica fora do perímetro. Desenhe dentro da linha laranja.');
         } else {
-          fx.measured = m;
-          fx.pick = '';
-          fx.step = 2;
-          fxOptions();
-          const parts = m.before.slice(0, 3).map((b) => `<b>${esc(b.name)}</b> (${esc(b.hectares_label)})`).join(', ');
-          $('[data-aa-fx-measured]').innerHTML = `Área marcada: <b>${esc(m.hectares_label)}</b> · hoje é ${parts}. Qual é a classe certa?`;
+          Object.assign(fx, { measured: m, preview, step: 2 });
+          fxImpact();
         }
       } catch (e) { setError(fxErr, e.message); }
       fxBusy(false);
       fxDraw();
-      return;
-    }
-    if (fx.step === 2) {
-      if (!fx.pick) return;
-      fxBusy(true);
-      try {
-        fx.preview = await fxPost({ geometry: fxShape(), to: fx.pick });
-        fx.step = 3;
-        fxImpact();
-      } catch (e) { setError(fxErr, e.message); }
-      fxBusy(false);
-      if (fx.step === 3) $('[data-aa-fx-reason]').focus({ preventScroll: true });
+      if (fx.step === 2) $('[data-aa-fx-reason]').focus({ preventScroll: true });
       return;
     }
     const reason = $('[data-aa-fx-reason]').value.trim();
@@ -1635,9 +1630,8 @@
     preview.corrections[preview.corrections.length - 1].reason = reason;
     state.fixes.push({ geometry: fxShape(), to: fx.pick, reason });
     fxApply(preview);
-    fxReset();
-    fxRender();
-    toast('Correção salva. Os números do uso do solo foram atualizados.', 'ok');
+    fxExit();
+    toast('Correção salva. Para corrigir outra área, toque em Corrigir.', 'ok');
   }
 
   async function fxUndo(index) {
@@ -1828,8 +1822,8 @@
   $('[data-aa-fx-back]').addEventListener('click', () => {
     if (fx.busy) return;
     setError(fxErr, '');
-    fx.step = Math.max(1, fx.step - 1);
-    if (fx.step === 1) { fx.measured = null; fx.pick = ''; }
+    // Volta ao desenho com os cantos e a classe já escolhida.
+    Object.assign(fx, { step: 1, measured: null, preview: null });
     fxDraw();
     fxRender();
   });
