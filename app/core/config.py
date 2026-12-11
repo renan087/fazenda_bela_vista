@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     admin_email: str = "renan087@gmail.com"
     super_admin_email: str | None = None
     openai_api_key: str | None = None
-    openai_recommendation_model: str = "gpt-5-mini"
-    openai_assistant_model: str = "gpt-4o-mini"
+    openai_recommendation_model: str = "gpt-6.1-terra"
+    openai_assistant_model: str = "gpt-6-luna"
     openai_timeout_seconds: float = 25.0
     # Leitura automática de laudos de análise de solo (arquitetura híbrida)
     soil_import_provider: str | None = None

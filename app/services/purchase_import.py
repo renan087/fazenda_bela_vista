@@ -19,6 +19,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings
+from app.services import ai_models
 from app.services.soil_import.ai_client import _estimate_cost, _explain_error, resolve_ai_config
 from app.services.soil_import.pdf_extractor import (
     ExtractedPage,
@@ -286,8 +287,7 @@ def _call_openai(
         "response_format": ExtractedPurchaseNote,
         "max_completion_tokens": 3500,
     }
-    if not model.startswith(("gpt-5", "o1", "o3", "o4")):
-        kwargs["temperature"] = 0.0
+    kwargs.update(ai_models.openai_sampling(model, tools=False, temperature=0.0))
 
     response = client.beta.chat.completions.parse(**kwargs)
     parsed = response.choices[0].message.parsed
@@ -337,14 +337,14 @@ def _call_anthropic(
     params: dict[str, Any] = {
         "model": model,
         "max_tokens": 3500,
-        "system": SYSTEM_PURCHASE_PROMPT,
+        "system": SYSTEM_PURCHASE_PROMPT + "\n\nResponda sempre chamando a ferramenta registrar_leitura_nota_compra.",
         "messages": [{"role": "user", "content": blocks}],
         "tools": [{
             "name": "registrar_leitura_nota_compra",
             "description": "Registra a leitura estruturada dos dados e itens da nota de compra.",
             "input_schema": tool_schema,
         }],
-        "tool_choice": {"type": "tool", "name": "registrar_leitura_nota_compra"},
+        "tool_choice": ai_models.anthropic_tool_choice(model, "registrar_leitura_nota_compra"),
     }
     if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
         params.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")

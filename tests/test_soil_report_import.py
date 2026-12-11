@@ -608,3 +608,22 @@ def test_granulometria_labsolos_reconhece_g_kg_mesmo_com_unidade_quebrada(raw_un
     assert phys["values"]["clay"] == 315.0
     assert all(phys["units"][k] == "g/kg" for k in ("clay", "silt", "sand_total", "sand_coarse", "sand_fine"))
     assert not [i for i in phys["issues"] if "longe de 100%" in i["message"] or "fora da faixa" in i["message"]]
+
+
+def test_ai_models_defaults_prices_and_parameters():
+    from app.services import ai_models
+
+    assert ai_models.estimate_cost("gpt-6-luna", 1_000_000, 1_000_000) == 0.60
+    assert ai_models.rates("gpt-4o-mini-2024-07-18") == (0.15, 0.60) and ai_models.rates("gpt-4o") == (2.50, 10.00)
+    assert ai_models.rates("claude-opus-5-5") == (4.00, 20.00)
+    assert ai_models.openai_sampling("gpt-4o-mini", tools=False, temperature=0.0) == {"temperature": 0.0}
+    assert ai_models.openai_sampling("gpt-6.1-terra", tools=False, temperature=0.0) == {}
+    assert ai_models.openai_sampling("gpt-6.1-terra", tools=True, temperature=0.2) == {"reasoning_effort": "none"}
+    assert ai_models.openai_sampling("gpt-6.2-sol", tools=True, temperature=0.2) == {"reasoning_effort": "low"}
+    assert ai_models.anthropic_tool_choice("claude-haiku-5-5", "x") == {"type": "tool", "name": "x"}
+    assert ai_models.anthropic_tool_choice("claude-opus-5-5", "x") == {"type": "auto"}
+    assert ai_models.anthropic_tool_choice("claude-sonnet-5-5", "x") == {"type": "auto"}
+    for retired in ("gpt-5", "gpt-5-mini", "whisper-1", "claude-sonnet-4-5"):
+        assert retired not in (ai_models.OPENAI_ASSISTANT_DEFAULT, ai_models.OPENAI_RECOMMENDATION_DEFAULT,
+                               ai_models.OPENAI_FAST_DEFAULT, ai_models.OPENAI_STRONG_DEFAULT,
+                               ai_models.OPENAI_TRANSCRIBE_DEFAULT, ai_models.ANTHROPIC_STRONG_DEFAULT)

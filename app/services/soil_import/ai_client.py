@@ -15,20 +15,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.config import Settings, get_settings
+from app.services import ai_models
 from app.services.soil_import.schema import ExtractedReport, SYSTEM_EXTRACTION_PROMPT
 
 logger = logging.getLogger(__name__)
 
-# Custos aproximados em USD por 1M de tokens (entrada, saída) para controle de consumo.
-_PRICING_PER_1M: dict[str, tuple[float, float]] = {
-    "gpt-4o-mini": (0.15, 0.60),
-    "gpt-4o": (2.50, 10.00),
-    "gpt-5-mini": (0.25, 2.00),
-    "gpt-5": (1.25, 10.00),
-    "claude-haiku-4-5": (0.80, 4.00),
-    "claude-sonnet-4-5": (3.00, 15.00),
-    "claude-opus-5-5": (5.00, 25.00),
-}
+# Custos em USD por 1M de tokens: tabela única em app/services/ai_models.py.
+_PRICING_PER_1M = ai_models.PRICING_PER_1M
 
 
 @dataclass
@@ -45,14 +38,7 @@ class AiExtractionResult:
 
 
 def _estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:
-    m = (model or "").lower()
-    in_rate, out_rate = (0.30, 1.20)
-    for key, rates in _PRICING_PER_1M.items():
-        if m.startswith(key):
-            in_rate, out_rate = rates
-            break
-    cost = (prompt_tokens * in_rate + completion_tokens * out_rate) / 1_000_000.0
-    return round(cost, 6)
+    return ai_models.estimate_cost(model, prompt_tokens, completion_tokens)
 
 
 def resolve_ai_config(settings: Settings | None = None) -> tuple[str, str, str, str]:
@@ -86,17 +72,17 @@ def resolve_ai_config(settings: Settings | None = None) -> tuple[str, str, str, 
         )
 
     if provider == "openai":
-        fast = (os.getenv("SOIL_IMPORT_FAST_MODEL") or cfg.soil_import_fast_model or "gpt-4o-mini").strip()
-        strong = (os.getenv("SOIL_IMPORT_STRONG_MODEL") or cfg.soil_import_strong_model or "gpt-4o").strip()
+        fast = (os.getenv("SOIL_IMPORT_FAST_MODEL") or cfg.soil_import_fast_model or ai_models.OPENAI_FAST_DEFAULT).strip()
+        strong = (os.getenv("SOIL_IMPORT_STRONG_MODEL") or cfg.soil_import_strong_model or ai_models.OPENAI_STRONG_DEFAULT).strip()
         return provider, openai_key, fast, strong
 
     assistant_model = (os.getenv("ANTHROPIC_ASSISTANT_MODEL") or "").strip()
-    fast = (os.getenv("SOIL_IMPORT_FAST_MODEL") or cfg.soil_import_fast_model or "claude-haiku-4-5").strip()
+    fast = (os.getenv("SOIL_IMPORT_FAST_MODEL") or cfg.soil_import_fast_model or ai_models.ANTHROPIC_FAST_DEFAULT).strip()
     strong = (
         os.getenv("SOIL_IMPORT_STRONG_MODEL")
         or cfg.soil_import_strong_model
         or assistant_model
-        or "claude-sonnet-4-5"
+        or ai_models.ANTHROPIC_STRONG_DEFAULT
     ).strip()
     return provider, anthropic_key, fast, strong
 
@@ -179,8 +165,7 @@ def _call_openai(
         "response_format": ExtractedReport,
         "max_completion_tokens": 4500,
     }
-    if not model.startswith(("gpt-5", "o1", "o3", "o4")):
-        kwargs["temperature"] = 0.0
+    kwargs.update(ai_models.openai_sampling(model, tools=False, temperature=0.0))
 
     response = client.beta.chat.completions.parse(**kwargs)
     parsed = response.choices[0].message.parsed
@@ -230,14 +215,14 @@ def _call_anthropic(
     params: dict[str, Any] = {
         "model": model,
         "max_tokens": 4500,
-        "system": SYSTEM_EXTRACTION_PROMPT,
+        "system": SYSTEM_EXTRACTION_PROMPT + "\n\nResponda sempre chamando a ferramenta registrar_leitura_laudo.",
         "messages": [{"role": "user", "content": blocks}],
         "tools": [{
             "name": "registrar_leitura_laudo",
             "description": "Registra a leitura estruturada em JSON dos dados encontrados no laudo de solo.",
             "input_schema": tool_schema,
         }],
-        "tool_choice": {"type": "tool", "name": "registrar_leitura_laudo"},
+        "tool_choice": ai_models.anthropic_tool_choice(model, "registrar_leitura_laudo"),
     }
     if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
         params.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")

@@ -3,9 +3,11 @@
 from io import BytesIO
 import asyncio
 import logging
+import os
 from datetime import datetime, timezone
 
 from app.core.config import get_settings
+from app.services import ai_models
 
 AUDIO_TYPES = {"audio/ogg": "voz.ogg", "audio/mpeg": "voz.mp3", "audio/mp4": "voz.m4a",
                "audio/webm": "voz.webm", "audio/wav": "voz.wav"}
@@ -44,7 +46,7 @@ def transcribe_audio(data: bytes, mime: str) -> str:
     audio.name = AUDIO_TYPES[mime]
     try:
         result = OpenAI(api_key=settings.openai_api_key, timeout=settings.openai_timeout_seconds, max_retries=1).audio.transcriptions.create(
-            model="whisper-1", file=audio, language="pt", response_format="text"
+            model=(os.getenv("OPENAI_TRANSCRIBE_MODEL") or ai_models.OPENAI_TRANSCRIBE_DEFAULT).strip(), file=audio, language="pt", response_format="text"
         )
     except Exception:
         raise ValueError("Não consegui transcrever o áudio agora. Tente novamente ou envie uma mensagem de texto.") from None

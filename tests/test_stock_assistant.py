@@ -838,6 +838,9 @@ def test_assistant_knows_registered_items_and_matches_partial_names():
     assert calls[0]["temperature"] == 0.2 and 3 in assistant.seen and result["resposta"].startswith("Beleza")
     _assistant([]).run([{"role": "user", "content": "oi"}], client=_fake_client(["Oi!"], calls), model="gpt-5-mini")
     assert "temperature" not in calls[-1] and calls[-1]["reasoning_effort"] == "low"
+    # gpt-6 (padrão novo): ferramentas no Chat Completions só com raciocínio desligado.
+    _assistant([]).run([{"role": "user", "content": "oi"}], client=_fake_client(["Oi!"], calls), model="gpt-6-luna")
+    assert "temperature" not in calls[-1] and calls[-1]["reasoning_effort"] == "none"
 
 
 def test_route_remembers_items_between_turns(monkeypatch):
