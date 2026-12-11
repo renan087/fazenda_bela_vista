@@ -279,9 +279,41 @@
     if (file) $('[data-aa-filename] b').textContent = file.name;
   };
   fileInput.addEventListener('change', () => pickFile(fileInput.files[0]));
-  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
-  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
-  drop.addEventListener('drop', (e) => { if (e.dataTransfer.files[0]) pickFile(e.dataTransfer.files[0]); });
+  // Arrastar um arquivo sobre a página abre uma área de soltura grande (só na etapa de informar a área).
+  const dropAll = $('[data-aa-dropall]');
+  const FILE_OK = /\.(kml|kmz|geojson|json|zip)$/i;
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  const canDrop = () => !$('[data-aa-entry]').hidden && !state.draw;
+  const setDragging = (on) => { dropAll.classList.toggle('is-on', on); dropAll.setAttribute('aria-hidden', String(!on)); };
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth += 1;
+    if (canDrop()) setDragging(true);
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) setDragging(false);
+  });
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = canDrop() ? 'copy' : 'none';
+  });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    setDragging(false);
+    const file = e.dataTransfer.files[0];
+    if (!file || !canDrop()) return;
+    if (!FILE_OK.test(file.name)) { setError(errEntry, 'Esse arquivo não serve. Use KML, KMZ, GeoJSON ou shapefile (.zip).'); return; }
+    if (state.mode !== 'arquivo') $('[data-aa-mode="arquivo"]').click();
+    pickFile(file);
+    setError(errEntry, '');
+  });
 
   // ---------------------------------------------------------------- servidor
   const post = async (url, fields) => {
@@ -360,30 +392,81 @@
   });
 
   // ---------------------------------------------------------------- desenho
+  // Mesma experiência do perímetro da fazenda: clique marca cantos numerados, o polígono fecha sozinho a partir de 3,
+  // cantos se arrastam, o “+” no meio de cada lado cria um canto novo e tocar num canto o seleciona para remover.
   const drawbar = $('[data-aa-drawbar]');
-  const drawHint = () => {
-    const n = state.draw.points.length;
-    $('[data-aa-draw-hint]').textContent = n === 0 ? 'Clique no mapa para marcar o primeiro canto.'
-      : n < 3 ? `${n} ${n === 1 ? 'ponto' : 'pontos'} · marque pelo menos 3.`
-      : `${n} pontos · clique no primeiro ponto (laranja) para fechar.`;
-    $('[data-aa-draw-undo]').disabled = n === 0;
+  const ringArea = (pts) => {
+    if (pts.length < 3) return 0;
+    const lat0 = pts.reduce((t, p) => t + p.lat, 0) / pts.length;
+    const kx = 111320 * Math.cos((lat0 * Math.PI) / 180), ky = 111320;
+    let sum = 0;
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; sum += p.lng * kx * q.lat * ky - q.lng * kx * p.lat * ky; });
+    return Math.abs(sum) / 2 / 10000;
   };
+  const vertexIcon = (i, on) => L.divIcon({ className: '', html: `<div class="aa-vx${on ? ' is-on' : ''}">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+  const midIcon = () => L.divIcon({ className: '', html: '<div class="aa-vx-mid">+</div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+  const drawHint = () => {
+    const d = state.draw;
+    const n = d.points.length;
+    $('[data-aa-draw-hint]').innerHTML = n === 0 ? 'Clique no mapa para marcar o primeiro canto.'
+      : n < 3 ? `<b>${n} ${n === 1 ? 'canto' : 'cantos'}</b> · marque pelo menos 3`
+      : `<b>${fmtHa(ringArea(d.points))}</b> · ${n} cantos · arraste para ajustar`;
+    $('[data-aa-draw-undo]').disabled = !d.hist.length;
+    $('[data-aa-draw-remove]').disabled = n === 0;
+    $('[data-aa-draw-clear]').disabled = n === 0;
+    $('[data-aa-draw-done]').disabled = n < 3;
+  };
+  const snap = () => { const d = state.draw; d.hist.push(d.points.map((p) => L.latLng(p.lat, p.lng))); if (d.hist.length > 30) d.hist.shift(); };
   const redraw = () => {
     const d = state.draw;
     d.group.clearLayers();
-    if (d.points.length > 1) L.polyline(d.points, { color: '#FF7A1A', weight: 3, dashArray: '8 6', interactive: false }).addTo(d.group);
+    d.edit = null;
+    if (d.points.length >= 3) d.edit = L.polygon(d.points, { color: '#FFFFFF', weight: 3, fillColor: '#9BCB6B', fillOpacity: 0.3, interactive: false }).addTo(d.group);
+    else if (d.points.length === 2) d.edit = L.polyline(d.points, { color: '#FFFFFF', weight: 3, dashArray: '6 4', interactive: false }).addTo(d.group);
+    if (d.points.length >= 3) {
+      d.points.forEach((p, i) => {
+        const q = d.points[(i + 1) % d.points.length];
+        const mid = L.latLng((p.lat + q.lat) / 2, (p.lng + q.lng) / 2);
+        L.marker(mid, { icon: midIcon(), keyboard: false, title: 'Criar um canto aqui' }).on('click', (e) => {
+          L.DomEvent.stop(e);
+          snap();
+          d.points.splice(i + 1, 0, mid);
+          d.sel = i + 1;
+          redraw();
+        }).addTo(d.group);
+      });
+    }
     d.points.forEach((p, i) => {
-      const m = L.marker(p, { icon: L.divIcon({ className: '', html: `<div class="aa-vertex${i === 0 ? ' is-first' : ''}"></div>`, iconSize: i === 0 ? [18, 18] : [14, 14] }), keyboard: false });
-      if (i === 0) m.on('click', (e) => { L.DomEvent.stop(e); finishDrawing(); });
+      const m = L.marker(p, { icon: vertexIcon(i, i === d.sel), draggable: true, keyboard: false, title: `Canto ${i + 1}` });
+      m.on('click', (e) => { L.DomEvent.stop(e); d.sel = i; redraw(); });
+      m.on('dragstart', () => { snap(); d.sel = i; });
+      m.on('drag', (e) => { d.points[i] = e.target.getLatLng(); if (d.edit) d.edit.setLatLngs(d.points); drawHint(); });
+      m.on('dragend', () => redraw());
       m.addTo(d.group);
     });
     drawHint();
   };
-  const onMapClick = (e) => { state.draw.points.push(e.latlng); redraw(); };
-  const onKey = (e) => { if (e.key === 'Escape') stopDrawing(); };
+  const onMapClick = (e) => { const d = state.draw; snap(); d.points.push(e.latlng); d.sel = d.points.length - 1; redraw(); };
+  const drawUndo = () => { const d = state.draw; if (!d || !d.hist.length) return; d.points = d.hist.pop(); d.sel = null; redraw(); };
+  const drawRemove = () => {
+    const d = state.draw;
+    if (!d || !d.points.length) return;
+    snap();
+    d.points.splice(d.sel === null || d.sel >= d.points.length ? d.points.length - 1 : d.sel, 1);
+    d.sel = null;
+    redraw();
+  };
+  const drawClear = () => { const d = state.draw; if (!d || !d.points.length) return; snap(); d.points = []; d.sel = null; redraw(); };
+  const onKey = (e) => {
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
+    if (e.key === 'Escape') stopDrawing();
+    else if (e.key === 'Enter' && state.draw.points.length >= 3) { e.preventDefault(); finishDrawing(); }
+    else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); drawUndo(); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && state.draw.sel !== null) { e.preventDefault(); drawRemove(); }
+  };
   function startDrawing() {
     if (state.draw) return;
-    state.draw = { points: [], group: L.layerGroup().addTo(map) };
+    state.draw = { points: [], hist: [], sel: null, edit: null, group: L.layerGroup().addTo(map) };
     map.getContainer().style.cursor = 'crosshair';
     map.on('click', onMapClick);
     document.addEventListener('keydown', onKey);
@@ -406,14 +489,23 @@
     if (pts.length < 3) return;
     const ring = pts.map((p) => [p.lng, p.lat]);
     ring.push(ring[0]);
-    stopDrawing();
+    const btn = $('[data-aa-draw-done]');
+    busy(btn, true, 'Conferindo…');
     try {
-      usePerimeter(await post('/analise-area/perimetro', { mode: 'desenho', geometry: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) }));
+      const data = await post('/analise-area/perimetro', { mode: 'desenho', geometry: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) });
+      busy(btn, false);
+      stopDrawing();
+      usePerimeter(data);
     } catch (e) {
+      busy(btn, false);
+      stopDrawing();
       setError(errEntry, e.message);
     }
   }
-  $('[data-aa-draw-undo]').addEventListener('click', () => { state.draw.points.pop(); redraw(); });
+  $('[data-aa-draw-undo]').addEventListener('click', drawUndo);
+  $('[data-aa-draw-remove]').addEventListener('click', drawRemove);
+  $('[data-aa-draw-clear]').addEventListener('click', drawClear);
+  $('[data-aa-draw-done]').addEventListener('click', finishDrawing);
   $('[data-aa-draw-cancel]').addEventListener('click', stopDrawing);
 
   // ---------------------------------------------------------------- análise

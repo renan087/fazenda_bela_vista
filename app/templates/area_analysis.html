@@ -107,6 +107,21 @@
 .aa-spin{width:36px;height:36px;border-radius:50%;border:3px solid rgba(68,106,54,.18);border-top-color:#446A36}
 .aa-sheet-handle{display:none}
 .aa [hidden]{display:none!important}
+.aa-vx{width:22px;height:22px;border-radius:50%;background:#446A36;border:3px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.28);display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700;line-height:1;cursor:grab;transition:transform .15s,background-color .15s}
+.aa-vx.is-on{background:#9BCB6B;color:#16201A;transform:scale(1.12)}
+.aa-vx-mid{width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.92);border:1.5px solid #446A36;color:#294127;display:grid;place-items:center;font-size:13px;font-weight:700;line-height:1;box-shadow:0 2px 6px rgba(15,23,42,.2);cursor:copy}
+.aa-drawmain{left:20px;right:20px;margin:0 auto;width:fit-content;transform:none;flex-wrap:wrap;justify-content:center;row-gap:8px;max-width:min(620px,calc(100% - 40px))}
+.aa-drawmain .aa-draw-hint{flex:1 0 100%;text-align:center}
+.aa-draw-hint{min-width:0;color:#5B6660}.aa-draw-hint b{color:#16201A}
+.aa-draw-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.aa-draw-btns .aa-btn{min-height:44px}
+.aa-dropall{position:absolute;inset:0;z-index:30;display:grid;place-items:center;padding:24px;background:rgba(15,21,19,.35);backdrop-filter:blur(2px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,visibility .2s}
+.aa-dropall.is-on{opacity:1;visibility:visible}
+.aa-dropall-box{width:min(760px,100%);height:min(460px,100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border:2.5px dashed #446A36;border-radius:24px;background:rgba(247,250,245,.96);color:#294127;font-size:14px;transform:scale(.96);transition:transform .2s}
+.aa-dropall.is-on .aa-dropall-box{transform:scale(1)}
+.aa-dropall-box b{font-size:18px;color:#16201A}.aa-dropall-box span{color:#5B6660}
+@media (max-width:639px){.aa-drawmain{left:8px;right:8px;bottom:8px;transform:none;max-width:none;padding:10px}.aa-draw-hint{flex:1 0 100%;text-align:center}.aa-draw-btns{width:100%;justify-content:center}.aa-draw-btns .aa-btn:not(.is-primary)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){.aa-dropall,.aa-dropall-box,.aa-vx{transition:none}}
 .aa-vertex{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #FF7A1A;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .aa-vertex.is-first{background:#FF7A1A;border-color:#fff;width:18px;height:18px}
 
@@ -547,6 +562,9 @@
     <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
     <img class="aa-glogo" data-aa-glogo alt="Google" hidden>
 
+    <div class="aa-dropall" data-aa-dropall aria-hidden="true">
+      <div class="aa-dropall-box">{{ ic('up', 30) }}<b>Solte o arquivo aqui</b><span>KML, KMZ, GeoJSON ou shapefile (.zip)</span></div>
+    </div>
     <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title">
       <span class="aa-sheet-handle" aria-hidden="true"></span>
       <div class="aa-steps" aria-label="Etapas">
@@ -574,7 +592,7 @@
           <input type="file" data-aa-file accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only">
         </label>
       </div>
-      <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel. Ao tocar em “Começar a desenhar”, clique em cada canto e feche clicando no primeiro ponto.</div>
+      <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel e toque em “Começar a desenhar”. Clique em cada canto: a área fecha sozinha. Arraste os cantos para ajustar e toque em “Concluir”.</div>
       <div>
         <div class="aa-ey" style="margin-bottom:6px">Incluído na análise</div>
         <ul class="aa-incl" aria-label="O que a análise traz">
@@ -590,10 +608,15 @@
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
     </section>
 
-    <div class="aa-drawbar aa-glass" data-aa-drawbar hidden>
-      <span data-aa-draw-hint>Clique no mapa para marcar o primeiro canto.</span>
-      <button type="button" class="aa-btn is-flat" data-aa-draw-undo disabled>{{ ic('undo', 16) }}Desfazer</button>
-      <button type="button" class="aa-btn is-flat" data-aa-draw-cancel aria-label="Parar de desenhar">{{ ic('x', 16) }}</button>
+    <div class="aa-drawbar aa-drawmain aa-glass" data-aa-drawbar role="toolbar" aria-label="Desenhar o perímetro" hidden>
+      <span class="aa-draw-hint" data-aa-draw-hint aria-live="polite">Clique no mapa para marcar o primeiro canto.</span>
+      <span class="aa-draw-btns">
+        <button type="button" class="aa-btn is-flat" data-aa-draw-undo disabled title="Desfazer (Ctrl+Z)">{{ ic('undo', 16) }}<span>Desfazer</span></button>
+        <button type="button" class="aa-btn is-flat" data-aa-draw-remove disabled title="Remove o canto selecionado (ou o último)">{{ ic('minus', 16) }}<span>Remover ponto</span></button>
+        <button type="button" class="aa-btn is-flat" data-aa-draw-clear disabled>{{ ic('x', 16) }}<span>Limpar</span></button>
+        <button type="button" class="aa-btn is-flat aa-draw-x" data-aa-draw-cancel aria-label="Parar de desenhar" title="Parar de desenhar (Esc)">{{ ic('back', 16) }}<span>Voltar</span></button>
+        <button type="button" class="aa-btn is-primary" data-aa-draw-done disabled>{{ ic('check', 16, 2.2) }}<span>Concluir</span></button>
+      </span>
     </div>
 
     <div class="aa-drawbar aa-fxbar" data-aa-fxbar hidden role="toolbar" aria-label="Desenhar a área a corrigir">
@@ -727,5 +750,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=24"></script>
+<script src="/static/js/area_analysis.js?v=25"></script>
 {% endblock %}
