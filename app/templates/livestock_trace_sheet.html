@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ficha de rastreabilidade · {{ f.tag }}</title>
+<style>
+  @page { size: A4 portrait; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font: 13px/1.45 Inter, system-ui, sans-serif; color: #16201A; margin: 0; background: #F3F5F2; }
+  .sh { max-width: 780px; margin: 24px auto; background: #fff; border: 1px solid #E3E8E2; border-radius: 16px; padding: 28px 32px; }
+  .top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border-bottom: 2px solid #16201A; padding-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } .top p { margin: 0; color: #5B6660; }
+  .num { font: 700 16px ui-monospace, Menlo, monospace; letter-spacing: .03em; text-align: right; } .num small { display: block; font: 600 11px Inter, sans-serif; color: #7A857E; text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+  .grid div { border: 1px solid #E3E8E2; border-radius: 10px; padding: 8px 10px; } .grid small { display: block; color: #7A857E; font-size: 11px; } .grid b { font-size: 13.5px; }
+  h2 { font-size: 14px; margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #EEF1ED; vertical-align: top; } th { font-size: 11px; color: #7A857E; text-transform: uppercase; letter-spacing: .04em; }
+  td:first-child { white-space: nowrap; width: 92px; } td small { color: #7A857E; display: block; }
+  .foot { margin-top: 18px; color: #7A857E; font-size: 11.5px; }
+  .bar { max-width: 780px; margin: 16px auto 0; display: flex; gap: 8px; justify-content: flex-end; }
+  .bar button { height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid #E3E8E2; background: #fff; font: 600 14px Inter, sans-serif; cursor: pointer; }
+  .bar .pri { background: #446A36; border-color: #446A36; color: #fff; }
+  @media print { body { background: #fff; } .sh { border: 0; margin: 0; padding: 0; max-width: none; } .bar { display: none; } }
+  @media (max-width: 639px) { .sh { margin: 0; border-radius: 0; padding: 18px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .top { flex-direction: column; } .num { text-align: left; } }
+</style>
+</head>
+<body>
+<div class="bar"><button type="button" onclick="history.length > 1 ? history.back() : window.close()">Voltar</button><button type="button" class="pri" onclick="window.print()">Salvar em PDF ou imprimir</button></div>
+<div class="sh">
+  <div class="top">
+    <div><h1>Ficha de rastreabilidade · {{ f.title }}</h1><p>{{ f.farm }} · {{ f.lot }}{% if f.pasture %} · {{ f.pasture }}{% endif %}</p></div>
+    <div class="num"><small>Número oficial</small>{{ f.number }}</div>
+  </div>
+  <div class="grid">
+    <div><small>Sexo</small><b>{{ f.sex }}</b></div>
+    <div><small>Nascimento</small><b>{{ f.birth }}</b></div>
+    <div><small>Origem</small><b>{{ f.origin }}</b>{% if f.origin_sub %}<small>{{ f.origin_sub }}</small>{% endif %}</div>
+    <div><small>Carência</small><b>{{ f.carence }}</b></div>
+  </div>
+  <h2>Linha do tempo</h2>
+  <table><thead><tr><th>Data</th><th>O que aconteceu</th></tr></thead><tbody>
+  {%- for e in f.events %}<tr><td>{{ e.day }}</td><td><b>{{ e.title }}</b>{% if e.sub %}<small>{{ e.sub }}</small>{% endif %}</td></tr>{% else %}<tr><td colspan="2">Nenhum registro ainda.</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="foot">Gerada pelo SiSFarm em {{ f.today }}. Documento de controle da fazenda; não substitui os registros oficiais do serviço veterinário.</p>
+</div>
+{% if request.query_params.get('imprimir') == '1' %}<script>window.addEventListener('load', () => setTimeout(() => window.print(), 300));</script>{% endif %}
+</body>
+</html>

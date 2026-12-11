@@ -230,7 +230,7 @@
       brucelose: ['shield', 't-pink', 'Bezerras de 3 a 8 meses'], contar: ['list', 't-mute', 'Confere quem está no lote'],
       lote: ['tag', 't-warn', 'Apartar na saída'], protocolo: ['syringe', 't-warn', 'Implante e hormônios da IATF'],
       inseminar: ['heart', 't-pink', 'Sêmen e escore corporal'], diagnostico: ['heart', 't-pink', 'Prenhe, vazia ou duvidosa'],
-      desmama: ['scale', 't-green', 'Bezerros: peso e separação'] };
+      desmama: ['scale', 't-green', 'Bezerros: peso e separação'], brincar: ['tag', 't-info', 'Brinco eletrônico lido no tronco'] };
     const KIND_IC = { vacina: ['syringe', 't-info'], vermifugo: ['drop', 't-ok'], remedio: ['syringe', 't-err'] };
     const STOCK_FACTOR = { l: 1000, lt: 1000, litro: 1000, litros: 1000, kg: 1000 };
     const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
@@ -417,7 +417,8 @@
       if (e.key !== 'Enter') return;
       e.preventDefault();
       const a = find(tagIn.value.trim()) || (() => { const bt = $$('button[data-id]', list); return bt.length === 1 ? byId.get(Number(bt[0].dataset.id)) : null; })();
-      if (a) pick(a); else $('[data-pk-err2]').textContent = `Brinco ${tagIn.value.trim()} não está no rebanho. Confira o número ou cadastre o animal em Animais e lotes.`;
+      const viaReader = tagIn.value.replace(/\D/g, '').length >= 15;
+      if (a) { pick(a); readerHit(viaReader); } else $('[data-pk-err2]').textContent = `Brinco ${tagIn.value.trim()} não está no rebanho. Confira o número ou cadastre o animal em Animais e lotes.`;
     });
     list.addEventListener('click', (e) => { const bt = e.target.closest('button[data-id]'); if (bt) pick(byId.get(Number(bt.dataset.id))); });
     document.addEventListener('click', (e) => { if (!$('[data-pk-tagbox]').contains(e.target)) list.hidden = true; });
@@ -430,13 +431,14 @@
         kgIn.value = old.kg || ''; $('[data-pk-note]').value = old.note || ''; $('[data-pk-apart]').value = old.to_lot_id || '';
         drawApply(old); if (old.repro) { rep = { ...freshRep(a), ...old.repro }; drawRepro(); } gain(); toast(`Corrigindo o ${a.tag_text}`);
       }
-      setTimeout(() => (has('pesar') ? kgIn : $('[data-pk-next]')).focus(), 30);
+      setTimeout(() => (has('brincar') ? $('[data-pk-eid]') : has('pesar') ? kgIn : $('[data-pk-next]')).focus(), 30);
     }
     function setCur(a, keepText) {
       cur = a || null;
       $('[data-pk-err2]').textContent = '';
       if (!keepText) tagIn.value = a ? a.tag_text : '';
       const info = $('[data-pk-animalinfo]');
+      $('[data-pk-tagsrc]').innerHTML = ''; $('[data-pk-kgsrc]').innerHTML = ''; kgIn.classList.remove('pkt-auto');
       if (!a) { info.hidden = true; info.innerHTML = ''; $('[data-pk-rowwarn]').innerHTML = ''; drawApply(); return; }
       info.hidden = false;
       info.innerHTML = `<span class="pkc-tagc">${esc(a.tag_text)}</span><div class="pkc-whot"><b>${esc(a.cat_label)} · ${esc(a.age)}</b><span>${esc(a.lot)} · ${a.kg ? `último peso ${num(a.kg)} kg em ${esc(brDate(a.kg_date).slice(0, 5))}` : 'sem pesagem'}</span>${a.carence ? `<span class="pkc-car">em carência até ${esc(a.carence)}</span>` : ''}${a.repro && (has('inseminar') || has('diagnostico') || has('protocolo')) ? `<span class="pkc-car" style="color:#A3366B">${esc(a.repro)}</span>` : ''}</div><div class="pkc-gain" data-pk-gain></div>`;
@@ -541,6 +543,46 @@
     $('[data-pk-more]').addEventListener('click', () => { const x = $('[data-pk-extra]'); x.hidden = !x.hidden; if (!x.hidden) $('[data-pk-note]').focus(); });
     $('[data-pk-apart]').innerHTML = options((S.lots || []).filter((l) => l.id), '', 'Não apartar');
     $('[data-pk-next]').addEventListener('click', next);
+    // ---- equipamentos (etapa 7): bastão em modo teclado e balança pela porta serial
+    const devs = S.devices || [];
+    const reader = devs.find((x) => x.kind === 'bastao');
+    const scaleDev = devs.find((x) => x.kind === 'balanca' && x.link !== 'manual');
+    let scaleOn = false; let liveKg = null; let reads = 0; let readTimer = null;
+    function drawEqs() {
+      const box = $('[data-pk-eqs]');
+      const chips = [];
+      if (reader) chips.push(`<span class="pkt-eq"><i></i>${esc(reader.name)} ligado</span>`);
+      if (scaleDev && window.PKScale && window.PKScale.supported()) {
+        chips.push(`<button type="button" class="pkt-eq${scaleOn ? '' : ' off'}" data-pk-scale><i></i>${scaleOn ? `${esc(scaleDev.name)} · ${liveKg != null ? num(liveKg) + ' kg' : 'ligada'}` : `Ligar ${esc(scaleDev.name)}`}</button>`);
+      }
+      box.innerHTML = chips.join('');
+      box.hidden = !chips.length;
+    }
+    function readerHit(via) {
+      if (!via) return;
+      $('[data-pk-tagsrc]').innerHTML = `${ic('check', 12)}lido pelo bastão`;
+      if (!reader) return;
+      reads += 1;
+      clearTimeout(readTimer);
+      readTimer = setTimeout(() => { const n = reads; reads = 0; api('/pecuaria/equipamentos/leitura', { id: reader.id, value: tagIn.value, count: n }).catch(() => {}); }, 4000);
+      if (reader.after_read === 'proximo' && !has('pesar') && !has('brincar')) setTimeout(() => $('[data-pk-next]').focus(), 40);
+    }
+    $('[data-pk-eqs]').addEventListener('click', async (e) => {
+      if (!e.target.closest('[data-pk-scale]')) return;
+      if (scaleOn) { await window.PKScale.disconnect(); scaleOn = false; liveKg = null; drawEqs(); return; }
+      try {
+        await window.PKScale.connect({ stableSecs: scaleDev.stable_secs, onState: (s2) => { scaleOn = s2 === 'on'; drawEqs(); },
+          onWeight: (w) => {
+            liveKg = w.kg; drawEqs();
+            if (!w.fresh || !cur || !has('pesar') || (kgIn.value && !kgIn.classList.contains('pkt-auto'))) return;
+            kgIn.value = String(Math.round(w.kg)); kgIn.classList.add('pkt-auto');
+            $('[data-pk-kgsrc]').innerHTML = `${ic('check', 12)}da balança · estável há ${scaleDev.stable_secs} s`;
+            gain();
+          } });
+      } catch (err) { if (err && err.name !== 'NotFoundError') toast(err.message || 'Não deu para ligar a balança.'); }
+    });
+    kgIn.addEventListener('input', (e) => { if (e.isTrusted) { kgIn.classList.remove('pkt-auto'); $('[data-pk-kgsrc]').innerHTML = ''; } });
+    $('[data-pk-eid]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (has('pesar') && !kgIn.value) kgIn.focus(); else next(); } });
     function next() {
       const err = $('[data-pk-err2]');
       if (!cur) { err.textContent = 'Digite o brinco do animal que está no tronco.'; tagIn.focus(); return; }
@@ -553,16 +595,19 @@
         const pr = prodById().get(iid);
         if (ap.doses[iid] == null && doseFor(pr, kgRef) == null) { err.textContent = `Informe a dose de ${pr.name}: sem peso para calcular.`; return; }
       }
+      const eid = has('brincar') ? $('[data-pk-eid]').value.replace(/\D/g, '') : '';
+      if (eid && (eid.length !== 15 || !eid.startsWith('076'))) { err.textContent = 'Confira o número oficial: 15 dígitos começando com 076.'; $('[data-pk-eid]').focus(); return; }
+      if (eid && st.rows.some((r) => r.eid === eid)) { err.textContent = 'Esse número oficial já foi lido em outro animal deste manejo.'; $('[data-pk-eid]').focus(); return; }
       const female = cur.sex === 'F';
       if (has('diagnostico') && female && !rep.dg) { err.textContent = 'Escolha o resultado: Prenhe, Vazia ou Duvidosa.'; return; }
       delete err.dataset.skip;
       const doses = {};
       Object.entries(ap.doses).forEach(([k, v]) => { if (v != null) doses[k] = String(v).replace('.', ','); });
-      st.rows.push({ animal_id: cur.id, kg: kg != null ? String(kg) : '', apply: ap.apply, doses, note: $('[data-pk-note]').value.trim(), to_lot_id: Number($('[data-pk-apart]').value) || null, at: Date.now(),
+      st.rows.push({ animal_id: cur.id, eid: eid || null, kg: kg != null ? String(kg) : '', apply: ap.apply, doses, note: $('[data-pk-note]').value.trim(), to_lot_id: Number($('[data-pk-apart]').value) || null, at: Date.now(),
         repro: female && (has('inseminar') || has('diagnostico')) ? { ia: has('inseminar') && rep.ia, sire: rep.sire === 'Sêmen fora do estoque' ? '' : rep.sire, semen_input_id: rep.semen_input_id, ecc: rep.ecc ? rep.ecc.replace(',', '.') : null,
           dg: has('diagnostico') ? rep.dg : '', source: rep.source, gest_days: rep.gest_days } : null });
       save();
-      kgIn.value = ''; $('[data-pk-note]').value = ''; $('[data-pk-apart]').value = ''; $('[data-pk-extra]').hidden = true;
+      kgIn.value = ''; $('[data-pk-eid]').value = ''; $('[data-pk-note]').value = ''; $('[data-pk-apart]').value = ''; $('[data-pk-extra]').hidden = true;
       setCur(null); drawPassed();
       tagIn.focus();
     }
@@ -644,7 +689,7 @@
       $('[data-pk-pause]').hidden = n < 2;
       if (hub) { drawLive(); filter(); }
       if (n === 1) drawPlan();
-      if (n === 2) { $('[data-pk-kgbox]').hidden = !has('pesar'); setCur(null); drawPassed(); setTimeout(() => tagIn.focus(), 50); }
+      if (n === 2) { $('[data-pk-eidbox]').hidden = !has('brincar'); drawEqs(); $('[data-pk-kgbox]').hidden = !has('pesar'); setCur(null); drawPassed(); setTimeout(() => tagIn.focus(), 50); }
       if (n === 3) check();
       window.scrollTo({ top: 0, behavior: P.reduce ? 'auto' : 'smooth' });
     }

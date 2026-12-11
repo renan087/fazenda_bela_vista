@@ -18,11 +18,12 @@ from app.models.livestock import (LivestockAnimal, LivestockApplication, Livesto
 from app.services import livestock_breeding as breeding
 from app.services import livestock_health as health
 from app.services import livestock_herd as herd
+from app.services import livestock_trace as trace
 from app.services import livestock_weights as weights
 
 ACTIONS = {"pesar": "Pesar", "vacinar": "Vacinar", "vermifugar": "Vermifugar", "medicar": "Medicar", "brucelose": "Brucelose (B19)",
            "contar": "Só contar", "lote": "Trocar de lote", "protocolo": "Passo da IATF", "inseminar": "Inseminar",
-           "diagnostico": "Diagnóstico de prenhez", "desmama": "Desmamar"}
+           "diagnostico": "Diagnóstico de prenhez", "desmama": "Desmamar", "brincar": "Pôr número oficial"}
 MAX_ROWS = 3000
 
 
@@ -54,6 +55,8 @@ def state(db: Session, farm: Farm, today: date) -> dict:
         "products": health.stock_products(db, farm, today), "actions": [{"key": k, "label": v} for k, v in ACTIONS.items()],
         "kinds": [{"key": k, "label": v} for k, v in health.KINDS.items()],
         "sires": _sires(db, farm, today, animals), "breeding_protocols": _protocol_choices(db, farm, today),
+        "devices": [{"id": d["id"], "kind": d["kind"], "name": d["name"], "link": d["link"], "stable_secs": d["stable_secs"], "after_read": d["after_read"]}
+                    for d in trace.devices(db, farm, today)["devices"]],
     }
 
 
@@ -132,6 +135,7 @@ def _parse(db: Session, farm: Farm, payload: dict, today: date) -> dict:
         rep = r.get("repro") if isinstance(r.get("repro"), dict) else {}
         rows.append({"animal": a, "kg": kg, "last": last, "applied": applied, "note": herd._clean(r.get("note"), 160),
                      "to_lot": lots.get(to_lot) if to_lot and to_lot != a.lot_id else None,
+                     "eid": trace.digits(r.get("eid")) or None,
                      "repro": {k: rep.get(k) for k in ("ia", "sire", "semen_input_id", "ecc", "dg", "source", "gest_days")}})
     if no_dose:
         raise herd.HerdError(f"Sem peso para calcular a dose de {', '.join(sorted(set(no_dose))[:5])}. Pese ou informe a dose.")
@@ -174,6 +178,9 @@ def preview(db: Session, farm: Farm, payload: dict, today: date, *, confirm: boo
         drops = [herd.tag_label(r["animal"]) for r in weighed if r["last"] and r["kg"] < r["last"][-1][1]]
         if drops:
             warnings.append(f"Perderam peso: {', '.join(drops[:8])}{'…' if len(drops) > 8 else ''}.")
+    id_lines, id_warns, id_errors = trace.corral_rows(db, farm, p, today) if "brincar" in p["actions"] else ([], [], [])
+    lines += id_lines
+    warnings += id_warns
     rep_lines, rep_warns, semen_use = breeding.corral_preview(db, farm, p, today)
     lines += rep_lines
     warnings += rep_warns
@@ -184,7 +191,7 @@ def preview(db: Session, farm: Farm, payload: dict, today: date, *, confirm: boo
             used[prod["input_id"]] += dose
     for iid, n in semen_use.items():
         used[iid] += n
-    errors = []
+    errors = list(id_errors)
     cost = 0.0
     for iid, total in used.items():
         prod = p["products"][iid]
@@ -275,6 +282,8 @@ def _save(db: Session, farm: Farm, p: dict, user_id, today: date, used: dict, bo
             if iid == prod["input_id"]:
                 health._task(db, farm, f"Reforço: {prod['name']}", due, prod["id"], lot_id, heads, s.id)
     breeding.corral_save(db, farm, p, s, user_id, today)
+    if "brincar" in p["actions"]:
+        trace.corral_save(db, farm, p, s.id, user_id, today)
     s.total_cost = round(sum(stock_cost.values()), 2)
     by_dest: dict[int, list[LivestockAnimal]] = defaultdict(list)
     for r in rows:

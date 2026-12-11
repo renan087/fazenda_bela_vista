@@ -1185,3 +1185,68 @@ a.pk-fc-p:hover { background: #F6F8F5; border-color: #C9D2C6; }
   .pkg-d { grid-template-columns: 18px minmax(0, 1fr); } .pkg-d em { grid-column: 2; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .pkg-tl i, .pkg-ir, .pkg-bar i, .pkg-cons > div i, .pkg-lot, .pkg-d { animation: none; transition: none; } }
+
+/* ===== Etapa 7: rastreabilidade e equipamentos (pkt-) ===== */
+.pkt-num { font: 600 13px ui-monospace, "JetBrains Mono", Menlo, monospace; letter-spacing: .02em; white-space: nowrap; }
+.pkt-num i { font-style: normal; color: #7A857E; }
+.pkt-pill { display: inline-flex; align-items: center; gap: 6px; font: 600 12px Inter, system-ui, sans-serif; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.pkt-pill.ok { background: #E6F4E2; color: #1F7A3A; } .pkt-pill.no { background: #FFF6E5; color: #8A5A00; } .pkt-pill.bad { background: #FDECEA; color: #B42318; } .pkt-pill.mu { background: #F0F2EF; color: #5B6660; }
+.pkt-search { position: relative; display: flex; align-items: center; flex: 1 1 220px; min-width: 0; }
+.pkt-search svg { position: absolute; left: 12px; color: #7A857E; pointer-events: none; }
+.pkt-search .pk-in { padding-left: 36px; width: 100%; }
+.pkt-sel { flex: 0 1 200px; min-width: 0; }
+.pkt-tl { display: flex; flex-direction: column; }
+.pkt-ev { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 0; position: relative; }
+.pkt-ev::before { content: ""; position: absolute; left: 14px; top: 38px; bottom: -6px; width: 2px; background: #EEF1ED; }
+.pkt-ev:last-child::before { display: none; }
+.pkt-ev .pkc-ico { width: 30px; height: 30px; border-radius: 9px; position: relative; z-index: 1; }
+.pkt-ev b { display: block; font-size: 13.5px; } .pkt-ev span { display: block; font-size: 12px; color: #7A857E; overflow-wrap: anywhere; }
+.pkt-ev em { font-style: normal; font: 600 12px Inter, system-ui, sans-serif; color: #7A857E; white-space: nowrap; padding-top: 2px; }
+.pkt-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pkt-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; font-size: 13px; color: #3D4A42; }
+.pkt-steps li i { width: 24px; height: 24px; border-radius: 50%; background: #EEF3EB; color: #294127; font: 700 12px/24px Inter, system-ui, sans-serif; text-align: center; font-style: normal; }
+.pkt-read { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: #16201A; color: #fff; }
+.pkt-read .pulse { width: 42px; height: 42px; border-radius: 12px; background: rgba(155, 203, 107, .16); color: #9BCB6B; display: grid; place-items: center; flex: none; position: relative; }
+.pkt-read .pulse::after { content: ""; position: absolute; inset: -4px; border-radius: 15px; border: 2px solid rgba(155, 203, 107, .35); animation: pktP 1.6s ease-out infinite; }
+@keyframes pktP { from { opacity: 1; transform: scale(.9); } to { opacity: 0; transform: scale(1.15); } }
+.pkt-read b { display: block; font-size: 14.5px; } .pkt-read span { font-size: 12.5px; color: #AEB8B1; }
+.pkt-pairs { display: flex; flex-direction: column; border: 1px solid #E3E8E2; border-radius: 14px; overflow: hidden; max-height: 340px; overflow-y: auto; }
+.pkt-pr { display: grid; grid-template-columns: 28px minmax(70px, 110px) 18px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 14px; border-top: 1px solid #F1F4F0; font-size: 13.5px; transition: background .2s; }
+.pkt-pr:first-child { border-top: 0; } .pkt-pr.now { background: #F6F9F4; box-shadow: inset 3px 0 0 #446A36; } .pkt-pr.err { background: #FFF8F7; }
+.pkt-pr .n { font: 700 12px Inter, system-ui, sans-serif; color: #7A857E; } .pkt-pr .vis { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pkt-pr svg { color: #7A857E; }
+.pkt-pr .pk-in { height: 40px; font-family: ui-monospace, Menlo, monospace; }
+.pkt-dev { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 18px; border-top: 1px solid #F1F4F0; width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .2s; }
+.pkt-dev:first-child { border-top: 0; } .pkt-dev:hover { background: #F6F8F5; } .pkt-dev.is-sel { background: #F6F9F4; box-shadow: inset 3px 0 0 #446A36; }
+.pkt-dev:focus-visible { outline: 2px solid #446A36; outline-offset: -2px; }
+.pkt-dev .pkc-ico { width: 46px; height: 46px; border-radius: 14px; }
+.pkt-dev b { display: block; font-size: 14.5px; } .pkt-dev span { display: block; font-size: 12.5px; color: #7A857E; margin-top: 2px; }
+.pkt-dev em { font-style: normal; font-size: 12.5px; color: #5B6660; text-align: right; white-space: nowrap; } .pkt-dev em b { font-size: 13.5px; color: #16201A; }
+.pkt-st { display: inline-flex; align-items: center; gap: 7px; font: 700 12.5px Inter, system-ui, sans-serif; white-space: nowrap; }
+.pkt-st i { width: 9px; height: 9px; border-radius: 50%; }
+.pkt-st.on { color: #1F7A3A; } .pkt-st.on i { background: #1F7A3A; box-shadow: 0 0 0 4px #E6F4E2; } .pkt-st.off { color: #7A857E; } .pkt-st.off i { background: #C9D2C6; } .pkt-st.warn { color: #8A5A00; } .pkt-st.warn i { background: #D18A00; }
+.pkt-live { border: 1px dashed #9BCB6B; border-radius: 14px; padding: 16px; background: #F6F9F4; text-align: center; }
+.pkt-live small { display: block; font: 700 11.5px Inter, system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; color: #446A36; }
+.pkt-live .pkt-num { display: block; font-size: 20px; margin: 8px 0 4px; color: #16201A; min-height: 26px; }
+.pkt-live span { font-size: 12.5px; color: #5B6660; }
+.pkt-live .pk-in { margin-top: 10px; text-align: center; }
+.pkt-auto { border-color: #446A36 !important; background: #F6F9F4 !important; transition: background .3s, border-color .3s; }
+.pkt-eqs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.pkt-eq { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #CFE0C6; background: #F3F7F0; font: 600 13px Inter, system-ui, sans-serif; color: #294127; cursor: default; }
+button.pkt-eq { cursor: pointer; } button.pkt-eq:hover { background: #EAF2E5; }
+.pkt-eq i { width: 8px; height: 8px; border-radius: 50%; background: #1F7A3A; } .pkt-eq.off { border-color: #E3E8E2; background: #fff; color: #5B6660; } .pkt-eq.off i { background: #C9D2C6; }
+.pkt-src { display: flex; align-items: center; gap: 6px; font: 600 11.5px Inter, system-ui, sans-serif; color: #446A36; margin-top: 6px; min-height: 16px; }
+.pkt-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pkt-type { border: 1.5px solid #E3E8E2; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; background: #fff; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 44px; transition: border-color .2s, background .2s; }
+.pkt-type.is-on { border-color: #446A36; background: #F6F9F4; } .pkt-type .pkc-ico { width: 38px; height: 38px; border-radius: 11px; }
+.pkt-type b { font-size: 14px; } .pkt-type small { font-size: 12.5px; color: #7A857E; }
+.pkt-how { display: flex; flex-direction: column; gap: 4px; padding: 6px 18px 16px; }
+.pkt-hw { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid #F1F4F0; } .pkt-hw:first-child { border-top: 0; }
+.pkt-hw .pkc-ico { width: 36px; height: 36px; border-radius: 11px; } .pkt-hw b { font-size: 14px; } .pkt-hw p { margin: 3px 0 0; font-size: 13px; color: #5B6660; }
+.pkt-lost { border-top: 1px solid #EEF1ED; }
+.pkt-file { width: 100%; }
+@media (max-width: 639px) {
+  .pkt-types { grid-template-columns: minmax(0, 1fr); }
+  .pkt-dev { grid-template-columns: 40px minmax(0, 1fr); } .pkt-dev em { grid-column: 2; text-align: left; }
+  .pkt-pr { grid-template-columns: 24px minmax(56px, 80px) 14px minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .pkt-read .pulse::after { animation: none; } }

@@ -47,11 +47,12 @@ from app.models import (  # noqa: E402
     FinanceAccount, FinanceTransaction, FinanceTransactionAttachment, InputCatalog, Organization, Plot, PlotAttachment, PlotPlanting,
     PurchasedInput, RainfallRecord, Role, SubscriptionPlan, User,
 )
-from app.models.livestock import LivestockAnimal, LivestockFeedPlan, LivestockLot, LivestockPastureCheck, LivestockSale, LivestockWeighing  # noqa: E402
+from app.models.livestock import LivestockAnimal, LivestockDevice, LivestockFeedPlan, LivestockLot, LivestockPastureCheck, LivestockSale, LivestockWeighing  # noqa: E402
 from app.services import livestock_breeding as breeding  # noqa: E402
 from app.services import livestock_corral as corral  # noqa: E402
 from app.services import livestock_costs as costs  # noqa: E402
 from app.services import livestock_grazing as grazing  # noqa: E402
+from app.services import livestock_trace as trace  # noqa: E402
 from app.services import livestock_health as health  # noqa: E402
 from app.services import livestock_herd as herd  # noqa: E402
 from app.services import livestock_trade as trade  # noqa: E402
@@ -620,6 +621,43 @@ def _livestock(db, org, user, farms, accounts, today):
     # cocho: sal mineral e proteinado, com plano por lote e abastecimentos (baixa no estoque e custo na Nutrição)
     _feeding(db, org, farm, L, uid, today)
 
+    # rastreabilidade: duas faixas de brincos, quase todo o rebanho com número oficial; Engorda 2 e bezerros sem; um perdido e um repetido
+    _trace(db, org, farm, L, uid, today)
+
+
+def _trace(db, org, farm, L, uid, today):
+    num = lambda n: f"07600001234{n:04d}"  # noqa: E731
+    trace.save_range(db, farm, {"first": num(4000), "last": num(4239), "device": "brinco_botton", "supplier": "Agropecuária Boa Vista",
+                                "invoice": "18.442", "unit_cost": "6,20", "received_on": _iso(today - timedelta(days=300))}, uid, today)
+    trace.save_range(db, farm, {"first": num(5600), "last": num(5919), "device": "brinco_botton", "supplier": "Agropecuária Boa Vista",
+                                "invoice": "21.907", "unit_cost": "6,50", "received_on": _iso(today - timedelta(days=20))}, uid, today)
+    db.flush()
+    active = sorted(herd._active(db, farm), key=lambda a: a.tag or "")
+    for a in active:  # só os touros mantêm o SISBOV antigo; o resto ganha o número do PNIB
+        if a.lot_id != L["Touros"].id:
+            a.sisbov = None
+    db.flush()
+    animals = [a for a in active if a.lot_id != L["Engorda 2"].id and herd.category(a, today) != "bezerro" and not a.sisbov]
+    animals.sort(key=lambda a: a.tag or "")
+    nums = list(range(4000, 4240)) + list(range(5600, 5920))
+    rows = [{"animal_id": a.id, "number": num(nums[i])} for i, a in enumerate(animals[:len(nums) - 40])]
+    day = today - timedelta(days=200)
+    for k in range(0, len(rows), 200):
+        trace.assign(db, farm, {"rows": rows[k:k + 200], "date": _iso(day), "device": "brinco_botton"}, uid, day, confirm=True)
+        db.flush()
+    mat = [a for a in animals if a.lot_id == L["Matrizes A"].id]
+    if mat:
+        trace.lost(db, farm, {"animal_id": mat[0].id, "notes": "caiu no Pasto da Sede", "date": _iso(today - timedelta(days=12))}, uid, today)
+    rec = [a for a in animals if a.lot_id == L["Recria 1"].id and a.sisbov]
+    if len(rec) >= 2:
+        rec[1].sisbov = rec[0].sisbov  # digitado errado numa planilha antiga
+    trace.save_device(db, farm, {"kind": "bastao", "link": "teclado", "name": "Bastão do curral", "after_read": "peso"}, uid)
+    trace.save_device(db, farm, {"kind": "balanca", "link": "usb", "name": "Balança do tronco", "stable_secs": 2}, uid)
+    db.flush()
+    for d in db.query(LivestockDevice).filter_by(farm_id=farm.id, kind="bastao"):
+        d.reads, d.last_used_at, d.last_value = 46, _now() - timedelta(days=3), num(4012)
+    db.flush()
+
 
 def _rotation(db, org, farm, P, L, uid, today):
     """Rodízio dos últimos meses: Engorda atrasada na Invernada, Recria saindo do Córrego, Novilhas no Mombaça, Várzea vedada."""
@@ -842,7 +880,7 @@ def _drop(db) -> None:
     farm_ids = [f.id for f in db.query(Farm).filter_by(organization_id=org.id)]
     # Pecuária: tabelas do Alembic, apagadas na ordem das dependências.
     db.execute(text("DELETE FROM livestock_cost_shares WHERE organization_id = :o"), {"o": org.id})
-    for table in ("livestock_feedings", "livestock_feed_plans", "livestock_pasture_checks"):
+    for table in ("livestock_tag_events", "livestock_tag_ranges", "livestock_devices", "livestock_feedings", "livestock_feed_plans", "livestock_pasture_checks"):
         db.execute(text(f"DELETE FROM {table} WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_breeding_events WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_protocol_animals WHERE protocol_id IN (SELECT id FROM livestock_protocols WHERE organization_id = :o)"),

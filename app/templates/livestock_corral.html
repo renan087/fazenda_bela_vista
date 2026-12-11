@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
-{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=21">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=22">{% endblock %}
 {% block content %}
 {%- set sm = pk_state.summary %}
 <div class="sf-page pk-page" data-pk-page="curral" data-csrf="{{ csrf_token }}">
@@ -138,18 +138,25 @@
     <div class="pkc-wrap pk-fade" data-pk-stage="2" hidden>
       <section class="pk-card pkc-trunk">
         <div class="pkc-prog"><b>No tronco agora</b><div class="pkc-bar" aria-hidden="true"><i data-pk-progress style="width:0"></i></div><span data-pk-count></span></div>
+        <div class="pkt-eqs" data-pk-eqs hidden></div>
         <div class="pkc-tagrow">
           <div class="pk-field pk-combo" data-pk-tagbox>
             <label class="pkc-l" for="pk-tag">Brinco<kbd>Enter</kbd></label>
             <input class="pk-in pkc-big" id="pk-tag" type="text" inputmode="numeric" autocomplete="off" data-pk-tag placeholder="Digite o brinco">
             <div class="pk-combo-list" data-pk-taglist hidden></div>
+            <div class="pkt-src" data-pk-tagsrc></div>
           </div>
           <div class="pk-field" data-pk-kgbox>
             <label class="pkc-l" for="pk-kg">Peso agora (kg)<kbd>Enter</kbd></label>
             <input class="pk-in pkc-big" id="pk-kg" type="text" inputmode="decimal" autocomplete="off" data-pk-kg placeholder="0">
+            <div class="pkt-src" data-pk-kgsrc></div>
           </div>
         </div>
         <div class="pkc-who" data-pk-animalinfo hidden></div>
+        <div class="pk-field" data-pk-eidbox hidden>
+          <label class="pkc-l" for="pk-eid">Número oficial do brinco novo<kbd>Enter</kbd></label>
+          <input class="pk-in pkc-big" id="pk-eid" type="text" inputmode="numeric" autocomplete="off" maxlength="22" data-pk-eid placeholder="Encoste o bastão no brinco novo">
+        </div>
         <div data-pk-rowwarn></div>
         <div class="pkc-apply" data-pk-applybox><div class="pkc-l">Aplicado neste animal</div><div class="pkc-prods" data-pk-apply></div></div>
         <div class="pkc-repro" data-pk-repro hidden></div>
@@ -195,5 +202,6 @@
   <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
 </div>
 <script src="/static/js/pecuaria.js?v=14" defer></script>
-<script src="/static/js/pecuaria-curral.js?v=5" defer></script>
+<script src="/static/js/pecuaria-rastreio.js?v=1" defer></script>
+<script src="/static/js/pecuaria-curral.js?v=6" defer></script>
 {% endblock %}

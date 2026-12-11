@@ -22,7 +22,7 @@ from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import LivestockAnimal, Plot, User
 from app.services import livestock, livestock_corral as corral, livestock_health as health, livestock_herd as herd, livestock_import
-from app.services import livestock_breeding as breeding, livestock_costs as costs, livestock_grazing as grazing, livestock_trade as trade, livestock_weights as weights
+from app.services import livestock_breeding as breeding, livestock_costs as costs, livestock_grazing as grazing, livestock_trace as trace, livestock_trade as trade, livestock_weights as weights
 from app.services.livestock_herd import HerdError
 from app.services.user_preferences import merge_user_preferences
 from app.web import routes as web
@@ -651,3 +651,90 @@ async def livestock_document_upload(request: Request, owner_type: str = Form(...
 def state_json(data) -> str:
     """JSON seguro para ir dentro de <script type="application/json">."""
     return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+
+
+# ---------------------------------------------------------------- etapa 7: rastreabilidade e equipamentos
+
+
+@router.get("/pecuaria/rastreabilidade")
+def livestock_trace_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_trace.html", "livestock_trace", "Identificação e brincos")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = trace.overview(db, farm, today)
+    context["t"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_trace.html", context)
+
+
+@router.get("/pecuaria/rastreabilidade/planilha.csv")
+def livestock_trace_csv(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm = _farm(request, db, user)
+    if farm is None:
+        return web._redirect("/fazendas")
+    return Response("﻿" + trace.csv_text(db, farm, today_in_app_timezone()), media_type="text/csv; charset=utf-8",
+                    headers={**PRIVATE, "Content-Disposition": 'attachment; filename="rastreabilidade.csv"'})
+
+
+@router.get("/pecuaria/rastreabilidade/ficha/{animal_id}")
+def livestock_trace_sheet(animal_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm = _farm(request, db, user)
+    if farm is None:
+        return web._redirect("/fazendas")
+    try:
+        data = trace.timeline(db, farm, animal_id, today_in_app_timezone())
+    except HerdError as exc:
+        return _json({"ok": False, "error": str(exc)}, 404)
+    if request.query_params.get("formato") == "json":
+        return _json({"ok": True, **data})
+    return web.templates.TemplateResponse(request, "livestock_trace_sheet.html", {"f": data, "request": request}, headers=PRIVATE)
+
+
+@router.post("/pecuaria/rastreabilidade/colocar")
+async def livestock_trace_assign(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = trace.assign(db, farm, p, user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/rastreabilidade/perdido")
+async def livestock_trace_lost(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: trace.lost(db, farm, p, user.id, today))
+
+
+@router.post("/pecuaria/rastreabilidade/faixa")
+async def livestock_trace_range(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: trace.save_range(db, farm, p, user.id, today))
+
+
+@router.get("/pecuaria/equipamentos")
+def livestock_devices_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_devices.html", "livestock_devices", "Equipamentos")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = trace.devices(db, farm, today)
+    context["e"] = data
+    animals = [{"id": a.id, "tag": a.tag or "", "sisbov": a.sisbov or ""} for a in herd._active(db, farm)]
+    context["pk_state"] = {**data, "animals": animals, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_devices.html", context)
+
+
+@router.post("/pecuaria/equipamentos/salvar")
+async def livestock_device_save(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: trace.save_device(db, farm, p, user.id))
+
+
+@router.post("/pecuaria/equipamentos/remover")
+async def livestock_device_remove(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: trace.remove_device(db, farm, p))
+
+
+@router.post("/pecuaria/equipamentos/leitura")
+async def livestock_device_read(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: trace.device_read(db, farm, p))

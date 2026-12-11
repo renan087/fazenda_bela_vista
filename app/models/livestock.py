@@ -75,6 +75,8 @@ class LivestockAnimal(_Sync, Base):
     farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
     tag: Mapped[str | None] = mapped_column(String(30), nullable=True)  # brinco
     sisbov: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    id_device: Mapped[str | None] = mapped_column(String(20), nullable=True)  # número oficial: brinco_botton, botton, brinco
+    id_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     sex: Mapped[str] = mapped_column(String(1), nullable=False)  # F ou M
     birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     birth_estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
@@ -518,3 +520,67 @@ class LivestockFeeding(_Sync, Base):
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     lot = relationship("LivestockLot")
     input_catalog = relationship("InputCatalog")
+
+
+class LivestockTagRange(_Sync, Base):
+    """Faixa de números oficiais (brincos eletrônicos/bottons) recebida do fornecedor."""
+
+    __tablename__ = "livestock_tag_ranges"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    first_number: Mapped[str] = mapped_column(String(20), nullable=False)
+    last_number: Mapped[str] = mapped_column(String(20), nullable=False)
+    device: Mapped[str] = mapped_column(String(20), nullable=False)  # brinco_botton, botton, brinco
+    supplier: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    invoice: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    received_on: Mapped[date] = mapped_column(Date, nullable=False)
+    unit_cost: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockTagEvent(_Sync, Base):
+    """Histórico do número oficial de um animal: colocado, perdido, trocado ou corrigido (nada é apagado)."""
+
+    __tablename__ = "livestock_tag_events"
+    __table_args__ = (Index("ix_livestock_tag_events_farm_date", "farm_id", "event_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    animal_id: Mapped[int] = mapped_column(ForeignKey("livestock_animals.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # colocado, perdido, trocado, corrigido
+    number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    old_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    device: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    range_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_tag_ranges.id", ondelete="SET NULL"), nullable=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_sessions.id", ondelete="SET NULL"), nullable=True)
+    cost: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    animal = relationship("LivestockAnimal")
+
+
+class LivestockDevice(_Sync, Base):
+    """Equipamento do curral: bastão leitor de brinco, balança ou arquivo da balança."""
+
+    __tablename__ = "livestock_devices"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # bastao, balanca, arquivo
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    link: Mapped[str] = mapped_column(String(12), nullable=False)  # teclado, bluetooth, usb, manual, arquivo
+    stable_secs: Mapped[int] = mapped_column(Integer, nullable=False, default=2, server_default="2")
+    after_read: Mapped[str] = mapped_column(String(10), nullable=False, default="peso", server_default="peso")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_value: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    reads: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

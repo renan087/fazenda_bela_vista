@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.farm import Farm
 from app.models.finance_transaction import FinanceTransaction
-from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockBreedingEvent, LivestockCostShare, LivestockFeeding, LivestockLot,
+from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockBreedingEvent, LivestockCostShare, LivestockFeeding, LivestockLot, LivestockTagEvent,
                                   LivestockMovement, LivestockPasture, LivestockPurchase, LivestockSale, LivestockSaleItem,
                                   LivestockSession, LivestockWeighing)
 from app.models.stock_output import StockOutput
@@ -150,6 +150,12 @@ def items(db: Session, farm: Farm, start: date, end: date, animals=None) -> list
                                                LivestockFeeding.cost.isnot(None)):
         out.append({"date": f.feed_date, "cat": "nutricao", "lot_id": f.lot_id, "animal_id": None, "amount": float(f.cost),
                     "label": getattr(f.input_catalog, "name", "Cocho"), "ref": f"f{f.id}", "source": "Cocho", "heads": f.heads})
+    # brincos oficiais (etapa 7): custo de cada brinco colocado vai para a Sanidade do lote
+    for e in db.query(LivestockTagEvent).filter(LivestockTagEvent.farm_id == farm.id, LivestockTagEvent.event_date.between(start, end),
+                                                LivestockTagEvent.cost.isnot(None), LivestockTagEvent.kind != "perdido"):
+        a = by_id.get(e.animal_id)
+        out.append({"date": e.event_date, "cat": "sanidade", "lot_id": e.lot_id or (lot_of(a) if a else None), "animal_id": e.animal_id,
+                    "amount": float(e.cost), "label": "Brinco oficial", "ref": f"b{e.id}", "source": "Brinco oficial"})
     # rateios
     for sh in db.query(LivestockCostShare).filter(LivestockCostShare.farm_id == farm.id, LivestockCostShare.share_date.between(start, end),
                                                   LivestockCostShare.lot_id.isnot(None)):

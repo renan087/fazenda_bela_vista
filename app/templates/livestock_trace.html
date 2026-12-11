@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=22">{% endblock %}
+{% block content %}
+{%- set sm = t.summary %}
+<div class="sf-page pk-page" data-pk-page="rastreio" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Identificação e brincos</h1>
+        <p class="sf-page-subtitle">Número oficial de cada animal, de onde veio e tudo o que aconteceu com ele.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/rastreabilidade') }}
+      </div>
+      <div class="pkc-hacts">
+        <a class="sf-btn sf-btn-secondary" href="/pecuaria/rastreabilidade/planilha.csv">{{ pk_icon('download') }}Planilha de rastreabilidade</a>
+        <button type="button" class="sf-btn sf-btn-primary" data-pk-assign>{{ pk_icon('tag') }}Colocar brincos</button>
+      </div>
+    </header>
+
+    <div class="pkr-band">
+      <span class="pkc-pulse">{{ pk_icon('shield', 20) }}</span>
+      <div class="pkc-livet"><b>PNIB · identificação individual de bovinos e búfalos</b><span>A identificação passa a ser exigida por fases até 2032. Comece pelos animais que vão sair da fazenda: venda, abate e transferência.</span></div>
+      <button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-phases>{{ pk_icon('info', 14) }}Entender as fases</button>
+    </div>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo da identificação">
+      <div class="pkc-m"><small><span class="pkc-ico t-ok">{{ pk_icon('shield', 14) }}</span>Com número oficial</small><b>{{ sm.with }} <i>de {{ sm.total }}</i></b><span>{{ sm.with_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-warn">{{ pk_icon('tag', 14) }}</span>Sem número oficial</small><b>{{ sm.without }}</b><span>{{ sm.without_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-err">{{ pk_icon('alert', 14) }}</span>Para conferir</small><b>{{ sm.check }}</b><span>{{ sm.check_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-info">{{ pk_icon('box', 14) }}</span>Brincos no estoque</small><b>{{ sm.stock }}</b><span>{{ sm.stock_sub }}</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="todo">{{ pk_icon('alert', 15) }}Para identificar<em class="t-warn">{{ t.todo|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="animais">{{ pk_icon('cow', 15) }}Animais<em>{{ t.animals|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="brincos">{{ pk_icon('box', 15) }}Brincos<em>{{ t.ranges|length }}</em></button>
+        </div>
+        <div data-pk-pane="todo">
+          <div data-pk-todo></div>
+          <div class="pkc-empty" data-pk-todoempty hidden><span class="pkc-ico t-ok">{{ pk_icon('check', 18) }}</span><b>Todos os animais estão identificados</b><p>Aqui aparecem os lotes sem número oficial (primeiro os que vão sair), os bezerros, os brincos perdidos e os números repetidos.</p></div>
+          <div class="pkc-day">Ordem: quem vai sair da fazenda · bezerros até a desmama · brincos perdidos · números para conferir</div>
+        </div>
+        <div data-pk-pane="animais" hidden>
+          <div class="pkc-filt"><label class="pkt-search">{{ pk_icon('search', 15) }}<input type="search" class="pk-in" placeholder="Brinco ou número oficial" data-pk-q aria-label="Procurar animal"></label>
+            <select class="pk-in pkt-sel" data-pk-fsit aria-label="Situação"><option value="">Todas as situações</option><option value="ok">Com número</option><option value="sem">Sem número</option><option value="ver">Para conferir</option></select></div>
+          <div class="pkr-tablewrap"><table class="pk-t pks-t pkg-t"><thead><tr><th>Animal</th><th>Número oficial</th><th class="pk-hide-sm">Dispositivo</th><th class="pk-hide-sm">Origem</th><th>Situação</th></tr></thead><tbody data-pk-arows></tbody></table></div>
+        </div>
+        <div data-pk-pane="brincos" hidden>
+          <div class="pkc-filt"><span class="pks-hint">Faixas de números recebidas do fornecedor</span><button type="button" class="sf-btn sf-btn-secondary sf-btn-sm" data-pk-range>{{ pk_icon('plus', 14) }}Registrar brincos recebidos</button></div>
+          <div class="pkr-tablewrap"><table class="pk-t pks-t pkg-t"><thead><tr><th>Faixa</th><th class="pk-hide-sm">Tipo</th><th class="pk-hide-sm">De quem</th><th class="n pk-hide-sm">Recebido</th><th class="n">Usados</th></tr></thead><tbody data-pk-rrows></tbody></table></div>
+          <div class="pkc-ps pkt-lost"><h3>Perdidos e trocados</h3><div data-pk-lost></div></div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-rastreio.js?v=1" defer></script>
+{% endblock %}

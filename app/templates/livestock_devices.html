@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=22">{% endblock %}
+{% block content %}
+{%- set sm = e.summary %}
+<div class="sf-page pk-page" data-pk-page="equipamentos" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Equipamentos</h1>
+        <p class="sf-page-subtitle">Bastão que lê o brinco e balança do curral: ligue uma vez e use no Manejo no curral.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/equipamentos') }}
+      </div>
+      <div class="pkc-hacts">
+        <a class="sf-btn sf-btn-secondary" href="/pecuaria/curral">{{ pk_icon('cow') }}Abrir o curral</a>
+        <button type="button" class="sf-btn sf-btn-primary" data-pk-add>{{ pk_icon('plus') }}Adicionar equipamento</button>
+      </div>
+    </header>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo dos equipamentos">
+      <div class="pkc-m"><small><span class="pkc-ico t-ok">{{ pk_icon('plug', 14) }}</span>Cadastrados</small><b>{{ sm.count }}</b><span>{{ sm.count_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-info">{{ pk_icon('signal', 14) }}</span>Leituras hoje</small><b>{{ sm.reads }}</b><span>{{ sm.reads_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-green">{{ pk_icon('scale', 14) }}</span>Último peso do curral</small><b>{{ sm.weight }}</b><span>{{ sm.weight_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-warn">{{ pk_icon('info', 14) }}</span>Este navegador</small><b data-pk-browser>—</b><span data-pk-browsersub>conferindo…</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="lista">{{ pk_icon('plug', 15) }}Equipamentos<em>{{ e.devices|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="como">{{ pk_icon('info', 15) }}Como cada um liga</button>
+        </div>
+        <div data-pk-pane="lista">
+          <div data-pk-devs></div>
+          <div class="pkc-empty" data-pk-devempty hidden><span class="pkc-ico t-mute">{{ pk_icon('signal', 18) }}</span><b>Nenhum equipamento ainda</b><p>Sem equipamento também funciona: no curral você digita o brinco e o peso. Com bastão e balança fica mais rápido e sem erro de digitação.</p></div>
+        </div>
+        <div data-pk-pane="como" hidden>
+          <div class="pkt-how">
+            <div class="pkt-hw"><span class="pkc-ico t-ok">{{ pk_icon('signal', 16) }}</span><div><b>Modo teclado (bastão) · recomendado</b><p>O bastão “digita” o número no campo do brinco e aperta Enter. Funciona em qualquer navegador, inclusive no iPhone e no Android. Pareie o bastão no celular ou computador como um teclado.</p></div></div>
+            <div class="pkt-hw"><span class="pkc-ico t-info">{{ pk_icon('link', 16) }}</span><div><b>Bluetooth ou cabo USB (balança)</b><p>O peso entra sozinho quando fica estável. Funciona no Chrome ou no Edge do computador. No iPhone o navegador não liga na balança: digite o peso ou use o arquivo.</p></div></div>
+            <div class="pkt-hw"><span class="pkc-ico t-mute">{{ pk_icon('upload', 16) }}</span><div><b>Arquivo da balança</b><p>Balanças que guardam as pesagens exportam um arquivo (CSV ou TXT). Envie o arquivo em Pesagens › Importar.</p></div></div>
+          </div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-rastreio.js?v=1" defer></script>
+{% endblock %}
