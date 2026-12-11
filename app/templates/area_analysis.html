@@ -110,18 +110,48 @@
 .aa-vx{width:22px;height:22px;border-radius:50%;background:#446A36;border:3px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.28);display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700;line-height:1;cursor:grab;transition:transform .15s,background-color .15s}
 .aa-vx.is-on{background:#9BCB6B;color:#16201A;transform:scale(1.12)}
 .aa-vx-mid{width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.92);border:1.5px solid #446A36;color:#294127;display:grid;place-items:center;font-size:13px;font-weight:700;line-height:1;box-shadow:0 2px 6px rgba(15,23,42,.2);cursor:copy}
-.aa-drawmain{left:20px;right:20px;margin:0 auto;width:fit-content;transform:none;flex-wrap:wrap;justify-content:center;row-gap:8px;max-width:min(620px,calc(100% - 40px))}
-.aa-drawmain .aa-draw-hint{flex:1 0 100%;text-align:center}
-.aa-draw-hint{min-width:0;color:#5B6660}.aa-draw-hint b{color:#16201A}
-.aa-draw-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.aa-draw-btns .aa-btn{min-height:44px}
-.aa-dropall{position:absolute;inset:0;z-index:30;display:grid;place-items:center;padding:24px;background:rgba(15,21,19,.35);backdrop-filter:blur(2px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,visibility .2s}
-.aa-dropall.is-on{opacity:1;visibility:visible}
-.aa-dropall-box{width:min(760px,100%);height:min(460px,100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border:2.5px dashed #446A36;border-radius:24px;background:rgba(247,250,245,.96);color:#294127;font-size:14px;transform:scale(.96);transition:transform .2s}
-.aa-dropall.is-on .aa-dropall-box{transform:scale(1)}
-.aa-dropall-box b{font-size:18px;color:#16201A}.aa-dropall-box span{color:#5B6660}
-@media (max-width:639px){.aa-drawmain{left:8px;right:8px;bottom:8px;transform:none;max-width:none;padding:10px}.aa-draw-hint{flex:1 0 100%;text-align:center}.aa-draw-btns{width:100%;justify-content:center}.aa-draw-btns .aa-btn:not(.is-primary)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
-@media (prefers-reduced-motion:reduce){.aa-dropall,.aa-dropall-box,.aa-vx{transition:none}}
+.aa-dp{position:absolute;z-index:6;left:20px;right:20px;bottom:20px;margin:0 auto;width:min(560px,calc(100% - 40px));border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:12px;animation:aa-dp-in .25s ease-out}
+@keyframes aa-dp-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.aa-dp-top{display:flex;align-items:center;gap:12px;min-width:0}
+.aa-dp-ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#EEF3EB;color:#446A36}
+.aa-dp-tx{flex:1;min-width:0}
+.aa-dp-tx b{display:block;font-size:14px;color:#16201A}
+.aa-dp-tx small{display:block;font-size:12px;color:#5B6660;line-height:1.35;margin-top:2px}
+.aa-dp-area{flex:none;text-align:right;padding-left:12px;border-left:1px solid #E3E8E2}
+.aa-dp-area b{display:block;font-size:20px;font-weight:700;letter-spacing:-.02em;color:#16201A;font-variant-numeric:tabular-nums;line-height:1.1}
+.aa-dp-area b.is-empty{color:#A3ADA6}
+.aa-dp-area small{display:block;font-size:11px;color:#7A857E;margin-top:2px}
+.aa-dp-bar{display:flex;align-items:center;gap:8px}
+.aa-dp-tools{display:flex;gap:2px;padding:3px;border-radius:13px;background:#F1F4EF;min-width:0}
+.aa-dp-tool{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 11px;border:0;border-radius:10px;background:transparent;color:#294127;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background-color .15s,color .15s}
+.aa-dp-tool:hover:not(:disabled){background:#fff;box-shadow:0 1px 2px rgba(15,21,19,.08)}
+.aa-dp-tool:disabled{color:#A3ADA6;cursor:not-allowed}
+.aa-dp-tool:focus-visible,.aa-dp-cancel:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-dp-act{margin-left:auto;display:flex;align-items:center;gap:6px}
+.aa-dp-cancel{min-height:44px;padding:0 12px;border:0;background:transparent;color:#5B6660;font:inherit;font-size:13px;font-weight:600;border-radius:10px;cursor:pointer}
+.aa-dp-cancel:hover{color:#16201A;background:rgba(22,32,26,.05)}
+.aa-dp-act .aa-btn{min-height:44px;padding:0 18px}
+@media (max-width:639px){
+ .aa-dp{left:0;right:0;bottom:0;width:auto;border-radius:22px 22px 0 0;padding:12px 12px 14px}
+ .aa-dp-ic{display:none}
+ .aa-dp-bar{flex-wrap:wrap}
+ .aa-dp-tools{flex:1 0 100%;justify-content:space-between}
+ .aa-dp-tool{flex:1;flex-direction:column;gap:2px;min-height:48px;padding:4px 2px;font-size:11px}
+ .aa-dp-act{flex:1 0 100%;margin-left:0}
+ .aa-dp-act .aa-btn{flex:1;justify-content:center}
+}
+/* Arrastar um arquivo: a área de soltura cresce dentro do próprio quadro inicial */
+.aa-drop-big{display:none}
+.aa .aa-entry.is-dragging [data-aa-pane]:not([data-aa-pane="arquivo"]),.aa .aa-entry.is-dragging .aa-methods,.aa .aa-entry.is-dragging .aa-entry-incl,.aa .aa-entry.is-dragging [data-aa-go],.aa .aa-entry.is-dragging [data-aa-error]{display:none!important}
+.aa .aa-entry.is-dragging [data-aa-pane="arquivo"]{display:flex!important;flex:1;min-height:260px}
+.aa-entry.is-dragging .aa-drop{flex:1;justify-content:center;gap:10px;border:2.5px dashed #446A36;background:#F7FAF5;color:#294127;animation:aa-drop-grow .22s ease-out}
+.aa-entry.is-dragging .aa-drop>:not(.aa-drop-big){display:none}
+.aa-entry.is-dragging .aa-drop-big{display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.aa-drop-big .ic{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:#EEF3EB;color:#446A36}
+.aa-drop-big b{font-size:17px;color:#16201A}
+.aa-drop-big span{font-size:13px;color:#5B6660}
+@keyframes aa-drop-grow{from{opacity:.4;transform:scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.aa-dp,.aa-entry.is-dragging .aa-drop{animation:none}.aa-vx,.aa-dp-tool{transition:none}}
 .aa-vertex{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #FF7A1A;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .aa-vertex.is-first{background:#FF7A1A;border-color:#fff;width:18px;height:18px}
 
@@ -570,9 +600,6 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
     <img class="aa-glogo" data-aa-glogo alt="Google" hidden>
 
-    <div class="aa-dropall" data-aa-dropall aria-hidden="true">
-      <div class="aa-dropall-box">{{ ic('up', 30) }}<b>Solte o arquivo aqui</b><span>KML, KMZ, GeoJSON ou shapefile (.zip)</span></div>
-    </div>
     <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title">
       <span class="aa-sheet-handle" aria-hidden="true"></span>
       <div class="aa-steps" aria-label="Etapas">
@@ -595,13 +622,14 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
       </div>
       <div data-aa-pane="arquivo" hidden>
         <label class="aa-drop" data-aa-drop>
+          <span class="aa-drop-big" aria-hidden="true"><span class="ic">{{ ic('up', 26) }}</span><b>Solte o arquivo aqui</b><span>KML, KMZ, GeoJSON ou shapefile (.zip)</span></span>
           {{ ic('file', 22) }}
           <span data-aa-filename>Solte o arquivo aqui ou <b>escolha no computador</b></span>
           <input type="file" data-aa-file accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only">
         </label>
       </div>
       <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel e toque em “Começar a desenhar”. Clique em cada canto: a área fecha sozinha. Arraste os cantos para ajustar e toque em “Concluir”.</div>
-      <div>
+      <div class="aa-entry-incl">
         <div class="aa-ey" style="margin-bottom:6px">Incluído na análise</div>
         <ul class="aa-incl" aria-label="O que a análise traz">
           <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Uso do solo</li>
@@ -616,15 +644,23 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
     </section>
 
-    <div class="aa-drawbar aa-drawmain aa-glass" data-aa-drawbar role="toolbar" aria-label="Desenhar o perímetro" hidden>
-      <span class="aa-draw-hint" data-aa-draw-hint aria-live="polite">Clique no mapa para marcar o primeiro canto.</span>
-      <span class="aa-draw-btns">
-        <button type="button" class="aa-btn is-flat" data-aa-draw-undo disabled title="Desfazer (Ctrl+Z)">{{ ic('undo', 16) }}<span>Desfazer</span></button>
-        <button type="button" class="aa-btn is-flat" data-aa-draw-remove disabled title="Remove o canto selecionado (ou o último)">{{ ic('minus', 16) }}<span>Remover ponto</span></button>
-        <button type="button" class="aa-btn is-flat" data-aa-draw-clear disabled>{{ ic('x', 16) }}<span>Limpar</span></button>
-        <button type="button" class="aa-btn is-flat aa-draw-x" data-aa-draw-cancel aria-label="Parar de desenhar" title="Parar de desenhar (Esc)">{{ ic('back', 16) }}<span>Voltar</span></button>
-        <button type="button" class="aa-btn is-primary" data-aa-draw-done disabled>{{ ic('check', 16, 2.2) }}<span>Concluir</span></button>
-      </span>
+    <div class="aa-dp aa-glass" data-aa-drawbar role="toolbar" aria-label="Desenhar o perímetro" hidden>
+      <div class="aa-dp-top">
+        <span class="aa-dp-ic" aria-hidden="true">{{ ic('poly', 20) }}</span>
+        <div class="aa-dp-tx"><b>Desenhe o perímetro</b><small data-aa-draw-hint aria-live="polite">Clique no mapa para marcar o primeiro canto.</small></div>
+        <div class="aa-dp-area"><b data-aa-draw-area class="is-empty">0,00 ha</b><small data-aa-draw-count>0 cantos</small></div>
+      </div>
+      <div class="aa-dp-bar">
+        <div class="aa-dp-tools">
+          <button type="button" class="aa-dp-tool" data-aa-draw-undo disabled title="Desfazer (Ctrl+Z)">{{ ic('undo', 16) }}<span>Desfazer</span></button>
+          <button type="button" class="aa-dp-tool" data-aa-draw-remove disabled title="Remove o canto selecionado (ou o último)">{{ ic('minus', 16) }}<span>Remover ponto</span></button>
+          <button type="button" class="aa-dp-tool" data-aa-draw-clear disabled>{{ ic('x', 16) }}<span>Limpar</span></button>
+        </div>
+        <div class="aa-dp-act">
+          <button type="button" class="aa-dp-cancel" data-aa-draw-cancel title="Parar de desenhar (Esc)">Cancelar</button>
+          <button type="button" class="aa-btn is-primary" data-aa-draw-done disabled>{{ ic('check', 16, 2.2) }}Concluir</button>
+        </div>
+      </div>
     </div>
 
     <div class="aa-drawbar aa-fxbar" data-aa-fxbar hidden role="toolbar" aria-label="Desenhar a área a corrigir">
@@ -758,5 +794,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=28"></script>
+<script src="/static/js/area_analysis.js?v=29"></script>
 {% endblock %}

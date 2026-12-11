@@ -272,12 +272,11 @@
   };
   fileInput.addEventListener('change', () => pickFile(fileInput.files[0]));
   // Arrastar um arquivo sobre a página abre uma área de soltura grande (só na etapa de informar a área).
-  const dropAll = $('[data-aa-dropall]');
   const FILE_OK = /\.(kml|kmz|geojson|json|zip)$/i;
   let dragDepth = 0;
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
   const canDrop = () => !$('[data-aa-entry]').hidden && !state.draw;
-  const setDragging = (on) => { dropAll.classList.toggle('is-on', on); dropAll.setAttribute('aria-hidden', String(!on)); };
+  const setDragging = (on) => $('[data-aa-entry]').classList.toggle('is-dragging', on);
   window.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
@@ -400,9 +399,13 @@
   const drawHint = () => {
     const d = state.draw;
     const n = d.points.length;
-    $('[data-aa-draw-hint]').innerHTML = n === 0 ? 'Clique no mapa para marcar o primeiro canto.'
-      : n < 3 ? `<b>${n} ${n === 1 ? 'canto' : 'cantos'}</b> · marque pelo menos 3`
-      : `<b>${fmtHa(ringArea(d.points))}</b> · ${n} cantos · arraste para ajustar`;
+    $('[data-aa-draw-hint]').textContent = n === 0 ? 'Clique no mapa para marcar o primeiro canto.'
+      : n < 3 ? `Marque mais ${3 - n} ${3 - n === 1 ? 'canto' : 'cantos'} para fechar a área.`
+      : 'Arraste os cantos para ajustar. O + cria um canto novo.';
+    const area = $('[data-aa-draw-area]');
+    area.textContent = fmtHa(n >= 3 ? ringArea(d.points) : 0);
+    area.classList.toggle('is-empty', n < 3);
+    $('[data-aa-draw-count]').textContent = `${n} ${n === 1 ? 'canto' : 'cantos'}`;
     $('[data-aa-draw-undo]').disabled = !d.hist.length;
     $('[data-aa-draw-remove]').disabled = n === 0;
     $('[data-aa-draw-clear]').disabled = n === 0;
