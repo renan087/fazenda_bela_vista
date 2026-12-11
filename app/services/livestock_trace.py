@@ -405,7 +405,7 @@ def devices(db: Session, farm: Farm, today: date) -> dict:
         elif d.link == "teclado":
             hint = "Modo teclado · funciona em qualquer navegador, até no iPhone"
         elif d.link == "arquivo":
-            hint = "Exporte o arquivo da balança (CSV ou TXT) e envie em Pesagens"
+            hint = "Exporte o arquivo da balança (CSV ou TXT) e envie aqui"
         else:
             hint = "Peso digitado no tronco"
         rows.append({"id": d.id, "kind": d.kind, "kind_label": DEVICE_KINDS.get(d.kind, d.kind), "name": d.name, "link": d.link, "link_label": LINKS.get(d.link, d.link),

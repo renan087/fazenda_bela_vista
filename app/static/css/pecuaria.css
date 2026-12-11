@@ -1243,10 +1243,17 @@ button.pkt-eq { cursor: pointer; } button.pkt-eq:hover { background: #EAF2E5; }
 .pkt-hw { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid #F1F4F0; } .pkt-hw:first-child { border-top: 0; }
 .pkt-hw .pkc-ico { width: 36px; height: 36px; border-radius: 11px; } .pkt-hw b { font-size: 14px; } .pkt-hw p { margin: 3px 0 0; font-size: 13px; color: #5B6660; }
 .pkt-lost { border-top: 1px solid #EEF1ED; }
-.pkt-file { width: 100%; }
 @media (max-width: 639px) {
   .pkt-types { grid-template-columns: minmax(0, 1fr); }
   .pkt-dev { grid-template-columns: 40px minmax(0, 1fr); } .pkt-dev em { grid-column: 2; text-align: left; }
   .pkt-pr { grid-template-columns: 24px minmax(56px, 80px) 14px minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .pkt-read .pulse::after { animation: none; } }
+
+/* Campos da Pecuária: calendário e limpar busca no padrão do SiSFarm (sem o visual do navegador) */
+.pk-page input[type="date"]::-webkit-calendar-picker-indicator, .pk-drawer input[type="date"]::-webkit-calendar-picker-indicator { opacity: .5; cursor: pointer; padding: 4px; border-radius: 6px; transition: opacity .15s, background .15s; }
+.pk-page input[type="date"]::-webkit-calendar-picker-indicator:hover, .pk-drawer input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .9; background: #EEF3EB; }
+.pk-page input[type="search"]::-webkit-search-cancel-button, .pk-drawer input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; cursor: pointer; opacity: .55;
+  background: center / 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235B6660' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E"); }
+.pk-page input[type="search"]::-webkit-search-cancel-button:hover, .pk-drawer input[type="search"]::-webkit-search-cancel-button:hover { opacity: .9; }

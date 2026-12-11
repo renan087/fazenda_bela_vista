@@ -354,8 +354,8 @@
         test = `<div class="pkt-live"><small>Peso na balança</small><span class="pkt-num" data-tkg>${connected[d.id] ? '…' : '—'}</span><span data-tst>${serial ? (connected[d.id] ? 'Suba um animal na balança' : 'Ligue para testar') : 'Este navegador não liga na balança'}</span></div>
           <div class="pkc-pf2" style="padding:12px 0 0">${serial ? `<button type="button" class="sf-btn ${connected[d.id] ? 'sf-btn-secondary' : 'sf-btn-primary'}" data-tconn>${ic('plug', 15)}${connected[d.id] ? 'Desligar' : 'Ligar a balança'}</button>` : ''}</div>`;
       } else if (d.kind === 'arquivo') {
-        test = `<div class="pkt-live"><small>Importar pesagens</small><span>Arquivo CSV ou TXT com o brinco (ou número oficial) e o peso em cada linha</span>
-          <input type="file" class="pk-in pkt-file" accept=".csv,.txt,text/csv,text/plain" data-tfile aria-label="Arquivo da balança"></div>`;
+        test = `<label class="pk-drop" style="min-height:150px" data-tdrop><span class="pk-drop-ic">${ic('upload', 26)}</span><b>Escolher o arquivo da balança</b>
+          <span class="pk-muted">CSV ou TXT com o brinco (ou número oficial) e o peso em cada linha</span><input type="file" hidden accept=".csv,.txt,text/csv,text/plain" data-tfile></label>`;
       } else {
         test = '<div class="pks-note"><span class="pkc-ico t-info">' + ic('info', 14) + '</span><span>No curral, digite o peso que aparece no visor da balança.</span></div>';
       }
@@ -364,7 +364,7 @@
       return `<div class="pkc-ph2"><small>${esc(d.kind_label)}</small><h2>${esc(d.name)}</h2><p>${esc(d.link_label)} · ${esc(d.last)}</p></div>
         <div class="pkc-ps">${test}</div>${opts}
         <div class="pkc-ps"><div class="pkc-mini"><div><small>Leituras</small><b>${d.reads}</b></div><div><small>Como liga</small><b>${esc(d.link_label)}</b></div><div><small>Última</small><b>${esc(d.last_value ? (d.last_value.length > 8 ? '…' + d.last_value.slice(-4) : d.last_value) : '—')}</b></div></div></div>
-        <div class="pkc-pf2"><a class="sf-btn sf-btn-primary" href="/pecuaria/curral">${ic('cow')}Usar no curral</a><button type="button" class="sf-btn sf-btn-secondary" data-remove>${ic('x', 15)}Remover</button></div>`;
+        <div class="pkc-pf2">${d.kind === 'arquivo' ? '' : `<a class="sf-btn sf-btn-primary" href="/pecuaria/curral">${ic('cow')}Usar no curral</a>`}<button type="button" class="sf-btn sf-btn-secondary" data-remove>${ic('x', 15)}Remover</button></div>`;
     }
     function drawPanel() {
       const box = $('[data-pk-panel]');
@@ -397,7 +397,13 @@
       const secs = $('[data-savesecs]', box);
       if (secs) secs.addEventListener('click', () => save(d, { stable_secs: $('[data-secs]', box).value }));
       const file = $('[data-tfile]', box);
-      if (file) file.addEventListener('change', () => importFile(file.files[0]));
+      if (file) {
+        file.addEventListener('change', () => { importFile(file.files[0]); file.value = ''; });
+        const drop = $('[data-tdrop]', box);
+        ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+        ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('is-over')));
+        drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) importFile(e.dataTransfer.files[0]); });
+      }
       $('[data-remove]', box).addEventListener('click', async () => {
         const ok = window.sfConfirm ? await window.sfConfirm({ title: `Remover ${d.name}?`, text: 'As leituras e pesagens já gravadas continuam.', ok: 'Remover' }) : window.confirm('Remover o equipamento?');
         if (!ok) return;
