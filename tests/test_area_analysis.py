@@ -1296,3 +1296,30 @@ def test_engine_v3_calibration_reports_series_numbers_per_patch(monkeypatch):
     assert pasto["ha"] > mata["ha"] > 2 and mata["retangular"] > 0.9
     assert pasto["ndvi_p10_med"] == 0.2 and pasto["amplitude_med"] == 0.5 and pasto["verde_ano_todo_pct"] == 0
     assert mata["solo_frac_med"] == 0 and mata["verde_ano_todo_pct"] == 100
+
+
+def test_engine_v3_signs_only_cells_do_not_swallow_engine_backed_orchards(monkeypatch):
+    # Talhão reto que o motor vê como pomar (sobre pasto) encostado num talhão só de sinais, irregular: o primeiro
+    # continua sugerido; o segundo cai sozinho e aparece em pomar_descartadas.
+    _fake_check(monkeypatch)
+    backed = lambda x, y: 33 <= x < 57 and 33 <= y < 57  # noqa: E731
+    signs_only = lambda x, y: 57 <= x < 100 and 33 <= y < 33 + (100 - x)  # noqa: E731  (encostado, em triângulo)
+    bits_ok = area_check.EV_IRRIGATED | area_check.EV_HISTORY
+    bits_stable = area_check.EV_STABLE | area_check.EV_HISTORY
+
+    def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
+        return bytearray((POM if backed(i % width, i // width) else PAS) + 13 for i in range(width * height))
+
+    def evidence(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
+        out = bytearray(width * height)
+        for i in range(width * height):
+            x, y = i % width, i // width
+            out[i] = bits_ok if backed(x, y) else bits_stable if signs_only(x, y) else 0
+        return out
+
+    monkeypatch.setattr(area_check, "_fetch_engine", engine)
+    monkeypatch.setattr(area_check, "_fetch_evidence", evidence)
+    out = area_check.check_land_use(SQUARE, version=3)
+    pomar = [x for x in out["suggestions"] if x["kind"] == "pomar"]
+    assert len(pomar) == 1 and pomar[0]["confidence"] == "alta" and 5 < pomar[0]["hectares"] < 7.5
+    assert out["engine"]["pomar_descartadas"] and out["engine"]["pomar_descartadas"][0]["retangular"] < area_check.RECT_MIN

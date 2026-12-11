@@ -584,7 +584,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                 for fx in range(factor):
                     if evidence is not None:
                         ev = evidence[base + fx]
-                        ev_orchard += bool(ev & (EV_IRRIGATED | EV_STABLE)) and bool(ev & EV_HISTORY) or bool(ev & EV_PERENNIAL)
+                        ev_orchard += (ev & (EV_IRRIGATED | EV_HISTORY)) == (EV_IRRIGATED | EV_HISTORY) or bool(ev & EV_PERENNIAL)
                         ev_history += bool(ev & EV_HISTORY)
                         ev_stable += (ev & (EV_STABLE | EV_HISTORY)) == (EV_STABLE | EV_HISTORY)
                     e = engine[base + fx]
@@ -615,7 +615,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             elif mb_key in ("vegetacao", "campo_nativo") and orchard:
                 kind[i] = ("pomar", "lavoura_perene", pomar_eng and ev_orchard >= agree_need)
                 backed[i] = pomar_eng
-            elif mb_key in ("pastagem", "mosaico", "lavoura") and pomar_eng and ev_orchard >= agree_need:
+            elif mb_key in ("pastagem", "mosaico", "lavoura") and pomar_eng and max(ev_orchard, ev_stable) >= agree_need:
                 kind[i] = ("pomar", "lavoura_perene", True)
                 backed[i] = 1
             elif open_orchards and mb_key in ("pastagem", "mosaico", "lavoura") and ev_stable >= need:
@@ -630,6 +630,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
 
     seen = bytearray(width * height)
     found = []
+    dropped: list[dict[str, Any]] = []  # pomar só pelos sinais, descartado por não ter bordas retas (calibração)
     for start in range(width * height):
         if not kind[start] or seen[start]:
             continue
@@ -651,7 +652,8 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if 0 <= nx < width and 0 <= ny < height:
                     j = ny * width + nx
-                    if kind[j] and not seen[j] and kind[j][0] == direction and kind[j][1] == target:
+                    # "Só sinais" e "o motor também vê" não se misturam: cada mancha passa pela sua própria regra.
+                    if kind[j] and not seen[j] and kind[j][0] == direction and kind[j][1] == target and backed[j] == backed[start]:
                         seen[j] = 1
                         stack.append(j)
         hectares = area_ha * mass / total
@@ -664,6 +666,10 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         rect = rectangularity(cells) if direction == "pomar" else None
         # Só os sinais de cultivo, sem o motor ver plantio: exige talhão de bordas retas (o desenho do plantio) e ≥ 1 ha.
         if direction == "pomar" and eng_mass < 0.5 * mass and (rect < RECT_MIN or hectares < POMAR_SIGNS_HA):
+            cx = sum(c[0] for c in cells) / len(cells)
+            cy = sum(c[1] for c in cells) / len(cells)
+            dropped.append({"ha": round(hectares, 1), "retangular": round(rect, 2),
+                            "centro": [round(top - (cy + 0.5) * step, 5), round(left + (cx + 0.5) * step, 5)]})
             continue
         found.append({"cells": cells, "hectares": hectares, "to": target, "from": max(froms, key=froms.get), "direction": direction,
                       "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass), "rect": rect,
@@ -715,6 +721,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             "classes": classes,
             "agreement_pct": round(100 * agree / compared, 1) if compared else None,
             "classified_pct": round(seen_pct, 1),
+            "pomar_descartadas": sorted(dropped, key=lambda d: -d["ha"])[:10],
         },
     }
 
