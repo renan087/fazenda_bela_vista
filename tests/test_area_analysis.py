@@ -277,7 +277,7 @@ def test_map_tiles_budget_counts_per_day_and_falls_back(area_app, monkeypatch):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
 
     page = area_app.get("/analise-area")
-    assert "chave-tiles" in page.text and "Google Satélite" in page.text and "Transparência" in page.text
+    assert "chave-tiles" in page.text and "Google Satélite" in page.text and "Cores" in page.text
 
     first = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "60"}).json()["data"]
     assert first["enabled"] and first["used_today"] == 60 and "key" not in first

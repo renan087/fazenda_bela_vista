@@ -423,11 +423,51 @@
   };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let tab = 'uso';
+
+  // Ícones e menus suspensos do painel (fecham ao clicar fora e com Esc).
+  const SVG = (d, w = 16, sw = 2) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const IC = {
+    eye: SVG('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', 17, 1.8),
+    eyeOff: SVG('<path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.7 0 3.2-.5 4.5-1.1"/>', 17, 1.8),
+    chev: SVG('<path d="m6 9 6 6 6-6"/>'),
+    check: SVG('<path d="M20 6 9 17l-5-5"/>', 13, 3),
+    tip: SVG('<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/>'),
+    warn: SVG('<path d="M12 8v5M12 16h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/>', 18, 2.4),
+    block: SVG('<path d="M12 8v5M12 16h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>', 18, 2.4),
+    ok: SVG('<path d="M20 6 9 17l-5-5"/>', 18, 2.6),
+  };
+  const pops = { el: null, btn: null, onClose: null };
+  const closePop = () => {
+    if (!pops.el) return;
+    pops.el.hidden = true;
+    if (pops.btn) pops.btn.setAttribute('aria-expanded', 'false');
+    const done = pops.onClose;
+    Object.assign(pops, { el: null, btn: null, onClose: null });
+    if (done) done();
+  };
+  const openPop = (el, btn, onClose) => {
+    if (pops.el === el) { closePop(); return; }
+    closePop();
+    el.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    Object.assign(pops, { el, btn, onClose });
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (pops.el && !pops.el.contains(e.target) && !pops.btn.contains(e.target)) closePop();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pops.el) { const b = pops.btn; closePop(); b.focus({ preventScroll: true }); }
+  });
+  $('[data-aa-more]').addEventListener('click', (e) => openPop($('[data-aa-more-pop]'), e.currentTarget));
+  $('[data-aa-src-btn]').addEventListener('click', (e) => openPop($('[data-aa-src-pop]'), e.currentTarget));
+  $('[data-aa-foot-act]').addEventListener('click', () => restrAgain());
   const detachOverlays = (v) => Object.values(v.overlays).forEach((o) => map.removeLayer(o));
   const clearOverlays = () => {
-    Object.values(views).forEach((v) => { detachOverlays(v); v.overlays = {}; v.visible = {}; v.data = null; });
+    Object.values(views).forEach((v) => { detachOverlays(v); v.overlays = {}; v.visible = {}; v.data = null; v.picking = false; });
     state.overlays = {};
     state.visible = {};
+    Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false });
+    restrBadge();
   };
   const fmtNum = (n) => Number(n).toLocaleString('pt-BR');
 
@@ -455,35 +495,65 @@
     return new Set(RESTR_BASES.map((b) => b.key));
   })();
   const saveRestrPick = () => { try { localStorage.setItem('aa-restr-bases', JSON.stringify([...restrPick])); } catch { /* segue */ } };
+  const RESTR_GROUPS = [['Desmatamento', ['prodes']], ['Embargos', ['embargo_ibama', 'embargo_icmbio']], ['Áreas protegidas', ['terra_indigena', 'uc_federal', 'uc_estadual']], ['Fundiário', ['assentamento', 'floresta_publica']]];
+  const restrUi = { open: {}, okOpen: false, year: 0, pal: false };
   const renderRestrPicker = () => {
+    const v = views.restr;
     const rows = $('[data-aa-rows]');
     const all = restrPick.size === RESTR_BASES.length;
-    rows.innerHTML = `<div class="aa-rp-head"><span class="aa-ey">Escolha o que consultar</span><button type="button" class="aa-rp-all" data-rp-all>${all ? 'Desmarcar todas' : 'Marcar todas'}</button></div>`;
-    RESTR_BASES.forEach((b) => {
-      const row = document.createElement('label');
-      row.className = 'aa-row aa-rp';
-      row.innerHTML = '<span class="nm"><span data-n></span><small data-d></small></span><input type="checkbox" role="switch" class="aa-switch">';
-      row.querySelector('[data-n]').textContent = b.name;
-      row.querySelector('[data-d]').textContent = b.detail;
-      const sw = row.querySelector('input');
-      sw.checked = restrPick.has(b.key);
-      sw.addEventListener('change', () => {
-        if (sw.checked) restrPick.add(b.key); else restrPick.delete(b.key);
-        saveRestrPick();
-        renderRestrPicker();
-        const again = $(`[data-aa-rows] .aa-rp:nth-of-type(${RESTR_BASES.indexOf(b) + 1}) input`);
-        if (again) again.focus({ preventScroll: true });
+    const groups = RESTR_GROUPS.map(([g, keys]) => [g, RESTR_BASES.filter((b) => keys.includes(b.key))]);
+    const known = new Set(RESTR_GROUPS.flatMap(([, k]) => k));
+    const rest = RESTR_BASES.filter((b) => !known.has(b.key));
+    if (rest.length) groups.push(['Outras', rest]);
+    rows.innerHTML = `<div class="aa-pk-head"><div><h3>O que consultar?</h3><p>Bases públicas oficiais. Leva alguns segundos.</p></div><button type="button" class="aa-lnk" data-rp-all>${all ? 'Desmarcar todas' : 'Marcar todas'}</button></div>`;
+    groups.filter(([, list]) => list.length).forEach(([g, list]) => {
+      rows.insertAdjacentHTML('beforeend', `<div class="aa-sec">${esc(g)}</div>`);
+      list.forEach((b) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'aa-pk';
+        row.setAttribute('role', 'switch');
+        row.setAttribute('aria-checked', String(restrPick.has(b.key)));
+        row.dataset.k = b.key;
+        row.innerHTML = '<span class="n"><span data-n></span><small data-d></small></span><span class="aa-tg" aria-hidden="true"></span>';
+        row.querySelector('[data-n]').textContent = b.name;
+        row.querySelector('[data-d]').textContent = b.detail;
+        row.addEventListener('click', () => {
+          if (restrPick.has(b.key)) restrPick.delete(b.key); else restrPick.add(b.key);
+          saveRestrPick();
+          renderRestrPicker();
+          const again = $(`[data-aa-rows] .aa-pk[data-k="${b.key}"]`);
+          if (again) again.focus({ preventScroll: true });
+        });
+        rows.appendChild(row);
       });
-      rows.appendChild(row);
     });
     const n = restrPick.size;
-    rows.insertAdjacentHTML('beforeend', `<div class="aa-rp-foot"><button type="button" class="aa-btn is-primary" data-rp-go ${n ? '' : 'disabled'}>${n ? `Consultar ${n === RESTR_BASES.length ? 'todas as bases' : n === 1 ? '1 base' : `${n} bases`}` : 'Escolha pelo menos uma base'}</button><p>Consulta nas bases públicas oficiais. Não é certidão.</p></div>`);
+    const label = n ? `Consultar ${n === RESTR_BASES.length ? 'todas as bases' : n === 1 ? '1 base' : `${n} bases`}` : 'Escolha pelo menos uma base';
+    rows.insertAdjacentHTML('beforeend', `<div class="aa-pk-cta">${v.data ? '<button type="button" class="aa-btn" data-rp-cancel>Cancelar</button>' : ''}<button type="button" class="aa-btn is-primary" data-rp-go ${n ? '' : 'disabled'}>${label}</button></div>`);
     rows.querySelector('[data-rp-all]').addEventListener('click', () => {
       if (all) restrPick.clear(); else RESTR_BASES.forEach((b) => restrPick.add(b.key));
       saveRestrPick();
       renderRestrPicker();
     });
-    rows.querySelector('[data-rp-go]').addEventListener('click', () => { if (restrPick.size) loadLazy('restr'); });
+    const cancel = rows.querySelector('[data-rp-cancel]');
+    if (cancel) cancel.addEventListener('click', () => { v.picking = false; showTab('restr'); });
+    rows.querySelector('[data-rp-go]').addEventListener('click', () => {
+      if (!restrPick.size) return;
+      detachOverlays(v);
+      Object.assign(v, { data: null, overlays: {}, visible: {}, picking: false });
+      Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false });
+      state.overlays = v.overlays;
+      state.visible = v.visible;
+      restrBadge();
+      loadLazy('restr');
+    });
+  };
+  const renderRestrLoading = () => {
+    const rows = $('[data-aa-rows]');
+    const list = RESTR_BASES.filter((b) => restrPick.has(b.key));
+    rows.innerHTML = `<div class="aa-pk-head"><div><h3>Consultando as bases</h3><p>${list.length === 1 ? '1 base' : `${list.length} bases`} · leva alguns segundos</p></div></div><div class="aa-prog" aria-hidden="true"><i></i></div>`
+      + `<div style="margin-top:8px" role="status" aria-live="polite">${list.map((b) => `<div class="aa-ldr"><span class="s run" aria-hidden="true"></span>${esc(b.name)}</div>`).join('')}</div>`;
   };
   // Toque no mapa sobre uma mancha do PRODES: mostra o ano (lê o pixel da camada de cada ano).
   const OLD_PRODES = '#8C9690';
@@ -577,75 +647,180 @@
     prodesColor = hex;
     try { localStorage.setItem('aa-prodes-cor', hex); } catch { /* segue */ }
     applyProdesColor();
-    if (tab === 'restr' && views.restr.data) renderRows(views.restr);
+    if (tab === 'restr' && views.restr.data) { renderRows(views.restr); prodesFocus(); }
   };
 
   const restrAgain = () => {
     const v = views.restr;
-    detachOverlays(v);
-    Object.assign(v, { data: null, overlays: {}, visible: {} });
-    state.overlays = v.overlays;
-    state.visible = v.visible;
+    closePop();
+    v.picking = true;
     showTab('restr');
   };
-
+  const restrBadge = () => {
+    const b = $('[data-aa-restr-bdg]');
+    const d = views.restr.data;
+    const n = d ? d.counts.block + d.counts.warn : 0;
+    b.hidden = !n;
+    b.textContent = n ? String(n) : '';
+    b.classList.toggle('is-block', !!(d && d.counts.block));
+    const chip = $('[data-aa-bioma]');
+    chip.hidden = !(d && d.bioma);
+    $('[data-aa-bioma-tx]').textContent = d && d.bioma ? d.bioma : '';
+  };
+  const prodesFocus = () => {
+    const v = views.restr;
+    Object.entries(v.overlays).forEach(([k, layer]) => {
+      if (!k.startsWith('prodes:') || k === 'prodes:antigo' || !map.hasLayer(layer)) return;
+      const y = Number(k.slice(7));
+      const on = v.visible[k] !== false;
+      layer.setOpacity(on ? state.opacity * (restrUi.year && restrUi.year !== y ? 0.25 : 1) : 0);
+    });
+  };
+  const shareOf = (ha) => {
+    const total = state.result ? state.result.area_ha : 0;
+    return total ? `${(ha / total * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% da área` : '';
+  };
+  const restrCard = (v, c) => {
+    const isProdes = c.key === 'prodes';
+    const card = document.createElement('div');
+    card.className = `aa-rc is-${c.status}`;
+    const open = restrUi.open[c.key] !== false;
+    const keys = Object.keys(v.overlays).filter((k) => (k === c.key || k.startsWith(`${c.key}:`)) && k !== 'prodes:antigo');
+    const title = isProdes ? 'Desmatamento após 2008' : c.name;
+    const sub = isProdes ? `PRODES · ${c.items.length === 1 ? '1 ano' : `${c.items.length} anos`} com registro` : c.detail;
+    const ha = c.hectares > 0 ? `${esc(fmtHa(c.hectares))}<small>${esc(shareOf(c.hectares))}</small>` : `<small style="font-size:12px">${esc(c.tag)}</small>`;
+    card.innerHTML = `<div class="aa-rc-h"><span class="dt" style="background:${STATUS[c.status] || STATUS.error}"></span><div class="t"><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="ha">${ha}</div></div>`;
+    const head = card.firstChild;
+    if (keys.length) {
+      const eye = document.createElement('button');
+      eye.type = 'button';
+      eye.className = 'aa-ib';
+      const on = v.visible[keys[0]] !== false;
+      eye.setAttribute('aria-pressed', String(on));
+      eye.setAttribute('aria-label', `${on ? 'Esconder' : 'Mostrar'} ${title.toLowerCase()} no mapa`);
+      eye.innerHTML = on ? IC.eye : IC.eyeOff;
+      eye.addEventListener('click', () => {
+        const now = eye.getAttribute('aria-pressed') !== 'true';
+        [...keys, ...(isProdes ? ['prodes:antigo'] : [])].forEach((k) => { if (!v.overlays[k]) return; v.visible[k] = now; v.overlays[k].setOpacity(now ? state.opacity : 0); });
+        if (isProdes && now) prodesFocus();
+        if (!now) map.closePopup();
+        eye.setAttribute('aria-pressed', String(now));
+        eye.setAttribute('aria-label', `${now ? 'Esconder' : 'Mostrar'} ${title.toLowerCase()} no mapa`);
+        eye.innerHTML = now ? IC.eye : IC.eyeOff;
+      });
+      head.appendChild(eye);
+    }
+    const cv = document.createElement('button');
+    cv.type = 'button';
+    cv.className = 'aa-ib is-cv';
+    cv.setAttribute('aria-expanded', String(open));
+    cv.setAttribute('aria-label', open ? `Recolher ${title.toLowerCase()}` : `Abrir ${title.toLowerCase()}`);
+    cv.innerHTML = IC.chev;
+    cv.addEventListener('click', () => { restrUi.open[c.key] = !open; if (open && isProdes) restrUi.pal = false; renderRestr(v); });
+    head.appendChild(cv);
+    if (!open) return card;
+    const body = document.createElement('div');
+    body.className = 'aa-rc-b';
+    if (isProdes && c.items.length) {
+      const data = Object.fromEntries(c.items.map((i) => [i.year, i]));
+      const years = c.items.map((i) => i.year);
+      const lo = Math.min(2009, ...years), hi = Math.max(...years);
+      const max = Math.max(...c.items.map((i) => i.hectares));
+      const colorOf = (y) => (prodesColor || data[y].color);
+      let bars = '';
+      for (let y = lo; y <= hi; y += 1) {
+        const it = data[y];
+        if (!it) { bars += `<button type="button" class="aa-bar e" style="height:3px" disabled aria-label="${y}: sem registro" title="${y}: sem registro"></button>`; continue; }
+        const cls = restrUi.year === y ? 'on' : (restrUi.year ? 'dim' : '');
+        bars += `<button type="button" class="aa-bar ${cls}" data-y="${y}" style="height:${Math.max(5, it.hectares / max * 52)}px;background:${esc(colorOf(y))}" aria-pressed="${restrUi.year === y}" aria-label="${y}: ${esc(it.hectares_label)}" title="${y}: ${esc(it.hectares_label)}"></button>`;
+      }
+      const span = hi - lo;
+      const ticks = [lo, lo + Math.round(span / 4), lo + Math.round(span / 2), lo + Math.round(span * 3 / 4), hi].filter((y, i, a) => a.indexOf(y) === i);
+      const sel = restrUi.year && data[restrUi.year];
+      const line = sel
+        ? `<i style="background:${esc(colorOf(restrUi.year))}"></i><b>${restrUi.year}</b><span>ago/${restrUi.year - 1} a jul/${restrUi.year}</span><em>${esc(sel.hectares_label)}</em>`
+        : `<i style="background:${esc(prodesColor || '#D18A00')}"></i><b>Todos os anos</b><span>toque numa barra</span><em>${esc(fmtHa(c.hectares))}</em>`;
+      const old = c.before_ha > 0 ? `<span class="aa-pf-old"><i></i>Até 2008: <b>${esc(fmtHa(c.before_ha))}</b> · referência</span>` : '<span></span>';
+      const dotBg = prodesColor || 'conic-gradient(#F6D06A,#E8892E,#A32B12,#F6D06A)';
+      body.innerHTML = `<div class="aa-ch" role="group" aria-label="Hectares desmatados por ano">${bars}</div><div class="aa-ax">${ticks.map((y) => `<span>${y}</span>`).join('')}</div>`
+        + `<div class="aa-yl">${line}</div>`
+        + `<div class="aa-pf">${old}<button type="button" class="aa-pal" aria-expanded="false" aria-haspopup="dialog"><span class="aa-pal-d" style="background:${dotBg}" aria-hidden="true"></span>Cores${IC.chev.replace('width="16" height="16"', 'width="12" height="12"')}</button>`
+        + `<div class="aa-pop aa-pal-pop" role="dialog" aria-label="Cores do desmatamento no mapa" hidden><div class="aa-ey">Cores no mapa</div><div class="aa-seg" role="radiogroup" aria-label="Cores do desmatamento"><button type="button" role="radio" aria-checked="${!prodesColor}" data-mode="ano">Por ano</button><button type="button" role="radio" aria-checked="${!!prodesColor}" data-mode="uma">Uma cor</button></div>`
+        + (prodesColor ? `<div class="aa-sws" role="radiogroup" aria-label="Escolha a cor">${PRODES_SWATCHES.map(([hex, name]) => `<button type="button" role="radio" aria-checked="${hex === prodesColor}" aria-label="${name}" title="${name}" data-hex="${hex}" style="--c:${hex}"></button>`).join('')}</div>` : '')
+        + '</div></div>'
+        + `<div class="aa-rc-tip">${IC.tip}<span>Peça a autorização de supressão (ASV) dessas áreas. Toque numa barra ou numa mancha no mapa para ver o ano.</span></div>`;
+      body.querySelectorAll('.aa-bar[data-y]').forEach((b) => b.addEventListener('click', () => {
+        const y = Number(b.dataset.y);
+        restrUi.year = restrUi.year === y ? 0 : y;
+        prodesFocus();
+        renderRestr(v);
+        const again = $(`[data-aa-rows] .aa-bar[data-y="${y}"]`);
+        if (again) again.focus({ preventScroll: true });
+      }));
+      const pal = body.querySelector('.aa-pal');
+      const pop = body.querySelector('.aa-pal-pop');
+      pal.addEventListener('click', () => { openPop(pop, pal, () => { restrUi.pal = false; }); restrUi.pal = !pop.hidden; });
+      pop.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.mode === 'uma' ? (prodesColor || PRODES_SWATCHES[0][0]) : '')));
+      pop.querySelectorAll('[data-hex]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.hex)));
+      if (restrUi.pal) requestAnimationFrame(() => { openPop(pop, pal, () => { restrUi.pal = false; }); restrUi.pal = true; });
+    } else {
+      const shown = c.items.slice(0, 5);
+      const list = shown.map((i) => `<li><span>${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
+        + (c.items.length > shown.length ? `<li><span><em>e mais ${c.items.length - shown.length}</em></span></li>` : '');
+      body.innerHTML = (list ? `<ul class="aa-rc-items">${list}</ul>` : '') + `<div class="aa-rc-tip">${IC.tip}<span>${esc(c.summary)}</span></div>`;
+    }
+    card.appendChild(body);
+    return card;
+  };
   const renderRestr = (v) => {
     const rows = $('[data-aa-rows]');
+    const keepScroll = $('[data-aa-body]').scrollTop;
+    closePop();
     rows.innerHTML = '';
     const n = v.data.counts;
+    const checks = v.data.checks;
+    const total = checks.length;
     let cls = 'is-ok';
-    let title = 'Nada impede nas bases consultadas';
-    if (n.block) { cls = 'is-block'; title = n.block === 1 ? '1 restrição que impede' : `${n.block} restrições que impedem`; } else if (n.warn) { cls = 'is-warn'; title = n.warn === 1 ? '1 ponto para verificar' : `${n.warn} pontos para verificar`; }
-    const more = [n.block && n.warn ? `${n.warn} para verificar` : '', n.error ? `${n.error} sem resposta agora` : '', v.data.bioma ? `Bioma ${v.data.bioma}` : ''].filter(Boolean).join(' · ');
-    rows.insertAdjacentHTML('beforeend', `<div class="aa-rs-sum ${cls}"><b>${esc(title)}</b>${more ? `<span>${esc(more)}</span>` : ''}</div>`);
-    const total = RESTR_BASES.length;
-    const done = v.data.checks.length;
-    rows.insertAdjacentHTML('beforeend', `<div class="aa-rp-again"><span>${done === total ? 'Todas as bases consultadas' : `${done} de ${total} bases consultadas`}</span><button type="button" class="aa-rp-all" data-rp-again>Escolher bases</button></div>`);
-    rows.querySelector('[data-rp-again]').addEventListener('click', restrAgain);
-    v.data.checks.forEach((c) => {
-      const row = document.createElement('div');
-      row.className = 'aa-row aa-rs';
-      const isProdes = c.key === 'prodes';
-      const shown = isProdes ? [...c.items].sort((x, y) => y.year - x.year) : c.items.slice(0, 3);
-      const dot = (color) => (color ? `<i class="aa-rs-yr" style="background:${esc(color)}"></i>` : '');
-      let items = shown.map((i) => `<li><span>${dot(isProdes && prodesColor ? prodesColor : i.color)}${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
-        + (c.items.length > shown.length ? `<li><span><em>e mais ${c.items.length - shown.length}</em></span></li>` : '');
-      if (isProdes && c.before_ha > 0) {
-        const yrs = c.before_years ? ` (${c.before_years[0] === c.before_years[1] ? c.before_years[0] : c.before_years.join('–')})` : '';
-        items += `<li><span>${dot(OLD_PRODES)}Até 2008${esc(yrs)} <em>antes do marco de 22/07/2008, só referência</em></span><b>${esc(fmtHa(c.before_ha))}</b></li>`;
-      }
-      if (isProdes && (c.items.length || c.before_ha > 0) && v.overlays[`prodes:${c.items[0]?.year}`]) items += '<li class="aa-rs-tip"><span><em>Toque numa mancha no mapa para ver o ano.</em></span></li>';
-      row.innerHTML = `<span class="dot"></span><span class="nm"><span>${esc(c.name)}</span><small>${esc(c.summary)}</small></span>`
-        + `<span class="aa-tag is-${c.status}">${esc(c.tag)}</span>`;
-      row.querySelector('.dot').style.background = STATUS[c.status] || STATUS.error;
-      const keys = Object.keys(v.overlays).filter((k) => k === c.key || k.startsWith(`${c.key}:`));
-      if (keys.length) {
-        const sw = document.createElement('input');
-        sw.type = 'checkbox';
-        sw.setAttribute('role', 'switch');
-        sw.className = 'aa-switch';
-        sw.checked = v.visible[keys[0]] !== false;
-        sw.setAttribute('aria-label', `Mostrar ${c.name.toLowerCase()} no mapa`);
-        sw.addEventListener('change', () => {
-          keys.forEach((k) => { v.visible[k] = sw.checked; v.overlays[k].setOpacity(sw.checked ? state.opacity : 0); });
-          if (!sw.checked) map.closePopup();
-        });
-        row.appendChild(sw);
-      }
-      if (items) row.insertAdjacentHTML('beforeend', `<ul class="aa-rs-items">${items}</ul>`);
-      if (isProdes && c.items.length && keys.length) {
-        const box = document.createElement('div');
-        box.className = 'aa-rs-color';
-        box.innerHTML = `<div class="aa-rs-seg" role="radiogroup" aria-label="Cores do desmatamento">`
-          + `<button type="button" role="radio" aria-checked="${!prodesColor}" data-mode="ano">Cor por ano</button>`
-          + `<button type="button" role="radio" aria-checked="${!!prodesColor}" data-mode="uma">Uma cor</button></div>`
-          + (prodesColor ? `<div class="aa-rs-sw" role="radiogroup" aria-label="Escolha a cor">${PRODES_SWATCHES.map(([hex, name]) => `<button type="button" role="radio" aria-checked="${hex === prodesColor}" aria-label="${name}" title="${name}" data-hex="${hex}" style="--c:${hex}"></button>`).join('')}</div>` : '');
-        box.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.mode === 'uma' ? (prodesColor || PRODES_SWATCHES[0][0]) : '')));
-        box.querySelectorAll('[data-hex]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.hex)));
-        row.appendChild(box);
-      }
-      rows.appendChild(row);
-    });
+    let icon = IC.ok;
+    let title = total === 1 ? 'Nada consta na base consultada' : `Nada consta nas ${total} bases`;
+    let sub = 'Nenhum embargo, área protegida ou desmatamento recente no perímetro.';
+    if (n.block) {
+      cls = 'is-block'; icon = IC.block;
+      title = n.block === 1 ? '1 restrição que impede' : `${n.block} restrições que impedem`;
+      sub = checks.filter((c) => c.status === 'block').map((c) => (c.hectares > 0 ? `${c.name} em ${fmtHa(c.hectares)}` : c.name)).join(' · ') + '.';
+    } else if (n.warn) {
+      cls = 'is-warn'; icon = IC.warn;
+      title = n.warn === 1 ? '1 ponto para verificar' : `${n.warn} pontos para verificar`;
+      sub = 'Nenhum impedimento. Confira os pontos abaixo antes de levar ao banco.';
+    } else if (n.error && !n.ok) {
+      cls = 'is-warn'; icon = IC.warn; title = 'As bases não responderam'; sub = 'Tente de novo em alguns minutos.';
+    }
+    const cnt = [[n.block, 'impede', '#B42318'], [n.warn, 'verificar', '#D18A00'], [n.ok, 'nada consta', '#1F7A3A']]
+      .concat(n.error ? [[n.error, 'sem resposta', '#9AA39C']] : [])
+      .map(([k, t, c]) => `<span><i style="background:${c}"></i><strong>${k}</strong>${t}</span>`).join('');
+    rows.insertAdjacentHTML('beforeend', `<div class="aa-vd ${cls}" role="status"><span class="ic">${icon}</span><div class="tx"><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="cnt">${cnt}</div></div>`);
+    const section = (label, list) => {
+      if (!list.length) return;
+      rows.insertAdjacentHTML('beforeend', `<div class="aa-sec">${label}<span>${list.length}</span></div>`);
+      list.forEach((c) => rows.appendChild(restrCard(v, c)));
+    };
+    section('Impede', checks.filter((c) => c.status === 'block'));
+    section('Para verificar', checks.filter((c) => c.status === 'warn'));
+    const errs = checks.filter((c) => c.status === 'error');
+    if (errs.length) {
+      rows.insertAdjacentHTML('beforeend', `<div class="aa-sec">Sem resposta<span>${errs.length}</span></div>`);
+      errs.forEach((c) => rows.insertAdjacentHTML('beforeend', `<div class="aa-er"><span class="aa-row-dot" style="width:8px;height:8px;border-radius:50%;background:#9AA39C;flex:none"></span><span><b>${esc(c.name)}</b> · ${esc(c.summary)}</span></div>`));
+    }
+    const oks = checks.filter((c) => c.status === 'ok');
+    if (oks.length) {
+      rows.insertAdjacentHTML('beforeend', `<div class="aa-sec">Nada consta<span>${oks.length}</span></div>`);
+      const wrap = document.createElement('div');
+      wrap.innerHTML = `<button type="button" class="aa-acc" aria-expanded="${restrUi.okOpen}"><span class="ck">${IC.check}</span>${oks.length === 1 ? '1 base com Nada Consta' : `${oks.length} bases com Nada Consta`}<span class="cv">${IC.chev}</span></button>`
+        + (restrUi.okOpen ? `<div class="aa-okl">${oks.map((c) => `<span>${IC.check}${esc(c.name.replace(' (PRODES)', ''))}</span>`).join('')}</div>` : '');
+      wrap.firstChild.addEventListener('click', () => { restrUi.okOpen = !restrUi.okOpen; renderRestr(v); const b = $('[data-aa-rows] .aa-acc'); if (b) b.focus({ preventScroll: true }); });
+      rows.appendChild(wrap);
+    }
+    $('[data-aa-body]').scrollTop = keepScroll;
   };
 
   // Benfeitorias (Open Buildings): carregadas depois do uso do solo, aparecem como uma linha a mais na lista.
@@ -666,46 +841,45 @@
     if (tab === 'uso') { bf.layer.setOpacity(bf.visible ? state.opacity : 0); bf.layer.addTo(map); if (state.shape) state.shape.bringToFront(); }
   };
   const bfRow = () => {
-    const row = document.createElement('div');
-    row.className = 'aa-row aa-bf';
+    const wrap = document.createElement('div');
+    wrap.innerHTML = '<div class="aa-sec">Benfeitorias<span>Google Open Buildings</span></div>';
     if (bf.loading) {
-      row.innerHTML = '<span class="dot" style="background:#E4572E"></span><span class="nm">Benfeitorias<small>Procurando construções no satélite…</small></span><span class="aa-spin aa-bf-spin" aria-hidden="true"></span>';
-      return row;
+      wrap.insertAdjacentHTML('beforeend', '<div class="aa-lr is-static"><span class="sw" style="background:#E4572E"></span><span class="n">Procurando construções…<small>Leva alguns segundos</small></span><span class="aa-spin aa-bf-spin" aria-hidden="true"></span><span></span></div>');
+      return wrap;
     }
     if (bf.error) {
-      row.innerHTML = '<span class="dot" style="background:#E4572E"></span><span class="nm">Benfeitorias<small data-e></small></span><button type="button" class="aa-bf-retry">Tentar de novo</button>';
-      row.querySelector('[data-e]').textContent = bf.error;
-      row.querySelector('button').addEventListener('click', loadBuildings);
-      return row;
+      wrap.insertAdjacentHTML('beforeend', '<div class="aa-lr is-static" style="grid-template-columns:14px minmax(0,1fr) auto"><span class="sw" style="background:#E4572E"></span><span class="n">Não deu para buscar<small data-e></small></span><button type="button" class="aa-bf-retry">Tentar de novo</button></div>');
+      wrap.querySelector('[data-e]').textContent = bf.error;
+      wrap.querySelector('button').addEventListener('click', loadBuildings);
+      return wrap;
     }
     const d = bf.data;
     if (!d) return null;
-    row.innerHTML = '<span class="dot" style="background:#E4572E"></span><span class="nm">Benfeitorias<small data-d></small></span><span class="hv"><span data-h></span><small data-p></small></span>';
-    row.querySelector('[data-d]').textContent = d.count ? 'Construções vistas do satélite · confira no mapa' : 'Nenhuma construção encontrada no satélite';
-    row.querySelector('[data-h]').textContent = d.count ? d.area_label : '—';
-    row.querySelector('[data-p]').textContent = d.count_label;
-    if (d.count) {
-      const sw = document.createElement('input');
-      sw.type = 'checkbox';
-      sw.setAttribute('role', 'switch');
-      sw.className = 'aa-switch';
-      sw.checked = bf.visible;
-      sw.setAttribute('aria-label', 'Mostrar as construções no mapa');
-      sw.addEventListener('change', () => {
-        bf.visible = sw.checked;
-        views.uso.visible.benfeitorias = sw.checked;
-        if (bf.layer) bf.layer.setOpacity(sw.checked ? state.opacity : 0);
-      });
-      row.appendChild(sw);
-      const wrap = document.createElement('div');
-      wrap.appendChild(row);
-      const sizes = document.createElement('div');
-      sizes.className = 'aa-bf-sizes';
-      sizes.innerHTML = d.sizes.filter((z) => z.count).map((z) => `<span>${esc(z.name)}<b>${z.count} · ${esc(z.area_label)}</b></span>`).join('');
-      wrap.appendChild(sizes);
+    if (!d.count) {
+      wrap.insertAdjacentHTML('beforeend', '<div class="aa-lr is-static"><span class="sw" style="background:#E4572E"></span><span class="n">Nenhuma construção<small>Nada encontrado no satélite</small></span><span class="v">—</span><span></span></div>');
       return wrap;
     }
-    return row;
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'aa-lr';
+    row.setAttribute('aria-pressed', String(bf.visible));
+    row.title = 'Mostrar ou esconder no mapa';
+    row.innerHTML = '<span class="sw" style="background:#E4572E"></span><span class="n"><span data-c></span><small>Vistas do satélite · confira no mapa</small></span><span class="v" data-h></span><span class="p" data-p></span>';
+    row.querySelector('[data-c]').textContent = d.count_label;
+    row.querySelector('[data-h]').textContent = d.area_label;
+    row.querySelector('[data-p]').textContent = '';
+    row.addEventListener('click', () => {
+      bf.visible = !bf.visible;
+      views.uso.visible.benfeitorias = bf.visible;
+      if (bf.layer) bf.layer.setOpacity(bf.visible ? state.opacity : 0);
+      row.setAttribute('aria-pressed', String(bf.visible));
+    });
+    wrap.appendChild(row);
+    const sizes = document.createElement('div');
+    sizes.className = 'aa-bf-sizes';
+    sizes.innerHTML = d.sizes.filter((z) => z.count).map((z) => `<span>${esc(z.name)}<b>${z.count} · ${esc(z.area_label)}</b></span>`).join('');
+    wrap.appendChild(sizes);
+    return wrap;
   };
   async function loadBuildings() {
     if (!state.perimeter || bf.loading) return;
@@ -736,21 +910,24 @@
     const rows = $('[data-aa-rows]');
     rows.innerHTML = '';
     v.data.classes.forEach((c) => {
-      const row = document.createElement('div');
-      row.className = 'aa-row';
-      row.innerHTML = '<span class="dot"></span><span class="nm"><span data-n></span><small data-d></small></span><span class="hv"><span data-h></span><small data-p></small></span><input type="checkbox" role="switch" class="aa-switch">';
-      row.querySelector('.dot').style.background = c.color;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'aa-lr';
+      row.title = 'Mostrar ou esconder no mapa';
+      row.innerHTML = '<span class="sw"></span><span class="n"><span data-n></span><small data-d></small></span><span class="v" data-h></span><span class="p" data-p></span>';
+      row.querySelector('.sw').style.background = c.color;
       row.querySelector('[data-n]').textContent = c.name;
       row.querySelector('[data-d]').textContent = c.detail;
       row.querySelector('[data-h]').textContent = c.hectares_label;
       row.querySelector('[data-p]').textContent = c.share_label;
-      const sw = row.querySelector('input');
-      sw.checked = v.visible[c.key] !== false;
-      sw.setAttribute('aria-label', `Mostrar ${c.name.toLowerCase()} no mapa`);
-      sw.addEventListener('change', () => {
+      row.setAttribute('aria-pressed', String(v.visible[c.key] !== false));
+      row.setAttribute('aria-label', `${c.name}: ${c.hectares_label}, ${c.share_label}. Mostrar ou esconder no mapa`);
+      row.addEventListener('click', () => {
+        const on = v.visible[c.key] === false;
         const layer = v.overlays[c.key];
-        v.visible[c.key] = sw.checked;
-        if (layer) layer.setOpacity(sw.checked ? state.opacity : 0);
+        v.visible[c.key] = on;
+        if (layer) layer.setOpacity(on ? state.opacity : 0);
+        row.setAttribute('aria-pressed', String(on));
       });
       rows.appendChild(row);
     });
@@ -765,40 +942,51 @@
     const legal = [];
     if (d.legal.restricted_ha > 0) legal.push(`<li><b>${d.legal.restricted_label}</b> entre 25° e 45° — uso restrito (Código Florestal, art. 11)</li>`);
     if (d.legal.app_ha > 0) legal.push(`<li><b>${d.legal.app_label}</b> acima de 45° — APP de encosta (art. 4º)</li>`);
-    box.innerHTML = `<div class="aa-ey" style="margin-top:16px">Aptidão à mecanização</div><div class="aa-apts">${apt}</div>`
+    box.innerHTML = `<div class="aa-sec">Aptidão à mecanização</div><div class="aa-apts">${apt}</div>`
       + `<div class="aa-alt"><span>Altitude <b>${fmtNum(d.summary.elevation_min)} a ${fmtNum(d.summary.elevation_max)} m</b></span><span>Média <b>${fmtNum(d.summary.elevation_mean)} m</b></span><span>Declividade média <b>${d.summary.mean_slope_label}</b></span></div>`
       + (legal.length ? `<ul class="aa-legal">${legal.join('')}</ul>` : '<p class="aa-legal-ok">Nenhuma área acima de 25° (sem restrição de encosta no Código Florestal).</p>');
     box.hidden = false;
   };
 
+  const setFoot = (short, full, note) => {
+    $('[data-aa-src]').textContent = short;
+    $('[data-aa-src-full]').textContent = full;
+    $('[data-aa-note]').textContent = note || '';
+    $('[data-aa-note]').hidden = !note;
+  };
   const showTab = (next) => {
+    closePop();
     detachOverlays(views[tab]);
     tab = next;
     $$('[data-aa-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aaTab === tab)));
-    root.classList.toggle('is-restr', tab === 'restr');
-    root.classList.toggle('is-restr-pick', tab === 'restr' && !views.restr.data);
     const v = views[tab];
+    const picking = tab === 'restr' && (v.loading || !v.data || v.picking);
+    root.classList.toggle('is-restr', tab === 'restr');
+    root.classList.toggle('is-restr-pick', picking);
+    $('[data-aa-foot-act]').hidden = !(tab === 'restr' && !picking);
     state.overlays = v.overlays;
     state.visible = v.visible;
     const rows = $('[data-aa-rows]');
-    if (!v.data) {
+    $('[data-aa-body]').scrollTop = 0;
+    if (picking || !v.data) {
       $('[data-aa-comp]').innerHTML = '';
       $('[data-aa-extra]').hidden = true;
+      if (tab === 'restr') { if (v.loading) renderRestrLoading(); else renderRestrPicker(); return; }
       const wait = (LAZY[tab] || {}).wait || ['', ''];
-      if (tab === 'restr' && !v.loading) { renderRestrPicker(); return; }
       rows.innerHTML = v.loading
         ? `<div class="aa-loading" style="padding:28px 0"><span class="aa-spin" aria-hidden="true"></span><div><b style="display:block;color:#16201A;font-size:15px">${wait[0]}</b>${wait[1]}</div></div>`
         : '';
       return;
     }
     Object.entries(v.overlays).forEach(([k, o]) => { o.setOpacity(v.visible[k] === false ? 0 : state.opacity); o.addTo(map); });
+    if (tab === 'restr') prodesFocus();
     if (state.shape) state.shape.bringToFront();
     renderComp(v.data.classes || []);
     renderRows(v);
     renderExtra(v);
-    $('[data-aa-src]').textContent = tab === 'uso' ? `${v.data.source} · imagem de ${v.data.image_year}` : v.data.source;
-    root.classList.toggle('is-restr', tab === 'restr');
-    if (v.data.note) $('[data-aa-note]').textContent = v.data.note;
+    if (tab === 'uso') setFoot(`${v.data.source} · ${v.data.image_year}`, `${v.data.source}, imagem de ${v.data.image_year}. Benfeitorias: Google Open Buildings.`, v.data.note || 'Estimativa por satélite. Confira em campo antes de usar no projeto.');
+    else if (tab === 'relevo') setFoot(v.data.source, v.data.source, v.data.note || '');
+    else setFoot('Consulta indicativa · não é certidão', v.data.source, 'Resultado indicativo: não substitui a certidão dos órgãos.');
   };
 
   const loadView = (key, data) => {
@@ -826,9 +1014,10 @@
     try {
       const data = await post(LAZY[key].url, { geometry: JSON.stringify(state.perimeter.geometry), ...(LAZY[key].fields ? LAZY[key].fields() : {}) });
       loadView(key, data);
-      if (key === 'restr') loadSamplers(data);
+      if (key === 'restr') { loadSamplers(data); restrBadge(); }
     } catch (e) {
       v.loading = false;
+      if (tab === key && key === 'restr') { showTab('restr'); toast(e.message); return; }
       if (tab === key) {
         const rows = $('[data-aa-rows]');
         rows.innerHTML = '<div class="aa-error" role="alert" style="margin-top:12px"></div>';
@@ -885,11 +1074,12 @@
   // Transparência da classificação (0% = cores cheias, 100% = só a foto de satélite).
   const opInput = $('[data-aa-opacity]');
   const setTransparency = (pct) => {
-    state.opacity = 1 - pct / 100;
+    state.opacity = pct / 100;
     opInput.style.setProperty('--p', `${pct}%`);
     $('[data-aa-opacity-out]').textContent = `${pct}%`;
-    opInput.setAttribute('aria-valuetext', `${pct}% de transparência`);
+    opInput.setAttribute('aria-valuetext', `Cores em ${pct}%`);
     Object.entries(state.overlays).forEach(([k, layer]) => { if (map.hasLayer(layer)) layer.setOpacity(state.visible[k] === false ? 0 : state.opacity); });
+    if (tab === 'restr') prodesFocus();
   };
   opInput.addEventListener('input', () => setTransparency(Number(opInput.value)));
   setTransparency(Number(opInput.value));
