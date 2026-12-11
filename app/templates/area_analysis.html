@@ -74,17 +74,10 @@
 .aa-drop.is-over{border-color:#446A36;background:#F7FAF5}
 .aa-drop b{color:#294127}
 .aa-hint{padding:12px 14px;background:rgba(22,32,26,.05);border-radius:12px;font-size:13px;line-height:1.5;color:#5B6660}
-.aa-switches{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
-.aa-swl{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:13px;cursor:pointer;min-width:0}
-.aa-swl>span{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;line-height:1.3}
-.aa-swl.is-off{cursor:not-allowed;color:#7A857E}
-input[type="checkbox"].aa-switch{appearance:none;-webkit-appearance:none;flex:none;display:block;width:44px;height:26px;margin:0;padding:0;border:0;border-radius:999px;background:#C9D2C6;background-image:none;color:#446A36;box-shadow:none;position:relative;cursor:pointer;vertical-align:middle}
-input[type="checkbox"].aa-switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,21,19,.3)}
-input[type="checkbox"].aa-switch:checked,input[type="checkbox"].aa-switch:checked:hover,input[type="checkbox"].aa-switch:checked:focus{background-color:#446A36;background-image:none}
-input[type="checkbox"].aa-switch:checked::after{transform:translateX(18px)}
-input[type="checkbox"].aa-switch:disabled{opacity:.45;cursor:not-allowed}
-input[type="checkbox"].aa-switch:focus{outline:none;box-shadow:none}
-input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-incl{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.aa-incl li{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;color:#16201A;line-height:1.3}
+.aa-incl .ok{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#EEF3EB;color:#446A36}
+@media (min-width:1024px){.aa-entry[hidden]~.aa-confirm{left:84px}}
 .aa-error{padding:10px 12px;border-radius:12px;background:#FDECEA;color:#B42318;font-size:13px;line-height:1.45}
 .aa-confirm{position:absolute;z-index:6;left:564px;right:20px;bottom:20px;border-radius:18px;padding:14px 16px 14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .aa-confirm .ok{width:40px;height:40px;border-radius:12px;background:#E6F4E2;color:#1F7A3A;display:flex;align-items:center;justify-content:center;flex:none}
@@ -408,7 +401,6 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
 @media (prefers-reduced-motion:no-preference){
  .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
  .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
- .aa-switch{transition:background-color .2s}.aa-switch::after{transition:transform .2s}
  .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
  .aa-entry,.aa-result,.aa-confirm,.aa-drawbar{animation:aa-in .28s ease-out}
  .aa-spin{animation:aa-rot .9s linear infinite}
@@ -434,7 +426,6 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-result{height:62%}
  .aa-sheet-handle{display:block;width:40px;height:4px;border-radius:4px;background:rgba(22,32,26,.2);margin:0 auto 6px;flex:none}
- .aa-switches{grid-template-columns:1fr}
  .aa-confirm{left:0;right:0;bottom:0;border-radius:22px 22px 0 0}
  .aa-confirm .aa-btn{flex:1}
  .aa-hero b{font-size:34px}
@@ -585,17 +576,15 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
       </div>
       <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel. Ao tocar em “Começar a desenhar”, clique em cada canto e feche clicando no primeiro ponto.</div>
       <div>
-        <div class="aa-ey" style="margin-bottom:2px">O que analisar</div>
-        <div class="aa-switches">
-          <label class="aa-swl"><span>Uso do solo</span><input type="checkbox" role="switch" class="aa-switch" checked disabled aria-describedby="aa-uso-note"></label>
-          <label class="aa-swl"><span>Benfeitorias</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-bf-opt aria-label="Procurar construções (benfeitorias)"></label>
-          <label class="aa-swl"><span>Relevo e aptidão</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="relevo"></label>
-          <label class="aa-swl"><span>Textura do solo</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="solo"></label>
-          <label class="aa-swl"><span>Restrições ambientais</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="restr" aria-describedby="aa-restr-note"></label>
-          <label class="aa-swl"><span>Clima e chuva</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="clima"></label>
-        </div>
-        <p id="aa-uso-note" class="sr-only">O uso do solo é sempre analisado.</p>
-        <p id="aa-restr-note" class="sr-only">Consulta as bases escolhidas na aba Restrições (todas, na primeira vez).</p>
+        <div class="aa-ey" style="margin-bottom:6px">Incluído na análise</div>
+        <ul class="aa-incl" aria-label="O que a análise traz">
+          <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Uso do solo</li>
+          <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Benfeitorias</li>
+          <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Relevo e aptidão</li>
+          <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Textura do solo</li>
+          <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Restrições ambientais</li>
+          <li><span class="ok" aria-hidden="true">{{ ic('check', 12, 2.6) }}</span>Clima e chuva</li>
+        </ul>
       </div>
       <div class="aa-error" data-aa-error role="alert" hidden></div>
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
@@ -738,5 +727,5 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=23"></script>
+<script src="/static/js/area_analysis.js?v=24"></script>
 {% endblock %}
