@@ -29,6 +29,8 @@ Como funciona — tudo calculado no Google Earth Engine, numa única consulta po
 """
 from __future__ import annotations
 
+import base64
+import io
 import logging
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -55,6 +57,9 @@ STABLE_YEARS = (1, 2, 4)  # o pixel de treino precisa ter a mesma classe nestes 
 CELL_NEED = 6  # de 9 pixels de 10 m
 ENGINE_CONF = 9  # confiança em 16 avos (0–15): 9 ≈ 60%
 DW_AGREE = 5  # de 9 pixels
+CONSENSUS_WOODY = 0.45  # treino: vegetação nativa só onde o Dynamic World vê lenhosa (árvore + arbusto) ≥ 45%
+CONSENSUS_OPEN = 0.25  # treino: pasto, lavoura e solo só onde a lenhosa fica abaixo de 25%
+MAX_OVERLAY_PX = 4_000_000
 DW_WOODY = 3  # lenhosa (árvore + arbusto) ≥ ~50% (quintis 0–5)
 DW_OPEN = 3  # pasto + lavoura + solo ≥ ~50%, com lenhosa < 30%
 MIN_HA = 0.5
@@ -132,6 +137,13 @@ class _Graph:
         return self.f("Image.min", image1=self.f("Image.round", value=self.f("Image.multiply", image1=image, image2=self.k(5))), image2=self.k(5))
 
 
+def _any(g: _Graph, images: list[dict[str, Any]]) -> dict[str, Any]:
+    out = images[0]
+    for image in images[1:]:
+        out = g.f("Image.or", image1=out, image2=image)
+    return out
+
+
 def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict[str, Any]:
     """Dynamic World: um código por pixel = lenhosa × 36 + pasto × 6 + (lavoura + solo), em quintis."""
     g = _Graph()
@@ -183,8 +195,22 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
             same = g.f("Image.eq", image1=current, image2=g.select(mb, [f"classification_{year - back}"]))
             stable = same if stable is None else g.f("Image.and", image1=stable, image2=same)
     label = g.f("Image.remap", image=current, **{"from": g.c([code for code, _ in _ENGINE_CODES]), "to": g.c([v for _, v in _ENGINE_CODES])})
-    if stable is not None:
-        label = g.f("Image.updateMask", image=label, mask=stable)
+    # Treino por consenso: só entra o pixel em que o Dynamic World confirma o MapBiomas. Assim o motor não
+    # aprende os vícios do MapBiomas na região (ex.: Caatinga fechada marcada como pastagem).
+    dw = g.reduce(g.collection(DW_ASSET, region, start, end), "Reducer.mean")
+    dwb = lambda name: g.select(dw, [f"{name}_mean"])  # noqa: E731
+    woody = g.f("Image.add", image1=dwb("trees"), image2=dwb("shrub_and_scrub"))
+    is_ = lambda *keys: _any(g, [g.f("Image.eq", image1=label, image2=g.k(aa.GROUP_INDEX[k] + 1)) for k in keys])  # noqa: E731
+    both = lambda a, b: g.f("Image.and", image1=a, image2=b)  # noqa: E731
+    agrees = _any(g, [
+        both(is_("vegetacao"), g.f("Image.gte", image1=woody, image2=g.k(CONSENSUS_WOODY))),
+        both(is_("pastagem", "lavoura", "solo_exposto"), g.f("Image.lt", image1=woody, image2=g.k(CONSENSUS_OPEN))),
+        both(is_("construcoes"), g.f("Image.gte", image1=dwb("built"), image2=g.k(0.25))),
+        both(is_("agua"), g.f("Image.gte", image1=dwb("water"), image2=g.k(0.5))),
+        is_("campo_nativo", "silvicultura"),
+    ])
+    keep = agrees if stable is None else both(stable, agrees)
+    label = g.f("Image.updateMask", image=label, mask=keep)
     label = g.f("Image.rename", input=label, names=g.c(["label"]))
     samples = g.f("Image.stratifiedSample", image=g.f("Image.addBands", dstImg=features, srcImg=label), numPoints=g.c(TRAIN_POINTS),
                   classBand=g.c("label"), region=region, scale=g.c(10), seed=g.c(7), tileScale=g.c(4), dropNulls=g.c(True))
@@ -445,4 +471,35 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
     result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor)
+    result["engine"]["overlay"] = engine_overlay(engine, width * factor, height * factor, shape, left, top, step / factor)
+    result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
     return {"year": year, **result, "source": SOURCE.format(year=year), "note": NOTE}
+
+
+def engine_overlay(engine: bytes, width: int, height: int, shape: dict[str, Any], left: float, top: float, step: float) -> str | None:
+    """Mapa do motor SiSFarm (só pixels com confiança ≥ 60%, dentro do perímetro), em PNG com paleta."""
+    if width * height > MAX_OVERLAY_PX:
+        return None
+    table = [0] * 256
+    for code in range(256):
+        if code % 16 >= ENGINE_CONF and 1 <= code // 16 <= len(aa.GROUPS):
+            table[code] = code // 16
+    image = Image.frombytes("L", (width, height), bytes(engine)).point(table)
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
+    for polygon in shape["coordinates"]:
+        outer, *holes = polygon
+        draw.polygon([to_px(p) for p in outer], fill=255)
+        for hole in holes:
+            draw.polygon([to_px(p) for p in hole], fill=0)
+    out = Image.new("L", (width, height), 0)
+    out.paste(image, mask=mask)
+    out = out.convert("P")
+    palette = [0, 0, 0]
+    for group in aa.GROUPS:
+        palette += [int(group["color"][i:i + 2], 16) for i in (1, 3, 5)]
+    out.putpalette(palette + [0] * (768 - len(palette)))
+    buffer = io.BytesIO()
+    out.save(buffer, format="PNG", optimize=True, transparency=0)
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")

@@ -1459,12 +1459,14 @@
 
   // ---------------------------------------------------------------- conferência com o satélite de 10 m
   // O SiSFarm compara o MapBiomas com o Dynamic World e sugere correções; o usuário escolhe quais aplicar.
-  const chk = { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), layer: L.layerGroup(), token: 0 };
+  const chk = { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), layer: L.layerGroup(), token: 0, eng: null, showEng: false };
   const chkOpen = () => (chk.data?.suggestions || []).filter((x) => !chk.done.has(x.id));
   const chkReset = () => {
     Object.assign(chk, { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), token: chk.token + 1 });
     chk.layer.clearLayers();
     map.removeLayer(chk.layer);
+    if (chk.eng) map.removeLayer(chk.eng);
+    Object.assign(chk, { eng: null, showEng: false });
   };
   const chkDraw = () => {
     chk.layer.clearLayers();
@@ -1475,6 +1477,7 @@
       L.marker(x.center, { icon: L.divIcon({ className: '', html: `<span class="aa-ck-pin${on ? ' is-on' : ''}">${i + 1}</span>`, iconSize: [24, 24] }), interactive: false, keyboard: false }).addTo(chk.layer);
     });
     if (tab === 'uso' && open.length) chk.layer.addTo(map); else map.removeLayer(chk.layer);
+    if (chk.eng) { if (tab === 'uso' && chk.showEng) chk.eng.addTo(map); else map.removeLayer(chk.eng); }
   };
   const chkRefresh = () => { chkDraw(); if (tab === 'uso' && views.uso.data) renderRows(views.uso); };
 
@@ -1487,6 +1490,8 @@
       const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry) });
       if (token !== chk.token) return;
       chk.data = data;
+      const eng = data.engine || {};
+      if (eng.overlay) chk.eng = L.imageOverlay(eng.overlay, eng.overlay_bounds, { opacity: 0.85, interactive: false, className: 'aa-ck-engmap' });
       chk.pick = new Set(data.suggestions.filter((x) => x.confidence === 'alta').map((x) => x.id));
     } catch (e) {
       if (token !== chk.token) return;
@@ -1541,17 +1546,21 @@
     }
     const open = chkOpen();
     const eng = chk.data.engine || {};
-    const engLine = eng.agreement_pct == null ? '' : `<p class="aa-ck-eng"><b>Motor SiSFarm</b> concorda com o MapBiomas em <b>${esc(String(eng.agreement_pct).replace('.', ','))}%</b> da área. Ele vê: ${(eng.classes || []).slice(0, 3).map((c) => `<span><i style="background:${esc(c.color)}"></i>${esc(c.name)} ${esc(String(c.share).replace('.', ','))}%</span>`).join(' ')}</p>`;
+    const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="dt-chk"><input type="checkbox" class="dt-check" data-eng${chk.showEng ? ' checked' : ''}></span><span class="aa-ck-tx"><b>Mostrar o mapa do motor</b><small>Pinta no mapa o que o SiSFarm vê a cada 10 m, por cima do MapBiomas</small></span></label>`;
+    const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => { chk.showEng = e.target.checked; chkDraw(); });
+    const engLine = eng.agreement_pct == null ? '' : engMap + `<p class="aa-ck-eng"><b>Motor SiSFarm</b> concorda com o MapBiomas em <b>${esc(String(eng.agreement_pct).replace('.', ','))}%</b> da área. Ele vê: ${(eng.classes || []).slice(0, 3).map((c) => `<span><i style="background:${esc(c.color)}"></i>${esc(c.name)} ${esc(String(c.share).replace('.', ','))}%</span>`).join(' ')}</p>`;
     if (!open.length) {
       wrap.insertAdjacentHTML('beforeend', chk.done.size
         ? line('Sugestões aplicadas', 'Desfaça uma a uma em Corrigir, se precisar')
         : line('Nenhuma divergência clara com o MapBiomas', `Motor SiSFarm e Dynamic World, imagens de ${esc(chk.data.year)}`));
       wrap.insertAdjacentHTML('beforeend', engLine);
+      bindEng();
       return wrap;
     }
     const n = open.length;
     const high = open.filter((x) => x.confidence === 'alta').length;
     wrap.insertAdjacentHTML('beforeend', engLine + `<p class="aa-ck-p">O SiSFarm achou <b>${n} ${n === 1 ? 'área' : 'áreas'}</b> em que a imagem de ${esc(chk.data.year)} mostra outra coisa${high ? ` (${high} com confiança alta, já marcadas)` : ''}. Marque as que quer corrigir:</p>`);
+    bindEng();
     const list = document.createElement('div');
     list.className = 'aa-ck-list';
     open.forEach((x, i) => {

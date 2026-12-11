@@ -865,6 +865,7 @@ def test_engine_and_dw_suggest_both_directions_with_high_confidence(monkeypatch)
     assert "motor do SiSFarm" in s[1]["reason"] and "Dynamic World concorda" in s[1]["reason"]
     eng = result["engine"]
     assert eng["classes"][0]["key"] == "pastagem" and 0 < eng["agreement_pct"] < 100 and eng["classified_pct"] > 99
+    assert eng["overlay"].startswith("data:image/png;base64,") and len(eng["overlay_bounds"]) == 2
     # aceitar a sugestão move exatamente as células apontadas (16 de 30 m), e só elas
     base = aa.analyze_land_use(SQUARE)
     fixed = aa.analyze_land_use(SQUARE, [{"geometry": s[1]["geometry"], "to": "vegetacao", "reason": s[1]["reason"]}])
@@ -890,6 +891,10 @@ def test_engine_expression_trains_on_stable_mapbiomas_pixels():
         assert name in names
     bands = [c["arguments"]["bandSelectors"]["constantValue"] for c in calls if c["functionName"] == "Image.select"]
     assert ["classification_2020"] in bands and ["classification_2023"] in bands and ["VH_median", "VV_median"] in bands
+    # treino por consenso: o Dynamic World (árvore + arbusto) precisa confirmar o rótulo do MapBiomas
+    assert ["shrub_and_scrub_mean"] in bands and "Image.gte" in names and "Image.lt" in names
+    mask = [c for c in calls if c["functionName"] == "Image.updateMask"]
+    assert len(mask) == 1
     remap = next(c for c in calls if c["functionName"] == "Image.remap")
     assert 21 not in remap["arguments"]["from"]["constantValue"]  # mosaico fica fora do treino
     region = next(c for c in calls if c["functionName"] == "GeometryConstructors.Polygon")
