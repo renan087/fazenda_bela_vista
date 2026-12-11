@@ -84,7 +84,7 @@
     </style>
 {% if user %}
 {# Só quem está no modo escuro baixa o dark.css; ele entra bloqueando a pintura (sem clarão). #}
-<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=115">');</script>
+<script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=116">');</script>
 {% endif %}
 {% block head_extra %}{% endblock %}
 {% include "_google_tag.html" %}
@@ -1743,7 +1743,7 @@ dialog, dialog [data-modal-scroll], dialog .overflow-y-auto { overscroll-behavio
             css.rel = 'stylesheet';
             css.media = 'screen';
             css.id = 'sf-dark-css';
-            css.href = "{{ url_for('static', path='css/dark.css') }}?v=115";
+            css.href = "{{ url_for('static', path='css/dark.css') }}?v=116";
             document.head.appendChild(css);
         }
         css.addEventListener('load', resolve, { once: true });

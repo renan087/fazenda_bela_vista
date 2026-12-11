@@ -483,7 +483,8 @@ def sources() -> list[tuple[str, str]]:
             out.append((f.name, f.read_text(encoding="utf-8")))
     for f in sorted(TEMPLATES.rglob("*.html")):
         text = f.read_text(encoding="utf-8")
-        logged_in = f == TEMPLATES / "base.html" or f.parent.name == "partials" or 'extends "base.html"' in text
+        logged_in = (f in (TEMPLATES / "base.html", TEMPLATES / "area_analysis_layout.html") or f.parent.name == "partials"
+                     or 'extends "base.html"' in text or 'extends "area_analysis_layout.html"' in text)
         if not logged_in:
             continue  # páginas públicas e e-mails não têm modo escuro
         for block in re.findall(r"<style[^>]*>(.*?)</style>", text, flags=re.S):

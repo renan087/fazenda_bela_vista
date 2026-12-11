@@ -1,5 +1,4 @@
-{% extends "base.html" %}
-{% block content_width %}max-w-none{% endblock %}
+{% extends "area_analysis_layout.html" %}
 {% macro ic(name, size=18, sw=1.8) -%}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>

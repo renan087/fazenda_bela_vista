@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <script>try { if (localStorage.getItem('sisfarm.painelTema.' + {{ user.id|tojson }}) === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {}</script>
+    <title>{% block title %}Análise de área{% endblock %} · SiSFarm</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261208">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/styles.css') }}?v=20261209pc1">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+html,body{height:100%}
+body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;color:#16201A;overflow:hidden}
+.ax-skip{position:absolute;left:-999px;top:8px;z-index:2000;padding:10px 14px;border-radius:10px;background:#fff;color:#16201A;font-weight:600}
+.ax-skip:focus{left:8px}
+.ax-app{display:flex;height:100dvh}
+.ax-side{width:260px;flex:none;background:#0F1513;color:#DCE3DA;display:flex;flex-direction:column;gap:20px;padding:20px 14px;height:100dvh;overflow-y:auto}
+.ax-brand{display:flex;align-items:center;gap:10px;padding:4px 6px}
+.ax-brand-ic{width:34px;height:34px;border-radius:10px;background:#446A36;color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ax-brand-tx{display:flex;flex-direction:column;flex:1;min-width:0}.ax-brand-tx strong{color:#fff;font-size:15px}.ax-brand-tx small{color:#9BCB6B;font-size:12px;font-weight:600}
+.ax-close{display:none;width:44px;height:44px;flex:none;border:0;border-radius:10px;background:transparent;color:#B9C3BB;cursor:pointer;place-items:center}
+.ax-close:hover{background:#18211D;color:#fff}
+.ax-nav{display:flex;flex-direction:column;gap:2px}
+.ax-lbl{margin:0;padding:0 10px 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#8C978F}
+.ax-lbl+.ax-it{margin-top:0}.ax-nav .ax-lbl:not(:first-child){margin-top:14px}
+.ax-it{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:10px;color:#B9C3BB;font-size:13.5px;font-weight:500;text-decoration:none;transition:background .15s,color .15s}
+.ax-it span:first-of-type{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ax-it:hover{background:#18211D;color:#fff}.ax-it.ax-on{background:#1E2A24;color:#fff}
+.ax-it.ax-off{color:#6E7A72;cursor:default}.ax-it.ax-off:hover{background:transparent;color:#6E7A72}
+.ax-it:focus-visible,.ax-back:focus-visible,.ax-close:focus-visible,.ax-menu:focus-visible{outline:2px solid #9BCB6B;outline-offset:2px}
+.ax-soon{font-size:10px;font-weight:700;color:#8A5C00;background:#FFF6E5;border-radius:999px;padding:2px 6px;flex:none}
+.ax-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.ax-card{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:12px;background:#151D19;font-size:12px;color:#9AA59D;line-height:1.45}.ax-card strong{color:#DCE3DA;font-size:12.5px}
+.ax-back{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border-radius:10px;color:#B9C3BB;font-size:13px;text-decoration:none}.ax-back:hover{background:#18211D;color:#fff}
+.ax-main{flex:1;min-width:0;height:100dvh;position:relative;background:#F3F5F2}
+.ax-main:focus{outline:none}
+.ax-main .aa-stage{height:100dvh;min-height:0;border-radius:0;margin:0}
+.ax-menu{display:none;position:fixed;left:12px;top:12px;z-index:1100;width:44px;height:44px;border:1px solid rgba(255,255,255,.7);border-radius:14px;background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 10px 30px rgba(10,16,13,.3);color:#16201A;cursor:pointer;place-items:center}
+.ax-scrim{display:none}
+@media (max-width:1023px){
+ .ax-side{position:fixed;left:0;top:0;bottom:0;z-index:1200;width:280px;box-shadow:16px 0 40px rgba(0,0,0,.35);transform:translateX(-105%);visibility:hidden;transition:transform .22s ease-out,visibility 0s linear .22s}
+ .ax-app.is-open .ax-side{transform:none;visibility:visible;transition:transform .22s ease-out}
+ .ax-close,.ax-menu{display:grid}
+ .ax-scrim{display:block;position:fixed;inset:0;z-index:1150;border:0;padding:0;background:rgba(10,16,13,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+ .ax-app.is-open .ax-scrim{opacity:1;pointer-events:auto}
+ .ax-main .aa-top{left:64px}
+}
+@media (prefers-reduced-motion:reduce){.ax-side,.ax-scrim,.ax-it{transition:none!important}}
+    </style>
+    {% block head_extra %}{% endblock %}
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=116">');</script>
+</head>
+<body class="ax-body">
+<a class="ax-skip" href="#ax-conteudo">Pular para o conteúdo</a>
+{% set ax_icons = {
+    'nova': 'M12 5v14M5 12h14',
+    'laudos': 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
+    'imoveis': 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
+    'ajuda': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+} %}
+{% macro ax_item(key, label, href=None, on=False) -%}
+{% if href %}<a class="ax-it{% if on %} ax-on{% endif %}" href="{{ href }}"{% if on %} aria-current="page"{% endif %}>{% else %}<span class="ax-it ax-off" aria-disabled="true">{% endif %}
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ax_icons[key] }}"/></svg><span>{{ label }}</span>{% if not href %}<span class="ax-soon">Em breve</span>{% endif %}
+{% if href %}</a>{% else %}</span>{% endif %}
+{%- endmacro %}
+<div class="ax-app" data-ax-app>
+    <button type="button" class="ax-menu" aria-label="Abrir o menu" aria-expanded="false" aria-controls="ax-side" data-ax-open>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <aside class="ax-side" id="ax-side" aria-label="Menu da Análise de área">
+        <div class="ax-brand">
+            <span class="ax-brand-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg></span>
+            <span class="ax-brand-tx"><strong>SiSFarm</strong><small>Análise de área</small></span>
+            <button type="button" class="ax-close" aria-label="Fechar o menu" data-ax-close>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+        </div>
+        <nav class="ax-nav" aria-label="Menu da Análise de área">
+            <p class="ax-lbl">Analisar</p>
+            {{ ax_item('nova', 'Nova análise', '/analise-area', ax_active == 'nova') }}
+            {{ ax_item('laudos', 'Laudos') }}
+            {{ ax_item('imoveis', 'Imóveis') }}
+            <p class="ax-lbl">Ajuda</p>
+            {{ ax_item('ajuda', 'Como ler') }}
+        </nav>
+        <div class="ax-foot">
+            <div class="ax-card"><strong>Fontes gratuitas</strong><span>MapBiomas, NASADEM, TerraClimate, Dynamic World, IBAMA, INPE e Google Open Buildings.</span></div>
+            <a class="ax-back" href="/dashboard">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                Voltar ao SiSFarm
+            </a>
+        </div>
+    </aside>
+    <button type="button" class="ax-scrim" aria-label="Fechar o menu" tabindex="-1" data-ax-close></button>
+    <main class="ax-main" id="ax-conteudo" tabindex="-1">
+        {% block content %}{% endblock %}
+    </main>
+</div>
+<script>
+(() => {
+  const app = document.querySelector('[data-ax-app]');
+  const openBtn = app.querySelector('[data-ax-open]');
+  const side = app.querySelector('.ax-side');
+  const set = (on) => {
+    app.classList.toggle('is-open', on);
+    openBtn.setAttribute('aria-expanded', String(on));
+    if (on) side.querySelector('[data-ax-close]').focus(); else if (document.activeElement && side.contains(document.activeElement)) openBtn.focus();
+  };
+  openBtn.addEventListener('click', () => set(true));
+  app.querySelectorAll('[data-ax-close]').forEach((b) => b.addEventListener('click', () => set(false)));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('is-open')) set(false); });
+})();
+</script>
+{% block scripts_extra %}{% endblock %}
+</body>
+</html>

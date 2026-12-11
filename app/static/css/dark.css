@@ -11972,6 +11972,32 @@ html[data-sf-theme="dark"] .aa-bf-retry { background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-bf-sizes { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-bf-sizes b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-pop .leaflet-popup-content { color: #16201A; }
+/* area_analysis_layout.html */
+html[data-sf-theme="dark"] body.ax-body { background: #0F1513; color: #E8EDE9; }
+html[data-sf-theme="dark"] .ax-skip { background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .ax-side { background: #0F1513; color: #DCE3DA; }
+html[data-sf-theme="dark"] .ax-brand-ic { background: #4E7A3E; color: #fff; }
+html[data-sf-theme="dark"] .ax-brand-tx strong { color: #fff; }
+html[data-sf-theme="dark"] .ax-brand-tx small { color: #9BCB6B; }
+html[data-sf-theme="dark"] .ax-close { background: transparent; color: #B9C3BB; }
+html[data-sf-theme="dark"] .ax-close:hover { background: #18211D; color: #fff; }
+html[data-sf-theme="dark"] .ax-lbl { color: #8C978F; }
+html[data-sf-theme="dark"] .ax-it { color: #B9C3BB; }
+html[data-sf-theme="dark"] .ax-it:hover { background: #18211D; color: #fff; }
+html[data-sf-theme="dark"] .ax-it.ax-on { background: #1E2A24; color: #fff; }
+html[data-sf-theme="dark"] .ax-it.ax-off { color: #8C978F; }
+html[data-sf-theme="dark"] .ax-it.ax-off:hover { background: transparent; color: #8C978F; }
+html[data-sf-theme="dark"] .ax-it:focus-visible, html[data-sf-theme="dark"] .ax-back:focus-visible, html[data-sf-theme="dark"] .ax-close:focus-visible, html[data-sf-theme="dark"] .ax-menu:focus-visible { outline: 2px solid #3F6634; }
+html[data-sf-theme="dark"] .ax-soon { color: #F2BD5C; background: #2A2110; }
+html[data-sf-theme="dark"] .ax-card { background: #151D19; color: #9AA59D; }
+html[data-sf-theme="dark"] .ax-card strong { color: #DCE3DA; }
+html[data-sf-theme="dark"] .ax-back { color: #B9C3BB; }
+html[data-sf-theme="dark"] .ax-back:hover { background: #18211D; color: #fff; }
+html[data-sf-theme="dark"] .ax-main { background: #1A231F; }
+html[data-sf-theme="dark"] .ax-menu { border: 1px solid rgba(34, 44, 39, 0.7); background: rgba(11, 16, 14, .86); color: #E8EDE9; }
+@media (max-width:1023px) {
+  html[data-sf-theme="dark"] .ax-scrim { background: rgba(10,16,13,.45); }
+}
 /* backups.html */
 html[data-sf-theme="dark"] .app-hint-popover::backdrop { background: rgba(15, 23, 42, 0.35); }
 html[data-sf-theme="dark"] .backup-progress-overlay { background: rgba(18, 32, 47, 0.82); }
