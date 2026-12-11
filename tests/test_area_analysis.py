@@ -148,7 +148,7 @@ def test_picks_newest_collection_and_year_from_the_official_image_collection(mon
     ]
 
     def fake_get(url, headers=None, params=None, timeout=None):
-        body = {"type": "IMAGE_COLLECTION"} if not url.endswith(":listImages") else {"images": images}
+        body = {"type": "IMAGE_COLLECTION"} if not url.endswith(":listAssets") else {"assets": images}
         return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(aa.httpx, "get", fake_get)

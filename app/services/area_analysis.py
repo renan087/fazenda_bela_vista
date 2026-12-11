@@ -497,12 +497,16 @@ def _mapbiomas_band(asset: str, client_email: str) -> tuple[str, str, int, str]:
     if meta.get("type") == "IMAGE_COLLECTION":
         best = None
         token = ""
+        with_view = True
         for _ in range(20):
-            params = {"pageSize": 1000, "view": "FULL", **({"pageToken": token} if token else {})}
-            page = httpx.get(f"{EE_API}/{asset}:listImages", headers=headers, params=params, timeout=30)
+            params = {"pageSize": 1000, **({"view": "FULL"} if with_view else {}), **({"pageToken": token} if token else {})}
+            page = httpx.get(f"{EE_API}/{asset}:listAssets", headers=headers, params=params, timeout=30)
+            if page.status_code == 400 and with_view:
+                with_view = False  # versão da API sem o parâmetro "view": tenta sem ele
+                page = httpx.get(f"{EE_API}/{asset}:listAssets", headers=headers, params={k: v for k, v in params.items() if k != "view"}, timeout=30)
             page.raise_for_status()
             data = page.json()
-            for image in data.get("images", []):
+            for image in data.get("assets", data.get("images", [])):
                 props = image.get("properties") or {}
                 try:
                     key = (float(props.get("collection_id")), int(props.get("year")), str(props.get("version") or ""))
