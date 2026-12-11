@@ -120,10 +120,10 @@ def _fake_npy(values: bytes) -> bytes:
 
 def test_mapbiomas_is_used_when_earth_engine_is_configured(monkeypatch):
     monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
-    monkeypatch.setattr(aa, "_mapbiomas_band", lambda asset, email: ("classification_2023", 2023))
+    monkeypatch.setattr(aa, "_mapbiomas_band", lambda asset, email: ("projects/x/img2024", "classification", 2024, "10"))
 
     def pixels(asset, band, width, height, left, top, step):
-        assert band == "classification_2023" and step == aa.MAPBIOMAS_STEP
+        assert asset == "projects/x/img2024" and band == "classification" and step == aa.MAPBIOMAS_STEP
         # metade esquerda pastagem (15), direita soja (39)
         return _fake_npy(bytes(15 if x < width / 2 else 39 for _ in range(height) for x in range(width)))
 
@@ -133,8 +133,27 @@ def test_mapbiomas_is_used_when_earth_engine_is_configured(monkeypatch):
     by_key = {c["key"]: c for c in result["classes"]}
     assert set(by_key) == {"pastagem", "lavoura"}
     assert by_key["pastagem"]["name"] == "Pastagem" and 44 < by_key["pastagem"]["share"] < 56
-    assert result["source_key"] == "mapbiomas" and result["image_year"] == 2023
-    assert "MapBiomas Coleção 9 (2023)" in result["source"]
+    assert result["source_key"] == "mapbiomas" and result["image_year"] == 2024
+    assert "MapBiomas Coleção 10 (2024)" in result["source"]
+
+
+def test_picks_newest_collection_and_year_from_the_official_image_collection(monkeypatch):
+    aa._mapbiomas_band.cache_clear()
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+    monkeypatch.setattr(aa, "_ee_headers", lambda creds: {})
+    images = [
+        {"name": "c9-2023", "properties": {"collection_id": 9.0, "year": 2023, "version": "v1"}},
+        {"name": "c10-2024", "properties": {"collection_id": 10.0, "year": 2024, "version": "v1"}},
+        {"name": "c10-2020", "properties": {"collection_id": 10.0, "year": 2020, "version": "v1"}},
+    ]
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        body = {"type": "IMAGE_COLLECTION"} if not url.endswith(":listImages") else {"images": images}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(aa.httpx, "get", fake_get)
+    assert aa._mapbiomas_band("projects/m/lulc/v1", "sa@x.iam") == ("c10-2024", "classification", 2024, "10")
+    aa._mapbiomas_band.cache_clear()
 
 
 def test_falls_back_to_worldcover_when_earth_engine_fails(monkeypatch):

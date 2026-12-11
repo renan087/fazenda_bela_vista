@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 WORLDCOVER_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{name}_Map.tif"
 WORLDCOVER_SOURCE = "ESA WorldCover 10 m (2021) · © ESA WorldCover project, CC-BY 4.0"
+MAPBIOMAS_FALLBACK_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection9/mapbiomas_collection90_integration_v1"
 MAPBIOMAS_SOURCE = "MapBiomas Coleção {collection} ({year}) · Projeto MapBiomas, CC-BY-SA 4.0, via Google Earth Engine"
 EE_API = "https://earthengine.googleapis.com/v1"
 MAPBIOMAS_STEP = 0.00026949458523585647  # 1 pixel do MapBiomas (~30 m)
@@ -62,7 +63,7 @@ GROUPS = [
     {"key": "campo_nativo", "name": "Campo nativo", "detail": "Campo, várzea e vegetação rasteira natural", "color": "#B8AF4F", "codes": (),
      "mb": (11, 12, 13, 29, 32, 50)},
     {"key": "silvicultura", "name": "Floresta plantada", "detail": "Eucalipto e pinus", "color": "#7A5C2E", "codes": (), "mb": (9,)},
-    {"key": "construcoes", "name": "Construções", "detail": "Sede, casas, galpões e estradas", "color": "#E4572E", "codes": (50,), "mb": (24,)},
+    {"key": "construcoes", "name": "Construções", "detail": "Sede, casas, galpões e estradas", "color": "#E4572E", "codes": (50,), "mb": (24, 75)},
     {"key": "solo_exposto", "name": "Solo exposto", "detail": "Terra sem cobertura", "color": "#B9A58A", "codes": (60, 70, 100), "mb": (23, 25, 30)},
     {"key": "agua", "name": "Água", "detail": "Represas, lagoas e rios", "color": "#1F5FA8", "codes": (80,), "mb": (31, 33)},
 ]
@@ -480,20 +481,51 @@ def _ee_headers(creds: dict[str, Any]) -> dict[str, str]:
 
 
 @lru_cache(maxsize=4)
-def _mapbiomas_band(asset: str, client_email: str) -> tuple[str, int]:
-    """Banda do ano mais recente do mapa (ex.: classification_2023)."""
+def _mapbiomas_band(asset: str, client_email: str) -> tuple[str, str, int, str]:
+    """Escolhe o mapa mais novo: (imagem, banda, ano, coleção).
+
+    Aceita a coleção de imagens oficial (uma imagem por ano, banda "classification",
+    propriedades year/collection_id/version) ou o formato antigo, uma imagem com
+    bandas classification_AAAA.
+    """
     creds = _ee_credentials() or {}
-    response = httpx.get(f"{EE_API}/{asset}", headers=_ee_headers(creds), timeout=30)
+    headers = _ee_headers(creds)
+    response = httpx.get(f"{EE_API}/{asset}", headers=headers, timeout=30)
     response.raise_for_status()
+    meta = response.json()
+    if meta.get("type") == "IMAGE_COLLECTION":
+        best = None
+        token = ""
+        for _ in range(20):
+            params = {"pageSize": 1000, **({"pageToken": token} if token else {})}
+            page = httpx.get(f"{EE_API}/{asset}:listImages", headers=headers, params=params, timeout=30)
+            page.raise_for_status()
+            data = page.json()
+            for image in data.get("images", []):
+                props = image.get("properties") or {}
+                try:
+                    key = (float(props.get("collection_id")), int(props.get("year")), str(props.get("version") or ""))
+                except (TypeError, ValueError):
+                    continue
+                if best is None or key > best[0]:
+                    best = (key, image["name"])
+            token = data.get("nextPageToken") or ""
+            if not token:
+                break
+        if best is None:
+            raise RuntimeError("coleção do MapBiomas sem imagens")
+        (collection_id, year, _version), name = best
+        return name, "classification", year, f"{collection_id:g}".replace(".", ",")
     years = []
-    for band in response.json().get("bands", []):
+    for band in meta.get("bands", []):
         match = re.fullmatch(r"classification_(\d{4})", band.get("id", ""))
         if match:
             years.append(int(match.group(1)))
     if not years:
         raise RuntimeError("mapa do MapBiomas sem bandas de classificação")
     year = max(years)
-    return f"classification_{year}", year
+    match = re.search(r"collection(\d+)", asset)
+    return asset, f"classification_{year}", year, match.group(1) if match else ""
 
 
 def _parse_npy(data: bytes, width: int, height: int) -> bytearray:
@@ -549,7 +581,13 @@ def _read_mapbiomas(west: float, south: float, east: float, north: float) -> tup
     if not creds:
         raise RuntimeError("Earth Engine sem conta de serviço")
     asset = get_settings().mapbiomas_asset.strip().strip("/")
-    band, year = _mapbiomas_band(asset, creds["client_email"])
+    try:
+        image, band, year, collection = _mapbiomas_band(asset, creds["client_email"])
+    except Exception:
+        if asset == MAPBIOMAS_FALLBACK_ASSET:
+            raise
+        logger.exception("Mapa %s do MapBiomas indisponível; usando a Coleção 9", asset)
+        image, band, year, collection = _mapbiomas_band(MAPBIOMAS_FALLBACK_ASSET, creds["client_email"])
     step = MAPBIOMAS_STEP
     col0, col1 = math.floor(west / step), math.ceil(east / step)
     row0, row1 = math.floor(-north / step), math.ceil(-south / step)
@@ -557,9 +595,8 @@ def _read_mapbiomas(west: float, south: float, east: float, north: float) -> tup
     if width * height > 12_000_000:
         raise AreaAnalysisError("A área é grande demais para este teste.")
     left, top = col0 * step, -row0 * step
-    grid = _parse_npy(_ee_get_pixels(asset, band, width, height, left, top, step), width, height)
-    match = re.search(r"collection(\d+)", asset)
-    return grid, width, height, left, top, step, year, match.group(1) if match else ""
+    grid = _parse_npy(_ee_get_pixels(image, band, width, height, left, top, step), width, height)
+    return grid, width, height, left, top, step, year, collection
 
 
 # --------------------------------------------------------------------------- análise
