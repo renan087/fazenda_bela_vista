@@ -27,6 +27,26 @@
 {%- endif -%}
 </svg>
 {%- endmacro %}
+{% macro draw_panel(attr, aria, title, cancel, cancel_tip, extra='') -%}
+    <div class="aa-dp aa-glass {{ extra }}" {{ attr }} role="toolbar" aria-label="{{ aria }}" hidden>
+      <div class="aa-dp-top">
+        <span class="aa-dp-ic" aria-hidden="true">{{ ic('poly', 20) }}</span>
+        <div class="aa-dp-tx"><b>{{ title }}</b><small data-dp-hint aria-live="polite">Clique no mapa para marcar o primeiro canto.</small></div>
+        <div class="aa-dp-area"><b data-dp-area class="is-empty">0,00 ha</b><small data-dp-count>0 cantos</small></div>
+      </div>
+      <div class="aa-dp-bar">
+        <div class="aa-dp-tools">
+          <button type="button" class="aa-dp-tool" data-dp-undo disabled title="Desfazer (Ctrl+Z)">{{ ic('undo', 16) }}<span>Desfazer</span></button>
+          <button type="button" class="aa-dp-tool" data-dp-remove disabled title="Remove o canto selecionado (ou o último)">{{ ic('minus', 16) }}<span>Remover ponto</span></button>
+          <button type="button" class="aa-dp-tool" data-dp-clear disabled>{{ ic('x', 16) }}<span>Limpar</span></button>
+        </div>
+        <div class="aa-dp-act">
+          <button type="button" class="aa-dp-cancel" data-dp-cancel title="{{ cancel_tip }}">{{ cancel }}</button>
+          <button type="button" class="aa-btn is-primary" data-dp-done disabled>{{ ic('check', 16, 2.2) }}Concluir</button>
+        </div>
+      </div>
+    </div>
+{%- endmacro %}
 {% block content %}
 <style>
 .aa{--aa-glass:rgba(255,255,255,.86);--aa-line:rgba(22,32,26,.09);position:relative;font-family:Inter,system-ui,sans-serif;color:#16201A}
@@ -159,8 +179,6 @@
 .aa-drop-big span{font-size:13px;color:#5B6660}
 @keyframes aa-drop-grow{from{opacity:.4;transform:scale(.97)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.aa-dp,.aa-entry.is-dragging .aa-drop{animation:none}.aa-vx,.aa-dp-tool{transition:none}}
-.aa-vertex{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #FF7A1A;box-shadow:0 1px 4px rgba(0,0,0,.4)}
-.aa-vertex.is-first{background:#FF7A1A;border-color:#fff;width:18px;height:18px}
 
 /* seletor de mapa-base */
 .aa-base{position:absolute;z-index:7;left:20px;top:126px}
@@ -243,7 +261,7 @@
 .aa-opbox{position:absolute;z-index:6;left:20px;bottom:44px;display:none;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:14px;font-size:12.5px}
 .aa.is-result .aa-opbox{display:flex}
 @media (min-width:640px){.aa-result{bottom:auto;max-height:calc(100% - 120px)}}
-.aa.is-fixing .aa-opbox{bottom:96px}
+.aa.is-fixing .aa-opbox{bottom:160px}
 .aa-opbox label{font-weight:600;color:#16201A}
 .aa-opbox .aa-range{width:130px;flex:none}
 .aa-opbox output{width:36px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;color:#16201A}
@@ -531,13 +549,8 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-fx-foot .aa-btn:disabled{opacity:.5;cursor:not-allowed}
 .aa.is-fixing .aa-done{display:none!important}
 .aa-btn[aria-pressed=true]{background:#16201A;border-color:#16201A;color:#fff}
-.aa-fxbar{background:rgba(15,21,19,.88);color:#fff;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 14px 44px rgba(10,16,13,.4);white-space:nowrap}
-.aa-fxbar-tx b{font-weight:700;margin-right:8px}.aa-fxbar-tx span{color:#C9D1CC}
-.aa-fxbar-btn{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;font:600 12.5px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-.aa-fxbar-btn.is-go{background:#9BCB6B;border-color:#9BCB6B;color:#16201A}
-.aa-fxbar-btn:disabled{opacity:.45;cursor:not-allowed}
-@media (min-width:1024px){.aa-fxbar{left:calc((100% - 440px) / 2)}}
-@media (max-width:639px){.aa-fxbar{bottom:auto;top:122px;white-space:normal}.aa-fxbar-tx b{display:block}.aa-fxbar-tx span{font-size:12px}}
+@media (min-width:1024px){.aa-dp.is-fx{right:470px;width:min(560px,calc(100% - 510px))}}
+@media (max-width:639px){.aa-dp.is-fx{top:122px;bottom:auto;left:8px;right:8px;border-radius:18px}}
 @media (prefers-reduced-motion:no-preference){.aa-fx-opt{transition:border-color .2s,box-shadow .2s,background-color .2s}.aa-fx [data-aa-fx-pane]{animation:aa-in .25s ease-out}}
 .aa-hide{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#5B6660;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .aa-hide:hover{background:rgba(22,32,26,.06);color:#16201A}
@@ -664,30 +677,9 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
     </section>
 
-    <div class="aa-dp aa-glass" data-aa-drawbar role="toolbar" aria-label="Desenhar o perímetro" hidden>
-      <div class="aa-dp-top">
-        <span class="aa-dp-ic" aria-hidden="true">{{ ic('poly', 20) }}</span>
-        <div class="aa-dp-tx"><b>Desenhe o perímetro</b><small data-aa-draw-hint aria-live="polite">Clique no mapa para marcar o primeiro canto.</small></div>
-        <div class="aa-dp-area"><b data-aa-draw-area class="is-empty">0,00 ha</b><small data-aa-draw-count>0 cantos</small></div>
-      </div>
-      <div class="aa-dp-bar">
-        <div class="aa-dp-tools">
-          <button type="button" class="aa-dp-tool" data-aa-draw-undo disabled title="Desfazer (Ctrl+Z)">{{ ic('undo', 16) }}<span>Desfazer</span></button>
-          <button type="button" class="aa-dp-tool" data-aa-draw-remove disabled title="Remove o canto selecionado (ou o último)">{{ ic('minus', 16) }}<span>Remover ponto</span></button>
-          <button type="button" class="aa-dp-tool" data-aa-draw-clear disabled>{{ ic('x', 16) }}<span>Limpar</span></button>
-        </div>
-        <div class="aa-dp-act">
-          <button type="button" class="aa-dp-cancel" data-aa-draw-cancel title="Parar de desenhar (Esc)">Cancelar</button>
-          <button type="button" class="aa-btn is-primary" data-aa-draw-done disabled>{{ ic('check', 16, 2.2) }}Concluir</button>
-        </div>
-      </div>
-    </div>
+    {{ draw_panel('data-aa-drawbar', 'Desenhar o perímetro', 'Desenhe o perímetro', 'Cancelar', 'Parar de desenhar (Esc)') }}
 
-    <div class="aa-drawbar aa-fxbar" data-aa-fxbar hidden role="toolbar" aria-label="Desenhar a área a corrigir">
-      <span class="aa-fxbar-tx"><b>Desenhe a área errada</b><span data-aa-fx-hint>clique nos cantos no mapa</span></span>
-      <button type="button" class="aa-fxbar-btn" data-aa-fx-undo disabled>{{ ic('undo', 15) }}Desfazer ponto</button>
-      <button type="button" class="aa-fxbar-btn is-go" data-aa-fx-close-shape disabled>{{ ic('check', 15, 2.4) }}Concluir</button>
-    </div>
+    {{ draw_panel('data-aa-fxbar', 'Desenhar a área a corrigir', 'Marque a área errada', 'Sair', 'Sair da correção (Esc)', 'is-fx') }}
 
     <div class="aa-confirm aa-glass" data-aa-confirm hidden>
       <span class="ok">{{ ic('check', 18, 2.2) }}</span>
@@ -812,5 +804,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=33"></script>
+<script src="/static/js/area_analysis.js?v=34"></script>
 {% endblock %}
