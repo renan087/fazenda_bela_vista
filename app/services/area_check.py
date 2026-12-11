@@ -86,7 +86,8 @@ def _fetch(year: int, width: int, height: int, left: float, top: float, step: fl
     except Exception as exc:
         detail = exc.response.text[:300] if isinstance(exc, httpx.HTTPStatusError) else str(exc)[:300]
         logger.warning("Dynamic World indisponível: %s", detail)
-        raise aa.AreaAnalysisError("Não consegui conferir com o satélite de 10 m agora. Tente de novo em alguns minutos.") from exc
+        # Módulo só do super admin: o motivo do Earth Engine ajuda a resolver sem abrir os logs.
+        raise aa.AreaAnalysisError(f"Não consegui conferir com o satélite de 10 m agora. Motivo: {detail[:220]}") from exc
 
 
 def _verdict(code: int) -> int:
