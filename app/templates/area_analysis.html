@@ -229,13 +229,15 @@
 .aa-pop-it{display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:9px;font-size:13px;color:#7A857E}
 .aa-soon{margin-left:auto;font-size:10.5px;font-weight:700;color:#8A5C00;background:#FFF6E5;border-radius:999px;padding:2px 8px}
 .aa-foot{position:relative;display:flex;align-items:center;gap:8px;margin:0 -22px -16px;padding:8px 14px 10px 18px;border-top:1px solid var(--aa-line)}
-.aa-src-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;min-height:36px;padding:0 6px;border:0;border-radius:9px;background:transparent;font:500 11.5px Inter,sans-serif;color:#5B6660;cursor:pointer;text-align:left}
-.aa-src-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aa-src-btn svg{flex:none}
-.aa-src-btn:hover,.aa-lnk:hover{background:rgba(22,32,26,.05)}
+.aa-lnk:hover{background:rgba(22,32,26,.05)}
 .aa-lnk{flex:none;margin-left:auto;min-height:36px;padding:0 10px;border:0;border-radius:9px;background:transparent;font:600 12.5px Inter,sans-serif;color:#294127;cursor:pointer}
-.aa-src-pop{left:12px;right:12px;bottom:calc(100% + 6px);padding:12px 14px;font-size:12px;line-height:1.55;color:#3A443E;display:flex;flex-direction:column;gap:6px}
+.aa-info{position:relative;flex:none}
+.aa-info-btn{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:12px;border:1px solid rgba(255,255,255,.7);color:#5B6660;cursor:pointer;transition:color .15s,background-color .15s}
+.aa-info-btn:hover,.aa-info-btn[aria-expanded="true"]{color:#16201A;background:#fff}
+.aa-info-btn:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-src-pop{right:0;top:calc(100% + 8px);width:min(320px,calc(100vw - 24px));padding:14px 16px;font-size:12px;line-height:1.55;color:#3A443E;display:flex;flex-direction:column;gap:6px}
 .aa-src-pop b{font-size:12.5px;color:#16201A}
+.aa-src-pop .aa-src-h2{margin-top:6px;padding-top:10px;border-top:1px solid #EEF1ED}
 .aa-src-note{color:#5B6660}
 .aa.is-restr-pick .aa-foot{display:none}
 .aa-opbox{position:absolute;z-index:6;left:20px;bottom:44px;display:none;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:14px;font-size:12.5px}
@@ -582,6 +584,16 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
         <button type="button" class="aa-btn" data-aa-fix aria-pressed="false">{{ ic('pen', 16) }}<span data-aa-fix-label>Corrigir</span></button>
         <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}Laudo</button>
         <button type="button" class="aa-btn is-primary" data-aa-new>{{ ic('plus', 16, 2.2) }}Nova análise</button>
+        <div class="aa-info">
+          <button type="button" class="aa-info-btn aa-glass" data-aa-src-btn aria-expanded="false" aria-controls="aa-src-pop" aria-label="Fontes e mapas consultados" title="Fontes e mapas consultados">{{ ic('info', 18) }}</button>
+          <div class="aa-pop aa-src-pop" id="aa-src-pop" data-aa-src-pop role="dialog" aria-label="Fontes e mapas consultados" hidden>
+            <b>Fonte desta aba</b>
+            <span data-aa-src-full></span>
+            <span class="aa-src-note" data-aa-note>Estimativa por satélite. Confira em campo antes de usar no projeto.</span>
+            <b class="aa-src-h2">Mapas consultados</b>
+            <span>MapBiomas, NASADEM, TerraClimate, Dynamic World, IBAMA, INPE e Google Open Buildings. Todas são bases públicas e gratuitas.</span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -719,9 +731,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
           <div class="aa-extra" data-aa-extra hidden></div>
         </div>
         <div class="aa-foot" data-aa-foot>
-          <button type="button" class="aa-src-btn" data-aa-src-btn aria-expanded="false" aria-controls="aa-src-pop">{{ ic('info', 14) }}<span data-aa-src></span></button>
           <button type="button" class="aa-lnk" data-aa-foot-act hidden>Escolher bases</button>
-          <div class="aa-pop aa-src-pop" id="aa-src-pop" data-aa-src-pop role="dialog" aria-label="Fontes" hidden><b>Fontes</b><span data-aa-src-full></span><span class="aa-src-note" data-aa-note>Estimativa por satélite. Confira em campo antes de usar no projeto.</span></div>
         </div>
       </div>
       <div class="aa-fx" data-aa-fx hidden>
@@ -802,5 +812,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=32"></script>
+<script src="/static/js/area_analysis.js?v=33"></script>
 {% endblock %}

@@ -1120,7 +1120,6 @@
   };
 
   const setFoot = (short, full, note) => {
-    $('[data-aa-src]').textContent = short;
     $('[data-aa-src-full]').textContent = full;
     $('[data-aa-note]').textContent = note || '';
     $('[data-aa-note]').hidden = !note;
@@ -1136,6 +1135,7 @@
     root.classList.toggle('is-restr', tab === 'restr');
     root.classList.toggle('is-restr-pick', picking);
     $('[data-aa-foot-act]').hidden = !(tab === 'restr' && !picking);
+    $('[data-aa-foot]').hidden = $('[data-aa-foot-act]').hidden;
     state.overlays = v.overlays;
     state.visible = v.visible;
     const rows = $('[data-aa-rows]');
