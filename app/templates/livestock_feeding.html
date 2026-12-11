@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=21">{% endblock %}
+{% block content %}
+{%- set sm = c.summary %}
+<div class="sf-page pk-page" data-pk-page="cocho" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Suplementação no cocho</h1>
+        <p class="sf-page-subtitle">Quanto cada lote come de sal e proteinado, quanto custa e quando abastecer.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/cocho') }}
+      </div>
+      <div class="pkc-hacts">
+        <button type="button" class="sf-btn sf-btn-secondary" data-pk-plan>{{ pk_icon('list') }}Plano de cada lote</button>
+        <button type="button" class="sf-btn sf-btn-primary" data-pk-feed>{{ pk_icon('bucket') }}Abastecer cocho</button>
+      </div>
+    </header>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo do cocho">
+      <div class="pkc-m"><small><span class="pkc-ico t-green">{{ pk_icon('coin', 14) }}</span>Gasto no mês</small><b>{{ sm.month }}</b><span>{{ sm.month_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-ok">{{ pk_icon('check', 14) }}</span>Comendo o planejado</small><b>{{ sm.ok }} <i>de {{ sm.measured }} {{ 'lote' if sm.measured == 1 else 'lotes' }}</i></b><span>{{ sm.ok_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-warn">{{ pk_icon('box', 14) }}</span>{{ sm.stock_name or 'Estoque do cocho' }}</small><b>{% if sm.stock_days is not none %}{{ sm.stock_days }} <i>dias</i>{% else %}—{% endif %}</b><span>{{ sm.stock_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-info">{{ pk_icon('bucket', 14) }}</span>Abastecer hoje</small><b>{{ sm.today }} <i>{{ 'cocho' if sm.today == 1 else 'cochos' }}</i></b><span>{{ sm.today_sub }}</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="todo">{{ pk_icon('alert', 15) }}Para abastecer<em class="t-warn">{{ c.todo|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="lotes">{{ pk_icon('list', 15) }}Por lote<em>{{ c.lots|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="hist">{{ pk_icon('clock', 15) }}Abastecimentos<em>{{ c.history|length }}</em></button>
+        </div>
+        <div data-pk-pane="todo">
+          <div data-pk-todo></div>
+          <div class="pkc-empty" data-pk-todoempty hidden><span class="pkc-ico t-ok">{{ pk_icon('check', 18) }}</span><b>Nenhum cocho para abastecer agora</b><p>Aqui aparecem os cochos vazios, os lotes comendo fora do planejado e o estoque perto de acabar.</p></div>
+          <div class="pkc-day">Consumo por cabeça = o que foi no cocho ÷ cabeças do lote ÷ dias até o próximo abastecimento</div>
+        </div>
+        <div data-pk-pane="lotes" hidden>
+          <div class="pkr-tablewrap"><table class="pk-t pks-t"><thead><tr><th>Lote</th><th class="pk-hide-sm">Suplemento</th><th class="n">Plano</th><th class="n">Comendo</th><th class="n pk-hide-sm">Custo/cab/dia</th></tr></thead><tbody data-pk-lrows></tbody></table></div>
+          <div class="pkc-day">Águas: sal mineral para todos e proteinado na engorda · seca: proteinado de seca (1 a 2 g por kg de peso)</div>
+        </div>
+        <div data-pk-pane="hist" hidden>
+          <div data-pk-hist></div>
+          <div class="pkc-empty" data-pk-hempty hidden><span class="pkc-ico t-mute">{{ pk_icon('bucket', 18) }}</span><b>Nenhum abastecimento ainda</b><p>Cada vez que o cocho for abastecido, registre em Abastecer cocho: dá baixa no estoque e conta o consumo.</p></div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-pasto.js?v=1" defer></script>
+{% endblock %}

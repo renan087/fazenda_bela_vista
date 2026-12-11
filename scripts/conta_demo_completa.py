@@ -47,10 +47,11 @@ from app.models import (  # noqa: E402
     FinanceAccount, FinanceTransaction, FinanceTransactionAttachment, InputCatalog, Organization, Plot, PlotAttachment, PlotPlanting,
     PurchasedInput, RainfallRecord, Role, SubscriptionPlan, User,
 )
-from app.models.livestock import LivestockAnimal, LivestockLot, LivestockSale, LivestockWeighing  # noqa: E402
+from app.models.livestock import LivestockAnimal, LivestockFeedPlan, LivestockLot, LivestockPastureCheck, LivestockSale, LivestockWeighing  # noqa: E402
 from app.services import livestock_breeding as breeding  # noqa: E402
 from app.services import livestock_corral as corral  # noqa: E402
 from app.services import livestock_costs as costs  # noqa: E402
+from app.services import livestock_grazing as grazing  # noqa: E402
 from app.services import livestock_health as health  # noqa: E402
 from app.services import livestock_herd as herd  # noqa: E402
 from app.services import livestock_trade as trade  # noqa: E402
@@ -386,6 +387,11 @@ PASTURES = [  # nome, capim, ha, UA/ha, água, caixa
     ("Piquete 3", "Mombaça", 18, 2.2, "Bebedouro", (0.012, 0.007, 0.018, 0.011)),
     ("Retiro", "Braquiária (Marandu)", 120, 2.0, "Represa", (0.001, 0.011, 0.011, 0.023)),
     ("Pasto da Sede", "Tifton", 30, 2.5, "Bebedouro", (0.019, 0.001, 0.021, 0.011)),
+    ("Invernada", "Braquiária (Marandu)", 70, 2.0, "Represa", (0.022, 0.001, 0.032, 0.012)),
+    ("Capão", "Braquiária (Marandu)", 50, 2.0, "Córrego", (0.022, 0.013, 0.032, 0.023)),
+    ("Várzea", "Braquiária (Marandu)", 60, 2.0, "Córrego", (0.033, 0.001, 0.040, 0.012)),
+    ("Piquete 1", "Mombaça", 16, 3.0, "Bebedouro", (0.012, 0.012, 0.015, 0.023)),
+    ("Piquete 2", "Mombaça", 16, 3.0, "Bebedouro", (0.0155, 0.012, 0.018, 0.023)),
 ]
 LOTS = [  # nome, descrição, pasto, meta de abate
     ("Matrizes A", "Vacas com bezerro ao pé", "Maternidade", None),
@@ -506,10 +512,7 @@ def _livestock(db, org, user, farms, accounts, today):
                               "input_ids": [vet["Vacina contra clostridioses"].id], "rows": rows}, d1, confirm=True, user_id=uid)
 
     # troca de pasto da recria
-    herd.movement(db, farm, {"kind": "troca_pasto", "lot_id": L["Recria 1"].id, "to_pasture_id": P["Retiro"].id, "date": _iso(today - timedelta(days=120)),
-                             "notes": "Pasto do Córrego em descanso"}, uid, today - timedelta(days=120), confirm=True)
-    herd.movement(db, farm, {"kind": "troca_pasto", "lot_id": L["Recria 1"].id, "to_pasture_id": P["Pasto do Córrego"].id,
-                             "date": _iso(today - timedelta(days=55))}, uid, today - timedelta(days=55), confirm=True)
+    _rotation(db, org, farm, P, L, uid, today)
 
     # transferência de 6 novilhas para o Retiro São José
     d_tr = today - timedelta(days=95)
@@ -613,6 +616,61 @@ def _livestock(db, org, user, farms, accounts, today):
 
     # custos do gado: despesas pagas no Financeiro sem lote — parte já rateada, parte esperando
     _cattle_costs(db, farm, acc, uid, today)
+
+    # cocho: sal mineral e proteinado, com plano por lote e abastecimentos (baixa no estoque e custo na Nutrição)
+    _feeding(db, org, farm, L, uid, today)
+
+
+def _rotation(db, org, farm, P, L, uid, today):
+    """Rodízio dos últimos meses: Engorda atrasada na Invernada, Recria saindo do Córrego, Novilhas no Mombaça, Várzea vedada."""
+    moves = [  # dias atrás, lote, pasto de destino
+        (95, "Engorda 2", "Capão"), (70, "Recria 1", "Várzea"), (63, "Engorda 2", "Retiro"), (40, "Novilhas", "Piquete 2"),
+        (33, "Engorda 2", "Invernada"), (27, "Recria 1", "Pasto do Córrego"), (5, "Novilhas", "Piquete 3"),
+    ]
+    for back, lot, pasture in moves:
+        day = today - timedelta(days=back)
+        herd.movement(db, farm, {"kind": "troca_pasto", "lot_id": L[lot].id, "to_pasture_id": P[pasture].id, "date": _iso(day)}, uid, day, confirm=True)
+    for name in ("Maternidade", "Pasto da Sede"):  # vacas com bezerro e touros ficam direto
+        grazing.save_times(db, farm, {"pasture_id": P[name].id, "continuous": True}, today)
+    grazing.save_times(db, farm, {"pasture_id": P["Várzea"].id, "deferred_until": _iso(today + timedelta(days=120))}, today)
+    checks = [("Invernada", 33, 32, "medida"), ("Invernada", 2, 13, "medida"), ("Retiro", 33, 16, "saida"), ("Retiro", 3, 31, "medida"),
+              ("Capão", 4, 34, "medida"), ("Pasto do Córrego", 27, 30, "medida"), ("Pasto do Córrego", 6, 22, "medida"),
+              ("Piquete 3", 5, 88, "medida"), ("Piquete 1", 7, 92, "medida"), ("Várzea", 27, 14, "saida")]
+    for name, back, cm, moment in checks:
+        db.add(LivestockPastureCheck(organization_id=org.id, farm_id=farm.id, pasture_id=P[name].id, check_date=today - timedelta(days=back),
+                                     height_cm=cm, moment=moment, created_by_user_id=uid, created_at=_now(), updated_at=_now()))
+    db.flush()
+
+
+def _feeding(db, org, farm, L, uid, today):
+    sal = db.query(InputCatalog).filter_by(organization_id=org.id, name="Sal mineral 80P").first()
+    prot = _stock(db, org, farm, "Proteinado das águas 40%", "Nutrição animal", "kg", 300, 960.0, today - timedelta(days=70))
+    plans = {"Matrizes A": (sal, "g_cab", 80), "Recria 1": (sal, "g_cab", 100), "Novilhas": (sal, "g_cab", 80), "Touros": (sal, "g_cab", 100),
+             "Engorda 2": (prot, "g_kg", 1)}
+    start = today - timedelta(days=64)
+    for name, (item, mode, amount) in plans.items():
+        grazing.save_plan(db, farm, {"lot_id": L[name].id, "input_id": item.id, "mode": mode, "amount": amount}, uid, start)
+        db.flush()
+        for p in db.query(LivestockFeedPlan).filter_by(lot_id=L[name].id, is_active=True):
+            p.starts_on = start
+    db.flush()
+    rows = {r["id"]: r for r in grazing.feeding(db, farm, today)["lots"]}
+    # (dias atrás, dias que o abastecimento deve durar): o último decide quando acaba; Recria come pouco e Engorda come mais
+    plan_days = {"Matrizes A": [(64, 10), (54, 10), (44, 10), (34, 10), (24, 10), (14, 10), (4, 10)],
+                 "Recria 1": [(64, 10), (54, 10), (44, 10), (34, 10), (24, 10), (14, 5), (4, 10)],
+                 "Engorda 2": [(64, 10), (54, 10), (44, 10), (34, 10), (24, 10), (14, 12.5), (4, 10)],
+                 "Novilhas": [(60, 10), (50, 10), (40, 10), (30, 10), (20, 10), (10, 10)],
+                 "Touros": [(58, 14), (44, 14), (30, 14), (16, 14), (2, 14)]}
+    left = ["vazio", "vazio", "pouco", "vazio", "pouco", "molhado", "vazio"]
+    for name, seq in plan_days.items():
+        row = rows[L[name].id]
+        per_day = row["goal"] * row["heads"]
+        item = plans[name][0]
+        for i, (back, last) in enumerate(seq):
+            day = today - timedelta(days=back)
+            grazing.feed(db, farm, {"lot_id": L[name].id, "input_id": item.id, "quantity": str(round(per_day * last)), "date": _iso(day),
+                                    "leftover": left[i % len(left)]}, uid, today, confirm=True)
+            db.flush()
 
 
 def _cattle_costs(db, farm, acc, uid, today):
@@ -784,6 +842,8 @@ def _drop(db) -> None:
     farm_ids = [f.id for f in db.query(Farm).filter_by(organization_id=org.id)]
     # Pecuária: tabelas do Alembic, apagadas na ordem das dependências.
     db.execute(text("DELETE FROM livestock_cost_shares WHERE organization_id = :o"), {"o": org.id})
+    for table in ("livestock_feedings", "livestock_feed_plans", "livestock_pasture_checks"):
+        db.execute(text(f"DELETE FROM {table} WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_breeding_events WHERE organization_id = :o"), {"o": org.id})
     db.execute(text("DELETE FROM livestock_protocol_animals WHERE protocol_id IN (SELECT id FROM livestock_protocols WHERE organization_id = :o)"),
                {"o": org.id})

@@ -22,7 +22,7 @@ from app.core.timezone import today_in_app_timezone
 from app.db.session import get_db
 from app.models import LivestockAnimal, Plot, User
 from app.services import livestock, livestock_corral as corral, livestock_health as health, livestock_herd as herd, livestock_import
-from app.services import livestock_breeding as breeding, livestock_costs as costs, livestock_trade as trade, livestock_weights as weights
+from app.services import livestock_breeding as breeding, livestock_costs as costs, livestock_grazing as grazing, livestock_trade as trade, livestock_weights as weights
 from app.services.livestock_herd import HerdError
 from app.services.user_preferences import merge_user_preferences
 from app.web import routes as web
@@ -196,6 +196,30 @@ def livestock_calving(request: Request, db: Session = Depends(get_db), user: Use
     context["c"] = data
     context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
     return _render("livestock_calving.html", context)
+
+
+@router.get("/pecuaria/rodizio")
+def livestock_rotation(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_rotation.html", "livestock_rotation", "Rodízio de pastos")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = grazing.rotation(db, farm, today)
+    context["r"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_rotation.html", context)
+
+
+@router.get("/pecuaria/cocho")
+def livestock_feeding(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    farm, context = _page(request, db, user, "livestock_feeding.html", "livestock_feeding", "Suplementação no cocho")
+    if farm is None:
+        return context
+    today = today_in_app_timezone()
+    data = grazing.feeding(db, farm, today)
+    context["c"] = data
+    context["pk_state"] = {**data, "farm": {"id": farm.id, "name": farm.name}, "today": today.isoformat()}
+    return _render("livestock_feeding.html", context)
 
 
 @router.get("/pecuaria/custos")
@@ -424,6 +448,48 @@ async def livestock_season_save(request: Request, db: Session = Depends(get_db),
 @router.post("/pecuaria/reproducao/decidir")
 async def livestock_breeding_decide(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     return await _action(request, db, user, lambda p, farm, today: breeding.decide(db, farm, p, user.id, today))
+
+
+@router.post("/pecuaria/rodizio/mover")
+async def livestock_rotation_move(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = grazing.move(db, farm, p, user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/rodizio/medir")
+async def livestock_rotation_measure(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: grazing.measure(db, farm, p, user.id, today))
+
+
+@router.post("/pecuaria/rodizio/tempos")
+async def livestock_rotation_times(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: grazing.save_times(db, farm, p, today))
+
+
+@router.post("/pecuaria/cocho/plano")
+async def livestock_feed_plan(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: grazing.save_plan(db, farm, p, user.id, today))
+
+
+@router.post("/pecuaria/cocho/abastecer")
+async def livestock_feed(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    def run(p, farm, today):
+        confirm = bool(p.get("confirm"))
+        result = grazing.feed(db, farm, p, user.id, today, confirm=confirm)
+        if not confirm:
+            db.rollback()
+        return result
+    return await _action(request, db, user, run)
+
+
+@router.post("/pecuaria/cocho/desfazer")
+async def livestock_feed_undo(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    return await _action(request, db, user, lambda p, farm, today: grazing.undo_feed(db, farm, p.get("id")))
 
 
 @router.post("/pecuaria/custos/ratear")

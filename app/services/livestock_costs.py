@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.farm import Farm
 from app.models.finance_transaction import FinanceTransaction
-from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockBreedingEvent, LivestockCostShare, LivestockLot,
+from app.models.livestock import (LivestockAnimal, LivestockApplication, LivestockBreedingEvent, LivestockCostShare, LivestockFeeding, LivestockLot,
                                   LivestockMovement, LivestockPasture, LivestockPurchase, LivestockSale, LivestockSaleItem,
                                   LivestockSession, LivestockWeighing)
 from app.models.stock_output import StockOutput
@@ -145,6 +145,11 @@ def items(db: Session, farm: Farm, start: date, end: date, animals=None) -> list
                 a = by_id.get(e.animal_id)
                 out.append({"date": o.movement_date, "cat": "reproducao", "lot_id": lot_of(a) if a else None, "animal_id": e.animal_id,
                             "amount": each, "label": getattr(o.input_catalog, "name", "Sêmen"), "ref": f"o{o.id}"})
+    # cocho: cada abastecimento é custo direto da Nutrição do lote
+    for f in db.query(LivestockFeeding).filter(LivestockFeeding.farm_id == farm.id, LivestockFeeding.feed_date.between(start, end),
+                                               LivestockFeeding.cost.isnot(None)):
+        out.append({"date": f.feed_date, "cat": "nutricao", "lot_id": f.lot_id, "animal_id": None, "amount": float(f.cost),
+                    "label": getattr(f.input_catalog, "name", "Cocho"), "ref": f"f{f.id}", "source": "Cocho", "heads": f.heads})
     # rateios
     for sh in db.query(LivestockCostShare).filter(LivestockCostShare.farm_id == farm.id, LivestockCostShare.share_date.between(start, end),
                                                   LivestockCostShare.lot_id.isnot(None)):
@@ -291,7 +296,7 @@ def sale_results(db: Session, farm: Farm, start: date, end: date) -> list[dict]:
     by_id = {a.id: a for a in animals}
     life = items(db, farm, date(1900, 1, 1), end, animals)
     direct = defaultdict(lambda: defaultdict(float))
-    share_rows = [r for r in life if r.get("share") is not None]
+    share_rows = [r for r in life if r.get("heads") and not r["animal_id"]]  # rateios e cocho: por cabeça do lote
     for r in life:
         if r["animal_id"]:
             direct[r["animal_id"]][r["cat"]] += r["amount"]

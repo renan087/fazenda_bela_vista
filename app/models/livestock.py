@@ -42,6 +42,10 @@ class LivestockPasture(_Sync, Base):
     water: Mapped[str | None] = mapped_column(String(40), nullable=True)
     boundary_geojson: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occupation_days: Mapped[int | None] = mapped_column(Integer, nullable=True)  # vazio: pelo capim
+    rest_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    continuous: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")  # pastejo contínuo
+    deferred_until: Mapped[date | None] = mapped_column(Date, nullable=True)  # vedado para a seca até
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
 
 
@@ -453,3 +457,64 @@ class LivestockCostShare(_Sync, Base):
     amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
     heads: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockPastureCheck(_Sync, Base):
+    """Altura do capim medida num pasto (na entrada, na saída do lote ou numa volta pelo pasto)."""
+
+    __tablename__ = "livestock_pasture_checks"
+    __table_args__ = (Index("ix_livestock_pasture_checks_pasture", "pasture_id", "check_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    pasture_id: Mapped[int] = mapped_column(ForeignKey("livestock_pastures.id", ondelete="CASCADE"), nullable=False)
+    check_date: Mapped[date] = mapped_column(Date, nullable=False)
+    height_cm: Mapped[float] = mapped_column(Numeric(5, 1), nullable=False)
+    moment: Mapped[str] = mapped_column(String(10), nullable=False, default="medida")  # entrada, saida, medida
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class LivestockFeedPlan(_Sync, Base):
+    """Plano de suplementação de um lote: produto do estoque e quanto por cabeça (g por dia ou g por kg de peso)."""
+
+    __tablename__ = "livestock_feed_plans"
+    __table_args__ = {"info": ALEMBIC}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    lot_id: Mapped[int] = mapped_column(ForeignKey("livestock_lots.id", ondelete="CASCADE"), nullable=False, index=True)
+    input_id: Mapped[int] = mapped_column(ForeignKey("input_catalog.id", ondelete="CASCADE"), nullable=False)
+    mode: Mapped[str] = mapped_column(String(6), nullable=False, default="g_cab")  # g_cab (g por cabeça/dia), g_kg (g por kg de peso)
+    amount: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False)
+    pack_kg: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)  # peso do saco quando o estoque é em sacos
+    starts_on: Mapped[date] = mapped_column(Date, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    lot = relationship("LivestockLot")
+    input_catalog = relationship("InputCatalog")
+
+
+class LivestockFeeding(_Sync, Base):
+    """Abastecimento do cocho de um lote: saída do estoque (custo direto na Nutrição do lote)."""
+
+    __tablename__ = "livestock_feedings"
+    __table_args__ = (Index("ix_livestock_feedings_farm_date", "farm_id", "feed_date"), {"info": ALEMBIC})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"), nullable=False)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("livestock_lots.id", ondelete="SET NULL"), nullable=True, index=True)
+    input_id: Mapped[int] = mapped_column(ForeignKey("input_catalog.id", ondelete="CASCADE"), nullable=False)
+    stock_output_id: Mapped[int | None] = mapped_column(ForeignKey("stock_outputs.id", ondelete="SET NULL"), nullable=True)
+    feed_date: Mapped[date] = mapped_column(Date, nullable=False)
+    quantity: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)  # na unidade do estoque
+    unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    kg: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    heads: Mapped[int] = mapped_column(Integer, nullable=False)
+    cost: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    leftover: Mapped[str | None] = mapped_column(String(10), nullable=True)  # vazio, pouco, muito, molhado
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    lot = relationship("LivestockLot")
+    input_catalog = relationship("InputCatalog")

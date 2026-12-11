@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "partials/pecuaria_kit.html" import pk_icon, pk_farms %}
+{% block head_extra %}<link rel="stylesheet" href="/static/css/pecuaria.css?v=21">{% endblock %}
+{% block content %}
+{%- set sm = r.summary %}
+<div class="sf-page pk-page" data-pk-page="rodizio" data-csrf="{{ csrf_token }}">
+  <div class="pkc-hub pk-fade">
+    <header class="sf-page-header pkc-head">
+      <div>
+        <h1 class="sf-page-title">Rodízio de pastos</h1>
+        <p class="sf-page-subtitle">Quando cada lote sai, para onde vai e quanto tempo cada pasto descansa.</p>
+        {{ pk_farms(livestock_farm, livestock_farm_list, '/pecuaria/rodizio') }}
+      </div>
+      <div class="pkc-hacts">
+        <button type="button" class="sf-btn sf-btn-secondary" data-pk-measure>{{ pk_icon('ruler') }}Medir o capim</button>
+        <button type="button" class="sf-btn sf-btn-primary" data-pk-move>{{ pk_icon('move') }}Mover lote</button>
+      </div>
+    </header>
+
+    <div class="pks-band">
+      <span class="pkc-pulse">{{ pk_icon('sun' if r.band.season == 'aguas' else 'drop', 20) }}</span>
+      <div class="pkc-livet"><b>{{ r.band.title }}</b><span>{{ r.band.sub }}</span></div>
+    </div>
+
+    <section class="pk-card pkc-sum" aria-label="Resumo do rodízio">
+      <div class="pkc-m"><small><span class="pkc-ico t-green">{{ pk_icon('grass', 14) }}</span>Pastos ocupados</small><b>{{ sm.occupied }} <i>de {{ sm.total }}</i></b><span>{{ sm.occupied_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-ok">{{ pk_icon('check', 14) }}</span>Prontos para receber</small><b>{{ sm.ready }}</b><span>{{ sm.ready_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-err">{{ pk_icon('alert', 14) }}</span>Passaram do ponto</small><b>{{ sm.late }}</b><span>{{ sm.late_sub }}</span></div>
+      <div class="pkc-m"><small><span class="pkc-ico t-info">{{ pk_icon('clock', 14) }}</span>Descanso médio</small><b>{{ sm.rest if sm.rest is not none else '—' }}{% if sm.rest is not none %} <i>dias</i>{% endif %}</b><span>{{ sm.rest_sub }}</span></div>
+    </section>
+
+    <div class="pkc-grid">
+      <section class="pk-card pkc-list">
+        <div class="pkc-tabs" role="tablist">
+          <button type="button" class="pkc-tab is-on" role="tab" aria-selected="true" data-pk-tab="mover">{{ pk_icon('alert', 15) }}Para mover<em class="t-warn">{{ r.todo|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="pastos">{{ pk_icon('grass', 15) }}Pastos<em>{{ r.pastures|length }}</em></button>
+          <button type="button" class="pkc-tab" role="tab" aria-selected="false" data-pk-tab="cal">{{ pk_icon('calendar', 15) }}Calendário<em>30 dias</em></button>
+        </div>
+        <div data-pk-pane="mover">
+          <div data-pk-todo></div>
+          <div class="pkc-empty" data-pk-todoempty hidden><span class="pkc-ico t-ok">{{ pk_icon('check', 18) }}</span><b>Rodízio em dia</b><p>Aqui aparecem os lotes que passaram do tempo no pasto, os que saem logo e os pastos para medir.</p></div>
+          <div class="pkc-day">O SiSFarm conta os dias pela troca de pasto registrada e compara com o tempo de cada capim (ajustável em cada pasto)</div>
+        </div>
+        <div data-pk-pane="pastos" hidden>
+          <div class="pkr-tablewrap"><table class="pk-t pks-t pkg-t"><thead><tr><th>Pasto</th><th>Situação</th><th class="pk-hide-sm">Lote</th><th class="n">UA/ha</th><th class="n pk-hide-sm">Capim</th></tr></thead><tbody data-pk-prows></tbody></table></div>
+          <div class="pkc-empty" data-pk-pempty hidden><span class="pkc-ico t-mute">{{ pk_icon('grass', 18) }}</span><b>Nenhum pasto cadastrado</b><p>Desenhe os pastos em Pastos e piquetes para acompanhar o rodízio.</p></div>
+          <div class="pkc-day">Ocupação e descanso vêm do capim (Marandu 30 e 30 dias, Mombaça 7 e 30, Tifton 7 e 25; na seca o descanso é 50% maior). Dá para mudar em cada pasto.</div>
+        </div>
+        <div data-pk-pane="cal" hidden>
+          <div class="pkc-filt"><span class="pkg-range">{{ pk_icon('calendar', 15) }}{{ r.calendar.range }}</span><span class="pks-hint">Linha vermelha: hoje · tracejado: plano sugerido</span></div>
+          <div class="pkg-gt" data-pk-cal></div>
+          <div class="pkg-lg"><span><i class="o"></i>Com gado</span><span><i class="r"></i>Descansando</span><span><i class="p"></i>Plano sugerido</span><span><i class="x"></i>Passou do ponto</span><span><i class="v"></i>Vedado</span></div>
+        </div>
+      </section>
+      <aside class="pk-card pkc-pan" data-pk-panel aria-live="polite"></aside>
+    </div>
+  </div>
+  <script type="application/json" id="pk-state">{{ pk_state|tojson }}</script>
+</div>
+<script src="/static/js/pecuaria.js?v=14" defer></script>
+<script src="/static/js/pecuaria-pasto.js?v=1" defer></script>
+{% endblock %}

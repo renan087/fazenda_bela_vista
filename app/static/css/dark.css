@@ -10594,6 +10594,60 @@ html[data-sf-theme="dark"] .pks-two small { color: #8C978F; }
 html[data-sf-theme="dark"] .pks-lg { color: #A3ADA6; }
 html[data-sf-theme="dark"] .pks-lg i.c { background: #C7D9BE; }
 html[data-sf-theme="dark"] .pks-lg i.p { background: #4E7A3E; }
+html[data-sf-theme="dark"] .pkg-t tr[data-p]:hover td { background: #1A231F; }
+html[data-sf-theme="dark"] .pkg-bar { background: #1A231F; }
+html[data-sf-theme="dark"] .pkg-bar u { background: #294127; }
+html[data-sf-theme="dark"] .pkg-gh { color: #8C978F; border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pkg-gr { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pkg-gr small { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-tl { background: #1A231F; }
+html[data-sf-theme="dark"] .pkg-tl i { color: #fff; }
+html[data-sf-theme="dark"] .pkg-tl i.o, html[data-sf-theme="dark"] .pkg-lg i.o { background: #4E7A3E; }
+html[data-sf-theme="dark"] .pkg-tl i.r, html[data-sf-theme="dark"] .pkg-lg i.r { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .pkg-tl i.p, html[data-sf-theme="dark"] .pkg-lg i.p { background: #121916; color: #9BCB6B; }
+html[data-sf-theme="dark"] .pkg-tl i.x, html[data-sf-theme="dark"] .pkg-lg i.x { background: #B42318; }
+html[data-sf-theme="dark"] .pkg-tl i.v, html[data-sf-theme="dark"] .pkg-lg i.v { background: repeating-linear-gradient(135deg, #2A2110 0 6px, #F5E3BF 6px 12px); color: #8A5A00; }
+html[data-sf-theme="dark"] .pkg-tl .now { background: #B42318; }
+html[data-sf-theme="dark"] .pkg-lg { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pkg-cr { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pkg-cr em { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pkg-cr em.is-bad { color: #F4A097; }
+html[data-sf-theme="dark"] .pkg-cr em.is-ok { color: #7FD69B; }
+html[data-sf-theme="dark"] .pkg-cr em.is-warn { color: #F2BD5C; }
+html[data-sf-theme="dark"] .pkg-h > div { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .pkg-h small { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-h u { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-h .is-bad { border-color: #4A2420; background: #2C1715; }
+html[data-sf-theme="dark"] .pkg-h .is-bad b { color: #F4A097; }
+html[data-sf-theme="dark"] .pkg-sug { border: 1.5px solid #2A4626; background: #1A231F; }
+html[data-sf-theme="dark"] .pkg-sug > div > span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .pkg-chips span { background: #121916; border: 1px solid #222C27; color: #A3ADA6; }
+html[data-sf-theme="dark"] .pkg-lot { border: 1.5px solid #222C27; background: #121916; color: inherit; }
+html[data-sf-theme="dark"] .pkg-lot span { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-lot strong u { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-lot.is-on { border-color: #446A36; background: #1D2A1D; }
+html[data-sf-theme="dark"] .pkg-d { border: 1.5px solid #222C27; background: #121916; color: inherit; }
+html[data-sf-theme="dark"] .pkg-d .rd { border: 2px solid #3A4740; }
+html[data-sf-theme="dark"] .pkg-d.is-on { border-color: #446A36; background: #1A231F; }
+html[data-sf-theme="dark"] .pkg-d small { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-d .tags span { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .pkg-d .tags .g { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .pkg-d .tags .w { background: #2A2110; color: #F2BD5C; }
+html[data-sf-theme="dark"] .pkg-d em { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-d em b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .pkg-ir { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .pkg-ir small { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-ba s { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-ba u { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-ba svg { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-chs .pkr-model { color: inherit; }
+html[data-sf-theme="dark"] .pkg-check small { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-cons > div i { background: #4E7A3E; }
+html[data-sf-theme="dark"] .pkg-cons > div i.lo { background: #B42318; }
+html[data-sf-theme="dark"] .pkg-cons > div i.hi { background: #D18A00; }
+html[data-sf-theme="dark"] .pkg-cons small { color: #8C978F; }
+html[data-sf-theme="dark"] .pkg-cons .goal { border-top: 1.5px dashed #3A5C2E; }
+html[data-sf-theme="dark"] .pkg-cons .goal span { background: #121916; }
 /* quem_fez.css */
 html[data-sf-theme="dark"] .qf-field { border: 1px solid #2A3530; background: #121916; }
 html[data-sf-theme="dark"] .qf-field.is-open, html[data-sf-theme="dark"] .qf-field:focus-within { border-color: #446A36; }
