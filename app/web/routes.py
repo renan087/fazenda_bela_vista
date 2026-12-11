@@ -26782,6 +26782,19 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_property(db, _area_scope(user), prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
+@router.get("/analise-area/municipios")
+def area_records_municipalities(uf: str = "", user: User = Depends(get_current_user_web)):
+    """Municípios oficiais (IBGE) do estado, para o cadastro de imóvel do SiSGeo."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services.ibge_municipalities import list_municipalities_by_uf
+
+    uf_clean = str(uf or "").strip().upper()
+    found = list_municipalities_by_uf(uf_clean)
+    return JSONResponse({"ok": bool(found), "uf": uf_clean, "municipalities": found}, headers={"Cache-Control": "private, max-age=86400"})
+
+
 @router.get("/analise-area/acessos")
 def area_access_page(
     request: Request,

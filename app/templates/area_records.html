@@ -131,7 +131,9 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
 .ri-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13.5px;cursor:pointer}
 .ri-file{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;border:1px dashed #C9D2C6;border-radius:12px;font-size:13px;color:var(--ri-sub);cursor:pointer;transition:border-color .15s,background-color .15s}
 .ri-file:hover{border-color:var(--ri-brand);background:#FAFBF9}
-.ri-file span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ri-file.is-drag{border-color:var(--ri-brand);border-style:solid;background:var(--ri-brand-l);color:var(--ri-brand-d)}
+.ri-file.has-file{border-style:solid;color:var(--ri-ink)}
+.ri-file span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35}
 .ri-error{padding:10px 12px;border-radius:10px;background:#FDECEA;color:#B42318;font-size:13px;line-height:1.45}
 .ri-back{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;color:var(--ri-brand);font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
 /* confirmação e aviso */
@@ -247,5 +249,5 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
   <div class="ri-toast" data-ri-toast role="status" aria-live="polite"></div>
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
-<script src="/static/js/area_records.js?v=4"></script>
+<script src="/static/js/area_records.js?v=5"></script>
 {% endblock %}

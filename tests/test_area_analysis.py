@@ -1189,3 +1189,12 @@ def test_each_sisgeo_user_sees_only_what_they_created(area_app):
     area_app.post("/test-session", params={"email": ADMIN})
     page = area_app.get("/analise-area/imoveis").text
     assert "Fazenda do dono" in page and "Cliente do dono" in page and "Fazenda do visitante" not in page
+
+
+def test_property_form_lists_municipalities_by_state(area_app):
+    area_app.post("/test-session", params={"email": OTHER})
+    assert area_app.get("/analise-area/municipios", params={"uf": "BA"}).status_code == 403
+    area_app.post("/test-session", params={"email": ADMIN})
+    out = area_app.get("/analise-area/municipios", params={"uf": "ba"}).json()
+    assert out["ok"] and out["uf"] == "BA" and "Carinhanha" in out["municipalities"] and len(out["municipalities"]) > 400
+    assert area_app.get("/analise-area/municipios", params={"uf": "XX"}).json()["municipalities"] == []

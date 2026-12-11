@@ -42,6 +42,9 @@
   // ------------------------------------------------------------ avisos
   const toastEl = $('[data-ri-toast]');
   let toastT;
+  // arquivo solto fora da área de envio não abre no navegador (perderia o formulário)
+  document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => { if (!e.target.closest || !e.target.closest('[data-ri-drop]')) e.preventDefault(); });
   const toast = (msg, warn) => {
     toastEl.textContent = msg;
     toastEl.classList.toggle('is-warn', !!warn);
@@ -433,6 +436,29 @@
   const busy = (on, label) => { saveBtn.disabled = on; saveBtn.textContent = on ? 'Salvando…' : label; };
   const field = (name, label, value, attrs = '', req = false) => `<div class="ri-field"><label for="ri-${name}">${esc(label)}${req ? ' <i>*</i>' : ''}</label>
     <input class="ri-in" id="ri-${name}" name="${name}" value="${esc(value || '')}" ${attrs}></div>`;
+  const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
+  const FILE_TXT = 'Arraste o arquivo do mapa aqui ou toque para escolher (KML, KMZ, GeoJSON ou .zip)';
+  const FILE_OK = /\.(kml|kmz|geojson|json|zip)$/i;
+  const splitLocation = (text) => {
+    const t = String(text || '').trim();
+    const m = t.match(/^(.*?)[\s,·\-/|(]+([A-Za-z]{2})\)?$/);
+    if (m && UFS.includes(m[2].toUpperCase())) return { uf: m[2].toUpperCase(), city: m[1].trim() };
+    if (UFS.includes(t.toUpperCase())) return { uf: t.toUpperCase(), city: '' };
+    return { uf: '', city: t };
+  };
+  const joinLocation = (uf, city) => [String(city || '').trim(), uf].filter(Boolean).join(', ');
+  const cityCache = {};
+  const loadCities = async (uf, list) => {
+    list.innerHTML = '';
+    if (!uf) return;
+    try {
+      if (!cityCache[uf]) {
+        const res = await fetch(`/analise-area/municipios?uf=${encodeURIComponent(uf)}`, { credentials: 'same-origin' });
+        cityCache[uf] = res.ok ? ((await res.json()).municipalities || []) : [];
+      }
+      list.innerHTML = cityCache[uf].map((c) => `<option value="${esc(c)}"></option>`).join('');
+    } catch { /* sem a lista, o município continua livre para digitar */ }
+  };
   const clientOptions = (sel) => `<option value="">Sem cliente</option>${data.clients.map((c) => `<option value="${c.id}"${String(c.id) === String(sel || '') ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}`;
   const readForm = () => {
     const out = {};
@@ -453,27 +479,60 @@
     const per = src.has_geometry
       ? `<div class="ri-per"><span class="ic">${ic('check', 18, 2.4)}</span><div><b>Perímetro salvo · ${esc(src.area_label)}</b><span>${esc(src.geometry_source || 'Mapa do imóvel')}</span></div></div>`
       : `<div class="ri-per is-none"><span class="ic">${ic('alert', 18)}</span><div><b>Ainda sem perímetro</b><span>Busque pelo CAR ou envie o arquivo do mapa.</span></div></div>`;
+    const loc = v.uf !== undefined || v.municipio !== undefined ? { uf: v.uf || '', city: v.municipio || '' } : splitLocation(v.location);
     pBody.innerHTML = `
       ${field('name', 'Nome do imóvel', v.name, 'maxlength="160" required placeholder="Ex.: Fazenda Boa Vista" autocomplete="off"', true)}
       <div class="ri-field"><label for="ri-client">Cliente</label>
         <div class="ri-inline"><select class="ri-in" id="ri-client" name="client_id">${clientOptions(v.client_id)}</select>
         <button type="button" class="ri-btn" data-ri-sub-client>${ic('user', 16)}Novo</button></div></div>
       <div class="ri-grid2">
-        ${field('location', 'Município / UF', v.location, 'maxlength="160" placeholder="Ex.: Patrocínio · MG"')}
-        ${field('registration', 'Matrícula', v.registration, 'maxlength="120" placeholder="Opcional"')}
+        <div class="ri-field"><label for="ri-uf">Estado</label>
+          <select class="ri-in" id="ri-uf" name="uf" data-ri-uf><option value="">Escolha</option>${UFS.map((u) => `<option value="${u}"${u === loc.uf ? ' selected' : ''}>${u}</option>`).join('')}</select></div>
+        ${field('municipio', 'Município', loc.city, `maxlength="120" autocomplete="off" list="ri-cities" placeholder="${loc.uf ? 'Digite o município' : 'Escolha o estado antes'}" data-ri-city`)}
       </div>
-      ${field('car_number', 'Número do CAR', v.car_number, 'maxlength="80" spellcheck="false" autocomplete="off" placeholder="Ex.: MG-3148004-…"')}
+      <datalist id="ri-cities" data-ri-cities></datalist>
+      ${field('car_number', 'Número do CAR', v.car_number, 'maxlength="80" spellcheck="false" autocomplete="off" placeholder="Cole aqui o número do recibo" data-ri-car')}
+      ${field('registration', 'Matrícula', v.registration, 'maxlength="120" placeholder="Opcional"')}
       <p class="ri-sec" style="margin-top:6px">Perímetro</p>
       ${per}
       <label class="ri-check"><span class="dt-chk"><input type="checkbox" class="dt-check" name="buscar_car" data-ri-buscar ${!src.has_geometry ? 'checked' : ''}></span><span>${src.has_geometry ? 'Buscar de novo no CAR ao salvar' : 'Buscar o perímetro no CAR ao salvar'}</span></label>
-      <label class="ri-file">${ic('up', 18)}<span data-ri-file-name>Ou envie o arquivo do mapa (KML, KMZ, GeoJSON ou .zip)</span>
+      <label class="ri-file" data-ri-drop>${ic('up', 18)}<span data-ri-file-name>${FILE_TXT}</span>
         <input type="file" name="arquivo" accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only" data-ri-file></label>
       <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
     const file = pBody.querySelector('[data-ri-file]');
+    const drop = pBody.querySelector('[data-ri-drop]');
     file.addEventListener('change', () => {
       const f = file.files[0];
-      pBody.querySelector('[data-ri-file-name]').textContent = f ? f.name : 'Ou envie o arquivo do mapa (KML, KMZ, GeoJSON ou .zip)';
+      pBody.querySelector('[data-ri-file-name]').textContent = f ? f.name : FILE_TXT;
+      drop.classList.toggle('has-file', !!f);
       if (f) pBody.querySelector('[data-ri-buscar]').checked = false;
+    });
+    let dragDepth = 0;
+    drop.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth += 1; drop.classList.add('is-drag'); });
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    drop.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) drop.classList.remove('is-drag'); });
+    drop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      drop.classList.remove('is-drag');
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!f) return;
+      if (!FILE_OK.test(f.name)) { toast('Esse arquivo não serve. Use KML, KMZ, GeoJSON ou .zip do shapefile.', 'err'); return; }
+      const dt = new DataTransfer(); dt.items.add(f);
+      file.files = dt.files;
+      file.dispatchEvent(new Event('change'));
+    });
+    const ufSel = pBody.querySelector('[data-ri-uf]');
+    const city = pBody.querySelector('[data-ri-city]');
+    const cities = pBody.querySelector('[data-ri-cities]');
+    ufSel.addEventListener('change', () => {
+      city.placeholder = ufSel.value ? 'Digite o município' : 'Escolha o estado antes';
+      loadCities(ufSel.value, cities);
+    });
+    loadCities(ufSel.value, cities);
+    pBody.querySelector('[data-ri-car]').addEventListener('input', (e) => {
+      const m = e.target.value.trim().toUpperCase().match(/^([A-Z]{2})-/);
+      if (m && UFS.includes(m[1]) && !ufSel.value) { ufSel.value = m[1]; ufSel.dispatchEvent(new Event('change')); }
     });
     pBody.querySelector('[data-ri-sub-client]').addEventListener('click', () => {
       propDraft = { ...readForm(), id: pState.id, file: file.files[0] || null };
@@ -547,7 +606,8 @@
         renderAll(); closePanel(); toast(out.message || 'Cliente salvo.');
       } else {
         const fileEl = pBody.querySelector('[data-ri-file]');
-        const fields = { ...f, id: pState.id || '' };
+        const fields = { ...f, id: pState.id || '', location: joinLocation(f.uf, f.municipio) };
+        delete fields.uf; delete fields.municipio;
         if (fileEl && fileEl.files[0]) fields.arquivo = fileEl.files[0];
         if (!fields.car_number) fields.buscar_car = '';
         saveBtn.textContent = fields.buscar_car || fields.arquivo ? 'Lendo o perímetro…' : 'Salvando…';
