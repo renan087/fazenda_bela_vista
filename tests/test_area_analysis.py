@@ -95,7 +95,7 @@ def test_land_use_splits_hectares_by_class_inside_the_perimeter(monkeypatch):
     monkeypatch.setattr(aa, "_read_window", fake_window)
     result = aa.analyze_land_use(SQUARE)
     by_key = {c["key"]: c for c in result["classes"]}
-    assert list(by_key) == ["pastagem", "vegetacao", "lavoura"]
+    assert list(by_key)[0] == "pastagem" and set(by_key) == {"pastagem", "vegetacao", "lavoura"}
     assert 47 < by_key["pastagem"]["share"] < 53
     assert 22 < by_key["vegetacao"]["share"] < 28
     assert abs(sum(c["hectares"] for c in result["classes"]) - result["area_ha"]) < 0.05
@@ -110,6 +110,51 @@ def test_land_use_reports_download_failure_in_plain_language(monkeypatch):
     monkeypatch.setattr(aa, "_read_window", broken)
     with pytest.raises(aa.AreaAnalysisError, match="Tente de novo"):
         aa.analyze_land_use(SQUARE)
+
+
+def _fake_npy(values: bytes) -> bytes:
+    header = "{'descr': [('classification_2023', '|u1')], 'fortran_order': False, 'shape': (%d,), }" % len(values)
+    header = header + " " * (63 - (10 + len(header)) % 64) + "\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(header)) + header.encode() + values
+
+
+def test_mapbiomas_is_used_when_earth_engine_is_configured(monkeypatch):
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+    monkeypatch.setattr(aa, "_mapbiomas_band", lambda asset, email: ("classification_2023", 2023))
+
+    def pixels(asset, band, width, height, left, top, step):
+        assert band == "classification_2023" and step == aa.MAPBIOMAS_STEP
+        # metade esquerda pastagem (15), direita soja (39)
+        return _fake_npy(bytes(15 if x < width / 2 else 39 for _ in range(height) for x in range(width)))
+
+    monkeypatch.setattr(aa, "_ee_get_pixels", pixels)
+    monkeypatch.setattr(aa, "_read_window", lambda *a: pytest.fail("não deveria usar a ESA"))
+    result = aa.analyze_land_use(SQUARE)
+    by_key = {c["key"]: c for c in result["classes"]}
+    assert set(by_key) == {"pastagem", "lavoura"}
+    assert by_key["pastagem"]["name"] == "Pastagem" and 44 < by_key["pastagem"]["share"] < 56
+    assert result["source_key"] == "mapbiomas" and result["image_year"] == 2023
+    assert "MapBiomas Coleção 9 (2023)" in result["source"]
+
+
+def test_falls_back_to_worldcover_when_earth_engine_fails(monkeypatch):
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+
+    def down(*args):
+        raise httpx.HTTPStatusError("403", request=httpx.Request("GET", "https://x"), response=httpx.Response(403))
+
+    monkeypatch.setattr(aa, "_mapbiomas_band", down)
+    monkeypatch.setattr(aa, "_read_window", lambda west, south, east, north: (bytearray([30] * 4), 2, 2, west, north, max(east - west, north - south) / 2 + 1e-6))
+    result = aa.analyze_land_use(SQUARE)
+    assert result["source_key"] == "worldcover" and result["classes"][0]["name"] == "Pastagem ou campo"
+    assert "confundir" in result["note"]
+
+
+def test_npy_reader_handles_wider_pixel_types():
+    header = "{'descr': '<u2', 'fortran_order': False, 'shape': (3,), }"
+    header = header + " " * (63 - (10 + len(header)) % 64) + "\n"
+    data = b"\x93NUMPY\x01\x00" + struct.pack("<H", len(header)) + header.encode() + struct.pack("<3H", 15, 300, 3)
+    assert aa._parse_npy(data, 3, 1) == bytearray([15, 0, 3])
 
 
 def test_kml_export_carries_perimeter_and_summary():

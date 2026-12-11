@@ -3,8 +3,10 @@
 Fluxo: perímetro (CAR, arquivo ou desenho) → conferência pelo usuário →
 classificação por satélite com hectares por classe. Nada é gravado no banco.
 
-Cobertura do solo: ESA WorldCover 10 m (2021, v200, CC-BY 4.0), lida direto dos
-GeoTIFF públicos (COG) por leitura parcial — só os blocos que tocam a área.
+Cobertura do solo: MapBiomas (feito para o Brasil, 30 m, ano mais recente) pelo
+Google Earth Engine quando há conta de serviço configurada; senão, ou se o Earth
+Engine falhar, ESA WorldCover 10 m (2021, CC-BY 4.0) lido direto dos GeoTIFF
+públicos (COG) por leitura parcial — só os blocos que tocam a área.
 """
 
 from __future__ import annotations
@@ -12,10 +14,13 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import math
+import os
 import re
 import struct
 import threading
+import time
 import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -27,8 +32,13 @@ from xml.etree import ElementTree
 import httpx
 from PIL import Image, ImageDraw
 
+logger = logging.getLogger(__name__)
+
 WORLDCOVER_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{name}_Map.tif"
 WORLDCOVER_SOURCE = "ESA WorldCover 10 m (2021) · © ESA WorldCover project, CC-BY 4.0"
+MAPBIOMAS_SOURCE = "MapBiomas Coleção {collection} ({year}) · Projeto MapBiomas, CC-BY-SA 4.0, via Google Earth Engine"
+EE_API = "https://earthengine.googleapis.com/v1"
+MAPBIOMAS_STEP = 0.00026949458523585647  # 1 pixel do MapBiomas (~30 m)
 MAX_AREA_HA = 30000.0
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 # Elipsoide GRS80/WGS84: latitude autálica + raio autálico dão a área real do elipsoide.
@@ -40,16 +50,24 @@ class AreaAnalysisError(ValueError):
     """Mensagem segura para mostrar ao usuário."""
 
 
-# Classes do WorldCover agrupadas na linguagem do produtor.
+# Classes agrupadas na linguagem do produtor. "codes" = WorldCover; "mb" = MapBiomas.
 GROUPS = [
-    {"key": "pastagem", "name": "Pastagem ou campo", "detail": "Capim e vegetação rasteira", "color": "#F2C230", "codes": (30,)},
-    {"key": "vegetacao", "name": "Vegetação nativa", "detail": "Mata, cerrado e caatinga em pé", "color": "#2F8F4E", "codes": (10, 20, 90, 95)},
-    {"key": "lavoura", "name": "Lavoura", "detail": "Plantio · o satélite pode confundir com pasto formado", "color": "#C35FAA", "codes": (40,)},
-    {"key": "construcoes", "name": "Construções", "detail": "Casas, galpões e estradas", "color": "#E4572E", "codes": (50,)},
-    {"key": "solo_exposto", "name": "Solo exposto", "detail": "Terra sem cobertura", "color": "#B9A58A", "codes": (60, 70, 100)},
-    {"key": "agua", "name": "Água", "detail": "Represas, lagoas e rios", "color": "#1F5FA8", "codes": (80,)},
+    {"key": "pastagem", "name": "Pastagem", "detail": "Capim plantado para o gado", "color": "#F2C230", "codes": (30,), "mb": (15,),
+     "wc_name": "Pastagem ou campo", "wc_detail": "Capim e vegetação rasteira"},
+    {"key": "lavoura", "name": "Lavoura", "detail": "Soja, cana, café, milho e outros plantios", "color": "#C35FAA", "codes": (40,),
+     "mb": (18, 19, 20, 35, 36, 39, 40, 41, 46, 47, 48, 62), "wc_detail": "Plantio · o satélite pode confundir com pasto formado"},
+    {"key": "mosaico", "name": "Mosaico de usos", "detail": "Pasto e lavoura misturados, difícil separar", "color": "#E8A6D0", "codes": (), "mb": (21,)},
+    {"key": "vegetacao", "name": "Vegetação nativa", "detail": "Mata, cerrado e caatinga em pé", "color": "#2F8F4E", "codes": (10, 20, 90, 95),
+     "mb": (3, 4, 5, 6, 49)},
+    {"key": "campo_nativo", "name": "Campo nativo", "detail": "Campo, várzea e vegetação rasteira natural", "color": "#B8AF4F", "codes": (),
+     "mb": (11, 12, 13, 29, 32, 50)},
+    {"key": "silvicultura", "name": "Floresta plantada", "detail": "Eucalipto e pinus", "color": "#7A5C2E", "codes": (), "mb": (9,)},
+    {"key": "construcoes", "name": "Construções", "detail": "Sede, casas, galpões e estradas", "color": "#E4572E", "codes": (50,), "mb": (24,)},
+    {"key": "solo_exposto", "name": "Solo exposto", "detail": "Terra sem cobertura", "color": "#B9A58A", "codes": (60, 70, 100), "mb": (23, 25, 30)},
+    {"key": "agua", "name": "Água", "detail": "Represas, lagoas e rios", "color": "#1F5FA8", "codes": (80,), "mb": (31, 33)},
 ]
 _CODE_TO_GROUP = {code: index for index, group in enumerate(GROUPS) for code in group["codes"]}
+_MB_TO_GROUP = {code: index for index, group in enumerate(GROUPS) for code in group["mb"]}
 
 
 # --------------------------------------------------------------------------- geometria
@@ -401,18 +419,174 @@ def _read_window(west: float, south: float, east: float, north: float) -> tuple[
     return grid, width, height, col0 * step, -row0 * step, step
 
 
+# --------------------------------------------------------------------------- MapBiomas (Earth Engine)
+
+_ee_lock = threading.Lock()
+_ee_token_cache: dict[str, Any] = {}
+
+
+def _ee_credentials() -> dict[str, Any] | None:
+    from app.core.config import get_settings
+
+    raw = (get_settings().earthengine_service_account or "").strip()
+    if not raw:
+        return None
+    try:
+        if not raw.startswith("{") and os.path.exists(raw):
+            with open(raw, encoding="utf-8") as handle:
+                raw = handle.read()
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        logger.warning("EARTHENGINE_SERVICE_ACCOUNT inválida")
+        return None
+    if not data.get("client_email") or not data.get("private_key"):
+        return None
+    return data
+
+
+def _ee_project(creds: dict[str, Any]) -> str:
+    from app.core.config import get_settings
+
+    return (get_settings().earthengine_project or creds.get("project_id") or "").strip()
+
+
+def _ee_token(creds: dict[str, Any]) -> str:
+    from jose import jwt
+
+    with _ee_lock:
+        cached = _ee_token_cache.get(creds["client_email"])
+        if cached and cached[1] > time.time() + 60:
+            return cached[0]
+        now = int(time.time())
+        assertion = jwt.encode(
+            {"iss": creds["client_email"], "scope": "https://www.googleapis.com/auth/earthengine.readonly",
+             "aud": "https://oauth2.googleapis.com/token", "iat": now, "exp": now + 3600},
+            creds["private_key"], algorithm="RS256",
+        )
+        response = httpx.post("https://oauth2.googleapis.com/token", timeout=20,
+                              data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion})
+        response.raise_for_status()
+        payload = response.json()
+        _ee_token_cache[creds["client_email"]] = (payload["access_token"], now + int(payload.get("expires_in", 3600)))
+        return payload["access_token"]
+
+
+def _ee_headers(creds: dict[str, Any]) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {_ee_token(creds)}"}
+    project = _ee_project(creds)
+    if project:
+        headers["x-goog-user-project"] = project
+    return headers
+
+
+@lru_cache(maxsize=4)
+def _mapbiomas_band(asset: str, client_email: str) -> tuple[str, int]:
+    """Banda do ano mais recente do mapa (ex.: classification_2023)."""
+    creds = _ee_credentials() or {}
+    response = httpx.get(f"{EE_API}/{asset}", headers=_ee_headers(creds), timeout=30)
+    response.raise_for_status()
+    years = []
+    for band in response.json().get("bands", []):
+        match = re.fullmatch(r"classification_(\d{4})", band.get("id", ""))
+        if match:
+            years.append(int(match.group(1)))
+    if not years:
+        raise RuntimeError("mapa do MapBiomas sem bandas de classificação")
+    year = max(years)
+    return f"classification_{year}", year
+
+
+def _parse_npy(data: bytes, width: int, height: int) -> bytearray:
+    """Lê o .npy do Earth Engine (uma banda inteira) sem numpy: devolve 1 byte por pixel."""
+    if data[:6] != b"\x93NUMPY":
+        raise RuntimeError("resposta do Earth Engine fora do formato esperado")
+    major = data[6]
+    if major == 1:
+        header_len = struct.unpack("<H", data[8:10])[0]
+        start = 10
+    else:
+        header_len = struct.unpack("<I", data[8:12])[0]
+        start = 12
+    header = data[start:start + header_len].decode("latin-1")
+    body = data[start + header_len:]
+    kind = re.search(r"'([<>|=]?)([uif])(\d+)'", header)
+    if not kind:
+        raise RuntimeError("tipo de pixel desconhecido")
+    order, letter, size = kind.group(1), kind.group(2), int(kind.group(3))
+    count = width * height
+    if len(body) < count * size:
+        raise RuntimeError("resposta do Earth Engine incompleta")
+    if size == 1 and letter in "ui":
+        return bytearray(body[:count])
+    fmt = (">" if order == ">" else "<") + {("u", 2): "H", ("i", 2): "h", ("u", 4): "I", ("i", 4): "i", ("f", 4): "f", ("f", 8): "d"}[(letter, size)]
+    out = bytearray(count)
+    for index, (value,) in enumerate(struct.iter_unpack(fmt, body[:count * size])):
+        value = int(value)
+        out[index] = value if 0 <= value < 256 else 0
+    return out
+
+
+def _ee_get_pixels(asset: str, band: str, width: int, height: int, left: float, top: float, step: float) -> bytes:
+    creds = _ee_credentials() or {}
+    body = {
+        "fileFormat": "NPY",
+        "bandIds": [band],
+        "grid": {
+            "dimensions": {"width": width, "height": height},
+            "affineTransform": {"scaleX": step, "shearX": 0, "translateX": left, "shearY": 0, "scaleY": -step, "translateY": top},
+            "crsCode": "EPSG:4326",
+        },
+    }
+    response = httpx.post(f"{EE_API}/{asset}:getPixels", headers=_ee_headers(creds), json=body, timeout=60)
+    response.raise_for_status()
+    return response.content
+
+
+def _read_mapbiomas(west: float, south: float, east: float, north: float) -> tuple[bytearray, int, int, float, float, float, int, str]:
+    from app.core.config import get_settings
+
+    creds = _ee_credentials()
+    if not creds:
+        raise RuntimeError("Earth Engine sem conta de serviço")
+    asset = get_settings().mapbiomas_asset.strip().strip("/")
+    band, year = _mapbiomas_band(asset, creds["client_email"])
+    step = MAPBIOMAS_STEP
+    col0, col1 = math.floor(west / step), math.ceil(east / step)
+    row0, row1 = math.floor(-north / step), math.ceil(-south / step)
+    width, height = col1 - col0, row1 - row0
+    if width * height > 12_000_000:
+        raise AreaAnalysisError("A área é grande demais para este teste.")
+    left, top = col0 * step, -row0 * step
+    grid = _parse_npy(_ee_get_pixels(asset, band, width, height, left, top, step), width, height)
+    match = re.search(r"collection(\d+)", asset)
+    return grid, width, height, left, top, step, year, match.group(1) if match else ""
+
+
 # --------------------------------------------------------------------------- análise
 
 def analyze_land_use(geometry: Any) -> dict[str, Any]:
     perimeter = describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
     west, south, east, north = geometry_bounds(shape)
-    try:
-        grid, width, height, left, top, step = _read_window(west, south, east, north)
-    except AreaAnalysisError:
-        raise
-    except Exception as exc:  # rede, servidor da ESA fora do ar etc.
-        raise AreaAnalysisError("Não consegui baixar as imagens de satélite agora. Tente de novo em alguns minutos.") from exc
+    read = None
+    if _ee_credentials():
+        try:
+            grid, width, height, left, top, step, year, collection = _read_mapbiomas(west, south, east, north)
+            read = {"lookup": _MB_TO_GROUP, "source": MAPBIOMAS_SOURCE.format(collection=collection, year=year), "year": year,
+                    "source_key": "mapbiomas", "worldcover": False}
+        except AreaAnalysisError:
+            raise
+        except Exception:  # Earth Engine fora do ar, cota, credencial vencida: segue com a ESA
+            logger.exception("MapBiomas pelo Earth Engine falhou; usando ESA WorldCover")
+    if read is None:
+        try:
+            grid, width, height, left, top, step = _read_window(west, south, east, north)
+        except AreaAnalysisError:
+            raise
+        except Exception as exc:  # rede, servidor da ESA fora do ar etc.
+            raise AreaAnalysisError("Não consegui baixar as imagens de satélite agora. Tente de novo em alguns minutos.") from exc
+        read = {"lookup": _CODE_TO_GROUP, "source": WORLDCOVER_SOURCE, "year": 2021, "source_key": "worldcover", "worldcover": True}
+    lookup = read["lookup"]
 
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
@@ -438,7 +612,7 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
         for x in range(width):
             if not row_inside[x]:
                 continue
-            group = _CODE_TO_GROUP.get(row[x])
+            group = lookup.get(row[x])
             if group is None:
                 unknown += weight
                 continue
@@ -456,8 +630,10 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
             continue
         hectares = area * counts[index] / total_weight
         share = 100.0 * counts[index] / total_weight
+        name = group.get("wc_name", group["name"]) if read["worldcover"] else group["name"]
+        detail = group.get("wc_detail", group["detail"]) if read["worldcover"] else group["detail"]
         classes.append({
-            "key": group["key"], "name": group["name"], "detail": group["detail"], "color": group["color"],
+            "key": group["key"], "name": name, "detail": detail, "color": group["color"],
             "hectares": round(hectares, 2), "share": round(share, 1),
             "hectares_label": f"{_fmt(hectares)} ha", "share_label": f"{_fmt(share, 1)}%",
         })
@@ -471,8 +647,14 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
         "classes": classes,
         "overlays": overlays,
         "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
-        "source": WORLDCOVER_SOURCE,
-        "image_year": 2021,
+        "source": read["source"],
+        "source_key": read["source_key"],
+        "image_year": read["year"],
+        "note": (
+            "Estimativa por satélite (MapBiomas, feito para o Brasil). Confira em campo antes de usar no projeto."
+            if not read["worldcover"] else
+            "Estimativa por satélite. Confira em campo antes de usar no projeto: este mapa pode confundir pasto formado com lavoura."
+        ),
         "coverage_pct": round(covered, 1),
     }
 
@@ -488,7 +670,7 @@ def _overlay_png(layer: Image.Image, color: str) -> str:
 
 # --------------------------------------------------------------------------- KML
 
-def analysis_to_kml(label: str, geometry: Any, classes: list[dict[str, Any]] | None = None) -> bytes:
+def analysis_to_kml(label: str, geometry: Any, classes: list[dict[str, Any]] | None = None, source: str = "") -> bytes:
     shape = normalize_geometry(geometry)
     lines = []
     for item in classes or []:
@@ -496,7 +678,7 @@ def analysis_to_kml(label: str, geometry: Any, classes: list[dict[str, Any]] | N
             lines.append(f"{item['name']}: {_fmt(float(item['hectares']))} ha ({_fmt(float(item['share']), 1)}%)")
         except (KeyError, TypeError, ValueError):
             continue
-    description = "\n".join([f"Área: {_fmt(geometry_area_ha(shape))} ha", *lines, "", "Estimativa por satélite (ESA WorldCover 2021). Confira em campo."])
+    description = "\n".join([f"Área: {_fmt(geometry_area_ha(shape))} ha", *lines, "", f"Estimativa por satélite ({source or 'imagem de satélite'}). Confira em campo."])
     placemarks = []
     for polygon in shape["coordinates"]:
         outer, *holes = polygon

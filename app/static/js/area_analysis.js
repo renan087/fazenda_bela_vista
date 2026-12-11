@@ -227,6 +227,7 @@
       rows.appendChild(row);
     });
     $('[data-aa-src]').textContent = `${r.source} · imagem de ${r.image_year}`;
+    if (r.note) $('[data-aa-note]').textContent = r.note;
     clearOverlays();
     r.overlays.forEach((o) => { state.overlays[o.key] = L.imageOverlay(o.image, r.overlay_bounds, { opacity: 0.78, interactive: false }).addTo(map); });
     if (state.shape) state.shape.bringToFront();
@@ -272,6 +273,7 @@
     add('csrf_token', csrf);
     add('geometry', JSON.stringify(state.perimeter.geometry));
     add('label', state.perimeter.label);
+    add('source', state.result ? `${state.result.source}` : '');
     add('classes', JSON.stringify((state.result?.classes || []).map(({ name, hectares, share }) => ({ name, hectares, share }))));
     document.body.appendChild(form);
     form.submit();

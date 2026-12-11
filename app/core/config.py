@@ -120,6 +120,11 @@ class Settings(BaseSettings):
     google_redirect_uri: str | None = None
     # Maps Static API (satélite + path) para prévia de fazenda; opcional — sem chave usa fallback Esri
     google_maps_api_key: str | None = None
+    # Análise de área: conta de serviço do Google Earth Engine (JSON inteiro ou caminho do arquivo),
+    # projeto do Google Cloud registrado para uso não comercial e o mapa do MapBiomas usado.
+    earthengine_service_account: str | None = None
+    earthengine_project: str | None = None
+    mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/collection9/mapbiomas_collection90_integration_v1"
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     # Token da Management API. Usado exclusivamente no backend ao executar backups.

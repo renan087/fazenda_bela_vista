@@ -26283,6 +26283,7 @@ def area_analysis_kml(
     geometry: str = Form(...),
     label: str = Form("Área analisada"),
     classes: str = Form("[]"),
+    source: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26291,7 +26292,7 @@ def area_analysis_kml(
         return denied
     try:
         parsed = json.loads(classes or "[]")
-        content = area_analysis.analysis_to_kml(label[:120] or "Área analisada", geometry, parsed if isinstance(parsed, list) else [])
+        content = area_analysis.analysis_to_kml(label[:120] or "Área analisada", geometry, parsed if isinstance(parsed, list) else [], source[:200])
     except (area_analysis.AreaAnalysisError, json.JSONDecodeError) as exc:
         return JSONResponse({"ok": False, "message": str(exc) or "Perímetro inválido."}, status_code=422)
     slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()).strip("-") or "area"
