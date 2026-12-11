@@ -26216,6 +26216,13 @@ def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
     return _require_super_admin(request, user)
 
 
+def _area_scope(user: User):
+    """Cada usuário do SiSGeo vê só os imóveis, clientes e laudos que ele criou."""
+    from app.services.area_records import Scope
+
+    return Scope(user.organization_id, user.email or "")
+
+
 def _sisgeo_ctx(user: User) -> dict:
     from app.services.sisgeo_access import is_sisgeo_only
 
@@ -26234,7 +26241,7 @@ def area_analysis_page(
         return denied
     from app.services import area_records
 
-    records = area_records.overview(db, user.organization_id)
+    records = area_records.overview(db, _area_scope(user))
     start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or ""}
     return templates.TemplateResponse(
         "area_analysis.html",
@@ -26292,7 +26299,7 @@ async def _area_saved_perimeter(db: Session, user: User, mode: str, ref: str) ->
     """Perímetro de um imóvel cadastrado ou de um laudo salvo (busca no CAR se o imóvel ainda não tem desenho)."""
     from app.services import area_records
 
-    org = user.organization_id
+    org = _area_scope(user)
     try:
         if mode == "laudo":
             saved = area_records.get_saved_report(db, org, ref)
@@ -26578,7 +26585,7 @@ async def area_analysis_report(
         from app.services import area_records
 
         try:
-            saved = area_records.store_report(db, user.organization_id, report_id=report.id, number=meta["number"], summary=summary, form=form,
+            saved = area_records.store_report(db, _area_scope(user), report_id=report.id, number=meta["number"], summary=summary, form=form,
                                               perimeter=payload.get("perimeter") or {}, pdf=pdf, file_name=name, user_email=user.email or "")
             headers["X-Laudo-Salvo"] = str(saved.id)
             if saved.property_id:
@@ -26605,7 +26612,7 @@ def area_records_properties_page(
     return templates.TemplateResponse(
         "area_records.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="imoveis", ar_view="imoveis", **_sisgeo_ctx(user),
-                      ar_data=area_records.reports_overview(db, user.organization_id)),
+                      ar_data=area_records.reports_overview(db, _area_scope(user))),
     )
 
 
@@ -26624,7 +26631,7 @@ def area_records_reports_page(
     return templates.TemplateResponse(
         "area_records.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Laudos", ax_active="laudos", ar_view="laudos", **_sisgeo_ctx(user),
-                      ar_data=area_records.reports_overview(db, user.organization_id)),
+                      ar_data=area_records.reports_overview(db, _area_scope(user))),
     )
 
 
@@ -26641,7 +26648,7 @@ def _area_record_reply(db: Session, user: User, action, ok_message: str) -> JSON
         db.rollback()
         logger.exception("Falha ao gravar cadastro da analise de area")
         return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
-    return JSONResponse({"ok": True, "message": ok_message, "data": area_records.reports_overview(db, user.organization_id)})
+    return JSONResponse({"ok": True, "message": ok_message, "data": area_records.reports_overview(db, _area_scope(user))})
 
 
 @router.post("/analise-area/clientes/salvar")
@@ -26656,7 +26663,7 @@ async def area_records_client_save(request: Request, csrf_token: str = Form(...)
     holder = {}
 
     def run():
-        holder["c"] = area_records.save_client(db, user.organization_id, form, user.email or "", form.get("id") or None)
+        holder["c"] = area_records.save_client(db, _area_scope(user), form, user.email or "", form.get("id") or None)
 
     reply = _area_record_reply(db, user, run, "Cliente salvo.")
     if "c" in holder and reply.status_code == 200:
@@ -26674,7 +26681,7 @@ def area_records_client_delete(request: Request, client_id: int, csrf_token: str
         return denied
     from app.services import area_records
 
-    return _area_record_reply(db, user, lambda: area_records.delete_client(db, user.organization_id, client_id), "Cliente excluído.")
+    return _area_record_reply(db, user, lambda: area_records.delete_client(db, _area_scope(user), client_id), "Cliente excluído.")
 
 
 @router.post("/analise-area/imoveis/salvar")
@@ -26711,7 +26718,7 @@ async def area_records_property_save(
     except Exception:
         logger.exception("Falha ao ler perimetro do imovel")
         note = " Não consegui ler o perímetro agora; o imóvel foi salvo sem ele."
-    reply = _area_record_reply(db, user, lambda: area_records.save_property(db, user.organization_id, form, user.email or "", form.get("id") or None, perimeter),
+    reply = _area_record_reply(db, user, lambda: area_records.save_property(db, _area_scope(user), form, user.email or "", form.get("id") or None, perimeter),
                                "Imóvel salvo." + note)
     if reply.status_code == 200 and note:
         body = json.loads(reply.body)
@@ -26749,12 +26756,12 @@ def area_records_save_analysis(
     holder = {}
 
     def run():
-        current = area_records.get_property(db, user.organization_id, imovel_id) if imovel_id else None
+        current = area_records.get_property(db, _area_scope(user), imovel_id) if imovel_id else None
         data = {"name": name, "client_id": client_id, "location": location, "car_number": car_number}
         if current is not None:
             data.update({"location": current.location or location, "car_number": current.car_number or car_number,
                          "registration": current.registration, "notes": current.notes})
-        holder["p"] = area_records.save_property(db, user.organization_id, data, user.email or "", current.id if current else None, perimeter)
+        holder["p"] = area_records.save_property(db, _area_scope(user), data, user.email or "", current.id if current else None, perimeter)
 
     reply = _area_record_reply(db, user, run, "Análise salva em Imóveis.")
     if reply.status_code != 200:
@@ -26772,7 +26779,7 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
         return denied
     from app.services import area_records
 
-    return _area_record_reply(db, user, lambda: area_records.delete_property(db, user.organization_id, prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
+    return _area_record_reply(db, user, lambda: area_records.delete_property(db, _area_scope(user), prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
 @router.get("/analise-area/acessos")
@@ -26861,7 +26868,7 @@ def area_records_report_delete(request: Request, report_id: int, csrf_token: str
         return denied
     from app.services import area_records
 
-    return _area_record_reply(db, user, lambda: area_records.delete_saved_report(db, user.organization_id, report_id), "Laudo excluído.")
+    return _area_record_reply(db, user, lambda: area_records.delete_saved_report(db, _area_scope(user), report_id), "Laudo excluído.")
 
 
 @router.get("/analise-area/laudos/{report_id}/pdf")
@@ -26871,7 +26878,7 @@ def area_records_report_pdf(request: Request, report_id: int, db: Session = Depe
         return denied
     from app.services import area_records
 
-    saved = area_records.get_saved_report(db, user.organization_id, report_id)
+    saved = area_records.get_saved_report(db, _area_scope(user), report_id)
     if saved is None:
         return JSONResponse({"ok": False, "message": "Não achei esse laudo."}, status_code=404)
     mode = "inline" if request.query_params.get("ver") else "attachment"

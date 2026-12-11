@@ -1165,3 +1165,27 @@ def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
     blocked = area_app.post(f"/analise-area/acessos/{uid}/bloquear", data={"csrf_token": csrf}).json()
     assert blocked["users"][0]["active"] is False
     assert area_app.post("/analise-area/acessos/1/bloquear", data={"csrf_token": csrf}).status_code == 422  # o dono não é acesso provisório
+
+
+def test_each_sisgeo_user_sees_only_what_they_created(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    guest = area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Visitante", "email": "geo@exemplo.com"}).json()
+    shape = json.dumps(aa.normalize_geometry(SQUARE))
+    mine_c = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do dono"}).json()["id"]
+    mine_p = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do dono", "client_id": str(mine_c)}).json()["id"]
+
+    csrf = area_app.post("/test-session", params={"email": guest["login"]}).json()["csrf_token"]
+    page = area_app.get("/analise-area/imoveis").text
+    assert "Fazenda do dono" not in page and "Cliente do dono" not in page
+    assert "Fazenda do dono" not in area_app.get("/analise-area").text
+    # não consegue usar, ligar nem apagar o que é do outro
+    assert area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(mine_p)}).status_code == 422
+    assert area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "X", "client_id": str(mine_c)}).status_code == 422
+    linked = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do visitante"}).json()
+    assert [p["name"] for p in linked["data"]["properties"]] == ["Fazenda do visitante"] and linked["data"]["clients"] == []
+    area_app.post(f"/analise-area/imoveis/{mine_p}/excluir", data={"csrf_token": csrf})
+    area_app.post(f"/analise-area/clientes/{mine_c}/excluir", data={"csrf_token": csrf})
+
+    area_app.post("/test-session", params={"email": ADMIN})
+    page = area_app.get("/analise-area/imoveis").text
+    assert "Fazenda do dono" in page and "Cliente do dono" in page and "Fazenda do visitante" not in page

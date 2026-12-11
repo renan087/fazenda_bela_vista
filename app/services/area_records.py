@@ -38,8 +38,26 @@ def fmt_ha(value: float | None) -> str:
     return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " ha"
 
 
-def _org_filter(query, model, org_id: int | None):
-    return query.filter(model.organization_id.is_(None) if org_id is None else model.organization_id == org_id)
+class Scope:
+    """Quem enxerga os registros: a organização e quem criou (cada usuário vê só o que ele criou)."""
+
+    __slots__ = ("org_id", "owner")
+
+    def __init__(self, org_id: int | None, owner: str):
+        self.org_id = org_id
+        self.owner = (owner or "").strip().lower()
+
+
+def _org(scope: Any) -> int | None:
+    return scope.org_id if isinstance(scope, Scope) else scope
+
+
+def _org_filter(query, model, org_id: Any):
+    org = _org(org_id)
+    query = query.filter(model.organization_id.is_(None) if org is None else model.organization_id == org)
+    if isinstance(org_id, Scope):
+        query = query.filter(func.lower(model.created_by) == org_id.owner)
+    return query
 
 
 # --------------------------------------------------------------------------- clientes
@@ -71,7 +89,7 @@ def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "
         if client is None:
             raise AreaRecordError("Não achei esse cliente. Atualize a página e tente de novo.")
     else:
-        client = AreaClient(organization_id=org_id, created_by=user_email)
+        client = AreaClient(organization_id=_org(org_id), created_by=user_email)
         db.add(client)
     client.name = name
     client.document = doc
@@ -126,7 +144,7 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
         if prop is None:
             raise AreaRecordError("Não achei esse imóvel. Atualize a página e tente de novo.")
     else:
-        prop = AreaProperty(organization_id=org_id, created_by=user_email)
+        prop = AreaProperty(organization_id=_org(org_id), created_by=user_email)
         db.add(prop)
     prop.name = name
     prop.client_id = client.id if client else None
@@ -244,7 +262,7 @@ def store_report(db: Session, org_id: int | None, *, report_id: int | None, numb
     if prop is not None and not prop.geometry and perimeter and perimeter.get("geometry"):
         set_perimeter(prop, perimeter)
     saved = AreaSavedReport(
-        organization_id=org_id, report_id=report_id, property_id=prop.id if prop else None, client_id=client.id if client else None,
+        organization_id=_org(org_id), report_id=report_id, property_id=prop.id if prop else None, client_id=client.id if client else None,
         number=number, property_name=_clean(summary.get("imovel") or (prop.name if prop else ""), 160),
         client_name=_clean(client.name if client else (summary.get("proprietario") or ""), 160),
         location=_clean((perimeter or {}).get("location") or (prop.location if prop else ""), 160),
