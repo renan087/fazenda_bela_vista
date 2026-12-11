@@ -1065,6 +1065,16 @@
     if (LAZY[b.dataset.aaTab] && !LAZY[b.dataset.aaTab].manual) loadLazy(b.dataset.aaTab);
   }));
 
+  // Análises extras buscadas junto com o uso do solo (escolha guardada no aparelho).
+  try {
+    const saved = JSON.parse(localStorage.getItem('aa-pre') || '{}');
+    $$('[data-aa-pre-opt]').forEach((i) => { if (typeof saved[i.dataset.aaPreOpt] === 'boolean') i.checked = saved[i.dataset.aaPreOpt]; });
+  } catch { /* segue com tudo ligado */ }
+  $$('[data-aa-pre-opt]').forEach((i) => i.addEventListener('change', () => {
+    const v = Object.fromEntries($$('[data-aa-pre-opt]').map((x) => [x.dataset.aaPreOpt, x.checked]));
+    try { localStorage.setItem('aa-pre', JSON.stringify(v)); } catch { /* ok */ }
+  }));
+
   $('[data-aa-analyze]').addEventListener('click', async () => {
     const p = state.perimeter;
     if (!p) return;
@@ -1087,6 +1097,7 @@
       state.result = await post('/analise-area/analisar', { geometry: JSON.stringify(p.geometry) });
       renderResult(state.result);
       if ($('[data-aa-bf-opt]').checked) loadBuildings();
+      $$('[data-aa-pre-opt]').forEach((i) => { const k = i.dataset.aaPreOpt; if (i.checked && !(k === 'restr' && !restrPick.size)) loadLazy(k); });
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
       show($('[data-aa-actions]'), true);

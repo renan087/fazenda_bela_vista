@@ -533,11 +533,13 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
         <div class="aa-switches">
           <label class="aa-swl"><span>Uso do solo</span><input type="checkbox" role="switch" class="aa-switch" checked disabled aria-describedby="aa-uso-note"></label>
           <label class="aa-swl"><span>Benfeitorias</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-bf-opt aria-label="Procurar construções (benfeitorias)"></label>
-          {% for label in ["Relevo e aptidão", "Textura do solo", "Clima e chuva", "Restrições ambientais"] %}
-          <label class="aa-swl is-off"><span>{{ label }}<span class="aa-tag is-soon">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
-          {% endfor %}
+          <label class="aa-swl"><span>Relevo e aptidão</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="relevo"></label>
+          <label class="aa-swl"><span>Textura do solo</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="solo"></label>
+          <label class="aa-swl"><span>Restrições ambientais</span><input type="checkbox" role="switch" class="aa-switch" checked data-aa-pre-opt="restr" aria-describedby="aa-restr-note"></label>
+          <label class="aa-swl is-off"><span>Clima e chuva<span class="aa-tag is-soon">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
         </div>
         <p id="aa-uso-note" class="sr-only">O uso do solo é sempre analisado.</p>
+        <p id="aa-restr-note" class="sr-only">Consulta as bases escolhidas na aba Restrições (todas, na primeira vez).</p>
       </div>
       <div class="aa-error" data-aa-error role="alert" hidden></div>
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
@@ -684,5 +686,5 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=17"></script>
+<script src="/static/js/area_analysis.js?v=18"></script>
 {% endblock %}
