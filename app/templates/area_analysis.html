@@ -102,6 +102,8 @@
 .aa-tab[aria-selected=true]{background:#fff;color:#16201A;box-shadow:0 1px 4px rgba(10,16,13,.14)}
 .aa-tab[disabled]{cursor:not-allowed;opacity:.55}
 .aa-rows{flex:1;min-height:0;overflow:auto;margin-top:6px}
+.aa-done{overflow-y:auto;overscroll-behavior:contain;margin-right:-8px;padding-right:8px}
+.aa-done:has(.aa-extra:not([hidden])) .aa-rows{flex:none;overflow:visible}
 .aa-row{display:flex;align-items:center;gap:12px;min-height:58px;padding:6px 0;border-bottom:1px solid var(--aa-line)}
 .aa-row .dot{flex:none;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.9),0 0 0 4px rgba(22,32,26,.12)}
 .aa-row .nm{flex:1;min-width:0;font-size:13.5px;font-weight:600}
@@ -307,7 +309,7 @@
         <span class="aa-spin" aria-hidden="true"></span>
         <div><b style="display:block;color:#16201A;font-size:15px">Lendo as imagens de satélite…</b>Isso leva alguns segundos.</div>
       </div>
-      <div data-aa-done hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="aa-done" data-aa-done hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
         <div class="aa-ey">Área do imóvel</div>
         <div class="aa-hero"><b data-aa-area>—</b><span>hectares</span></div>
         <div class="aa-comp" data-aa-comp role="img"></div>
