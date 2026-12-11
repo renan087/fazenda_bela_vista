@@ -11842,6 +11842,9 @@ html[data-sf-theme="dark"] .aa-mix-3 b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-ck-p { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-ck-p b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-ck-engt { border: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg { background: #2A3530; background-image: none; }
+html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.60); }
+html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg:checked, html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg:checked:hover, html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg:checked:focus { background-color: #4E7A3E; background-image: none; }
 html[data-sf-theme="dark"] .aa-ck-eng { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-ck-eng b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-ck-conf.is-alta { background: #1D2A1D; color: #7FD69B; }

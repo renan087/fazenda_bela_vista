@@ -1619,7 +1619,7 @@
       return wrap;
     }
     const open = chkOpen();
-    const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="dt-chk"><input type="checkbox" class="dt-check" data-eng${chk.showEng ? ' checked' : ''}></span><span class="aa-ck-tx"><b>Mostrar o mapa do motor</b><small>O que o SiSFarm vê a cada 10 m</small></span></label>`;
+    const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="aa-ck-tx"><b>Visão SiSFarm</b><small>Como o SiSFarm enxerga cada pedaço da área</small></span><input type="checkbox" role="switch" class="aa-sw-tg" data-eng${chk.showEng ? ' checked' : ''}></label>`;
     const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => { chk.showEng = e.target.checked; chkDraw(); });
     const engLine = engMap;
     if (!open.length) {

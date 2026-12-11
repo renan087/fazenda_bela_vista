@@ -233,7 +233,14 @@
 .aa-comp:empty{display:none}
 /* conferência com o satélite de 10 m */
 .aa-ck-p{margin:0 0 8px;font-size:12.5px;line-height:1.45;color:#5B6660}.aa-ck-p b{color:#16201A}
-.aa-ck-engt{margin:0 0 6px;padding:6px 8px;border:1px solid #E3E8E2;border-radius:12px;background:#F6F8F5}
+.aa-ck-engt{margin:0 0 6px;padding:6px 10px 6px 12px;border:1px solid #E3E8E2;border-radius:12px;background:#F6F8F5}
+input[type="checkbox"].aa-sw-tg{appearance:none;-webkit-appearance:none;flex:none;display:block;width:44px;height:26px;margin:0;padding:0;border:0;border-radius:999px;background:#C9D2C6;background-image:none;box-shadow:none;position:relative;cursor:pointer;transition:background-color .2s}
+input[type="checkbox"].aa-sw-tg::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,21,19,.3);transition:transform .2s}
+input[type="checkbox"].aa-sw-tg:checked,input[type="checkbox"].aa-sw-tg:checked:hover,input[type="checkbox"].aa-sw-tg:checked:focus{background-color:#446A36;background-image:none}
+input[type="checkbox"].aa-sw-tg:checked::after{transform:translateX(18px)}
+input[type="checkbox"].aa-sw-tg:focus{outline:none;box-shadow:none}
+input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){input[type="checkbox"].aa-sw-tg,input[type="checkbox"].aa-sw-tg::after{transition:none}}
 .aa-ck-engmap{image-rendering:pixelated}
 .aa-ck-eng{margin:0 0 8px;font-size:12px;line-height:1.5;color:#5B6660}.aa-ck-eng b{color:#16201A}
 .aa-ck-eng span{display:inline-flex;align-items:center;gap:4px;margin-right:8px;white-space:nowrap}.aa-ck-eng i{width:8px;height:8px;border-radius:2px}
@@ -751,5 +758,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=27"></script>
+<script src="/static/js/area_analysis.js?v=28"></script>
 {% endblock %}
