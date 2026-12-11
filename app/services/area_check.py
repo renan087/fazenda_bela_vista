@@ -100,9 +100,12 @@ FEATURES_V2 = FEATURES + PHENO_FEATURES
 SCL_CLOUD = (3, 8, 9, 10, 11)  # sombra, nuvem média/alta, cirro e neve na classificação de cena do Sentinel-2
 BARE_NDVI = 0.25
 # Sinal "verde o ano todo" (pomar novo ou espaçado, mesmo sem ficar tão verde na seca):
-STABLE_P10 = 0.28  # nunca fica com cara de solo nu (10% mais baixos do ano ≥ 0,28)…
-STABLE_AMP = 0.25  # …verdor varia pouco no ano (90% − 10% ≤ 0,25; pasto de sequeiro varia mais)…
-STABLE_BARE = 0.10  # …e menos de 10% das imagens com solo nu
+# Calibrado no ar (11/12, Fazenda Angico, 1 ano de série): o pomar novo marcado como pasto teve verdor baixo 0,36,
+# solo nu 0% e variação 0,40 (fica bem verde nas águas, com o mato entre as linhas); os pastos de verdade, verdor
+# baixo 0,25–0,27 e solo nu 4–12%; as lavouras anuais, 0,17–0,19 e 24–27% de solo nu.
+STABLE_P10 = 0.30  # nunca fica com cara de pasto seco ou solo (10% mais baixos do ano ≥ 0,30)…
+STABLE_AMP = 0.45  # …variação no ano de até 0,45 (lavoura anual passa de 0,7)…
+STABLE_BARE = 0.05  # …e solo nu em no máximo 5% das imagens
 _LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)}
 _ENGINE_CODES = [(code, idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items()) if aa.GROUPS[idx]["key"] != "mosaico"]
 
