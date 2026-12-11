@@ -427,3 +427,85 @@ def test_report_route_numbers_reports_and_public_page_verifies(area_app, monkeyp
     page = area_app.get(f"/laudo/{code.lower()}")
     assert page.status_code == 200 and "é autêntico" in page.text and "Fazenda Teste" in page.text and "Vistoria" not in page.text
     assert area_app.get("/laudo/XXXX-0000").status_code == 404
+
+
+# --------------------------------------------------------------------------- restrições ambientais
+
+from app.services import area_restrictions as rs  # noqa: E402
+
+
+def _inner(dx0: float, dx1: float) -> dict:
+    """Polígono dentro do quadrado de teste, ocupando a faixa [dx0, dx1] da largura."""
+    w, e, s, n = -43.46, -43.4508, -13.95, -13.9409
+    x0, x1 = w + (e - w) * dx0, w + (e - w) * dx1
+    return {"type": "Polygon", "coordinates": [[[x0, s], [x1, s], [x1, n], [x0, n], [x0, s]]]}
+
+
+def _fake_sources(monkeypatch, *, down: tuple = ()):
+    def arcgis(client, check, geometry):
+        if check["key"] in down:
+            raise RuntimeError("fora do ar")
+        if check["key"] == "embargo_ibama":
+            return [{"geometry": _inner(0, 0.25), "properties": {"num_tad": "123", "serie_tad": "C", "dat_embargo": 1700000000000,
+                                                                 "tipo_area": "Desmatamento", "cpf_cnpj_embargado": "000"}}]
+        if check["key"] == "uc_estadual":
+            return [{"geometry": _inner(0.5, 1.5), "properties": {"nome": "APA DO RIO", "categoria": "Área de Proteção Ambiental", "grupo": "US"}}]
+        if check["key"] == "floresta_publica":
+            return [{"geometry": _inner(0, 1), "properties": {"nome": "Parque", "protecao": "PROTECAO INTEGRAL"}}]
+        return []
+
+    def nearby(client, check, bounds):
+        return [{"properties": {"terrai_nom": "Vizinha"}}] if check["key"] == "terra_indigena" else []
+
+    def prodes(client, ws, bounds):
+        if ws != "prodes-caatinga-nb":
+            return []
+        return [{"geometry": _inner(0.8, 0.9), "properties": {"year": 2015, "main_class": "desmatamento"}},
+                {"geometry": _inner(0.9, 1.0), "properties": {"year": 2005, "main_class": "desmatamento"}}]
+
+    monkeypatch.setattr(rs, "_arcgis", arcgis)
+    monkeypatch.setattr(rs, "_arcgis_nearby", nearby)
+    monkeypatch.setattr(rs, "_prodes", prodes)
+    monkeypatch.setattr(rs, "_bioma", lambda client, bounds: "Caatinga")
+
+
+def test_restrictions_measure_overlap_and_rate_each_base(monkeypatch):
+    _fake_sources(monkeypatch, down=("assentamento",))
+    result = rs.analyze_restrictions(SQUARE, client=object())
+    by = {c["key"]: c for c in result["checks"]}
+    assert result["bioma"] == "Caatinga"
+    assert by["embargo_ibama"]["status"] == "block" and 23 < by["embargo_ibama"]["hectares"] < 27
+    assert by["embargo_ibama"]["items"][0]["title"] == "Termo de embargo 123-C"
+    assert "000" not in json.dumps(by["embargo_ibama"])  # CPF do embargado nunca sai
+    assert by["uc_estadual"]["status"] == "warn" and 45 < by["uc_estadual"]["hectares"] < 55  # APA: uso sustentável, só a parte dentro
+    assert by["floresta_publica"]["status"] == "ok"  # destinada: já tem linha própria
+    assert by["terra_indigena"]["status"] == "ok" and "Vizinha" in by["terra_indigena"]["summary"]
+    assert by["assentamento"]["status"] == "error"
+    assert by["prodes"]["status"] == "warn" and [i["title"] for i in by["prodes"]["items"]] == ["Desmatamento de 2015"]
+    assert 8 < by["prodes"]["before_ha"] < 12
+    assert result["counts"] == {"block": 1, "warn": 2, "error": 1, "ok": 4}
+    assert {o["key"] for o in result["overlays"]} == {"embargo_ibama", "uc_estadual", "prodes"}
+
+
+def test_restrictions_route_and_report_page(area_app, monkeypatch):
+    _fake_sources(monkeypatch)
+    monkeypatch.setattr(rs, "_client", lambda: type("C", (), {"close": lambda self: None})())
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    res = area_app.post("/analise-area/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["counts"]["block"] == 1
+
+    payload = _laudo_payload()
+    payload["form"]["incluir_restricoes"] = True
+    payload["restricoes"] = data
+    summary = ar.build_summary(payload)
+    states = {title: state for state, title, _ in ar.conclusions(summary)}
+    assert states["Restrição ambiental que impede"] == "block"
+    meta = {"number": "2026-0002", "code": "WXYZ-2345", "issued": "11/12/2026", "issued_long": "11 de dezembro de 2026",
+            "month_label": "Dezembro de 2026", "verify_url": "https://exemplo/laudo/WXYZ-2345"}
+    pdf = ar.build_pdf(summary, meta, uso=payload["uso"], relevo=payload["relevo"], geometry=payload["perimeter"]["geometry"],
+                       fetcher=lambda z, t: {}, restricoes=data)
+    pages = _pages(pdf)
+    assert len(pages) == 6
+    assert "Restrições ambientais" in pages[4] and "Termo de embargo 123-C" in pages[4] and "Caatinga" in pages[1]

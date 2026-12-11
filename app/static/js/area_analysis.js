@@ -416,7 +416,12 @@
 
   // ---------------------------------------------------------------- análise
   // Cada aba (uso do solo, relevo) tem suas camadas; só as da aba aberta ficam no mapa.
-  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false } };
+  const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
+  const LAZY = {
+    relevo: { url: '/analise-area/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
+    restr: { url: '/analise-area/restricoes', wait: ['Consultando as bases oficiais…', 'IBAMA, ICMBio, FUNAI, INCRA e PRODES. Leva alguns segundos.'] },
+  };
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let tab = 'uso';
   const detachOverlays = (v) => Object.values(v.overlays).forEach((o) => map.removeLayer(o));
   const clearOverlays = () => {
@@ -439,7 +444,43 @@
     });
   };
 
+  const STATUS = { ok: '#1F7A3A', warn: '#D18A00', block: '#B42318', error: '#9AA39C' };
+  const renderRestr = (v) => {
+    const rows = $('[data-aa-rows]');
+    rows.innerHTML = '';
+    const n = v.data.counts;
+    let cls = 'is-ok';
+    let title = 'Nada impede nas bases consultadas';
+    if (n.block) { cls = 'is-block'; title = n.block === 1 ? '1 restrição que impede' : `${n.block} restrições que impedem`; } else if (n.warn) { cls = 'is-warn'; title = n.warn === 1 ? '1 ponto para verificar' : `${n.warn} pontos para verificar`; }
+    const more = [n.block && n.warn ? `${n.warn} para verificar` : '', n.error ? `${n.error} sem resposta agora` : '', v.data.bioma ? `Bioma ${v.data.bioma}` : ''].filter(Boolean).join(' · ');
+    rows.insertAdjacentHTML('beforeend', `<div class="aa-rs-sum ${cls}"><b>${esc(title)}</b>${more ? `<span>${esc(more)}</span>` : ''}</div>`);
+    v.data.checks.forEach((c) => {
+      const row = document.createElement('div');
+      row.className = 'aa-row aa-rs';
+      const items = c.items.slice(0, 3).map((i) => `<li><span>${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
+        + (c.items.length > 3 ? `<li><span><em>e mais ${c.items.length - 3}</em></span></li>` : '');
+      row.innerHTML = `<span class="dot"></span><span class="nm"><span>${esc(c.name)}</span><small>${esc(c.summary)}</small>${items ? `<ul class="aa-rs-items">${items}</ul>` : ''}</span>`
+        + `<span class="aa-tag is-${c.status}">${esc(c.tag)}</span>`;
+      row.querySelector('.dot').style.background = STATUS[c.status] || STATUS.error;
+      if (v.overlays[c.key]) {
+        const sw = document.createElement('input');
+        sw.type = 'checkbox';
+        sw.setAttribute('role', 'switch');
+        sw.className = 'aa-switch';
+        sw.checked = v.visible[c.key] !== false;
+        sw.setAttribute('aria-label', `Mostrar ${c.name.toLowerCase()} no mapa`);
+        sw.addEventListener('change', () => {
+          v.visible[c.key] = sw.checked;
+          v.overlays[c.key].setOpacity(sw.checked ? state.opacity : 0);
+        });
+        row.appendChild(sw);
+      }
+      rows.appendChild(row);
+    });
+  };
+
   const renderRows = (v) => {
+    if (tab === 'restr') { renderRestr(v); return; }
     const rows = $('[data-aa-rows]');
     rows.innerHTML = '';
     v.data.classes.forEach((c) => {
@@ -488,17 +529,19 @@
     if (!v.data) {
       $('[data-aa-comp]').innerHTML = '';
       $('[data-aa-extra]').hidden = true;
+      const wait = (LAZY[tab] || {}).wait || ['', ''];
       rows.innerHTML = v.loading
-        ? '<div class="aa-loading" style="padding:28px 0"><span class="aa-spin" aria-hidden="true"></span><div><b style="display:block;color:#16201A;font-size:15px">Calculando a declividade…</b>Isso leva alguns segundos.</div></div>'
+        ? `<div class="aa-loading" style="padding:28px 0"><span class="aa-spin" aria-hidden="true"></span><div><b style="display:block;color:#16201A;font-size:15px">${wait[0]}</b>${wait[1]}</div></div>`
         : '';
       return;
     }
     Object.entries(v.overlays).forEach(([k, o]) => { o.setOpacity(v.visible[k] === false ? 0 : state.opacity); o.addTo(map); });
     if (state.shape) state.shape.bringToFront();
-    renderComp(v.data.classes);
+    renderComp(v.data.classes || []);
     renderRows(v);
     renderExtra(v);
     $('[data-aa-src]').textContent = tab === 'uso' ? `${v.data.source} · imagem de ${v.data.image_year}` : v.data.source;
+    root.classList.toggle('is-restr', tab === 'restr');
     if (v.data.note) $('[data-aa-note]').textContent = v.data.note;
   };
 
@@ -518,17 +561,17 @@
     showTab('uso');
   };
 
-  const loadRelief = async () => {
-    const v = views.relevo;
+  const loadLazy = async (key) => {
+    const v = views[key];
     if (v.data || v.loading || !state.perimeter) return;
     v.loading = true;
-    if (tab === 'relevo') showTab('relevo');
+    if (tab === key) showTab(key);
     try {
-      const data = await post('/analise-area/relevo', { geometry: JSON.stringify(state.perimeter.geometry) });
-      loadView('relevo', data);
+      const data = await post(LAZY[key].url, { geometry: JSON.stringify(state.perimeter.geometry) });
+      loadView(key, data);
     } catch (e) {
       v.loading = false;
-      if (tab === 'relevo') {
+      if (tab === key) {
         const rows = $('[data-aa-rows]');
         rows.innerHTML = '<div class="aa-error" role="alert" style="margin-top:12px"></div>';
         rows.firstChild.textContent = e.message;
@@ -536,13 +579,14 @@
       return;
     }
     v.loading = false;
-    if (tab === 'relevo') showTab('relevo');
+    if (tab === key) showTab(key);
   };
+  const loadRelief = () => loadLazy('relevo');
 
   $$('[data-aa-tab]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.aaTab === tab) return;
     showTab(b.dataset.aaTab);
-    if (b.dataset.aaTab === 'relevo') loadRelief();
+    if (LAZY[b.dataset.aaTab]) loadLazy(b.dataset.aaTab);
   }));
 
   $('[data-aa-analyze]').addEventListener('click', async () => {
@@ -645,6 +689,7 @@
     ldSetLogo(saved.logo || '', saved.logo_name || '');
     const hint = ld.querySelector('[data-aa-ld-relevo-hint]');
     hint.textContent = views.relevo.data ? 'Declividade e aptidão' : 'Será calculado agora';
+    ld.querySelector('[data-aa-ld-restr-hint]').textContent = views.restr.data ? 'Embargos, UCs, TIs e PRODES' : 'Será consultado agora';
     ldSetError('');
     ldBusy(false);
     ldLast = document.activeElement;
@@ -681,13 +726,18 @@
     ldSetError('');
     ldBusy(true);
     const withRelief = f.incluir_relevo.checked;
+    const withRestr = f.incluir_restricoes.checked;
     if (withRelief && !views.relevo.data) {
       await loadRelief();
       if (!views.relevo.data) { ldBusy(false); ldSetError('Não consegui calcular o relevo agora. Tente de novo ou desmarque Relevo.'); return; }
     }
+    if (withRestr && !views.restr.data) {
+      await loadLazy('restr');
+      if (!views.restr.data) { ldBusy(false); ldSetError('Não consegui consultar as restrições agora. Tente de novo ou desmarque Restrições.'); return; }
+    }
     const form = { imovel: f.imovel.value.trim(), proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
       tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
-      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, logo: ldLogo };
+      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, logo: ldLogo };
     const saved = ldSaved();
     LD_KEEP.forEach((k) => { saved[k] = form[k]; });
     saved.logo = ldLogo;
@@ -701,6 +751,7 @@
       perimeter: pick(state.perimeter, ['geometry', 'label', 'location', 'car_number', 'car_status', 'source']),
       uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year']),
       relevo: withRelief ? pick(views.relevo.data, ['classes', 'overlays', 'overlay_bounds', 'aptitude', 'summary', 'legal', 'source']) : null,
+      restricoes: withRestr ? pick(views.restr.data, ['checks', 'overlays', 'overlay_bounds', 'bioma', 'counts', 'consulted_at', 'source']) : null,
     };
     const body = new FormData();
     body.append('csrf_token', csrf);

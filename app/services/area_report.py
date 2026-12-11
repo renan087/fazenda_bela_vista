@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import httpx
 import qrcode
@@ -129,6 +130,7 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
     perimeter = payload.get("perimeter") or {}
     uso = payload.get("uso") or {}
     relevo = payload.get("relevo") if form.get("incluir_relevo", True) else None
+    restricoes = payload.get("restricoes") if form.get("incluir_restricoes", True) else None
     try:
         geometry = area_analysis.normalize_geometry(perimeter.get("geometry"))
     except area_analysis.AreaAnalysisError as exc:
@@ -181,6 +183,7 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "uso_source_key": _clean(uso.get("source_key"), 30),
         "image_year": uso.get("image_year"),
         "relevo": _relief_summary(relevo) if isinstance(relevo, dict) and relevo.get("aptitude") else None,
+        "restricoes": _restr_summary(restricoes) if isinstance(restricoes, dict) and restricoes.get("checks") else None,
     }
     return summary
 
@@ -203,6 +206,27 @@ def _relief_summary(relevo: dict[str, Any]) -> dict[str, Any]:
         "restricted_ha": float(legal.get("restricted_ha") or 0), "app_ha": float(legal.get("app_ha") or 0),
         "source": _clean(relevo.get("source"), 200),
     }
+
+
+RESTR_STATUS = ("ok", "warn", "block", "error")
+
+
+def _restr_summary(data: dict[str, Any]) -> dict[str, Any]:
+    checks = []
+    for c in data.get("checks") or []:
+        if not isinstance(c, dict):
+            continue
+        status = c.get("status") if c.get("status") in RESTR_STATUS else "error"
+        checks.append({
+            "key": _clean(c.get("key"), 30), "name": _clean(c.get("name"), 80), "detail": _clean(c.get("detail"), 120),
+            "status": status, "tag": _clean(c.get("tag"), 40), "summary": _clean(c.get("summary"), 300),
+            "hectares": float(c.get("hectares") or 0),
+            "items": [{"title": _clean(i.get("title"), 120), "subtitle": _clean(i.get("subtitle"), 120), "hectares": float(i.get("hectares") or 0)}
+                      for i in (c.get("items") or [])[:12] if isinstance(i, dict)],
+        })
+    counts = {k: sum(1 for c in checks if c["status"] == k) for k in RESTR_STATUS}
+    return {"checks": checks, "counts": counts, "bioma": _clean(data.get("bioma"), 60), "consulted_at": _clean(data.get("consulted_at"), 40),
+            "source": _clean(data.get("source"), 300)}
 
 
 def _color(value: Any) -> str:
@@ -242,7 +266,23 @@ def conclusions(s: dict[str, Any]) -> list[tuple[str, str, str]]:
         else:
             items.append(("warn", "Há área com restrição de encosta",
                           f"{_fmt(r['restricted_ha'])} ha de uso restrito (25° a 45°) e {_fmt(r['app_ha'])} ha de APP de encosta (acima de 45°)."))
-    items.append(("warn", "Restrições ambientais ainda não consultadas", "PRODES, embargos do IBAMA e áreas protegidas entram numa próxima versão do laudo."))
+    rs = s["restricoes"]
+    if not rs:
+        items.append(("warn", "Restrições ambientais não incluídas", "Embargos, áreas protegidas e PRODES não foram consultados neste laudo."))
+    else:
+        blocks = [c for c in rs["checks"] if c["status"] == "block"]
+        warns = [c for c in rs["checks"] if c["status"] == "warn"]
+        errors = [c for c in rs["checks"] if c["status"] == "error"]
+        if blocks:
+            items.append(("block", "Restrição ambiental que impede",
+                          "; ".join(f"{c['name']}: {_fmt(c['hectares'])} ha" for c in blocks) + "."))
+        if warns:
+            items.append(("warn", "Pontos ambientais para verificar", "; ".join(f"{c['name']}: {_fmt(c['hectares'])} ha" for c in warns) + "."))
+        if not blocks and not warns:
+            items.append(("ok", "Nada consta nas bases ambientais",
+                          "Sem embargo do IBAMA ou ICMBio, unidade de conservação, terra indígena, assentamento ou desmatamento após 2008."))
+        if errors:
+            items.append(("warn", "Bases sem resposta na consulta", ", ".join(c["name"] for c in errors) + ": refazer a consulta."))
     return items
 
 
@@ -265,7 +305,16 @@ def synthesis(s: dict[str, Any]) -> str:
             text += ", apto à mecanização"
     if s["uf"] not in AMAZONIA_LEGAL:
         text += ", e vegetação nativa " + ("acima do mínimo legal" if s["native_share"] >= 20 else "abaixo do mínimo de Reserva Legal")
-    return text + "."
+    text += "."
+    rs = s["restricoes"]
+    if rs:
+        if rs["counts"]["block"]:
+            text += " Há restrição ambiental que impede o uso de parte da área."
+        elif rs["counts"]["warn"]:
+            text += " Há pontos ambientais a verificar antes do projeto."
+        else:
+            text += " Nada consta nas bases ambientais consultadas."
+    return text
 
 
 # --------------------------------------------------------------------------- mapas
@@ -593,9 +642,9 @@ def _callout(p: _Page, x: float, y: float, text: str, width: float, size: float 
 
 
 def _check(p: _Page, x: float, y: float, state: str, title: str, detail: str, width: float) -> float:
-    color = OK if state == "ok" else WARN
+    color = {"ok": OK, "block": ERR}.get(state, WARN)
     p.circle(x + 10, y + 14, 10, color)
-    p.text(x + 10, y + 18, "✓" if state == "ok" else "!", 11, 700, "#FFFFFF", align="center")
+    p.text(x + 10, y + 18, {"ok": "✓", "block": "✕"}.get(state, "!"), 11, 700, "#FFFFFF", align="center")
     p.text(x + 32, y + 13, title, 11, 700, INK)
     end = p.para(x + 32, y + 27, detail, width - 32, 9.5, 400, MUTED, leading=13)
     bottom = end + 2
@@ -645,13 +694,15 @@ def _qr(url: str) -> Image.Image:
 
 
 def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, Any], relevo: dict[str, Any] | None,
-              geometry: Any, logo: Image.Image | None = None, fetcher: TileFetcher | None = None) -> bytes:
+              geometry: Any, logo: Image.Image | None = None, fetcher: TileFetcher | None = None,
+              restricoes: dict[str, Any] | None = None) -> bytes:
     """meta: number, code, issued (dd/mm/aaaa), issued_long, month_label, verify_url."""
     _register_fonts()
     geometry = area_analysis.normalize_geometry(geometry)
     s = summary
     r = s["relevo"]
-    total = 5 if r else 4
+    rs = s["restricoes"]
+    total = 4 + (1 if r else 0) + (1 if rs else 0)
     buffer = io.BytesIO()
     c = pdfcanvas.Canvas(buffer, pagesize=(PAGE_W * K, PAGE_H * K))
     c.setTitle(f"Laudo {meta['number']} · {s['imovel']}")
@@ -728,7 +779,9 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         [("Imóvel", s["imovel"], 1), ("Município / UF", s["location"], 1), ("Proprietário", s["proprietario"] or "—", 1), ("Finalidade", s["finalidade"], 1)],
         [("Cadastro Ambiental Rural" if s["car_number"] else "Origem do perímetro", s["car_number"] or s["perimeter_source"], 3),
          ("Situação do CAR" if s["car_number"] else "Área", (s["car_status"] or "Consultado") if s["car_number"] else f"{_fmt(s['area_ha'])} ha", 1)],
-        [("Coordenada central", s["coordinate"], 1), ("Ano da imagem", str(s["image_year"] or "—"), 1), ("Responsável técnico", _tech(s) or "—", 2)],
+        [("Coordenada central", s["coordinate"], 1),
+         ("Bioma", rs["bioma"], 1) if rs and rs["bioma"] else ("Ano da imagem", str(s["image_year"] or "—"), 1),
+         ("Responsável técnico", _tech(s) or "—", 2)],
     ]
     col = (PAGE_W - 2 * MARGIN - 3 * 18) / 4
     ry = gy + 8
@@ -896,6 +949,76 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         _bottom(p, meta, n, total)
         c.showPage()
 
+    # ------------------------------------------------------------- restrições ambientais
+    if rs:
+        n += 1
+        _top(p, s, "Restrições ambientais")
+        _section(p, 112, section_no, "Restrições ambientais")
+        section_no += 1
+        p.para(MARGIN, 140, "Cruzamento do perímetro com as bases públicas oficiais de embargos, áreas protegidas, terras indígenas, assentamentos, "
+               "florestas públicas e desmatamento (PRODES). Consulta indicativa: não substitui certidão dos órgãos.", 600, 11.5, 400, MUTED, leading=17)
+        mw, mh = PAGE_W - 2 * MARGIN, 250.0
+        rmap, mpp, _ = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=(restricoes or {}).get("overlays"),
+                                  overlay_bounds=(restricoes or {}).get("overlay_bounds"), fetcher=fetcher, perimeter_width=3 * dpi / 2, overlay_alpha=0.62)
+        my = 188
+        p.image(rmap, MARGIN, my, mw, mh)
+        _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
+        legend = [("Impede", ERR), ("Verificar", WARN)] if (restricoes or {}).get("overlays") else []
+        if legend:
+            lw = 120
+            p.rect(MARGIN + 12, my + 12, lw, 24 + 15 * (len(legend) + 1), "#FFFFFF", radius=4, alpha=0.95)
+            _eyebrow(p, MARGIN + 24, my + 28, "Legenda", size=6.5)
+            ly = my + 44
+            for name, color in legend:
+                p.rect(MARGIN + 24, ly - 8, 9, 9, color, radius=2)
+                p.text(MARGIN + 40, ly, name, 9)
+                ly += 15
+            p.color(stroke="#FF7A1A")
+            c.setLineWidth(2 * K)
+            c.roundRect((MARGIN + 25) * K, (PAGE_H - ly) * K, 7 * K, 7 * K, 1.5 * K, stroke=1, fill=0)
+            p.text(MARGIN + 40, ly, "Perímetro", 9)
+        ty = my + mh + 30
+        _eyebrow(p, MARGIN, ty, "Base consultada")
+        p.text(PAGE_W - MARGIN, ty, "RESULTADO", 7.5, 700, FAINT, align="right", spacing=1.35)
+        p.line(MARGIN, ty + 8, PAGE_W - MARGIN, ty + 8, INK)
+        yy = ty + 8
+        pill = {"ok": (OK_BG, OK), "warn": (WARN_BG, "#8A5A00"), "block": ("#FDECEA", ERR), "error": (LINE_SOFT, MUTED)}
+        dot = {"ok": OK, "warn": WARN, "block": ERR, "error": "#9AA39C"}
+        limit = PAGE_H - 150
+        for chk in rs["checks"]:
+            if yy > limit:
+                break
+            p.circle(MARGIN + 5, yy + 17, 4, dot[chk["status"]])
+            p.text(MARGIN + 18, yy + 21, chk["name"], 10.5, 600)
+            text_w = PAGE_W - 2 * MARGIN - 18 - 150
+            end = p.para(MARGIN + 18, yy + 35, chk["summary"], text_w, 9, 400, MUTED, leading=12, max_lines=2)
+            tag = chk["tag"] or "—"
+            tw = _width(tag, 8.5, 700) + 16
+            bg, fg = pill[chk["status"]]
+            p.rect(PAGE_W - MARGIN - tw, yy + 9, tw, 18, bg, radius=9)
+            p.text(PAGE_W - MARGIN - tw / 2, yy + 21.5, tag, 8.5, 700, fg, align="center")
+            for item in chk["items"][:3]:
+                if end > limit:
+                    break
+                label = item["title"] + (f" · {item['subtitle']}" if item["subtitle"] else "")
+                p.text(MARGIN + 30, end + 1, _fit_text(label, 9, 400, text_w - 90), 9, 400, INK)
+                p.text(MARGIN + 18 + text_w, end + 1, f"{_fmt(item['hectares'])} ha", 9, 600, INK, align="right")
+                end += 13
+            if len(chk["items"]) > 3:
+                p.text(MARGIN + 30, end + 1, f"e mais {len(chk['items']) - 3}", 9, 400, FAINT)
+                end += 13
+            yy = end + 4
+            p.line(MARGIN, yy, PAGE_W - MARGIN, yy, LINE_SOFT)
+        when = rs["consulted_at"][:16].replace("T", " às ")
+        try:
+            when = datetime.fromisoformat(rs["consulted_at"]).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y às %H:%M")
+        except ValueError:
+            pass
+        p.para(MARGIN, yy + 22, f"Consulta feita em {when}. PRODES: desmatamento a partir do ano PRODES 2009 (agosto de 2008), depois do marco de "
+               "22/07/2008 do Código Florestal. Embargos do ICMBio pela base pública de 2022.", PAGE_W - 2 * MARGIN, 8.5, 400, FAINT, leading=12)
+        _bottom(p, meta, n, total)
+        c.showPage()
+
     # ------------------------------------------------------------- método, ressalvas e assinatura
     n += 1
     _top(p, s, "Método e responsabilidade")
@@ -905,6 +1028,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
                 " · ".join(s["uso_source"].split(" · ")[1:]) or "Imagem de satélite")]
     if r:
         sources.append(("Relevo", (r["source"].split(" · ")[0] or "Modelo de terreno"), "30 m · declividade pelo método de Horn · classes da Embrapa"))
+    if rs:
+        sources.append(("Restrições", "IBAMA, ICMBio, FUNAI, INCRA, SFB e INPE", "Embargos, UCs, terras indígenas, assentamentos, florestas públicas e PRODES · bases públicas"))
     sources.append(("Imagem de fundo", "Esri World Imagery", "Esri, Maxar, Earthstar Geographics · data da imagem varia por região"))
     ty = 150
     _eyebrow(p, MARGIN, ty, "Tema")

@@ -302,7 +302,7 @@ from app.services.dashboard_map_preview import (
 )
 from app.services.car_public_lookup import CarPublicLookupError, lookup_public_car, normalize_car_number
 from app.services.farm_kml_export import farm_boundary_to_kml
-from app.services import area_analysis, area_report, map_tiles
+from app.services import area_analysis, area_report, area_restrictions, map_tiles
 from app.services.finance_payables import roll_recurrences
 from app.services.finance_overview import (
     _in_extract_period,
@@ -26298,6 +26298,27 @@ async def area_analysis_relief(
     return JSONResponse({"ok": True, "data": data})
 
 
+@router.post("/analise-area/restricoes")
+async def area_analysis_restrictions(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        data = await run_in_threadpool(area_restrictions.analyze_restrictions, geometry)
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha nas restrições da análise de área")
+        return JSONResponse({"ok": False, "message": "Não consegui consultar as restrições agora. Tente de novo em alguns minutos."}, status_code=502)
+    return JSONResponse({"ok": True, "data": data})
+
+
 @router.post("/analise-area/mapa-uso")
 def area_analysis_tile_usage(
     request: Request,
@@ -26379,6 +26400,7 @@ async def area_analysis_report(
         pdf = await run_in_threadpool(
             area_report.build_pdf, summary, meta,
             uso=payload.get("uso") or {}, relevo=payload.get("relevo") if summary["relevo"] else None,
+            restricoes=payload.get("restricoes") if summary["restricoes"] else None,
             geometry=(payload.get("perimeter") or {}).get("geometry"), logo=area_report.decode_logo(form.get("logo")),
         )
     except Exception:

@@ -61,6 +61,12 @@ body{margin:0;background:#F3F5F2;font-family:Inter,system-ui,sans-serif;color:#1
       <div class="lv-row"><span>{{ a.name }} <span style="color:#7A857E">({{ a.detail|lower }})</span></span><b>{{ fmt(a.hectares) }} ha · {{ fmt(a.share, 1) }}%</b></div>
       {% endfor %}
       {% endif %}
+      {% if s.restricoes %}
+      <div class="lv-ey">Restrições ambientais</div>
+      {% for c in s.restricoes.checks %}
+      <div class="lv-row"><i style="background:{{ {'ok': '#1F7A3A', 'warn': '#D18A00', 'block': '#B42318'}.get(c.status, '#9AA39C') }}"></i><span>{{ c.name }}</span><b>{{ c.tag }}</b></div>
+      {% endfor %}
+      {% endif %}
       <p class="lv-note">Confira se estes números são os mesmos do laudo em mãos. Estimativa por imagens de satélite; não substitui vistoria de campo.</p>
     </div>
   {% else %}

@@ -171,6 +171,18 @@
 .aa-range::-moz-range-progress{height:6px;border-radius:6px;background:#446A36}
 .aa-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:#fff;border:2px solid #446A36;box-shadow:0 2px 6px rgba(10,16,13,.25)}
 .aa-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #446A36}
+/* restrições ambientais */
+.aa-tag.is-ok{background:#E6F4E2;color:#1F7A3A}.aa-tag.is-warn{background:#FFF6E5;color:#8A5A00}.aa-tag.is-block{background:#FDECEA;color:#B42318}.aa-tag.is-error{background:#EEF1ED;color:#5B6660}
+.aa-rs{align-items:flex-start;padding:10px 0}.aa-rs .dot{margin-top:5px}.aa-rs .aa-tag{flex:none;margin-top:1px}.aa-rs .aa-switch{margin-top:-2px}
+.aa-rs .nm small{white-space:normal}
+.aa-rs-items{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.aa-rs-items li{display:flex;gap:8px;justify-content:space-between;color:#16201A}
+.aa-rs-items em{font-style:normal;color:#7A857E}.aa-rs-items b{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.aa-rs-sum{display:flex;flex-direction:column;gap:2px;margin-top:14px;padding:12px 14px;border-radius:12px;font-size:12.5px}
+.aa-rs-sum b{font-size:14px}
+.aa-rs-sum.is-ok{background:#E6F4E2;color:#1F5130}.aa-rs-sum.is-warn{background:#FFF6E5;color:#6B4A00}.aa-rs-sum.is-block{background:#FDECEA;color:#8F1C13}
+.aa.is-restr [data-aa-comp]{display:none}
+.aa-rs-sum{margin:12px 0 4px}
 /* laudo em PDF */
 .aa-ld{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.48);opacity:0;visibility:hidden}
 .aa-ld.is-on{opacity:1;visibility:visible}
@@ -359,7 +371,7 @@
           <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="relevo">Relevo</button>
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Solo</button>
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Clima</button>
-          <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Restrições</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="false" data-aa-tab="restr">Restrições</button>
         </div>
         <div class="aa-opacity"><label for="aa-op">Transparência</label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="20" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>20%</output></div>
         <span id="aa-op-hint" class="sr-only">Deixa a classificação do MapBiomas mais transparente para comparar com a imagem de satélite</span>
@@ -398,7 +410,7 @@
       <div class="aa-ld-opts">
         <label class="aa-ld-opt is-off"><span class="dt-chk"><input type="checkbox" class="dt-check" checked disabled></span><span>Uso do solo<small>Sempre incluído</small></span></label>
         <label class="aa-ld-opt"><span class="dt-chk"><input type="checkbox" class="dt-check" name="incluir_relevo" checked data-aa-ld-relevo></span><span>Relevo<small data-aa-ld-relevo-hint>Declividade e aptidão</small></span></label>
-        <label class="aa-ld-opt is-off"><span class="dt-chk"><input type="checkbox" class="dt-check" disabled></span><span>Restrições<small><span class="aa-tag is-soon">Em breve</span></small></span></label>
+        <label class="aa-ld-opt"><span class="dt-chk"><input type="checkbox" class="dt-check" name="incluir_restricoes" checked></span><span>Restrições<small data-aa-ld-restr-hint>Embargos, UCs, TIs e PRODES</small></span></label>
       </div>
     </div>
     <div class="aa-ld-foot">
@@ -408,5 +420,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=6"></script>
+<script src="/static/js/area_analysis.js?v=7"></script>
 {% endblock %}
