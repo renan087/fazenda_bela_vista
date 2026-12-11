@@ -528,19 +528,14 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
         to, src = aa.GROUPS[aa.GROUP_INDEX[s["to"]]], aa.GROUPS[aa.GROUP_INDEX[s["from"]]]
         if s["direction"] == "pomar":
-            signs = ["copa de árvore que fica verde na seca"]
+            signs = ["verde na seca"]
             if s["history"]:
-                signs.append("área que já foi aberta antes")
+                signs.append("já foi aberta antes")
             if s["rect"] is not None and s["rect"] >= RECT_MIN:
                 signs.append("talhão de bordas retas")
-            reason = ("Parece pomar ou lavoura perene (manga, laranja, coco…): " + ", ".join(signs)
-                      + ("; o motor do SiSFarm também vê plantio" if s["engine"] else "")
-                      + f"; o MapBiomas marcou {src['name'].lower()}.")
+            reason = "Parece pomar: " + ", ".join(signs) + "."
         else:
-            seen_as = "mata" if s["to"] == "vegetacao" else to["name"].lower()
-            reason = (f"O motor do SiSFarm (Sentinel-2 e Sentinel-1, 10 m) vê {seen_as}"
-                      + (" e o Dynamic World concorda" if s["high"] else "; o Dynamic World não confirma")
-                      + f"; o MapBiomas marcou {src['name'].lower()}.")
+            reason = f"Na imagem parece {'mata' if s['to'] == 'vegetacao' else to['name'].lower()}."
         suggestions.append({
             "id": f"s{n}", "to": s["to"], "to_name": to["name"], "to_color": to["color"],
             "kind": s["direction"],

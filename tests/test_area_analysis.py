@@ -935,7 +935,7 @@ def test_engine_and_dw_suggest_both_directions_with_high_confidence(monkeypatch)
     result = area_check.check_land_use(SQUARE)
     s = result["suggestions"]
     assert [(x["from"], x["to"], x["confidence"]) for x in s] == [("vegetacao", "lavoura", "alta"), ("pastagem", "vegetacao", "alta")]
-    assert "motor do SiSFarm" in s[1]["reason"] and "Dynamic World concorda" in s[1]["reason"]
+    assert s[1]["reason"] == "Na imagem parece mata."
     eng = result["engine"]
     assert eng["classes"][0]["key"] == "pastagem" and 0 < eng["agreement_pct"] < 100 and eng["classified_pct"] > 99
     assert eng["overlay"].startswith("data:image/png;base64,") and len(eng["overlay_bounds"]) == 2
@@ -950,7 +950,7 @@ def test_engine_and_dw_suggest_both_directions_with_high_confidence(monkeypatch)
 def test_engine_alone_gives_medium_confidence_and_low_confidence_is_ignored(monkeypatch):
     _fake_check(monkeypatch, dw_agrees=False)
     s = area_check.check_land_use(SQUARE)["suggestions"]
-    assert {x["confidence"] for x in s} == {"media"} and "não confirma" in s[0]["reason"]
+    assert {x["confidence"] for x in s} == {"media"} and s[0]["reason"].startswith("Na imagem parece")
     _fake_check(monkeypatch, engine_conf=5)  # motor em dúvida (< 60%): nada é sugerido
     result = area_check.check_land_use(SQUARE)
     assert result["suggestions"] == [] and result["engine"]["classified_pct"] == 0
