@@ -40,9 +40,16 @@
 .aa-top>*{pointer-events:auto}
 .aa-titlecard{border-radius:16px;padding:10px 18px;min-width:0;max-width:min(560px,100%)}
 .aa-titlecard b{display:block;font-size:16px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.aa-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.aa-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;justify-content:flex-end;min-width:0}
+@media (min-width:640px){.aa-actions>.aa-btn:not(.aa-car){flex:none}}
 .aa-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:var(--aa-glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);font:600 13px Inter,sans-serif;color:#16201A;cursor:pointer;white-space:nowrap;box-shadow:0 6px 20px rgba(10,16,13,.2)}
 .aa-btn:hover{background:#fff}
+.aa-car{flex:0 1 auto;gap:8px;padding:0 10px 0 12px;min-width:150px;max-width:540px}
+.aa-car-k{flex:none;font-size:10px;font-weight:700;letter-spacing:.06em;color:#446A36;background:#EEF3EB;border-radius:6px;padding:3px 6px}
+.aa-car-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600;letter-spacing:.01em}
+.aa-car-ic{flex:none;display:grid;place-items:center;width:28px;height:28px;margin-left:2px;border-radius:8px;color:#5B6660;transition:background-color .15s,color .15s}
+.aa-car:hover .aa-car-ic{background:#EEF3EB;color:#294127}
+.aa-car.is-copied .aa-car-ic{background:#E6F4E2;color:#1F7A3A}
 .aa-btn.is-primary{background:#294127;border-color:#294127;color:#fff}
 .aa-btn.is-primary:hover{background:#1f331d}
 .aa-btn.is-flat{box-shadow:none;border-color:rgba(22,32,26,.14);background:#fff}
@@ -468,11 +475,13 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
  .aa-stage{height:calc(100dvh - 8rem);min-height:560px;border-radius:18px;margin:0 -4px}
  .aa-top{left:10px;right:10px;top:10px;flex-wrap:wrap}
  .aa-titlecard{flex:1;padding:8px 12px}.aa-titlecard b{font-size:14px}
- .aa-actions{width:100%;justify-content:stretch}.aa-actions .aa-btn{flex:1;padding:0 10px}
+ .aa-actions{width:100%;justify-content:stretch;flex-wrap:wrap}.aa-actions .aa-btn{flex:1;padding:0 10px}
  .aa-actions .aa-btn .lbl-long{display:none}
+ .aa-actions .aa-car{flex:1 0 100%;max-width:none;justify-content:flex-start}.aa-car .aa-car-ic{margin-left:auto}
  .aa-zoom{display:none}
  .aa-base{left:auto;right:10px;top:10px}
  .aa.is-result .aa-base{top:176px}
+ .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-opbox){top:238px}
  .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-result{height:62%}
@@ -568,6 +577,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
         <b data-aa-title>Nova análise</b>
       </div>
       <div class="aa-actions" data-aa-actions hidden>
+        <button type="button" class="aa-btn aa-car" data-aa-car-copy hidden title="Copiar o número do CAR" aria-label="Copiar o número do CAR"><span class="aa-car-k">CAR</span><span class="aa-car-n" data-aa-car-num></span><span class="aa-car-ic" data-aa-car-ic aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></svg></span></button>
         <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}KML</button>
         <button type="button" class="aa-btn" data-aa-fix aria-pressed="false">{{ ic('pen', 16) }}<span data-aa-fix-label>Corrigir</span></button>
         <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}Laudo</button>
@@ -792,5 +802,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=31"></script>
+<script src="/static/js/area_analysis.js?v=32"></script>
 {% endblock %}

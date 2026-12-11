@@ -1228,6 +1228,7 @@
     show($('[data-aa-done]'), false);
     setError($('[data-aa-result-error]'), '');
     $('[data-aa-title]').textContent = p.label;
+    showCar(p);
     drawShape(p.geometry, { fillOpacity: 0 });
     setStep(3);
     root.classList.add('is-result');
@@ -1264,6 +1265,38 @@
   setTransparency(Number(opInput.value));
 
   // ---------------------------------------------------------------- ações
+  // Número do CAR no topo (só quando a área veio do CAR), no formato do SICAR, com botão de copiar.
+  const fmtCar = (n) => {
+    const m = String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2})(\d{7})([0-9A-F]{32})$/);
+    return m ? `${m[1]}-${m[2]}-${m[3].match(/.{4}/g).join('.')}` : String(n || '');
+  };
+  const carBtn = $('[data-aa-car-copy]');
+  const showCar = (p) => {
+    const car = p && p.car_number ? fmtCar(p.car_number) : '';
+    show(carBtn, !!car);
+    $('[data-aa-car-num]').textContent = car;
+    carBtn.title = car ? `Copiar o número do CAR: ${car}` : '';
+    carBtn.setAttribute('aria-label', car ? `Copiar o número do CAR ${car}` : 'Copiar o número do CAR');
+  };
+  const COPY_IC = $('[data-aa-car-ic]').innerHTML;
+  carBtn.addEventListener('click', async () => {
+    const car = $('[data-aa-car-num]').textContent;
+    try {
+      await navigator.clipboard.writeText(car);
+    } catch {
+      const t = document.createElement('textarea');
+      t.value = car; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); } catch { /* segue */ }
+      t.remove();
+    }
+    carBtn.classList.add('is-copied');
+    $('[data-aa-car-ic]').innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    toast('Número do CAR copiado.', 'ok');
+    clearTimeout(carBtn._t);
+    carBtn._t = setTimeout(() => { carBtn.classList.remove('is-copied'); $('[data-aa-car-ic]').innerHTML = COPY_IC; }, 1800);
+  });
+
   $('[data-aa-kml]').addEventListener('click', () => {
     if (!state.perimeter) return;
     const form = document.createElement('form');
