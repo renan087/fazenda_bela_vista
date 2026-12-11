@@ -183,9 +183,13 @@ def _s2_seasons(g: _Graph, region: dict[str, Any], start: str, end: str) -> tupl
     return wet, dry, g.reduce(s2, "Reducer.median")
 
 
-def _phenology(g: _Graph, region: dict[str, Any], year: int) -> dict[str, Any]:
-    """Série de 2 anos do Sentinel-2 resumida por pixel: ndvi_p10, ndvi_p90, ndvi_sd e solo_frac."""
-    s2 = g.where(g.collection(S2_ASSET, region, f"{year - PHENO_YEARS + 1}-01-01", f"{year + 1}-01-01"),
+def _pheno_years(version: int) -> int:
+    return PHENO_YEARS if version == 2 else 1  # versão 3: 1 ano (o tempo da consulta cai quase pela metade)
+
+
+def _phenology(g: _Graph, region: dict[str, Any], year: int, years: int = PHENO_YEARS) -> dict[str, Any]:
+    """Série do Sentinel-2 (1 ou 2 anos) resumida por pixel: ndvi_p10, ndvi_p90, ndvi_sd e solo_frac."""
+    s2 = g.where(g.collection(S2_ASSET, region, f"{year - years + 1}-01-01", f"{year + 1}-01-01"),
                  g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(40)))
     img = {"argumentReference": "img"}
     clear = g.f("Image.remap", image=g.f("Image.select", input=img, bandSelectors=g.c(["SCL"])),
@@ -210,6 +214,92 @@ def _stable_green(g: _Graph, pheno: dict[str, Any]) -> dict[str, Any]:
     out = g.f("Image.gte", image1=band("ndvi_p10"), image2=g.k(STABLE_P10))
     out = g.f("Image.and", image1=out, image2=g.f("Image.lte", image1=amp, image2=g.k(STABLE_AMP)))
     return g.f("Image.and", image1=out, image2=g.f("Image.lte", image1=band("solo_frac"), image2=g.k(STABLE_BARE)))
+
+
+DIAG_BANDS = ("ndvi_p10", "ndvi_p90", "solo_frac")
+DIAG_SCALE = 250  # 0–1 vira 0–250 (1 byte por pixel)
+DIAG_MIN_HA = 2.0
+
+
+def _pheno_band_expression(year: int, bounds: tuple[float, float, float, float], band: str, years: int) -> dict[str, Any]:
+    """Diagnóstico: uma banda da série (0–1) em bytes de 0 a 250, só na janela da fazenda."""
+    g = _Graph()
+    value = g.select(_phenology(g, g.rect(*bounds), year, years), [band])
+    value = g.f("Image.max", image1=g.f("Image.min", image1=value, image2=g.k(1)), image2=g.k(0))
+    return g.done(g.f("Image.toUint8", value=g.f("Image.round", value=g.f("Image.multiply", image1=value, image2=g.k(DIAG_SCALE)))))
+
+
+def _fetch_pheno_band(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
+                      band: str, years: int) -> bytearray:
+    return _compute(_pheno_band_expression(year, bounds, band, years), width, height, left, top, step, f"série {band}")
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    v = sorted(values)
+    return v[len(v) // 2]
+
+
+def phenology_patches(grid: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float, area_ha: float,
+                      factor: int, bands: dict[str, bytes]) -> list[dict[str, Any]]:
+    """Calibração: manchas contínuas de uma mesma classe do MapBiomas, com os números da série de cada uma."""
+    lookup = aa._MB_TO_GROUP
+    fine_w = width * factor
+    weights = [0.0] * (width * height)
+    total = 0.0
+    for y in range(height):
+        w = math.cos(math.radians(top - (y + 0.5) * step))
+        for x in range(width):
+            if inside[y * width + x]:
+                weights[y * width + x] = w
+                total += w
+    seen = bytearray(width * height)
+    out = []
+    for start in range(width * height):
+        if seen[start] or not inside[start] or lookup.get(grid[start]) is None:
+            continue
+        key = aa.GROUPS[lookup[grid[start]]]["key"]
+        stack, cells, mass = [start], [], 0.0
+        seen[start] = 1
+        while stack:
+            i = stack.pop()
+            x, y = i % width, i // width
+            cells.append((x, y))
+            mass += weights[i]
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                j = ny * width + nx
+                if 0 <= nx < width and 0 <= ny < height and not seen[j] and inside[j] and lookup.get(grid[j]) is not None \
+                        and aa.GROUPS[lookup[grid[j]]]["key"] == key:
+                    seen[j] = 1
+                    stack.append(j)
+        hectares = area_ha * mass / total if total else 0.0
+        if hectares < DIAG_MIN_HA:
+            continue
+        vals: dict[str, list[float]] = {b: [] for b in bands}
+        amps: list[float] = []
+        for x, y in cells:
+            for fy in range(factor):
+                base = (y * factor + fy) * fine_w + x * factor
+                for fx in range(factor):
+                    px = {b: bands[b][base + fx] / DIAG_SCALE for b in bands}
+                    for b in bands:
+                        vals[b].append(px[b])
+                    if "ndvi_p10" in px and "ndvi_p90" in px:
+                        amps.append(px["ndvi_p90"] - px["ndvi_p10"])
+        cx = sum(c[0] for c in cells) / len(cells)
+        cy = sum(c[1] for c in cells) / len(cells)
+        stable = [(p10 >= STABLE_P10 and a <= STABLE_AMP and s <= STABLE_BARE)
+                  for p10, a, s in zip(vals.get("ndvi_p10", []), amps, vals.get("solo_frac", []))]
+        out.append({
+            "classe": key, "ha": round(hectares, 1), "retangular": round(rectangularity(cells), 2),
+            "centro": [round(top - (cy + 0.5) * step, 5), round(left + (cx + 0.5) * step, 5)],
+            **{f"{b}_med": round(_median(vals[b]), 3) for b in bands if vals[b]},
+            "amplitude_med": round(_median(amps), 3) if amps else None,
+            "verde_ano_todo_pct": round(100 * sum(stable) / len(stable)) if stable else None,
+        })
+    out.sort(key=lambda r: -r["ha"])
+    return out[:20]
 
 
 def _irrigated(g: _Graph, ndvi_wet: dict[str, Any], ndvi_dry: dict[str, Any]) -> dict[str, Any]:
@@ -246,7 +336,7 @@ def _evidence_expression(year: int, bounds: tuple[float, float, float, float], m
     if history is not None:
         code = g.f("Image.add", image1=code, image2=g.f("Image.multiply", image1=zero(history), image2=g.k(EV_HISTORY)))
     if version >= 2:
-        stable = _stable_green(g, _phenology(g, region, year))
+        stable = _stable_green(g, _phenology(g, region, year, _pheno_years(version)))
         code = g.f("Image.add", image1=code, image2=g.f("Image.multiply", image1=zero(stable), image2=g.k(EV_STABLE)))
     return g.done(g.f("Image.toUint8", value=code))
 
@@ -626,7 +716,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
     }
 
 
-def check_land_use(geometry: Any, version: int = 1) -> dict[str, Any]:
+def check_land_use(geometry: Any, version: int = 1, diag: bool = False) -> dict[str, Any]:
     version = version if version in ENGINE_VERSIONS else 1
     started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
@@ -644,13 +734,16 @@ def check_land_use(geometry: Any, version: int = 1) -> dict[str, Any]:
     factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
     bounds = (left, top - height * step, left + width * step, top)
     args = (year, width * factor, height * factor, left, top, step / factor, bounds)
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    diag = diag and version == 3
+    with ThreadPoolExecutor(max_workers=6 if diag else 3) as pool:
         engine_extra = {"version": version} if version == 2 else {}
         ev_extra = {"version": version} if version != 1 else {}
         engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band, **engine_extra)
         dw_job = pool.submit(_fetch_dw, *args)
         ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band, **ev_extra)
+        diag_jobs = {b: pool.submit(_fetch_pheno_band, *args, b, _pheno_years(version)) for b in DIAG_BANDS} if diag else {}
         engine, dw, evidence = engine_job.result(), dw_job.result(), ev_job.result()
+        diag_bands = {b: job.result() for b, job in diag_jobs.items()}
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
     to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
@@ -661,6 +754,9 @@ def check_land_use(geometry: Any, version: int = 1) -> dict[str, Any]:
             draw.polygon([to_px(p) for p in hole], fill=0)
     result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence,
                    open_orchards=version == 3)
+    if diag:
+        result["diag"] = {"anos": _pheno_years(version), "limites": {"ndvi_p10_min": STABLE_P10, "amplitude_max": STABLE_AMP, "solo_frac_max": STABLE_BARE},
+                          "manchas": phenology_patches(grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, diag_bands)}
     result["engine"]["overlay"] = engine_overlay(engine, width * factor, height * factor, shape, left, top, step / factor)
     result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
     source = SOURCE.format(year=year)

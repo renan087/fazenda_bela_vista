@@ -1274,3 +1274,25 @@ def test_engine_v3_flags_straight_plot_green_all_year_over_pasture(monkeypatch):
     expr = area_check._evidence_expression(2024, (-43.5, -13.97, -43.44, -13.92), "projects/x/mb", "classification_2024", 3)
     names = [v["functionInvocationValue"]["functionName"] for v in expr["values"].values()]
     assert "Collection.map" in names and names.count("ImageCollection.reduce") >= 1 and "Reducer.combine" in names
+
+
+def test_engine_v3_calibration_reports_series_numbers_per_patch(monkeypatch):
+    _fake_check(monkeypatch)
+    calls = []
+
+    def band(year, width, height, left, top, fine, bounds, name, years):
+        calls.append((name, years))
+        value = {"ndvi_p10": 0.2, "ndvi_p90": 0.7, "solo_frac": 0.3}[name]  # pasto de sequeiro
+        green = {"ndvi_p10": 0.4, "ndvi_p90": 0.55, "solo_frac": 0.0}[name]  # mata do MapBiomas (células 20–25)
+        return bytearray(round(250 * (green if 60 <= i % width < 78 and 60 <= i // width < 78 else value)) for i in range(width * height))
+
+    monkeypatch.setattr(area_check, "_fetch_pheno_band", band)
+    assert "diag" not in area_check.check_land_use(SQUARE, version=3)
+    assert "diag" not in area_check.check_land_use(SQUARE, version=1, diag=True)
+    out = area_check.check_land_use(SQUARE, version=3, diag=True)["diag"]
+    assert sorted(calls) == [("ndvi_p10", 1), ("ndvi_p90", 1), ("solo_frac", 1)] and out["anos"] == 1
+    pasto = next(p for p in out["manchas"] if p["classe"] == "pastagem")
+    mata = next(p for p in out["manchas"] if p["classe"] == "vegetacao")
+    assert pasto["ha"] > mata["ha"] > 2 and mata["retangular"] > 0.9
+    assert pasto["ndvi_p10_med"] == 0.2 and pasto["amplitude_med"] == 0.5 and pasto["verde_ano_todo_pct"] == 0
+    assert mata["solo_frac_med"] == 0 and mata["verde_ano_todo_pct"] == 100

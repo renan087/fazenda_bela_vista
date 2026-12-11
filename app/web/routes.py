@@ -26428,6 +26428,7 @@ async def area_analysis_check(
     csrf_token: str = Form(...),
     geometry: str = Form(...),
     motor: str = Form(""),
+    diag: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26438,7 +26439,9 @@ async def area_analysis_check(
 
     try:
         # Versão 2 (série do ano todo) só por ?motor=2, para comparar com a atual antes de virar o padrão.
-        data = await run_in_threadpool(area_check.check_land_use, geometry, int(motor) if motor.strip() in ("2", "3") else 1)
+        data = await run_in_threadpool(area_check.check_land_use, geometry,
+                                       int(motor) if motor.strip() in ("2", "3") else 1,
+                                       bool(diag.strip()) and is_super_admin_email(user.email))  # calibração: só o administrador
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
