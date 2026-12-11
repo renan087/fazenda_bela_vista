@@ -419,7 +419,7 @@
   const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
   const LAZY = {
     relevo: { url: '/analise-area/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
-    restr: { url: '/analise-area/restricoes', wait: ['Consultando as bases oficiais…', 'IBAMA, ICMBio, FUNAI, INCRA e PRODES. Leva alguns segundos.'] },
+    restr: { url: '/analise-area/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(',') }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
   };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let tab = 'uso';
@@ -445,6 +445,55 @@
   };
 
   const STATUS = { ok: '#1F7A3A', warn: '#D18A00', block: '#B42318', error: '#9AA39C' };
+  // Restrições: o usuário escolhe as bases antes de consultar (fica guardado para a próxima vez).
+  const RESTR_BASES = (() => { try { return JSON.parse(root.dataset.restrBases || '[]'); } catch { return []; } })();
+  const restrPick = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('aa-restr-bases') || 'null');
+      if (Array.isArray(saved)) return new Set(saved.filter((k) => RESTR_BASES.some((b) => b.key === k)));
+    } catch { /* sem localStorage */ }
+    return new Set(RESTR_BASES.map((b) => b.key));
+  })();
+  const saveRestrPick = () => { try { localStorage.setItem('aa-restr-bases', JSON.stringify([...restrPick])); } catch { /* segue */ } };
+  const renderRestrPicker = () => {
+    const rows = $('[data-aa-rows]');
+    const all = restrPick.size === RESTR_BASES.length;
+    rows.innerHTML = `<div class="aa-rp-head"><span class="aa-ey">Escolha o que consultar</span><button type="button" class="aa-rp-all" data-rp-all>${all ? 'Desmarcar todas' : 'Marcar todas'}</button></div>`;
+    RESTR_BASES.forEach((b) => {
+      const row = document.createElement('label');
+      row.className = 'aa-row aa-rp';
+      row.innerHTML = '<span class="nm"><span data-n></span><small data-d></small></span><input type="checkbox" role="switch" class="aa-switch">';
+      row.querySelector('[data-n]').textContent = b.name;
+      row.querySelector('[data-d]').textContent = b.detail;
+      const sw = row.querySelector('input');
+      sw.checked = restrPick.has(b.key);
+      sw.addEventListener('change', () => {
+        if (sw.checked) restrPick.add(b.key); else restrPick.delete(b.key);
+        saveRestrPick();
+        renderRestrPicker();
+        const again = $(`[data-aa-rows] .aa-rp:nth-of-type(${RESTR_BASES.indexOf(b) + 1}) input`);
+        if (again) again.focus({ preventScroll: true });
+      });
+      rows.appendChild(row);
+    });
+    const n = restrPick.size;
+    rows.insertAdjacentHTML('beforeend', `<div class="aa-rp-foot"><button type="button" class="aa-btn is-primary" data-rp-go ${n ? '' : 'disabled'}>${n ? `Consultar ${n === RESTR_BASES.length ? 'todas as bases' : n === 1 ? '1 base' : `${n} bases`}` : 'Escolha pelo menos uma base'}</button><p>Consulta nas bases públicas oficiais. Não é certidão.</p></div>`);
+    rows.querySelector('[data-rp-all]').addEventListener('click', () => {
+      if (all) restrPick.clear(); else RESTR_BASES.forEach((b) => restrPick.add(b.key));
+      saveRestrPick();
+      renderRestrPicker();
+    });
+    rows.querySelector('[data-rp-go]').addEventListener('click', () => { if (restrPick.size) loadLazy('restr'); });
+  };
+  const restrAgain = () => {
+    const v = views.restr;
+    detachOverlays(v);
+    Object.assign(v, { data: null, overlays: {}, visible: {} });
+    state.overlays = v.overlays;
+    state.visible = v.visible;
+    showTab('restr');
+  };
+
   const renderRestr = (v) => {
     const rows = $('[data-aa-rows]');
     rows.innerHTML = '';
@@ -454,12 +503,16 @@
     if (n.block) { cls = 'is-block'; title = n.block === 1 ? '1 restrição que impede' : `${n.block} restrições que impedem`; } else if (n.warn) { cls = 'is-warn'; title = n.warn === 1 ? '1 ponto para verificar' : `${n.warn} pontos para verificar`; }
     const more = [n.block && n.warn ? `${n.warn} para verificar` : '', n.error ? `${n.error} sem resposta agora` : '', v.data.bioma ? `Bioma ${v.data.bioma}` : ''].filter(Boolean).join(' · ');
     rows.insertAdjacentHTML('beforeend', `<div class="aa-rs-sum ${cls}"><b>${esc(title)}</b>${more ? `<span>${esc(more)}</span>` : ''}</div>`);
+    const total = RESTR_BASES.length;
+    const done = v.data.checks.length;
+    rows.insertAdjacentHTML('beforeend', `<div class="aa-rp-again"><span>${done === total ? 'Todas as bases consultadas' : `${done} de ${total} bases consultadas`}</span><button type="button" class="aa-rp-all" data-rp-again>Escolher bases</button></div>`);
+    rows.querySelector('[data-rp-again]').addEventListener('click', restrAgain);
     v.data.checks.forEach((c) => {
       const row = document.createElement('div');
       row.className = 'aa-row aa-rs';
       const items = c.items.slice(0, 3).map((i) => `<li><span>${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
         + (c.items.length > 3 ? `<li><span><em>e mais ${c.items.length - 3}</em></span></li>` : '');
-      row.innerHTML = `<span class="dot"></span><span class="nm"><span>${esc(c.name)}</span><small>${esc(c.summary)}</small>${items ? `<ul class="aa-rs-items">${items}</ul>` : ''}</span>`
+      row.innerHTML = `<span class="dot"></span><span class="nm"><span>${esc(c.name)}</span><small>${esc(c.summary)}</small></span>`
         + `<span class="aa-tag is-${c.status}">${esc(c.tag)}</span>`;
       row.querySelector('.dot').style.background = STATUS[c.status] || STATUS.error;
       if (v.overlays[c.key]) {
@@ -475,6 +528,7 @@
         });
         row.appendChild(sw);
       }
+      if (items) row.insertAdjacentHTML('beforeend', `<ul class="aa-rs-items">${items}</ul>`);
       rows.appendChild(row);
     });
   };
@@ -606,6 +660,8 @@
     detachOverlays(views[tab]);
     tab = next;
     $$('[data-aa-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aaTab === tab)));
+    root.classList.toggle('is-restr', tab === 'restr');
+    root.classList.toggle('is-restr-pick', tab === 'restr' && !views.restr.data);
     const v = views[tab];
     state.overlays = v.overlays;
     state.visible = v.visible;
@@ -614,6 +670,7 @@
       $('[data-aa-comp]').innerHTML = '';
       $('[data-aa-extra]').hidden = true;
       const wait = (LAZY[tab] || {}).wait || ['', ''];
+      if (tab === 'restr' && !v.loading) { renderRestrPicker(); return; }
       rows.innerHTML = v.loading
         ? `<div class="aa-loading" style="padding:28px 0"><span class="aa-spin" aria-hidden="true"></span><div><b style="display:block;color:#16201A;font-size:15px">${wait[0]}</b>${wait[1]}</div></div>`
         : '';
@@ -652,7 +709,7 @@
     v.loading = true;
     if (tab === key) showTab(key);
     try {
-      const data = await post(LAZY[key].url, { geometry: JSON.stringify(state.perimeter.geometry) });
+      const data = await post(LAZY[key].url, { geometry: JSON.stringify(state.perimeter.geometry), ...(LAZY[key].fields ? LAZY[key].fields() : {}) });
       loadView(key, data);
     } catch (e) {
       v.loading = false;
@@ -671,7 +728,7 @@
   $$('[data-aa-tab]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.aaTab === tab) return;
     showTab(b.dataset.aaTab);
-    if (LAZY[b.dataset.aaTab]) loadLazy(b.dataset.aaTab);
+    if (LAZY[b.dataset.aaTab] && !LAZY[b.dataset.aaTab].manual) loadLazy(b.dataset.aaTab);
   }));
 
   $('[data-aa-analyze]').addEventListener('click', async () => {
@@ -1047,7 +1104,7 @@
     ldSetLogo(saved.logo || '', saved.logo_name || '');
     const hint = ld.querySelector('[data-aa-ld-relevo-hint]');
     hint.textContent = views.relevo.data ? 'Declividade e aptidão' : 'Será calculado agora';
-    ld.querySelector('[data-aa-ld-restr-hint]').textContent = views.restr.data ? 'Embargos, UCs, TIs e PRODES' : 'Será consultado agora';
+    ld.querySelector('[data-aa-ld-restr-hint]').textContent = views.restr.data ? `${views.restr.data.checks.length} ${views.restr.data.checks.length === 1 ? 'base consultada' : 'bases consultadas'}` : 'Consulta agora as bases escolhidas';
     ldSetError('');
     ldBusy(false);
     ldLast = document.activeElement;

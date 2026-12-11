@@ -175,7 +175,8 @@
 .aa-tag.is-ok{background:#E6F4E2;color:#1F7A3A}.aa-tag.is-warn{background:#FFF6E5;color:#8A5A00}.aa-tag.is-block{background:#FDECEA;color:#B42318}.aa-tag.is-error{background:#EEF1ED;color:#5B6660}
 .aa-rs{align-items:flex-start;padding:10px 0}.aa-rs .dot{margin-top:5px}.aa-rs .aa-tag{flex:none;margin-top:1px}.aa-rs .aa-switch{margin-top:-2px}
 .aa-rs .nm small{white-space:normal}
-.aa-rs-items{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.aa-rs{flex-wrap:wrap}
+.aa-rs-items{flex-basis:100%;list-style:none;margin:2px 0 0 22px;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}
 .aa-rs-items li{display:flex;gap:8px;justify-content:space-between;color:#16201A}
 .aa-rs-items em{font-style:normal;color:#7A857E}.aa-rs-items b{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .aa-rs-sum{display:flex;flex-direction:column;gap:2px;margin-top:14px;padding:12px 14px;border-radius:12px;font-size:12.5px}
@@ -183,6 +184,7 @@
 .aa-rs-sum.is-ok{background:#E6F4E2;color:#1F5130}.aa-rs-sum.is-warn{background:#FFF6E5;color:#6B4A00}.aa-rs-sum.is-block{background:#FDECEA;color:#8F1C13}
 .aa.is-restr [data-aa-comp]{display:none}
 .aa.is-restr .aa-note{display:none}
+.aa.is-restr-pick .aa-src,.aa.is-restr-pick .aa-opacity{display:none}
 .aa.is-restr .aa-src{font-size:10px;line-height:1.4;padding-top:6px}
 .aa-rs-sum{margin:12px 0 4px}
 /* laudo em PDF */
@@ -334,9 +336,19 @@
 .aa-bf-retry{flex:none;min-height:36px;padding:0 10px;border:1px solid rgba(22,32,26,.14);border-radius:9px;background:#fff;font:600 12px Inter,sans-serif;color:#16201A;cursor:pointer}
 .aa-bf-sizes{display:flex;flex-direction:column;gap:2px;margin:-2px 0 6px 22px;padding:0 0 8px;font-size:11.5px;color:#66716A}
 .aa-bf-sizes span{display:flex;justify-content:space-between;gap:12px}.aa-bf-sizes b{font-weight:600;color:#3A443E;font-variant-numeric:tabular-nums;white-space:nowrap}
+.aa-rp-head,.aa-rp-again{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0 4px}
+.aa-rp-again{padding:8px 0;border-bottom:1px solid rgba(22,32,26,.07);font-size:12px;color:#5B6660}
+.aa-rp-all{flex:none;min-height:36px;padding:0 10px;border:0;border-radius:9px;background:transparent;font:600 12.5px Inter,sans-serif;color:#294127;cursor:pointer}
+.aa-rp-all:hover{background:rgba(68,106,54,.08)}
+.aa-rp-all:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-rp{cursor:pointer}
+.aa-rp-foot{position:sticky;bottom:0;padding:12px 0 4px;background:linear-gradient(rgba(255,255,255,0),rgba(255,255,255,.92) 30%)}
+.aa-rp-foot .aa-btn{width:100%;box-shadow:none}
+.aa-rp-foot .aa-btn:disabled{opacity:.5;cursor:not-allowed}
+.aa-rp-foot p{margin:6px 0 0;font-size:10.5px;color:#7A857E;text-align:center}
 </style>
 
-<div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}'>
+<div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}' data-restr-bases='{{ restr_bases|tojson }}'>
   <div class="aa-stage">
     <div class="aa-map" id="aa-map" role="application" aria-label="Mapa de satélite da análise"></div>
 
@@ -546,5 +558,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=10"></script>
+<script src="/static/js/area_analysis.js?v=13"></script>
 {% endblock %}

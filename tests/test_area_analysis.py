@@ -625,3 +625,25 @@ def test_buildings_route_and_report(area_app, monkeypatch):
     off = ar.build_summary({"form": {"imovel": "Faz", "incluir_benfeitorias": False}, "perimeter": {"geometry": SQUARE},
                             "uso": {"classes": [{"key": "pastagem", "name": "Pastagem", "hectares": 100, "share": 100}]}, "benfeitorias": data})
     assert off["benfeitorias"] is None
+
+
+def test_restrictions_only_query_the_chosen_bases(area_app, monkeypatch):
+    _fake_sources(monkeypatch)
+    asked = []
+    original = rs._arcgis
+    monkeypatch.setattr(rs, "_arcgis", lambda client, check, geometry: asked.append(check["key"]) or original(client, check, geometry))
+    result = rs.analyze_restrictions(SQUARE, client=object(), only={"embargo_ibama", "prodes"})
+    assert [c["key"] for c in result["checks"]] == ["prodes", "embargo_ibama"] and asked == ["embargo_ibama"]
+    assert result["selected"] == ["prodes", "embargo_ibama"]
+    no_prodes = rs.analyze_restrictions(SQUARE, client=object(), only={"uc_estadual"})
+    assert [c["key"] for c in no_prodes["checks"]] == ["uc_estadual"]
+    assert rs.parse_only("") is None and rs.parse_only(" prodes ,x") == {"prodes"}
+    with pytest.raises(aa.AreaAnalysisError):
+        rs.parse_only("nada")
+    assert [b["key"] for b in rs.bases()][0] == "prodes" and len(rs.bases()) == 8
+    monkeypatch.setattr(rs, "_client", lambda: type("C", (), {"close": lambda self: None})())
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    data = area_app.post("/analise-area/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "bases": "terra_indigena"}).json()["data"]
+    assert [c["key"] for c in data["checks"]] == ["terra_indigena"]
+    page = area_app.get("/analise-area")
+    assert "data-restr-bases" in page.text and "Desmatamento (PRODES)" in page.text

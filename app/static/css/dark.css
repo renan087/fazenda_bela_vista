@@ -11871,6 +11871,11 @@ html[data-sf-theme="dark"] .aa-peek-tx small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-bf-retry { background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-bf-sizes { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-bf-sizes b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-rp-again { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-rp-all { background: transparent; color: #9BCB6B; }
+html[data-sf-theme="dark"] .aa-rp-all:hover { background: rgba(68,106,54,.08); }
+html[data-sf-theme="dark"] .aa-rp-foot { background: linear-gradient(rgba(255,255,255,0),rgba(11, 16, 14, .92) 30%); }
+html[data-sf-theme="dark"] .aa-rp-foot p { color: #8C978F; }
 /* backups.html */
 html[data-sf-theme="dark"] .app-hint-popover::backdrop { background: rgba(15, 23, 42, 0.35); }
 html[data-sf-theme="dark"] .backup-progress-overlay { background: rgba(18, 32, 47, 0.82); }

@@ -277,7 +277,25 @@ def _uc_group(props: dict[str, Any]) -> str:
     return "PI" if any(word in text for word in integral) else "US"
 
 
-def analyze_restrictions(geometry: Any, client: httpx.Client | None = None) -> dict[str, Any]:
+def bases() -> list[dict[str, str]]:
+    """Bases que o usuário pode escolher na tela (o PRODES primeiro, como na lista do resultado)."""
+    return [{"key": c["key"], "name": c["name"], "detail": c["detail"]} for c in [PRODES, *CHECKS]]
+
+
+def parse_only(value: Any) -> set[str] | None:
+    """"embargo_ibama,prodes" → conjunto de bases; vazio = todas."""
+    keys = {k.strip() for k in str(value or "").split(",") if k.strip()}
+    if not keys:
+        return None
+    keys &= {b["key"] for b in bases()}
+    if not keys:
+        raise area_analysis.AreaAnalysisError("Escolha pelo menos uma base para consultar.")
+    return keys
+
+
+def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only: set[str] | None = None) -> dict[str, Any]:
+    chosen = [c for c in CHECKS if only is None or c["key"] in only]
+    with_prodes = only is None or PRODES["key"] in only
     shape = area_analysis.normalize_geometry(geometry)
     grid = _Grid(shape)
     bounds = area_analysis.geometry_bounds(shape)
@@ -299,8 +317,8 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None) -> d
                 return [], str(exc) or "erro"
 
         with ThreadPoolExecutor(max_workers=8) as pool:
-            jobs = {c["key"]: pool.submit(run, c) for c in CHECKS}
-            prodes_jobs = [pool.submit(run_prodes, ws) for ws in PRODES_WORKSPACES]
+            jobs = {c["key"]: pool.submit(run, c) for c in chosen}
+            prodes_jobs = [pool.submit(run_prodes, ws) for ws in PRODES_WORKSPACES] if with_prodes else []
             bioma_job = pool.submit(_bioma, client, bounds)
             results = {key: job.result() for key, job in jobs.items()}
             prodes_results = [job.result() for job in prodes_jobs]
@@ -311,7 +329,7 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None) -> d
 
     checks: list[dict[str, Any]] = []
     layers: dict[str, Image.Image] = {}
-    for check in CHECKS:
+    for check in chosen:
         found, near, error = results[check["key"]]
         entry = {"key": check["key"], "name": check["name"], "detail": check["detail"], "items": [], "nearby": [], "hectares": 0.0}
         if error:
@@ -356,7 +374,33 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None) -> d
             layers[check["key"]] = layer
         checks.append(entry)
 
-    # PRODES: soma por ano dentro do perímetro
+    if with_prodes:
+        _prodes_entry(checks, layers, grid, prodes_results)
+
+    overlays = []
+    by_key = {c["key"]: c for c in checks}
+    for key, layer in layers.items():
+        color = RED if by_key[key]["status"] == "block" else AMBER
+        overlays.append({"key": key, "image": area_analysis._overlay_png(ImageChops.logical_and(layer, grid.inside).convert("L"), color), "color": color})
+    blocks = sum(1 for c in checks if c["status"] == "block")
+    warns = sum(1 for c in checks if c["status"] == "warn")
+    errors = sum(1 for c in checks if c["status"] == "error")
+    return {
+        "checks": checks,
+        "overlays": overlays,
+        "overlay_bounds": grid.bounds(),
+        "bioma": bioma,
+        "counts": {"block": blocks, "warn": warns, "error": errors, "ok": len(checks) - blocks - warns - errors},
+        "consulted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source": SOURCE,
+        "selected": [c["key"] for c in checks],
+        "note": "Consulta indicativa nas bases públicas oficiais. Não substitui certidão negativa dos órgãos.",
+    }
+
+
+def _prodes_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], grid: _Grid,
+                  prodes_results: list[tuple[list[dict[str, Any]], str]]) -> None:
+    """PRODES: soma por ano dentro do perímetro."""
     entry = {"key": PRODES["key"], "name": PRODES["name"], "detail": PRODES["detail"], "items": [], "nearby": [], "hectares": 0.0}
     failed = [err for _, err in prodes_results if err]
     by_year: dict[int, float] = {}
@@ -394,22 +438,3 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None) -> d
         entry.update(status="ok", tag="Nada consta",
                      summary="Sem desmatamento depois de 22/07/2008." + (f" Desmatamento antigo (até 2008): {area_analysis._fmt(before)} ha." if before >= MIN_HA else ""))
     checks.insert(0, entry)
-
-    overlays = []
-    by_key = {c["key"]: c for c in checks}
-    for key, layer in layers.items():
-        color = RED if by_key[key]["status"] == "block" else AMBER
-        overlays.append({"key": key, "image": area_analysis._overlay_png(ImageChops.logical_and(layer, grid.inside).convert("L"), color), "color": color})
-    blocks = sum(1 for c in checks if c["status"] == "block")
-    warns = sum(1 for c in checks if c["status"] == "warn")
-    errors = sum(1 for c in checks if c["status"] == "error")
-    return {
-        "checks": checks,
-        "overlays": overlays,
-        "overlay_bounds": grid.bounds(),
-        "bioma": bioma,
-        "counts": {"block": blocks, "warn": warns, "error": errors, "ok": len(checks) - blocks - warns - errors},
-        "consulted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": SOURCE,
-        "note": "Consulta indicativa nas bases públicas oficiais. Não substitui certidão negativa dos órgãos.",
-    }

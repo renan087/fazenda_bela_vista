@@ -332,8 +332,8 @@ def conclusions(s: dict[str, Any]) -> list[tuple[str, str, str]]:
         if warns:
             items.append(("warn", "Pontos ambientais para verificar", "; ".join(f"{c['name']}: {_fmt(c['hectares'])} ha" for c in warns) + "."))
         if not blocks and not warns:
-            items.append(("ok", "Nada consta nas bases ambientais",
-                          "Sem embargo do IBAMA ou ICMBio, unidade de conservação, terra indígena, assentamento ou desmatamento após 2008."))
+            items.append(("ok", "Nada consta nas bases ambientais consultadas",
+                          ", ".join(c["name"] for c in rs["checks"]) + "."))
         if errors:
             items.append(("warn", "Bases sem resposta na consulta", ", ".join(c["name"] for c in errors) + ": refazer a consulta."))
     return items

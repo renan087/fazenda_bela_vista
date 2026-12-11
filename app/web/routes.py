@@ -26218,6 +26218,7 @@ def area_analysis_page(
     return templates.TemplateResponse(
         "area_analysis.html",
         _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", map_tiles=map_tiles.status(db),
+                      restr_bases=area_restrictions.bases(),
                       fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
     )
 
@@ -26326,6 +26327,7 @@ async def area_analysis_restrictions(
     request: Request,
     csrf_token: str = Form(...),
     geometry: str = Form(...),
+    bases: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26333,7 +26335,8 @@ async def area_analysis_restrictions(
     if denied:
         return denied
     try:
-        data = await run_in_threadpool(area_restrictions.analyze_restrictions, geometry)
+        only = area_restrictions.parse_only(bases)
+        data = await run_in_threadpool(area_restrictions.analyze_restrictions, geometry, None, only)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
