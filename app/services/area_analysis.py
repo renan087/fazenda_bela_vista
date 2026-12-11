@@ -424,6 +424,7 @@ def _read_window(west: float, south: float, east: float, north: float) -> tuple[
 
 _ee_lock = threading.Lock()
 _ee_token_cache: dict[str, Any] = {}
+_last_fallback: dict[str, str] = {}
 
 
 def _ee_credentials() -> dict[str, Any] | None:
@@ -497,7 +498,7 @@ def _mapbiomas_band(asset: str, client_email: str) -> tuple[str, str, int, str]:
         best = None
         token = ""
         for _ in range(20):
-            params = {"pageSize": 1000, **({"pageToken": token} if token else {})}
+            params = {"pageSize": 1000, "view": "FULL", **({"pageToken": token} if token else {})}
             page = httpx.get(f"{EE_API}/{asset}:listImages", headers=headers, params=params, timeout=30)
             page.raise_for_status()
             data = page.json()
@@ -580,13 +581,16 @@ def _read_mapbiomas(west: float, south: float, east: float, north: float) -> tup
     creds = _ee_credentials()
     if not creds:
         raise RuntimeError("Earth Engine sem conta de serviço")
+    _last_fallback.clear()
     asset = get_settings().mapbiomas_asset.strip().strip("/")
     try:
         image, band, year, collection = _mapbiomas_band(asset, creds["client_email"])
-    except Exception:
+    except Exception as exc:
         if asset == MAPBIOMAS_FALLBACK_ASSET:
             raise
         logger.exception("Mapa %s do MapBiomas indisponível; usando a Coleção 9", asset)
+        detail = exc.response.text[:300] if isinstance(exc, httpx.HTTPStatusError) else str(exc)[:300]
+        _last_fallback["detail"] = f"{type(exc).__name__}: {detail}"
         image, band, year, collection = _mapbiomas_band(MAPBIOMAS_FALLBACK_ASSET, creds["client_email"])
     step = MAPBIOMAS_STEP
     col0, col1 = math.floor(west / step), math.ceil(east / step)
@@ -686,6 +690,7 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
         "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
         "source": read["source"],
         "source_key": read["source_key"],
+        "source_warning": _last_fallback.get("detail", "") if read["source_key"] == "mapbiomas" else "",
         "image_year": read["year"],
         "note": (
             "Estimativa por satélite (MapBiomas, feito para o Brasil). Confira em campo antes de usar no projeto."
