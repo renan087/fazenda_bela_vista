@@ -22,7 +22,7 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
 .ax-app{display:flex;height:100dvh}
 .ax-side{width:260px;flex:none;background:#0F1513;color:#DCE3DA;display:flex;flex-direction:column;gap:20px;padding:20px 14px;height:100dvh;overflow-y:auto}
 .ax-brand{display:flex;align-items:center;gap:10px;padding:4px 6px}
-.ax-brand-ic{width:34px;height:34px;border-radius:10px;background:#446A36;color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ax-brand-ic{width:34px;height:34px;flex:none;display:block;object-fit:contain}
 .ax-brand-tx{display:flex;flex-direction:column;flex:1;min-width:0}.ax-brand-tx strong{color:#fff;font-size:15px}.ax-brand-tx small{color:#9BCB6B;font-size:12px;font-weight:600}
 .ax-close{display:none;width:44px;height:44px;flex:none;border:0;border-radius:10px;background:transparent;color:#B9C3BB;cursor:pointer;place-items:center}
 .ax-close:hover{background:#18211D;color:#fff}
@@ -75,8 +75,8 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
     </button>
     <aside class="ax-side" id="ax-side" aria-label="Menu da Análise de área">
         <div class="ax-brand">
-            <span class="ax-brand-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg></span>
-            <span class="ax-brand-tx"><strong>SiSFarm</strong><small>Análise de área</small></span>
+            <img class="ax-brand-ic" src="{{ url_for('static', path='images/logo-icon.svg') }}?v=20261130" alt="" width="34" height="34">
+            <span class="ax-brand-tx"><strong>SiSGeo</strong><small>Análise de área</small></span>
             <button type="button" class="ax-close" aria-label="Fechar o menu" data-ax-close>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
             </button>
