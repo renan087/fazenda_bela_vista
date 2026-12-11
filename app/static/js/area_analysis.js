@@ -237,7 +237,8 @@
   const padding = (kind) => {
     if (phone()) return { paddingTopLeft: [20, 120], paddingBottomRight: [20, Math.round(root.querySelector('.aa-stage').clientHeight * (kind === 'result' ? 0.64 : 0.3))] };
     if (kind === 'result') return { paddingTopLeft: [90, 110], paddingBottomRight: [470, 40] };
-    return wide() ? { paddingTopLeft: [580, 110], paddingBottomRight: [40, 120] } : { paddingTopLeft: [40, 110], paddingBottomRight: [40, 220] };
+    if (!wide()) return { paddingTopLeft: [40, 110], paddingBottomRight: [40, 220] };
+    return $('[data-aa-entry]').hidden ? { paddingTopLeft: [90, 90], paddingBottomRight: [40, 140] } : { paddingTopLeft: [580, 110], paddingBottomRight: [40, 120] };
   };
 
   // ---------------------------------------------------------------- etapas
@@ -340,11 +341,11 @@
 
   const usePerimeter = (data) => {
     state.perimeter = data;
+    show($('[data-aa-entry]'), false);
     drawShape(data.geometry);
     $('[data-aa-confirm-area]').textContent = `${data.area_label}${data.location ? ' · ' + data.location : ''}`;
     $('[data-aa-confirm-src]').textContent = fmtSource(data);
     show($('[data-aa-confirm]'), true);
-    show($('[data-aa-entry]'), false);
     setStep(2);
     $('[data-aa-analyze]').focus({ preventScroll: true });
   };
