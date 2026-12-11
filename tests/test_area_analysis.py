@@ -799,15 +799,24 @@ def test_overlay_is_clipped_to_the_exact_perimeter_without_changing_hectares():
     assert out.getpixel((w - 2, h - 2)) == 0  # pixel da borda, mas fora do contorno: não pinta
 
 
-# --------------------------------------------------------------------------- conferência com o Dynamic World
+# --------------------------------------------------------------------------- conferência (motor SiSFarm × Dynamic World)
 
 from app.services import area_check  # noqa: E402
 
+VEG = (aa.GROUP_INDEX["vegetacao"] + 1) * 16
+PAS = (aa.GROUP_INDEX["pastagem"] + 1) * 16
+LAV = (aa.GROUP_INDEX["lavoura"] + 1) * 16
 
-def _fake_check(monkeypatch):
-    """MapBiomas: tudo pastagem, menos um bloco de vegetação; Dynamic World: mata num bloco de pasto e aberto no de vegetação."""
+
+def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13):
+    """MapBiomas: tudo pastagem, com um bloco de vegetação (x/y 20–25).
+
+    Motor SiSFarm: mata no bloco x/y 5–8 (pastagem no MapBiomas), lavoura no bloco de vegetação,
+    mata num pixel isolado (x 30, y 5) e pastagem no resto. Dynamic World concorda (ou não) com o motor.
+    """
     step = aa.MAPBIOMAS_STEP
     monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+    monkeypatch.setattr(area_check, "_mb_source", lambda: ("projects/x/mb", "classification_2024"))
     aa._READ_CACHE.clear()
 
     def read(west, south, east, north):
@@ -822,42 +831,76 @@ def _fake_check(monkeypatch):
 
     monkeypatch.setattr(aa, "_read_mapbiomas", read)
 
-    def fetch(year, width, height, left, top, fine_step, bounds):
-        codes = bytearray([2 * 6]) * (width * height)  # um pouco de pasto: nada claro
-        for y in range(width * height // width):
-            for x in range(width):
-                cx, cy = x // 3, y // 3
-                if 5 <= cx < 9 and 5 <= cy < 9:
-                    codes[y * width + x] = 5 * 36  # mata clara
-                if cx == 30 and cy == 5:
-                    codes[y * width + x] = 5 * 36  # mata, mas só 1 pixel: fica de fora
-                if 20 <= cx < 26 and 20 <= cy < 26:
-                    codes[y * width + x] = 4 * 6 + 1  # aberto, sem árvore
-        return codes
+    def zone(x, y):
+        cx, cy = x // 3, y // 3
+        if 5 <= cx < 9 and 5 <= cy < 9 or (cx == 30 and cy == 5):
+            return "mata"
+        if 20 <= cx < 26 and 20 <= cy < 26:
+            return "lavoura"
+        return "pasto"
 
-    monkeypatch.setattr(area_check, "_fetch", fetch)
+    def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band):
+        assert mb_image == "projects/x/mb"
+        code = {"mata": VEG, "lavoura": LAV, "pasto": PAS}
+        return bytearray(code[zone(i % width, i // width)] + engine_conf for i in range(width * height))
+
+    def dw(year, width, height, left, top, fine, bounds):
+        open_code = 0 * 36 + 2 * 6 + 3  # sem lenhosa, pasto e lavoura
+        woody_code = 4 * 36 + 1 * 6
+        out = bytearray(width * height)
+        for i in range(width * height):
+            z = zone(i % width, i // width)
+            out[i] = woody_code if (z == "mata") == dw_agrees else open_code
+        return out
+
+    monkeypatch.setattr(area_check, "_fetch_engine", engine)
+    monkeypatch.setattr(area_check, "_fetch_dw", dw)
 
 
-def test_check_suggests_clear_mismatches_in_both_directions(monkeypatch):
+def test_engine_and_dw_suggest_both_directions_with_high_confidence(monkeypatch):
     _fake_check(monkeypatch)
     result = area_check.check_land_use(SQUARE)
     s = result["suggestions"]
-    assert [x["to"] for x in s] == ["pastagem", "vegetacao"]
-    assert s[0]["from"] == "vegetacao" and s[1]["from"] == "pastagem" and "mata" in s[1]["reason"]
-    assert result["year"] == 2024 and "Dynamic World" in result["source"]
-    # aceitar a sugestão move exatamente as células apontadas (16 de 30 m)
+    assert [(x["from"], x["to"], x["confidence"]) for x in s] == [("vegetacao", "lavoura", "alta"), ("pastagem", "vegetacao", "alta")]
+    assert "motor do SiSFarm" in s[1]["reason"] and "Dynamic World concorda" in s[1]["reason"]
+    eng = result["engine"]
+    assert eng["classes"][0]["key"] == "pastagem" and 0 < eng["agreement_pct"] < 100 and eng["classified_pct"] > 99
+    # aceitar a sugestão move exatamente as células apontadas (16 de 30 m), e só elas
     base = aa.analyze_land_use(SQUARE)
     fixed = aa.analyze_land_use(SQUARE, [{"geometry": s[1]["geometry"], "to": "vegetacao", "reason": s[1]["reason"]}])
     veg = lambda r: next(c["hectares"] for c in r["classes"] if c["key"] == "vegetacao")  # noqa: E731
-    moved = round(veg(fixed) - veg(base), 2)
-    assert abs(moved - s[1]["hectares"]) < 0.02
-    assert fixed["corrections"][0]["before"][0]["key"] == "pastagem" and len(fixed["corrections"][0]["before"]) == 1
+    assert abs(round(veg(fixed) - veg(base), 2) - s[1]["hectares"]) < 0.02
+    assert [b["key"] for b in fixed["corrections"][0]["before"]] == ["pastagem"]
+
+
+def test_engine_alone_gives_medium_confidence_and_low_confidence_is_ignored(monkeypatch):
+    _fake_check(monkeypatch, dw_agrees=False)
+    s = area_check.check_land_use(SQUARE)["suggestions"]
+    assert {x["confidence"] for x in s} == {"media"} and "não confirma" in s[0]["reason"]
+    _fake_check(monkeypatch, engine_conf=5)  # motor em dúvida (< 60%): nada é sugerido
+    result = area_check.check_land_use(SQUARE)
+    assert result["suggestions"] == [] and result["engine"]["classified_pct"] == 0
+
+
+def test_engine_expression_trains_on_stable_mapbiomas_pixels():
+    expr = area_check._engine_expression(2024, (-43.5, -13.97, -43.44, -13.92), "projects/x/mb", "classification_2024")
+    calls = [v["functionInvocationValue"] for v in expr["values"].values()]
+    names = [c["functionName"] for c in calls]
+    for name in ("Classifier.smileRandomForest", "Classifier.train", "Image.stratifiedSample", "Image.classify", "Image.remap"):
+        assert name in names
+    bands = [c["arguments"]["bandSelectors"]["constantValue"] for c in calls if c["functionName"] == "Image.select"]
+    assert ["classification_2020"] in bands and ["classification_2023"] in bands and ["VH_median", "VV_median"] in bands
+    remap = next(c for c in calls if c["functionName"] == "Image.remap")
+    assert 21 not in remap["arguments"]["from"]["constantValue"]  # mosaico fica fora do treino
+    region = next(c for c in calls if c["functionName"] == "GeometryConstructors.Polygon")
+    ring = region["arguments"]["coordinates"]["constantValue"][0]
+    assert ring[0][0] < -43.5 - 0.02  # treina numa janela maior que o imóvel
 
 
 def test_check_route(area_app, monkeypatch):
     _fake_check(monkeypatch)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     body = area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()
-    assert body["ok"] and len(body["data"]["suggestions"]) == 2
+    assert body["ok"] and len(body["data"]["suggestions"]) == 2 and body["data"]["engine"]["agreement_pct"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403

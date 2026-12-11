@@ -1,17 +1,37 @@
-"""Conferência do MapBiomas com o Dynamic World (Sentinel-2, 10 m) — só sugere correções.
+"""Conferência do uso do solo: motor próprio do SiSFarm cruzado com o MapBiomas e o Dynamic World.
 
-O MapBiomas continua sendo a base da análise. Aqui o SiSFarm procura manchas em que o
-satélite de 10 m mostra, o ano inteiro, o contrário do MapBiomas:
-- mata clara onde o MapBiomas marcou pastagem, lavoura, mosaico ou solo exposto;
-- área aberta clara (sem árvore) onde o MapBiomas marcou vegetação nativa.
+O MapBiomas continua sendo a base da análise. A conferência só SUGERE correções; nada muda nos
+números até o usuário escolher quais aceitar (elas entram como correções do Corrigir).
 
-Cada mancha vira uma sugestão no formato das correções do Corrigir; nada muda nos números
-até o usuário escolher quais aceitar.
+Como funciona — tudo calculado no Google Earth Engine, numa única consulta por fonte:
+
+1. Motor SiSFarm (classificação própria, 10 m)
+   - Imagens: Sentinel-2 (reflectância de superfície) e Sentinel-1 (radar) do mesmo ano do MapBiomas.
+   - Sinais por pixel: cores do ano (B2, B3, B4, B8, B11, B12), verdor nas águas e na seca
+     (NDVI), umidade da folhagem na seca (NDMI), verdor médio, textura da copa (desvio do
+     infravermelho num quadrado de 50 m) e radar VH/VV (o radar enxerga a estrutura lenhosa,
+     com ou sem folha — decisivo na Caatinga e no Cerrado, que perdem folha na seca).
+   - Aprendizado local: uma floresta aleatória (Random Forest, 60 árvores) é treinada, a cada
+     análise, com pixels do MapBiomas ESTÁVEIS nos últimos anos (mesma classe em 4 anos) numa
+     janela de ~3 km em volta do imóvel. Assim o motor aprende como mata, pasto e lavoura
+     aparecem NAQUELA região; mosaico (classe ambígua) fica fora do treino.
+   - O resultado vale só dentro do perímetro: classe e confiança (0 a 100%) de cada pixel de 10 m.
+
+2. Dynamic World (Google/WRI, 10 m) — segunda opinião independente: chance média no ano de
+   vegetação lenhosa (árvore + arbusto), pasto/grama e lavoura/solo.
+
+3. Cruzamento, célula a célula de 30 m (a grade do MapBiomas), só dentro do perímetro:
+   - sugere quando o motor SiSFarm discorda do MapBiomas em pelo menos 6 dos 9 pixels de 10 m,
+     com confiança ≥ 60%;
+   - a sugestão é de confiança ALTA quando o Dynamic World também concorda (≥ 5 de 9 pixels) e
+     MÉDIA quando só o motor vê. Só as de confiança alta já vêm marcadas na tela;
+   - células vizinhas viram manchas; ficam só as de pelo menos 0,5 ha.
 """
 from __future__ import annotations
 
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
@@ -22,56 +42,170 @@ from app.services import area_analysis as aa
 logger = logging.getLogger(__name__)
 
 DW_ASSET = "GOOGLE/DYNAMICWORLD/V1"
-DW_SOURCE = "Dynamic World (Google e World Resources Institute) · Sentinel-2, 10 m · média de {year} · CC-BY 4.0, via Google Earth Engine"
+S2_ASSET = "COPERNICUS/S2_SR_HARMONIZED"
+S1_ASSET = "COPERNICUS/S1_GRD"
+SOURCE = ("Motor SiSFarm (Random Forest com Sentinel-2 e Sentinel-1, 10 m, treinado na região do imóvel) "
+          "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) · {year} · via Google Earth Engine")
 FACTOR = 3  # 3 × 3 pixels de 10 m dentro de cada pixel de 30 m do MapBiomas
 MAX_FINE_PX = 16_000_000
-TREES_MIN = 4  # árvore com chance média ≥ ~70% no ano (quintis: 0 a 5)
-OPEN_MIN = 4  # pasto + lavoura + solo exposto ≥ ~70%, com árvore < 10%
-CELL_SHARE = 2 / 3  # pelo menos 6 dos 9 pixels de 10 m concordam
+TRAIN_MARGIN_DEG = 0.03  # ~3 km de cada lado do imóvel para o motor aprender a região
+TRAIN_POINTS = 350  # pontos de treino por classe
+TREES = 60
+STABLE_YEARS = (1, 2, 4)  # o pixel de treino precisa ter a mesma classe nestes anos para trás
+CELL_NEED = 6  # de 9 pixels de 10 m
+ENGINE_CONF = 9  # confiança em 16 avos (0–15): 9 ≈ 60%
+DW_AGREE = 5  # de 9 pixels
+DW_WOODY = 3  # lenhosa (árvore + arbusto) ≥ ~50% (quintis 0–5)
+DW_OPEN = 3  # pasto + lavoura + solo ≥ ~50%, com lenhosa < 30%
 MIN_HA = 0.5
 MAX_SUGGESTIONS = 20
 INSET = 0.25
+OPEN_KEYS = ("pastagem", "lavoura", "solo_exposto", "construcoes")
 WRONG_OPEN = {"pastagem", "lavoura", "mosaico", "solo_exposto"}
-NOTE = ("Sugestões automáticas: o SiSFarm compara o MapBiomas com o satélite de 10 m do mesmo ano e só aponta "
-        "manchas de pelo menos 0,5 ha em que os dois discordam com clareza. Confira na foto antes de aceitar.")
+SAME = {"mosaico": {"pastagem", "lavoura", "mosaico"}}
+NOTE = ("Sugestões automáticas: o motor do SiSFarm aprende na região do imóvel como mata, pasto e lavoura aparecem "
+        "nos satélites Sentinel-2 e Sentinel-1 e aponta, só dentro do perímetro, manchas de pelo menos 0,5 ha em que "
+        "discorda do MapBiomas. Confiança alta = o Dynamic World também concorda. Confira na foto antes de aceitar.")
+S2_BANDS = ["B2", "B3", "B4", "B8", "B11", "B12"]
+FEATURES = ["b2", "b3", "b4", "b8", "b11", "b12", "ndvi_aguas", "ndvi_seca", "ndmi_seca", "ndvi_ano", "textura", "vh", "vv"]
+_LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)}
+_ENGINE_CODES = [(code, idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items()) if aa.GROUPS[idx]["key"] != "mosaico"]
 
 
-def _q(band: str, image: dict[str, Any]) -> dict[str, Any]:
-    """Chance média da banda (0 a 1) em quintis inteiros (0 a 5)."""
-    fn = lambda name, **args: {"functionInvocationValue": {"functionName": name, "arguments": args}}  # noqa: E731
-    selected = fn("Image.select", input=image, bandSelectors={"constantValue": [band]})
-    return fn("Image.round", value=fn("Image.multiply", image1=selected, image2=fn("Image.constant", value={"constantValue": 5})))
+# --------------------------------------------------------------------------- expressões do Earth Engine
+
+class _Graph:
+    """Monta a expressão do Earth Engine (REST) com nós reaproveitáveis."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, Any] = {}
+
+    @staticmethod
+    def c(value: Any) -> dict[str, Any]:
+        return {"constantValue": value}
+
+    def f(self, name: str, **args: Any) -> dict[str, Any]:
+        key = str(len(self.values))
+        self.values[key] = {"functionInvocationValue": {"functionName": name, "arguments": args}}
+        return {"valueReference": key}
+
+    def k(self, value: float) -> dict[str, Any]:
+        return self.f("Image.constant", value=self.c(value))
+
+    def done(self, result: dict[str, Any]) -> dict[str, Any]:
+        return {"result": result["valueReference"], "values": self.values}
+
+    # atalhos
+    def rect(self, west: float, south: float, east: float, north: float) -> dict[str, Any]:
+        ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+        return self.f("GeometryConstructors.Polygon", coordinates=self.c([ring]), geodesic=self.c(False))
+
+    def collection(self, asset: str, region: dict[str, Any], start: str, end: str) -> dict[str, Any]:
+        x = self.f("ImageCollection.load", id=self.c(asset))
+        x = self.f("Collection.filter", collection=x, filter=self.f("Filter.intersects", leftField=self.c(".geo"), rightValue=region))
+        return self.f("Collection.filter", collection=x, filter=self.f(
+            "Filter.dateRangeContains", leftValue=self.f("DateRange", start=self.c(start), end=self.c(end)),
+            rightField=self.c("system:time_start")))
+
+    def where(self, collection: dict[str, Any], flt: dict[str, Any]) -> dict[str, Any]:
+        return self.f("Collection.filter", collection=collection, filter=flt)
+
+    def months(self, start: int, end: int) -> dict[str, Any]:
+        return self.f("Filter.calendarRange", start=self.c(start), end=self.c(end), field=self.c("month"))
+
+    def reduce(self, collection: dict[str, Any], reducer: str) -> dict[str, Any]:
+        return self.f("ImageCollection.reduce", collection=collection, reducer=self.f(reducer))
+
+    def select(self, image: dict[str, Any], bands: list[str]) -> dict[str, Any]:
+        return self.f("Image.select", input=image, bandSelectors=self.c(bands))
+
+    def nd(self, image: dict[str, Any], a: str, b: str) -> dict[str, Any]:
+        return self.f("Image.normalizedDifference", input=image, bandNames=self.c([a, b]))
+
+    def add_bands(self, *images: dict[str, Any]) -> dict[str, Any]:
+        out = images[0]
+        for image in images[1:]:
+            out = self.f("Image.addBands", dstImg=out, srcImg=image)
+        return out
+
+    def quintile(self, image: dict[str, Any]) -> dict[str, Any]:
+        return self.f("Image.min", image1=self.f("Image.round", value=self.f("Image.multiply", image1=image, image2=self.k(5))), image2=self.k(5))
 
 
-def _expression(year: int, bounds: tuple[float, float, float, float]) -> dict[str, Any]:
-    """Um código por pixel: árvore × 36 + pasto × 6 + (lavoura + solo exposto), cada um em quintis."""
-    fn = lambda name, **args: {"functionInvocationValue": {"functionName": name, "arguments": args}}  # noqa: E731
+def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict[str, Any]:
+    """Dynamic World: um código por pixel = lenhosa × 36 + pasto × 6 + (lavoura + solo), em quintis."""
+    g = _Graph()
+    region = g.rect(*bounds)
+    mean = g.reduce(g.collection(DW_ASSET, region, f"{year}-01-01", f"{year + 1}-01-01"), "Reducer.mean")
+    band = lambda name: g.select(mean, [f"{name}_mean"])  # noqa: E731
+    woody = g.quintile(g.f("Image.add", image1=band("trees"), image2=band("shrub_and_scrub")))
+    grass = g.quintile(band("grass"))
+    worked = g.quintile(g.f("Image.add", image1=band("crops"), image2=band("bare")))
+    code = g.f("Image.add", image1=g.f("Image.add", image1=g.f("Image.multiply", image1=woody, image2=g.k(36)),
+                                       image2=g.f("Image.multiply", image1=grass, image2=g.k(6))), image2=worked)
+    return g.done(g.f("Image.toUint8", value=code))
+
+
+def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str) -> dict[str, Any]:
+    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel."""
+    g = _Graph()
     west, south, east, north = bounds
-    area = fn("GeometryConstructors.Polygon", coordinates={"constantValue": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]})
-    collection = fn("ImageCollection.load", id={"constantValue": DW_ASSET})
-    collection = fn("Collection.filter", collection=collection, filter=fn(
-        "Filter.dateRangeContains",
-        leftValue=fn("DateRange", start={"constantValue": f"{year}-01-01"}, end={"constantValue": f"{year + 1}-01-01"}),
-        rightField={"constantValue": "system:time_start"}))
-    collection = fn("Collection.filter", collection=collection, filter=fn("Filter.intersects", leftField={"constantValue": ".geo"}, rightValue=area))
-    mean = fn("ImageCollection.reduce", collection=collection, reducer=fn("Reducer.mean"))
-    worked = fn("Image.add", image1=fn("Image.select", input=mean, bandSelectors={"constantValue": ["crops_mean"]}),
-                image2=fn("Image.select", input=mean, bandSelectors={"constantValue": ["bare_mean"]}))
-    trees, grass = _q("trees_mean", mean), _q("grass_mean", mean)
-    worked = fn("Image.round", value=fn("Image.multiply", image1=worked, image2=fn("Image.constant", value={"constantValue": 5})))
-    code = fn("Image.add", image1=fn("Image.add", image1=fn("Image.multiply", image1=trees, image2=fn("Image.constant", value={"constantValue": 36})),
-                                       image2=fn("Image.multiply", image1=grass, image2=fn("Image.constant", value={"constantValue": 6}))),
-              image2=fn("Image.min", image1=worked, image2=fn("Image.constant", value={"constantValue": 5})))
-    return {"result": "0", "values": {"0": fn("Image.toUint8", value=code)}}
+    m = TRAIN_MARGIN_DEG
+    region = g.rect(west - m, south - m, east + m, north + m)
+    start, end = f"{year}-01-01", f"{year + 1}-01-01"
+
+    s2 = g.where(g.collection(S2_ASSET, region, start, end),
+                 g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(40)))
+    wet_c = g.where(s2, g.f("Filter.or", filters={"arrayValue": {"values": [g.months(1, 4), g.months(11, 12)]}}))
+    wet = g.reduce(wet_c, "Reducer.median")
+    dry = g.reduce(g.where(s2, g.months(6, 9)), "Reducer.median")
+    year_img = g.reduce(s2, "Reducer.median")
+    med = [f"{b}_median" for b in S2_BANDS]
+    refl = g.select(year_img, med)
+    texture = g.f("Image.reduceNeighborhood", image=g.select(year_img, ["B8_median"]), reducer=g.f("Reducer.stdDev"),
+                  kernel=g.f("Kernel.square", radius=g.c(2), units=g.c("pixels")))
+    s1 = g.collection(S1_ASSET, region, start, end)
+    s1 = g.where(s1, g.f("Filter.listContains", leftField=g.c("transmitterReceiverPolarisation"), rightValue=g.c("VH")))
+    s1 = g.where(s1, g.f("Filter.equals", leftField=g.c("instrumentMode"), rightValue=g.c("IW")))
+    radar = g.select(g.reduce(s1, "Reducer.median"), ["VH_median", "VV_median"])
+    stack = g.add_bands(refl, g.nd(wet, "B8_median", "B4_median"), g.nd(dry, "B8_median", "B4_median"),
+                        g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture, radar)
+    features = g.f("Image.rename", input=stack, names=g.c(FEATURES))
+
+    # Rótulos de treino: MapBiomas reclassificado nos grupos do SiSFarm, só pixels estáveis.
+    mb = g.f("Image.load", id=g.c(mb_image))
+    if mb_band == "classification":  # coleção com uma imagem por ano: sem histórico para conferir estabilidade
+        current, stable = g.select(mb, [mb_band]), None
+    else:
+        current = g.select(mb, [f"classification_{year}"])
+        stable = None
+        for back in STABLE_YEARS:
+            same = g.f("Image.eq", image1=current, image2=g.select(mb, [f"classification_{year - back}"]))
+            stable = same if stable is None else g.f("Image.and", image1=stable, image2=same)
+    label = g.f("Image.remap", image=current, **{"from": g.c([code for code, _ in _ENGINE_CODES]), "to": g.c([v for _, v in _ENGINE_CODES])})
+    if stable is not None:
+        label = g.f("Image.updateMask", image=label, mask=stable)
+    label = g.f("Image.rename", input=label, names=g.c(["label"]))
+    samples = g.f("Image.stratifiedSample", image=g.f("Image.addBands", dstImg=features, srcImg=label), numPoints=g.c(TRAIN_POINTS),
+                  classBand=g.c("label"), region=region, scale=g.c(10), seed=g.c(7), tileScale=g.c(4), dropNulls=g.c(True))
+    trained = g.f("Classifier.train", classifier=g.f("Classifier.smileRandomForest", numberOfTrees=g.c(TREES), minLeafPopulation=g.c(3), seed=g.c(7)),
+                  features=samples, classProperty=g.c("label"), inputProperties=g.c(FEATURES))
+    klass = g.f("Image.classify", image=features, classifier=trained, outputName=g.c("c"))
+    probs = g.f("Image.classify", image=features, outputName=g.c("p"),
+                classifier=g.f("Classifier.setOutputMode", classifier=trained, outputMode=g.c("MULTIPROBABILITY")))
+    best = g.f("Image.arrayGet", image=g.f("Image.arrayReduce", input=probs, reducer=g.f("Reducer.max"), axes=g.c([0])), position=g.c([0]))
+    conf = g.f("Image.min", image1=g.f("Image.round", value=g.f("Image.multiply", image1=best, image2=g.k(15))), image2=g.k(15))
+    code = g.f("Image.add", image1=g.f("Image.multiply", image1=klass, image2=g.k(16)), image2=conf)
+    return g.done(g.f("Image.toUint8", value=code))
 
 
-def _fetch(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float]) -> bytearray:
+def _compute(expression: dict[str, Any], width: int, height: int, left: float, top: float, step: float, what: str) -> bytearray:
     creds = aa._ee_credentials()
     project = aa._ee_project(creds) if creds else ""
     if not creds or not project:
         raise aa.AreaAnalysisError("A conferência precisa do Google Earth Engine configurado.")
     body = {
-        "expression": _expression(year, bounds),
+        "expression": expression,
         "fileFormat": "NPY",
         "grid": {
             "dimensions": {"width": width, "height": height},
@@ -80,24 +214,49 @@ def _fetch(year: int, width: int, height: int, left: float, top: float, step: fl
         },
     }
     try:
-        response = httpx.post(f"{aa.EE_API}/projects/{project}/image:computePixels", headers=aa._ee_headers(creds), json=body, timeout=120)
+        response = httpx.post(f"{aa.EE_API}/projects/{project}/image:computePixels", headers=aa._ee_headers(creds), json=body, timeout=170)
         response.raise_for_status()
         return aa._parse_npy(response.content, width, height)
     except Exception as exc:
-        detail = exc.response.text[:300] if isinstance(exc, httpx.HTTPStatusError) else str(exc)[:300]
-        logger.warning("Dynamic World indisponível: %s", detail)
+        detail = exc.response.text[:400] if isinstance(exc, httpx.HTTPStatusError) else str(exc)[:400]
+        logger.warning("Conferência (%s) indisponível: %s", what, detail)
         # Módulo só do super admin: o motivo do Earth Engine ajuda a resolver sem abrir os logs.
-        raise aa.AreaAnalysisError(f"Não consegui conferir com o satélite de 10 m agora. Motivo: {detail[:400]}") from exc
+        raise aa.AreaAnalysisError(f"Não consegui conferir com o satélite ({what}) agora. Motivo: {detail}") from exc
 
 
-def _verdict(code: int) -> int:
-    """1 = mata clara, 2 = área aberta clara, 0 = nada claro."""
-    trees, grass, worked = code // 36, (code // 6) % 6, code % 6
-    if trees >= TREES_MIN:
-        return 1
-    if trees == 0 and grass + worked >= OPEN_MIN:
-        return 2 + (1 if worked > grass else 0)  # 2 = mais pasto, 3 = mais lavoura/solo
-    return 0
+def _fetch_dw(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float]) -> bytearray:
+    return _compute(_dw_expression(year, bounds), width, height, left, top, step, "Dynamic World")
+
+
+def _fetch_engine(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
+                  mb_image: str, mb_band: str) -> bytearray:
+    return _compute(_engine_expression(year, bounds, mb_image, mb_band), width, height, left, top, step, "motor SiSFarm")
+
+
+_MB_SOURCE: dict[str, tuple[str, str]] = {}
+
+
+def _mb_source() -> tuple[str, str]:
+    """Imagem e banda do MapBiomas em uso (o motor treina com o mesmo mapa)."""
+    from app.core.config import get_settings
+
+    asset = get_settings().mapbiomas_asset.strip().strip("/")
+    if asset not in _MB_SOURCE:
+        creds = aa._ee_credentials() or {}
+        try:
+            image, band, _year, _collection = aa._mapbiomas_band(asset, creds.get("client_email", ""))
+        except Exception:
+            image, band, _year, _collection = aa._mapbiomas_band(aa.MAPBIOMAS_FALLBACK_ASSET, creds.get("client_email", ""))
+        _MB_SOURCE[asset] = (image, band)
+    return _MB_SOURCE[asset]
+
+
+# --------------------------------------------------------------------------- cruzamento
+
+def _dw_votes(code: int) -> tuple[bool, bool]:
+    """(lenhosa clara, aberta clara) num pixel do Dynamic World."""
+    woody, grass, worked = code // 36, (code // 6) % 6, code % 6
+    return woody >= DW_WOODY, woody <= 1 and grass + worked >= DW_OPEN
 
 
 def _rects(cells: list[tuple[int, int]]) -> list[tuple[int, int, int, int]]:
@@ -126,15 +285,21 @@ def _rects(cells: list[tuple[int, int]]) -> list[tuple[int, int, int, int]]:
     return out
 
 
-def find_suggestions(grid: bytes, codes: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float,
-                     area_ha: float, factor: int = FACTOR) -> list[dict[str, Any]]:
-    """Compara célula a célula e agrupa as discordâncias claras em manchas."""
+def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float,
+          area_ha: float, factor: int = FACTOR) -> dict[str, Any]:
+    """Cruza MapBiomas × motor SiSFarm × Dynamic World célula a célula e agrupa as discordâncias em manchas."""
     lookup = aa._MB_TO_GROUP
     fine_w = width * factor
-    need = math.ceil(factor * factor * CELL_SHARE)
-    kind = bytearray(width * height)  # 1 = virar vegetação; 2 = virar pastagem; 3 = virar lavoura
+    subs = factor * factor
+    need = max(1, round(CELL_NEED * subs / 9))
+    agree_need = max(1, round(DW_AGREE * subs / 9))
+    veg = aa.GROUP_INDEX["vegetacao"] + 1
+    open_labels = {aa.GROUP_INDEX[k] + 1 for k in OPEN_KEYS}
+    kind = [None] * (width * height)  # (direção, alvo, alta?)
     weights = [0.0] * (width * height)
     total = 0.0
+    engine_mass: dict[str, float] = {}
+    agree = compared = 0.0
     for y in range(height):
         weight = math.cos(math.radians(top - (y + 0.5) * step))
         for x in range(width):
@@ -142,53 +307,72 @@ def find_suggestions(grid: bytes, codes: bytes, inside: bytes, width: int, heigh
             if not inside[i]:
                 continue
             total += weight
-            group = lookup.get(grid[i])
-            if group is None:
-                continue
-            key = aa.GROUPS[group]["key"]
-            votes = [0, 0, 0, 0]
+            weights[i] = weight
+            votes: dict[int, int] = {}
+            dw_woody = dw_open = 0
             for fy in range(factor):
                 base = (y * factor + fy) * fine_w + x * factor
                 for fx in range(factor):
-                    votes[_verdict(codes[base + fx])] += 1
-            if key in WRONG_OPEN and votes[1] >= need:
-                kind[i] = 1
-            elif key == "vegetacao" and votes[2] + votes[3] >= need:
-                kind[i] = 2 if votes[2] >= votes[3] else 3
-            weights[i] = weight
+                    e = engine[base + fx]
+                    if e % 16 >= ENGINE_CONF and e // 16:
+                        votes[e // 16] = votes.get(e // 16, 0) + 1
+                    w, o = _dw_votes(dw[base + fx])
+                    dw_woody += w
+                    dw_open += o
+            top_label = max(votes, key=votes.get) if votes else 0
+            top_votes = votes.get(top_label, 0)
+            eng_key = _LABELS.get(top_label) if top_votes * 2 > subs else None
+            if eng_key:
+                engine_mass[eng_key] = engine_mass.get(eng_key, 0.0) + weight
+            group = lookup.get(grid[i])
+            if group is None:
+                continue
+            mb_key = aa.GROUPS[group]["key"]
+            if eng_key:
+                compared += weight
+                if eng_key == mb_key or eng_key in SAME.get(mb_key, ()):
+                    agree += weight
+            if mb_key in WRONG_OPEN and votes.get(veg, 0) >= need:
+                kind[i] = ("nativa", "vegetacao", dw_woody >= agree_need)
+            elif mb_key == "vegetacao":
+                opens = {k: v for k, v in votes.items() if k in open_labels}
+                if sum(opens.values()) >= need:
+                    target = _LABELS[max(opens, key=opens.get)]
+                    kind[i] = ("aberta", target, dw_open >= agree_need)
     if total <= 0:
-        return []
+        return {"suggestions": [], "engine": {"classes": [], "agreement_pct": None}}
+
     seen = bytearray(width * height)
     found = []
     for start in range(width * height):
         if not kind[start] or seen[start]:
             continue
-        want = 1 if kind[start] == 1 else 2
-        stack, cells, mass, froms, tos = [start], [], 0.0, {}, [0, 0]
+        direction, target = kind[start][0], kind[start][1]
+        stack, cells, mass, strong, froms = [start], [], 0.0, 0.0, {}
         seen[start] = 1
         while stack:
             i = stack.pop()
             x, y = i % width, i // width
             cells.append((x, y))
             mass += weights[i]
-            g = aa.GROUPS[aa._MB_TO_GROUP[grid[i]]]["key"]
-            froms[g] = froms.get(g, 0.0) + weights[i]
-            if kind[i] >= 2:
-                tos[kind[i] - 2] += 1
+            if kind[i][2]:
+                strong += weights[i]
+            key = aa.GROUPS[lookup[grid[i]]]["key"]
+            froms[key] = froms.get(key, 0.0) + weights[i]
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if 0 <= nx < width and 0 <= ny < height:
                     j = ny * width + nx
-                    if kind[j] and not seen[j] and (1 if kind[j] == 1 else 2) == want:
+                    if kind[j] and not seen[j] and kind[j][0] == direction and kind[j][1] == target:
                         seen[j] = 1
                         stack.append(j)
         hectares = area_ha * mass / total
         if hectares < MIN_HA:
             continue
-        to = "vegetacao" if want == 1 else ("pastagem" if tos[0] >= tos[1] else "lavoura")
-        from_key = max(froms, key=froms.get)
-        found.append({"cells": cells, "hectares": hectares, "to": to, "from": from_key})
-    found.sort(key=lambda s: s["hectares"], reverse=True)
-    out = []
+        found.append({"cells": cells, "hectares": hectares, "to": target, "from": max(froms, key=froms.get),
+                      "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass)})
+    found.sort(key=lambda s: (not s["high"], -s["hectares"]))
+
+    suggestions = []
     for n, s in enumerate(found[:MAX_SUGGESTIONS], start=1):
         polygons, outline = [], []
         for x0, y0, x1, y1 in _rects(s["cells"]):
@@ -201,18 +385,34 @@ def find_suggestions(grid: bytes, codes: bytes, inside: bytes, width: int, heigh
         cx = sum(c[0] for c in s["cells"]) / len(s["cells"])
         cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
         to, src = aa.GROUPS[aa.GROUP_INDEX[s["to"]]], aa.GROUPS[aa.GROUP_INDEX[s["from"]]]
-        reason = ("Satélite de 10 m (Dynamic World) mostra mata o ano todo; o MapBiomas marcou "
-                  f"{src['name'].lower()}." if s["to"] == "vegetacao" else
-                  "Satélite de 10 m (Dynamic World) mostra área aberta, sem árvore, o ano todo; o MapBiomas marcou vegetação nativa.")
-        out.append({
+        seen_as = "mata" if s["to"] == "vegetacao" else to["name"].lower()
+        reason = (f"O motor do SiSFarm (Sentinel-2 e Sentinel-1, 10 m) vê {seen_as}"
+                  + (" e o Dynamic World concorda" if s["high"] else "; o Dynamic World não confirma")
+                  + f"; o MapBiomas marcou {src['name'].lower()}.")
+        suggestions.append({
             "id": f"s{n}", "to": s["to"], "to_name": to["name"], "to_color": to["color"],
             "from": s["from"], "from_name": src["name"], "from_color": src["color"],
             "hectares": round(s["hectares"], 2), "hectares_label": f"{aa._fmt(s['hectares'])} ha",
-            "reason": reason, "center": [top - (cy + 0.5) * step, left + (cx + 0.5) * step],
+            "confidence": "alta" if s["high"] else "media", "reason": reason,
+            "center": [top - (cy + 0.5) * step, left + (cx + 0.5) * step],
             "geometry": {"type": "MultiPolygon", "coordinates": polygons},
             "shape": {"type": "MultiPolygon", "coordinates": outline},
         })
-    return out
+    classes = []
+    for key, value in sorted(engine_mass.items(), key=lambda kv: -kv[1]):
+        group = aa.GROUPS[aa.GROUP_INDEX[key]]
+        ha = area_ha * value / total
+        classes.append({"key": key, "name": group["name"], "color": group["color"], "hectares": round(ha, 2),
+                        "hectares_label": f"{aa._fmt(ha)} ha", "share": round(100 * value / total, 1)})
+    seen_pct = 100 * sum(engine_mass.values()) / total
+    return {
+        "suggestions": suggestions,
+        "engine": {
+            "classes": classes,
+            "agreement_pct": round(100 * agree / compared, 1) if compared else None,
+            "classified_pct": round(seen_pct, 1),
+        },
+    }
 
 
 def check_land_use(geometry: Any) -> dict[str, Any]:
@@ -223,13 +423,18 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
     west, south, east, north = aa.geometry_bounds(shape)
     try:
         grid, width, height, left, top, step, year, _collection = aa._cached_read(west, south, east, north, aa._read_mapbiomas)
+        mb_image, mb_band = _mb_source()
     except aa.AreaAnalysisError:
         raise
     except Exception as exc:
         raise aa.AreaAnalysisError("Não consegui ler o MapBiomas para conferir. Tente de novo em alguns minutos.") from exc
     factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
     bounds = (left, top - height * step, left + width * step, top)
-    codes = _fetch(year, width * factor, height * factor, left, top, step / factor, bounds)
+    args = (year, width * factor, height * factor, left, top, step / factor, bounds)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band)
+        dw_job = pool.submit(_fetch_dw, *args)
+        engine, dw = engine_job.result(), dw_job.result()
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
     to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
@@ -238,14 +443,5 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
         draw.polygon([to_px(p) for p in outer], fill=1)
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
-    suggestions = find_suggestions(grid, codes, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor)
-    to_native = sum(s["hectares"] for s in suggestions if s["to"] == "vegetacao")
-    to_open = sum(s["hectares"] for s in suggestions if s["to"] != "vegetacao")
-    return {
-        "year": year,
-        "suggestions": suggestions,
-        "to_native_label": f"{aa._fmt(to_native)} ha",
-        "to_open_label": f"{aa._fmt(to_open)} ha",
-        "source": DW_SOURCE.format(year=year),
-        "note": NOTE,
-    }
+    result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor)
+    return {"year": year, **result, "source": SOURCE.format(year=year), "note": NOTE}

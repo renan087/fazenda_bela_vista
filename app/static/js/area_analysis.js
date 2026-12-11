@@ -1487,7 +1487,7 @@
       const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry) });
       if (token !== chk.token) return;
       chk.data = data;
-      chk.pick = new Set(data.suggestions.map((x) => x.id));
+      chk.pick = new Set(data.suggestions.filter((x) => x.confidence === 'alta').map((x) => x.id));
     } catch (e) {
       if (token !== chk.token) return;
       chk.error = e.message;
@@ -1527,10 +1527,10 @@
     if (!chk.loading && !chk.error && !chk.data) return null;
     const wrap = document.createElement('div');
     wrap.className = 'aa-ck';
-    wrap.innerHTML = '<div class="aa-sec">Conferência do MapBiomas<span>Satélite de 10 m</span></div>';
+    wrap.innerHTML = '<div class="aa-sec">Conferência do MapBiomas<span>Motor SiSFarm</span></div>';
     const line = (title, sub, tail) => `<div class="aa-lr is-static" style="grid-template-columns:14px minmax(0,1fr) auto"><span class="sw" style="background:#1F5FA8"></span><span class="n">${title}<small>${sub}</small></span>${tail || '<span></span>'}</div>`;
     if (chk.loading) {
-      wrap.insertAdjacentHTML('beforeend', line('Comparando com o satélite de 10 m…', 'Leva alguns segundos', '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>'));
+      wrap.insertAdjacentHTML('beforeend', line('O motor do SiSFarm está analisando a imagem…', 'Aprende a região e confere o perímetro · até 1 minuto', '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>'));
       return wrap;
     }
     if (chk.error) {
@@ -1540,14 +1540,18 @@
       return wrap;
     }
     const open = chkOpen();
+    const eng = chk.data.engine || {};
+    const engLine = eng.agreement_pct == null ? '' : `<p class="aa-ck-eng"><b>Motor SiSFarm</b> concorda com o MapBiomas em <b>${esc(String(eng.agreement_pct).replace('.', ','))}%</b> da área. Ele vê: ${(eng.classes || []).slice(0, 3).map((c) => `<span><i style="background:${esc(c.color)}"></i>${esc(c.name)} ${esc(String(c.share).replace('.', ','))}%</span>`).join(' ')}</p>`;
     if (!open.length) {
       wrap.insertAdjacentHTML('beforeend', chk.done.size
         ? line('Sugestões aplicadas', 'Desfaça uma a uma em Corrigir, se precisar')
-        : line('Nenhum erro claro do MapBiomas', `Comparado com o satélite de 10 m de ${esc(chk.data.year)}`));
+        : line('Nenhuma divergência clara com o MapBiomas', `Motor SiSFarm e Dynamic World, imagens de ${esc(chk.data.year)}`));
+      wrap.insertAdjacentHTML('beforeend', engLine);
       return wrap;
     }
     const n = open.length;
-    wrap.insertAdjacentHTML('beforeend', `<p class="aa-ck-p">O SiSFarm achou <b>${n} ${n === 1 ? 'área' : 'áreas'}</b> onde o satélite de 10 m de ${esc(chk.data.year)} mostra o contrário do MapBiomas. Marque as que quer corrigir:</p>`);
+    const high = open.filter((x) => x.confidence === 'alta').length;
+    wrap.insertAdjacentHTML('beforeend', engLine + `<p class="aa-ck-p">O SiSFarm achou <b>${n} ${n === 1 ? 'área' : 'áreas'}</b> em que a imagem de ${esc(chk.data.year)} mostra outra coisa${high ? ` (${high} com confiança alta, já marcadas)` : ''}. Marque as que quer corrigir:</p>`);
     const list = document.createElement('div');
     list.className = 'aa-ck-list';
     open.forEach((x, i) => {
@@ -1555,7 +1559,7 @@
       it.className = 'aa-ck-it';
       it.innerHTML = `<label class="aa-ck-lb"><span class="dt-chk"><input type="checkbox" class="dt-check"${chk.pick.has(x.id) ? ' checked' : ''}></span>`
         + `<span class="aa-ck-pin is-on" aria-hidden="true">${i + 1}</span>`
-        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)}<small></small></span></label>`
+        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)} <span class="aa-ck-conf is-${esc(x.confidence)}">${x.confidence === 'alta' ? 'Confiança alta' : 'Confiança média'}</span><small></small></span></label>`
         + `<button type="button" class="aa-ck-see" aria-label="Ver a área ${i + 1} no mapa" title="Ver no mapa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>`;
       it.querySelector('small').textContent = x.reason;
       it.querySelector('input').addEventListener('change', (e) => {
