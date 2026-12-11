@@ -307,6 +307,29 @@
 @media (min-width:1024px){.aa-fxbar{left:calc((100% - 440px) / 2)}}
 @media (max-width:639px){.aa-fxbar{bottom:auto;top:122px;white-space:normal}.aa-fxbar-tx b{display:block}.aa-fxbar-tx span{font-size:12px}}
 @media (prefers-reduced-motion:no-preference){.aa-fx-opt{transition:border-color .2s,box-shadow .2s,background-color .2s}.aa-fx [data-aa-fx-pane]{animation:aa-in .25s ease-out}}
+.aa-hide-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-8px -10px 0 0}
+.aa-hide{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#5B6660;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.aa-hide:hover{background:rgba(22,32,26,.06);color:#16201A}
+.aa-hide:focus-visible,.aa-peek:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-peek{position:absolute;z-index:6;right:20px;top:100px;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px 8px 12px;border-radius:16px;border:1px solid rgba(255,255,255,.7);font:inherit;color:#16201A;cursor:pointer;text-align:left;opacity:0;visibility:hidden;transform:translateX(16px)}
+.aa-peek svg{flex:none;color:#446A36}
+.aa-peek-tx small{display:block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5B6660}
+.aa-peek-tx b{display:block;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.aa.is-collapsed .aa-result{transform:translateX(calc(100% + 40px));opacity:0;visibility:hidden}
+.aa.is-collapsed .aa-peek{opacity:1;visibility:visible;transform:none}
+@media (prefers-reduced-motion:no-preference){
+ .aa-result{transition:transform .42s cubic-bezier(.2,.8,.2,1),opacity .3s ease,visibility 0s linear 0s}
+ .aa.is-collapsed .aa-result{transition:transform .38s cubic-bezier(.4,0,.6,1),opacity .28s ease,visibility 0s linear .38s}
+ .aa-peek{transition:opacity .25s ease,transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s linear .3s}
+ .aa.is-collapsed .aa-peek{transition:opacity .3s ease .18s,transform .35s cubic-bezier(.2,.8,.2,1) .18s,visibility 0s}
+}
+@media (max-width:639px){
+ .aa-hide svg{transform:rotate(90deg)}
+ .aa.is-collapsed .aa-result{transform:translateY(calc(100% + 24px))}
+ .aa-peek{top:auto;bottom:16px;right:50%;transform:translate(50%,16px)}
+ .aa-peek svg{transform:rotate(90deg)}
+ .aa.is-collapsed .aa-peek{transform:translate(50%,0)}
+}
 </style>
 
 <div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}'>
@@ -410,6 +433,11 @@
       <button type="button" class="aa-btn is-primary" data-aa-analyze>{{ ic('check', 16, 2.2) }}Confirmar e analisar</button>
     </div>
 
+    <button type="button" class="aa-peek aa-glass" data-aa-peek aria-hidden="true" tabindex="-1" aria-label="Mostrar o painel do resultado">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+      <span class="aa-peek-tx"><small>Resultado</small><b data-aa-peek-area>—</b></span>
+    </button>
+
     <aside class="aa-result aa-glass" data-aa-result aria-label="Resultado da análise" hidden>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
       <div class="aa-loading" data-aa-loading>
@@ -417,7 +445,8 @@
         <div><b style="display:block;color:#16201A;font-size:15px">Lendo as imagens de satélite…</b>Isso leva alguns segundos.</div>
       </div>
       <div class="aa-done" data-aa-done hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
-        <div class="aa-ey">Área do imóvel</div>
+        <div class="aa-hide-row"><div class="aa-ey">Área do imóvel</div>
+          <button type="button" class="aa-hide" data-aa-hide aria-expanded="true" aria-label="Ocultar o painel do resultado" title="Ocultar painel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
         <div class="aa-hero"><b data-aa-area>—</b><span>hectares</span></div>
         <div class="aa-comp" data-aa-comp role="img"></div>
         <div class="aa-tabs" role="tablist" aria-label="Tipo de análise">
@@ -511,5 +540,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=8"></script>
+<script src="/static/js/area_analysis.js?v=9"></script>
 {% endblock %}

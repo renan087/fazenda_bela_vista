@@ -593,6 +593,7 @@
     const p = state.perimeter;
     if (!p) return;
     fxExit();
+    collapse(false, false);
     state.fixes = [];
     clearOverlays();
     show($('[data-aa-confirm]'), false);
@@ -650,6 +651,22 @@
     form.submit();
     form.remove();
   });
+
+  // ---------------------------------------------------------------- ocultar o painel
+  // O painel do resultado desliza para fora e deixa uma pílula com a área para trazê-lo de volta.
+  const hideBtn = $('[data-aa-hide]');
+  const peek = $('[data-aa-peek]');
+  const collapse = (on, focus = true) => {
+    if (root.classList.contains('is-collapsed') === on) return;
+    root.classList.toggle('is-collapsed', on);
+    hideBtn.setAttribute('aria-expanded', String(!on));
+    peek.setAttribute('aria-hidden', String(!on));
+    peek.tabIndex = on ? 0 : -1;
+    $('[data-aa-peek-area]').textContent = `${$('[data-aa-area]').textContent} ha`;
+    if (focus) (on ? peek : hideBtn).focus({ preventScroll: true });
+  };
+  hideBtn.addEventListener('click', () => collapse(true));
+  peek.addEventListener('click', () => collapse(false));
 
   // ---------------------------------------------------------------- corrigir
   // O técnico desenha a área que o satélite errou, escolhe a classe certa e confere o impacto antes de salvar.
@@ -784,6 +801,7 @@
 
   function fxEnter() {
     if (!state.result || fx.on) return;
+    collapse(false, false);
     fx.on = true;
     if (tab !== 'uso') showTab('uso');
     fx.layer.addTo(map);
@@ -1042,6 +1060,7 @@
 
   $('[data-aa-new]').addEventListener('click', () => {
     fxExit();
+    collapse(false, false);
     state.fixes = [];
     clearOverlays();
     if (state.shape) map.removeLayer(state.shape);
