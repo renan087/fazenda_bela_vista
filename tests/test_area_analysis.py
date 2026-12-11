@@ -845,7 +845,7 @@ def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13, block=LAV, signs
             return "lavoura"
         return "pasto"
 
-    def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band):
+    def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
         assert mb_image == "projects/x/mb"
         code = {"mata": VEG, "lavoura": block, "pasto": PAS}
         return bytearray(code[zone(i % width, i // width)] + engine_conf for i in range(width * height))
@@ -859,7 +859,7 @@ def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13, block=LAV, signs
             out[i] = woody_code if (z == "mata") == dw_agrees else open_code
         return out
 
-    def evidence(year, width, height, left, top, fine, bounds, mb_image, mb_band):
+    def evidence(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
         return bytearray(signs(i % width, i // width) if signs else 0 for i in range(width * height))
 
     monkeypatch.setattr(area_check, "_fetch_engine", engine)
@@ -1198,3 +1198,52 @@ def test_property_form_lists_municipalities_by_state(area_app):
     out = area_app.get("/analise-area/municipios", params={"uf": "ba"}).json()
     assert out["ok"] and out["uf"] == "BA" and "Carinhanha" in out["municipalities"] and len(out["municipalities"]) > 400
     assert area_app.get("/analise-area/municipios", params={"uf": "XX"}).json()["municipalities"] == []
+
+
+def test_engine_v2_adds_two_year_phenology_and_stable_green_sign(monkeypatch):
+    bounds = (-43.5, -13.97, -43.44, -13.92)
+    v1 = area_check._engine_expression(2024, bounds, "projects/x/mb", "classification_2024")
+    v2 = area_check._engine_expression(2024, bounds, "projects/x/mb", "classification_2024", 2)
+    calls1 = [v["functionInvocationValue"] for v in v1["values"].values()]
+    calls2 = [v["functionInvocationValue"] for v in v2["values"].values()]
+    assert "Collection.map" not in [c["functionName"] for c in calls1]  # versão 1 continua igual
+    mapped = next(c for c in calls2 if c["functionName"] == "Collection.map")
+    fn = mapped["arguments"]["baseAlgorithm"]["functionDefinitionValue"]
+    assert fn["argumentNames"] == ["img"] and fn["body"] in v2["values"]
+    dates = [c["arguments"]["start"]["constantValue"] for c in calls2 if c["functionName"] == "DateRange"]
+    assert "2023-01-01" in dates  # série de 2 anos
+    train = next(c for c in calls2 if c["functionName"] == "Classifier.train")
+    assert train["arguments"]["inputProperties"]["constantValue"] == area_check.FEATURES_V2
+    assert next(c for c in calls1 if c["functionName"] == "Classifier.train")["arguments"]["inputProperties"]["constantValue"] == area_check.FEATURES
+    ev = area_check._evidence_expression(2024, bounds, "projects/x/mb", "classification_2024", 2)
+    consts = [c["arguments"].get("value", {}).get("constantValue") for c in (v["functionInvocationValue"] for v in ev["values"].values())
+              if c["functionName"] == "Image.constant"]
+    assert area_check.EV_STABLE in consts and area_check.STABLE_P10 in consts
+
+    # Pasto do MapBiomas em que o motor vê pomar: vira sugestão de pomar com "verde o ano todo" + área já aberta
+    # (o pomar novo que não fica tão verde na seca), e não vira só com a área já aberta.
+    _fake_check(monkeypatch)
+    plot = lambda x, y: 33 <= x < 57 and 33 <= y < 57  # noqa: E731  (pixels de 10 m; células 11–18 são pasto no MapBiomas)
+    seen = {}
+
+    def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
+        seen["engine"] = version
+        return bytearray((POM if plot(i % width, i // width) else PAS) + 13 for i in range(width * height))
+
+    def signs(bits):
+        def evidence(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
+            seen["evidence"] = version
+            return bytearray(bits if plot(i % width, i // width) else 0 for i in range(width * height))
+        return evidence
+
+    monkeypatch.setattr(area_check, "_fetch_engine", engine)
+    monkeypatch.setattr(area_check, "_fetch_evidence", signs(area_check.EV_HISTORY))
+    assert not [x for x in area_check.check_land_use(SQUARE, version=2)["suggestions"] if x["kind"] == "pomar"]
+    monkeypatch.setattr(area_check, "_fetch_evidence", signs(area_check.EV_STABLE | area_check.EV_HISTORY))
+    out = area_check.check_land_use(SQUARE, version=2)
+    assert seen == {"engine": 2, "evidence": 2}
+    assert out["engine_version"] == 2 and "série de 2 anos" in out["source"] and out["elapsed_s"] >= 0
+    pomar = [x for x in out["suggestions"] if x["kind"] == "pomar"]
+    assert pomar and pomar[0]["from"] == "pastagem" and pomar[0]["confidence"] == "alta"
+    assert area_check.check_land_use(SQUARE, version=9)["engine_version"] == 1
+

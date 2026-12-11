@@ -33,6 +33,7 @@ import base64
 import io
 import logging
 import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -83,7 +84,22 @@ IRR_NDVI = 0.45  # verde na seca: NDVI de junho a setembro ≥ 0,45…
 IRR_RATIO = 0.7  # …e ≥ 70% do NDVI das águas (a Caatinga perde folha; manga e laranja regadas não, mesmo sob estresse)
 RECT_MIN = 0.75  # talhão de bordas retas: a mancha ocupa ≥ 75% do menor retângulo que a contém
 POMAR_SIGNS_HA = 1.0  # pomar só pelos sinais de cultivo: mancha de pelo menos 1 ha
-EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL = 1, 2, 4
+EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
+
+# Motor versão 2 — série do ano todo (fenologia). Ligado por ?motor=2 enquanto é comparado com a versão 1.
+# Cada imagem do Sentinel-2 de 2 anos (sem nuvem, pixel a pixel) vira verdor (NDVI) e "solo nu" (NDVI < 0,25);
+# o motor passa a ver o comportamento no ano: lavoura anual tem solo nu e verdor que sobe e desce; perene
+# fica verde o ano todo com pouca variação; pasto seca forte na estiagem; o radar varia com plantio e colheita.
+ENGINE_VERSIONS = (1, 2)
+PHENO_YEARS = 2
+PHENO_FEATURES = ["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac", "vh_sd"]
+FEATURES_V2 = FEATURES + PHENO_FEATURES
+SCL_CLOUD = (3, 8, 9, 10, 11)  # sombra, nuvem média/alta, cirro e neve na classificação de cena do Sentinel-2
+BARE_NDVI = 0.25
+# Sinal "verde o ano todo" (pomar novo ou espaçado, mesmo sem ficar tão verde na seca):
+STABLE_P10 = 0.28  # nunca fica com cara de solo nu (10% mais baixos do ano ≥ 0,28)…
+STABLE_AMP = 0.25  # …verdor varia pouco no ano (90% − 10% ≤ 0,25; pasto de sequeiro varia mais)…
+STABLE_BARE = 0.10  # …e menos de 10% das imagens com solo nu
 _LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)}
 _ENGINE_CODES = [(code, idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items()) if aa.GROUPS[idx]["key"] != "mosaico"]
 
@@ -164,6 +180,33 @@ def _s2_seasons(g: _Graph, region: dict[str, Any], start: str, end: str) -> tupl
     return wet, dry, g.reduce(s2, "Reducer.median")
 
 
+def _phenology(g: _Graph, region: dict[str, Any], year: int) -> dict[str, Any]:
+    """Série de 2 anos do Sentinel-2 resumida por pixel: ndvi_p10, ndvi_p90, ndvi_sd e solo_frac."""
+    s2 = g.where(g.collection(S2_ASSET, region, f"{year - PHENO_YEARS + 1}-01-01", f"{year + 1}-01-01"),
+                 g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(60)))
+    img = {"argumentReference": "img"}
+    clear = g.f("Image.remap", image=g.f("Image.select", input=img, bandSelectors=g.c(["SCL"])),
+                **{"from": g.c(list(SCL_CLOUD)), "to": g.c([0] * len(SCL_CLOUD)), "defaultValue": g.c(1)})
+    ndvi = g.f("Image.rename", input=g.f("Image.normalizedDifference", input=img, bandNames=g.c(["B8", "B4"])), names=g.c(["ndvi"]))
+    bare = g.f("Image.rename", input=g.f("Image.lt", image1=ndvi, image2=g.k(BARE_NDVI)), names=g.c(["bare"]))
+    body = g.f("Image.updateMask", image=g.f("Image.addBands", dstImg=ndvi, srcImg=bare), mask=clear)
+    series = g.f("Collection.map", collection=s2, baseAlgorithm={"functionDefinitionValue": {"argumentNames": ["img"], "body": body["valueReference"]}})
+    pct = g.f("ImageCollection.reduce", collection=series, reducer=g.f("Reducer.percentile", percentiles=g.c([10, 90])))
+    sd = g.f("ImageCollection.reduce", collection=series, reducer=g.f("Reducer.stdDev"))
+    mean = g.f("ImageCollection.reduce", collection=series, reducer=g.f("Reducer.mean"))
+    stack = g.add_bands(g.select(pct, ["ndvi_p10", "ndvi_p90"]), g.select(sd, ["ndvi_stdDev"]), g.select(mean, ["bare_mean"]))
+    return g.f("Image.rename", input=stack, names=g.c(["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac"]))
+
+
+def _stable_green(g: _Graph, pheno: dict[str, Any]) -> dict[str, Any]:
+    """Verde o ano todo: nunca solo nu, pouca variação no ano (pomar, mesmo novo, regado ou não)."""
+    band = lambda name: g.select(pheno, [name])  # noqa: E731
+    amp = g.f("Image.subtract", image1=band("ndvi_p90"), image2=band("ndvi_p10"))
+    out = g.f("Image.gte", image1=band("ndvi_p10"), image2=g.k(STABLE_P10))
+    out = g.f("Image.and", image1=out, image2=g.f("Image.lte", image1=amp, image2=g.k(STABLE_AMP)))
+    return g.f("Image.and", image1=out, image2=g.f("Image.lte", image1=band("solo_frac"), image2=g.k(STABLE_BARE)))
+
+
 def _irrigated(g: _Graph, ndvi_wet: dict[str, Any], ndvi_dry: dict[str, Any]) -> dict[str, Any]:
     """Verde na seca: copa que não perde folha de junho a setembro (irrigação ou lavoura perene)."""
     return g.f("Image.and", image1=g.f("Image.gte", image1=ndvi_dry, image2=g.k(IRR_NDVI)),
@@ -182,8 +225,9 @@ def _history(g: _Graph, mb: dict[str, Any], year: int, mb_band: str) -> dict[str
     return out
 
 
-def _evidence_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str) -> dict[str, Any]:
-    """Sinais de cultivo por pixel (bits): 1 = verde na seca, 2 = já foi área aberta, 4 = perene no MapBiomas."""
+def _evidence_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1) -> dict[str, Any]:
+    """Sinais de cultivo por pixel (bits): 1 = verde na seca, 2 = já foi área aberta, 4 = perene no MapBiomas,
+    8 = verde o ano todo (só na versão 2 do motor)."""
     g = _Graph()
     region = g.rect(*bounds)
     wet, dry, _year_img = _s2_seasons(g, region, f"{year}-01-01", f"{year + 1}-01-01")
@@ -196,6 +240,9 @@ def _evidence_expression(year: int, bounds: tuple[float, float, float, float], m
     history = _history(g, mb, year, mb_band)
     if history is not None:
         code = g.f("Image.add", image1=code, image2=g.f("Image.multiply", image1=zero(history), image2=g.k(EV_HISTORY)))
+    if version >= 2:
+        stable = _stable_green(g, _phenology(g, region, year))
+        code = g.f("Image.add", image1=code, image2=g.f("Image.multiply", image1=zero(stable), image2=g.k(EV_STABLE)))
     return g.done(g.f("Image.toUint8", value=code))
 
 
@@ -213,7 +260,7 @@ def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict
     return g.done(g.f("Image.toUint8", value=code))
 
 
-def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str) -> dict[str, Any]:
+def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1) -> dict[str, Any]:
     """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel."""
     g = _Graph()
     west, south, east, north = bounds
@@ -233,7 +280,12 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     radar = g.select(g.reduce(s1, "Reducer.median"), ["VH_median", "VV_median"])
     stack = g.add_bands(refl, ndvi_wet, ndvi_dry,
                         g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture, radar)
-    features = g.f("Image.rename", input=stack, names=g.c(FEATURES))
+    names = FEATURES
+    if version >= 2:
+        vh_sd = g.select(g.reduce(s1, "Reducer.stdDev"), ["VH_stdDev"])
+        stack = g.add_bands(stack, _phenology(g, region, year), vh_sd)
+        names = FEATURES_V2
+    features = g.f("Image.rename", input=stack, names=g.c(names))
 
     # Rótulos de treino: MapBiomas reclassificado nos grupos do SiSFarm, só pixels estáveis.
     mb = g.f("Image.load", id=g.c(mb_image))
@@ -271,7 +323,7 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     samples = g.f("Image.stratifiedSample", image=g.f("Image.addBands", dstImg=features, srcImg=label), numPoints=g.c(TRAIN_POINTS),
                   classBand=g.c("label"), region=region, scale=g.c(10), seed=g.c(7), tileScale=g.c(4), dropNulls=g.c(True))
     trained = g.f("Classifier.train", classifier=g.f("Classifier.smileRandomForest", numberOfTrees=g.c(TREES), minLeafPopulation=g.c(3), seed=g.c(7)),
-                  features=samples, classProperty=g.c("label"), inputProperties=g.c(FEATURES))
+                  features=samples, classProperty=g.c("label"), inputProperties=g.c(names))
     klass = g.f("Image.classify", image=features, classifier=trained, outputName=g.c("c"))
     probs = g.f("Image.classify", image=features, outputName=g.c("p"),
                 classifier=g.f("Classifier.setOutputMode", classifier=trained, mode=g.c("MULTIPROBABILITY")))
@@ -312,13 +364,13 @@ def _fetch_dw(year: int, width: int, height: int, left: float, top: float, step:
 
 
 def _fetch_engine(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
-                  mb_image: str, mb_band: str) -> bytearray:
-    return _compute(_engine_expression(year, bounds, mb_image, mb_band), width, height, left, top, step, "motor SiSFarm")
+                  mb_image: str, mb_band: str, version: int = 1) -> bytearray:
+    return _compute(_engine_expression(year, bounds, mb_image, mb_band, version), width, height, left, top, step, "motor SiSFarm")
 
 
 def _fetch_evidence(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
-                    mb_image: str, mb_band: str) -> bytearray:
-    return _compute(_evidence_expression(year, bounds, mb_image, mb_band), width, height, left, top, step, "sinais de cultivo")
+                    mb_image: str, mb_band: str, version: int = 1) -> bytearray:
+    return _compute(_evidence_expression(year, bounds, mb_image, mb_band, version), width, height, left, top, step, "sinais de cultivo")
 
 
 _MB_SOURCE: dict[str, tuple[str, str]] = {}
@@ -433,7 +485,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                 for fx in range(factor):
                     if evidence is not None:
                         ev = evidence[base + fx]
-                        ev_orchard += (ev & (EV_IRRIGATED | EV_HISTORY)) == (EV_IRRIGATED | EV_HISTORY) or bool(ev & EV_PERENNIAL)
+                        ev_orchard += bool(ev & (EV_IRRIGATED | EV_STABLE)) and bool(ev & EV_HISTORY) or bool(ev & EV_PERENNIAL)
                         ev_history += bool(ev & EV_HISTORY)
                     e = engine[base + fx]
                     if e % 16 >= ENGINE_CONF and e // 16:
@@ -563,7 +615,9 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
     }
 
 
-def check_land_use(geometry: Any) -> dict[str, Any]:
+def check_land_use(geometry: Any, version: int = 1) -> dict[str, Any]:
+    version = version if version in ENGINE_VERSIONS else 1
+    started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
     if not aa._ee_credentials():
@@ -580,9 +634,10 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
     bounds = (left, top - height * step, left + width * step, top)
     args = (year, width * factor, height * factor, left, top, step / factor, bounds)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band)
+        extra = {"version": version} if version != 1 else {}
+        engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band, **extra)
         dw_job = pool.submit(_fetch_dw, *args)
-        ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band)
+        ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band, **extra)
         engine, dw, evidence = engine_job.result(), dw_job.result(), ev_job.result()
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
@@ -595,7 +650,11 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
     result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence)
     result["engine"]["overlay"] = engine_overlay(engine, width * factor, height * factor, shape, left, top, step / factor)
     result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
-    return {"year": year, **result, "source": SOURCE.format(year=year), "note": NOTE}
+    source = SOURCE.format(year=year)
+    if version >= 2:
+        source = source.replace("10 m, treinado", f"10 m, série de {PHENO_YEARS} anos, treinado")
+    return {"year": year, **result, "source": source, "note": NOTE, "engine_version": version,
+            "elapsed_s": round(time.monotonic() - started, 1)}
 
 
 def engine_overlay(engine: bytes, width: int, height: int, shape: dict[str, Any], left: float, top: float, step: float) -> str | None:

@@ -1636,7 +1636,9 @@
     Object.assign(chk, { loading: true, error: '' });
     chkRefresh();
     try {
-      const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry) });
+      const motor = new URLSearchParams(location.search).get('motor') || '';
+      const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry), motor });
+      if (motor) console.info(`[SiSGeo] motor ${data.engine_version}: ${data.elapsed_s}s · ${data.suggestions.length} sugestões`, data.suggestions.map((x) => `${x.kind} ${x.hectares ?? ''}`));
       if (token !== chk.token) return;
       chk.data = data;
       const eng = data.engine || {};
