@@ -192,7 +192,7 @@ def _evidence_expression(year: int, bounds: tuple[float, float, float, float], m
     mb = g.f("Image.load", id=g.c(mb_image))
     current = g.select(mb, [mb_band if mb_band == "classification" else f"classification_{year}"])
     perennial = g.f("Image.remap", image=current, **{"from": g.c(list(PERENNIAL_MB)), "to": g.c([1] * len(PERENNIAL_MB)), "defaultValue": g.c(0)})
-    zero = lambda image: g.f("Image.unmask", input=image, value=g.c(0))  # noqa: E731
+    zero = lambda image: g.f("Image.unmask", input=image, value=g.k(0))  # noqa: E731
     code = g.f("Image.add", image1=zero(irrigated), image2=g.f("Image.multiply", image1=zero(perennial), image2=g.k(EV_PERENNIAL)))
     history = _history(g, mb, year, mb_band)
     if history is not None:
