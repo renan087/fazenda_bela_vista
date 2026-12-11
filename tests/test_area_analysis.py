@@ -958,6 +958,50 @@ def test_engine_alone_gives_medium_confidence_and_low_confidence_is_ignored(monk
     assert result["suggestions"] == [] and result["engine"]["classified_pct"] == 0
 
 
+def test_engine_without_sentinel1_falls_back_to_optical_only(monkeypatch):
+    bounds = (-43.5, -13.97, -43.44, -13.92)
+    for version in (1, 2):
+        expr = area_check._engine_expression(2024, bounds, "projects/x/mb", "classification_2024", version, radar=False)
+        calls = [v["functionInvocationValue"] for v in expr["values"].values()]
+        assert not any(c["arguments"].get("id", {}).get("constantValue") == area_check.S1_ASSET for c in calls)
+        train = next(c for c in calls if c["functionName"] == "Classifier.train")
+        props = train["arguments"]["inputProperties"]["constantValue"]
+        assert "vh" not in props and "vv" not in props and "vh_sd" not in props and "ndvi_seca" in props
+    # Sem cena do Sentinel-1 (ex.: partes de MG), o Earth Engine diz "no bands": refaz só com o Sentinel-2.
+    calls = []
+
+    def compute(expression, width, height, left, top, step, what):
+        names = json.dumps(expression)
+        calls.append("VH_median" in names)
+        if "VH_median" in names:
+            raise area_check.aa.AreaAnalysisError("Image.select: Band pattern 'VH_median' was applied to an Image with no bands.")
+        return bytearray(width * height)
+
+    monkeypatch.setattr(area_check, "_compute", compute)
+    out = area_check._fetch_engine(2024, 4, 4, -43.5, -13.92, 0.001, bounds, "projects/x/mb", "classification_2024")
+    assert calls == [True, False] and out.no_radar and len(out) == 16
+
+    def other(*args):
+        raise area_check.aa.AreaAnalysisError("cota estourada")
+
+    monkeypatch.setattr(area_check, "_compute", other)
+    with pytest.raises(area_check.aa.AreaAnalysisError):
+        area_check._fetch_engine(2024, 4, 4, -43.5, -13.92, 0.001, bounds, "projects/x/mb", "classification_2024")
+    # A conferência segue e avisa na fonte que o radar ficou de fora.
+    _fake_check(monkeypatch)
+    assert area_check.check_land_use(SQUARE)["engine"]["radar"] is True
+    fake = area_check._fetch_engine
+
+    def no_radar(*args, **kwargs):
+        out = area_check._Pixels(fake(*args, **kwargs))
+        out.no_radar = True
+        return out
+
+    monkeypatch.setattr(area_check, "_fetch_engine", no_radar)
+    result = area_check.check_land_use(SQUARE)
+    assert result["engine"]["radar"] is False and "sem radar Sentinel-1" in result["source"]
+
+
 def test_engine_expression_trains_on_stable_mapbiomas_pixels():
     expr = area_check._engine_expression(2024, (-43.5, -13.97, -43.44, -13.92), "projects/x/mb", "classification_2024")
     calls = [v["functionInvocationValue"] for v in expr["values"].values()]

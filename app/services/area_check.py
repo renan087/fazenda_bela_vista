@@ -97,6 +97,8 @@ ENGINE_VERSIONS = (1, 2, 3)
 PHENO_YEARS = 2
 PHENO_FEATURES = ["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac", "vh_sd"]
 FEATURES_V2 = FEATURES + PHENO_FEATURES
+RADAR_FEATURES = ("vh", "vv", "vh_sd")
+NO_RADAR_ERROR = "with no bands"  # resposta do Earth Engine quando não há cena do Sentinel-1 na janela
 SCL_CLOUD = (3, 8, 9, 10, 11)  # sombra, nuvem média/alta, cirro e neve na classificação de cena do Sentinel-2
 BARE_NDVI = 0.25
 # Sinal "verde o ano todo" (pomar novo ou espaçado, mesmo sem ficar tão verde na seca):
@@ -358,8 +360,10 @@ def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict
     return g.done(g.f("Image.toUint8", value=code))
 
 
-def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1) -> dict[str, Any]:
-    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel."""
+def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1,
+                       radar: bool = True) -> dict[str, Any]:
+    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel.
+    radar=False: só Sentinel-2 (há regiões, como partes de MG, sem cena do Sentinel-1 no ano)."""
     g = _Graph()
     west, south, east, north = bounds
     m = TRAIN_MARGIN_DEG
@@ -372,17 +376,16 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     refl = g.select(year_img, med)
     texture = g.f("Image.reduceNeighborhood", image=g.select(year_img, ["B8_median"]), reducer=g.f("Reducer.stdDev"),
                   kernel=g.f("Kernel.square", radius=g.c(2), units=g.c("pixels")))
-    s1 = g.collection(S1_ASSET, region, start, end)
-    s1 = g.where(s1, g.f("Filter.listContains", leftField=g.c("transmitterReceiverPolarisation"), rightValue=g.c("VH")))
-    s1 = g.where(s1, g.f("Filter.equals", leftField=g.c("instrumentMode"), rightValue=g.c("IW")))
-    radar = g.select(g.reduce(s1, "Reducer.median"), ["VH_median", "VV_median"])
-    stack = g.add_bands(refl, ndvi_wet, ndvi_dry,
-                        g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture, radar)
-    names = FEATURES
+    if radar:
+        s1 = g.collection(S1_ASSET, region, start, end)
+        s1 = g.where(s1, g.f("Filter.listContains", leftField=g.c("transmitterReceiverPolarisation"), rightValue=g.c("VH")))
+        s1 = g.where(s1, g.f("Filter.equals", leftField=g.c("instrumentMode"), rightValue=g.c("IW")))
+    optical = [refl, ndvi_wet, ndvi_dry, g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture]
+    stack = g.add_bands(*optical, *([g.select(g.reduce(s1, "Reducer.median"), ["VH_median", "VV_median"])] if radar else []))
+    names = FEATURES if radar else [f for f in FEATURES if f not in RADAR_FEATURES]
     if version == 2:
-        vh_sd = g.select(g.reduce(s1, "Reducer.stdDev"), ["VH_stdDev"])
-        stack = g.add_bands(stack, _phenology(g, region, year), vh_sd)
-        names = FEATURES_V2
+        stack = g.add_bands(stack, _phenology(g, region, year), *([g.select(g.reduce(s1, "Reducer.stdDev"), ["VH_stdDev"])] if radar else []))
+        names = FEATURES_V2 if radar else [f for f in FEATURES_V2 if f not in RADAR_FEATURES]
     features = g.f("Image.rename", input=stack, names=g.c(names))
 
     # Rótulos de treino: MapBiomas reclassificado nos grupos do SiSFarm, só pixels estáveis.
@@ -461,9 +464,23 @@ def _fetch_dw(year: int, width: int, height: int, left: float, top: float, step:
     return _compute(_dw_expression(year, bounds), width, height, left, top, step, "Dynamic World")
 
 
+class _Pixels(bytearray):
+    """Pixels do motor com a marca de que o radar ficou de fora."""
+    no_radar = False
+
+
 def _fetch_engine(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
                   mb_image: str, mb_band: str, version: int = 1) -> bytearray:
-    return _compute(_engine_expression(year, bounds, mb_image, mb_band, version), width, height, left, top, step, "motor SiSFarm")
+    try:
+        return _compute(_engine_expression(year, bounds, mb_image, mb_band, version), width, height, left, top, step, "motor SiSFarm")
+    except aa.AreaAnalysisError as exc:
+        if NO_RADAR_ERROR not in str(exc):
+            raise
+    # Sem Sentinel-1 na região/ano: o motor segue só com o Sentinel-2 em vez de falhar a conferência inteira.
+    out = _Pixels(_compute(_engine_expression(year, bounds, mb_image, mb_band, version, radar=False),
+                           width, height, left, top, step, "motor SiSFarm"))
+    out.no_radar = True
+    return out
 
 
 def _fetch_evidence(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
@@ -770,6 +787,9 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False) -> dict[
     result["engine"]["overlay"] = engine_overlay(engine, width * factor, height * factor, shape, left, top, step / factor)
     result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
     source = SOURCE.format(year=year)
+    result["engine"]["radar"] = not getattr(engine, "no_radar", False)
+    if not result["engine"]["radar"]:
+        source = source.replace("Sentinel-2 e Sentinel-1", "Sentinel-2; sem radar Sentinel-1 nesta região")
     if version == 2:
         source = source.replace("10 m, treinado", f"10 m, série de {PHENO_YEARS} anos, treinado")
     return {"year": year, **result, "source": source, "note": NOTE, "engine_version": version,
