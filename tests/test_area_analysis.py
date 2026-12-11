@@ -907,6 +907,21 @@ def test_rectangularity_of_plots():
 RECT_TILTED = 0.7
 
 
+def test_thin_strip_on_a_border_is_not_suggested():
+    """Tira de 2 pixels na divisa é erro de borda; com 3 de largura (tem miolo), vira sugestão."""
+    w, h = 20, 10
+    grid = bytes([15]) * (w * h)  # pastagem
+    dw = bytes([4 * 36 + 6]) * (w * h)  # lenhosa
+    inside = bytes([1]) * (w * h)
+
+    def run(rows):
+        engine = bytes(VEG + 13 if (2 <= i % w < 18 and i // w in rows) else PAS + 13 for i in range(w * h))
+        return area_check.cross(grid, engine, dw, inside, w, h, -43.0, -13.0, 0.0003, 200.0, factor=1)["suggestions"]
+
+    assert run({4, 5}) == []
+    assert [x["kind"] for x in run({4, 5, 6})] == ["nativa"]
+
+
 def test_evidence_expression_reads_dry_season_and_history():
     expr = area_check._evidence_expression(2024, (-43.73, -14.1, -43.67, -14.07), "projects/x/mb", "classification_2024")
     calls = [v["functionInvocationValue"] for v in expr["values"].values()]
@@ -957,7 +972,7 @@ def test_engine_expression_trains_on_stable_mapbiomas_pixels():
     assert 21 not in remap["arguments"]["from"]["constantValue"]  # mosaico fica fora do treino
     to = dict(zip(remap["arguments"]["from"]["constantValue"], remap["arguments"]["to"]["constantValue"]))
     assert to[47] == to[48] == area_check.POMAR and to[39] == aa.GROUP_INDEX["lavoura"] + 1  # citros e manga: pomar; soja: lavoura
-    assert "Image.where" in names and "Image.not" in names  # pseudo-rótulo de pomar e mata sem jeito de pomar
+    assert "Image.where" not in names  # sem rótulos de pomar inventados (confundiam a Caatinga de beira de rio)
     region = next(c for c in calls if c["functionName"] == "GeometryConstructors.Polygon")
     ring = region["arguments"]["coordinates"]["constantValue"][0]
     assert ring[0][0] < -43.5 - 0.02  # treina numa janela maior que o imóvel

@@ -79,10 +79,10 @@ POMAR_NAME, POMAR_COLOR = "Pomar ou lavoura perene", "#8E3B7E"
 PERENNIAL_MB = (35, 36, 46, 47, 48)  # dendê, perene, café, citros, outras perenes no MapBiomas
 ANTHROPIC_MB = (15, 18, 19, 20, 21, 23, 24, 25, 30, 35, 36, 39, 40, 41, 46, 47, 48, 62, 75)
 HISTORY_FROM, HISTORY_STEP = 1985, 3  # anos do MapBiomas consultados para saber se a área já foi aberta
-IRR_NDVI = 0.5  # verde na seca: NDVI de junho a setembro ≥ 0,5…
-IRR_RATIO = 0.8  # …e ≥ 80% do NDVI das águas (a Caatinga e o Cerrado perdem folha; pomar irrigado não)
-POMAR_WOODY = 0.35  # pseudo-rótulo de pomar: o Dynamic World vê copa de árvore
-RECT_MIN = 0.7  # talhão de bordas retas: a mancha ocupa ≥ 70% do menor retângulo que a contém
+IRR_NDVI = 0.45  # verde na seca: NDVI de junho a setembro ≥ 0,45…
+IRR_RATIO = 0.7  # …e ≥ 70% do NDVI das águas (a Caatinga perde folha; manga e laranja regadas não, mesmo sob estresse)
+RECT_MIN = 0.75  # talhão de bordas retas: a mancha ocupa ≥ 75% do menor retângulo que a contém
+POMAR_SIGNS_HA = 1.0  # pomar só pelos sinais de cultivo: mancha de pelo menos 1 ha
 EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL = 1, 2, 4
 _LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)} | {POMAR: "pomar"}
 _ENGINE_CODES = [(code, POMAR if code in PERENNIAL_MB else idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items())
@@ -254,18 +254,13 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     woody = g.f("Image.add", image1=dwb("trees"), image2=dwb("shrub_and_scrub"))
     is_ = lambda *keys: _any(g, [g.f("Image.eq", image1=label, image2=g.k(aa.GROUP_INDEX[k] + 1)) for k in keys])  # noqa: E731
     both = lambda a, b: g.f("Image.and", image1=a, image2=b)  # noqa: E731
-    # Pomar: perene no MapBiomas ou copa de árvore verde na seca em área que já foi aberta antes. Esse "jeito de
-    # pomar" vira exemplo de pomar e sai dos exemplos de mata — o motor aprende que manga irrigada não é Caatinga.
-    history = _history(g, mb, year, mb_band)
-    orchard_like = _irrigated(g, ndvi_wet, ndvi_dry) if history is None else both(_irrigated(g, ndvi_wet, ndvi_dry),
-                                                                                g.f("Image.eq", image1=history, image2=g.k(1)))
-    if history is not None:
-        pseudo = both(both(orchard_like, g.f("Image.gte", image1=woody, image2=g.k(POMAR_WOODY))), is_("vegetacao", "lavoura"))
-        label = g.f("Image.where", input=label, test=pseudo, value=g.k(POMAR))
+    # Pomar: as lavouras perenes do MapBiomas (café, citros, outras perenes) entram como classe própria e não passam
+    # pelo filtro de "pouca árvore" — são lenhosas. (Rótulos de pomar inventados pelos sinais confundiram a Caatinga
+    # verde de beira de rio; a separação pomar × mata por sinais é feita no cruzamento, com o desenho do talhão.)
     is_pomar = g.f("Image.eq", image1=label, image2=g.k(POMAR))
     agrees = _any(g, [
         is_pomar,
-        both(both(is_("vegetacao"), g.f("Image.gte", image1=woody, image2=g.k(CONSENSUS_WOODY))), g.f("Image.not", value=orchard_like)),
+        both(is_("vegetacao"), g.f("Image.gte", image1=woody, image2=g.k(CONSENSUS_WOODY))),
         both(is_("pastagem", "lavoura", "solo_exposto"), g.f("Image.lt", image1=woody, image2=g.k(CONSENSUS_OPEN))),
         both(is_("construcoes"), g.f("Image.gte", image1=dwb("built"), image2=g.k(0.25))),
         both(is_("agua"), g.f("Image.gte", image1=dwb("water"), image2=g.k(0.5))),
@@ -508,9 +503,13 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         hectares = area_ha * mass / total
         if hectares < MIN_HA:
             continue
+        # Tira de 1–2 pixels na divisa entre duas classes é erro de borda (as imagens não casam ao metro): fica de fora.
+        members = set(cells)
+        if not any(all(n in members for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))) for x, y in cells):
+            continue
         rect = rectangularity(cells) if direction == "pomar" else None
-        # Só os sinais de cultivo, sem o motor ver plantio: exige talhão de bordas retas (o desenho do plantio).
-        if direction == "pomar" and eng_mass < 0.5 * mass and rect < RECT_MIN:
+        # Só os sinais de cultivo, sem o motor ver plantio: exige talhão de bordas retas (o desenho do plantio) e ≥ 1 ha.
+        if direction == "pomar" and eng_mass < 0.5 * mass and (rect < RECT_MIN or hectares < POMAR_SIGNS_HA):
             continue
         found.append({"cells": cells, "hectares": hectares, "to": target, "from": max(froms, key=froms.get), "direction": direction,
                       "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass), "rect": rect,
