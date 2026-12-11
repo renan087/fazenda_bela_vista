@@ -1034,9 +1034,9 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         my = 188
         p.image(rmap, MARGIN, my, mw, mh)
         _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
-        legend = [("Impede", ERR), ("Verificar", WARN)] if (restricoes or {}).get("overlays") else []
+        legend = restr_legend(restricoes or {})
         if legend:
-            lw = 120
+            lw = max(_width(name, 9, 400) for name, _ in legend + [("Perímetro", "")]) + 34
             p.rect(MARGIN + 12, my + 12, lw, 24 + 15 * (len(legend) + 1), "#FFFFFF", radius=4, alpha=0.95)
             _eyebrow(p, MARGIN + 24, my + 28, "Legenda", size=6.5)
             ly = my + 44
@@ -1159,6 +1159,30 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
 
 def _fit_para(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + "…"
+
+
+def restr_legend(restricoes: dict[str, Any]) -> list[tuple[str, str]]:
+    """Legenda do mapa das restrições: Impede/Verificar e o PRODES por ano (ou numa cor só, se o técnico escolheu)."""
+    overlays = [o for o in restricoes.get("overlays") or [] if isinstance(o, dict)]
+    legend: list[tuple[str, str]] = []
+    others = [o for o in overlays if not str(o.get("key", "")).startswith("prodes")]
+    if any(_color(o.get("color")).upper() == "#B42318" for o in others):
+        legend.append(("Impede", ERR))
+    if any(_color(o.get("color")).upper() != "#B42318" for o in others):
+        legend.append(("Verificar", WARN))
+    years = sorted((o for o in overlays if str(o.get("key", "")).startswith("prodes:") and o.get("key") != "prodes:antigo"),
+                   key=lambda o: str(o.get("key")))
+    single = restricoes.get("prodes_color")
+    if years and single:
+        legend.append(("Desmatamento após 2008", _color(single)))
+    elif years:
+        shown = years[-7:] if len(years) > 8 else years
+        if len(years) > 8:
+            legend.append((f"PRODES {str(years[0]['key'])[7:]} a {str(years[-8]['key'])[7:]}", _color(years[0].get("color"))))
+        legend += [(f"PRODES {str(o['key'])[7:]}", _color(o.get("color"))) for o in shown]
+    if any(o.get("key") == "prodes:antigo" for o in overlays):
+        legend.append(("Desmatamento até 2008", "#8C9690"))
+    return legend
 
 
 def _open_sub(share: float, names: list[str]) -> str:

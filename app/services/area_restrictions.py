@@ -379,8 +379,9 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
 
     overlays = []
     by_key = {c["key"]: c for c in checks}
+    prodes_layer_colors = (by_key.get(PRODES["key"]) or {}).get("layer_colors") or {}
     for key, layer in layers.items():
-        color = RED if by_key[key]["status"] == "block" else AMBER
+        color = prodes_layer_colors.get(key) or (RED if by_key[key]["status"] == "block" else AMBER)
         overlays.append({"key": key, "image": area_analysis._overlay_png(ImageChops.logical_and(layer, grid.inside).convert("L"), color), "color": color})
     blocks = sum(1 for c in checks if c["status"] == "block")
     warns = sum(1 for c in checks if c["status"] == "warn")
@@ -404,7 +405,7 @@ def _prodes_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], 
     entry = {"key": PRODES["key"], "name": PRODES["name"], "detail": PRODES["detail"], "items": [], "nearby": [], "hectares": 0.0}
     failed = [err for _, err in prodes_results if err]
     by_year: dict[int, float] = {}
-    recent = Image.new("1", (grid.width, grid.height), 0)
+    year_layers: dict[int, Image.Image] = {}
     for features, _ in prodes_results:
         for feature in features:
             props = feature.get("properties") or {}
@@ -419,22 +420,54 @@ def _prodes_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], 
             if ha < MIN_HA:
                 continue
             by_year[year] = by_year.get(year, 0.0) + ha
-            if year >= CODE_YEAR:
-                grid.add(recent, piece)
+            if year not in year_layers:
+                year_layers[year] = Image.new("1", (grid.width, grid.height), 0)
+            grid.add(year_layers[year], piece)
     after = {y: ha for y, ha in by_year.items() if y >= CODE_YEAR}
     before = sum(ha for y, ha in by_year.items() if y < CODE_YEAR)
+    colors = prodes_colors(sorted(after))
     entry["items"] = [{"title": f"Desmatamento de {y}", "subtitle": f"PRODES {y} · ago/{y - 1} a jul/{y}", "hectares": round(ha, 2),
-                       "hectares_label": f"{area_analysis._fmt(ha)} ha"} for y, ha in sorted(after.items(), key=lambda kv: -kv[1])]
+                       "hectares_label": f"{area_analysis._fmt(ha)} ha", "year": y, "color": colors[y], "layer": f"prodes:{y}"}
+                      for y, ha in sorted(after.items(), key=lambda kv: -kv[1])]
+    # Cada ano vira uma camada com cor própria; o antigo (até 2008) sai em cinza, só para referência.
+    for y in sorted(after):
+        layers[f"prodes:{y}"] = year_layers[y]
+        entry.setdefault("layer_colors", {})[f"prodes:{y}"] = colors[y]
+    old_years = sorted(y for y in by_year if y < CODE_YEAR)
+    if old_years and before >= MIN_HA:
+        old = Image.new("1", (grid.width, grid.height), 0)
+        for y in old_years:
+            old = ImageChops.logical_or(old, year_layers[y])
+        layers["prodes:antigo"] = old
+        entry.setdefault("layer_colors", {})["prodes:antigo"] = OLD_COLOR
+        entry["before_years"] = [old_years[0], old_years[-1]]
     entry["hectares"] = round(sum(after.values()), 2)
     entry["before_ha"] = round(before, 2)
     if after:
         entry.update(status="warn", tag=f"Verificar · {area_analysis._fmt(entry['hectares'])} ha",
                      summary=f"Desmatamento depois de 22/07/2008 em {area_analysis._fmt(entry['hectares'])} ha "
                              f"({', '.join(str(y) for y in sorted(after))}). Confira se há autorização de supressão.")
-        layers["prodes"] = recent
     elif len(failed) == len(PRODES_WORKSPACES):
         entry.update(status="error", tag="Sem resposta", summary="O PRODES não respondeu agora. Tente de novo mais tarde.")
     else:
         entry.update(status="ok", tag="Nada consta",
                      summary="Sem desmatamento depois de 22/07/2008." + (f" Desmatamento antigo (até 2008): {area_analysis._fmt(before)} ha." if before >= MIN_HA else ""))
     checks.insert(0, entry)
+
+
+OLD_COLOR = "#8C9690"
+_RAMP = ((0xF6, 0xD0, 0x6A), (0xE8, 0x89, 0x2E), (0xA3, 0x2B, 0x12))  # mais antigo → mais recente
+
+
+def prodes_colors(years: list[int]) -> dict[int, str]:
+    """Cor por ano do PRODES: amarelo nos anos mais antigos até vinho nos mais recentes."""
+    if not years:
+        return {}
+    lo, hi = min(years), max(years)
+    out = {}
+    for year in years:
+        t = 0.0 if hi == lo else (year - lo) / (hi - lo)
+        a, b = (_RAMP[0], _RAMP[1]) if t <= 0.5 else (_RAMP[1], _RAMP[2])
+        u = t * 2 if t <= 0.5 else (t - 0.5) * 2
+        out[year] = "#" + "".join(f"{round(a[i] + (b[i] - a[i]) * u):02X}" for i in range(3))
+    return out

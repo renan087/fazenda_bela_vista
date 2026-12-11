@@ -11876,6 +11876,11 @@ html[data-sf-theme="dark"] .aa-rp-all { background: transparent; color: #9BCB6B;
 html[data-sf-theme="dark"] .aa-rp-all:hover { background: rgba(68,106,54,.08); }
 html[data-sf-theme="dark"] .aa-rp-foot { background: linear-gradient(rgba(255,255,255,0),rgba(11, 16, 14, .92) 30%); }
 html[data-sf-theme="dark"] .aa-rp-foot p { color: #8C978F; }
+html[data-sf-theme="dark"] .aa-rs-seg { background: rgba(22,32,26,.06); }
+html[data-sf-theme="dark"] .aa-rs-seg button { background: transparent; color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-rs-seg button[aria-checked=true] { background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-rs-sw button { border: 2px solid #121916; background: var(--c); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.40); }
+html[data-sf-theme="dark"] .aa-pop .leaflet-popup-content { color: #16201A; }
 /* backups.html */
 html[data-sf-theme="dark"] .app-hint-popover::backdrop { background: rgba(15, 23, 42, 0.35); }
 html[data-sf-theme="dark"] .backup-progress-overlay { background: rgba(18, 32, 47, 0.82); }

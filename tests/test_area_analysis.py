@@ -492,7 +492,12 @@ def test_restrictions_measure_overlap_and_rate_each_base(monkeypatch):
     assert by["prodes"]["status"] == "warn" and [i["title"] for i in by["prodes"]["items"]] == ["Desmatamento de 2015"]
     assert 8 < by["prodes"]["before_ha"] < 12
     assert result["counts"] == {"block": 1, "warn": 2, "error": 1, "ok": 4}
-    assert {o["key"] for o in result["overlays"]} == {"embargo_ibama", "uc_estadual", "prodes"}
+    assert {o["key"] for o in result["overlays"]} == {"embargo_ibama", "uc_estadual", "prodes:2015", "prodes:antigo"}
+    colors = {o["key"]: o["color"] for o in result["overlays"]}
+    assert colors["prodes:antigo"] == rs.OLD_COLOR and colors["prodes:2015"] == by["prodes"]["items"][0]["color"]
+    assert by["prodes"]["items"][0]["year"] == 2015 and by["prodes"]["before_years"] == [2005, 2005]
+    ramp = rs.prodes_colors([2010, 2015, 2020])
+    assert ramp[2010] == "#F6D06A" and ramp[2020] == "#A32B12" and ramp[2015] == "#E8892E"
 
 
 
@@ -647,3 +652,15 @@ def test_restrictions_only_query_the_chosen_bases(area_app, monkeypatch):
     assert [c["key"] for c in data["checks"]] == ["terra_indigena"]
     page = area_app.get("/analise-area")
     assert "data-restr-bases" in page.text and "Desmatamento (PRODES)" in page.text
+
+
+def test_restriction_legend_by_year_or_single_color():
+    overlays = [{"key": "embargo_ibama", "color": "#B42318"}, {"key": "prodes:2012", "color": "#F6D06A"},
+                {"key": "prodes:2020", "color": "#A32B12"}, {"key": "prodes:antigo", "color": "#8C9690"}]
+    legend = ar.restr_legend({"overlays": overlays})
+    assert [n for n, _ in legend] == ["Impede", "PRODES 2012", "PRODES 2020", "Desmatamento até 2008"]
+    single = ar.restr_legend({"overlays": overlays, "prodes_color": "#1F5FA8"})
+    assert ("Desmatamento após 2008", "#1F5FA8") in single and not any(n.startswith("PRODES 20") for n, _ in single)
+    many = [{"key": f"prodes:{y}", "color": "#E8892E"} for y in range(2010, 2022)]
+    names = [n for n, _ in ar.restr_legend({"overlays": many})]
+    assert names[0] == "PRODES 2010 a 2014" and names[-1] == "PRODES 2021" and len(names) == 8

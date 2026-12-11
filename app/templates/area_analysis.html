@@ -346,6 +346,19 @@
 .aa-rp-foot .aa-btn{width:100%;box-shadow:none}
 .aa-rp-foot .aa-btn:disabled{opacity:.5;cursor:not-allowed}
 .aa-rp-foot p{margin:6px 0 0;font-size:10.5px;color:#7A857E;text-align:center}
+.aa-rs-yr{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:0}
+.aa-rs-tip em{font-size:11.5px}
+.aa-rs-color{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:8px 0 0 22px}
+.aa-rs-seg{display:inline-flex;padding:3px;border-radius:10px;background:rgba(22,32,26,.06);gap:2px}
+.aa-rs-seg button{min-height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;font:600 12px Inter,sans-serif;color:#5B6660;cursor:pointer}
+.aa-rs-seg button[aria-checked=true]{background:#fff;color:#16201A;box-shadow:0 1px 4px rgba(10,16,13,.14)}
+.aa-rs-sw{display:flex;gap:6px}
+.aa-rs-sw button{width:28px;height:28px;border-radius:50%;border:2px solid #fff;background:var(--c);box-shadow:0 0 0 1px rgba(22,32,26,.18);cursor:pointer;padding:0}
+.aa-rs-sw button[aria-checked=true]{box-shadow:0 0 0 2px #16201A}
+.aa-rs-seg button:focus-visible,.aa-rs-sw button:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-pop .leaflet-popup-content{font:12.5px/1.5 Inter,sans-serif;color:#16201A;margin:10px 14px}
+.aa-pop .leaflet-popup-content b{font-size:13.5px}
+@media (prefers-reduced-motion:no-preference){.aa-rs-seg button,.aa-rs-sw button{transition:background-color .2s,box-shadow .2s}}
 </style>
 
 <div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}' data-restr-bases='{{ restr_bases|tojson }}'>
@@ -558,5 +571,5 @@
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=13"></script>
+<script src="/static/js/area_analysis.js?v=15"></script>
 {% endblock %}

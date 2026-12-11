@@ -485,6 +485,101 @@
     });
     rows.querySelector('[data-rp-go]').addEventListener('click', () => { if (restrPick.size) loadLazy('restr'); });
   };
+  // Toque no mapa sobre uma mancha do PRODES: mostra o ano (lê o pixel da camada de cada ano).
+  const OLD_PRODES = '#8C9690';
+  const prodesSamplers = {};
+  const fmtHa = (n) => `${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ha`;
+  const loadSamplers = (data) => {
+    Object.keys(prodesSamplers).forEach((k) => delete prodesSamplers[k]);
+    (data.overlays || []).filter((o) => o.key.startsWith('prodes:')).forEach((o) => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = img.naturalWidth;
+        cv.height = img.naturalHeight;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        prodesSamplers[o.key] = { ctx, w: cv.width, h: cv.height };
+        if (prodesColor && views.restr.data === data) applyProdesColor();
+      };
+      img.src = o.image;
+    });
+  };
+  const prodesAt = (latlng) => {
+    const v = views.restr;
+    const d = v.data;
+    if (!d || !d.overlay_bounds) return null;
+    const [[south, west], [north, east]] = d.overlay_bounds;
+    const a = map.latLngToContainerPoint([north, west]);
+    const b = map.latLngToContainerPoint([south, east]);
+    const p = map.latLngToContainerPoint(latlng);
+    const fx = (p.x - a.x) / (b.x - a.x);
+    const fy = (p.y - a.y) / (b.y - a.y);
+    if (fx < 0 || fx >= 1 || fy < 0 || fy >= 1) return null;
+    const keys = Object.keys(prodesSamplers).filter((k) => v.visible[k] !== false).sort((x, y) => (x < y ? 1 : -1));
+    for (const k of keys) {
+      const sm = prodesSamplers[k];
+      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = Math.min(sm.w - 1, Math.max(0, Math.floor(fx * sm.w) + dx));
+        const y = Math.min(sm.h - 1, Math.max(0, Math.floor(fy * sm.h) + dy));
+        if (sm.ctx.getImageData(x, y, 1, 1).data[3] > 0) return k;
+      }
+    }
+    return null;
+  };
+  map.on('click', (e) => {
+    if (tab !== 'restr' || state.draw || (typeof fx !== 'undefined' && fx.on)) return;
+    const key = prodesAt(e.latlng);
+    if (!key) return;
+    const c = views.restr.data.checks.find((x) => x.key === 'prodes');
+    let html;
+    if (key === 'prodes:antigo') {
+      const yrs = c.before_years ? (c.before_years[0] === c.before_years[1] ? c.before_years[0] : c.before_years.join(' a ')) : 'até 2008';
+      html = `<b>Desmatamento antigo · ${esc(yrs)}</b><br>Antes do marco de 22/07/2008 do Código Florestal.<br>${esc(fmtHa(c.before_ha))} no imóvel (todos os anos antigos)`;
+    } else {
+      const it = c.items.find((i) => i.layer === key);
+      if (!it) return;
+      html = `<b>${esc(it.title)}</b><br>${esc(it.subtitle)}<br>${esc(it.hectares_label)} no imóvel neste ano`;
+    }
+    L.popup({ className: 'aa-pop', maxWidth: 260 }).setLatLng(e.latlng).setContent(html).openOn(map);
+  });
+
+  // Cor do desmatamento: por ano (padrão) ou uma cor só, escolhida pelo usuário (fica guardada).
+  const PRODES_SWATCHES = [['#B42318', 'Vermelho'], ['#E8892E', 'Laranja'], ['#F2C230', 'Amarelo'], ['#C2185B', 'Rosa'], ['#7B3FA0', 'Roxo'], ['#1F5FA8', 'Azul']];
+  let prodesColor = (() => { try { return localStorage.getItem('aa-prodes-cor') || ''; } catch { return ''; } })();
+  if (prodesColor && !PRODES_SWATCHES.some(([h]) => h === prodesColor)) prodesColor = '';
+  const recolorCache = {};
+  const recolored = (key, hex) => {
+    const sm = prodesSamplers[key];
+    if (!sm) return null;
+    const id = `${key}|${hex}`;
+    if (recolorCache[id]) return recolorCache[id];
+    const img = sm.ctx.getImageData(0, 0, sm.w, sm.h);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (let i = 0; i < img.data.length; i += 4) { img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; }
+    const cv = document.createElement('canvas');
+    cv.width = sm.w;
+    cv.height = sm.h;
+    cv.getContext('2d').putImageData(img, 0, 0);
+    recolorCache[id] = cv.toDataURL('image/png');
+    return recolorCache[id];
+  };
+  const prodesYearKeys = (d) => (d?.overlays || []).filter((o) => o.key.startsWith('prodes:') && o.key !== 'prodes:antigo');
+  const applyProdesColor = () => {
+    const v = views.restr;
+    prodesYearKeys(v.data).forEach((o) => {
+      const layer = v.overlays[o.key];
+      if (!layer) return;
+      layer.setUrl(prodesColor ? (recolored(o.key, prodesColor) || o.image) : o.image);
+    });
+  };
+  const setProdesColor = (hex) => {
+    prodesColor = hex;
+    try { localStorage.setItem('aa-prodes-cor', hex); } catch { /* segue */ }
+    applyProdesColor();
+    if (tab === 'restr' && views.restr.data) renderRows(views.restr);
+  };
+
   const restrAgain = () => {
     const v = views.restr;
     detachOverlays(v);
@@ -510,25 +605,45 @@
     v.data.checks.forEach((c) => {
       const row = document.createElement('div');
       row.className = 'aa-row aa-rs';
-      const items = c.items.slice(0, 3).map((i) => `<li><span>${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
-        + (c.items.length > 3 ? `<li><span><em>e mais ${c.items.length - 3}</em></span></li>` : '');
+      const isProdes = c.key === 'prodes';
+      const shown = isProdes ? [...c.items].sort((x, y) => y.year - x.year) : c.items.slice(0, 3);
+      const dot = (color) => (color ? `<i class="aa-rs-yr" style="background:${esc(color)}"></i>` : '');
+      let items = shown.map((i) => `<li><span>${dot(isProdes && prodesColor ? prodesColor : i.color)}${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
+        + (c.items.length > shown.length ? `<li><span><em>e mais ${c.items.length - shown.length}</em></span></li>` : '');
+      if (isProdes && c.before_ha > 0) {
+        const yrs = c.before_years ? ` (${c.before_years[0] === c.before_years[1] ? c.before_years[0] : c.before_years.join('–')})` : '';
+        items += `<li><span>${dot(OLD_PRODES)}Até 2008${esc(yrs)} <em>antes do marco de 22/07/2008, só referência</em></span><b>${esc(fmtHa(c.before_ha))}</b></li>`;
+      }
+      if (isProdes && (c.items.length || c.before_ha > 0) && v.overlays[`prodes:${c.items[0]?.year}`]) items += '<li class="aa-rs-tip"><span><em>Toque numa mancha no mapa para ver o ano.</em></span></li>';
       row.innerHTML = `<span class="dot"></span><span class="nm"><span>${esc(c.name)}</span><small>${esc(c.summary)}</small></span>`
         + `<span class="aa-tag is-${c.status}">${esc(c.tag)}</span>`;
       row.querySelector('.dot').style.background = STATUS[c.status] || STATUS.error;
-      if (v.overlays[c.key]) {
+      const keys = Object.keys(v.overlays).filter((k) => k === c.key || k.startsWith(`${c.key}:`));
+      if (keys.length) {
         const sw = document.createElement('input');
         sw.type = 'checkbox';
         sw.setAttribute('role', 'switch');
         sw.className = 'aa-switch';
-        sw.checked = v.visible[c.key] !== false;
+        sw.checked = v.visible[keys[0]] !== false;
         sw.setAttribute('aria-label', `Mostrar ${c.name.toLowerCase()} no mapa`);
         sw.addEventListener('change', () => {
-          v.visible[c.key] = sw.checked;
-          v.overlays[c.key].setOpacity(sw.checked ? state.opacity : 0);
+          keys.forEach((k) => { v.visible[k] = sw.checked; v.overlays[k].setOpacity(sw.checked ? state.opacity : 0); });
+          if (!sw.checked) map.closePopup();
         });
         row.appendChild(sw);
       }
       if (items) row.insertAdjacentHTML('beforeend', `<ul class="aa-rs-items">${items}</ul>`);
+      if (isProdes && c.items.length && keys.length) {
+        const box = document.createElement('div');
+        box.className = 'aa-rs-color';
+        box.innerHTML = `<div class="aa-rs-seg" role="radiogroup" aria-label="Cores do desmatamento">`
+          + `<button type="button" role="radio" aria-checked="${!prodesColor}" data-mode="ano">Cor por ano</button>`
+          + `<button type="button" role="radio" aria-checked="${!!prodesColor}" data-mode="uma">Uma cor</button></div>`
+          + (prodesColor ? `<div class="aa-rs-sw" role="radiogroup" aria-label="Escolha a cor">${PRODES_SWATCHES.map(([hex, name]) => `<button type="button" role="radio" aria-checked="${hex === prodesColor}" aria-label="${name}" title="${name}" data-hex="${hex}" style="--c:${hex}"></button>`).join('')}</div>` : '');
+        box.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.mode === 'uma' ? (prodesColor || PRODES_SWATCHES[0][0]) : '')));
+        box.querySelectorAll('[data-hex]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.hex)));
+        row.appendChild(box);
+      }
       rows.appendChild(row);
     });
   };
@@ -711,6 +826,7 @@
     try {
       const data = await post(LAZY[key].url, { geometry: JSON.stringify(state.perimeter.geometry), ...(LAZY[key].fields ? LAZY[key].fields() : {}) });
       loadView(key, data);
+      if (key === 'restr') loadSamplers(data);
     } catch (e) {
       v.loading = false;
       if (tab === key) {
@@ -822,7 +938,6 @@
   const fxErr = $('[data-aa-fx-error]');
   const fx = { on: false, step: 1, points: [], measured: null, pick: '', preview: null, busy: false, layer: L.layerGroup(), doneLayer: L.layerGroup() };
   state.fixes = [];
-  const fmtHa = (n) => `${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ha`;
   const fmtPct = (n) => `${Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
   const fxShape = () => { const r = fx.points.map((p) => [p.lng, p.lat]); r.push(r[0]); return { type: 'Polygon', coordinates: [r] }; };
   const fxPost = (extra) => post('/analise-area/analisar', {
@@ -1167,7 +1282,15 @@
       uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year', 'corrections']),
       relevo: withRelief ? pick(views.relevo.data, ['classes', 'overlays', 'overlay_bounds', 'aptitude', 'summary', 'legal', 'source']) : null,
       benfeitorias: bf.data && f.incluir_benfeitorias.checked ? pick(bf.data, ['count', 'count_label', 'area_m2', 'area_label', 'share', 'sizes', 'overlay', 'overlay_bounds', 'source', 'min_confidence']) : null,
-      restricoes: withRestr ? pick(views.restr.data, ['checks', 'overlays', 'overlay_bounds', 'bioma', 'counts', 'consulted_at', 'source']) : null,
+      restricoes: withRestr ? (() => {
+        const r = pick(views.restr.data, ['checks', 'overlays', 'overlay_bounds', 'bioma', 'counts', 'consulted_at', 'source']);
+        if (prodesColor && r.overlays) {
+          r.prodes_color = prodesColor;
+          r.overlays = r.overlays.map((o) => (o.key.startsWith('prodes:') && o.key !== 'prodes:antigo'
+            ? { ...o, color: prodesColor, image: recolored(o.key, prodesColor) || o.image } : o));
+        }
+        return r;
+      })() : null,
     };
     const body = new FormData();
     body.append('csrf_token', csrf);
