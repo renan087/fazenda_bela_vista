@@ -4,6 +4,8 @@
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
 {%- elif name == 'up' %}<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>
 {%- elif name == 'poly' %}<path d="M4 7 9 4l11 4-2 12-12-2z"/>
+{%- elif name == 'save' %}<path d="M6 4h12v17l-6-4-6 4z"/>
+{%- elif name == 'user' %}<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/>
 {%- elif name == 'home' %}<path d="M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6"/>
 {%- elif name == 'dl' %}<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>
 {%- elif name == 'pen' %}<path d="m4 20 4-1L19 8l-3-3L5 16zM14 7l3 3"/>
@@ -462,6 +464,19 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-ld-opt small{display:block;font-weight:400;color:#7A857E;font-size:11.5px}
 .aa-ld [hidden]{display:none!important}
 .aa-ld-save{min-height:56px}
+.aa-sv-box{width:min(500px,100%)}
+.aa-sv-body{display:flex;flex-direction:column;gap:14px}
+.aa-sv-pane{display:flex;flex-direction:column;gap:14px}
+.aa-sv-area{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #E3E8E2;border-radius:12px;background:#F6F8F5;font-size:13px;color:#5B6660}
+.aa-sv-area b{display:block;font-size:14px;color:#16201A}
+.aa-sv-area .ic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:#EEF3EB;color:#446A36}
+.aa-sv-row{display:flex;gap:8px}.aa-sv-row .aa-input{flex:1;min-width:0}
+.aa-ld .aa-sv-new{flex:none;min-height:44px;box-shadow:none;border-color:#E3E8E2;background:#fff;padding:0 12px}
+.aa-sv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.aa-sv-back{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;color:#446A36;font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
+.aa-field label i{font-style:normal;color:#B42318}
+.aa [data-aa-save].is-saved{color:#1F7A3A}
+@media (max-width:639px){.aa-sv-grid{grid-template-columns:1fr}.aa-sv-row{flex-wrap:wrap}.aa-ld .aa-sv-new{flex:1 1 100%}}
 .aa-ld-link{margin-top:12px}
 .aa-prop-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:32px;font-size:12.5px;font-weight:600;color:#446A36;text-decoration:none}.aa-prop-link:hover{text-decoration:underline}
 .aa-ld-logo{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px dashed #C9D2C6;border-radius:12px}
@@ -601,6 +616,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
         <button type="button" class="aa-btn aa-car" data-aa-car-copy hidden title="Copiar o número do CAR" aria-label="Copiar o número do CAR"><span class="aa-car-k">CAR</span><span class="aa-car-n" data-aa-car-num></span><span class="aa-car-ic" data-aa-car-ic aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></svg></span></button>
         <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}KML</button>
         <button type="button" class="aa-btn" data-aa-fix aria-pressed="false">{{ ic('pen', 16) }}<span data-aa-fix-label>Corrigir</span></button>
+        <button type="button" class="aa-btn" data-aa-save title="Salvar em Imóveis, ligada a um cliente"><span data-aa-save-ic>{{ ic('save', 16) }}</span><span data-aa-save-ic-on hidden>{{ ic('check', 16, 2.4) }}</span><span data-aa-save-label>Salvar</span></button>
         <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}Laudo</button>
         <button type="button" class="aa-btn is-primary" data-aa-new>{{ ic('plus', 16, 2.2) }}Nova análise</button>
         <div class="aa-info">
@@ -825,6 +841,37 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
     </div>
   </form>
 </div>
+<div class="aa-ld" data-aa-sv hidden role="dialog" aria-modal="true" aria-labelledby="aa-sv-title">
+  <form class="aa-ld-box aa-sv-box" data-aa-sv-form novalidate>
+    <div class="aa-ld-head">
+      <div><h2 id="aa-sv-title" data-aa-sv-title>Salvar análise</h2><p data-aa-sv-sub>A área fica em Imóveis, ligada ao cliente, para analisar de novo com um toque.</p></div>
+      <button type="button" class="aa-ld-x" data-aa-sv-close aria-label="Fechar">{{ ic('x', 18) }}</button>
+    </div>
+    <div class="aa-ld-body aa-sv-body">
+      <div class="aa-sv-area" data-aa-sv-area></div>
+      <div class="aa-sv-pane" data-aa-sv-main>
+        <div class="aa-field"><label for="aa-sv-name">Nome do imóvel <i>*</i></label><input id="aa-sv-name" class="aa-input" name="name" maxlength="160" autocomplete="off" placeholder="Ex.: Fazenda Boa Vista"></div>
+        <div class="aa-field"><label for="aa-sv-cli">Cliente</label>
+          <div class="aa-sv-row"><select id="aa-sv-cli" class="aa-input" name="client_id" data-aa-sv-cli></select>
+          <button type="button" class="aa-btn aa-sv-new" data-aa-sv-new>{{ ic('user', 16) }}Novo cliente</button></div></div>
+      </div>
+      <div class="aa-sv-pane" data-aa-sv-client hidden>
+        <button type="button" class="aa-sv-back" data-aa-sv-back>{{ ic('back', 16, 2.2) }}Voltar sem cadastrar</button>
+        <div class="aa-field"><label for="aa-sv-cname">Nome do cliente <i>*</i></label><input id="aa-sv-cname" class="aa-input" maxlength="160" autocomplete="off" placeholder="Nome completo ou razão social" data-aa-sv-c="name"></div>
+        <div class="aa-sv-grid">
+          <div class="aa-field"><label for="aa-sv-cdoc">CPF ou CNPJ</label><input id="aa-sv-cdoc" class="aa-input" inputmode="numeric" maxlength="18" placeholder="Opcional" data-aa-sv-c="document"></div>
+          <div class="aa-field"><label for="aa-sv-cphone">Telefone</label><input id="aa-sv-cphone" class="aa-input" type="tel" inputmode="tel" maxlength="15" autocomplete="tel" placeholder="(00) 00000-0000" data-aa-sv-c="phone"></div>
+        </div>
+        <div class="aa-field"><label for="aa-sv-cmail">E-mail</label><input id="aa-sv-cmail" class="aa-input" type="email" maxlength="160" placeholder="Opcional" data-aa-sv-c="email"></div>
+      </div>
+    </div>
+    <div class="aa-ld-foot">
+      <div class="aa-error" data-aa-sv-error role="alert" hidden></div>
+      <button type="button" class="aa-btn" data-aa-sv-cancel>Cancelar</button>
+      <button type="submit" class="aa-btn is-primary" data-aa-sv-go>{{ ic('save', 16) }}<span data-aa-sv-go-label>Salvar análise</span></button>
+    </div>
+  </form>
+</div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=35"></script>
+<script src="/static/js/area_analysis.js?v=36"></script>
 {% endblock %}

@@ -1258,6 +1258,7 @@
   $('[data-aa-analyze]').addEventListener('click', async () => {
     const p = state.perimeter;
     if (!p) return;
+    svSync();
     fxExit();
     collapse(false, false);
     state.fixes = [];
@@ -1968,6 +1969,150 @@
       ldBusy(false);
       ldSetError(err.message);
     }
+  });
+
+  // ---------------------------------------------------------------- salvar análise (Imóveis + cliente)
+  const sv = document.querySelector('[data-aa-sv]');
+  const svForm = sv.querySelector('[data-aa-sv-form]');
+  const svErr = sv.querySelector('[data-aa-sv-error]');
+  const svGo = sv.querySelector('[data-aa-sv-go]');
+  const svCli = sv.querySelector('[data-aa-sv-cli]');
+  const svName = svForm.elements.name;
+  const svC = (k) => sv.querySelector(`[data-aa-sv-c="${k}"]`);
+  const svBtn = $('[data-aa-save]');
+  let svClientMode = false;
+  let svLast = null;
+  const svSetError = (msg) => { svErr.textContent = msg || ''; svErr.hidden = !msg; };
+  const svSync = () => {
+    const on = !!(state.perimeter && state.perimeter.property_id);
+    svBtn.classList.toggle('is-saved', on);
+    show(svBtn.querySelector('[data-aa-save-ic]'), !on);
+    show(svBtn.querySelector('[data-aa-save-ic-on]'), on);
+    svBtn.querySelector('[data-aa-save-label]').textContent = on ? 'Salva' : 'Salvar';
+    svBtn.title = on ? 'Salva em Imóveis. Toque para trocar o cliente ou o nome.' : 'Salvar em Imóveis, ligada a um cliente';
+  };
+  const maskDoc = (el) => {
+    const d = el.value.replace(/\D/g, '').slice(0, 14);
+    el.value = d.length <= 11
+      ? d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+      : d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+  };
+  const maskPhone = (el) => {
+    const d = el.value.replace(/\D/g, '').slice(0, 11);
+    if (!d) { el.value = ''; return; }
+    if (d.length <= 2) { el.value = `(${d}`; return; }
+    const rest = d.slice(2);
+    const cut = d.length === 11 ? 5 : 4;
+    el.value = `(${d.slice(0, 2)}) ${rest.length > cut ? `${rest.slice(0, cut)}-${rest.slice(cut)}` : rest}`;
+  };
+  svC('document').addEventListener('input', (e) => maskDoc(e.target));
+  svC('phone').addEventListener('input', (e) => maskPhone(e.target));
+  const svFillClients = (sel) => {
+    svCli.innerHTML = '<option value="">Sem cliente</option>' + records.clients.map((c) => `<option value="${c.id}">${ldEsc(c.name)}</option>`).join('');
+    svCli.value = sel ? String(sel) : '';
+  };
+  const svMode = (client) => {
+    svClientMode = client;
+    show(sv.querySelector('[data-aa-sv-main]'), !client);
+    show(sv.querySelector('[data-aa-sv-client]'), client);
+    sv.querySelector('[data-aa-sv-title]').textContent = client ? 'Novo cliente' : 'Salvar análise';
+    sv.querySelector('[data-aa-sv-sub]').textContent = client ? 'Depois de salvar, ele já fica escolhido nesta análise.' : 'A área fica em Imóveis, ligada ao cliente, para analisar de novo com um toque.';
+    sv.querySelector('[data-aa-sv-go-label]').textContent = client ? 'Salvar cliente' : 'Salvar análise';
+    sv.querySelector('[data-aa-sv-cancel]').textContent = client ? 'Voltar' : 'Cancelar';
+    svSetError('');
+    setTimeout(() => (client ? svC('name') : svName).focus(), 40);
+  };
+  const svBusy = (on, text) => {
+    svGo.disabled = on;
+    sv.querySelector('[data-aa-sv-go-label]').textContent = on ? text : (svClientMode ? 'Salvar cliente' : 'Salvar análise');
+  };
+  const svOpen = () => {
+    const p = state.perimeter;
+    if (!p) return;
+    const prop = p.property_id ? records.properties.find((x) => x.id === p.property_id) : null;
+    const saved = ldSaved();
+    const fromLaudo = p.car_number && saved.imoveis && saved.imoveis[p.car_number] ? saved.imoveis[p.car_number].imovel : '';
+    const generic = /^(área desenhada|área analisada)$/i.test(p.label || '') || p.label === p.location;
+    svName.value = (prop && prop.name) || fromLaudo || (generic ? '' : p.label || '');
+    svFillClients((prop && prop.client_id) || p.client_id || '');
+    ['name', 'document', 'phone', 'email'].forEach((k) => { svC(k).value = ''; });
+    const car = p.car_number ? `CAR ${p.car_number.slice(0, 11)}…${p.car_number.slice(-4)}` : p.source;
+    sv.querySelector('[data-aa-sv-area]').innerHTML = `<span class="ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 9 4l11 4-2 12-12-2z"/></svg></span>
+      <div><b>${ldEsc(p.area_label || '')}${p.location ? ` · ${ldEsc(p.location)}` : ''}</b>${ldEsc(prop ? `Já está em Imóveis · ${car || ''}` : car || '')}</div>`;
+    svMode(false);
+    svBusy(false);
+    svLast = document.activeElement;
+    sv.hidden = false;
+    requestAnimationFrame(() => sv.classList.add('is-on'));
+  };
+  const svClose = () => {
+    if (svGo.disabled) return;
+    sv.classList.remove('is-on');
+    setTimeout(() => { sv.hidden = true; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);
+    if (svLast) svLast.focus({ preventScroll: true });
+  };
+  svBtn.addEventListener('click', svOpen);
+  sv.querySelector('[data-aa-sv-close]').addEventListener('click', svClose);
+  sv.querySelector('[data-aa-sv-new]').addEventListener('click', () => svMode(true));
+  sv.querySelector('[data-aa-sv-back]').addEventListener('click', () => svMode(false));
+  sv.querySelector('[data-aa-sv-cancel]').addEventListener('click', () => (svClientMode ? svMode(false) : svClose()));
+  sv.addEventListener('click', (e) => { if (e.target === sv) svClose(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || sv.hidden || svGo.disabled) return;
+    if (svClientMode) svMode(false); else svClose();
+  });
+  const svPost = async (url, fields) => {
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    Object.entries(fields).forEach(([k, v]) => body.append(k, v == null ? '' : v));
+    let res;
+    try { res = await fetch(url, { method: 'POST', body, credentials: 'same-origin' }); } catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui salvar agora. Tente de novo em alguns minutos.');
+    if (out.data) {
+      records.clients = (out.data.clients || []).map((c) => ({ id: c.id, name: c.name }));
+      records.properties = out.data.properties || records.properties;
+    }
+    return out;
+  };
+  svForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (svGo.disabled || !state.perimeter) return;
+    if (svClientMode) {
+      const name = svC('name').value.trim();
+      if (!name) { svSetError('Informe o nome do cliente.'); svC('name').focus(); return; }
+      svSetError('');
+      svBusy(true, 'Salvando o cliente…');
+      try {
+        const out = await svPost('/analise-area/clientes/salvar', { name, document: svC('document').value, phone: svC('phone').value, email: svC('email').value });
+        svBusy(false);
+        svMode(false);
+        svFillClients(out.id);
+        toast(`Cliente ${name} cadastrado e escolhido.`, 'ok');
+      } catch (err) { svBusy(false); svSetError(err.message); }
+      return;
+    }
+    const name = svName.value.trim();
+    if (!name) { svSetError('Informe o nome do imóvel.'); svName.focus(); return; }
+    svSetError('');
+    svBusy(true, 'Salvando…');
+    const p = state.perimeter;
+    try {
+      const out = await svPost('/analise-area/salvar', {
+        geometry: JSON.stringify(p.geometry), name, client_id: svCli.value, imovel_id: p.property_id || '',
+        car_number: p.car_number || '', location: p.location || '', source: p.source || '',
+      });
+      p.property_id = out.id;
+      p.client_id = svCli.value ? Number(svCli.value) : null;
+      p.label = name;
+      const title = $('[data-aa-title]');
+      if (title) title.textContent = name;
+      svSync();
+      svBusy(false);
+      svClose();
+      const cli = svCli.value ? svCli.options[svCli.selectedIndex].textContent : '';
+      toast(cli ? `Análise salva em Imóveis · ${name} · ${cli}.` : `Análise salva em Imóveis · ${name}.`, 'ok');
+    } catch (err) { svBusy(false); svSetError(err.message); }
   });
 
   $('[data-aa-new]').addEventListener('click', () => {

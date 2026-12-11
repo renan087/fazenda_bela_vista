@@ -26703,6 +26703,50 @@ async def area_records_property_save(
     return reply
 
 
+@router.post("/analise-area/salvar")
+def area_records_save_analysis(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    name: str = Form(""),
+    client_id: str = Form(""),
+    imovel_id: str = Form(""),
+    car_number: str = Form(""),
+    location: str = Form(""),
+    source: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Salva a área analisada em Imóveis, ligada ao cliente (sem gerar laudo)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    try:
+        perimeter = area_analysis.describe_perimeter(json.loads(geometry or "null"), source=source or "Análise de área", location=location, car_number=car_number)
+    except (ValueError, area_analysis.AreaAnalysisError) as exc:
+        message = str(exc) if isinstance(exc, area_analysis.AreaAnalysisError) else "Não consegui ler o perímetro. Refaça a análise."
+        return JSONResponse({"ok": False, "message": message}, status_code=422)
+    holder = {}
+
+    def run():
+        current = area_records.get_property(db, user.organization_id, imovel_id) if imovel_id else None
+        data = {"name": name, "client_id": client_id, "location": location, "car_number": car_number}
+        if current is not None:
+            data.update({"location": current.location or location, "car_number": current.car_number or car_number,
+                         "registration": current.registration, "notes": current.notes})
+        holder["p"] = area_records.save_property(db, user.organization_id, data, user.email or "", current.id if current else None, perimeter)
+
+    reply = _area_record_reply(db, user, run, "Análise salva em Imóveis.")
+    if reply.status_code != 200:
+        return reply
+    body = json.loads(reply.body)
+    body["id"] = holder["p"].id
+    return JSONResponse(body)
+
+
 @router.post("/analise-area/imoveis/{prop_id}/excluir")
 def area_records_property_delete(request: Request, prop_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)

@@ -1082,3 +1082,27 @@ def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
     assert area_app.post(f"/analise-area/laudos/{rid}/excluir", data={"csrf_token": csrf}).json()["ok"]
     assert area_app.get(f"/analise-area/laudos/{rid}/pdf").status_code == 404
 
+
+def test_analysis_is_saved_with_client_without_report(area_app):
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    shape = json.dumps(aa.normalize_geometry(SQUARE))
+
+    bad = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": "{}", "name": "X"})
+    assert bad.status_code == 422
+    assert area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": " "}).status_code == 422
+
+    cid = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "phone": "(77) 99999-1234"}).json()["id"]
+    first = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do CAR", "client_id": str(cid),
+                                                       "car_number": "BA-2907103-XYZ", "location": "Carinhanha · BA", "source": "CAR (SICAR)"}).json()
+    prop = first["data"]["properties"][0]
+    assert first["ok"] and prop["id"] == first["id"] and prop["client_name"] == "Ana Souza" and prop["has_geometry"]
+    assert prop["car_number"] == "BA-2907103-XYZ" and 99 < prop["area_ha"] < 101.5
+
+    other = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Bruno"}).json()["id"]
+    again = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do CAR", "client_id": str(other),
+                                                       "imovel_id": str(first["id"])}).json()
+    assert again["id"] == first["id"] and len(again["data"]["properties"]) == 1
+    assert again["data"]["properties"][0]["client_name"] == "Bruno" and again["data"]["properties"][0]["car_number"] == "BA-2907103-XYZ"
+
