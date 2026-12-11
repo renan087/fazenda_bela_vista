@@ -962,7 +962,7 @@ OVERLAY_MAX_SCALE = 48
 
 
 def clip_layer(layer: Image.Image, shape: dict[str, Any], left: float, top: float, step: float) -> Image.Image:
-    """Só o desenho: amplia a grade (vizinho mais próximo) e recorta no contorno exato do perímetro.
+    """Só o desenho: amplia a grade suavizada (bordas esfumaçadas) e recorta no contorno exato do perímetro.
 
     A conta de hectares continua na grade original; aqui só evita que os pixels de 30 m
     da borda pintem fora do imóvel (em áreas pequenas eles ficam grandes na tela).
@@ -970,7 +970,7 @@ def clip_layer(layer: Image.Image, shape: dict[str, Any], left: float, top: floa
     width, height = layer.size
     scale = max(1, min(OVERLAY_MAX_SCALE, math.ceil(OVERLAY_TARGET_PX / max(width, height))))
     if scale > 1:
-        layer = layer.resize((width * scale, height * scale), Image.NEAREST)
+        layer = layer.resize((width * scale, height * scale), Image.BILINEAR)
     mask = Image.new("L", layer.size, 0)
     draw = ImageDraw.Draw(mask)
     to_px = lambda p: ((p[0] - left) / step * scale, (top - p[1]) / step * scale)  # noqa: E731
