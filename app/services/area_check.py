@@ -53,7 +53,7 @@ def _expression(year: int, bounds: tuple[float, float, float, float]) -> dict[st
         "Filter.dateRangeContains",
         leftValue=fn("DateRange", start={"constantValue": f"{year}-01-01"}, end={"constantValue": f"{year + 1}-01-01"}),
         rightField={"constantValue": "system:time_start"}))
-    collection = fn("Collection.filter", collection=collection, filter=fn("Filter.intersects", leftField={"constantValue": ".all"}, rightValue=area))
+    collection = fn("Collection.filter", collection=collection, filter=fn("Filter.intersects", leftField={"constantValue": ".geo"}, rightValue=area))
     mean = fn("ImageCollection.reduce", collection=collection, reducer=fn("Reducer.mean"))
     worked = fn("Image.add", image1=fn("Image.select", input=mean, bandSelectors={"constantValue": ["crops_mean"]}),
                 image2=fn("Image.select", input=mean, bandSelectors={"constantValue": ["bare_mean"]}))
@@ -87,7 +87,7 @@ def _fetch(year: int, width: int, height: int, left: float, top: float, step: fl
         detail = exc.response.text[:300] if isinstance(exc, httpx.HTTPStatusError) else str(exc)[:300]
         logger.warning("Dynamic World indisponível: %s", detail)
         # Módulo só do super admin: o motivo do Earth Engine ajuda a resolver sem abrir os logs.
-        raise aa.AreaAnalysisError(f"Não consegui conferir com o satélite de 10 m agora. Motivo: {detail[:220]}") from exc
+        raise aa.AreaAnalysisError(f"Não consegui conferir com o satélite de 10 m agora. Motivo: {detail[:400]}") from exc
 
 
 def _verdict(code: int) -> int:
