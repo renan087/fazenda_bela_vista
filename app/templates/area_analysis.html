@@ -81,6 +81,7 @@
 .aa-zoom{position:absolute;z-index:5;left:20px;top:18px;display:flex;flex-direction:column;border-radius:12px;overflow:hidden}
 .aa-zoom button{width:44px;height:44px;border:0;background:transparent;color:#2A332E;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .aa-zoom button+button{border-top:1px solid var(--aa-line)}
+.aa-zoom button.is-limit{color:#B8C0BA;cursor:not-allowed}
 .aa-zoom button:hover{background:rgba(255,255,255,.7)}
 .aa-entry{position:absolute;z-index:6;left:84px;top:18px;bottom:20px;width:460px;max-width:calc(100% - 104px);border-radius:24px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;overflow:auto}
 .aa:not(.is-result) .aa-titlecard{visibility:hidden}
@@ -873,5 +874,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
   </form>
 </div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=37"></script>
+<script src="/static/js/area_analysis.js?v=38"></script>
 {% endblock %}

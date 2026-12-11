@@ -11763,6 +11763,7 @@ html[data-sf-theme="dark"] .aa-btn.is-primary { background: #294127; border-colo
 html[data-sf-theme="dark"] .aa-btn.is-primary:hover { background: #1f331d; }
 html[data-sf-theme="dark"] .aa-btn.is-flat { border-color: rgba(22,32,26,.14); background: #121916; }
 html[data-sf-theme="dark"] .aa-zoom button { background: transparent; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-zoom button.is-limit { color: #B8C0BA; }
 html[data-sf-theme="dark"] .aa-zoom button:hover { background: rgba(11, 16, 14, .7); }
 html[data-sf-theme="dark"] .aa-steps span.line { background: rgba(22,32,26,.12); }
 html[data-sf-theme="dark"] .aa-step { color: #A3ADA6; }

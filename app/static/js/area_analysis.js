@@ -9,7 +9,19 @@
   const wide = () => window.matchMedia('(min-width: 1024px)').matches;
 
   const map = L.map('aa-map', { zoomControl: false, attributionControl: true, minZoom: 3, maxZoom: 20 }).setView([-14.5, -51], 4);
-  $$('[data-aa-zoom]').forEach((b) => b.addEventListener('click', () => map.setZoom(map.getZoom() + Number(b.dataset.aaZoom))));
+  const syncZoomBtns = () => $$('[data-aa-zoom]').forEach((b) => {
+    const atLimit = Number(b.dataset.aaZoom) > 0 ? map.getZoom() >= map.getMaxZoom() : map.getZoom() <= map.getMinZoom();
+    b.classList.toggle('is-limit', atLimit);
+    b.setAttribute('aria-disabled', atLimit ? 'true' : 'false');
+  });
+  map.on('zoomend', syncZoomBtns);
+  $$('[data-aa-zoom]').forEach((b) => b.addEventListener('click', () => {
+    if (Number(b.dataset.aaZoom) > 0 && map.getZoom() >= map.getMaxZoom()) {
+      toast('Esta é a aproximação máxima com foto de satélite neste local.');
+      return;
+    }
+    map.setZoom(map.getZoom() + Number(b.dataset.aaZoom));
+  }));
 
   // ---------------------------------------------------------------- mapa de fundo
   // Google pela Map Tiles API (licença para mapas de terceiros, com logotipo e créditos do
@@ -141,6 +153,47 @@
     if (base.google) fallBack(reason);
   };
 
+  // Limite de aproximação: a Esri não tem foto em todos os níveis em todo lugar (passando dele, a tela fica cinza com
+  // "Map data not yet available"). O tilemap público da Esri diz até que nível há foto no centro da tela; o zoom para ali.
+  const ESRI_TOP = 19;
+  const ESRI_FLOOR = 16;
+  const tileMap = new Map();
+  const hasPhoto = (z, lat, lng) => {
+    const n = 2 ** z;
+    const x = Math.floor(((lng + 180) / 360) * n);
+    const r = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
+    const k = `${z}/${y}/${x}`;
+    if (!tileMap.has(k)) {
+      tileMap.set(k, fetch(`${ESRI}World_Imagery/MapServer/tilemap/${k}/1/1`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((j) => (j && Array.isArray(j.data) ? j.data[0] === 1 : null))
+        .catch(() => null));
+    }
+    return tileMap.get(k);
+  };
+  let limitSeq = 0;
+  const zoomLimit = async () => {
+    const esriPhoto = base.layers.some((l) => String(l._url || '').includes('World_Imagery'));
+    const seq = ++limitSeq;
+    let max = 20;
+    if (esriPhoto) {
+      const c = map.getCenter();
+      max = ESRI_FLOOR;
+      for (let z = ESRI_TOP; z > ESRI_FLOOR; z -= 1) {
+        const ok = await hasPhoto(z, c.lat, c.lng);
+        if (seq !== limitSeq) return;
+        if (ok === null) { max = 18; break; } // sem resposta da Esri: limite seguro
+        if (ok) { max = z; break; }
+      }
+      base.layers.forEach((l) => { l.options.maxNativeZoom = Math.min(l.options.maxNativeZoom || max, max); l.options.maxZoom = max; });
+    }
+    map.setMaxZoom(max);
+    if (map.getZoom() > max) map.setZoom(max);
+    syncZoomBtns();
+  };
+  map.on('moveend', zoomLimit);
+
   const clearBase = () => {
     base.layers.forEach((l) => map.removeLayer(l));
     base.layers = [];
@@ -187,6 +240,7 @@
       refreshAttribution();
     }
     renderPicker();
+    zoomLimit();
   }
 
   // Seletor
