@@ -21,6 +21,9 @@
 {%- elif name == 'rain' %}<path d="M7 15a5 5 0 1 1 9.6-2H17a3 3 0 0 1 0 6H8"/><path d="M9 21l1-2M13 21l1-2"/>
 {%- elif name == 'shield' %}<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>
 {%- elif name == 'house' %}<path d="M3 11 12 4l9 7M6 10v10h12V10"/>
+{%- elif name == 'globe' %}<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>
+{%- elif name == 'road' %}<path d="M8 3 5 21M16 3l3 18M12 4v3M12 11v3M12 18v2"/>
+{%- elif name == 'sat' %}<path d="m13 7 4 4M4 20l5-5M7 10l7 7M10 7l3-3 7 7-3 3"/>
 {%- elif name == 'file' %}<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>
 {%- endif -%}
 </svg>
@@ -114,7 +117,48 @@
 .aa [hidden]{display:none!important}
 .aa-vertex{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #FF7A1A;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .aa-vertex.is-first{background:#FF7A1A;border-color:#fff;width:18px;height:18px}
+
+/* seletor de mapa-base */
+.aa-base{position:absolute;z-index:7;left:20px;top:126px}
+.aa.is-result .aa-base{top:208px}
+.aa-base-btn{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 6px;border-radius:12px;border:1px solid rgba(255,255,255,.7);cursor:pointer;font:600 13px Inter,system-ui,sans-serif;color:#16201A}
+.aa-base-btn:hover{background:#fff}
+.aa-base-btn:focus-visible,.aa-base-opt:focus-visible,.aa-range:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-sw{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid rgba(22,32,26,.12);background-size:cover;background-position:center}
+.aa-sw[data-k="google_sat"],.aa-sw[data-k="esri"]{background:radial-gradient(circle at 30% 30%,#7c8f4e 0 18%,transparent 19%),radial-gradient(circle at 70% 65%,#4f6b3a 0 22%,transparent 23%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232)}
+.aa-sw[data-k="esri"]{filter:saturate(.75) brightness(1.05)}
+.aa-sw[data-k="google_hybrid"]{background:linear-gradient(115deg,transparent 46%,#f5d36b 47% 51%,transparent 52%),linear-gradient(25deg,transparent 60%,#fff 61% 63%,transparent 64%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232)}
+.aa-sw[data-k="google_road"]{background:linear-gradient(115deg,transparent 46%,#fff 47% 52%,transparent 53%),linear-gradient(25deg,transparent 58%,#f8d675 59% 63%,transparent 64%),linear-gradient(135deg,#eef1ea,#cfe3c3 60%,#aad3df)}
+.aa-base-pop{position:absolute;left:0;top:calc(100% + 8px);width:300px;border-radius:18px;padding:12px;opacity:0;transform:translateY(-4px) scale(.98);transform-origin:top left;pointer-events:none;visibility:hidden}
+.aa-base.is-open .aa-base-pop{opacity:1;transform:none;pointer-events:auto;visibility:visible}
+.aa-base-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.aa-base-opt{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:6px;border-radius:13px;border:1.5px solid transparent;background:rgba(255,255,255,.55);cursor:pointer;text-align:left;font:600 12.5px/1.25 Inter,system-ui,sans-serif;color:#16201A;min-height:44px}
+.aa-base-opt .aa-sw{width:100%;height:54px;border-radius:9px}
+.aa-base-opt small{display:block;font-weight:500;font-size:11px;color:#5B6660}
+.aa-base-opt:hover{background:#fff}
+.aa-base-opt[aria-checked="true"]{border-color:#446A36;background:#fff;box-shadow:0 0 0 3px rgba(68,106,54,.14)}
+.aa-base-opt[disabled]{opacity:.45;cursor:not-allowed}
+.aa-base-foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--aa-line);font-size:11.5px;color:#5B6660;line-height:1.4}
+.aa-base-foot b{color:#16201A;font-weight:600}
+.aa-meter{height:5px;border-radius:5px;background:rgba(22,32,26,.08);margin-top:6px;overflow:hidden}
+.aa-meter span{display:block;height:100%;width:0;background:#446A36;border-radius:5px}
+.aa-meter.is-warn span{background:#D18A00}
+.aa-toast{position:absolute;z-index:8;left:50%;top:18px;transform:translate(-50%,-8px);max-width:min(460px,calc(100% - 40px));padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.4;color:#5C3D00;background:#FFF6E5;border:1px solid #F2D49B;box-shadow:0 10px 30px rgba(10,16,13,.25);opacity:0;pointer-events:none}
+.aa-toast.is-on{opacity:1;transform:translate(-50%,0)}
+.aa-glogo{position:absolute;z-index:4;left:10px;bottom:8px;width:66px;height:26px;pointer-events:none}
+/* transparência da classificação */
+.aa-opacity{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:12.5px;color:#5B6660}
+.aa-opacity label{flex:none;font-weight:600;color:#16201A}
+.aa-opacity output{flex:none;width:40px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:#16201A}
+.aa-range{flex:1;min-width:0;height:44px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+.aa-range::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:linear-gradient(90deg,#446A36 var(--p,20%),rgba(22,32,26,.12) var(--p,20%))}
+.aa-range::-moz-range-track{height:6px;border-radius:6px;background:rgba(22,32,26,.12)}
+.aa-range::-moz-range-progress{height:6px;border-radius:6px;background:#446A36}
+.aa-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:#fff;border:2px solid #446A36;box-shadow:0 2px 6px rgba(10,16,13,.25)}
+.aa-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:2px solid #446A36}
 @media (prefers-reduced-motion:no-preference){
+ .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
+ .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
  .aa-switch{transition:background-color .2s}.aa-switch::after{transition:transform .2s}
  .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
  .aa-entry,.aa-result,.aa-confirm,.aa-drawbar{animation:aa-in .28s ease-out}
@@ -135,6 +179,11 @@
  .aa-actions{width:100%;justify-content:stretch}.aa-actions .aa-btn{flex:1;padding:0 10px}
  .aa-actions .aa-btn .lbl-long{display:none}
  .aa-zoom{display:none}
+ .aa-base{left:auto;right:10px;top:10px}
+ .aa.is-result .aa-base{top:122px}
+ .aa-base-btn .lbl{display:none}
+ .aa-base-btn{padding:0 6px}
+ .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-result{height:62%}
  .aa-sheet-handle{display:block;width:40px;height:4px;border-radius:4px;background:rgba(22,32,26,.2);margin:0 auto 6px;flex:none}
@@ -146,7 +195,7 @@
 }
 </style>
 
-<div class="aa" data-aa data-csrf="{{ csrf_token }}">
+<div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}'>
   <div class="aa-stage">
     <div class="aa-map" id="aa-map" role="application" aria-label="Mapa de satélite da análise"></div>
 
@@ -167,6 +216,24 @@
       <button type="button" data-aa-zoom="1" aria-label="Aproximar">{{ ic('plus') }}</button>
       <button type="button" data-aa-zoom="-1" aria-label="Afastar">{{ ic('minus') }}</button>
     </div>
+
+    <div class="aa-base" data-aa-base>
+      <button type="button" class="aa-base-btn aa-glass" data-aa-base-btn aria-haspopup="true" aria-expanded="false" aria-label="Escolher mapa de fundo">
+        <span class="aa-sw" data-aa-base-sw data-k="esri"></span><span class="lbl" data-aa-base-name>Mapa</span>{{ ic('layers', 16) }}
+      </button>
+      <div class="aa-base-pop aa-glass" data-aa-base-pop role="radiogroup" aria-label="Mapa de fundo">
+        <div class="aa-ey" style="margin:2px 2px 8px">Mapa de fundo</div>
+        <div class="aa-base-grid">
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Padrão</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_hybrid"><span class="aa-sw" data-k="google_hybrid"></span><span>Google Híbrido<small>Com estradas e cidades</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Alternativa</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_road"><span class="aa-sw" data-k="google_road"></span><span>Mapa de ruas<small>Google</small></span></button>
+        </div>
+        <div class="aa-base-foot" data-aa-base-foot></div>
+      </div>
+    </div>
+    <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
+    <img class="aa-glogo" data-aa-glogo alt="Google" hidden>
 
     <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title">
       <span class="aa-sheet-handle" aria-hidden="true"></span>
@@ -240,6 +307,8 @@
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Clima</button>
           <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Restrições</button>
         </div>
+        <div class="aa-opacity"><label for="aa-op">Transparência</label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="20" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>20%</output></div>
+        <span id="aa-op-hint" class="sr-only">Deixa a classificação do MapBiomas mais transparente para comparar com a imagem de satélite</span>
         <div class="aa-rows" data-aa-rows role="tabpanel"></div>
         <div class="aa-note">{{ ic('info', 15) }}<span data-aa-note>Estimativa por satélite. Confira em campo antes de usar no projeto.</span></div>
         <div class="aa-src" data-aa-src></div>
@@ -248,5 +317,5 @@
     </aside>
   </div>
 </div>
-<script src="/static/js/area_analysis.js?v=3"></script>
+<script src="/static/js/area_analysis.js?v=4"></script>
 {% endblock %}

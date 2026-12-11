@@ -8,12 +8,233 @@
   const phone = () => window.matchMedia('(max-width: 639px)').matches;
   const wide = () => window.matchMedia('(min-width: 1024px)').matches;
 
-  const map = L.map('aa-map', { zoomControl: false, attributionControl: true, minZoom: 3 }).setView([-14.5, -51], 4);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens &copy; Esri' }).addTo(map);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, opacity: 0.85 }).addTo(map);
+  const map = L.map('aa-map', { zoomControl: false, attributionControl: true, minZoom: 3, maxZoom: 20 }).setView([-14.5, -51], 4);
   $$('[data-aa-zoom]').forEach((b) => b.addEventListener('click', () => map.setZoom(map.getZoom() + Number(b.dataset.aaZoom))));
 
-  const state = { mode: 'car', file: null, perimeter: null, result: null, overlays: {}, shape: null, draw: null };
+  // ---------------------------------------------------------------- mapa de fundo
+  // Google pela Map Tiles API (licença para mapas de terceiros, com logotipo e créditos do
+  // Google na tela); Esri como alternativa e reserva automática. Trocar o fundo só troca as
+  // camadas de baixo: perímetro, classificação, legenda, zoom e posição ficam como estão.
+  const tiles = (() => { try { return JSON.parse(root.dataset.tiles || '{}'); } catch { return {}; } })();
+  const BASES = {
+    google_sat: { name: 'Google Satélite', google: 'satellite', fallback: 'esri' },
+    google_hybrid: { name: 'Google Híbrido', google: 'satellite', labels: true, fallback: 'esri_labels' },
+    google_road: { name: 'Mapa de ruas', google: 'roadmap', fallback: 'esri_road' },
+    esri: { name: 'Esri Satélite' },
+  };
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  const esriOpts = { maxNativeZoom: 19, maxZoom: 20, keepBuffer: 1, updateWhenZooming: false };
+  const esriLayers = {
+    esri: () => [
+      L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { ...esriOpts, attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics' }),
+      L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { ...esriOpts, opacity: 0.85 }),
+    ],
+    esri_labels: () => [
+      L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { ...esriOpts, attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics' }),
+      L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { ...esriOpts, opacity: 0.9 }),
+      L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { ...esriOpts, opacity: 0.9 }),
+    ],
+    esri_road: () => [L.tileLayer(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { ...esriOpts, attribution: 'Mapa &copy; Esri' })],
+  };
+  const hiDpi = (window.devicePixelRatio || 1) > 1.2;
+  const base = { key: null, layers: [], google: null, session: null, pending: 0, errors: [], usage: tiles, gAttr: '' };
+  const toastEl = $('[data-aa-toast]');
+  let toastTimer;
+  const toast = (msg) => {
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-on'), 6000);
+  };
+  const googleOn = () => !!(base.usage && base.usage.enabled && base.usage.key) && !base.outage;
+
+  // Sessão do Map Tiles: gratuita e válida por dias; guardada no navegador para não criar à toa.
+  const sessionFor = async (cfg) => {
+    const id = `aa-gtile:${cfg.google}:${cfg.labels ? 1 : 0}:${hiDpi ? 2 : 1}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(id) || 'null');
+      if (saved && saved.key === base.usage.key.slice(-6) && saved.expiry * 1000 > Date.now() + 3600e3) return saved.session;
+    } catch { /* sem localStorage */ }
+    const body = { mapType: cfg.google, language: 'pt-BR', region: 'BR' };
+    if (hiDpi) Object.assign(body, { highDpi: true, scale: 'scaleFactor2x' });
+    if (cfg.labels) body.layerTypes = ['layerRoadmap'];
+    const res = await fetch(`https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(base.usage.key)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!res.ok) { const err = new Error('sessao'); err.status = res.status; throw err; }
+    const data = await res.json();
+    try { localStorage.setItem(id, JSON.stringify({ session: data.session, expiry: Number(data.expiry), key: base.usage.key.slice(-6) })); } catch { /* ok */ }
+    return data.session;
+  };
+
+  // Créditos exigidos pelo Google para a área visível (consulta gratuita).
+  const glogo = $('[data-aa-glogo]');
+  let attrTimer;
+  const refreshAttribution = () => {
+    clearTimeout(attrTimer);
+    attrTimer = setTimeout(async () => {
+      if (!base.google || !base.session) return;
+      const b = map.getBounds();
+      const q = new URLSearchParams({ session: base.session, key: base.usage.key, zoom: String(Math.round(map.getZoom())),
+        north: b.getNorth().toFixed(6), south: b.getSouth().toFixed(6), east: b.getEast().toFixed(6), west: b.getWest().toFixed(6) });
+      try {
+        const res = await fetch(`https://tile.googleapis.com/tile/v1/viewport?${q}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const text = `&copy; Google${data.copyright ? ' · ' + String(data.copyright).replace(/[<>&]/g, '') : ''}`;
+        if (base.gAttr) map.attributionControl.removeAttribution(base.gAttr);
+        base.gAttr = text;
+        if (base.google) map.attributionControl.addAttribution(text);
+      } catch { /* sem créditos novos; mantém os anteriores */ }
+    }, 500);
+  };
+  map.on('moveend', refreshAttribution);
+
+  // Consumo: cada tile do Google carregado conta 1 (conta por cima: o que vem do cache do
+  // navegador também soma). Envia ao servidor em lotes.
+  const flushUsage = (blocked = false, beacon = false) => {
+    const n = base.pending;
+    if (!n && !blocked) return;
+    base.pending = 0;
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    body.append('tiles', String(n));
+    if (blocked) body.append('blocked', '1');
+    if (beacon && navigator.sendBeacon) { navigator.sendBeacon('/analise-area/mapa-uso', body); return; }
+    fetch('/analise-area/mapa-uso', { method: 'POST', body, credentials: 'same-origin' })
+      .then((r) => r.json()).then((d) => {
+        if (!d.ok) return;
+        base.usage = { ...d.data, key: d.data.enabled ? base.usage.key : undefined };
+        renderFoot();
+        if (!d.data.enabled && base.google) fallBack(d.data.reason);
+      })
+      .catch(() => { base.pending += n; });
+  };
+  setInterval(() => flushUsage(), 20000);
+  window.addEventListener('pagehide', () => flushUsage(false, true));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushUsage(false, true); });
+
+  const REASONS = {
+    limite_dia: 'O limite diário do Google foi atingido. Até amanhã o fundo fica no Esri.',
+    limite_mes: 'A franquia do mês do Google está perto do fim. O fundo fica no Esri até o mês virar.',
+    cota_google: 'O Google recusou as imagens por cota. Até amanhã o fundo fica no Esri.',
+    fora: 'As imagens do Google não estão respondendo agora. Mudei o fundo para o Esri.',
+    sem_chave: '',
+  };
+  const fallBack = (reason) => {
+    if (reason === 'cota_google' || reason === 'limite_dia' || reason === 'limite_mes') {
+      base.usage = { ...base.usage, enabled: false, reason, key: undefined };
+    } else {
+      base.outage = true; // só nesta visita; ao recarregar a página tenta o Google de novo
+    }
+    setBase(base.key);
+    if (REASONS[reason]) toast(REASONS[reason]);
+    renderFoot();
+  };
+
+  // Erro de tile: confere uma vez o motivo (cota = 429/403) e, se for o caso, volta ao Esri.
+  const onTileError = async (e) => {
+    const now = Date.now();
+    base.errors = base.errors.filter((t) => now - t < 15000);
+    base.errors.push(now);
+    if (base.errors.length !== 3) return;
+    let reason = 'fora';
+    try {
+      const res = await fetch(e.tile.src, { method: 'GET', cache: 'no-store' });
+      if (res.status === 429 || res.status === 403) reason = 'cota_google';
+      else if (res.ok) { base.errors = []; return; }
+    } catch { /* rede */ }
+    if (reason === 'cota_google') flushUsage(true);
+    if (base.google) fallBack(reason);
+  };
+
+  const clearBase = () => {
+    base.layers.forEach((l) => map.removeLayer(l));
+    base.layers = [];
+    if (base.gAttr) map.attributionControl.removeAttribution(base.gAttr);
+    base.gAttr = '';
+    base.google = null;
+    base.session = null;
+    glogo.hidden = true;
+  };
+
+  async function setBase(key) {
+    const cfg = BASES[key] || BASES.esri;
+    let layers = null;
+    let google = null;
+    if (cfg.google && googleOn()) {
+      try {
+        const session = await sessionFor(cfg);
+        const layer = L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${encodeURIComponent(session)}&key=${encodeURIComponent(base.usage.key)}`,
+          { maxNativeZoom: 20, maxZoom: 20, keepBuffer: 1, updateWhenZooming: false, tileSize: 256 });
+        layer.on('tileload', () => { base.pending += 1; });
+        layer.on('tileerror', onTileError);
+        clearBase();
+        base.session = session;
+        layers = [layer];
+        google = cfg;
+      } catch (err) {
+        const quota = err.status === 429 || err.status === 403;
+        if (quota) { flushUsage(true); base.usage = { ...base.usage, enabled: false, reason: 'cota_google', key: undefined }; } else { base.outage = true; }
+        toast(REASONS[quota ? 'cota_google' : 'fora']);
+      }
+    }
+    if (!layers) {
+      clearBase();
+      layers = esriLayers[cfg.google ? cfg.fallback : 'esri']();
+    }
+    layers.forEach((l) => l.addTo(map));
+    base.layers = layers;
+    base.google = google;
+    base.key = key in BASES ? key : 'esri';
+    if (google) {
+      glogo.src = `https://maps.gstatic.com/mapfiles/api-3/images/${google.google === 'roadmap' ? 'google4' : 'google_white5'}_hdpi.png`;
+      glogo.hidden = false;
+      refreshAttribution();
+    }
+    try { localStorage.setItem('aa-base', base.key); } catch { /* ok */ }
+    renderPicker();
+  }
+
+  // Seletor
+  const baseBox = $('[data-aa-base]');
+  const baseBtn = $('[data-aa-base-btn]');
+  const renderPicker = () => {
+    const cfg = BASES[base.key];
+    $('[data-aa-base-sw]').dataset.k = base.key;
+    $('[data-aa-base-name]').textContent = cfg.name + (cfg.google && !base.google ? ' · Esri' : '');
+    $$('[data-aa-base-opt]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.aaBaseOpt === base.key)));
+  };
+  const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const renderFoot = () => {
+    const u = base.usage || {};
+    const foot = $('[data-aa-base-foot]');
+    if (u.reason === 'sem_chave') { foot.innerHTML = 'Google indisponível: falta a chave da Map Tiles API. Usando o Esri.'; return; }
+    const daily = u.daily_limit || 0;
+    const pct = daily ? Math.min(100, (100 * (u.used_today || 0)) / daily) : 0;
+    foot.innerHTML = `<b>Consumo do Google hoje:</b> ${fmt(u.used_today)}${daily ? ` de ${fmt(daily)}` : ''} tiles · mês: ${fmt(u.used_month)}${u.monthly_limit ? ` de ${fmt(u.monthly_limit)}` : ''}`
+      + `<div class="aa-meter${pct >= 80 ? ' is-warn' : ''}"><span style="width:${pct}%"></span></div>`
+      + (u.enabled ? '' : `<div style="margin-top:6px;color:#8A5C00">${REASONS[u.reason] || 'Google pausado.'}</div>`);
+  };
+  const openPicker = (on) => {
+    baseBox.classList.toggle('is-open', on);
+    baseBtn.setAttribute('aria-expanded', String(on));
+    if (on) { renderFoot(); const sel = $('[data-aa-base-opt][aria-checked="true"]'); (sel || $('[data-aa-base-opt]')).focus({ preventScroll: true }); }
+  };
+  baseBtn.addEventListener('click', () => openPicker(!baseBox.classList.contains('is-open')));
+  document.addEventListener('click', (e) => { if (!baseBox.contains(e.target)) openPicker(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && baseBox.classList.contains('is-open')) { openPicker(false); baseBtn.focus(); } });
+  $$('[data-aa-base-opt]').forEach((b) => b.addEventListener('click', () => { openPicker(false); if (b.dataset.aaBaseOpt !== base.key || !base.google) setBase(b.dataset.aaBaseOpt); }));
+
+  {
+    let start = 'google_sat';
+    try { start = localStorage.getItem('aa-base') || start; } catch { /* ok */ }
+    if (!BASES[start]) start = 'google_sat';
+    if (!googleOn() && tiles.reason && tiles.reason !== 'sem_chave' && BASES[start].google) setTimeout(() => toast(REASONS[tiles.reason]), 600);
+    setBase(start);
+  }
+
+  const state = { mode: 'car', file: null, perimeter: null, result: null, overlays: {}, visible: {}, shape: null, draw: null, opacity: 0.8 };
   const show = (el, on) => { if (el) el.hidden = !on; };
   const setError = (el, msg) => { el.textContent = msg || ''; el.hidden = !msg; };
   const errEntry = $('[data-aa-error]');
@@ -222,14 +443,16 @@
       sw.setAttribute('aria-label', `Mostrar ${c.name.toLowerCase()} no mapa`);
       sw.addEventListener('change', () => {
         const layer = state.overlays[c.key];
-        if (layer) layer.setOpacity(sw.checked ? 0.78 : 0);
+        state.visible[c.key] = sw.checked;
+        if (layer) layer.setOpacity(sw.checked ? state.opacity : 0);
       });
       rows.appendChild(row);
     });
     $('[data-aa-src]').textContent = `${r.source} · imagem de ${r.image_year}`;
     if (r.note) $('[data-aa-note]').textContent = r.note;
     clearOverlays();
-    r.overlays.forEach((o) => { state.overlays[o.key] = L.imageOverlay(o.image, r.overlay_bounds, { opacity: 0.78, interactive: false }).addTo(map); });
+    state.visible = {};
+    r.overlays.forEach((o) => { state.visible[o.key] = true; state.overlays[o.key] = L.imageOverlay(o.image, r.overlay_bounds, { opacity: state.opacity, interactive: false }).addTo(map); });
     if (state.shape) state.shape.bringToFront();
   };
 
@@ -261,6 +484,18 @@
       setError(errEntry, e.message);
     }
   });
+
+  // Transparência da classificação (0% = cores cheias, 100% = só a foto de satélite).
+  const opInput = $('[data-aa-opacity]');
+  const setTransparency = (pct) => {
+    state.opacity = 1 - pct / 100;
+    opInput.style.setProperty('--p', `${pct}%`);
+    $('[data-aa-opacity-out]').textContent = `${pct}%`;
+    opInput.setAttribute('aria-valuetext', `${pct}% de transparência`);
+    Object.entries(state.overlays).forEach(([k, layer]) => layer.setOpacity(state.visible[k] === false ? 0 : state.opacity));
+  };
+  opInput.addEventListener('input', () => setTransparency(Number(opInput.value)));
+  setTransparency(Number(opInput.value));
 
   // ---------------------------------------------------------------- ações
   $('[data-aa-kml]').addEventListener('click', () => {

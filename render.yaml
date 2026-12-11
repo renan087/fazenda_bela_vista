@@ -38,6 +38,8 @@ services:
         sync: false
       - key: EARTHENGINE_PROJECT
         sync: false
+      - key: GOOGLE_MAP_TILES_API_KEY
+        sync: false
       - key: DATABASE_URL_OVERRIDE
         fromDatabase:
           name: fazenda-bela-vista-db

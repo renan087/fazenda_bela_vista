@@ -255,3 +255,38 @@ def test_drawn_perimeter_analysis_and_kml_download(area_app, monkeypatch):
     assert kml.status_code == 200
     assert 'filename="analise-area-de-teste.kml"' in kml.headers["content-disposition"]
     assert "<Polygon>" in kml.text
+
+
+# --------------------------------------------------------------------------- mapa de fundo (Google Map Tiles)
+
+def test_map_tiles_budget_counts_per_day_and_falls_back(area_app, monkeypatch):
+    from app.services import map_tiles
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_map_tiles_api_key", "chave-tiles")
+    monkeypatch.setattr(settings, "google_map_tiles_daily_limit", 100)
+    monkeypatch.setattr(settings, "google_map_tiles_monthly_limit", 1000)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+
+    page = area_app.get("/analise-area")
+    assert "chave-tiles" in page.text and "Google Satélite" in page.text and "Transparência" in page.text
+
+    first = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "60"}).json()["data"]
+    assert first["enabled"] and first["used_today"] == 60 and "key" not in first
+    over = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "999999"}).json()["data"]
+    assert over["used_today"] == 60 + map_tiles.MAX_REPORT and not over["enabled"] and over["reason"] == "limite_dia"
+    assert "chave-tiles" not in area_app.get("/analise-area").text  # sem chave na página quando o limite estourou
+
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "5"}).status_code == 403
+
+
+def test_map_tiles_blocked_by_google_and_missing_key(area_app, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_map_tiles_api_key", None)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    assert area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "0"}).json()["data"]["reason"] == "sem_chave"
+
+    monkeypatch.setattr(settings, "google_map_tiles_api_key", "chave-tiles")
+    data = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "3", "blocked": "1"}).json()["data"]
+    assert data["reason"] == "cota_google" and not data["enabled"]

@@ -302,7 +302,7 @@ from app.services.dashboard_map_preview import (
 )
 from app.services.car_public_lookup import CarPublicLookupError, lookup_public_car, normalize_car_number
 from app.services.farm_kml_export import farm_boundary_to_kml
-from app.services import area_analysis
+from app.services import area_analysis, map_tiles
 from app.services.finance_payables import roll_recurrences
 from app.services.finance_overview import (
     _in_extract_period,
@@ -26217,7 +26217,7 @@ def area_analysis_page(
         return denied
     return templates.TemplateResponse(
         "area_analysis.html",
-        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área"),
+        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", map_tiles=map_tiles.status(db)),
     )
 
 
@@ -26274,6 +26274,22 @@ async def area_analysis_run(
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/analise-area/mapa-uso")
+def area_analysis_tile_usage(
+    request: Request,
+    csrf_token: str = Form(...),
+    tiles: int = Form(0),
+    blocked: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    return JSONResponse({"ok": True, "data": map_tiles.record(db, tiles, blocked == "1")})
 
 
 @router.post("/analise-area/kml")

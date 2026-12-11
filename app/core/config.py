@@ -120,6 +120,11 @@ class Settings(BaseSettings):
     google_redirect_uri: str | None = None
     # Maps Static API (satélite + path) para prévia de fazenda; opcional — sem chave usa fallback Esri
     google_maps_api_key: str | None = None
+    # Análise de área: mapa-base do Google pela Map Tiles API (chave própria, só para isso) e
+    # limites de consumo para ficar na franquia gratuita (100 mil tiles/mês).
+    google_map_tiles_api_key: str | None = None
+    google_map_tiles_daily_limit: int = 3000
+    google_map_tiles_monthly_limit: int = 95000
     # Análise de área: conta de serviço do Google Earth Engine (JSON inteiro ou caminho do arquivo),
     # projeto do Google Cloud registrado para uso não comercial e o mapa do MapBiomas usado.
     earthengine_service_account: str | None = None

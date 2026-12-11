@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.security import get_password_hash
 from app.db.base import Base
 from app.db.session import engine
+import app.models.map_tile_usage  # noqa: F401  (tabela do controle de tiles da Análise de área)
 from app.models import (
     AgronomicProfile,
     AuditLog,
