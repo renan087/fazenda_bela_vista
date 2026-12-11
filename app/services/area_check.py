@@ -73,8 +73,20 @@ NOTE = ("Sugestões automáticas: o motor do SiSFarm aprende na região do imóv
         "discorda do MapBiomas. Confiança alta = o Dynamic World também concorda. Confira na foto antes de aceitar.")
 S2_BANDS = ["B2", "B3", "B4", "B8", "B11", "B12"]
 FEATURES = ["b2", "b3", "b4", "b8", "b11", "b12", "ndvi_aguas", "ndvi_seca", "ndmi_seca", "ndvi_ano", "textura", "vh", "vv"]
-_LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)}
-_ENGINE_CODES = [(code, idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items()) if aa.GROUPS[idx]["key"] != "mosaico"]
+# Pomar / lavoura perene (manga, laranja, café, coco, banana…): classe própria do motor, além dos grupos.
+POMAR = len(aa.GROUPS) + 1
+POMAR_NAME, POMAR_COLOR = "Pomar ou lavoura perene", "#8E3B7E"
+PERENNIAL_MB = (35, 36, 46, 47, 48)  # dendê, perene, café, citros, outras perenes no MapBiomas
+ANTHROPIC_MB = (15, 18, 19, 20, 21, 23, 24, 25, 30, 35, 36, 39, 40, 41, 46, 47, 48, 62, 75)
+HISTORY_FROM, HISTORY_STEP = 1985, 3  # anos do MapBiomas consultados para saber se a área já foi aberta
+IRR_NDVI = 0.5  # verde na seca: NDVI de junho a setembro ≥ 0,5…
+IRR_RATIO = 0.8  # …e ≥ 80% do NDVI das águas (a Caatinga e o Cerrado perdem folha; pomar irrigado não)
+POMAR_WOODY = 0.35  # pseudo-rótulo de pomar: o Dynamic World vê copa de árvore
+RECT_MIN = 0.7  # talhão de bordas retas: a mancha ocupa ≥ 70% do menor retângulo que a contém
+EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL = 1, 2, 4
+_LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)} | {POMAR: "pomar"}
+_ENGINE_CODES = [(code, POMAR if code in PERENNIAL_MB else idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items())
+                 if aa.GROUPS[idx]["key"] != "mosaico"]
 
 
 # --------------------------------------------------------------------------- expressões do Earth Engine
@@ -144,6 +156,50 @@ def _any(g: _Graph, images: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _s2_seasons(g: _Graph, region: dict[str, Any], start: str, end: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Medianas do Sentinel-2 nas águas (nov–abr), na seca (jun–set) e no ano todo."""
+    s2 = g.where(g.collection(S2_ASSET, region, start, end),
+                 g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(40)))
+    wet = g.reduce(g.where(s2, g.f("Filter.or", filters={"arrayValue": {"values": [g.months(1, 4), g.months(11, 12)]}})), "Reducer.median")
+    dry = g.reduce(g.where(s2, g.months(6, 9)), "Reducer.median")
+    return wet, dry, g.reduce(s2, "Reducer.median")
+
+
+def _irrigated(g: _Graph, ndvi_wet: dict[str, Any], ndvi_dry: dict[str, Any]) -> dict[str, Any]:
+    """Verde na seca: copa que não perde folha de junho a setembro (irrigação ou lavoura perene)."""
+    return g.f("Image.and", image1=g.f("Image.gte", image1=ndvi_dry, image2=g.k(IRR_NDVI)),
+               image2=g.f("Image.gte", image1=ndvi_dry, image2=g.f("Image.multiply", image1=ndvi_wet, image2=g.k(IRR_RATIO))))
+
+
+def _history(g: _Graph, mb: dict[str, Any], year: int, mb_band: str) -> dict[str, Any] | None:
+    """1 onde o MapBiomas já mostrou uso humano (pasto, lavoura, solo, construção) em algum ano antes."""
+    if mb_band == "classification":
+        return None
+    out = None
+    for past in range(HISTORY_FROM, year - 1, HISTORY_STEP):
+        used = g.f("Image.remap", image=g.select(mb, [f"classification_{past}"]), **{"from": g.c(list(ANTHROPIC_MB)),
+                   "to": g.c([1] * len(ANTHROPIC_MB)), "defaultValue": g.c(0)})
+        out = used if out is None else g.f("Image.max", image1=out, image2=used)
+    return out
+
+
+def _evidence_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str) -> dict[str, Any]:
+    """Sinais de cultivo por pixel (bits): 1 = verde na seca, 2 = já foi área aberta, 4 = perene no MapBiomas."""
+    g = _Graph()
+    region = g.rect(*bounds)
+    wet, dry, _year_img = _s2_seasons(g, region, f"{year}-01-01", f"{year + 1}-01-01")
+    irrigated = _irrigated(g, g.nd(wet, "B8_median", "B4_median"), g.nd(dry, "B8_median", "B4_median"))
+    mb = g.f("Image.load", id=g.c(mb_image))
+    current = g.select(mb, [mb_band if mb_band == "classification" else f"classification_{year}"])
+    perennial = g.f("Image.remap", image=current, **{"from": g.c(list(PERENNIAL_MB)), "to": g.c([1] * len(PERENNIAL_MB)), "defaultValue": g.c(0)})
+    zero = lambda image: g.f("Image.unmask", input=image, value=g.c(0))  # noqa: E731
+    code = g.f("Image.add", image1=zero(irrigated), image2=g.f("Image.multiply", image1=zero(perennial), image2=g.k(EV_PERENNIAL)))
+    history = _history(g, mb, year, mb_band)
+    if history is not None:
+        code = g.f("Image.add", image1=code, image2=g.f("Image.multiply", image1=zero(history), image2=g.k(EV_HISTORY)))
+    return g.done(g.f("Image.toUint8", value=code))
+
+
 def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict[str, Any]:
     """Dynamic World: um código por pixel = lenhosa × 36 + pasto × 6 + (lavoura + solo), em quintis."""
     g = _Graph()
@@ -166,12 +222,8 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     region = g.rect(west - m, south - m, east + m, north + m)
     start, end = f"{year}-01-01", f"{year + 1}-01-01"
 
-    s2 = g.where(g.collection(S2_ASSET, region, start, end),
-                 g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(40)))
-    wet_c = g.where(s2, g.f("Filter.or", filters={"arrayValue": {"values": [g.months(1, 4), g.months(11, 12)]}}))
-    wet = g.reduce(wet_c, "Reducer.median")
-    dry = g.reduce(g.where(s2, g.months(6, 9)), "Reducer.median")
-    year_img = g.reduce(s2, "Reducer.median")
+    wet, dry, year_img = _s2_seasons(g, region, start, end)
+    ndvi_wet, ndvi_dry = g.nd(wet, "B8_median", "B4_median"), g.nd(dry, "B8_median", "B4_median")
     med = [f"{b}_median" for b in S2_BANDS]
     refl = g.select(year_img, med)
     texture = g.f("Image.reduceNeighborhood", image=g.select(year_img, ["B8_median"]), reducer=g.f("Reducer.stdDev"),
@@ -180,7 +232,7 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     s1 = g.where(s1, g.f("Filter.listContains", leftField=g.c("transmitterReceiverPolarisation"), rightValue=g.c("VH")))
     s1 = g.where(s1, g.f("Filter.equals", leftField=g.c("instrumentMode"), rightValue=g.c("IW")))
     radar = g.select(g.reduce(s1, "Reducer.median"), ["VH_median", "VV_median"])
-    stack = g.add_bands(refl, g.nd(wet, "B8_median", "B4_median"), g.nd(dry, "B8_median", "B4_median"),
+    stack = g.add_bands(refl, ndvi_wet, ndvi_dry,
                         g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture, radar)
     features = g.f("Image.rename", input=stack, names=g.c(FEATURES))
 
@@ -202,8 +254,18 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     woody = g.f("Image.add", image1=dwb("trees"), image2=dwb("shrub_and_scrub"))
     is_ = lambda *keys: _any(g, [g.f("Image.eq", image1=label, image2=g.k(aa.GROUP_INDEX[k] + 1)) for k in keys])  # noqa: E731
     both = lambda a, b: g.f("Image.and", image1=a, image2=b)  # noqa: E731
+    # Pomar: perene no MapBiomas ou copa de árvore verde na seca em área que já foi aberta antes. Esse "jeito de
+    # pomar" vira exemplo de pomar e sai dos exemplos de mata — o motor aprende que manga irrigada não é Caatinga.
+    history = _history(g, mb, year, mb_band)
+    orchard_like = _irrigated(g, ndvi_wet, ndvi_dry) if history is None else both(_irrigated(g, ndvi_wet, ndvi_dry),
+                                                                                g.f("Image.eq", image1=history, image2=g.k(1)))
+    if history is not None:
+        pseudo = both(both(orchard_like, g.f("Image.gte", image1=woody, image2=g.k(POMAR_WOODY))), is_("vegetacao", "lavoura"))
+        label = g.f("Image.where", input=label, test=pseudo, value=g.k(POMAR))
+    is_pomar = g.f("Image.eq", image1=label, image2=g.k(POMAR))
     agrees = _any(g, [
-        both(is_("vegetacao"), g.f("Image.gte", image1=woody, image2=g.k(CONSENSUS_WOODY))),
+        is_pomar,
+        both(both(is_("vegetacao"), g.f("Image.gte", image1=woody, image2=g.k(CONSENSUS_WOODY))), g.f("Image.not", value=orchard_like)),
         both(is_("pastagem", "lavoura", "solo_exposto"), g.f("Image.lt", image1=woody, image2=g.k(CONSENSUS_OPEN))),
         both(is_("construcoes"), g.f("Image.gte", image1=dwb("built"), image2=g.k(0.25))),
         both(is_("agua"), g.f("Image.gte", image1=dwb("water"), image2=g.k(0.5))),
@@ -260,6 +322,11 @@ def _fetch_engine(year: int, width: int, height: int, left: float, top: float, s
     return _compute(_engine_expression(year, bounds, mb_image, mb_band), width, height, left, top, step, "motor SiSFarm")
 
 
+def _fetch_evidence(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
+                    mb_image: str, mb_band: str) -> bytearray:
+    return _compute(_evidence_expression(year, bounds, mb_image, mb_band), width, height, left, top, step, "sinais de cultivo")
+
+
 _MB_SOURCE: dict[str, tuple[str, str]] = {}
 
 
@@ -312,8 +379,36 @@ def _rects(cells: list[tuple[int, int]]) -> list[tuple[int, int, int, int]]:
     return out
 
 
+def rectangularity(cells: list[tuple[int, int]]) -> float:
+    """Quanto a mancha parece um talhão: área ÷ área do menor retângulo (em qualquer ângulo) que a contém."""
+    pts = sorted({(x + dx, y + dy) for x, y in cells for dx in (0, 1) for dy in (0, 1)})
+    if len(pts) < 3:
+        return 1.0
+
+    def half(points):
+        out = []
+        for p in points:
+            while len(out) >= 2 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0:
+                out.pop()
+            out.append(p)
+        return out[:-1]
+
+    hull = half(pts) + half(pts[::-1])
+    best = math.inf
+    for i in range(len(hull)):
+        (x0, y0), (x1, y1) = hull[i], hull[(i + 1) % len(hull)]
+        length = math.hypot(x1 - x0, y1 - y0)
+        if not length:
+            continue
+        ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        a = [px * ux + py * uy for px, py in hull]
+        b = [-px * uy + py * ux for px, py in hull]
+        best = min(best, (max(a) - min(a)) * (max(b) - min(b)))
+    return min(1.0, len(cells) / best) if best else 1.0
+
+
 def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float,
-          area_ha: float, factor: int = FACTOR) -> dict[str, Any]:
+          area_ha: float, factor: int = FACTOR, evidence: bytes | None = None) -> dict[str, Any]:
     """Cruza MapBiomas × motor SiSFarm × Dynamic World célula a célula e agrupa as discordâncias em manchas."""
     lookup = aa._MB_TO_GROUP
     fine_w = width * factor
@@ -321,8 +416,10 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
     need = max(1, round(CELL_NEED * subs / 9))
     agree_need = max(1, round(DW_AGREE * subs / 9))
     veg = aa.GROUP_INDEX["vegetacao"] + 1
-    open_labels = {aa.GROUP_INDEX[k] + 1 for k in OPEN_KEYS}
+    open_labels = {aa.GROUP_INDEX[k] + 1 for k in OPEN_KEYS} | {POMAR}
     kind = [None] * (width * height)  # (direção, alvo, alta?)
+    backed = bytearray(width * height)  # pomar: o motor também vê plantio (não só os sinais de cultivo)
+    history = bytearray(width * height)
     weights = [0.0] * (width * height)
     total = 0.0
     engine_mass: dict[str, float] = {}
@@ -336,10 +433,14 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             total += weight
             weights[i] = weight
             votes: dict[int, int] = {}
-            dw_woody = dw_open = 0
+            dw_woody = dw_open = ev_orchard = ev_history = 0
             for fy in range(factor):
                 base = (y * factor + fy) * fine_w + x * factor
                 for fx in range(factor):
+                    if evidence is not None:
+                        ev = evidence[base + fx]
+                        ev_orchard += (ev & (EV_IRRIGATED | EV_HISTORY)) == (EV_IRRIGATED | EV_HISTORY) or bool(ev & EV_PERENNIAL)
+                        ev_history += bool(ev & EV_HISTORY)
                     e = engine[base + fx]
                     if e % 16 >= ENGINE_CONF and e // 16:
                         votes[e // 16] = votes.get(e // 16, 0) + 1
@@ -357,10 +458,20 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             mb_key = aa.GROUPS[group]["key"]
             if eng_key:
                 compared += weight
-                if eng_key == mb_key or eng_key in SAME.get(mb_key, ()):
+                same = "lavoura" if eng_key == "pomar" else eng_key
+                if same == mb_key or same in SAME.get(mb_key, ()):
                     agree += weight
-            if mb_key in WRONG_OPEN and votes.get(veg, 0) >= need:
+            pomar_eng = votes.get(POMAR, 0) >= need
+            orchard = pomar_eng or ev_orchard >= need
+            history[i] = ev_history >= need
+            if mb_key in WRONG_OPEN and votes.get(veg, 0) >= need and not orchard:
                 kind[i] = ("nativa", "vegetacao", dw_woody >= agree_need)
+            elif mb_key in ("vegetacao", "campo_nativo") and orchard:
+                kind[i] = ("pomar", "lavoura", pomar_eng and ev_orchard >= agree_need)
+                backed[i] = pomar_eng
+            elif mb_key in ("pastagem", "mosaico") and pomar_eng and ev_orchard >= agree_need:
+                kind[i] = ("pomar", "lavoura", True)
+                backed[i] = 1
             elif mb_key == "vegetacao":
                 opens = {k: v for k, v in votes.items() if k in open_labels}
                 if sum(opens.values()) >= need:
@@ -375,7 +486,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         if not kind[start] or seen[start]:
             continue
         direction, target = kind[start][0], kind[start][1]
-        stack, cells, mass, strong, froms = [start], [], 0.0, 0.0, {}
+        stack, cells, mass, strong, froms, eng_mass, hist_mass = [start], [], 0.0, 0.0, {}, 0.0, 0.0
         seen[start] = 1
         while stack:
             i = stack.pop()
@@ -384,6 +495,8 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             mass += weights[i]
             if kind[i][2]:
                 strong += weights[i]
+            eng_mass += weights[i] * backed[i]
+            hist_mass += weights[i] * history[i]
             key = aa.GROUPS[lookup[grid[i]]]["key"]
             froms[key] = froms.get(key, 0.0) + weights[i]
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
@@ -395,8 +508,13 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         hectares = area_ha * mass / total
         if hectares < MIN_HA:
             continue
-        found.append({"cells": cells, "hectares": hectares, "to": target, "from": max(froms, key=froms.get),
-                      "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass)})
+        rect = rectangularity(cells) if direction == "pomar" else None
+        # Só os sinais de cultivo, sem o motor ver plantio: exige talhão de bordas retas (o desenho do plantio).
+        if direction == "pomar" and eng_mass < 0.5 * mass and rect < RECT_MIN:
+            continue
+        found.append({"cells": cells, "hectares": hectares, "to": target, "from": max(froms, key=froms.get), "direction": direction,
+                      "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass), "rect": rect,
+                      "engine": eng_mass >= 0.5 * mass, "history": hist_mass >= 0.5 * mass})
     found.sort(key=lambda s: (not s["high"], -s["hectares"]))
 
     suggestions = []
@@ -412,12 +530,25 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         cx = sum(c[0] for c in s["cells"]) / len(s["cells"])
         cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
         to, src = aa.GROUPS[aa.GROUP_INDEX[s["to"]]], aa.GROUPS[aa.GROUP_INDEX[s["from"]]]
-        seen_as = "mata" if s["to"] == "vegetacao" else to["name"].lower()
-        reason = (f"O motor do SiSFarm (Sentinel-2 e Sentinel-1, 10 m) vê {seen_as}"
-                  + (" e o Dynamic World concorda" if s["high"] else "; o Dynamic World não confirma")
-                  + f"; o MapBiomas marcou {src['name'].lower()}.")
+        to_name = to["name"]
+        if s["direction"] == "pomar":
+            to_name = "Lavoura (pomar)"
+            signs = ["copa de árvore que fica verde na seca"]
+            if s["history"]:
+                signs.append("área que já foi aberta antes")
+            if s["rect"] is not None and s["rect"] >= RECT_MIN:
+                signs.append("talhão de bordas retas")
+            reason = ("Parece pomar ou lavoura perene (manga, laranja, coco…): " + ", ".join(signs)
+                      + ("; o motor do SiSFarm também vê plantio" if s["engine"] else "")
+                      + f"; o MapBiomas marcou {src['name'].lower()}.")
+        else:
+            seen_as = "mata" if s["to"] == "vegetacao" else to["name"].lower()
+            reason = (f"O motor do SiSFarm (Sentinel-2 e Sentinel-1, 10 m) vê {seen_as}"
+                      + (" e o Dynamic World concorda" if s["high"] else "; o Dynamic World não confirma")
+                      + f"; o MapBiomas marcou {src['name'].lower()}.")
         suggestions.append({
-            "id": f"s{n}", "to": s["to"], "to_name": to["name"], "to_color": to["color"],
+            "id": f"s{n}", "to": s["to"], "to_name": to_name, "to_color": POMAR_COLOR if s["direction"] == "pomar" else to["color"],
+            "kind": s["direction"],
             "from": s["from"], "from_name": src["name"], "from_color": src["color"],
             "hectares": round(s["hectares"], 2), "hectares_label": f"{aa._fmt(s['hectares'])} ha",
             "confidence": "alta" if s["high"] else "media", "reason": reason,
@@ -427,7 +558,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         })
     classes = []
     for key, value in sorted(engine_mass.items(), key=lambda kv: -kv[1]):
-        group = aa.GROUPS[aa.GROUP_INDEX[key]]
+        group = {"name": POMAR_NAME, "color": POMAR_COLOR} if key == "pomar" else aa.GROUPS[aa.GROUP_INDEX[key]]
         ha = area_ha * value / total
         classes.append({"key": key, "name": group["name"], "color": group["color"], "hectares": round(ha, 2),
                         "hectares_label": f"{aa._fmt(ha)} ha", "share": round(100 * value / total, 1)})
@@ -458,10 +589,11 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
     factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
     bounds = (left, top - height * step, left + width * step, top)
     args = (year, width * factor, height * factor, left, top, step / factor, bounds)
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band)
         dw_job = pool.submit(_fetch_dw, *args)
-        engine, dw = engine_job.result(), dw_job.result()
+        ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band)
+        engine, dw, evidence = engine_job.result(), dw_job.result(), ev_job.result()
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
     to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
@@ -470,7 +602,7 @@ def check_land_use(geometry: Any) -> dict[str, Any]:
         draw.polygon([to_px(p) for p in outer], fill=1)
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
-    result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor)
+    result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence)
     result["engine"]["overlay"] = engine_overlay(engine, width * factor, height * factor, shape, left, top, step / factor)
     result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
     return {"year": year, **result, "source": SOURCE.format(year=year), "note": NOTE}
@@ -482,7 +614,7 @@ def engine_overlay(engine: bytes, width: int, height: int, shape: dict[str, Any]
         return None
     table = [0] * 256
     for code in range(256):
-        if code % 16 >= ENGINE_CONF and 1 <= code // 16 <= len(aa.GROUPS):
+        if code % 16 >= ENGINE_CONF and 1 <= code // 16 <= POMAR:
             table[code] = code // 16
     image = Image.frombytes("L", (width, height), bytes(engine)).point(table)
     mask = Image.new("L", (width, height), 0)
@@ -497,8 +629,8 @@ def engine_overlay(engine: bytes, width: int, height: int, shape: dict[str, Any]
     out.paste(image, mask=mask)
     out = out.convert("P")
     palette = [0, 0, 0]
-    for group in aa.GROUPS:
-        palette += [int(group["color"][i:i + 2], 16) for i in (1, 3, 5)]
+    for color in [group["color"] for group in aa.GROUPS] + [POMAR_COLOR]:
+        palette += [int(color[i:i + 2], 16) for i in (1, 3, 5)]
     out.putpalette(palette + [0] * (768 - len(palette)))
     buffer = io.BytesIO()
     out.save(buffer, format="PNG", optimize=True, transparency=0)

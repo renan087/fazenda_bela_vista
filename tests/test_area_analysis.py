@@ -808,11 +808,15 @@ PAS = (aa.GROUP_INDEX["pastagem"] + 1) * 16
 LAV = (aa.GROUP_INDEX["lavoura"] + 1) * 16
 
 
-def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13):
+POM = area_check.POMAR * 16
+
+
+def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13, block=LAV, signs=None):
     """MapBiomas: tudo pastagem, com um bloco de vegetação (x/y 20–25).
 
     Motor SiSFarm: mata no bloco x/y 5–8 (pastagem no MapBiomas), lavoura no bloco de vegetação,
     mata num pixel isolado (x 30, y 5) e pastagem no resto. Dynamic World concorda (ou não) com o motor.
+    block: o que o motor vê no bloco de vegetação; signs(x, y) → bits dos sinais de cultivo (pixel de 10 m).
     """
     step = aa.MAPBIOMAS_STEP
     monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
@@ -841,7 +845,7 @@ def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13):
 
     def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band):
         assert mb_image == "projects/x/mb"
-        code = {"mata": VEG, "lavoura": LAV, "pasto": PAS}
+        code = {"mata": VEG, "lavoura": block, "pasto": PAS}
         return bytearray(code[zone(i % width, i // width)] + engine_conf for i in range(width * height))
 
     def dw(year, width, height, left, top, fine, bounds):
@@ -853,8 +857,62 @@ def _fake_check(monkeypatch, *, dw_agrees=True, engine_conf=13):
             out[i] = woody_code if (z == "mata") == dw_agrees else open_code
         return out
 
+    def evidence(year, width, height, left, top, fine, bounds, mb_image, mb_band):
+        return bytearray(signs(i % width, i // width) if signs else 0 for i in range(width * height))
+
     monkeypatch.setattr(area_check, "_fetch_engine", engine)
     monkeypatch.setattr(area_check, "_fetch_dw", dw)
+    monkeypatch.setattr(area_check, "_fetch_evidence", evidence)
+
+
+ORCHARD = area_check.EV_IRRIGATED | area_check.EV_HISTORY
+
+
+def test_orchard_is_not_native_forest(monkeypatch):
+    """Pomar (verde na seca + área já aberta) que o MapBiomas chamou de mata vira sugestão de lavoura (pomar);
+    o motor vendo "mata" sobre pastagem com jeito de pomar não vira sugestão de mata."""
+    in_block = lambda x, y: 20 <= x // 3 < 26 and 20 <= y // 3 < 26  # noqa: E731
+    in_mata = lambda x, y: 5 <= x // 3 < 9 and 5 <= y // 3 < 9  # noqa: E731
+    _fake_check(monkeypatch, block=POM, signs=lambda x, y: ORCHARD if in_block(x, y) or in_mata(x, y) else 0)
+    result = area_check.check_land_use(SQUARE)
+    s = result["suggestions"]
+    assert [(x["from"], x["to"], x["kind"], x["confidence"]) for x in s] == [("vegetacao", "lavoura", "pomar", "alta")]
+    assert s[0]["to_name"] == "Lavoura (pomar)" and "talhão de bordas retas" in s[0]["reason"] and "já foi aberta" in s[0]["reason"]
+    assert any(c["key"] == "pomar" for c in result["engine"]["classes"])
+    # sem os sinais de cultivo, o mesmo bloco volta a ser lavoura comum e a mata sobre o pasto volta a ser sugerida
+    _fake_check(monkeypatch, block=POM)
+    kinds = [(x["kind"], x["confidence"]) for x in area_check.check_land_use(SQUARE)["suggestions"]]
+    assert kinds == [("nativa", "alta")] or ("nativa", "alta") in kinds
+
+
+def test_orchard_from_signs_alone_needs_a_straight_edged_plot(monkeypatch):
+    # o motor vê mata no bloco; só os sinais de cultivo apontam pomar
+    square = lambda x, y: ORCHARD if 20 <= x // 3 < 26 and 20 <= y // 3 < 26 else 0  # noqa: E731
+    _fake_check(monkeypatch, block=VEG, signs=square)
+    s = [x for x in area_check.check_land_use(SQUARE)["suggestions"] if x["kind"] == "pomar"]
+    assert len(s) == 1 and s[0]["confidence"] == "media" and "motor do SiSFarm também" not in s[0]["reason"]
+    triangle = lambda x, y: ORCHARD if 20 <= x // 3 < 26 and 20 <= y // 3 < 26 and (x // 3 - 20) + (y // 3 - 20) < 6 else 0  # noqa: E731
+    _fake_check(monkeypatch, block=VEG, signs=triangle)
+    assert not [x for x in area_check.check_land_use(SQUARE)["suggestions"] if x["kind"] == "pomar"]
+
+
+def test_rectangularity_of_plots():
+    assert area_check.rectangularity([(x, y) for x in range(10) for y in range(5)]) == 1.0
+    tilted = [(x, x + d) for x in range(20) for d in range(4)]  # talhão inclinado continua sendo talhão
+    assert area_check.rectangularity(tilted) > RECT_TILTED
+    blob = [(x, y) for x in range(12) for y in range(12) if (x - 6) ** 2 + (y - 6) ** 2 < 30 and (x * 7 + y * 3) % 5]
+    assert area_check.rectangularity(blob) < area_check.RECT_MIN
+
+
+RECT_TILTED = 0.7
+
+
+def test_evidence_expression_reads_dry_season_and_history():
+    expr = area_check._evidence_expression(2024, (-43.73, -14.1, -43.67, -14.07), "projects/x/mb", "classification_2024")
+    calls = [v["functionInvocationValue"] for v in expr["values"].values()]
+    bands = [c["arguments"]["bandSelectors"]["constantValue"] for c in calls if c["functionName"] == "Image.select"]
+    assert ["classification_1985"] in bands and ["classification_2024"] in bands
+    assert [c for c in calls if c["functionName"] == "Filter.calendarRange" and c["arguments"]["start"]["constantValue"] == 6]
 
 
 def test_engine_and_dw_suggest_both_directions_with_high_confidence(monkeypatch):
@@ -895,8 +953,11 @@ def test_engine_expression_trains_on_stable_mapbiomas_pixels():
     assert ["shrub_and_scrub_mean"] in bands and "Image.gte" in names and "Image.lt" in names
     mask = [c for c in calls if c["functionName"] == "Image.updateMask"]
     assert len(mask) == 1
-    remap = next(c for c in calls if c["functionName"] == "Image.remap")
+    remap = next(c for c in calls if c["functionName"] == "Image.remap" and "defaultValue" not in c["arguments"])
     assert 21 not in remap["arguments"]["from"]["constantValue"]  # mosaico fica fora do treino
+    to = dict(zip(remap["arguments"]["from"]["constantValue"], remap["arguments"]["to"]["constantValue"]))
+    assert to[47] == to[48] == area_check.POMAR and to[39] == aa.GROUP_INDEX["lavoura"] + 1  # citros e manga: pomar; soja: lavoura
+    assert "Image.where" in names and "Image.not" in names  # pseudo-rótulo de pomar e mata sem jeito de pomar
     region = next(c for c in calls if c["functionName"] == "GeometryConstructors.Polygon")
     ring = region["arguments"]["coordinates"]["constantValue"][0]
     assert ring[0][0] < -43.5 - 0.02  # treina numa janela maior que o imóvel
