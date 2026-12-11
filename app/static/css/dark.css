@@ -11858,8 +11858,6 @@ html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg::after { background: 
 html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg:checked, html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg:checked:hover, html[data-sf-theme="dark"] input[type="checkbox"].aa-sw-tg:checked:focus { background-color: #4E7A3E; background-image: none; }
 html[data-sf-theme="dark"] .aa-ck-eng { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-ck-eng b { color: #E8EDE9; }
-html[data-sf-theme="dark"] .aa-ck-conf.is-alta { background: #1D2A1D; color: #7FD69B; }
-html[data-sf-theme="dark"] .aa-ck-conf.is-media { background: #2A2110; color: #F2BD5C; }
 html[data-sf-theme="dark"] .aa-ck-it { background: rgba(22,32,26,.04); }
 html[data-sf-theme="dark"] .aa-ck-tx { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-ck-tx small { color: #A3ADA6; }

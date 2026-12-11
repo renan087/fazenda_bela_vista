@@ -1610,7 +1610,7 @@
     if (!chk.loading && !chk.error && !chk.data) return null;
     const wrap = document.createElement('div');
     wrap.className = 'aa-ck';
-    wrap.innerHTML = '<div class="aa-sec">Conferência do MapBiomas<span>Motor SiSFarm</span></div>';
+    wrap.innerHTML = '<div class="aa-sec">Revisão da imagem</div>';
     const line = (title, sub, tail) => `<div class="aa-lr is-static" style="grid-template-columns:14px minmax(0,1fr) auto"><span class="sw" style="background:#1F5FA8"></span><span class="n">${title}<small>${sub}</small></span>${tail || '<span></span>'}</div>`;
     if (chk.loading) {
       wrap.insertAdjacentHTML('beforeend', line('O motor do SiSFarm está analisando a imagem…', 'Aprende a região e confere o perímetro · até 1 minuto', '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>'));
@@ -1645,9 +1645,8 @@
       it.className = 'aa-ck-it';
       it.innerHTML = `<label class="aa-ck-lb"><span class="dt-chk"><input type="checkbox" class="dt-check"${chk.pick.has(x.id) ? ' checked' : ''}></span>`
         + `<span class="aa-ck-pin is-on" aria-hidden="true">${i + 1}</span>`
-        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)} <span class="aa-ck-conf is-${esc(x.confidence)}">${x.confidence === 'alta' ? 'Confiança alta' : 'Confiança média'}</span><small></small></span></label>`
+        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)} </span></label>`
         + `<button type="button" class="aa-ck-see" aria-label="Ver a área ${i + 1} no mapa" title="Ver no mapa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>`;
-      it.querySelector('small').textContent = x.reason;
       it.querySelector('input').addEventListener('change', (e) => {
         if (e.target.checked) chk.pick.add(x.id); else chk.pick.delete(x.id);
         chkDraw();
