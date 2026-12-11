@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block content_width %}max-w-none{% endblock %}
+{% macro ic(name, size=18, sw=1.8) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
+{%- elif name == 'up' %}<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>
+{%- elif name == 'poly' %}<path d="M4 7 9 4l11 4-2 12-12-2z"/>
+{%- elif name == 'dl' %}<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>
+{%- elif name == 'pen' %}<path d="m4 20 4-1L19 8l-3-3L5 16zM14 7l3 3"/>
+{%- elif name == 'doc' %}<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>
+{%- elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == 'minus' %}<path d="M5 12h14"/>
+{%- elif name == 'check' %}<path d="m5 12 5 5 9-10"/>
+{%- elif name == 'back' %}<path d="m15 18-6-6 6-6"/>
+{%- elif name == 'undo' %}<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>
+{%- elif name == 'x' %}<path d="m6 6 12 12M18 6 6 18"/>
+{%- elif name == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
+{%- elif name == 'leaf' %}<path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 14z"/><path d="M5 19 13 11"/>
+{%- elif name == 'mount' %}<path d="m3 19 6-10 4 6 3-4 5 8z"/>
+{%- elif name == 'layers' %}<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>
+{%- elif name == 'rain' %}<path d="M7 15a5 5 0 1 1 9.6-2H17a3 3 0 0 1 0 6H8"/><path d="M9 21l1-2M13 21l1-2"/>
+{%- elif name == 'shield' %}<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>
+{%- elif name == 'house' %}<path d="M3 11 12 4l9 7M6 10v10h12V10"/>
+{%- elif name == 'file' %}<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+{% block content %}
+<style>
+.aa{--aa-glass:rgba(255,255,255,.86);--aa-line:rgba(22,32,26,.09);position:relative;font-family:Inter,system-ui,sans-serif;color:#16201A}
+.aa-stage{position:relative;height:calc(100dvh - 10.5rem);min-height:600px;border-radius:22px;overflow:hidden;background:#1d241f;isolation:isolate}
+.aa-map{position:absolute;inset:0;z-index:0;background:#1d241f}
+.aa-glass{background:var(--aa-glass);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid rgba(255,255,255,.7);box-shadow:0 14px 44px rgba(10,16,13,.3)}
+.aa-ey{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#5B6660}
+.aa-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;background:#FFF6E5;color:#8A5C00}
+.aa-tag.is-soon{background:#F0F2EF;color:#5B6660;height:20px;font-size:10.5px}
+.aa-top{position:absolute;z-index:5;left:20px;right:20px;top:18px;display:flex;align-items:center;gap:10px;pointer-events:none}
+.aa-top>*{pointer-events:auto}
+.aa-titlecard{border-radius:16px;padding:10px 18px;min-width:0;max-width:min(560px,100%)}
+.aa-titlecard b{display:block;font-size:16px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aa-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.aa-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:var(--aa-glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);font:600 13px Inter,sans-serif;color:#16201A;cursor:pointer;white-space:nowrap;box-shadow:0 6px 20px rgba(10,16,13,.2)}
+.aa-btn:hover{background:#fff}
+.aa-btn.is-primary{background:#294127;border-color:#294127;color:#fff}
+.aa-btn.is-primary:hover{background:#1f331d}
+.aa-btn.is-flat{box-shadow:none;border-color:rgba(22,32,26,.14);background:#fff}
+.aa-btn[disabled]{opacity:.5;cursor:not-allowed}
+.aa-btn:focus-visible,.aa-method:focus-visible,.aa-tab:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-zoom{position:absolute;z-index:5;left:20px;top:18px;display:flex;flex-direction:column;border-radius:12px;overflow:hidden}
+.aa-zoom button{width:44px;height:44px;border:0;background:transparent;color:#2A332E;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.aa-zoom button+button{border-top:1px solid var(--aa-line)}
+.aa-zoom button:hover{background:rgba(255,255,255,.7)}
+.aa-entry{position:absolute;z-index:6;left:84px;top:18px;bottom:20px;width:460px;max-width:calc(100% - 104px);border-radius:24px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.aa:not(.is-result) .aa-titlecard{visibility:hidden}
+.aa.is-result .aa-zoom{top:100px}
+.aa-steps{display:flex;align-items:center;gap:10px}
+.aa-steps span.line{flex:1;height:1px;background:rgba(22,32,26,.12)}
+.aa-step{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#66716A;white-space:nowrap}
+.aa-step i{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;background:rgba(22,32,26,.08)}
+.aa-step.is-on{color:#16201A}.aa-step.is-on i{background:#294127;color:#fff}
+.aa-step.is-done i{background:#E6F4E2;color:#1F7A3A}
+.aa-h1{margin:6px 0 0;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.aa-methods{display:flex;flex-direction:column;gap:8px}
+.aa-method{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:9px 14px;border:1px solid rgba(22,32,26,.1);border-radius:14px;background:rgba(255,255,255,.6);font:inherit;color:#16201A;cursor:pointer}
+.aa-method[aria-pressed=true]{border:1.5px solid #446A36;background:#fff;box-shadow:0 4px 14px rgba(68,106,54,.16)}
+.aa-method .mi{flex:none;width:40px;height:40px;border-radius:12px;background:#EEF3EB;color:#446A36;display:flex;align-items:center;justify-content:center}
+.aa-method b{display:block;font-size:14px}.aa-method small{display:block;font-size:12.5px;color:#5B6660;margin-top:2px}
+.aa-field label{display:block;font-size:12.5px;font-weight:600}
+.aa-input{display:block;width:100%;height:46px;margin-top:6px;border:1px solid #C9D2C6;border-radius:12px;padding:0 12px;font:500 14px Inter,sans-serif;color:#16201A;background:#fff;text-overflow:ellipsis}
+.aa-input:focus{outline:2px solid #446A36;outline-offset:1px;border-color:#446A36}
+.aa-drop{display:flex;flex-direction:column;align-items:center;gap:6px;border:1.5px dashed rgba(22,32,26,.25);border-radius:14px;padding:16px;text-align:center;font-size:13px;color:#5B6660;cursor:pointer}
+.aa-drop.is-over{border-color:#446A36;background:#F7FAF5}
+.aa-drop b{color:#294127}
+.aa-hint{padding:12px 14px;background:rgba(22,32,26,.05);border-radius:12px;font-size:13px;line-height:1.5;color:#5B6660}
+.aa-switches{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
+.aa-swl{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:13px;cursor:pointer;min-width:0}
+.aa-swl>span{min-width:0;display:flex;flex-direction:column;gap:2px}
+.aa-swl.is-off{cursor:not-allowed;color:#7A857E}
+.aa-switch{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:999px;background:#C9D2C6;position:relative;cursor:pointer}
+.aa-switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,21,19,.3)}
+.aa-switch:checked{background:#446A36}.aa-switch:checked::after{transform:translateX(18px)}
+.aa-switch:disabled{opacity:.45;cursor:not-allowed}
+.aa-switch:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-error{padding:10px 12px;border-radius:12px;background:#FDECEA;color:#B42318;font-size:13px;line-height:1.45}
+.aa-confirm{position:absolute;z-index:6;left:564px;right:20px;bottom:20px;border-radius:18px;padding:14px 16px 14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.aa-confirm .ok{width:40px;height:40px;border-radius:12px;background:#E6F4E2;color:#1F7A3A;display:flex;align-items:center;justify-content:center;flex:none}
+.aa-confirm .tx{flex:1;min-width:180px}
+.aa-confirm .tx b{display:block;font-size:16px;margin-top:2px}
+.aa-confirm .tx small{display:block;font-size:12px;color:#5B6660;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aa-drawbar{position:absolute;z-index:6;left:50%;transform:translateX(-50%);bottom:20px;border-radius:16px;padding:10px 10px 10px 16px;display:flex;align-items:center;gap:10px;font-size:13px;max-width:calc(100% - 40px)}
+.aa-result{position:absolute;z-index:6;right:20px;top:100px;bottom:20px;width:420px;max-width:calc(100% - 40px);border-radius:22px;padding:22px 22px 16px;display:flex;flex-direction:column}
+.aa-hero{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+.aa-hero b{font-size:44px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.aa-hero span{font-size:16px;font-weight:600;color:#5B6660}
+.aa-comp{display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;margin-top:16px;background:rgba(22,32,26,.06)}
+.aa-comp span{display:block;height:100%}
+.aa-tabs{display:flex;gap:4px;padding:4px;border-radius:12px;background:rgba(22,32,26,.06);margin-top:18px;overflow-x:auto;scrollbar-width:none}
+.aa-tab{flex:1 1 auto;min-height:36px;padding:0 10px;border:0;border-radius:9px;background:transparent;font:600 12px Inter,sans-serif;color:#5B6660;cursor:pointer;white-space:nowrap}
+.aa-tab[aria-selected=true]{background:#fff;color:#16201A;box-shadow:0 1px 4px rgba(10,16,13,.14)}
+.aa-tab[disabled]{cursor:not-allowed;opacity:.55}
+.aa-rows{flex:1;min-height:0;overflow:auto;margin-top:6px}
+.aa-row{display:flex;align-items:center;gap:12px;min-height:58px;padding:6px 0;border-bottom:1px solid var(--aa-line)}
+.aa-row .dot{flex:none;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.9),0 0 0 4px rgba(22,32,26,.12)}
+.aa-row .nm{flex:1;min-width:0;font-size:13.5px;font-weight:600}
+.aa-row .nm small{display:block;font-size:11.5px;color:#66716A;font-weight:400;margin-top:1px}
+.aa-row .hv{text-align:right;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.aa-row .hv small{display:block;font-size:11.5px;color:#66716A;font-weight:500}
+.aa-note{display:flex;gap:8px;align-items:flex-start;margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(31,95,168,.08);color:#1F4F86;font-size:12px;line-height:1.45}
+.aa-note svg{flex:none;margin-top:1px}
+.aa-src{font-size:11px;line-height:1.5;color:#66716A;padding-top:10px}
+.aa-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;flex:1;text-align:center;font-size:13.5px;color:#5B6660;padding:30px 10px}
+.aa-spin{width:36px;height:36px;border-radius:50%;border:3px solid rgba(68,106,54,.18);border-top-color:#446A36}
+.aa-sheet-handle{display:none}
+.aa [hidden]{display:none!important}
+.aa-vertex{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #FF7A1A;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.aa-vertex.is-first{background:#FF7A1A;border-color:#fff;width:18px;height:18px}
+@media (prefers-reduced-motion:no-preference){
+ .aa-switch{transition:background-color .2s}.aa-switch::after{transition:transform .2s}
+ .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
+ .aa-entry,.aa-result,.aa-confirm,.aa-drawbar{animation:aa-in .28s ease-out}
+ .aa-spin{animation:aa-rot .9s linear infinite}
+ .aa-comp span{transition:width .5s ease}
+}
+@keyframes aa-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.aa-drawbar{animation-name:none}
+@keyframes aa-rot{to{transform:rotate(360deg)}}
+@media (max-width:1023px){
+ .aa-confirm{left:20px;bottom:20px}
+ .aa-entry{bottom:auto;max-height:calc(100% - 210px)}
+}
+@media (max-width:639px){
+ .aa-stage{height:calc(100dvh - 8rem);min-height:560px;border-radius:18px;margin:0 -4px}
+ .aa-top{left:10px;right:10px;top:10px;flex-wrap:wrap}
+ .aa-titlecard{flex:1;padding:8px 12px}.aa-titlecard b{font-size:14px}
+ .aa-actions{width:100%;justify-content:stretch}.aa-actions .aa-btn{flex:1;padding:0 10px}
+ .aa-actions .aa-btn .lbl-long{display:none}
+ .aa-zoom{display:none}
+ .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
+ .aa-result{height:62%}
+ .aa-sheet-handle{display:block;width:40px;height:4px;border-radius:4px;background:rgba(22,32,26,.2);margin:0 auto 6px;flex:none}
+ .aa-switches{grid-template-columns:1fr}
+ .aa-confirm{left:0;right:0;bottom:0;border-radius:22px 22px 0 0}
+ .aa-confirm .aa-btn{flex:1}
+ .aa-hero b{font-size:34px}
+ .aa-h1{font-size:20px}
+}
+</style>
+
+<div class="aa" data-aa data-csrf="{{ csrf_token }}">
+  <div class="aa-stage">
+    <div class="aa-map" id="aa-map" role="application" aria-label="Mapa de satélite da análise"></div>
+
+    <div class="aa-top">
+      <div class="aa-titlecard aa-glass">
+        <div style="display:flex;align-items:center;gap:8px"><span class="aa-ey">Análise de área</span><span class="aa-tag">Em teste</span></div>
+        <b data-aa-title>Nova análise</b>
+      </div>
+      <div class="aa-actions" data-aa-actions hidden>
+        <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}KML</button>
+        <button type="button" class="aa-btn" disabled title="Em breve">{{ ic('pen', 16) }}Corrigir<span class="lbl-long aa-tag is-soon">Em breve</span></button>
+        <button type="button" class="aa-btn" disabled title="Em breve">{{ ic('doc', 16) }}Laudo<span class="lbl-long aa-tag is-soon">Em breve</span></button>
+        <button type="button" class="aa-btn is-primary" data-aa-new>{{ ic('plus', 16, 2.2) }}Nova análise</button>
+      </div>
+    </div>
+
+    <div class="aa-zoom aa-glass">
+      <button type="button" data-aa-zoom="1" aria-label="Aproximar">{{ ic('plus') }}</button>
+      <button type="button" data-aa-zoom="-1" aria-label="Afastar">{{ ic('minus') }}</button>
+    </div>
+
+    <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title">
+      <span class="aa-sheet-handle" aria-hidden="true"></span>
+      <div class="aa-steps" aria-label="Etapas">
+        <span class="aa-step is-on" data-aa-step="1"><i>1</i>Área</span><span class="line"></span>
+        <span class="aa-step" data-aa-step="2"><i>2</i>Conferir</span><span class="line"></span>
+        <span class="aa-step" data-aa-step="3"><i>3</i>Resultado</span>
+      </div>
+      <div>
+        <div class="aa-ey">Informe a área</div>
+        <h1 class="aa-h1" id="aa-entry-title">De onde vem o perímetro?</h1>
+      </div>
+      <div class="aa-methods" role="group" aria-label="Como informar a área">
+        <button type="button" class="aa-method" data-aa-mode="car" aria-pressed="true"><span class="mi">{{ ic('search', 20) }}</span><span><b>Código do CAR</b><small>Busca o perímetro direto no SICAR</small></span></button>
+        <button type="button" class="aa-method" data-aa-mode="arquivo" aria-pressed="false"><span class="mi">{{ ic('up', 20) }}</span><span><b>Enviar arquivo</b><small>KML, KMZ, GeoJSON ou shapefile (.zip)</small></span></button>
+        <button type="button" class="aa-method" data-aa-mode="desenho" aria-pressed="false"><span class="mi">{{ ic('poly', 20) }}</span><span><b>Desenhar no mapa</b><small>Marque cada canto do imóvel</small></span></button>
+      </div>
+      <div class="aa-field" data-aa-pane="car">
+        <label for="aa-car">Número do recibo do CAR</label>
+        <input class="aa-input" id="aa-car" data-aa-car autocomplete="off" spellcheck="false" placeholder="UF-0000000-XXXX…">
+      </div>
+      <div data-aa-pane="arquivo" hidden>
+        <label class="aa-drop" data-aa-drop>
+          {{ ic('file', 22) }}
+          <span data-aa-filename>Solte o arquivo aqui ou <b>escolha no computador</b></span>
+          <input type="file" data-aa-file accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only">
+        </label>
+      </div>
+      <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel. Ao tocar em “Começar a desenhar”, clique em cada canto e feche clicando no primeiro ponto.</div>
+      <div>
+        <div class="aa-ey" style="margin-bottom:2px">O que analisar</div>
+        <div class="aa-switches">
+          <label class="aa-swl"><span>Uso do solo</span><input type="checkbox" role="switch" class="aa-switch" checked disabled aria-describedby="aa-uso-note"></label>
+          {% for label in ["Relevo e aptidão", "Textura do solo", "Clima e chuva", "Restrições ambientais", "Benfeitorias"] %}
+          <label class="aa-swl is-off"><span>{{ label }}<span class="aa-tag is-soon" style="align-self:flex-start">Em breve</span></span><input type="checkbox" role="switch" class="aa-switch" disabled></label>
+          {% endfor %}
+        </div>
+        <p id="aa-uso-note" class="sr-only">O uso do solo é sempre analisado.</p>
+      </div>
+      <div class="aa-error" data-aa-error role="alert" hidden></div>
+      <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
+    </section>
+
+    <div class="aa-drawbar aa-glass" data-aa-drawbar hidden>
+      <span data-aa-draw-hint>Clique no mapa para marcar o primeiro canto.</span>
+      <button type="button" class="aa-btn is-flat" data-aa-draw-undo disabled>{{ ic('undo', 16) }}Desfazer</button>
+      <button type="button" class="aa-btn is-flat" data-aa-draw-cancel aria-label="Parar de desenhar">{{ ic('x', 16) }}</button>
+    </div>
+
+    <div class="aa-confirm aa-glass" data-aa-confirm hidden>
+      <span class="ok">{{ ic('check', 18, 2.2) }}</span>
+      <div class="tx"><div class="aa-ey">Confira o perímetro</div><b data-aa-confirm-area>—</b><small data-aa-confirm-src></small></div>
+      <button type="button" class="aa-btn is-flat" data-aa-back>{{ ic('back', 16) }}Trocar área</button>
+      <button type="button" class="aa-btn is-primary" data-aa-analyze>{{ ic('check', 16, 2.2) }}Confirmar e analisar</button>
+    </div>
+
+    <aside class="aa-result aa-glass" data-aa-result aria-label="Resultado da análise" hidden>
+      <span class="aa-sheet-handle" aria-hidden="true"></span>
+      <div class="aa-loading" data-aa-loading>
+        <span class="aa-spin" aria-hidden="true"></span>
+        <div><b style="display:block;color:#16201A;font-size:15px">Lendo as imagens de satélite…</b>Isso leva alguns segundos.</div>
+      </div>
+      <div data-aa-done hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="aa-ey">Área do imóvel</div>
+        <div class="aa-hero"><b data-aa-area>—</b><span>hectares</span></div>
+        <div class="aa-comp" data-aa-comp role="img"></div>
+        <div class="aa-tabs" role="tablist" aria-label="Tipo de análise">
+          <button type="button" role="tab" class="aa-tab" aria-selected="true">Uso do solo</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Relevo</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Solo</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Clima</button>
+          <button type="button" role="tab" class="aa-tab" aria-selected="false" disabled title="Em breve">Restrições</button>
+        </div>
+        <div class="aa-rows" data-aa-rows role="tabpanel"></div>
+        <div class="aa-note">{{ ic('info', 15) }}<span>Estimativa por satélite. Confira em campo antes de usar no projeto: o satélite pode confundir pasto formado com lavoura.</span></div>
+        <div class="aa-src" data-aa-src></div>
+      </div>
+      <div class="aa-error" data-aa-result-error role="alert" hidden style="margin-top:12px"></div>
+    </aside>
+  </div>
+</div>
+<script src="/static/js/area_analysis.js?v=2"></script>
+{% endblock %}

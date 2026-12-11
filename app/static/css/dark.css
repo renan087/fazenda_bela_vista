@@ -11617,6 +11617,59 @@ html[data-sf-theme="dark"] .vr-skip { color: #A3ADA6; }
   html[data-sf-theme="dark"] .vr-backdrop { background: rgba(15, 21, 19, .45); }
   html[data-sf-theme="dark"] .vr-grab { background: #2A3530; }
 }
+html[data-sf-theme="dark"] .aa { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-stage { background: #1d241f; }
+html[data-sf-theme="dark"] .aa-map { background: #1d241f; }
+html[data-sf-theme="dark"] .aa-glass { background: var(--aa-glass); border: 1px solid rgba(34, 44, 39, 0.7); }
+html[data-sf-theme="dark"] .aa-ey { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-tag { background: #2A2110; color: #F2BD5C; }
+html[data-sf-theme="dark"] .aa-tag.is-soon { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-btn { border: 1px solid rgba(34, 44, 39, 0.7); background: var(--aa-glass); color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-btn:hover { background: #121916; }
+html[data-sf-theme="dark"] .aa-btn.is-primary { background: #294127; border-color: #3A5C2E; color: #fff; }
+html[data-sf-theme="dark"] .aa-btn.is-primary:hover { background: #1f331d; }
+html[data-sf-theme="dark"] .aa-btn.is-flat { border-color: rgba(22,32,26,.14); background: #121916; }
+html[data-sf-theme="dark"] .aa-zoom button { background: transparent; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-zoom button:hover { background: rgba(11, 16, 14, .7); }
+html[data-sf-theme="dark"] .aa-steps span.line { background: rgba(22,32,26,.12); }
+html[data-sf-theme="dark"] .aa-step { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-step i { background: rgba(22,32,26,.08); }
+html[data-sf-theme="dark"] .aa-step.is-on { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-step.is-on i { background: #294127; color: #fff; }
+html[data-sf-theme="dark"] .aa-step.is-done i { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .aa-method { background: rgba(11, 16, 14, .6); color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-method[aria-pressed=true] { background: #121916; }
+html[data-sf-theme="dark"] .aa-method .mi { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .aa-method small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-input { border: 1px solid #3A4740; color: #E8EDE9; background: #121916; }
+html[data-sf-theme="dark"] .aa-input:focus { border-color: #446A36; }
+html[data-sf-theme="dark"] .aa-drop { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-drop.is-over { border-color: #446A36; background: #1A231F; }
+html[data-sf-theme="dark"] .aa-drop b { color: #9BCB6B; }
+html[data-sf-theme="dark"] .aa-hint { background: rgba(22,32,26,.05); color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-swl.is-off { color: #8C978F; }
+html[data-sf-theme="dark"] .aa-switch { background: #2A3530; }
+html[data-sf-theme="dark"] .aa-switch::after { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.60); }
+html[data-sf-theme="dark"] .aa-switch:checked { background: #4E7A3E; }
+html[data-sf-theme="dark"] .aa-error { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .aa-confirm .ok { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .aa-confirm .tx small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-hero span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-comp { background: rgba(22,32,26,.06); }
+html[data-sf-theme="dark"] .aa-tabs { background: rgba(22,32,26,.06); }
+html[data-sf-theme="dark"] .aa-tab { background: transparent; color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-tab[aria-selected=true] { background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-row .dot { box-shadow: 0 0 0 3px rgba(34, 44, 39, 0.9),0 0 0 4px rgba(0, 0, 0, 0.26); }
+html[data-sf-theme="dark"] .aa-row .nm small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-row .hv small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-note { background: rgba(31,95,168,.08); color: #8DBEF2; }
+html[data-sf-theme="dark"] .aa-src { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-loading { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-vertex { background: #121916; border: 3px solid #7A5A1E; }
+html[data-sf-theme="dark"] .aa-vertex.is-first { background: #FF7A1A; border-color: #121916; }
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] .aa-sheet-handle { background: rgba(22,32,26,.2); }
+}
 /* backups.html */
 html[data-sf-theme="dark"] .app-hint-popover::backdrop { background: rgba(15, 23, 42, 0.35); }
 html[data-sf-theme="dark"] .backup-progress-overlay { background: rgba(18, 32, 47, 0.82); }

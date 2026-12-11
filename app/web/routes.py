@@ -302,6 +302,7 @@ from app.services.dashboard_map_preview import (
 )
 from app.services.car_public_lookup import CarPublicLookupError, lookup_public_car, normalize_car_number
 from app.services.farm_kml_export import farm_boundary_to_kml
+from app.services import area_analysis
 from app.services.finance_payables import roll_recurrences
 from app.services.finance_overview import (
     _in_extract_period,
@@ -1286,6 +1287,7 @@ def _base_context(request: Request, user: User, csrf_token: str, page: str, **kw
             notifications["unread_total"] = sum(not item["is_read"] for item in notifications["important"] + notifications["operational"])
             context["notification_scope"] = notification_scope
         context["context_lock_exempt"] = page in {
+            "area_analysis",
             "help_center",
             "onboarding",
             "maintenance",
@@ -26193,6 +26195,108 @@ def map_page(
             google_maps_web_key=google_maps_web_key,
         ),
     )
+
+
+# --------------------------------------------------------------------------- Análise de área (em teste)
+
+def _area_analysis_denied(user: User) -> JSONResponse | None:
+    if is_super_admin_email(user.email):
+        return None
+    return JSONResponse({"ok": False, "message": "A Análise de área está em teste e ainda não foi liberada para você."}, status_code=403)
+
+
+@router.get("/analise-area")
+def area_analysis_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    return templates.TemplateResponse(
+        "area_analysis.html",
+        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área"),
+    )
+
+
+@router.post("/analise-area/perimetro")
+async def area_analysis_perimeter(
+    request: Request,
+    csrf_token: str = Form(...),
+    mode: str = Form("car"),
+    car: str = Form(""),
+    geometry: str = Form(""),
+    arquivo: UploadFile | None = File(None),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        if mode == "car":
+            data = await run_in_threadpool(lookup_public_car, car)
+            result = area_analysis.describe_perimeter(
+                data["geometry"], source="CAR (SICAR)", label=data.get("location") or "", location=data.get("location") or "",
+                car_number=data.get("car_number") or "",
+            )
+        elif mode == "arquivo":
+            if arquivo is None or not arquivo.filename:
+                raise area_analysis.AreaAnalysisError("Escolha o arquivo do perímetro.")
+            content = await arquivo.read(area_analysis.MAX_UPLOAD_BYTES + 1)
+            name = arquivo.filename.rsplit("/", 1)[-1]
+            result = area_analysis.describe_perimeter(area_analysis.parse_upload(name, content), source=f"Arquivo {name}", label=name.rsplit(".", 1)[0])
+        else:
+            result = area_analysis.describe_perimeter(geometry, source="Desenhado no mapa", label="Área desenhada")
+    except (area_analysis.AreaAnalysisError, CarPublicLookupError) as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha ao ler perimetro da analise de area")
+        return JSONResponse({"ok": False, "message": "Não consegui ler o perímetro agora. Tente de novo em alguns minutos."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/analise-area/analisar")
+async def area_analysis_run(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        result = await run_in_threadpool(area_analysis.analyze_land_use, geometry)
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/analise-area/kml")
+def area_analysis_kml(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    label: str = Form("Área analisada"),
+    classes: str = Form("[]"),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        parsed = json.loads(classes or "[]")
+        content = area_analysis.analysis_to_kml(label[:120] or "Área analisada", geometry, parsed if isinstance(parsed, list) else [])
+    except (area_analysis.AreaAnalysisError, json.JSONDecodeError) as exc:
+        return JSONResponse({"ok": False, "message": str(exc) or "Perímetro inválido."}, status_code=422)
+    slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()).strip("-") or "area"
+    return Response(content, media_type="application/vnd.google-earth.kml+xml",
+                    headers={"Content-Disposition": f'attachment; filename="analise-{slug[:60]}.kml"'})
 
 
 @router.post("/mapa/setores/{plot_id}/salvar")
