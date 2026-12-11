@@ -90,7 +90,10 @@ EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
 # Cada imagem do Sentinel-2 de 2 anos (sem nuvem, pixel a pixel) vira verdor (NDVI) e "solo nu" (NDVI < 0,25);
 # o motor passa a ver o comportamento no ano: lavoura anual tem solo nu e verdor que sobe e desce; perene
 # fica verde o ano todo com pouca variação; pasto seca forte na estiagem; o radar varia com plantio e colheita.
-ENGINE_VERSIONS = (1, 2)
+# Versão 3: a série entra só nos sinais de cultivo (janela da fazenda, leve); o motor de aprendizado fica como
+# na versão 1. Talhão de bordas retas, verde o ano todo e já aberto antes vira sugestão de pomar (confiança média)
+# também sobre pasto, lavoura e mosaico — o MapBiomas da região às vezes rotula pomar assim e o motor aprende junto.
+ENGINE_VERSIONS = (1, 2, 3)
 PHENO_YEARS = 2
 PHENO_FEATURES = ["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac", "vh_sd"]
 FEATURES_V2 = FEATURES + PHENO_FEATURES
@@ -183,7 +186,7 @@ def _s2_seasons(g: _Graph, region: dict[str, Any], start: str, end: str) -> tupl
 def _phenology(g: _Graph, region: dict[str, Any], year: int) -> dict[str, Any]:
     """Série de 2 anos do Sentinel-2 resumida por pixel: ndvi_p10, ndvi_p90, ndvi_sd e solo_frac."""
     s2 = g.where(g.collection(S2_ASSET, region, f"{year - PHENO_YEARS + 1}-01-01", f"{year + 1}-01-01"),
-                 g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(60)))
+                 g.f("Filter.lessThan", leftField=g.c("CLOUDY_PIXEL_PERCENTAGE"), rightValue=g.c(40)))
     img = {"argumentReference": "img"}
     clear = g.f("Image.remap", image=g.f("Image.select", input=img, bandSelectors=g.c(["SCL"])),
                 **{"from": g.c(list(SCL_CLOUD)), "to": g.c([0] * len(SCL_CLOUD)), "defaultValue": g.c(1)})
@@ -191,10 +194,12 @@ def _phenology(g: _Graph, region: dict[str, Any], year: int) -> dict[str, Any]:
     bare = g.f("Image.rename", input=g.f("Image.lt", image1=ndvi, image2=g.k(BARE_NDVI)), names=g.c(["bare"]))
     body = g.f("Image.updateMask", image=g.f("Image.addBands", dstImg=ndvi, srcImg=bare), mask=clear)
     series = g.f("Collection.map", collection=s2, baseAlgorithm={"functionDefinitionValue": {"argumentNames": ["img"], "body": body["valueReference"]}})
-    pct = g.f("ImageCollection.reduce", collection=series, reducer=g.f("Reducer.percentile", percentiles=g.c([10, 90])))
-    sd = g.f("ImageCollection.reduce", collection=series, reducer=g.f("Reducer.stdDev"))
-    mean = g.f("ImageCollection.reduce", collection=series, reducer=g.f("Reducer.mean"))
-    stack = g.add_bands(g.select(pct, ["ndvi_p10", "ndvi_p90"]), g.select(sd, ["ndvi_stdDev"]), g.select(mean, ["bare_mean"]))
+    # Uma passada só pela série: percentis, desvio e média juntos.
+    reducer = g.f("Reducer.combine", reducer1=g.f("Reducer.percentile", percentiles=g.c([10, 90])),
+                  reducer2=g.f("Reducer.combine", reducer1=g.f("Reducer.stdDev"), reducer2=g.f("Reducer.mean"), sharedInputs=g.c(True)),
+                  sharedInputs=g.c(True))
+    summary = g.f("ImageCollection.reduce", collection=series, reducer=reducer)
+    stack = g.select(summary, ["ndvi_p10", "ndvi_p90", "ndvi_stdDev", "bare_mean"])
     return g.f("Image.rename", input=stack, names=g.c(["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac"]))
 
 
@@ -281,7 +286,7 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     stack = g.add_bands(refl, ndvi_wet, ndvi_dry,
                         g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture, radar)
     names = FEATURES
-    if version >= 2:
+    if version == 2:
         vh_sd = g.select(g.reduce(s1, "Reducer.stdDev"), ["VH_stdDev"])
         stack = g.add_bands(stack, _phenology(g, region, year), vh_sd)
         names = FEATURES_V2
@@ -454,7 +459,7 @@ def rectangularity(cells: list[tuple[int, int]]) -> float:
 
 
 def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float,
-          area_ha: float, factor: int = FACTOR, evidence: bytes | None = None) -> dict[str, Any]:
+          area_ha: float, factor: int = FACTOR, evidence: bytes | None = None, open_orchards: bool = False) -> dict[str, Any]:
     """Cruza MapBiomas × motor SiSFarm × Dynamic World célula a célula e agrupa as discordâncias em manchas."""
     lookup = aa._MB_TO_GROUP
     fine_w = width * factor
@@ -466,6 +471,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
     kind = [None] * (width * height)  # (direção, alvo, alta?)
     backed = bytearray(width * height)  # pomar: o motor também vê plantio (não só os sinais de cultivo)
     history = bytearray(width * height)
+    stable_cell = bytearray(width * height)
     weights = [0.0] * (width * height)
     total = 0.0
     engine_mass: dict[str, float] = {}
@@ -479,7 +485,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             total += weight
             weights[i] = weight
             votes: dict[int, int] = {}
-            dw_woody = dw_open = ev_orchard = ev_history = 0
+            dw_woody = dw_open = ev_orchard = ev_history = ev_stable = 0
             for fy in range(factor):
                 base = (y * factor + fy) * fine_w + x * factor
                 for fx in range(factor):
@@ -487,6 +493,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                         ev = evidence[base + fx]
                         ev_orchard += bool(ev & (EV_IRRIGATED | EV_STABLE)) and bool(ev & EV_HISTORY) or bool(ev & EV_PERENNIAL)
                         ev_history += bool(ev & EV_HISTORY)
+                        ev_stable += (ev & (EV_STABLE | EV_HISTORY)) == (EV_STABLE | EV_HISTORY)
                     e = engine[base + fx]
                     if e % 16 >= ENGINE_CONF and e // 16:
                         votes[e // 16] = votes.get(e // 16, 0) + 1
@@ -509,6 +516,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             pomar_eng = votes.get(POMAR, 0) >= need
             orchard = pomar_eng or ev_orchard >= need
             history[i] = ev_history >= need
+            stable_cell[i] = ev_stable >= need
             if mb_key in WRONG_OPEN and votes.get(veg, 0) >= need and not orchard:
                 kind[i] = ("nativa", "vegetacao", dw_woody >= agree_need)
             elif mb_key in ("vegetacao", "campo_nativo") and orchard:
@@ -517,6 +525,8 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             elif mb_key in ("pastagem", "mosaico", "lavoura") and pomar_eng and ev_orchard >= agree_need:
                 kind[i] = ("pomar", "lavoura_perene", True)
                 backed[i] = 1
+            elif open_orchards and mb_key in ("pastagem", "mosaico", "lavoura") and ev_stable >= need:
+                kind[i] = ("pomar", "lavoura_perene", False)  # só sinais: exige talhão de bordas retas (abaixo)
             elif mb_key == "vegetacao":
                 opens = {k: v for k, v in votes.items() if k in open_labels}
                 if sum(opens.values()) >= need:
@@ -531,7 +541,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         if not kind[start] or seen[start]:
             continue
         direction, target = kind[start][0], kind[start][1]
-        stack, cells, mass, strong, froms, eng_mass, hist_mass = [start], [], 0.0, 0.0, {}, 0.0, 0.0
+        stack, cells, mass, strong, froms, eng_mass, hist_mass, stab_mass = [start], [], 0.0, 0.0, {}, 0.0, 0.0, 0.0
         seen[start] = 1
         while stack:
             i = stack.pop()
@@ -542,6 +552,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                 strong += weights[i]
             eng_mass += weights[i] * backed[i]
             hist_mass += weights[i] * history[i]
+            stab_mass += weights[i] * stable_cell[i]
             key = aa.GROUPS[lookup[grid[i]]]["key"]
             froms[key] = froms.get(key, 0.0) + weights[i]
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
@@ -563,7 +574,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             continue
         found.append({"cells": cells, "hectares": hectares, "to": target, "from": max(froms, key=froms.get), "direction": direction,
                       "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass), "rect": rect,
-                      "engine": eng_mass >= 0.5 * mass, "history": hist_mass >= 0.5 * mass})
+                      "engine": eng_mass >= 0.5 * mass, "history": hist_mass >= 0.5 * mass, "stable": stab_mass >= 0.5 * mass})
     found.sort(key=lambda s: (not s["high"], -s["hectares"]))
 
     suggestions = []
@@ -580,7 +591,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
         to, src = aa.GROUPS[aa.GROUP_INDEX[s["to"]]], aa.GROUPS[aa.GROUP_INDEX[s["from"]]]
         if s["direction"] == "pomar":
-            signs = ["verde na seca"]
+            signs = ["verde o ano todo, sem solo nu" if s["stable"] else "verde na seca"]
             if s["history"]:
                 signs.append("já foi aberta antes")
             if s["rect"] is not None and s["rect"] >= RECT_MIN:
@@ -634,10 +645,11 @@ def check_land_use(geometry: Any, version: int = 1) -> dict[str, Any]:
     bounds = (left, top - height * step, left + width * step, top)
     args = (year, width * factor, height * factor, left, top, step / factor, bounds)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        extra = {"version": version} if version != 1 else {}
-        engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band, **extra)
+        engine_extra = {"version": version} if version == 2 else {}
+        ev_extra = {"version": version} if version != 1 else {}
+        engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band, **engine_extra)
         dw_job = pool.submit(_fetch_dw, *args)
-        ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band, **extra)
+        ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band, **ev_extra)
         engine, dw, evidence = engine_job.result(), dw_job.result(), ev_job.result()
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
@@ -647,11 +659,12 @@ def check_land_use(geometry: Any, version: int = 1) -> dict[str, Any]:
         draw.polygon([to_px(p) for p in outer], fill=1)
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
-    result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence)
+    result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence,
+                   open_orchards=version == 3)
     result["engine"]["overlay"] = engine_overlay(engine, width * factor, height * factor, shape, left, top, step / factor)
     result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
     source = SOURCE.format(year=year)
-    if version >= 2:
+    if version == 2:
         source = source.replace("10 m, treinado", f"10 m, série de {PHENO_YEARS} anos, treinado")
     return {"year": year, **result, "source": source, "note": NOTE, "engine_version": version,
             "elapsed_s": round(time.monotonic() - started, 1)}

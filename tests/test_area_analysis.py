@@ -1247,3 +1247,30 @@ def test_engine_v2_adds_two_year_phenology_and_stable_green_sign(monkeypatch):
     assert pomar and pomar[0]["from"] == "pastagem" and pomar[0]["confidence"] == "alta"
     assert area_check.check_land_use(SQUARE, version=9)["engine_version"] == 1
 
+
+
+def test_engine_v3_flags_straight_plot_green_all_year_over_pasture(monkeypatch):
+    _fake_check(monkeypatch)
+    plot = lambda x, y: 33 <= x < 57 and 33 <= y < 57  # noqa: E731  (talhão reto sobre pasto do MapBiomas)
+    seen = {}
+
+    def engine(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
+        seen["engine"] = version
+        return bytearray(PAS + 13 for _ in range(width * height))  # o motor não vê pomar
+
+    def evidence(year, width, height, left, top, fine, bounds, mb_image, mb_band, version=1):
+        seen["evidence"] = version
+        bits = area_check.EV_STABLE | area_check.EV_HISTORY
+        return bytearray(bits if plot(i % width, i // width) else 0 for i in range(width * height))
+
+    monkeypatch.setattr(area_check, "_fetch_engine", engine)
+    monkeypatch.setattr(area_check, "_fetch_evidence", evidence)
+    assert not [x for x in area_check.check_land_use(SQUARE)["suggestions"] if x["kind"] == "pomar"]
+    out = area_check.check_land_use(SQUARE, version=3)
+    assert seen == {"engine": 1, "evidence": 3} and out["engine_version"] == 3
+    pomar = [x for x in out["suggestions"] if x["kind"] == "pomar"]
+    assert len(pomar) == 1 and pomar[0]["from"] == "pastagem" and pomar[0]["confidence"] == "media"
+    assert "verde o ano todo" in pomar[0]["reason"] and "bordas retas" in pomar[0]["reason"]
+    expr = area_check._evidence_expression(2024, (-43.5, -13.97, -43.44, -13.92), "projects/x/mb", "classification_2024", 3)
+    names = [v["functionInvocationValue"]["functionName"] for v in expr["values"].values()]
+    assert "Collection.map" in names and names.count("ImageCollection.reduce") >= 1 and "Reducer.combine" in names
