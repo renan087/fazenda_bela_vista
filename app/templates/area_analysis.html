@@ -223,6 +223,30 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
 .aa-pre .aa-sec{margin-bottom:8px}
 .aa-pre:not([hidden])+.aa-comp{margin-top:0}
 .aa-comp:empty{display:none}
+/* conferência com o satélite de 10 m */
+.aa-ck-p{margin:0 0 8px;font-size:12.5px;line-height:1.45;color:#5B6660}.aa-ck-p b{color:#16201A}
+.aa-ck-list{display:flex;flex-direction:column;gap:4px}
+.aa-ck-it{display:flex;align-items:center;gap:4px;padding:4px 4px 4px 12px;border-radius:12px;background:rgba(22,32,26,.04);animation:aa-ck-in .2s ease-out}
+.aa-ck-lb{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:48px;cursor:pointer}
+.aa-ck-lb .dt-chk{margin:-11px -11px -11px -11px}
+.aa-ck-tx{flex:1;min-width:0;font-size:12.5px;color:#16201A}
+.aa-ck-tx .sw{display:inline-block;width:9px;height:9px;margin:0 3px 0 2px;border-radius:2px;vertical-align:0}
+.aa-ck-tx small{display:block;font-size:11px;color:#66716A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aa-ck-pin{display:inline-grid;place-items:center;width:22px;height:22px;flex:none;border-radius:999px;background:rgba(255,255,255,.9);color:#16201A;border:2px solid #16201A;font:800 11px Inter,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.aa-ck-pin.is-on{background:#16201A;color:#fff;border-color:#fff}
+.aa-ck-list .aa-ck-pin{box-shadow:none;border-color:#16201A}
+.aa-ck-see{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:#5B6660;cursor:pointer}
+.aa-ck-see:hover{background:rgba(22,32,26,.06);color:#16201A}
+.aa-ck-see:focus-visible,.aa-ck-all:focus-visible,.aa-ck-go:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-ck-imp{display:flex;flex-wrap:wrap;gap:4px 14px;margin:10px 0 0;font-size:12px;color:#5B6660}
+.aa-ck-imp span{display:inline-flex;align-items:center;gap:6px}.aa-ck-imp i{width:9px;height:9px;border-radius:2px}
+.aa-ck-imp b.up{color:#1F7A3A}.aa-ck-imp b.dn{color:#B42318}
+.aa-ck-act{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.aa-ck-all{min-height:44px;padding:0 6px;border:0;background:transparent;font:600 12.5px Inter,sans-serif;color:#446A36;cursor:pointer}
+.aa-ck-go{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border:0;border-radius:11px;background:#446A36;color:#fff;font:700 13px Inter,sans-serif;cursor:pointer;transition:background .15s}
+.aa-ck-go:hover{background:#3A5C2E}.aa-ck-go:disabled{opacity:.5;cursor:default}
+@keyframes aa-ck-in{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.aa-ck-it{animation:none}}
 /* clima */
 .aa-cl-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px;border-radius:16px;background:rgba(255,255,255,.72)}
 .aa-cl-sum span{position:relative;display:flex;flex-direction:column;gap:2px;padding-left:14px;font-size:12px;color:#5B6660}
@@ -709,5 +733,5 @@ input[type="checkbox"].aa-switch:focus-visible{outline:2px solid #446A36;outline
     </div>
   </form>
 </div>
-<script src="/static/js/area_analysis.js?v=19"></script>
+<script src="/static/js/area_analysis.js?v=20"></script>
 {% endblock %}

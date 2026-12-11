@@ -991,7 +991,7 @@
       });
       rows.appendChild(row);
     });
-    if (tab === 'uso') { const extra = bfRow(); if (extra) rows.appendChild(extra); }
+    if (tab === 'uso') { const extra = bfRow(); if (extra) rows.appendChild(extra); const ck = chkBox(); if (ck) rows.appendChild(ck); }
   };
 
   const renderPre = (v) => {
@@ -1041,6 +1041,7 @@
     closePop();
     detachOverlays(views[tab]);
     tab = next;
+    chkDraw();
     $$('[data-aa-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aaTab === tab)));
     const v = views[tab];
     const picking = tab === 'restr' && (v.loading || !v.data || v.picking);
@@ -1140,6 +1141,7 @@
     collapse(false, false);
     state.fixes = [];
     bfReset();
+    chkReset();
     clearOverlays();
     show($('[data-aa-confirm]'), false);
     show($('[data-aa-entry]'), false);
@@ -1155,6 +1157,7 @@
       state.result = await post('/analise-area/analisar', { geometry: JSON.stringify(p.geometry) });
       renderResult(state.result);
       if ($('[data-aa-bf-opt]').checked) loadBuildings();
+      if (state.result.source_key === 'mapbiomas') loadCheck();
       $$('[data-aa-pre-opt]').forEach((i) => { const k = i.dataset.aaPreOpt; if (i.checked && !(k === 'restr' && !restrPick.size)) loadLazy(k); });
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
@@ -1453,6 +1456,151 @@
     fxBusy(false);
   }
 
+
+  // ---------------------------------------------------------------- conferência com o satélite de 10 m
+  // O SiSFarm compara o MapBiomas com o Dynamic World e sugere correções; o usuário escolhe quais aplicar.
+  const chk = { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), layer: L.layerGroup(), token: 0 };
+  const chkOpen = () => (chk.data?.suggestions || []).filter((x) => !chk.done.has(x.id));
+  const chkReset = () => {
+    Object.assign(chk, { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), token: chk.token + 1 });
+    chk.layer.clearLayers();
+    map.removeLayer(chk.layer);
+  };
+  const chkDraw = () => {
+    chk.layer.clearLayers();
+    const open = chkOpen();
+    open.forEach((x, i) => {
+      const on = chk.pick.has(x.id);
+      L.geoJSON(x.shape, { style: { stroke: false, fillColor: x.to_color, fillOpacity: on ? 0.7 : 0.25 }, interactive: false }).addTo(chk.layer);
+      L.marker(x.center, { icon: L.divIcon({ className: '', html: `<span class="aa-ck-pin${on ? ' is-on' : ''}">${i + 1}</span>`, iconSize: [24, 24] }), interactive: false, keyboard: false }).addTo(chk.layer);
+    });
+    if (tab === 'uso' && open.length) chk.layer.addTo(map); else map.removeLayer(chk.layer);
+  };
+  const chkRefresh = () => { chkDraw(); if (tab === 'uso' && views.uso.data) renderRows(views.uso); };
+
+  const loadCheck = async () => {
+    if (!state.perimeter) return;
+    const token = chk.token;
+    Object.assign(chk, { loading: true, error: '' });
+    chkRefresh();
+    try {
+      const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry) });
+      if (token !== chk.token) return;
+      chk.data = data;
+      chk.pick = new Set(data.suggestions.map((x) => x.id));
+    } catch (e) {
+      if (token !== chk.token) return;
+      chk.error = e.message;
+    }
+    chk.loading = false;
+    chkRefresh();
+  };
+
+  const chkImpact = () => {
+    const sel = chkOpen().filter((x) => chk.pick.has(x.id));
+    const delta = {};
+    sel.forEach((x) => {
+      delta[x.to] = delta[x.to] || { name: x.to_name, color: x.to_color, v: 0 };
+      delta[x.from] = delta[x.from] || { name: x.from_name, color: x.from_color, v: 0 };
+      delta[x.to].v += x.hectares;
+      delta[x.from].v -= x.hectares;
+    });
+    return { sel, rows: Object.values(delta).filter((d) => Math.abs(d.v) >= 0.01).sort((a, b) => b.v - a.v) };
+  };
+
+  const chkFoot = (box) => {
+    const { sel, rows } = chkImpact();
+    const n = chkOpen().length;
+    box.querySelector('[data-ck-imp]').innerHTML = sel.length
+      ? rows.map((d) => `<span><i style="background:${esc(d.color)}"></i>${esc(d.name)} <b class="${d.v > 0 ? 'up' : 'dn'}">${d.v > 0 ? '+' : '−'}${fmtHa(Math.abs(d.v))}</b></span>`).join('')
+      : '<span>Nenhuma marcada.</span>';
+    const all = box.querySelector('[data-ck-all]');
+    all.textContent = sel.length === n ? 'Desmarcar todas' : 'Marcar todas';
+    const go = box.querySelector('[data-ck-go]');
+    go.disabled = !sel.length || chk.busy;
+    go.innerHTML = chk.busy
+      ? '<span class="aa-spin" style="width:16px;height:16px;border-width:2px" aria-hidden="true"></span>Corrigindo…'
+      : `${CHECK_ICON}Corrigir${sel.length ? ` ${sel.length === 1 ? '1 área' : `${sel.length} áreas`}` : ''}`;
+  };
+
+  const chkBox = () => {
+    if (!chk.loading && !chk.error && !chk.data) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'aa-ck';
+    wrap.innerHTML = '<div class="aa-sec">Conferência do MapBiomas<span>Satélite de 10 m</span></div>';
+    const line = (title, sub, tail) => `<div class="aa-lr is-static" style="grid-template-columns:14px minmax(0,1fr) auto"><span class="sw" style="background:#1F5FA8"></span><span class="n">${title}<small>${sub}</small></span>${tail || '<span></span>'}</div>`;
+    if (chk.loading) {
+      wrap.insertAdjacentHTML('beforeend', line('Comparando com o satélite de 10 m…', 'Leva alguns segundos', '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>'));
+      return wrap;
+    }
+    if (chk.error) {
+      wrap.insertAdjacentHTML('beforeend', line('Não deu para conferir', '<span data-e></span>', '<button type="button" class="aa-bf-retry">Tentar de novo</button>'));
+      wrap.querySelector('[data-e]').textContent = chk.error;
+      wrap.querySelector('button').addEventListener('click', loadCheck);
+      return wrap;
+    }
+    const open = chkOpen();
+    if (!open.length) {
+      wrap.insertAdjacentHTML('beforeend', chk.done.size
+        ? line('Sugestões aplicadas', 'Desfaça uma a uma em Corrigir, se precisar')
+        : line('Nenhum erro claro do MapBiomas', `Comparado com o satélite de 10 m de ${esc(chk.data.year)}`));
+      return wrap;
+    }
+    const n = open.length;
+    wrap.insertAdjacentHTML('beforeend', `<p class="aa-ck-p">O SiSFarm achou <b>${n} ${n === 1 ? 'área' : 'áreas'}</b> onde o satélite de 10 m de ${esc(chk.data.year)} mostra o contrário do MapBiomas. Marque as que quer corrigir:</p>`);
+    const list = document.createElement('div');
+    list.className = 'aa-ck-list';
+    open.forEach((x, i) => {
+      const it = document.createElement('div');
+      it.className = 'aa-ck-it';
+      it.innerHTML = `<label class="aa-ck-lb"><span class="dt-chk"><input type="checkbox" class="dt-check"${chk.pick.has(x.id) ? ' checked' : ''}></span>`
+        + `<span class="aa-ck-pin is-on" aria-hidden="true">${i + 1}</span>`
+        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)}<small></small></span></label>`
+        + `<button type="button" class="aa-ck-see" aria-label="Ver a área ${i + 1} no mapa" title="Ver no mapa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>`;
+      it.querySelector('small').textContent = x.reason;
+      it.querySelector('input').addEventListener('change', (e) => {
+        if (e.target.checked) chk.pick.add(x.id); else chk.pick.delete(x.id);
+        chkDraw();
+        chkFoot(wrap);
+      });
+      it.querySelector('.aa-ck-see').addEventListener('click', () => {
+        map.fitBounds(L.geoJSON(x.shape).getBounds(), { padding: [90, 90], maxZoom: 17 });
+      });
+      list.appendChild(it);
+    });
+    wrap.appendChild(list);
+    wrap.insertAdjacentHTML('beforeend', '<div class="aa-ck-imp" data-ck-imp aria-live="polite"></div>'
+      + '<div class="aa-ck-act"><button type="button" class="aa-ck-all" data-ck-all></button><button type="button" class="aa-ck-go" data-ck-go></button></div>');
+    wrap.querySelector('[data-ck-all]').addEventListener('click', () => {
+      const every = chkOpen().every((x) => chk.pick.has(x.id));
+      chkOpen().forEach((x) => (every ? chk.pick.delete(x.id) : chk.pick.add(x.id)));
+      chkRefresh();
+    });
+    wrap.querySelector('[data-ck-go]').addEventListener('click', chkApply);
+    chkFoot(wrap);
+    return wrap;
+  };
+
+  async function chkApply() {
+    const sel = chkOpen().filter((x) => chk.pick.has(x.id));
+    if (!sel.length || chk.busy || fx.busy) return;
+    const fixes = [...state.fixes, ...sel.map((x) => ({ geometry: x.geometry, to: x.to, reason: x.reason }))];
+    chk.busy = true;
+    chkRefresh();
+    try {
+      const data = await post('/analise-area/analisar', { geometry: JSON.stringify(state.perimeter.geometry), correcoes: JSON.stringify(fixes) });
+      state.fixes = fixes;
+      sel.forEach((x) => { chk.done.add(x.id); chk.pick.delete(x.id); });
+      chk.busy = false;
+      fxApply(data);
+      toast(sel.length === 1 ? 'Correção aplicada. Dá para desfazer em Corrigir.' : `${sel.length} correções aplicadas. Dá para desfazer em Corrigir.`, 'ok');
+    } catch (e) {
+      chk.busy = false;
+      toast(e.message);
+    }
+    chkRefresh();
+  }
+
   fxBtn.addEventListener('click', () => (fx.on ? fxExit() : fxEnter()));
   $('[data-aa-fx-exit]').addEventListener('click', fxExit);
   fxNext.addEventListener('click', fxGo);
@@ -1619,6 +1767,7 @@
     collapse(false, false);
     state.fixes = [];
     bfReset();
+    chkReset();
     clearOverlays();
     if (state.shape) map.removeLayer(state.shape);
     Object.assign(state, { perimeter: null, result: null, shape: null });

@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import math
 import struct
 import zipfile
 
@@ -796,3 +797,67 @@ def test_overlay_is_clipped_to_the_exact_perimeter_without_changing_hectares():
     w, h = out.size
     assert out.getpixel((w // 8, h // 8)) == 255  # dentro do triângulo
     assert out.getpixel((w - 2, h - 2)) == 0  # pixel da borda, mas fora do contorno: não pinta
+
+
+# --------------------------------------------------------------------------- conferência com o Dynamic World
+
+from app.services import area_check  # noqa: E402
+
+
+def _fake_check(monkeypatch):
+    """MapBiomas: tudo pastagem, menos um bloco de vegetação; Dynamic World: mata num bloco de pasto e aberto no de vegetação."""
+    step = aa.MAPBIOMAS_STEP
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+    aa._READ_CACHE.clear()
+
+    def read(west, south, east, north):
+        col0, col1 = math.floor(west / step), math.ceil(east / step)
+        row0, row1 = math.floor(-north / step), math.ceil(-south / step)
+        width, height = col1 - col0, row1 - row0
+        grid = bytearray([15]) * (width * height)
+        for y in range(20, 26):
+            for x in range(20, 26):
+                grid[y * width + x] = 3
+        return grid, width, height, col0 * step, -row0 * step, step, 2024, "10"
+
+    monkeypatch.setattr(aa, "_read_mapbiomas", read)
+
+    def fetch(year, width, height, left, top, fine_step, bounds):
+        codes = bytearray([2 * 6]) * (width * height)  # um pouco de pasto: nada claro
+        for y in range(width * height // width):
+            for x in range(width):
+                cx, cy = x // 3, y // 3
+                if 5 <= cx < 9 and 5 <= cy < 9:
+                    codes[y * width + x] = 5 * 36  # mata clara
+                if cx == 30 and cy == 5:
+                    codes[y * width + x] = 5 * 36  # mata, mas só 1 pixel: fica de fora
+                if 20 <= cx < 26 and 20 <= cy < 26:
+                    codes[y * width + x] = 4 * 6 + 1  # aberto, sem árvore
+        return codes
+
+    monkeypatch.setattr(area_check, "_fetch", fetch)
+
+
+def test_check_suggests_clear_mismatches_in_both_directions(monkeypatch):
+    _fake_check(monkeypatch)
+    result = area_check.check_land_use(SQUARE)
+    s = result["suggestions"]
+    assert [x["to"] for x in s] == ["pastagem", "vegetacao"]
+    assert s[0]["from"] == "vegetacao" and s[1]["from"] == "pastagem" and "mata" in s[1]["reason"]
+    assert result["year"] == 2024 and "Dynamic World" in result["source"]
+    # aceitar a sugestão move exatamente as células apontadas (16 de 30 m)
+    base = aa.analyze_land_use(SQUARE)
+    fixed = aa.analyze_land_use(SQUARE, [{"geometry": s[1]["geometry"], "to": "vegetacao", "reason": s[1]["reason"]}])
+    veg = lambda r: next(c["hectares"] for c in r["classes"] if c["key"] == "vegetacao")  # noqa: E731
+    moved = round(veg(fixed) - veg(base), 2)
+    assert abs(moved - s[1]["hectares"]) < 0.02
+    assert fixed["corrections"][0]["before"][0]["key"] == "pastagem" and len(fixed["corrections"][0]["before"]) == 1
+
+
+def test_check_route(area_app, monkeypatch):
+    _fake_check(monkeypatch)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    body = area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()
+    assert body["ok"] and len(body["data"]["suggestions"]) == 2
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
