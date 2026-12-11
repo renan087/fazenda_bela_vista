@@ -1,0 +1,178 @@
+{% extends "area_analysis_layout.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<style>
+.ac{--ac-ink:#16201A;--ac-sub:#5B6660;--ac-mut:#7A857E;--ac-line:#E3E8E2;--ac-line2:#EEF1ED;--ac-soft:#F6F8F5;--ac-brand:#446A36;--ac-brand-h:#3A5C2E;--ac-brand-l:#EEF3EB;
+  height:100dvh;overflow-y:auto;font-family:Inter,system-ui,sans-serif;color:var(--ac-ink);background:#F3F5F2}
+.ac *,.ac *::before,.ac *::after{box-sizing:border-box}
+.ac [hidden]{display:none!important}
+.ac-wrap{width:100%;max-width:90rem;margin:0 auto;padding:24px 16px 80px;display:flex;flex-direction:column;gap:20px}
+@media (min-width:640px){.ac-wrap{padding:32px 24px 48px;gap:24px}}
+.ac-h1{margin:0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
+.ac-sub{margin:6px 0 0;font-size:14px;color:var(--ac-sub);max-width:62ch}
+.ac-card{background:#fff;border:1px solid var(--ac-line);border-radius:16px}
+.ac-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+.ac-list-head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--ac-line2)}
+.ac-list-head h2{margin:0;font-size:16px;font-weight:700}
+.ac-list-head span{color:var(--ac-mut);font-weight:600;font-size:14px}
+.ac-row{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 20px;border-bottom:1px solid var(--ac-line2)}
+.ac-row:last-child{border-bottom:0}
+.ac-av{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--ac-brand-l);color:var(--ac-brand);font-weight:700;font-size:14px}
+.ac-row.is-off .ac-av{background:var(--ac-soft);color:var(--ac-mut)}
+.ac-who{flex:1;min-width:0}
+.ac-who b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-who small{display:block;font-size:13px;color:var(--ac-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-pill{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:600;background:#E6F4E2;color:#1F7A3A}
+.ac-pill.is-off{background:#FDECEA;color:#B42318}
+.ac-acts{flex:none;display:flex;gap:6px}
+.ac-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--ac-line);border-radius:12px;background:#fff;color:var(--ac-ink);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none;transition:background .15s,border-color .15s}
+.ac-btn:hover{background:var(--ac-soft);border-color:#C9D2C6}
+.ac-btn:focus-visible,.ac-in:focus-visible{outline:2px solid var(--ac-brand);outline-offset:2px}
+.ac-btn.is-primary{background:var(--ac-brand);border-color:var(--ac-brand);color:#fff}.ac-btn.is-primary:hover{background:var(--ac-brand-h)}
+.ac-btn.is-sm{min-height:36px;padding:0 12px;font-size:13px;border-radius:10px}
+.ac-btn[disabled]{opacity:.6;cursor:default}
+.ac-empty{padding:40px 20px;text-align:center;color:var(--ac-sub);font-size:14px}
+.ac-empty b{display:block;color:var(--ac-ink);font-size:15px;margin-bottom:4px}
+.ac-side{position:sticky;top:24px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.ac-form{display:flex;flex-direction:column;gap:14px}
+.ac-side h2{margin:0;font-size:16px;font-weight:700}
+.ac-side p{margin:0;font-size:13px;color:var(--ac-sub)}
+.ac-field{display:flex;flex-direction:column;gap:6px}
+.ac-field label{font-size:13px;font-weight:600}
+.ac-in{height:44px;width:100%;padding:0 12px;border:1px solid var(--ac-line);border-radius:10px;font:14px Inter,system-ui,sans-serif;color:var(--ac-ink);background:#fff}
+.ac-err{padding:10px 12px;border-radius:10px;background:#FDECEA;color:#B42318;font-size:13px}
+.ac-pass{padding:14px;border-radius:12px;background:var(--ac-brand-l);border:1px solid #CFE0C6;display:flex;flex-direction:column;gap:10px;animation:ac-in .25s ease}
+.ac-pass h3{margin:0;font-size:14px}
+.ac-pass dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:14px}
+.ac-pass dt{color:var(--ac-sub)}
+.ac-pass dd{margin:0;font-weight:700;word-break:break-all}
+.ac-pass .ac-pw{font-size:20px;letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.ac-pass small{font-size:12px;color:#5B6660}
+@keyframes ac-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ac-pass{animation:none}}
+.ac-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;padding:12px 16px;border-radius:12px;background:#16201A;color:#fff;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
+@media (max-width:1023px){
+ .ac-head{padding-left:56px;min-height:44px}
+ .ac-body{grid-template-columns:minmax(0,1fr)}
+ .ac-side{position:static;order:-1}
+}
+@media (max-width:639px){
+ .ac-head{padding-left:0;padding-top:52px}
+ .ac-h1{font-size:22px}
+ .ac-row{flex-wrap:wrap;padding:12px 16px}
+ .ac-acts{width:100%;padding-left:54px}
+ .ac-acts .ac-btn{flex:1;min-height:44px}
+}
+</style>
+<div class="ac" data-ac>
+  <div class="ac-wrap">
+    <header class="ac-head">
+      <h1 class="ac-h1">Acessos</h1>
+      <p class="ac-sub">Acessos provisórios só ao SiSGeo. Quem entra com eles vai direto para a Análise de área e não vê o resto do SiSFarm.</p>
+    </header>
+    <div class="ac-body">
+      <section class="ac-card" aria-labelledby="ac-list-t">
+        <div class="ac-list-head"><h2 id="ac-list-t">Acessos criados</h2><span data-ac-count></span></div>
+        <div data-ac-list></div>
+      </section>
+      <aside class="ac-card ac-side" aria-labelledby="ac-new-t">
+        <h2 id="ac-new-t">Novo acesso</h2>
+        <p>O sistema gera uma senha curta. Ela aparece só uma vez: anote e passe para a pessoa.</p>
+        <form class="ac-form" data-ac-form novalidate>
+          <div class="ac-field"><label for="ac-name">Nome</label><input id="ac-name" class="ac-in" name="name" maxlength="120" autocomplete="off" placeholder="Quem vai usar"></div>
+          <div class="ac-field"><label for="ac-email">E-mail (login)</label><input id="ac-email" class="ac-in" name="email" type="email" maxlength="120" autocomplete="off" placeholder="nome@exemplo.com"></div>
+          <div class="ac-err" data-ac-err role="alert" hidden></div>
+          <button type="submit" class="ac-btn is-primary" data-ac-go>Criar acesso</button>
+        </form>
+        <div class="ac-pass" data-ac-pass hidden aria-live="polite">
+          <h3 data-ac-pass-t>Acesso criado</h3>
+          <dl><dt>Login</dt><dd data-ac-login></dd><dt>Senha</dt><dd class="ac-pw" data-ac-pw></dd></dl>
+          <button type="button" class="ac-btn is-sm" data-ac-copy>Copiar login e senha</button>
+          <small>Entrar em {{ request.url.scheme }}://{{ request.url.netloc }}/login. A senha não aparece de novo; se perder, gere outra.</small>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script type="application/json" id="ac-data">{{ acc_users|tojson }}</script>
+<script>
+(() => {
+  const root = document.querySelector('[data-ac]');
+  const csrf = {{ csrf_token|tojson }};
+  let users = JSON.parse(document.getElementById('ac-data').textContent || '[]');
+  const $ = (s) => root.querySelector(s);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const initials = (n) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const toast = (msg) => {
+    const t = document.createElement('div');
+    t.className = 'ac-toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+    document.body.appendChild(t); setTimeout(() => t.remove(), 3200);
+  };
+  const render = () => {
+    $('[data-ac-count]').textContent = users.length || '';
+    $('[data-ac-list]').innerHTML = users.length ? users.map((u) => `
+      <div class="ac-row${u.active ? '' : ' is-off'}">
+        <span class="ac-av" aria-hidden="true">${esc(initials(u.name))}</span>
+        <div class="ac-who"><b>${esc(u.name)}</b><small>${esc(u.email)} · ${u.last_login ? `último acesso ${esc(u.last_login)}` : 'ainda não entrou'}</small></div>
+        <span class="ac-pill${u.active ? '' : ' is-off'}">${u.active ? 'Liberado' : 'Bloqueado'}</span>
+        <div class="ac-acts">
+          <button type="button" class="ac-btn is-sm" data-act="senha" data-id="${u.id}">Nova senha</button>
+          <button type="button" class="ac-btn is-sm" data-act="${u.active ? 'bloquear' : 'liberar'}" data-id="${u.id}">${u.active ? 'Bloquear' : 'Liberar'}</button>
+        </div>
+      </div>`).join('') : '<div class="ac-empty"><b>Nenhum acesso provisório ainda</b>Crie um ao lado para alguém usar só o SiSGeo.</div>';
+  };
+  const post = async (url, fields) => {
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    Object.entries(fields || {}).forEach(([k, v]) => body.append(k, v));
+    let res;
+    try { res = await fetch(url, { method: 'POST', body, credentials: 'same-origin' }); } catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui concluir agora. Tente de novo.');
+    users = out.users || users;
+    render();
+    return out;
+  };
+  const showPass = (title, out) => {
+    $('[data-ac-pass-t]').textContent = title;
+    $('[data-ac-login]').textContent = out.login;
+    $('[data-ac-pw]').textContent = out.password;
+    $('[data-ac-pass]').hidden = false;
+  };
+  const err = (msg) => { $('[data-ac-err]').textContent = msg || ''; $('[data-ac-err]').hidden = !msg; };
+  $('[data-ac-form]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const go = $('[data-ac-go]');
+    if (go.disabled) return;
+    err('');
+    go.disabled = true; go.textContent = 'Criando…';
+    try {
+      const out = await post('/analise-area/acessos/criar', { name: e.target.elements.name.value, email: e.target.elements.email.value });
+      e.target.reset();
+      showPass(`Acesso criado`, out);
+      toast('Acesso criado. Anote a senha.');
+    } catch (ex) { err(ex.message); }
+    go.disabled = false; go.textContent = 'Criar acesso';
+  });
+  $('[data-ac-list]').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    const u = users.find((x) => String(x.id) === b.dataset.id);
+    const act = b.dataset.act;
+    if (act === 'senha' && !confirm(`Gerar uma senha nova para ${u.name}? A senha atual deixa de funcionar.`)) return;
+    if (act === 'bloquear' && !confirm(`Bloquear o acesso de ${u.name}? Dá para liberar de novo depois.`)) return;
+    b.disabled = true;
+    try {
+      const out = await post(`/analise-area/acessos/${u.id}/${act}`);
+      if (act === 'senha') showPass(`Nova senha de ${u.name}`, out);
+      toast(out.message);
+    } catch (ex) { toast(ex.message); b.disabled = false; }
+  });
+  $('[data-ac-copy]').addEventListener('click', async () => {
+    const text = `Login: ${$('[data-ac-login]').textContent}\nSenha: ${$('[data-ac-pw]').textContent}`;
+    try { await navigator.clipboard.writeText(text); toast('Login e senha copiados.'); } catch { toast('Não consegui copiar. Selecione e copie à mão.'); }
+  });
+  render();
+})();
+</script>
+{% endblock %}

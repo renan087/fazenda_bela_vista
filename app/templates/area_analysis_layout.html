@@ -54,7 +54,7 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
 @media (prefers-reduced-motion:reduce){.ax-side,.ax-scrim,.ax-it{transition:none!important}}
     </style>
     {% block head_extra %}{% endblock %}
-    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=131">');</script>
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=132">');</script>
 </head>
 <body class="ax-body">
 <a class="ax-skip" href="#ax-conteudo">Pular para o conteúdo</a>
@@ -62,6 +62,7 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
     'nova': 'M12 5v14M5 12h14',
     'laudos': 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
     'imoveis': 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
+    'acessos': 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6.5 7-6.5 1.3 0 2.5.3 3.5.8M16.5 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM18.3 17.3 22 21M20 19l1.5-1.5',
     'ajuda': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
 } %}
 {% macro ax_item(key, label, href=None, on=False) -%}
@@ -86,14 +87,22 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
             {{ ax_item('nova', 'Nova análise', '/analise-area', ax_active == 'nova') }}
             {{ ax_item('laudos', 'Laudos', '/analise-area/laudos', ax_active == 'laudos') }}
             {{ ax_item('imoveis', 'Imóveis', '/analise-area/imoveis', ax_active == 'imoveis') }}
+            {% if ax_super %}{{ ax_item('acessos', 'Acessos', '/analise-area/acessos', ax_active == 'acessos') }}{% endif %}
             <p class="ax-lbl">Ajuda</p>
             {{ ax_item('ajuda', 'Como ler') }}
         </nav>
         <div class="ax-foot">
+            {% if ax_sisgeo_only %}
+            <a class="ax-back" href="/logout">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+                Sair
+            </a>
+            {% else %}
             <a class="ax-back" href="/dashboard">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
                 Voltar ao SiSFarm
             </a>
+            {% endif %}
         </div>
     </aside>
     <button type="button" class="ax-scrim" aria-label="Fechar o menu" tabindex="-1" data-ax-close></button>

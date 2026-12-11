@@ -33,7 +33,9 @@ def _unauthorized(code: str = "unauthorized", message: str = "Sessão expirada. 
 
 
 def ensure_app_access(user: User) -> None:
-    if not mobile_auth.access_allowed(user):
+    from app.services.sisgeo_access import is_sisgeo_only
+
+    if is_sisgeo_only(user) or not mobile_auth.access_allowed(user):
         raise api_error(status.HTTP_403_FORBIDDEN, "app_not_enabled",
                         "O aplicativo ainda não está liberado para a sua conta. Use o SiSFarm pelo navegador.")
 

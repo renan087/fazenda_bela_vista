@@ -123,6 +123,9 @@ def _normalize_preferences(raw: dict[str, Any] | None) -> dict[str, Any]:
     if raw.get("system_area") in VALID_SYSTEM_AREAS:
         prefs["system_area"] = str(raw["system_area"])
 
+    if raw.get("sisgeo_only") is True:  # acesso provisório só ao SiSGeo: o usuário não muda isso
+        prefs["sisgeo_only"] = True
+
     return prefs
 
 

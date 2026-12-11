@@ -11,11 +11,16 @@ from app.core.path_access import is_public_web_prefix, required_access_for_web_p
 from app.db.session import SessionLocal
 from app.models import User
 from app.services.rbac_service import permission_codes_for_user
+from app.services.sisgeo_access import HOME as SISGEO_HOME, is_sisgeo_only
+
+SISGEO_ONLY = "sisgeo_only"
 
 
 def _permissions_for_email(email):
     with SessionLocal() as db:
         row = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
+        if row is not None and is_sisgeo_only(row):
+            return SISGEO_ONLY
         return permission_codes_for_user(db, row) if row else None
 
 
@@ -36,6 +41,8 @@ class WebModulePermissionMiddleware(BaseHTTPMiddleware):
         if not email:
             return await call_next(request)
         permission_codes = await run_in_threadpool(_permissions_for_email, email)
+        if permission_codes == SISGEO_ONLY:  # acesso provisório só ao SiSGeo
+            return RedirectResponse(url=SISGEO_HOME, status_code=303)
         if permission_codes is None or all(code in permission_codes for code in required_permissions):
             return await call_next(request)
         if not permission_codes:

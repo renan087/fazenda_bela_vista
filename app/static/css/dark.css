@@ -11722,6 +11722,29 @@ html[data-sf-theme="dark"] .vr-skip { color: #A3ADA6; }
   html[data-sf-theme="dark"] .vr-backdrop { background: rgba(15, 21, 19, .45); }
   html[data-sf-theme="dark"] .vr-grab { background: #2A3530; }
 }
+/* area_access.html */
+html[data-sf-theme="dark"] .ac { --ac-ink: #E8EDE9; --ac-sub: #A3ADA6; --ac-line: #222C27; --ac-line2: #222C27; --ac-soft: #1A231F; --ac-brand: #4E7A3E; --ac-brand-h: #5A8A48; --ac-brand-l: #1D2A1D; color: var(--ac-ink); background: #1A231F; }
+html[data-sf-theme="dark"] .ac-sub { color: var(--ac-sub); }
+html[data-sf-theme="dark"] .ac-card { background: #121916; }
+html[data-sf-theme="dark"] .ac-list-head span { color: var(--ac-mut); }
+html[data-sf-theme="dark"] .ac-av { background: var(--ac-brand-l); color: #9BCB6B; }
+html[data-sf-theme="dark"] .ac-row.is-off .ac-av { background: var(--ac-soft); color: var(--ac-mut); }
+html[data-sf-theme="dark"] .ac-who small { color: var(--ac-sub); }
+html[data-sf-theme="dark"] .ac-pill { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .ac-pill.is-off { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .ac-btn { background: #121916; color: var(--ac-ink); }
+html[data-sf-theme="dark"] .ac-btn:hover { background: var(--ac-soft); border-color: #3A4740; }
+html[data-sf-theme="dark"] .ac-btn.is-primary { background: var(--ac-brand); border-color: var(--ac-brand); color: #fff; }
+html[data-sf-theme="dark"] .ac-btn.is-primary:hover { background: var(--ac-brand-h); }
+html[data-sf-theme="dark"] .ac-empty { color: var(--ac-sub); }
+html[data-sf-theme="dark"] .ac-empty b { color: var(--ac-ink); }
+html[data-sf-theme="dark"] .ac-side p { color: var(--ac-sub); }
+html[data-sf-theme="dark"] .ac-in { color: var(--ac-ink); background: #121916; }
+html[data-sf-theme="dark"] .ac-err { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .ac-pass { background: var(--ac-brand-l); border: 1px solid #2A4626; }
+html[data-sf-theme="dark"] .ac-pass dt { color: var(--ac-sub); }
+html[data-sf-theme="dark"] .ac-pass small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .ac-toast { background: #294127; color: #fff; }
 /* area_analysis.html */
 html[data-sf-theme="dark"] .aa { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-stage { background: #1d241f; }

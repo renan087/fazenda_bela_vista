@@ -1106,3 +1106,62 @@ def test_analysis_is_saved_with_client_without_report(area_app):
     assert again["id"] == first["id"] and len(again["data"]["properties"]) == 1
     assert again["data"]["properties"][0]["client_name"] == "Bruno" and again["data"]["properties"][0]["car_number"] == "BA-2907103-XYZ"
 
+
+
+def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
+    import re as _re
+
+    from app.core.deps import get_current_user_api
+    from app.core.security import create_access_token, verify_password
+    from app.services import sisgeo_access
+    from app.services.user_preferences import merge_user_preferences
+
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.get("/analise-area/acessos").status_code in (302, 303)
+    assert area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": "t@x.com"}).status_code == 403
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    page = area_app.get("/analise-area/acessos")
+    assert page.status_code == 200 and "Acessos provisórios só ao SiSGeo" in page.text
+    assert 'href="/analise-area/acessos"' in area_app.get("/analise-area/imoveis").text
+    bad = area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": OTHER})
+    assert bad.status_code == 422 and "já tem acesso" in bad.json()["message"]
+    made = area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Visitante Geo", "email": " Geo@Exemplo.com "}).json()
+    assert made["ok"] and made["login"] == "geo@exemplo.com" and _re.fullmatch(r"geo[2-9]{4}", made["password"])
+    assert made["users"][0]["name"] == "Visitante Geo" and made["users"][0]["active"]
+
+    db = next(area_app.app.dependency_overrides[routes.get_db]())
+    guest = db.query(User).filter(User.email == "geo@exemplo.com").one()
+    assert verify_password(made["password"], guest.hashed_password) and guest.organization_id == 1 and not guest.is_admin
+    assert sisgeo_access.is_sisgeo_only(guest)
+    _, prefs = merge_user_preferences(guest, {"density": "compact"})  # mudar preferências não tira a trava
+    guest.preferences_json = prefs
+    assert sisgeo_access.is_sisgeo_only(guest)
+    db.commit()
+    with pytest.raises(routes.HTTPException) as api_block:
+        get_current_user_api(create_access_token(guest.email), db)
+    assert api_block.value.status_code == 403
+    db.close()
+
+    csrf = area_app.post("/test-session", params={"email": "geo@exemplo.com"}).json()["csrf_token"]
+    home = area_app.get("/analise-area")
+    assert home.status_code == 200 and 'href="/logout"' in home.text and "Voltar ao SiSFarm" not in home.text
+    assert 'href="/analise-area/acessos"' not in home.text
+    assert area_app.get("/analise-area/laudos").status_code == 200
+    assert area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do visitante"}).json()["ok"]
+    for path in ("/dashboard", "/perfil", "/analise-area-falsa"):
+        out = area_app.get(path)
+        if out.status_code in (302, 303):
+            assert out.headers["location"] == "/analise-area"
+    assert area_app.get("/dashboard").headers.get("location") == "/analise-area"
+    assert area_app.get("/analise-area/acessos").status_code in (302, 303)
+    assert sisgeo_access.path_allowed("/analise-area/laudos") and not sisgeo_access.path_allowed("/analise-area-x")
+    assert not sisgeo_access.path_allowed("/dashboard") and sisgeo_access.path_allowed("/logout")
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    uid = made["id"]
+    reset = area_app.post(f"/analise-area/acessos/{uid}/senha", data={"csrf_token": csrf}).json()
+    assert reset["ok"] and reset["password"].startswith("geo")
+    blocked = area_app.post(f"/analise-area/acessos/{uid}/bloquear", data={"csrf_token": csrf}).json()
+    assert blocked["users"][0]["active"] is False
+    assert area_app.post("/analise-area/acessos/1/bloquear", data={"csrf_token": csrf}).status_code == 422  # o dono não é acesso provisório

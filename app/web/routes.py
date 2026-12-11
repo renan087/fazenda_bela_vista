@@ -26200,9 +26200,26 @@ def map_page(
 # --------------------------------------------------------------------------- Análise de área (em teste)
 
 def _area_analysis_denied(user: User) -> JSONResponse | None:
-    if is_super_admin_email(user.email):
+    from app.services.sisgeo_access import is_sisgeo_only
+
+    if is_super_admin_email(user.email) or is_sisgeo_only(user):
         return None
     return JSONResponse({"ok": False, "message": "A Análise de área está em teste e ainda não foi liberada para você."}, status_code=403)
+
+
+def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
+    """Páginas do SiSGeo: super admin ou acesso provisório só ao SiSGeo."""
+    from app.services.sisgeo_access import is_sisgeo_only
+
+    if is_sisgeo_only(user):
+        return None
+    return _require_super_admin(request, user)
+
+
+def _sisgeo_ctx(user: User) -> dict:
+    from app.services.sisgeo_access import is_sisgeo_only
+
+    return {"ax_sisgeo_only": is_sisgeo_only(user), "ax_super": is_super_admin_email(user.email)}
 
 
 @router.get("/analise-area")
@@ -26212,7 +26229,7 @@ def area_analysis_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
-    denied = _require_super_admin(request, user)
+    denied = _require_sisgeo(request, user)
     if denied:
         return denied
     from app.services import area_records
@@ -26221,7 +26238,7 @@ def area_analysis_page(
     start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or ""}
     return templates.TemplateResponse(
         "area_analysis.html",
-        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", ax_active="nova", map_tiles=map_tiles.status(db),
+        _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", ax_active="nova", **_sisgeo_ctx(user), map_tiles=map_tiles.status(db),
                       aa_records={"properties": records["properties"], "clients": [{"id": c["id"], "name": c["name"]} for c in records["clients"]], "start": start},
                       restr_bases=area_restrictions.bases(),
                       fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
@@ -26580,14 +26597,14 @@ def area_records_properties_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
-    denied = _require_super_admin(request, user)
+    denied = _require_sisgeo(request, user)
     if denied:
         return denied
     from app.services import area_records
 
     return templates.TemplateResponse(
         "area_records.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="imoveis", ar_view="imoveis",
+        _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="imoveis", ar_view="imoveis", **_sisgeo_ctx(user),
                       ar_data=area_records.reports_overview(db, user.organization_id)),
     )
 
@@ -26599,14 +26616,14 @@ def area_records_reports_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
-    denied = _require_super_admin(request, user)
+    denied = _require_sisgeo(request, user)
     if denied:
         return denied
     from app.services import area_records
 
     return templates.TemplateResponse(
         "area_records.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Laudos", ax_active="laudos", ar_view="laudos",
+        _base_context(request, user, csrf_token, "area_analysis", title="Laudos", ax_active="laudos", ar_view="laudos", **_sisgeo_ctx(user),
                       ar_data=area_records.reports_overview(db, user.organization_id)),
     )
 
@@ -26758,6 +26775,84 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_property(db, user.organization_id, prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
+@router.get("/analise-area/acessos")
+def area_access_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_super_admin(request, user)
+    if denied:
+        return denied
+    from app.services import sisgeo_access
+
+    rows = [sisgeo_access.user_dict(u) for u in sisgeo_access.list_users(db, user.organization_id)]
+    return templates.TemplateResponse(
+        "area_access.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Acessos", ax_active="acessos", **_sisgeo_ctx(user), acc_users=rows),
+    )
+
+
+def _area_access_reply(db: Session, user: User, run, message: str) -> JSONResponse:
+    from app.services import sisgeo_access
+
+    if not is_super_admin_email(user.email):
+        return JSONResponse({"ok": False, "message": "Só o administrador do SiSFarm cria acessos ao SiSGeo."}, status_code=403)
+    try:
+        extra = run(sisgeo_access) or {}
+        db.commit()
+    except sisgeo_access.SisgeoAccessError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    users = [sisgeo_access.user_dict(u) for u in sisgeo_access.list_users(db, user.organization_id)]
+    return JSONResponse({"ok": True, "message": message, "users": users, **extra})
+
+
+@router.post("/analise-area/acessos/criar")
+def area_access_create(
+    request: Request,
+    csrf_token: str = Form(...),
+    name: str = Form(""),
+    email: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+
+    def run(svc):
+        row, password = svc.create_user(db, user, name, email)
+        return {"id": row.id, "login": row.email, "password": password}
+
+    return _area_access_reply(db, user, run, "Acesso criado.")
+
+
+@router.post("/analise-area/acessos/{user_id}/{action}")
+def area_access_change(
+    user_id: int,
+    action: str,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+
+    def run(svc):
+        row = svc.get_user(db, user.organization_id, user_id)
+        if row is None:
+            raise svc.SisgeoAccessError("Esse acesso não foi encontrado. Atualize a página.")
+        if action == "senha":
+            return {"id": row.id, "login": row.email, "password": svc.reset_password(db, row)}
+        if action in ("bloquear", "liberar"):
+            svc.set_active(db, row, action == "liberar")
+            return {}
+        raise svc.SisgeoAccessError("Ação desconhecida.")
+
+    messages = {"senha": "Nova senha gerada.", "bloquear": "Acesso bloqueado.", "liberar": "Acesso liberado."}
+    return _area_access_reply(db, user, run, messages.get(action, "Pronto."))
+
+
 @router.post("/analise-area/laudos/{report_id}/excluir")
 def area_records_report_delete(request: Request, report_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
@@ -26771,7 +26866,7 @@ def area_records_report_delete(request: Request, report_id: int, csrf_token: str
 
 @router.get("/analise-area/laudos/{report_id}/pdf")
 def area_records_report_pdf(request: Request, report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
-    denied = _require_super_admin(request, user)
+    denied = _require_sisgeo(request, user)
     if denied:
         return denied
     from app.services import area_records
