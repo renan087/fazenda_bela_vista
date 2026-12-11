@@ -645,13 +645,13 @@ def test_corrections_move_hectares_to_the_chosen_class(monkeypatch):
     ]))
     by = {c["key"]: c["hectares"] for c in fixed["classes"]}
     assert abs(by["vegetacao"] - total / 4) < total * 0.06 and abs(by["lavoura"] - total / 4) < total * 0.06
-    assert fixed["corrections"][0]["reason"] == "vistoria" and fixed["corrections"][0]["to_name"] == "Lavoura"
+    assert fixed["corrections"][0]["reason"] == "vistoria" and fixed["corrections"][0]["to_name"] == "Lavoura anual"
     assert fixed["corrections"][1]["before"][0]["key"] == "lavoura"  # a segunda vê o resultado da primeira
     assert len(calls) == 1  # a leitura do satélite foi reaproveitada
     with pytest.raises(aa.AreaAnalysisError):
         aa.analyze_land_use(SQUARE, [{"geometry": left, "to": "marte"}])
     summary = ar.build_summary({"form": {"imovel": "Faz"}, "perimeter": {"geometry": SQUARE}, "uso": fixed})
-    assert summary["correcoes"][0] == {"hectares": fixed["corrections"][0]["hectares"], "from": "Pastagem ou campo", "to": "Lavoura", "reason": "vistoria"}
+    assert summary["correcoes"][0] == {"hectares": fixed["corrections"][0]["hectares"], "from": "Pastagem ou campo", "to": "Lavoura anual", "reason": "vistoria"}
     assert any(t == "Uso do solo conferido pelo técnico" for _, t, _ in ar.conclusions(summary))
 
 def test_restriction_layers_are_cut_to_the_perimeter(monkeypatch):
@@ -876,9 +876,9 @@ def test_orchard_is_not_native_forest(monkeypatch):
     _fake_check(monkeypatch, block=POM, signs=lambda x, y: ORCHARD if in_block(x, y) or in_mata(x, y) else 0)
     result = area_check.check_land_use(SQUARE)
     s = result["suggestions"]
-    assert [(x["from"], x["to"], x["kind"], x["confidence"]) for x in s] == [("vegetacao", "lavoura", "pomar", "alta")]
-    assert s[0]["to_name"] == "Lavoura (pomar)" and "talhão de bordas retas" in s[0]["reason"] and "já foi aberta" in s[0]["reason"]
-    assert any(c["key"] == "pomar" for c in result["engine"]["classes"])
+    assert [(x["from"], x["to"], x["kind"], x["confidence"]) for x in s] == [("vegetacao", "lavoura_perene", "pomar", "alta")]
+    assert s[0]["to_name"] == "Lavoura perene" and "talhão de bordas retas" in s[0]["reason"] and "já foi aberta" in s[0]["reason"]
+    assert any(c["key"] == "lavoura_perene" for c in result["engine"]["classes"])
     # sem os sinais de cultivo, o mesmo bloco volta a ser lavoura comum e a mata sobre o pasto volta a ser sugerida
     _fake_check(monkeypatch, block=POM)
     kinds = [(x["kind"], x["confidence"]) for x in area_check.check_land_use(SQUARE)["suggestions"]]
@@ -985,3 +985,26 @@ def test_check_route(area_app, monkeypatch):
     assert body["ok"] and len(body["data"]["suggestions"]) == 2 and body["data"]["engine"]["agreement_pct"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+
+
+def test_legend_separates_annual_and_perennial_crops(monkeypatch):
+    """Soja/milho/cana (MapBiomas 39, 19, 20) = Lavoura anual; café/citros/outras perenes (46, 47, 48) = Lavoura perene."""
+    key = lambda code: aa.GROUPS[aa._MB_TO_GROUP[code]]["key"]  # noqa: E731
+    assert {key(c) for c in (18, 19, 20, 39, 40, 41, 62)} == {"lavoura"}
+    assert {key(c) for c in (35, 36, 46, 47, 48)} == {"lavoura_perene"}
+    _fake_check(monkeypatch)
+    step = aa.MAPBIOMAS_STEP
+
+    def read(west, south, east, north):
+        col0, col1 = math.floor(west / step), math.ceil(east / step)
+        row0, row1 = math.floor(-north / step), math.ceil(-south / step)
+        width, height = col1 - col0, row1 - row0
+        grid = bytearray(39 if (i % width) < width // 2 else 47 for i in range(width * height))
+        return grid, width, height, col0 * step, -row0 * step, step, 2024, "10"
+
+    monkeypatch.setattr(aa, "_read_mapbiomas", read)
+    aa._READ_CACHE.clear()
+    classes = {c["key"]: c for c in aa.analyze_land_use(SQUARE)["classes"]}
+    assert classes["lavoura"]["name"] == "Lavoura anual" and classes["lavoura_perene"]["name"] == "Lavoura perene"
+    assert classes["lavoura"]["color"] != classes["lavoura_perene"]["color"]
+    assert 40 < classes["lavoura"]["share"] < 60 and 40 < classes["lavoura_perene"]["share"] < 60

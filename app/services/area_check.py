@@ -67,16 +67,16 @@ MAX_SUGGESTIONS = 20
 INSET = 0.25
 OPEN_KEYS = ("pastagem", "lavoura", "solo_exposto", "construcoes")
 WRONG_OPEN = {"pastagem", "lavoura", "mosaico", "solo_exposto"}
-SAME = {"mosaico": {"pastagem", "lavoura", "mosaico"}}
+SAME = {"mosaico": {"pastagem", "lavoura", "lavoura_perene", "mosaico"}}
 NOTE = ("Sugestões automáticas: o motor do SiSFarm aprende na região do imóvel como mata, pasto e lavoura aparecem "
         "nos satélites Sentinel-2 e Sentinel-1 e aponta, só dentro do perímetro, manchas de pelo menos 0,5 ha em que "
         "discorda do MapBiomas. Confiança alta = o Dynamic World também concorda. Confira na foto antes de aceitar.")
 S2_BANDS = ["B2", "B3", "B4", "B8", "B11", "B12"]
 FEATURES = ["b2", "b3", "b4", "b8", "b11", "b12", "ndvi_aguas", "ndvi_seca", "ndmi_seca", "ndvi_ano", "textura", "vh", "vv"]
-# Pomar / lavoura perene (manga, laranja, café, coco, banana…): classe própria do motor, além dos grupos.
-POMAR = len(aa.GROUPS) + 1
-POMAR_NAME, POMAR_COLOR = "Pomar ou lavoura perene", "#8E3B7E"
-PERENNIAL_MB = (35, 36, 46, 47, 48)  # dendê, perene, café, citros, outras perenes no MapBiomas
+# Pomar / lavoura perene (manga, laranja, café, coco…): grupo próprio, separado da lavoura anual.
+POMAR = aa.GROUP_INDEX["lavoura_perene"] + 1
+POMAR_COLOR = aa.GROUPS[POMAR - 1]["color"]
+PERENNIAL_MB = aa.GROUPS[POMAR - 1]["mb"]  # dendê, perene, café, citros, outras perenes no MapBiomas
 ANTHROPIC_MB = (15, 18, 19, 20, 21, 23, 24, 25, 30, 35, 36, 39, 40, 41, 46, 47, 48, 62, 75)
 HISTORY_FROM, HISTORY_STEP = 1985, 3  # anos do MapBiomas consultados para saber se a área já foi aberta
 IRR_NDVI = 0.45  # verde na seca: NDVI de junho a setembro ≥ 0,45…
@@ -84,9 +84,8 @@ IRR_RATIO = 0.7  # …e ≥ 70% do NDVI das águas (a Caatinga perde folha; mang
 RECT_MIN = 0.75  # talhão de bordas retas: a mancha ocupa ≥ 75% do menor retângulo que a contém
 POMAR_SIGNS_HA = 1.0  # pomar só pelos sinais de cultivo: mancha de pelo menos 1 ha
 EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL = 1, 2, 4
-_LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)} | {POMAR: "pomar"}
-_ENGINE_CODES = [(code, POMAR if code in PERENNIAL_MB else idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items())
-                 if aa.GROUPS[idx]["key"] != "mosaico"]
+_LABELS = {i + 1: g["key"] for i, g in enumerate(aa.GROUPS)}
+_ENGINE_CODES = [(code, idx + 1) for code, idx in sorted(aa._MB_TO_GROUP.items()) if aa.GROUPS[idx]["key"] != "mosaico"]
 
 
 # --------------------------------------------------------------------------- expressões do Earth Engine
@@ -453,8 +452,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             mb_key = aa.GROUPS[group]["key"]
             if eng_key:
                 compared += weight
-                same = "lavoura" if eng_key == "pomar" else eng_key
-                if same == mb_key or same in SAME.get(mb_key, ()):
+                if eng_key == mb_key or eng_key in SAME.get(mb_key, ()):
                     agree += weight
             pomar_eng = votes.get(POMAR, 0) >= need
             orchard = pomar_eng or ev_orchard >= need
@@ -462,10 +460,10 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             if mb_key in WRONG_OPEN and votes.get(veg, 0) >= need and not orchard:
                 kind[i] = ("nativa", "vegetacao", dw_woody >= agree_need)
             elif mb_key in ("vegetacao", "campo_nativo") and orchard:
-                kind[i] = ("pomar", "lavoura", pomar_eng and ev_orchard >= agree_need)
+                kind[i] = ("pomar", "lavoura_perene", pomar_eng and ev_orchard >= agree_need)
                 backed[i] = pomar_eng
-            elif mb_key in ("pastagem", "mosaico") and pomar_eng and ev_orchard >= agree_need:
-                kind[i] = ("pomar", "lavoura", True)
+            elif mb_key in ("pastagem", "mosaico", "lavoura") and pomar_eng and ev_orchard >= agree_need:
+                kind[i] = ("pomar", "lavoura_perene", True)
                 backed[i] = 1
             elif mb_key == "vegetacao":
                 opens = {k: v for k, v in votes.items() if k in open_labels}
@@ -529,9 +527,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         cx = sum(c[0] for c in s["cells"]) / len(s["cells"])
         cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
         to, src = aa.GROUPS[aa.GROUP_INDEX[s["to"]]], aa.GROUPS[aa.GROUP_INDEX[s["from"]]]
-        to_name = to["name"]
         if s["direction"] == "pomar":
-            to_name = "Lavoura (pomar)"
             signs = ["copa de árvore que fica verde na seca"]
             if s["history"]:
                 signs.append("área que já foi aberta antes")
@@ -546,7 +542,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                       + (" e o Dynamic World concorda" if s["high"] else "; o Dynamic World não confirma")
                       + f"; o MapBiomas marcou {src['name'].lower()}.")
         suggestions.append({
-            "id": f"s{n}", "to": s["to"], "to_name": to_name, "to_color": POMAR_COLOR if s["direction"] == "pomar" else to["color"],
+            "id": f"s{n}", "to": s["to"], "to_name": to["name"], "to_color": to["color"],
             "kind": s["direction"],
             "from": s["from"], "from_name": src["name"], "from_color": src["color"],
             "hectares": round(s["hectares"], 2), "hectares_label": f"{aa._fmt(s['hectares'])} ha",
@@ -557,7 +553,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         })
     classes = []
     for key, value in sorted(engine_mass.items(), key=lambda kv: -kv[1]):
-        group = {"name": POMAR_NAME, "color": POMAR_COLOR} if key == "pomar" else aa.GROUPS[aa.GROUP_INDEX[key]]
+        group = aa.GROUPS[aa.GROUP_INDEX[key]]
         ha = area_ha * value / total
         classes.append({"key": key, "name": group["name"], "color": group["color"], "hectares": round(ha, 2),
                         "hectares_label": f"{aa._fmt(ha)} ha", "share": round(100 * value / total, 1)})
@@ -613,7 +609,7 @@ def engine_overlay(engine: bytes, width: int, height: int, shape: dict[str, Any]
         return None
     table = [0] * 256
     for code in range(256):
-        if code % 16 >= ENGINE_CONF and 1 <= code // 16 <= POMAR:
+        if code % 16 >= ENGINE_CONF and 1 <= code // 16 <= len(aa.GROUPS):
             table[code] = code // 16
     image = Image.frombytes("L", (width, height), bytes(engine)).point(table)
     mask = Image.new("L", (width, height), 0)
@@ -628,7 +624,7 @@ def engine_overlay(engine: bytes, width: int, height: int, shape: dict[str, Any]
     out.paste(image, mask=mask)
     out = out.convert("P")
     palette = [0, 0, 0]
-    for color in [group["color"] for group in aa.GROUPS] + [POMAR_COLOR]:
+    for color in [group["color"] for group in aa.GROUPS]:
         palette += [int(color[i:i + 2], 16) for i in (1, 3, 5)]
     out.putpalette(palette + [0] * (768 - len(palette)))
     buffer = io.BytesIO()

@@ -55,8 +55,11 @@ class AreaAnalysisError(ValueError):
 GROUPS = [
     {"key": "pastagem", "name": "Pastagem", "detail": "Capim plantado para o gado", "color": "#F2C230", "codes": (30,), "mb": (15,),
      "wc_name": "Pastagem ou campo", "wc_detail": "Capim e vegetação rasteira"},
-    {"key": "lavoura", "name": "Lavoura", "detail": "Soja, cana, café, milho e outros plantios", "color": "#C35FAA", "codes": (40,),
-     "mb": (18, 19, 20, 35, 36, 39, 40, 41, 46, 47, 48, 62), "wc_detail": "Plantio · o satélite pode confundir com pasto formado"},
+    {"key": "lavoura", "name": "Lavoura anual", "detail": "Soja, milho, cana, algodão e outros plantios de ciclo curto", "color": "#C35FAA",
+     "codes": (40,), "mb": (18, 19, 20, 39, 40, 41, 62),
+     "wc_name": "Lavoura", "wc_detail": "Anual e perene juntas · o satélite pode confundir com pasto formado"},
+    {"key": "lavoura_perene", "name": "Lavoura perene", "detail": "Café, laranja, manga, coco e outros pomares", "color": "#8E3B7E",
+     "codes": (), "mb": (35, 36, 46, 47, 48)},
     {"key": "mosaico", "name": "Mosaico de usos", "detail": "Pasto e lavoura misturados, difícil separar", "color": "#E8A6D0", "codes": (), "mb": (21,)},
     {"key": "vegetacao", "name": "Vegetação nativa", "detail": "Mata, cerrado e caatinga em pé", "color": "#2F8F4E", "codes": (10, 20, 90, 95),
      "mb": (3, 4, 5, 6, 49)},
