@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     # projeto do Google Cloud registrado para uso não comercial e o mapa do MapBiomas usado.
     earthengine_service_account: str | None = None
     earthengine_project: str | None = None
-    mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/v1"
+    mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     # Token da Management API. Usado exclusivamente no backend ao executar backups.
