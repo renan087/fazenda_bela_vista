@@ -1546,7 +1546,7 @@
     }
     const open = chkOpen();
     const eng = chk.data.engine || {};
-    const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="dt-chk"><input type="checkbox" class="dt-check" data-eng${chk.showEng ? ' checked' : ''}></span><span class="aa-ck-tx"><b>Mostrar o mapa do motor</b><small>Pinta no mapa o que o SiSFarm vê a cada 10 m, por cima do MapBiomas</small></span></label>`;
+    const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="dt-chk"><input type="checkbox" class="dt-check" data-eng${chk.showEng ? ' checked' : ''}></span><span class="aa-ck-tx"><b>Mostrar o mapa do motor</b><small>O que o SiSFarm vê a cada 10 m</small></span></label>`;
     const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => { chk.showEng = e.target.checked; chkDraw(); });
     const engLine = eng.agreement_pct == null ? '' : engMap + `<p class="aa-ck-eng"><b>Motor SiSFarm</b> concorda com o MapBiomas em <b>${esc(String(eng.agreement_pct).replace('.', ','))}%</b> da área. Ele vê: ${(eng.classes || []).slice(0, 3).map((c) => `<span><i style="background:${esc(c.color)}"></i>${esc(c.name)} ${esc(String(c.share).replace('.', ','))}%</span>`).join(' ')}</p>`;
     if (!open.length) {
