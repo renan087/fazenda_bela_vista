@@ -399,7 +399,7 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None) -> d
     by_key = {c["key"]: c for c in checks}
     for key, layer in layers.items():
         color = RED if by_key[key]["status"] == "block" else AMBER
-        overlays.append({"key": key, "image": area_analysis._overlay_png(layer.convert("L"), color), "color": color})
+        overlays.append({"key": key, "image": area_analysis._overlay_png(ImageChops.logical_and(layer, grid.inside).convert("L"), color), "color": color})
     blocks = sum(1 for c in checks if c["status"] == "block")
     warns = sum(1 for c in checks if c["status"] == "warn")
     errors = sum(1 for c in checks if c["status"] == "error")

@@ -55,6 +55,12 @@ body{margin:0;background:#F3F5F2;font-family:Inter,system-ui,sans-serif;color:#1
       {% for c in s.classes or [] %}
       <div class="lv-row"><i style="background:{{ c.color }}"></i><span>{{ c.name }}</span><b>{{ fmt(c.hectares) }} ha · {{ fmt(c.share, 1) }}%</b></div>
       {% endfor %}
+      {% if s.correcoes %}
+      <div class="lv-ey">Correções do técnico</div>
+      {% for c in s.correcoes %}
+      <div class="lv-row"><span>{{ c['from'] }} → {{ c.to }}{% if c.reason %} <span style="color:#7A857E">({{ c.reason }})</span>{% endif %}</span><b>{{ fmt(c.hectares) }} ha</b></div>
+      {% endfor %}
+      {% endif %}
       {% if s.relevo %}
       <div class="lv-ey">Aptidão à mecanização</div>
       {% for a in s.relevo.aptitude %}

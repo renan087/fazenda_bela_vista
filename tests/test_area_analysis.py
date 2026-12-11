@@ -1,5 +1,6 @@
 """Análise de área (em teste): perímetro, uso do solo por satélite e KML."""
 
+import base64
 import io
 import json
 import struct
@@ -24,6 +25,13 @@ from app.services import area_analysis as aa
 from app.web import routes
 
 # Quadrado de ~1 km x 1 km perto de Malhada/BA.
+
+@pytest.fixture(autouse=True)
+def _fresh_read_cache():
+    aa._READ_CACHE.clear()
+    yield
+    aa._READ_CACHE.clear()
+
 SQUARE = {"type": "Polygon", "coordinates": [[[-43.46, -13.95], [-43.4508, -13.95], [-43.4508, -13.9409], [-43.46, -13.9409], [-43.46, -13.95]]]}
 
 
@@ -247,7 +255,7 @@ def test_drawn_perimeter_analysis_and_kml_download(area_app, monkeypatch):
     bad = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "arquivo"}, files={"arquivo": ("area.pdf", b"%PDF", "application/pdf")})
     assert bad.status_code == 422 and "Formato não aceito" in bad.json()["message"]
 
-    monkeypatch.setattr(aa, "analyze_land_use", lambda geometry: {"area_ha": 100.0, "classes": []})
+    monkeypatch.setattr(aa, "analyze_land_use", lambda geometry, corrections=None: {"area_ha": 100.0, "classes": []})
     run = area_app.post("/analise-area/analisar", data={"csrf_token": csrf, "geometry": json.dumps(data["geometry"])})
     assert run.status_code == 200 and run.json()["data"]["area_ha"] == 100.0
 
@@ -486,6 +494,28 @@ def test_restrictions_measure_overlap_and_rate_each_base(monkeypatch):
     assert result["counts"] == {"block": 1, "warn": 2, "error": 1, "ok": 4}
     assert {o["key"] for o in result["overlays"]} == {"embargo_ibama", "uc_estadual", "prodes"}
 
+
+
+def test_restriction_layers_are_cut_to_the_perimeter(monkeypatch):
+    """A mancha da base pública pode passar do perímetro; no mapa só aparece a parte de dentro."""
+    _fake_sources(monkeypatch)
+    w, e, s, n = -43.46, -43.4508, -13.95, -13.9409
+    triangle = {"type": "Polygon", "coordinates": [[[w, s], [e, s], [w, n], [w, s]]]}
+    result = rs.analyze_restrictions(triangle, client=object())
+    layer = next(o for o in result["overlays"] if o["key"] == "uc_estadual")  # cobre de 50% a 150% da largura
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(base64.b64decode(layer["image"].split(",", 1)[1]))).convert("RGBA")
+    alpha = image.getchannel("A")
+    (b_south, b_west), (b_north, b_east) = result["overlay_bounds"]
+
+    def at(lon, lat):
+        x = (lon - b_west) / (b_east - b_west) * image.width
+        y = (b_north - lat) / (b_north - b_south) * image.height
+        return alpha.getpixel((int(x), int(y)))
+
+    assert at(w + (e - w) * 0.9, s + (n - s) * 0.8) == 0  # dentro da APA, fora do triângulo
+    assert at(w + (e - w) * 0.6, s + (n - s) * 0.2) > 0  # dentro da APA e do triângulo
 
 def test_restrictions_route_and_report_page(area_app, monkeypatch):
     _fake_sources(monkeypatch)

@@ -184,8 +184,31 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "image_year": uso.get("image_year"),
         "relevo": _relief_summary(relevo) if isinstance(relevo, dict) and relevo.get("aptitude") else None,
         "restricoes": _restr_summary(restricoes) if isinstance(restricoes, dict) and restricoes.get("checks") else None,
+        "correcoes": _corr_summary(uso.get("corrections")),
     }
     return summary
+
+
+def _corr_summary(items: Any) -> list[dict[str, Any]]:
+    """Correções do técnico no uso do solo (só as confirmadas, com classe de destino)."""
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not item.get("to_name"):
+            continue
+        before = [b for b in item.get("before") or [] if isinstance(b, dict) and b.get("name")]
+        out.append({
+            "hectares": float(item.get("hectares") or 0),
+            "from": ", ".join(_clean(b.get("name"), 40) for b in before[:3]) or "—",
+            "to": _clean(item.get("to_name"), 40),
+            "reason": _clean(item.get("reason"), 200),
+        })
+    return out[:50]
+
+
+def corrections_text(s: dict[str, Any]) -> str:
+    parts = [f"{_fmt(c['hectares'])} ha de {c['from'].lower()} para {c['to'].lower()}" + (f" ({c['reason']})" if c["reason"] else "")
+             for c in s.get("correcoes") or []]
+    return "; ".join(parts)
 
 
 def _relief_summary(relevo: dict[str, Any]) -> dict[str, Any]:
@@ -259,6 +282,11 @@ def conclusions(s: dict[str, Any]) -> list[tuple[str, str, str]]:
     else:
         items.append(("warn", "Vegetação nativa abaixo da Reserva Legal mínima",
                       f"{_fmt(s['native_share'], 1)}% de vegetação nativa; o mínimo fora da Amazônia Legal é 20%."))
+    fixes = s.get("correcoes") or []
+    if fixes:
+        total = sum(c["hectares"] for c in fixes)
+        items.append(("ok", "Uso do solo conferido pelo técnico",
+                      f"{len(fixes)} {'correção' if len(fixes) == 1 else 'correções'} sobre a classificação do satélite, somando {_fmt(total)} ha."))
     r = s["relevo"]
     if r:
         if r["restricted_ha"] <= 0 and r["app_ha"] <= 0:
@@ -869,6 +897,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     note = ("Pastagem e lavoura podem se confundir em imagens de satélite. “Mosaico de usos” indica pixels onde o MapBiomas não separa pasto de lavoura com segurança."
             if s["uso_source_key"] == "mapbiomas" else
             "Este mapa pode confundir pasto formado com lavoura. Confira em campo antes de usar no projeto.")
+    if s.get("correcoes"):
+        note = _fit_para("Números corrigidos pelo técnico sobre a classificação do satélite: " + corrections_text(s) + ".", 420)
     p.para(MARGIN + half + 24, ny + 9, note, half, 8.5, 400, FAINT, leading=12.5)
     _bottom(p, meta, n, total)
     c.showPage()
@@ -1025,7 +1055,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     _section(p, 112, section_no, "Fontes e método")
     sources = [("Perímetro", s["perimeter_source"], f"Consultado em {meta['issued']} · área calculada no elipsoide"),
                ("Uso do solo", (s["uso_source"].split(" · ")[0] or "Classificação por satélite"),
-                " · ".join(s["uso_source"].split(" · ")[1:]) or "Imagem de satélite")]
+                (" · ".join(s["uso_source"].split(" · ")[1:]) or "Imagem de satélite")
+                + (f" · {len(s['correcoes'])} {'correção' if len(s['correcoes']) == 1 else 'correções'} do técnico" if s.get("correcoes") else ""))]
     if r:
         sources.append(("Relevo", (r["source"].split(" · ")[0] or "Modelo de terreno"), "30 m · declividade pelo método de Horn · classes da Embrapa"))
     if rs:
@@ -1081,6 +1112,10 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     c.showPage()
     c.save()
     return buffer.getvalue()
+
+
+def _fit_para(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 def _open_sub(share: float, names: list[str]) -> str:

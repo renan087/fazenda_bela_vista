@@ -26264,6 +26264,7 @@ async def area_analysis_run(
     request: Request,
     csrf_token: str = Form(...),
     geometry: str = Form(...),
+    correcoes: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26271,7 +26272,7 @@ async def area_analysis_run(
     if denied:
         return denied
     try:
-        result = await run_in_threadpool(area_analysis.analyze_land_use, geometry)
+        result = await run_in_threadpool(area_analysis.analyze_land_use, geometry, correcoes)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     return JSONResponse({"ok": True, "data": result})

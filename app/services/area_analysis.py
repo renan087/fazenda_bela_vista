@@ -609,14 +609,57 @@ def _read_mapbiomas(west: float, south: float, east: float, north: float) -> tup
 
 # --------------------------------------------------------------------------- análise
 
-def analyze_land_use(geometry: Any) -> dict[str, Any]:
+# Última leitura do satélite por perímetro: o Corrigir refaz a conta várias vezes sem baixar de novo.
+_READ_CACHE: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+_READ_CACHE_MAX = 6
+MAX_CORRECTIONS = 50
+GROUP_INDEX = {group["key"]: index for index, group in enumerate(GROUPS)}
+
+
+def parse_corrections(value: Any) -> list[dict[str, Any]]:
+    """Correções do técnico: [{geometry, to, reason}] — "to" vazio só mede a área (prévia do Corrigir)."""
+    if isinstance(value, str):
+        if not value.strip():
+            return []
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise AreaAnalysisError("Não foi possível ler as correções.") from exc
+    if not isinstance(value, list):
+        return []
+    if len(value) > MAX_CORRECTIONS:
+        raise AreaAnalysisError(f"Use no máximo {MAX_CORRECTIONS} correções por análise.")
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        to = str(item.get("to") or "")
+        if to and to not in GROUP_INDEX:
+            raise AreaAnalysisError("Classe de correção desconhecida.")
+        out.append({"geometry": normalize_geometry(item.get("geometry")), "to": to, "reason": str(item.get("reason") or "").strip()[:200]})
+    return out
+
+
+def _cached_read(west: float, south: float, east: float, north: float, reader: Any) -> tuple[Any, ...]:
+    key = (round(west, 7), round(south, 7), round(east, 7), round(north, 7), reader)
+    if key in _READ_CACHE:
+        return _READ_CACHE[key]
+    value = reader(west, south, east, north)
+    while len(_READ_CACHE) >= _READ_CACHE_MAX:
+        _READ_CACHE.pop(next(iter(_READ_CACHE)))
+    _READ_CACHE[key] = value
+    return value
+
+
+def analyze_land_use(geometry: Any, corrections: Any = None) -> dict[str, Any]:
     perimeter = describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
+    fixes = parse_corrections(corrections or [])
     west, south, east, north = geometry_bounds(shape)
     read = None
     if _ee_credentials():
         try:
-            grid, width, height, left, top, step, year, collection = _read_mapbiomas(west, south, east, north)
+            grid, width, height, left, top, step, year, collection = _cached_read(west, south, east, north, _read_mapbiomas)
             read = {"lookup": _MB_TO_GROUP, "source": MAPBIOMAS_SOURCE.format(collection=collection, year=year), "year": year,
                     "source_key": "mapbiomas", "worldcover": False}
         except AreaAnalysisError:
@@ -625,7 +668,7 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
             logger.exception("MapBiomas pelo Earth Engine falhou; usando ESA WorldCover")
     if read is None:
         try:
-            grid, width, height, left, top, step = _read_window(west, south, east, north)
+            grid, width, height, left, top, step = _cached_read(west, south, east, north, _read_window)
         except AreaAnalysisError:
             raise
         except Exception as exc:  # rede, servidor da ESA fora do ar etc.
@@ -643,6 +686,20 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
             draw.polygon([to_px(p) for p in hole], fill=0)
     inside = mask.tobytes()
 
+    # Cada correção vira uma máscara na mesma grade; a mais recente vale onde elas se sobrepõem.
+    fix_px = []
+    for fix in fixes:
+        fmask = Image.new("L", (width, height), 0)
+        fdraw = ImageDraw.Draw(fmask)
+        for polygon in fix["geometry"]["coordinates"]:
+            outer, *holes = polygon
+            fdraw.polygon([to_px(p) for p in outer], fill=1)
+            for hole in holes:
+                fdraw.polygon([to_px(p) for p in hole], fill=0)
+        fix_px.append(fmask.tobytes())
+    fix_targets = [GROUP_INDEX.get(fix["to"]) for fix in fixes]
+    fix_from = [[0.0] * (len(GROUPS) + 1) for _ in fixes]  # último índice = sem classificação
+
     counts = [0.0] * len(GROUPS)
     unknown = 0.0
     layers = [Image.new("L", (width, height), 0) for _ in GROUPS]
@@ -654,10 +711,16 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
         if not any(row_inside):
             continue
         row = grid[base:base + width]
+        row_fixes = [(i, px[base:base + width]) for i, px in enumerate(fix_px) if any(px[base:base + width])]
         for x in range(width):
             if not row_inside[x]:
                 continue
             group = lookup.get(row[x])
+            for i, fpx in row_fixes:
+                if fpx[x]:
+                    fix_from[i][len(GROUPS) if group is None else group] += weight
+                    if fix_targets[i] is not None:
+                        group = fix_targets[i]
             if group is None:
                 unknown += weight
                 continue
@@ -686,6 +749,22 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
         overlays.append({"key": group["key"], "image": _overlay_png(layers[index], group["color"])})
     classes.sort(key=lambda item: item["hectares"], reverse=True)
     covered = 100.0 * (total_weight - unknown) / total_weight
+    corrections_out = []
+    for fix, weights in zip(fixes, fix_from):
+        moved = area * sum(weights) / total_weight
+        before = []
+        for index, value in enumerate(weights):
+            if value <= 0:
+                continue
+            group = GROUPS[index] if index < len(GROUPS) else {"key": "", "name": "Sem classificação", "color": "#C9D2C6"}
+            ha = area * value / total_weight
+            before.append({"key": group["key"], "name": group["name"], "color": group["color"], "hectares": round(ha, 2), "hectares_label": f"{_fmt(ha)} ha"})
+        before.sort(key=lambda item: item["hectares"], reverse=True)
+        target = GROUPS[GROUP_INDEX[fix["to"]]] if fix["to"] else None
+        corrections_out.append({
+            "geometry": fix["geometry"], "to": fix["to"], "to_name": target["name"] if target else "", "to_color": target["color"] if target else "",
+            "reason": fix["reason"], "hectares": round(moved, 2), "hectares_label": f"{_fmt(moved)} ha", "before": before,
+        })
     return {
         "area_ha": area,
         "area_label": perimeter["area_label"],
@@ -702,6 +781,7 @@ def analyze_land_use(geometry: Any) -> dict[str, Any]:
             "Estimativa por satélite. Confira em campo antes de usar no projeto: este mapa pode confundir pasto formado com lavoura."
         ),
         "coverage_pct": round(covered, 1),
+        "corrections": corrections_out,
     }
 
 
