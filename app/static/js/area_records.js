@@ -502,12 +502,23 @@
       ${field('name', 'Nome', v.name, 'maxlength="160" required placeholder="Nome completo ou razão social" autocomplete="off"', true)}
       ${field('document', 'CPF ou CNPJ', v.document_label, 'inputmode="numeric" maxlength="18" placeholder="Opcional" data-ri-doc')}
       <div class="ri-grid2">
-        ${field('phone', 'Telefone', v.phone, 'type="tel" maxlength="30" placeholder="(00) 00000-0000"')}
+        ${field('phone', 'Telefone', v.phone, 'type="tel" inputmode="tel" maxlength="15" placeholder="(00) 00000-0000" autocomplete="tel" data-ri-phone')}
         ${field('email', 'E-mail', v.email, 'type="email" maxlength="160" placeholder="Opcional"')}
       </div>
       <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
     const back = pBody.querySelector('[data-ri-back]');
     if (back) back.addEventListener('click', () => pState.back());
+    const phone = pBody.querySelector('[data-ri-phone]');
+    const maskPhone = () => {
+      const d = phone.value.replace(/\D/g, '').slice(0, 11);
+      if (!d) { phone.value = ''; return; }
+      if (d.length <= 2) { phone.value = `(${d}`; return; }
+      const rest = d.slice(2);
+      const cut = d.length === 11 ? 5 : 4;
+      phone.value = `(${d.slice(0, 2)}) ${rest.length > cut ? `${rest.slice(0, cut)}-${rest.slice(cut)}` : rest}`;
+    };
+    phone.addEventListener('input', maskPhone);
+    maskPhone();
     const doc = pBody.querySelector('[data-ri-doc]');
     doc.addEventListener('input', () => {
       const d = doc.value.replace(/\D/g, '').slice(0, 14);
