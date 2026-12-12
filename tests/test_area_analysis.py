@@ -1240,6 +1240,9 @@ def test_engine_expression_trains_on_stable_mapbiomas_pixels():
 
 def test_check_route(area_app, monkeypatch):
     _fake_check(monkeypatch)
+    real_eng = area_check._fetch_engine
+    monkeypatch.setattr(area_check, "_fetch_engine",
+                        lambda *a, version=1, sources=frozenset(), **k: real_eng(*a, version=1))
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     body = area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "1"}).json()
     assert body["ok"] and len(body["data"]["suggestions"]) == 2 and body["data"]["engine"]["agreement_pct"]
@@ -1247,7 +1250,9 @@ def test_check_route(area_app, monkeypatch):
     real = area_check.check_land_use
     monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or real(g, version, *a))
     assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["ok"]
-    assert seen == [4]  # o motor 4 é o padrão
+    assert seen == [5]  # o motor 5 é o motor principal padrão do SiSGeo
+    assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "4"}).json()["ok"]
+    assert seen == [5, 4]  # motores anteriores preservados
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
@@ -1693,7 +1698,7 @@ def test_engine_v5_expression_sampling_fallbacks_and_super_admin_gate(area_app, 
     assert "SVM Linear + concordância por cosseno" in res5["source"]
     assert "AlphaEarth" in res5["source"] and "Canopy Height" in res5["source"]
 
-    # 6) Gate exclusivo de super admin na rota /analise-area/conferir (?motor=5)
+    # 6) Motor 5 é o motor principal para TODOS os usuários do SiSGeo; flags (?fontes=...) continuam só para super admin
     recorded = []
     real_check = area_check.check_land_use
     monkeypatch.setattr(area_check, "check_land_use",
@@ -1705,14 +1710,24 @@ def test_engine_v5_expression_sampling_fallbacks_and_super_admin_gate(area_app, 
     assert r_admin.status_code == 200 and r_admin.json()["data"]["engine_version"] == 5
     assert recorded[-1] == (5, ["svm_lin"])
 
-    # Usuário provisório SiSGeo (não super admin) pedindo motor=5 recebe motor=4 padrão e sem fontes de admin
+    # Usuário provisório SiSGeo (não super admin) recebe Motor 5 por padrão, mas sem flags de diagnóstico (?fontes= ignorado)
     made = area_app.post("/analise-area/acessos/criar",
                          data={"csrf_token": csrf_admin, "name": "Convidado V5", "email": "convidado_v5@exemplo.com"}).json()
     csrf_guest = area_app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]
     r_guest = area_app.post("/analise-area/conferir",
-                            data={"csrf_token": csrf_guest, "geometry": json.dumps(SQUARE), "motor": "5", "fontes": "svm_lin"})
-    assert r_guest.status_code == 200 and r_guest.json()["data"]["engine_version"] == 4
-    assert recorded[-1] == (4, None)
+                            data={"csrf_token": csrf_guest, "geometry": json.dumps(SQUARE), "fontes": "svm_lin"})
+    assert r_guest.status_code == 200 and r_guest.json()["data"]["engine_version"] == 5
+    assert recorded[-1] == (5, None)
+
+    # Fallback automático do Motor 5 -> Motor 4 (e Motor 1) em caso de falha inesperada
+    def flaky_v5(*a, version=1, **k):
+        if version == 5:
+            raise RuntimeError("falha transitória V5")
+        return real_engine(*a, version=1)
+
+    monkeypatch.setattr(area_check, "_fetch_engine", flaky_v5)
+    fb = area_check.check_land_use(SQUARE, version=5)
+    assert fb["engine_version"] == 4 and fb["engine"]["reserva"] is True and fb["engine"]["reserva_de"] == 5
 
 
 def test_engine_v5_consolidated_10m_mutually_exclusive_and_vision_merge(monkeypatch):

@@ -26441,10 +26441,11 @@ async def area_analysis_check(
     from app.services import area_check
 
     admin = is_super_admin_email(user.email)
-    # Motor 4 é o padrão (o 1 entra sozinho se ele falhar); ?motor=1|2|3 compara com os anteriores; ?motor=5 é exclusivo do super admin.
+    # Motor 5 é o motor principal do SiSGeo para todos os usuários (com reserva automática em caso de falha).
+    # ?motor=1|2|3|4 preserva integralmente os motores anteriores para comparação e auditoria.
     m_raw = motor.strip()
-    version = 5 if (m_raw == "5" and admin) else (int(m_raw) if m_raw in ("1", "2", "3") else 4)
-    # Testes do administrador: ?fontes=emb,agro,mb11 liga as fontes do motor 4 uma a uma.
+    version = int(m_raw) if m_raw in ("1", "2", "3", "4", "5") else 5
+    # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
     try:
         data = await run_in_threadpool(area_check.check_land_use, geometry, version,

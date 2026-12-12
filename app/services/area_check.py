@@ -60,8 +60,8 @@ CH_ASSET = "projects/meta-forest-monitoring-okw37/assets/CanopyHeight"  # Meta &
 MB11_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbiomas_brazil_collection11_coverage_v3"
 V4_SOURCES = ("emb", "agro")  # AlphaEarth · irrigação e ciclos do MapBiomas (padrão do motor 4)
 V4_OPTIONAL = ("mb11",)  # rótulos da Coleção 11: só por fontes=mb11 (no teste quase não ajudou e encarece)
-V5_SOURCES = ("emb", "agro", "ch")  # Motor 5 experimental: AlphaEarth 64D + irrigação/ciclos + altura do dossel 10 m
-V5_OPTIONAL = ("svm_lin", "mb11", "sem_visao", "ia")  # svm_lin=SVM Linear; sem_visao=sem CBERS; ia=escalona dúvidas inconclusivas para VLM
+V5_SOURCES = ("emb", "agro", "ch")  # Motor 5 principal: AlphaEarth 64D + irrigação/ciclos + altura do dossel 10 m
+V5_OPTIONAL = ("svm_lin", "mb11", "sem_visao", "sem_ia", "ia")  # flags de diagnóstico/benchmark (super admin)
 V5_TRAIN_POINTS = 250
 V5_AGREE_SCORE = 13  # concordância discreta SVM == Cosseno (não é probabilidade calibrada)
 V5_DISAGREE_SCORE = 6  # divergência SVM != Cosseno (abaixo de ENGINE_CONF=9)
@@ -1508,8 +1508,9 @@ def build_consolidated_10m(
 
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
                    profile: bool = False, cache: bool = False) -> dict[str, Any]:
-    """version 4 (padrão da tela, com o 1 de reserva): v3 + fontes de V4_SOURCES (todas se sources=None).
-    version 5 (experimental, só super admin): AlphaEarth 64D + irrigação/ciclos + CanopyHeight (10 m) com SVM RBF/Linear + cosseno.
+    """version 5 (motor principal da tela, com reserva automática no motor 4/1): AlphaEarth 64D + irrigação/ciclos +
+    CanopyHeight (10 m) com SVM RBF/Linear + cosseno + visão CBERS-4A 2 m + consolidação 10 m + escalonamento VLM.
+    version 1..4 preservados integralmente para comparação e fallback.
     profile: mede o EECU gasto. cache (só motor 4, experimental): usa os blocos gravados do SiSGeo."""
     cache = cache and version == 4
     profile = profile or cache  # o cache registra o EECU de cada conferência para medir a economia
@@ -1534,6 +1535,20 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
         except aa.AreaAnalysisError:
             raise
         except Exception:
+            if version == 5:
+                # Reserva segura: se o Motor 5 falhar inesperadamente, cai primeiro no Motor 4 e por fim no Motor 1.
+                logger.exception("Motor 5 da conferência falhou; tentando reserva no motor 4")
+                try:
+                    result = _check_land_use(geometry, 4, False, frozenset(V4_SOURCES), profile_ids, False)
+                    result["engine"]["reserva"] = True
+                    result["engine"]["reserva_de"] = 5
+                    return result
+                except Exception:
+                    logger.exception("Reserva motor 4 também falhou; usando o motor 1")
+                    result = _check_land_use(geometry, 1, False, frozenset(), profile_ids, False)
+                    result["engine"]["reserva"] = True
+                    result["engine"]["reserva_de"] = 5
+                    return result
             if version != 4:
                 raise
             # Reserva: se o motor 4 falhar no Earth Engine, a conferência sai pelo motor 1 em vez de dar erro.
@@ -1607,7 +1622,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
             source += EMB_CREDIT
         if "ch" in active_v5:
             source += CH_CREDIT
-        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin", "sem_visao", "ia"})
+        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin", "sem_visao", "sem_ia", "ia"})
         result["engine"]["fontes_faltando"] = sorted(missing - {"radar"})
         result["engine"]["classifier"] = "svm_lin" if "svm_lin" in active_v5 else "svm_rbf"
         result["engine"]["auxiliary_classifier"] = "cosine_minimum_distance"
@@ -1620,8 +1635,9 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
             result["engine"]["radar"] = False  # V5 com AlphaEarth dispensa recompor Sentinel-1
 
         # Visão computacional CBERS-4A 2 m como componente central do Motor 5 (degradação graciosa se falhar)
+        # Escalonamento VLM (Claude Haiku -> Claude Opus) roda apenas quando houver dúvidas inconclusivas e chave Anthropic.
         vision_data: dict[str, Any] | None = None
-        use_vlm = "ia" in active_v5
+        use_vlm = "sem_ia" not in active_v5
         if "sem_visao" not in active_v5:
             from app.services import area_vision
 
