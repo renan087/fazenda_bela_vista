@@ -94,13 +94,13 @@ def _session_value(request: Request, key: str):
         return None
 
 
-@asynccontextmanager
 def _sisgeo_cache_loop():
     from app.services.area_cache import run_cache_loop
 
     return run_cache_loop()
 
 
+@asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.services.assistant_audio import audio_retention_loop
     from app.services.purchase_note_uploads import upload_cleanup_loop

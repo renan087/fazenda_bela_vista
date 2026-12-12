@@ -192,3 +192,15 @@ def test_stats_report_savings(db):
     assert out["armazenamento_gb"] == 0.033 and out["consultas"]["cache"]["consultas"] == 2
     assert out["economia_bruta_eecu_h"] == round((2 * 2400 - 660) / 3600, 3)
     assert out["economia_liquida_eecu_h"] == round((2 * 2400 - 660 - 900) / 3600, 3)
+
+
+def test_startup_wiring_keeps_lifespan_and_loop_coroutine():
+    """O laço do cache é uma corrotina e o lifespan segue com o @asynccontextmanager (deploy quebrou assim)."""
+    import inspect
+    from app import main
+
+    loop = main._sisgeo_cache_loop()
+    assert inspect.iscoroutine(loop)
+    loop.close()
+    assert inspect.isasyncgenfunction(inspect.unwrap(main.lifespan))
+    assert not inspect.isasyncgenfunction(main.lifespan)  # decorado: devolve um gerenciador de contexto
