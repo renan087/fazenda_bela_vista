@@ -379,22 +379,21 @@ def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict
     return g.done(g.f("Image.toUint8", value=code))
 
 
-def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1,
-                       radar: bool = True, sources: frozenset[str] = frozenset()) -> dict[str, Any]:
-    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel.
-    radar=False: só Sentinel-2 (há regiões, como partes de MG, sem cena do Sentinel-1 no ano)."""
-    g = _Graph()
-    west, south, east, north = bounds
-    m = TRAIN_MARGIN_DEG
-    region = g.rect(west - m, south - m, east + m, north + m)
-    start, end = f"{year}-01-01", f"{year + 1}-01-01"
+# Bandas guardadas no bloco do cache (int16): variáveis do motor × escala e médias do Dynamic World × 10000.
+FEATURE_SCALE = {"ndvi_aguas": 10000, "ndvi_seca": 10000, "ndmi_seca": 10000, "ndvi_ano": 10000, "vh": 100, "vv": 100}
+CACHE_DW = ("trees", "shrub_and_scrub", "built", "water")
 
+
+def _composites(g: _Graph, region: dict[str, Any], year: int, radar: bool = True) -> tuple[dict[str, Any], list[str], dict[str, Any], dict[str, Any] | None]:
+    """Composições do ano (a parte cara da conferência): variáveis do motor, médias do Dynamic World e coleção do radar."""
+    start, end = f"{year}-01-01", f"{year + 1}-01-01"
     wet, dry, year_img = _s2_seasons(g, region, start, end)
     ndvi_wet, ndvi_dry = g.nd(wet, "B8_median", "B4_median"), g.nd(dry, "B8_median", "B4_median")
     med = [f"{b}_median" for b in S2_BANDS]
     refl = g.select(year_img, med)
     texture = g.f("Image.reduceNeighborhood", image=g.select(year_img, ["B8_median"]), reducer=g.f("Reducer.stdDev"),
                   kernel=g.f("Kernel.square", radius=g.c(2), units=g.c("pixels")))
+    s1 = None
     if radar:
         s1 = g.collection(S1_ASSET, region, start, end)
         s1 = g.where(s1, g.f("Filter.listContains", leftField=g.c("transmitterReceiverPolarisation"), rightValue=g.c("VH")))
@@ -402,6 +401,43 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     optical = [refl, ndvi_wet, ndvi_dry, g.nd(dry, "B8_median", "B11_median"), g.nd(year_img, "B8_median", "B4_median"), texture]
     stack = g.add_bands(*optical, *([g.select(g.reduce(s1, "Reducer.median"), ["VH_median", "VV_median"])] if radar else []))
     names = FEATURES if radar else [f for f in FEATURES if f not in RADAR_FEATURES]
+    dw = g.reduce(g.collection(DW_ASSET, region, start, end), "Reducer.mean")
+    return stack, list(names), dw, s1
+
+
+def cache_block_expression(year: int, tile: tuple[float, float, float, float], radar: bool = True) -> dict[str, Any]:
+    """Bloco do cache: as mesmas composições que o motor monta, gravadas em int16 (ver FEATURE_SCALE)."""
+    g = _Graph()
+    region = g.rect(*tile)
+    stack, names, dw, _s1 = _composites(g, region, year, radar)
+    scale = [FEATURE_SCALE.get(n, 1) for n in names]
+    scaled = g.f("Image.rename", input=g.f("Image.multiply", image1=g.f("Image.rename", input=stack, names=g.c(names)),
+                                            image2=g.f("Image.constant", value=g.c(scale))), names=g.c(names))
+    dws = g.f("Image.rename", input=g.f("Image.multiply", image1=g.select(dw, [f"{b}_mean" for b in CACHE_DW]), image2=g.k(10000)),
+              names=g.c([f"dw_{b}" for b in CACHE_DW]))
+    return g.done(g.f("Image.toInt16", value=g.add_bands(scaled, dws)))
+
+
+def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1,
+                       radar: bool = True, sources: frozenset[str] = frozenset(), tiles: list[str] | None = None) -> dict[str, Any]:
+    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel.
+    radar=False: só Sentinel-2 (há regiões, como partes de MG, sem cena do Sentinel-1 no ano).
+    tiles: blocos do cache (motor 4) — lê as composições prontas em vez de montá-las; o resto é idêntico."""
+    g = _Graph()
+    west, south, east, north = bounds
+    m = TRAIN_MARGIN_DEG
+    region = g.rect(west - m, south - m, east + m, north + m)
+    start, end = f"{year}-01-01", f"{year + 1}-01-01"
+
+    if tiles:
+        names = list(FEATURES if radar else [f for f in FEATURES if f not in RADAR_FEATURES])
+        block = g.f("ImageCollection.mosaic", collection=g.f("ImageCollection.fromImages", images={"arrayValue": {"values": [
+            g.f("Image.load", id=g.c(asset)) for asset in tiles]}}))
+        stack = g.f("Image.divide", image1=g.f("Image.toFloat", value=g.select(block, names)),
+                    image2=g.f("Image.constant", value=g.c([FEATURE_SCALE.get(n, 1) for n in names])))
+        dw, s1 = None, None
+    else:
+        stack, names, dw, s1 = _composites(g, region, year, radar)
     if version == 2:
         stack = g.add_bands(stack, _phenology(g, region, year), *([g.select(g.reduce(s1, "Reducer.stdDev"), ["VH_stdDev"])] if radar else []))
         names = FEATURES_V2 if radar else [f for f in FEATURES_V2 if f not in RADAR_FEATURES]
@@ -435,8 +471,10 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     label = g.f("Image.remap", image=current, **{"from": g.c([code for code, _ in _ENGINE_CODES]), "to": g.c([v for _, v in _ENGINE_CODES])})
     # Treino por consenso: só entra o pixel em que o Dynamic World confirma o MapBiomas. Assim o motor não
     # aprende os vícios do MapBiomas na região (ex.: Caatinga fechada marcada como pastagem).
-    dw = g.reduce(g.collection(DW_ASSET, region, start, end), "Reducer.mean")
-    dwb = lambda name: g.select(dw, [f"{name}_mean"])  # noqa: E731
+    if tiles:
+        dwb = lambda name: g.f("Image.divide", image1=g.f("Image.toFloat", value=g.select(block, [f"dw_{name}"])), image2=g.k(10000))  # noqa: E731
+    else:
+        dwb = lambda name: g.select(dw, [f"{name}_mean"])  # noqa: E731
     woody = g.f("Image.add", image1=dwb("trees"), image2=dwb("shrub_and_scrub"))
     is_ = lambda *keys: _any(g, [g.f("Image.eq", image1=label, image2=g.k(aa.GROUP_INDEX[k] + 1)) for k in keys])  # noqa: E731
     both = lambda a, b: g.f("Image.and", image1=a, image2=b)  # noqa: E731
@@ -555,13 +593,14 @@ def _missing_source(message: str, active: set[str]) -> str | None:
 
 
 def _fetch_engine(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
-                  mb_image: str, mb_band: str, version: int = 1, sources: frozenset[str] = frozenset()) -> bytearray:
+                  mb_image: str, mb_band: str, version: int = 1, sources: frozenset[str] = frozenset(),
+                  tiles: list[str] | None = None, radar: bool = True) -> bytearray:
     # Plano B: se uma fonte opcional não existir no ano/região (ex.: sem Sentinel-1 em partes de MG), o motor segue sem ela
     # em vez de falhar a conferência inteira. Cada nova tentativa tira só a fonte que o Earth Engine apontou.
-    active = {"radar", *sources}
-    dropped: list[str] = []
+    active = {"radar", *sources} if radar else set(sources)
+    dropped: list[str] = [] if radar else ["radar"]
     while True:
-        extra = {"sources": frozenset(active - {"radar"})} if version == 4 else {}
+        extra = {"sources": frozenset(active - {"radar"}), "tiles": tiles} if version == 4 else {}
         expression = _engine_expression(year, bounds, mb_image, mb_band, version, radar="radar" in active, **extra)
         try:
             data = _compute(expression, width, height, left, top, step, "motor SiSFarm")
@@ -579,6 +618,37 @@ def _fetch_engine(year: int, width: int, height: int, left: float, top: float, s
         out.no_radar = "radar" in dropped
         out.dropped = tuple(dropped)
         return out
+
+
+def _fetch_engine_cached(year: int, width: int, height: int, left: float, top: float, step: float,
+                         bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 4,
+                         sources: frozenset[str] = frozenset()) -> tuple[bytearray, dict[str, Any]]:
+    """Motor 4 com o cache de blocos (experimental). Blocos prontos → lê as composições gravadas; faltando → processamento
+    normal e gravação dos blocos em segundo plano; bloco com problema → processamento normal (plano B)."""
+    from app.services import area_cache
+
+    args = (year, width, height, left, top, step, bounds, mb_image, mb_band)
+    info: dict[str, Any] = {"modo": "normal", "blocos": 0, "gravando": 0}
+    try:
+        found = area_cache.lookup(bounds, TRAIN_MARGIN_DEG, year)
+        info.update(blocos=found["tiles"], gravando=found["pending"])
+    except Exception as exc:  # banco/rede: segue sem cache
+        logger.warning("Cache SiSGeo indisponível: %s", exc)
+        found = {"assets": None}
+    if found.get("assets"):
+        try:
+            engine = _fetch_engine(*args, version=version, sources=sources, tiles=found["assets"], radar=found["radar"])
+            info["modo"] = "cache"
+            return engine, info
+        except aa.AreaAnalysisError as exc:
+            logger.warning("Cache SiSGeo: bloco ilegível, seguindo sem cache: %s", exc)
+            area_cache.mark_invalid(found["assets"], str(exc))
+            info["modo"] = "reserva"
+    engine = _fetch_engine(*args, version=version, sources=sources)
+    if info["modo"] == "normal" and not info["gravando"]:
+        area_cache.ensure_in_background(bounds, TRAIN_MARGIN_DEG, year, radar=not getattr(engine, "no_radar", False))
+        info["gravacao_iniciada"] = True
+    return engine, info
 
 
 def _fetch_evidence(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
@@ -896,19 +966,23 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
 
 
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
-                   profile: bool = False) -> dict[str, Any]:
-    """version 4 (experimental): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto."""
+                   profile: bool = False, cache: bool = False) -> dict[str, Any]:
+    """version 4 (experimental): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto.
+    cache (só motor 4, experimental): usa os blocos gravados do SiSGeo — ver app/services/area_cache.py."""
+    cache = cache and version == 4
+    profile = profile or cache  # o cache registra o EECU de cada conferência para medir a economia
     version = version if version in ENGINE_VERSIONS else 1
     v4_sources = frozenset(V4_SOURCES if sources is None else (s for s in sources if s in V4_SOURCES + V4_OPTIONAL)) if version == 4 else frozenset()
     profile_ids: list[str] | None = [] if profile else None
     token = _PROFILE.set(profile_ids)
     try:
-        return _check_land_use(geometry, version, diag, v4_sources, profile_ids)
+        return _check_land_use(geometry, version, diag, v4_sources, profile_ids, cache)
     finally:
         _PROFILE.reset(token)
 
 
-def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozenset[str], profile_ids: list[str] | None) -> dict[str, Any]:
+def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozenset[str], profile_ids: list[str] | None,
+                    cache: bool = False) -> dict[str, Any]:
     started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
@@ -930,11 +1004,12 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         submit = lambda fn, *a, **k: pool.submit(contextvars.copy_context().run, fn, *a, **k)  # noqa: E731  (leva a medição de EECU)
         engine_extra = {"version": version} if version == 2 else {"version": 4, "sources": v4_sources} if version == 4 else {}
         ev_extra = {"version": version} if version != 1 else {}
-        engine_job = submit(_fetch_engine, *args, mb_image, mb_band, **engine_extra)
+        engine_job = submit(_fetch_engine_cached if cache else _fetch_engine, *args, mb_image, mb_band, **engine_extra)
         dw_job = submit(_fetch_dw, *args)
         ev_job = submit(_fetch_evidence, *args, mb_image, mb_band, **ev_extra)
         diag_jobs = {b: submit(_fetch_pheno_band, *args, b, _pheno_years(version)) for b in DIAG_BANDS} if diag else {}
         engine, dw, evidence = engine_job.result(), dw_job.result(), ev_job.result()
+        engine, cache_info = engine if cache else (engine, None)
         diag_bands = {b: job.result() for b, job in diag_jobs.items()}
     mask = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(mask)
@@ -961,6 +1036,12 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
             source += EMB_CREDIT
     if profile_ids is not None:
         result["eecu_s"] = _profile_eecu(profile_ids)
+    if cache_info is not None:
+        from app.services import area_cache
+
+        result["cache"] = cache_info
+        area_cache.record_use(cache_info["modo"], result.get("eecu_s"), time.monotonic() - started, cache_info["blocos"],
+                              int(bool(cache_info.get("gravacao_iniciada"))), perimeter["area_ha"])
     if not result["engine"]["radar"]:
         source = source.replace("Sentinel-2 e Sentinel-1", "Sentinel-2; sem radar Sentinel-1 nesta região")
     if version == 2:

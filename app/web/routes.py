@@ -26431,6 +26431,7 @@ async def area_analysis_check(
     diag: str = Form(""),
     fontes: str = Form(""),
     perfil: str = Form(""),
+    cache: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26447,13 +26448,25 @@ async def area_analysis_check(
         # Versões 2–4 só por ?motor=, para comparar com a atual antes de virar o padrão.
         data = await run_in_threadpool(area_check.check_land_use, geometry, version,
                                        bool(diag.strip()) and admin,  # calibração: só o administrador
-                                       sources, bool(perfil.strip()) and admin)
+                                       sources, bool(perfil.strip()) and admin,
+                                       bool(cache.strip()) and admin)  # cache de blocos: experimental, só motor 4
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
         logger.exception("Falha na conferência da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui conferir com o satélite de 10 m agora. Tente de novo em alguns minutos."}, status_code=502)
     return JSONResponse({"ok": True, "data": data})
+
+
+@router.get("/analise-area/cache")
+async def area_analysis_cache_stats(user: User = Depends(get_current_user_web)):
+    """Cache experimental de blocos do SiSGeo: indicadores para o super admin (JSON até a tela ser desenhada)."""
+    if not is_super_admin_email(user.email):
+        raise HTTPException(status_code=404)
+    from app.services import area_cache
+
+    await run_in_threadpool(area_cache.refresh_pending)
+    return JSONResponse(await run_in_threadpool(area_cache.stats))
 
 
 @router.post("/analise-area/benfeitorias")

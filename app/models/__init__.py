@@ -25,6 +25,7 @@ from app.models.stock_count_draft import StockCountDraft
 from app.models.farm import Farm
 from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
+from app.models.area_cache import AreaCacheBlock, AreaCacheUse
 from app.models.finance_account import FinanceAccount
 from app.models.finance_credit_card import FinanceCreditCard
 from app.models.finance_custom_bank import FinanceCustomBank
@@ -136,6 +137,8 @@ __all__ = [
     "Farm",
     "FarmAttachment",
     "FarmPreviewCache",
+    "AreaCacheBlock",
+    "AreaCacheUse",
     "FinanceAccount",
     "FinanceCreditCard",
     "FinanceCustomBank",

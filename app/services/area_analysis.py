@@ -455,16 +455,21 @@ def _ee_project(creds: dict[str, Any]) -> str:
     return (get_settings().earthengine_project or creds.get("project_id") or "").strip()
 
 
-def _ee_token(creds: dict[str, Any]) -> str:
+EE_READ_SCOPE = "https://www.googleapis.com/auth/earthengine.readonly"
+EE_WRITE_SCOPE = "https://www.googleapis.com/auth/earthengine"  # só a conta de gravação do cache de blocos
+
+
+def _ee_token(creds: dict[str, Any], scope: str = EE_READ_SCOPE) -> str:
     from jose import jwt
 
+    key = creds["client_email"] if scope == EE_READ_SCOPE else f'{creds["client_email"]} {scope}'
     with _ee_lock:
-        cached = _ee_token_cache.get(creds["client_email"])
+        cached = _ee_token_cache.get(key)
         if cached and cached[1] > time.time() + 60:
             return cached[0]
         now = int(time.time())
         assertion = jwt.encode(
-            {"iss": creds["client_email"], "scope": "https://www.googleapis.com/auth/earthengine.readonly",
+            {"iss": creds["client_email"], "scope": scope,
              "aud": "https://oauth2.googleapis.com/token", "iat": now, "exp": now + 3600},
             creds["private_key"], algorithm="RS256",
         )
@@ -472,12 +477,12 @@ def _ee_token(creds: dict[str, Any]) -> str:
                               data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion})
         response.raise_for_status()
         payload = response.json()
-        _ee_token_cache[creds["client_email"]] = (payload["access_token"], now + int(payload.get("expires_in", 3600)))
+        _ee_token_cache[key] = (payload["access_token"], now + int(payload.get("expires_in", 3600)))
         return payload["access_token"]
 
 
-def _ee_headers(creds: dict[str, Any]) -> dict[str, str]:
-    headers = {"Authorization": f"Bearer {_ee_token(creds)}"}
+def _ee_headers(creds: dict[str, Any], scope: str = EE_READ_SCOPE) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {_ee_token(creds, scope)}"}
     project = _ee_project(creds)
     if project:
         headers["x-goog-user-project"] = project

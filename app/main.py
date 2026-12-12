@@ -95,6 +95,12 @@ def _session_value(request: Request, key: str):
 
 
 @asynccontextmanager
+def _sisgeo_cache_loop():
+    from app.services.area_cache import run_cache_loop
+
+    return run_cache_loop()
+
+
 async def lifespan(app: FastAPI):
     from app.services.assistant_audio import audio_retention_loop
     from app.services.purchase_note_uploads import upload_cleanup_loop
@@ -126,6 +132,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_whatsapp_lifecycle_loop()),
         asyncio.create_task(run_mobile_maintenance_loop()),
         asyncio.create_task(run_marketing_loop()),
+        asyncio.create_task(_sisgeo_cache_loop()),
     ]
     if settings.mercadopago_sandbox or settings.mercadopago_live_enabled:
         background_tasks.append(asyncio.create_task(run_mercadopago_loop()))

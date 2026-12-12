@@ -129,6 +129,11 @@ class Settings(BaseSettings):
     # projeto do Google Cloud registrado para uso não comercial e o mapa do MapBiomas usado.
     earthengine_service_account: str | None = None
     earthengine_project: str | None = None
+    # SiSGeo — cache experimental de blocos (motor 4): conta separada, só para gravar; o sistema lê com a conta acima.
+    earthengine_cache_service_account: str | None = None
+    sisgeo_cache_folder: str = "sisgeo_cache"
+    sisgeo_cache_max_gb: float = 200.0  # dos 250 GB do projeto no Earth Engine
+    sisgeo_cache_max_eecu_h_month: float = 30.0  # gravação de blocos por mês
     mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
