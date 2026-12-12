@@ -967,7 +967,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
 
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
                    profile: bool = False, cache: bool = False) -> dict[str, Any]:
-    """version 4 (experimental): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto.
+    """version 4 (padrão da tela, com o 1 de reserva): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto.
     cache (só motor 4, experimental): usa os blocos gravados do SiSGeo — ver app/services/area_cache.py."""
     cache = cache and version == 4
     profile = profile or cache  # o cache registra o EECU de cada conferência para medir a economia
@@ -976,7 +976,18 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
     profile_ids: list[str] | None = [] if profile else None
     token = _PROFILE.set(profile_ids)
     try:
-        return _check_land_use(geometry, version, diag, v4_sources, profile_ids, cache)
+        try:
+            return _check_land_use(geometry, version, diag, v4_sources, profile_ids, cache)
+        except aa.AreaAnalysisError:
+            raise
+        except Exception:
+            if version != 4:
+                raise
+            # Reserva: se o motor 4 falhar no Earth Engine, a conferência sai pelo motor 1 em vez de dar erro.
+            logger.exception("Motor 4 da conferência falhou; usando o motor 1")
+            result = _check_land_use(geometry, 1, False, frozenset(), profile_ids, False)
+            result["engine"]["reserva"] = True
+            return result
     finally:
         _PROFILE.reset(token)
 

@@ -1110,10 +1110,33 @@ def test_engine_expression_trains_on_stable_mapbiomas_pixels():
 def test_check_route(area_app, monkeypatch):
     _fake_check(monkeypatch)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    body = area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()
+    body = area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "1"}).json()
     assert body["ok"] and len(body["data"]["suggestions"]) == 2 and body["data"]["engine"]["agreement_pct"]
+    seen = []
+    real = area_check.check_land_use
+    monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or real(g, version, *a))
+    assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["ok"]
+    assert seen == [4]  # o motor 4 é o padrão
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+
+
+def test_engine_4_falls_back_to_engine_1(monkeypatch):
+    """Se o motor 4 quebrar no Earth Engine, a conferência sai pelo motor 1 marcada como reserva."""
+    _fake_check(monkeypatch)
+    real = area_check._fetch_engine
+
+    def flaky(*a, version=1, **k):
+        if version == 4:
+            raise RuntimeError("Earth Engine fora do ar")
+        return real(*a, version=version, **k)
+
+    monkeypatch.setattr(area_check, "_fetch_engine", flaky)
+    out = area_check.check_land_use(SQUARE, version=4)
+    assert out["engine"]["reserva"] and len(out["suggestions"]) == 2
+    monkeypatch.setattr(area_check, "_fetch_engine", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("fora")))
+    with pytest.raises(RuntimeError):
+        area_check.check_land_use(SQUARE, version=1)  # o motor 1 não tem reserva: o erro chega à rota (502)
 
 
 def test_legend_separates_annual_and_perennial_crops(monkeypatch):
