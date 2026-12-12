@@ -289,6 +289,10 @@
 .aa-mix-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
 .aa-mix-3 span{position:relative;display:flex;flex-direction:column;gap:2px;padding-left:14px;font-size:12px;color:#5B6660}
 .aa-mix-3 i{position:absolute;left:0;top:4px;width:8px;height:8px;border-radius:2px}
+.aa-mix-d{width:100%;margin-top:12px;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.aa-mix-d caption{padding:10px 0 4px;border-top:1px solid #E3E8E2;color:#5B6660;font-size:11.5px;text-align:left}
+.aa-mix-d th,.aa-mix-d td{padding:5px 0;text-align:right;font-weight:600;color:#16201A}
+.aa-mix-d th:first-child{text-align:left}.aa-mix-d thead th,.aa-mix-d tbody th{font-weight:400;color:#5B6660}
 .aa-mix-3 b{font-size:18px;font-weight:800;color:#16201A;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .aa-pre .aa-sec{margin-bottom:8px}
 .aa-pre:not([hidden])+.aa-comp{margin-top:0}
@@ -313,6 +317,8 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-ck-tx{flex:1;min-width:0;font-size:12.5px;color:#16201A}
 .aa-ck-tx .sw{display:inline-block;width:9px;height:9px;margin:0 3px 0 2px;border-radius:2px;vertical-align:0}
 .aa-ck-tx small{display:block;font-size:11px;color:#66716A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aa-ck-tx small.is-full{margin-top:2px;line-height:1.4;white-space:normal}
+.aa-ck-lb.is-note{cursor:default;padding:8px 0}
 .aa-ck-pin{display:inline-grid;place-items:center;width:22px;height:22px;flex:none;border-radius:999px;background:rgba(255,255,255,.9);color:#16201A;border:2px solid #16201A;font:800 11px Inter,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .aa-ck-pin.is-on{background:#16201A;color:#fff;border-color:#fff}
 .aa-ck-list .aa-ck-pin{box-shadow:none;border-color:#16201A}
@@ -405,6 +411,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-out i{flex:none;width:16px;height:16px;border:2px dashed #66716A;border-radius:5px}.aa-out a{color:#16201A;font-weight:700}
 .aa-cred{margin:8px 0 0;font-size:11px;line-height:1.45;color:#66716A}.aa-cred a{color:inherit;text-decoration:underline}
 .leaflet-tooltip.aa-alr-tt{padding:3px 7px;border:0;border-radius:6px;background:#1F5FA8;color:#fff;font:700 12px Inter,sans-serif;box-shadow:none}
+.leaflet-tooltip.aa-bf-tt{padding:5px 9px;border:0;border-radius:8px;background:#16201A;color:#fff;font:600 12px Inter,sans-serif;box-shadow:none}.leaflet-tooltip.aa-bf-tt::before{border-top-color:#16201A}
 .leaflet-tooltip.aa-alr-tt.is-out{background:#4A554E}
 .aa-spl-b:focus-visible,.aa-lb:focus-visible,.aa-out a:focus-visible,.aa-cred a:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .aa-ax{display:flex;justify-content:space-between;font-size:10.5px;color:#7A857E;margin-top:6px;font-variant-numeric:tabular-nums}
@@ -899,5 +906,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
   </form>
 </div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=44"></script>
+<script src="/static/js/area_analysis.js?v=45"></script>
 {% endblock %}

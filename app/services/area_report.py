@@ -187,6 +187,7 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "relevo": _relief_summary(relevo) if isinstance(relevo, dict) and relevo.get("aptitude") else None,
         "restricoes": _restr_summary(restricoes) if isinstance(restricoes, dict) and restricoes.get("checks") else None,
         "correcoes": _corr_summary(uso.get("corrections")),
+        "revisao_source": _clean(uso.get("revisao_source"), 900),
         "benfeitorias": _bf_summary(payload.get("benfeitorias") if form.get("incluir_benfeitorias", True) else None),
     }
     return summary
@@ -205,9 +206,24 @@ def _bf_summary(data: Any) -> dict[str, Any] | None:
         "count_label": _clean(data.get("count_label"), 40) or f"{count} construções",
         "area_m2": round(area_m2, 1),
         "area_label": _clean(data.get("area_label"), 30),
+        "altura": _bf_height(data),
+        "fonte_25d": "2.5D" in str(data.get("source") or ""),
         "sizes": [{"name": _clean(z.get("name"), 60), "count": int(z.get("count") or 0), "area_label": _clean(z.get("area_label"), 30)}
                   for z in data.get("sizes") or [] if isinstance(z, dict) and z.get("count")],
     }
+
+
+def _bf_height(data: dict[str, Any]) -> str:
+    """Altura estimada das construções (Open Buildings 2.5D), quando a análise trouxe."""
+    heights = data.get("height_summary")
+    if not isinstance(heights, dict) or not heights.get("measured_count"):
+        return ""
+    try:
+        text = f"Altura estimada: média {_fmt(float(heights['mean_m']), 1)} m, máxima {_fmt(float(heights['max_m']), 1)} m"
+    except (KeyError, TypeError, ValueError):
+        return ""
+    year = _clean(data.get("reference_year"), 4)
+    return f"{text} (referência {year})" if year.isdigit() else text
 
 
 def _corr_summary(items: Any) -> list[dict[str, Any]]:
@@ -1140,10 +1156,15 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
                ("Uso do solo", (s["uso_source"].split(" · ")[0] or "Classificação por satélite"),
                 (" · ".join(s["uso_source"].split(" · ")[1:]) or "Imagem de satélite")
                 + (f" · {len(s['correcoes'])} {'correção' if len(s['correcoes']) == 1 else 'correções'} do técnico" if s.get("correcoes") else ""))]
+    if s.get("revisao_source") and s.get("correcoes"):
+        # Créditos obrigatórios das imagens (CC BY) usadas nas correções que o técnico confirmou.
+        sources.append(("Revisão da imagem", "Motor SiSFarm e imagens de satélite", s["revisao_source"]))
     if r:
         sources.append(("Relevo", (r["source"].split(" · ")[0] or "Modelo de terreno"), "30 m · declividade pelo método de Horn · classes da Embrapa"))
     if s.get("benfeitorias"):
-        sources.append(("Benfeitorias", "Google Open Buildings v3", "Construções vistas por IA em imagens de 2016 a 2023 · confiança mínima de 70%"))
+        bfs = s["benfeitorias"]
+        sources.append(("Benfeitorias", "Google Open Buildings v3" + (" e 2.5D Temporal" if bfs.get("fonte_25d") else ""),
+                        "Construções vistas por IA em imagens de 2016 a 2023 · confiança mínima de 70%" + (f" · {bfs['altura']}" if bfs.get("altura") else "")))
     if rs:
         sources.append(("Restrições", "IBAMA, ICMBio, FUNAI, INCRA, SFB e INPE", "Embargos, UCs, terras indígenas, assentamentos, florestas públicas e PRODES · bases públicas"))
         if any(chk["key"] == "mapbiomas" and chk["status"] != "error" for chk in rs["checks"]):

@@ -6,6 +6,7 @@ import json
 import math
 import struct
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -1814,3 +1815,27 @@ def test_engine_v5_consolidated_10m_mutually_exclusive_and_vision_merge(monkeypa
     assert cons_u["total_ha"] == cons_u["perimeter_area_ha"]
     assert cons_u["by_status_ha"]["confirmado_usuario"] > 8.0
     assert any(c["key"] == "agua" and c["hectares"] > 8.0 for c in cons_u["classes"])
+
+
+def test_report_credits_motor5_review_and_building_height():
+    """Laudo: créditos das imagens da revisão só quando o técnico confirmou correções; altura estimada sem inferir o uso."""
+    payload = _laudo_payload()
+    payload["uso"]["revisao_source"] = "Motor SiSFarm v5 · AlphaEarth (CC BY 4.0) · Imagens CBERS-4A WPM 2 m © INPE / Brazil Data Cube (CC-BY 4.0)"
+    payload["benfeitorias"] = {"count": 9, "count_label": "9 construções", "area_m2": 2161.5, "area_label": "2.162 m²", "sizes": [],
+                               "source": "Google Open Buildings v3 e Open Buildings 2.5D Temporal 2023", "reference_year": 2023,
+                               "height_summary": {"measured_count": 9, "mean_m": 5.7, "max_m": 8.2}}
+    summary = ar.build_summary(payload)
+    assert "CBERS-4A" in summary["revisao_source"]
+    assert summary["benfeitorias"]["altura"] == "Altura estimada: média 5,7 m, máxima 8,2 m (referência 2023)"
+    assert summary["benfeitorias"]["fonte_25d"]
+    payload["benfeitorias"]["height_summary"] = {"measured_count": 0, "mean_m": None, "max_m": None}
+    assert ar.build_summary(payload)["benfeitorias"]["altura"] == ""
+
+
+def test_page_uses_motor5_consolidated_as_unconfirmed_preview():
+    """A tela usa o consolidado do motor 5 como prévia; o laudo continua no mapa confirmado."""
+    js = Path("app/static/js/area_analysis.js").read_text(encoding="utf-8")
+    assert "data.consolidated" in js and "chkDraft(cons)" in js
+    assert "uso: { ...pick(views.uso.data" in js  # laudo = só o confirmado, nunca a prévia
+    assert "x.confidence === 'alta').map" in js and "confidence: 'ia'" in js  # IA nunca vem marcada
+    assert "by_depth" in js and "height_summary" in js

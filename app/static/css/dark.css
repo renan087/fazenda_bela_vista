@@ -30,6 +30,7 @@ html[data-sf-theme="dark"] .leaflet-bar a.leaflet-disabled { background-color: #
 html[data-sf-theme="dark"] .leaflet-control-layers, html[data-sf-theme="dark"] .leaflet-control-layers-expanded { background: #121916; color: #E8EDE9; border: 1px solid #2A3530; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
 html[data-sf-theme="dark"] .leaflet-control-attribution { background: rgba(18, 25, 22, .85) !important; color: #8C978F; }
 html[data-sf-theme="dark"] .leaflet-control-attribution a { color: #9BCB6B; }
+html[data-sf-theme="dark"] .aa { --aa-glass: rgba(18, 25, 22, .92); --aa-line: #2A3530; }
 html[data-sf-theme="dark"] .leaflet-popup-content-wrapper, html[data-sf-theme="dark"] .leaflet-popup-tip { background: #121916; color: #E8EDE9; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
 html[data-sf-theme="dark"] .leaflet-tooltip { background: #121916; color: #E8EDE9; border-color: #2A3530; }
 html[data-sf-theme="dark"] .gm-style .gm-control-active, html[data-sf-theme="dark"] .gm-style .gm-style-mtc > button, html[data-sf-theme="dark"] .gm-style .gm-svpc { background-color: #121916 !important; color: #E8EDE9 !important; }
@@ -11877,6 +11878,9 @@ html[data-sf-theme="dark"] .aa-sec { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-mix { background: rgba(11, 16, 14, .72); }
 html[data-sf-theme="dark"] .aa-mix-bar { background: rgba(22,32,26,.06); }
 html[data-sf-theme="dark"] .aa-mix-3 span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-mix-d caption { border-top: 1px solid #222C27; color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-mix-d th, html[data-sf-theme="dark"] .aa-mix-d td { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-mix-d thead th, html[data-sf-theme="dark"] .aa-mix-d tbody th { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-mix-3 b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-ck-p { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-ck-p b { color: #E8EDE9; }
@@ -11958,6 +11962,7 @@ html[data-sf-theme="dark"] .aa-out a { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-cred { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-cred a { color: inherit; }
 html[data-sf-theme="dark"] .leaflet-tooltip.aa-alr-tt { background: #1F5FA8; color: #fff; }
+html[data-sf-theme="dark"] .leaflet-tooltip.aa-bf-tt { background: #16201A; color: #fff; }
 html[data-sf-theme="dark"] .leaflet-tooltip.aa-alr-tt.is-out { background: #4A554E; }
 html[data-sf-theme="dark"] .aa-ax { color: #8C978F; }
 html[data-sf-theme="dark"] .aa-yl span { color: #8C978F; }

@@ -460,6 +460,7 @@ BASE = f"""/* Modo escuro do SiSFarm — gerado por scripts/gerar_tema_escuro.py
 {SCOPE} .leaflet-control-layers, {SCOPE} .leaflet-control-layers-expanded {{ background: {CARD}; color: {INK}; border: 1px solid {LINE_STRONG}; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }}
 {SCOPE} .leaflet-control-attribution {{ background: rgba(18, 25, 22, .85) !important; color: {FAINT}; }}
 {SCOPE} .leaflet-control-attribution a {{ color: {BRAND_TEXT}; }}
+{SCOPE} .aa {{ --aa-glass: rgba(18, 25, 22, .92); --aa-line: {LINE_STRONG}; }}
 {SCOPE} .leaflet-popup-content-wrapper, {SCOPE} .leaflet-popup-tip {{ background: {CARD}; color: {INK}; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }}
 {SCOPE} .leaflet-tooltip {{ background: {CARD}; color: {INK}; border-color: {LINE_STRONG}; }}
 {SCOPE} .gm-style .gm-control-active, {SCOPE} .gm-style .gm-style-mtc > button, {SCOPE} .gm-style .gm-svpc {{ background-color: {CARD} !important; color: {INK} !important; }}

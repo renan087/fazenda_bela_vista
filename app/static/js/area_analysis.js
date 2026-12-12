@@ -1088,9 +1088,14 @@
 
   // Benfeitorias (Open Buildings): carregadas depois do uso do solo, aparecem como uma linha a mais na lista.
   const bf = { data: null, loading: false, error: '', layer: null, visible: true };
+  const fmtM = (n) => `${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`;
   const bfLayer = (data) => {
     const layer = L.geoJSON({ type: 'FeatureCollection', features: data.buildings }, {
-      interactive: false,
+      // Tocar na construção mostra tamanho, altura estimada e ano; o toque continua chegando ao mapa (desenho e correção).
+      onEachFeature: (f, l) => {
+        const q = f.properties || {};
+        l.bindTooltip([`${fmtNum(q.m2 || 0)} m²`, q.height_m != null ? `altura estimada ${fmtM(q.height_m)}` : '', q.reference_year || ''].filter(Boolean).join(' · '), { className: 'aa-bf-tt', direction: 'top', sticky: true });
+      },
       style: { color: '#FFFFFF', weight: 1, opacity: state.opacity, fillColor: data.color, fillOpacity: 0.95 * state.opacity },
     });
     layer.setOpacity = (o) => layer.setStyle({ opacity: o, fillOpacity: 0.95 * o });
@@ -1099,8 +1104,7 @@
   const bfAttach = () => {
     const v = views.uso;
     if (!bf.layer || !v.data) return;
-    v.overlays.benfeitorias = bf.layer;
-    v.visible.benfeitorias = bf.visible;
+    [v, chk.draft].filter(Boolean).forEach((x) => { x.overlays.benfeitorias = bf.layer; x.visible.benfeitorias = bf.visible; });
     if (tab === 'uso') { bf.layer.setOpacity(bf.visible ? state.opacity : 0); bf.layer.addTo(map); if (state.shape) state.shape.bringToFront(); }
   };
   const bfRow = () => {
@@ -1133,7 +1137,7 @@
     row.querySelector('[data-p]').textContent = '';
     row.addEventListener('click', () => {
       bf.visible = !bf.visible;
-      views.uso.visible.benfeitorias = bf.visible;
+      [views.uso, chk.draft].filter(Boolean).forEach((x) => { x.visible.benfeitorias = bf.visible; });
       if (bf.layer) bf.layer.setOpacity(bf.visible ? state.opacity : 0);
       row.setAttribute('aria-pressed', String(bf.visible));
     });
@@ -1142,13 +1146,17 @@
     sizes.className = 'aa-bf-sizes';
     sizes.innerHTML = d.sizes.filter((z) => z.count).map((z) => `<span>${esc(z.name)}<b>${z.count} · ${esc(z.area_label)}</b></span>`).join('');
     wrap.appendChild(sizes);
+    const hs = d.height_summary || {};
+    const extra = [hs.measured_count ? ['Altura estimada', `média ${fmtM(hs.mean_m)} · máxima ${fmtM(hs.max_m)}`] : null, d.reference_year ? ['Ano de referência', d.reference_year] : null].filter(Boolean);
+    sizes.insertAdjacentHTML('beforeend', extra.map(([n, val]) => `<span>${n}<b>${esc(val)}</b></span>`).join(''));
+    if (hs.measured_count && hs.note) sizes.title = hs.note;
     return wrap;
   };
   async function loadBuildings() {
     if (!state.perimeter || bf.loading) return;
     const perimeter = state.perimeter;
     Object.assign(bf, { loading: true, error: '' });
-    if (tab === 'uso' && views.uso.data) renderRows(views.uso);
+    if (tab === 'uso' && views.uso.data) { renderRows(usoView()); usoFoot(); }
     try {
       const data = await post('/analise-area/benfeitorias', { geometry: JSON.stringify(perimeter.geometry) });
       if (state.perimeter !== perimeter) return;
@@ -1161,7 +1169,7 @@
     } finally {
       if (state.perimeter === perimeter) bf.loading = false;
     }
-    if (tab === 'uso' && views.uso.data) renderRows(views.uso);
+    if (tab === 'uso' && views.uso.data) { renderRows(usoView()); usoFoot(); }
   }
   const bfReset = () => {
     if (bf.layer) map.removeLayer(bf.layer);
@@ -1255,6 +1263,13 @@
 
   const renderPre = (v) => {
     const box = $('[data-aa-pre]');
+    if (tab === 'uso' && v.draft) {
+      const st = v.data.by_status_ha || {};
+      box.innerHTML = `<div class="aa-chips"><span class="aa-chip">${chkOpen().length ? 'Prévia · ainda não confirmada' : 'Prévia do SiSFarm'}</span></div>`
+        + `<p class="aa-ck-p">${st.sugestao_alta_confianca ? `<b>${fmtHa(st.sugestao_alta_confianca)}</b> revistos pelo SiSFarm sobre o mapa do MapBiomas. ` : ''}${st.confirmado_usuario ? `<b>${fmtHa(st.confirmado_usuario)}</b> confirmados por você. ` : ''}O laudo usa só o que você confirmar.</p>`;
+      box.hidden = false;
+      return;
+    }
     if (tab !== 'solo' || !v.data) { box.hidden = true; box.innerHTML = ''; return; }
     const d = v.data;
     const main = d.classes.find((c) => c.key === d.main);
@@ -1263,7 +1278,9 @@
       const parts = [['sand', 'Areia', '#E9C98B'], ['silt', 'Silte', '#B9A58C'], ['clay', 'Argila', '#9C4A2F']];
       html += `<div class="aa-mix" role="img" aria-label="Estimativa geoespacial: ${d.mix.sand}% areia, ${d.mix.silt}% silte, ${d.mix.clay}% argila"><div class="aa-ey">Estimativa geoespacial da terra fina (satélite · não é laudo de laboratório)</div>`
         + `<div class="aa-mix-bar">${parts.map(([k, , c]) => `<i style="width:${d.mix[k]}%;background:${c}"></i>`).join('')}</div>`
-        + `<div class="aa-mix-3">${parts.map(([k, n, c]) => `<span><i style="background:${c}"></i>${n}<b>${d.mix[k]}%</b></span>`).join('')}</div></div>`;
+        + `<div class="aa-mix-3">${parts.map(([k, n, c]) => `<span><i style="background:${c}"></i>${n}<b>${d.mix[k]}%</b></span>`).join('')}</div>`
+        + ((d.by_depth || []).length ? `<table class="aa-mix-d"><caption>Por profundidade (estimativa)</caption><thead><tr><th scope="col">Camada</th>${parts.map(([, n]) => `<th scope="col">${n}</th>`).join('')}</tr></thead><tbody>${d.by_depth.map((x) => `<tr><th scope="row">${esc(x.depth)}</th>${parts.map(([k]) => `<td>${esc(x[k])}%</td>`).join('')}</tr>`).join('')}</tbody></table>` : '')
+        + '</div>';
     }
     html += '<div class="aa-sec">Textura do solo<span>toque para ver no mapa</span></div>';
     box.innerHTML = html;
@@ -1295,13 +1312,22 @@
     $('[data-aa-note]').textContent = note || '';
     $('[data-aa-note]').hidden = !note;
   };
+  // Uso do solo: mapa confirmado (base do laudo) ou a prévia consolidada do motor, que nunca é gravada sozinha.
+  const usoView = () => (chk.draft && chk.showEng && !fx.on ? chk.draft : views.uso);
+  const usoFoot = () => {
+    const d = views.uso.data;
+    if (tab !== 'uso' || !d) return;
+    const houses = bf.data?.source || 'Google Open Buildings';
+    setFoot(`${d.source} · ${d.image_year}`, `${d.source}, imagem de ${d.image_year}. Benfeitorias: ${houses}.${chk.data?.source ? ` Revisão da imagem: ${chk.data.source}.` : ''}`, d.note || 'Estimativa por satélite. Confira em campo antes de usar no projeto.');
+  };
   const showTab = (next) => {
     closePop();
     detachOverlays(views[tab]);
+    if (chk.draft) detachOverlays(chk.draft);
     tab = next;
     chkDraw();
     $$('[data-aa-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aaTab === tab)));
-    const v = views[tab];
+    const v = tab === 'uso' ? usoView() : views[tab];
     const picking = tab === 'restr' && (v.loading || !v.data || v.picking);
     root.classList.toggle('is-restr', tab === 'restr');
     root.classList.toggle('is-restr-pick', picking);
@@ -1329,7 +1355,7 @@
     renderPre(v);
     renderRows(v);
     renderExtra(v);
-    if (tab === 'uso') setFoot(`${v.data.source} · ${v.data.image_year}`, `${v.data.source}, imagem de ${v.data.image_year}. Benfeitorias: Google Open Buildings.`, v.data.note || 'Estimativa por satélite. Confira em campo antes de usar no projeto.');
+    if (tab === 'uso') usoFoot();
     else if (tab === 'relevo') setFoot(v.data.source, v.data.source, v.data.note || '');
     else if (tab === 'clima') setFoot(`TerraClimate · ${v.data.period}`, v.data.source, v.data.note || '');
     else if (tab === 'solo') setFoot(`MapBiomas Solo · coleção ${v.data.collection}`, v.data.source, v.data.note || '');
@@ -1633,7 +1659,7 @@
     if (!state.result || fx.on) return;
     collapse(false, false);
     fx.on = true;
-    if (tab !== 'uso') showTab('uso');
+    if (tab !== 'uso' || chk.draft) showTab('uso');
     fx.layer.addTo(map);
     fx.doneLayer.addTo(map);
     map.on('click', fxClick);
@@ -1665,6 +1691,7 @@
   };
   const fxApply = (data) => {
     state.result = data;
+    if (chk.draft) chk.showEng = false;  // depois de confirmar, a tela mostra os números confirmados
     loadView('uso', data);
     showTab('uso');
     fxDrawDone();
@@ -1731,14 +1758,85 @@
 
   // ---------------------------------------------------------------- conferência com o satélite de 10 m
   // O SiSFarm compara o MapBiomas com o Dynamic World e sugere correções; o usuário escolhe quais aplicar.
-  const chk = { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), layer: L.layerGroup(), token: 0, eng: null, showEng: false };
-  const chkOpen = () => (chk.data?.suggestions || []).filter((x) => !chk.done.has(x.id));
+  const chk = { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), layer: L.layerGroup(), token: 0, eng: null, showEng: false, draft: null, items: [], notes: [] };
+  const chkOpen = () => chk.items.filter((x) => !chk.done.has(x.id));
   const chkReset = () => {
     Object.assign(chk, { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), token: chk.token + 1 });
     chk.layer.clearLayers();
     map.removeLayer(chk.layer);
     if (chk.eng) map.removeLayer(chk.eng);
-    Object.assign(chk, { eng: null, showEng: false });
+    if (chk.draft) detachOverlays(chk.draft);
+    Object.assign(chk, { eng: null, showEng: false, draft: null, items: [], notes: [] });
+  };
+  // Motor 5: o mapa consolidado vem numa imagem só. Separa uma camada por classe, com as mesmas cores,
+  // para a lista continuar mostrando e escondendo cada uma. Os hectares são os do servidor, sem recalcular.
+  const chkDraft = async (c) => {
+    const img = new Image();
+    img.src = c.overlay;
+    await img.decode();
+    const [w, h] = [img.naturalWidth, img.naturalHeight];
+    const canvas = (cw, ch) => { const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; return [cv, cv.getContext('2d', { willReadFrequently: true })]; };
+    const [, src] = canvas(w, h);
+    src.drawImage(img, 0, 0);
+    const px = src.getImageData(0, 0, w, h).data;
+    const k = Math.max(1, Math.min(4, Math.floor(4000 / Math.max(w, h))));
+    const [[south, west], [north, east]] = c.overlay_bounds;
+    const geo = state.perimeter.geometry;
+    const polys = geo.type === 'Polygon' ? [geo.coordinates] : geo.coordinates;
+    const overlays = c.classes.map((cl) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(cl.color.slice(i, i + 2), 16));
+      const [small, sctx] = canvas(w, h);
+      const out = sctx.createImageData(w, h);
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] && px[i] === r && px[i + 1] === g && px[i + 2] === b) out.data.set([r, g, b, 255], i);
+      }
+      sctx.putImageData(out, 0, 0);
+      const [big, ctx] = canvas(w * k, h * k);
+      ctx.imageSmoothingEnabled = false;
+      // Recorta na linha do imóvel, como nas outras camadas.
+      ctx.beginPath();
+      polys.forEach((rings) => rings.forEach((ring) => ring.forEach(([x, y], i) => {
+        const p = [((x - west) / (east - west)) * w * k, ((north - y) / (north - south)) * h * k];
+        if (i) ctx.lineTo(...p); else ctx.moveTo(...p);
+      })));
+      ctx.clip('evenodd');
+      ctx.drawImage(small, 0, 0, w * k, h * k);
+      return { key: cl.key, image: big.toDataURL() };
+    });
+    const v = { draft: true, overlays: {}, visible: {}, data: { ...c, overlays } };
+    v.data.classes = c.classes.map((cl) => ({ ...cl, detail: clsOf(cl.key).detail || '', share_label: `${Number(cl.share).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` }));
+    overlays.forEach((o) => { v.visible[o.key] = true; v.overlays[o.key] = L.imageOverlay(o.image, c.overlay_bounds, { opacity: state.opacity, interactive: false }); });
+    if (bf.layer) { v.overlays.benfeitorias = bf.layer; v.visible.benfeitorias = bf.visible; }
+    return v;
+  };
+  const clsOf = (key) => [...fixClasses, ...(state.result?.classes || []), ...(chk.data?.consolidated?.classes || [])].find((c) => c.key === key) || { key, name: '', color: '#9CA3AF' };
+  // Dúvidas do motor 5 com o parecer da IA: o que ela reconheceu vira sugestão desmarcada; o resto fica só como aviso.
+  const DOUBT_TX = {
+    pomar_visao: 'Parece ter fileiras de plantio, mas a imagem não dá certeza.',
+    pomar: 'Parece pomar, mas o plantio não foi confirmado.',
+    cobertura: 'As imagens desta área têm nuvens ou falhas. Confira o mapa em campo.',
+  };
+  const chkDoubts = (data) => {
+    const items = [];
+    const notes = [];
+    if (data.engine_version !== 5) return { items, notes };  // nos motores anteriores as dúvidas seguem fora da tela
+    const ai = Object.fromEntries((data.vision_ai?.resolved || []).map((x) => [x.doubt_id, x]));
+    [...(data.doubts || [])].sort((a, b) => b.hectares - a.hectares).forEach((d) => {
+      const says = ai[d.id];
+      const why = says && !says.error ? says.justificativa || '' : '';
+      const to = says?.status === 'resolvido_ia' ? clsOf(says.classe) : null;
+      const from = clsOf(d.from);
+      const base = { ...d, from_name: from.name, from_color: from.color, hectares_label: fmtHa(d.hectares) };
+      if (to?.name && to.key !== d.from && d.shape && d.kind !== 'cobertura') {
+        items.push({ ...base, to: to.key, to_name: to.name, to_color: to.color, geometry: d.shape, confidence: 'ia', note: `Indicado pela IA: ${why}`, reason: `Indicado pela IA e confirmado pelo técnico. ${why}` });
+        return;
+      }
+      const head = to?.name ? `A IA concorda com o mapa (${to.name.toLowerCase()}).`
+        : says && !says.error ? 'Sem evidência suficiente. Confira na imagem.'
+          : `${DOUBT_TX[d.kind] || 'As imagens não concordam sobre esta área.'}${says?.error ? ' A IA não respondeu agora.' : ''}`;
+      notes.push({ ...base, head, why });
+    });
+    return { items, notes };
   };
   const chkDraw = () => {
     chk.layer.clearLayers();
@@ -1751,7 +1849,15 @@
     if (tab === 'uso' && open.length) chk.layer.addTo(map); else map.removeLayer(chk.layer);
     if (chk.eng) { if (tab === 'uso' && chk.showEng) chk.eng.addTo(map); else map.removeLayer(chk.eng); }
   };
-  const chkRefresh = () => { chkDraw(); if (tab === 'uso' && views.uso.data) renderRows(views.uso); };
+  const chkRefresh = () => { chkDraw(); if (tab === 'uso' && views.uso.data) { renderRows(usoView()); usoFoot(); } };
+  // Troca entre o mapa confirmado e a prévia sem perder o ponto da rolagem.
+  const chkSwap = () => {
+    if (tab !== 'uso') return;
+    const body = $('[data-aa-body]');
+    const y = body.scrollTop;
+    showTab('uso');
+    body.scrollTop = y;
+  };
 
   const loadCheck = async () => {
     if (!state.perimeter) return;
@@ -1767,13 +1873,26 @@
       if (token !== chk.token) return;
       chk.data = data;
       const eng = data.engine || {};
-      if (eng.overlay) chk.eng = L.imageOverlay(eng.overlay, eng.overlay_bounds, { opacity: 0.85, interactive: false, className: 'aa-ck-engmap' });
+      const found = chkDoubts(data);
+      chk.items = [...data.suggestions, ...found.items];
+      chk.notes = found.notes;
+      const cons = data.consolidated;
+      let draft = null;
+      if (cons?.overlay && cons.classes?.length) {
+        try { draft = await chkDraft(cons); } catch (e) { console.warn('[SiSGeo] mapa consolidado não abriu', e); }
+        if (token !== chk.token) return;
+      }
+      if (draft) Object.assign(chk, { draft, showEng: !state.fixes.length });
+      else if (eng.overlay) chk.eng = L.imageOverlay(eng.overlay, eng.overlay_bounds, { opacity: 0.85, interactive: false, className: 'aa-ck-engmap' });
       chk.pick = new Set(data.suggestions.filter((x) => x.confidence === 'alta').map((x) => x.id));
     } catch (e) {
       if (token !== chk.token) return;
-      chk.error = e.message;
+      // O motivo técnico do satélite fica no console; na tela, só o que fazer.
+      console.warn('[SiSGeo]', e.message);
+      chk.error = e.message.split(' Motivo: ')[0];
     }
     chk.loading = false;
+    if (chk.draft && !fx.on) { chkSwap(); return; }
     chkRefresh();
   };
 
@@ -1789,6 +1908,8 @@
     return { sel, rows: Object.values(delta).filter((d) => Math.abs(d.v) >= 0.01).sort((a, b) => b.v - a.v) };
   };
 
+  const SEE_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+  const chkSee = (x) => map.fitBounds(L.geoJSON(x.shape).getBounds(), { padding: [90, 90], maxZoom: 17 });
   const chkFoot = (box) => {
     const { sel, rows } = chkImpact();
     const n = chkOpen().length;
@@ -1821,15 +1942,26 @@
       return wrap;
     }
     const open = chkOpen();
-    const engMap = !chk.eng ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="aa-ck-tx"><b>Visão SiSFarm</b><small>Como o SiSFarm enxerga cada pedaço da área</small></span><input type="checkbox" role="switch" class="aa-sw-tg" data-eng${chk.showEng ? ' checked' : ''}></label>`;
-    const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => { chk.showEng = e.target.checked; chkDraw(); });
-    const engLine = engMap;
+    const engMap = !chk.eng && !chk.draft ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="aa-ck-tx"><b>Visão SiSFarm</b><small>Como o SiSFarm enxerga cada pedaço da área</small></span><input type="checkbox" role="switch" class="aa-sw-tg" data-eng${chk.showEng ? ' checked' : ''}></label>`;
+    const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => {
+      chk.showEng = e.target.checked;
+      if (!chk.draft) { chkDraw(); return; }
+      chkSwap();
+      $('[data-aa-rows] [data-eng]')?.focus({ preventScroll: true });
+    });
+    const say = (t) => `<p class="aa-ck-p">${t}</p>`;
+    const engLine = engMap
+      + (chk.data.engine?.reserva ? say('A leitura mais detalhada não respondeu agora. Esta revisão usou a leitura reserva do SiSFarm.') : '')
+      + (chk.data.vision?.available === false ? say('Imagem de 2 m indisponível nesta área agora. A revisão usou as imagens de 10 m.') : '');
+    const notes = !chk.notes.length ? '' : `<p class="aa-ck-p" style="margin-top:12px"><b>${chk.notes.length} ${chk.notes.length === 1 ? 'dúvida' : 'dúvidas'} para conferir.</b> Nada muda no mapa; use Corrigir se precisar.</p><div class="aa-ck-list">${chk.notes.map((x, i) => `<div class="aa-ck-it"><span class="aa-ck-lb is-note"><span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b>${x.from_name ? ` <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)}` : ''}<small class="is-full">${esc(x.head)}${x.why ? ` ${esc(x.why)}` : ''}</small></span></span>${x.shape && x.kind !== 'cobertura' ? `<button type="button" class="aa-ck-see" data-note="${i}" aria-label="Ver a dúvida de ${esc(x.hectares_label)} no mapa" title="Ver no mapa">${SEE_ICON}</button>` : ''}</div>`).join('')}</div>`;
+    const bindNotes = () => wrap.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => chkSee(chk.notes[b.dataset.note])));
     if (!open.length) {
       wrap.insertAdjacentHTML('beforeend', chk.done.size
         ? line('Sugestões aplicadas', 'Desfaça uma a uma em Corrigir, se precisar')
         : line('Nada para corrigir', `A imagem de ${esc(chk.data.year)} confirma o mapa`));
-      wrap.insertAdjacentHTML('beforeend', engLine);
+      wrap.insertAdjacentHTML('beforeend', engLine + notes);
       bindEng();
+      bindNotes();
       return wrap;
     }
     const n = open.length;
@@ -1843,16 +1975,14 @@
       it.className = 'aa-ck-it';
       it.innerHTML = `<label class="aa-ck-lb"><span class="dt-chk"><input type="checkbox" class="dt-check"${chk.pick.has(x.id) ? ' checked' : ''}></span>`
         + `<span class="aa-ck-pin is-on" aria-hidden="true">${i + 1}</span>`
-        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)} </span></label>`
-        + `<button type="button" class="aa-ck-see" aria-label="Ver a área ${i + 1} no mapa" title="Ver no mapa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>`;
+        + `<span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b> <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)} → <span class="sw" style="background:${esc(x.to_color)}"></span>${esc(x.to_name)} ${x.source_origin === 'visao_cbers_2m' && x.confidence === 'alta' ? '<small>Confirmado em imagem de 2 m</small>' : ''}${x.note ? `<small class="is-full">${esc(x.note)}</small>` : ''}</span></label>`
+        + `<button type="button" class="aa-ck-see" aria-label="Ver a área ${i + 1} no mapa" title="Ver no mapa">${SEE_ICON}</button>`;
       it.querySelector('input').addEventListener('change', (e) => {
         if (e.target.checked) chk.pick.add(x.id); else chk.pick.delete(x.id);
         chkDraw();
         chkFoot(wrap);
       });
-      it.querySelector('.aa-ck-see').addEventListener('click', () => {
-        map.fitBounds(L.geoJSON(x.shape).getBounds(), { padding: [90, 90], maxZoom: 17 });
-      });
+      it.querySelector('.aa-ck-see').addEventListener('click', () => chkSee(x));
       list.appendChild(it);
     });
     wrap.appendChild(list);
@@ -1865,13 +1995,15 @@
     });
     wrap.querySelector('[data-ck-go]').addEventListener('click', chkApply);
     chkFoot(wrap);
+    wrap.insertAdjacentHTML('beforeend', notes);
+    bindNotes();
     return wrap;
   };
 
   async function chkApply() {
     const sel = chkOpen().filter((x) => chk.pick.has(x.id));
     if (!sel.length || chk.busy || fx.busy) return;
-    const fixes = [...state.fixes, ...sel.map((x) => ({ geometry: x.geometry, to: x.to, reason: x.reason }))];
+    const fixes = [...state.fixes, ...sel.map((x) => ({ geometry: x.geometry, to: x.to, reason: x.reason, sat: true }))];
     chk.busy = true;
     chkRefresh();
     try {
@@ -2044,9 +2176,9 @@
     const dados = {
       form,
       perimeter: pick(state.perimeter, ['geometry', 'label', 'location', 'car_number', 'car_status', 'source']),
-      uso: pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year', 'corrections']),
+      uso: { ...pick(views.uso.data, ['classes', 'overlays', 'overlay_bounds', 'source', 'source_key', 'image_year', 'corrections']), revisao_source: state.fixes.some((x) => x.sat) ? chk.data?.source || '' : '' },
       relevo: withRelief ? pick(views.relevo.data, ['classes', 'overlays', 'overlay_bounds', 'aptitude', 'summary', 'legal', 'source']) : null,
-      benfeitorias: bf.data && f.incluir_benfeitorias.checked ? pick(bf.data, ['count', 'count_label', 'area_m2', 'area_label', 'share', 'sizes', 'overlay', 'overlay_bounds', 'source', 'min_confidence']) : null,
+      benfeitorias: bf.data && f.incluir_benfeitorias.checked ? pick(bf.data, ['count', 'count_label', 'area_m2', 'area_label', 'share', 'sizes', 'overlay', 'overlay_bounds', 'source', 'min_confidence', 'height_summary', 'reference_year']) : null,
       restricoes: withRestr ? (() => {
         const r = pick(views.restr.data, ['checks', 'overlays', 'overlay_bounds', 'bioma', 'counts', 'consulted_at', 'source']);
         if (prodesColor && r.overlays) {
