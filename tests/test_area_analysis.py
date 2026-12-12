@@ -350,10 +350,10 @@ def _fake_soil(monkeypatch, *, fractions=True):
     monkeypatch.setattr(aa, "_ee_headers", lambda creds: {})
 
     def images(collection_id, headers):
-        assert "collection4" in collection_id
+        assert "collection4/mapbiomas_brazil_collection4_soil_psd_" in collection_id
         if "fraction" in collection_id and not fractions:
             raise RuntimeError("sem frações")
-        kind = collection_id.rsplit("_soil_", 1)[1].replace("_v1", "")
+        kind = collection_id.rsplit("_soil_psd_", 1)[1].replace("_v1", "")
         return [f"{collection_id}/{kind}_{d}_v1" for d in ("000_010", "010_020", "020_030", "000_030", "030_060")]
 
     monkeypatch.setattr(area_soil, "_images", images)
@@ -379,20 +379,103 @@ def test_soil_texture_groups_and_mean_composition(monkeypatch):
     assert keys == ["argilosa", "media"] and abs(sum(c["share"] for c in result["classes"]) - 100) < 0.2
     assert 40 < result["classes"][0]["share"] < 60
     assert result["mix"] == {"sand": 30, "silt": 20, "clay": 50}
+    assert len(result["by_depth"]) == 3 and result["unit"] == "%" and result["scale_factor"] == 1.0
+    assert result["is_estimate"] is True and "laboratório" in result["note"] and "laboratório" in result["hint"]
     assert result["collection"] == "4" and "MapBiomas Solo" in result["source"] and result["depth"] == "0 a 30 cm"
-    assert result["hint"].endswith("antes da adubação.") and {o["key"] for o in result["overlays"]} == set(keys)
+    assert {o["key"] for o in result["overlays"]} == set(keys)
 
 
 def test_soil_works_without_fractions_and_route_answers(area_app, monkeypatch):
     _fake_soil(monkeypatch, fractions=False)
     result = area_soil.analyze_soil(SQUARE)
-    assert result["mix"] is None and result["classes"]
+    assert result["mix"] is None and result["by_depth"] == [] and result["classes"]
     monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     response = area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+
+
+def test_soil_fallback_on_403_and_total_unavailability(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k"})
+    monkeypatch.setattr(aa, "_ee_headers", lambda creds: {})
+    calls = []
+
+    def images_403_c4(collection_id, headers):
+        calls.append(collection_id)
+        if "collection4" in collection_id:
+            req = httpx.Request("GET", "https://earthengine.googleapis.com/v1/x")
+            resp = httpx.Response(403, request=req)
+            raise httpx.HTTPStatusError("403 Forbidden", request=req, response=resp)
+        assert "collection3/mapbiomas_brazil_collection3_soil_" in collection_id
+        kind = collection_id.rsplit("_soil_", 1)[1].replace("_v1", "")
+        return [f"{collection_id}/{kind}_{d}_v1" for d in ("000_010", "010_020", "020_030", "000_030")]
+
+    monkeypatch.setattr(area_soil, "_images", images_403_c4)
+    monkeypatch.setattr(area_soil, "_band", lambda image, headers: "b1")
+    monkeypatch.setattr(
+        aa,
+        "_ee_get_pixels",
+        lambda image, band, w, h, left, top, step: _npy_int16(
+            [6] * (w * h) if "textural_group" in image else [{"sand": 60, "silt": 18, "clay": 22}[image.rsplit("/", 1)[1].split("_")[0]]] * (w * h)
+        ),
+    )
+    res = area_soil.analyze_soil(SQUARE)
+    assert res["collection"] == "3" and res["mix"] == {"sand": 60, "silt": 18, "clay": 22}
+    assert any("collection4" in c for c in calls) and any("collection3" in c for c in calls)
+
+    # Indisponibilidade total (403/503 em todas as coleções)
+    def images_all_fail(collection_id, headers):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(area_soil, "_images", images_all_fail)
+    try:
+        area_soil.analyze_soil(SQUARE)
+        assert False, "deveria falhar com AreaAnalysisError"
+    except aa.AreaAnalysisError as exc:
+        assert "mapa de solos" in str(exc)
+
+
+def test_soil_missing_bands_incomplete_depths_and_g_per_kg_scale(monkeypatch):
+    import httpx
+
+    # 1. Ausência de bandas em _band()
+    def fake_get_empty_bands(url, headers=None, timeout=30):
+        req = httpx.Request("GET", url)
+        return httpx.Response(200, json={"bands": []}, request=req)
+
+    monkeypatch.setattr(httpx, "get", fake_get_empty_bands)
+    try:
+        area_soil._band("projects/x/assets/img", {})
+        assert False, "deveria rejeitar imagem sem banda"
+    except RuntimeError as exc:
+        assert "sem banda" in str(exc)
+
+    # 2. Dados incompletos (falta clay:020_030) + escala em g/kg (0-1000) + pixels nodata (0 e 255)
+    inside = bytes([1, 1, 1, 1])
+    groups = [6.0, 6.0, 6.0, 0.0]  # 4º pixel sem código válido de solo
+    # Camada 000_010 em g/kg (650, 150, 200 -> 65%, 15%, 20%), com nodata 0/0/0 e 255/255/255
+    # Camada 010_020 em g/kg (550, 150, 300 -> 55%, 15%, 30%)
+    # Camada 020_030 incompleta (sem clay) -> deve ser ignorada sem contaminar a média!
+    fractions = {
+        "sand:000_010": [650.0, 650.0, 0.0, 255.0],
+        "silt:000_010": [150.0, 150.0, 0.0, 255.0],
+        "clay:000_010": [200.0, 200.0, 0.0, 255.0],
+        "sand:010_020": [550.0, 550.0, -9999.0, 255.0],
+        "silt:010_020": [150.0, 150.0, -9999.0, 255.0],
+        "clay:010_020": [300.0, 300.0, -9999.0, 255.0],
+        "sand:020_030": [900.0, 900.0, 900.0, 900.0],
+        "silt:020_030": [50.0, 50.0, 50.0, 50.0],
+        # clay:020_030 ausente!
+    }
+    summary = area_soil.summarize(groups, inside, 2, 2, -14.0, fractions, 100.0)
+    assert summary["available_depths"] == ["000_010", "010_020"]
+    assert summary["scale_factor"] == 0.1
+    assert summary["mix"] == {"sand": 60, "silt": 15, "clay": 25}
+    assert summary["by_depth"][0]["sand"] == 65 and summary["by_depth"][1]["clay"] == 30
 
 
 # --------------------------------------------------------------------------- clima

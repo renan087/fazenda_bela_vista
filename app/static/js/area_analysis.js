@@ -1184,10 +1184,10 @@
     if (tab !== 'solo' || !v.data) { box.hidden = true; box.innerHTML = ''; return; }
     const d = v.data;
     const main = d.classes.find((c) => c.key === d.main);
-    let html = `<div class="aa-chips"><span class="aa-chip">Camada ${esc(d.depth)}</span>${d.mix ? `<span class="aa-chip">Argila média <b>${d.mix.clay}%</b></span>` : (main ? `<span class="aa-chip">Mais comum <b>${esc(main.name)}</b></span>` : '')}</div>`;
+    let html = `<div class="aa-chips"><span class="aa-chip">Estimativa ${esc(d.depth)}</span>${d.mix ? `<span class="aa-chip">Argila estimada <b>${d.mix.clay}%</b></span>` : (main ? `<span class="aa-chip">Mais comum <b>${esc(main.name)}</b></span>` : '')}</div>`;
     if (d.mix) {
       const parts = [['sand', 'Areia', '#E9C98B'], ['silt', 'Silte', '#B9A58C'], ['clay', 'Argila', '#9C4A2F']];
-      html += `<div class="aa-mix" role="img" aria-label="Composição média: ${d.mix.sand}% areia, ${d.mix.silt}% silte, ${d.mix.clay}% argila"><div class="aa-ey">Composição média da área</div>`
+      html += `<div class="aa-mix" role="img" aria-label="Estimativa geoespacial: ${d.mix.sand}% areia, ${d.mix.silt}% silte, ${d.mix.clay}% argila"><div class="aa-ey">Estimativa geoespacial da terra fina (satélite · não é laudo de laboratório)</div>`
         + `<div class="aa-mix-bar">${parts.map(([k, , c]) => `<i style="width:${d.mix[k]}%;background:${c}"></i>`).join('')}</div>`
         + `<div class="aa-mix-3">${parts.map(([k, n, c]) => `<span><i style="background:${c}"></i>${n}<b>${d.mix[k]}%</b></span>`).join('')}</div></div>`;
     }
