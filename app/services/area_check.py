@@ -1639,29 +1639,49 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         vision_data: dict[str, Any] | None = None
         use_vlm = "sem_ia" not in active_v5
         if "sem_visao" not in active_v5:
-            from app.services import area_vision
+            try:
+                from app.services import area_vision
 
-            fw, fh = width * factor, height * factor
-            fstep = step / factor
-            lav_code = aa.GROUP_INDEX["lavoura"] + 1
-            annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
-            vision_data = area_vision.analyze_cbers_vision(
-                shape,
-                year=year,
-                evidence_grid=(bytes(evidence), fw, fh, left, top, fstep),
-                annual_pivot_mask_10m=(annual_mask, fw, fh, left, top, fstep),
-                keep_image=use_vlm,
-            )
-            rgb_for_vlm = vision_data.pop("_rgb_stretched", None)
-            vision_data.pop("_geo", None)
-            result["vision"] = vision_data
-            if vision_data.get("available"):
-                source += f" · {vision_data['attribution']}"
-                _merge_vision_candidates(result, vision_data, grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"])
-                if use_vlm and result.get("doubts"):
-                    from app.services import area_vision_ai
+                fw, fh = width * factor, height * factor
+                fstep = step / factor
+                lav_code = aa.GROUP_INDEX["lavoura"] + 1
+                annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
+                vision_data = area_vision.analyze_cbers_vision(
+                    shape,
+                    year=year,
+                    evidence_grid=(bytes(evidence), fw, fh, left, top, fstep),
+                    annual_pivot_mask_10m=(annual_mask, fw, fh, left, top, fstep),
+                    keep_image=use_vlm,
+                )
+                rgb_for_vlm = vision_data.pop("_rgb_stretched", None)
+                vision_data.pop("_geo", None)
+                result["vision"] = vision_data
+                if vision_data.get("available"):
+                    source += f" · {vision_data['attribution']}"
+                    _merge_vision_candidates(result, vision_data, grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"])
+                    if use_vlm and result.get("doubts"):
+                        try:
+                            from app.services import area_vision_ai
 
-                    result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(result["doubts"], rgb_for_vlm)
+                            result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(result["doubts"], rgb_for_vlm)
+                        except Exception as vlm_exc:
+                            logger.warning("Escalonamento multimodal indisponível no Motor 5; seguindo sem VLM: %s", vlm_exc)
+                            result["vision_ai"] = {
+                                "status": "indisponivel",
+                                "reason": f"Escalonamento multimodal indisponível ({type(vlm_exc).__name__}).",
+                                "evaluated": 0,
+                            }
+            except Exception as vis_exc:
+                logger.warning("Visão CBERS-4A 2 m indisponível no Motor 5; seguindo apenas com classificação 10 m: %s", vis_exc)
+                vision_data = {
+                    "status": "indisponivel",
+                    "available": False,
+                    "reason": f"Visão 2 m indisponível ({type(vis_exc).__name__}).",
+                    "candidates": [],
+                    "inconclusive": [],
+                    "rejected": [],
+                }
+                result["vision"] = vision_data
 
         result["consolidated"] = build_consolidated_10m(
             grid, engine, dw, shape, width, height, left, top, step, perimeter["area_ha"], factor,

@@ -1839,3 +1839,27 @@ def test_page_uses_motor5_consolidated_as_unconfirmed_preview():
     assert "uso: { ...pick(views.uso.data" in js  # laudo = só o confirmado, nunca a prévia
     assert "x.confidence === 'alta').map" in js and "confidence: 'ia'" in js  # IA nunca vem marcada
     assert "by_depth" in js and "height_summary" in js
+
+
+def test_engine_v5_isolates_vision_failure_without_falling_back_to_v4(monkeypatch):
+    """Falha na visão CBERS 2 m (ex.: dependência ausente ou erro de rede) não pode derrubar o Motor 5 para o Motor 4."""
+    _fake_check(monkeypatch)
+    from app.services import area_vision as av
+
+    def broken_vision(*_a, **_k):
+        raise RuntimeError("falha inesperada na visão 2 m")
+
+    monkeypatch.setattr(av, "analyze_cbers_vision", broken_vision)
+    real_eng = area_check._fetch_engine
+    monkeypatch.setattr(
+        area_check, "_fetch_engine",
+        lambda *a, version=1, sources=frozenset(), **k: real_eng(*a, version=1),
+    )
+
+    res = area_check.check_land_use(SQUARE, version=5)
+    assert res["engine_version"] == 5
+    assert not res["engine"].get("reserva")
+    assert res["vision"]["status"] == "indisponivel"
+    assert res["vision"]["available"] is False
+    assert "RuntimeError" in res["vision"]["reason"]
+    assert res["consolidated"]["total_ha"] == res["consolidated"]["perimeter_area_ha"]
