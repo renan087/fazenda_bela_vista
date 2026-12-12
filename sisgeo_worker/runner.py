@@ -60,12 +60,15 @@ def run(raw: Any) -> dict[str, Any]:
     from app.services import area_analysis, area_check
 
     try:
-        area_ha = area_analysis.describe_perimeter(job.geometry, source="")["area_ha"]
+        perimeter = area_analysis.describe_perimeter(job.geometry, source="")
+        area_ha = perimeter["area_ha"]
         limit = max_area_ha()
         if area_ha > limit:
             return fail("area_acima_do_limite", f"A área tem {area_ha:.0f} ha, e o limite por análise é {limit:.0f} ha.", False)
         data = area_check.check_land_use(job.geometry, job.engine, False,
                                          None if job.sources is None else list(job.sources), job.profile)
+        if job.engine == 5 and (base := area_check.export_confirm_base(perimeter["geometry"])):
+            data["confirm_base"] = base  # o Web precisa dela para confirmar as sugestões na mesma grade da prévia
         if len(json.dumps(data, allow_nan=False)) > contract.MAX_OUTPUT_BYTES:
             logger.error("Tarefa %s: resultado acima do tamanho permitido", job_id)
             return fail("resultado_grande", "O resultado desta área ficou grande demais.", False)

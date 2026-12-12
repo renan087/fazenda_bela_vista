@@ -1325,6 +1325,34 @@ def _get_consolidated_base(shape: dict[str, Any]) -> dict[str, Any] | None:
         return entry
 
 
+_BASE_FIELDS = ("left", "top", "fstep", "width", "height", "step", "year", "collection")
+
+
+def export_confirm_base(shape: dict[str, Any]) -> dict[str, Any] | None:
+    """Base 10 m da confirmação em formato transportável: o executor do SiSGeo roda em outra máquina e a devolve ao Web."""
+    entry = _get_consolidated_base(shape)
+    if entry is None:
+        return None
+    buf = io.BytesIO()
+    Image.frombytes("L", (entry["fw"], entry["fh"]), entry["base_cls_map"]).save(buf, format="PNG", optimize=True)
+    return {"key": _perimeter_cache_key(shape), "map": base64.b64encode(buf.getvalue()).decode("ascii"),
+            **{name: entry[name] for name in _BASE_FIELDS}}
+
+
+def restore_confirm_base(shape: dict[str, Any], data: dict[str, Any]) -> None:
+    """Guarda no Web a base recebida do executor, para a confirmação partir da mesma grade da prévia."""
+    if data["key"] != _perimeter_cache_key(shape):
+        raise ValueError("base 10 m de outro perímetro")
+    with Image.open(io.BytesIO(base64.b64decode(data["map"])), formats=("PNG",)) as image:
+        fw, fh = image.size
+        if image.mode != "L" or fw * fh > MAX_FINE_PX:
+            raise ValueError("base 10 m fora do formato")
+        cls_map = image.tobytes()
+    # Fora do perímetro o mapa vale 0; dentro, toda célula tem classe (ou o código de "sem classificação").
+    _store_consolidated_base(shape, {"base_cls_map": cls_map, "inside_10m": cls_map.translate(bytes([0]) + bytes([1]) * 255),
+                                     "fw": fw, "fh": fh, **{name: data[name] for name in _BASE_FIELDS}})
+
+
 def clear_consolidated_cache() -> None:
     """Limpa o cache em memória das grades 10 m do Motor 5 (usado em testes)."""
     with _CONSOLIDATED_CACHE_LOCK:

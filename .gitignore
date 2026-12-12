@@ -13,3 +13,6 @@ app/static/generated/plot_previews/*_thumb.jpg
 
 # Chaves de conta de serviço do Google (nunca enviar ao GitHub)
 sisfarm-geospatial-*.json
+
+# Teste do SiSGeo: localização das áreas e resultados ficam só nesta máquina
+work/sisgeo-teste/

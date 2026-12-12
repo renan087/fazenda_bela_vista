@@ -646,3 +646,40 @@ def test_postgres_deleting_the_user_removes_the_jobs(pg_sessions, executor):
         db.execute(text("DELETE FROM users WHERE id = 11"))
         db.commit()
         assert db.query(SisgeoJob).count() == 0
+
+
+def test_confirmation_keeps_the_10m_grid_of_the_executor(sessions, executor, monkeypatch):
+    """O motor 5 roda em outra máquina: confirmar as sugestões tem de dar os mesmos hectares da prévia."""
+    from app.services import area_analysis as aa, area_vision
+    from sisgeo_worker import runner
+    from tests.test_area_analysis import _fake_check
+
+    _fake_check(monkeypatch)
+    monkeypatch.setattr(area_vision, "analyze_cbers_vision", lambda *a, **k: {"status": "indisponivel", "available": False, "candidates": []})
+    real = area_check._fetch_engine
+    monkeypatch.setattr(area_check, "_fetch_engine", lambda *a, version=1, sources=frozenset(), **k: real(*a, version=1))
+    area_check.clear_consolidated_cache()
+    with sessions() as db:
+        perimeter = aa.describe_perimeter(SQUARE, source="")
+        job_id = jobs.enqueue(db, user_id=11, organization_id=1, geometry=perimeter["geometry"], area_ha=perimeter["area_ha"], engine=5).id
+    jobs.tick(sessions, executor)
+    output = json.loads(json.dumps(runner.run(executor.runs["run-0"])))
+    assert output["status"] == "ok" and output["data"]["confirm_base"]
+    area_check.clear_consolidated_cache()  # a memória do executor não existe no Web
+    executor.polls["run-0"] = Poll("terminou", output)
+    jobs.tick(sessions, executor)
+    result = json.loads(_get(sessions, job_id).result)
+    assert "confirm_base" not in result
+    fixes = [{"geometry": s["geometry"], "to": s["to"], "reason": s["reason"]} for s in result["suggestions"] if s["confidence"] == "alta"]
+    confirmed = aa.analyze_land_use(SQUARE, fixes)
+    assert fixes and {c["key"]: c["hectares"] for c in confirmed["classes"]} == {c["key"]: c["hectares"] for c in result["consolidated"]["classes"]}
+    area_check.clear_consolidated_cache()
+
+
+@pytest.mark.parametrize("change", [{"key": "outro"}, {"map": "nada"}, {"map": None}])
+def test_bad_confirmation_base_does_not_lose_the_result(sessions, executor, change):
+    job_id = _ask(sessions)
+    jobs.tick(sessions, executor)
+    executor.finish("run-0", {**DATA, "confirm_base": {"key": "x", "map": "", **change}})
+    jobs.tick(sessions, executor)
+    assert _get(sessions, job_id).status == "pronto" and "confirm_base" not in _get(sessions, job_id).result

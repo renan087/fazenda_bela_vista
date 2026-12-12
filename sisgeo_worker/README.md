@@ -40,6 +40,11 @@ Saída: `status` é `ok` (com `data`, igual ao que a tela já recebe) ou `erro` 
 | `satelite_indisponivel` | Sim |
 | `falha_inesperada` | Sim |
 
+## Teste com áreas conferidas
+
+`python -m scripts.sisgeo_teste_imoveis` mostra o plano; `rodar` executa no Render (cobrado) e mede custo, memória, tempo e
+qualidade de cada área. O gabarito e os resultados ficam em `work/sisgeo-teste/`, fora do GitHub.
+
 ## Render Workflows
 
 | Campo do painel | Valor |

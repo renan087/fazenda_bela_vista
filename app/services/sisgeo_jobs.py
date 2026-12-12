@@ -237,6 +237,20 @@ def _attempt_failed(sessions, job_id: str, attempt: int, code: str, message: str
         logger.warning("SiSGeo: análise %s, tentativa %s: %s → %s", job_id, attempt, code, values["status"])
 
 
+def _keep_confirm_base(sessions, job_id: str, base: Any) -> None:
+    """A base 10 m da confirmação fica na memória do Web, como no motor 5 local; não vai para o banco nem para a tela."""
+    if not base:
+        return
+    from app.services import area_check
+
+    try:
+        with sessions() as db:
+            payload = db.scalar(select(SisgeoJob.payload).where(SisgeoJob.id == job_id))
+        area_check.restore_confirm_base(json.loads(payload)["geometry"], base)
+    except Exception:  # sem a base, a confirmação segue em 30 m
+        logger.exception("SiSGeo: base 10 m da análise %s recusada", job_id)
+
+
 def _finished(sessions, executor: Executor, job_id: str, attempt: int, raw: Any, started_at: datetime | None = None) -> None:
     try:
         output = contract.parse_output(raw, job_id)
@@ -248,6 +262,7 @@ def _finished(sessions, executor: Executor, job_id: str, attempt: int, raw: Any,
         error = output["error"]
         return _attempt_failed(sessions, job_id, attempt, error["code"], error["message"], retryable=error["retryable"], cost=cost)
     data = output["data"]
+    _keep_confirm_base(sessions, job_id, data.pop("confirm_base", None))
     _change(sessions, job_id, attempt, cost=cost, status=DONE, finished_at=_now(),
             result=json.dumps(data, ensure_ascii=False, allow_nan=False),
             engine_used=data["engine_version"], error_code=None, error_message=None,
