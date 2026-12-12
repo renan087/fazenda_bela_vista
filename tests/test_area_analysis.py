@@ -816,6 +816,47 @@ def test_buildings_keep_confident_ones_inside_the_perimeter():
     assert ab.analyze_buildings(SQUARE, fetch=lambda b: [])["count_label"] == "0 construções"
 
 
+def test_buildings_temporal_25d_deduplicates_and_reports_height_and_reference_year():
+    w, s, e, n = aa.geometry_bounds(aa.normalize_geometry(SQUARE))
+    mid_x, mid_y = (w + e) / 2, (s + n) / 2
+    step = 0.0001  # ~11 m por pixel na grade simulada 2.5D
+    tw = int((e - w) / step) + 2
+    th = int((n - s) / step) + 2
+    data = bytearray(tw * th)
+
+    def mark_25d(lon, lat, height_m):
+        px = int((lon - w) / step)
+        py = int((n - lat) / step)
+        q = min(127, max(0, round(height_m * 4.0)))
+        for dy in (0, 1):
+            for dx in (0, 1):
+                if 0 <= px + dx < tw and 0 <= py + dy < th:
+                    data[(py + dy) * tw + (px + dx)] = 128 | q
+
+    # 1) Edificação já existente no Open Buildings v3 (mid_x, mid_y): NÃO deve duplicar, mas recebe altura 5,5 m
+    mark_25d(mid_x, mid_y, 5.5)
+    # 2) Edificação nova só presente no 2.5D Temporal (longe das 3 do v3): DEVE ser adicionada com altura 7,0 m
+    mark_25d(w + 0.0015, n - 0.0015, 7.0)
+
+    temporal_payload = {"data": bytes(data), "width": tw, "height": th, "left": w, "top": n, "step": step, "reference_year": 2023}
+    res = ab.analyze_buildings(SQUARE, fetch=_fake_buildings, include_temporal=True, fetch_temporal=lambda _b: temporal_payload)
+    assert res["temporal_25d_used"] is True
+    assert res["reference_year"] == 2023
+    assert res["temporal_25d_deduped"] == 1  # a sobreposta ao v3 foi deduplicada!
+    assert res["temporal_25d_added"] == 1    # apenas a edificação nova foi acrescentada
+    assert res["count"] == 4
+    assert res["height_summary"]["max_m"] == 7.0
+    assert any(b["properties"]["source"] == "open_buildings_v3" and b["properties"]["height_m"] == 5.5 for b in res["buildings"])
+    assert any(b["properties"]["source"] == "open_buildings_25d_temporal" and b["properties"]["height_m"] == 7.0 for b in res["buildings"])
+    # Nunca classifica automaticamente como "casa" ou "galpão" pelo nome da faixa
+    assert all("casa" not in z["name"].lower() and "galp" not in z["name"].lower() for z in res["sizes"])
+
+    # Degradação graciosa: se o 2.5D Temporal falhar, o resultado v3 continua íntegro
+    res_fb = ab.analyze_buildings(SQUARE, fetch=_fake_buildings, include_temporal=True,
+                                  fetch_temporal=lambda _b: (_ for _ in ()).throw(RuntimeError("2.5D fora")))
+    assert res_fb["count"] == 3 and res_fb["temporal_25d_used"] is False
+
+
 def test_buildings_route_and_report(area_app, monkeypatch):
     monkeypatch.setattr(ab, "_fetch", _fake_buildings)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
