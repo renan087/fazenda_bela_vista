@@ -32,6 +32,9 @@ QUEUED, RUNNING, DONE, FAILED, CANCELED = "na_fila", "processando", "pronto", "e
 ACTIVE = (QUEUED, RUNNING)
 MAX_PENDING_PER_USER = 5
 RETRY_BASE_S = 10
+CANCEL_GRACE = timedelta(minutes=5)  # depois do prazo, o próprio fornecedor já encerrou a execução
+# Render Workflows, plano Flex (12/2026): CPU por hora e memória por GB-hora.
+FLEX_CPU_USD_H, FLEX_GB_USD_H, FLEX_MAX_USD_H = 0.20, 0.05, 0.40
 SUBMIT_GRACE = timedelta(minutes=2)  # reinício entre reservar a tarefa e enviá-la ao executor
 KEEP_RESULT = timedelta(hours=24)
 MAX_WAIT = timedelta(hours=1)  # pedido esquecido (fila desligada e religada depois): ninguém mais espera, não gasta satélite
@@ -43,6 +46,7 @@ _wake = threading.Event()
 MESSAGES = {
     "executor_indisponivel": "O serviço de análise não respondeu agora.",
     "tempo_esgotado": "A análise demorou mais do que o esperado.",
+    "execucao_cancelada": "A análise foi interrompida.",
     "resposta_invalida": "O serviço de análise devolveu uma resposta inválida.",
 }
 
@@ -59,6 +63,49 @@ def _limit(value: int) -> int:
     return max(int(value), 1)
 
 
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)  # o SQLite devolve sem fuso
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _interrupted_cost(executor: Executor, started_at: datetime | None) -> float:
+    """Execução sem métricas (cancelada, perdida, tempo esgotado): conta o teto do Flex pelo tempo decorrido."""
+    if not executor.billed or started_at is None:
+        return 0.0
+    return max((_now() - _aware(started_at)).total_seconds(), 0) / 3600 * FLEX_MAX_USD_H
+
+
+def _measured_cost(executor: Executor, output: dict[str, Any]) -> float:
+    metrics, data = output["metrics"], output.get("data") or {}
+    cost = (_number((data.get("vision_ai") or {}).get("total_cost_usd")) or 0.0) \
+        + (_number(data.get("eecu_s")) or 0.0) / 3600 * max(get_settings().sisgeo_ee_usd_per_eecu_h, 0)
+    if executor.billed:
+        elapsed, cpu, peak = (_number(metrics.get(k)) or 0.0 for k in ("elapsed_s", "cpu_s", "peak_mb"))
+        cost += cpu / 3600 * FLEX_CPU_USD_H + elapsed / 3600 * peak / 1024 * FLEX_GB_USD_H
+    return cost
+
+
+def _month_start() -> datetime:
+    today = today_in_app_timezone()
+    return datetime(today.year, today.month, 1, tzinfo=timezone.utc)
+
+
+def month_cost(db: Session) -> float:
+    return float(db.scalar(select(func.coalesce(func.sum(SisgeoJob.cost_usd), 0)).where(SisgeoJob.created_at >= _month_start())))
+
+
+def _over_budget(db: Session) -> bool:
+    limit = get_settings().sisgeo_jobs_monthly_usd
+    return limit > 0 and month_cost(db) >= limit
+
+
+# Ocupa vaga: rodando, ou cancelada sem o fornecedor ter confirmado que parou.
+_OCCUPIED = (SisgeoJob.status == RUNNING) | ((SisgeoJob.status == CANCELED) & SisgeoJob.external_ref.is_not(None))
+
+
 # --------------------------------------------------------------------------- pedido
 
 def available(db: Session, area_ha: float) -> bool:
@@ -67,11 +114,13 @@ def available(db: Session, area_ha: float) -> bool:
     if get_executor() is None or area_ha > settings.sisgeo_job_max_ha:
         return False
     if settings.sisgeo_jobs_monthly_limit > 0:
-        month = datetime(*today_in_app_timezone().timetuple()[:2], 1, tzinfo=timezone.utc)
-        used = db.scalar(select(func.count()).select_from(SisgeoJob).where(SisgeoJob.created_at >= month, SisgeoJob.attempts > 0))
+        used = db.scalar(select(func.count()).select_from(SisgeoJob).where(SisgeoJob.created_at >= _month_start(), SisgeoJob.attempts > 0))
         if used >= settings.sisgeo_jobs_monthly_limit:
             logger.warning("SiSGeo: limite mensal de %s análises atingido", settings.sisgeo_jobs_monthly_limit)
             return False
+    if _over_budget(db):
+        logger.warning("SiSGeo: orçamento mensal de US$ %.2f atingido", settings.sisgeo_jobs_monthly_usd)
+        return False
     # Disjuntor: com falhas seguidas do executor, não faz o usuário esperar outra.
     recent = db.execute(select(SisgeoJob.status, SisgeoJob.error_code)
                         .where(SisgeoJob.status.in_((DONE, FAILED)), SisgeoJob.finished_at >= _now() - BREAKER_WINDOW)
@@ -121,33 +170,48 @@ def get_for_user(db: Session, job_id: str, user_id: int, *, with_result: bool = 
 
 
 def cancel(db: Session, job_id: str, user_id: int) -> bool:
-    """Cancela uma análise em andamento. Devolve False se ela não existe, não é do usuário ou já terminou."""
-    job = get_for_user(db, job_id, user_id)
-    if job is None:
+    """Cancela uma análise em andamento. Devolve False se ela não existe, não é do usuário ou já terminou.
+
+    Para o usuário vale na hora. A execução é interrompida no fornecedor; se ele não confirmar, o acompanhamento insiste."""
+    if get_for_user(db, job_id, user_id) is None:
         return False
     changed = db.execute(update(SisgeoJob).where(SisgeoJob.id == job_id, SisgeoJob.status.in_(ACTIVE))
                          .values(status=CANCELED, finished_at=_now()).execution_options(synchronize_session=False)).rowcount
     db.commit()
     if not changed:
         return False
-    db.refresh(job)
-    ref, executor = job.external_ref, get_executor()
+    ref, name, started_at = db.execute(select(SisgeoJob.external_ref, SisgeoJob.executor, SisgeoJob.started_at)
+                                       .where(SisgeoJob.id == job_id)).one()
     db.commit()  # devolve a conexão antes de falar com o executor
-    if ref and executor is not None:
-        _cancel_run(executor, ref)
+    executor = get_executor()
+    if ref and executor is not None and executor.name == name:
+        if _stopped(executor, ref):
+            _close_canceled(db, job_id, ref, _interrupted_cost(executor, started_at))
+        else:
+            _wake.set()
     return True
 
 
 # --------------------------------------------------------------------------- acompanhamento
 
-def _cancel_run(executor: Executor, ref: str) -> None:
+def _stopped(executor: Executor, ref: str) -> bool:
     try:
-        executor.cancel(ref)
-    except Exception:
-        logger.exception("SiSGeo: não consegui cancelar a execução no executor")
+        return executor.cancel(ref)
+    except Exception as exc:
+        logger.warning("SiSGeo: o executor não confirmou o cancelamento de %s (%s); vou tentar de novo", ref, type(exc).__name__)
+        return False
 
 
-def _change(sessions, job_id: str, attempt: int, **values: Any) -> bool:
+def _close_canceled(db: Session, job_id: str, ref: str, cost: float) -> None:
+    """Registra que a execução parou e libera a vaga. A conferência da referência evita somar o custo duas vezes."""
+    db.execute(update(SisgeoJob).where(SisgeoJob.id == job_id, SisgeoJob.status == CANCELED, SisgeoJob.external_ref == ref)
+               .values(external_ref=None, cost_usd=SisgeoJob.cost_usd + cost).execution_options(synchronize_session=False))
+    db.commit()
+
+
+def _change(sessions, job_id: str, attempt: int, *, cost: float = 0.0, **values: Any) -> bool:
+    if cost:
+        values["cost_usd"] = SisgeoJob.cost_usd + cost
     with sessions() as db:
         changed = db.execute(update(SisgeoJob)
                              .where(SisgeoJob.id == job_id, SisgeoJob.status == RUNNING, SisgeoJob.attempts == attempt)
@@ -156,64 +220,104 @@ def _change(sessions, job_id: str, attempt: int, **values: Any) -> bool:
     return bool(changed)
 
 
-def _attempt_failed(sessions, job_id: str, attempt: int, code: str, message: str | None = None, *, retryable: bool = True) -> None:
+def _attempt_failed(sessions, job_id: str, attempt: int, code: str, message: str | None = None, *, retryable: bool = True,
+                    cost: float = 0.0) -> None:
     message = (message or MESSAGES.get(code) or "Não consegui concluir a análise agora.")[:300]
     values: dict[str, Any] = {"error_code": code[:40], "error_message": message, "external_ref": None}
     if retryable and attempt < _limit(get_settings().sisgeo_jobs_max_attempts):
+        with sessions() as db:
+            retryable = not _over_budget(db)
+    else:
+        retryable = False
+    if retryable:
         values.update(status=QUEUED, next_attempt_at=_now() + timedelta(seconds=RETRY_BASE_S * 2 ** (attempt - 1)))
     else:
         values.update(status=FAILED, finished_at=_now())
-    if _change(sessions, job_id, attempt, **values):
+    if _change(sessions, job_id, attempt, cost=cost, **values):
         logger.warning("SiSGeo: análise %s, tentativa %s: %s → %s", job_id, attempt, code, values["status"])
 
 
-def _finished(sessions, job_id: str, attempt: int, raw: Any) -> None:
+def _finished(sessions, executor: Executor, job_id: str, attempt: int, raw: Any, started_at: datetime | None = None) -> None:
     try:
         output = contract.parse_output(raw, job_id)
     except contract.ContractError as exc:
         logger.warning("SiSGeo: resposta recusada da análise %s: %s", job_id, exc)
-        return _attempt_failed(sessions, job_id, attempt, "resposta_invalida")
+        return _attempt_failed(sessions, job_id, attempt, "resposta_invalida", cost=_interrupted_cost(executor, started_at))
+    cost, metrics = _measured_cost(executor, output), output["metrics"]
     if output["status"] != "ok":
         error = output["error"]
-        return _attempt_failed(sessions, job_id, attempt, error["code"], error["message"], retryable=error["retryable"])
-    data, metrics = output["data"], output["metrics"]
-
-    def number(value: Any) -> float | None:
-        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-    _change(sessions, job_id, attempt, status=DONE, finished_at=_now(), result=json.dumps(data, ensure_ascii=False, allow_nan=False),
+        return _attempt_failed(sessions, job_id, attempt, error["code"], error["message"], retryable=error["retryable"], cost=cost)
+    data = output["data"]
+    _change(sessions, job_id, attempt, cost=cost, status=DONE, finished_at=_now(),
+            result=json.dumps(data, ensure_ascii=False, allow_nan=False),
             engine_used=data["engine_version"], error_code=None, error_message=None,
-            elapsed_s=number(metrics.get("elapsed_s")), cpu_s=number(metrics.get("cpu_s")), peak_mb=number(metrics.get("peak_mb")),
-            eecu_s=number(data.get("eecu_s")), ai_cost_usd=number((data.get("vision_ai") or {}).get("total_cost_usd")))
+            elapsed_s=_number(metrics.get("elapsed_s")), cpu_s=_number(metrics.get("cpu_s")), peak_mb=_number(metrics.get("peak_mb")),
+            eecu_s=_number(data.get("eecu_s")), ai_cost_usd=_number((data.get("vision_ai") or {}).get("total_cost_usd")))
+
+
+def _submit(sessions, executor: Executor, job_id: str, attempt: int, payload: dict[str, Any]) -> None:
+    """Envia a tentativa. A chave é sempre a mesma para a mesma tentativa: repetir o envio não cria outra execução."""
+    try:
+        ref = executor.submit(payload, f"{job_id}-{attempt}")
+    except Exception as exc:
+        logger.warning("SiSGeo: não consegui enviar a análise %s ao executor: %s", job_id, str(exc)[:200])
+        return _attempt_failed(sessions, job_id, attempt, "executor_indisponivel")
+    if _change(sessions, job_id, attempt, external_ref=ref):
+        return
+    # Cancelada enquanto era enviada: guarda a referência, para o cancelamento não se perder, e interrompe.
+    with sessions() as db:
+        db.execute(update(SisgeoJob).where(SisgeoJob.id == job_id, SisgeoJob.status == CANCELED, SisgeoJob.external_ref.is_(None))
+                   .values(external_ref=ref).execution_options(synchronize_session=False))
+        db.commit()
+    if _stopped(executor, ref):
+        with sessions() as db:
+            _close_canceled(db, job_id, ref, 0.0)
 
 
 def _follow(sessions, executor: Executor) -> None:
+    now = _now()
     with sessions() as db:
-        db.execute(update(SisgeoJob).where(SisgeoJob.status == QUEUED, SisgeoJob.created_at < _now() - MAX_WAIT)
-                   .values(status=FAILED, finished_at=_now(), error_code="fila_expirada", error_message="A análise esperou demais na fila.")
+        db.execute(update(SisgeoJob).where(SisgeoJob.status == QUEUED, SisgeoJob.created_at < now - MAX_WAIT)
+                   .values(status=FAILED, finished_at=now, error_code="fila_expirada", error_message="A análise esperou demais na fila.")
                    .execution_options(synchronize_session=False))
         db.commit()
-        expired = SisgeoJob.deadline_at < _now()
-        abandoned = SisgeoJob.started_at < _now() - SUBMIT_GRACE
-        running = db.execute(select(SisgeoJob.id, SisgeoJob.attempts, SisgeoJob.external_ref, expired, abandoned)
-                             .where(SisgeoJob.status == RUNNING)).all()
-    for job_id, attempt, ref, is_expired, is_abandoned in running:
+        rows = db.execute(select(SisgeoJob.id, SisgeoJob.status, SisgeoJob.attempts, SisgeoJob.external_ref, SisgeoJob.executor,
+                                 SisgeoJob.started_at, SisgeoJob.deadline_at).where(_OCCUPIED)).all()
+    for job_id, status, attempt, ref, name, started_at, deadline_at in rows:
+        started_at, deadline_at = _aware(started_at), _aware(deadline_at)
+        given_up = now > deadline_at + CANCEL_GRACE or name != executor.name
+        if status == CANCELED:
+            stopped = name == executor.name and _stopped(executor, ref)
+            if stopped or given_up:
+                if not stopped:
+                    logger.error("SiSGeo: cancelamento da execução %s (%s) sem confirmação; confira no painel do fornecedor", ref, name)
+                with sessions() as db:
+                    _close_canceled(db, job_id, ref, _interrupted_cost(executor, started_at))
+            continue
+        if name != executor.name:  # o executor foi trocado com a análise no meio
+            _attempt_failed(sessions, job_id, attempt, "executor_indisponivel")
+            continue
         if not ref:
-            if is_abandoned:
-                _attempt_failed(sessions, job_id, attempt, "executor_indisponivel")
+            if started_at < now - SUBMIT_GRACE:  # o servidor reiniciou no meio do envio: recupera a execução pela chave
+                with sessions() as db:
+                    payload = db.scalar(select(SisgeoJob.payload).where(SisgeoJob.id == job_id))
+                _submit(sessions, executor, job_id, attempt, json.loads(payload))
             continue
         try:
             poll = executor.poll(ref)
-        except Exception:
-            logger.exception("SiSGeo: não consegui consultar a análise %s", job_id)
+        except Exception as exc:
+            logger.warning("SiSGeo: não consegui consultar a análise %s: %s", job_id, str(exc)[:200])
             poll = None
-        if poll is not None and poll.state == "terminou":
-            _finished(sessions, job_id, attempt, poll.output)
-        elif poll is not None and poll.state == "perdido":
-            _attempt_failed(sessions, job_id, attempt, "executor_indisponivel")
-        elif is_expired:
-            _cancel_run(executor, ref)
-            _attempt_failed(sessions, job_id, attempt, "tempo_esgotado")
+        state = poll.state if poll else ""
+        spent = _interrupted_cost(executor, started_at)
+        if state == "terminou":
+            _finished(sessions, executor, job_id, attempt, poll.output, started_at)
+        elif state == "cancelado":
+            _attempt_failed(sessions, job_id, attempt, "execucao_cancelada", retryable=False, cost=spent)
+        elif state == "perdido":
+            _attempt_failed(sessions, job_id, attempt, "executor_indisponivel", cost=spent)
+        elif now > deadline_at and (_stopped(executor, ref) or given_up):  # só tenta de novo depois que a anterior parou
+            _attempt_failed(sessions, job_id, attempt, "tempo_esgotado", cost=spent)
 
 
 def claim_next(sessions, executor_name: str) -> tuple[str, int, dict[str, Any]] | None:
@@ -222,7 +326,7 @@ def claim_next(sessions, executor_name: str) -> tuple[str, int, dict[str, Any]] 
     with sessions() as db:
         if db.get_bind().dialect.name == "postgresql":
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _LOCK_KEY})
-        running = db.execute(select(SisgeoJob.user_id, SisgeoJob.organization_id).where(SisgeoJob.status == RUNNING)).all()
+        running = db.execute(select(SisgeoJob.user_id, SisgeoJob.organization_id).where(_OCCUPIED)).all()
         if len(running) >= _limit(settings.sisgeo_jobs_max_global):
             return None
         per_user, per_org = _limit(settings.sisgeo_jobs_max_per_user), _limit(settings.sisgeo_jobs_max_per_org)
@@ -250,17 +354,9 @@ def tick(sessions, executor: Executor) -> int:
     """Uma passada: acompanha o que está rodando e envia o que cabe. Devolve quantas análises seguem em andamento."""
     _follow(sessions, executor)
     while claimed := claim_next(sessions, executor.name):
-        job_id, attempt, payload = claimed
-        try:
-            ref = executor.submit(payload, f"{job_id}-{attempt}")
-        except Exception:
-            logger.exception("SiSGeo: não consegui enviar a análise %s ao executor", job_id)
-            _attempt_failed(sessions, job_id, attempt, "executor_indisponivel")
-            continue
-        if not _change(sessions, job_id, attempt, external_ref=ref):  # cancelada enquanto era enviada
-            _cancel_run(executor, ref)
+        _submit(sessions, executor, *claimed)
     with sessions() as db:
-        return db.scalar(select(func.count()).select_from(SisgeoJob).where(SisgeoJob.status.in_(ACTIVE)))
+        return db.scalar(select(func.count()).select_from(SisgeoJob).where((SisgeoJob.status == QUEUED) | _OCCUPIED))
 
 
 def purge(sessions) -> int:
@@ -274,8 +370,8 @@ def purge(sessions) -> int:
     return count
 
 
-async def run_jobs_loop(busy_s: float = 2, idle_s: int = 30) -> None:
-    """Acompanha a fila: a cada 2 s com análise em andamento; parada, acorda com um pedido novo ou a cada 30 s."""
+async def run_jobs_loop(idle_s: int = 30) -> None:
+    """Acompanha a fila: com análise em andamento, no intervalo do executor; parada, acorda com um pedido novo ou a cada 30 s."""
     from app.db.session import SessionLocal
 
     if get_executor() is None:
@@ -294,7 +390,7 @@ async def run_jobs_loop(busy_s: float = 2, idle_s: int = 30) -> None:
         except Exception:
             logger.exception("SiSGeo: falha ao acompanhar a fila de análises")
         if active:
-            await asyncio.sleep(busy_s)
+            await asyncio.sleep(executor.poll_s)
             continue
         for _ in range(idle_s):
             if _wake.is_set():

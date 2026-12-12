@@ -1863,6 +1863,7 @@
   // Devolve null se a pessoa trocou de perímetro no meio do caminho (a análise antiga é cancelada).
   const chkWait = async (job, token, fields) => {
     const url = `/analise-area/conferencias/${job}`;
+    chk.job = job;
     for (let fails = 0; ;) {
       await new Promise((done) => { setTimeout(done, 3000); });
       if (token !== chk.token) {
@@ -1892,6 +1893,14 @@
     }
   };
 
+  // Saiu da página no meio da análise: ninguém vai ver o resultado, então ela é cancelada e para de gerar custo.
+  window.addEventListener('pagehide', () => {
+    if (!chk.job) return;
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    navigator.sendBeacon(`/analise-area/conferencias/${chk.job}/cancelar`, body);
+  });
+
   const loadCheck = async () => {
     if (!state.perimeter) return;
     const token = chk.token;
@@ -1903,7 +1912,10 @@
       // Testes do administrador: ?motor=4&fontes=emb,agro,mb11&perfil=1&cache=1 (consumo do Earth Engine e cache no console).
       const fields = { geometry: JSON.stringify(state.perimeter.geometry), motor, fontes: qs.get('fontes') || '', perfil: qs.get('perfil') || '', cache: qs.get('cache') || '' };
       let data = await post('/analise-area/conferir', fields);
-      if (data.job) data = await chkWait(data.job, token, fields);
+      if (data.job) {
+        const { job } = data;
+        try { data = await chkWait(job, token, fields); } finally { if (chk.job === job) chk.job = null; }
+      }
       if (!data) return;
       if (motor) console.info(`[SiSGeo] motor ${data.engine_version}: ${data.elapsed_s}s · ${data.suggestions.length} sugestões`, data.suggestions.map((x) => `${x.kind} ${x.hectares ?? ''}`), data.engine.fontes || '', data.doubts ? `${data.doubts.length} dúvidas` : '', data.doubts || '', data.eecu_s != null ? `${data.eecu_s} EECU·s` : '', data.cache ? `cache: ${data.cache.modo} (${data.cache.blocos} blocos)` : '');
       if (token !== chk.token) return;

@@ -138,13 +138,18 @@ class Settings(BaseSettings):
     # Texto, e não número, para um valor digitado errado não impedir o sistema de subir (ver area_check.default_engine).
     sisgeo_default_engine: str = "5"
     # SiSGeo — fila de análises (app/services/sisgeo_jobs.py). Sem executor, a análise roda na própria requisição.
-    sisgeo_executor: str = ""  # vazio = desligada; "local" = processo separado, só em desenvolvimento
+    sisgeo_executor: str = ""  # vazio = desligada; "render" = Render Workflows; "local" = só em desenvolvimento
+    sisgeo_queue_scope: str = "admin"  # quem usa a fila: "admin" (só o super admin) ou "todos"
+    render_api_key: str | None = None  # permissões: Workflows (Read) e Run workflow tasks (Run)
+    sisgeo_render_task: str = "sisgeo-worker/analyze"  # nome do Workflow no painel / nome da tarefa
     sisgeo_jobs_max_global: int = 3  # análises ao mesmo tempo
     sisgeo_jobs_max_per_org: int = 1
     sisgeo_jobs_max_per_user: int = 1
     sisgeo_jobs_timeout_min: int = 20  # por tentativa
     sisgeo_jobs_max_attempts: int = 3  # tentativas no total
     sisgeo_jobs_monthly_limit: int = 0  # análises por mês no sistema todo; 0 = sem limite
+    sisgeo_jobs_monthly_usd: float = 5.0  # gasto estimado por mês (Render, IA e Earth Engine); 0 = sem limite
+    sisgeo_ee_usd_per_eecu_h: float = 0.0  # preço do Earth Engine: 0 no uso não comercial; 0.40 no plano comercial
     sisgeo_job_max_ha: float = 4_500.0  # acima disso, a análise fica no servidor Web com um motor leve
     # SiSGeo — cache persistente de recortes CBERS-4A 2 m no Cloudflare R2 (separado entre dev e produção).
     # Quando vazios, reutiliza as credenciais/bucket R2 já configurados no SiSFarm com prefixo isolado por ambiente.
@@ -156,6 +161,7 @@ class Settings(BaseSettings):
     # SiSGeo — modelos multimodais Anthropic via gerenciador central (ai_models.py); sem GPT-4o-mini no SiSGeo.
     sisgeo_vision_fast_model: str | None = None
     sisgeo_vision_opus_model: str | None = None
+    sisgeo_vision_opus_enabled: bool = False  # o SiSGeo usa só o Haiku
     mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
     # Alertas do MapBiomas (SiSGeo): conta gratuita da plataforma; sem as duas variáveis a base não aparece na tela.
     mapbiomas_alerta_email: str | None = None

@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import timedelta
 
+import httpx
 import pytest
 from sqlalchemy import create_engine, text, update
 from sqlalchemy.orm import sessionmaker
@@ -24,10 +25,10 @@ DATA = {"engine_version": 5, "engine": {}, "suggestions": [], "eecu_s": 12.5, "v
 
 
 class FakeExecutor:
-    name = "teste"
+    name, billed, poll_s = "teste", True, 1
 
     def __init__(self):
-        self.runs, self.keys, self.canceled, self.polls, self.broken = {}, [], [], {}, False
+        self.runs, self.keys, self.canceled, self.polls, self.broken, self.stops = {}, [], [], {}, False, True
 
     def submit(self, payload, key):
         if self.broken:
@@ -42,6 +43,9 @@ class FakeExecutor:
 
     def cancel(self, ref):
         self.canceled.append(ref)
+        if isinstance(self.stops, Exception):
+            raise self.stops
+        return self.stops
 
     def finish(self, ref, data=DATA, **changes):
         self.polls[ref] = Poll("terminou", {**contract.success(self.runs[ref]["job_id"], data, {"elapsed_s": 80, "cpu_s": 20, "peak_mb": 210}), **changes})
@@ -191,13 +195,15 @@ def test_lost_run_and_restart_before_submit_are_recovered(sessions, executor):
     assert _get(sessions, job_id).status == "na_fila"
     _now_due(sessions)
     assert jobs.claim_next(sessions, "teste")[1] == 2  # o servidor caiu entre reservar e enviar
+    assert executor.keys == [f"{job_id}-1"]
     jobs.tick(sessions, executor)
     assert _get(sessions, job_id).status == "processando"  # ainda no prazo de envio
     with sessions() as db:
         db.execute(update(SisgeoJob).values(started_at=jobs._now() - timedelta(minutes=3)))
         db.commit()
     jobs.tick(sessions, executor)
-    assert _get(sessions, job_id).status == "na_fila"
+    job = _get(sessions, job_id)  # reenvia com a mesma chave: o fornecedor devolve a execução que já existia
+    assert (job.status, job.attempts, job.external_ref) == ("processando", 2, "run-1") and executor.keys[-1] == f"{job_id}-2"
 
 
 def test_forgotten_request_does_not_run_hours_later(sessions, executor):
@@ -224,7 +230,7 @@ def test_cancel_ignores_late_result_and_other_users(sessions, executor):
         assert not jobs.cancel(db, job_id, 12)
         assert jobs.cancel(db, job_id, 11) and not jobs.cancel(db, job_id, 11)
     assert executor.canceled == ["run-0"]
-    jobs._finished(sessions, job_id, 1, contract.success(job_id, DATA, {}))
+    jobs._finished(sessions, executor, job_id, 1, contract.success(job_id, DATA, {}))
     assert _get(sessions, job_id).status == "cancelado" and _get(sessions, job_id).result is None
 
 
@@ -240,6 +246,96 @@ def test_cancel_while_submitting(sessions, executor, monkeypatch):
     monkeypatch.setattr(executor, "submit", slow)
     assert jobs.tick(sessions, executor) == 0
     assert executor.canceled == ["run-0"]
+
+
+def _shift_times(sessions, **ago):
+    with sessions() as db:
+        db.execute(update(SisgeoJob).values(**{k: jobs._now() - v for k, v in ago.items()}))
+        db.commit()
+
+
+@pytest.mark.parametrize("stops", [False, ConnectionError("fora do ar")])
+def test_cancel_insists_until_the_provider_confirms(sessions, executor, monkeypatch, stops):
+    monkeypatch.setattr(get_settings(), "sisgeo_jobs_max_global", 1)
+    job_id, other = _ask(sessions), _ask(sessions, user=21, org=2)
+    jobs.tick(sessions, executor)
+    executor.stops = stops
+    with sessions() as db:
+        assert jobs.cancel(db, job_id, 11)  # para o usuário, vale na hora
+    assert jobs.tick(sessions, executor) == 2 and jobs.tick(sessions, executor) == 2  # continua acompanhando
+    assert len(executor.canceled) == 3 and _get(sessions, job_id).external_ref == "run-0"
+    assert _get(sessions, other).status == "na_fila"  # a vaga só abre quando a execução para de verdade
+    _shift_times(sessions, started_at=timedelta(minutes=6))
+    executor.stops = True
+    jobs.tick(sessions, executor)
+    job = _get(sessions, job_id)
+    assert job.status == "cancelado" and job.external_ref is None and job.cost_usd == pytest.approx(0.04, abs=0.001)  # 6 min no teto do Flex
+    assert _get(sessions, other).status == "processando"
+    jobs.tick(sessions, executor)
+    assert len(executor.canceled) == 4 and _get(sessions, job_id).cost_usd == job.cost_usd
+
+
+def test_cancel_gives_up_after_the_provider_time_limit(sessions, executor):
+    job_id = _ask(sessions)
+    jobs.tick(sessions, executor)
+    executor.stops = False
+    with sessions() as db:
+        jobs.cancel(db, job_id, 11)
+    _shift_times(sessions, deadline_at=timedelta(minutes=6))
+    assert jobs.tick(sessions, executor) == 0 and _get(sessions, job_id).external_ref is None
+
+
+def test_timeout_only_retries_after_the_run_stopped(sessions, executor):
+    job_id = _ask(sessions)
+    jobs.tick(sessions, executor)
+    executor.stops = False
+    _shift_times(sessions, deadline_at=timedelta(seconds=1))
+    jobs.tick(sessions, executor)
+    assert _get(sessions, job_id).status == "processando" and len(executor.runs) == 1
+    executor.stops = True
+    jobs.tick(sessions, executor)
+    assert _get(sessions, job_id).status == "na_fila"
+
+
+def test_run_canceled_in_the_provider_panel_is_not_repeated(sessions, executor):
+    job_id = _ask(sessions)
+    jobs.tick(sessions, executor)
+    executor.polls["run-0"] = Poll("cancelado")
+    assert jobs.tick(sessions, executor) == 0
+    assert (_get(sessions, job_id).status, _get(sessions, job_id).error_code) == ("erro", "execucao_cancelada")
+
+
+def test_changing_the_executor_does_not_ask_the_wrong_provider(sessions, executor, monkeypatch):
+    job_id = _ask(sessions)
+    jobs.tick(sessions, executor)
+    other = FakeExecutor()
+    other.name = "outro"
+    monkeypatch.setattr(other, "poll", lambda ref: pytest.fail("consultou o fornecedor errado"))
+    jobs.tick(sessions, other)
+    assert _get(sessions, job_id).status == "na_fila"
+
+
+def test_costs_add_up_and_stop_at_the_budget(sessions, executor, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "sisgeo_ee_usd_per_eecu_h", 0.40)
+    job_id = _ask(sessions)
+    jobs.tick(sessions, executor)
+    executor.finish("run-0")
+    jobs.tick(sessions, executor)
+    expected = 20 / 3600 * 0.20 + 80 / 3600 * 210 / 1024 * 0.05 + 0.01 + 12.5 / 3600 * 0.40
+    assert _get(sessions, job_id).cost_usd == pytest.approx(expected)
+    with sessions() as db:
+        assert jobs.month_cost(db) == pytest.approx(expected) and jobs.available(db, 10)
+        monkeypatch.setattr(settings, "sisgeo_jobs_monthly_usd", 0.01)
+        assert not jobs.available(db, 10)
+        monkeypatch.setattr(settings, "sisgeo_jobs_monthly_usd", 0)
+        assert jobs.available(db, 10)
+    monkeypatch.setattr(settings, "sisgeo_jobs_monthly_usd", 0.01)  # estourou: uma falha não gera outra tentativa
+    again = _ask(sessions, shift=1)
+    jobs.tick(sessions, executor)
+    executor.fail("run-1", "falha_inesperada", True)
+    jobs.tick(sessions, executor)
+    assert (_get(sessions, again).status, _get(sessions, again).attempts) == ("erro", 1)
 
 
 def test_breaker_budget_and_area_send_the_check_to_the_web(sessions, executor, monkeypatch):
@@ -328,6 +424,16 @@ def test_routes_satellite_down_does_not_repeat_the_fallback(queue_app, monkeypat
     assert app.get(url).json()["data"] == {"status": "erro", "message": "Mensagem.", "reserva": False}
 
 
+def test_routes_only_the_admin_uses_the_queue_at_first(queue_app, monkeypatch):
+    app, fake, calls, sessions, form = queue_app
+    made = app.post("/analise-area/acessos/criar", data={"csrf_token": form["csrf_token"], "name": "Convidado", "email": "fila2@exemplo.com"}).json()
+    form = {**form, "csrf_token": app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]}
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
+    assert app.post("/analise-area/conferir", data=form).status_code == 200 and calls == [4]
+    monkeypatch.setattr(get_settings(), "sisgeo_queue_scope", "todos")
+    assert app.post("/analise-area/conferir", data=form).status_code == 202
+
+
 def test_routes_isolate_users_and_cancel(queue_app):
     app, fake, _, sessions, form = queue_app
     url = f"/analise-area/conferencias/{app.post('/analise-area/conferir', data=form).json()['data']['job']}"
@@ -359,6 +465,91 @@ def test_queue_is_off_by_default_and_local_is_refused_in_production(monkeypatch)
     assert sisgeo_executors.get_executor() is None
     monkeypatch.setattr(settings, "sisgeo_executor", "qualquer")
     assert sisgeo_executors.get_executor() is None
+    monkeypatch.setattr(settings, "sisgeo_executor", "render")
+    monkeypatch.setattr(settings, "render_api_key", "")
+    assert sisgeo_executors.get_executor() is None  # sem a chave, a fila continua desligada
+    monkeypatch.setattr(settings, "render_api_key", "rnd_teste")
+    assert sisgeo_executors.get_executor().name == "render"
+    assert settings.sisgeo_queue_scope == "admin"
+
+
+# --------------------------------------------------------------------------- Render Workflows (API simulada)
+
+class RenderApi:
+    """Os quatro pedidos que o Web faz à API do Render, com os códigos da documentação."""
+
+    def __init__(self):
+        self.calls, self.answers, self.runs, self.keys = [], [], {}, {}
+
+    def __call__(self, request):
+        assert request.headers["authorization"] == "Bearer rnd_segredo"
+        self.calls.append((request.method, request.url.path))
+        if self.answers:
+            answer = self.answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            if answer:
+                return httpx.Response(answer, json={"message": "erro"})
+        if request.method == "POST":
+            body = json.loads(request.content)
+            assert body["task"] == "sisgeo-worker/analyze" and len(body["input"]) == 1
+            ref = self.keys.setdefault(body["idempotencyKey"], f"trn-{len(self.keys)}")
+            self.runs.setdefault(ref, {"id": ref, "status": "pending", "results": None, "input": body["input"]})
+            return httpx.Response(202, json=self.runs[ref])
+        run = self.runs.get(request.url.path.rsplit("/", 1)[-1])
+        if run is None:
+            return httpx.Response(404, json={"message": "not found"})
+        if request.method == "DELETE":
+            run["status"] = "canceled"
+            return httpx.Response(204)
+        return httpx.Response(200, json=run)
+
+
+@pytest.fixture
+def render(monkeypatch):
+    monkeypatch.undo()  # libera o cliente HTTP bloqueado nos testes: aqui o transporte é simulado
+    monkeypatch.setattr(sisgeo_executors.time, "sleep", lambda s: None)
+    api = RenderApi()
+    return api, sisgeo_executors.RenderExecutor("rnd_segredo", "sisgeo-worker/analyze", transport=httpx.MockTransport(api))
+
+
+def test_render_run_from_start_to_result(render):
+    api, executor = render
+    ref = executor.submit({"job_id": "a"}, "a-1")
+    assert executor.poll(ref) == Poll("rodando")
+    api.runs[ref].update(status="completed", results=[{"job_id": "a"}])
+    assert executor.poll(ref) == Poll("terminou", {"job_id": "a"})
+    api.runs[ref].update(status="failed", results=None, error="out of memory")
+    assert executor.poll(ref) == Poll("perdido") and executor.poll("trn-x") == Poll("perdido")
+    api.runs[ref]["status"] = "canceled"
+    assert executor.poll(ref) == Poll("cancelado")
+
+
+def test_render_lost_answers_do_not_create_another_run(render):
+    api, executor = render
+    api.answers = [503, httpx.ReadTimeout("sem resposta"), None]
+    assert executor.submit({"job_id": "a"}, "a-1") == "trn-0" == executor.submit({"job_id": "a"}, "a-1")
+    assert len(api.runs) == 1
+    api.answers = [401]
+    with pytest.raises(httpx.HTTPStatusError):  # chave errada: não adianta insistir
+        executor.submit({"job_id": "a"}, "a-2")
+    api.answers = [500, 500, 500]
+    with pytest.raises(RuntimeError):
+        executor.submit({"job_id": "a"}, "a-2")
+
+
+def test_render_cancel_is_confirmed(render):
+    api, executor = render
+    ref = executor.submit({"job_id": "a"}, "a-1")
+    assert executor.cancel(ref) is True and api.calls[-2:] == [("DELETE", f"/v1/task-runs/{ref}"), ("GET", f"/v1/task-runs/{ref}")]
+    assert executor.cancel("trn-x") is True  # não existe mais
+    api.runs[ref]["status"] = "running"
+    api.answers = [204]  # aceitou o pedido, mas ainda está rodando
+    assert executor.cancel(ref) is False
+    for code in (401, 429, 500):
+        api.answers = [code]
+        with pytest.raises(httpx.HTTPStatusError):
+            executor.cancel(ref)
 
 
 # --------------------------------------------------------------------------- executor local e PostgreSQL
@@ -437,6 +628,7 @@ def test_postgres_instances_never_pass_the_limits(pg_sessions, executor, monkeyp
 def test_postgres_waiting_for_the_executor_holds_no_connection(pg_sessions, executor, monkeypatch):
     pool = pg_sessions.kw["bind"].pool
     seen = []
+    executor.stops = True
     for name in ("submit", "poll", "cancel"):
         original = getattr(executor, name)
         monkeypatch.setattr(executor, name, lambda *a, _o=original: seen.append(pool.checkedout()) or _o(*a))

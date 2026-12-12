@@ -18,6 +18,7 @@ from sisgeo_worker import contract
 
 logger = logging.getLogger("sisgeo_worker")
 DEFAULT_MAX_HA = 4_500.0
+FORBIDDEN = ("DATABASE_URL", "DATABASE_URL_OVERRIDE", "SECRET_KEY", "RENDER_API_KEY")
 
 
 def max_area_ha() -> float:
@@ -65,7 +66,9 @@ def run(raw: Any) -> dict[str, Any]:
             return fail("area_acima_do_limite", f"A área tem {area_ha:.0f} ha, e o limite por análise é {limit:.0f} ha.", False)
         data = area_check.check_land_use(job.geometry, job.engine, False,
                                          None if job.sources is None else list(job.sources), job.profile)
-        json.dumps(data, allow_nan=False)  # a saída precisa caber no contrato antes de ser dada como pronta
+        if len(json.dumps(data, allow_nan=False)) > contract.MAX_OUTPUT_BYTES:
+            logger.error("Tarefa %s: resultado acima do tamanho permitido", job_id)
+            return fail("resultado_grande", "O resultado desta área ficou grande demais.", False)
     except area_check._EngineComputeError as exc:
         logger.warning("Tarefa %s: Earth Engine indisponível: %s", job_id, exc)
         return fail("satelite_indisponivel", "O satélite não respondeu agora. Tente de novo em alguns minutos.", True)
@@ -75,3 +78,36 @@ def run(raw: Any) -> dict[str, Any]:
         logger.exception("Tarefa %s: falha inesperada", job_id)
         return fail("falha_inesperada", "Não consegui concluir a análise agora. Tente de novo em alguns minutos.", True)
     return contract.success(job_id, data, _metrics(started, cpu_started))
+
+
+def forbidden_variables() -> list[str]:
+    """Segredos do site que nunca podem estar no executor."""
+    return [name for name in FORBIDDEN if os.getenv(name, "").strip()]
+
+
+def self_check() -> dict[str, Any]:
+    """Confere credenciais e acesso ao Earth Engine com um cálculo constante. Nunca devolve segredos."""
+    import httpx
+
+    from app.services import area_analysis as aa
+    from app.services import area_vision, area_vision_ai  # noqa: F401  (confirma que o motor 5 carrega)
+
+    started, cpu_started = time.monotonic(), time.process_time()
+    key, model, _ = area_vision_ai.resolve_vision_ai_config()
+    out: dict[str, Any] = {"earth_engine": "ok", "ia_modelo": model, "ia_chave": bool(key), "ia_escalonamento": area_vision_ai.opus_enabled(),
+                           "area_maxima_ha": max_area_ha(), "variaveis_proibidas": forbidden_variables()}
+    creds = aa._ee_credentials()
+    if not creds or not aa._ee_project(creds):
+        out["earth_engine"] = "credencial ausente ou inválida"
+    else:
+        try:
+            response = httpx.post(f"{aa.EE_API}/projects/{aa._ee_project(creds)}/value:compute", headers=aa._ee_headers(creds), timeout=30,
+                                  json={"expression": {"result": "0", "values": {"0": {"constantValue": 1}}}})
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            out["earth_engine"] = f"recusado pelo Google (HTTP {exc.response.status_code})"
+        except Exception as exc:
+            out["earth_engine"] = f"falhou ({type(exc).__name__})"
+    out["ok"] = out["earth_engine"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"] and not out["variaveis_proibidas"]
+    out["metrics"] = _metrics(started, cpu_started)
+    return out

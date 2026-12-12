@@ -67,7 +67,13 @@ def test_resolve_inconclusive_uses_haiku_first_and_escalates_only_when_uncertain
             "cost_usd": vai.estimate_cost_usd(model, 1100, 70), "latency_s": 3.4,
         }
 
-    out = vai.resolve_inconclusive_doubts(doubts, rgb, caller=fake_caller)
+    # Padrão do SiSGeo: só o Haiku. A dúvida que ele não resolve continua como dúvida.
+    only_haiku = vai.resolve_inconclusive_doubts(doubts, rgb, caller=fake_caller)
+    assert only_haiku["escalations"] == 0 and calls == [ai_models.ANTHROPIC_FAST_DEFAULT] * 2
+    assert only_haiku["resolved"][1]["status"] == "incerto"
+    calls.clear()
+
+    out = vai.resolve_inconclusive_doubts(doubts, rgb, caller=fake_caller, allow_opus_escalation=True)
     assert out["ran"] is True and out["provider"] == "anthropic" and out["escalations"] == 1
     assert calls == [ai_models.ANTHROPIC_FAST_DEFAULT, ai_models.ANTHROPIC_FAST_DEFAULT, ai_models.ANTHROPIC_OPUS_DEFAULT]
     assert len(out["resolved"]) == 2
@@ -87,3 +93,10 @@ def test_resolve_inconclusive_handles_api_error_gracefully():
     assert out["resolved"][0]["status"] == "incerto"
     assert out["resolved"][0]["classe"] == "evidencia_insuficiente"
     assert out["resolved"][0]["error"] == "TimeoutError"
+
+
+def test_fast_model_is_always_a_haiku(monkeypatch):
+    monkeypatch.setenv("SISGEO_VISION_FAST_MODEL", "claude-opus-5-5")
+    assert vai.resolve_vision_ai_config()[1] == ai_models.ANTHROPIC_FAST_DEFAULT
+    monkeypatch.setenv("SISGEO_VISION_FAST_MODEL", "claude-haiku-4-5")
+    assert vai.resolve_vision_ai_config()[1] == "claude-haiku-4-5"

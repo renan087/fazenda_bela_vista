@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy import DateTime, Double, Float, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.db.base import Base
@@ -31,7 +31,8 @@ class SisgeoJob(Base):
     payload: Mapped[str | None] = deferred(mapped_column(Text, nullable=True))  # contrato de entrada (JSON)
     result: Mapped[str | None] = deferred(mapped_column(Text, nullable=True))  # campo "data" do contrato de saída (JSON)
     executor: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    external_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)  # identificação da execução no fornecedor
+    # Execução no fornecedor. Em uma análise cancelada, continua preenchida até o fornecedor confirmar que parou.
+    external_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # da tentativa atual
@@ -44,4 +45,5 @@ class SisgeoJob(Base):
     peak_mb: Mapped[float | None] = mapped_column(Float, nullable=True)
     eecu_s: Mapped[float | None] = mapped_column(Float, nullable=True)
     ai_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_usd: Mapped[float] = mapped_column(Double, nullable=False, default=0, server_default=text("0"))  # estimativa, com todas as tentativas
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)

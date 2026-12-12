@@ -1,11 +1,12 @@
 # Executor do SiSGeo
 
 Roda a análise de uso do solo (motores 1 a 5) em um processo separado do servidor Web. O site só o usa com a fila ligada
-(`SISGEO_EXECUTOR`, desligada por padrão; regras em `app/services/sisgeo_jobs.py`). Falta a integração com o Render Workflows.
+(`SISGEO_EXECUTOR`, desligada por padrão; regras em `app/services/sisgeo_jobs.py`).
 
 - `contract.py`: entrada e saída versionadas.
 - `runner.py`: roda a tarefa e devolve sempre uma saída do contrato. Não conhece o fornecedor.
 - `__main__.py`: execução local.
+- `render_app.py`: entrada do Render Workflows; único arquivo que usa o SDK do Render.
 - `requirements.txt`: só o que o executor usa.
 
 O código dos motores continua em `app/services/area_*.py`, sem cópia. Há um teste que impede o executor de carregar
@@ -35,13 +36,34 @@ Saída: `status` é `ok` (com `data`, igual ao que a tela já recebe) ou `erro` 
 | `entrada_invalida` | Não |
 | `area_acima_do_limite` | Não |
 | `analise_recusada` | Não |
+| `resultado_grande` | Não |
 | `satelite_indisponivel` | Sim |
 | `falha_inesperada` | Sim |
 
-## Variáveis de ambiente
+## Render Workflows
 
-- `EARTHENGINE_SERVICE_ACCOUNT` e `EARTHENGINE_PROJECT`: obrigatórias.
-- `ANTHROPIC_API_KEY`: dúvidas do motor 5; sem ela, seguem como dúvida.
-- `SISGEO_JOB_MAX_HA`: área máxima por tarefa (padrão 4500).
+| Campo do painel | Valor |
+|---|---|
+| Name | `sisgeo-worker` |
+| Language | Python 3 |
+| Branch / Region | `main` / Oregon |
+| Auto-Deploy | Off |
+| Root Directory | vazio |
+| Build Command | `pip install -r sisgeo_worker/requirements.txt` |
+| Start Command | `python -m sisgeo_worker.render_app` |
 
-Não configure `DATABASE_URL` nem `SECRET_KEY` no executor: ele não acessa o banco.
+Duas tarefas, ambas no plano Flex e sem novas tentativas do Render (quem repete é a fila do SiSFarm):
+
+- `analyze`: a análise. Recebe o contrato de entrada.
+- `check`: confere credenciais e acesso ao Earth Engine, sem analisar nada. Entrada: `[]`. Rodar depois de cada deploy.
+
+## Variáveis do Workflow
+
+- `PYTHON_VERSION`: `3.12.8`.
+- `EARTHENGINE_SERVICE_ACCOUNT`: JSON da conta de serviço, ou o caminho de um *Secret File*. Use uma conta só do executor, com os papéis
+  *Earth Engine Resource Viewer* e *Service Usage Consumer*. O sistema pede ao Google só o acesso de leitura.
+- `EARTHENGINE_PROJECT`: projeto do Google Cloud.
+- `ANTHROPIC_API_KEY`: dúvidas do motor 5, só com o Haiku. Use uma chave só do executor.
+- `SISGEO_JOB_MAX_HA` (padrão 4500) e `SISGEO_JOBS_TIMEOUT_MIN` (padrão 20): opcionais, iguais às do Web.
+
+Nunca coloque `DATABASE_URL`, `SECRET_KEY` ou `RENDER_API_KEY` no Workflow: ele se recusa a iniciar.

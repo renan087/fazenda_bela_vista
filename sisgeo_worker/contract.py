@@ -14,7 +14,7 @@ from typing import Any
 CONTRACT_VERSION = 1
 ENGINES = (1, 2, 3, 4, 5)
 MAX_INPUT_BYTES = 3_000_000  # o Render Workflows aceita até 4 MB de argumentos por tarefa
-MAX_OUTPUT_BYTES = 8_000_000  # a maior análise medida (4.500 ha) tem menos de 1 MB
+MAX_OUTPUT_BYTES = 3_500_000  # idem para o resultado; a maior análise medida (4.500 ha) tem menos de 1 MB
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 

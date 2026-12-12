@@ -26455,7 +26455,8 @@ async def area_analysis_check(
     diagnostics = admin and bool(diag.strip() or cache.strip())  # usam o banco: ficam sempre no servidor Web
     wanted = version
     try:
-        if get_executor() is not None and not diagnostics:
+        in_scope = admin or get_settings().sisgeo_queue_scope.strip().lower() == "todos"
+        if in_scope and not diagnostics and get_executor() is not None:
             # Com a fila ligada, o motor 5 nunca roda aqui: sem vaga no executor ou depois de uma falha, entra o motor 4.
             version = min(version, 4)
             if not reserva.strip():
@@ -26464,7 +26465,7 @@ async def area_analysis_check(
                     job = await run_in_threadpool(
                         lambda: sisgeo_jobs.enqueue(db, user_id=user.id, organization_id=user.organization_id, geometry=perimeter["geometry"],
                                                     area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
-                                                    profile=bool(perfil.strip()) and admin))
+                                                    profile=True))  # mede o consumo do Earth Engine, para o controle de custos
                     return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
         data = await run_in_threadpool(area_check.check_land_use, geometry, version,
                                        bool(diag.strip()) and admin,  # calibração: só o administrador

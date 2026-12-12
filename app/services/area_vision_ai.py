@@ -64,12 +64,20 @@ def resolve_vision_ai_config(settings: Settings | None = None) -> tuple[str, str
         or cfg.sisgeo_vision_fast_model
         or ai_models.ANTHROPIC_FAST_DEFAULT
     ).strip()
+    if "haiku" not in fast_model:
+        logger.warning("SISGEO_VISION_FAST_MODEL precisa ser um Haiku; usando %s", ai_models.ANTHROPIC_FAST_DEFAULT)
+        fast_model = ai_models.ANTHROPIC_FAST_DEFAULT
     opus_model = (
         os.getenv("SISGEO_VISION_OPUS_MODEL")
         or cfg.sisgeo_vision_opus_model
         or ai_models.ANTHROPIC_OPUS_DEFAULT
     ).strip()
     return api_key, fast_model, opus_model
+
+
+def opus_enabled(settings: Settings | None = None) -> bool:
+    """O SiSGeo usa só o Haiku. O Opus nas dúvidas volta apenas com SISGEO_VISION_OPUS_ENABLED=true."""
+    return bool((settings or get_settings()).sisgeo_vision_opus_enabled)
 
 
 def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -245,12 +253,12 @@ def resolve_inconclusive_doubts(
     rgb_stretched: np.ndarray | None,
     *,
     max_items: int = 3,
-    allow_opus_escalation: bool = True,
+    allow_opus_escalation: bool | None = None,
     escalation_threshold: float = 0.75,
     caller: Any = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Resolve apenas dúvidas inconclusivas em cascata Anthropic: Claude Haiku -> Claude Opus (exclusivo inconclusivo).
+    """Resolve apenas dúvidas inconclusivas com o Claude Haiku. A segunda etapa, com o Opus, fica desligada (ver opus_enabled).
 
     Nunca utiliza GPT-4o-mini ou imagens Google/Esri. Se não houver chave Anthropic ou imagem CBERS 2 m,
     preserva as dúvidas como `incerto` sem interromper a análise.
@@ -270,6 +278,8 @@ def resolve_inconclusive_doubts(
             "escalations": 0,
         }
 
+    if allow_opus_escalation is None:
+        allow_opus_escalation = opus_enabled(settings)
     fn = caller or call_anthropic_vlm
     resolved: list[dict[str, Any]] = []
     total_cost = 0.0

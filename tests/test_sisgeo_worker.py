@@ -98,5 +98,88 @@ def test_worker_does_not_load_web_or_database():
 
 def test_worker_versions_match_the_web():
     web = set((ROOT / "requirements.txt").read_text().splitlines())
-    worker = [line for line in (ROOT / "sisgeo_worker/requirements.txt").read_text().splitlines() if line and not line.startswith("#")]
+    worker = [line for line in (ROOT / "sisgeo_worker/requirements.txt").read_text().splitlines() if line and not line.startswith(("#", "render=="))]
     assert worker and [line for line in worker if line not in web] == []
+
+
+@pytest.fixture
+def render_app(monkeypatch):
+    """Carrega a entrada do Workflow com um SDK de mentira: o Web não instala o SDK do Render."""
+    import importlib
+    import types
+
+    tasks = {}
+
+    class Workflows:
+        started = False
+
+        def task(self, **options):
+            return lambda fn: tasks.setdefault(fn.__name__, (fn, options))[0]
+
+        def start(self):
+            Workflows.started = True
+
+    sdk = types.SimpleNamespace(Retry=lambda **k: k, TaskContext=object, Workflows=Workflows)
+    monkeypatch.setitem(sys.modules, "render", sdk)
+    monkeypatch.delitem(sys.modules, "sisgeo_worker.render_app", raising=False)
+    for name in runner.FORBIDDEN:
+        monkeypatch.delenv(name, raising=False)
+    module = importlib.import_module("sisgeo_worker.render_app")
+    yield module, tasks
+    sys.modules.pop("sisgeo_worker.render_app", None)
+
+
+def test_render_tasks_use_flex_without_provider_retries(render_app, monkeypatch):
+    module, tasks = render_app
+    assert set(tasks) == {"analyze", "check"}
+    assert all(o["plan"] == "flex" and o["retry"]["max_retries"] == 0 for _, o in tasks.values())
+    assert tasks["analyze"][1]["timeout_seconds"] == 1200
+    for raw, seconds in (("5", 300), ("0", 60), ("999", 3600), ("x", 1200)):
+        monkeypatch.setenv("SISGEO_JOBS_TIMEOUT_MIN", raw)
+        assert module.timeout_seconds() == seconds
+    monkeypatch.setattr(area_check, "check_land_use", lambda *a: {"ok": 1})
+    assert tasks["analyze"][0](None, _job())["status"] == "ok"
+
+
+def test_render_entry_refuses_the_site_secrets(render_app, monkeypatch):
+    module, _ = render_app
+    module.main()
+    assert module.app.started
+    monkeypatch.setenv("DATABASE_URL", "postgresql://usuario:senha@banco")
+    with pytest.raises(SystemExit) as stop:
+        module.main()
+    assert "DATABASE_URL" in str(stop.value) and "senha" not in str(stop.value)
+
+
+def test_result_above_the_provider_limit_is_an_error(monkeypatch):
+    monkeypatch.setattr(area_check, "check_land_use", lambda *a: {"x": "a" * contract.MAX_OUTPUT_BYTES})
+    out = runner.run(_job())
+    assert out["error"]["code"] == "resultado_grande" and not out["error"]["retryable"]
+
+
+def test_self_check_never_returns_secrets(monkeypatch):
+    import httpx
+
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-segredo")
+    for name in runner.FORBIDDEN:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(area_analysis, "_ee_credentials", lambda: {"client_email": "conta@x.iam", "private_key": "segredo", "project_id": "projeto-x"})
+    monkeypatch.setattr(get_settings(), "earthengine_project", "projeto-x")
+    monkeypatch.setattr(area_analysis, "_ee_headers", lambda creds: {"Authorization": "Bearer segredo"})
+    answers = iter([httpx.Response(200, json={"result": 1}), httpx.Response(403, json={"error": "segredo"})])
+
+    def post(url, **kwargs):
+        answer = next(answers)
+        answer.request = httpx.Request("POST", url)
+        return answer
+
+    monkeypatch.setattr(httpx, "post", post)
+    good = runner.self_check()
+    assert good["ok"] and good["earth_engine"] == "ok" and "haiku" in good["ia_modelo"] and good["ia_escalonamento"] is False
+    bad = runner.self_check()
+    assert not bad["ok"] and "403" in bad["earth_engine"]
+    monkeypatch.setattr(area_analysis, "_ee_credentials", lambda: None)
+    assert not runner.self_check()["ok"]
+    assert "segredo" not in json.dumps([good, bad]) and "conta@" not in json.dumps([good, bad])

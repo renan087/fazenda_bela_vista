@@ -5,3 +5,5 @@ httpx==0.28.1
 pillow==11.1.0
 anthropic==2.10.0
 numpy==2.2.6
+# SDK oficial do Render Workflows: só o executor usa.
+render==1.14.0
