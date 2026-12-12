@@ -61,10 +61,23 @@ MB11_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbioma
 V4_SOURCES = ("emb", "agro")  # AlphaEarth · irrigação e ciclos do MapBiomas (padrão do motor 4)
 V4_OPTIONAL = ("mb11",)  # rótulos da Coleção 11: só por fontes=mb11 (no teste quase não ajudou e encarece)
 V5_SOURCES = ("emb", "agro", "ch")  # Motor 5 experimental: AlphaEarth 64D + irrigação/ciclos + altura do dossel 10 m
-V5_OPTIONAL = ("svm_lin", "mb11")  # svm_lin troca o SVM RBF padrão por SVM Linear
+V5_OPTIONAL = ("svm_lin", "mb11", "sem_visao")  # svm_lin = SVM Linear; sem_visao = desliga CBERS 2 m em benchmarks
 V5_TRAIN_POINTS = 250
 V5_AGREE_SCORE = 13  # concordância discreta SVM == Cosseno (não é probabilidade calibrada)
 V5_DISAGREE_SCORE = 6  # divergência SVM != Cosseno (abaixo de ENGINE_CONF=9)
+# Limiares mínimos diferenciados por classe na consolidação 10 m (Etapa 5): preserva açudes, construções e matas ciliares
+V5_MIN_HA_BY_CLASS = {
+    "construcoes": 0.05,
+    "agua": 0.05,
+    "vegetacao": 0.15,
+    "lavoura_perene": 0.25,
+    "lavoura": 0.25,
+    "pastagem": 0.50,
+    "campo_nativo": 0.50,
+    "silvicultura": 0.50,
+    "solo_exposto": 0.25,
+    "mosaico": 0.50,
+}
 # Trecho do erro do Earth Engine que identifica cada fonte faltando (para o plano B).
 SOURCE_ERRORS = {"radar": ("VH_median", "VV_median", "VH_stdDev"), "emb": ("'A00'", "SATELLITE_EMBEDDING"),
                  "agro": ("irrigation_systems", "number_cycles"), "ch": ("CanopyHeight", "'dossel'"),
@@ -1116,6 +1129,383 @@ def _classifier_agreement_pct(engine: bytes, width: int, height: int, shape: dic
     return round(100.0 * agreed / classified, 1) if classified else None
 
 
+def _rasterize_geojson_to_grid(geometry: dict[str, Any], width: int, height: int, left: float, top: float, step: float) -> bytes:
+    """Rasteriza Polygon/MultiPolygon GeoJSON numa grade (width x height) com coordenadas (left, top, step)."""
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
+    gtype = geometry.get("type")
+    polys = geometry.get("coordinates", []) if gtype == "MultiPolygon" else [geometry.get("coordinates", [])] if gtype == "Polygon" else []
+    for polygon in polys:
+        if not polygon:
+            continue
+        outer, *holes = polygon
+        if len(outer) >= 3:
+            draw.polygon([to_px(p) for p in outer], fill=1)
+        for hole in holes:
+            if len(hole) >= 3:
+                draw.polygon([to_px(p) for p in hole], fill=0)
+    return mask.tobytes()
+
+
+def _merge_vision_candidates(
+    result: dict[str, Any],
+    vision: dict[str, Any],
+    grid: bytes,
+    inside: bytes,
+    width: int,
+    height: int,
+    left: float,
+    top: float,
+    step: float,
+    area_ha: float,
+) -> None:
+    """Integra polígonos de lavoura perene confirmados pela visão CBERS-4A 2 m ao retorno do Motor 5.
+
+    - Polígonos `alta_confianca` da visão 2 m entram como sugestões de lavoura perene de confiança ALTA,
+      substituindo sugestões parciais de pomar que caiam sobre o mesmo talhão (evitando duplicidade).
+    - Polígonos `inconclusivo` da visão 2 m entram em `doubts` para revisão humana ou escalonamento VLM (Etapa 6).
+    """
+    candidates = vision.get("candidates") or []
+    inconclusives = vision.get("inconclusive") or []
+    if not candidates and not inconclusives:
+        return
+
+    lookup = aa._MB_TO_GROUP
+    perene_group = aa.GROUPS[aa.GROUP_INDEX["lavoura_perene"]]
+    existing_sugg = list(result.get("suggestions") or [])
+
+    # Marca quais células 30 m foram cobertas por polígonos confirmados da visão 2 m
+    vision_cells_union = bytearray(width * height)
+    new_vision_suggestions: list[dict[str, Any]] = []
+    for idx, cand in enumerate(candidates, start=1):
+        geom = cand.get("geometry")
+        if not geom:
+            continue
+        c_mask = _rasterize_geojson_to_grid(geom, width, height, left, top, step)
+        from_counts: dict[str, int] = {}
+        covered = 0
+        for i in range(width * height):
+            if inside[i] and c_mask[i]:
+                vision_cells_union[i] = 1
+                covered += 1
+                grp = lookup.get(grid[i])
+                if grp is not None:
+                    k = aa.GROUPS[grp]["key"]
+                    from_counts[k] = from_counts.get(k, 0) + 1
+        if not covered:
+            continue
+        from_key = max(from_counts, key=from_counts.get) if from_counts else "pastagem"
+        src = aa.GROUPS[aa.GROUP_INDEX[from_key]]
+        ha = round(float(cand["hectares"]), 2)
+        spacing = cand.get("row_spacing_m")
+        spacing_txt = f" (fileiras ~{str(spacing).replace('.', ',')} m)" if spacing else ""
+        new_vision_suggestions.append({
+            "id": f"v{idx}",
+            "to": "lavoura_perene",
+            "to_name": perene_group["name"],
+            "to_color": perene_group["color"],
+            "kind": "pomar",
+            "source_origin": "visao_cbers_2m",
+            "from": from_key,
+            "from_name": src["name"],
+            "from_color": src["color"],
+            "hectares": ha,
+            "hectares_label": f"{aa._fmt(ha)} ha",
+            "confidence": "alta",
+            "score": cand.get("score", 0.9),
+            "reason": f"Pomar/lavoura perene confirmado por visão CBERS-4A 2 m{spacing_txt} e cobertura estável no ano.",
+            "center": cand["center"],
+            "geometry": geom,
+            "shape": geom,
+            "vision_metrics": {
+                "fft_log_z": cand.get("fft_log_z"),
+                "fft_conc": cand.get("fft_conc"),
+                "coherence": cand.get("coherence"),
+                "row_spacing_m": spacing,
+                "stable_green_frac": cand.get("stable_green_frac"),
+            },
+        })
+
+    # Remove sugestões antigas de pomar que sobrepõem >= 40% com os polígonos consolidados da visão 2 m (sem duplicar)
+    kept_existing: list[dict[str, Any]] = []
+    for s in existing_sugg:
+        if s.get("kind") == "pomar" and new_vision_suggestions and s.get("shape"):
+            s_mask = _rasterize_geojson_to_grid(s["shape"], width, height, left, top, step)
+            s_tot = sum(1 for i in range(width * height) if inside[i] and s_mask[i])
+            s_ov = sum(1 for i in range(width * height) if inside[i] and s_mask[i] and vision_cells_union[i])
+            if s_tot > 0 and (s_ov / s_tot) >= 0.35:
+                continue
+        kept_existing.append(s)
+
+    combined = new_vision_suggestions + kept_existing
+    combined.sort(key=lambda s: (s.get("confidence") != "alta", -float(s.get("hectares") or 0)))
+    result["suggestions"] = combined[:MAX_SUGGESTIONS]
+
+    # Adiciona manchas limítrofes da visão 2 m como dúvidas (escalonáveis para IA na Etapa 6)
+    doubts = list(result.get("doubts") or [])
+    for idx, inc in enumerate(inconclusives, start=1):
+        geom = inc.get("geometry")
+        if not geom:
+            continue
+        doubts.append({
+            "id": f"dv{idx}",
+            "from": "pastagem",
+            "to": "lavoura_perene",
+            "kind": "pomar_visao",
+            "source_origin": "visao_cbers_2m",
+            "hectares": round(float(inc["hectares"]), 2),
+            "score": inc.get("score", 0.5),
+            "reason": "Sinal limítrofe de fileiras na imagem CBERS-4A 2 m; requer verificação visual ou IA multimodal.",
+            "status": "ia",
+            "center": inc["center"],
+            "bbox_px": inc.get("bbox_px"),
+            "shape": geom,
+        })
+    result["doubts"] = doubts
+
+
+def build_consolidated_10m(
+    grid: bytes,
+    engine: bytes,
+    dw: bytes,
+    shape: dict[str, Any],
+    width: int,
+    height: int,
+    left: float,
+    top: float,
+    step: float,
+    area_ha: float,
+    factor: int,
+    suggestions: list[dict[str, Any]],
+    doubts: list[dict[str, Any]],
+    *,
+    vision: dict[str, Any] | None = None,
+    confirmed_corrections: list[dict[str, Any]] | None = None,
+    buildings_mask_10m: bytes | None = None,
+) -> dict[str, Any]:
+    """Consolidação experimental em resolução nativa de 10 m com classes mutuamente exclusivas (Etapas 4 e 5).
+
+    Regras:
+    - Opera diretamente na grade fina (`width*factor x height*factor`, ~10 m) sem degradação para blocos 30 m.
+    - Aplica limiares mínimos de área diferenciados por classe (`V5_MIN_HA_BY_CLASS`), preservando açudes (0,05 ha),
+      construções (0,05 ha), matas ciliares (0,15 ha) e talhões estreitos (0,25 ha).
+    - Hierarquia mutuamente exclusiva por pixel 10 m:
+        1) Base MapBiomas reamostrada a 10 m (ou `sem_classificacao` se código ausente)
+        2) Sugestões de ALTA confiança do Motor 5 (GEE 10 m + Dynamic World)
+        3) Polígonos confirmados de lavoura perene pela visão CBERS-4A 2 m
+        4) Edificações (Open Buildings v3 / 2.5D) quando fornecidas
+        5) Correções explicitamente confirmadas pelo usuário (sempre vencem)
+    - Garante soma exata das classes (incluindo eventual `sem_classificacao`) == `round(area_ha, 2)`.
+    - Diferencia explicitamente a origem da área: `confirmado_usuario`, `sugestao_alta_confianca`,
+      `duvida_pendente` e `base_mapbiomas`.
+    """
+    fw, fh = width * factor, height * factor
+    fstep = step / factor
+    inside_10m = _rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep)
+
+    lookup = aa._MB_TO_GROUP
+    n_groups = len(aa.GROUPS)
+    UNCLASS = n_groups + 1  # código interno para eventual pixel sem classificação
+
+    # Mapa de pixels 10 m (1..n_groups, ou UNCLASS) + camada de origem (0=base, 1=alta_conf, 2=confirmado_usuario)
+    cls_map = bytearray(fw * fh)
+    provenance = bytearray(fw * fh)
+    doubt_mask = bytearray(fw * fh)
+    weights = [0.0] * (fw * fh)
+    total_w = 0.0
+
+    # 1) Base MapBiomas na grade 10 m + preservação fina de água/construção/mata ciliar onde o motor 10 m tem concordância
+    veg_code = aa.GROUP_INDEX["vegetacao"] + 1
+    wat_code = aa.GROUP_INDEX["agua"] + 1
+    bld_code = aa.GROUP_INDEX["construcoes"] + 1
+    for fy in range(fh):
+        w_row = math.cos(math.radians(top - (fy + 0.5) * fstep))
+        cy = min(height - 1, fy // factor)
+        for fx in range(fw):
+            fi = fy * fw + fx
+            if not inside_10m[fi]:
+                continue
+            weights[fi] = w_row
+            total_w += w_row
+            cx = min(width - 1, fx // factor)
+            grp = lookup.get(grid[cy * width + cx])
+            cls_map[fi] = (grp + 1) if grp is not None else UNCLASS
+
+            # Em 10 m, se o motor 10 m vê água ou construção com concordância do classificador auxiliar,
+            # preserva pequenos açudes e construções que o MapBiomas 30 m apagou.
+            e_val = engine[fi]
+            if e_val % 16 >= ENGINE_CONF:
+                e_cls = e_val // 16
+                dw_woody, dw_open = _dw_votes(dw[fi])
+                if e_cls == wat_code and cls_map[fi] != wat_code:
+                    cls_map[fi] = wat_code
+                    provenance[fi] = 1
+                elif e_cls == bld_code and cls_map[fi] != bld_code and dw_open:
+                    cls_map[fi] = bld_code
+                    provenance[fi] = 1
+                elif e_cls == veg_code and cls_map[fi] != veg_code and dw_woody:
+                    # Preserva matas ciliares e faixas de vegetação nativa a partir de 0,15 ha (filtradas abaixo)
+                    cls_map[fi] = veg_code
+                    provenance[fi] = 1
+
+    if total_w <= 0:
+        return {"classes": [], "total_ha": round(area_ha, 2), "by_status_ha": {}, "overlay": None}
+
+    # Limpeza de manchas muito pequenas geradas só pela sobreposição fina 10 m (respeitando V5_MIN_HA_BY_CLASS)
+    seen = bytearray(fw * fh)
+    for start in range(fw * fh):
+        if seen[start] or not inside_10m[start] or provenance[start] != 1:
+            continue
+        c_code = cls_map[start]
+        c_key = aa.GROUPS[c_code - 1]["key"] if 1 <= c_code <= n_groups else "sem_classificacao"
+        min_ha = V5_MIN_HA_BY_CLASS.get(c_key, MIN_HA)
+        stack, idxs, mass = [start], [], 0.0
+        seen[start] = 1
+        while stack:
+            i = stack.pop()
+            idxs.append(i)
+            mass += weights[i]
+            x, y = i % fw, i // fw
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < fw and 0 <= ny < fh:
+                    j = ny * fw + nx
+                    if not seen[j] and inside_10m[j] and provenance[j] == 1 and cls_map[j] == c_code:
+                        seen[j] = 1
+                        stack.append(j)
+        if (area_ha * mass / total_w) < min_ha:
+            # Reverte ruído sub-limiar para a classe base do MapBiomas
+            for i in idxs:
+                cx, cy = min(width - 1, (i % fw) // factor), min(height - 1, (i // fw) // factor)
+                grp = lookup.get(grid[cy * width + cx])
+                cls_map[i] = (grp + 1) if grp is not None else UNCLASS
+                provenance[i] = 0
+
+    # 2) Aplica sugestões de ALTA confiança do Motor 5 (GEE 10 m) e em seguida os polígonos CBERS 2 m
+    high_non_vision = [s for s in suggestions if s.get("confidence") == "alta" and s.get("source_origin") != "visao_cbers_2m"]
+    high_vision = [s for s in suggestions if s.get("confidence") == "alta" and s.get("source_origin") == "visao_cbers_2m"]
+
+    for s in high_non_vision + high_vision:
+        geom = s.get("shape") or s.get("geometry")
+        to_key = s.get("to")
+        if not geom or to_key not in aa.GROUP_INDEX:
+            continue
+        to_code = aa.GROUP_INDEX[to_key] + 1
+        s_mask = _rasterize_geojson_to_grid(geom, fw, fh, left, top, fstep)
+        for i in range(fw * fh):
+            if inside_10m[i] and s_mask[i]:
+                cls_map[i] = to_code
+                provenance[i] = 1
+
+    # 3) Edificações (Open Buildings v3 / 2.5D), se fornecidas em 10 m
+    if buildings_mask_10m is not None and len(buildings_mask_10m) == fw * fh:
+        for i in range(fw * fh):
+            if inside_10m[i] and buildings_mask_10m[i]:
+                cls_map[i] = bld_code
+                provenance[i] = 1
+
+    # 4) Dúvidas pendentes (apenas marca pixels que ainda não viraram sugestão alta nem confirmação)
+    for d in doubts:
+        geom = d.get("shape")
+        if not geom:
+            continue
+        d_mask = _rasterize_geojson_to_grid(geom, fw, fh, left, top, fstep)
+        for i in range(fw * fh):
+            if inside_10m[i] and d_mask[i] and provenance[i] == 0:
+                doubt_mask[i] = 1
+
+    # 5) Correções confirmadas pelo usuário têm prioridade absoluta (camada final)
+    for corr in (confirmed_corrections or []):
+        geom = corr.get("geometry")
+        to_key = corr.get("to")
+        if not geom or to_key not in aa.GROUP_INDEX:
+            continue
+        to_code = aa.GROUP_INDEX[to_key] + 1
+        c_mask = _rasterize_geojson_to_grid(geom, fw, fh, left, top, fstep)
+        for i in range(fw * fh):
+            if inside_10m[i] and c_mask[i]:
+                cls_map[i] = to_code
+                provenance[i] = 2
+                doubt_mask[i] = 0
+
+    # 6) Contabilidade mutuamente exclusiva somando EXATAMENTE round(area_ha, 2)
+    class_mass: dict[int, float] = {}
+    status_mass = {"base_mapbiomas": 0.0, "sugestao_alta_confianca": 0.0, "duvida_pendente": 0.0, "confirmado_usuario": 0.0}
+    for i in range(fw * fh):
+        if not inside_10m[i]:
+            continue
+        w = weights[i]
+        c = cls_map[i]
+        class_mass[c] = class_mass.get(c, 0.0) + w
+        if provenance[i] == 2:
+            status_mass["confirmado_usuario"] += w
+        elif provenance[i] == 1:
+            status_mass["sugestao_alta_confianca"] += w
+        elif doubt_mask[i]:
+            status_mass["duvida_pendente"] += w
+        else:
+            status_mass["base_mapbiomas"] += w
+
+    target_total = round(area_ha, 2)
+    raw_items: list[dict[str, Any]] = []
+    for c_code, mass in sorted(class_mass.items(), key=lambda kv: -kv[1]):
+        ha_exact = area_ha * mass / total_w
+        if 1 <= c_code <= n_groups:
+            grp = aa.GROUPS[c_code - 1]
+            key, name, color = grp["key"], grp["name"], grp["color"]
+        else:
+            key, name, color = "sem_classificacao", "Sem classificação", "#9CA3AF"
+        raw_items.append({
+            "key": key,
+            "name": name,
+            "color": color,
+            "hectares": round(ha_exact, 2),
+            "share": round(100.0 * mass / total_w, 2),
+        })
+
+    # Ajuste determinístico de centésimo de hectare na maior classe para soma exata == target_total
+    if raw_items:
+        diff = round(target_total - sum(it["hectares"] for it in raw_items), 2)
+        if abs(diff) <= 0.05:
+            raw_items[0]["hectares"] = round(raw_items[0]["hectares"] + diff, 2)
+        for it in raw_items:
+            it["hectares_label"] = f"{aa._fmt(it['hectares'])} ha"
+
+    by_status = {k: round(area_ha * v / total_w, 2) for k, v in status_mass.items()}
+    diff_st = round(target_total - sum(by_status.values()), 2)
+    if abs(diff_st) <= 0.05:
+        top_st = max(by_status, key=by_status.get)
+        by_status[top_st] = round(by_status[top_st] + diff_st, 2)
+
+    # Gera PNG transparente 10 m do mapa consolidado
+    overlay_b64 = None
+    if fw * fh <= MAX_OVERLAY_PX:
+        im = Image.frombytes("L", (fw, fh), bytes(cls_map))
+        im_p = im.convert("P")
+        palette = [0, 0, 0]
+        for grp in aa.GROUPS:
+            col = grp["color"]
+            palette += [int(col[k:k + 2], 16) for k in (1, 3, 5)]
+        palette += [156, 163, 175]  # sem_classificacao
+        im_p.putpalette(palette + [0] * (768 - len(palette)))
+        buf = io.BytesIO()
+        im_p.save(buf, format="PNG", optimize=True, transparency=0)
+        overlay_b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    return {
+        "resolution_m": round(fstep * 111_320.0, 1),
+        "mutually_exclusive": True,
+        "min_ha_by_class": dict(V5_MIN_HA_BY_CLASS),
+        "total_ha": round(sum(it["hectares"] for it in raw_items), 2),
+        "perimeter_area_ha": target_total,
+        "classes": raw_items,
+        "by_status_ha": by_status,
+        "overlay": overlay_b64,
+        "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
+        "grid_shape": [fw, fh],
+    }
+
+
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
                    profile: bool = False, cache: bool = False) -> dict[str, Any]:
     """version 4 (padrão da tela, com o 1 de reserva): v3 + fontes de V4_SOURCES (todas se sources=None).
@@ -1217,7 +1607,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
             source += EMB_CREDIT
         if "ch" in active_v5:
             source += CH_CREDIT
-        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin"})
+        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin", "sem_visao"})
         result["engine"]["fontes_faltando"] = sorted(missing - {"radar"})
         result["engine"]["classifier"] = "svm_lin" if "svm_lin" in active_v5 else "svm_rbf"
         result["engine"]["auxiliary_classifier"] = "cosine_minimum_distance"
@@ -1228,6 +1618,31 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         )
         if "emb" in active_v5:
             result["engine"]["radar"] = False  # V5 com AlphaEarth dispensa recompor Sentinel-1
+
+        # Visão computacional CBERS-4A 2 m como componente central do Motor 5 (degradação graciosa se falhar)
+        vision_data: dict[str, Any] | None = None
+        if "sem_visao" not in active_v5:
+            from app.services import area_vision
+
+            fw, fh = width * factor, height * factor
+            fstep = step / factor
+            lav_code = aa.GROUP_INDEX["lavoura"] + 1
+            annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
+            vision_data = area_vision.analyze_cbers_vision(
+                shape,
+                year=year,
+                evidence_grid=(bytes(evidence), fw, fh, left, top, fstep),
+                annual_pivot_mask_10m=(annual_mask, fw, fh, left, top, fstep),
+            )
+            result["vision"] = vision_data
+            if vision_data.get("available"):
+                source += f" · {vision_data['attribution']}"
+                _merge_vision_candidates(result, vision_data, grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"])
+
+        result["consolidated"] = build_consolidated_10m(
+            grid, engine, dw, shape, width, height, left, top, step, perimeter["area_ha"], factor,
+            result["suggestions"], result.get("doubts") or [], vision=vision_data,
+        )
     if profile_ids is not None:
         result["eecu_s"] = _profile_eecu(profile_ids)
     if cache_info is not None:

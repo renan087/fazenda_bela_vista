@@ -1665,3 +1665,89 @@ def test_engine_v5_expression_sampling_fallbacks_and_super_admin_gate(area_app, 
                             data={"csrf_token": csrf_guest, "geometry": json.dumps(SQUARE), "motor": "5", "fontes": "svm_lin"})
     assert r_guest.status_code == 200 and r_guest.json()["data"]["engine_version"] == 4
     assert recorded[-1] == (4, None)
+
+
+def test_engine_v5_consolidated_10m_mutually_exclusive_and_vision_merge(monkeypatch):
+    """Etapa 4 e 5: consolidação 10 m mutuamente exclusiva somando exatamente o perímetro,
+    com limiares diferenciados por classe, fusão dos polígonos CBERS 2 m e prioridade para confirmações do usuário."""
+    _fake_check(monkeypatch)
+    # 1) Simula visão CBERS 2 m retornando um polígono sobre o canto superior esquerdo do quadrado (pasto no MapBiomas)
+    w, e, s, n = -43.46, -43.4508, -13.95, -13.9409
+    orchard_poly = {
+        "type": "MultiPolygon",
+        "coordinates": [[[[w + 0.001, n - 0.001], [w + 0.004, n - 0.001], [w + 0.004, n - 0.004], [w + 0.001, n - 0.004], [w + 0.001, n - 0.001]]]],
+    }
+    fake_vision = {
+        "status": "ok",
+        "available": True,
+        "scene_id": "CBERS4A_FAKE",
+        "scene_date": "2026-10-19",
+        "license": "CC-BY 4.0",
+        "attribution": "Imagens CBERS-4A WPM 2 m © INPE / Brazil Data Cube (CC-BY 4.0)",
+        "candidates": [{
+            "id": "cv1",
+            "hectares": 10.8,
+            "tier": "alta_confianca",
+            "score": 0.94,
+            "fft_log_z": 7.2,
+            "fft_conc": 0.42,
+            "coherence": 0.61,
+            "row_spacing_m": 7.0,
+            "stable_green_frac": 0.95,
+            "center": [n - 0.0025, w + 0.0025],
+            "geometry": orchard_poly,
+        }],
+        "inconclusive": [{
+            "id": "cv_inc1",
+            "hectares": 2.4,
+            "tier": "inconclusivo",
+            "score": 0.52,
+            "center": [s + 0.002, e - 0.002],
+            "bbox_px": [10, 10, 80, 80],
+            "geometry": {
+                "type": "MultiPolygon",
+                "coordinates": [[[[e - 0.003, s + 0.003], [e - 0.001, s + 0.003], [e - 0.001, s + 0.001], [e - 0.003, s + 0.001], [e - 0.003, s + 0.003]]]],
+            },
+        }],
+        "rejected": [],
+    }
+    from app.services import area_vision as av
+    monkeypatch.setattr(av, "analyze_cbers_vision", lambda *a, **k: fake_vision)
+    real_eng = area_check._fetch_engine
+    monkeypatch.setattr(area_check, "_fetch_engine",
+                        lambda *a, version=1, sources=frozenset(), **k: real_eng(*a, version=1))
+
+    res = area_check.check_land_use(SQUARE, version=5)
+    assert res["vision"]["status"] == "ok" and "CBERS-4A" in res["source"]
+    # O polígono de visão virou sugestão de alta confiança de lavoura perene e a mancha limítrofe virou dúvida
+    assert any(sg["source_origin"] == "visao_cbers_2m" and sg["to"] == "lavoura_perene" and sg["confidence"] == "alta"
+               for sg in res["suggestions"] if sg.get("source_origin"))
+    assert any(db.get("source_origin") == "visao_cbers_2m" and db["status"] == "ia" for db in res["doubts"])
+
+    cons = res["consolidated"]
+    assert cons["mutually_exclusive"] is True
+    assert cons["total_ha"] == cons["perimeter_area_ha"]
+    assert round(sum(c["hectares"] for c in cons["classes"]), 2) == cons["perimeter_area_ha"]
+    assert round(sum(cons["by_status_ha"].values()), 2) == cons["perimeter_area_ha"]
+    by_key = {c["key"]: c["hectares"] for c in cons["classes"]}
+    assert by_key.get("lavoura_perene", 0) > 8.0
+    assert cons["by_status_ha"]["sugestao_alta_confianca"] > 8.0
+    assert cons["by_status_ha"]["duvida_pendente"] > 0.0
+    assert cons["overlay"].startswith("data:image/png;base64,")
+    assert cons["min_ha_by_class"]["agua"] == 0.05 and cons["min_ha_by_class"]["construcoes"] == 0.05
+
+    # 2) Correção confirmada pelo usuário vence sobre base/sugestão e aparece separada em confirmado_usuario
+    perim = aa.describe_perimeter(SQUARE, source="")
+    w0, s0, e0, n0 = aa.geometry_bounds(perim["geometry"])
+    grid, gw, gh, left, top, step, _yr, _col = aa._cached_read(w0, s0, e0, n0, aa._read_mapbiomas)
+    fw, fh = gw * 3, gh * 3
+    eng_bytes = bytes([PAS + 13] * (fw * fh))
+    dw_bytes = bytes([0] * (fw * fh))
+    user_corr = [{"geometry": orchard_poly, "to": "agua"}]
+    cons_u = area_check.build_consolidated_10m(
+        grid, eng_bytes, dw_bytes, perim["geometry"], gw, gh, left, top, step, perim["area_ha"], 3,
+        res["suggestions"], res["doubts"], confirmed_corrections=user_corr,
+    )
+    assert cons_u["total_ha"] == cons_u["perimeter_area_ha"]
+    assert cons_u["by_status_ha"]["confirmado_usuario"] > 8.0
+    assert any(c["key"] == "agua" and c["hectares"] > 8.0 for c in cons_u["classes"])
