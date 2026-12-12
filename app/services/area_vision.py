@@ -676,6 +676,139 @@ def _circularity_and_rect(cells: list[tuple[int, int]]) -> tuple[float, float]:
     return round(circ, 3), round(rect, 3)
 
 
+def _box_mean(arr: np.ndarray, radius: int) -> np.ndarray:
+    """Média em janela quadrada (2*radius+1)x(2*radius+1) em O(HW) via imagem integral."""
+    p = np.pad(arr.astype(np.float64), ((radius + 1, radius), (radius + 1, radius)), mode="edge")
+    ii = np.cumsum(np.cumsum(p, axis=0), axis=1)
+    k = 2 * radius + 1
+    return ((ii[k:, k:] - ii[:-k, k:] - ii[k:, :-k] + ii[:-k, :-k]) / float(k * k)).astype(np.float32)
+
+
+def _douglas_peucker_closed(pts: list[tuple[int, int]], tol_px: float) -> list[tuple[int, int]]:
+    """Simplifica um anel fechado removendo micro-degraus de 2 m abaixo de `tol_px` (ex.: 1,5 px = 3 m)."""
+    if tol_px <= 0 or len(pts) <= 6:
+        return pts
+
+    def dp(seq: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        if len(seq) <= 2:
+            return seq
+        x0, y0 = seq[0]
+        x1, y1 = seq[-1]
+        dx, dy = x1 - x0, y1 - y0
+        denom = math.hypot(dx, dy)
+        best_d = -1.0
+        best_i = 0
+        for i in range(1, len(seq) - 1):
+            px, py = seq[i]
+            d = abs(dy * px - dx * py + x1 * y0 - y1 * x0) / denom if denom > 1e-9 else math.hypot(px - x0, py - y0)
+            if d > best_d:
+                best_d, best_i = d, i
+        if best_d > tol_px:
+            left = dp(seq[:best_i + 1])
+            right = dp(seq[best_i:])
+            return left[:-1] + right
+        return [seq[0], seq[-1]]
+
+    # Divide o anel fechado nos 2 pontos mais distantes entre si para simplificar sem artefato de costura
+    p0 = pts[0]
+    far_i = max(range(1, len(pts)), key=lambda i: (pts[i][0] - p0[0]) ** 2 + (pts[i][1] - p0[1]) ** 2)
+    a = dp(pts[:far_i + 1])
+    b = dp(pts[far_i:] + [pts[0]])
+    merged = a[:-1] + b[:-1]
+    return merged if len(merged) >= 3 else pts
+
+
+def refine_boundary_2m(
+    comp_grid: np.ndarray,
+    cell_px: int,
+    gray_2m: np.ndarray,
+    inside_2m: np.ndarray,
+    *,
+    annual_2m: np.ndarray | None = None,
+    step_m: float = 2.0,
+) -> tuple[np.ndarray, int, int]:
+    """Refina o contorno de uma componente da grade 8 m diretamente na resolução nativa 2 m (banda ±16 m).
+
+    - Preserva o miolo seguro (`core`, erosão de 10 m) para nunca abrir fissuras em carreadores internos.
+    - Na faixa de fronteira (±16 m), ajusta os pixels a 2 m usando gradiente macro de luminância,
+      rugosidade local 10x10 m, limites radiométricos do próprio talhão (rejeita solo claro / pivô e água escura)
+      e veto rígido à máscara de lavoura anual 10 m e ao exterior do perímetro 2 m.
+    - Retorna `(mascara_2m_recortada, x0_px, y0_px)` apenas na janela local da componente (baixo consumo de RAM).
+    """
+    h_px, w_px = gray_2m.shape
+    ys_g, xs_g = np.nonzero(comp_grid)
+    if len(ys_g) == 0:
+        return np.zeros((0, 0), dtype=bool), 0, 0
+
+    pad_px = max(24, int(round(56.0 / max(step_m, 0.5))))
+    y0 = max(0, int(ys_g.min()) * cell_px - pad_px)
+    y1 = min(h_px, (int(ys_g.max()) + 1) * cell_px + pad_px)
+    x0 = max(0, int(xs_g.min()) * cell_px - pad_px)
+    x1 = min(w_px, (int(xs_g.max()) + 1) * cell_px + pad_px)
+
+    # Upsample rápido da componente 8 m para 2 m na janela local [y0:y1, x0:x1]
+    gy_idx = np.clip(np.arange(y0, y1) // cell_px, 0, comp_grid.shape[0] - 1)
+    gx_idx = np.clip(np.arange(x0, x1) // cell_px, 0, comp_grid.shape[1] - 1)
+    m = comp_grid[np.ix_(gy_idx, gx_idx)].copy()
+
+    sub_in = inside_2m[y0:y1, x0:x1] > 0
+    m &= sub_in
+    if int(np.sum(m)) < 64:
+        return m, x0, y0
+
+    sub_gray = gray_2m[y0:y1, x0:x1]
+    sub_an = annual_2m[y0:y1, x0:x1] if annual_2m is not None else np.zeros_like(m)
+
+    # Textura local 10x10 m (r=2 -> 5x5 px a 2 m) + luminância 6x6 m + gradiente macro 10 m
+    r_tex = max(1, int(round(4.0 / max(step_m, 0.5))))
+    mu_g = _box_mean(sub_gray, r_tex)
+    mu_g2 = _box_mean(sub_gray * sub_gray, r_tex)
+    local_std = np.sqrt(np.maximum(mu_g2 - mu_g * mu_g, 0.0))
+    lum_s = _box_mean(sub_gray, 1)
+    lum_jump = np.hypot(
+        np.pad(np.abs(mu_g[:, 2:] - mu_g[:, :-2]), ((0, 0), (1, 1)), mode="edge"),
+        np.pad(np.abs(mu_g[2:, :] - mu_g[:-2, :]), ((1, 1), (0, 0)), mode="edge"),
+    )
+
+    erode_r = max(3, int(round(10.0 / max(step_m, 0.5))))
+    band_r = max(5, int(round(16.0 / max(step_m, 0.5))))
+    core = _binary_erode(m, erode_r)
+    if int(np.sum(core)) < 150:
+        core = m
+    outer_lim = _binary_dilate(m, band_r) & sub_in
+
+    in_lum_p04, in_lum_p92 = np.percentile(lum_s[core], [4, 92])
+    in_std_p15 = float(np.percentile(local_std[core], 15))
+
+    not_bright = lum_s <= min(0.71, float(in_lum_p92) + 0.04)
+    not_water = lum_s >= max(0.14, float(in_lum_p04) - 0.03)
+    has_rows = local_std >= max(0.055, min(0.090, in_std_p15 * 0.76))
+    ok_border = sub_in & (~sub_an) & not_bright & not_water & has_rows & (lum_jump < 0.14)
+
+    # Preserva o miolo seguro removendo apenas corpos d'água escuros e solo brilhante extremo (> 0.78, ex.: pivô/areia)
+    core_clean = core & sub_in & (~sub_an) & (lum_s <= 0.78) & not_water
+    refined = core_clean.copy()
+    grow_zone = outer_lim & ok_border
+    for _ in range(band_r + erode_r):
+        nxt = refined | (_binary_dilate(refined, 1) & grow_zone)
+        if np.array_equal(nxt, refined):
+            break
+        refined = nxt
+
+    # Avanço curto de 2 px (4 m) para encostar na borda física real compensando meia largura da janela de textura
+    touch_zone = outer_lim & sub_in & (~sub_an) & not_bright & not_water & (lum_jump < 0.17)
+    for _ in range(2):
+        refined = refined | (_binary_dilate(refined, 1) & touch_zone)
+
+    refined = _binary_erode(_binary_dilate(refined, 2), 2) & sub_in & (~sub_an) & not_bright & not_water
+    refined = refined | core_clean
+    # Fechamento morfológico de 2 px sobre o conjunto final fecha fissuras estreitas (<= 8 m) em carreadores internos
+    refined = _binary_erode(_binary_dilate(refined, 2), 2) & sub_in & (~sub_an) & (lum_s <= 0.78) & not_water
+    max_micro_hole = max(16, int(round(1_500.0 / max(step_m * step_m, 0.25))))  # <= 0,15 ha
+    refined = _fill_small_holes(refined, max_hole_cells=max_micro_hole) & sub_in
+    return refined, x0, y0
+
+
 def _trace_component_polygons_lonlat(
     comp_mask: np.ndarray,
     cell_m: float,
@@ -683,6 +816,8 @@ def _trace_component_polygons_lonlat(
     origin_uy: float,
     zone: int,
     south: bool,
+    *,
+    simplify_tol_px: float = 0.0,
 ) -> dict[str, Any]:
     """Extrai o contorno externo exato (e buracos maiores preservados) da componente na grade `cell_m`
     e converte vértices simplificados (colineares removidos) de UTM para GeoJSON WGS84."""
@@ -730,6 +865,8 @@ def _trace_component_polygons_lonlat(
                 if cross != 0:
                     simp.append(p_curr)
             if len(simp) >= 3:
+                if simplify_tol_px > 0:
+                    simp = _douglas_peucker_closed(simp, simplify_tol_px)
                 loops.append(simp)
 
     def signed_area(pts: list[tuple[int, int]]) -> float:
@@ -930,6 +1067,21 @@ def scan_cbers_perennial_candidates(
     )
     weak_cell = _binary_erode(_binary_dilate(weak_cell, 1), 1) & inside_g & (~closed_strong)
 
+    # Pré-projeta máscara de lavoura anual 10 m para a grade 2 m (vetorizado) para o refinamento de bordas 2 m
+    annual_2m: np.ndarray | None = None
+    if annual_pivot_mask_10m is not None:
+        an_bytes, aw, ah, a_left, a_top, a_step = annual_pivot_mask_10m
+        lon_tl, lat_tl = utm_to_lonlat(origin_ux, origin_uy, zone, south=south)
+        lon_tr, lat_tr = utm_to_lonlat(origin_ux + w_px * step_x, origin_uy, zone, south=south)
+        lon_bl, lat_bl = utm_to_lonlat(origin_ux, origin_uy - h_px * step_y, zone, south=south)
+        u_f = (np.arange(w_px) + 0.5) / max(w_px, 1)
+        v_f = (np.arange(h_px) + 0.5) / max(h_px, 1)
+        lon_g = lon_tl + (lon_tr - lon_tl) * u_f[None, :] + (lon_bl - lon_tl) * v_f[:, None]
+        lat_g = lat_tl + (lat_tr - lat_tl) * u_f[None, :] + (lat_bl - lat_tl) * v_f[:, None]
+        ax_i = np.clip(((lon_g - a_left) / a_step).astype(np.int32), 0, aw - 1)
+        ay_i = np.clip(((a_top - lat_g) / a_step).astype(np.int32), 0, ah - 1)
+        annual_2m = np.frombuffer(an_bytes, dtype=np.uint8).reshape(ah, aw)[ay_i, ax_i] > 0
+
     def extract_candidates(bin_mask: np.ndarray, tier: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         seen = np.zeros((gh, gw), dtype=bool)
         accepted: list[dict[str, Any]] = []
@@ -1015,7 +1167,25 @@ def scan_cbers_perennial_candidates(
                     # Manchas em bordas de pivô/estrada têm irrigação parcial na seca, mas não mantêm cobertura estável no ano
                     reject_reason = "borda_sazonal_sem_estabilidade"
 
-                poly_geo = _trace_component_polygons_lonlat(comp_arr, cell_m, origin_ux, origin_uy, zone, south)
+                # Refinamento de bordas em resolução nativa 2 m para candidatos confirmados (alta confiança)
+                if tier == "alta_confianca" and not reject_reason:
+                    ref_sub, rx0, ry0 = refine_boundary_2m(
+                        comp_arr, cell_px, gray, inside_2m, annual_2m=annual_2m, step_m=step_m
+                    )
+                    if ref_sub.size > 0 and int(np.sum(ref_sub)) >= 64:
+                        poly_geo = _trace_component_polygons_lonlat(
+                            ref_sub,
+                            step_m,
+                            origin_ux + rx0 * step_x,
+                            origin_uy - ry0 * step_y,
+                            zone,
+                            south,
+                            simplify_tol_px=1.25,  # ~2,5 m: limpa degraus de pixel sem perder quinas!
+                        )
+                    else:
+                        poly_geo = _trace_component_polygons_lonlat(comp_arr, cell_m, origin_ux, origin_uy, zone, south)
+                else:
+                    poly_geo = _trace_component_polygons_lonlat(comp_arr, cell_m, origin_ux, origin_uy, zone, south)
                 # Recorta estritamente ao perímetro geodésico e mede hectares exatos
                 try:
                     norm_poly = aa.normalize_geometry(poly_geo)

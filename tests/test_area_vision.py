@@ -287,3 +287,46 @@ def test_analyze_cbers_vision_graceful_fallback_on_network_failure():
     res = av.analyze_cbers_vision(square, client=client, sleep_fn=lambda _: None)
     assert res["status"] == "indisponivel" and res["available"] is False and res["candidates"] == []
     assert "CC-BY 4.0" in res["attribution"]
+
+
+def test_refine_boundary_2m_snaps_to_bright_pivot_and_dark_pond_edges():
+    """Refinamento 2 m deve podar invasões sobre solo brilhante/pivô e água escura sem corroer o talhão em fileiras."""
+    rng = np.random.default_rng(99)
+    h, w = 200, 200
+    yy, xx = np.mgrid[0:h, 0:w]
+    # Fundo de solo claro liso (ex.: pivô/estrada com brilho alto ~0.88)
+    gray = np.clip(0.88 + rng.normal(0, 0.01, (h, w)), 0.0, 1.0).astype(np.float32)
+    # Talhão real de pomar em linhas (x: 40..140, y: 40..160 -> 200 m x 240 m) com textura periódica forte
+    rows = np.clip(0.45 + 0.22 * np.sin(2.0 * math.pi * xx / 4.0) + rng.normal(0, 0.02, (h, w)), 0.0, 1.0).astype(np.float32)
+    gray[40:160, 40:140] = rows[40:160, 40:140]
+    # Açude escuro no canto NE do talhão (x: 120..140, y: 40..60)
+    gray[40:60, 120:140] = 0.06
+
+    # Máscara bruta na grade 8 m (cell_px=4) propositalmente borrada: invade 12 px (24 m) à direita no pivô e recua 8 px à esquerda
+    gh, gw = h // 4, w // 4
+    coarse = np.zeros((gh, gw), dtype=bool)
+    coarse[10:40, 12:38] = True  # x: 48..152 (invade 12 px no solo claro e perde 8 px na esquerda)
+
+    inside = np.ones((h, w), dtype=np.uint8)
+    ref_sub, rx0, ry0 = av.refine_boundary_2m(coarse, 4, gray, inside, step_m=2.0)
+    refined = np.zeros((h, w), dtype=bool)
+    refined[ry0:ry0 + ref_sub.shape[0], rx0:rx0 + ref_sub.shape[1]] = ref_sub
+
+    truth = np.zeros((h, w), dtype=bool)
+    truth[40:160, 40:140] = True
+    truth[40:60, 120:140] = False
+
+    coarse_2m = np.repeat(np.repeat(coarse, 4, axis=0), 4, axis=1)
+    iou_before = float(np.sum(coarse_2m & truth)) / float(np.sum(coarse_2m | truth))
+    iou_after = float(np.sum(refined & truth)) / float(np.sum(refined | truth))
+
+    assert iou_after > iou_before + 0.05
+    assert iou_after >= 0.90
+    # Solo brilhante à direita (x >= 144) foi podado e açude escuro foi rejeitado
+    assert np.mean(refined[50:150, 144:152]) < 0.15
+    assert np.mean(refined[42:58, 122:138]) < 0.20
+
+    # Simplificação Douglas-Peucker reduz drasticamente vértices mantendo a geometria válida
+    dense_ring = [(i, 0) for i in range(0, 40)] + [(40, j) for j in range(0, 30)] + [(i, 30) for i in range(40, 0, -1)] + [(0, j) for j in range(30, 0, -1)]
+    simp = av._douglas_peucker_closed(dense_ring, tol_px=1.25)
+    assert len(simp) <= 8 and len(simp) >= 4
