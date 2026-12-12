@@ -429,6 +429,7 @@ def test_climate_monthly_normals_dry_season_and_type():
 
 def test_climate_query_and_route(area_app, monkeypatch):
     monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "sa@x.iam", "private_key": "k", "project_id": "p1"})
+    monkeypatch.setattr(aa, "_ee_project", lambda creds: "p1")  # independe do EARTHENGINE_PROJECT do .env local
     monkeypatch.setattr(aa, "_ee_headers", lambda creds: {})
     seen = {}
 
@@ -1000,6 +1001,51 @@ def test_engine_without_sentinel1_falls_back_to_optical_only(monkeypatch):
     monkeypatch.setattr(area_check, "_fetch_engine", no_radar)
     result = area_check.check_land_use(SQUARE)
     assert result["engine"]["radar"] is False and "sem radar Sentinel-1" in result["source"]
+
+
+def test_engine_v4_sources_fallback_and_eecu(monkeypatch):
+    bounds = (-43.5, -13.97, -43.44, -13.92)
+    calls = lambda expr: [v["functionInvocationValue"] for v in expr["values"].values()]  # noqa: E731
+    props = lambda expr: next(c for c in calls(expr) if c["functionName"] == "Classifier.train")["arguments"]["inputProperties"]["constantValue"]  # noqa: E731
+    base = area_check._engine_expression(2025, bounds, "projects/x/mb", "classification_2025", 4)
+    assert props(base) == area_check.FEATURES  # motor 4 sem fontes = mesmas variáveis do motor 3
+    full = area_check._engine_expression(2025, bounds, "projects/x/mb", "classification_2025", 4, sources=frozenset(area_check.V4_SOURCES))
+    names = props(full)
+    assert "emb00" in names and "emb63" in names and "irrigacao" in names and "ciclos" in names and len(names) == len(area_check.FEATURES) + 66
+    ids = [c["arguments"].get("id", {}).get("constantValue") for c in calls(full)]
+    assert area_check.EMB_ASSET in ids and area_check.MB11_ASSET in ids and "projects/x/mb" not in ids
+    bands = [c["arguments"]["bandSelectors"]["constantValue"] for c in calls(full) if c["functionName"] == "Image.select"]
+    assert ["classification_2024"] in bands  # AlphaEarth/irrigação: último ano disponível (2024), não 2025
+    # Plano B: o Earth Engine aponta a fonte que faltou; o motor tira só ela e segue.
+    seen = []
+
+    def compute(expression, width, height, left, top, step, what):
+        text = json.dumps(expression)
+        seen.append(("emb" if area_check.EMB_ASSET in text else "") + ("radar" if "VH_median" in text else ""))
+        if area_check.EMB_ASSET in text:
+            raise area_check.aa.AreaAnalysisError("Image.select: Band pattern 'A00' was applied to an Image with no bands.")
+        if "VH_median" in text:
+            raise area_check.aa.AreaAnalysisError("Band pattern 'VH_median' was applied to an Image with no bands.")
+        return bytearray(width * height)
+
+    monkeypatch.setattr(area_check, "_compute", compute)
+    out = area_check._fetch_engine(2024, 2, 2, -43.5, -13.92, 0.001, bounds, "projects/x/mb", "classification_2024", 4,
+                                   sources=frozenset({"emb", "agro"}))
+    assert seen == ["embradar", "radar", ""] and set(out.dropped) == {"emb", "radar"} and out.no_radar
+    # Soma do consumo (EECU·s) pelos perfis do Earth Engine.
+    monkeypatch.setattr(area_check.aa, "_ee_credentials", lambda: {"client_email": "a", "private_key": "k"})
+    monkeypatch.setattr(area_check.aa, "_ee_project", lambda creds: "p1")
+    monkeypatch.setattr(area_check.aa, "_ee_headers", lambda creds: {})
+
+    class Resp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"result": " EECU·s PeakMem Count  Description\n583.842 188k 588 Algorithm reduce\n  0.470 67k 7 (plumbing)\n"}
+
+    monkeypatch.setattr(area_check.httpx, "post", lambda *a, **k: Resp())
+    assert area_check._profile_eecu(["X"]) == 584.3 and area_check._profile_eecu([]) is None
 
 
 def test_engine_expression_trains_on_stable_mapbiomas_pixels():

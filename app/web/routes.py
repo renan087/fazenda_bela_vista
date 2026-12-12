@@ -26429,6 +26429,8 @@ async def area_analysis_check(
     geometry: str = Form(...),
     motor: str = Form(""),
     diag: str = Form(""),
+    fontes: str = Form(""),
+    perfil: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26437,11 +26439,15 @@ async def area_analysis_check(
         return denied
     from app.services import area_check
 
+    admin = is_super_admin_email(user.email)
+    version = int(motor) if motor.strip() in ("2", "3") or (motor.strip() == "4" and admin) else 1
+    # Motor 4 é experimental (só o administrador): ?motor=4&fontes=emb,agro,mb11 liga as fontes uma a uma.
+    sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() else None
     try:
-        # Versão 2 (série do ano todo) só por ?motor=2, para comparar com a atual antes de virar o padrão.
-        data = await run_in_threadpool(area_check.check_land_use, geometry,
-                                       int(motor) if motor.strip() in ("2", "3") else 1,
-                                       bool(diag.strip()) and is_super_admin_email(user.email))  # calibração: só o administrador
+        # Versões 2–4 só por ?motor=, para comparar com a atual antes de virar o padrão.
+        data = await run_in_threadpool(area_check.check_land_use, geometry, version,
+                                       bool(diag.strip()) and admin,  # calibração: só o administrador
+                                       sources, bool(perfil.strip()) and admin)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:

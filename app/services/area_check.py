@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import contextvars
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -47,6 +48,20 @@ logger = logging.getLogger(__name__)
 DW_ASSET = "GOOGLE/DYNAMICWORLD/V1"
 S2_ASSET = "COPERNICUS/S2_SR_HARMONIZED"
 S1_ASSET = "COPERNICUS/S1_GRD"
+# Motor 4 (experimental, só ?motor=4 do administrador): fontes extras que podem ser ligadas uma a uma para medir a
+# contribuição de cada uma. Todas têm plano B: se faltar no ano/região, o motor segue sem ela.
+EMB_ASSET = "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL"  # AlphaEarth Foundations, 64 bandas, 10 m, anual (CC BY 4.0)
+EMB_LAST_YEAR = 2024  # último ano no catálogo em 12/2026
+EMB_BANDS = [f"A{i:02d}" for i in range(64)]
+MB_AGRO_IRRIGATION = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_agriculture_irrigation_systems_v3"
+MB_AGRO_CYCLES = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_agriculture_number_cycles_v2"
+MB_AGRO_LAST_YEAR = 2024
+MB11_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbiomas_brazil_collection11_coverage_v3"
+V4_SOURCES = ("emb", "agro", "mb11")  # AlphaEarth · irrigação e ciclos do MapBiomas · rótulos de treino da Coleção 11
+# Trecho do erro do Earth Engine que identifica cada fonte faltando (para o plano B).
+SOURCE_ERRORS = {"radar": ("VH_median", "VV_median", "VH_stdDev"), "emb": ("'A00'", "SATELLITE_EMBEDDING"),
+                 "agro": ("irrigation_systems", "number_cycles"), "mb11": ("collection11",)}
+EMB_CREDIT = " · AlphaEarth Foundations Satellite Embedding (Google e Google DeepMind, CC BY 4.0)"
 SOURCE = ("Motor SiSFarm (Random Forest com Sentinel-2 e Sentinel-1, 10 m, treinado na região do imóvel) "
           "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) · {year} · via Google Earth Engine")
 FACTOR = 3  # 3 × 3 pixels de 10 m dentro de cada pixel de 30 m do MapBiomas
@@ -93,12 +108,11 @@ EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
 # Versão 3: a série entra só nos sinais de cultivo (janela da fazenda, leve); o motor de aprendizado fica como
 # na versão 1. Talhão de bordas retas, verde o ano todo e já aberto antes vira sugestão de pomar (confiança média)
 # também sobre pasto, lavoura e mosaico — o MapBiomas da região às vezes rotula pomar assim e o motor aprende junto.
-ENGINE_VERSIONS = (1, 2, 3)
+ENGINE_VERSIONS = (1, 2, 3, 4)
 PHENO_YEARS = 2
 PHENO_FEATURES = ["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac", "vh_sd"]
 FEATURES_V2 = FEATURES + PHENO_FEATURES
 RADAR_FEATURES = ("vh", "vv", "vh_sd")
-NO_RADAR_ERROR = "with no bands"  # resposta do Earth Engine quando não há cena do Sentinel-1 na janela
 SCL_CLOUD = (3, 8, 9, 10, 11)  # sombra, nuvem média/alta, cirro e neve na classificação de cena do Sentinel-2
 BARE_NDVI = 0.25
 # Sinal "verde o ano todo" (pomar novo ou espaçado, mesmo sem ficar tão verde na seca):
@@ -361,7 +375,7 @@ def _dw_expression(year: int, bounds: tuple[float, float, float, float]) -> dict
 
 
 def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1,
-                       radar: bool = True) -> dict[str, Any]:
+                       radar: bool = True, sources: frozenset[str] = frozenset()) -> dict[str, Any]:
     """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel.
     radar=False: só Sentinel-2 (há regiões, como partes de MG, sem cena do Sentinel-1 no ano)."""
     g = _Graph()
@@ -386,6 +400,21 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     if version == 2:
         stack = g.add_bands(stack, _phenology(g, region, year), *([g.select(g.reduce(s1, "Reducer.stdDev"), ["VH_stdDev"])] if radar else []))
         names = FEATURES_V2 if radar else [f for f in FEATURES_V2 if f not in RADAR_FEATURES]
+    if version == 4:
+        names = list(names)
+        if "emb" in sources:
+            ey = min(year, EMB_LAST_YEAR)
+            emb = g.f("ImageCollection.mosaic", collection=g.collection(EMB_ASSET, region, f"{ey}-01-01", f"{ey + 1}-01-01"))
+            stack = g.add_bands(stack, g.select(emb, EMB_BANDS))
+            names += [f"emb{i:02d}" for i in range(64)]
+        if "agro" in sources:
+            ay = min(year, MB_AGRO_LAST_YEAR)
+            for asset, name in ((MB_AGRO_IRRIGATION, "irrigacao"), (MB_AGRO_CYCLES, "ciclos")):
+                band = g.select(g.f("Image.load", id=g.c(asset)), [f"classification_{ay}"])
+                stack = g.add_bands(stack, g.f("Image.unmask", input=band, value=g.k(0)))
+                names.append(name)
+        if "mb11" in sources:
+            mb_image, mb_band = MB11_ASSET, f"classification_{year}"
     features = g.f("Image.rename", input=stack, names=g.c(names))
 
     # Rótulos de treino: MapBiomas reclassificado nos grupos do SiSFarm, só pixels estáveis.
@@ -435,6 +464,42 @@ def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_
     return g.done(g.f("Image.toUint8", value=code))
 
 
+# Medição de consumo (EECU) por análise: ids dos perfis do Earth Engine das consultas desta análise.
+_PROFILE: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("area_check_profile", default=None)
+
+
+def _profile_eecu(ids: list[str]) -> float | None:
+    """Soma o EECU·s de todas as consultas da análise (Profile.getProfiles do Earth Engine)."""
+    if not ids:
+        return None
+    creds = aa._ee_credentials()
+    if not creds:
+        return None
+    expression = {"result": "0", "values": {"0": {"functionInvocationValue": {
+        "functionName": "Profile.getProfiles", "arguments": {"ids": {"constantValue": ids}}}}}}
+    text = ""
+    for attempt in range(3):  # o perfil pode levar alguns segundos para ficar pronto
+        try:
+            response = httpx.post(f"{aa.EE_API}/projects/{aa._ee_project(creds)}/value:compute", headers=aa._ee_headers(creds),
+                                  json={"expression": expression}, timeout=60)
+            response.raise_for_status()
+            text = response.json().get("result", "")
+            break
+        except Exception as exc:
+            logger.info("Não consegui ler o consumo do Earth Engine (tentativa %s): %s", attempt + 1, exc)
+            time.sleep(2)
+    if not text:
+        return None
+    total = 0.0
+    for line in str(text).splitlines()[1:]:
+        first = line.strip().split(" ", 1)[0]
+        try:
+            total += float(first)
+        except ValueError:
+            continue
+    return round(total, 1)
+
+
 def _compute(expression: dict[str, Any], width: int, height: int, left: float, top: float, step: float, what: str) -> bytearray:
     creds = aa._ee_credentials()
     project = aa._ee_project(creds) if creds else ""
@@ -449,8 +514,14 @@ def _compute(expression: dict[str, Any], width: int, height: int, left: float, t
             "crsCode": "EPSG:4326",
         },
     }
+    headers = aa._ee_headers(creds)
+    ids = _PROFILE.get()
+    if ids is not None:
+        headers = {**headers, "X-Earth-Engine-Computation-Profiling": "1"}
     try:
-        response = httpx.post(f"{aa.EE_API}/projects/{project}/image:computePixels", headers=aa._ee_headers(creds), json=body, timeout=170)
+        response = httpx.post(f"{aa.EE_API}/projects/{project}/image:computePixels", headers=headers, json=body, timeout=170)
+        if ids is not None and response.headers.get("x-earth-engine-computation-profile"):
+            ids.append(response.headers["x-earth-engine-computation-profile"])
         response.raise_for_status()
         return aa._parse_npy(response.content, width, height)
     except Exception as exc:
@@ -465,22 +536,44 @@ def _fetch_dw(year: int, width: int, height: int, left: float, top: float, step:
 
 
 class _Pixels(bytearray):
-    """Pixels do motor com a marca de que o radar ficou de fora."""
+    """Pixels do motor com as fontes que ficaram de fora (plano B)."""
     no_radar = False
+    dropped: tuple[str, ...] = ()
+
+
+def _missing_source(message: str, active: set[str]) -> str | None:
+    """Qual fonte opcional faltou, pelo erro do Earth Engine (bandas vazias ou ativo/ano inexistente)."""
+    for source, marks in SOURCE_ERRORS.items():
+        if source in active and any(mark in message for mark in marks):
+            return source
+    return None
 
 
 def _fetch_engine(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
-                  mb_image: str, mb_band: str, version: int = 1) -> bytearray:
-    try:
-        return _compute(_engine_expression(year, bounds, mb_image, mb_band, version), width, height, left, top, step, "motor SiSFarm")
-    except aa.AreaAnalysisError as exc:
-        if NO_RADAR_ERROR not in str(exc):
-            raise
-    # Sem Sentinel-1 na região/ano: o motor segue só com o Sentinel-2 em vez de falhar a conferência inteira.
-    out = _Pixels(_compute(_engine_expression(year, bounds, mb_image, mb_band, version, radar=False),
-                           width, height, left, top, step, "motor SiSFarm"))
-    out.no_radar = True
-    return out
+                  mb_image: str, mb_band: str, version: int = 1, sources: frozenset[str] = frozenset()) -> bytearray:
+    # Plano B: se uma fonte opcional não existir no ano/região (ex.: sem Sentinel-1 em partes de MG), o motor segue sem ela
+    # em vez de falhar a conferência inteira. Cada nova tentativa tira só a fonte que o Earth Engine apontou.
+    active = {"radar", *sources}
+    dropped: list[str] = []
+    while True:
+        extra = {"sources": frozenset(active - {"radar"})} if version == 4 else {}
+        expression = _engine_expression(year, bounds, mb_image, mb_band, version, radar="radar" in active, **extra)
+        try:
+            data = _compute(expression, width, height, left, top, step, "motor SiSFarm")
+        except aa.AreaAnalysisError as exc:
+            missing = _missing_source(str(exc), active)
+            if not missing:
+                raise
+            logger.info("Motor sem a fonte %s nesta área: seguindo sem ela", missing)
+            active.discard(missing)
+            dropped.append(missing)
+            continue
+        if not dropped:
+            return data
+        out = _Pixels(data)
+        out.no_radar = "radar" in dropped
+        out.dropped = tuple(dropped)
+        return out
 
 
 def _fetch_evidence(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float],
@@ -743,8 +836,20 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
     }
 
 
-def check_land_use(geometry: Any, version: int = 1, diag: bool = False) -> dict[str, Any]:
+def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
+                   profile: bool = False) -> dict[str, Any]:
+    """version 4 (experimental): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto."""
     version = version if version in ENGINE_VERSIONS else 1
+    v4_sources = frozenset(V4_SOURCES if sources is None else (s for s in sources if s in V4_SOURCES)) if version == 4 else frozenset()
+    profile_ids: list[str] | None = [] if profile else None
+    token = _PROFILE.set(profile_ids)
+    try:
+        return _check_land_use(geometry, version, diag, v4_sources, profile_ids)
+    finally:
+        _PROFILE.reset(token)
+
+
+def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozenset[str], profile_ids: list[str] | None) -> dict[str, Any]:
     started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
@@ -761,14 +866,15 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False) -> dict[
     factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
     bounds = (left, top - height * step, left + width * step, top)
     args = (year, width * factor, height * factor, left, top, step / factor, bounds)
-    diag = diag and version == 3
+    diag = diag and version in (3, 4)
     with ThreadPoolExecutor(max_workers=6 if diag else 3) as pool:
-        engine_extra = {"version": version} if version == 2 else {}
+        submit = lambda fn, *a, **k: pool.submit(contextvars.copy_context().run, fn, *a, **k)  # noqa: E731  (leva a medição de EECU)
+        engine_extra = {"version": version} if version == 2 else {"version": 4, "sources": v4_sources} if version == 4 else {}
         ev_extra = {"version": version} if version != 1 else {}
-        engine_job = pool.submit(_fetch_engine, *args, mb_image, mb_band, **engine_extra)
-        dw_job = pool.submit(_fetch_dw, *args)
-        ev_job = pool.submit(_fetch_evidence, *args, mb_image, mb_band, **ev_extra)
-        diag_jobs = {b: pool.submit(_fetch_pheno_band, *args, b, _pheno_years(version)) for b in DIAG_BANDS} if diag else {}
+        engine_job = submit(_fetch_engine, *args, mb_image, mb_band, **engine_extra)
+        dw_job = submit(_fetch_dw, *args)
+        ev_job = submit(_fetch_evidence, *args, mb_image, mb_band, **ev_extra)
+        diag_jobs = {b: submit(_fetch_pheno_band, *args, b, _pheno_years(version)) for b in DIAG_BANDS} if diag else {}
         engine, dw, evidence = engine_job.result(), dw_job.result(), ev_job.result()
         diag_bands = {b: job.result() for b, job in diag_jobs.items()}
     mask = Image.new("L", (width, height), 0)
@@ -780,7 +886,7 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False) -> dict[
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
     result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence,
-                   open_orchards=version == 3)
+                   open_orchards=version in (3, 4))
     if diag:
         result["diag"] = {"anos": _pheno_years(version), "limites": {"ndvi_p10_min": STABLE_P10, "amplitude_max": STABLE_AMP, "solo_frac_max": STABLE_BARE},
                           "manchas": phenology_patches(grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, diag_bands)}
@@ -788,6 +894,14 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False) -> dict[
     result["engine"]["overlay_bounds"] = [[top - height * step, left], [top, left + width * step]]
     source = SOURCE.format(year=year)
     result["engine"]["radar"] = not getattr(engine, "no_radar", False)
+    if version == 4:
+        missing = set(getattr(engine, "dropped", ()))
+        result["engine"]["fontes"] = sorted(v4_sources - missing)
+        result["engine"]["fontes_faltando"] = sorted(missing - {"radar"})
+        if "emb" in result["engine"]["fontes"]:
+            source += EMB_CREDIT
+    if profile_ids is not None:
+        result["eecu_s"] = _profile_eecu(profile_ids)
     if not result["engine"]["radar"]:
         source = source.replace("Sentinel-2 e Sentinel-1", "Sentinel-2; sem radar Sentinel-1 nesta região")
     if version == 2:
