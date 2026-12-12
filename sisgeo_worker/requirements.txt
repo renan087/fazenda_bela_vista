@@ -1,0 +1,7 @@
+# Dependências só do executor do SiSGeo. As versões acompanham o requirements.txt da raiz (há teste que compara).
+python-jose[cryptography]==3.3.0
+pydantic-settings==2.8.1
+httpx==0.28.1
+pillow==11.1.0
+anthropic==2.10.0
+numpy==2.2.6

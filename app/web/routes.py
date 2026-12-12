@@ -26442,9 +26442,11 @@ async def area_analysis_check(
 
     admin = is_super_admin_email(user.email)
     # O motor padrão vem de SISGEO_DEFAULT_ENGINE (sem a variável, o 5); se falhar, a reserva entra sozinha (5 → 4 → 1).
-    # ?motor=1|2|3|4|5 escolhe outro motor só naquela conferência, para comparação e auditoria.
+    # ?motor=1|2|3|4 escolhe outro motor só naquela conferência, para comparação e auditoria. O 5 baixa imagens de 2 m e
+    # pode esgotar a memória do servidor Web: pelo endereço, só o super admin; os demais ficam com o motor padrão.
     m_raw = motor.strip()
-    version = int(m_raw) if m_raw in ("1", "2", "3", "4", "5") else area_check.default_engine()
+    allowed = ("1", "2", "3", "4", "5") if admin else ("1", "2", "3", "4")
+    version = int(m_raw) if m_raw in allowed else area_check.default_engine()
     # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
     try:

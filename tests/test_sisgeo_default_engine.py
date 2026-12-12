@@ -26,6 +26,21 @@ def test_route_uses_default_engine_and_url_still_wins(area_app, monkeypatch):  #
     assert seen == [4, 5]
 
 
+def test_engine_5_by_url_is_admin_only(area_app, monkeypatch):  # noqa: F811
+    """O motor 5 pode esgotar a memória do servidor Web: quem não é super admin fica com o motor padrão."""
+    seen = []
+    monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or {"ok": 1})
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    made = area_app.post("/analise-area/acessos/criar",
+                         data={"csrf_token": csrf, "name": "Convidado", "email": "convidado_motor@exemplo.com"}).json()
+    csrf = area_app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]
+    form = {"csrf_token": csrf, "geometry": json.dumps(SQUARE)}
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
+    for motor in ("5", "3"):
+        assert area_app.post("/analise-area/conferir", data={**form, "motor": motor}).status_code == 200
+    assert seen == [4, 3]
+
+
 @pytest.mark.parametrize("version,broken,chain", [
     (5, {5}, [5, 4]), (5, {5, 4}, [5, 4, 1]), (4, {4}, [4, 1]), (3, {3}, [3, 1]), (2, {2}, [2, 1]),
 ])
