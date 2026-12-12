@@ -36,7 +36,7 @@ def _alert(code, a, b, **extra):
 
 
 class FakeApi:
-    """Simula a API: token vale até o próximo login; só a ordem oeste, sul, leste, norte acha alertas."""
+    """Simula a API: cada login derruba o token anterior."""
 
     def __init__(self, alerts, *, refuse_login=False):
         self.alerts, self.refuse_login = alerts, refuse_login
@@ -69,9 +69,7 @@ class FakeApi:
         if request.headers.get("Authorization") != f"Bearer {self.token}" or not self.token:
             return httpx.Response(200, json={"errors": [{"message": "Token de acesso inválido"}], "data": None})
         self.queries.append(body["query"])
-        swapped = "boundingBox: [-13" in body["query"]
-        rows = [] if swapped else self.alerts
-        return httpx.Response(200, json={"data": {"alerts": {"metadata": {"totalPages": 1}, "collection": rows}}})
+        return httpx.Response(200, json={"data": {"alerts": {"metadata": {"totalPages": 1}, "collection": self.alerts}}})
 
 
 @pytest.fixture(autouse=True)
@@ -115,8 +113,8 @@ def test_token_is_reused_and_renewed_only_when_refused():
     with api.client() as client:
         alerts, when = mb.alerts_near(client, (W, S, E, N), CAR)
         assert [a["code"] for a in alerts] == ["138509"] and when and api.logins == 1
-        assert len(api.queries) == 3 and CAR in api.queries[-1]
-        assert mb.alerts_near(client, (W, S, E, N), CAR) == (alerts, when) and len(api.queries) == 3  # cache de 7 dias
+        assert len(api.queries) == 2 and CAR in api.queries[-1]
+        assert mb.alerts_near(client, (W, S, E, N), CAR) == (alerts, when) and len(api.queries) == 2  # cache de 7 dias
         api.token = "outro-computador"  # outro login derrubou o token guardado
         mb.alerts_near(client, (W, S, E, N - 0.001))
         assert api.logins == 2
@@ -132,7 +130,7 @@ def test_refused_login_does_not_insist():
 
 
 def test_restrictions_split_the_credit_date_and_compare_alerts(sources):
-    api = FakeApi([_alert(138509, 0.5, 0.7), _alert(326479, 1.01, 1.1)])
+    api = FakeApi([_alert(138509, 0.5, 0.7), _alert(326479, 1.01, 1.1), _alert(901553, 1.1, 1.2)])  # o último fica a ~100 m da cerca
     with api.client() as client:
         result = rs.analyze_restrictions(SQUARE, client=client, car=CAR)
     prodes, alerts = result["checks"][:2]

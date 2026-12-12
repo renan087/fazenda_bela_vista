@@ -195,25 +195,11 @@ def alerts_near(client: httpx.Client, bounds: tuple[float, float, float, float],
     cached = _cache_get(key)
     if cached is not None:
         return cached
-    # A documentação não diz a ordem do boundingBox. A ordem trocada cai no oceano e volta vazia; por isso as duas são
-    # consultadas, para uma mudança na API não virar um "nada consta" falso. O contorno é conferido depois, na grade.
-    wheres = [f"boundingBox: [{west}, {south}, {east}, {north}]", f"boundingBox: [{south}, {west}, {north}, {east}]"]
+    # Ordem oeste, sul, leste, norte, conferida na API em 12/12/2026 (a documentação não diz); pega também quem só encosta no retângulo.
+    wheres = [f"boundingBox: [{west}, {south}, {east}, {north}]"] + ([f'propertyCodes: ["{car}"]'] if car else [])
     found: dict[str, dict[str, Any]] = {}
-    answered, last = 0, None
     for where in wheres:
-        try:
-            for raw in _pages(client, where):
-                alert = _clean(raw)
-                found[alert["code"]] = alert
-            answered += 1
-        except (_TokenRefused, httpx.HTTPError):
-            raise
-        except MapbiomasError as exc:
-            last = exc
-    if not answered:
-        raise last or MapbiomasError("sem resposta")
-    if car:
-        for raw in _pages(client, f'propertyCodes: ["{car}"]'):
+        for raw in _pages(client, where):
             alert = _clean(raw)
             found[alert["code"]] = alert
     alerts = sorted(found.values(), key=lambda a: -a["total_ha"])

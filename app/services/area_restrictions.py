@@ -34,7 +34,8 @@ CREDIT_CUT = "31/07/2019"
 # Área de desmatamento, por bioma, acima da qual o imóvel entra na lista do MMA usada pelos bancos (MCR 2-9).
 CREDIT_LIMITS = {"Amazônia": 6.25, "Cerrado": 5.0, "Pantanal": 5.0, "Caatinga": 2.0, "Mata Atlântica": 2.0, "Pampa": 2.0}
 ALERT_MIN_HA = 0.1  # menos que isso dentro do imóvel é só diferença de traçado na divisa
-ALERT_PAD = 0.002  # ~200 m em volta: mostra o alerta que encosta na divisa
+ALERT_PAD = 0.002  # ~200 m em volta do retângulo do imóvel
+ALERT_EDGE_M = 50.0  # alerta de fora só é "na divisa" até esta distância da cerca
 SOURCE = "Consulta indicativa em bases públicas (IBAMA, ICMBio, FUNAI, INCRA, SFB, IBGE e INPE/PRODES) · não é certidão"
 
 RED, AMBER = "#B42318", "#D18A00"
@@ -207,6 +208,13 @@ class _Grid:
                 if len(hole) >= 3:
                     draw.polygon([(x - x0, y - y0) for x, y in (self._px(p) for p in hole)], fill=0)
         return (x0, y0, x1, y1), image
+
+    def grown(self, meters: float) -> Image.Image:
+        """O imóvel com uma faixa de alguns metros em volta."""
+        image = self.inside.convert("L")
+        for _ in range(max(1, round(meters / (self.step * 110574)))):
+            image = image.filter(ImageFilter.MaxFilter(3))
+        return image.convert("1", dither=Image.Dither.NONE)
 
     def overlap_ha(self, piece: tuple[tuple[int, int, int, int], Image.Image] | None) -> float:
         if self.total <= 0 or piece is None:
@@ -517,13 +525,16 @@ def _alerts_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], 
         entry.update(status="error", tag="Sem resposta", summary="O MapBiomas Alerta não respondeu agora. Tente de novo mais tarde.")
         return []
     inside_all = Image.new("1", (grid.width, grid.height), 0)
+    edge: Image.Image | None = None
     overlays = []
     for alert in alerts:
         piece = grid.piece(alert["geometry"])
         ha = grid.overlap_ha(piece)
         base = {"code": alert["code"], "url": mapbiomas_alerts.REPORT_URL.format(code=alert["code"]), "geometry": alert["geometry"]}
         if ha < ALERT_MIN_HA:
-            if piece is not None:  # encosta no mapa do imóvel, mas fica do outro lado da divisa
+            if piece is not None:
+                edge = edge or grid.grown(ALERT_EDGE_M)
+            if piece is not None and ImageChops.logical_and(piece[1], edge.crop(piece[0])).getbbox():  # do outro lado da divisa
                 entry["outside"].append(base)
             continue
         key = f"mapbiomas:{alert['code']}"
