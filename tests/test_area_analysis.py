@@ -1081,7 +1081,8 @@ def test_engine_v4_resolve_turns_weak_divergences_into_doubts():
     assert r["suggestions"] == [] and [(x["kind"], x["to"]) for x in r["doubts"]] == [("divergencia", "lavoura")]
     # Imagem insuficiente (motor sem voto confiável): nada vai para sugestão.
     r = run(pas, bytes(w * h), open_dw, stable, resolve=True)
-    assert r["engine"]["imagem_insuficiente"] and r["suggestions"] == [] and all(x["status"] == "incerto" for x in r["doubts"])
+    assert r["engine"]["imagem_insuficiente"] and r["suggestions"] == []
+    assert [(x["kind"], x["status"]) for x in r["doubts"]] == [("cobertura", "ia"), ("pomar", "incerto")]
 
 
 def test_engine_expression_trains_on_stable_mapbiomas_pixels():

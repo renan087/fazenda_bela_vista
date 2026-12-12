@@ -881,6 +881,15 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         },
     }
     if resolve:
+        if seen_pct < LOW_COVERAGE_PCT:
+            # Imagem insuficiente: o motor não confirma nem contesta o MapBiomas — a área toda vai à IA (ou fica incerta).
+            cells = [(i % width, i // width) for i in range(width * height) if inside[i]]
+            doubts.insert(0, {"id": "d0", "from": None, "to": None, "kind": "cobertura", "hectares": round(area_ha, 2), "score": 0.0,
+                              "reason": "o motor não conseguiu classificar a área (nuvens ou imagem insuficiente)", "status": "ia",
+                              "center": [top - (sum(c[1] for c in cells) / len(cells) + 0.5) * step, left + (sum(c[0] for c in cells) / len(cells) + 0.5) * step],
+                              "shape": {"type": "MultiPolygon", "coordinates": [
+                                  [[[left + x0 * step, top - y0 * step], [left + x1 * step, top - y0 * step], [left + x1 * step, top - y1 * step],
+                                    [left + x0 * step, top - y1 * step], [left + x0 * step, top - y0 * step]]] for x0, y0, x1, y1 in _rects(cells)]}})
         result["doubts"] = doubts
         result["engine"]["imagem_insuficiente"] = seen_pct < LOW_COVERAGE_PCT
     return result
