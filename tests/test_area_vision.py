@@ -361,6 +361,8 @@ def test_scan_vectorizes_orchard_polygon_and_rejects_seasonal_circular_pivot():
     assert len(out["candidates"]) == 1
     cand = out["candidates"][0]
     assert 9.5 <= cand["hectares"] <= 14.0
+    # hectares deve ser exatamente a área geodésica do polígono refinado enviado (não a grade bruta 8 m)
+    assert cand["hectares"] == round(aa.geometry_area_ha(cand["geometry"]), 2)
     assert cand["stable_green_frac"] > 0.8
     assert cand["geometry"]["type"] in ("Polygon", "MultiPolygon")
     # O pivô circular sazonal da direita não foi aceito como lavoura perene!

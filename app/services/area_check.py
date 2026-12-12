@@ -30,11 +30,15 @@ Como funciona — tudo calculado no Google Earth Engine, numa única consulta po
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import json
 import logging
 import contextvars
 import math
+import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -680,6 +684,14 @@ def _profile_eecu(ids: list[str]) -> float | None:
     return round(total, 1)
 
 
+class _EngineComputeError(aa.AreaAnalysisError):
+    """Falha transitória ou de serviço no Earth Engine (queda, demora, limite ou erro de cálculo).
+
+    Herda de AreaAnalysisError para manter o contrato HTTP 422 quando até a reserva falha,
+    mas permite que check_land_use acione a reserva automática V5 -> V4 -> V1.
+    """
+
+
 def _compute(expression: dict[str, Any], width: int, height: int, left: float, top: float, step: float, what: str) -> bytearray:
     creds = aa._ee_credentials()
     project = aa._ee_project(creds) if creds else ""
@@ -708,7 +720,7 @@ def _compute(expression: dict[str, Any], width: int, height: int, left: float, t
         detail = exc.response.text[:400] if isinstance(exc, httpx.HTTPStatusError) else str(exc)[:400]
         logger.warning("Conferência (%s) indisponível: %s", what, detail)
         # Módulo só do super admin: o motivo do Earth Engine ajuda a resolver sem abrir os logs.
-        raise aa.AreaAnalysisError(f"Não consegui conferir com o satélite ({what}) agora. Motivo: {detail}") from exc
+        raise _EngineComputeError(f"Não consegui conferir com o satélite ({what}) agora. Motivo: {detail}") from exc
 
 
 def _fetch_dw(year: int, width: int, height: int, left: float, top: float, step: float, bounds: tuple[float, float, float, float]) -> bytearray:
@@ -1265,6 +1277,210 @@ def _merge_vision_candidates(
     result["doubts"] = doubts
 
 
+_CONSOLIDATED_CACHE_LOCK = threading.Lock()
+_CONSOLIDATED_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_CONSOLIDATED_CACHE_MAX = 64
+_CONSOLIDATED_CACHE_TTL_S = 7200.0
+
+
+def _perimeter_cache_key(shape: dict[str, Any]) -> str:
+    """Hash determinístico da geometria normalizada do perímetro para casar /conferir com /analisar."""
+    def _round_coords(obj: Any) -> Any:
+        if isinstance(obj, list):
+            if obj and isinstance(obj[0], (int, float)):
+                return [round(float(v), 6) for v in obj]
+            return [_round_coords(item) for item in obj]
+        return obj
+
+    payload = json.dumps(
+        {"type": shape.get("type"), "coordinates": _round_coords(shape.get("coordinates") or [])},
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _store_consolidated_base(shape: dict[str, Any], entry: dict[str, Any]) -> None:
+    key = _perimeter_cache_key(shape)
+    now = time.monotonic()
+    entry = {**entry, "ts": now}
+    with _CONSOLIDATED_CACHE_LOCK:
+        _CONSOLIDATED_CACHE[key] = entry
+        _CONSOLIDATED_CACHE.move_to_end(key)
+        while len(_CONSOLIDATED_CACHE) > _CONSOLIDATED_CACHE_MAX:
+            _CONSOLIDATED_CACHE.popitem(last=False)
+
+
+def _get_consolidated_base(shape: dict[str, Any]) -> dict[str, Any] | None:
+    key = _perimeter_cache_key(shape)
+    now = time.monotonic()
+    with _CONSOLIDATED_CACHE_LOCK:
+        entry = _CONSOLIDATED_CACHE.get(key)
+        if not entry:
+            return None
+        if now - float(entry.get("ts") or 0.0) > _CONSOLIDATED_CACHE_TTL_S:
+            _CONSOLIDATED_CACHE.pop(key, None)
+            return None
+        _CONSOLIDATED_CACHE.move_to_end(key)
+        return entry
+
+
+def clear_consolidated_cache() -> None:
+    """Limpa o cache em memória das grades 10 m do Motor 5 (usado em testes)."""
+    with _CONSOLIDATED_CACHE_LOCK:
+        _CONSOLIDATED_CACHE.clear()
+
+
+def apply_confirmed_on_10m(
+    shape: dict[str, Any],
+    perimeter: dict[str, Any],
+    fixes: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Aplica correções confirmadas pelo usuário sobre a base 10 m do Motor 5 em cache.
+
+    Garante que o resultado confirmado de /analise-area/analisar parta exatamente da mesma grade
+    10 m da prévia `consolidated`, aplicando SOMENTE as correções que o usuário confirmou
+    (mantendo 100% o contrato de retorno de `area_analysis.analyze_land_use`).
+    Retorna None se não houver base 10 m em cache para este perímetro.
+    """
+    entry = _get_consolidated_base(shape)
+    if entry is None:
+        return None
+
+    fw = int(entry["fw"])
+    fh = int(entry["fh"])
+    left = float(entry["left"])
+    top = float(entry["top"])
+    fstep = float(entry["fstep"])
+    width = int(entry["width"])
+    height = int(entry["height"])
+    step = float(entry["step"])
+    inside_10m: bytes = entry["inside_10m"]
+    cls_map = bytearray(entry["base_cls_map"])
+
+    n_groups = len(aa.GROUPS)
+
+    # Rasteriza cada correção confirmada na grade 10 m
+    fix_px = [_rasterize_geojson_to_grid(fix["geometry"], fw, fh, left, top, fstep) for fix in fixes]
+    fix_targets = [(aa.GROUP_INDEX[fix["to"]] + 1) if fix.get("to") in aa.GROUP_INDEX else None for fix in fixes]
+    fix_from = [[0.0] * (n_groups + 1) for _ in fixes]
+
+    counts = [0.0] * n_groups
+    unknown = 0.0
+    layer_px = [bytearray(fw * fh) for _ in aa.GROUPS]
+
+    for fy in range(fh):
+        weight = math.cos(math.radians(top - (fy + 0.5) * fstep))
+        base = fy * fw
+        row_inside = inside_10m[base:base + fw]
+        if not any(row_inside):
+            continue
+        row_fixes = [(i, px[base:base + fw]) for i, px in enumerate(fix_px) if any(px[base:base + fw])]
+        for fx in range(fw):
+            if not row_inside[fx]:
+                continue
+            fi = base + fx
+            c_code = cls_map[fi]
+            for i, fpx in row_fixes:
+                if fpx[fx]:
+                    prev_idx = (c_code - 1) if 1 <= c_code <= n_groups else n_groups
+                    fix_from[i][prev_idx] += weight
+                    if fix_targets[i] is not None:
+                        c_code = fix_targets[i]
+                        cls_map[fi] = c_code
+            if 1 <= c_code <= n_groups:
+                grp_idx = c_code - 1
+                counts[grp_idx] += weight
+                layer_px[grp_idx][fi] = 255
+            else:
+                unknown += weight
+
+    total_weight = sum(counts) + unknown
+    if total_weight <= 0:
+        return None
+
+    area = float(perimeter["area_ha"])
+    target_total = round(area, 2)
+    classes: list[dict[str, Any]] = []
+    overlays: list[dict[str, Any]] = []
+    for index, group in enumerate(aa.GROUPS):
+        if counts[index] <= 0:
+            continue
+        hectares = area * counts[index] / total_weight
+        share = 100.0 * counts[index] / total_weight
+        classes.append({
+            "key": group["key"],
+            "name": group["name"],
+            "detail": group["detail"],
+            "color": group["color"],
+            "hectares": round(hectares, 2),
+            "share": round(share, 1),
+            "hectares_label": f"{aa._fmt(hectares)} ha",
+            "share_label": f"{aa._fmt(share, 1)}%",
+        })
+        im = Image.new("L", (fw, fh), 0)
+        im.frombytes(bytes(layer_px[index]))
+        overlays.append({
+            "key": group["key"],
+            "image": aa._overlay_png(aa.clip_layer(im, shape, left, top, fstep), group["color"]),
+        })
+    classes.sort(key=lambda item: item["hectares"], reverse=True)
+
+    # Mesmo ajuste determinístico de centésimo de hectare da prévia `consolidated` quando não há pixels sem classificação
+    if classes and unknown <= 0:
+        diff = round(target_total - sum(it["hectares"] for it in classes), 2)
+        if abs(diff) <= 0.05:
+            classes[0]["hectares"] = round(classes[0]["hectares"] + diff, 2)
+            classes[0]["hectares_label"] = f"{aa._fmt(classes[0]['hectares'])} ha"
+
+    covered = 100.0 * (total_weight - unknown) / total_weight
+    corrections_out = []
+    for fix, weights in zip(fixes, fix_from):
+        moved = area * sum(weights) / total_weight
+        before = []
+        for index, value in enumerate(weights):
+            if value <= 0:
+                continue
+            group = aa.GROUPS[index] if index < n_groups else {"key": "", "name": "Sem classificação", "color": "#C9D2C6"}
+            ha = area * value / total_weight
+            before.append({
+                "key": group["key"],
+                "name": group["name"],
+                "color": group["color"],
+                "hectares": round(ha, 2),
+                "hectares_label": f"{aa._fmt(ha)} ha",
+            })
+        before.sort(key=lambda item: item["hectares"], reverse=True)
+        target = aa.GROUPS[aa.GROUP_INDEX[fix["to"]]] if fix.get("to") in aa.GROUP_INDEX else None
+        corrections_out.append({
+            "geometry": fix["geometry"],
+            "to": fix["to"],
+            "to_name": target["name"] if target else "",
+            "to_color": target["color"] if target else "",
+            "reason": fix["reason"],
+            "hectares": round(moved, 2),
+            "hectares_label": f"{aa._fmt(moved)} ha",
+            "before": before,
+        })
+
+    year = int(entry["year"])
+    collection = entry["collection"]
+    return {
+        "area_ha": area,
+        "area_label": perimeter["area_label"],
+        "classes": classes,
+        "overlays": overlays,
+        "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
+        "source": aa.MAPBIOMAS_SOURCE.format(collection=collection, year=year),
+        "source_key": "mapbiomas",
+        "source_warning": aa._last_fallback.get("detail", ""),
+        "image_year": year,
+        "note": "Estimativa por satélite (MapBiomas, feito para o Brasil). Confira em campo antes de usar no projeto.",
+        "coverage_pct": round(covered, 1),
+        "corrections": corrections_out,
+    }
+
+
 def build_consolidated_10m(
     grid: bytes,
     engine: bytes,
@@ -1283,6 +1499,7 @@ def build_consolidated_10m(
     vision: dict[str, Any] | None = None,
     confirmed_corrections: list[dict[str, Any]] | None = None,
     buildings_mask_10m: bytes | None = None,
+    _cache_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Consolidação experimental em resolução nativa de 10 m com classes mutuamente exclusivas (Etapas 4 e 5).
 
@@ -1381,12 +1598,43 @@ def build_consolidated_10m(
                 cls_map[i] = (grp + 1) if grp is not None else UNCLASS
                 provenance[i] = 0
 
-    # 2) Aplica sugestões de ALTA confiança do Motor 5 (GEE 10 m) e em seguida os polígonos CBERS 2 m
-    high_non_vision = [s for s in suggestions if s.get("confidence") == "alta" and s.get("source_origin") != "visao_cbers_2m"]
-    high_vision = [s for s in suggestions if s.get("confidence") == "alta" and s.get("source_origin") == "visao_cbers_2m"]
+    # Salva a base 10 m para confirmação em /analise-area/analisar:
+    # onde existe uma sugestão explícita para o usuário aprovar/rejeitar, a base antes da confirmação
+    # volta ao MapBiomas (para que desmarcar a sugestão realmente não a aplique; marcar todas fecha 100% com a prévia).
+    if _cache_meta is not None:
+        confirm_base_cls = bytearray(cls_map)
+        for s in suggestions:
+            geom = s.get("geometry") or s.get("shape")
+            if not geom:
+                continue
+            s_mask = _rasterize_geojson_to_grid(geom, fw, fh, left, top, fstep)
+            for i in range(fw * fh):
+                if inside_10m[i] and s_mask[i]:
+                    cx = min(width - 1, (i % fw) // factor)
+                    cy = min(height - 1, (i // fw) // factor)
+                    grp = lookup.get(grid[cy * width + cx])
+                    confirm_base_cls[i] = (grp + 1) if grp is not None else UNCLASS
+        _store_consolidated_base(shape, {
+            "base_cls_map": bytes(confirm_base_cls),
+            "inside_10m": bytes(inside_10m),
+            "fw": fw,
+            "fh": fh,
+            "left": left,
+            "top": top,
+            "fstep": fstep,
+            "width": width,
+            "height": height,
+            "step": step,
+            "year": _cache_meta["year"],
+            "collection": _cache_meta["collection"],
+        })
 
-    for s in high_non_vision + high_vision:
-        geom = s.get("shape") or s.get("geometry")
+    # 2) Aplica sugestões de ALTA confiança do Motor 5 na mesma ordem e geometria (`geometry`) enviadas ao frontend,
+    # garantindo paridade exata entre a prévia `consolidated` e a confirmação em /analise-area/analisar.
+    for s in suggestions:
+        if s.get("confidence") != "alta":
+            continue
+        geom = s.get("geometry") or s.get("shape")
         to_key = s.get("to")
         if not geom or to_key not in aa.GROUP_INDEX:
             continue
@@ -1544,19 +1792,23 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
     try:
         try:
             return _check_land_use(geometry, version, diag, extra_sources, profile_ids, cache)
-        except aa.AreaAnalysisError:
-            raise
-        except Exception:
+        except Exception as exc:
+            # Erros de validação de entrada ou falta de credencial (AreaAnalysisError puro) não disparam reserva;
+            # falhas do Earth Engine (_EngineComputeError: queda, demora, limite, erro de computação) ou exceções
+            # inesperadas acionam a reserva automática V5 -> V4 -> V1.
+            if isinstance(exc, aa.AreaAnalysisError) and not isinstance(exc, _EngineComputeError):
+                raise
             if version == 5:
-                # Reserva segura: se o Motor 5 falhar inesperadamente, cai primeiro no Motor 4 e por fim no Motor 1.
-                logger.exception("Motor 5 da conferência falhou; tentando reserva no motor 4")
+                logger.warning("Motor 5 da conferência falhou (%s); tentando reserva no motor 4", exc)
                 try:
                     result = _check_land_use(geometry, 4, False, frozenset(V4_SOURCES), profile_ids, False)
                     result["engine"]["reserva"] = True
                     result["engine"]["reserva_de"] = 5
                     return result
-                except Exception:
-                    logger.exception("Reserva motor 4 também falhou; usando o motor 1")
+                except Exception as exc4:
+                    if isinstance(exc4, aa.AreaAnalysisError) and not isinstance(exc4, _EngineComputeError):
+                        raise
+                    logger.warning("Reserva motor 4 também falhou (%s); usando o motor 1", exc4)
                     result = _check_land_use(geometry, 1, False, frozenset(), profile_ids, False)
                     result["engine"]["reserva"] = True
                     result["engine"]["reserva_de"] = 5
@@ -1699,6 +1951,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         result["consolidated"] = build_consolidated_10m(
             grid, engine, dw, shape, width, height, left, top, step, perimeter["area_ha"], factor,
             result["suggestions"], result.get("doubts") or [], vision=vision_data,
+            _cache_meta={"year": year, "collection": _collection},
         )
     if profile_ids is not None:
         result["eecu_s"] = _profile_eecu(profile_ids)

@@ -1863,3 +1863,115 @@ def test_engine_v5_isolates_vision_failure_without_falling_back_to_v4(monkeypatc
     assert res["vision"]["available"] is False
     assert "RuntimeError" in res["vision"]["reason"]
     assert res["consolidated"]["total_ha"] == res["consolidated"]["perimeter_area_ha"]
+
+
+def test_confirmed_analysis_matches_motor5_consolidated_10m_and_respects_selection(area_app, monkeypatch):
+    """Ponto 1: ao confirmar sugestões em /analise-area/analisar, o resultado parte da base 10 m do Motor 5,
+    batendo com `consolidated` quando todas as sugestões de alta confiança são confirmadas e ignorando as desmarcadas."""
+    area_check.clear_consolidated_cache()
+    _fake_check(monkeypatch)
+    w, e, s, n = -43.46, -43.4508, -13.95, -13.9409
+    orchard_poly = {
+        "type": "MultiPolygon",
+        "coordinates": [[[[w + 0.001, n - 0.001], [w + 0.004, n - 0.001], [w + 0.004, n - 0.004], [w + 0.001, n - 0.004], [w + 0.001, n - 0.001]]]],
+    }
+    orchard_ha = round(aa.geometry_area_ha(orchard_poly), 2)
+    fake_vision = {
+        "status": "ok",
+        "available": True,
+        "scene_id": "CBERS4A_FAKE",
+        "scene_date": "2026-10-19",
+        "license": "CC-BY 4.0",
+        "attribution": "Imagens CBERS-4A WPM 2 m © INPE / Brazil Data Cube (CC-BY 4.0)",
+        "candidates": [{
+            "id": "cv1",
+            "hectares": orchard_ha,
+            "tier": "alta_confianca",
+            "score": 0.94,
+            "center": [n - 0.0025, w + 0.0025],
+            "geometry": orchard_poly,
+        }],
+        "inconclusive": [],
+        "rejected": [],
+    }
+    from app.services import area_vision as av
+    monkeypatch.setattr(av, "analyze_cbers_vision", lambda *a, **k: fake_vision)
+    real_eng = area_check._fetch_engine
+    monkeypatch.setattr(
+        area_check, "_fetch_engine",
+        lambda *a, version=1, sources=frozenset(), **k: real_eng(*a, version=1),
+    )
+
+    v5 = area_check.check_land_use(SQUARE, version=5)
+    cons_by_key = {c["key"]: c["hectares"] for c in v5["consolidated"]["classes"]}
+    high_suggs = [sg for sg in v5["suggestions"] if sg["confidence"] == "alta"]
+    assert high_suggs
+
+    # 1) Confirmando TODAS as sugestões de alta confiança: resultado de /analise-area/analisar bate 100% com `consolidated`
+    all_fixes = [{"geometry": sg["geometry"], "to": sg["to"], "reason": sg["reason"]} for sg in high_suggs]
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    resp = area_app.post("/analise-area/analisar", data={
+        "csrf_token": csrf,
+        "geometry": json.dumps(SQUARE),
+        "correcoes": json.dumps(all_fixes),
+    })
+    assert resp.status_code == 200
+    confirmed_all = resp.json()["data"]
+    conf_by_key = {c["key"]: c["hectares"] for c in confirmed_all["classes"]}
+    assert conf_by_key == cons_by_key
+    assert round(sum(conf_by_key.values()), 2) == v5["consolidated"]["perimeter_area_ha"]
+
+    # 2) Desmarcando o pomar (confirmando só as outras sugestões): pomar NÃO entra no confirmado!
+    without_orchard = [
+        {"geometry": sg["geometry"], "to": sg["to"], "reason": sg["reason"]}
+        for sg in high_suggs
+        if sg.get("source_origin") != "visao_cbers_2m"
+    ]
+    assert without_orchard
+    confirmed_partial = aa.analyze_land_use(SQUARE, without_orchard)
+    partial_by_key = {c["key"]: c["hectares"] for c in confirmed_partial["classes"]}
+    assert partial_by_key.get("lavoura_perene", 0.0) < conf_by_key.get("lavoura_perene", 0.0) - 5.0
+    area_check.clear_consolidated_cache()
+
+
+def test_engine_v5_compute_error_triggers_v5_v4_v1_fallback(monkeypatch):
+    """Ponto 2: falhas do Earth Engine em _compute (queda, timeout, limite 429) viram _EngineComputeError
+    e devem acionar a reserva V5 -> V4 -> V1 em vez de abortar direto; falta de credencial continua falhando rápido."""
+    _fake_check(monkeypatch)
+    real_eng = area_check._fetch_engine
+
+    # 1) Queda/timeout do Earth Engine no V5 cai para o Motor 4
+    def v5_timeout(*a, version=1, **k):
+        if version == 5:
+            raise area_check._EngineComputeError("Não consegui conferir com o satélite (motor SiSFarm) agora. Motivo: ReadTimeout")
+        return real_eng(*a, version=1)
+
+    monkeypatch.setattr(area_check, "_fetch_engine", v5_timeout)
+    r4 = area_check.check_land_use(SQUARE, version=5)
+    assert r4["engine_version"] == 4 and r4["engine"]["reserva"] is True and r4["engine"]["reserva_de"] == 5
+
+    # 2) Limite/queda no V5 e no V4 cai para o Motor 1
+    def v5_v4_quota(*a, version=1, **k):
+        if version in (5, 4):
+            raise area_check._EngineComputeError("Não consegui conferir com o satélite (motor SiSFarm) agora. Motivo: 429 Too Many Requests")
+        return real_eng(*a, version=1)
+
+    monkeypatch.setattr(area_check, "_fetch_engine", v5_v4_quota)
+    r1 = area_check.check_land_use(SQUARE, version=5)
+    assert r1["engine_version"] == 1 and r1["engine"]["reserva"] is True and r1["engine"]["reserva_de"] == 5
+
+    # 3) _compute em si converte httpx.TimeoutException em _EngineComputeError (subclasse de AreaAnalysisError)
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: {"project_id": "demo"})
+    monkeypatch.setattr(aa, "_ee_headers", lambda _c: {"Authorization": "Bearer x"})
+    monkeypatch.setattr(area_check.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("timeout")))
+    with pytest.raises(area_check._EngineComputeError) as exc_info:
+        area_check._compute({"values": {}}, 10, 10, -43.46, -13.94, 0.0001, "motor SiSFarm")
+    assert isinstance(exc_info.value, aa.AreaAnalysisError)
+
+    # 4) Falta de credenciais (AreaAnalysisError puro) NÃO aciona reserva
+    calls = []
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
+    monkeypatch.setattr(area_check, "_check_land_use", lambda *a, **k: (calls.append(a[1]), (_ for _ in ()).throw(aa.AreaAnalysisError("sem credencial")))[1])
+    with pytest.raises(aa.AreaAnalysisError, match="sem credencial"):
+        area_check.check_land_use(SQUARE, version=5)
+    assert calls == [5]

@@ -1189,10 +1189,10 @@ def scan_cbers_perennial_candidates(
                         poly_geo = _trace_component_polygons_lonlat(comp_arr, cell_m, origin_ux, origin_uy, zone, south)
                 else:
                     poly_geo = _trace_component_polygons_lonlat(comp_arr, cell_m, origin_ux, origin_uy, zone, south)
-                # Recorta estritamente ao perímetro geodésico e mede hectares exatos
+                # Recorta estritamente ao perímetro geodésico e mede hectares exatos do polígono enviado
                 try:
                     norm_poly = aa.normalize_geometry(poly_geo)
-                    exact_ha = round(aa._geodesic_area_m2(norm_poly) / 10_000.0, 2)
+                    exact_ha = round(aa.geometry_area_ha(norm_poly), 2)
                 except Exception:
                     norm_poly = poly_geo
                     exact_ha = round(raw_ha, 2)

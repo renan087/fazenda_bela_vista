@@ -663,6 +663,14 @@ def analyze_land_use(geometry: Any, corrections: Any = None) -> dict[str, Any]:
     perimeter = describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
     fixes = parse_corrections(corrections or [])
+    # Quando o usuário confirma correções após a conferência do Motor 5, parte da base 10 m em cache
+    # aplicando apenas o que foi confirmado — evitando o salto de hectares ao voltar para a grade 30 m.
+    if fixes and any(fix.get("to") for fix in fixes):
+        from app.services import area_check
+
+        confirmed_10m = area_check.apply_confirmed_on_10m(shape, perimeter, fixes)
+        if confirmed_10m is not None:
+            return confirmed_10m
     west, south, east, north = geometry_bounds(shape)
     read = None
     if _ee_credentials():
