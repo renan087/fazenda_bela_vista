@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     sisgeo_cache_folder: str = "sisgeo_cache"
     sisgeo_cache_max_gb: float = 200.0  # dos 250 GB do projeto no Earth Engine
     sisgeo_cache_max_eecu_h_month: float = 30.0  # gravação de blocos por mês
+    # SiSGeo — motor padrão da conferência (1 a 5), trocado pela variável SISGEO_DEFAULT_ENGINE no painel do Render.
+    # Texto, e não número, para um valor digitado errado não impedir o sistema de subir (ver area_check.default_engine).
+    sisgeo_default_engine: str = "5"
     # SiSGeo — cache persistente de recortes CBERS-4A 2 m no Cloudflare R2 (separado entre dev e produção).
     # Quando vazios, reutiliza as credenciais/bucket R2 já configurados no SiSFarm com prefixo isolado por ambiente.
     sisgeo_cbers_r2_enabled: bool = True

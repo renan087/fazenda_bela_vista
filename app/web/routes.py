@@ -26441,10 +26441,10 @@ async def area_analysis_check(
     from app.services import area_check
 
     admin = is_super_admin_email(user.email)
-    # Motor 5 é o motor principal do SiSGeo para todos os usuários (com reserva automática em caso de falha).
-    # ?motor=1|2|3|4 preserva integralmente os motores anteriores para comparação e auditoria.
+    # O motor padrão vem de SISGEO_DEFAULT_ENGINE (sem a variável, o 5); se falhar, a reserva entra sozinha (5 → 4 → 1).
+    # ?motor=1|2|3|4|5 escolhe outro motor só naquela conferência, para comparação e auditoria.
     m_raw = motor.strip()
-    version = int(m_raw) if m_raw in ("1", "2", "3", "4", "5") else 5
+    version = int(m_raw) if m_raw in ("1", "2", "3", "4", "5") else area_check.default_engine()
     # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
     try:

@@ -1506,6 +1506,18 @@ def build_consolidated_10m(
     }
 
 
+def default_engine() -> int:
+    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 5). Valor inválido: aviso no log e motor 5."""
+    from app.core.config import get_settings
+
+    raw = (get_settings().sisgeo_default_engine or "").strip()
+    if raw in {str(v) for v in ENGINE_VERSIONS}:
+        return int(raw)
+    if raw:
+        logger.warning("SISGEO_DEFAULT_ENGINE inválida (%r); usando o motor 5", raw[:20])
+    return 5
+
+
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
                    profile: bool = False, cache: bool = False) -> dict[str, Any]:
     """version 5 (motor principal da tela, com reserva automática no motor 4/1): AlphaEarth 64D + irrigação/ciclos +
@@ -1549,12 +1561,13 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
                     result["engine"]["reserva"] = True
                     result["engine"]["reserva_de"] = 5
                     return result
-            if version != 4:
-                raise
-            # Reserva: se o motor 4 falhar no Earth Engine, a conferência sai pelo motor 1 em vez de dar erro.
-            logger.exception("Motor 4 da conferência falhou; usando o motor 1")
+            if version == 1:
+                raise  # o motor 1 é a última reserva
+            # Reserva: se o motor 4, 3 ou 2 falhar no Earth Engine, a conferência sai pelo motor 1 em vez de dar erro.
+            logger.exception("Motor %s da conferência falhou; usando o motor 1", version)
             result = _check_land_use(geometry, 1, False, frozenset(), profile_ids, False)
             result["engine"]["reserva"] = True
+            result["engine"]["reserva_de"] = version
             return result
     finally:
         _PROFILE.reset(token)

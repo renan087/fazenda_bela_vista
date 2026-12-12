@@ -1,0 +1,57 @@
+"""Motor padrão do SiSGeo pela variável SISGEO_DEFAULT_ENGINE e reservas automáticas de cada motor."""
+
+import json
+
+import pytest
+
+from app.core.config import get_settings
+from app.services import area_analysis, area_check
+from tests.test_area_analysis import ADMIN, SQUARE, area_app  # noqa: F401  (fixture da página)
+
+
+@pytest.mark.parametrize("value,expected", [("1", 1), ("2", 2), ("3", 3), (" 4 ", 4), ("5", 5), ("", 5), ("9", 5), ("motor 4", 5)])
+def test_default_engine_from_settings(monkeypatch, value, expected):
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", value)
+    assert area_check.default_engine() == expected
+
+
+def test_route_uses_default_engine_and_url_still_wins(area_app, monkeypatch):  # noqa: F811
+    seen = []
+    monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or {"ok": 1})
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    form = {"csrf_token": csrf, "geometry": json.dumps(SQUARE)}
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
+    assert area_app.post("/analise-area/conferir", data=form).status_code == 200
+    assert area_app.post("/analise-area/conferir", data={**form, "motor": "5"}).status_code == 200
+    assert seen == [4, 5]
+
+
+@pytest.mark.parametrize("version,broken,chain", [
+    (5, {5}, [5, 4]), (5, {5, 4}, [5, 4, 1]), (4, {4}, [4, 1]), (3, {3}, [3, 1]), (2, {2}, [2, 1]),
+])
+def test_every_engine_has_a_fallback(monkeypatch, version, broken, chain):
+    tried = []
+
+    def fake(geometry, v, *args):
+        tried.append(v)
+        if v in broken:
+            raise RuntimeError("Earth Engine fora do ar")
+        return {"engine": {}, "engine_version": v}
+
+    monkeypatch.setattr(area_check, "_check_land_use", fake)
+    out = area_check.check_land_use(SQUARE, version=version)
+    assert tried == chain and out["engine_version"] == chain[-1]
+    assert out["engine"] == {"reserva": True, "reserva_de": version}
+
+
+def test_invalid_perimeter_does_not_trigger_fallback(monkeypatch):
+    tried = []
+
+    def fake(geometry, v, *args):
+        tried.append(v)
+        raise area_analysis.AreaAnalysisError("Perímetro inválido.")
+
+    monkeypatch.setattr(area_check, "_check_land_use", fake)
+    with pytest.raises(area_analysis.AreaAnalysisError):
+        area_check.check_land_use(SQUARE, version=3)
+    assert tried == [3]
