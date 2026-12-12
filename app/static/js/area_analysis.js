@@ -1859,6 +1859,39 @@
     body.scrollTop = y;
   };
 
+  // Com a fila ligada, o servidor devolve só o número da análise: espera o resultado sem prender a conexão.
+  // Devolve null se a pessoa trocou de perímetro no meio do caminho (a análise antiga é cancelada).
+  const chkWait = async (job, token, fields) => {
+    const url = `/analise-area/conferencias/${job}`;
+    for (let fails = 0; ;) {
+      await new Promise((done) => { setTimeout(done, 3000); });
+      if (token !== chk.token) {
+        post(`${url}/cancelar`, {}).catch(() => {});
+        return null;
+      }
+      let body = null;
+      let gone = '';
+      try {
+        const res = await fetch(url, { credentials: 'same-origin' });
+        body = await res.json();
+        if (!body.ok) gone = body.message || 'Não deu certo agora. Tente de novo em alguns minutos.';
+      } catch {
+        fails += 1;
+        if (fails >= 5) throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.');
+        continue;
+      }
+      fails = 0;
+      if (gone) throw new Error(gone);
+      const { status, result, reserva, message } = body.data;
+      if (status === 'pronto') return result;
+      if (status === 'cancelado') throw new Error('Esta análise foi cancelada. Tente de novo.');
+      if (status === 'erro') {
+        if (reserva) return post('/analise-area/conferir', { ...fields, reserva: '1' });
+        throw new Error(message || 'Não deu certo agora. Tente de novo em alguns minutos.');
+      }
+    }
+  };
+
   const loadCheck = async () => {
     if (!state.perimeter) return;
     const token = chk.token;
@@ -1868,7 +1901,10 @@
       const qs = new URLSearchParams(location.search);
       const motor = qs.get('motor') || '';
       // Testes do administrador: ?motor=4&fontes=emb,agro,mb11&perfil=1&cache=1 (consumo do Earth Engine e cache no console).
-      const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry), motor, fontes: qs.get('fontes') || '', perfil: qs.get('perfil') || '', cache: qs.get('cache') || '' });
+      const fields = { geometry: JSON.stringify(state.perimeter.geometry), motor, fontes: qs.get('fontes') || '', perfil: qs.get('perfil') || '', cache: qs.get('cache') || '' };
+      let data = await post('/analise-area/conferir', fields);
+      if (data.job) data = await chkWait(data.job, token, fields);
+      if (!data) return;
       if (motor) console.info(`[SiSGeo] motor ${data.engine_version}: ${data.elapsed_s}s · ${data.suggestions.length} sugestões`, data.suggestions.map((x) => `${x.kind} ${x.hectares ?? ''}`), data.engine.fontes || '', data.doubts ? `${data.doubts.length} dúvidas` : '', data.doubts || '', data.eecu_s != null ? `${data.eecu_s} EECU·s` : '', data.cache ? `cache: ${data.cache.modo} (${data.cache.blocos} blocos)` : '');
       if (token !== chk.token) return;
       chk.data = data;

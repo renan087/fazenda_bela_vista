@@ -1,7 +1,7 @@
 # Executor do SiSGeo
 
-Roda a análise de uso do solo (motores 1 a 5) em um processo separado do servidor Web. Ainda **não está ligado ao site**:
-a fila no banco e a integração com o Render Workflows são as próximas etapas.
+Roda a análise de uso do solo (motores 1 a 5) em um processo separado do servidor Web. O site só o usa com a fila ligada
+(`SISGEO_EXECUTOR`, desligada por padrão; regras em `app/services/sisgeo_jobs.py`). Falta a integração com o Render Workflows.
 
 - `contract.py`: entrada e saída versionadas.
 - `runner.py`: roda a tarefa e devolve sempre uma saída do contrato. Não conhece o fornecedor.

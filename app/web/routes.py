@@ -26432,13 +26432,16 @@ async def area_analysis_check(
     fontes: str = Form(""),
     perfil: str = Form(""),
     cache: str = Form(""),
+    reserva: str = Form(""),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
     if denied:
         return denied
-    from app.services import area_check
+    from app.services import area_check, sisgeo_jobs
+    from app.services.sisgeo_executors import get_executor
 
     admin = is_super_admin_email(user.email)
     # O motor padrão vem de SISGEO_DEFAULT_ENGINE (sem a variável, o 5); se falhar, a reserva entra sozinha (5 → 4 → 1).
@@ -26449,17 +26452,73 @@ async def area_analysis_check(
     version = int(m_raw) if m_raw in allowed else area_check.default_engine()
     # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
+    diagnostics = admin and bool(diag.strip() or cache.strip())  # usam o banco: ficam sempre no servidor Web
+    wanted = version
     try:
+        if get_executor() is not None and not diagnostics:
+            # Com a fila ligada, o motor 5 nunca roda aqui: sem vaga no executor ou depois de uma falha, entra o motor 4.
+            version = min(version, 4)
+            if not reserva.strip():
+                perimeter = await run_in_threadpool(area_analysis.describe_perimeter, geometry, source="")
+                if await run_in_threadpool(sisgeo_jobs.available, db, perimeter["area_ha"]):
+                    job = await run_in_threadpool(
+                        lambda: sisgeo_jobs.enqueue(db, user_id=user.id, organization_id=user.organization_id, geometry=perimeter["geometry"],
+                                                    area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
+                                                    profile=bool(perfil.strip()) and admin))
+                    return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
         data = await run_in_threadpool(area_check.check_land_use, geometry, version,
                                        bool(diag.strip()) and admin,  # calibração: só o administrador
                                        sources, bool(perfil.strip()) and admin,
                                        bool(cache.strip()) and admin)  # cache de blocos: experimental, só motor 4
+        if version != wanted:
+            data["engine"].update(reserva=True, reserva_de=wanted)
+    except sisgeo_jobs.JobLimitError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=429)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
         logger.exception("Falha na conferência da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui conferir com o satélite de 10 m agora. Tente de novo em alguns minutos."}, status_code=502)
     return JSONResponse({"ok": True, "data": data})
+
+
+@router.get("/analise-area/conferencias/{job_id}")
+def area_analysis_job(job_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Andamento de uma análise da fila. Só quem pediu consegue ver."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import sisgeo_jobs
+    from app.services.sisgeo_executors import get_executor
+
+    job = sisgeo_jobs.get_for_user(db, job_id, user.id)
+    if job is None:
+        return JSONResponse({"ok": False, "message": "Análise não encontrada."}, status_code=404)
+    if job.status == sisgeo_jobs.DONE:
+        result = sisgeo_jobs.get_for_user(db, job_id, user.id, with_result=True).result
+        if result is None:
+            return JSONResponse({"ok": False, "message": "Esta análise expirou. Faça a conferência de novo."}, status_code=410)
+        # O resultado já está em JSON: vai direto, sem decodificar e codificar de novo.
+        return Response('{"ok":true,"data":{"status":"pronto","result":' + result + "}}", media_type="application/json")
+    data = {"status": job.status}
+    if job.status == sisgeo_jobs.FAILED:
+        # "reserva": a tela pede a mesma conferência com o motor 4. Se foi o satélite que caiu, a reserva já foi tentada.
+        data.update(message=job.error_message, reserva=job.error_code != "satelite_indisponivel")
+    elif job.status in sisgeo_jobs.ACTIVE and get_executor() is None:  # fila desligada com a análise no meio
+        data = {"status": sisgeo_jobs.FAILED, "message": "", "reserva": True}
+    return JSONResponse({"ok": True, "data": data})
+
+
+@router.post("/analise-area/conferencias/{job_id}/cancelar")
+def area_analysis_job_cancel(request: Request, job_id: str, csrf_token: str = Form(...), db: Session = Depends(get_db),
+                             user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import sisgeo_jobs
+
+    return JSONResponse({"ok": True, "data": {"canceled": sisgeo_jobs.cancel(db, job_id, user.id)}})
 
 
 @router.get("/analise-area/cache")

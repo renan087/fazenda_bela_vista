@@ -137,6 +137,15 @@ class Settings(BaseSettings):
     # SiSGeo — motor padrão da conferência (1 a 5), trocado pela variável SISGEO_DEFAULT_ENGINE no painel do Render.
     # Texto, e não número, para um valor digitado errado não impedir o sistema de subir (ver area_check.default_engine).
     sisgeo_default_engine: str = "5"
+    # SiSGeo — fila de análises (app/services/sisgeo_jobs.py). Sem executor, a análise roda na própria requisição.
+    sisgeo_executor: str = ""  # vazio = desligada; "local" = processo separado, só em desenvolvimento
+    sisgeo_jobs_max_global: int = 3  # análises ao mesmo tempo
+    sisgeo_jobs_max_per_org: int = 1
+    sisgeo_jobs_max_per_user: int = 1
+    sisgeo_jobs_timeout_min: int = 20  # por tentativa
+    sisgeo_jobs_max_attempts: int = 3  # tentativas no total
+    sisgeo_jobs_monthly_limit: int = 0  # análises por mês no sistema todo; 0 = sem limite
+    sisgeo_job_max_ha: float = 4_500.0  # acima disso, a análise fica no servidor Web com um motor leve
     # SiSGeo — cache persistente de recortes CBERS-4A 2 m no Cloudflare R2 (separado entre dev e produção).
     # Quando vazios, reutiliza as credenciais/bucket R2 já configurados no SiSFarm com prefixo isolado por ambiente.
     sisgeo_cbers_r2_enabled: bool = True

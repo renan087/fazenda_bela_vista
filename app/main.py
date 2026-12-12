@@ -100,6 +100,12 @@ def _sisgeo_cache_loop():
     return run_cache_loop()
 
 
+def _sisgeo_jobs_loop():
+    from app.services.sisgeo_jobs import run_jobs_loop
+
+    return run_jobs_loop()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.services.assistant_audio import audio_retention_loop
@@ -133,6 +139,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_mobile_maintenance_loop()),
         asyncio.create_task(run_marketing_loop()),
         asyncio.create_task(_sisgeo_cache_loop()),
+        asyncio.create_task(_sisgeo_jobs_loop()),
     ]
     if settings.mercadopago_sandbox or settings.mercadopago_live_enabled:
         background_tasks.append(asyncio.create_task(run_mercadopago_loop()))

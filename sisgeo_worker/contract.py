@@ -14,6 +14,7 @@ from typing import Any
 CONTRACT_VERSION = 1
 ENGINES = (1, 2, 3, 4, 5)
 MAX_INPUT_BYTES = 3_000_000  # o Render Workflows aceita até 4 MB de argumentos por tarefa
+MAX_OUTPUT_BYTES = 8_000_000  # a maior análise medida (4.500 ha) tem menos de 1 MB
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -74,3 +75,33 @@ def success(job_id: str, data: dict[str, Any], metrics: dict[str, Any]) -> dict[
 def failure(job_id: str, code: str, message: str, *, retryable: bool, metrics: dict[str, Any] | None = None) -> dict[str, Any]:
     return {"contract": CONTRACT_VERSION, "job_id": job_id, "status": "erro", "data": None,
             "error": {"code": code, "message": message, "retryable": retryable}, "metrics": metrics or {}}
+
+
+def parse_output(raw: Any, job_id: str) -> dict[str, Any]:
+    """Confere a saída recebida do executor antes de gravar. Recusa a resposta de outra tarefa ou fora do contrato."""
+    if not isinstance(raw, dict) or type(raw.get("contract")) is not int or raw["contract"] != CONTRACT_VERSION:
+        raise ContractError("Saída fora do contrato.")
+    if raw.get("job_id") != job_id:
+        raise ContractError("Saída de outra tarefa.")
+    metrics = raw.get("metrics")
+    if not isinstance(metrics, dict):
+        raise ContractError("Saída sem métricas.")
+    if raw.get("status") == "ok":
+        data = raw.get("data")
+        if not isinstance(data, dict) or data.get("engine_version") not in ENGINES or not isinstance(data.get("engine"), dict) \
+                or not isinstance(data.get("suggestions"), list):
+            raise ContractError("Saída sem o resultado da análise.")
+        try:
+            size = len(json.dumps(data, allow_nan=False))
+        except (TypeError, ValueError) as exc:
+            raise ContractError("Resultado fora do formato JSON.") from exc
+        if size > MAX_OUTPUT_BYTES:
+            raise ContractError("Resultado grande demais.")
+    elif raw.get("status") == "erro":
+        error = raw.get("error")
+        if not isinstance(error, dict) or not all(isinstance(error.get(k), t) for k, t in
+                                                  (("code", str), ("message", str), ("retryable", bool))):
+            raise ContractError("Saída de erro incompleta.")
+    else:
+        raise ContractError("Saída com situação desconhecida.")
+    return raw
