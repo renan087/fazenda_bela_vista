@@ -1556,3 +1556,112 @@ def test_engine_v3_signs_only_cells_do_not_swallow_engine_backed_orchards(monkey
     pomar = [x for x in out["suggestions"] if x["kind"] == "pomar"]
     assert len(pomar) == 1 and pomar[0]["confidence"] == "alta" and 5 < pomar[0]["hectares"] < 7.5
     assert out["engine"]["pomar_descartadas"] and out["engine"]["pomar_descartadas"][0]["retangular"] < area_check.RECT_MIN
+
+
+def test_engine_v5_expression_sampling_fallbacks_and_super_admin_gate(area_app, monkeypatch):
+    bounds = (-43.73, -14.10, -43.67, -14.07)
+    calls = lambda expr: [v["functionInvocationValue"] for v in expr["values"].values()]  # noqa: E731
+
+    # 1) Expressão padrão do Motor 5: AlphaEarth 64D + irrigação/ciclos + CanopyHeight 10 m + SVM RBF + Cosseno
+    v5_rbf = area_check._engine_expression(2025, bounds, "projects/x/mb", "classification_2025", 5,
+                                           sources=frozenset(area_check.V5_SOURCES))
+    c_rbf = calls(v5_rbf)
+    fn_names = [c["functionName"] for c in c_rbf]
+    assert "Classifier.libsvm" in fn_names and "Classifier.minimumDistance" in fn_names
+    assert "Classifier.smileRandomForest" not in fn_names
+    assert "Image.reduceNeighborhood" not in fn_names  # sem kernel sobre CanopyHeight de 1 m (evita erro 503)
+    svm_call = next(c for c in c_rbf if c["functionName"] == "Classifier.libsvm")
+    assert svm_call["arguments"]["kernelType"]["constantValue"] == "RBF"
+    cos_call = next(c for c in c_rbf if c["functionName"] == "Classifier.minimumDistance")
+    assert cos_call["arguments"]["metric"]["constantValue"] == "cosine"
+    train_calls = [c for c in c_rbf if c["functionName"] == "Classifier.train"]
+    assert len(train_calls) == 2
+    input_props = train_calls[0]["arguments"]["inputProperties"]["constantValue"]
+    assert len(input_props) == 67 and input_props[0] == "emb00" and "irrigacao" in input_props and "dossel" in input_props
+    ids = [c["arguments"].get("id", {}).get("constantValue") for c in c_rbf]
+    assert area_check.EMB_ASSET in ids and area_check.CH_ASSET in ids and area_check.MB_AGRO_IRRIGATION in ids
+
+    # 2) Variante experimental SVM Linear (?fontes=svm_lin)
+    v5_lin = area_check._engine_expression(2024, bounds, "projects/x/mb", "classification_2024", 5,
+                                           sources=frozenset({*area_check.V5_SOURCES, "svm_lin"}))
+    svm_lin_call = next(c for c in calls(v5_lin) if c["functionName"] == "Classifier.libsvm")
+    assert svm_lin_call["arguments"]["kernelType"]["constantValue"] == "LINEAR"
+
+    # 3) Amostragem adaptativa para imóveis pequenos, alongados e grandes
+    small_m, small_scale, small_pts, small_ts = area_check._v5_sampling_params((-43.50, -14.00, -43.49, -13.99))
+    assert small_m == area_check.TRAIN_MARGIN_DEG and small_scale == 10 and small_pts == area_check.V5_TRAIN_POINTS and small_ts == 8
+    elong_m, elong_scale, _, elong_ts = area_check._v5_sampling_params((-43.80, -14.01, -43.62, -14.00))
+    assert 0.015 <= elong_m < area_check.TRAIN_MARGIN_DEG and elong_scale in (10, 20) and elong_ts >= 8
+    huge_m, huge_scale, huge_pts, huge_ts = area_check._v5_sampling_params((-44.00, -14.30, -43.75, -14.05))
+    assert huge_m >= 0.015 and huge_scale == 30 and huge_pts == 220 and huge_ts == 12
+
+    # 4) Plano B do Motor 5 quando falta CanopyHeight ou AlphaEarth (recua para composições ópticas/radar)
+    seen = []
+
+    def compute(expression, width, height, left, top, step, what):
+        text = json.dumps(expression)
+        seen.append(("ch" if area_check.CH_ASSET in text else "") + ("emb" if area_check.EMB_ASSET in text else ""))
+        if area_check.CH_ASSET in text:
+            raise area_check.aa.AreaAnalysisError("ImageCollection.load: ImageCollection asset 'CanopyHeight' not found")
+        if area_check.EMB_ASSET in text:
+            raise area_check.aa.AreaAnalysisError("Image.select: Band pattern 'A00' was applied to an Image with no bands.")
+        assert "ndvi_seca" in text  # recuou automaticamente para composições Sentinel-2/Sentinel-1
+        return bytearray(width * height)
+
+    monkeypatch.setattr(area_check, "_compute", compute)
+    out = area_check._fetch_engine(2024, 2, 2, -43.73, -14.07, 0.001, bounds, "projects/x/mb", "classification_2024", 5,
+                                   sources=frozenset(area_check.V5_SOURCES))
+    assert seen == ["chemb", "emb", ""] and set(out.dropped) == {"ch", "emb"}
+
+    # 5) Metadados de concordância discreta (nunca probabilidade calibrada) + MultiPolygon
+    _fake_check(monkeypatch)
+    real_engine = area_check._fetch_engine
+
+    def v5_engine(year, width, height, left, top, fine, b, mb_image, mb_band, version=1, sources=frozenset()):
+        base = real_engine(year, width, height, left, top, fine, b, mb_image, mb_band, version=1)
+        if version != 5:
+            return base
+        assert "emb" in sources and "ch" in sources
+        # Alterna concordância (score 13) e divergência (score 6) para medir classifier_agreement_pct
+        return bytearray((v // 16) * 16 + (area_check.V5_AGREE_SCORE if i % 4 else area_check.V5_DISAGREE_SCORE)
+                         for i, v in enumerate(base))
+
+    monkeypatch.setattr(area_check, "_fetch_engine", v5_engine)
+    multi = {
+        "type": "MultiPolygon",
+        "coordinates": [
+            SQUARE["coordinates"],
+            [[[-43.449, -13.95], [-43.445, -13.95], [-43.445, -13.946], [-43.449, -13.946], [-43.449, -13.95]]],
+        ],
+    }
+    res5 = area_check.check_land_use(multi, version=5, sources=["svm_lin"])
+    assert res5["engine_version"] == 5
+    assert res5["engine"]["classifier"] == "svm_lin"
+    assert res5["engine"]["auxiliary_classifier"] == "cosine_minimum_distance"
+    assert res5["engine"]["calibrated_probability"] is False
+    assert res5["engine"]["agreement_metric"] == "concordancia_discreta_entre_classificadores"
+    assert set(res5["engine"]["fontes"]) == {"agro", "ch", "emb"}
+    assert 70.0 <= res5["engine"]["classifier_agreement_pct"] <= 80.0
+    assert "SVM Linear + concordância por cosseno" in res5["source"]
+    assert "AlphaEarth" in res5["source"] and "Canopy Height" in res5["source"]
+
+    # 6) Gate exclusivo de super admin na rota /analise-area/conferir (?motor=5)
+    recorded = []
+    real_check = area_check.check_land_use
+    monkeypatch.setattr(area_check, "check_land_use",
+                        lambda g, version=1, *a: recorded.append((version, a[1] if len(a) > 1 else None)) or real_check(g, version, *a))
+
+    csrf_admin = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    r_admin = area_app.post("/analise-area/conferir",
+                            data={"csrf_token": csrf_admin, "geometry": json.dumps(SQUARE), "motor": "5", "fontes": "svm_lin"})
+    assert r_admin.status_code == 200 and r_admin.json()["data"]["engine_version"] == 5
+    assert recorded[-1] == (5, ["svm_lin"])
+
+    # Usuário provisório SiSGeo (não super admin) pedindo motor=5 recebe motor=4 padrão e sem fontes de admin
+    made = area_app.post("/analise-area/acessos/criar",
+                         data={"csrf_token": csrf_admin, "name": "Convidado V5", "email": "convidado_v5@exemplo.com"}).json()
+    csrf_guest = area_app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]
+    r_guest = area_app.post("/analise-area/conferir",
+                            data={"csrf_token": csrf_guest, "geometry": json.dumps(SQUARE), "motor": "5", "fontes": "svm_lin"})
+    assert r_guest.status_code == 200 and r_guest.json()["data"]["engine_version"] == 4
+    assert recorded[-1] == (4, None)

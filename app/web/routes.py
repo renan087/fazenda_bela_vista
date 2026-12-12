@@ -26441,8 +26441,9 @@ async def area_analysis_check(
     from app.services import area_check
 
     admin = is_super_admin_email(user.email)
-    # Motor 4 é o padrão (o 1 entra sozinho se ele falhar); ?motor=1|2|3 compara com os anteriores.
-    version = int(motor) if motor.strip() in ("1", "2", "3") else 4
+    # Motor 4 é o padrão (o 1 entra sozinho se ele falhar); ?motor=1|2|3 compara com os anteriores; ?motor=5 é exclusivo do super admin.
+    m_raw = motor.strip()
+    version = 5 if (m_raw == "5" and admin) else (int(m_raw) if m_raw in ("1", "2", "3") else 4)
     # Testes do administrador: ?fontes=emb,agro,mb11 liga as fontes do motor 4 uma a uma.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
     try:

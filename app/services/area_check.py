@@ -56,13 +56,23 @@ EMB_BANDS = [f"A{i:02d}" for i in range(64)]
 MB_AGRO_IRRIGATION = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_agriculture_irrigation_systems_v3"
 MB_AGRO_CYCLES = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_agriculture_number_cycles_v2"
 MB_AGRO_LAST_YEAR = 2024
+CH_ASSET = "projects/meta-forest-monitoring-okw37/assets/CanopyHeight"  # Meta & WRI Global 1m Canopy Height (CC BY 4.0)
 MB11_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbiomas_brazil_collection11_coverage_v3"
 V4_SOURCES = ("emb", "agro")  # AlphaEarth · irrigação e ciclos do MapBiomas (padrão do motor 4)
 V4_OPTIONAL = ("mb11",)  # rótulos da Coleção 11: só por fontes=mb11 (no teste quase não ajudou e encarece)
+V5_SOURCES = ("emb", "agro", "ch")  # Motor 5 experimental: AlphaEarth 64D + irrigação/ciclos + altura do dossel 10 m
+V5_OPTIONAL = ("svm_lin", "mb11")  # svm_lin troca o SVM RBF padrão por SVM Linear
+V5_TRAIN_POINTS = 250
+V5_AGREE_SCORE = 13  # concordância discreta SVM == Cosseno (não é probabilidade calibrada)
+V5_DISAGREE_SCORE = 6  # divergência SVM != Cosseno (abaixo de ENGINE_CONF=9)
 # Trecho do erro do Earth Engine que identifica cada fonte faltando (para o plano B).
 SOURCE_ERRORS = {"radar": ("VH_median", "VV_median", "VH_stdDev"), "emb": ("'A00'", "SATELLITE_EMBEDDING"),
-                 "agro": ("irrigation_systems", "number_cycles"), "mb11": ("collection11",)}
-EMB_CREDIT = " · AlphaEarth Foundations Satellite Embedding (Google e Google DeepMind, CC BY 4.0)"
+                 "agro": ("irrigation_systems", "number_cycles"), "ch": ("CanopyHeight", "'dossel'"),
+                 "mb11": ("collection11",)}
+EMB_CREDIT = " · The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind (CC BY 4.0)"
+CH_CREDIT = " · Global 1m Canopy Height Maps (Meta e World Resources Institute, CC BY 4.0)"
+SOURCE_V5 = ("Motor SiSFarm v5 ({clf} + concordância por cosseno, 10 m, treinado na região do imóvel) "
+             "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) e MapBiomas (CC-BY-SA 4.0) · {year} · via Google Earth Engine")
 SOURCE = ("Motor SiSFarm (Random Forest com Sentinel-2 e Sentinel-1, 10 m, treinado na região do imóvel) "
           "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) · {year} · via Google Earth Engine")
 FACTOR = 3  # 3 × 3 pixels de 10 m dentro de cada pixel de 30 m do MapBiomas
@@ -113,7 +123,7 @@ EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
 # Versão 3: a série entra só nos sinais de cultivo (janela da fazenda, leve); o motor de aprendizado fica como
 # na versão 1. Talhão de bordas retas, verde o ano todo e já aberto antes vira sugestão de pomar (confiança média)
 # também sobre pasto, lavoura e mosaico — o MapBiomas da região às vezes rotula pomar assim e o motor aprende junto.
-ENGINE_VERSIONS = (1, 2, 3, 4)
+ENGINE_VERSIONS = (1, 2, 3, 4, 5)
 PHENO_YEARS = 2
 PHENO_FEATURES = ["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac", "vh_sd"]
 FEATURES_V2 = FEATURES + PHENO_FEATURES
@@ -418,11 +428,125 @@ def cache_block_expression(year: int, tile: tuple[float, float, float, float], r
     return g.done(g.f("Image.toInt16", value=g.add_bands(scaled, dws)))
 
 
+def _v5_sampling_params(bounds: tuple[float, float, float, float]) -> tuple[float, int, int, int]:
+    """Ajusta margem, escala e tileScale para imóveis pequenos, alongados, MultiPolygon ou grandes (até 30 mil ha)."""
+    west, south, east, north = bounds
+    span_lon = max(east - west, 1e-5)
+    span_lat = max(north - south, 1e-5)
+    max_span = max(span_lon, span_lat)
+    margin = TRAIN_MARGIN_DEG if max_span <= 0.08 else max(0.015, TRAIN_MARGIN_DEG - (max_span - 0.08) * 0.25)
+    lat_mid = math.radians((south + north) / 2.0)
+    box_ha = ((span_lon + 2 * margin) * 111.32 * max(math.cos(lat_mid), 0.2)) * ((span_lat + 2 * margin) * 110.57) * 100.0
+    if box_ha <= 14_000:
+        return margin, 10, V5_TRAIN_POINTS, 8
+    if box_ha <= 45_000:
+        return margin, 20, V5_TRAIN_POINTS, 8
+    return margin, 30, 220, 12
+
+
+def _v5_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str,
+                   sources: frozenset[str] = frozenset(), radar: bool = True) -> dict[str, Any]:
+    """Motor 5 experimental: AlphaEarth 64D + MapBiomas irrigação/ciclos + CanopyHeight (10 m) com SVM (RBF ou Linear)
+    e classificador auxiliar por distância de cosseno para medir concordância discreta (não é probabilidade calibrada).
+    Se AlphaEarth faltar no ano/região, recua automaticamente para composições Sentinel-2/Sentinel-1."""
+    g = _Graph()
+    west, south, east, north = bounds
+    m, sample_scale, num_points, tile_scale = _v5_sampling_params(bounds)
+    region = g.rect(west - m, south - m, east + m, north + m)
+    start, end = f"{year}-01-01", f"{year + 1}-01-01"
+
+    bands_list: list[dict[str, Any]] = []
+    names: list[str] = []
+    dw = None
+
+    if "emb" in sources:
+        ey = min(year, EMB_LAST_YEAR)
+        emb = g.f("ImageCollection.mosaic", collection=g.collection(EMB_ASSET, region, f"{ey}-01-01", f"{ey + 1}-01-01"))
+        bands_list.append(g.select(emb, EMB_BANDS))
+        names += [f"emb{i:02d}" for i in range(64)]
+    else:
+        # Plano B: sem AlphaEarth na região/ano, monta composições ópticas/radar para não deixar o SVM só com 3 bandas.
+        comp_stack, comp_names, dw, _s1 = _composites(g, region, year, radar=radar)
+        bands_list.append(comp_stack)
+        names += list(comp_names)
+
+    if "agro" in sources:
+        ay = min(year, MB_AGRO_LAST_YEAR)
+        irr_raw = g.f("Image.unmask", input=g.select(g.f("Image.load", id=g.c(MB_AGRO_IRRIGATION)), [f"classification_{ay}"]), value=g.k(0))
+        irr = g.f("Image.multiply", image1=g.f("Image.gt", image1=irr_raw, image2=g.k(0)), image2=g.k(0.25))
+        cyc_raw = g.f("Image.unmask", input=g.select(g.f("Image.load", id=g.c(MB_AGRO_CYCLES)), [f"classification_{ay}"]), value=g.k(0))
+        cyc = g.f("Image.multiply", image1=g.f("Image.toFloat", value=cyc_raw), image2=g.k(0.10))
+        bands_list += [irr, cyc]
+        names += ["irrigacao", "ciclos"]
+
+    if "ch" in sources:
+        # Leitura direta reamostrada na grade de saída (10 m), sem reduceNeighborhood na grade de 1 m (evita erro 503).
+        ch_col = g.f("Collection.filter", collection=g.f("ImageCollection.load", id=g.c(CH_ASSET)),
+                     filter=g.f("Filter.intersects", leftField=g.c(".geo"), rightValue=region))
+        ch_raw = g.f("Image.unmask", input=g.f("ImageCollection.mosaic", collection=ch_col), value=g.k(0))
+        ch_scaled = g.f("Image.multiply", image1=g.f("Image.toFloat", value=ch_raw), image2=g.k(0.015))
+        bands_list.append(ch_scaled)
+        names.append("dossel")
+
+    if "mb11" in sources:
+        mb_image, mb_band = MB11_ASSET, f"classification_{year}"
+
+    stack = g.add_bands(*bands_list)
+    features = g.f("Image.rename", input=stack, names=g.c(names))
+    if dw is None:
+        dw = g.reduce(g.collection(DW_ASSET, region, start, end), "Reducer.mean")
+
+    mb = g.f("Image.load", id=g.c(mb_image))
+    if mb_band == "classification":
+        current, stable = g.select(mb, [mb_band]), None
+    else:
+        current = g.select(mb, [f"classification_{year}"])
+        stable = None
+        for back in STABLE_YEARS:
+            same = g.f("Image.eq", image1=current, image2=g.select(mb, [f"classification_{year - back}"]))
+            stable = same if stable is None else g.f("Image.and", image1=stable, image2=same)
+    label = g.f("Image.remap", image=current, **{"from": g.c([code for code, _ in _ENGINE_CODES]), "to": g.c([v for _, v in _ENGINE_CODES])})
+    dwb = lambda name: g.select(dw, [f"{name}_mean"])  # noqa: E731
+    woody = g.f("Image.add", image1=dwb("trees"), image2=dwb("shrub_and_scrub"))
+    is_ = lambda *keys: _any(g, [g.f("Image.eq", image1=label, image2=g.k(aa.GROUP_INDEX[k] + 1)) for k in keys])  # noqa: E731
+    both = lambda a, b: g.f("Image.and", image1=a, image2=b)  # noqa: E731
+    agrees = _any(g, [
+        g.f("Image.eq", image1=label, image2=g.k(POMAR)),
+        both(is_("vegetacao"), g.f("Image.gte", image1=woody, image2=g.k(CONSENSUS_WOODY))),
+        both(is_("pastagem", "lavoura", "solo_exposto"), g.f("Image.lt", image1=woody, image2=g.k(CONSENSUS_OPEN))),
+        both(is_("construcoes"), g.f("Image.gte", image1=dwb("built"), image2=g.k(0.25))),
+        both(is_("agua"), g.f("Image.gte", image1=dwb("water"), image2=g.k(0.5))),
+        is_("campo_nativo", "silvicultura"),
+    ])
+    keep = agrees if stable is None else both(stable, agrees)
+    label = g.f("Image.rename", input=g.f("Image.updateMask", image=label, mask=keep), names=g.c(["label"]))
+
+    samples = g.f("Image.stratifiedSample", image=g.f("Image.addBands", dstImg=features, srcImg=label),
+                  numPoints=g.c(num_points), classBand=g.c("label"), region=region,
+                  scale=g.c(sample_scale), seed=g.c(7), tileScale=g.c(tile_scale), dropNulls=g.c(True))
+    if "svm_lin" in sources:
+        svm = g.f("Classifier.libsvm", kernelType=g.c("LINEAR"), cost=g.c(1.0))
+    else:
+        svm = g.f("Classifier.libsvm", kernelType=g.c("RBF"), gamma=g.c(0.5), cost=g.c(10.0))
+    trained_svm = g.f("Classifier.train", classifier=svm, features=samples, classProperty=g.c("label"), inputProperties=g.c(names))
+    trained_cos = g.f("Classifier.train", classifier=g.f("Classifier.minimumDistance", metric=g.c("cosine")),
+                      features=samples, classProperty=g.c("label"), inputProperties=g.c(names))
+    klass_svm = g.f("Image.classify", image=features, classifier=trained_svm, outputName=g.c("c"))
+    klass_cos = g.f("Image.classify", image=features, classifier=trained_cos, outputName=g.c("cc"))
+    same_clf = g.f("Image.eq", image1=klass_svm, image2=klass_cos)
+    score = g.f("Image.add", image1=g.k(V5_DISAGREE_SCORE),
+                image2=g.f("Image.multiply", image1=same_clf, image2=g.k(V5_AGREE_SCORE - V5_DISAGREE_SCORE)))
+    code = g.f("Image.add", image1=g.f("Image.multiply", image1=klass_svm, image2=g.k(16)), image2=score)
+    return g.done(g.f("Image.toUint8", value=code))
+
+
 def _engine_expression(year: int, bounds: tuple[float, float, float, float], mb_image: str, mb_band: str, version: int = 1,
                        radar: bool = True, sources: frozenset[str] = frozenset(), tiles: list[str] | None = None) -> dict[str, Any]:
-    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + confiança (0–15) por pixel.
+    """Motor SiSFarm: classe (1–9, índice do grupo + 1) × 16 + score (0–15) por pixel.
     radar=False: só Sentinel-2 (há regiões, como partes de MG, sem cena do Sentinel-1 no ano).
     tiles: blocos do cache (motor 4) — lê as composições prontas em vez de montá-las; o resto é idêntico."""
+    if version == 5:
+        return _v5_expression(year, bounds, mb_image, mb_band, sources=sources, radar=radar)
     g = _Graph()
     west, south, east, north = bounds
     m = TRAIN_MARGIN_DEG
@@ -600,7 +724,12 @@ def _fetch_engine(year: int, width: int, height: int, left: float, top: float, s
     active = {"radar", *sources} if radar else set(sources)
     dropped: list[str] = [] if radar else ["radar"]
     while True:
-        extra = {"sources": frozenset(active - {"radar"}), "tiles": tiles} if version == 4 else {}
+        if version == 4:
+            extra: dict[str, Any] = {"sources": frozenset(active - {"radar"}), "tiles": tiles}
+        elif version == 5:
+            extra = {"sources": frozenset(active - {"radar"})}
+        else:
+            extra = {}
         expression = _engine_expression(year, bounds, mb_image, mb_band, version, radar="radar" in active, **extra)
         try:
             data = _compute(expression, width, height, left, top, step, "motor SiSFarm")
@@ -965,19 +1094,53 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
     return result
 
 
+def _classifier_agreement_pct(engine: bytes, width: int, height: int, shape: dict[str, Any],
+                              left: float, top: float, step: float) -> float | None:
+    """Fração dos pixels classificados dentro do perímetro em que o SVM e o classificador por cosseno concordam."""
+    mask = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(mask)
+    to_px = lambda p: ((p[0] - left) / step, (top - p[1]) / step)  # noqa: E731
+    for polygon in shape["coordinates"]:
+        outer, *holes = polygon
+        draw.polygon([to_px(p) for p in outer], fill=1)
+        for hole in holes:
+            draw.polygon([to_px(p) for p in hole], fill=0)
+    inside = mask.tobytes()
+    classified = agreed = 0
+    for ins, val in zip(inside, engine):
+        if not ins or not (val // 16):
+            continue
+        classified += 1
+        if val % 16 >= ENGINE_CONF:
+            agreed += 1
+    return round(100.0 * agreed / classified, 1) if classified else None
+
+
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
                    profile: bool = False, cache: bool = False) -> dict[str, Any]:
-    """version 4 (padrão da tela, com o 1 de reserva): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto.
-    cache (só motor 4, experimental): usa os blocos gravados do SiSGeo — ver app/services/area_cache.py."""
+    """version 4 (padrão da tela, com o 1 de reserva): v3 + fontes de V4_SOURCES (todas se sources=None).
+    version 5 (experimental, só super admin): AlphaEarth 64D + irrigação/ciclos + CanopyHeight (10 m) com SVM RBF/Linear + cosseno.
+    profile: mede o EECU gasto. cache (só motor 4, experimental): usa os blocos gravados do SiSGeo."""
     cache = cache and version == 4
     profile = profile or cache  # o cache registra o EECU de cada conferência para medir a economia
     version = version if version in ENGINE_VERSIONS else 1
-    v4_sources = frozenset(V4_SOURCES if sources is None else (s for s in sources if s in V4_SOURCES + V4_OPTIONAL)) if version == 4 else frozenset()
+    if version == 4:
+        extra_sources = frozenset(V4_SOURCES if sources is None else (s for s in sources if s in V4_SOURCES + V4_OPTIONAL))
+    elif version == 5:
+        if sources is None:
+            extra_sources = frozenset(V5_SOURCES)
+        else:
+            picked = {s for s in sources if s in V5_SOURCES + V5_OPTIONAL}
+            # Se o admin passou só flags opcionais (ex.: fontes=svm_lin), mantém as fontes base do V5 ligadas.
+            base_v5 = picked & set(V5_SOURCES)
+            extra_sources = frozenset((base_v5 or set(V5_SOURCES)) | (picked & set(V5_OPTIONAL)))
+    else:
+        extra_sources = frozenset()
     profile_ids: list[str] | None = [] if profile else None
     token = _PROFILE.set(profile_ids)
     try:
         try:
-            return _check_land_use(geometry, version, diag, v4_sources, profile_ids, cache)
+            return _check_land_use(geometry, version, diag, extra_sources, profile_ids, cache)
         except aa.AreaAnalysisError:
             raise
         except Exception:
@@ -1010,10 +1173,10 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
     factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
     bounds = (left, top - height * step, left + width * step, top)
     args = (year, width * factor, height * factor, left, top, step / factor, bounds)
-    diag = diag and version in (3, 4)
+    diag = diag and version in (3, 4, 5)
     with ThreadPoolExecutor(max_workers=6 if diag else 3) as pool:
         submit = lambda fn, *a, **k: pool.submit(contextvars.copy_context().run, fn, *a, **k)  # noqa: E731  (leva a medição de EECU)
-        engine_extra = {"version": version} if version == 2 else {"version": 4, "sources": v4_sources} if version == 4 else {}
+        engine_extra = {"version": version} if version == 2 else {"version": version, "sources": v4_sources} if version in (4, 5) else {}
         ev_extra = {"version": version} if version != 1 else {}
         engine_job = submit(_fetch_engine_cached if cache else _fetch_engine, *args, mb_image, mb_band, **engine_extra)
         dw_job = submit(_fetch_dw, *args)
@@ -1031,7 +1194,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
     result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence,
-                   open_orchards=version in (3, 4), resolve=version == 4)
+                   open_orchards=version in (3, 4, 5), resolve=version in (4, 5))
     if diag:
         result["diag"] = {"anos": _pheno_years(version), "limites": {"ndvi_p10_min": STABLE_P10, "amplitude_max": STABLE_AMP, "solo_frac_max": STABLE_BARE},
                           "manchas": phenology_patches(grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, diag_bands)}
@@ -1045,6 +1208,26 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         result["engine"]["fontes_faltando"] = sorted(missing - {"radar"})
         if "emb" in result["engine"]["fontes"]:
             source += EMB_CREDIT
+    elif version == 5:
+        missing = set(getattr(engine, "dropped", ()))
+        active_v5 = v4_sources - missing
+        clf_label = "SVM Linear" if "svm_lin" in active_v5 else "SVM RBF"
+        source = SOURCE_V5.format(clf=clf_label, year=year)
+        if "emb" in active_v5:
+            source += EMB_CREDIT
+        if "ch" in active_v5:
+            source += CH_CREDIT
+        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin"})
+        result["engine"]["fontes_faltando"] = sorted(missing - {"radar"})
+        result["engine"]["classifier"] = "svm_lin" if "svm_lin" in active_v5 else "svm_rbf"
+        result["engine"]["auxiliary_classifier"] = "cosine_minimum_distance"
+        result["engine"]["agreement_metric"] = "concordancia_discreta_entre_classificadores"
+        result["engine"]["calibrated_probability"] = False
+        result["engine"]["classifier_agreement_pct"] = _classifier_agreement_pct(
+            engine, width * factor, height * factor, shape, left, top, step / factor
+        )
+        if "emb" in active_v5:
+            result["engine"]["radar"] = False  # V5 com AlphaEarth dispensa recompor Sentinel-1
     if profile_ids is not None:
         result["eecu_s"] = _profile_eecu(profile_ids)
     if cache_info is not None:
@@ -1053,7 +1236,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         result["cache"] = cache_info
         area_cache.record_use(cache_info["modo"], result.get("eecu_s"), time.monotonic() - started, cache_info["blocos"],
                               int(bool(cache_info.get("gravacao_iniciada"))), perimeter["area_ha"])
-    if not result["engine"]["radar"]:
+    if version != 5 and not result["engine"]["radar"]:
         source = source.replace("Sentinel-2 e Sentinel-1", "Sentinel-2; sem radar Sentinel-1 nesta região")
     if version == 2:
         source = source.replace("10 m, treinado", f"10 m, série de {PHENO_YEARS} anos, treinado")
