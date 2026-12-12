@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     sisgeo_cache_max_gb: float = 200.0  # dos 250 GB do projeto no Earth Engine
     sisgeo_cache_max_eecu_h_month: float = 30.0  # gravação de blocos por mês
     mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
+    # Alertas do MapBiomas (SiSGeo): conta gratuita da plataforma; sem as duas variáveis a base não aparece na tela.
+    mapbiomas_alerta_email: str | None = None
+    mapbiomas_alerta_password: str | None = None
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     # Token da Management API. Usado exclusivamente no backend ao executar backups.

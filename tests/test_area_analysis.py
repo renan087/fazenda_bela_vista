@@ -30,6 +30,13 @@ from app.web import routes
 # Quadrado de ~1 km x 1 km perto de Malhada/BA.
 
 @pytest.fixture(autouse=True)
+def _no_mapbiomas_account(monkeypatch):
+    """O .env local pode ter a conta do MapBiomas: os testes nunca consultam a API de verdade."""
+    monkeypatch.setattr(get_settings(), "mapbiomas_alerta_email", None)
+    monkeypatch.setattr(get_settings(), "mapbiomas_alerta_password", None)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_read_cache():
     aa._READ_CACHE.clear()
     yield
@@ -781,7 +788,7 @@ def test_restrictions_route_and_report_page(area_app, monkeypatch):
     pdf = ar.build_pdf(summary, meta, uso=payload["uso"], relevo=payload["relevo"], geometry=payload["perimeter"]["geometry"],
                        fetcher=lambda z, t: {}, restricoes=data)
     pages = _pages(pdf)
-    assert len(pages) == 6
+    assert len(pages) == 7  # com a página do desmatamento
     assert "Restrições ambientais" in pages[4] and "Termo de embargo 123-C" in pages[4] and "Caatinga" in pages[1]
 
 

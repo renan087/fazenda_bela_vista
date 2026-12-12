@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import io
 import math
+import re
 import secrets
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +27,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdfcanvas
 
-from app.services import area_analysis
+from app.services import area_analysis, area_restrictions
 
 ESRI_TILE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
 IMAGERY_CREDIT = "Imagem Esri World Imagery (Esri, Maxar, Earthstar Geographics)"
@@ -254,6 +255,36 @@ def _relief_summary(relevo: dict[str, Any]) -> dict[str, Any]:
 RESTR_STATUS = ("ok", "warn", "block", "error")
 
 
+def _num(value: Any) -> float:
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
+def _credit_summary(data: dict[str, Any]) -> dict[str, Any] | None:
+    """Página do desmatamento: PRODES separado em 31/07/2019 e alertas do MapBiomas. None se não houver o que mostrar."""
+    by_key = {c.get("key"): c for c in data.get("checks") or [] if isinstance(c, dict)}
+    prodes, alerts = by_key.get("prodes") or {}, by_key.get("mapbiomas") or {}
+    if "credit_ha" not in prodes and alerts.get("status") != "warn":
+        return None  # consulta antiga, sem a separação por data
+    if prodes.get("status") != "warn" and alerts.get("status") != "warn":
+        return None
+    years = sorted(({"year": int(_num(i.get("year"))), "hectares": _num(i.get("hectares")), "color": _color(i.get("color"))}
+                    for i in prodes.get("items") or [] if isinstance(i, dict)), key=lambda i: i["year"])
+    codes = lambda items: [c for c in (re.sub(r"\D", "", str(i.get("code") or ""))[:12] for i in items or [] if isinstance(i, dict)) if c]  # noqa: E731
+    return {
+        "prodes": prodes.get("status") in ("ok", "warn"), "credit_ha": _num(prodes.get("credit_ha")), "mid_ha": _num(prodes.get("mid_ha")),
+        "before_ha": _num(prodes.get("before_ha")), "note": _clean(prodes.get("credit_note"), 320), "years": years,
+        "asked_alerts": alerts.get("status") in ("ok", "warn"), "alerts_ha": _num(alerts.get("hectares")), "alerts_note": _clean(alerts.get("note"), 200),
+        "alerts_at": _clean(alerts.get("consulted_at"), 40), "outside": codes(alerts.get("outside"))[:5],
+        "alerts": [{"code": re.sub(r"\D", "", str(i.get("code") or ""))[:12], "detected": _clean(i.get("detected"), 12), "authorized": _clean(i.get("authorized_label"), 20),
+                    "total": _clean(i.get("total_label"), 20), "hectares": _num(i.get("hectares"))}
+                   for i in alerts.get("items") or [] if isinstance(i, dict)],
+    }
+
+
 def _restr_summary(data: dict[str, Any]) -> dict[str, Any]:
     checks = []
     for c in data.get("checks") or []:
@@ -269,7 +300,7 @@ def _restr_summary(data: dict[str, Any]) -> dict[str, Any]:
         })
     counts = {k: sum(1 for c in checks if c["status"] == k) for k in RESTR_STATUS}
     return {"checks": checks, "counts": counts, "bioma": _clean(data.get("bioma"), 60), "consulted_at": _clean(data.get("consulted_at"), 40),
-            "source": _clean(data.get("source"), 300)}
+            "source": _clean(data.get("source"), 300), "credito": _credit_summary(data)}
 
 
 def _color(value: Any) -> str:
@@ -764,7 +795,7 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     s = summary
     r = s["relevo"]
     rs = s["restricoes"]
-    total = 4 + (1 if r else 0) + (1 if rs else 0)
+    total = 4 + (1 if r else 0) + (1 if rs else 0) + (1 if rs and rs.get("credito") else 0)
     buffer = io.BytesIO()
     c = pdfcanvas.Canvas(buffer, pagesize=(PAGE_W * K, PAGE_H * K))
     c.setTitle(f"Laudo {meta['number']} · {s['imovel']}")
@@ -1055,28 +1086,33 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         yy = ty + 8
         pill = {"ok": (OK_BG, OK), "warn": (WARN_BG, "#8A5A00"), "block": ("#FDECEA", ERR), "error": (LINE_SOFT, MUTED)}
         dot = {"ok": OK, "warn": WARN, "block": ERR, "error": "#9AA39C"}
-        limit = PAGE_H - 150
+        # O desmatamento e os alertas têm página própria; nas outras bases, menos linhas se faltar espaço (nenhuma base some da lista).
+        detailed = ("prodes", "mapbiomas") if rs.get("credito") else ()
+        text_w = PAGE_W - 2 * MARGIN - 18 - 150
+
+        def height(chk: dict[str, Any], rows: int) -> float:
+            found = 0 if chk["key"] in detailed else len(chk["items"])
+            lines = min(2, len(simpleSplit(chk["summary"], "Inter-400", 9, text_w)))
+            return 39 + 12 * lines + 13 * min(found, rows) + (13 if rows and found > rows else 0)
+
+        rows = next((k for k in (3, 2, 1) if yy + sum(height(chk, k) for chk in rs["checks"]) <= PAGE_H - 90), 0)
         for chk in rs["checks"]:
-            if yy > limit:
-                break
             p.circle(MARGIN + 5, yy + 17, 4, dot[chk["status"]])
             p.text(MARGIN + 18, yy + 21, chk["name"], 10.5, 600)
-            text_w = PAGE_W - 2 * MARGIN - 18 - 150
             end = p.para(MARGIN + 18, yy + 35, chk["summary"], text_w, 9, 400, MUTED, leading=12, max_lines=2)
             tag = chk["tag"] or "—"
             tw = _width(tag, 8.5, 700) + 16
             bg, fg = pill[chk["status"]]
             p.rect(PAGE_W - MARGIN - tw, yy + 9, tw, 18, bg, radius=9)
             p.text(PAGE_W - MARGIN - tw / 2, yy + 21.5, tag, 8.5, 700, fg, align="center")
-            for item in chk["items"][:3]:
-                if end > limit:
-                    break
+            items = [] if chk["key"] in detailed else chk["items"]
+            for item in items[:rows]:
                 label = item["title"] + (f" · {item['subtitle']}" if item["subtitle"] else "")
                 p.text(MARGIN + 30, end + 1, _fit_text(label, 9, 400, text_w - 90), 9, 400, INK)
                 p.text(MARGIN + 18 + text_w, end + 1, f"{_fmt(item['hectares'])} ha", 9, 600, INK, align="right")
                 end += 13
-            if len(chk["items"]) > 3:
-                p.text(MARGIN + 30, end + 1, f"e mais {len(chk['items']) - 3}", 9, 400, FAINT)
+            if rows and len(items) > rows:
+                p.text(MARGIN + 30, end + 1, f"e mais {len(items) - rows}", 9, 400, FAINT)
                 end += 13
             yy = end + 4
             p.line(MARGIN, yy, PAGE_W - MARGIN, yy, LINE_SOFT)
@@ -1088,6 +1124,12 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         p.para(MARGIN, yy + 22, f"Consulta feita em {when}. PRODES: desmatamento a partir do ano PRODES 2009 (agosto de 2008), depois do marco de "
                "22/07/2008 do Código Florestal. Embargos do ICMBio pela base pública de 2022.", PAGE_W - 2 * MARGIN, 8.5, 400, FAINT, leading=12)
         _bottom(p, meta, n, total)
+        c.showPage()
+
+    if rs and rs.get("credito"):
+        n += 1
+        _credit_page(p, s, rs, meta, n, total, section_no, geometry, restricoes or {}, fetcher, dpi)
+        section_no += 1
         c.showPage()
 
     # ------------------------------------------------------------- método, ressalvas e assinatura
@@ -1104,6 +1146,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         sources.append(("Benfeitorias", "Google Open Buildings v3", "Construções vistas por IA em imagens de 2016 a 2023 · confiança mínima de 70%"))
     if rs:
         sources.append(("Restrições", "IBAMA, ICMBio, FUNAI, INCRA, SFB e INPE", "Embargos, UCs, terras indígenas, assentamentos, florestas públicas e PRODES · bases públicas"))
+        if any(chk["key"] == "mapbiomas" and chk["status"] != "error" for chk in rs["checks"]):
+            sources.append(("Alertas", "MapBiomas Alerta", "Alertas de desmatamento validados · licença CC BY 4.0 · áreas medidas sobre o perímetro"))
     sources.append(("Imagem de fundo", "Esri World Imagery", "Esri, Maxar, Earthstar Geographics · data da imagem varia por região"))
     ty = 150
     _eyebrow(p, MARGIN, ty, "Tema")
@@ -1165,7 +1209,7 @@ def restr_legend(restricoes: dict[str, Any]) -> list[tuple[str, str]]:
     """Legenda do mapa das restrições: Impede/Verificar e o PRODES por ano (ou numa cor só, se o técnico escolheu)."""
     overlays = [o for o in restricoes.get("overlays") or [] if isinstance(o, dict)]
     legend: list[tuple[str, str]] = []
-    others = [o for o in overlays if not str(o.get("key", "")).startswith("prodes")]
+    others = [o for o in overlays if not str(o.get("key", "")).startswith(("prodes", "mapbiomas"))]
     if any(_color(o.get("color")).upper() == "#B42318" for o in others):
         legend.append(("Impede", ERR))
     if any(_color(o.get("color")).upper() != "#B42318" for o in others):
@@ -1182,7 +1226,118 @@ def restr_legend(restricoes: dict[str, Any]) -> list[tuple[str, str]]:
         legend += [(f"PRODES {str(o['key'])[7:]}", _color(o.get("color"))) for o in shown]
     if any(o.get("key") == "prodes:antigo" for o in overlays):
         legend.append(("Desmatamento até 2008", "#8C9690"))
+    if any(str(o.get("key", "")).startswith("mapbiomas:") for o in overlays):
+        legend.append(("Alerta MapBiomas", area_restrictions.ALERT_COLOR))
     return legend
+
+
+def _table(p: _Page, y: float, cols: list[tuple[str, float, str]], rows: list[list[str]], total: list[str] | None = None,
+           swatches: list[str] | None = None) -> float:
+    """Tabela simples: (título, x da coluna, alinhamento). Devolve o y do fim."""
+    for title, x, align in cols:
+        p.text(x, y, title.upper(), 7, 700, FAINT, align=align, spacing=0.8)
+    p.line(MARGIN, y + 7, PAGE_W - MARGIN, y + 7, INK)
+    y += 7
+    for i, row in enumerate(rows):
+        if swatches:
+            p.rect(MARGIN, y + 8, 9, 9, swatches[i], radius=2)
+        for j, ((_, x, align), value) in enumerate(zip(cols, row)):
+            p.text(x + (16 if swatches and j == 0 else 0), y + 16.5, value, 10, 600 if j in (0, len(cols) - 1) else 400, INK if j in (0, len(cols) - 1) else MUTED, align=align)
+        y += 25
+        p.line(MARGIN, y, PAGE_W - MARGIN, y, LINE_SOFT)
+    if total:
+        p.line(MARGIN, y, PAGE_W - MARGIN, y, INK)
+        for (_, x, align), value in zip(cols, total):
+            p.text(x, y + 16.5, value, 10, 700, align=align)
+        y += 25
+    return y
+
+
+def _credit_page(p: _Page, s: dict[str, Any], rs: dict[str, Any], meta: dict[str, Any], n: int, total: int, section_no: int,
+                 geometry: Any, restricoes: dict[str, Any], fetcher: TileFetcher | None, dpi: float) -> None:
+    """Desmatamento separado pela data de corte do crédito rural, com os alertas do MapBiomas para conferência."""
+    cr = rs["credito"]
+    cut = area_restrictions.CREDIT_YEAR
+    _top(p, s, "Desmatamento")
+    _section(p, 112, section_no, "Desmatamento e crédito rural")
+    intro = "Desmatamento do PRODES (INPE) separado por 31/07/2019, a data de corte do crédito rural"
+    p.para(MARGIN, 140, intro + (", com os alertas do MapBiomas para conferência." if cr["asked_alerts"] else "."), 620, 11.5, 400, MUTED, leading=17)
+    mw, mh, my = PAGE_W - 2 * MARGIN, 250.0, 180.0
+    overlays = [o for o in restricoes.get("overlays") or [] if isinstance(o, dict) and str(o.get("key", "")).startswith(("prodes:", "mapbiomas:"))
+                and o.get("key") != "prodes:antigo"]
+    image, mpp, _ = render_map(geometry, int(mw * dpi), int(mh * dpi), overlays=overlays, overlay_bounds=restricoes.get("overlay_bounds"),
+                               fetcher=fetcher, perimeter_width=3 * dpi / 2, overlay_alpha=0.8)
+    p.image(image, MARGIN, my, mw, mh)
+    _map_chrome(p, MARGIN, my, mw, mh, mpp * dpi, 70)
+    y = my + mh + 16
+    years = cr["years"]
+    new, mid = [i for i in years if i["year"] >= cut], [i for i in years if i["year"] < cut]
+    legend = []
+    single = restricoes.get("prodes_color")
+    if single and years:
+        legend.append(("Desmatamento após 2008", _color(single)))
+    else:
+        if mid:
+            legend.append(("PRODES de 2009 a jul/2019", mid[len(mid) // 2]["color"]))
+        if new:
+            legend.append(("PRODES após 31/07/2019", new[len(new) // 2]["color"]))
+    if cr["alerts"]:
+        legend.append(("Alerta MapBiomas", area_restrictions.ALERT_COLOR))
+    x = MARGIN
+    for name, color in legend:
+        p.rect(x, y - 8, 9, 9, color, radius=2)
+        x += 14 + p.text(x + 14, y, name, 9, 400, MUTED) + 18
+    area = s["area_ha"] or 0
+    kpis = []
+    if cr["prodes"]:
+        kpis = [("Após 31/07/2019", _fmt(cr["credit_ha"]), "ha", f"{_fmt(cr['credit_ha'] / area * 100, 1)}% do imóvel" if area else ""),
+                ("2009 a jul/2019", _fmt(cr["mid_ha"]), "ha", "após o marco de 2008"), ("Até 2008", _fmt(cr["before_ha"]), "ha", "referência")]
+    if cr["asked_alerts"]:
+        kpis.append(("Alertas no imóvel", str(len(cr["alerts"])), "", f"{_fmt(cr['alerts_ha'])} ha · MapBiomas" if cr["alerts"] else "MapBiomas"))
+    y = _kpi_row(p, y + 18, kpis) + 16
+    if cr["prodes"] and cr["note"]:
+        warn = cr["credit_ha"] > 0
+        lines = simpleSplit(cr["note"], "Inter-500", 10, mw - 64)
+        height = max(38, len(lines) * 14 + 20)
+        p.rect(MARGIN, y, mw, height, WARN_BG if warn else OK_BG, radius=4)
+        p.circle(MARGIN + 24, y + height / 2, 10, WARN if warn else OK)
+        p.text(MARGIN + 24, y + height / 2 + 4, "!" if warn else "✓", 11, 700, "#FFFFFF", align="center")
+        p.para(MARGIN + 46, y + (height - len(lines) * 14) / 2 + 10.5, cr["note"], mw - 64, 10, 500, "#6B4A00" if warn else "#1F5130", leading=14)
+        y += height
+    right = PAGE_W - MARGIN
+    bottom = PAGE_H - 130
+    if new:
+        y += 26
+        _eyebrow(p, MARGIN, y, "Desmatamento após 31/07/2019, por ano")
+        y = _table(p, y + 20, [("Ano", MARGIN, "left"), ("Período", MARGIN + 250, "left"), ("Área no imóvel", right, "right")],
+                   [[f"PRODES {i['year']}", f"ago/{i['year'] - 1} a jul/{i['year']}", f"{_fmt(i['hectares'])} ha"] for i in new],
+                   ["Total", "", f"{_fmt(cr['credit_ha'])} ha"], [_color(single) if single else i["color"] for i in new])
+    if cr["alerts"]:
+        y += 26
+        _eyebrow(p, MARGIN, y, "Alertas do MapBiomas")
+        room = max(1, int((bottom - y - 27) // 25))
+        shown = cr["alerts"][:room]
+        y = _table(p, y + 20, [("Alerta", MARGIN, "left"), ("Detectado em", MARGIN + 130, "left"), ("Autorização na base", MARGIN + 270, "left"),
+                               ("Área total", right - 120, "right"), ("No imóvel", right, "right")],
+                   [[a["code"], a["detected"] or "—", a["authorized"] or "—", a["total"] or "—", f"{_fmt(a['hectares'])} ha"] for a in shown])
+        notes = []
+        if len(cr["alerts"]) > len(shown):
+            notes.append(f"E mais {len(cr['alerts']) - len(shown)}, ver na análise.")
+        notes.append("Laudo de cada alerta em plataforma.alerta.mapbiomas.org/alerta/ seguido do número.")
+        if cr["outside"]:
+            notes.append(f"Na divisa, fora deste imóvel: {', '.join(cr['outside'])}.")
+        if cr["alerts_note"]:
+            notes.append(cr["alerts_note"])
+        y = p.para(MARGIN, y + 16, " ".join(notes), mw, 8.5, 400, FAINT, leading=12) - 12
+    when = ""
+    try:
+        when = datetime.fromisoformat(cr["alerts_at"]).astimezone(ZoneInfo("America/Sao_Paulo")).strftime(" Alertas consultados em %d/%m/%Y.")
+    except ValueError:
+        pass
+    p.para(MARGIN, y + 22, "Consulta indicativa: não substitui certidão dos órgãos nem a análise do banco. As bases mostram perda de vegetação, sem avaliar se ela foi "
+           "autorizada." + (f"{when} Fonte dos alertas: MapBiomas Alerta, licença CC BY 4.0 (creativecommons.org/licenses/by/4.0)." if cr["alerts"] else ""),
+           mw, 8.5, 400, FAINT, leading=12)
+    _bottom(p, meta, n, total)
 
 
 def _open_sub(share: float, names: list[str]) -> str:

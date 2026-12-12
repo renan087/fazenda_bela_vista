@@ -26497,6 +26497,7 @@ async def area_analysis_restrictions(
     csrf_token: str = Form(...),
     geometry: str = Form(...),
     bases: str = Form(""),
+    car: str = Form(""),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
@@ -26505,7 +26506,7 @@ async def area_analysis_restrictions(
         return denied
     try:
         only = area_restrictions.parse_only(bases)
-        data = await run_in_threadpool(area_restrictions.analyze_restrictions, geometry, None, only)
+        data = await run_in_threadpool(area_restrictions.analyze_restrictions, geometry, None, only, car)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:

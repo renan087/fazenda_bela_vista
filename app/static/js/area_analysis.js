@@ -304,7 +304,8 @@
 
   const goLabel = () => {
     const label = { car: 'Buscar perímetro', arquivo: 'Ler arquivo', desenho: 'Começar a desenhar', imovel: 'Usar este imóvel' }[state.mode];
-    $('[data-aa-go-label]').textContent = label;
+    const el = $('[data-aa-go-label]');
+    if (el && label) el.textContent = label; // abrindo direto de Imóveis ou Laudos o botão já está "carregando"
   };
 
   $$('[data-aa-mode]').forEach((btn) => btn.addEventListener('click', () => {
@@ -608,7 +609,7 @@
     relevo: { url: '/analise-area/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
     solo: { url: '/analise-area/solo', wait: ['Lendo o mapa de solos…', 'Isso leva alguns segundos.'] },
     clima: { url: '/analise-area/clima', wait: ['Calculando o clima de 30 anos…', 'Isso leva alguns segundos.'] },
-    restr: { url: '/analise-area/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(',') }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
+    restr: { url: '/analise-area/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(','), car: state.perimeter.car_number || '' }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
   };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let tab = 'uso';
@@ -624,6 +625,8 @@
     warn: SVG('<path d="M12 8v5M12 16h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/>', 18, 2.4),
     block: SVG('<path d="M12 8v5M12 16h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>', 18, 2.4),
     ok: SVG('<path d="M20 6 9 17l-5-5"/>', 18, 2.6),
+    pin: SVG('<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/>', 16, 1.8),
+    ext: SVG('<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>', 16, 1.8),
   };
   const pops = { el: null, btn: null, onClose: null };
   const closePop = () => {
@@ -654,7 +657,7 @@
     Object.values(views).forEach((v) => { detachOverlays(v); v.overlays = {}; v.visible = {}; v.data = null; v.picking = false; });
     state.overlays = {};
     state.visible = {};
-    Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false });
+    Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false, per: '', alert: '', allAlerts: false });
     climaUi.month = -1;
     restrBadge();
   };
@@ -684,8 +687,10 @@
     return new Set(RESTR_BASES.map((b) => b.key));
   })();
   const saveRestrPick = () => { try { localStorage.setItem('aa-restr-bases', JSON.stringify([...restrPick])); } catch { /* segue */ } };
-  const RESTR_GROUPS = [['Desmatamento', ['prodes']], ['Embargos', ['embargo_ibama', 'embargo_icmbio']], ['Áreas protegidas', ['terra_indigena', 'uc_federal', 'uc_estadual']], ['Fundiário', ['assentamento', 'floresta_publica']]];
-  const restrUi = { open: {}, okOpen: false, year: 0, pal: false };
+  const RESTR_GROUPS = [['Desmatamento', ['prodes', 'mapbiomas']], ['Embargos', ['embargo_ibama', 'embargo_icmbio']], ['Áreas protegidas', ['terra_indigena', 'uc_federal', 'uc_estadual']], ['Fundiário', ['assentamento', 'floresta_publica']]];
+  const restrUi = { open: {}, okOpen: false, year: 0, pal: false, per: '', alert: '' };
+  const CREDIT_YEAR = 2020; // PRODES 2020 = ago/2019 a jul/2020: primeiro ano depois de 31/07/2019
+  const prodesPer = (c) => restrUi.per || (c.credit_ha > 0 ? 'new' : 'mid');
   const renderRestrPicker = () => {
     const v = views.restr;
     const rows = $('[data-aa-rows]');
@@ -731,7 +736,7 @@
       if (!restrPick.size) return;
       detachOverlays(v);
       Object.assign(v, { data: null, overlays: {}, visible: {}, picking: false });
-      Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false });
+      Object.assign(restrUi, { open: {}, okOpen: false, year: 0, pal: false, per: '', alert: '', allAlerts: false });
       state.overlays = v.overlays;
       state.visible = v.visible;
       restrBadge();
@@ -862,8 +867,33 @@
       if (!k.startsWith('prodes:') || k === 'prodes:antigo' || !map.hasLayer(layer)) return;
       const y = Number(k.slice(7));
       const on = v.visible[k] !== false;
-      layer.setOpacity(on ? state.opacity * (restrUi.year && restrUi.year !== y ? 0.25 : 1) : 0);
+      const c = v.data.checks.find((x) => x.key === 'prodes');
+      const far = restrUi.year ? restrUi.year !== y : (c && c.credit_ha > 0 && c.mid_ha > 0 && (prodesPer(c) === 'new') !== (y >= CREDIT_YEAR));
+      layer.setOpacity(on ? state.opacity * (far ? 0.25 : 1) : 0);
     });
+  };
+  // Alertas do MapBiomas: contorno de verdade por cima do PRODES (a imagem da camada só serve para o laudo em PDF).
+  const alertLayer = (item, outside) => {
+    const layer = L.geoJSON({ type: 'Feature', properties: {}, geometry: item.geometry }, {
+      interactive: false,
+      style: outside ? { color: '#DCE3DA', weight: 2, dashArray: '6 4', fill: false } : { color: '#7DB8F5', weight: 2.5, fillColor: '#1F5FA8', fillOpacity: 0.28 },
+    });
+    layer.eachLayer((l) => l.bindTooltip(item.code, { permanent: true, direction: 'center', className: `aa-alr-tt${outside ? ' is-out' : ''}`, interactive: false }));
+    layer.setOpacity = (o) => {
+      layer.setStyle({ opacity: o ? 1 : 0, fillOpacity: outside || !o ? 0 : 0.28, weight: restrUi.alert === item.code ? 5 : 2.5 });
+      layer.eachLayer((l) => { if (l.getTooltip()) l.getTooltip().setOpacity(o ? 1 : 0); });
+    };
+    return layer;
+  };
+  const loadAlertLayers = (v, data) => {
+    const c = data.checks.find((x) => x.key === 'mapbiomas');
+    if (!c) return;
+    c.items.forEach((i) => { v.overlays[i.layer] = alertLayer(i, false); v.visible[i.layer] = true; });
+    if (c.items.length) (c.outside || []).forEach((o) => { const k = `mapbiomas:fora-${o.code}`; v.overlays[k] = alertLayer(o, true); v.visible[k] = true; });
+  };
+  const alertsFocus = () => {
+    const v = views.restr;
+    Object.entries(v.overlays).forEach(([k, layer]) => { if (k.startsWith('mapbiomas:')) layer.setOpacity(v.visible[k] !== false ? state.opacity : 0); });
   };
   const shareOf = (ha) => {
     const total = state.result ? state.result.area_ha : 0;
@@ -875,10 +905,14 @@
     card.className = `aa-rc is-${c.status}`;
     const open = restrUi.open[c.key] !== false;
     const keys = Object.keys(v.overlays).filter((k) => (k === c.key || k.startsWith(`${c.key}:`)) && k !== 'prodes:antigo');
-    const title = isProdes ? 'Desmatamento após 2008' : c.name;
-    const sub = isProdes ? `PRODES · ${c.items.length === 1 ? '1 ano' : `${c.items.length} anos`} com registro` : c.detail;
+    const isAlerts = c.key === 'mapbiomas';
+    const split = isProdes && c.credit_ha !== undefined;
+    const title = split ? 'Desmatamento' : (isProdes ? 'Desmatamento após 2008' : c.name);
+    const sub = split ? `PRODES · ${c.credit_ha > 0 ? `${fmtHa(c.credit_ha)} após 31/07/2019` : 'nada após 31/07/2019'}`
+      : isAlerts ? `${c.items.length === 1 ? '1 alerta' : `${c.items.length} alertas`} no imóvel · ${fmtHa(c.hectares)}`
+      : (isProdes ? `PRODES · ${c.items.length === 1 ? '1 ano' : `${c.items.length} anos`} com registro` : c.detail);
     const ha = c.hectares > 0 ? `${esc(fmtHa(c.hectares))}<small>${esc(shareOf(c.hectares))}</small>` : `<small style="font-size:12px">${esc(c.tag)}</small>`;
-    card.innerHTML = `<div class="aa-rc-h"><span class="dt" style="background:${STATUS[c.status] || STATUS.error}"></span><div class="t"><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="ha">${ha}</div></div>`;
+    card.innerHTML = `<div class="aa-rc-h"><span class="dt" style="background:${STATUS[c.status] || STATUS.error}"></span><div class="t"><b>${esc(title)}</b><small>${esc(sub)}</small></div>${split || isAlerts ? '' : `<div class="ha">${ha}</div>`}</div>`;
     const head = card.firstChild;
     if (keys.length) {
       const eye = document.createElement('button');
@@ -892,6 +926,7 @@
         const now = eye.getAttribute('aria-pressed') !== 'true';
         [...keys, ...(isProdes ? ['prodes:antigo'] : [])].forEach((k) => { if (!v.overlays[k]) return; v.visible[k] = now; v.overlays[k].setOpacity(now ? state.opacity : 0); });
         if (isProdes && now) prodesFocus();
+        if (isAlerts && now) alertsFocus();
         if (!now) map.closePopup();
         eye.setAttribute('aria-pressed', String(now));
         eye.setAttribute('aria-label', `${now ? 'Esconder' : 'Mostrar'} ${title.toLowerCase()} no mapa`);
@@ -916,11 +951,13 @@
       const lo = Math.min(2009, ...years), hi = Math.max(...years);
       const max = Math.max(...c.items.map((i) => i.hectares));
       const colorOf = (y) => (prodesColor || data[y].color);
+      const both = c.credit_ha > 0 && c.mid_ha > 0;
+      const per = prodesPer(c);
       let bars = '';
       for (let y = lo; y <= hi; y += 1) {
         const it = data[y];
         if (!it) { bars += `<button type="button" class="aa-bar e" style="height:3px" disabled aria-label="${y}: sem registro" title="${y}: sem registro"></button>`; continue; }
-        const cls = restrUi.year === y ? 'on' : (restrUi.year ? 'dim' : '');
+        const cls = restrUi.year === y ? 'on' : (restrUi.year || (both && (per === 'new') !== (y >= CREDIT_YEAR)) ? 'dim' : '');
         bars += `<button type="button" class="aa-bar ${cls}" data-y="${y}" style="height:${Math.max(5, it.hectares / max * 52)}px;background:${esc(colorOf(y))}" aria-pressed="${restrUi.year === y}" aria-label="${y}: ${esc(it.hectares_label)}" title="${y}: ${esc(it.hectares_label)}"></button>`;
       }
       const span = hi - lo;
@@ -928,22 +965,35 @@
       const sel = restrUi.year && data[restrUi.year];
       const line = sel
         ? `<i style="background:${esc(colorOf(restrUi.year))}"></i><b>${restrUi.year}</b><span>ago/${restrUi.year - 1} a jul/${restrUi.year}</span><em>${esc(sel.hectares_label)}</em>`
-        : `<i style="background:${esc(prodesColor || '#D18A00')}"></i><b>Todos os anos</b><span>toque numa barra</span><em>${esc(fmtHa(c.hectares))}</em>`;
+        : `<i style="background:${esc(prodesColor || '#D18A00')}"></i><b>${!split ? 'Todos os anos' : per === 'new' ? 'Após 31/07/2019' : '2009 a jul/2019'}</b><span>toque numa barra</span><em>${esc(fmtHa(!split ? c.hectares : per === 'new' ? c.credit_ha : c.mid_ha))}</em>`;
+      const half = (key, label, value, hint) => `<button type="button" class="aa-spl-b is-${key}" data-per="${key}" aria-pressed="${per === key}"><small>${label}</small><b>${esc(fmtHa(value))}</b><em>${hint}</em></button>`;
+      const splitBox = split ? `<div class="aa-spl" role="group" aria-label="Período do desmatamento">${half('new', 'Após 31/07/2019', c.credit_ha, c.credit_ha > 0 ? 'Conta para o crédito rural' : 'Nada encontrado')}${half('mid', 'De 2009 a jul/2019', c.mid_ha, 'Após o marco de 2008')}</div>` : '';
+      // Linha da data de corte, entre a barra de 2019 e a de 2020.
+      const cutAt = (CREDIT_YEAR - lo) / (hi - lo + 1) * 100;
+      const cut = split && hi >= CREDIT_YEAR && lo < CREDIT_YEAR ? `<span class="aa-cut${cutAt > 78 ? ' is-end' : ''}" style="left:${cutAt}%" aria-hidden="true"><span>31/07/2019</span></span>` : '';
       const old = c.before_ha > 0 ? `<span class="aa-pf-old"><i></i>Até 2008: <b>${esc(fmtHa(c.before_ha))}</b> · referência</span>` : '<span></span>';
       const dotBg = prodesColor || 'conic-gradient(#F6D06A,#E8892E,#A32B12,#F6D06A)';
-      body.innerHTML = `<div class="aa-ch" role="group" aria-label="Hectares desmatados por ano">${bars}</div><div class="aa-ax">${ticks.map((y) => `<span>${y}</span>`).join('')}</div>`
+      body.innerHTML = `${splitBox}<div class="aa-chw${cut ? ' has-cut' : ''}"><div class="aa-ch" role="group" aria-label="Hectares desmatados por ano">${bars}</div>${cut}</div><div class="aa-ax">${ticks.map((y) => `<span>${y}</span>`).join('')}</div>`
         + `<div class="aa-yl">${line}</div>`
         + `<div class="aa-pf">${old}<button type="button" class="aa-pal" aria-expanded="false" aria-haspopup="dialog"><span class="aa-pal-d" style="background:${dotBg}" aria-hidden="true"></span>Cores${IC.chev.replace('width="16" height="16"', 'width="12" height="12"')}</button>`
         + `<div class="aa-pop aa-pal-pop" role="dialog" aria-label="Cores do desmatamento no mapa" hidden><div class="aa-ey">Cores no mapa</div><div class="aa-seg" role="radiogroup" aria-label="Cores do desmatamento"><button type="button" role="radio" aria-checked="${!prodesColor}" data-mode="ano">Por ano</button><button type="button" role="radio" aria-checked="${!!prodesColor}" data-mode="uma">Uma cor</button></div>`
         + (prodesColor ? `<div class="aa-sws" role="radiogroup" aria-label="Escolha a cor">${PRODES_SWATCHES.map(([hex, name]) => `<button type="button" role="radio" aria-checked="${hex === prodesColor}" aria-label="${name}" title="${name}" data-hex="${hex}" style="--c:${hex}"></button>`).join('')}</div>` : '')
         + '</div></div>'
-        + `<div class="aa-rc-tip">${IC.tip}<span>Peça a autorização de supressão (ASV) dessas áreas. Toque numa barra ou numa mancha no mapa para ver o ano.</span></div>`;
+        + `<div class="aa-rc-tip">${IC.tip}<span>${split ? esc(c.credit_note) : 'Peça a autorização de supressão (ASV) dessas áreas. Toque numa barra ou numa mancha no mapa para ver o ano.'}</span></div>`;
       body.querySelectorAll('.aa-bar[data-y]').forEach((b) => b.addEventListener('click', () => {
         const y = Number(b.dataset.y);
         restrUi.year = restrUi.year === y ? 0 : y;
+        if (restrUi.year) restrUi.per = y >= CREDIT_YEAR ? 'new' : 'mid';
         prodesFocus();
         renderRestr(v);
         const again = $(`[data-aa-rows] .aa-bar[data-y="${y}"]`);
+        if (again) again.focus({ preventScroll: true });
+      }));
+      body.querySelectorAll('[data-per]').forEach((b) => b.addEventListener('click', () => {
+        Object.assign(restrUi, { per: b.dataset.per, year: 0 });
+        prodesFocus();
+        renderRestr(v);
+        const again = $(`[data-aa-rows] [data-per="${restrUi.per}"]`);
         if (again) again.focus({ preventScroll: true });
       }));
       const pal = body.querySelector('.aa-pal');
@@ -952,6 +1002,30 @@
       pop.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.mode === 'uma' ? (prodesColor || PRODES_SWATCHES[0][0]) : '')));
       pop.querySelectorAll('[data-hex]').forEach((b) => b.addEventListener('click', () => setProdesColor(b.dataset.hex)));
       if (restrUi.pal) requestAnimationFrame(() => { openPop(pop, pal, () => { restrUi.pal = false; }); restrUi.pal = true; });
+    } else if (isAlerts) {
+      const cell = (k, t) => `<div><dt>${k}</dt><dd>${esc(t || '—')}</dd></div>`;
+      const afterCut = (d) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(d || ''); return m && `${m[3]}${m[2]}${m[1]}` > '20190731'; };
+      const limit = restrUi.allAlerts ? c.items.length : 3;
+      body.innerHTML = c.items.slice(0, limit).map((i) => `<div class="aa-alr"><div class="aa-alr-h"><i aria-hidden="true"></i><b>${esc(i.title)}</b>${afterCut(i.detected) ? '<span>Após 31/07/2019</span>' : ''}</div>`
+        + `<dl>${cell('Dentro do imóvel', i.hectares_label)}${cell('Área total do alerta', i.total_label)}${cell('Detectado em', i.detected)}${cell('Autorização na base', i.authorized_label)}</dl>`
+        + `<div class="aa-alr-b"><button type="button" class="aa-lb" data-alert="${esc(i.code)}" aria-pressed="${restrUi.alert === i.code}">${IC.pin}Ver no mapa</button><a class="aa-lb" href="${esc(i.url)}" target="_blank" rel="noopener">${IC.ext}Abrir laudo</a></div></div>`).join('')
+        + (c.items.length > limit ? `<button type="button" class="aa-lnk" data-more-alerts>Ver mais ${c.items.length - limit}</button>` : '')
+        + ((c.outside || []).length ? `<div class="aa-out"><i aria-hidden="true"></i><span>${c.outside.map((o) => `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.code)}</a>`).join(', ')} ${c.outside.length === 1 ? 'fica' : 'ficam'} na divisa, fora deste imóvel.</span></div>` : '')
+        + `<div class="aa-rc-tip">${IC.tip}<span>${esc(c.note)}</span></div>`
+        + `<p class="aa-cred">Fonte: <a href="https://alerta.mapbiomas.org" target="_blank" rel="noopener">MapBiomas Alerta</a> · <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br" target="_blank" rel="noopener">CC BY 4.0</a>${c.consulted_at ? ` · consulta de ${new Date(c.consulted_at).toLocaleDateString('pt-BR')}` : ''}. Detecção não é a data exata do desmatamento.</p>`;
+      const more = body.querySelector('[data-more-alerts]');
+      if (more) more.addEventListener('click', () => { restrUi.allAlerts = true; renderRestr(v); });
+      body.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => {
+        const code = b.dataset.alert;
+        restrUi.alert = restrUi.alert === code ? '' : code;
+        keys.forEach((k) => { v.visible[k] = true; });
+        alertsFocus();
+        const layer = v.overlays[`mapbiomas:${code}`];
+        if (restrUi.alert && layer) map.fitBounds(layer.getBounds(), { ...padding('result'), maxZoom: 17 });
+        renderRestr(v);
+        const again = $(`[data-aa-rows] [data-alert="${code}"]`);
+        if (again) again.focus({ preventScroll: true });
+      }));
     } else {
       const shown = c.items.slice(0, 5);
       const list = shown.map((i) => `<li><span>${esc(i.title)}${i.subtitle ? ` <em>${esc(i.subtitle)}</em>` : ''}</span><b>${esc(i.hectares_label)}</b></li>`).join('')
@@ -1269,6 +1343,7 @@
     v.overlays = {};
     v.visible = {};
     data.overlays.forEach((o) => { v.visible[o.key] = true; v.overlays[o.key] = L.imageOverlay(o.image, data.overlay_bounds, { opacity: state.opacity, interactive: false }); });
+    if (key === 'restr') loadAlertLayers(v, data);
     if (key === 'uso' && bf.layer) { v.overlays.benfeitorias = bf.layer; v.visible.benfeitorias = bf.visible; }
   };
 

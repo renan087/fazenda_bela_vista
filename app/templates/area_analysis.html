@@ -383,6 +383,30 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-bar.e{background:rgba(22,32,26,.08);cursor:default}
 .aa-bar.on{outline:2px solid #16201A}.aa-bar.dim{opacity:.35}
 .aa-bar:focus-visible{outline:2px solid #446A36}
+.aa-chw{position:relative}.aa-chw.has-cut{margin-top:30px}.aa-chw.has-cut .aa-ch{margin-top:0}
+.aa-cut{position:absolute;top:-4px;bottom:0;width:0;border-left:1.5px dashed #16201A;pointer-events:none}
+.aa-cut span{position:absolute;top:-17px;left:0;transform:translateX(-50%);font-size:10.5px;font-weight:700;color:#16201A;white-space:nowrap}
+.aa-cut.is-end span{left:auto;right:-32px;transform:none}
+.aa-spl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.aa-spl-b{display:flex;flex-direction:column;justify-content:flex-start;min-width:0;min-height:44px;padding:11px 12px;border:1.5px solid rgba(22,32,26,.1);border-radius:12px;background:#fff;font:inherit;color:#16201A;text-align:left;cursor:pointer}
+.aa-spl-b.is-new{background:#FFF6E5}.aa-spl-b[aria-pressed=true]{border-color:#16201A}
+.aa-spl-b small{display:block;font-size:11.5px;font-weight:600;color:#5B6660}.aa-spl-b.is-new small{color:#6B4A00}
+.aa-spl-b b{display:block;margin-top:2px;font-size:18px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.aa-spl-b em{display:block;margin-top:2px;font-style:normal;font-size:11.5px;line-height:1.35;color:#5B6660}.aa-spl-b.is-new em{color:#6B4A00}
+.aa-alr{margin-top:12px;padding:12px;border:1px solid rgba(22,32,26,.1);border-radius:12px;background:#fff}
+.aa-alr-h{display:flex;align-items:center;gap:8px}.aa-alr-h b{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.aa-alr-h i{flex:none;width:16px;height:16px;border:2px solid #1F5FA8;border-radius:5px;background:rgba(31,95,168,.16)}
+.aa-alr-h span{margin-left:auto;padding:3px 9px;border-radius:999px;background:#FFF6E5;color:#6B4A00;font-size:11.5px;font-weight:600;white-space:nowrap}
+.aa-alr dl{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin:12px 0 0}.aa-alr dt{font-size:11.5px;color:#66716A}.aa-alr dd{margin:1px 0 0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.aa-alr-b{display:flex;gap:8px;margin-top:12px}
+.aa-lb{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 10px;border:1px solid #D6DDD5;border-radius:11px;background:#fff;font:600 13px Inter,sans-serif;color:#16201A;text-decoration:none;cursor:pointer;white-space:nowrap}
+.aa-lb:hover{background:#F6F8F5;color:#16201A}.aa-lb[aria-pressed=true]{border-color:#1F5FA8;background:#E8F1FB;color:#17497F}
+.aa-out{display:flex;align-items:center;gap:10px;margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(22,32,26,.04);font-size:12.5px;line-height:1.4;color:#5B6660}
+.aa-out i{flex:none;width:16px;height:16px;border:2px dashed #66716A;border-radius:5px}.aa-out a{color:#16201A;font-weight:700}
+.aa-cred{margin:8px 0 0;font-size:11px;line-height:1.45;color:#66716A}.aa-cred a{color:inherit;text-decoration:underline}
+.leaflet-tooltip.aa-alr-tt{padding:3px 7px;border:0;border-radius:6px;background:#1F5FA8;color:#fff;font:700 12px Inter,sans-serif;box-shadow:none}
+.leaflet-tooltip.aa-alr-tt.is-out{background:#4A554E}
+.aa-spl-b:focus-visible,.aa-lb:focus-visible,.aa-out a:focus-visible,.aa-cred a:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .aa-ax{display:flex;justify-content:space-between;font-size:10.5px;color:#7A857E;margin-top:6px;font-variant-numeric:tabular-nums}
 .aa-yl{display:flex;align-items:baseline;gap:8px;margin-top:10px;font-size:12.5px;white-space:nowrap}
 .aa-yl i{width:9px;height:9px;border-radius:3px;flex:none;align-self:center}.aa-yl span{color:#7A857E;overflow:hidden;text-overflow:ellipsis;min-width:0}.aa-yl em{margin-left:auto;font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
@@ -424,6 +448,7 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 @media (prefers-reduced-motion:no-preference){
  .aa-pop{animation:aa-pin .16s ease-out}.aa-rc-b,.aa-okl{animation:aa-pin .18s ease-out}
  .aa-tg,.aa-tg::after{transition:background-color .2s,transform .2s}
+ .aa-spl-b,.aa-lb{transition:background-color .2s,border-color .2s}.aa-alr-tt{transition:opacity .2s}
  .aa-lr,.aa-pk,.aa-acc,.aa-bar,.aa-seg button,.aa-sws button{transition:background-color .2s,box-shadow .2s,opacity .2s,color .2s}
  .aa-ldr .s.run{animation:aa-rot .8s linear infinite}
  .aa-prog i{animation:aa-prog 1.2s ease-in-out infinite}
@@ -874,5 +899,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
   </form>
 </div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=43"></script>
+<script src="/static/js/area_analysis.js?v=44"></script>
 {% endblock %}

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, Integer, String, Text, func
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -50,3 +50,13 @@ class AreaCacheUse(Base):
     area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
     note: Mapped[str | None] = mapped_column(String(240), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+
+
+class MapbiomasAlertCache(Base):
+    """Alertas do MapBiomas já consultados para um perímetro (dados públicos, guardados por 7 dias)."""
+
+    __tablename__ = "mapbiomas_alert_cache"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 do retângulo + CAR
+    payload: Mapped[list] = mapped_column(JSON, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

@@ -40,6 +40,10 @@ services:
         sync: false
       - key: GOOGLE_MAP_TILES_API_KEY
         sync: false
+      - key: MAPBIOMAS_ALERTA_EMAIL
+        sync: false
+      - key: MAPBIOMAS_ALERTA_PASSWORD
+        sync: false
       - key: DATABASE_URL_OVERRIDE
         fromDatabase:
           name: fazenda-bela-vista-db

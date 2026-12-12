@@ -3,7 +3,8 @@
 Bases (todas públicas e gratuitas, sem chave):
 - Mapa do IBAMA (ArcGIS): embargos do IBAMA e do ICMBio, unidades de conservação federais e
   estaduais, terras indígenas (FUNAI), assentamentos do INCRA, florestas públicas e biomas (IBGE);
-- INPE TerraBrasilis: desmatamento anual do PRODES em cada bioma.
+- INPE TerraBrasilis: desmatamento anual do PRODES em cada bioma;
+- MapBiomas Alerta (opcional, precisa de conta): alertas com laudo, para conferir com o PRODES.
 
 A área sobreposta é medida numa grade de ~30 m sobre o perímetro, como no uso do solo.
 Consulta indicativa: não substitui certidão dos órgãos.
@@ -18,9 +19,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from app.services import area_analysis
+from app.services import area_analysis, mapbiomas_alerts
 
 PAMGIA = "https://pamgia.ibama.gov.br/server/rest/services/01_Publicacoes_Bases/{service}/FeatureServer/{layer}/query"
 PRODES_WFS = "https://terrabrasilis.dpi.inpe.br/geoserver/{ws}/ows"
@@ -28,6 +29,12 @@ PRODES_WORKSPACES = ("prodes-legal-amz", "prodes-cerrado-nb", "prodes-caatinga-n
 NEARBY_KM = 10.0
 MIN_HA = 0.01
 CODE_YEAR = 2009  # PRODES 2009 = desmatamento de ago/2008 a jul/2009, já depois do marco de 22/07/2008 do Código Florestal
+CREDIT_YEAR = 2020  # PRODES 2020 = ago/2019 a jul/2020: primeiro ano depois de 31/07/2019, a data de corte do crédito rural
+CREDIT_CUT = "31/07/2019"
+# Área de desmatamento, por bioma, acima da qual o imóvel entra na lista do MMA usada pelos bancos (MCR 2-9).
+CREDIT_LIMITS = {"Amazônia": 6.25, "Cerrado": 5.0, "Pantanal": 5.0, "Caatinga": 2.0, "Mata Atlântica": 2.0, "Pampa": 2.0}
+ALERT_MIN_HA = 0.1  # menos que isso dentro do imóvel é só diferença de traçado na divisa
+ALERT_PAD = 0.002  # ~200 m em volta: mostra o alerta que encosta na divisa
 SOURCE = "Consulta indicativa em bases públicas (IBAMA, ICMBio, FUNAI, INCRA, SFB, IBGE e INPE/PRODES) · não é certidão"
 
 RED, AMBER = "#B42318", "#D18A00"
@@ -49,6 +56,7 @@ CHECKS: list[dict[str, Any]] = [
      "fields": "nome,orgao,classe,protecao,categoria,governo", "hit": "warn"},
 ]
 PRODES = {"key": "prodes", "name": "Desmatamento (PRODES)", "detail": "INPE · desmatamento anual por satélite", "hit": "warn"}
+ALERTS = {"key": "mapbiomas", "name": "Alertas do MapBiomas", "detail": "Alertas de desmatamento com laudo", "hit": "warn"}
 
 
 class RestrictionsError(ValueError):
@@ -279,7 +287,7 @@ def _uc_group(props: dict[str, Any]) -> str:
 
 def bases() -> list[dict[str, str]]:
     """Bases que o usuário pode escolher na tela (o PRODES primeiro, como na lista do resultado)."""
-    return [{"key": c["key"], "name": c["name"], "detail": c["detail"]} for c in [PRODES, *CHECKS]]
+    return [{"key": c["key"], "name": c["name"], "detail": c["detail"]} for c in [PRODES, *([ALERTS] if mapbiomas_alerts.configured() else []), *CHECKS]]
 
 
 def parse_only(value: Any) -> set[str] | None:
@@ -293,9 +301,10 @@ def parse_only(value: Any) -> set[str] | None:
     return keys
 
 
-def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only: set[str] | None = None) -> dict[str, Any]:
+def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only: set[str] | None = None, car: str = "") -> dict[str, Any]:
     chosen = [c for c in CHECKS if only is None or c["key"] in only]
     with_prodes = only is None or PRODES["key"] in only
+    with_alerts = mapbiomas_alerts.configured() and (only is None or ALERTS["key"] in only)
     shape = area_analysis.normalize_geometry(geometry)
     grid = _Grid(shape)
     bounds = area_analysis.geometry_bounds(shape)
@@ -316,13 +325,23 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
             except Exception as exc:  # noqa: BLE001
                 return [], str(exc) or "erro"
 
+        def run_alerts() -> tuple[list[dict[str, Any]], str, str]:
+            west, south, east, north = bounds
+            try:
+                alerts, when = mapbiomas_alerts.alerts_near(client, (west - ALERT_PAD, south - ALERT_PAD, east + ALERT_PAD, north + ALERT_PAD), car)
+                return alerts, when, ""
+            except Exception as exc:  # noqa: BLE001
+                return [], "", str(exc) or "erro"
+
         with ThreadPoolExecutor(max_workers=8) as pool:
             jobs = {c["key"]: pool.submit(run, c) for c in chosen}
             prodes_jobs = [pool.submit(run_prodes, ws) for ws in PRODES_WORKSPACES] if with_prodes else []
             bioma_job = pool.submit(_bioma, client, bounds)
+            alerts_job = pool.submit(run_alerts) if with_alerts else None
             results = {key: job.result() for key, job in jobs.items()}
             prodes_results = [job.result() for job in prodes_jobs]
             bioma = bioma_job.result()
+            alerts_result = alerts_job.result() if alerts_job else None
     finally:
         if own:
             client.close()
@@ -375,7 +394,10 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
         checks.append(entry)
 
     if with_prodes:
-        _prodes_entry(checks, layers, grid, prodes_results)
+        _prodes_entry(checks, layers, grid, prodes_results, bioma)
+    alert_overlays: list[dict[str, Any]] = []
+    if alerts_result is not None:
+        alert_overlays = _alerts_entry(checks, layers, grid, *alerts_result)
 
     overlays = []
     by_key = {c["key"]: c for c in checks}
@@ -383,6 +405,7 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
     for key, layer in layers.items():
         color = prodes_layer_colors.get(key) or (RED if by_key[key]["status"] == "block" else AMBER)
         overlays.append({"key": key, "image": area_analysis._overlay_png(ImageChops.logical_and(layer, grid.inside).convert("L"), color), "color": color})
+    overlays += alert_overlays
     blocks = sum(1 for c in checks if c["status"] == "block")
     warns = sum(1 for c in checks if c["status"] == "warn")
     errors = sum(1 for c in checks if c["status"] == "error")
@@ -400,8 +423,8 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
 
 
 def _prodes_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], grid: _Grid,
-                  prodes_results: list[tuple[list[dict[str, Any]], str]]) -> None:
-    """PRODES: soma por ano dentro do perímetro."""
+                  prodes_results: list[tuple[list[dict[str, Any]], str]], bioma: str = "") -> None:
+    """PRODES: soma por ano dentro do perímetro, separada pela data de corte do crédito rural."""
     entry = {"key": PRODES["key"], "name": PRODES["name"], "detail": PRODES["detail"], "items": [], "nearby": [], "hectares": 0.0}
     failed = [err for _, err in prodes_results if err]
     by_year: dict[int, float] = {}
@@ -443,10 +466,14 @@ def _prodes_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], 
         entry["before_years"] = [old_years[0], old_years[-1]]
     entry["hectares"] = round(sum(after.values()), 2)
     entry["before_ha"] = round(before, 2)
+    credit = round(sum(ha for y, ha in after.items() if y >= CREDIT_YEAR), 2)
+    entry.update(credit_ha=credit, mid_ha=round(entry["hectares"] - credit, 2), credit_cut=CREDIT_CUT, credit_note=credit_note(credit, bioma))
     if after:
         entry.update(status="warn", tag=f"Verificar · {area_analysis._fmt(entry['hectares'])} ha",
                      summary=f"Desmatamento depois de 22/07/2008 em {area_analysis._fmt(entry['hectares'])} ha "
-                             f"({', '.join(str(y) for y in sorted(after))}). Confira se há autorização de supressão.")
+                             f"({', '.join(str(y) for y in sorted(after))})"
+                             + (f", sendo {area_analysis._fmt(credit)} ha depois de {CREDIT_CUT}" if credit >= MIN_HA else f", nada depois de {CREDIT_CUT}")
+                             + ". Confira se há autorização de supressão.")
     elif len(failed) == len(PRODES_WORKSPACES):
         entry.update(status="error", tag="Sem resposta", summary="O PRODES não respondeu agora. Tente de novo mais tarde.")
     else:
@@ -455,7 +482,96 @@ def _prodes_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], 
     checks.insert(0, entry)
 
 
+def credit_note(hectares: float, bioma: str) -> str:
+    """Frase sobre o limite do crédito rural. Com mais de um bioma no imóvel não dá para cravar o limite."""
+    if hectares < MIN_HA:
+        return f"Sem desmatamento depois de {CREDIT_CUT}, a data de corte do crédito rural."
+    limits = {b: CREDIT_LIMITS[b] for b in bioma.split(" e ") if b in CREDIT_LIMITS}
+    ask = "Separe a autorização de supressão (ASV) ou outro documento aceito pelo banco."
+    if not limits:
+        return f"Conta para o crédito rural. {ask}"
+    low, high = min(limits.values()), max(limits.values())
+    fmt = lambda v: f"{v:g}".replace(".", ",")  # noqa: E731
+    names = " e ".join(limits)
+    if hectares > high:
+        return f"Passa do limite de {fmt(high)} ha usado no crédito rural ({names}). {ask}"
+    if hectares <= low:
+        return f"Fica dentro do limite de {fmt(low)} ha usado no crédito rural ({names}). Confirme com o banco."
+    return f"O limite do crédito rural vai de {fmt(low)} a {fmt(high)} ha conforme o bioma ({names}). Confirme com o banco. {ask}"
+
+
+def _alert_png(layer: Image.Image, color: str) -> str:
+    """Contorno forte e miolo transparente, para o alerta não esconder o PRODES."""
+    solid = layer.convert("L")
+    edge = ImageChops.subtract(solid, solid.filter(ImageFilter.MinFilter(11)))
+    return area_analysis._overlay_png(ImageChops.lighter(edge, solid.point(lambda v: int(v * 0.35))), color)
+
+
+def _alerts_entry(checks: list[dict[str, Any]], layers: dict[str, Image.Image], grid: _Grid,
+                  alerts: list[dict[str, Any]], when: str, error: str) -> list[dict[str, Any]]:
+    """Alertas do MapBiomas: os que pegam o imóvel e os vizinhos da divisa. Devolve as camadas do mapa."""
+    entry: dict[str, Any] = {"key": ALERTS["key"], "name": ALERTS["name"], "detail": ALERTS["detail"], "items": [], "nearby": [], "outside": [],
+                             "hectares": 0.0, "consulted_at": when, "credit": mapbiomas_alerts.CREDIT}
+    checks.insert(1 if checks and checks[0]["key"] == PRODES["key"] else 0, entry)
+    if error:
+        entry.update(status="error", tag="Sem resposta", summary="O MapBiomas Alerta não respondeu agora. Tente de novo mais tarde.")
+        return []
+    inside_all = Image.new("1", (grid.width, grid.height), 0)
+    overlays = []
+    for alert in alerts:
+        piece = grid.piece(alert["geometry"])
+        ha = grid.overlap_ha(piece)
+        base = {"code": alert["code"], "url": mapbiomas_alerts.REPORT_URL.format(code=alert["code"]), "geometry": alert["geometry"]}
+        if ha < ALERT_MIN_HA:
+            if piece is not None:  # encosta no mapa do imóvel, mas fica do outro lado da divisa
+                entry["outside"].append(base)
+            continue
+        key = f"mapbiomas:{alert['code']}"
+        layer = Image.new("1", (grid.width, grid.height), 0)
+        grid.add(layer, piece)
+        grid.add(inside_all, piece)
+        entry["items"].append({
+            **base, "title": f"Alerta {alert['code']}", "subtitle": f"Detectado em {alert['detected']}" if alert["detected"] else "",
+            "hectares": round(ha, 2), "hectares_label": f"{area_analysis._fmt(ha)} ha", "total_label": f"{area_analysis._fmt(alert['total_ha'])} ha",
+            "detected": alert["detected"], "layer": key,
+            "authorized_label": f"{area_analysis._fmt(alert['authorized_ha'])} ha" if alert["authorized_ha"] >= MIN_HA else "Não consta",
+        })
+        overlays.append({"key": key, "image": _alert_png(layer, ALERT_COLOR), "color": ALERT_COLOR})
+    entry["items"].sort(key=lambda i: -i["hectares"])
+    entry["outside"] = entry["outside"][:5]
+    count = len(entry["items"])
+    if not count:
+        entry.update(status="ok", tag="Nada consta", summary="Nenhum alerta publicado dentro do perímetro."
+                     + (f" Na divisa, do lado de fora: {', '.join(o['code'] for o in entry['outside'])}." if entry["outside"] else ""))
+        return []
+    # A união dos alertas evita contar duas vezes a área repetida entre eles.
+    inside_all = ImageChops.logical_and(inside_all, grid.inside)
+    inside_ha = grid._weight(inside_all)
+    entry["hectares"] = round(grid.area_ha * inside_ha / grid.total, 2)
+    years, covered = [], Image.new("1", (grid.width, grid.height), 0)
+    for key, layer in layers.items():
+        if key.startswith("prodes:") and key != "prodes:antigo":
+            both = ImageChops.logical_and(inside_all, layer)
+            if grid._weight(both) >= inside_ha * 0.05:
+                years.append(int(key[7:]))
+            covered = ImageChops.logical_or(covered, both)
+    share = grid._weight(covered) / inside_ha if inside_ha else 0.0
+    names = " e ".join(str(y) for y in sorted(years)) if len(years) < 3 else f"{min(years)} a {max(years)}"
+    if not any(c["key"] == PRODES["key"] and c["status"] != "error" for c in checks):
+        note = "Consulte também o PRODES, a base usada nas regras do crédito rural."
+    elif share >= 0.8:
+        note = f"Essa área já aparece no PRODES de {names}. Não some os hectares das duas bases."
+    elif years:
+        note = f"Parte dessa área já aparece no PRODES de {names}. Não some os hectares das duas bases."
+    else:
+        note = "Essa área não aparece no PRODES depois de 2008. Confira em campo."
+    entry.update(status="warn", tag=f"Verificar · {area_analysis._fmt(entry['hectares'])} ha", note=note,
+                 summary=f"{count} {'alerta' if count == 1 else 'alertas'} sobre {area_analysis._fmt(entry['hectares'])} ha do perímetro. {note}")
+    return overlays
+
+
 OLD_COLOR = "#8C9690"
+ALERT_COLOR = "#1F5FA8"
 _RAMP = ((0xF6, 0xD0, 0x6A), (0xE8, 0x89, 0x2E), (0xA3, 0x2B, 0x12))  # mais antigo → mais recente
 
 

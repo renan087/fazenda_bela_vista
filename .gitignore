@@ -10,3 +10,6 @@ app/static/generated/farm_previews/*.png
 app/static/generated/farm_previews/*_thumb.jpg
 app/static/generated/plot_previews/*.png
 app/static/generated/plot_previews/*_thumb.jpg
+
+# Chaves de conta de serviço do Google (nunca enviar ao GitHub)
+sisfarm-geospatial-*.json
