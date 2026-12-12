@@ -108,3 +108,15 @@ def test_interrupting_cancels_the_run(folder):
     fake = Fake([KeyboardInterrupt()])
     assert teste.main(["rodar"], executor=fake) == 130
     assert fake.canceled == ["trn-1", "trn-1"] and not (folder / "medicao_a.json").exists()
+
+
+def test_three_classes_ignore_the_crop_and_list_where_the_map_erred(folder):
+    g = {name: i + 1 for i, name in enumerate(teste.GROUPS)}
+    truth = bytes(g[x] for x in ("perene", "perene", "lavoura", "pastagem", "vegetacao", "agua")) + b"\0"
+    predicted = bytes(g[x] for x in ("lavoura", "mosaico", "pastagem", "pastagem", "solo", "agua", "pastagem"))
+    matrix = teste.confusion(truth, predicted)
+    assert matrix == [[1, 1, 0, 1, 0], [0, 1, 0, 0, 0], [0, 0, 0, 0, 1]]
+    assert teste.summary(matrix) == {"acerto_pct": 40.0, "acerto_respondidos_pct": 66.7, "respondido_pct": 60.0}
+    teste.main(["rodar"], executor=Fake([_ok(), _ok()]))
+    text = (folder / "relatorio.md").read_text()
+    assert "Matriz de confusão do Motor 5: a" in text and "Todas as áreas juntas" in text

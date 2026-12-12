@@ -38,6 +38,11 @@ WORST_USD = TIMEOUT_MIN / 60 * FLEX_MAX_USD_H
 # Grupos da régua. O gabarito guarda a posição do grupo em cada ponto (0 = sem gabarito).
 GROUPS = ("perene", "lavoura", "pastagem", "vegetacao", "silvicultura", "agua", "construcoes", "solo", "mosaico")
 OF_CLASS = {"lavoura_perene": "perene", "campo_nativo": "vegetacao", "solo_exposto": "solo"}
+# Régua de três classes: só lavoura (anual ou perene), pastagem e vegetação nativa, sem cobrar a cultura.
+# Ponto do gabarito fora das três não conta. Resposta do mapa fora das três ("mosaico", água, construções…) conta como erro.
+MAIN = ("Lavoura", "Pastagem", "Vegetação nativa")
+TO_MAIN = {"perene": 0, "lavoura": 0, "pastagem": 1, "vegetacao": 2}
+OUTCOMES = (*MAIN, "Mosaico", "Outra")
 # Código do mapa consolidado (1 = primeira classe do sistema) → grupo da régua.
 OF_CODE = {0: 0, **{i + 1: GROUPS.index(OF_CLASS.get(g["key"], g["key"])) + 1 for i, g in enumerate(aa.GROUPS)}}
 
@@ -88,6 +93,39 @@ def score(truth: bytes, predicted: bytes) -> dict[str, Any]:
     return {"pontos": total, "acerto_pct": round(100 * hits / total, 1) if total else None,
             "perene_iou_pct": round(100 * both / either, 1) if either else None,
             "por_classe_pct": {k: round(100 * v[0] / v[1], 1) for k, v in by_group.items()}}
+
+
+def confusion(truth: bytes, predicted: bytes) -> list[list[int]]:
+    """Pontos por classe do gabarito (linhas: MAIN) e resposta do mapa (colunas: OUTCOMES)."""
+    matrix = [[0] * len(OUTCOMES) for _ in MAIN]
+    for t, p in zip(truth, predicted):
+        row = TO_MAIN.get(GROUPS[t - 1]) if t else None
+        if row is not None:
+            name = GROUPS[p - 1] if p else ""
+            matrix[row][TO_MAIN.get(name, 3 if name == "mosaico" else 4)] += 1
+    return matrix
+
+
+def summary(matrix: list[list[int]]) -> dict[str, float | None]:
+    """Acerto sobre todos os pontos, acerto só onde o mapa deu uma das três classes e quanto ele respondeu."""
+    total, hits = sum(map(sum, matrix)), sum(matrix[i][i] for i in range(len(MAIN)))
+    answered = sum(sum(row[:len(MAIN)]) for row in matrix)
+    pct = lambda a, b: round(100 * a / b, 1) if b else None  # noqa: E731
+    return {"acerto_pct": pct(hits, total), "acerto_respondidos_pct": pct(hits, answered), "respondido_pct": pct(answered, total)}
+
+
+def three_classes(area: dict[str, Any]) -> dict[str, list[list[int]]] | None:
+    """Matrizes refeitas com a saída salva, sem nova execução."""
+    path = FOLDER / f"saida_{area['id']}.json"
+    if not path.exists():
+        return None
+    consolidated = (json.loads(path.read_text(encoding="utf-8")).get("data") or {}).get("consolidated") or {}
+    reference = read_reference(area)
+    predicted = sample(consolidated, area["janela"], reference["size"])
+    if predicted is None:
+        return None
+    return {"motor5": confusion(reference["truth"], predicted),
+            **{k: confusion(reference["truth"], reference[k]) for k in ("motor4", "mapbiomas")}}
 
 
 def measure(area: dict[str, Any], output: dict[str, Any], run: dict[str, Any], total_s: float) -> dict[str, Any]:
@@ -187,7 +225,25 @@ def report(rows: list[dict[str, Any]]) -> str:
         lines.append(f"| {r['nome']} | {show(m5.get('acerto_pct'), 1, '%')} | {show(q['motor4']['acerto_pct'], 1, '%')} | {show(q['mapbiomas']['acerto_pct'], 1, '%')} | "
                      f"{show(m5.get('perene_iou_pct'), 1, '%')} | {show(q['motor4']['perene_iou_pct'], 1, '%')} | {show(r['duvida_pct'], 1, '%')} | "
                      f"{'sim' if r['imagem_2m'] else 'não'} | {r.get('ia_consultas') or 0} |")
-    lines += ["", "- Acerto: pontos do mapa iguais ao gabarito, só na janela de 1,2 km conferida no centro de cada área.",
+    areas = {a["id"]: a for a in load_areas()}
+    measured = [(r["nome"], m) for r in rows if r.get("qualidade") and (m := three_classes(areas[r["id"]]))]
+    lines += ["", "## Qualidade em três classes (lavoura, pastagem e vegetação nativa)", "",
+              "| Área | Motor 5 | Motor 4 | MapBiomas | Motor 5 só onde respondeu | Motor 5: quanto respondeu |", "|---|--:|--:|--:|--:|--:|"]
+    for name, m in measured:
+        five = summary(m["motor5"])
+        lines.append(f"| {name} | {show(five['acerto_pct'], 1, '%')} | {show(summary(m['motor4'])['acerto_pct'], 1, '%')} | "
+                     f"{show(summary(m['mapbiomas'])['acerto_pct'], 1, '%')} | {show(five['acerto_respondidos_pct'], 1, '%')} | {show(five['respondido_pct'], 1, '%')} |")
+    tables = [(name, m["motor5"]) for name, m in measured]
+    if len(tables) > 1:
+        tables.append(("Todas as áreas juntas", [[sum(m[i][j] for _, m in tables) for j in range(len(OUTCOMES))] for i in range(len(MAIN))]))
+    for name, matrix in tables:
+        lines += ["", f"### Matriz de confusão do Motor 5: {name}", "", "% dos pontos de cada classe do gabarito.", "",
+                  f"| Gabarito ↓ · Mapa → | {' | '.join(OUTCOMES)} | Pontos |", "|---|" + "--:|" * (len(OUTCOMES) + 1)]
+        for label, values in zip(MAIN, matrix):
+            count = sum(values)
+            lines.append(f"| {label} | " + " | ".join(show(100 * v / count if count else None, 1, "%") for v in values) + f" | {count} |")
+    lines += ["", "- Três classes: anual e perene contam como lavoura. Eucalipto, água, construções e solo do gabarito ficam fora da conta.",
+              "- Acerto: pontos do mapa iguais ao gabarito, só na janela de 1,2 km conferida no centro de cada área.",
               "- Perenes: sobreposição entre o pomar ou café do mapa e o do gabarito.",
               "- Motor 4: medido antes, só na janela de 1,2 km. O Motor 5 recebe a área inteira.",
               "- Os custos usam os preços públicos do Render; o valor oficial é o da fatura."]
