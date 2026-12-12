@@ -151,6 +151,18 @@ def test_render_entry_refuses_the_site_secrets(render_app, monkeypatch):
     assert "DATABASE_URL" in str(stop.value) and "senha" not in str(stop.value)
 
 
+def test_wrong_build_command_is_explained(monkeypatch):
+    """Com o requirements.txt da raiz (o do Web), o SDK falta: o log do deploy precisa dizer o que corrigir no painel."""
+    import importlib
+
+    assert "render==" in (ROOT / "sisgeo_worker/requirements.txt").read_text()
+    monkeypatch.setitem(sys.modules, "render", None)
+    monkeypatch.delitem(sys.modules, "sisgeo_worker.render_app", raising=False)
+    with pytest.raises(SystemExit) as stop:
+        importlib.import_module("sisgeo_worker.render_app")
+    assert "pip install -r sisgeo_worker/requirements.txt" in str(stop.value)
+
+
 def test_result_above_the_provider_limit_is_an_error(monkeypatch):
     monkeypatch.setattr(area_check, "check_land_use", lambda *a: {"x": "a" * contract.MAX_OUTPUT_BYTES})
     out = runner.run(_job())

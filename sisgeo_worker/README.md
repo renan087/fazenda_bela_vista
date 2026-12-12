@@ -52,6 +52,9 @@ Saída: `status` é `ok` (com `data`, igual ao que a tela já recebe) ou `erro` 
 | Build Command | `pip install -r sisgeo_worker/requirements.txt` |
 | Start Command | `python -m sisgeo_worker.render_app` |
 
+O painel sugere `pip install -r requirements.txt`, que é o do servidor Web: troque pelo comando acima, ou o deploy falha por falta
+do SDK.
+
 Duas tarefas, ambas no plano Flex e sem novas tentativas do Render (quem repete é a fila do SiSFarm):
 
 - `analyze`: a análise. Recebe o contrato de entrada.

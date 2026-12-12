@@ -10,7 +10,13 @@ import logging
 import os
 import sys
 
-from render import Retry, TaskContext, Workflows
+try:
+    from render import Retry, TaskContext, Workflows
+except ModuleNotFoundError as exc:
+    if exc.name != "render":
+        raise
+    sys.exit("O SDK do Render não foi instalado. No painel do Workflow, o Build Command precisa ser: "
+             "pip install -r sisgeo_worker/requirements.txt (o requirements.txt da raiz é o do servidor Web).")
 
 from sisgeo_worker import runner
 
