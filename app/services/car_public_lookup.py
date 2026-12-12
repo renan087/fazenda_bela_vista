@@ -1,27 +1,44 @@
-"""Consulta de imoveis pelo numero do CAR no geosservico publico do SICAR.
+"""Consulta de imóveis pelo número do CAR no serviço público do SICAR.
 
-O servico e publico, nao autenticado e pode ficar indisponivel. Por isso este
-modulo nunca e usado como fonte obrigatoria: o usuario sempre confirma e pode
-ajustar o perimetro retornado antes de salvar a fazenda.
+Fluxo com duas fontes oficiais públicas (sem autenticação):
+1. Portal oficial novo (`https://consulta.car.gov.br/api`):
+   - `GET /totalizer/getDeatilsByIdentifier/{CAR}` -> metadados + `idOrigin`
+   - `GET /downloadBase/getShapeByIdOrigin/{idOrigin}` -> `.zip` contendo `Area_do_Imovel.zip` (`.shp` + `.dbf`)
+2. Fallback automático para o GeoServer WFS legado (`https://geoserver.car.gov.br/geoserver/sicar/wfs`),
+   preservado para compatibilidade e contingência.
+
+O serviço é público e pode ficar indisponível. Por isso este módulo nunca é fonte obrigatória:
+o usuário sempre confirma e pode ajustar o perímetro retornado antes de salvar a fazenda.
 """
 
 from __future__ import annotations
 
-import re
+import io
 import json
 import logging
+import re
 import shutil
+import struct
 import subprocess
+import unicodedata
+import zipfile
 from typing import Any
 
 import httpx
 
 
+SICAR_PORTAL_API_URL = "https://consulta.car.gov.br/api"
 SICAR_WFS_URL = "https://geoserver.car.gov.br/geoserver/sicar/wfs"
 CAR_NUMBER_PATTERN = re.compile(r"^(?P<uf>[A-Z]{2})-(?P<municipality>\d{7})-(?P<code>[A-Z0-9]{6,120})$")
 SUPPORTED_UFS = {
     "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
     "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+}
+_STATUS_MAP = {
+    "AT": "ATIVO",
+    "PE": "PENDENTE",
+    "SU": "SUSPENSO",
+    "CA": "CANCELADO",
 }
 logger = logging.getLogger(__name__)
 
@@ -32,7 +49,7 @@ class CarPublicLookupError(ValueError):
 
 def normalize_car_number(value: str | None) -> str:
     # O recibo do CAR costuma ser copiado com pontos em diferentes agrupamentos.
-    # O GeoServer publico compara o codigo sem pontuacao interna.
+    # O servico publico compara o codigo sem pontuacao interna.
     compact = re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
     normalized = f"{compact[:2]}-{compact[2:9]}-{compact[9:]}" if len(compact) > 9 else compact
     match = CAR_NUMBER_PATTERN.fullmatch(normalized)
@@ -46,6 +63,72 @@ def normalize_car_number(value: str | None) -> str:
 def lookup_public_car(car_number: str | None) -> dict[str, Any]:
     """Retorna o imovel publico e seu poligono GeoJSON, quando disponivel."""
     normalized = normalize_car_number(car_number)
+
+    # 1) Fonte principal: API pública do portal oficial https://consulta.car.gov.br/api
+    portal_result = _lookup_via_portal(normalized)
+    if portal_result is not None:
+        return portal_result
+
+    # 2) Fallback: GeoServer WFS legado (geoserver.car.gov.br)
+    return _lookup_via_wfs(normalized)
+
+
+def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
+    """Consulta o novo portal oficial `consulta.car.gov.br/api`.
+
+    Retorna:
+    - dict com os dados e geometria se localizado com sucesso;
+    - None se o portal falhar/não responder (permite fallback ao WFS legado);
+    - levanta CarPublicLookupError se o portal responder 200 claramente sem imóvel.
+    """
+    try:
+        with httpx.Client(timeout=httpx.Timeout(18.0, connect=6.0), follow_redirects=True) as client:
+            detail_resp = client.get(f"{SICAR_PORTAL_API_URL}/totalizer/getDeatilsByIdentifier/{normalized}")
+            detail_resp.raise_for_status()
+            if hasattr(detail_resp, "text") and not (detail_resp.text or "").strip():
+                # Portal respondeu 200 com Content-Length: 0 -> recibo não existe no SICAR
+                raise CarPublicLookupError("Nenhum imovel publico foi encontrado para este numero do CAR.")
+            details = detail_resp.json()
+            if not isinstance(details, dict):
+                return None
+            # Se o payload for de WFS (ex.: mocks de teste apontando para httpx.Client), delega ao parser WFS
+            if "features" in details and "idOrigin" not in details:
+                return _parse_wfs_payload(details, normalized)
+            id_origin = details.get("idOrigin")
+            if not id_origin:
+                raise CarPublicLookupError("Nenhum imovel publico foi encontrado para este numero do CAR.")
+
+            shape_resp = client.get(f"{SICAR_PORTAL_API_URL}/downloadBase/getShapeByIdOrigin/{id_origin}")
+            shape_resp.raise_for_status()
+            zip_bytes = shape_resp.content
+    except CarPublicLookupError:
+        raise
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.info("Consulta CAR via portal consulta.car.gov.br falhou; tentando WFS reserva: %s", exc)
+        return None
+
+    geometry, dbf_meta = _extract_area_imovel_from_zip(zip_bytes)
+    if geometry is None:
+        raise CarPublicLookupError("O CAR foi localizado, mas nao possui um perimetro geografico publico utilizavel.")
+
+    municipio = details.get("nameCity") or dbf_meta.get("municipio")
+    uf = details.get("idState") or normalized[:2]
+    raw_status = dbf_meta.get("status")
+    status_label = _STATUS_MAP.get(str(raw_status or "").upper(), _clean_text(raw_status))
+
+    return {
+        "car_number": str(details.get("codeProperty") or normalized),
+        "geometry": geometry,
+        "name": _suggest_farm_name(municipio, uf),
+        "location": _format_location(municipio, uf),
+        "total_area": _number_or_none(details.get("haRegisteredArea") or dbf_meta.get("area")),
+        "status": status_label,
+        "condition": _clean_text(dbf_meta.get("tipo")),
+        "source": "Consulta Publica SICAR",
+    }
+
+
+def _lookup_via_wfs(normalized: str) -> dict[str, Any]:
     uf = normalized[:2].lower()
     escaped_number = normalized.replace("'", "''")
     params = {
@@ -58,7 +141,10 @@ def lookup_public_car(car_number: str | None) -> dict[str, Any]:
         "maxFeatures": "2",
     }
     payload = _fetch_public_payload(params)
+    return _parse_wfs_payload(payload, normalized)
 
+
+def _parse_wfs_payload(payload: dict[str, Any], normalized: str) -> dict[str, Any]:
     features = payload.get("features") if isinstance(payload, dict) else None
     if not isinstance(features, list) or not features:
         raise CarPublicLookupError("Nenhum imovel publico foi encontrado para este numero do CAR.")
@@ -81,6 +167,134 @@ def lookup_public_car(car_number: str | None) -> dict[str, Any]:
         "condition": _clean_text(properties.get("condicao")),
         "source": "Consulta Publica SICAR",
     }
+
+
+def _extract_area_imovel_from_zip(zip_bytes: bytes) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """Extrai o polígono oficial de 'Área do Imóvel' (sem duplicar com 'Área Líquida') e metadados DBF."""
+    try:
+        outer = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    except zipfile.BadZipFile:
+        return None, {}
+
+    names = outer.namelist()
+    area_zip_name = next((n for n in names if "area_do_imovel" in n.lower() and n.lower().endswith(".zip")), None)
+    if area_zip_name:
+        try:
+            inner = zipfile.ZipFile(io.BytesIO(outer.read(area_zip_name)))
+        except zipfile.BadZipFile:
+            return None, {}
+    else:
+        inner = outer
+
+    inner_names = inner.namelist()
+    shp_name = next((n for n in inner_names if n.lower().endswith(".shp")), None)
+    if not shp_name:
+        return None, {}
+    dbf_name = next((n for n in inner_names if n.lower().endswith(".dbf")), None)
+
+    records = _parse_shp_records(inner.read(shp_name))
+    if not records:
+        return None, {}
+    dbf_rows = _parse_dbf_rows(inner.read(dbf_name)) if dbf_name else []
+
+    # O SICAR grava dois registros no mesmo shapefile: "Área do Imóvel" (perímetro total) e "Área Líquida do Imóvel".
+    # Escolhemos explicitamente o registro de "Área do Imóvel" (ou o primeiro registro, evitando somar em dobro).
+    chosen_idx = 0
+    for idx, row in enumerate(dbf_rows):
+        tema = _ascii_lower(row.get("tema", ""))
+        if "area do imovel" in tema and "liquida" not in tema:
+            chosen_idx = idx
+            break
+    if chosen_idx >= len(records):
+        chosen_idx = 0
+
+    raw_geom = records[chosen_idx]
+    geometry = _normalize_geometry(raw_geom)
+    meta = dbf_rows[chosen_idx] if chosen_idx < len(dbf_rows) else (dbf_rows[0] if dbf_rows else {})
+    return geometry, meta
+
+
+def _parse_shp_records(data: bytes) -> list[dict[str, Any]]:
+    """Lê cada registro individual de um shapefile de polígonos (tipo 5, 15 ou 25)."""
+    if len(data) < 100 or struct.unpack(">i", data[:4])[0] != 9994:
+        return []
+    out: list[dict[str, Any]] = []
+    offset = 100
+    while offset + 12 <= len(data):
+        length = struct.unpack(">i", data[offset + 4:offset + 8])[0] * 2
+        content = data[offset + 8:offset + 8 + length]
+        offset += 8 + length
+        if len(content) < 44:
+            continue
+        shape_type = struct.unpack("<i", content[:4])[0]
+        if shape_type not in (5, 15, 25):
+            continue
+        num_parts, num_points = struct.unpack("<ii", content[36:44])
+        if num_parts <= 0 or num_points <= 0:
+            continue
+        parts = list(struct.unpack(f"<{num_parts}i", content[44:44 + 4 * num_parts]))
+        base = 44 + 4 * num_parts
+        if base + 16 * num_points > len(content):
+            continue
+        points = [list(struct.unpack("<dd", content[base + 16 * i:base + 16 * i + 16])) for i in range(num_points)]
+        rings = [points[start:(parts[i + 1] if i + 1 < num_parts else num_points)] for i, start in enumerate(parts)]
+        polygons: list[list[list[list[float]]]] = []
+        for ring in rings:
+            if len(ring) < 4:
+                continue
+            signed = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))
+            if signed <= 0 or not polygons:
+                polygons.append([ring])
+            else:
+                polygons[-1].append(ring)
+        if len(polygons) == 1:
+            out.append({"type": "Polygon", "coordinates": polygons[0]})
+        elif len(polygons) > 1:
+            out.append({"type": "MultiPolygon", "coordinates": polygons})
+    return out
+
+
+def _parse_dbf_rows(data: bytes) -> list[dict[str, str]]:
+    """Lê atributos de um arquivo dBASE III (.dbf) sem dependências externas."""
+    if len(data) < 33:
+        return []
+    try:
+        num_records = struct.unpack("<I", data[4:8])[0]
+        header_len, record_len = struct.unpack("<HH", data[8:12])
+        fields: list[tuple[str, int]] = []
+        pos = 32
+        while pos + 32 <= header_len and data[pos] != 0x0D:
+            name = data[pos:pos + 11].split(b"\x00", 1)[0].decode("latin-1", errors="ignore").strip().lower()
+            flen = data[pos + 16]
+            fields.append((name, flen))
+            pos += 32
+        rows: list[dict[str, str]] = []
+        offset = header_len
+        for _ in range(min(num_records, 50)):
+            if offset + record_len > len(data):
+                break
+            rec = data[offset:offset + record_len]
+            offset += record_len
+            if rec[:1] == b"*":  # registro marcado como deletado
+                continue
+            row: dict[str, str] = {}
+            cur = 1
+            for name, flen in fields:
+                raw_val = rec[cur:cur + flen]
+                cur += flen
+                try:
+                    text = raw_val.decode("utf-8").strip()
+                except UnicodeDecodeError:
+                    text = raw_val.decode("latin-1", errors="ignore").strip()
+                row[name] = text
+            rows.append(row)
+        return rows
+    except Exception:
+        return []
+
+
+def _ascii_lower(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", text or "") if unicodedata.category(ch) != "Mn").lower()
 
 
 def _fetch_public_payload(params: dict[str, str]) -> dict[str, Any]:

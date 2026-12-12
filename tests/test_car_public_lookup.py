@@ -117,3 +117,105 @@ def test_uses_curl_fallback_after_tls_failure(monkeypatch):
     monkeypatch.setattr(car_public_lookup.subprocess, "run", lambda *_args, **_kwargs: CurlResult())
 
     assert car_public_lookup._fetch_public_payload({"request": "GetFeature"}) == {"features": []}
+
+
+def _make_poly_shp_zip(rings_list: list[list[tuple[float, float]]], temas: list[str]) -> bytes:
+    """Constrói um .zip no mesmo formato do portal consulta.car.gov.br (Area_do_Imovel.zip interno com .shp + .dbf)."""
+    import io
+    import struct
+    import zipfile
+
+    # Monta .shp (tipo 5 = Polygon) com N registros
+    records_bin = bytearray()
+    for rec_num, ring in enumerate(rings_list, start=1):
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        content = bytearray(struct.pack("<i4dii", 5, min(xs), min(ys), max(xs), max(ys), 1, len(ring)))
+        content.extend(struct.pack("<i", 0))
+        for x, y in ring:
+            content.extend(struct.pack("<dd", x, y))
+        records_bin.extend(struct.pack(">ii", rec_num, len(content) // 2))
+        records_bin.extend(content)
+    total_len_words = (100 + len(records_bin)) // 2
+    shp = bytearray(struct.pack(">iiiiiii", 9994, 0, 0, 0, 0, 0, total_len_words))
+    shp.extend(struct.pack("<ii", 1000, 5))
+    shp.extend(b"\x00" * (100 - len(shp)))
+    shp.extend(records_bin)
+
+    # Monta .dbf simples com campos `tema` (40 chars), `status` (4 chars), `tipo` (20 chars)
+    fields = [("tema", 40), ("status", 4), ("tipo", 20)]
+    rec_len = 1 + sum(fl for _, fl in fields)
+    header_len = 32 + 32 * len(fields) + 1
+    dbf = bytearray(struct.pack("<BBBBIHH20x", 3, 26, 12, 12, len(temas), header_len, rec_len))
+    for fname, flen in fields:
+        name_b = fname.encode("ascii")[:11].ljust(11, b"\x00")
+        dbf.extend(name_b + b"C" + b"\x00\x00\x00\x00" + bytes([flen, 0]) + b"\x00" * 14)
+    dbf.append(0x0D)
+    for tema in temas:
+        row = b" " + tema.encode("utf-8")[:40].ljust(40, b" ") + b"AT  " + "Imóvel rural".encode("utf-8")[:20].ljust(20, b" ")
+        dbf.extend(row)
+
+    inner_buf = io.BytesIO()
+    with zipfile.ZipFile(inner_buf, "w") as izf:
+        izf.writestr("Area_do_Imovel.shp", bytes(shp))
+        izf.writestr("Area_do_Imovel.dbf", bytes(dbf))
+    outer_buf = io.BytesIO()
+    with zipfile.ZipFile(outer_buf, "w") as ozf:
+        ozf.writestr("Area_do_Imovel.zip", inner_buf.getvalue())
+    return outer_buf.getvalue()
+
+
+def test_portal_consulta_car_returns_single_area_do_imovel_without_duplicating_liquida(monkeypatch):
+    ring = [(-43.73, -14.08), (-43.67, -14.08), (-43.67, -14.10), (-43.73, -14.10), (-43.73, -14.08)]
+    zip_blob = _make_poly_shp_zip([ring, ring], ["Área do Imóvel", "Área Líquida do Imóvel"])
+
+    class FakeResp:
+        def __init__(self, *, text="", json_data=None, content=b""):
+            self.text = text
+            self._json = json_data
+            self.content = content
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._json
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def get(self, url, **_kwargs):
+            if "getDeatilsByIdentifier" in url:
+                if "000000" in url:
+                    return FakeResp(text="")
+                return FakeResp(
+                    text='{"idOrigin":1415109}',
+                    json_data={
+                        "codeProperty": "BA-2907103-DBA85AFE5B7B4705976EAAD15D1C77EA",
+                        "idOrigin": 1415109,
+                        "nameCity": "Carinhanha",
+                        "idState": "BA",
+                        "haRegisteredArea": 534.22,
+                    },
+                )
+            assert "getShapeByIdOrigin/1415109" in url
+            return FakeResp(content=zip_blob)
+
+    monkeypatch.setattr(car_public_lookup.httpx, "Client", FakeClient)
+
+    res = car_public_lookup.lookup_public_car("BA-2907103-DBA8.5AFE.5B7B.4705.976E.AAD1.5D1C.77EA")
+    assert res["geometry"]["type"] == "Polygon"
+    assert len(res["geometry"]["coordinates"]) == 1  # não duplicou com Área Líquida!
+    assert res["location"] == "Carinhanha, BA"
+    assert res["total_area"] == 534.22
+    assert res["status"] == "ATIVO"
+
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="Nenhum imovel publico"):
+        car_public_lookup.lookup_public_car("BA-2907103-000000000000")
