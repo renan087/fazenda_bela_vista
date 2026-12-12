@@ -57,7 +57,8 @@ MB_AGRO_IRRIGATION = "projects/mapbiomas-public/assets/brazil/lulc/collection10/
 MB_AGRO_CYCLES = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_agriculture_number_cycles_v2"
 MB_AGRO_LAST_YEAR = 2024
 MB11_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbiomas_brazil_collection11_coverage_v3"
-V4_SOURCES = ("emb", "agro", "mb11")  # AlphaEarth · irrigação e ciclos do MapBiomas · rótulos de treino da Coleção 11
+V4_SOURCES = ("emb", "agro")  # AlphaEarth · irrigação e ciclos do MapBiomas (padrão do motor 4)
+V4_OPTIONAL = ("mb11",)  # rótulos da Coleção 11: só por fontes=mb11 (no teste quase não ajudou e encarece)
 # Trecho do erro do Earth Engine que identifica cada fonte faltando (para o plano B).
 SOURCE_ERRORS = {"radar": ("VH_median", "VV_median", "VH_stdDev"), "emb": ("'A00'", "SATELLITE_EMBEDDING"),
                  "agro": ("irrigation_systems", "number_cycles"), "mb11": ("collection11",)}
@@ -80,6 +81,10 @@ DW_WOODY = 3  # lenhosa (árvore + arbusto) ≥ ~50% (quintis 0–5)
 DW_OPEN = 3  # pasto + lavoura + solo ≥ ~50%, com lenhosa < 30%
 MIN_HA = 0.5
 MAX_SUGGESTIONS = 20
+# Motor 4 — resolução de divergências: o que não tem confiança alta vira "dúvida" (segunda opinião da IA ou incerto).
+MAX_DOUBTS = 3  # dúvidas por conferência que vão à IA (as maiores); o resto fica "incerto"
+DOUBT_MIN_HA = 1.0  # divergência genérica (motor × MapBiomas sem regra própria): só a partir de 1 ha
+LOW_COVERAGE_PCT = 40  # o motor classificou menos que isto da área (nuvens, falta de imagem): tudo vira incerto
 INSET = 0.25
 OPEN_KEYS = ("pastagem", "lavoura", "solo_exposto", "construcoes")
 WRONG_OPEN = {"pastagem", "lavoura", "mosaico", "solo_exposto"}
@@ -662,14 +667,20 @@ def rectangularity(cells: list[tuple[int, int]]) -> float:
 
 
 def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float,
-          area_ha: float, factor: int = FACTOR, evidence: bytes | None = None, open_orchards: bool = False) -> dict[str, Any]:
-    """Cruza MapBiomas × motor SiSFarm × Dynamic World célula a célula e agrupa as discordâncias em manchas."""
+          area_ha: float, factor: int = FACTOR, evidence: bytes | None = None, open_orchards: bool = False,
+          resolve: bool = False) -> dict[str, Any]:
+    """Cruza MapBiomas × motor SiSFarm × Dynamic World célula a célula e agrupa as discordâncias em manchas.
+
+    resolve (motor 4): só vira sugestão o que tem confiança alta; pomar só pelos sinais, floresta plantada → nativa e
+    qualquer outra divergência do motor com o MapBiomas viram "dúvidas" (segunda opinião da IA ou incerto)."""
     lookup = aa._MB_TO_GROUP
     fine_w = width * factor
     subs = factor * factor
     need = max(1, round(CELL_NEED * subs / 9))
     agree_need = max(1, round(DW_AGREE * subs / 9))
     veg = aa.GROUP_INDEX["vegetacao"] + 1
+    campo, silv = aa.GROUP_INDEX["campo_nativo"] + 1, aa.GROUP_INDEX["silvicultura"] + 1
+    woody_keys = {"vegetacao", "silvicultura", "lavoura_perene"}
     open_labels = {aa.GROUP_INDEX[k] + 1 for k in OPEN_KEYS} | {POMAR}
     kind = [None] * (width * height)  # (direção, alvo, alta?)
     backed = bytearray(width * height)  # pomar: o motor também vê plantio (não só os sinais de cultivo)
@@ -730,11 +741,18 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                 backed[i] = 1
             elif open_orchards and mb_key in ("pastagem", "mosaico", "lavoura") and ev_stable >= need:
                 kind[i] = ("pomar", "lavoura_perene", False)  # só sinais: exige talhão de bordas retas (abaixo)
+            elif resolve and mb_key == "silvicultura" and votes.get(veg, 0) + votes.get(campo, 0) >= need and votes.get(silv, 0) < need:
+                # Mata dentro do eucalipto (Mucuri): o Dynamic World vê "árvore" nos dois, então não confirma — vai como dúvida.
+                kind[i] = ("nativa", "vegetacao" if votes.get(veg, 0) >= votes.get(campo, 0) else "campo_nativo", False)
             elif mb_key == "vegetacao":
                 opens = {k: v for k, v in votes.items() if k in open_labels}
                 if sum(opens.values()) >= need:
                     target = _LABELS[max(opens, key=opens.get)]
                     kind[i] = ("aberta", target, dw_open >= agree_need)
+            if resolve and not kind[i] and eng_key and eng_key != mb_key and eng_key not in SAME.get(mb_key, ()) \
+                    and mb_key not in SAME.get(eng_key, ()):
+                # Divergência sem regra própria: o motor vê outra classe com maioria dos votos.
+                kind[i] = ("divergencia", eng_key, (dw_woody if eng_key in woody_keys else dw_open) >= agree_need)
     if total <= 0:
         return {"suggestions": [], "engine": {"classes": [], "agreement_pct": None}}
 
@@ -767,7 +785,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                         seen[j] = 1
                         stack.append(j)
         hectares = area_ha * mass / total
-        if hectares < MIN_HA:
+        if hectares < (DOUBT_MIN_HA if direction == "divergencia" else MIN_HA):
             continue
         # Tira de 1–2 pixels na divisa entre duas classes é erro de borda (as imagens não casam ao metro): fica de fora.
         members = set(cells)
@@ -785,6 +803,35 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                       "high": strong >= 0.6 * mass, "dw_share": round(100 * strong / mass), "rect": rect,
                       "engine": eng_mass >= 0.5 * mass, "history": hist_mass >= 0.5 * mass, "stable": stab_mass >= 0.5 * mass})
     found.sort(key=lambda s: (not s["high"], -s["hectares"]))
+    seen_pct = 100 * sum(engine_mass.values()) / total if total > 0 else 0.0
+    doubts: list[dict[str, Any]] = []
+    if resolve:
+        auto, pending = [], []
+        for s in found:
+            s["score"] = round(0.6 * s["dw_share"] / 100 + 0.4 * (s["engine"] or s["direction"] != "pomar"), 2)
+            sure = s["high"] and s["direction"] in ("pomar", "nativa", "aberta") and (s["direction"] != "pomar" or s["engine"]) \
+                and not (s["direction"] == "nativa" and s["from"] == "silvicultura")
+            (auto if sure and seen_pct >= LOW_COVERAGE_PCT else pending).append(s)
+        found = auto
+        pending.sort(key=lambda s: -s["hectares"])
+        for n, s in enumerate(pending, start=1):
+            cx = sum(c[0] for c in s["cells"]) / len(s["cells"])
+            cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
+            if s["direction"] == "pomar":
+                why = "pomar só pelos sinais de cultivo (o motor não vê plantio)"
+            elif s["direction"] == "nativa" and s["from"] == "silvicultura":
+                why = "parece mata nativa dentro da floresta plantada"
+            elif s["direction"] == "divergencia":
+                why = "o motor vê outra classe e não há regra para decidir"
+            else:
+                why = "o motor vê a mudança, mas o Dynamic World não confirma"
+            review = seen_pct >= LOW_COVERAGE_PCT and n <= MAX_DOUBTS
+            doubts.append({"id": f"d{n}", "from": s["from"], "to": s["to"], "kind": s["direction"], "hectares": round(s["hectares"], 2),
+                           "score": s["score"], "reason": why, "status": "ia" if review else "incerto",
+                           "center": [top - (cy + 0.5) * step, left + (cx + 0.5) * step],
+                           "shape": {"type": "MultiPolygon", "coordinates": [
+                               [[[left + x0 * step, top - y0 * step], [left + x1 * step, top - y0 * step], [left + x1 * step, top - y1 * step],
+                                 [left + x0 * step, top - y1 * step], [left + x0 * step, top - y0 * step]]] for x0, y0, x1, y1 in _rects(s["cells"])]}})
 
     suggestions = []
     for n, s in enumerate(found[:MAX_SUGGESTIONS], start=1):
@@ -813,7 +860,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             "kind": s["direction"],
             "from": s["from"], "from_name": src["name"], "from_color": src["color"],
             "hectares": round(s["hectares"], 2), "hectares_label": f"{aa._fmt(s['hectares'])} ha",
-            "confidence": "alta" if s["high"] else "media", "reason": reason,
+            "confidence": "alta" if s["high"] else "media", "reason": reason, **({"score": s["score"]} if resolve else {}),
             "center": [top - (cy + 0.5) * step, left + (cx + 0.5) * step],
             "geometry": {"type": "MultiPolygon", "coordinates": polygons},
             "shape": {"type": "MultiPolygon", "coordinates": outline},
@@ -824,8 +871,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         ha = area_ha * value / total
         classes.append({"key": key, "name": group["name"], "color": group["color"], "hectares": round(ha, 2),
                         "hectares_label": f"{aa._fmt(ha)} ha", "share": round(100 * value / total, 1)})
-    seen_pct = 100 * sum(engine_mass.values()) / total
-    return {
+    result = {
         "suggestions": suggestions,
         "engine": {
             "classes": classes,
@@ -834,13 +880,17 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             "pomar_descartadas": sorted(dropped, key=lambda d: -d["ha"])[:10],
         },
     }
+    if resolve:
+        result["doubts"] = doubts
+        result["engine"]["imagem_insuficiente"] = seen_pct < LOW_COVERAGE_PCT
+    return result
 
 
 def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources: Any = None,
                    profile: bool = False) -> dict[str, Any]:
     """version 4 (experimental): v3 + fontes de V4_SOURCES (todas se sources=None). profile: mede o EECU gasto."""
     version = version if version in ENGINE_VERSIONS else 1
-    v4_sources = frozenset(V4_SOURCES if sources is None else (s for s in sources if s in V4_SOURCES)) if version == 4 else frozenset()
+    v4_sources = frozenset(V4_SOURCES if sources is None else (s for s in sources if s in V4_SOURCES + V4_OPTIONAL)) if version == 4 else frozenset()
     profile_ids: list[str] | None = [] if profile else None
     token = _PROFILE.set(profile_ids)
     try:
@@ -886,7 +936,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
         for hole in holes:
             draw.polygon([to_px(p) for p in hole], fill=0)
     result = cross(grid, engine, dw, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, evidence,
-                   open_orchards=version in (3, 4))
+                   open_orchards=version in (3, 4), resolve=version == 4)
     if diag:
         result["diag"] = {"anos": _pheno_years(version), "limites": {"ndvi_p10_min": STABLE_P10, "amplitude_max": STABLE_AMP, "solo_frac_max": STABLE_BARE},
                           "manchas": phenology_patches(grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"], factor, diag_bands)}

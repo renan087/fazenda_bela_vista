@@ -1688,7 +1688,7 @@
       const motor = qs.get('motor') || '';
       // Testes do administrador: ?motor=4&fontes=emb,agro,mb11&perfil=1 (consumo do Earth Engine no console).
       const data = await post('/analise-area/conferir', { geometry: JSON.stringify(state.perimeter.geometry), motor, fontes: qs.get('fontes') || '', perfil: qs.get('perfil') || '' });
-      if (motor) console.info(`[SiSGeo] motor ${data.engine_version}: ${data.elapsed_s}s · ${data.suggestions.length} sugestões`, data.suggestions.map((x) => `${x.kind} ${x.hectares ?? ''}`), data.engine.fontes || '', data.eecu_s != null ? `${data.eecu_s} EECU·s` : '');
+      if (motor) console.info(`[SiSGeo] motor ${data.engine_version}: ${data.elapsed_s}s · ${data.suggestions.length} sugestões`, data.suggestions.map((x) => `${x.kind} ${x.hectares ?? ''}`), data.engine.fontes || '', data.doubts ? `${data.doubts.length} dúvidas` : '', data.doubts || '', data.eecu_s != null ? `${data.eecu_s} EECU·s` : '');
       if (token !== chk.token) return;
       chk.data = data;
       const eng = data.engine || {};

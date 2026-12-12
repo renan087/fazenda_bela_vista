@@ -1013,7 +1013,10 @@ def test_engine_v4_sources_fallback_and_eecu(monkeypatch):
     names = props(full)
     assert "emb00" in names and "emb63" in names and "irrigacao" in names and "ciclos" in names and len(names) == len(area_check.FEATURES) + 66
     ids = [c["arguments"].get("id", {}).get("constantValue") for c in calls(full)]
-    assert area_check.EMB_ASSET in ids and area_check.MB11_ASSET in ids and "projects/x/mb" not in ids
+    assert area_check.EMB_ASSET in ids and area_check.MB11_ASSET not in ids and "projects/x/mb" in ids  # Coleção 11 fora do padrão
+    opt = area_check._engine_expression(2025, bounds, "projects/x/mb", "classification_2025", 4, sources=frozenset({"mb11"}))
+    ids = [c["arguments"].get("id", {}).get("constantValue") for c in calls(opt)]
+    assert area_check.MB11_ASSET in ids and "projects/x/mb" not in ids
     bands = [c["arguments"]["bandSelectors"]["constantValue"] for c in calls(full) if c["functionName"] == "Image.select"]
     assert ["classification_2024"] in bands  # AlphaEarth/irrigação: último ano disponível (2024), não 2025
     # Plano B: o Earth Engine aponta a fonte que faltou; o motor tira só ela e segue.
@@ -1046,6 +1049,39 @@ def test_engine_v4_sources_fallback_and_eecu(monkeypatch):
 
     monkeypatch.setattr(area_check.httpx, "post", lambda *a, **k: Resp())
     assert area_check._profile_eecu(["X"]) == 584.3 and area_check._profile_eecu([]) is None
+
+
+def test_engine_v4_resolve_turns_weak_divergences_into_doubts():
+    w, h = 20, 10
+    inside = bytes([1]) * (w * h)
+    block = lambda i: 2 <= i % w < 18 and 2 <= i // w < 8  # noqa: E731  bloco de 16 × 6 células
+    run = lambda grid, engine, dw, ev=None, **k: area_check.cross(grid, engine, dw, inside, w, h, -43.0, -13.0, 0.0003, 200.0,  # noqa: E731
+                                                                 factor=1, evidence=ev, open_orchards=True, **k)
+    # Pomar só pelos sinais (pasto no MapBiomas, motor vê pasto): v3 sugere; v4 manda para a IA.
+    pas, open_dw = bytes([15]) * (w * h), bytes([0]) * (w * h)
+    stable = bytes(area_check.EV_STABLE | area_check.EV_HISTORY if block(i) else 0 for i in range(w * h))
+    eng_pas = bytes([PAS + 13]) * (w * h)
+    assert [x["kind"] for x in run(pas, eng_pas, open_dw, stable)["suggestions"]] == ["pomar"]
+    r = run(pas, eng_pas, open_dw, stable, resolve=True)
+    assert r["suggestions"] == [] and [(d["kind"], d["status"]) for d in r["doubts"]] == [("pomar", "ia")]
+    # Mata dentro do eucalipto (Mucuri): v3 não vê; v4 aponta floresta plantada → nativa como dúvida.
+    silv = bytes([9]) * (w * h)
+    woody = bytes([4 * 36 + 6]) * (w * h)
+    eng_veg = bytes(VEG + 13 if block(i) else (aa.GROUP_INDEX["silvicultura"] + 1) * 16 + 13 for i in range(w * h))
+    assert run(silv, eng_veg, woody)["suggestions"] == []
+    d = run(silv, eng_veg, woody, resolve=True)["doubts"]
+    assert [(x["from"], x["to"], x["kind"]) for x in d] == [("silvicultura", "vegetacao", "nativa")]
+    # Mata que o motor e o Dynamic World confirmam continua sugestão direta.
+    eng_mata = bytes(VEG + 13 if block(i) else PAS + 13 for i in range(w * h))
+    r = run(pas, eng_mata, woody, resolve=True)
+    assert [x["kind"] for x in r["suggestions"]] == ["nativa"] and r["doubts"] == []
+    # Divergência sem regra (motor vê lavoura no pasto): só dúvida, nunca sugestão.
+    eng_lav = bytes(LAV + 13 if block(i) else PAS + 13 for i in range(w * h))
+    r = run(pas, eng_lav, open_dw, resolve=True)
+    assert r["suggestions"] == [] and [(x["kind"], x["to"]) for x in r["doubts"]] == [("divergencia", "lavoura")]
+    # Imagem insuficiente (motor sem voto confiável): nada vai para sugestão.
+    r = run(pas, bytes(w * h), open_dw, stable, resolve=True)
+    assert r["engine"]["imagem_insuficiente"] and r["suggestions"] == [] and all(x["status"] == "incerto" for x in r["doubts"])
 
 
 def test_engine_expression_trains_on_stable_mapbiomas_pixels():
