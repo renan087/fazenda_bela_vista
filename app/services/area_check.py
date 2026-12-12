@@ -61,7 +61,7 @@ MB11_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection11/mapbioma
 V4_SOURCES = ("emb", "agro")  # AlphaEarth · irrigação e ciclos do MapBiomas (padrão do motor 4)
 V4_OPTIONAL = ("mb11",)  # rótulos da Coleção 11: só por fontes=mb11 (no teste quase não ajudou e encarece)
 V5_SOURCES = ("emb", "agro", "ch")  # Motor 5 experimental: AlphaEarth 64D + irrigação/ciclos + altura do dossel 10 m
-V5_OPTIONAL = ("svm_lin", "mb11", "sem_visao")  # svm_lin = SVM Linear; sem_visao = desliga CBERS 2 m em benchmarks
+V5_OPTIONAL = ("svm_lin", "mb11", "sem_visao", "ia")  # svm_lin=SVM Linear; sem_visao=sem CBERS; ia=escalona dúvidas inconclusivas para VLM
 V5_TRAIN_POINTS = 250
 V5_AGREE_SCORE = 13  # concordância discreta SVM == Cosseno (não é probabilidade calibrada)
 V5_DISAGREE_SCORE = 6  # divergência SVM != Cosseno (abaixo de ENGINE_CONF=9)
@@ -1607,7 +1607,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
             source += EMB_CREDIT
         if "ch" in active_v5:
             source += CH_CREDIT
-        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin", "sem_visao"})
+        result["engine"]["fontes"] = sorted(active_v5 - {"svm_lin", "sem_visao", "ia"})
         result["engine"]["fontes_faltando"] = sorted(missing - {"radar"})
         result["engine"]["classifier"] = "svm_lin" if "svm_lin" in active_v5 else "svm_rbf"
         result["engine"]["auxiliary_classifier"] = "cosine_minimum_distance"
@@ -1621,6 +1621,7 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
 
         # Visão computacional CBERS-4A 2 m como componente central do Motor 5 (degradação graciosa se falhar)
         vision_data: dict[str, Any] | None = None
+        use_vlm = "ia" in active_v5
         if "sem_visao" not in active_v5:
             from app.services import area_vision
 
@@ -1633,11 +1634,18 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
                 year=year,
                 evidence_grid=(bytes(evidence), fw, fh, left, top, fstep),
                 annual_pivot_mask_10m=(annual_mask, fw, fh, left, top, fstep),
+                keep_image=use_vlm,
             )
+            rgb_for_vlm = vision_data.pop("_rgb_stretched", None)
+            vision_data.pop("_geo", None)
             result["vision"] = vision_data
             if vision_data.get("available"):
                 source += f" · {vision_data['attribution']}"
                 _merge_vision_candidates(result, vision_data, grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"])
+                if use_vlm and result.get("doubts"):
+                    from app.services import area_vision_ai
+
+                    result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(result["doubts"], rgb_for_vlm)
 
         result["consolidated"] = build_consolidated_10m(
             grid, engine, dw, shape, width, height, left, top, step, perimeter["area_ha"], factor,
