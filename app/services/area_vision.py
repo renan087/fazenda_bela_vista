@@ -20,6 +20,7 @@ exclusivos de nenhum imóvel):
 from __future__ import annotations
 
 import hashlib
+import io
 import logging
 import math
 import os
@@ -27,6 +28,7 @@ import struct
 import threading
 import time
 import zlib
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,7 @@ import httpx
 import numpy as np
 from PIL import Image, ImageDraw
 
+from app.core.config import get_settings
 from app.services import area_analysis as aa
 
 logger = logging.getLogger(__name__)
@@ -1304,6 +1307,92 @@ def _scene_asset_href(feature: dict[str, Any]) -> str | None:
     return None
 
 
+# --------------------------------------------------------------------------- Cache persistente Cloudflare R2 (dev vs prod)
+
+def _r2_env_segment(settings: Any | None = None) -> str:
+    """Separa estritamente o namespace de cache no Cloudflare R2 entre produção e desenvolvimento."""
+    s = settings or get_settings()
+    env = (s.environment or "development").strip().lower()
+    return "prod" if env == "production" else "dev"
+
+
+def _r2_bucket_name(settings: Any | None = None) -> str | None:
+    s = settings or get_settings()
+    bucket = (s.sisgeo_cbers_r2_bucket_name or s.r2_bucket_name or "").strip()
+    return bucket or None
+
+
+def r2_cache_configured(settings: Any | None = None) -> bool:
+    s = settings or get_settings()
+    if not s.sisgeo_cbers_r2_enabled:
+        return False
+    return all([s.r2_access_key_id, s.r2_secret_access_key, s.r2_endpoint_url, _r2_bucket_name(s)])
+
+
+def r2_object_key(digest: str, settings: Any | None = None) -> str:
+    """Chave isolada no R2 por ambiente (`prod` vs `dev`) e por prefixo configurado."""
+    s = settings or get_settings()
+    base_prefix = (s.sisgeo_cbers_r2_prefix or "sisgeo/cbers-cache").strip("/")
+    env_seg = _r2_env_segment(s)
+    return f"{base_prefix}/{env_seg}/{digest[:2]}/{digest}.npz"
+
+
+@lru_cache(maxsize=2)
+def _r2_client_for(endpoint: str, key_id: str, secret: str):
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        aws_access_key_id=key_id,
+        aws_secret_access_key=secret,
+        region_name="auto",
+        config=Config(
+            signature_version="s3v4",
+            connect_timeout=8,
+            read_timeout=20,
+            retries={"max_attempts": 2, "mode": "standard"},
+        ),
+    )
+
+
+def _r2_client(settings: Any | None = None):
+    s = settings or get_settings()
+    if not r2_cache_configured(s):
+        return None
+    return _r2_client_for(s.r2_endpoint_url, s.r2_access_key_id, s.r2_secret_access_key)
+
+
+def _decode_npz_bytes(blob: bytes) -> tuple[np.ndarray, dict[str, Any]]:
+    with np.load(io.BytesIO(blob), allow_pickle=False) as data:
+        arr = data["rgb"]
+        meta_vals = data["meta"]
+        geo = {
+            "origin_ux": float(meta_vals[0]),
+            "origin_uy": float(meta_vals[1]),
+            "step_x": float(meta_vals[2]),
+            "step_y": float(meta_vals[3]),
+            "zone": int(meta_vals[4]),
+            "south": bool(int(meta_vals[5])),
+            "epsg": int(meta_vals[6]),
+            "range_groups": int(meta_vals[7]),
+            "tiles_count": int(meta_vals[8]),
+        }
+    return arr, geo
+
+
+def _encode_npz_bytes(arr: np.ndarray, geo: dict[str, Any]) -> bytes:
+    meta_arr = np.array([
+        geo["origin_ux"], geo["origin_uy"], geo["step_x"], geo["step_y"],
+        geo["zone"], 1 if geo["south"] else 0, geo["epsg"] or 0,
+        geo["range_groups"], geo["tiles_count"],
+    ], dtype=np.float64)
+    buf = io.BytesIO()
+    np.savez_compressed(buf, rgb=arr, meta=meta_arr)
+    return buf.getvalue()
+
+
 def _load_or_fetch_crop(
     client: httpx.Client,
     scene_id: str,
@@ -1311,51 +1400,99 @@ def _load_or_fetch_crop(
     crop_bbox: tuple[float, float, float, float],
     *,
     cache_dir: Path | None = CACHE_DIR,
+    r2_client: Any = None,
+    use_r2: bool = True,
     sleep_fn: Any = time.sleep,
 ) -> tuple[np.ndarray, dict[str, Any], dict[str, Any]]:
-    """Carrega recorte 2 m do cache temporário local ou baixa via HTTP Range coalescido."""
+    """Carrega recorte CBERS-4A 2 m em 3 níveis (disco local -> Cloudflare R2 persistente -> COG INPE/BDC)."""
     key_raw = f"{scene_id}:{crop_bbox[0]:.5f},{crop_bbox[1]:.5f},{crop_bbox[2]:.5f},{crop_bbox[3]:.5f}"
     digest = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:20]
     cache_path = (cache_dir / f"{digest}.npz") if cache_dir else None
 
+    # Nível 1: disco local (/tmp/sisgeo_cbers_cache)
     if cache_path and cache_path.is_file():
         try:
-            with np.load(cache_path, allow_pickle=False) as data:
-                arr = data["rgb"]
-                meta_vals = data["meta"]
-                geo = {
-                    "origin_ux": float(meta_vals[0]),
-                    "origin_uy": float(meta_vals[1]),
-                    "step_x": float(meta_vals[2]),
-                    "step_y": float(meta_vals[3]),
-                    "zone": int(meta_vals[4]),
-                    "south": bool(int(meta_vals[5])),
-                    "epsg": int(meta_vals[6]),
-                    "range_groups": int(meta_vals[7]),
-                    "tiles_count": int(meta_vals[8]),
-                }
-                return arr, geo, {"cache_hit": True, "bytes_downloaded": 0, "http_requests": 0}
+            arr, geo = _decode_npz_bytes(cache_path.read_bytes())
+            return arr, geo, {"cache_hit": True, "cache_tier": "local", "bytes_downloaded": 0, "http_requests": 0}
         except Exception as exc:
-            logger.debug("Cache CBERS corrompido (%s), refazendo download: %s", cache_path, exc)
+            logger.debug("Cache CBERS local corrompido (%s), tentando próximo nível: %s", cache_path, exc)
 
+    # Nível 2: cache persistente no Cloudflare R2 (isolado entre prod e dev)
+    s = get_settings()
+    bucket = _r2_bucket_name(s)
+    r2_obj_key = r2_object_key(digest, s)
+    s3 = r2_client if r2_client is not None else (_r2_client(s) if use_r2 else None)
+    if s3 is not None and bucket:
+        try:
+            resp = s3.get_object(Bucket=bucket, Key=r2_obj_key)
+            blob = resp["Body"].read()
+            arr, geo = _decode_npz_bytes(blob)
+            if cache_path and cache_dir:
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    tmp_path = cache_path.with_suffix(".tmp.npz")
+                    tmp_path.write_bytes(blob)
+                    tmp_path.replace(cache_path)
+                    _prune_cache(cache_dir)
+                except Exception:
+                    pass
+            return arr, geo, {
+                "cache_hit": True,
+                "cache_tier": "r2",
+                "r2_env": _r2_env_segment(s),
+                "bytes_downloaded": len(blob),
+                "http_requests": 1,
+            }
+        except Exception as exc:
+            code = getattr(exc, "response", {}).get("Error", {}).get("Code") if hasattr(exc, "response") else None
+            if code not in ("NoSuchKey", "404", "NotFound"):
+                logger.info("Cache CBERS R2 indisponível ou sem objeto (%s): %s", r2_obj_key, type(exc).__name__)
+
+    # Nível 3: download parcial BigTIFF COG via HTTP Range coalescido no INPE/BDC
     reader = CogReader(client, href, sleep_fn=sleep_fn)
     arr, geo = reader.crop_lonlat(*crop_bbox)
-    stats = {"cache_hit": False, "bytes_downloaded": reader.bytes_read, "http_requests": reader.requests}
+    stats: dict[str, Any] = {
+        "cache_hit": False,
+        "cache_tier": "inpe_cog",
+        "bytes_downloaded": reader.bytes_read,
+        "http_requests": reader.requests,
+    }
 
-    if cache_path and cache_dir:
+    encoded: bytes | None = None
+    if (cache_path and cache_dir) or (s3 is not None and bucket):
+        try:
+            encoded = _encode_npz_bytes(arr, geo)
+        except Exception as exc:
+            logger.debug("Não foi possível compactar cache CBERS: %s", exc)
+
+    if encoded and cache_path and cache_dir:
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
-            meta_arr = np.array([
-                geo["origin_ux"], geo["origin_uy"], geo["step_x"], geo["step_y"],
-                geo["zone"], 1 if geo["south"] else 0, geo["epsg"] or 0,
-                geo["range_groups"], geo["tiles_count"],
-            ], dtype=np.float64)
             tmp_path = cache_path.with_suffix(".tmp.npz")
-            np.savez_compressed(tmp_path, rgb=arr, meta=meta_arr)
+            tmp_path.write_bytes(encoded)
             tmp_path.replace(cache_path)
             _prune_cache(cache_dir)
         except Exception as exc:
-            logger.debug("Não foi possível salvar cache CBERS: %s", exc)
+            logger.debug("Não foi possível salvar cache CBERS local: %s", exc)
+
+    max_r2_bytes = max(1, int(s.sisgeo_cbers_r2_max_object_mb)) * 1024 * 1024
+    if encoded and s3 is not None and bucket and len(encoded) <= max_r2_bytes:
+        try:
+            s3.put_object(
+                Bucket=bucket,
+                Key=r2_obj_key,
+                Body=encoded,
+                ContentType="application/octet-stream",
+                Metadata={
+                    "scene_id": str(scene_id)[:120],
+                    "env": _r2_env_segment(s),
+                    "license": "CC-BY-4.0",
+                },
+            )
+            stats["r2_saved"] = True
+            stats["r2_env"] = _r2_env_segment(s)
+        except Exception as exc:
+            logger.info("Falha ao gravar recorte CBERS no R2 (%s): %s", r2_obj_key, type(exc).__name__)
 
     return arr, geo, stats
 
@@ -1497,6 +1634,7 @@ def analyze_cbers_vision(
             "epsg": geo["epsg"],
             "size_px": [int(rgb_raw.shape[1]), int(rgb_raw.shape[0])],
             "cache_hit": bool(dl_stats["cache_hit"]),
+            "cache_tier": dl_stats.get("cache_tier", "inpe_cog"),
             "bytes_downloaded": total_bytes,
             "http_requests": total_reqs,
             "range_groups": geo["range_groups"],

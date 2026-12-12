@@ -168,7 +168,7 @@ def test_cog_reader_retries_429_coalesces_ranges_and_caches(tmp_path: Path):
 
     arr1, geo1, stats1 = av._load_or_fetch_crop(
         client, "CBERS4A_TEST_SCENE", "https://fake.inpe.br/scene.tif",
-        (w_lon, s_lat, e_lon, n_lat), cache_dir=tmp_path, sleep_fn=lambda _: None
+        (w_lon, s_lat, e_lon, n_lat), cache_dir=tmp_path, use_r2=False, sleep_fn=lambda _: None
     )
     assert not stats1["cache_hit"] and stats1["bytes_downloaded"] > 0
     assert calls["429_sent"] and calls["range"] == 2  # 1 cabeçalho + 1 único bloco coalescido para os 4 tiles!
@@ -179,10 +179,99 @@ def test_cog_reader_retries_429_coalesces_ranges_and_caches(tmp_path: Path):
     before = calls["range"]
     arr2, _geo2, stats2 = av._load_or_fetch_crop(
         client, "CBERS4A_TEST_SCENE", "https://fake.inpe.br/scene.tif",
-        (w_lon, s_lat, e_lon, n_lat), cache_dir=tmp_path, sleep_fn=lambda _: None
+        (w_lon, s_lat, e_lon, n_lat), cache_dir=tmp_path, use_r2=False, sleep_fn=lambda _: None
     )
-    assert stats2["cache_hit"] and calls["range"] == before
+    assert stats2["cache_hit"] and stats2["cache_tier"] == "local" and calls["range"] == before
     assert np.array_equal(arr1, arr2)
+
+
+def test_cbers_r2_cache_isolates_dev_vs_prod_and_survives_r2_outage(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+
+    dev_cfg = SimpleNamespace(
+        environment="development",
+        sisgeo_cbers_r2_enabled=True,
+        sisgeo_cbers_r2_bucket_name="sisgeo-dev",
+        r2_bucket_name="fallback-bucket",
+        sisgeo_cbers_r2_prefix="sisgeo/cbers-cache",
+        sisgeo_cbers_r2_max_object_mb=40,
+        r2_access_key_id="k",
+        r2_secret_access_key="s",
+        r2_endpoint_url="https://r2.example",
+    )
+    prod_cfg = SimpleNamespace(**{**dev_cfg.__dict__, "environment": "production", "sisgeo_cbers_r2_bucket_name": None})
+
+    k_dev = av.r2_object_key("abcdef1234567890abcd", dev_cfg)
+    k_prod = av.r2_object_key("abcdef1234567890abcd", prod_cfg)
+    assert "/dev/" in k_dev and "/prod/" in k_prod and k_dev != k_prod
+    assert av._r2_bucket_name(dev_cfg) == "sisgeo-dev"
+    assert av._r2_bucket_name(prod_cfg) == "fallback-bucket"
+
+    # Simula gravação no R2 e recuperação após perda do cache local (cenário de restart no Render)
+    monkeypatch.setattr(av, "get_settings", lambda: prod_cfg)
+    store: dict[str, bytes] = {}
+
+    class FakeR2:
+        def get_object(self, *, Bucket: str, Key: str):
+            if Key not in store:
+                err = RuntimeError("NoSuchKey")
+                err.response = {"Error": {"Code": "NoSuchKey"}}
+                raise err
+            import io
+            return {"Body": io.BytesIO(store[Key])}
+
+        def put_object(self, *, Bucket: str, Key: str, Body: bytes, **_kw):
+            assert Bucket == "fallback-bucket" and "/prod/" in Key
+            store[Key] = Body
+
+    rng = np.random.default_rng(11)
+    synth = rng.integers(30, 190, size=(128, 128, 3), dtype=np.uint8)
+    origin_ux, origin_uy = 640_000.0, 8_443_000.0
+    blob = _build_synthetic_bigtiff(synth, origin_ux=origin_ux, origin_uy=origin_uy, step_m=2.0, epsg=32723, tile_sz=64)
+    inpe_calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        inpe_calls["n"] += 1
+        rng_hdr = request.headers.get("Range", "bytes=0-65535")
+        start_s, end_s = rng_hdr.replace("bytes=", "").split("-")
+        start, end = int(start_s), min(len(blob) - 1, int(end_s))
+        return httpx.Response(206, content=blob[start:end + 1])
+
+    client = _MockHttpClient(handler)
+    w_lon, s_lat = av.utm_to_lonlat(origin_ux + 20, origin_uy - 230, 23, south=True)
+    e_lon, n_lat = av.utm_to_lonlat(origin_ux + 230, origin_uy - 20, 23, south=True)
+    fake_r2 = FakeR2()
+
+    # 1ª leitura: baixa do INPE e grava no disco local + R2 (/prod/)
+    arr1, _g1, st1 = av._load_or_fetch_crop(
+        client, "CBERS_R2_TEST", "https://fake.inpe.br/s.tif", (w_lon, s_lat, e_lon, n_lat),
+        cache_dir=tmp_path / "c1", r2_client=fake_r2, sleep_fn=lambda _: None
+    )
+    assert st1["cache_tier"] == "inpe_cog" and st1.get("r2_saved") is True and len(store) == 1
+    inpe_after_first = inpe_calls["n"]
+
+    # 2ª leitura com diretório local VAZIO (como após deploy/restart no Render): vem 100% do R2 sem chamar INPE!
+    arr2, _g2, st2 = av._load_or_fetch_crop(
+        client, "CBERS_R2_TEST", "https://fake.inpe.br/s.tif", (w_lon, s_lat, e_lon, n_lat),
+        cache_dir=tmp_path / "c2_fresh", r2_client=fake_r2, sleep_fn=lambda _: None
+    )
+    assert st2["cache_hit"] is True and st2["cache_tier"] == "r2" and st2["r2_env"] == "prod"
+    assert inpe_calls["n"] == inpe_after_first
+    assert np.array_equal(arr1, arr2)
+
+    # 3ª leitura com R2 fora do ar: degrada graciosamente para o INPE sem quebrar a análise
+    class BrokenR2:
+        def get_object(self, **_kw):
+            raise TimeoutError("R2 fora do ar")
+
+        def put_object(self, **_kw):
+            raise TimeoutError("R2 fora do ar")
+
+    arr3, _g3, st3 = av._load_or_fetch_crop(
+        client, "CBERS_R2_TEST", "https://fake.inpe.br/s.tif", (w_lon, s_lat, e_lon, n_lat),
+        cache_dir=tmp_path / "c3_fresh", r2_client=BrokenR2(), sleep_fn=lambda _: None
+    )
+    assert st3["cache_tier"] == "inpe_cog" and np.array_equal(arr1, arr3)
 
 
 def test_radiometry_detects_nodata_clouds_and_shadows():

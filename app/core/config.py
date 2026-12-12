@@ -134,6 +134,16 @@ class Settings(BaseSettings):
     sisgeo_cache_folder: str = "sisgeo_cache"
     sisgeo_cache_max_gb: float = 200.0  # dos 250 GB do projeto no Earth Engine
     sisgeo_cache_max_eecu_h_month: float = 30.0  # gravação de blocos por mês
+    # SiSGeo — cache persistente de recortes CBERS-4A 2 m no Cloudflare R2 (separado entre dev e produção).
+    # Quando vazios, reutiliza as credenciais/bucket R2 já configurados no SiSFarm com prefixo isolado por ambiente.
+    sisgeo_cbers_r2_enabled: bool = True
+    sisgeo_cbers_r2_bucket_name: str | None = None
+    sisgeo_cbers_r2_prefix: str = "sisgeo/cbers-cache"
+    sisgeo_cbers_r2_max_object_mb: int = 40
+    sisgeo_cbers_r2_ttl_days: int = 180
+    # SiSGeo — modelos multimodais Anthropic via gerenciador central (ai_models.py); sem GPT-4o-mini no SiSGeo.
+    sisgeo_vision_fast_model: str | None = None
+    sisgeo_vision_opus_model: str | None = None
     mapbiomas_asset: str = "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
     # Alertas do MapBiomas (SiSGeo): conta gratuita da plataforma; sem as duas variáveis a base não aparece na tela.
     mapbiomas_alerta_email: str | None = None
