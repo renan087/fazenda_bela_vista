@@ -1,9 +1,22 @@
-"""Testes automatizados do escalonamento multimodal VLM (Etapa 6)."""
+"""Testes automatizados do escalonamento multimodal VLM integrado a `ai_models.py` (Haiku -> Opus)."""
 from __future__ import annotations
 
 import numpy as np
 
+from app.services import ai_models
 from app.services import area_vision_ai as vai
+
+
+def test_vision_ai_uses_central_ai_models_haiku_and_opus_without_gpt4o_mini(monkeypatch):
+    monkeypatch.delenv("SISGEO_VISION_FAST_MODEL", raising=False)
+    monkeypatch.delenv("SISGEO_VISION_OPUS_MODEL", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    key, fast, opus = vai.resolve_vision_ai_config()
+    assert key == "sk-ant-test"
+    assert fast == ai_models.ANTHROPIC_FAST_DEFAULT and "haiku" in fast
+    assert opus == ai_models.ANTHROPIC_OPUS_DEFAULT and "opus" in opus
+    assert "gpt-4o-mini" not in fast and "gpt-4o-mini" not in opus
+    assert vai.estimate_cost_usd(fast, 1_000_000, 0) == ai_models.rates(fast)[0]
 
 
 def test_vlm_json_parser_enforces_allowed_classes_and_evidencia_insuficiente():
@@ -17,7 +30,9 @@ def test_vlm_json_parser_enforces_allowed_classes_and_evidencia_insuficiente():
     assert insuf["classe"] == "evidencia_insuficiente" and insuf["confianca"] == 0.0
 
 
-def test_resolve_inconclusive_uses_economic_first_and_escalates_only_when_uncertain():
+def test_resolve_inconclusive_uses_haiku_first_and_escalates_only_when_uncertain(monkeypatch):
+    monkeypatch.delenv("SISGEO_VISION_FAST_MODEL", raising=False)
+    monkeypatch.delenv("SISGEO_VISION_OPUS_MODEL", raising=False)
     rgb = np.full((256, 256, 3), 120, dtype=np.uint8)
     doubts = [
         {"id": "dv1", "status": "ia", "hectares": 4.5, "from": "pastagem", "to": "lavoura_perene", "bbox_px": [20, 20, 100, 100]},
@@ -26,35 +41,38 @@ def test_resolve_inconclusive_uses_economic_first_and_escalates_only_when_uncert
     ]
     calls = []
 
-    def fake_caller(img_b64, prompt, *, provider, model, api_key):
-        calls.append((provider, model))
+    def fake_caller(img_b64, prompt, *, model, api_key):
+        calls.append(model)
         assert len(img_b64) > 50 and "CC-BY 4.0" in prompt
-        # 1ª dúvida: modelo econômico resolve com alta confiança (0.86) -> NÃO escalona para Opus!
+        # 1ª dúvida: Claude Haiku resolve com alta confiança (0.86) -> NÃO escalona para Opus!
         if "4.5" in prompt:
             return {
-                "ok": True, "provider": provider, "model": model,
+                "ok": True, "provider": "anthropic", "model": model,
                 "classe": "vegetacao", "confianca": 0.86, "justificativa": "Mata nativa irregular.",
-                "status": "resolvido_ia", "input_tokens": 900, "output_tokens": 60, "cost_usd": 0.0002, "latency_s": 1.1,
+                "status": "resolvido_ia", "input_tokens": 900, "output_tokens": 60,
+                "cost_usd": vai.estimate_cost_usd(model, 900, 60), "latency_s": 1.1,
             }
-        # 2ª dúvida: modelo econômico declara evidencia_insuficiente -> ESCALONA para Opus, que também pode devolver evidencia_insuficiente
-        if provider != "anthropic" or "opus" not in model:
+        # 2ª dúvida: Haiku declara evidencia_insuficiente -> escalona EXCLUSIVAMENTE para Claude Opus
+        if "haiku" in model:
             return {
-                "ok": True, "provider": provider, "model": model,
+                "ok": True, "provider": "anthropic", "model": model,
                 "classe": "evidencia_insuficiente", "confianca": 0.0, "justificativa": "Sombra parcial.",
-                "status": "incerto", "input_tokens": 900, "output_tokens": 50, "cost_usd": 0.0002, "latency_s": 1.0,
+                "status": "incerto", "input_tokens": 900, "output_tokens": 50,
+                "cost_usd": vai.estimate_cost_usd(model, 900, 50), "latency_s": 1.0,
             }
         return {
-            "ok": True, "provider": provider, "model": model,
+            "ok": True, "provider": "anthropic", "model": model,
             "classe": "evidencia_insuficiente", "confianca": 0.0, "justificativa": "Sem evidência suficiente a 2 m.",
-            "status": "incerto", "input_tokens": 1100, "output_tokens": 70, "cost_usd": 0.018, "latency_s": 3.4,
+            "status": "incerto", "input_tokens": 1100, "output_tokens": 70,
+            "cost_usd": vai.estimate_cost_usd(model, 1100, 70), "latency_s": 3.4,
         }
 
     out = vai.resolve_inconclusive_doubts(doubts, rgb, caller=fake_caller)
-    assert out["ran"] is True and out["escalations"] == 1
+    assert out["ran"] is True and out["provider"] == "anthropic" and out["escalations"] == 1
+    assert calls == [ai_models.ANTHROPIC_FAST_DEFAULT, ai_models.ANTHROPIC_FAST_DEFAULT, ai_models.ANTHROPIC_OPUS_DEFAULT]
     assert len(out["resolved"]) == 2
     assert out["resolved"][0]["doubt_id"] == "dv1" and out["resolved"][0]["escalated"] is False and out["resolved"][0]["classe"] == "vegetacao"
     assert out["resolved"][1]["doubt_id"] == "dv2" and out["resolved"][1]["escalated"] is True and out["resolved"][1]["status"] == "incerto"
-    assert len(calls) == 3  # 2 econômicos + 1 Opus (apenas na dúvida incerta)
 
 
 def test_resolve_inconclusive_handles_api_error_gracefully():

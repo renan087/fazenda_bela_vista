@@ -1,18 +1,18 @@
-"""Escalonamento para IA multimodal (Etapa 6 do SiSGeo) exclusivamente para manchas inconclusivas.
+"""Escalonamento para IA multimodal do SiSGeo (integrado ao gerenciador central `ai_models.py`).
 
 Regras permanentes:
-1. Só é acionado após o detector determinístico (`area_vision.py`) marcar uma mancha como `inconclusivo`
-   (nunca roda em áreas já decididas com alta confiança).
-2. Envia EXCLUSIVAMENTE recorte da imagem CBERS-4A WPM 2 m (INPE/BDC, CC-BY 4.0) + resumo numérico
-   (FFT, coerência, espaçamento, fenologia Sentinel-2). Nunca usa imagens Google ou Esri.
-3. Política em cascata de custo controlado:
-   - 1º estágio (econômico): `gpt-4o-mini` (OpenAI) ou `claude-haiku-4-5` (Anthropic);
-   - 2º estágio (escalonamento): `claude-opus-4-6` (ou modelo configurado em `SISGEO_VISION_ESCALATION_MODEL`)
-     SOMENTE quando o modelo econômico retornar `evidencia_insuficiente` ou confiança < `0.75` e o escalonamento
-     estiver habilitado.
-4. A IA pode — e deve quando a evidência visual não for clara — responder `evidencia_insuficiente`
-   (`status: "incerto"`), preservando o princípio de nunca chutar nem alterar números sem confirmação do usuário.
-5. Isolamento total de falhas: timeout, falta de chave ou erro de API nunca derrubam a conferência.
+1. Acionado EXCLUSIVAMENTE após o detector determinístico (`area_vision.py`) marcar uma mancha como
+   `inconclusivo` (nunca roda em áreas já decididas com alta confiança).
+2. Envia SOMENTE recortes da imagem CBERS-4A WPM 2 m (INPE/BDC, CC-BY 4.0) + resumo numérico
+   (FFT, coerência, espaçamento, fenologia Sentinel-2). Nunca utiliza imagens Google ou Esri.
+3. Pipeline exclusivamente Anthropic via gerenciador central (`app/services/ai_models.py`):
+   - 1º estágio (inicial / econômico): Claude Haiku (`SISGEO_VISION_FAST_MODEL` -> `ai_models.ANTHROPIC_FAST_DEFAULT`);
+   - 2º estágio (escalonamento exclusivo): Claude Opus (`SISGEO_VISION_OPUS_MODEL` -> `ai_models.ANTHROPIC_OPUS_DEFAULT`)
+     SOMENTE quando o Haiku retornar `evidencia_insuficiente` ou confiança `< 0,75`.
+   - GPT-4o-mini foi removido do pipeline do SiSGeo (sem interferir nos demais módulos do SiSFarm).
+4. A IA pode — e deve quando a evidência visual não for conclusiva — declarar `evidencia_insuficiente`
+   (`status: "incerto"`), preservando o fluxo seguro `rascunho → conferir → confirmar`.
+5. Isolamento total de falhas: timeout, falta de chave ou erro de API nunca interrompem a análise.
 """
 from __future__ import annotations
 
@@ -24,15 +24,13 @@ import os
 import time
 from typing import Any
 
-import httpx
 import numpy as np
 from PIL import Image, ImageDraw
 
-logger = logging.getLogger(__name__)
+from app.core.config import Settings, get_settings
+from app.services import ai_models
 
-ECONOMIC_OPENAI_MODEL = os.getenv("SISGEO_VISION_ECONOMIC_OPENAI_MODEL", "gpt-4o-mini")
-ECONOMIC_ANTHROPIC_MODEL = os.getenv("SISGEO_VISION_ECONOMIC_ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
-OPUS_ANTHROPIC_MODEL = os.getenv("SISGEO_VISION_OPUS_MODEL", "claude-opus-4-6")
+logger = logging.getLogger(__name__)
 
 ALLOWED_CLASSES = {
     "lavoura_perene",
@@ -43,18 +41,6 @@ ALLOWED_CLASSES = {
     "agua",
     "construcoes",
     "evidencia_insuficiente",
-}
-
-# Preços referenciais públicos (US$ por 1 milhão de tokens) para estimativa de custo no benchmark
-PRICE_PER_1M_TOKENS: dict[str, tuple[float, float]] = {
-    "gpt-4o-mini": (0.15, 0.60),
-    "gpt-4.1-mini": (0.40, 1.60),
-    "claude-3-5-haiku-latest": (0.80, 4.00),
-    "claude-haiku-4-5-20251001": (1.00, 5.00),
-    "claude-sonnet-4-5-20250929": (3.00, 15.00),
-    "claude-opus-4-1-20250805": (15.00, 75.00),
-    "claude-opus-4-5-20251101": (5.00, 25.00),
-    "claude-opus-4-6": (5.00, 25.00),
 }
 
 SYSTEM_PROMPT = (
@@ -69,9 +55,25 @@ SYSTEM_PROMPT = (
 )
 
 
+def resolve_vision_ai_config(settings: Settings | None = None) -> tuple[str, str, str]:
+    """Retorna `(anthropic_api_key, fast_haiku_model, opus_model)` via gerenciador central `ai_models.py`."""
+    cfg = settings or get_settings()
+    api_key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
+    fast_model = (
+        os.getenv("SISGEO_VISION_FAST_MODEL")
+        or cfg.sisgeo_vision_fast_model
+        or ai_models.ANTHROPIC_FAST_DEFAULT
+    ).strip()
+    opus_model = (
+        os.getenv("SISGEO_VISION_OPUS_MODEL")
+        or cfg.sisgeo_vision_opus_model
+        or ai_models.ANTHROPIC_OPUS_DEFAULT
+    ).strip()
+    return api_key, fast_model, opus_model
+
+
 def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
-    in_p, out_p = PRICE_PER_1M_TOKENS.get(model, (1.0, 5.0))
-    return round((input_tokens * in_p + output_tokens * out_p) / 1_000_000.0, 6)
+    return ai_models.estimate_cost(model, input_tokens, output_tokens)
 
 
 def crop_inconclusive_png_b64(
@@ -82,7 +84,7 @@ def crop_inconclusive_png_b64(
     pad_px: int = 48,
     max_side: int = 512,
 ) -> str:
-    """Recorta a região da dúvida diretamente da imagem CBERS-4A 2 m (CC-BY 4.0) com contorno ciano e devolve PNG base64."""
+    """Recorta a região em dúvida diretamente da imagem CBERS-4A 2 m (CC-BY 4.0) com contorno ciano e devolve PNG base64."""
     h, w, _ = rgb_stretched.shape
     x0 = max(0, int(bbox_px[0]) - pad_px)
     y0 = max(0, int(bbox_px[1]) - pad_px)
@@ -161,98 +163,81 @@ def _build_user_prompt(doubt: dict[str, Any]) -> str:
     )
 
 
-def call_vlm_provider(
+def call_anthropic_vlm(
     image_b64: str,
     prompt_text: str,
     *,
-    provider: str,
     model: str,
     api_key: str,
-    client: httpx.Client | None = None,
     timeout_s: float = 35.0,
 ) -> dict[str, Any]:
-    """Chama OpenAI ou Anthropic via HTTP com resposta estruturada e contabiliza tokens, custo e latência."""
-    t0 = time.monotonic()
-    own_client = client is None
-    http = client or httpx.Client(timeout=httpx.Timeout(timeout_s, connect=10.0))
-    try:
-        if provider == "openai":
-            resp = http.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": model,
-                    "temperature": 0.0,
-                    "max_tokens": 220,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": prompt_text},
-                                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image_b64}", "detail": "high"}},
-                            ],
-                        },
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            body = resp.json()
-            text = body["choices"][0]["message"]["content"]
-            usage = body.get("usage") or {}
-            in_tok = int(usage.get("prompt_tokens") or 0)
-            out_tok = int(usage.get("completion_tokens") or 0)
-        elif provider == "anthropic":
-            resp = http.post(
-                "https://api.anthropic.com/v1/messages",
-                headers={
-                    "x-api-key": api_key,
-                    "anthropic-version": "2023-06-01",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "max_tokens": 260,
-                    "temperature": 0.0,
-                    "system": SYSTEM_PROMPT,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image_b64}},
-                                {"type": "text", "text": prompt_text},
-                            ],
-                        }
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            body = resp.json()
-            text = "".join(b.get("text", "") for b in (body.get("content") or []) if b.get("type") == "text")
-            usage = body.get("usage") or {}
-            in_tok = int(usage.get("input_tokens") or 0)
-            out_tok = int(usage.get("output_tokens") or 0)
-        else:
-            raise ValueError(f"Provedor VLM não suportado: {provider}")
+    """Chama a API oficial da Anthropic (SDK instalado no SiSFarm) respeitando as regras de `ai_models.py`."""
+    import anthropic
 
+    t0 = time.monotonic()
+    client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=1)
+    tool_schema = {
+        "type": "object",
+        "properties": {
+            "classe": {"type": "string", "enum": sorted(ALLOWED_CLASSES)},
+            "confianca": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+            "justificativa": {"type": "string"},
+        },
+        "required": ["classe", "confianca", "justificativa"],
+    }
+    params: dict[str, Any] = {
+        "model": model,
+        "max_tokens": 1200,
+        "system": SYSTEM_PROMPT + "\n\nResponda sempre chamando a ferramenta classificar_mancha_sisgeo.",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image_b64}},
+                    {"type": "text", "text": prompt_text},
+                ],
+            }
+        ],
+        "tools": [{
+            "name": "classificar_mancha_sisgeo",
+            "description": "Registra a classificação da mancha duvidosa ou declara evidencia_insuficiente.",
+            "input_schema": tool_schema,
+        }],
+        "tool_choice": ai_models.anthropic_tool_choice(model, "classificar_mancha_sisgeo"),
+    }
+    if model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")):
+        params.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        response = client.beta.messages.create(**params)
+    else:
+        response = client.messages.create(**params)
+
+    payload: dict[str, Any] | None = None
+    for block in (response.content or []):
+        if getattr(block, "type", None) == "tool_use" and getattr(block, "name", "") == "classificar_mancha_sisgeo":
+            payload = getattr(block, "input", None)
+            break
+    if isinstance(payload, dict):
+        parsed = _parse_vlm_json(json.dumps(payload, ensure_ascii=False))
+    else:
+        text = "".join(getattr(b, "text", "") for b in (response.content or []) if getattr(b, "type", None) == "text")
         parsed = _parse_vlm_json(text)
-        return {
-            "ok": True,
-            "provider": provider,
-            "model": model,
-            "classe": parsed["classe"],
-            "confianca": parsed["confianca"],
-            "justificativa": parsed["justificativa"],
-            "status": "incerto" if parsed["classe"] == "evidencia_insuficiente" else "resolvido_ia",
-            "input_tokens": in_tok,
-            "output_tokens": out_tok,
-            "cost_usd": estimate_cost_usd(model, in_tok, out_tok),
-            "latency_s": round(time.monotonic() - t0, 2),
-        }
-    finally:
-        if own_client:
-            http.close()
+    usage = getattr(response, "usage", None)
+    in_tok = int(getattr(usage, "input_tokens", 0) or 0)
+    out_tok = int(getattr(usage, "output_tokens", 0) or 0)
+
+    return {
+        "ok": True,
+        "provider": "anthropic",
+        "model": model,
+        "classe": parsed["classe"],
+        "confianca": parsed["confianca"],
+        "justificativa": parsed["justificativa"],
+        "status": "incerto" if parsed["classe"] == "evidencia_insuficiente" else "resolvido_ia",
+        "input_tokens": in_tok,
+        "output_tokens": out_tok,
+        "cost_usd": estimate_cost_usd(model, in_tok, out_tok),
+        "latency_s": round(time.monotonic() - t0, 2),
+    }
 
 
 def resolve_inconclusive_doubts(
@@ -263,26 +248,29 @@ def resolve_inconclusive_doubts(
     allow_opus_escalation: bool = True,
     escalation_threshold: float = 0.75,
     caller: Any = None,
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Resolve apenas dúvidas marcadas como inconclusivas em cascata (modelo econômico -> Opus se incerto).
+    """Resolve apenas dúvidas inconclusivas em cascata Anthropic: Claude Haiku -> Claude Opus (exclusivo inconclusivo).
 
-    Se não houver imagem CBERS 2 m ou chaves configuradas, preserva as dúvidas como `incerto` sem erro.
+    Nunca utiliza GPT-4o-mini ou imagens Google/Esri. Se não houver chave Anthropic ou imagem CBERS 2 m,
+    preserva as dúvidas como `incerto` sem interromper a análise.
     """
     eligible = [d for d in doubts if d.get("status") == "ia" and d.get("bbox_px")]
     if not eligible or rgb_stretched is None:
         return {"ran": False, "resolved": [], "total_cost_usd": 0.0, "total_latency_s": 0.0, "escalations": 0}
 
-    oai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
-    anth_key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
-    if caller is None and not oai_key and not anth_key:
-        return {"ran": False, "reason": "sem_chave_ia", "resolved": [], "total_cost_usd": 0.0, "total_latency_s": 0.0, "escalations": 0}
+    api_key, fast_model, opus_model = resolve_vision_ai_config(settings)
+    if caller is None and not api_key:
+        return {
+            "ran": False,
+            "reason": "sem_chave_anthropic",
+            "resolved": [],
+            "total_cost_usd": 0.0,
+            "total_latency_s": 0.0,
+            "escalations": 0,
+        }
 
-    fn = caller or call_vlm_provider
-    # Prioriza Claude Haiku 4.5 no estágio econômico (benchmark real: 4/4 acertos, $0.0015/dúvida); fallback gpt-4o-mini
-    econ_provider, econ_model, econ_key = (
-        ("anthropic", ECONOMIC_ANTHROPIC_MODEL, anth_key) if anth_key else ("openai", ECONOMIC_OPENAI_MODEL, oai_key)
-    )
-
+    fn = caller or call_anthropic_vlm
     resolved: list[dict[str, Any]] = []
     total_cost = 0.0
     total_lat = 0.0
@@ -292,9 +280,9 @@ def resolve_inconclusive_doubts(
         img_b64 = crop_inconclusive_png_b64(rgb_stretched, item["bbox_px"])
         prompt = _build_user_prompt(item)
         try:
-            first = fn(img_b64, prompt, provider=econ_provider, model=econ_model, api_key=econ_key)
+            first = fn(img_b64, prompt, model=fast_model, api_key=api_key or "mock")
         except Exception as exc:
-            logger.warning("IA multimodal (estágio econômico) indisponível para dúvida %s: %s", item.get("id"), exc)
+            logger.warning("IA multimodal (Haiku) indisponível para dúvida %s: %s", item.get("id"), exc)
             resolved.append({
                 "doubt_id": item.get("id"),
                 "status": "incerto",
@@ -308,26 +296,37 @@ def resolve_inconclusive_doubts(
 
         total_cost += float(first.get("cost_usd") or 0.0)
         total_lat += float(first.get("latency_s") or 0.0)
+        stage1_rec = {
+            "model": first["model"],
+            "classe": first["classe"],
+            "confianca": first["confianca"],
+            "cost_usd": first["cost_usd"],
+        }
         final = dict(first)
         final["escalated"] = False
-        final["stages"] = [{"model": first["model"], "classe": first["classe"], "confianca": first["confianca"], "cost_usd": first["cost_usd"]}]
+        final["stages"] = [stage1_rec]
 
         needs_escalation = (
             allow_opus_escalation
-            and (anth_key or caller is not None)
+            and opus_model != fast_model
             and (first["classe"] == "evidencia_insuficiente" or float(first.get("confianca") or 0.0) < escalation_threshold)
         )
         if needs_escalation:
             try:
-                second = fn(img_b64, prompt, provider="anthropic", model=OPUS_ANTHROPIC_MODEL, api_key=anth_key or "mock")
+                second = fn(img_b64, prompt, model=opus_model, api_key=api_key or "mock")
                 escalations += 1
                 total_cost += float(second.get("cost_usd") or 0.0)
                 total_lat += float(second.get("latency_s") or 0.0)
                 final = dict(second)
                 final["escalated"] = True
-                final["stages"] = first["stages"] if "stages" in first else [
-                    {"model": first["model"], "classe": first["classe"], "confianca": first["confianca"], "cost_usd": first["cost_usd"]},
-                    {"model": second["model"], "classe": second["classe"], "confianca": second["confianca"], "cost_usd": second["cost_usd"]},
+                final["stages"] = [
+                    stage1_rec,
+                    {
+                        "model": second["model"],
+                        "classe": second["classe"],
+                        "confianca": second["confianca"],
+                        "cost_usd": second["cost_usd"],
+                    },
                 ]
             except Exception as exc:
                 logger.warning("Escalonamento Opus falhou para dúvida %s: %s", item.get("id"), exc)
@@ -338,6 +337,9 @@ def resolve_inconclusive_doubts(
 
     return {
         "ran": True,
+        "provider": "anthropic",
+        "fast_model": fast_model,
+        "opus_model": opus_model,
         "resolved": resolved,
         "total_cost_usd": round(total_cost, 6),
         "total_latency_s": round(total_lat, 2),

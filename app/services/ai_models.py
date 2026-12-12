@@ -13,6 +13,7 @@ OPENAI_STRONG_DEFAULT = "gpt-6.1-terra"  # gpt-4o (desliga em 14/01/2027) → te
 OPENAI_TRANSCRIBE_DEFAULT = "gpt-transcribe"  # sucessor oficial do whisper-1 (desliga em 26/02/2027)
 ANTHROPIC_FAST_DEFAULT = "claude-haiku-5-5"
 ANTHROPIC_STRONG_DEFAULT = "claude-sonnet-5-5"  # claude-sonnet-4-5 foi aposentado em 30/11/2026
+ANTHROPIC_OPUS_DEFAULT = "claude-opus-5-5"
 
 # (entrada, saída) — da chave mais longa para a mais curta, porque a busca é por prefixo.
 PRICING_PER_1M: dict[str, tuple[float, float]] = {
@@ -25,6 +26,7 @@ PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "claude-haiku-4-5": (1.00, 5.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus-4-6": (5.00, 25.00),
     "claude-fable-5-2": (8.00, 40.00),
 }
 DEFAULT_RATES = (1.00, 5.00)
