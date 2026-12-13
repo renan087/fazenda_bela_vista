@@ -21,6 +21,7 @@ import secrets
 from datetime import date
 from typing import Any
 
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.core.security import get_password_hash
@@ -86,8 +87,28 @@ def mark_upgraded(user: User, on: date) -> None:
 
 
 def open_to(user: Any) -> bool:
-    """Aberto para esta pessoa? Quem veio do SiSGeo continua com ele mesmo antes da liberação geral; o plano segue valendo."""
-    return released() or bool(upgraded_on(user))
+    """Aberto para esta pessoa? Antes da liberação geral, só para quem veio do SiSGeo e para as contas liberadas em Acessos."""
+    return released() or bool(upgraded_on(user)) or in_released_account(user)
+
+
+def account_released(db: Session, organization_id: int | None) -> bool:
+    """A conta recebeu o SiSGeo pela página Acessos (sisgeo_accounts.py), fora do plano?"""
+    from app.models.sisgeo_release import SisgeoRelease
+
+    if not organization_id:
+        return False
+    return db.query(SisgeoRelease.id).filter(SisgeoRelease.organization_id == organization_id, SisgeoRelease.ended_at.is_(None)).first() is not None
+
+
+def in_released_account(user: Any) -> bool:
+    state = inspect(user, raiseerr=False)
+    db = getattr(state, "session", None)
+    return db is not None and not is_sisgeo_only(user) and account_released(db, user.organization_id)
+
+
+def is_client(user: Any) -> bool:
+    """Usa o SiSGeo como cliente: com as cotas e pela fila. O super admin é conferido por quem chama."""
+    return released() or in_released_account(user)
 
 
 def password_created(user: User) -> None:

@@ -14,7 +14,7 @@
 .ac-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
 .ac-list-head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--ac-line2)}
 .ac-list-head h2{margin:0;font-size:16px;font-weight:700}
-.ac-list-head span{color:var(--ac-mut);font-weight:600;font-size:14px}
+.ac-list-head>span{color:var(--ac-mut);font-weight:600;font-size:14px}
 .ac-row{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 20px;border-bottom:1px solid var(--ac-line2)}
 .ac-row:last-child{border-bottom:0}
 .ac-av{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--ac-brand-l);color:var(--ac-brand);font-weight:700;font-size:14px}
@@ -52,7 +52,7 @@
 .ac-cards{display:flex;flex-direction:column;gap:20px;min-width:0}
 .ac-scrim{position:fixed;inset:0;z-index:1300;border:0;padding:0;background:rgba(10,16,12,.46);opacity:0;pointer-events:none;transition:opacity .35s}
 .ac-pn{position:fixed;z-index:1310;top:0;right:0;bottom:0;width:min(480px,100%);display:flex;flex-direction:column;background:#fff;visibility:hidden;transform:translateX(100%);transition:transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
-.ac.is-up-on .ac-scrim{opacity:1;pointer-events:auto}.ac.is-up-on .ac-pn{visibility:visible;transform:none;transition-delay:0s}
+.ac:is(.is-up-on,.is-cl-on) .ac-scrim{opacity:1;pointer-events:auto}.ac.is-up-on [data-up],.ac.is-cl-on [data-cl]{visibility:visible;transform:none;transition-delay:0s}
 .ac-pn-h{display:flex;align-items:flex-start;gap:12px;padding:22px 18px 0 28px}.ac-pn-h div{flex:1;min-width:0}.ac-pn-h h2{margin:0;font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.02em}.ac-pn-h h2:focus{outline:0}.ac-pn-h p{margin:4px 0 0;font-size:14px;line-height:1.45;color:var(--ac-sub);overflow-wrap:anywhere}
 .ac-x{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-top:-8px;border:0;border-radius:12px;background:transparent;color:var(--ac-ink);cursor:pointer}.ac-x:hover{background:var(--ac-soft)}.ac-x:focus-visible{outline:2px solid var(--ac-brand);outline-offset:2px}
 .ac-pn-b{flex:1;min-height:0;overflow-y:auto;padding:22px 28px 28px;scrollbar-width:thin}.ac-st{animation:ac-st .38s cubic-bezier(.2,.8,.2,1)}@keyframes ac-st{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
@@ -66,6 +66,8 @@
 .ac-okb{display:flex;align-items:center;gap:14px;padding:16px;border-radius:14px;background:#E6F4E2;color:#17592B;font-size:15px;line-height:1.45}.ac-okb svg{flex:none;color:#1F7A3A}.ac-okb b{font-weight:600}
 .ac-msg{margin:8px 0 12px;padding:16px;border:1px solid var(--ac-line);border-radius:14px;background:var(--ac-soft);font-size:15px;line-height:1.55;overflow-wrap:anywhere}
 .ac-pn .ac-err{margin-top:14px}
+.ac-list-head .ac-btn{margin-left:auto}.ac-pill.is-warn{background:#FFF6E5;color:#8A5A00}
+.ac-cl-list{margin-top:14px}.ac-cl-list .ac-opt span{min-width:0}.ac-cl-list :is(b,small){overflow-wrap:anywhere}
 @keyframes ac-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.ac-pass,.ac-st,.ac-note{animation:none}.ac-pn,.ac-scrim{transition-duration:.01s;transition-delay:0s}}
 .ac-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1400;padding:12px 16px;border-radius:12px;background:#16201A;color:#fff;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
@@ -78,7 +80,7 @@
  .ac-head{padding-left:0;padding-top:52px}
  .ac-h1{font-size:22px}
  .ac-row{flex-wrap:wrap;padding:12px 16px}
- .ac-acts{width:100%}
+ .ac-acts{width:100%}.ac-list-head{padding:12px 16px}.ac-list-head .ac-btn{min-height:44px}.ac-long{display:none}
  .ac-pn{top:auto;left:0;width:auto;max-height:92%;border-radius:24px 24px 0 0;transform:translateY(100%)}
  .ac-pn-h{padding:16px 12px 0 20px}.ac-pn-b{padding:16px 20px 24px}.ac-pn-f{padding:14px 20px calc(16px + env(safe-area-inset-bottom))}
  .ac-acts .ac-btn{flex:1;min-height:44px;padding:0 6px}
@@ -88,13 +90,17 @@
   <div class="ac-wrap">
     <header class="ac-head">
       <h1 class="ac-h1">Acessos</h1>
-      <p class="ac-sub">Quem entra por aqui usa só o SiSGeo. Quando a pessoa quiser o SiSFarm inteiro, amplie o acesso dela.</p>
+      <p class="ac-sub">Quem entra por aqui usa só o SiSGeo. Quando a pessoa quiser o SiSFarm inteiro, amplie o acesso dela. Quem já é cliente do SiSFarm recebe o SiSGeo em “Clientes do SiSFarm”.</p>
     </header>
     <div class="ac-body">
       <div class="ac-cards">
         <section class="ac-card" aria-labelledby="ac-list-t">
           <div class="ac-list-head"><h2 id="ac-list-t">Só SiSGeo</h2><span data-ac-count></span></div>
           <div data-ac-list></div>
+        </section>
+        <section class="ac-card" aria-labelledby="ac-cl-t">
+          <div class="ac-list-head"><h2 id="ac-cl-t">Clientes do SiSFarm</h2><span data-cl-count></span><button type="button" class="ac-btn is-sm is-primary" data-cl-open aria-label="Liberar SiSGeo para um cliente"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Liberar<span class="ac-long"> SiSGeo</span></span></button></div>
+          <div data-cl-list></div>
         </section>
         <section class="ac-card" aria-labelledby="ac-done-t" data-ac-done hidden>
           <div class="ac-list-head"><h2 id="ac-done-t">Já no SiSFarm</h2><span data-ac-done-count></span></div>
@@ -119,7 +125,7 @@
       </aside>
     </div>
   </div>
-  <button type="button" class="ac-scrim" aria-label="Fechar" tabindex="-1" data-up-close></button>
+  <button type="button" class="ac-scrim" aria-label="Fechar" tabindex="-1" data-up-close data-cl-close></button>
   <section class="ac-pn" role="dialog" aria-modal="true" aria-labelledby="ac-up-t" data-up inert>
     <header class="ac-pn-h"><div><h2 id="ac-up-t" tabindex="-1" data-up-title>Ampliar para o SiSFarm</h2><p data-up-who></p></div><button type="button" class="ac-x" aria-label="Fechar" data-up-close><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
     <div class="ac-pn-b">
@@ -157,6 +163,32 @@
     </div>
     <footer class="ac-pn-f"><button type="button" class="ac-btn" data-up-back hidden>Voltar</button><button type="submit" form="ac-up-form" class="ac-btn is-primary" data-up-go>Conferir</button></footer>
   </section>
+  <section class="ac-pn" role="dialog" aria-modal="true" aria-labelledby="ac-clp-t" data-cl inert>
+    <header class="ac-pn-h"><div><h2 id="ac-clp-t" tabindex="-1" data-cl-title>Liberar o SiSGeo</h2><p data-cl-sub></p></div><button type="button" class="ac-x" aria-label="Fechar" data-cl-close><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+    <div class="ac-pn-b">
+      <form id="ac-cl-form" data-cl-step="dados" novalidate>
+        <label><span class="ac-lb">Conta do cliente</span><input class="ac-in" type="search" data-cl-q autocomplete="off" placeholder="Fazenda, nome ou e-mail"></label>
+        <div class="ac-cl-list" role="radiogroup" aria-label="Contas do SiSFarm" data-cl-opts></div>
+      </form>
+      <div data-cl-step="conferir" hidden>
+        <div>
+          <div class="ac-ch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/><path d="M3 12h18"/><path d="M12 3c2.6 2.5 4 5.6 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.6-4-9s1.4-6.5 4-9z"/></svg><b>O SiSGeo aparece no menu deles</b><small>Vale até você encerrar a liberação.</small></div>
+          <div class="ac-ch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18v13H3z"/><path d="M3 10.5h18"/></svg><b data-cl-plan></b><small>Nada muda na cobrança nem nos limites do plano.</small></div>
+          <div class="ac-ch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 7a4 4 0 1 1-3.5 6L6 18.5H3v-3L8.5 10A4 4 0 0 1 15 7z"/></svg><b>Administradores já entram</b><small>Os demais precisam ter a página SiSGeo marcada em Usuários, pelo administrador da conta.</small></div>
+          <div class="ac-ch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><b>Com limite de análises por mês</b><small>O mesmo dos outros clientes. Cada análise entra no gasto do mês do SiSGeo.</small></div>
+        </div>
+        <div class="ac-note" data-cl-stopped hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg><span>A assinatura desta conta está parada. Eles vão ver o SiSGeo, mas só fazem análises depois de regularizar.</span></div>
+      </div>
+      <div data-cl-step="pronto" hidden>
+        <div class="ac-okb" role="status"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.6 4.5L19 7.5"/></svg><span data-cl-ok></span></div>
+        <p class="ac-lb" style="margin:26px 0 0">Aviso para mandar ao cliente</p>
+        <div class="ac-msg" data-cl-msg></div>
+        <button type="button" class="ac-btn" style="width:100%" data-cl-copy><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/></svg>Copiar aviso</button>
+      </div>
+      <div class="ac-err" data-cl-err role="alert" hidden></div>
+    </div>
+    <footer class="ac-pn-f"><button type="button" class="ac-btn" data-cl-back hidden>Voltar</button><button type="submit" form="ac-cl-form" class="ac-btn is-primary" data-cl-go>Conferir</button></footer>
+  </section>
 </div>
 <script type="application/json" id="ac-data">{{ acc|tojson }}</script>
 <script type="application/json" id="ac-opts">{{ acc_options|tojson }}</script>
@@ -164,7 +196,7 @@
 (() => {
   const root = document.querySelector('[data-ac]');
   const csrf = {{ csrf_token|tojson }};
-  let { users, upgraded } = JSON.parse(document.getElementById('ac-data').textContent);
+  let { users, upgraded, accounts, account_options: accountOptions } = JSON.parse(document.getElementById('ac-data').textContent);
   const opts = JSON.parse(document.getElementById('ac-opts').textContent);
   const br = (iso) => String(iso || '').split('-').reverse().join('/');
   const $ = (s) => root.querySelector(s);
@@ -195,6 +227,14 @@
         <span class="ac-av" aria-hidden="true">${esc(initials(u.name))}</span>
         <div class="ac-who"><b>${esc(u.name)}</b><small>${esc(u.farm)}</small><small>Ampliado em ${br(u.on)}</small></div>
       </div>`).join('');
+    $('[data-cl-count]').textContent = accounts.length || '';
+    $('[data-cl-list]').innerHTML = accounts.length ? accounts.map((a) => `
+      <div class="ac-row">
+        <span class="ac-av" aria-hidden="true">${esc(initials(a.name))}</span>
+        <div class="ac-who"><b>${esc(a.name)}</b><small>${esc([a.owner, a.plan].filter(Boolean).join(' · '))}</small><small>Liberado em ${esc(a.on)}</small></div>
+        <span class="ac-pill${a.stopped ? ' is-warn' : ''}">${a.stopped ? 'Assinatura parada' : 'Liberado'}</span>
+        <div class="ac-acts"><button type="button" class="ac-btn is-sm" data-cl-end="${a.id}" aria-label="Encerrar o SiSGeo de ${esc(a.name)}">Encerrar</button></div>
+      </div>`).join('') : '<div class="ac-empty"><b>Nenhum cliente liberado por aqui</b>Use “Liberar SiSGeo” para abrir a uma conta, sem mexer no plano dela.</div>';
   };
   const post = async (url, fields) => {
     const body = new FormData();
@@ -206,6 +246,8 @@
     if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui concluir agora. Tente de novo.');
     users = out.users || users;
     upgraded = out.upgraded || upgraded;
+    accounts = out.accounts || accounts;
+    accountOptions = out.account_options || accountOptions;
     render();
     return out;
   };
@@ -348,6 +390,91 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') upClose(); });
   $('[data-up-copy]').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('[data-up-msg]').textContent); toast('Aviso copiado.'); } catch { toast('Não consegui copiar. Selecione e copie à mão.'); }
+  });
+  // ---- Liberar o SiSGeo para uma conta do SiSFarm: escolher → conferir → confirmar
+  const cl = $('[data-cl]');
+  const clGo = $('[data-cl-go]');
+  const clQ = $('[data-cl-q]');
+  let clStep = 'dados', clPick = null, clBusy = false, clFrom = null;
+  const plain = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const clErr = (msg) => { $('[data-cl-err]').textContent = msg || ''; $('[data-cl-err]').hidden = !msg; };
+  const clOptions = () => {
+    const q = plain(clQ.value.trim());
+    const found = accountOptions.filter((a) => plain(`${a.name} ${a.owner} ${a.email}`).includes(q));
+    const shown = found.slice(0, 30);
+    if (clPick && !shown.some((a) => a.id === clPick.id)) clPick = null;
+    $('[data-cl-opts]').innerHTML = shown.map((a) => `<label class="ac-opt"><input type="radio" name="account" value="${a.id}"${clPick && clPick.id === a.id ? ' checked' : ''}><span><b>${esc(a.name)}</b><small>${esc([a.owner, a.email].filter(Boolean).join(' · '))}</small><small>${esc(a.plan)}</small></span></label>`).join('')
+      + (found.length > shown.length ? `<p class="ac-ht">Mostrando 30 de ${found.length}. Digite para achar as outras.</p>` : '')
+      || `<p class="ac-ht">${accountOptions.length ? 'Nenhuma conta com esse nome. Confira a escrita.' : 'Todas as contas já têm o SiSGeo.'}</p>`;
+    clGo.disabled = !clPick;
+  };
+  const clShow = (name) => {
+    clStep = name;
+    cl.querySelectorAll('[data-cl-step]').forEach((el) => { el.hidden = el.dataset.clStep !== name; el.classList.toggle('ac-st', el.dataset.clStep === name); });
+    cl.querySelector('.ac-pn-b').scrollTop = 0;
+    clErr('');
+    $('[data-cl-title]').textContent = { dados: 'Liberar o SiSGeo', conferir: 'Confira o que muda', pronto: 'SiSGeo liberado' }[name];
+    $('[data-cl-sub]').textContent = name === 'dados' ? 'Para quem já usa o SiSFarm.' : clPick.name;
+    clGo.textContent = { dados: 'Conferir', conferir: 'Liberar SiSGeo', pronto: 'Concluir' }[name];
+    $('[data-cl-back]').hidden = name !== 'conferir';
+    $('[data-cl-title]').focus({ preventScroll: true });
+  };
+  const clClose = () => {
+    if (clBusy || !root.classList.contains('is-cl-on')) return;
+    root.classList.remove('is-cl-on');
+    cl.inert = true;
+    $('.ac-wrap').inert = false;
+    clFrom.focus({ preventScroll: true });
+  };
+  $('[data-cl-open]').addEventListener('click', (e) => {
+    clFrom = e.currentTarget; clPick = null; clQ.value = '';
+    cl.inert = false;
+    $('.ac-wrap').inert = true;
+    root.classList.add('is-cl-on');
+    clShow('dados');
+    clOptions();
+  });
+  clQ.addEventListener('input', clOptions);
+  $('[data-cl-opts]').addEventListener('change', (e) => { clPick = accountOptions.find((a) => String(a.id) === e.target.value) || null; clGo.disabled = !clPick; });
+  $('[data-cl-back]').addEventListener('click', () => clShow('dados'));
+  root.querySelectorAll('[data-cl-close]').forEach((b) => b.addEventListener('click', clClose));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') clClose(); });
+  const clConfirm = async () => {
+    const a = clPick;
+    clBusy = true;
+    clGo.disabled = true; clGo.textContent = 'Liberando…';
+    $('[data-cl-back]').disabled = true;
+    try {
+      await post(`/sisgeo/acessos/contas/${a.id}/liberar`);
+      const name = (a.owner || '').trim().split(/\s+/)[0];
+      $('[data-cl-ok]').textContent = `A conta ${a.name} já pode abrir o SiSGeo.`;
+      $('[data-cl-msg]').textContent = `Olá${name ? `, ${name}` : ''}! O SiSGeo está liberado na sua conta do SiSFarm. Entre em ${location.origin}/login como sempre e abra “SiSGeo” no menu: você desenha ou importa a área da fazenda e vê quanto tem de lavoura, pasto, mata e água.`;
+      clShow('pronto');
+    } catch (ex) { clErr(ex.message); clGo.textContent = 'Liberar SiSGeo'; }
+    clBusy = false;
+    clGo.disabled = false;
+    $('[data-cl-back]').disabled = false;
+  };
+  $('#ac-cl-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (clBusy) return;
+    if (clStep === 'conferir') { clConfirm(); return; }
+    if (clStep === 'pronto') { clClose(); return; }
+    if (!clPick) return;
+    $('[data-cl-plan]').textContent = clPick.plan === 'Sem plano' ? 'A conta continua sem plano' : `O plano continua o mesmo: ${clPick.plan}`;
+    $('[data-cl-stopped]').hidden = !clPick.stopped;
+    clShow('conferir');
+  });
+  $('[data-cl-copy]').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('[data-cl-msg]').textContent); toast('Aviso copiado.'); } catch { toast('Não consegui copiar. Selecione e copie à mão.'); }
+  });
+  $('[data-cl-list]').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-cl-end]');
+    if (!b || b.disabled) return;
+    const a = accounts.find((x) => String(x.id) === b.dataset.clEnd);
+    if (!confirm(`Encerrar o SiSGeo de ${a.name}? Os imóveis e laudos deles ficam guardados. Dá para liberar de novo depois.`)) return;
+    b.disabled = true;
+    try { toast((await post(`/sisgeo/acessos/contas/${a.id}/encerrar`)).message); } catch (ex) { toast(ex.message); b.disabled = false; }
   });
   render();
 })();

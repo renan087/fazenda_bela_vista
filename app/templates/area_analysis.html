@@ -171,18 +171,22 @@
 /* Arrastar um arquivo: a área de soltura cresce dentro do próprio quadro inicial */
 .aa-drop-big{display:none}
 /* Régua: distância, perímetro e área */
-.aa-ruler{position:absolute;z-index:5;right:20px;top:18px;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:#2A332E;cursor:pointer}
+.aa-tools{position:absolute;z-index:5;left:20px;bottom:44px;display:flex;align-items:center;gap:8px;pointer-events:none}.aa-tools>*{pointer-events:auto}
+.aa-ruler{flex:none;width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:14px;color:#2A332E;cursor:pointer}
 .aa-ruler:hover{background:#fff}.aa-ruler:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .aa-ruler[aria-pressed="true"]{background:#446A36;border-color:#446A36;color:#fff}
-.aa.is-result .aa-ruler{top:100px;right:452px}.aa.is-collapsed .aa-ruler{top:164px;right:20px}
 .aa.is-fixing .aa-ruler,.aa-stage:has([data-aa-drawbar]:not([hidden])) .aa-ruler{display:none}
 .aa.is-measuring :is(.aa-entry,.aa-confirm,.aa-peek){display:none}
-.aa.is-measuring .aa-opbox{bottom:170px}
+.aa.is-measuring.is-result .aa-tools{bottom:170px}
+@media (prefers-reduced-motion:no-preference){.aa-tools{transition:bottom .3s cubic-bezier(.2,.8,.2,1)}}
+@media (min-width:640px) and (max-width:1023px){.aa.is-measuring .aa-tools{bottom:170px}.aa:not(.is-measuring) .aa-stage:has(.aa-confirm:not([hidden])) .aa-tools{bottom:130px}}
 .aa-ms-pt{width:28px;height:28px;display:grid;place-items:center;cursor:grab}.aa-ms-pt::before{content:"";width:13px;height:13px;border-radius:50%;background:#fff;border:3.5px solid #446A36;box-shadow:0 2px 8px rgba(8,16,10,.45);transition:transform .15s}
 .aa-ms-pt:hover::before{transform:scale(1.25)}.aa-ms-pt.is-close{cursor:pointer}.aa-ms-pt.is-close::before{border-color:#D18A00;transform:scale(1.25)}
+.aa-ms-aim{opacity:0;filter:drop-shadow(0 1px 1.5px rgba(8,16,10,.55))}.aa-ms-aim.is-on{opacity:1}
+@media (prefers-reduced-motion:no-preference){.aa-ms-aim{transition:opacity .25s ease}}
 .aa-ms-tt{position:absolute;transform:translate(-50%,-50%);padding:3px 8px;border-radius:8px;background:rgba(15,21,19,.88);color:#fff;font:600 11.5px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
 @media (min-width:1024px){.aa.is-result:not(.is-collapsed) .aa-dp.is-ms{right:452px;width:min(560px,calc(100% - 472px))}}
-@media (max-width:639px){.aa .aa-ruler,.aa.is-collapsed .aa-ruler{top:10px;right:90px}.aa.is-result .aa-ruler{top:176px;right:90px}.aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) .aa-ruler{top:238px}.aa.is-measuring .aa-opbox{bottom:auto}}
+@media (max-width:639px){.aa .aa-tools{left:auto;right:90px;top:10px;bottom:auto}.aa.is-result .aa-tools{left:10px;right:auto;top:176px}.aa-ruler{width:44px;height:44px;border-radius:12px}}
 .aa .aa-entry.is-dragging [data-aa-pane]:not([data-aa-pane="arquivo"]),.aa .aa-entry.is-dragging .aa-methods,.aa .aa-entry.is-dragging .aa-entry-incl,.aa .aa-entry.is-dragging [data-aa-go],.aa .aa-entry.is-dragging [data-aa-error]{display:none!important}
 .aa .aa-entry.is-dragging [data-aa-pane="arquivo"]{display:flex!important;flex:1;min-height:260px}
 .aa-entry.is-dragging .aa-drop{flex:1;justify-content:center;gap:10px;border:2.5px dashed #446A36;background:#F7FAF5;color:#294127;animation:aa-drop-grow .22s ease-out}
@@ -278,10 +282,10 @@
 .aa-src-pop .aa-src-h2{margin-top:6px;padding-top:10px;border-top:1px solid #EEF1ED}
 .aa-src-note{color:#5B6660}
 .aa.is-restr-pick .aa-foot{display:none}
-.aa-opbox{position:absolute;z-index:6;left:20px;bottom:44px;display:none;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:14px;font-size:12.5px}
+.aa-opbox{display:none;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:14px;font-size:12.5px}
 .aa.is-result .aa-opbox{display:flex}
 @media (min-width:640px){.aa-result{bottom:auto;max-height:calc(100% - 120px)}}
-.aa.is-fixing .aa-opbox{bottom:160px}
+.aa.is-fixing .aa-tools{bottom:160px}
 .aa-opbox label{font-weight:600;color:#16201A}
 .aa-opbox .aa-range{width:130px;flex:none}
 .aa-opbox output{width:36px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;color:#16201A}
@@ -483,7 +487,7 @@ html[data-sf-theme="dark"] .aa-tabs .aa-tab[aria-selected=true],html[data-sf-the
 @keyframes aa-pin{from{opacity:0;transform:translateY(4px)}}
 @keyframes aa-prog{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 @media (max-width:639px){
- .aa-opbox{left:10px;top:176px;bottom:auto;height:44px;padding:0 12px}
+ .aa-opbox{height:44px;padding:0 12px}
  .aa-vd .cnt{margin-left:0;gap:4px 12px;font-size:11px}
  .aa-rc-h .ha{font-size:13.5px}.aa-rc-h .t b{font-size:13.5px}
  .aa-opbox .aa-range{width:96px}
@@ -677,7 +681,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-zoom{display:none}
  .aa-base{left:auto;right:10px;top:10px}
  .aa.is-result .aa-base{top:176px}
- .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-opbox){top:238px}
+ .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-tools){top:238px}
  .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-entry{animation-name:aa-from-below}.aa-entry.is-leaving{animation-name:aa-to-below}.aa-entry.is-arriving>*{animation-name:aa-item-up}
@@ -864,7 +868,6 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
     </section>
 
-    <button type="button" class="aa-ruler aa-glass" data-aa-ruler aria-pressed="false" aria-label="Medir distância e área no mapa" title="Medir distância e área">{{ ic('ruler', 20) }}</button>
     <div class="aa-dp aa-glass is-ms" data-aa-ms role="toolbar" aria-label="Medir no mapa" hidden>
       <div class="aa-dp-top">
         <span class="aa-dp-ic" aria-hidden="true">{{ ic('ruler', 20) }}</span>
@@ -895,8 +898,11 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       <span class="aa-peek-tx"><small>Resultado</small><b data-aa-peek-area>—</b></span>
     </button>
 
+    <div class="aa-tools">
     <div class="aa-opbox aa-glass" data-aa-opbox><label for="aa-op">Cores</label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="80" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>80%</output>
       <span id="aa-op-hint" class="sr-only">Intensidade das cores no mapa. Diminua para ver a foto de satélite por baixo.</span></div>
+    <button type="button" class="aa-ruler aa-glass" data-aa-ruler aria-pressed="false" aria-label="Medir distância e área no mapa" title="Medir distância e área">{{ ic('ruler', 20) }}</button>
+    </div>
     <aside class="aa-result aa-glass" data-aa-result aria-label="Resultado da análise" hidden>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
       <div class="aa-loading" data-aa-loading>
@@ -1046,5 +1052,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=1"></script>
-<script src="/static/js/area_analysis.js?v=56"></script>
+<script src="/static/js/area_analysis.js?v=57"></script>
 {% endblock %}

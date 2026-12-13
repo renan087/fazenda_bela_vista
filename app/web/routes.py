@@ -232,7 +232,7 @@ from app.services.plan_changes import (
     has_confirmed_subscription_payment, is_downgrade, schedule_downgrade,
 )
 from app.services.plan_usage import plan_usage, quota_write_entitlements, regularization_status, user_exceeds_plan
-from app.services.sisgeo_access import open_to as sisgeo_open_to, released as sisgeo_released
+from app.services.sisgeo_access import is_client as sisgeo_is_client, open_to as sisgeo_open_to
 from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, MODULE_DETAILS, MODULE_PITCH, UNRESTRICTED, Entitlements, MODULE_LABELS, compute_entitlements, farm_limit_error, user_limit_error
 from app.middleware.subscription_enforcement import upgrade_url
 from app.services.entitlements import feature_for_web_path, plan_module_for_web_path
@@ -1118,7 +1118,7 @@ MENU_ITEM_VISIBILITY_RULES = {
     "billing": lambda user, pc: bool(user and ACCESS_BILLING_MANAGE in pc),
     # Acesso por página do menu: pg_<chave> (ex.: pg_fazendas, pg_notas)
     **{f"pg_{key}": (lambda code: lambda user, pc: bool(user and code in pc))(access_view_code(key)) for key in ACCESS_PAGE_KEYS},
-    "pg_sisgeo": lambda user, pc: bool(user and (is_super_admin_email(user.email) or (sisgeo_open_to(user) and access_view_code("sisgeo") in pc))),
+    "pg_sisgeo": lambda user, pc: bool(user and (is_super_admin_email(user.email) or (access_view_code("sisgeo") in pc and sisgeo_open_to(user)))),
 }
 
 
@@ -12355,7 +12355,7 @@ def users_page(
     for item in users:
         admin = is_admin_user(item)
         state = user_access_state(db, item)
-        summary = access_summary(state, admin=admin)
+        summary = access_summary(state, admin=admin, viewer=user)
         people.append({
             "id": item.id,
             "name": item.name,
@@ -12384,7 +12384,7 @@ def users_page(
             title="Usuários",
             users=users,
             people=people,
-            access_catalog=access_catalog_for_ui(),
+            access_catalog=access_catalog_for_ui(user),
             new_user_access=default_access("encarregado"),
             max_users=None if entitlements.exempt else entitlements.max_users,
             login_blocked_user_ids={item_id for item_id, left in login_blocked.items() if left},
@@ -26490,20 +26490,20 @@ async def area_analysis_check(
     from app.services.sisgeo_executors import get_executor
 
     admin = is_super_admin_email(user.email)
+    client = not admin and sisgeo_is_client(user)  # com cota, e no servidor Web só o motor leve, um por vez
     # O motor padrão vem de SISGEO_DEFAULT_ENGINE; se falhar, a reserva entra sozinha (6 → 5 → 4 → 1).
     # ?motor=1|2|3|4 escolhe outro motor só naquela conferência, para comparação e auditoria. O 5 e o 6 baixam imagens de
     # 2 m e podem esgotar a memória do servidor Web: pelo endereço, só o super admin; os demais ficam com o motor padrão.
     m_raw = motor.strip()
-    allowed = ("1", "2", "3", "4", "5", "6") if admin else () if sisgeo_released() else ("1", "2", "3", "4")
+    allowed = ("1", "2", "3", "4", "5", "6") if admin else () if client else ("1", "2", "3", "4")
     version = int(m_raw) if m_raw in allowed else area_check.default_engine()
     # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
     diagnostics = admin and bool(diag.strip() or cache.strip())  # usam o banco: ficam sempre no servidor Web
     wanted = version
-    client = sisgeo_released() and not admin  # cliente comum: com cota, e no servidor Web só o motor leve, um por vez
     web_slot = False
     try:
-        in_scope = admin or sisgeo_released() or get_settings().sisgeo_queue_scope.strip().lower() == "todos"
+        in_scope = admin or client or get_settings().sisgeo_queue_scope.strip().lower() == "todos"
         queue_on = in_scope and not diagnostics and get_executor() is not None
         reason = None
         if queue_on or client:
@@ -26992,10 +26992,11 @@ def area_access_page(
 
 
 def _area_access_lists(db: Session, user: User) -> dict:
-    from app.services import sisgeo_access, sisgeo_upgrade
+    from app.services import sisgeo_access, sisgeo_accounts, sisgeo_upgrade
 
     rows = sisgeo_access.list_users(db, user.organization_id)
-    return {"users": [{**sisgeo_access.user_dict(u), "counts": sisgeo_upgrade.record_counts(db, u)} for u in rows], "upgraded": sisgeo_upgrade.list_upgraded(db)}
+    return {"users": [{**sisgeo_access.user_dict(u), "counts": sisgeo_upgrade.record_counts(db, u)} for u in rows], "upgraded": sisgeo_upgrade.list_upgraded(db),
+            **sisgeo_accounts.lists(db, today_in_app_timezone())}
 
 
 def _area_access_reply(db: Session, user: User, run, message: str) -> JSONResponse:
@@ -27028,6 +27029,30 @@ def area_access_create(
         return {"id": row.id, "login": row.email, "password": password}
 
     return _area_access_reply(db, user, run, "Acesso criado.")
+
+
+@router.post("/sisgeo/acessos/contas/{organization_id}/{action}")
+def area_access_account(
+    organization_id: int,
+    action: str,
+    request: Request,
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Abre ou encerra o SiSGeo para uma conta que já usa o SiSFarm, sem mexer no plano."""
+    validate_csrf(request, csrf_token)
+    from app.services import sisgeo_accounts
+
+    def run(svc):
+        if action == "liberar":
+            return {"result": sisgeo_accounts.release(db, user, organization_id, today_in_app_timezone())}
+        if action == "encerrar":
+            sisgeo_accounts.end(db, user, organization_id)
+            return {}
+        raise svc.SisgeoAccessError("Ação desconhecida.")
+
+    return _area_access_reply(db, user, run, "SiSGeo liberado para a conta." if action == "liberar" else "Liberação encerrada.")
 
 
 @router.post("/sisgeo/acessos/{user_id}/ampliar")

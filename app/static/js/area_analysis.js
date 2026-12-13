@@ -2815,12 +2815,45 @@
         else { ms.pts.splice(i, 1); if (ms.pts.length < 3) ms.closed = false; }
         msRender();
       });
-      m.on('dragstart', msSnap);
+      m.on('mouseover', () => { if (!ms.drag) aimTo(ms.pts[i]); });
+      m.on('dragstart', () => { msSnap(); ms.drag = true; aimTo(null); });
       m.on('drag', (e) => { ms.pts[i] = e.target.getLatLng(); msLines(); });
+      m.on('dragend', () => { ms.drag = false; });
       m.addTo(ms.layer);
     });
     msLines();
+    if (ms.closed || !ms.pts.length) aimTo(null); else aimDraw();
   };
+  // Linha discreta do último ponto até o ponteiro. Ela persegue o ponteiro com suavidade, em vez de pular com ele.
+  const aim = { line: L.polyline([], { color: '#F3F5F2', weight: 2, opacity: 0.8, dashArray: '1 7', lineCap: 'round', interactive: false, className: 'aa-ms-aim' }), at: null, to: null, raf: 0, last: 0 };
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const aimDraw = () => {
+    const from = ms.pts[ms.pts.length - 1], on = ms.on && !!from && !ms.closed && !!aim.to;
+    const el = aim.line.getElement();
+    if (el) el.classList.toggle('is-on', on);
+    if (on) aim.line.setLatLngs([from, aim.at]);
+    return on;
+  };
+  const aimStep = (now) => {
+    aim.raf = 0;
+    if (!aim.to) return;
+    const k = calm.matches ? 1 : 1 - Math.exp(-Math.min(64, now - aim.last) / 70);  // mesmo ritmo em telas de 60 ou 120 quadros
+    aim.last = now;
+    const a = map.latLngToContainerPoint(aim.at), b = map.latLngToContainerPoint(aim.to);
+    const there = a.distanceTo(b) < 0.5;
+    aim.at = there || k === 1 ? aim.to : L.latLng(aim.at.lat + (aim.to.lat - aim.at.lat) * k, aim.at.lng + (aim.to.lng - aim.at.lng) * k);
+    if (aimDraw() && aim.at !== aim.to) aim.raf = requestAnimationFrame(aimStep);
+  };
+  const aimTo = (ll) => {
+    if (!ms.on || ms.closed || !ms.pts.length || !geoHover.matches) ll = null;
+    if (ll && !aim.to) aim.at = ms.pts[ms.pts.length - 1];  // nasce no ponto e cresce até o ponteiro
+    aim.to = ll;
+    if (!ll) { aimDraw(); return; }
+    if (!aim.raf) { aim.last = performance.now(); aim.raf = requestAnimationFrame(aimStep); }
+  };
+  const aimMove = (e) => { if (!ms.drag) aimTo(e.latlng); };
+  const aimOut = () => aimTo(null);
+
   const msClick = (e) => {
     if (geo.dismiss || ms.closed) return;
     const last = ms.pts[ms.pts.length - 1];
@@ -2844,10 +2877,13 @@
     if (ms.folded) collapse(true, false);  // sem espaço para os dois painéis: o resultado se recolhe e volta ao sair
     root.classList.add('is-measuring');
     msBtn.setAttribute('aria-pressed', 'true');
+    aim.line.addTo(map);
     ms.lines.addTo(map);
     ms.layer.addTo(map);
     map.doubleClickZoom.disable();
     map.on('click', msClick);
+    map.on('mousemove', aimMove);
+    geo.box.addEventListener('mouseleave', aimOut);
     map.on('zoomend', msLines);
     document.addEventListener('keydown', msKey);
     show(msBox, true);
@@ -2856,11 +2892,16 @@
   function msExit(focus) {
     if (!ms.on) return;
     ms.on = false;
-    Object.assign(ms, { pts: [], hist: [], closed: false });
+    Object.assign(ms, { pts: [], hist: [], closed: false, drag: false });
     ms.layer.clearLayers(); ms.lines.clearLayers();
     map.removeLayer(ms.layer); map.removeLayer(ms.lines);
     map.doubleClickZoom.enable();
     map.off('click', msClick);
+    map.off('mousemove', aimMove);
+    geo.box.removeEventListener('mouseleave', aimOut);
+    cancelAnimationFrame(aim.raf);
+    Object.assign(aim, { at: null, to: null, raf: 0 });
+    map.removeLayer(aim.line);
     map.off('zoomend', msLines);
     document.removeEventListener('keydown', msKey);
     root.classList.remove('is-measuring');

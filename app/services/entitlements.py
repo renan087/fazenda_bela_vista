@@ -23,7 +23,8 @@ from app.core.config import get_settings
 from app.models import Farm, Organization, OrganizationAccessGrant, OrganizationSubscription, OrganizationSubscriptionPayment, SubscriptionPlan, User
 from app.services.access_grants import TRIAL_GRANT_REASON, organization_access
 from app.services.billing_environment import MERCADOPAGO_ENVIRONMENTS, MERCADOPAGO_LIVE, billing_environment
-from app.services.subscription_plans import PLAN_FEATURE_CODES, PLAN_MODULES, plan_features, plan_modules
+from app.services.sisgeo_access import account_released
+from app.services.subscription_plans import PLAN_FEATURE_CODES, PLAN_MODULES, SISGEO_MODULE, plan_features, plan_modules
 
 DEFAULT_ORGANIZATION_SLUG = "sisfarm"
 MODULE_LABELS = dict(PLAN_MODULES)
@@ -141,6 +142,8 @@ def compute_entitlements(db: Session, organization_id: int | None, today: date) 
     access_missing = not access.has_access and bool(env in {"production", MERCADOPAGO_LIVE} or last_trial or last_subscription)
     plan = db.get(SubscriptionPlan, plan_id) if plan_id else None
     modules = frozenset(plan_modules(plan)) if plan and not is_trial else None
+    if modules is not None and SISGEO_MODULE not in modules and account_released(db, organization_id):
+        modules |= {SISGEO_MODULE}  # liberado para a conta na página Acessos do SiSGeo, fora do plano
     locked = frozenset(code for code in MODULE_LABELS if modules is not None and code not in modules)
 
     subscription_query = db.query(OrganizationSubscription.id).filter_by(organization_id=organization_id, environment=env)

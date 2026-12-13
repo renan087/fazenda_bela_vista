@@ -118,17 +118,17 @@ def user_access_state(db: Session, user: User) -> dict:
     return state
 
 
-def soon_pages() -> frozenset[str]:
-    """Páginas que aparecem com “Em breve”: as fixas e o SiSGeo enquanto não é liberado para todos."""
-    from app.services.sisgeo_access import released
+def soon_pages(viewer: User | None = None) -> frozenset[str]:
+    """Páginas que aparecem com “Em breve”: as fixas e o SiSGeo enquanto não é liberado para todos ou para a conta de quem vê."""
+    from app.services.sisgeo_access import open_to
 
-    return SOON_PAGES if released() else SOON_PAGES | {"sisgeo"}
+    return SOON_PAGES if open_to(viewer) else SOON_PAGES | {"sisgeo"}
 
 
-def access_summary(state: dict, *, admin: bool = False) -> dict:
+def access_summary(state: dict, *, admin: bool = False, viewer: User | None = None) -> dict:
     """Resumo curto para a lista e o painel lateral."""
     levels = state["levels"]
-    soon = soon_pages()
+    soon = soon_pages(viewer)
     pages = [key for key in PAGE_KEYS if key not in soon]
     seen = sum(1 for key in pages if levels.get(key, 0) >= VIEW)
     edits = sum(1 for key in pages if levels.get(key, 0) >= EDIT)
@@ -176,9 +176,9 @@ def _profile_diff(profile: dict, state: dict) -> int:
     )
 
 
-def access_catalog_for_ui() -> dict:
+def access_catalog_for_ui(viewer: User | None = None) -> dict:
     """Catálogo enviado à tela (grupos, páginas, perfis e dinheiro da equipe)."""
-    soon = soon_pages()
+    soon = soon_pages(viewer)
     return {
         "groups": [
             {"key": group, "label": label, "pages": [

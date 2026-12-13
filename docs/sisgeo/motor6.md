@@ -94,6 +94,10 @@ Com `SISGEO_RELEASE=todos`, valem três travas, nesta ordem:
 
 Cada pessoa vê as próprias análises; imóveis e laudos ficam separados por conta e por quem criou.
 
+**Só para alguns clientes:** em Acessos (`/sisgeo/acessos`), “Clientes do SiSFarm” libera o SiSGeo para uma conta, mesmo com
+`SISGEO_RELEASE=admin` ou com um plano sem o módulo (tabela `sisgeo_releases`, regra em `app/services/sisgeo_accounts.py`). O plano e a
+cobrança não mudam, as travas 2 e 3 continuam valendo e dá para encerrar quando quiser.
+
 ## Controle de custo
 
 | Variável (Web) | Padrão | O que limita |
