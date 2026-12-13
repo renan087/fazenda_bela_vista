@@ -1,10 +1,10 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
 {% block content %}
 <style>
 .ri{--ri-ink:#16201A;--ri-sub:#5B6660;--ri-mut:#7A857E;--ri-line:#E3E8E2;--ri-line2:#EEF1ED;--ri-soft:#F6F8F5;--ri-brand:#446A36;--ri-brand-h:#3A5C2E;--ri-brand-d:#294127;--ri-brand-l:#EEF3EB;
-  height:100dvh;overflow-y:auto;font-family:Inter,system-ui,sans-serif;color:var(--ri-ink);background:#F3F5F2}
+  height:100vh;height:100dvh;overflow-y:auto;font-family:Inter,system-ui,sans-serif;color:var(--ri-ink);background:#F3F5F2}
 .ri *,.ri *::before,.ri *::after{box-sizing:border-box}
 .ri [hidden]{display:none!important}
 .ri-wrap{width:100%;max-width:90rem;margin:0 auto;padding:24px 16px 80px;display:flex;flex-direction:column;gap:20px}
@@ -70,7 +70,7 @@
 .ri-empty .ic{width:52px;height:52px;margin-bottom:6px;border-radius:16px;background:var(--ri-brand-l);color:var(--ri-brand);display:grid;place-items:center}
 .ri-empty b{font-size:15px}.ri-empty p{margin:0 0 10px;max-width:420px;font-size:13.5px;line-height:1.5;color:var(--ri-sub)}
 /* painel de detalhes */
-.ri-side{position:sticky;top:24px;display:flex;flex-direction:column;max-height:calc(100dvh - 48px);overflow:hidden}
+.ri-side{position:sticky;top:24px;display:flex;flex-direction:column;max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow:hidden}
 .ri-side-in{display:flex;flex-direction:column;gap:14px;padding:18px;overflow-y:auto;scrollbar-width:none;opacity:1;transition:opacity .16s}
 .ri-side-in::-webkit-scrollbar{display:none}
 .ri-side-in>*{flex:none} /* a ficha rola; nenhum bloco é espremido */
