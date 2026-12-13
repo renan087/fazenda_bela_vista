@@ -35,6 +35,7 @@ from app.services.user_preferences import get_user_preferences
 from app.services.two_factor import issue_login_verification_code, revoke_active_login_codes, verify_login_code
 
 templates = Jinja2Templates(directory="app/templates")
+templates.env.globals["app_public_base"] = app_public_base
 templates.env.globals["google_tag_id"] = lambda: (getattr(get_settings(), "google_tag_id", None) or "").strip()
 router = APIRouter()
 api_router = APIRouter(prefix="/api/v1/auth", tags=["auth"])

@@ -19,6 +19,24 @@
     <meta name="robots" content="noindex">
     <meta name="theme-color" content="#050908">
     <title>{{ TITLES[step] }} · SiSGeo</title>
+{% if step == 'entrar' %}
+    {#- Card do link /sisgeo (WhatsApp e redes): quem não tem login é levado até esta tela. -#}
+    {% set site = app_public_base() %}
+    {% set share = 'Uso do solo, relevo, clima e restrições do imóvel rural em um só mapa.' %}
+    <meta name="description" content="{{ share }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="SiSGeo">
+    <meta property="og:locale" content="pt_BR">
+    <meta property="og:url" content="{{ site }}/sisgeo/entrar">
+    <meta property="og:title" content="SiSGeo — Sua terra, vista do espaço">
+    <meta property="og:description" content="{{ share }}">
+    <meta property="og:image" content="{{ site }}/static/images/og-sisgeo-2026.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="SiSGeo — Sua terra, vista do espaço">
+    <meta name="twitter:card" content="summary_large_image">
+{% endif %}
     <script>document.documentElement.classList.remove('no-js');</script>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261208">
     <link rel="preconnect" href="https://fonts.googleapis.com">

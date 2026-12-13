@@ -90,6 +90,14 @@ def test_sisgeo_pages_ask_for_the_sisgeo_login_and_the_rest_for_the_usual_one(do
     assert "data-au-login" in client.get("/login").text
 
 
+def test_shared_sisgeo_link_has_its_own_card(door):
+    page = door[0].get("/sisgeo", follow_redirects=True).text
+    assert '<meta property="og:title" content="SiSGeo — Sua terra, vista do espaço">' in page
+    image = re.search(r'property="og:image" content="(https://[^"]+)"', page)[1]
+    answer = door[0].get("/static/" + image.split("/static/")[1])
+    assert answer.status_code == 200 and len(answer.content) < 300_000  # acima disso o WhatsApp pode não mostrar
+
+
 def test_wrong_password_stays_on_the_sisgeo_screen(door):
     answer = enter(door[0], FARMER, "errada")
     assert answer.status_code == 400 and step(answer) == "entrar"
