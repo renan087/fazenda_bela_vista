@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 from PIL import Image, ImageChops, ImageDraw
 
-from app.services import area_analysis
+from app.services import area_analysis, cafir_lookup
 from app.services.property_names import format_name
 
 logger = logging.getLogger(__name__)
@@ -259,7 +259,7 @@ def lookup_sigef(
         )
         status = "encontrado"
 
-    return {
+    return cafir_lookup.enrich_sigef_result({
         "available": True,
         "status": status,
         "parcelas": parcelas,
@@ -271,7 +271,7 @@ def lookup_sigef(
         "summary": summary,
         "source": SIGEF_SOURCE,
         "consulted_at": consulted_at,
-    }
+    })
 
 
 # --------------------------------------------------------------------------- parcelas -> imóveis
@@ -318,7 +318,14 @@ def registry_fields(owner: dict[str, Any] | None) -> dict[str, str]:
     inside = [p for p in owner["parcelas"] if float(p.get("cobertura_parcela_pct") or 0) >= 50 or float(p.get("sobreposicao_pct") or 0) >= 25]
     split = lambda key: _unique(code for p in inside for code in str(p.get(key) or "").split(";"))  # noqa: E731
     cns = split("registro_cns")
-    return {"ccir": owner["codigo"][:80], "matricula": _fits(split("registro_matricula"), 120), "cartorio": f"CNS {_fits(cns, 170)}" if cns else ""}
+    out = {
+        "ccir": owner["codigo"][:80],
+        "matricula": _fits(split("registro_matricula"), 120),
+        "cartorio": f"CNS {_fits(cns, 170)}" if cns else "",
+    }
+    if owner.get("cib"):
+        out["itr"] = str(owner["cib"])[:40]
+    return out
 
 
 def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
@@ -347,6 +354,10 @@ def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
         g["situacao"] = "Certificada e registrada em parte" if len(status) > 1 else _STATUS.get(status[0], status[0].capitalize()) if status else ""
         g["matriculas"] = _unique(code for p in g["parcelas"] for code in str(p.get("registro_matricula") or "").split(";"))
         g["cns"] = _unique(code for p in g["parcelas"] for code in str(p.get("registro_cns") or "").split(";"))
+        cafir = next((p["cafir"] for p in g["parcelas"] if isinstance(p.get("cafir"), dict)), None)
+        if cafir:
+            g["cafir"] = cafir
+            g["cib"] = cafir.get("cib_formatado") or ""
     border = [g for g in ordered if g["pct"] < 5 and g["cert"] > 0 and g["ha"] / g["cert"] < 0.25]
     inside = [g for g in ordered if g not in border]
     owner = inside[0] if inside and inside[0]["pct"] >= OWNER_PCT else None

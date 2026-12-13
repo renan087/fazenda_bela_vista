@@ -20,7 +20,7 @@
   const erro = (m) => { errEl.textContent = m || ''; errEl.hidden = !m; if (m) errEl.scrollIntoView({ block: 'center' }); };
 
   passo(1).innerHTML = `${S.campos.cliente(data.clients, data.client)}
-    <div class="gi-carbox"><h2 class="gi-h2">Tem o número do CAR?</h2><p class="gi-desc">Com ele preenchemos município, área, perímetro, reserva legal e APP. Se o imóvel tiver registro no INCRA, também o nome, o CCIR e a matrícula. Se não tiver agora, preencha abaixo.</p>
+    <div class="gi-carbox"><h2 class="gi-h2">Tem o número do CAR?</h2><p class="gi-desc">Com ele preenchemos município, área, perímetro, reserva legal e APP. Se o imóvel tiver registro no INCRA, também o nome, o CCIR, a matrícula e o ITR. Se não tiver agora, preencha abaixo.</p>
       <div class="gi-inl" style="margin-top:12px"><input class="gi-in is-mono" name="car_number" aria-label="Número do CAR" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-pn-car>Buscar dados</button></div>
       <div data-pn-achou aria-live="polite"></div></div>
     <h2 class="gi-h2" style="margin:24px 0 12px">Identificação</h2><div class="gi-col">${S.campos.identificacao({}, true, 'Também pode ser calculada pelo mapa.')}</div>`;
@@ -45,7 +45,8 @@
     el.innerHTML = tipo ? `<div class="gi-box is-${tipo}" style="margin-top:14px">${ic(tipo === 'ok' ? 'check' : 'info', 18, 2.2)}<div><b>${titulo}</b>${texto}</div>${deNovo ? '<button type="button" class="gi-link" data-pn-denovo>Tentar de novo</button>' : ''}</div>` : '';
     if (deNovo) el.querySelector('[data-pn-denovo]').addEventListener('click', () => poeIncra(car));
   };
-  // Nome, CCIR, matrícula e cartório vêm do registro no INCRA. Sem registro, ficam em branco para a pessoa informar.
+  // Nome, CCIR, matrícula e cartório vêm do registro no INCRA; o CIB (ITR) vem da Receita, pelo código do INCRA.
+  // Inscrição cancelada na Receita não é usada. Sem registro, ficam em branco para a pessoa informar.
   const poeIncra = async (d) => {
     const el = f1('name');
     if (!el.value.trim()) el.placeholder = 'Buscando o nome no INCRA…';
@@ -56,17 +57,20 @@
     const c = (g && g.cadastro) || {};
     S.preenche(el, g && g.nome, 'Do INCRA');
     if (!el.value.trim() && atual === 1 && (document.activeElement === btnCar || document.activeElement === document.body)) el.focus();
-    const achou = [['ccir_number', c.ccir], ['registration', c.matricula], ['registry_office', c.cartorio]].filter(([n, v]) => S.preenche(f3(n), v, 'Do INCRA')).length;
+    const receita = (g && g.dono && g.dono.cafir) || {};
+    const cancelado = receita.situacao_categoria === 'cancelado';
+    const temItr = S.preenche(f3('itr_number'), cancelado ? '' : c.itr, 'Da Receita');
+    const achou = temItr + [['ccir_number', c.ccir], ['registration', c.matricula], ['registry_office', c.cartorio]].filter(([n, v]) => S.preenche(f3(n), v, 'Do INCRA')).length;
     const areas = d.legal_reserve_ha || d.app_ha ? 'As áreas do CAR já estão preenchidas. ' : '';
     if (!g) avisaAuto('info', 'O INCRA não respondeu agora', `${areas}Preencha os registros à mão ou tente de novo.`, true);
-    else if (achou) avisaAuto('ok', 'Preenchemos com os dados oficiais', `${c.cartorio ? 'Do cartório, o INCRA informa só o código (CNS): troque pelo nome, se souber. ' : ''}O ITR / NIRF / CIB você informa. Confira tudo antes de salvar.`);
+    else if (achou) avisaAuto('ok', 'Preenchemos com os dados oficiais', `${c.cartorio ? 'Do cartório, o INCRA informa só o código (CNS): troque pelo nome, se souber. ' : ''}${cancelado ? 'Na Receita, a inscrição ligada a este imóvel está cancelada: confira o ITR / NIRF / CIB. ' : c.itr ? (receita.situacao ? `Situação na Receita: ${esc(receita.situacao)}. ` : '') : 'O ITR / NIRF / CIB você informa. '}Confira tudo antes de salvar.`);
     else if (!c.ccir) avisaAuto('info', 'Não achamos um registro único no INCRA para esta área', `${areas}Preencha os registros com os documentos do imóvel.`);
     else avisaAuto('');
     if (atual === 4) vai(4, false); // a conferência já estava aberta quando a resposta chegou
   };
   const limpaCar = () => {
     car = null; escolhido = null; per.usaCar(null); $('[data-pn-achou]').innerHTML = ''; selos(new Set());
-    [f1('name'), ...['ccir_number', 'registration', 'registry_office', 'legal_reserve_ha', 'app_ha'].map(f3)].forEach(S.desfaz);
+    [f1('name'), ...['ccir_number', 'itr_number', 'registration', 'registry_office', 'legal_reserve_ha', 'app_ha'].map(f3)].forEach(S.desfaz);
     avisaAuto(''); f1('name').placeholder = DICA_NOME;
   };
   btnCar.addEventListener('click', async () => {

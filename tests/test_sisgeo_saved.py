@@ -291,6 +291,18 @@ def test_incra_registry_found_before_saving_stays_with_the_property(geo, incra):
     assert incra["calls"] == 1
 
 
+def test_registry_kept_before_the_cib_index_receives_it_later(geo, incra, monkeypatch):
+    from app.services import cafir_lookup
+
+    index = {}
+    monkeypatch.setattr(cafir_lookup, "lookup_by_incra_codes", lambda codes, **_k: {c: index[c] for c in codes if c in index})
+    assert not geo.post("sigef").json()["data"]["grupos"]["cadastro"].get("itr")
+    index["9501229090501"] = {"cib": "23101121", "cib_formatado": "2.310.112-1", "situacao": "Ativo", "situacao_categoria": "ativo"}
+    groups = geo.post("sigef").json()["data"]["grupos"]
+    assert groups["cadastro"]["itr"] == "2.310.112-1" and groups["dono"]["cafir"]["situacao"] == "Ativo"
+    assert incra["calls"] == 1  # o INCRA não é consultado de novo por causa disso
+
+
 def test_incra_without_answer_is_not_kept(geo, incra):
     incra["available"] = False
     assert geo.post("sigef").json()["data"]["available"] is False and geo.count() == 0

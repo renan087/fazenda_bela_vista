@@ -165,6 +165,8 @@ class Settings(BaseSettings):
     sisgeo_cbers_r2_prefix: str = "sisgeo/cbers-cache"
     sisgeo_cbers_r2_max_object_mb: int = 40
     sisgeo_cbers_r2_ttl_days: int = 180
+    sisgeo_cafir_r2_prefix: str = "sisgeo/cafir-index"
+    sisgeo_cafir_local_dir: str = ""
     # SiSGeo — modelos multimodais Anthropic via gerenciador central (ai_models.py); sem GPT-4o-mini no SiSGeo.
     sisgeo_vision_fast_model: str | None = None
     sisgeo_vision_opus_model: str | None = None

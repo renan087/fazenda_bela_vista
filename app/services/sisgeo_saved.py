@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.models.area_record import AreaProperty
 from app.models.sisgeo_analysis import SisgeoAnalysisPart as Part
-from app.services import area_analysis, sigef_lookup
+from app.services import area_analysis, cafir_lookup, sigef_lookup
 from app.services.area_records import Scope, _org_filter
 
 logger = logging.getLogger(__name__)
@@ -122,7 +122,11 @@ def incra_registry(db: Session, scope: Scope, geometry: Any) -> dict[str, Any]:
     try:
         row = _row(db, scope, key, SIGEF)
         if row and _fresh(row.analyzed_at):
-            return sigef_lookup.with_groups(_unpack(row))
+            kept = _unpack(row)
+            if not kept.get("cib_codigos"):  # guardado antes de o CIB (Receita) existir ou estar no ar
+                found = cafir_lookup.enrich_sigef_result(dict(kept))
+                kept = found if found["cib_codigos"] else kept
+            return sigef_lookup.with_groups(kept)
     except Exception:
         db.rollback()
         logger.exception("SiSGeo: registro do INCRA guardado ilegível")
