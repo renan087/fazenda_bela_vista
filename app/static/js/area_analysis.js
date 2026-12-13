@@ -3298,8 +3298,8 @@
     kitOpen(false, true);
   });
   pull([kit.querySelector('.aa-sheet-handle'), kit.querySelector('.aa-kit-h')], kit, { ready: () => root.classList.contains('is-kit'), down: () => kitOpen(false) });
-  // Girar e norte ficam à mão sobre o mapa no celular; no computador, junto das outras ferramentas.
-  const small = window.matchMedia('(max-width: 639px)');
+  // Girar e norte ficam à mão sobre o mapa no celular e no tablet em pé; no computador, junto das outras ferramentas.
+  const small = window.matchMedia('(max-width: 1023px)');
   const place = () => {
     menuOpen(false);
     kitOpen(false);

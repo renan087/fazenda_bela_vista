@@ -2144,3 +2144,4 @@ def test_phone_actions_gathered_in_menu_and_tools_sheet():
     for attr in ("data-aa-opacity ", "data-aa-ruler ", "data-aa-coord-btn", "data-aa-3d ", "data-aa-base-btn"):
         assert attr in kit
     assert html.count("data-aa-laudo>") == 1
+    assert "@media (max-width:1023px){\n .aa-m{display:inline}" in html  # vale também para o tablet em pé
