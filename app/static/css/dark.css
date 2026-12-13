@@ -11132,6 +11132,11 @@ html[data-sf-theme="dark"] .gi-toast { background: #294127; color: #fff; }
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .gi-foot { border-top: 1px solid #222C27; background: #121916; }
 }
+/* sisgeo_rodape.css */
+html[data-sf-theme="dark"] .sr-bar { background: rgba(15,21,19,.82); color: #fff; }
+html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib { background: none!important; color: rgba(255,255,255,.82); }
+html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution a, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib a { color: #fff; }
+html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-scale-line { background: none; color: #fff; }
 /* sisgeo_sigef.css */
 html[data-sf-theme="dark"] .sg small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .sg-cd { background: #121916; }
@@ -11947,8 +11952,6 @@ html[data-sf-theme="dark"] .aa-entry.is-dragging .aa-drop { background: #1A231F;
 html[data-sf-theme="dark"] .aa-drop-big .ic { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-drop-big b { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-drop-big span { color: #A3ADA6; }
-html[data-sf-theme="dark"] .aa-base-btn { border: 1px solid rgba(34, 44, 39, 0.7); color: #E8EDE9; }
-html[data-sf-theme="dark"] .aa-base-btn:hover { background: #121916; }
 html[data-sf-theme="dark"] .aa-sw[data-k="google_sat"], html[data-sf-theme="dark"] .aa-sw[data-k="esri"] { background: radial-gradient(circle at 30% 30%,#7c8f4e 0 18%,transparent 19%),radial-gradient(circle at 70% 65%,#4f6b3a 0 22%,transparent 23%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232); }
 html[data-sf-theme="dark"] .aa-sw[data-k="google_hybrid"] { background: linear-gradient(115deg,transparent 46%,#f5d36b 47% 51%,transparent 52%),linear-gradient(25deg,transparent 60%,#121916 61% 63%,transparent 64%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232); }
 html[data-sf-theme="dark"] .aa-sw[data-k="google_road"] { background: linear-gradient(115deg,transparent 46%,#121916 47% 52%,transparent 53%),linear-gradient(25deg,transparent 58%,#f8d675 59% 63%,transparent 64%),linear-gradient(135deg,#1A231F,#cfe3c3 60%,#aad3df); }

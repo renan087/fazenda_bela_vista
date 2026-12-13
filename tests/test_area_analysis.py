@@ -2207,6 +2207,20 @@ def test_phone_actions_gathered_in_menu_and_tools_sheet():
     assert "@media (max-width:1023px){\n .aa-m{display:inline}" in html  # vale também para o tablet em pé
 
 
+def test_map_footer_and_layers_button_beside_the_ruler():
+    """O botão de camadas fica logo à esquerda da régua; o rodapé traz escala, câmera, coordenada e altitude."""
+    from pathlib import Path
+
+    html = Path("app/templates/area_analysis.html").read_text(encoding="utf-8")
+    tools = html[html.index('<div class="aa-tools">'):html.index("<aside class=\"aa-result")]
+    layers, ruler = tools.index("data-aa-base-btn"), tools.index("data-aa-ruler ")
+    assert layers < ruler and "data-aa-coord-btn" not in tools[layers:ruler]
+    bar = html[html.index("data-aa-rodape"):html.index("data-aa-rodape") + 1200]
+    for attr in ("data-aa-glogo", "data-rp-cred", "data-rp-esc", "data-rp-cam", "data-rp-ll", "data-rp-alt"):
+        assert attr in bar
+    assert html.index("sisgeo_rodape.js") < html.index("area_analysis.js?v=")
+
+
 def _incra(*parcels, **extra):
     base = {"codigo_imovel": "9501229090501", "codigo_imovel_formatado": "950.122.909.050-1", "registro_matricula": "2614", "registro_cns": "01.142-9", "status": "REGISTRADA",
             "data_aprovacao": "2019-10-21", "data_registro": "2022-08-08", "area_certificada_ha": 100.0}

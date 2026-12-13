@@ -1,0 +1,35 @@
+/* SiSGeo · rodapé do mapa (créditos, escala, câmera, coordenada e altitude). Escuro nos dois temas, como no Google Earth. */
+.sr-bar{position:absolute;z-index:4;left:0;right:0;bottom:0;display:flex;align-items:center;gap:4px 12px;min-height:26px;box-sizing:border-box;padding:3px 14px;background:rgba(15,21,19,.82);color:#fff;font:500 12px/1.4 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;container-type:inline-size}
+.sr-bar [hidden]{display:none}
+.sr-bar>img{flex:none;height:18px;width:auto}
+.sr-cred{flex:1;min-width:0;display:flex}
+.sr-info{flex:none;display:flex;align-items:center;gap:13px;white-space:nowrap}
+.aa .sr-bar .leaflet-control-attribution,.aa .sr-bar .maplibregl-ctrl-attrib{float:none;clear:both;margin:0;padding:0;background:none!important;box-shadow:none;color:rgba(255,255,255,.82);font:500 10.5px/1.4 Inter,system-ui,sans-serif;white-space:normal}
+.aa .sr-bar .leaflet-control-attribution a,.aa .sr-bar .maplibregl-ctrl-attrib a{color:#fff;text-decoration:underline;text-underline-offset:2px}
+.sr-bar .leaflet-attribution-flag{display:none!important}
+.aa .sr-bar .leaflet-control-scale{float:none;clear:both;margin:0}
+.aa .sr-bar .leaflet-control-scale-line{box-sizing:border-box;height:15px;padding:0 4px 1px;border:solid rgba(255,255,255,.75);border-width:0 1px 1px;background:none;color:#fff;font:500 11.5px/13px Inter,system-ui,sans-serif;text-align:right;text-shadow:none}
+.sr-bar.is-3d :is(.leaflet-control-attribution,[data-rp-esc]){display:none}
+@container (max-width:760px){[data-rp-cam],[data-rp-pct]{display:none}}
+@media (max-width:1023px){.sr-bar{flex-wrap:wrap}.sr-w{display:none}}
+@media (max-width:639px){
+ .sr-bar{padding:4px 12px;gap:1px 12px}.sr-cred{flex-basis:100%;order:2}.sr-info{flex:1;justify-content:space-between;gap:10px}
+ .aa .sr-bar :is(.leaflet-control-attribution,.maplibregl-ctrl-attrib){font-size:10px}
+ .aa.is-result .sr-bar{bottom:calc(62% - 22px);padding-bottom:26px}
+ .aa.is-result.is-brief .sr-bar{bottom:calc(104px + env(safe-area-inset-bottom))}
+ .aa.is-result.is-collapsed .sr-bar{bottom:0;padding-bottom:calc(5px + env(safe-area-inset-bottom))}
+ .aa.is-collapsed .aa-stage .aa-peek{bottom:calc(40px + env(safe-area-inset-bottom));padding-bottom:0}
+ /* os botões flutuantes ficam acima do rodapé */
+ .aa.is-result .aa-stage .aa-fab{bottom:calc(62% + 50px)}
+ .aa.is-result.is-brief .aa-stage .aa-fab{bottom:calc(176px + env(safe-area-inset-bottom))}
+ .aa.is-result.is-collapsed .aa-stage .aa-fab{bottom:calc(52px + env(safe-area-inset-bottom))}
+}
+/* Os painéis param acima do rodapé. */
+@media (min-width:640px){.aa :is(.aa-result,.aa-confirm),.aa .aa-dp:not(.is-fx){bottom:40px}}
+@media (min-width:640px){.aa:is(.is-measuring,.is-fixing) .aa-stage .aa-tools{bottom:186px}}
+@media (min-width:640px) and (max-width:1023px){.aa .aa-stage:has(.aa-confirm:not([hidden])) .aa-fab{bottom:150px}}
+@media (min-width:1024px){
+ .aa .aa-entry{bottom:40px}
+ .aa-stage:has(.aa-entry:not([hidden])) .aa-tools{flex-direction:column;align-items:flex-start} /* ao lado do quadro de abertura, sem ficar embaixo dele */
+}
+@media (max-width:1023px){.aa .aa-kit .aa-tools .aa-base-btn{display:none}}

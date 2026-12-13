@@ -1,5 +1,5 @@
 {% extends "area_analysis_layout.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=1">{% endblock %}
 {% macro ic(name, size=18, sw=1.8) -%}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
@@ -227,19 +227,14 @@
 @media (prefers-reduced-motion:reduce){.aa-dp,.aa-entry.is-dragging .aa-drop{animation:none}.aa-vx,.aa-dp-tool{transition:none}}
 
 /* seletor de mapa-base */
-.aa-base{position:absolute;z-index:7;left:20px;top:126px}
-.aa.is-result .aa-base{top:208px}
-.aa-base-btn{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 6px;border-radius:12px;border:1px solid rgba(255,255,255,.7);cursor:pointer;font:600 13px Inter,system-ui,sans-serif;color:#16201A}
-.aa-base-btn:hover{background:#fff}
-.aa-base-btn .lbl{display:none}
-.aa-base-btn{padding:0 8px 0 6px}
-.aa-base-btn:focus-visible,.aa-base-opt:focus-visible,.aa-range:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-base{position:relative}.aa-tools:has(.aa-base.is-open){z-index:8}
+.aa-base-opt:focus-visible,.aa-range:focus-visible{outline:2px solid #446A36;outline-offset:2px}
 .aa-sw{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid rgba(22,32,26,.12);background-size:cover;background-position:center}
 .aa-sw[data-k="google_sat"],.aa-sw[data-k="esri"]{background:radial-gradient(circle at 30% 30%,#7c8f4e 0 18%,transparent 19%),radial-gradient(circle at 70% 65%,#4f6b3a 0 22%,transparent 23%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232)}
 .aa-sw[data-k="esri"]{filter:saturate(.75) brightness(1.05)}
 .aa-sw[data-k="google_hybrid"]{background:linear-gradient(115deg,transparent 46%,#f5d36b 47% 51%,transparent 52%),linear-gradient(25deg,transparent 60%,#fff 61% 63%,transparent 64%),linear-gradient(135deg,#a39367,#5e7344 55%,#3d5232)}
 .aa-sw[data-k="google_road"]{background:linear-gradient(115deg,transparent 46%,#fff 47% 52%,transparent 53%),linear-gradient(25deg,transparent 58%,#f8d675 59% 63%,transparent 64%),linear-gradient(135deg,#eef1ea,#cfe3c3 60%,#aad3df)}
-.aa-base-pop{position:absolute;left:0;top:calc(100% + 8px);width:300px;border-radius:18px;padding:12px;opacity:0;transform:translateY(-4px) scale(.98);transform-origin:top left;pointer-events:none;visibility:hidden}
+.aa-base-pop{position:absolute;left:0;bottom:calc(100% + 8px);width:300px;border-radius:18px;padding:12px;opacity:0;transform:translateY(6px) scale(.98);transform-origin:bottom left;pointer-events:none;visibility:hidden}
 .aa-base-pop.aa-glass{background:rgba(255,255,255,.97)}
 .aa-base.is-open .aa-base-pop{opacity:1;transform:none;pointer-events:auto;visibility:visible}
 .aa-base-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -262,7 +257,6 @@
 .aa-geo.is-on{opacity:1;visibility:visible}.aa-geo svg{flex:none;opacity:.8}.aa-geo .ok,.aa-geo.is-ok .cp,.aa-geo.is-marking .cp{display:none}.aa-geo.is-marking{padding-left:11px}
 .aa-geo.is-ok{background:#1F7A3A}.aa-geo.is-ok .ok{display:block;opacity:1}
 .aa-geo-ring{position:absolute;z-index:4;width:40px;height:40px;margin:-20px 0 0 -20px;border:3px solid #9BCB6B;border-radius:50%;opacity:0;pointer-events:none}
-.aa-glogo{position:absolute;z-index:4;left:10px;bottom:8px;width:66px;height:26px;pointer-events:none}
 /* relevo: aptidão, altitude e Código Florestal */
 .aa-apts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
 .aa-apt{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:12px;background:rgba(22,32,26,.05);font-size:12px;line-height:1.3;color:#16201A}
@@ -684,7 +678,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 @media (prefers-reduced-motion:no-preference){
  .aa-geo{transition:opacity .16s,visibility .16s,background-color .2s}.aa-geo-ring{animation:aa-geo-ring .6s ease-out}
  .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
- .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
+ .aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
  .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
  .aa-result,.aa-confirm,.aa-drawbar{animation:aa-in .28s ease-out}
  /* A janela de nova análise sai de dentro do menu (o palco corta o que ainda está atrás dele) e volta para lá ao fechar. */
@@ -839,7 +833,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-kit .aa-coord{display:contents}
  .aa-kit .aa-coord-pop{order:2;grid-column:1/-1;position:static;display:none;width:auto;padding:4px;border:0;background:#F6F8F5;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;transform:none}
  .aa-kit .aa-coord.is-open .aa-coord-pop{display:block;visibility:inherit}
- .aa .aa-kit .aa-base{position:static;flex:none;margin-top:8px}.aa-kit .aa-base-btn{display:none}
+ .aa-kit .aa-base{position:static;order:4;grid-column:1/-1;margin-top:8px}
  .aa .aa-kit .aa-base-pop{position:static;width:auto;padding:0;border:0;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:1;visibility:inherit;transform:none;pointer-events:auto}
  .aa-base-pop .aa-ey{font-size:13.5px;font-weight:600;letter-spacing:0;text-transform:none;color:#16201A}
  .aa-base-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.aa-base-opt{align-items:center;padding:4px 4px 6px;font-size:12px;text-align:center;background:transparent}.aa-base-opt small{display:none}.aa-base-opt .aa-sw{height:46px}
@@ -926,7 +920,17 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
     <div class="aa-geo no-dark" data-aa-geo aria-hidden="true"><svg class="cp" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/></svg><svg class="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-aa-geo-tx></span></div>
     <span class="sr-only" role="status" data-aa-geo-say></span>
     <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
-    <img class="aa-glogo" data-aa-glogo alt="Google" hidden>
+    <div class="sr-bar no-dark" data-aa-rodape>
+      <img data-aa-glogo alt="Google" hidden>
+      <span data-rp-pct title="Fotos do mapa já carregadas" hidden></span>
+      <div class="sr-cred" data-rp-cred></div>
+      <div class="sr-info">
+        <span data-rp-esc title="Escala do mapa"></span>
+        <span data-rp-cam title="Altura aproximada da visão, acima do chão" hidden></span>
+        <span data-rp-ll title="Coordenada do ponteiro ou do centro do mapa"></span>
+        <span data-rp-alt title="Altitude aproximada do terreno neste ponto" hidden></span>
+      </div>
+    </div>
 
     <section class="aa-entry aa-glass{% if aa_opened %} is-arriving is-load{% endif %}" data-aa-entry aria-labelledby="aa-entry-title"{% if not aa_opened %} hidden{% endif %}>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
@@ -1019,6 +1023,19 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
     <div class="aa-tools">
     <div class="aa-opbox aa-glass" data-aa-opbox><label for="aa-op">Cores<span class="aa-m"> sobre a foto</span></label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="80" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>80%</output>
       <span id="aa-op-hint" class="sr-only">Intensidade das cores no mapa. Diminua para ver a foto de satélite por baixo.</span></div>
+    <div class="aa-base" data-aa-base>
+      <button type="button" class="aa-ruler aa-glass aa-base-btn" data-aa-base-btn aria-haspopup="true" aria-expanded="false" aria-label="Escolher mapa de fundo">{{ ic('layers', 20) }}</button>
+      <div class="aa-base-pop aa-glass" data-aa-base-pop role="radiogroup" aria-label="Mapa de fundo">
+        <div class="aa-ey" style="margin:2px 2px 8px">Mapa de fundo</div>
+        <div class="aa-base-grid">
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Padrão</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Mais nítido</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_hybrid"><span class="aa-sw" data-k="google_hybrid"></span><span>Google Híbrido<small>Com estradas e cidades</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_road"><span class="aa-sw" data-k="google_road"></span><span>Mapa de ruas<small>Google</small></span></button>
+        </div>
+        <div class="aa-base-foot" data-aa-base-foot></div>
+      </div>
+    </div>
     <button type="button" class="aa-ruler aa-glass" data-aa-ruler aria-pressed="false" aria-label="Medir distância e área no mapa" title="Medir distância e área">{{ ic('ruler', 20) }}<span class="aa-m">Medir</span></button>
     <div class="aa-coord" data-aa-coord>
       <button type="button" class="aa-ruler aa-glass" data-aa-coord-btn aria-haspopup="menu" aria-expanded="false" aria-controls="aa-coord-pop" aria-label="Coordenada do ponteiro: desligada" title="Coordenada do ponteiro">{{ ic('pointer', 20) }}<span class="aa-m">Coordenada</span></button>
@@ -1035,21 +1052,6 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
     <button type="button" class="aa-ruler aa-3d-only aa-glass" data-aa-3d-spin aria-pressed="false" aria-label="Girar em volta da área" title="Girar em volta da área">{{ ic('orbit', 20) }}</button>
     <button type="button" class="aa-ruler aa-3d-only aa-glass" data-aa-3d-north aria-label="Voltar para o norte" title="Voltar para o norte">{{ ic('north', 20) }}</button>
     <div class="aa-opbox aa-3d-only aa-relief aa-glass" title="O realce aumenta a altura dos morros só na tela, para enxergar melhor"><label for="aa-relief" data-aa-3d-relief-label>Relevo real</label><input id="aa-relief" class="aa-range" type="range" min="1" max="3" step="0.5" value="1" data-aa-3d-relief><output for="aa-relief" data-aa-3d-relief-out>1×</output></div>
-    </div>
-    <div class="aa-base" data-aa-base>
-      <button type="button" class="aa-base-btn aa-glass" data-aa-base-btn aria-haspopup="true" aria-expanded="false" aria-label="Escolher mapa de fundo">
-        <span class="aa-sw" data-aa-base-sw data-k="esri"></span><span class="lbl" data-aa-base-name>Mapa</span>{{ ic('layers', 16) }}
-      </button>
-      <div class="aa-base-pop aa-glass" data-aa-base-pop role="radiogroup" aria-label="Mapa de fundo">
-        <div class="aa-ey" style="margin:2px 2px 8px">Mapa de fundo</div>
-        <div class="aa-base-grid">
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Padrão</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Mais nítido</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_hybrid"><span class="aa-sw" data-k="google_hybrid"></span><span>Google Híbrido<small>Com estradas e cidades</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_road"><span class="aa-sw" data-k="google_road"></span><span>Mapa de ruas<small>Google</small></span></button>
-        </div>
-        <div class="aa-base-foot" data-aa-base-foot></div>
-      </div>
     </div>
     </div>
     <aside class="aa-result aa-glass" data-aa-result aria-label="Resultado da análise" hidden>
@@ -1216,8 +1218,9 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
+<script src="/static/js/sisgeo_rodape.js?v=1"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
 <script src="/static/js/sisgeo_imovel.js?v=2"></script>
 <script src="/static/js/sisgeo_sigef.js?v=2"></script>
-<script src="/static/js/area_analysis.js?v=67"></script>
+<script src="/static/js/area_analysis.js?v=68"></script>
 {% endblock %}

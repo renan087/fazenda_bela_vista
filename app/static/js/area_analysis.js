@@ -236,7 +236,7 @@
     base.google = google;
     base.key = key in BASES ? key : 'esri';
     if (google) {
-      glogo.src = `https://maps.gstatic.com/mapfiles/api-3/images/${google.google === 'roadmap' ? 'google4' : 'google_white5'}_hdpi.png`;
+      glogo.src = `https://maps.gstatic.com/mapfiles/api-3/images/google_white5_hdpi.png`;
       glogo.hidden = false;
       refreshAttribution();
     }
@@ -249,10 +249,8 @@
   const baseBtn = $('[data-aa-base-btn]');
   const renderPicker = () => {
     const cfg = BASES[base.key];
-    $('[data-aa-base-sw]').dataset.k = base.key;
-    $('[data-aa-base-name]').textContent = cfg.name;
-    baseBtn.title = `Mapa de fundo: ${$('[data-aa-base-name]').textContent}`;
-    baseBtn.setAttribute('aria-label', `Mapa de fundo: ${$('[data-aa-base-name]').textContent}. Trocar`);
+    baseBtn.title = `Mapa de fundo: ${cfg.name}`;
+    baseBtn.setAttribute('aria-label', `${baseBtn.title}. Trocar`);
     const gOff = !(base.usage && base.usage.enabled && base.usage.key);
     $$('[data-aa-base-opt]').forEach((b) => {
       b.setAttribute('aria-checked', String(b.dataset.aaBaseOpt === base.key));
@@ -3248,11 +3246,11 @@
     const c = Math.round(Math.abs(v) * 360000), two = (n) => String(n).padStart(2, '0');  // em centésimos de segundo, para nunca sair 60"
     return `${Math.floor(c / 360000)}°${two(Math.floor(c / 6000) % 60)}'${((c % 6000) / 100).toFixed(2).padStart(5, '0')}"${v < 0 ? neg : pos}`;
   };
-  const geoText = (ll) => {
+  const geoText = (ll, kind = geo.kind) => {
     const p = ll.wrap();
-    if (geo.kind === 'gms') return `${gms(p.lat, 'N', 'S')} ${gms(p.lng, 'E', 'W')}`;
-    if (geo.kind === 'utm') { const u = sfGeodesia.utm(p); return u ? `${u.zone}${u.band} ${Math.round(u.e)} E, ${Math.round(u.n)} N` : ''; }
-    return geo.kind ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : '';
+    if (kind === 'gms') return `${gms(p.lat, 'N', 'S')} ${gms(p.lng, 'E', 'W')}`;
+    if (kind === 'utm') { const u = sfGeodesia.utm(p); return u ? `${u.zone}${u.band} ${Math.round(u.e)} E, ${Math.round(u.n)} N` : ''; }
+    return kind ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : '';
   };
   const geoMarking = () => !!state.draw || fx.on || ms.on;
   const geoHover = window.matchMedia('(hover: hover) and (pointer: fine)');
@@ -3299,6 +3297,8 @@
       if (geo.pt && geoHover.matches) geoDraw(geo.pt); else geoHide();
     }, 2000);
   });
+  // Rodapé: usa o formato escolhido no botão do ponteiro; sem escolha, graus, minutos e segundos.
+  const rodape = window.sfRodape({ map, el: $('[data-aa-rodape]'), texto: (ll) => geoText(ll, geo.kind || 'gms') });
   // Botão e menu do formato
   const coord = $('[data-aa-coord]'), coordBtn = $('[data-aa-coord-btn]'), coordOpts = $$('[data-aa-coord-opt]');
   const coordOpen = (on) => {
@@ -3315,6 +3315,7 @@
     clearTimeout(geo.timer);
     geo.el.classList.remove('is-ok');
     geoHide();
+    rodape.refaz();
   };
   coordBtn.addEventListener('click', () => coordOpen(!coord.classList.contains('is-open')));
   coordOpts.forEach((b) => b.addEventListener('click', () => {
@@ -3360,6 +3361,7 @@
       v3Spin.setAttribute('aria-pressed', String(v.spin));
       v3Spin.title = v.spin ? 'Parar de girar' : 'Girar em volta da área';
       v3Spin.setAttribute('aria-label', v3Spin.title);
+      rodape.visao3d(on ? v.map : null);
       if (on) { geoHide(); coordOpen(false); openPicker(false); map.closePopup(); }
       syncZoomBtns();
     },
