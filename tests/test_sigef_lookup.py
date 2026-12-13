@@ -196,7 +196,10 @@ def test_registry_fields_leave_out_the_parcel_that_only_touches_the_border():
     groups = sigef_lookup.group_parcels([
         _parcel("FAZENDA ÓRION - GLEBA B", "950.289.162.787-2", 5.03, 99.8, 5.04, registro_matricula="2750", registro_cns="00.745-0", cobertura_parcela_pct=99.8),
         _parcel("FAZENDA ÓRION - GLEBA A", "950.289.162.787-2", 0.15, 2.9, 45.13, registro_matricula="2749", registro_cns="00.745-0", cobertura_parcela_pct=0.3)])
-    assert groups["cadastro"] == {"ccir": "950.289.162.787-2", "matricula": "2750", "cartorio": "CNS 00.745-0"}
+    assert groups["cadastro"]["ccir"] == "950.289.162.787-2"
+    assert groups["cadastro"]["matricula"] == "2750"
+    assert "Planalto" in groups["cadastro"]["cartorio"]
+    assert "CNS 00.745-0" in groups["cadastro"]["cartorio"]
     # gleba pequena, mas toda dentro da área: a matrícula dela é do imóvel
     both = sigef_lookup.group_parcels([_parcel("A", "1", 98, 98, 98, registro_matricula="10"), _parcel("B", "1", 2, 2, 2, registro_matricula="11", cobertura_parcela_pct=100)])
     assert both["cadastro"]["matricula"] == "10, 11"

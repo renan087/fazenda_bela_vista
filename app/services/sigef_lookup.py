@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 from PIL import Image, ImageChops, ImageDraw
 
-from app.services import area_analysis, cafir_lookup
+from app.services import area_analysis, cafir_lookup, cns_lookup
 from app.services.property_names import format_name
 
 logger = logging.getLogger(__name__)
@@ -321,7 +321,7 @@ def registry_fields(owner: dict[str, Any] | None) -> dict[str, str]:
     out = {
         "ccir": owner["codigo"][:80],
         "matricula": _fits(split("registro_matricula"), 120),
-        "cartorio": f"CNS {_fits(cns, 170)}" if cns else "",
+        "cartorio": cns_lookup.format_registry_list(cns, limit=180) if cns else "",
     }
     if owner.get("cib"):
         out["itr"] = str(owner["cib"])[:40]
@@ -354,6 +354,9 @@ def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
         g["situacao"] = "Certificada e registrada em parte" if len(status) > 1 else _STATUS.get(status[0], status[0].capitalize()) if status else ""
         g["matriculas"] = _unique(code for p in g["parcelas"] for code in str(p.get("registro_matricula") or "").split(";"))
         g["cns"] = _unique(code for p in g["parcelas"] for code in str(p.get("registro_cns") or "").split(";"))
+        cartorios = [info for code in g["cns"] if (info := cns_lookup.lookup_cns(code))]
+        if cartorios:
+            g["cartorios"] = cartorios
         cafir = next((p["cafir"] for p in g["parcelas"] if isinstance(p.get("cafir"), dict)), None)
         if cafir:
             g["cafir"] = cafir
