@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CSS_DIR = ROOT / "app/static/css"
 TEMPLATES = ROOT / "app/templates"
-SKIP_FILES = {"dark.css", "landing.css", "sisgeo_entrar.css"}  # páginas públicas, sem modo escuro
+# páginas públicas, sem modo escuro, e o modal da busca pelo CAR, que traz o próprio
+SKIP_FILES = {"dark.css", "landing.css", "sisgeo_entrar.css", "sisgeo_busca.css"}
 OUT = ROOT / "app/static/css/dark.css"
 SCOPE = 'html[data-sf-theme="dark"]'
 # Partes que devem continuar como estão (mapas, impressão)

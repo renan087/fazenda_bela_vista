@@ -92,7 +92,7 @@ def test_rejects_multipart_geometry_that_editor_cannot_preserve(monkeypatch):
 
     monkeypatch.setattr(car_public_lookup.httpx, "Client", Client)
 
-    with pytest.raises(car_public_lookup.CarPublicLookupError, match="perimetro geografico"):
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="perímetro público"):
         car_public_lookup.lookup_public_car("BA-1234567-ABCDEF")
 
 
@@ -217,7 +217,7 @@ def test_portal_consulta_car_returns_single_area_do_imovel_without_duplicating_l
     assert res["total_area"] == 534.22
     assert res["status"] == "ATIVO"
 
-    with pytest.raises(car_public_lookup.CarPublicLookupError, match="Nenhum imovel publico"):
+    with pytest.raises(car_public_lookup.CarPublicLookupError, match="Nenhum imóvel foi encontrado"):
         car_public_lookup.lookup_public_car("BA-2907103-000000000000")
 
 
@@ -251,3 +251,31 @@ def test_declared_legal_reserve_and_app_come_from_the_total_row():
     assert area(_theme_zip("Area_de_Preservacao_Permanente", many), "preservacao_permanente") == 90.25
     assert area(_theme_zip("Reserva_Legal", [("Averbada", "1"), ("Proposta", "2")]), "reserva_legal") is None  # sem total, não adivinha
     assert area(b"quebrado", "reserva_legal") is None
+
+
+def _shp(*rings):
+    import struct
+
+    body = b""
+    for n, ring in enumerate(rings, 1):
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        rec = struct.pack("<i4d", 5, min(xs), min(ys), max(xs), max(ys)) + struct.pack("<iii", 1, len(ring), 0) + b"".join(struct.pack("<dd", *p) for p in ring)
+        body += struct.pack(">ii", n, len(rec) // 2) + rec
+    return struct.pack(">i", 9994) + b"\x00" * 96 + body
+
+
+def test_reserve_outline_for_the_drawing_is_small_and_not_repeated():
+    import io
+    import zipfile
+
+    square = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+    long = [(5 + n / 1000, 5.0) for n in range(400)] + [(5.4, 9.0), (5.0, 9.0), (5.0, 5.0)]
+    inner, outer = io.BytesIO(), io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as zf:
+        zf.writestr("Reserva_Legal.shp", _shp(square, square, long))
+    with zipfile.ZipFile(outer, "w") as zf:
+        zf.writestr("Reserva_Legal.zip", inner.getvalue())
+    rings = car_public_lookup._theme_rings(outer.getvalue(), "reserva_legal")
+    assert len(rings) == 2 and all(len(r) <= 80 for r in rings)
+    assert car_public_lookup._theme_rings(outer.getvalue(), "preservacao_permanente") == []
+    assert car_public_lookup._theme_rings(b"quebrado", "reserva_legal") == []

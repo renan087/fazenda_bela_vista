@@ -255,8 +255,9 @@ def test_queue_result_is_saved_even_if_the_page_was_closed(geo, monkeypatch):
 
 @pytest.fixture()
 def incra(monkeypatch):
-    from app.services import sigef_lookup
+    from app.services import cafir_lookup, sigef_lookup
 
+    monkeypatch.setattr(cafir_lookup, "lookup_by_incra_codes", lambda codes, **_k: {})  # nunca lê o índice real no R2
     state = {"calls": 0, "available": True}
 
     def lookup(geometry):

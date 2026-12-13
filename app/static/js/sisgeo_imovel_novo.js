@@ -47,7 +47,8 @@
   };
   // Nome, CCIR, matrícula e cartório vêm do registro no INCRA; o CIB (ITR) vem da Receita, pelo código do INCRA.
   // Inscrição cancelada na Receita não é usada. Sem registro, ficam em branco para a pessoa informar.
-  const poeIncra = async (d) => {
+  // `tela` é o modal da busca, quando está aberto: recebe o que foi achado e o que entrou no cadastro.
+  const poeIncra = async (d, tela) => {
     const el = f1('name');
     if (!el.value.trim()) el.placeholder = 'Buscando o nome no INCRA…';
     avisaAuto('info', 'Buscando os registros no INCRA…', 'Você pode continuar preenchendo.');
@@ -55,12 +56,21 @@
     if (car !== d) return;
     el.placeholder = DICA_NOME;
     const c = (g && g.cadastro) || {};
-    S.preenche(el, g && g.nome, 'Do INCRA');
+    const poe = (x, rotulo, valor, origem) => ({ rotulo, valor, entrou: S.preenche(x, valor, origem), mantido: !!valor && x.value.trim() !== String(valor).trim() });
+    const doNome = poe(el, 'Nome do imóvel', g && g.nome, 'Do INCRA');
     if (!el.value.trim() && atual === 1 && (document.activeElement === btnCar || document.activeElement === document.body)) el.focus();
     const receita = (g && g.dono && g.dono.cafir) || {};
     const cancelado = receita.situacao_categoria === 'cancelado';
-    const temItr = S.preenche(f3('itr_number'), cancelado ? '' : c.itr, 'Da Receita');
-    const achou = temItr + [['ccir_number', c.ccir], ['registration', c.matricula], ['registry_office', c.cartorio]].filter(([n, v]) => S.preenche(f3(n), v, 'Do INCRA')).length;
+    const doItr = poe(f3('itr_number'), 'ITR / NIRF / CIB', cancelado ? '' : c.itr, 'Da Receita');
+    const doIncra = [['ccir_number', 'CCIR', c.ccir], ['registration', 'Matrícula', c.matricula], ['registry_office', 'Cartório', c.cartorio]].map(([n, t, v]) => poe(f3(n), t, v, 'Do INCRA'));
+    const quantos = (lista) => lista.filter((x) => x.entrou).length;
+    const achou = quantos([doItr, ...doIncra]);
+    if (tela && !g) tela.incraFora();
+    else if (tela) {
+      const dados = [doNome, ...doIncra].filter((x) => x.valor);
+      const naReceita = [doItr, { rotulo: 'Situação', valor: receita.situacao }].filter((x) => x.valor);
+      tela.incra({ nome: el.value.trim(), dados, preenchidos: quantos(dados), receita: c.ccir ? { cancelado, dados: doItr.valor ? naReceita : [], preenchidos: quantos([doItr]) } : null });
+    }
     const areas = d.legal_reserve_ha || d.app_ha ? 'As áreas do CAR já estão preenchidas. ' : '';
     if (!g) avisaAuto('info', 'O INCRA não respondeu agora', `${areas}Preencha os registros à mão ou tente de novo.`, true);
     else if (achou) avisaAuto('ok', 'Preenchemos com os dados oficiais', `${c.cartorio ? 'Do cartório, o INCRA informa só o código (CNS): troque pelo nome, se souber. ' : ''}${cancelado ? 'Na Receita, a inscrição ligada a este imóvel está cancelada: confira o ITR / NIRF / CIB. ' : c.itr ? (receita.situacao ? `Situação na Receita: ${esc(receita.situacao)}. ` : '') : 'O ITR / NIRF / CIB você informa. '}Confira tudo antes de salvar.`);
@@ -73,10 +83,23 @@
     [f1('name'), ...['ccir_number', 'itr_number', 'registration', 'registry_office', 'legal_reserve_ha', 'app_ha'].map(f3)].forEach(S.desfaz);
     avisaAuto(''); f1('name').placeholder = DICA_NOME;
   };
+  // Fechado o modal, os campos que ele preencheu acendem no formulário.
+  const pousa = () => {
+    if (!car || atual !== 1) return;
+    ['name', 'uf', 'municipio', 'declared_area_ha'].map(f1).filter((x) => x.value.trim()).forEach((x, i) => {
+      x.style.setProperty('--i', i); x.classList.add('bc-pousa');
+      x.addEventListener('animationend', () => x.classList.remove('bc-pousa'), { once: true });
+    });
+    (f1('name').value.trim() ? next : f1('name')).focus({ preventScroll: true });
+    f1('name').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
   btnCar.addEventListener('click', async () => {
     const inp = f1('car_number');
     if (!inp.value.trim()) { erro('Informe o número do CAR para buscar os dados.'); inp.focus(); return; }
     erro(''); btnCar.disabled = true; btnCar.textContent = 'Buscando…';
+    let falha = '';
+    const tela = window.SisgeoBusca.abrir({ numero: inp.value.trim().toUpperCase(), denovo: () => poeIncra(car, tela),
+      aoFechar: (estado) => { if (estado === 'erro') { erro(falha); inp.focus(); } else pousa(); } });
     try {
       const d = await S.buscaCar(csrf, inp.value.trim());
       limpaCar();
@@ -93,8 +116,12 @@
       box.querySelector('.gi-box').insertAdjacentHTML('beforeend', '<button type="button" class="gi-link" data-pn-limpa>Limpar</button>');
       box.querySelector('[data-pn-limpa]').addEventListener('click', () => { inp.value = ''; limpaCar(); inp.focus(); });
       S.areasDoCar(passo(3), d);
-      poeIncra(d);
-    } catch (err) { limpaCar(); erro(err.message); }
+      const area = d.area_ha ? `${num(d.area_ha)} ha` : '';
+      const doCar = [{ rotulo: 'Município', valor: d.location, larga: true }, { rotulo: 'Área total', valor: area }, { rotulo: 'Perímetro', valor: 'No mapa' },
+        ...[['Reserva legal', 'legal_reserve_ha'], ['APP', 'app_ha']].map(([t, n]) => ({ rotulo: t, valor: d[n] ? `${num(d[n])} ha` : '', mantido: !!d[n] && !f3(n).dataset.giAuto }))].filter((x) => x.valor);
+      tela.car({ geometry: d.geometry, reserva: d.legal_reserve_rings, app: d.app_rings, resumo: [area, d.location].filter(Boolean).join(' · '), dados: doCar, preenchidos: doCar.filter((x) => !x.mantido).length });
+      poeIncra(d, tela);
+    } catch (err) { limpaCar(); falha = err.message; if (tela.aberta()) tela.semCar(falha); else erro(falha); }
     btnCar.disabled = false; btnCar.textContent = 'Buscar dados';
   });
   f1('car_number').addEventListener('input', () => { if (car && f1('car_number').value.trim() !== car.car_number) limpaCar(); });

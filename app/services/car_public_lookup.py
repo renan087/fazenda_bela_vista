@@ -54,9 +54,9 @@ def normalize_car_number(value: str | None) -> str:
     normalized = f"{compact[:2]}-{compact[2:9]}-{compact[9:]}" if len(compact) > 9 else compact
     match = CAR_NUMBER_PATTERN.fullmatch(normalized)
     if not match:
-        raise CarPublicLookupError("Informe um numero de CAR valido, no formato UF-codigo do imovel.")
+        raise CarPublicLookupError("Informe um número de CAR válido, no formato UF-código do imóvel.")
     if match.group("uf") not in SUPPORTED_UFS:
-        raise CarPublicLookupError("A UF informada nao esta disponivel no geosservico publico do CAR.")
+        raise CarPublicLookupError("O estado desse número não está disponível na consulta pública do CAR.")
     return normalized
 
 
@@ -87,7 +87,7 @@ def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
             detail_resp.raise_for_status()
             if hasattr(detail_resp, "text") and not (detail_resp.text or "").strip():
                 # Portal respondeu 200 com Content-Length: 0 -> recibo não existe no SICAR
-                raise CarPublicLookupError("Nenhum imovel publico foi encontrado para este numero do CAR.")
+                raise CarPublicLookupError("Nenhum imóvel foi encontrado com este número do CAR.")
             details = detail_resp.json()
             if not isinstance(details, dict):
                 return None
@@ -96,7 +96,7 @@ def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
                 return _parse_wfs_payload(details, normalized)
             id_origin = details.get("idOrigin")
             if not id_origin:
-                raise CarPublicLookupError("Nenhum imovel publico foi encontrado para este numero do CAR.")
+                raise CarPublicLookupError("Nenhum imóvel foi encontrado com este número do CAR.")
 
             shape_resp = client.get(f"{SICAR_PORTAL_API_URL}/downloadBase/getShapeByIdOrigin/{id_origin}")
             shape_resp.raise_for_status()
@@ -109,7 +109,7 @@ def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
 
     geometry, dbf_meta = _extract_area_imovel_from_zip(zip_bytes)
     if geometry is None:
-        raise CarPublicLookupError("O CAR foi localizado, mas nao possui um perimetro geografico publico utilizavel.")
+        raise CarPublicLookupError("O CAR foi localizado, mas não tem um perímetro público que dê para usar.")
 
     municipio = details.get("nameCity") or dbf_meta.get("municipio")
     uf = details.get("idState") or normalized[:2]
@@ -126,6 +126,8 @@ def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
         "condition": _clean_text(dbf_meta.get("tipo")),
         "legal_reserve_ha": _declared_area(zip_bytes, "reserva_legal"),
         "app_ha": _declared_area(zip_bytes, "preservacao_permanente"),
+        "legal_reserve_rings": _theme_rings(zip_bytes, "reserva_legal"),
+        "app_rings": _theme_rings(zip_bytes, "preservacao_permanente"),
         "source": "Consulta Publica SICAR",
     }
 
@@ -149,12 +151,12 @@ def _lookup_via_wfs(normalized: str) -> dict[str, Any]:
 def _parse_wfs_payload(payload: dict[str, Any], normalized: str) -> dict[str, Any]:
     features = payload.get("features") if isinstance(payload, dict) else None
     if not isinstance(features, list) or not features:
-        raise CarPublicLookupError("Nenhum imovel publico foi encontrado para este numero do CAR.")
+        raise CarPublicLookupError("Nenhum imóvel foi encontrado com este número do CAR.")
     feature = features[0] if isinstance(features[0], dict) else None
     geometry = _normalize_geometry(feature.get("geometry") if feature else None)
     properties = feature.get("properties") if feature and isinstance(feature.get("properties"), dict) else {}
     if geometry is None:
-        raise CarPublicLookupError("O CAR foi localizado, mas nao possui um perimetro geografico publico utilizavel.")
+        raise CarPublicLookupError("O CAR foi localizado, mas não tem um perímetro público que dê para usar.")
 
     return {
         "car_number": str(properties.get("cod_imovel") or normalized),
@@ -233,6 +235,34 @@ def _declared_area(zip_bytes: bytes, theme: str) -> float | None:
     totals = [r for r in rows if "total" in _ascii_lower(r.get("tema", ""))] or (rows if len(rows) == 1 else [])
     area = _number_or_none(totals[0].get("area")) if len(totals) == 1 else None
     return area or None
+
+
+def _theme_rings(zip_bytes: bytes, theme: str, *, max_rings: int = 12, max_points: int = 80) -> list[list[list[float]]]:
+    """Contornos simplificados da reserva legal ou da APP, só para ilustrar na tela (nunca para medir)."""
+    try:
+        outer = zipfile.ZipFile(io.BytesIO(zip_bytes))
+        name = next((n for n in outer.namelist() if theme in n.lower() and n.lower().endswith(".zip")), None)
+        if not name:
+            return []
+        inner = zipfile.ZipFile(io.BytesIO(outer.read(name)))
+        shp = next((n for n in inner.namelist() if n.lower().endswith(".shp")), None)
+        records = _parse_shp_records(inner.read(shp)) if shp else []
+    except (zipfile.BadZipFile, KeyError, OSError, struct.error):
+        return []
+
+    def size(ring: list[list[float]]) -> float:
+        return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])))
+
+    rings = [poly[0] for g in records for poly in ([g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"])]
+    out: list[list[list[float]]] = []
+    for ring in sorted(rings, key=size, reverse=True):
+        step = -(-len(ring) // max_points)
+        slim = [[round(x, 6), round(y, 6)] for x, y in ring[::step]]
+        if slim not in out:  # o tema repete o mesmo contorno na linha "Total"
+            out.append(slim)
+        if len(out) == max_rings:
+            break
+    return out
 
 
 def _parse_shp_records(data: bytes) -> list[dict[str, Any]]:
@@ -334,7 +364,7 @@ def _fetch_public_payload(params: dict[str, str]) -> dict[str, Any]:
 
     curl_path = shutil.which("curl")
     if not curl_path:
-        raise CarPublicLookupError("Nao foi possivel consultar o geosservico publico do CAR agora. Tente novamente mais tarde.")
+        raise CarPublicLookupError("O site do CAR não respondeu agora. Tente de novo em alguns minutos.")
     command = [
         curl_path,
         "--fail",
@@ -357,7 +387,7 @@ def _fetch_public_payload(params: dict[str, str]) -> dict[str, Any]:
             return payload
     except (OSError, subprocess.TimeoutExpired, ValueError, json.JSONDecodeError) as exc:
         logger.info("Cliente TLS alternativo do CAR indisponivel: %s", exc)
-    raise CarPublicLookupError("Nao foi possivel consultar o geosservico publico do CAR agora. Tente novamente mais tarde.")
+    raise CarPublicLookupError("O site do CAR não respondeu agora. Tente de novo em alguns minutos.")
 
 
 def _normalize_geometry(value: object) -> dict[str, Any] | None:
