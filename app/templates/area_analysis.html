@@ -88,9 +88,6 @@
 .aa.is-result .aa-zoom{top:100px}
 .aa-entry-h{display:flex;align-items:flex-start;gap:12px}.aa-entry-h>div{flex:1;min-width:0}
 .aa .aa-entry-x{flex:none;margin:-8px -10px -8px 0}
-/* Ao entrar, só o mapa e este botão: a janela abre quando a pessoa pede. */
-.aa-idle{position:absolute;z-index:6;left:0;right:0;bottom:36px;margin:0 auto;width:fit-content;display:none;align-items:center;justify-content:center;gap:10px;height:56px;padding:0 28px 0 22px;border:0;border-radius:18px;background:#446A36;color:#fff;font:600 16px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 14px 34px rgba(8,16,10,.38);transition:background-color .2s,transform .2s}
-.aa.is-idle .aa-idle{display:flex}.aa-idle:hover{background:#3A5C2E}.aa-idle:active{transform:scale(.98)}.aa-idle:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .aa-h1{margin:6px 0 0;font-size:24px;font-weight:700;letter-spacing:-.02em}
 .aa-methods{display:flex;flex-direction:column;gap:8px}
 .aa-method{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:9px 14px;border:1px solid rgba(22,32,26,.1);border-radius:14px;background:rgba(255,255,255,.6);font:inherit;color:#16201A;cursor:pointer}
@@ -214,6 +211,11 @@
 .aa-toast{position:absolute;z-index:8;left:50%;top:18px;transform:translate(-50%,-8px);max-width:min(460px,calc(100% - 40px));padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.4;color:#5C3D00;background:#FFF6E5;border:1px solid #F2D49B;box-shadow:0 10px 30px rgba(10,16,13,.25);opacity:0;pointer-events:none}
 .aa-toast.is-on{opacity:1;transform:translate(-50%,0)}
 .aa-toast.is-ok{color:#14532D;background:#E6F4E2;border-color:#B7DDB0}
+.aa-map.leaflet-grab:not(:active){cursor:crosshair}
+.aa-geo{position:absolute;z-index:5;left:0;top:0;display:flex;align-items:center;gap:7px;height:32px;padding:0 11px 0 9px;border-radius:10px;background:rgba(15,21,19,.88);color:#fff;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 8px 22px rgba(8,16,10,.35);opacity:0;visibility:hidden;pointer-events:none}
+.aa-geo.is-on{opacity:1;visibility:visible}.aa-geo svg{flex:none;opacity:.8}.aa-geo .ok,.aa-geo.is-ok .cp,.aa-geo.is-marking .cp{display:none}.aa-geo.is-marking{padding-left:11px}
+.aa-geo.is-ok{background:#1F7A3A}.aa-geo.is-ok .ok{display:block;opacity:1}
+.aa-geo-ring{position:absolute;z-index:4;width:40px;height:40px;margin:-20px 0 0 -20px;border:3px solid #9BCB6B;border-radius:50%;opacity:0;pointer-events:none}
 .aa-glogo{position:absolute;z-index:4;left:10px;bottom:8px;width:66px;height:26px;pointer-events:none}
 /* relevo: aptidão, altitude e Código Florestal */
 .aa-apts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
@@ -622,10 +624,11 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 }
 @media (prefers-reduced-motion:no-preference){.aa-ld{transition:opacity .2s,visibility .2s}.aa-ld-box{transition:transform .22s ease}}
 @media (prefers-reduced-motion:no-preference){
+ .aa-geo{transition:opacity .16s,visibility .16s,background-color .2s}.aa-geo-ring{animation:aa-geo-ring .6s ease-out}
  .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
  .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
  .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
- .aa-result,.aa-confirm,.aa-drawbar,.aa-idle{animation:aa-in .28s ease-out}
+ .aa-result,.aa-confirm,.aa-drawbar{animation:aa-in .28s ease-out}
  /* A janela de nova análise sai de dentro do menu (o palco corta o que ainda está atrás dele) e volta para lá ao fechar. */
  .aa-entry{animation:aa-from-menu .62s cubic-bezier(.16,1,.3,1) both}
  .aa-entry.is-leaving{animation:aa-to-menu .34s cubic-bezier(.5,0,.75,0) both;pointer-events:none}
@@ -636,6 +639,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-spin{animation:aa-rot .9s linear infinite}
  .aa-comp span{transition:width .5s ease}
 }
+@keyframes aa-geo-ring{from{opacity:1;transform:scale(.2)}to{opacity:0;transform:scale(1.3)}}
 @keyframes aa-from-menu{from{transform:translateX(calc(-100% - 100px));box-shadow:none}}
 @keyframes aa-to-menu{to{transform:translateX(calc(-100% - 100px));box-shadow:none}}
 @keyframes aa-entry-item{from{opacity:0;transform:translateX(-36px)}}
@@ -791,10 +795,10 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <div class="aa-base-foot" data-aa-base-foot></div>
       </div>
     </div>
+    <div class="aa-geo no-dark" data-aa-geo aria-hidden="true"><svg class="cp" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/></svg><svg class="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-aa-geo-tx></span></div>
+    <span class="sr-only" role="status" data-aa-geo-say></span>
     <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
     <img class="aa-glogo" data-aa-glogo alt="Google" hidden>
-
-    <button type="button" class="aa-idle" data-aa-open>{{ ic('plus', 20, 2.2) }}Nova análise</button>
 
     <section class="aa-entry aa-glass{% if aa_opened %} is-arriving is-load{% endif %}" data-aa-entry aria-labelledby="aa-entry-title"{% if not aa_opened %} hidden{% endif %}>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
@@ -1012,5 +1016,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 </div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=54"></script>
+<script src="/static/js/area_analysis.js?v=55"></script>
 {% endblock %}

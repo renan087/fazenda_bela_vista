@@ -261,7 +261,8 @@ def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
     page = area_app.get("/sisgeo")
     assert page.status_code == 200
     assert "De onde vem o perímetro?" in page.text and "Em breve" in page.text
-    # ao entrar, só o mapa; a janela de nova análise abre pelo botão, pelo menu (?nova=1) ou com um imóvel escolhido
+    # ao entrar, só o mapa; a janela de nova análise abre pelo menu (?nova=1) ou com um imóvel escolhido
+    assert 'data-aa-geo ' in page.text  # coordenada do ponto, que o clique no mapa copia
     assert 'class="aa is-idle"' in page.text and 'aria-labelledby="aa-entry-title" hidden>' in page.text
     for query in ("?nova=1", "?imovel=1", "?laudo=1"):
         opened = area_app.get(f"/sisgeo{query}").text

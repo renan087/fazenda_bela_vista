@@ -322,7 +322,7 @@
     if (file) $('[data-aa-filename] b').textContent = file.name;
   };
   fileInput.addEventListener('change', () => pickFile(fileInput.files[0]));
-  // Ao entrar fica só o mapa; a janela de nova análise abre pelo botão, pelo menu ou ao soltar um arquivo.
+  // Ao entrar fica só o mapa; a janela de nova análise abre pelo menu ou ao soltar um arquivo.
   const entry = $('[data-aa-entry]');
   let entryMove = 0;
   // Roda quando a animação da janela termina de verdade (ou na hora, com movimento reduzido); uma nova abertura ou saída anula a anterior.
@@ -345,12 +345,11 @@
     arrive();
     if (focus) $('[data-aa-entry-close]').focus({ preventScroll: true });
   };
-  $('[data-aa-open]').addEventListener('click', () => openEntry(true));
   $('[data-aa-entry-close]').addEventListener('click', () => {
     entry.classList.remove('is-arriving', 'is-load');
     entry.classList.add('is-leaving');
     root.classList.add('is-idle');
-    $('[data-aa-open]').focus({ preventScroll: true });
+    (wide() ? document.querySelector('.ax-nav a[href="/sisgeo?nova=1"]') : document.querySelector('[data-ax-open]'))?.focus({ preventScroll: true });
     afterMove(() => { show(entry, false); entry.classList.remove('is-leaving'); });
   });
   // “Nova análise” do menu, já dentro do SiSGeo: abre aqui mesmo, sem recarregar a página.
@@ -1583,6 +1582,20 @@
     const m = String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z]{2})(\d{7})([0-9A-F]{32})$/);
     return m ? `${m[1]}-${m[2]}-${m[3].match(/.{4}/g).join('.')}` : String(n || '');
   };
+  const copyText = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const t = document.createElement('textarea');
+      t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(t); t.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { /* segue */ }
+      t.remove();
+      return ok;
+    }
+  };
   const carBtn = $('[data-aa-car-copy]');
   const showCar = (p) => {
     const car = p && p.car_number ? fmtCar(p.car_number) : '';
@@ -1594,15 +1607,7 @@
   const COPY_IC = $('[data-aa-car-ic]').innerHTML;
   carBtn.addEventListener('click', async () => {
     const car = $('[data-aa-car-num]').textContent;
-    try {
-      await navigator.clipboard.writeText(car);
-    } catch {
-      const t = document.createElement('textarea');
-      t.value = car; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0';
-      document.body.appendChild(t); t.select();
-      try { document.execCommand('copy'); } catch { /* segue */ }
-      t.remove();
-    }
+    await copyText(car);
     carBtn.classList.add('is-copied');
     $('[data-aa-car-ic]').innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
     toast('Número do CAR copiado.', 'ok');
@@ -2743,6 +2748,52 @@
     $('[data-aa-title]').textContent = 'Nova análise';
     root.classList.remove('is-result');
     setError(errEntry, '');
+  });
+
+  // ---------------------------------------------------------------- coordenada do ponto
+  // Acompanha o mouse e, ao clicar, copia "latitude, longitude" em graus decimais: é só colar na busca do Google Maps.
+  // Desenhando ou corrigindo, o clique marca um canto: a coordenada aparece, mas não é copiada.
+  const geo = { el: $('[data-aa-geo]'), tx: $('[data-aa-geo-tx]'), say: $('[data-aa-geo-say]'), box: map.getContainer(), pt: null, timer: 0, dismiss: false };
+  const geoText = (ll) => { const p = ll.wrap(); return `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`; };
+  const geoMarking = () => !!state.draw || fx.on;
+  const geoHover = window.matchMedia('(hover: hover) and (pointer: fine)');
+  const geoDraw = (pt) => {
+    geo.pt = pt;
+    if (!geo.el.classList.contains('is-ok')) geo.tx.textContent = geoText(map.containerPointToLatLng(pt));
+    geo.el.classList.toggle('is-marking', geoMarking());
+    const w = geo.el.offsetWidth, h = geo.el.offsetHeight, W = geo.box.clientWidth, H = geo.box.clientHeight;
+    const x = pt.x + 18 + w > W - 8 ? pt.x - w - 14 : pt.x + 18;
+    const y = pt.y + 20 + h > H - 8 ? pt.y - h - 14 : pt.y + 20;
+    geo.el.style.transform = `translate(${Math.max(8, Math.min(x, W - w - 8))}px,${Math.max(8, y)}px)`;
+    geo.el.classList.add('is-on');
+  };
+  const geoHide = () => { geo.pt = null; geo.el.classList.remove('is-on'); };
+  map.on('mousemove', (e) => { if (geoHover.matches) geoDraw(e.containerPoint); });
+  map.on('moveend zoomend', () => { if (geo.pt) { if (geoHover.matches) geoDraw(geo.pt); else geoHide(); } });
+  geo.box.addEventListener('mouseleave', geoHide);
+  // O clique que só fecha um menu ou um balão aberto não copia.
+  geo.box.addEventListener('pointerdown', () => { geo.dismiss = baseBox.classList.contains('is-open') || !!pops.el || !!geo.box.querySelector('.leaflet-popup'); }, true);
+  map.on('click', async (e) => {
+    if (geoMarking() || geo.dismiss || !e.originalEvent) return;
+    const text = geoText(e.latlng);
+    const ok = await copyText(text);
+    if (!ok) { toast(`Não consegui copiar. Anote: ${text}`); return; }
+    const ring = document.createElement('i');
+    ring.className = 'aa-geo-ring';
+    ring.style.left = `${e.containerPoint.x}px`;
+    ring.style.top = `${e.containerPoint.y}px`;
+    geo.el.before(ring);
+    setTimeout(() => ring.remove(), 700);
+    geo.el.classList.add('is-ok');
+    geo.tx.textContent = `Copiado: ${text}`;
+    geo.say.textContent = `Coordenada ${text} copiada.`;
+    geoDraw(geoHover.matches && geo.pt ? geo.pt : e.containerPoint);
+    clearTimeout(geo.timer);
+    geo.timer = setTimeout(() => {
+      geo.el.classList.remove('is-ok');
+      geo.say.textContent = '';
+      if (geo.pt && geoHover.matches) geoDraw(geo.pt); else geoHide();
+    }, 2000);
   });
 
   goLabel();
