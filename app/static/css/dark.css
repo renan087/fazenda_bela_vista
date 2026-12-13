@@ -12350,6 +12350,14 @@ html[data-sf-theme="dark"] .ri-ib.is-plain { border-color: transparent; backgrou
 html[data-sf-theme="dark"] .ri-ib.is-plain:hover { background: var(--ri-soft); }
 html[data-sf-theme="dark"] .ri-empty .ic { background: var(--ri-brand-l); color: #9BCB6B; }
 html[data-sf-theme="dark"] .ri-empty p { color: var(--ri-sub); }
+html[data-sf-theme="dark"] .ri-menu .ri-ib[aria-expanded="true"] { background: var(--ri-soft); color: var(--ri-ink); }
+html[data-sf-theme="dark"] .ri-menu-p { background: #121916; box-shadow: 0 16px 36px rgba(0, 0, 0, 0.31); }
+html[data-sf-theme="dark"] .ri-menu-p [role=menuitem] { background: none; color: var(--ri-ink); }
+html[data-sf-theme="dark"] .ri-menu-p [role=menuitem] svg { color: var(--ri-sub); }
+html[data-sf-theme="dark"] .ri-menu-p [role=menuitem]:hover { background: var(--ri-soft); }
+html[data-sf-theme="dark"] .ri-menu-p hr { background: var(--ri-line2); }
+html[data-sf-theme="dark"] .ri-menu-p .is-danger, html[data-sf-theme="dark"] .ri-menu-p .is-danger svg { color: #F4A097; }
+html[data-sf-theme="dark"] .ri-menu-p .is-danger:hover { background: #2C1715; }
 html[data-sf-theme="dark"] .ri-side-tt p { color: var(--ri-sub); }
 html[data-sf-theme="dark"] .ri-kv>span { color: var(--ri-sub); }
 html[data-sf-theme="dark"] .ri-kv>b a { color: #9BCB6B; }

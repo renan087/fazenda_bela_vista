@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=2">{% endblock %}
 {% block content %}
 <style>
 .ri{--ri-ink:#16201A;--ri-sub:#5B6660;--ri-mut:#7A857E;--ri-line:#E3E8E2;--ri-line2:#EEF1ED;--ri-soft:#F6F8F5;--ri-brand:#446A36;--ri-brand-h:#3A5C2E;--ri-brand-d:#294127;--ri-brand-l:#EEF3EB;
@@ -71,7 +71,18 @@
 .ri-empty b{font-size:15px}.ri-empty p{margin:0 0 10px;max-width:420px;font-size:13.5px;line-height:1.5;color:var(--ri-sub)}
 /* painel de detalhes */
 .ri-side{position:sticky;top:24px;display:flex;flex-direction:column;max-height:calc(100dvh - 48px);overflow:hidden}
-.ri-side-in{display:flex;flex-direction:column;gap:16px;padding:18px;overflow-y:auto;opacity:1;transition:opacity .16s}
+.ri-side-in{display:flex;flex-direction:column;gap:14px;padding:18px;overflow-y:auto;scrollbar-width:none;opacity:1;transition:opacity .16s}
+.ri-side-in::-webkit-scrollbar{display:none}
+.ri-side-in.is-mais{-webkit-mask-image:linear-gradient(#000 calc(100% - 36px),transparent);mask-image:linear-gradient(#000 calc(100% - 36px),transparent)}
+.ri-menu{position:relative;flex:none;margin:-4px -6px 0 0}.ri-menu .ri-ib{width:44px;height:44px}
+.ri-menu .ri-ib[aria-expanded="true"]{background:var(--ri-soft);color:var(--ri-ink)}
+.ri-menu-p{position:absolute;right:0;top:calc(100% + 4px);z-index:20;width:232px;padding:6px;border:1px solid var(--ri-line);border-radius:14px;background:#fff;box-shadow:0 16px 36px rgba(22,32,26,.14);opacity:0;transform:translateY(-6px) scale(.98);transform-origin:100% 0;transition:opacity .15s,transform .15s}
+.ri-menu-p.is-on{opacity:1;transform:none}
+.ri-menu-p [role=menuitem]{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 10px;border:0;border-radius:9px;background:none;color:var(--ri-ink);font:500 14px/1.3 Inter,system-ui,sans-serif;text-align:left;text-decoration:none;cursor:pointer;transition:background-color .12s}
+.ri-menu-p [role=menuitem] svg{flex:none;color:var(--ri-sub)}
+.ri-menu-p [role=menuitem]:hover{background:var(--ri-soft)}
+.ri-menu-p hr{height:1px;margin:6px 4px;border:0;background:var(--ri-line2)}
+.ri-menu-p .is-danger,.ri-menu-p .is-danger svg{color:#B42318}.ri-menu-p .is-danger:hover{background:#FDECEA}
 .ri-side-in.is-swap{opacity:0}
 .ri-side-head{display:flex;align-items:flex-start;gap:12px}
 .ri-side-head .ri-av{width:48px;height:48px;border-radius:14px;font-size:15px}
@@ -90,15 +101,16 @@
 .ri-kv>b a{color:var(--ri-brand);text-decoration:none}.ri-kv>b a:hover{text-decoration:underline}
 .ri-copy{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0;border:0;background:none;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ri-ink);cursor:pointer;text-align:right;overflow-wrap:anywhere}
 .ri-copy svg{flex:none;color:var(--ri-mut)}.ri-copy:hover svg{color:var(--ri-brand)}
-.ri-acts.is-two{flex-wrap:nowrap}.ri-acts.is-two .ri-btn,.ri-acts.is-two .ri-btn.is-primary{flex:1 1 0;min-width:0;padding:0 10px}
+.ri-acts.is-two{flex-wrap:nowrap}.ri-acts.is-two .ri-btn,.ri-acts.is-two .ri-btn.is-primary{flex:1 1 auto;min-width:0;padding:0 10px}
 .ri-side-nm{display:flex;align-items:center;min-height:32px}
-.ri-bl{padding-top:4px;border-top:1px solid var(--ri-line2)}.ri-bl+.ri-bl{margin-top:-6px}
-.ri-bl-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.ri-bl-h h4{margin:0;font-size:14px;font-weight:700}.ri-bl-h .ri-link{min-height:44px;align-self:auto}
+.ri-bl{padding-top:12px;border-top:1px solid var(--ri-line2)}.ri-bl+.ri-bl{margin-top:-4px}
+.ri-bl h4{margin:0 0 4px;font-size:14px;font-weight:700}
 .ri-fx{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;font-size:13.5px}
 .ri-fx>span{flex:none;color:var(--ri-sub)}.ri-fx>div{display:flex;align-items:center;justify-content:flex-end;min-width:0}
 .ri-fx b{min-width:0;font-weight:600;text-align:right;overflow-wrap:anywhere}.ri-fx b.is-no{color:#6B766F;font-weight:400}
 .ri-fx b a{color:var(--ri-brand);text-decoration:none}.ri-fx b a:hover{text-decoration:underline}
 .ri-fx.is-code{display:block;padding-bottom:2px}.ri-fx.is-code>div{justify-content:space-between}.ri-fx.is-code b{font:600 11.5px/1.3 ui-monospace,Menlo,monospace;text-align:left}
+.ri-fx.is-long{display:block;padding:6px 0 4px}.ri-fx.is-long>div{justify-content:space-between;gap:8px}.ri-fx.is-long b{font-size:13px;line-height:1.4;text-align:left}
 .ri-cp{position:relative;flex:none;width:32px;height:32px;margin-right:-8px;border:0;border-radius:8px;background:none;color:var(--ri-sub);cursor:pointer;transition:background-color .15s,color .15s}
 .ri-cp::after{content:"";position:absolute;inset:-6px}
 .ri-cp:hover{background:var(--ri-brand-l);color:var(--ri-brand)}
@@ -252,6 +264,7 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
   <div class="ri-toast" data-ri-toast role="status" aria-live="polite"></div>
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
-<script src="/static/js/sisgeo_imovel.js?v=3"></script>
-<script src="/static/js/area_records.js?v=8"></script>
+<script src="/static/js/sisgeo_imovel.js?v=4"></script>
+<script src="/static/js/sisgeo_busca.js?v=3"></script>
+<script src="/static/js/area_records.js?v=9"></script>
 {% endblock %}

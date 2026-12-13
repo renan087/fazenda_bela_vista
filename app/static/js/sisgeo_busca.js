@@ -77,12 +77,13 @@ window.SisgeoBusca = (() => {
     const decifra = (els) => {
       clearInterval(cifra);
       const textos = els.map((el) => el.dataset.v); let k = 0;
+      const passo = textos.map((t) => Math.max(0.9, t.length / 30)); // texto longo se decifra no mesmo tempo
       const pinta = () => els.forEach((el, i) => {
-        const certo = calmo ? Infinity : Math.floor((k - 6 - i * 4) * 0.9);
+        const certo = calmo ? Infinity : Math.floor((k - 6 - i * 4) * passo[i]);
         el.textContent = certo >= textos[i].length ? textos[i] : [...textos[i]].map((c, j) => (j < certo || ' .,-'.includes(c) ? c : LETRAS[(k * 7 + j * 5 + i * 3) % LETRAS.length])).join('');
       });
       pinta();
-      if (!calmo) cifra = setInterval(() => { k += 1; pinta(); if (k > 70) clearInterval(cifra); }, 40);
+      if (!calmo) cifra = setInterval(() => { k += 1; pinta(); if (k > 70) { clearInterval(cifra); els.forEach((el, i) => { el.textContent = textos[i]; }); } }, 40);
     };
     const marca = (n, cls, st) => {
       [$(`[data-fonte="${n}"]`), $(`[data-folha="${n}"]`)].forEach((el) => { el.classList.remove('is-lendo', 'is-ok', 'is-alerta', 'is-ruim'); if (cls) el.classList.add(cls); });
@@ -150,7 +151,7 @@ window.SisgeoBusca = (() => {
       }
       if (!aberto) return;
       estado = 'pronto'; d.classList.add('is-fim'); narra('Tudo junto no mesmo terreno.');
-      encerra({ titulo: completo ? 'Cadastro preenchido' : 'Dados encontrados', rodape: 'Nada foi salvo ainda. Confira antes de salvar.', botao: 'Conferir os dados' });
+      encerra({ titulo: !total ? 'Nada novo para preencher' : completo ? 'Cadastro preenchido' : 'Dados encontrados', rodape: 'Nada foi salvo ainda. Confira antes de salvar.', botao: 'Conferir os dados' });
     };
     const roda = async () => {
       lendo(1, 'Procurando o terreno no mapa do CAR…');

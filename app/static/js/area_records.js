@@ -34,6 +34,9 @@
     copy: 'M9 9h10v10H9zM5 15V5h10',
     plus: 'M12 5v14M5 12h14',
     x: 'm6 6 12 12M18 6 6 18',
+    dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
+    area: 'M5 6l9-2 5 7-3 8-10 1zM5 6h.01M14 4h.01M19 11h.01M16 19h.01M6 20h.01',
     chev: 'm9 6 6 6-6 6',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
@@ -203,29 +206,38 @@
   const copyIcon = (text, name) => `<button type="button" class="ri-cp" data-copy="${esc(text)}" data-copy-name="${esc(name)}" aria-label="Copiar ${esc(name)}" title="Copiar"><span>${ic('copy', 15)}</span><span>${ic('check', 15, 2.6)}</span></button>`;
   const ha = (n) => (n ? fmtHa(n) : '');
   // linha da ficha: "Não informado" quando vazio e ícone de copiar quando pedido
-  const row = (label, value, o = {}) => `<div class="ri-fx${o.mono && value ? ' is-code' : ''}"><span>${esc(label)}</span><div><b class="${value ? '' : 'is-no'}">${value ? o.html || esc(value) : esc(o.none || 'Não informado')}</b>${value && o.copy !== false ? copyIcon(value, label) : ''}</div></div>`;
-  const block = (title, part, p, rows) => `<section class="ri-bl"><div class="ri-bl-h"><h4>${title}</h4><button type="button" class="ri-link" data-act="edit-prop" data-part="${part}" data-id="${p.id}" aria-label="Editar ${esc(title)}">${ic('edit', 14)}Editar</button></div>${rows}</section>`;
+  const row = (label, value, o = {}) => `<div class="ri-fx${o.mono && value ? ' is-code' : ''}${String(value || '').length > 34 && !o.mono ? ' is-long' : ''}"><span>${esc(label)}</span><div><b class="${value ? '' : 'is-no'}">${value ? o.html || esc(value) : esc(o.none || 'Não informado')}</b>${value && o.copy !== false ? copyIcon(value, label) : ''}</div></div>`;
+  const block = (title, rows) => `<section class="ri-bl"><h4>${title}</h4>${rows}</section>`;
+  // menu de três pontinhos do imóvel: o que não é do dia a dia sai da frente da ficha
+  const menuProp = (p, reps, canGo) => {
+    const bt = (act, icon, t, cls = '', extra = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${p.id}"${extra}>${ic(icon, 17)}${t}</button>`;
+    const go = (href, icon, t) => `<a role="menuitem" href="${href}">${ic(icon, 17)}${t}</a>`;
+    return `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(p.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
+      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(`/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}
+        ${bt('edit-prop', 'search', 'Buscar dados pelo CAR', '', ' data-part="imovel" data-buscar')}${bt('edit-prop', 'area', p.has_geometry ? 'Trocar o perímetro' : 'Informar o perímetro', '', ' data-part="perimetro"')}
+        <hr>${bt('del-prop', 'trash', 'Excluir imóvel', 'is-danger')}</div></div>`;
+  };
   const sideProp = (p) => {
     const reps = data.reports.filter((r) => r.property_id === p.id);
     const canGo = p.has_geometry || p.car_number;
-    return `<div class="ri-side-head"><span class="ri-av">${esc(initials(p.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(p.name)}</h3>${copyIcon(p.name, 'Nome do imóvel')}</div><p>${esc([p.location || 'Município não informado', ha(p.total_area_ha)].filter(Boolean).join(' · '))}</p></div>
+    return `<div class="ri-side-head"><span class="ri-av">${esc(initials(p.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(p.name)}</h3>${copyIcon(p.name, 'Nome do imóvel')}</div><p>${esc([p.location || 'Município não informado', ha(p.total_area_ha)].filter(Boolean).join(' · '))}</p></div>${menuProp(p, reps, canGo)}
       <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>
       <div class="ri-acts is-two">
-        ${canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}Analisar</a><a class="ri-btn" href="/sisgeo?imovel=${p.id}&gerar=laudo">${ic('doc', 16)}Gerar laudo</a>`
-    : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar o perímetro</button>`}
+        ${canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}Analisar</a>`
+    : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar perímetro</button>`}
+        <button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 16)}Editar imóvel</button>
       </div>
-      ${block('Identificação', 'identificacao', p, row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
-      ${block('Registros do imóvel', 'registros', p, row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
-      ${block('CAR', 'car', p, row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
-      ${block('Perímetro', 'perimetro', p, row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
+      ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
+      ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
+      ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
+      ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
       ${p.notes ? `<div class="ri-note">${esc(p.notes)}</div>` : ''}
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
-      ${miniReports(reps)}
-      <button type="button" class="ri-link is-danger" data-act="del-prop" data-id="${p.id}">${ic('trash', 16)}Excluir imóvel</button>`;
+      ${miniReports(reps)}`;
   };
-  // edição por partes: cada bloco abre a sua gaveta e o resto do cadastro fica como está
-  const openPart = (part, p) => window.SisgeoImovel.abrir(part, {
-    csrf, imovel: p, clientes: data.clients, avisa: toast,
+  // edição: um modal com o cadastro inteiro, ou só o do perímetro
+  const openPart = (part, p, buscar) => window.SisgeoImovel.abrir(part, {
+    csrf, buscar, centro: true, imovel: p, clientes: data.clients, avisa: toast,
     aoMudarClientes: (c) => { data.clients = c; renderAll(); },
     aoSalvar: (out) => { data = { ...out.data, reports: out.data.reports || [] }; ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
   });
@@ -272,17 +284,52 @@
     const item = s && byId({ prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
     const html = item ? { prop: sideProp, client: sideClient, report: sideReport }[s.kind](item)
       : `<div class="ri-side-empty">${{ report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
-    if (reduce || !wide()) { sideIn.innerHTML = html; return; }
+    if (reduce || !wide()) { sideIn.innerHTML = html; temMais(); return; }
     sideIn.classList.add('is-swap');
-    setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; }, 90);
+    setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; temMais(); }, 90);
   }
+  // sem barra de rolagem: um esmaecido no pé mostra que a ficha continua
+  function temMais() { sideIn.classList.toggle('is-mais', sideIn.scrollHeight - sideIn.clientHeight - sideIn.scrollTop > 4); }
+  sideIn.addEventListener('scroll', temMais, { passive: true });
+
+  // menu de três pontinhos: fecha ao clicar fora, com Esc e ao escolher
+  const fechaMenu = (foco) => {
+    const b = sideIn.querySelector('[data-menu-b][aria-expanded="true"]');
+    if (!b) return false;
+    const p = b.nextElementSibling;
+    b.setAttribute('aria-expanded', 'false');
+    p.classList.remove('is-on');
+    setTimeout(() => { if (b.getAttribute('aria-expanded') === 'false') p.hidden = true; }, reduce ? 0 : 150);
+    if (foco) b.focus({ preventScroll: true });
+    return true;
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-menu-b]');
+    const abre = b && b.getAttribute('aria-expanded') !== 'true';
+    if (!e.target.closest('[data-menu-p] hr')) fechaMenu();
+    if (!abre) return;
+    const p = b.nextElementSibling;
+    b.setAttribute('aria-expanded', 'true');
+    p.hidden = false;
+    p.getBoundingClientRect();
+    p.classList.add('is-on');
+    if (!e.detail) p.querySelector('[role=menuitem]').focus(); // aberto pelo teclado
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && fechaMenu(true)) { e.stopImmediatePropagation(); return; }
+    const p = e.target.closest && e.target.closest('[data-menu-p]');
+    if (!p || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const it = [...p.querySelectorAll('[role=menuitem]')];
+    it[(it.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length].focus();
+  });
   const openSheet = () => {
     if (wide()) return;
     sideLast = document.activeElement;
     sideOpen = true;
     sideIn.scrollTop = 0;
     sideScrim.hidden = false;
-    requestAnimationFrame(() => { side.classList.add('is-open'); sideScrim.classList.add('is-on'); });
+    requestAnimationFrame(() => { temMais(); side.classList.add('is-open'); sideScrim.classList.add('is-on'); });
     setTimeout(() => { const x = sideIn.querySelector('[data-side-close]'); if (x) x.focus({ preventScroll: true }); }, 60);
   };
   const closeSheet = () => {
@@ -318,6 +365,7 @@
   addEventListener('resize', () => {
     if (wide() && sideOpen) { sideOpen = false; side.classList.remove('is-open'); sideScrim.classList.remove('is-on'); sideScrim.hidden = true; }
     if (wide() && !sideIn.innerHTML) renderList();
+    temMais();
   });
 
   // ------------------------------------------------------------ confirmação
@@ -373,7 +421,7 @@
     const c = byId(data.clients, id);
     const r = byId(data.reports, id);
     switch (a.dataset.act) {
-      case 'edit-prop': openPart(a.dataset.part, p); break;
+      case 'edit-prop': openPart(a.dataset.part, p, 'buscar' in a.dataset); break;
       case 'edit-client': openClient(c); break;
       case 'go-client':
         closeSheet();

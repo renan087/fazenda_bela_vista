@@ -55,25 +55,12 @@
     const g = await S.registroNoIncra(csrf, d.geometry);
     if (car !== d) return;
     el.placeholder = DICA_NOME;
-    const c = (g && g.cadastro) || {};
-    const poe = (x, rotulo, valor, origem) => ({ rotulo, valor, entrou: S.preenche(x, valor, origem), mantido: !!valor && x.value.trim() !== String(valor).trim() });
-    const doNome = poe(el, 'Nome do imóvel', g && g.nome, 'Do INCRA');
+    const { c, receita, cancelado, achou, tela: achados } = S.poeRegistros((n) => (n === 'name' ? el : f3(n)), g);
     if (!el.value.trim() && atual === 1 && (document.activeElement === btnCar || document.activeElement === document.body)) el.focus();
-    const receita = (g && g.dono && g.dono.cafir) || {};
-    const cancelado = receita.situacao_categoria === 'cancelado';
-    const doItr = poe(f3('itr_number'), 'ITR / NIRF / CIB', cancelado ? '' : c.itr, 'Da Receita');
-    const doIncra = [['ccir_number', 'CCIR', c.ccir], ['registration', 'Matrícula', c.matricula], ['registry_office', 'Cartório', c.cartorio]].map(([n, t, v]) => poe(f3(n), t, v, 'Do INCRA'));
-    const quantos = (lista) => lista.filter((x) => x.entrou).length;
-    const achou = quantos([doItr, ...doIncra]);
-    if (tela && !g) tela.incraFora();
-    else if (tela) {
-      const dados = [doNome, ...doIncra].filter((x) => x.valor);
-      const naReceita = [doItr, { rotulo: 'Situação', valor: receita.situacao }].filter((x) => x.valor);
-      tela.incra({ nome: el.value.trim(), dados, preenchidos: quantos(dados), receita: c.ccir ? { cancelado, fora: !!g.receita_fora, dados: doItr.valor ? naReceita : [], preenchidos: quantos([doItr]) } : null });
-    }
+    if (tela && !g) tela.incraFora(); else if (tela) tela.incra(achados);
     const areas = d.legal_reserve_ha || d.app_ha ? 'As áreas do CAR já estão preenchidas. ' : '';
     if (!g) avisaAuto('info', 'O INCRA não respondeu agora', `${areas}Preencha os registros à mão ou tente de novo.`, true);
-    else if (achou) avisaAuto('ok', 'Preenchemos com os dados oficiais', `${c.cartorio ? 'Do cartório, o INCRA informa só o código (CNS): troque pelo nome, se souber. ' : ''}${cancelado ? 'Na Receita, a inscrição ligada a este imóvel está cancelada: confira o ITR / NIRF / CIB. ' : c.itr ? (receita.situacao ? `Situação na Receita: ${esc(receita.situacao)}. ` : '') : 'O ITR / NIRF / CIB você informa. '}Confira tudo antes de salvar.`);
+    else if (achou) avisaAuto('ok', 'Preenchemos com os dados oficiais', `${/^CNS /.test(c.cartorio || '') ? 'Do cartório, o INCRA informa só o código (CNS): troque pelo nome, se souber. ' : ''}${cancelado ? 'Na Receita, a inscrição ligada a este imóvel está cancelada: confira o ITR / NIRF / CIB. ' : c.itr ? (receita.situacao ? `Situação na Receita: ${esc(receita.situacao)}. ` : '') : 'O ITR / NIRF / CIB você informa. '}Confira tudo antes de salvar.`);
     else if (!c.ccir) avisaAuto('info', 'Não achamos um registro único no INCRA para esta área', `${areas}Preencha os registros com os documentos do imóvel.`);
     else avisaAuto('');
     if (atual === 4) vai(4, false); // a conferência já estava aberta quando a resposta chegou

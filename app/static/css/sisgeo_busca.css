@@ -80,7 +80,7 @@ html[data-sf-theme="dark"] .bc{--sup:#1A221E;--suave:#222B26;--tin:#EDF2EE;--sec
 .bc-abre{display:grid;grid-template-rows:0fr;transition:grid-template-rows .55s cubic-bezier(.3,1,.3,1)}.bc-abre>div{overflow:hidden;min-height:0}.bc-abre.is-on{grid-template-rows:1fr}
 .bc .bc-vals{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:10px 14px;padding:10px 0 4px}
 .bc-vals .is-larga{grid-column:span 2}.bc-vals dt{font-size:12px;color:var(--sec)}
-.bc-vals dd{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bc-vals dd{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bc-vals .is-larga dd{white-space:normal;overflow-wrap:anywhere}
 .bc-box{display:flex;gap:10px;align-items:flex-start;margin-top:8px;padding:11px 13px;border-radius:12px;font-size:13px;background:var(--suave)}.bc-box svg{flex:none;margin-top:1px}
 .is-alerta .bc-box{background:var(--amf)}.is-alerta .bc-box svg{color:var(--am)}.is-ruim .bc-box{background:var(--erf)}.is-ruim .bc-box svg{color:var(--er)}
 .bc-pe{display:flex;align-items:center;gap:10px;padding:14px 28px 20px;border-top:1px solid var(--lin2)}.bc-pe p{flex:1;font-size:12.5px;line-height:1.4;color:var(--sec)}

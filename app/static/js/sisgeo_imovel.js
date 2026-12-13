@@ -155,11 +155,13 @@ window.SisgeoImovel = (() => {
 
   // ------------------------------------------------------------ gavetas
   const pilha = [];
-  const abreGaveta = ({ titulo, sub, corpo, salvar = 'Salvar', larga, pronto, aoEnviar }) => {
+  const abreGaveta = ({ titulo, sub, corpo, salvar = 'Salvar', larga, centro, pronto, aoEnviar }) => {
+    // Editar imóvel é um modal no centro da tela; o que abre por cima dele também fica no centro.
+    const noCentro = centro || (pilha.length > 0 && pilha[pilha.length - 1].centro);
     const host = document.createElement('div');
     host.className = 'gi';
     const t = `gi-t-${seq += 1}`;
-    host.innerHTML = `<div class="gi-scrim"></div><section class="gi-dr${larga ? ' is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${t}"><form novalidate style="display:contents">
+    host.innerHTML = `<div class="gi-scrim"></div><section class="gi-dr${larga ? ' is-wide' : ''}${noCentro ? ' is-centro' : ''}" role="dialog" aria-modal="true" aria-labelledby="${t}"><form novalidate style="display:contents">
       <div class="gi-dr-h"><div><h2 class="gi-h2" id="${t}">${esc(titulo)}</h2><p class="gi-desc">${esc(sub || '')}</p></div><button type="button" class="gi-x" data-gi-fecha aria-label="Fechar">${ic('x', 18, 2)}</button></div>
       <div class="gi-dr-b"><div class="gi-box is-err" role="alert" data-gi-erro hidden></div>${corpo}</div>
       <div class="gi-dr-f"><button type="button" class="gi-btn" data-gi-fecha>Cancelar</button><button type="submit" class="gi-btn is-primary">${esc(salvar)}</button></div></form></section>`;
@@ -171,7 +173,7 @@ window.SisgeoImovel = (() => {
     const go = host.querySelector('[type=submit]');
     const erro = (m) => { const e = host.querySelector('[data-gi-erro]'); e.textContent = m || ''; e.hidden = !m; if (m) host.querySelector('.gi-dr-b').scrollTop = 0; };
     const g = {
-      host, corpo: host.querySelector('.gi-dr-b'), erro, fechada: false,
+      host, corpo: host.querySelector('.gi-dr-b'), erro, fechada: false, centro: noCentro,
       fecha(forca) {
         if (g.fechada || (go.disabled && !forca)) return;
         g.fechada = true;
@@ -202,6 +204,7 @@ window.SisgeoImovel = (() => {
   window.addEventListener('keydown', (e) => {
     const g = pilha[pilha.length - 1];
     if (!g) return;
+    if (document.querySelector('dialog[open]')) { if (e.key === 'Escape') e.stopImmediatePropagation(); return; } // o modal da busca cuida do próprio teclado
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); g.fecha(); return; }
     if (e.key !== 'Tab') return;
     const f = [...g.host.querySelectorAll('button,input,select,textarea,a[href]')].filter((x) => !x.disabled && x.offsetParent);
@@ -234,6 +237,24 @@ window.SisgeoImovel = (() => {
     }
     delete el.dataset.giAuto;
   };
+  // Compara sem ligar para pontos, acentos e maiúsculas: "304.026" e "304026" são o mesmo número.
+  const limpo = (v) => String(v || '').normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+  const poe = (x, rotulo, valor, origem) => ({ rotulo, valor, entrou: preenche(x, valor, origem), mantido: !!valor && limpo(x.value) !== limpo(valor) });
+  const quantos = (lista) => lista.filter((x) => x.entrou).length;
+  // Põe no cadastro o que veio do INCRA e da Receita (só em campo vazio) e devolve o que o modal da busca mostra.
+  // `f(nome)` acha o campo. Inscrição cancelada na Receita não é usada.
+  const poeRegistros = (f, g) => {
+    const c = (g && g.cadastro) || {};
+    const receita = (g && g.dono && g.dono.cafir) || {};
+    const cancelado = receita.situacao_categoria === 'cancelado';
+    const doNome = poe(f('name'), 'Nome do imóvel', g && g.nome, 'Do INCRA');
+    const doItr = poe(f('itr_number'), 'ITR / NIRF / CIB', cancelado ? '' : c.itr, 'Da Receita');
+    const doIncra = [['ccir_number', 'CCIR', c.ccir], ['registration', 'Matrícula', c.matricula], ['registry_office', 'Cartório', c.cartorio]].map(([n, t, v]) => ({ ...poe(f(n), t, v, 'Do INCRA'), larga: n === 'registry_office' }));
+    const dados = [doNome, ...doIncra].filter((x) => x.valor);
+    const naReceita = [doItr, { rotulo: 'Situação', valor: receita.situacao }].filter((x) => x.valor);
+    return { c, receita, cancelado, achou: quantos([doItr, ...doIncra]),
+      tela: { nome: f('name').value.trim(), dados, preenchidos: quantos(dados), receita: c.ccir ? { cancelado, fora: !!(g && g.receita_fora), dados: doItr.valor ? naReceita : [], preenchidos: quantos([doItr]) } : null } };
+  };
   const areasDoCar = (el, d) => ['legal_reserve_ha', 'app_ha'].forEach((n) => { const i = el.querySelector(`[name="${n}"]`); desfaz(i); preenche(i, d[n] && num(d[n]), 'Do CAR'); });
 
   /* abrir(parte, { csrf, imovel, clientes, aoSalvar, avisa, sub })
@@ -263,6 +284,7 @@ window.SisgeoImovel = (() => {
         },
       });
     }
+    if (parte === 'imovel') return editaImovel(im, grava, o);
     if (parte === 'identificacao') {
       const loc = separaLocal(im.location);
       return abreGaveta({
@@ -303,7 +325,7 @@ window.SisgeoImovel = (() => {
     if (parte === 'perimetro') {
       let per;
       return abreGaveta({
-        titulo: 'Perímetro no mapa', sub: im.has_geometry ? `Hoje: ${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}. O novo entra no lugar.` : 'É o contorno que o SiSGeo analisa.', larga: true, salvar: 'Salvar perímetro', corpo: '<div data-gi-per></div>',
+        titulo: 'Perímetro no mapa', sub: im.has_geometry ? `Hoje: ${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}. O novo entra no lugar.` : 'É o contorno que o SiSGeo analisa.', larga: true, centro: o.centro, salvar: 'Salvar perímetro', corpo: '<div data-gi-per></div>',
         pronto: (g) => { per = perimetro(g.corpo.querySelector('[data-gi-per]'), { csrf: o.csrf, carNumero: () => im.car_number, local: () => separaLocal(im.location), erro: g.erro }); },
         aoEnviar: async (g) => {
           const v = await per.valor();
@@ -314,6 +336,103 @@ window.SisgeoImovel = (() => {
       });
     }
     return null;
+  }
+
+  // ------------------------------------------------------------ Editar imóvel: o cadastro inteiro num modal
+  // A busca pelo CAR usa o mesmo modal do Novo imóvel e só completa o que está vazio. Vai para o servidor só o que mudou.
+  function editaImovel(im, grava, o) {
+    let antes = {}; let car = null; let usaPer = false;
+    const valores = (g) => { const v = le(g.corpo); delete v.uf; delete v.municipio; return v; };
+    const linhaPer = (g) => {
+      const t = usaPer ? `${num(car.area_ha)} ha, do CAR. Entra no mapa ao salvar.` : im.has_geometry ? `${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}` : 'Sem perímetro. É o contorno que o SiSGeo analisa.';
+      g.corpo.querySelector('[data-gi-linha-per]').innerHTML = `<div><h3 class="gi-h3">Perímetro no mapa</h3><p class="gi-desc">${esc(t)}</p></div><button type="button" class="gi-btn" data-gi-troca-per>${im.has_geometry ? 'Trocar' : 'Informar'}</button>`;
+    };
+    return abreGaveta({
+      titulo: 'Editar imóvel', sub: im.name, larga: true, centro: true, salvar: 'Salvar alterações',
+      corpo: `<div class="gi-carbox" style="margin:0"><h3 class="gi-h2">Completar pelo CAR</h3><p class="gi-desc">Buscamos no CAR, no INCRA e na Receita e preenchemos só o que estiver vazio. O que você já informou não muda.</p>
+          <div class="gi-inl" style="margin-top:12px"><input class="gi-in is-mono" name="car_number" value="${esc(im.car_number || '')}" aria-label="Número do CAR" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-gi-busca>Buscar dados</button></div></div>
+        <div class="gi-col"><h3 class="gi-h2">Identificação</h3>${campoCliente(o.clientes || [], im.client_id)}${camposIdent({ ...im, ...separaLocal(im.location), declared_area_ha: im.total_area_ha }, true, im.has_geometry ? `A análise usa a área do mapa: ${im.area_label}.` : '', true)}</div>
+        <div class="gi-grp gi-per-l" style="margin:4px 0 0" data-gi-linha-per></div>
+        <div class="gi-grp" style="margin:4px 0 0"><h3 class="gi-h2" style="margin-bottom:12px">Registros do imóvel</h3><div class="gi-g2">${camposRegistro(im, true)}</div></div>
+        <div class="gi-grp" style="margin:4px 0 0"><h3 class="gi-h2" style="margin-bottom:12px">Áreas do CAR</h3>${camposArea(im, true)}</div>
+        <div class="gi-grp gi-col" style="margin:4px 0 0">${camposAtividade(im)}${campoObs(im)}</div>`,
+      pronto: (g) => {
+        const f = (n) => g.corpo.querySelector(`[name="${n}"]`);
+        const inp = f('car_number'); const b = g.corpo.querySelector('[data-gi-busca]');
+        liga(g.corpo, { csrf: o.csrf, clientes: o.aoMudarClientes, avisa: o.avisa });
+        linhaPer(g);
+        antes = valores(g);
+        const AUTO = ['name', 'uf', 'municipio', 'declared_area_ha', 'ccir_number', 'itr_number', 'registration', 'registry_office', 'legal_reserve_ha', 'app_ha'];
+        const limpa = () => { car = null; usaPer = false; AUTO.map(f).forEach(desfaz); linhaPer(g); };
+        const registros = async (d, tela) => {
+          const r = await registroNoIncra(o.csrf, d.geometry);
+          if (car !== d || g.fechada) return;
+          if (!r) tela.incraFora(); else tela.incra(poeRegistros(f, r).tela);
+        };
+        // Fechado o modal, os campos que ele preencheu acendem no formulário.
+        const pousa = () => {
+          b.focus({ preventScroll: true });
+          const novos = AUTO.map(f).filter((x) => x.dataset.giAuto && x.value === x.dataset.giAuto);
+          novos.forEach((x, i) => { x.style.setProperty('--i', i); x.classList.add('bc-pousa'); x.addEventListener('animationend', () => x.classList.remove('bc-pousa'), { once: true }); });
+          if (novos.length) novos[0].scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+        };
+        const busca = async () => {
+          const numero = inp.value.trim();
+          if (!numero) { g.erro('Informe o número do CAR para buscar os dados.'); inp.focus(); return; }
+          g.erro(''); b.disabled = true; b.textContent = 'Buscando…';
+          let falha = '';
+          const tela = window.SisgeoBusca.abrir({ numero: numero.toUpperCase(), denovo: () => registros(car, tela),
+            aoFechar: (estado) => { if (g.fechada) return; if (estado === 'erro') { g.erro(falha); inp.focus(); } else pousa(); } });
+          try {
+            const d = await buscaCar(o.csrf, numero);
+            if (g.fechada) return;
+            limpa();
+            car = d; usaPer = !im.has_geometry;
+            inp.value = d.car_number || numero;
+            const loc = separaLocal(d.location); const uf = f('uf'); const mun = f('municipio');
+            const livre = !mun.value.trim() && (!uf.value || uf.value === loc.uf);
+            if (livre) { if (preenche(uf, loc.uf, 'Do CAR')) uf.dispatchEvent(new Event('change')); preenche(mun, loc.municipio, 'Do CAR'); }
+            const ha = (n) => (n ? num(n) : '');
+            const area = poe(f('declared_area_ha'), 'Área total', ha(d.area_ha), 'Do CAR');
+            const areas = [['legal_reserve_ha', 'Reserva legal'], ['app_ha', 'APP']].map(([n, t]) => poe(f(n), t, ha(d[n]), 'Do CAR'));
+            const comHa = (x) => ({ ...x, valor: x.valor && `${x.valor} ha` });
+            const dados = [{ rotulo: 'Município', valor: d.location, larga: true, entrou: livre, mantido: !livre && limpo(juntaLocal(uf.value, mun.value)) !== limpo(d.location) }, comHa(area),
+              { rotulo: 'Perímetro', valor: usaPer ? 'No mapa' : `${num(d.area_ha)} ha`, entrou: usaPer, mantido: !usaPer }, ...areas.map(comHa)].filter((x) => x.valor);
+            linhaPer(g);
+            tela.car({ geometry: d.geometry, reserva: d.legal_reserve_rings, app: d.app_rings, resumo: [d.area_ha ? `${num(d.area_ha)} ha` : '', d.location].filter(Boolean).join(' · '), dados, preenchidos: quantos(dados) });
+            registros(d, tela);
+          } catch (err) { falha = err.message; if (tela.aberta()) tela.semCar(falha); else g.erro(falha); } finally { b.disabled = false; b.textContent = 'Buscar dados'; }
+        };
+        b.addEventListener('click', busca);
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } });
+        g.corpo.addEventListener('input', (e) => {
+          if (e.target === inp && car && inp.value.trim() !== car.car_number) limpa();
+          const s = e.target.closest('.gi-f')?.querySelector('[data-gi-docar]'); if (s) s.hidden = true;
+        });
+        // Trocar o perímetro abre por cima, sem perder o que já foi mudado aqui.
+        g.corpo.addEventListener('click', (e) => {
+          if (!e.target.closest('[data-gi-troca-per]')) return;
+          abrir('perimetro', { ...o, imovel: { ...im, car_number: inp.value.trim() }, aoSalvar: (out) => {
+            o.aoSalvar(out);
+            const novo = (out.data.properties || []).find((x) => x.id === im.id);
+            if (!novo) return;
+            const el = f('declared_area_ha'); const intacta = el.value === antes.declared_area_ha;
+            im = novo; usaPer = false; linhaPer(g);
+            if (intacta) { el.value = novo.total_area_ha ? num(novo.total_area_ha) : ''; antes.declared_area_ha = el.value; }
+          } });
+        });
+        if (o.buscar) setTimeout(() => { if (g.fechada) return; if (inp.value.trim()) busca(); else inp.focus(); }, reduce ? 0 : 280);
+      },
+      aoEnviar: async (g) => {
+        const m = falta(g.corpo, true);
+        if (m) { g.erro(m); return false; }
+        const v = valores(g);
+        const mudou = Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== antes[k]));
+        if (usaPer) Object.assign(mudou, { geometry: JSON.stringify(car.geometry), geometry_from: 'car', geometry_name: '' });
+        if (Object.keys(mudou).length) await grava(mudou);
+        return true;
+      },
+    });
   }
 
   // ------------------------------------------------------------ perímetro: CAR, desenho ou arquivo
@@ -445,6 +564,6 @@ window.SisgeoImovel = (() => {
     return m;
   };
 
-  return { abrir, perimetro, miniMapa, buscaCar, registroNoIncra, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+  return { abrir, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
     campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
 })();

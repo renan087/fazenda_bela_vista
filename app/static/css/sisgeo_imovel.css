@@ -40,6 +40,7 @@
 .gi-box .gi-link{min-height:24px;position:relative}.gi-box .gi-link::after{content:"";position:absolute;inset:-10px}
 .gi-chks{display:flex;flex-wrap:wrap;gap:0 24px}
 .gi-chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;cursor:pointer}
+.gi-per-l{display:flex;align-items:center;justify-content:space-between;gap:16px}.gi-per-l>div{min-width:0}
 /* perímetro */
 .gi-opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 16px}
 .gi-opts.is-3{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -113,3 +114,9 @@
  .gi-pass,.gi-box{animation:gi-up .25s ease-out}
  @keyframes gi-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 }
+/* modal no centro (Editar imóvel e o que abre por cima dele) */
+.gi-dr.is-centro,.gi-dr.is-centro.is-wide{inset:0;width:min(520px,calc(100% - 24px));height:fit-content;max-height:min(860px,calc(100dvh - 24px));margin:auto;border-radius:18px;overflow:hidden;box-shadow:0 24px 70px rgba(10,16,13,.35);opacity:0;transform:translateY(14px) scale(.98)}
+.gi-dr.is-centro.is-wide{width:min(760px,calc(100% - 24px))}
+.gi-dr.is-centro.is-on,.gi-dr.is-centro.is-wide.is-on{opacity:1;transform:none}
+.gi-dr.is-centro .gi-dr-b{scrollbar-width:thin}
+@media (prefers-reduced-motion:no-preference){.gi-dr.is-centro{transition:opacity .2s,transform .24s ease}}
