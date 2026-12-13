@@ -86,16 +86,11 @@
 .aa-entry{position:absolute;z-index:6;left:84px;top:18px;bottom:20px;width:460px;max-width:calc(100% - 104px);border-radius:24px;padding:22px 24px;display:flex;flex-direction:column;gap:14px;overflow:auto}
 .aa:not(.is-result) .aa-titlecard{visibility:hidden}
 .aa.is-result .aa-zoom{top:100px}
-.aa-steps{display:flex;align-items:center;gap:10px}
-.aa .aa-entry-x{flex:none;margin:-8px -10px -8px 2px}
+.aa-entry-h{display:flex;align-items:flex-start;gap:12px}.aa-entry-h>div{flex:1;min-width:0}
+.aa .aa-entry-x{flex:none;margin:-8px -10px -8px 0}
 /* Ao entrar, só o mapa e este botão: a janela abre quando a pessoa pede. */
 .aa-idle{position:absolute;z-index:6;left:0;right:0;bottom:36px;margin:0 auto;width:fit-content;display:none;align-items:center;justify-content:center;gap:10px;height:56px;padding:0 28px 0 22px;border:0;border-radius:18px;background:#446A36;color:#fff;font:600 16px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 14px 34px rgba(8,16,10,.38);transition:background-color .2s,transform .2s}
 .aa.is-idle .aa-idle{display:flex}.aa-idle:hover{background:#3A5C2E}.aa-idle:active{transform:scale(.98)}.aa-idle:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.aa-steps span.line{flex:1;height:1px;background:rgba(22,32,26,.12)}
-.aa-step{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#66716A;white-space:nowrap}
-.aa-step i{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;background:rgba(22,32,26,.08)}
-.aa-step.is-on{color:#16201A}.aa-step.is-on i{background:#294127;color:#fff}
-.aa-step.is-done i{background:#E6F4E2;color:#1F7A3A}
 .aa-h1{margin:6px 0 0;font-size:24px;font-weight:700;letter-spacing:-.02em}
 .aa-methods{display:flex;flex-direction:column;gap:8px}
 .aa-method{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:9px 14px;border:1px solid rgba(22,32,26,.1);border-radius:14px;background:rgba(255,255,255,.6);font:inherit;color:#16201A;cursor:pointer}
@@ -803,15 +798,12 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 
     <section class="aa-entry aa-glass{% if aa_opened %} is-arriving is-load{% endif %}" data-aa-entry aria-labelledby="aa-entry-title"{% if not aa_opened %} hidden{% endif %}>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
-      <div class="aa-steps" aria-label="Etapas">
-        <span class="aa-step is-on" data-aa-step="1"><i>1</i>Área</span><span class="line"></span>
-        <span class="aa-step" data-aa-step="2"><i>2</i>Conferir</span><span class="line"></span>
-        <span class="aa-step" data-aa-step="3"><i>3</i>Resultado</span>
+      <div class="aa-entry-h">
+        <div>
+          <div class="aa-ey">Informe a área</div>
+          <h1 class="aa-h1" id="aa-entry-title">De onde vem o perímetro?</h1>
+        </div>
         <button type="button" class="aa-fx-x aa-entry-x" data-aa-entry-close aria-label="Fechar e ver só o mapa">{{ ic('x', 18) }}</button>
-      </div>
-      <div>
-        <div class="aa-ey">Informe a área</div>
-        <h1 class="aa-h1" id="aa-entry-title">De onde vem o perímetro?</h1>
       </div>
       <div class="aa-methods" role="group" aria-label="Como informar a área">
         {% if aa_records.properties %}<button type="button" class="aa-method" data-aa-mode="imovel" aria-pressed="false"><span class="mi">{{ ic('home', 20) }}</span><span><b>Imóvel cadastrado</b><small>{{ aa_records.properties|length }} {{ 'fazenda salva' if aa_records.properties|length == 1 else 'fazendas salvas' }} no SiSFarm</small></span></button>{% endif %}
@@ -1020,5 +1012,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 </div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=53"></script>
+<script src="/static/js/area_analysis.js?v=54"></script>
 {% endblock %}

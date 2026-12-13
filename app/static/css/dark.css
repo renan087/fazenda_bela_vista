@@ -11791,12 +11791,6 @@ html[data-sf-theme="dark"] .aa-zoom button:hover { background: rgba(11, 16, 14, 
 html[data-sf-theme="dark"] .aa-idle { background: #4E7A3E; color: #fff; }
 html[data-sf-theme="dark"] .aa-idle:hover { background: #5A8A48; }
 html[data-sf-theme="dark"] .aa-idle:focus-visible { outline: 3px solid #121916; }
-html[data-sf-theme="dark"] .aa-steps span.line { background: rgba(22,32,26,.12); }
-html[data-sf-theme="dark"] .aa-step { color: #A3ADA6; }
-html[data-sf-theme="dark"] .aa-step i { background: rgba(22,32,26,.08); }
-html[data-sf-theme="dark"] .aa-step.is-on { color: #E8EDE9; }
-html[data-sf-theme="dark"] .aa-step.is-on i { background: #294127; color: #fff; }
-html[data-sf-theme="dark"] .aa-step.is-done i { background: #1D2A1D; color: #7FD69B; }
 html[data-sf-theme="dark"] .aa-method { background: rgba(11, 16, 14, .6); color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-method[aria-pressed=true] { background: #121916; }
 html[data-sf-theme="dark"] .aa-method .mi { background: #1D2A1D; color: #9BCB6B; }

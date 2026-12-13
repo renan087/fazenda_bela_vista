@@ -296,11 +296,6 @@
   };
 
   // ---------------------------------------------------------------- etapas
-  const setStep = (n) => $$('[data-aa-step]').forEach((s) => {
-    const k = Number(s.dataset.aaStep);
-    s.classList.toggle('is-on', k === n);
-    s.classList.toggle('is-done', k < n);
-  });
 
   const goLabel = () => {
     const label = { car: 'Buscar perímetro', arquivo: 'Ler arquivo', desenho: 'Começar a desenhar', imovel: 'Usar este imóvel' }[state.mode];
@@ -451,7 +446,6 @@
     $('[data-aa-confirm-area]').textContent = `${data.area_label}${data.location ? ' · ' + data.location : ''}`;
     $('[data-aa-confirm-src]').textContent = fmtSource(data);
     show($('[data-aa-confirm]'), true);
-    setStep(2);
     $('[data-aa-analyze]').focus({ preventScroll: true });
   };
 
@@ -512,7 +506,6 @@
     state.perimeter = null;
     show($('[data-aa-confirm]'), false);
     show($('[data-aa-entry]'), true);
-    setStep(1);
   });
 
   // ---------------------------------------------------------------- desenho
@@ -1553,7 +1546,6 @@
     $('[data-aa-title]').textContent = p.label;
     showCar(p);
     drawShape(p.geometry, { fillOpacity: 0 });
-    setStep(3);
     root.classList.add('is-result');
     try {
       state.result = await post('/sisgeo/analisar', { geometry: JSON.stringify(p.geometry) });
@@ -1567,7 +1559,6 @@
       show($('[data-aa-result]'), false);
       show($('[data-aa-entry]'), true);
       show($('[data-aa-confirm]'), true);
-      setStep(2);
       root.classList.remove('is-result');
       setError(errEntry, e.message);
     }
@@ -2751,7 +2742,6 @@
     arrive();
     $('[data-aa-title]').textContent = 'Nova análise';
     root.classList.remove('is-result');
-    setStep(1);
     setError(errEntry, '');
   });
 
