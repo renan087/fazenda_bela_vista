@@ -1332,15 +1332,15 @@
       });
       rows.appendChild(row);
     });
-    if (tab === 'uso') { const extra = bfRow(); if (extra) rows.appendChild(extra); const ck = chkBox(); if (ck) rows.appendChild(ck); }
+    if (tab === 'uso') { const extra = bfRow(); if (extra) rows.appendChild(extra); const ck = chkBox(); if (ck) rows.appendChild(ck); const mc = mgCard(); if (mc) rows.prepend(mc); }
   };
 
   const renderPre = (v) => {
     const box = $('[data-aa-pre]');
     if (tab === 'uso' && v.draft) {
       const st = v.data.by_status_ha || {};
-      box.innerHTML = `<div class="aa-chips"><span class="aa-chip">${chkOpen().length ? 'Prévia · ainda não confirmada' : 'Prévia do SiSFarm'}</span></div>`
-        + `<p class="aa-ck-p">${st.sugestao_alta_confianca ? `<b>${fmtHa(st.sugestao_alta_confianca)}</b> revistos pelo SiSFarm sobre o mapa ${chk.data?.engine?.base === 'worldcover' ? 'da ESA' : 'do MapBiomas'}. ` : ''}${st.confirmado_usuario ? `<b>${fmtHa(st.confirmado_usuario)}</b> confirmados por você. ` : ''}O laudo usa só o que você confirmar.</p>`;
+      box.innerHTML = `<div class="aa-chips"><span class="aa-chip">${chkOpen().length ? 'Prévia · ainda não confirmada' : 'Prévia do SiSGeo'}</span></div>`
+        + `<p class="aa-ck-p">${st.sugestao_alta_confianca ? `<b>${fmtHa(st.sugestao_alta_confianca)}</b> revistos pelo SiSGeo sobre o mapa ${chk.data?.engine?.base === 'worldcover' ? 'da ESA' : 'do MapBiomas'}. ` : ''}${st.confirmado_usuario ? `<b>${fmtHa(st.confirmado_usuario)}</b> confirmados por você. ` : ''}O laudo usa só o que você confirmar.</p>`;
       box.hidden = false;
       return;
     }
@@ -1509,7 +1509,6 @@
       state.result = await post('/analise-area/analisar', { geometry: JSON.stringify(p.geometry) });
       renderResult(state.result);
       loadBuildings();
-      if (state.result.can_review) loadCheck();
       ['relevo', 'solo', 'restr', 'clima'].forEach((k) => { if (!(k === 'restr' && !restrPick.size)) loadLazy(k); });
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
@@ -1831,7 +1830,7 @@
 
 
   // ---------------------------------------------------------------- conferência com o satélite de 10 m
-  // O SiSFarm compara o MapBiomas com o Dynamic World e sugere correções; o usuário escolhe quais aplicar.
+  // O SiSGeo só analisa quando a pessoa pede (botão no painel). Ele sugere correções; o usuário escolhe quais aplicar.
   const chk = { data: null, loading: false, error: '', busy: false, pick: new Set(), done: new Set(), layer: L.layerGroup(), token: 0, eng: null, showEng: false, draft: null, items: [], notes: [] };
   const chkOpen = () => chk.items.filter((x) => !chk.done.has(x.id));
   const chkReset = () => {
@@ -1841,6 +1840,7 @@
     if (chk.eng) map.removeLayer(chk.eng);
     if (chk.draft) detachOverlays(chk.draft);
     Object.assign(chk, { eng: null, showEng: false, draft: null, items: [], notes: [] });
+    mgHide(true);
   };
   // Motor 5: o mapa consolidado vem numa imagem só. Separa uma camada por classe, com as mesmas cores,
   // para a lista continuar mostrando e escondendo cada uma. Os hectares são os do servidor, sem recalcular.
@@ -1923,7 +1923,7 @@
     if (tab === 'uso' && open.length) chk.layer.addTo(map); else map.removeLayer(chk.layer);
     if (chk.eng) { if (tab === 'uso' && chk.showEng) chk.eng.addTo(map); else map.removeLayer(chk.eng); }
   };
-  const chkRefresh = () => { chkDraw(); if (tab === 'uso' && views.uso.data) { renderRows(usoView()); usoFoot(); } };
+  const chkRefresh = () => { chkDraw(); if (tab === 'uso' && views.uso.data) { renderRows(usoView()); usoFoot(); } mgDraw(); };
   // Troca entre o mapa confirmado e a prévia sem perder o ponto da rolagem.
   const chkSwap = () => {
     if (tab !== 'uso') return;
@@ -1953,10 +1953,13 @@
         if (!body.ok) gone = body.message || 'Não deu certo agora. Tente de novo em alguns minutos.';
       } catch {
         fails += 1;
+        chk.offline = true;
+        mgTick();
         if (fails >= 5) throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.');
         continue;
       }
       fails = 0;
+      chk.offline = false;
       if (gone) throw new Error(gone);
       const { status, result, reserva, message } = body.data;
       if (status === 'pronto') return result;
@@ -1978,9 +1981,9 @@
   });
 
   const loadCheck = async () => {
-    if (!state.perimeter) return;
+    if (!state.perimeter || chk.loading) return;
     const token = chk.token;
-    Object.assign(chk, { loading: true, error: '' });
+    Object.assign(chk, { loading: true, error: '', jobStatus: '', canceling: false, offline: false, since: Date.now() });
     chkRefresh();
     try {
       const qs = new URLSearchParams(location.search);
@@ -2011,14 +2014,207 @@
       chk.pick = new Set(data.suggestions.filter((x) => x.confidence === 'alta').map((x) => x.id));
     } catch (e) {
       if (token !== chk.token) return;
+      if (chk.canceling) {
+        Object.assign(chk, { loading: false, canceling: false });
+        chkRefresh();
+        mgHide();
+        toast('Análise cancelada. Seu mapa continua igual.', 'ok');
+        return;
+      }
       // O motivo técnico do satélite fica no console; na tela, só o que fazer.
       console.warn('[SiSGeo]', e.message);
       chk.error = e.message.split(' Motivo: ')[0];
     }
-    chk.loading = false;
-    if (chk.draft && !fx.on) { chkSwap(); return; }
-    chkRefresh();
+    Object.assign(chk, { loading: false, canceling: false });
+    if (chk.draft && !fx.on) { chkSwap(); mgDraw(); } else chkRefresh();
+    mgFinish();
   };
+
+  // ===== Botão e janela da análise =====
+  // O servidor só informa fila, andamento e fim: a janela mostra isso e o tempo passado, sem porcentagem inventada.
+  // Os textos que se alternam explicam como a análise funciona; não dizem em que parte ela está.
+  const mg = document.querySelector('[data-aa-mg]');
+  const mgBox = mg.querySelector('[data-aa-mg-box]');
+  const mgUi = { open: false, kind: '', timer: 0, closing: 0, tip: -1 };
+  const MG_STAR = '<svg class="aa-mg-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c.9 5.2 3.4 7.9 9 9.5-5.6 1.6-8.1 4.3-9 9.5-.9-5.2-3.4-7.9-9-9.5 5.6-1.6 8.1-4.3 9-9.5Z"/></svg>';
+  const MG_X = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  const MG_TIPS = [
+    ['Mais de um olhar', 'O SiSGeo compara mapas e imagens de satélite de fontes diferentes antes de sugerir uma mudança.'],
+    ['Cada planta tem seu jeito', 'Pasto, lavoura e mata aparecem de formas diferentes vistos do espaço. É isso que ajuda a separar um do outro.'],
+    ['Procurando fileiras', 'Quando há imagem mais próxima, as fileiras de plantio ajudam a reconhecer café e pomar.'],
+    ['Na dúvida, ele avisa', 'Se as imagens não dão certeza, a área aparece como dúvida, e não como mudança.'],
+    ['Você decide', 'Nada muda no mapa sem você marcar e confirmar.'],
+  ];
+  // Pedaços coloridos da ilustração, em fração da caixa do imóvel. É desenho, não é o resultado.
+  const MG_PARTS = [
+    ['0,0 .34,0 .43,.4 .13,.52 0,.45', '#8E3B8C', 0.2], ['.34,0 .74,0 .79,.36 .43,.4', '#F2C230', 0.9], ['.74,0 1,0 1,.33 .79,.36', '#2F8F4E', 1.5],
+    ['0,.45 .13,.52 .43,.4 .5,.81 0,.83', '#2F8F4E', 2.1], ['.43,.4 1,.33 1,.8 .5,.81', '#8E3B8C', 1.2], ['0,.83 .5,.81 1,.8 1,1 0,1', '#F2C230', 0.5],
+  ];
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const mgArt = (still) => {
+    const geo = state.perimeter.geometry;
+    const polys = geo.type === 'Polygon' ? [geo.coordinates] : geo.coordinates;
+    const pts = polys.flatMap((p) => p[0]);
+    const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+    const lim = (a) => a.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+    const [[x0, x1], [y0, y1]] = [lim(xs), lim(ys)];
+    const kx = Math.cos((((y0 + y1) / 2) * Math.PI) / 180);
+    const k = Math.min(240 / ((x1 - x0) * kx || 1e-9), 150 / (y1 - y0 || 1e-9));
+    const [w, h] = [(x1 - x0) * kx * k, (y1 - y0) * k];
+    const [ox, oy] = [(354 - w) / 2, (210 - h) / 2];
+    const d = polys.flatMap((p) => p.map((ring) => {
+      const step = Math.max(1, Math.ceil(ring.length / 400));
+      return `M${ring.filter((_, i) => i % step === 0).map(([x, y]) => `${(ox + (x - x0) * kx * k).toFixed(1)} ${(oy + (y1 - y) * k).toFixed(1)}`).join('L')}Z`;
+    })).join('');
+    const parts = MG_PARTS.map(([p, c, dl]) => `<polygon class="aa-mg-part" points="${p.split(' ').map((q) => { const [a, b] = q.split(',').map(Number); return `${(ox + a * w).toFixed(1)},${(oy + b * h).toFixed(1)}`; }).join(' ')}" fill="${c}" stroke="#fff" stroke-opacity=".5" style="animation-delay:${dl}s"/>`).join('');
+    return `<div class="aa-mg-art${still ? ' is-still' : ''}" aria-hidden="true"><div class="aa-mg-sky"></div>`
+      + `<svg class="aa-mg-map" viewBox="0 0 354 210"><defs><clipPath id="aa-mg-clip"><path d="${d}" clip-rule="evenodd"/></clipPath><linearGradient id="aa-mg-beam"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/></linearGradient></defs>`
+      + `<path d="${d}" fill="#20382A" fill-opacity=".85" fill-rule="evenodd"/><g clip-path="url(#aa-mg-clip)">${parts}<g class="aa-mg-beam"><rect width="90" height="210" fill="url(#aa-mg-beam)"/><rect x="88" width="2.5" height="210" fill="#fff"/></g></g>`
+      + `<path d="${d}" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>${MG_STAR}${MG_STAR}${MG_STAR}</div>`;
+  };
+  const mgSecs = () => Math.max(0, Math.floor((Date.now() - (chk.since || Date.now())) / 1000));
+  const mgTime = () => { const t = mgSecs(); return t < 60 ? `Há ${t} s` : `Há ${Math.floor(t / 60)} min ${String(t % 60).padStart(2, '0')} s`; };
+  const mgStage = () => {
+    if (chk.canceling) return { step: chk.jobStatus === 'na_fila' ? 0 : 1, title: 'Cancelando a análise', text: 'Só um instante.' };
+    if (chk.jobStatus === 'na_fila') return { step: 0, title: 'Sua análise está na fila', text: 'Ela começa sozinha assim que houver vaga.' };
+    if (chk.jobStatus === 'erro') return { step: 1, title: 'Analisando sua área', text: 'A primeira leitura não respondeu. Estamos tentando de outra forma.' };
+    if (!chk.jobStatus && (chk.job || mgSecs() < 5)) return { step: 0, title: 'Começando sua análise', text: 'Estamos enviando o contorno do imóvel.' };
+    return { step: 1, title: 'Analisando sua área', text: mgSecs() > 60 ? 'Áreas grandes demoram mais. A análise continua em andamento.' : `Estamos olhando cada pedaço ${state.result?.area_label ? `dos seus ${state.result.area_label.replace(/ ha$/, ' hectares')}` : 'do seu imóvel'}.` };
+  };
+  const mgSet = (box, key, text) => { const el = box.querySelector(`[data-mg="${key}"]`); if (el && el.textContent !== text) el.textContent = text; };
+  // Cartão no alto da aba Uso do solo: convite, andamento ou erro. Some quando o resultado chega.
+  const mgCard = () => {
+    if (!state.result?.can_review || chk.data) return null;
+    const card = document.createElement('div');
+    card.className = 'aa-mg-card';
+    card.innerHTML = '<b data-mg="title"></b><small data-mg="text"></small><span class="aa-mg-wrap"><button type="button" class="aa-mg-btn" data-mg-go></button></span>';
+    const btn = card.querySelector('button');
+    if (chk.loading) {
+      mgSet(card, 'title', mgStage().title);
+      mgSet(card, 'text', `${mgTime()} · toque para acompanhar`);
+      btn.innerHTML = '<span class="aa-mg-spin" aria-hidden="true"></span>Ver andamento';
+      btn.addEventListener('click', mgShow);
+      return card;
+    }
+    mgSet(card, 'title', chk.error ? 'A análise não deu certo' : 'Faça uma análise premium do perímetro');
+    mgSet(card, 'text', chk.error || 'O SiSGeo vai além da análise básica, com mais imagens de satélite. Leva alguns minutos.');
+    btn.innerHTML = `${MG_STAR}${chk.error ? 'Tentar de novo' : 'Analisar com o SiSGeo'}${MG_STAR}`;
+    btn.addEventListener('click', mgStart);
+    return card;
+  };
+  const mgTick = () => {
+    if (!chk.loading) { clearInterval(mgUi.timer); mgUi.timer = 0; return; }
+    const st = mgStage();
+    const card = $('.aa-mg-card');
+    if (card) { mgSet(card, 'title', st.title); mgSet(card, 'text', `${mgTime()} · toque para acompanhar`); }
+    if (!mgUi.open || mgUi.kind !== 'run') return;
+    mgSet(mgBox, 'title', st.title);
+    mgSet(mgBox, 'text', st.text);
+    mgSet(mgBox, 'time', mgTime());
+    mgSet(mgBox, 'live', chk.offline ? 'Reconectando…' : (chk.jobStatus === 'na_fila' ? 'Aguardando a vez' : 'Em andamento'));
+    mgBox.querySelectorAll('[data-mg-step]').forEach((el, i) => { el.classList.toggle('is-done', i < st.step); el.classList.toggle('is-now', i === st.step); });
+    const stop = mgBox.querySelector('[data-mg-cancel]');
+    stop.hidden = !chk.job || chk.jobStatus === 'erro';
+    stop.disabled = !!chk.canceling;
+    stop.textContent = chk.canceling ? 'Cancelando…' : 'Cancelar';
+    const tip = Math.floor(mgSecs() / 6) % MG_TIPS.length;
+    if (tip === mgUi.tip) return;
+    mgUi.tip = tip;
+    const el = document.createElement('div');
+    el.className = 'aa-mg-tip';
+    el.innerHTML = `<b>${MG_TIPS[tip][0]}</b><p>${MG_TIPS[tip][1]}</p>`;
+    mgBox.querySelector('[data-mg-tips]').replaceChildren(el);
+  };
+  const mgCancel = () => {
+    if (!chk.job || chk.canceling) return;
+    chk.canceling = true;
+    mgTick();
+    post(`/analise-area/conferencias/${chk.job}/cancelar`, {}).catch(() => {
+      if (!chk.loading) return;
+      chk.canceling = false;
+      mgTick();
+      toast('Não deu para cancelar agora. Tente de novo.');
+    });
+  };
+  const mgDraw = () => {
+    if (!mgUi.open || !state.perimeter) return;
+    const kind = chk.loading ? 'run' : (chk.data ? 'done' : (chk.error ? 'error' : ''));
+    if (!kind) return;
+    if (kind === mgUi.kind) { mgTick(); return; }
+    Object.assign(mgUi, { kind, tip: -1 });
+    const x = `<button type="button" class="aa-mg-x" data-mg-close aria-label="Fechar e continuar no mapa">${MG_X}</button>`;
+    const h = '<h2 id="aa-mg-title" data-mg="title"></h2><p class="aa-mg-tx" role="status" data-mg="text"></p>';
+    if (kind === 'run') {
+      mgBox.innerHTML = `${x}${mgArt(false)}<div class="aa-mg-body">${h}`
+        + `<div class="aa-mg-steps">${['Na fila', 'Analisando', 'Resultado'].map((n) => `<div class="aa-mg-step" data-mg-step><i></i><span>${n}</span></div>`).join('')}</div>`
+        + '<div class="aa-mg-meta"><span data-mg="time"></span><span class="aa-mg-live"><i></i><span data-mg="live"></span></span></div>'
+        + '<div class="aa-mg-tips"><small>Enquanto isso, veja como funciona</small><div data-mg-tips></div></div>'
+        + '<div class="aa-mg-act"><button type="button" class="aa-mg-sec" data-mg-cancel hidden>Cancelar</button><button type="button" class="aa-mg-pri" data-mg-close data-mg-main>Continuar no mapa</button></div>'
+        + '<p class="aa-mg-note">Pode fechar esta janela. Só não saia desta página, senão a análise para.</p></div>';
+      mgBox.querySelector('[data-mg-cancel]').addEventListener('click', mgCancel);
+    } else if (kind === 'done') {
+      const [n, q] = [chkOpen().length, chk.notes.length];
+      mgBox.innerHTML = `${x}${mgArt(true)}<div class="aa-mg-body"><span class="aa-mg-est">Estimativa</span>${h}`
+        + (n || q ? `<div class="aa-mg-sum"><div><b>${n}</b><span>${n === 1 ? 'sugestão para marcar' : 'sugestões para marcar'}</span></div><div><b>${q}</b><span>${q === 1 ? 'dúvida para conferir' : 'dúvidas para conferir'}</span></div></div>` : '')
+        + `<div class="aa-mg-act"><button type="button" class="aa-mg-pri" data-mg-see data-mg-main>${IC.check}Ver no mapa</button></div></div>`;
+      mgSet(mgBox, 'title', n ? `Encontramos ${plural(n, 'área', 'áreas')} para você revisar` : (q ? `Encontramos ${plural(q, 'dúvida', 'dúvidas')} para você conferir` : 'Nenhuma mudança sugerida'));
+      mgSet(mgBox, 'text', n ? 'Seu mapa ainda não mudou. Veja cada área e marque só o que estiver certo.'
+        : (q ? 'Seu mapa não mudou. Veja cada dúvida e use Corrigir se precisar.' : 'As imagens combinam com o mapa atual. Confira em campo antes de usar no projeto.'));
+      mgBox.querySelector('[data-mg-see]').addEventListener('click', () => {
+        mgHide();
+        if (tab !== 'uso') showTab('uso');
+        $('[data-ck]')?.scrollIntoView({ block: 'start', behavior: mgStill() ? 'auto' : 'smooth' });
+      });
+    } else {
+      mgBox.innerHTML = `${x}<div class="aa-mg-body is-error"><span class="aa-mg-warn">${IC.warn}</span>${h}`
+        + '<div class="aa-mg-act"><button type="button" class="aa-mg-sec" data-mg-close>Fechar</button><button type="button" class="aa-mg-pri" data-mg-again data-mg-main>Tentar de novo</button></div></div>';
+      mgSet(mgBox, 'title', 'Não deu certo desta vez');
+      mgSet(mgBox, 'text', `${chk.error} Seu mapa continua igual e nada foi perdido.`);
+      mgBox.querySelector('[data-mg-again]').addEventListener('click', mgStart);
+    }
+    mgBox.querySelectorAll('[data-mg-close]').forEach((b) => b.addEventListener('click', () => mgHide()));
+    mgBox.scrollTop = 0;
+    mgTick();
+    mgBox.querySelector('[data-mg-main]').focus({ preventScroll: true });
+  };
+  const mgStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const mgShow = () => {
+    clearTimeout(mgUi.closing);
+    Object.assign(mgUi, { open: true, kind: '', closing: 0 });
+    mg.classList.remove('is-out');
+    mg.hidden = false;
+    mgDraw();
+  };
+  const mgHide = (now) => {
+    if (!mgUi.open) return;
+    mgUi.open = false;
+    const end = () => { mg.hidden = true; mg.classList.remove('is-out'); mgBox.replaceChildren(); mgUi.closing = 0; };
+    if (now || mgStill()) end();
+    else { mg.classList.add('is-out'); mgUi.closing = setTimeout(end, 380); }
+    $('[data-mg-go]')?.focus({ preventScroll: true });
+  };
+  const mgStart = () => {
+    loadCheck();
+    clearInterval(mgUi.timer);
+    mgUi.timer = setInterval(mgTick, 1000);
+    mgShow();
+  };
+  // Terminou: abre a janela com o resultado, menos quando a pessoa está no meio de outra coisa.
+  const mgFinish = () => {
+    if (mgUi.open) return;
+    const busy = fx.on || !document.querySelector('[data-aa-ld]').hidden || !document.querySelector('[data-aa-sv]').hidden;
+    if (busy) toast(chk.error ? 'A análise do SiSGeo não deu certo. Tente de novo em Uso do solo.' : 'A análise do SiSGeo ficou pronta. Veja em Uso do solo.', chk.error ? '' : 'ok');
+    else mgShow();
+  };
+  mg.addEventListener('click', (e) => { if (e.target === mg) mgHide(); });
+  mg.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); mgHide(); return; }
+    if (e.key !== 'Tab') return;
+    const all = [...mgBox.querySelectorAll('button')].filter((b) => !b.hidden && !b.disabled);
+    const [first, last] = [all[0], all[all.length - 1]];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
 
   const chkImpact = () => {
     const sel = chkOpen().filter((x) => chk.pick.has(x.id));
@@ -2050,33 +2246,14 @@
   };
 
   const chkBox = () => {
-    if (!chk.loading && !chk.error && !chk.data) return null;
+    if (!chk.data) return null;
     const wrap = document.createElement('div');
     wrap.className = 'aa-ck';
+    wrap.dataset.ck = '';
     wrap.innerHTML = '<div class="aa-sec">Revisão da imagem</div>';
     const line = (title, sub, tail) => `<div class="aa-lr is-static" style="grid-template-columns:14px minmax(0,1fr) auto"><span class="sw" style="background:#1F5FA8"></span><span class="n">${title}<small>${sub}</small></span>${tail || '<span></span>'}</div>`;
-    if (chk.loading) {
-      const tail = chk.job
-        ? `<button type="button" class="aa-bf-retry" data-ck-cancel${chk.canceling ? ' disabled' : ''}>${chk.canceling ? 'Cancelando…' : 'Cancelar'}</button>`
-        : '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>';
-      wrap.insertAdjacentHTML('beforeend', chk.job && chk.jobStatus === 'na_fila'
-        ? line('Sua análise está na fila…', 'Começa sozinha assim que houver vaga', tail)
-        : line('O SiSFarm está analisando a imagem…', 'Áreas grandes podem levar alguns minutos', tail));
-      wrap.querySelector('[data-ck-cancel]')?.addEventListener('click', () => {
-        chk.canceling = true;
-        chkRefresh();
-        post(`/analise-area/conferencias/${chk.job}/cancelar`, {}).catch(() => { chk.canceling = false; chkRefresh(); });
-      });
-      return wrap;
-    }
-    if (chk.error) {
-      wrap.insertAdjacentHTML('beforeend', line(chk.canceling ? 'Revisão cancelada' : 'Não deu para conferir', '<span data-e></span>', '<button type="button" class="aa-bf-retry">Tentar de novo</button>'));
-      wrap.querySelector('[data-e]').textContent = chk.error;
-      wrap.querySelector('button').addEventListener('click', loadCheck);
-      return wrap;
-    }
     const open = chkOpen();
-    const engMap = !chk.eng && !chk.draft ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="aa-ck-tx"><b>Visão SiSFarm</b><small>Como o SiSFarm enxerga cada pedaço da área</small></span><input type="checkbox" role="switch" class="aa-sw-tg" data-eng${chk.showEng ? ' checked' : ''}></label>`;
+    const engMap = !chk.eng && !chk.draft ? '' : `<label class="aa-ck-lb aa-ck-engt"><span class="aa-ck-tx"><b>Visão SiSGeo</b><small>Como o SiSGeo enxerga cada pedaço da área</small></span><input type="checkbox" role="switch" class="aa-sw-tg" data-eng${chk.showEng ? ' checked' : ''}></label>`;
     const bindEng = () => wrap.querySelector('[data-eng]')?.addEventListener('change', (e) => {
       chk.showEng = e.target.checked;
       if (!chk.draft) { chkDraw(); return; }
@@ -2085,7 +2262,7 @@
     });
     const say = (t) => `<p class="aa-ck-p">${t}</p>`;
     const engLine = engMap
-      + (chk.data.engine?.reserva ? say('A leitura mais detalhada não respondeu agora. Esta revisão usou a leitura reserva do SiSFarm.') : '')
+      + (chk.data.engine?.reserva ? say('A leitura mais detalhada não respondeu agora. Esta revisão usou a leitura reserva do SiSGeo.') : '')
       + (chk.data.vision?.available === false ? say('Imagem de 2 m indisponível nesta área agora. A revisão usou as imagens de 10 m.') : '');
     const notes = !chk.notes.length ? '' : `<p class="aa-ck-p" style="margin-top:12px"><b>${chk.notes.length} ${chk.notes.length === 1 ? 'dúvida' : 'dúvidas'} para conferir.</b> Nada muda no mapa; use Corrigir se precisar.</p><div class="aa-ck-list">${chk.notes.map((x, i) => `<div class="aa-ck-it"><span class="aa-ck-lb is-note"><span class="aa-ck-tx"><b>${esc(x.hectares_label)}</b>${x.from_name ? ` <span class="sw" style="background:${esc(x.from_color)}"></span>${esc(x.from_name)}` : ''}<small class="is-full">${esc(x.head)}${x.why ? ` ${esc(x.why)}` : ''}</small></span></span>${x.shape && x.kind !== 'cobertura' ? `<button type="button" class="aa-ck-see" data-note="${i}" aria-label="Ver a dúvida de ${esc(x.hectares_label)} no mapa" title="Ver no mapa">${SEE_ICON}</button>` : ''}</div>`).join('')}</div>`;
     const bindNotes = () => wrap.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => chkSee(chk.notes[b.dataset.note])));

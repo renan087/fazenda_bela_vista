@@ -1997,3 +1997,14 @@ def test_engine_v5_compute_error_triggers_v5_v4_v1_fallback(monkeypatch):
     with pytest.raises(aa.AreaAnalysisError, match="sem credencial"):
         area_check.check_land_use(SQUARE, version=5)
     assert calls == [5]
+
+
+def test_review_only_starts_from_the_button():
+    """A análise do SiSGeo tem custo: só começa quando a pessoa clica, nunca junto com a análise básica."""
+    root = Path(__file__).resolve().parents[1] / "app"
+    js = (root / "static/js/area_analysis.js").read_text(encoding="utf-8")
+    calls = [line.strip() for line in js.splitlines() if "loadCheck" in line]
+    assert calls == ["const loadCheck = async () => {", "loadCheck();"]
+    assert "const mgStart = () => {\n    loadCheck();" in js
+    html = (root / "templates/area_analysis.html").read_text(encoding="utf-8")
+    assert "data-aa-mg hidden" in html and "data-aa-mg-box" in html
