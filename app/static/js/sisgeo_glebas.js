@@ -18,12 +18,13 @@
   const met = (n) => Math.round(n || 0).toLocaleString('pt-BR');
   const mDoc = (v) => { const d = so(v).slice(0, 14); return d.length <= 11 ? d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, '$1.$2.$3-$4') : d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2})/, (t, a, b, c, e, f) => `${a}.${b}.${c}/${e}${f ? `-${f}` : ''}`); };
   const mIncra = (v) => { const d = so(v).slice(0, 13); return [d.slice(0, 3), d.slice(3, 6), d.slice(6, 9), d.slice(9, 12)].filter(Boolean).join('.') + (d.length > 12 ? `-${d[12]}` : ''); };
+  const GEOMAPA = 'https://geomaparural.bb.com.br/sig-gleba-ui-web/';
   const P = {
     mais: 'M12 5v14M5 12h14', x: 'm6 6 12 12M18 6 6 18', seta: 'm9 6 6 6-6 6', ok: 'm5 12 5 5 9-10', lapis: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
     cerca: 'M5 21V7l2-3 2 3v14M15 21V7l2-3 2 3v14M2 10h20M2 16h20', todo: 'M12 3 4 7v8l8 6 8-6V7zM12 8l-4 2v4l4 3 4-3v-4z', up: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     camada: 'm12 3 9 5-9 5-9-5zM3 13l9 5 9-5', alerta: 'M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
     info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01', lixo: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', dl: 'M12 4v11M7 10l5 5 5-5M5 20h14',
-    copia: 'M9 9h10v10H9zM5 15V5h10', banco: 'M3 10 12 4l9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18', trava: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', volta: 'M9 7 4 12l5 5M4 12h16',
+    copia: 'M9 9h10v10H9zM5 15V5h10', banco: 'M3 10 12 4l9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18', fora: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', trava: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', volta: 'M9 7 4 12l5 5M4 12h16',
   };
   const ic = (k, s = 18, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const aviso = (cls, icone, t, x) => `<div class="gb-av ${cls}">${ic(icone, 18, 2)}<div><b>${t}</b>${x}</div></div>`;
@@ -258,7 +259,7 @@
         <div class="gb-cx"><h2><em>1</em>Incluir imóvel rural <span class="gb-selo">só na primeira vez</span></h2>${cp('Código Incra', mIncra(g.incra_code), g.incra_code)}${cp('Nome do imóvel rural', im.name)}${cp(`${cpf(dono.document)} do proprietário`, dono.label, dono.document)}</div>
         <div class="gb-cx"><h2><em>2</em>Incluir gleba</h2>${cp('Nome', g.name)}${cp(`Beneficiário (${cpf(g.beneficiary_document)})`, g.beneficiary_label, g.beneficiary_document)}${cp('Descrição da gleba', g.description)}${cp('Área não cultivada (ha)', dec(g.uncultivated_ha))}</div>
         <div class="gb-cx"><h2><em>3</em>Anexar o arquivo e conferir</h2><div class="gb-tres"><div><small>Capturada</small><b>${dec(g.area_ha)} ha</b></div><div><small>Não cultivada</small><b>${dec(g.uncultivated_ha)} ha</b></div><div><small>Financiável</small><b>${dec(n)} ha</b></div></div></div></div>
-        <div class="gb-pe">${g.sent_at ? '<button type="button" class="gb-bt is-x" data-a="desfazEnvio">Desfazer o envio</button><button type="button" class="gb-bt is-x" data-a="duplica">Fazer uma cópia</button>' : `<button type="button" class="gb-bt" data-a="editar">${ic('lapis', 16)}Editar</button><button type="button" class="gb-bt is-x" data-a="enviada"${trava ? ' disabled' : ''}>${ic('banco', 17)}Já enviei ao banco</button>`}</div>`;
+        <div class="gb-pe is-duas">${trava ? '' : `<a class="gb-bt is-geo" href="${GEOMAPA}" target="_blank" rel="noopener noreferrer" aria-label="Abrir GeoMapa BB em outra aba">${ic('fora', 17)}Abrir GeoMapa BB</a>`}${g.sent_at ? '<button type="button" class="gb-bt is-x" data-a="desfazEnvio">Desfazer o envio</button><button type="button" class="gb-bt is-x" data-a="duplica">Fazer uma cópia</button>' : `<button type="button" class="gb-bt" data-a="editar">${ic('lapis', 16)}Editar</button><button type="button" class="gb-bt is-x" data-a="enviada"${trava ? ' disabled' : ''}>${ic('banco', 17)}Já enviei ao banco</button>`}</div>`;
     },
   };
 
