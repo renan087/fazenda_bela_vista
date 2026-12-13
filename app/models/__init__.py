@@ -26,6 +26,7 @@ from app.models.farm import Farm
 from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCache
+from app.models.sisgeo_analysis import SisgeoAnalysisPart
 from app.models.sisgeo_job import SisgeoJob
 from app.models.sisgeo_release import SisgeoRelease
 from app.models.finance_account import FinanceAccount
@@ -113,6 +114,7 @@ __all__ = [
     "OrganizationSubscription",
     "SubscriptionPlan",
     "OrganizationAccessGrant",
+    "SisgeoAnalysisPart",
     "SisgeoRelease",
     "AccountDeletionRequest",
     "SystemMaintenance",

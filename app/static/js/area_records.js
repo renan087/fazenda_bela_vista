@@ -123,7 +123,7 @@
       ? `<a class="ri-ib" href="/sisgeo?imovel=${p.id}" aria-label="Analisar ${esc(p.name)} no mapa" title="Analisar no mapa" data-stop>${ic('map', 18)}</a>` : '<span style="width:40px"></span>';
     return `<div class="ri-row${isOn('prop', p.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="prop" data-id="${p.id}" aria-label="${esc(p.name)}">
       <span class="ri-av">${esc(initials(p.name))}</span>
-      <div class="ri-row-t"><div class="ri-row-title">${esc(p.name)}</div><div class="ri-row-sub">${esc(sub)}</div></div>
+      <div class="ri-row-t"><div class="ri-row-title">${esc(p.name)}</div><div class="ri-row-sub">${esc(sub)}</div>${p.analysis ? `<div class="ri-row-sub ri-num">Análise de ${esc(p.analysis.date)}</div>` : ''}</div>
       <div class="ri-row-end">${per}<span>${p.reports ? plural(p.reports, 'laudo', 'laudos') : 'Nenhum laudo'}</span></div>${go}</div>`;
   };
   const rowClient = (c) => {
@@ -212,6 +212,7 @@
         <a class="ri-btn" href="/sisgeo/laudos?imovel=${p.id}">${ic('doc', 16)}Laudos</a>
       </div>
       <div class="ri-kvs">
+        ${p.analysis ? kv('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita ao abrir'}`) : ''}
         ${kv('Cliente', p.client_name ? `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` : '<span style="color:var(--ri-mut);font-weight:500">Sem cliente</span>', true)}
         ${kv('Área', p.area_ha ? fmtHa(p.area_ha) : '')}
         ${kv('CAR', p.car_number ? copyBtn(p.car_number, 'número do CAR') : '', true)}

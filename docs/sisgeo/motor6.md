@@ -146,3 +146,11 @@ motores reserva ainda usam a conta. Antes de cobrar pelo SiSGeo, registre o proj
 - Altitude: Mapterhorn (Copernicus 30 m); se falhar, SRTM/NASA 30 m da AWS. São serviços públicos, sem garantia de disponibilidade.
 - Fotos: só Esri. As regras do Google proíbem montar modelos 3D com as imagens dele. Pendente: contratar o uso comercial das imagens da Esri, que
   também aparecem no mapa 2D.
+
+## Análise guardada (30 dias)
+
+- `app/services/sisgeo_saved.py`, tabela `sisgeo_analysis_parts`: uma linha por parte (uso, correções, revisão com IA e a grade de 10 m dela, relevo, solo, clima, benfeitorias, restrições), achada pelo perímetro e visível só a quem a fez.
+- Quem grava é o servidor, ao calcular cada parte (a revisão com IA, em `sisgeo_jobs._finished`, mesmo com a página fechada). Falha ao guardar vai para o log e não derruba a análise.
+- Abrir um imóvel chama `/sisgeo/guardada`: até 30 dias volta da tabela, sem gastar cota; depois, `/sisgeo/analisar` com `nova=1` refaz e reaplica as correções. A revisão com IA nunca roda sozinha.
+- Prévia do Corrigir não é guardada; só o que foi confirmado (`/sisgeo/correcoes`), sem mudar a data da análise.
+- Mudou o perímetro ou excluiu o imóvel: a análise sai. Área não salva em Imóveis: sai em 2 dias.

@@ -297,12 +297,34 @@ def _finished(sessions, executor: Executor, job_id: str, attempt: int, raw: Any,
         error = output["error"]
         return _attempt_failed(sessions, job_id, attempt, error["code"], error["message"], retryable=error["retryable"], cost=cost)
     data = output["data"]
-    _keep_confirm_base(sessions, job_id, data.pop("confirm_base", None))
-    _change(sessions, job_id, attempt, cost=cost, status=DONE, finished_at=_now(),
+    base = data.pop("confirm_base", None)
+    _keep_confirm_base(sessions, job_id, base)
+    done = _change(sessions, job_id, attempt, cost=cost, status=DONE, finished_at=_now(),
             result=json.dumps(data, ensure_ascii=False, allow_nan=False),
             engine_used=data["engine_version"], error_code=None, error_message=None,
             elapsed_s=_number(metrics.get("elapsed_s")), cpu_s=_number(metrics.get("cpu_s")), peak_mb=_number(metrics.get("peak_mb")),
             eecu_s=_number(data.get("eecu_s")), ai_cost_usd=_number((data.get("vision_ai") or {}).get("total_cost_usd")))
+    if done:
+        _keep_saved(sessions, job_id, data, base)
+
+
+def _keep_saved(sessions, job_id: str, data: dict[str, Any], base: Any) -> None:
+    """Guarda a análise no imóvel mesmo se a pessoa já fechou a página. Testes do administrador com outro motor ficam de fora."""
+    from app.models.user import User
+    from app.services import area_check, sisgeo_saved
+    from app.services.area_records import Scope
+
+    try:
+        with sessions() as db:
+            row = db.execute(select(SisgeoJob.payload, SisgeoJob.engine, SisgeoJob.organization_id, User.email)
+                             .join(User, User.id == SisgeoJob.user_id).where(SisgeoJob.id == job_id)).first()
+            if row is None or not row.payload or row.engine != area_check.default_engine():
+                return
+            payload = json.loads(row.payload)
+            if not payload.get("sources"):
+                sisgeo_saved.keep_review(db, Scope(row.organization_id, row.email or ""), payload["geometry"], data, base)
+    except Exception:
+        logger.exception("SiSGeo: não consegui guardar a análise %s no imóvel", job_id)
 
 
 def _submit(sessions, executor: Executor, job_id: str, attempt: int, payload: dict[str, Any]) -> None:

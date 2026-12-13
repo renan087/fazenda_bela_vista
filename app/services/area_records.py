@@ -155,7 +155,15 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
     if perimeter:
         set_perimeter(prop, perimeter)
     db.flush()
+    _link_analysis(db, org_id, prop)
     return prop
+
+
+def _link_analysis(db: Session, scope: Any, prop: AreaProperty) -> None:
+    if isinstance(scope, Scope):
+        from app.services import sisgeo_saved
+
+        sisgeo_saved.link(db, scope, prop)
 
 
 def set_perimeter(prop: AreaProperty, perimeter: dict) -> None:
@@ -180,16 +188,20 @@ def delete_property(db: Session, org_id: int | None, prop_id: Any) -> None:
     prop = get_property(db, org_id, prop_id)
     if prop is None:
         raise AreaRecordError("Não achei esse imóvel. Atualize a página.")
+    from app.services import sisgeo_saved
+
+    sisgeo_saved.unlink(db, prop.id)
     db.delete(prop)
 
 
-def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None, reports: dict | None = None) -> dict:
+def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None, reports: dict | None = None, analyses: dict | None = None) -> dict:
     client = (clients or {}).get(p.client_id) if p.client_id else None
     return {
         "id": p.id, "name": p.name, "client_id": p.client_id, "client_name": client.name if client else "",
         "location": p.location or "", "car_number": p.car_number or "", "registration": p.registration or "",
         "notes": p.notes or "", "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha), "has_geometry": bool(p.geometry),
         "geometry_source": p.geometry_source or "", "reports": (reports or {}).get(p.id, 0),
+        "analysis": (analyses or {}).get(p.id),  # última análise guardada: data e se ainda vale
     }
 
 
@@ -207,7 +219,10 @@ def overview(db: Session, org_id: int | None) -> dict:
     clients = list_clients(db, org_id)
     by_id = {c.id: c for c in clients}
     cnt = counts(db, org_id)
-    props = [property_dict(p, by_id, cnt["reports_by_property"]) for p in list_properties(db, org_id)]
+    from app.services import sisgeo_saved
+
+    analyses = sisgeo_saved.dates(db, org_id)
+    props = [property_dict(p, by_id, cnt["reports_by_property"], analyses) for p in list_properties(db, org_id)]
     return {"clients": [client_dict(c, cnt) for c in clients], "properties": props}
 
 
@@ -257,10 +272,14 @@ def store_report(db: Session, org_id: int | None, *, report_id: int | None, numb
         }, user_email)
         if perimeter and perimeter.get("geometry"):
             set_perimeter(prop, perimeter)
+            db.flush()
+            _link_analysis(db, org_id, prop)
     if prop is not None and client is None and prop.client_id:
         client = db.get(AreaClient, prop.client_id)
     if prop is not None and not prop.geometry and perimeter and perimeter.get("geometry"):
         set_perimeter(prop, perimeter)
+        db.flush()
+        _link_analysis(db, org_id, prop)
     saved = AreaSavedReport(
         organization_id=_org(org_id), report_id=report_id, property_id=prop.id if prop else None, client_id=client.id if client else None,
         number=number, property_name=_clean(summary.get("imovel") or (prop.name if prop else ""), 160),

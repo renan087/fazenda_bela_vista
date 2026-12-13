@@ -1106,7 +1106,7 @@
     redraw();
     let fresh;
     try {
-      fresh = await post(LAZY.restr.url, { geometry: JSON.stringify(perimeter.geometry), bases: keys.join(','), car: perimeter.car_number || '' });
+      fresh = await post(LAZY.restr.url, { geometry: JSON.stringify(perimeter.geometry), bases: keys.join(','), car: perimeter.car_number || '', junta: '1' });
     } catch (e) {
       if (v.data !== before) return; // trocou de área ou de bases enquanto esperava
       restrUi.retry = null;
@@ -1139,6 +1139,33 @@
       if (b) b.focus({ preventScroll: true });
     }
     toast(left ? `${left === 1 ? '1 base ainda não respondeu' : `${left} bases ainda não responderam`}. Tente de novo em alguns minutos.` : 'Todas as bases responderam.', left ? '' : 'ok');
+  };
+  const restrWhen = (data) => {
+    const d = new Date(data.consulted_at || '');
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+  // Embargos e desmatamento mudam a qualquer dia: consulta de novo as mesmas bases e só troca quando a resposta chega.
+  const restrFresh = async () => {
+    const v = views.restr;
+    const before = v.data;
+    const perimeter = state.perimeter;
+    if (!before || !perimeter || restrUi.fresh || restrUi.retry === before) return;
+    const shown = () => { if (tab === 'restr' && !v.picking && v.data) renderRestr(v); };
+    restrUi.fresh = before;
+    shown();
+    let data = null;
+    try {
+      data = await post(LAZY.restr.url, { geometry: JSON.stringify(perimeter.geometry), bases: before.checks.map((c) => c.key).join(','), car: perimeter.car_number || '' });
+      if (v.data === before && !(data.counts.ok + data.counts.warn + data.counts.block)) { data = null; toast('As bases não responderam agora. A consulta anterior continua aqui.'); }
+    } catch (e) { if (v.data === before) toast(e.message); }
+    restrUi.fresh = null;
+    if (v.data !== before) return;
+    if (!data) { shown(); return; }
+    loadView('restr', data);
+    loadSamplers(data);
+    restrBadge();
+    if (tab === 'restr') showTab('restr');
+    toast('Restrições consultadas de novo.', 'ok');
   };
   const renderRestr = (v) => {
     const rows = $('[data-aa-rows]');
@@ -1175,6 +1202,13 @@
       .concat(n.error ? [[n.error, 'sem resposta', '#9AA39C']] : [])
       .map(([k, t, c]) => `<span><i style="background:${c}"></i><strong>${k}</strong>${t}</span>`).join('');
     rows.insertAdjacentHTML('beforeend', `<div class="aa-vd ${cls}" role="status"><span class="ic">${icon}</span><div class="tx"><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="cnt">${cnt}</div></div>`);
+    const when = restrWhen(v.data);
+    const asking = restrUi.fresh === v.data;
+    if (when) {
+      rows.insertAdjacentHTML('beforeend', `<div class="aa-when is-restr"><span>Consultado em ${when.toLocaleDateString('pt-BR')} às ${when.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>`
+        + `<button type="button" class="aa-lnk" data-rs-fresh aria-disabled="${asking}">${asking ? '<span class="aa-spin" aria-hidden="true"></span>Consultando…' : `${IC.redo}Consultar de novo`}</button></div>`);
+      rows.querySelector('[data-rs-fresh]').addEventListener('click', restrFresh);
+    }
     const section = (label, list) => {
       if (!list.length) return;
       rows.insertAdjacentHTML('beforeend', `<div class="aa-sec">${label}<span>${list.length}</span></div>`);
@@ -1273,6 +1307,11 @@
     if (hs.measured_count && hs.note) sizes.title = hs.note;
     return wrap;
   };
+  const bfTake = (data) => {
+    bf.data = data;
+    bf.layer = data.count ? bfLayer(data) : null;
+    bfAttach();
+  };
   async function loadBuildings() {
     if (!state.perimeter || bf.loading) return;
     const perimeter = state.perimeter;
@@ -1281,9 +1320,7 @@
     try {
       const data = await post('/sisgeo/benfeitorias', { geometry: JSON.stringify(perimeter.geometry) });
       if (state.perimeter !== perimeter) return;
-      bf.data = data;
-      bf.layer = data.count ? bfLayer(data) : null;
-      bfAttach();
+      bfTake(data);
     } catch (e) {
       if (state.perimeter !== perimeter) return;
       bf.error = e.message;
@@ -1531,6 +1568,94 @@
     if (LAZY[b.dataset.aaTab] && !LAZY[b.dataset.aaTab].manual) loadLazy(b.dataset.aaTab);
   }));
 
+  // ---------------------------------------------------------------- análise guardada e refazer
+  const runUso = (p) => post('/sisgeo/analisar', { geometry: JSON.stringify(p.geometry), correcoes: JSON.stringify(state.fixes), nova: '1' });
+  const loadMissing = () => ['relevo', 'solo', 'restr', 'clima'].forEach((k) => { if (!(k === 'restr' && !restrPick.size)) loadLazy(k); });
+  const whenShow = (date) => { $('[data-aa-when-tx]').textContent = date ? `Análise de ${date}` : 'Análise feita hoje'; };
+  const openSaved = async (parts) => {
+    ['relevo', 'solo', 'clima'].forEach((k) => { if (parts[k]) loadView(k, parts[k]); });
+    if (parts.restricoes) { loadView('restr', parts.restricoes); loadSamplers(parts.restricoes); restrBadge(); }
+    if (parts.benfeitorias) bfTake(parts.benfeitorias);
+    if (parts.revisao) {
+      const marks = new Set(state.fixes.map((x) => x.sugestao).filter(Boolean));
+      if (!await chkTake(parts.revisao, chk.token)) return;
+      chk.items.filter((x) => marks.has(String(x.id))).forEach((x) => { chk.done.add(x.id); chk.pick.delete(x.id); });
+    }
+    showTab('uso');
+  };
+  // Guarda as correções confirmadas, uma gravação por vez e na ordem em que foram feitas.
+  let keeping = Promise.resolve();
+  const keepFixes = () => {
+    const fields = { geometry: JSON.stringify(state.perimeter.geometry), correcoes: JSON.stringify(state.fixes) };
+    keeping = keeping.then(() => post('/sisgeo/correcoes', fields)).catch(() => toast('A correção está no mapa, mas não consegui guardar. Ela pode não aparecer quando você abrir de novo.'));
+  };
+  const rd = document.querySelector('[data-aa-rd]'), rdGo = rd.querySelector('[data-rd-go]'), rdIa = rd.querySelector('[data-rd-ia]'), rdBtn = $('[data-aa-redo]');
+  let rdTimer = 0;
+  const rdOpen = () => {
+    if (!state.result || fx.on || fx.busy) return;
+    if (chk.loading) { toast('Espere a análise do SiSGeo terminar para refazer.'); return; }
+    clearTimeout(rdTimer);
+    const n = state.fixes.length;
+    rd.querySelector('[data-rd-fixes]').textContent = n ? ` ${n === 1 ? 'Sua correção será mantida.' : `Suas ${n} correções serão mantidas.`}` : '';
+    rdIa.checked = false;
+    rd.querySelector('[data-rd-ia-row]').hidden = !(chk.data && state.result.can_review);
+    rd.querySelector('[data-rd-error]').hidden = true;
+    rd.classList.remove('is-out');
+    rd.hidden = false;
+    rdGo.focus({ preventScroll: true });
+  };
+  const rdClose = () => {
+    if (rd.hidden || rdGo.disabled) return;
+    const end = () => { rd.hidden = true; rd.classList.remove('is-out'); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) end(); else { rd.classList.add('is-out'); rdTimer = setTimeout(end, 380); }
+    rdBtn.focus({ preventScroll: true });
+  };
+  // A análise da tela só sai quando a nova chega; se der erro, continua tudo como estava.
+  const redo = async () => {
+    const p = state.perimeter;
+    const again = rdIa.checked && !rd.querySelector('[data-rd-ia-row]').hidden;
+    const err = rd.querySelector('[data-rd-error]');
+    err.hidden = true;
+    busy(rdGo, true, 'Refazendo…');
+    let result;
+    try { await keeping; result = await runUso(p); } catch (e) {
+      busy(rdGo, false);
+      err.textContent = `${e.message} Sua análise anterior continua aqui.`;
+      err.hidden = false;
+      return;
+    }
+    busy(rdGo, false);
+    rdClose();
+    if (state.perimeter !== p) return;
+    if (again) chkReset();
+    bfReset();
+    state.result = result;
+    ['relevo', 'solo', 'clima', 'restr'].forEach((k) => {
+      const v = views[k];
+      if (v.loading) return;
+      detachOverlays(v);
+      Object.assign(v, { data: null, overlays: {}, visible: {}, picking: false });
+    });
+    restrBadge();
+    renderResult(result);
+    whenShow('');
+    loadBuildings();
+    loadMissing();
+    if (again) mgStart(); else toast('Análise refeita e guardada no lugar da anterior.', 'ok');
+  };
+  rdBtn.addEventListener('click', rdOpen);
+  rdGo.addEventListener('click', redo);
+  rd.querySelectorAll('[data-rd-close]').forEach((b) => b.addEventListener('click', rdClose));
+  rd.addEventListener('click', (e) => { if (e.target === rd) rdClose(); });
+  rd.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); rdClose(); return; }
+    if (e.key !== 'Tab') return;
+    const all = [...rd.querySelectorAll('button,input')].filter((b) => !b.disabled && b.offsetParent);
+    const [first, last] = [all[0], all[all.length - 1]];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
   $('[data-aa-analyze]').addEventListener('click', async () => {
     const p = state.perimeter;
     if (!p) return;
@@ -1552,10 +1677,19 @@
     drawShape(p.geometry, { fillOpacity: 0 });
     root.classList.add('is-result');
     try {
-      state.result = await post('/sisgeo/analisar', { geometry: JSON.stringify(p.geometry) });
+      // Imóvel salvo: a última análise vale por 30 dias e abre sem consultar o satélite.
+      const saved = p.property_id ? await post('/sisgeo/guardada', { geometry: JSON.stringify(p.geometry) }).catch(() => null) : null;
+      if (state.perimeter !== p) return;
+      state.fixes = saved ? saved.correcoes : [];
+      const parts = (saved && saved.partes) || {};
+      state.result = parts.uso || await runUso(p);
+      if (state.perimeter !== p) return;
       renderResult(state.result);
-      loadBuildings();
-      ['relevo', 'solo', 'restr', 'clima'].forEach((k) => { if (!(k === 'restr' && !restrPick.size)) loadLazy(k); });
+      whenShow(parts.uso ? saved.data : '');
+      if (parts.uso) await openSaved(parts);
+      if (!bf.data) loadBuildings();
+      loadMissing();
+      if (saved && saved.vencida) toast(`A análise de ${saved.data} passou de ${saved.dias} dias. Fizemos uma nova${state.fixes.length ? ' e mantivemos suas correções' : ''}.`, 'ok');
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
       show($('[data-aa-actions]'), true);
@@ -1823,6 +1957,7 @@
     showTab('uso');
     fxDrawDone();
     fxList();
+    keepFixes();
   };
 
   async function fxGo() {
@@ -2034,6 +2169,24 @@
     navigator.sendBeacon(`/sisgeo/conferencias/${chk.job}/cancelar`, body);
   });
 
+  // Põe na tela a análise com IA, recém-feita ou guardada. Devolve false se a pessoa trocou de área no meio.
+  const chkTake = async (data, token) => {
+    chk.data = data;
+    const eng = data.engine || {};
+    const found = chkDoubts(data);
+    chk.items = [...data.suggestions, ...found.items];
+    chk.notes = found.notes;
+    const cons = data.consolidated;
+    let draft = null;
+    if (cons?.overlay && cons.classes?.length) {
+      try { draft = await chkDraft(cons); } catch (e) { console.warn('[SiSGeo] mapa consolidado não abriu', e); }
+      if (token !== chk.token) return false;
+    }
+    if (draft) Object.assign(chk, { draft, showEng: !state.fixes.length });
+    else if (eng.overlay) chk.eng = L.imageOverlay(eng.overlay, eng.overlay_bounds, { opacity: 0.85, interactive: false, className: 'aa-ck-engmap' });
+    chk.pick = new Set(data.suggestions.filter((x) => x.confidence === 'alta').map((x) => x.id));
+    return true;
+  };
   const loadCheck = async () => {
     if (!state.perimeter || chk.loading) return;
     const token = chk.token;
@@ -2052,20 +2205,8 @@
       if (!data) return;
       if (motor) console.info(`[SiSGeo] motor ${data.engine_version}: ${data.elapsed_s}s · ${data.suggestions.length} sugestões`, data.suggestions.map((x) => `${x.kind} ${x.hectares ?? ''}`), data.engine.fontes || '', data.doubts ? `${data.doubts.length} dúvidas` : '', data.doubts || '', data.eecu_s != null ? `${data.eecu_s} EECU·s` : '', data.cache ? `cache: ${data.cache.modo} (${data.cache.blocos} blocos)` : '');
       if (token !== chk.token) return;
-      chk.data = data;
-      const eng = data.engine || {};
-      const found = chkDoubts(data);
-      chk.items = [...data.suggestions, ...found.items];
-      chk.notes = found.notes;
-      const cons = data.consolidated;
-      let draft = null;
-      if (cons?.overlay && cons.classes?.length) {
-        try { draft = await chkDraft(cons); } catch (e) { console.warn('[SiSGeo] mapa consolidado não abriu', e); }
-        if (token !== chk.token) return;
-      }
-      if (draft) Object.assign(chk, { draft, showEng: !state.fixes.length });
-      else if (eng.overlay) chk.eng = L.imageOverlay(eng.overlay, eng.overlay_bounds, { opacity: 0.85, interactive: false, className: 'aa-ck-engmap' });
-      chk.pick = new Set(data.suggestions.filter((x) => x.confidence === 'alta').map((x) => x.id));
+      state.fixes.forEach((x) => { delete x.sugestao; }); // eram das sugestões da análise anterior
+      if (!await chkTake(data, token)) return;
     } catch (e) {
       if (token !== chk.token) return;
       if (chk.canceling) {
@@ -2368,7 +2509,7 @@
   async function chkApply() {
     const sel = chkOpen().filter((x) => chk.pick.has(x.id));
     if (!sel.length || chk.busy || fx.busy) return;
-    const fixes = [...state.fixes, ...sel.map((x) => ({ geometry: x.geometry, to: x.to, reason: x.reason, sat: true }))];
+    const fixes = [...state.fixes, ...sel.map((x) => ({ geometry: x.geometry, to: x.to, reason: x.reason, sat: true, sugestao: String(x.id) }))];
     chk.busy = true;
     chkRefresh();
     try {
@@ -2480,7 +2621,7 @@
     ldLinkFill();
     const hint = ld.querySelector('[data-aa-ld-relevo-hint]');
     hint.textContent = views.relevo.data ? 'Declividade e aptidão' : 'Será calculado agora';
-    ld.querySelector('[data-aa-ld-restr-hint]').textContent = views.restr.data ? `${views.restr.data.checks.length} ${views.restr.data.checks.length === 1 ? 'base consultada' : 'bases consultadas'}` : 'Consulta agora as bases escolhidas';
+    ld.querySelector('[data-aa-ld-restr-hint]').textContent = views.restr.data ? `${views.restr.data.checks.length} ${views.restr.data.checks.length === 1 ? 'base consultada' : 'bases consultadas'}${restrWhen(views.restr.data) ? ` em ${restrWhen(views.restr.data).toLocaleDateString('pt-BR')}` : ''}` : 'Consulta agora as bases escolhidas';
     ldSetError('');
     ldBusy(false);
     ldLast = document.activeElement;

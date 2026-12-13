@@ -26378,24 +26378,94 @@ async def area_analysis_run(
     csrf_token: str = Form(...),
     geometry: str = Form(...),
     correcoes: str = Form(""),
+    nova: str = Form(""),  # análise nova que já sai com as correções guardadas
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
-    if not denied and not correcoes.strip(" []"):  # refazer a conta de uma correção não gasta consulta
+    fixing = bool(correcoes.strip(" []"))
+    if not denied and (not fixing or nova.strip()):  # refazer a conta de uma correção não gasta consulta
         denied = await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     try:
-        result = await run_in_threadpool(area_analysis.analyze_land_use, geometry, correcoes)
+        result = await run_in_threadpool(_sisgeo_land_use, db, user, geometry, correcoes)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
-    from app.services import area_check
+    from app.services import sisgeo_saved
 
+    # Conta de uma correção ainda é prévia: só entra na análise guardada quando a pessoa confirma (/sisgeo/correcoes).
+    # Desfazer a última correção também chega sem nenhuma: não é análise nova, e a data guardada não muda.
+    if not fixing and (nova.strip() or not correcoes.strip()):
+        await run_in_threadpool(sisgeo_saved.keep, db, _area_scope(user), geometry, sisgeo_saved.USO, result)
+    elif fixing and nova.strip():
+        try:
+            fixes = sisgeo_saved.clean_fixes(correcoes)
+            await run_in_threadpool(lambda: sisgeo_saved.keep_fixes(db, _area_scope(user), geometry, fixes, result, same_date=False))
+        except Exception:  # já foi para o log; a análise segue na tela
+            pass
+    return JSONResponse({"ok": True, "data": result})
+
+
+def _sisgeo_land_use(db: Session, user: User, geometry: str, correcoes: str) -> dict:
+    from app.services import area_check, sisgeo_saved
+
+    if correcoes.strip(" []"):
+        sisgeo_saved.ensure_review_base(db, _area_scope(user), geometry)
+    result = area_analysis.analyze_land_use(geometry, correcoes)
     # Só o motor 6 revisa o mapa reserva da ESA; os anteriores comparam com o MapBiomas.
     result["can_review"] = result.get("source_key") == "mapbiomas" or area_check.default_engine() == 6
-    return JSONResponse({"ok": True, "data": result})
+    return result
+
+
+@router.post("/sisgeo/correcoes")
+def area_analysis_keep_fixes(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    correcoes: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Guarda as correções que a pessoa confirmou, com o mapa refeito aqui no servidor."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import sisgeo_saved
+
+    try:
+        fixes = sisgeo_saved.clean_fixes(correcoes)
+        result = _sisgeo_land_use(db, user, geometry, correcoes)
+        sisgeo_saved.keep_fixes(db, _area_scope(user), geometry, fixes, result, same_date=True)
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha ao guardar as correções da análise de área")
+        return JSONResponse({"ok": False, "message": "Não consegui guardar as correções agora."}, status_code=502)
+    return JSONResponse({"ok": True, "data": {"total": len(fixes)}})
+
+
+@router.post("/sisgeo/guardada")
+def area_analysis_saved(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Última análise deste perímetro. Abrir não consulta satélite e não gasta cota."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import sisgeo_saved
+
+    try:
+        return JSONResponse({"ok": True, "data": sisgeo_saved.load(db, _area_scope(user), geometry)})
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
 
 
 @router.post("/sisgeo/relevo")
@@ -26417,6 +26487,9 @@ async def area_analysis_relief(
     except Exception:
         logger.exception("Falha no relevo da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui calcular o relevo agora. Tente de novo em alguns minutos."}, status_code=502)
+    from app.services import sisgeo_saved
+
+    await run_in_threadpool(sisgeo_saved.keep, db, _area_scope(user), geometry, "relevo", data)
     return JSONResponse({"ok": True, "data": data})
 
 
@@ -26441,6 +26514,9 @@ async def area_analysis_soil(
     except Exception:
         logger.exception("Falha na textura do solo da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui buscar a textura do solo agora. Tente de novo em alguns minutos."}, status_code=502)
+    from app.services import sisgeo_saved
+
+    await run_in_threadpool(sisgeo_saved.keep, db, _area_scope(user), geometry, "solo", data)
     return JSONResponse({"ok": True, "data": data})
 
 
@@ -26465,6 +26541,9 @@ async def area_analysis_climate(
     except Exception:
         logger.exception("Falha no clima da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui buscar o clima agora. Tente de novo em alguns minutos."}, status_code=502)
+    from app.services import sisgeo_saved
+
+    await run_in_threadpool(sisgeo_saved.keep, db, _area_scope(user), geometry, "clima", data)
     return JSONResponse({"ok": True, "data": data})
 
 
@@ -26541,6 +26620,14 @@ async def area_analysis_check(
                                        bool(cache.strip()) and admin)  # cache de blocos: experimental, só motor 4
         if version != wanted:
             data["engine"].update(reserva=True, reserva_de=wanted)
+        if not any(x.strip() for x in (motor, diag, fontes, cache)):  # teste do administrador não troca a análise guardada
+            def store() -> None:
+                from app.services import sisgeo_saved
+
+                shape = area_analysis.normalize_geometry(geometry)
+                sisgeo_saved.keep_review(db, _area_scope(user), shape, data, area_check.export_confirm_base(shape) if version >= 5 else None)
+
+            await run_in_threadpool(store)
     except sisgeo_jobs.JobLimitError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=429)
     except area_analysis.AreaAnalysisError as exc:
@@ -26623,6 +26710,9 @@ async def area_analysis_buildings(
     except Exception:
         logger.exception("Falha nas benfeitorias da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui consultar as construções agora. Tente de novo em alguns minutos."}, status_code=502)
+    from app.services import sisgeo_saved
+
+    await run_in_threadpool(sisgeo_saved.keep, db, _area_scope(user), geometry, "benfeitorias", data)
     return JSONResponse({"ok": True, "data": data})
 
 
@@ -26633,6 +26723,7 @@ async def area_analysis_restrictions(
     geometry: str = Form(...),
     bases: str = Form(""),
     car: str = Form(""),
+    junta: str = Form(""),  # só as bases que faltaram na consulta anterior
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -26648,6 +26739,9 @@ async def area_analysis_restrictions(
     except Exception:
         logger.exception("Falha nas restrições da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui consultar as restrições agora. Tente de novo em alguns minutos."}, status_code=502)
+    from app.services import sisgeo_saved
+
+    await run_in_threadpool(sisgeo_saved.keep_restrictions, db, _area_scope(user), geometry, data, bool(junta.strip()))
     return JSONResponse({"ok": True, "data": data})
 
 
