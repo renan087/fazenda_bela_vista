@@ -262,7 +262,7 @@ def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
     assert page.status_code == 200
     assert "De onde vem o perímetro?" in page.text and "Em breve" in page.text
     # ao entrar, só o mapa; a janela de nova análise abre pelo menu (?nova=1) ou com um imóvel escolhido
-    assert 'data-aa-geo ' in page.text  # coordenada do ponto, que o clique no mapa copia
+    assert 'data-aa-geo ' in page.text and page.text.count('data-aa-coord-opt=') == 4  # coordenada do ponteiro: 3 formatos e desligar
     assert 'class="aa is-idle"' in page.text and 'aria-labelledby="aa-entry-title" hidden>' in page.text
     for query in ("?nova=1", "?imovel=1", "?laudo=1"):
         opened = area_app.get(f"/sisgeo{query}").text
@@ -2085,3 +2085,22 @@ def test_ruler_measures_on_the_real_shape_of_the_earth(area_app):
     got = _json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
     assert got[:5] == pytest.approx([54972.271, 110574.389, 111319.491, 111319.491, 0], abs=0.001)
     assert got[5] == pytest.approx(12_308_778_361, rel=5e-5) and got[6] is True
+
+
+def test_utm_matches_reference_values():
+    """UTM do botão de coordenada: confere com a projeção integrada numericamente, sem a série usada no mapa."""
+    import json as _json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sem node para rodar o JavaScript")
+    code = """require('./app/static/js/geodesia.js');const g=globalThis.sfGeodesia,P=(lat,lng)=>({lat,lng});
+    console.log(JSON.stringify([g.utm(P(43.642567,-79.387139)),g.utm(P(-20.5,-46.2)),g.utm(P(0,-54)),g.utm(P(-15,-51)),g.distance(P(0,-51),P(-15,-51)),g.utm(P(-85,0))]))"""
+    tower, mg, equator, center, arc, pole = _json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert (tower["zone"], tower["band"], mg["zone"], mg["band"]) == (17, "T", 23, "K")
+    assert [tower["e"], tower["n"], mg["e"], mg["n"]] == pytest.approx([630084.3008, 4833438.5857, 374867.8759, 7732728.1670], abs=0.001)
+    assert equator["e"] == pytest.approx(166021.443, abs=0.001) and equator["zone"] == 22
+    assert (center["zone"], center["band"]) == (22, "L") and center["e"] == pytest.approx(500000, abs=0.001)
+    assert center["n"] == pytest.approx(10_000_000 - 0.9996 * arc, abs=0.001) and pole is None

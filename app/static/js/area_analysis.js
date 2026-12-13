@@ -2917,15 +2917,29 @@
   $('[data-ms-exit]').addEventListener('click', () => msExit(true));
 
   // ---------------------------------------------------------------- coordenada do ponto
-  // Acompanha o mouse e, ao clicar, copia "latitude, longitude" em graus decimais: é só colar na busca do Google Maps.
+  // Desligada até a pessoa escolher um formato no botão do ponteiro. Ligada, acompanha o mouse e o clique copia.
+  // Graus decimais e graus, minutos e segundos saem como o Google Maps lê. A escolha fica guardada neste aparelho.
   // Desenhando ou corrigindo, o clique marca um canto: a coordenada aparece, mas não é copiada.
-  const geo = { el: $('[data-aa-geo]'), tx: $('[data-aa-geo-tx]'), say: $('[data-aa-geo-say]'), box: map.getContainer(), pt: null, timer: 0, dismiss: false };
-  const geoText = (ll) => { const p = ll.wrap(); return `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`; };
+  const geo = { el: $('[data-aa-geo]'), tx: $('[data-aa-geo-tx]'), say: $('[data-aa-geo-say]'), box: map.getContainer(), pt: null, timer: 0, dismiss: false, kind: '' };
+  const gms = (v, pos, neg) => {
+    const c = Math.round(Math.abs(v) * 360000), two = (n) => String(n).padStart(2, '0');  // em centésimos de segundo, para nunca sair 60"
+    return `${Math.floor(c / 360000)}°${two(Math.floor(c / 6000) % 60)}'${((c % 6000) / 100).toFixed(2).padStart(5, '0')}"${v < 0 ? neg : pos}`;
+  };
+  const geoText = (ll) => {
+    const p = ll.wrap();
+    if (geo.kind === 'gms') return `${gms(p.lat, 'N', 'S')} ${gms(p.lng, 'E', 'W')}`;
+    if (geo.kind === 'utm') { const u = sfGeodesia.utm(p); return u ? `${u.zone}${u.band} ${Math.round(u.e)} E, ${Math.round(u.n)} N` : ''; }
+    return geo.kind ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : '';
+  };
   const geoMarking = () => !!state.draw || fx.on || ms.on;
   const geoHover = window.matchMedia('(hover: hover) and (pointer: fine)');
   const geoDraw = (pt) => {
     geo.pt = pt;
-    if (!geo.el.classList.contains('is-ok')) { const ll = map.containerPointToLatLng(pt); geo.tx.textContent = msLive(ll) || geoText(ll); }
+    if (!geo.el.classList.contains('is-ok')) {
+      const ll = map.containerPointToLatLng(pt), text = msLive(ll) || geoText(ll);
+      if (!text) { geo.el.classList.remove('is-on'); return; }
+      geo.tx.textContent = text;
+    }
     geo.el.classList.toggle('is-marking', geoMarking());
     const w = geo.el.offsetWidth, h = geo.el.offsetHeight, W = geo.box.clientWidth, H = geo.box.clientHeight;
     const x = pt.x + 18 + w > W - 8 ? pt.x - w - 14 : pt.x + 18;
@@ -2938,10 +2952,11 @@
   map.on('moveend zoomend', () => { if (geo.pt) { if (geoHover.matches) geoDraw(geo.pt); else geoHide(); } });
   geo.box.addEventListener('mouseleave', geoHide);
   // O clique que só fecha um menu ou um balão aberto não copia.
-  geo.box.addEventListener('pointerdown', () => { geo.dismiss = baseBox.classList.contains('is-open') || !!pops.el || !!geo.box.querySelector('.leaflet-popup'); }, true);
+  geo.box.addEventListener('pointerdown', () => { geo.dismiss = baseBox.classList.contains('is-open') || coord.classList.contains('is-open') || !!pops.el || !!geo.box.querySelector('.leaflet-popup'); }, true);
   map.on('click', async (e) => {
-    if (geoMarking() || geo.dismiss || !e.originalEvent) return;
+    if (!geo.kind || geoMarking() || geo.dismiss || !e.originalEvent) return;
     const text = geoText(e.latlng);
+    if (!text) return;
     const ok = await copyText(text);
     if (!ok) { toast(`Não consegui copiar. Anote: ${text}`); return; }
     const ring = document.createElement('i');
@@ -2961,6 +2976,43 @@
       if (geo.pt && geoHover.matches) geoDraw(geo.pt); else geoHide();
     }, 2000);
   });
+  // Botão e menu do formato
+  const coord = $('[data-aa-coord]'), coordBtn = $('[data-aa-coord-btn]'), coordOpts = $$('[data-aa-coord-opt]');
+  const coordOpen = (on) => {
+    coord.classList.toggle('is-open', on);
+    coordBtn.setAttribute('aria-expanded', String(on));
+    if (on) coordOpts.find((b) => b.dataset.aaCoordOpt === geo.kind).focus({ preventScroll: true });
+  };
+  const coordSet = (kind) => {
+    const opt = coordOpts.find((b) => b.dataset.aaCoordOpt === kind) || coordOpts[coordOpts.length - 1];
+    geo.kind = opt.dataset.aaCoordOpt;
+    coordOpts.forEach((b) => b.setAttribute('aria-checked', String(b === opt)));
+    coordBtn.classList.toggle('is-active', !!geo.kind);
+    coordBtn.setAttribute('aria-label', `Coordenada do ponteiro: ${geo.kind ? opt.querySelector('span').firstChild.textContent : 'desligada'}`);
+    clearTimeout(geo.timer);
+    geo.el.classList.remove('is-ok');
+    geoHide();
+  };
+  coordBtn.addEventListener('click', () => coordOpen(!coord.classList.contains('is-open')));
+  coordOpts.forEach((b) => b.addEventListener('click', () => {
+    coordSet(b.dataset.aaCoordOpt);
+    try { localStorage.setItem('aa-coord', geo.kind); } catch { /* sem armazenamento: vale só nesta visita */ }
+    coordOpen(false);
+    coordBtn.focus({ preventScroll: true });
+  }));
+  document.addEventListener('click', (e) => { if (!coord.contains(e.target)) coordOpen(false); });
+  document.addEventListener('keydown', (e) => {
+    if (!coord.classList.contains('is-open')) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) coordOpts[(coordOpts.indexOf(document.activeElement) + step + coordOpts.length) % coordOpts.length].focus();
+    else if (e.key === 'Escape') { coordOpen(false); coordBtn.focus({ preventScroll: true }); }
+    else { if (e.key === 'Tab') coordOpen(false); return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();  // o Esc que fecha o menu não encerra a régua nem o desenho
+  }, true);
+  let coordSaved = '';
+  try { coordSaved = localStorage.getItem('aa-coord') || ''; } catch { /* ok */ }
+  coordSet(coordSaved);
 
   goLabel();
 })();

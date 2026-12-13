@@ -56,5 +56,19 @@
     return (Math.abs(sum) * R2) / 2;
   };
 
-  globalThis.sfGeodesia = { distance, length, area };
+  // UTM pela série de Krüger (erro menor que 1 mm). SIRGAS 2000 e WGS84 coincidem no uso comum.
+  const N = F / (2 - F), RA = (A / (1 + N)) * (1 + N ** 2 / 4 + N ** 4 / 64);
+  const AL = [N / 2 - (2 * N ** 2) / 3 + (5 * N ** 3) / 16, (13 * N ** 2) / 48 - (3 * N ** 3) / 5, (61 * N ** 3) / 240];
+  const utm = (p) => {
+    if (p.lat < -80 || p.lat > 84) return null;  // perto dos polos não existe UTM
+    const lng = turn(p.lng), zone = Math.floor((lng + 180) / 6) + 1;
+    const s = Math.sin(rad(p.lat)), l = rad(lng - (zone * 6 - 183));
+    const t = Math.sinh(Math.atanh(s) - E * Math.atanh(E * s));
+    const xi = Math.atan2(t, Math.cos(l)), eta = Math.atanh(Math.sin(l) / Math.hypot(1, t));
+    let e = eta, n = xi;
+    AL.forEach((a, i) => { const k = 2 * (i + 1); e += a * Math.cos(k * xi) * Math.sinh(k * eta); n += a * Math.sin(k * xi) * Math.cosh(k * eta); });
+    return { zone, band: 'CDEFGHJKLMNPQRSTUVWX'[Math.min(19, Math.floor((p.lat + 80) / 8))], e: 500000 + 0.9996 * RA * e, n: (p.lat < 0 ? 10000000 : 0) + 0.9996 * RA * n };
+  };
+
+  globalThis.sfGeodesia = { distance, length, area, utm };
 })();
