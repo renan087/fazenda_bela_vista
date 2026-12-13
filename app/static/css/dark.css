@@ -11098,6 +11098,7 @@ html[data-sf-theme="dark"] .gb-cab p { color: #A3ADA6; }
 html[data-sf-theme="dark"] .gb-pe { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .gb-bt, html[data-sf-theme="dark"] .gb .aa-btn { border: 1px solid #2A3530; background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .gb-bt:hover { background: #1A231F; }
+html[data-sf-theme="dark"] .gb-bt.is-geo:hover, html[data-sf-theme="dark"] .gb-bt.is-geo:focus-visible { border-color: #E5BE2E; background: #FFEFA8; color: #4A3A00; }
 html[data-sf-theme="dark"] .gb-bt.is-pri, html[data-sf-theme="dark"] .gb .aa-btn.is-primary { border-color: #446A36; background: #4E7A3E; color: #fff; }
 html[data-sf-theme="dark"] .gb-bt.is-pri:hover, html[data-sf-theme="dark"] .gb .aa-btn.is-primary:hover { background: #5A8A48; }
 html[data-sf-theme="dark"] .gb-bt.is-per { border-color: #B42318; background: #B42318; color: #fff; }
@@ -12461,6 +12462,7 @@ html[data-sf-theme="dark"] .ri-pill { background: var(--ri-line2); color: var(--
 html[data-sf-theme="dark"] .ri-pill.is-ok { background: #1D2A1D; color: #7FD69B; }
 html[data-sf-theme="dark"] .ri-pill.is-warn { background: #2A2110; color: #F2BD5C; }
 html[data-sf-theme="dark"] .ri-pill.is-info { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .ri-pill.is-err { background: #2C1715; color: #F4A097; }
 html[data-sf-theme="dark"] .ri-ib { background: #121916; color: #9BCB6B; }
 html[data-sf-theme="dark"] .ri-ib:hover { background: var(--ri-brand-l); border-color: #2A4626; }
 html[data-sf-theme="dark"] .ri-ib.is-plain { border-color: transparent; background: none; color: var(--ri-sub); }
@@ -12486,6 +12488,11 @@ html[data-sf-theme="dark"] .ri-fx b.is-no { color: #A3ADA6; }
 html[data-sf-theme="dark"] .ri-fx b a { color: #9BCB6B; }
 html[data-sf-theme="dark"] .ri-cp { background: none; color: var(--ri-sub); }
 html[data-sf-theme="dark"] .ri-cp:hover { background: var(--ri-brand-l); color: #9BCB6B; }
+html[data-sf-theme="dark"] .ri-caf { background: var(--ri-soft); }
+html[data-sf-theme="dark"] .ri-caf-lgpd { color: var(--ri-sub); }
+html[data-sf-theme="dark"] .ri-caf-lgpd input { accent-color: #9BCB6B; }
+html[data-sf-theme="dark"] .ri-caf-meta { color: var(--ri-mut); }
+html[data-sf-theme="dark"] .ri-caf-err { color: #F4A097; background: #2C1715; }
 html[data-sf-theme="dark"] .ri-cp span+span { color: #7FD69B; }
 html[data-sf-theme="dark"] .ri-sec { color: var(--ri-mut); }
 html[data-sf-theme="dark"] .ri-mini-it { color: var(--ri-ink); background: none; }

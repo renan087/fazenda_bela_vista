@@ -30,7 +30,7 @@ html:has(.gb){scrollbar-gutter:auto}
 .gb-pe{flex:none;display:flex;gap:10px;padding:14px 24px 20px;border-top:1px solid #EEF1ED}
 .gb-pe.is-duas{flex-wrap:wrap}.gb-bt.is-geo{flex:1 0 100%}
 .gb-bt,.gb .aa-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;border:1px solid #D5DCD3;border-radius:13px;background:#fff;color:#16201A;font:600 14px/1.2 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap;transition:background-color .15s,border-color .15s,opacity .15s}
-.gb-bt:hover{background:#F6F8F5}
+.gb-bt:hover{background:#F6F8F5}.gb-bt.is-geo:hover,.gb-bt.is-geo:focus-visible{border-color:#E5BE2E;background:#FFEFA8;color:#4A3A00}
 .gb-bt.is-pri,.gb .aa-btn.is-primary{border-color:#446A36;background:#446A36;color:#fff}.gb-bt.is-pri:hover,.gb .aa-btn.is-primary:hover{background:#3A5C2E}
 .gb-bt.is-per{border-color:#B42318;background:#B42318;color:#fff}.gb-bt.is-per:hover{background:#912018}
 .gb-bt.is-x{flex:1}.gb-bt[disabled],.gb .aa-btn[disabled]{opacity:.5;cursor:not-allowed}

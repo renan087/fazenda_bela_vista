@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_desenho.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_glebas.css') }}?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_desenho.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_glebas.css') }}?v=3">{% endblock %}
 {% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
 {% block content %}
 <div class="gb" data-gb data-csrf="{{ csrf_token }}">
