@@ -261,6 +261,11 @@ def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
     page = area_app.get("/sisgeo")
     assert page.status_code == 200
     assert "De onde vem o perímetro?" in page.text and "Em breve" in page.text
+    # ao entrar, só o mapa; a janela de nova análise abre pelo botão, pelo menu (?nova=1) ou com um imóvel escolhido
+    assert 'class="aa is-idle"' in page.text and 'aria-labelledby="aa-entry-title" hidden>' in page.text
+    for query in ("?nova=1", "?imovel=1", "?laudo=1"):
+        opened = area_app.get(f"/sisgeo{query}").text
+        assert 'class="aa is-idle"' not in opened and 'aria-labelledby="aa-entry-title">' in opened
 
 
 def test_drawn_perimeter_analysis_and_kml_download(area_app, monkeypatch):
@@ -1481,7 +1486,7 @@ def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     page = area_app.get("/sisgeo/acessos")
-    assert page.status_code == 200 and "Acessos provisórios só ao SiSGeo" in page.text
+    assert page.status_code == 200 and "Quem entra por aqui usa só o SiSGeo" in page.text
     assert 'href="/sisgeo/acessos"' in area_app.get("/sisgeo/imoveis").text
     bad = area_app.post("/sisgeo/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": OTHER})
     assert bad.status_code == 422 and "já tem acesso" in bad.json()["message"]

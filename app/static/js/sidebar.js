@@ -360,7 +360,7 @@
         if (!q) { results.replaceChildren(); return; }
         trk?.classList.remove('is-sub');
         const seen = new Set();
-        const hits = $$('.sf-m-a').filter((a) => {
+        const hits = $$('a.sf-tile, .sf-m-a').filter((a) => {
             const key = a.getAttribute('href');
             if (seen.has(key) || !norm(a.textContent).includes(q)) return false;
             seen.add(key);
@@ -383,9 +383,9 @@
             r.href = a.getAttribute('href');
             const grow = document.createElement('span');
             grow.className = 'sf-grow';
-            grow.textContent = a.textContent.trim();
+            grow.textContent = (a.querySelector('strong') || a).textContent.trim();
             const small = document.createElement('small');
-            small.textContent = sub ? (sub.querySelector('h3')?.textContent || '') : '';
+            small.textContent = sub ? (sub.querySelector('h3')?.textContent || '') : (a.querySelector('small')?.textContent || '');
             grow.append(small);
             r.append(grow, svgIcon('chev', 'sf-ic sf-m-chev'));
             return r;

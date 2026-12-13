@@ -87,6 +87,10 @@
 .aa:not(.is-result) .aa-titlecard{visibility:hidden}
 .aa.is-result .aa-zoom{top:100px}
 .aa-steps{display:flex;align-items:center;gap:10px}
+.aa .aa-entry-x{flex:none;margin:-8px -10px -8px 2px}
+/* Ao entrar, só o mapa e este botão: a janela abre quando a pessoa pede. */
+.aa-idle{position:absolute;z-index:6;left:0;right:0;bottom:36px;margin:0 auto;width:fit-content;display:none;align-items:center;justify-content:center;gap:10px;height:56px;padding:0 28px 0 22px;border:0;border-radius:18px;background:#446A36;color:#fff;font:600 16px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 14px 34px rgba(8,16,10,.38);transition:background-color .2s,transform .2s}
+.aa.is-idle .aa-idle{display:flex}.aa-idle:hover{background:#3A5C2E}.aa-idle:active{transform:scale(.98)}.aa-idle:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .aa-steps span.line{flex:1;height:1px;background:rgba(22,32,26,.12)}
 .aa-step{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#66716A;white-space:nowrap}
 .aa-step i{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;background:rgba(22,32,26,.08)}
@@ -626,7 +630,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
  .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
  .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
- .aa-entry,.aa-result,.aa-confirm,.aa-drawbar{animation:aa-in .28s ease-out}
+ .aa-entry,.aa-result,.aa-confirm,.aa-drawbar,.aa-idle{animation:aa-in .28s ease-out}
  .aa-spin{animation:aa-rot .9s linear infinite}
  .aa-comp span{transition:width .5s ease}
 }
@@ -729,7 +733,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 .aa-pop .leaflet-popup-content b{font-size:13.5px}
 </style>
 
-<div class="aa" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}' data-restr-bases='{{ restr_bases|tojson }}'>
+<div class="aa{% if not aa_opened %} is-idle{% endif %}" data-aa data-csrf="{{ csrf_token }}" data-tiles='{{ map_tiles|tojson }}' data-fix-classes='{{ fix_classes|tojson }}' data-restr-bases='{{ restr_bases|tojson }}'>
   <div class="aa-stage">
     <div class="aa-map" id="aa-map" role="application" aria-label="Mapa de satélite da análise"></div>
 
@@ -781,12 +785,15 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
     <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
     <img class="aa-glogo" data-aa-glogo alt="Google" hidden>
 
-    <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title">
+    <button type="button" class="aa-idle" data-aa-open>{{ ic('plus', 20, 2.2) }}Nova análise</button>
+
+    <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title"{% if not aa_opened %} hidden{% endif %}>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
       <div class="aa-steps" aria-label="Etapas">
         <span class="aa-step is-on" data-aa-step="1"><i>1</i>Área</span><span class="line"></span>
         <span class="aa-step" data-aa-step="2"><i>2</i>Conferir</span><span class="line"></span>
         <span class="aa-step" data-aa-step="3"><i>3</i>Resultado</span>
+        <button type="button" class="aa-fx-x aa-entry-x" data-aa-entry-close aria-label="Fechar e ver só o mapa">{{ ic('x', 18) }}</button>
       </div>
       <div>
         <div class="aa-ey">Informe a área</div>
@@ -999,5 +1006,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 </div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=51"></script>
+<script src="/static/js/area_analysis.js?v=52"></script>
 {% endblock %}

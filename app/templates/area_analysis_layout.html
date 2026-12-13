@@ -54,7 +54,7 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
 @media (prefers-reduced-motion:reduce){.ax-side,.ax-scrim,.ax-it{transition:none!important}}
     </style>
     {% block head_extra %}{% endblock %}
-    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=138">');</script>
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark-css" href="{{ url_for('static', path='css/dark.css') }}?v=139">');</script>
 </head>
 <body class="ax-body">
 <a class="ax-skip" href="#ax-conteudo">Pular para o conteúdo</a>
@@ -84,7 +84,7 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
         </div>
         <nav class="ax-nav" aria-label="Menu da Análise de área">
             <p class="ax-lbl">Analisar</p>
-            {{ ax_item('nova', 'Nova análise', '/sisgeo', ax_active == 'nova') }}
+            {{ ax_item('nova', 'Nova análise', '/sisgeo?nova=1', ax_active == 'nova') }}
             {{ ax_item('laudos', 'Laudos', '/sisgeo/laudos', ax_active == 'laudos') }}
             {{ ax_item('imoveis', 'Imóveis', '/sisgeo/imoveis', ax_active == 'imoveis') }}
             {% if ax_super %}{{ ax_item('acessos', 'Acessos', '/sisgeo/acessos', ax_active == 'acessos') }}{% endif %}

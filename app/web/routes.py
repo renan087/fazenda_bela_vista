@@ -232,7 +232,7 @@ from app.services.plan_changes import (
     has_confirmed_subscription_payment, is_downgrade, schedule_downgrade,
 )
 from app.services.plan_usage import plan_usage, quota_write_entitlements, regularization_status, user_exceeds_plan
-from app.services.sisgeo_access import released as sisgeo_released
+from app.services.sisgeo_access import open_to as sisgeo_open_to, released as sisgeo_released
 from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, MODULE_DETAILS, MODULE_PITCH, UNRESTRICTED, Entitlements, MODULE_LABELS, compute_entitlements, farm_limit_error, user_limit_error
 from app.middleware.subscription_enforcement import upgrade_url
 from app.services.entitlements import feature_for_web_path, plan_module_for_web_path
@@ -1118,7 +1118,7 @@ MENU_ITEM_VISIBILITY_RULES = {
     "billing": lambda user, pc: bool(user and ACCESS_BILLING_MANAGE in pc),
     # Acesso por página do menu: pg_<chave> (ex.: pg_fazendas, pg_notas)
     **{f"pg_{key}": (lambda code: lambda user, pc: bool(user and code in pc))(access_view_code(key)) for key in ACCESS_PAGE_KEYS},
-    "pg_sisgeo": lambda user, pc: bool(user and (is_super_admin_email(user.email) or (sisgeo_released() and access_view_code("sisgeo") in pc))),
+    "pg_sisgeo": lambda user, pc: bool(user and (is_super_admin_email(user.email) or (sisgeo_open_to(user) and access_view_code("sisgeo") in pc))),
 }
 
 
@@ -26210,7 +26210,7 @@ def _area_analysis_denied(user: User) -> JSONResponse | None:
     from app.services.sisgeo_access import is_sisgeo_only
 
     # Com o SiSGeo liberado, o plano da conta e a página do usuário já foram conferidos nos middlewares.
-    if is_super_admin_email(user.email) or is_sisgeo_only(user) or sisgeo_released():
+    if is_super_admin_email(user.email) or is_sisgeo_only(user) or sisgeo_open_to(user):
         return None
     return JSONResponse({"ok": False, "message": "O SiSGeo ainda não foi liberado para a sua conta."}, status_code=403)
 
@@ -26246,7 +26246,7 @@ def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
     """Páginas do SiSGeo: super admin, acesso provisório ou, com o SiSGeo liberado, quem tem o módulo e a página."""
     from app.services.sisgeo_access import is_sisgeo_only
 
-    if is_sisgeo_only(user) or sisgeo_released():
+    if is_sisgeo_only(user) or sisgeo_open_to(user):
         return None
     return _require_super_admin(request, user)
 
@@ -26278,11 +26278,12 @@ def area_analysis_page(
 
     records = area_records.overview(db, _area_scope(user))
     start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or ""}
+    opened = bool(start["imovel"] or start["laudo"] or "nova" in request.query_params)  # sem isso, abre só o mapa
     return templates.TemplateResponse(
         "area_analysis.html",
         _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", ax_active="nova", **_sisgeo_ctx(user), map_tiles=map_tiles.status(db),
                       aa_records={"properties": records["properties"], "clients": [{"id": c["id"], "name": c["name"]} for c in records["clients"]], "start": start},
-                      restr_bases=area_restrictions.bases(),
+                      aa_opened=opened, restr_bases=area_restrictions.bases(),
                       fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
     )
 
@@ -26981,13 +26982,20 @@ def area_access_page(
     denied = _require_super_admin(request, user)
     if denied:
         return denied
-    from app.services import sisgeo_access
+    from app.services import sisgeo_upgrade
 
-    rows = [sisgeo_access.user_dict(u) for u in sisgeo_access.list_users(db, user.organization_id)]
     return templates.TemplateResponse(
         "area_access.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Acessos", ax_active="acessos", **_sisgeo_ctx(user), acc_users=rows),
+        _base_context(request, user, csrf_token, "area_analysis", title="Acessos", ax_active="acessos", **_sisgeo_ctx(user),
+                      acc=_area_access_lists(db, user), acc_options=sisgeo_upgrade.options(db, today_in_app_timezone())),
     )
+
+
+def _area_access_lists(db: Session, user: User) -> dict:
+    from app.services import sisgeo_access, sisgeo_upgrade
+
+    rows = sisgeo_access.list_users(db, user.organization_id)
+    return {"users": [{**sisgeo_access.user_dict(u), "counts": sisgeo_upgrade.record_counts(db, u)} for u in rows], "upgraded": sisgeo_upgrade.list_upgraded(db)}
 
 
 def _area_access_reply(db: Session, user: User, run, message: str) -> JSONResponse:
@@ -27001,8 +27009,7 @@ def _area_access_reply(db: Session, user: User, run, message: str) -> JSONRespon
     except sisgeo_access.SisgeoAccessError as exc:
         db.rollback()
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
-    users = [sisgeo_access.user_dict(u) for u in sisgeo_access.list_users(db, user.organization_id)]
-    return JSONResponse({"ok": True, "message": message, "users": users, **extra})
+    return JSONResponse({"ok": True, "message": message, **_area_access_lists(db, user), **extra})
 
 
 @router.post("/sisgeo/acessos/criar")
@@ -27021,6 +27028,28 @@ def area_access_create(
         return {"id": row.id, "login": row.email, "password": password}
 
     return _area_access_reply(db, user, run, "Acesso criado.")
+
+
+@router.post("/sisgeo/acessos/{user_id}/ampliar")
+def area_access_upgrade(
+    user_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    farm: str = Form(""),
+    plan_id: str = Form(""),
+    start: str = Form(""),
+    until: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """O acesso só do SiSGeo vira a conta própria do cliente no SiSFarm."""
+    validate_csrf(request, csrf_token)
+    from app.services import sisgeo_upgrade
+
+    def run(_svc):
+        return {"result": sisgeo_upgrade.upgrade(db, user, user_id, farm=farm, plan_id=plan_id, start=start, until=until, today=today_in_app_timezone())}
+
+    return _area_access_reply(db, user, run, "Acesso ampliado para o SiSFarm.")
 
 
 @router.post("/sisgeo/acessos/{user_id}/{action}")

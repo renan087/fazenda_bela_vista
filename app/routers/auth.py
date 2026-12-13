@@ -1106,8 +1106,10 @@ def sisgeo_new_password_action(
         db.commit()
         request.session[AUTHENTICATOR_SESSION_VERSION] = authenticator_session_version(user)
         append_audit_event(request=request, actor_user=user, event_type="auth.password.created", outcome="success")
+    # Quem já foi ampliado e entrou pela tela do SiSFarm segue para o SiSFarm.
+    target = sisgeo_access.landing(db, user) if sisgeo_access.is_sisgeo_only(user) or _at_sisgeo(request) else "/dashboard"
     return _redirect_for_page_fetch(
-        request, RedirectResponse(url=sisgeo_access.landing(db, user), status_code=status.HTTP_303_SEE_OTHER)
+        request, RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
     )
 
 

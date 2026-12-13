@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -27,6 +28,7 @@ from app.models.user import User
 
 FLAG = "sisgeo_only"
 NEW_PASSWORD_FLAG = "sisgeo_new_password"
+UPGRADED_FLAG = "sisgeo_upgraded"  # data em que o acesso virou conta própria do SiSFarm (sisgeo_upgrade.py)
 HOME = "/sisgeo"
 ENTRY = "/sisgeo/entrar"
 NEW_PASSWORD_PATH = "/login/criar-senha"
@@ -66,9 +68,26 @@ def is_sisgeo_only(user: Any) -> bool:
 
 
 def needs_new_password(user: Any) -> bool:
-    """Acesso só do SiSGeo que ainda usa a senha provisória gerada pelo sistema."""
+    """Acesso do SiSGeo (mesmo já ampliado) que ainda usa a senha provisória gerada pelo sistema."""
     data = _prefs(user)
-    return data.get(FLAG) is True and data.get(NEW_PASSWORD_FLAG) is True
+    return (data.get(FLAG) is True or bool(data.get(UPGRADED_FLAG))) and data.get(NEW_PASSWORD_FLAG) is True
+
+
+def upgraded_on(user: Any) -> str:
+    """Data (AAAA-MM-DD) em que o acesso do SiSGeo foi ampliado para o SiSFarm, ou vazio."""
+    return str(_prefs(user).get(UPGRADED_FLAG) or "")
+
+
+def mark_upgraded(user: User, on: date) -> None:
+    data = _prefs(user)
+    data.pop(FLAG, None)
+    data[UPGRADED_FLAG] = on.isoformat()
+    _save_prefs(user, data)
+
+
+def open_to(user: Any) -> bool:
+    """Aberto para esta pessoa? Quem veio do SiSGeo continua com ele mesmo antes da liberação geral; o plano segue valendo."""
+    return released() or bool(upgraded_on(user))
 
 
 def password_created(user: User) -> None:
@@ -88,7 +107,7 @@ def can_open(db: Session, user: User) -> bool:
 
     if is_sisgeo_only(user) or is_super_admin_email(user.email):
         return True
-    if not released():
+    if not open_to(user):
         return False
     codes = permission_codes_for_user(db, user)
     if not all(code in codes for code in required_access_for_web_path(HOME, "GET", {}) or ()):

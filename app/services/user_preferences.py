@@ -125,8 +125,10 @@ def _normalize_preferences(raw: dict[str, Any] | None) -> dict[str, Any]:
 
     if raw.get("sisgeo_only") is True:  # acesso provisório só ao SiSGeo: o usuário não muda isso
         prefs["sisgeo_only"] = True
-        if raw.get("sisgeo_new_password") is True:  # entrou com a senha provisória: ainda precisa criar a dele
-            prefs["sisgeo_new_password"] = True
+    if isinstance(raw.get("sisgeo_upgraded"), str) and raw["sisgeo_upgraded"]:  # veio do SiSGeo e virou conta própria
+        prefs["sisgeo_upgraded"] = raw["sisgeo_upgraded"][:10]
+    if raw.get("sisgeo_new_password") is True and ("sisgeo_only" in prefs or "sisgeo_upgraded" in prefs):
+        prefs["sisgeo_new_password"] = True  # entrou com a senha provisória: ainda precisa criar a dele
 
     return prefs
 

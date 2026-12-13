@@ -327,17 +327,32 @@
     if (file) $('[data-aa-filename] b').textContent = file.name;
   };
   fileInput.addEventListener('change', () => pickFile(fileInput.files[0]));
+  // Ao entrar fica só o mapa; a janela de nova análise abre pelo botão, pelo menu ou ao soltar um arquivo.
+  const openEntry = (focus) => {
+    if (!root.classList.contains('is-idle')) return;
+    root.classList.remove('is-idle');
+    show($('[data-aa-entry]'), true);
+    if (focus) $('[data-aa-entry-close]').focus({ preventScroll: true });
+  };
+  $('[data-aa-open]').addEventListener('click', () => openEntry(true));
+  $('[data-aa-entry-close]').addEventListener('click', () => {
+    show($('[data-aa-entry]'), false);
+    root.classList.add('is-idle');
+    $('[data-aa-open]').focus({ preventScroll: true });
+  });
+  if (new URLSearchParams(location.search).has('nova')) history.replaceState(null, '', location.pathname);
+
   // Arrastar um arquivo sobre a página abre uma área de soltura grande (só na etapa de informar a área).
   const FILE_OK = /\.(kml|kmz|geojson|json|zip)$/i;
   let dragDepth = 0;
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-  const canDrop = () => !$('[data-aa-entry]').hidden && !state.draw;
+  const canDrop = () => (!$('[data-aa-entry]').hidden || root.classList.contains('is-idle')) && !state.draw;
   const setDragging = (on) => $('[data-aa-entry]').classList.toggle('is-dragging', on);
   window.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     dragDepth += 1;
-    if (canDrop()) setDragging(true);
+    if (canDrop()) { openEntry(false); setDragging(true); }
   });
   window.addEventListener('dragleave', (e) => {
     if (!hasFiles(e)) return;
@@ -2686,6 +2701,7 @@
   });
 
   $('[data-aa-new]').addEventListener('click', () => {
+    root.classList.remove('is-idle');
     fxExit();
     collapse(false, false);
     state.fixes = [];

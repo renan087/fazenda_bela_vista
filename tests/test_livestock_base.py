@@ -146,3 +146,12 @@ def test_switcher_always_shown_even_without_livestock_farm(env):
     assert ctx["livestock_switcher"] is True
     assert ctx["livestock_available"] is False
     assert ctx["system_area"] == "agricultura"
+
+
+def test_sidebar_has_its_own_sisgeo_button(env):
+    for area in ("agricultura", "pecuaria"):
+        on = _render_sidebar(env, system_area=area, page="area_analysis", menu_visibility={"pg_sisgeo": True, "pg_mapa": True, "pg_equipe": True})
+        assert on.count('href="/sisgeo"') == 3  # menu aberto, recolhido e celular (não repete dentro de Propriedade)
+        assert 'href="/sisgeo" class="sf-row is-active"' in on and "Análise por satélite" in on
+        off = _render_sidebar(env, system_area=area, menu_visibility={"pg_mapa": True, "pg_equipe": True})
+        assert 'href="/sisgeo"' not in off
