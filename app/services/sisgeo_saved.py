@@ -19,15 +19,15 @@ from sqlalchemy.orm import Session, undefer
 
 from app.models.area_record import AreaProperty
 from app.models.sisgeo_analysis import SisgeoAnalysisPart as Part
-from app.services import area_analysis
+from app.services import area_analysis, sigef_lookup
 from app.services.area_records import Scope, _org_filter
 
 logger = logging.getLogger(__name__)
 
 KEEP_DAYS = 30
 LOOSE_DAYS = 2
-USO, FIXES, REVIEW, REVIEW_BASE = "uso", "correcoes", "revisao", "revisao_base"
-SHOWN = (USO, "relevo", "solo", "clima", "benfeitorias", "restricoes", REVIEW)  # partes que a tela recebe
+USO, FIXES, REVIEW, REVIEW_BASE, SIGEF = "uso", "correcoes", "revisao", "revisao_base", "sigef"
+SHOWN = (USO, "relevo", "solo", "clima", "benfeitorias", "restricoes", REVIEW, SIGEF)  # partes que a tela recebe
 MAX_BYTES = 8_000_000  # compactado; bem acima do normal (10 a 170 KB)
 
 
@@ -114,6 +114,22 @@ def keep(db: Session, scope: Scope, geometry: Any, part: str, data: Any) -> None
     except Exception:
         db.rollback()
         logger.exception("SiSGeo: não consegui guardar a parte %s da análise", part)
+
+
+def incra_registry(db: Session, scope: Scope, geometry: Any) -> dict[str, Any]:
+    """Registro do imóvel no INCRA (SIGEF): o guardado, se ainda vale; senão consulta e guarda. Sem resposta não é guardada."""
+    key = geometry_key(geometry)
+    try:
+        row = _row(db, scope, key, SIGEF)
+        if row and _fresh(row.analyzed_at):
+            return sigef_lookup.with_groups(_unpack(row))
+    except Exception:
+        db.rollback()
+        logger.exception("SiSGeo: registro do INCRA guardado ilegível")
+    data = sigef_lookup.lookup_sigef(geometry)
+    if data.get("available"):
+        keep(db, scope, geometry, SIGEF, data)
+    return sigef_lookup.with_groups(data)
 
 
 def keep_restrictions(db: Session, scope: Scope, geometry: Any, data: dict[str, Any], merge: bool) -> None:
@@ -222,7 +238,7 @@ def load(db: Session, scope: Scope, geometry: Any) -> dict[str, Any]:
     out["vencida"] = not _fresh(uso.analyzed_at)
     for part in SHOWN:
         if part in rows and _fresh(rows[part].analyzed_at) and (data := read(part)) is not None:
-            out["partes"][part] = data
+            out["partes"][part] = sigef_lookup.with_groups(data) if part == SIGEF else data
     return out
 
 

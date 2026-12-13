@@ -165,3 +165,27 @@ def test_restrictions_tab_loads_the_incra_registry_module():
     assert "sigef.mostra(" in tab
     # A consulta é própria: a tela sempre manda a lista de bases, e aí /sisgeo/restricoes não traz o SIGEF.
     assert "post('/sisgeo/sigef'" in module and "Isto não é uma restrição" in module
+
+
+def _parcel(name, code, ha, pct, cert, **extra):
+    return {"nome_area": name, "codigo_imovel": code, "codigo_imovel_formatado": code, "parcela_codigo": f"p-{name}", "registro_matricula": "2614",
+            "registro_cns": "01.142-9;01.142-9", "status": "REGISTRADA", "sobreposicao_ha": ha, "sobreposicao_pct": pct, "area_certificada_ha": cert, **extra}
+
+
+def test_parcels_become_properties_and_border_neighbours_stay_apart():
+    groups = sigef_lookup.group_parcels([
+        _parcel("FAZENDA ÓRION - GLEBA-B", "1", 5.03, 99.8, 5.04), _parcel("FAZENDA ÓRION - GLEBA A", "1", 0.15, 2.9, 45.1, status="CERTIFICADA"),
+        _parcel("Fazenda Taquaral - Parte 4", "2", 0.15, 3.0, 50.5)])
+    assert groups["nome"] == groups["dono"]["nome"] == "Fazenda Órion"
+    assert [p["parte"] for p in groups["dono"]["parcelas"]] == ["Gleba B", "Gleba A"]
+    assert groups["dono"]["cns"] == ["01.142-9"] and groups["dono"]["pct"] == 100.0
+    assert groups["dono"]["situacao"] == "Certificada e registrada em parte"
+    assert groups["imoveis"] == [] and [g["nome"] for g in groups["divisa"]] == ["Fazenda Taquaral"]
+
+
+def test_name_is_only_suggested_when_one_property_covers_the_area():
+    many = [_parcel("Sítio Real", "1", 40, 40, 40), _parcel("Sítio Sol", "2", 30, 30, 30)]
+    assert sigef_lookup.group_parcels(many)["nome"] == ""
+    assert sigef_lookup.group_parcels([_parcel("Gleba 01", "1", 90, 90, 90)])["nome"] == ""  # parte, não nome de fazenda
+    assert sigef_lookup.group_parcels([_parcel("", "1", 90, 90, 90)])["nome"] == ""
+    assert sigef_lookup.group_parcels([])["dono"] is None

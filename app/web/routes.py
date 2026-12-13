@@ -26758,10 +26758,10 @@ async def area_analysis_sigef(
     denied = _area_analysis_denied(user)
     if denied:
         return denied
-    from app.services import sigef_lookup
+    from app.services import sisgeo_saved
 
     try:
-        data = await run_in_threadpool(sigef_lookup.lookup_sigef, geometry)
+        data = await run_in_threadpool(sisgeo_saved.incra_registry, db, _area_scope(user), geometry)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
@@ -26826,6 +26826,7 @@ async def area_analysis_report(
         payload = json.loads(dados or "{}")
         if not isinstance(payload, dict):
             raise ValueError
+        payload["incra"] = await run_in_threadpool(_report_incra, db, user, payload)  # sempre do servidor, nunca do que a tela mandou
         summary = area_report.build_summary(payload)
     except (ValueError, area_report.AreaReportError) as exc:
         message = str(exc) if isinstance(exc, area_report.AreaReportError) else "Não consegui ler os dados do laudo. Refaça a análise."
@@ -26843,6 +26844,22 @@ async def area_analysis_report(
         _SISGEO_REPORT_SLOT.release()
 
 
+def _report_incra(db: Session, user: User, payload: dict) -> dict | None:
+    """Registro no INCRA para o laudo, se a pessoa deixou ligado. Falha aqui não impede o laudo."""
+    from app.services import sisgeo_saved
+
+    form, perimeter = payload.get("form"), payload.get("perimeter")
+    if not (isinstance(form, dict) and form.get("incluir_incra") and isinstance(perimeter, dict)):
+        return None
+    try:
+        return sisgeo_saved.incra_registry(db, _area_scope(user), perimeter.get("geometry"))
+    except area_analysis.AreaAnalysisError:
+        return None  # perímetro inválido: o resumo do laudo já avisa
+    except Exception:
+        logger.exception("Falha no registro do INCRA para o laudo")
+        return {"available": False}
+
+
 async def _area_report_response(db: Session, user: User, payload: dict, summary: dict) -> Response:
     """Numera, monta, guarda (se pedido) e devolve o PDF do laudo. Chamar só com a vez de _SISGEO_REPORT_SLOT."""
     from zoneinfo import ZoneInfo
@@ -26855,7 +26872,7 @@ async def _area_report_response(db: Session, user: User, payload: dict, summary:
     while db.query(AreaReport.id).filter(AreaReport.code == code).first():
         code = area_report.new_code()
     # A página pública de verificação lê este resumo: o CPF e os registros do cadastro ficam só no PDF.
-    stored = {k: v for k, v in summary.items() if k not in ("observacoes", "cadastro")}
+    stored = {k: v for k, v in summary.items() if k not in ("observacoes", "cadastro", "incra")}
     report = AreaReport(year=now.year, sequence=sequence, code=code, created_by=user.email or "", summary=stored)
     meta = {
         "number": f"{now.year}-{sequence:04d}", "code": code, "issued": now.strftime("%d/%m/%Y"),

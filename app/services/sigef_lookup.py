@@ -21,6 +21,7 @@ import httpx
 from PIL import Image, ImageChops, ImageDraw
 
 from app.services import area_analysis
+from app.services.property_names import format_name
 
 logger = logging.getLogger(__name__)
 
@@ -271,3 +272,65 @@ def lookup_sigef(
         "source": SIGEF_SOURCE,
         "consulted_at": consulted_at,
     }
+
+
+# --------------------------------------------------------------------------- parcelas -> imóveis
+
+OWNER_PCT = 70.0  # a partir daqui o imóvel é tratado como o dono da área analisada
+_PART = re.compile(r"^(.*\S)\s*[-–—_]\s*((?:parte|parcela|gleba|[áa]rea|lote|quinh[ãa]o)\b.*|\d{1,4})$", re.IGNORECASE)
+_ONLY_PART = re.compile(r"^(?:parte|parcela|gleba|[áa]rea|lote|quinh[ãa]o|matr[íi]cula|\d)", re.IGNORECASE)
+_STATUS = {"REGISTRADA": "Registrada", "CERTIFICADA": "Certificada"}
+
+
+def split_area_name(raw: Any) -> tuple[str, str]:
+    """"FAZENDA X - Gleba-02" vira ("Fazenda X", "Gleba 02"); "Sítio Y - Sítio Y" vira ("Sítio Y", "")."""
+    name, part = str(raw or "").strip(), ""
+    if m := _PART.match(name):
+        name, part = m[1], re.sub(r"[_-]", " ", m[2])
+        if part.isdigit():
+            word = re.match(r"^(.*\S)\s*[-–—_]\s*(parte|parcela|gleba|lote)$", name, re.IGNORECASE)
+            name, part = (word[1], f"{word[2]} {part}") if word else (name, f"Parte {part}")
+    if (twice := re.match(r"^(.+?)\s+[-–—]\s+(.+)$", name)) and twice[1].lower() == twice[2].lower():
+        name = twice[1]
+    return format_name(re.sub(r"[\s\-–—_]+$", "", name)), format_name(part)
+
+
+def _unique(values: Any) -> list[str]:
+    return list(dict.fromkeys(v for v in (str(x or "").strip() for x in values) if v))
+
+
+def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
+    """O SIGEF devolve parcelas; um imóvel pode ter várias, todas com o mesmo código do INCRA.
+
+    - `dono`: o imóvel que cobre pelo menos 70% da área analisada.
+    - `imoveis`: os outros que estão dentro dela.
+    - `divisa`: vizinhos que pegam pouco da área e têm quase todo o imóvel do lado de fora.
+    - `nome`: nome do dono para sugerir no cadastro; vazio quando não dá para saber."""
+    groups: dict[str, dict[str, Any]] = {}
+    for i, parcel in enumerate(parcels or []):
+        key = parcel.get("codigo_imovel") or parcel.get("parcela_codigo") or f"sem-{i}"
+        name, part = split_area_name(parcel.get("nome_area"))
+        g = groups.setdefault(key, {"k": key, "codigo": parcel.get("codigo_imovel_formatado") or parcel.get("codigo_imovel") or "",
+                                    "nome": name, "parcelas": [], "ha": 0.0, "pct": 0.0, "cert": 0.0})
+        g["nome"] = g["nome"] or name
+        g["parcelas"].append({**parcel, "parte": part})
+        g["ha"] += float(parcel.get("sobreposicao_ha") or 0)
+        g["pct"] += float(parcel.get("sobreposicao_pct") or 0)
+        g["cert"] += float(parcel.get("area_certificada_ha") or 0)
+    ordered = sorted(groups.values(), key=lambda g: -g["ha"])
+    for g in ordered:
+        g["ha"], g["pct"], g["cert"] = round(g["ha"], 2), round(min(100.0, g["pct"]), 1), round(g["cert"], 2)
+        status = _unique(str(p.get("status") or "").upper() for p in g["parcelas"])
+        g["situacao"] = "Certificada e registrada em parte" if len(status) > 1 else _STATUS.get(status[0], status[0].capitalize()) if status else ""
+        g["matriculas"] = _unique(code for p in g["parcelas"] for code in str(p.get("registro_matricula") or "").split(";"))
+        g["cns"] = _unique(code for p in g["parcelas"] for code in str(p.get("registro_cns") or "").split(";"))
+    border = [g for g in ordered if g["pct"] < 5 and g["cert"] > 0 and g["ha"] / g["cert"] < 0.25]
+    inside = [g for g in ordered if g not in border]
+    owner = inside[0] if inside and inside[0]["pct"] >= OWNER_PCT else None
+    name = owner["nome"] if owner and not _ONLY_PART.match(owner["nome"]) else ""
+    return {"dono": owner, "imoveis": inside[1:] if owner else inside, "divisa": border, "nome": name}
+
+
+def with_groups(data: dict[str, Any]) -> dict[str, Any]:
+    """Junta os grupos na hora de responder: o que fica guardado é só o dado recebido do INCRA."""
+    return {**data, "grupos": group_parcels(data.get("parcelas") or [])}
