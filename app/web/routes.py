@@ -27035,6 +27035,31 @@ def area_records_client_caf_cache(client_id: int, db: Session = Depends(get_db),
     return JSONResponse({"ok": True, "configured": caf_lookup.is_configured(), "data": cached})
 
 
+@router.get("/sisgeo/clientes/{client_id}/caf/comprovante")
+def area_records_client_caf_receipt(client_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Baixa o comprovante oficial do Extrato CAF guardado em cache (custo zero)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, caf_lookup
+
+    client = area_records.get_client(db, _area_scope(user), client_id)
+    if client is None:
+        return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+    receipt = caf_lookup.get_cached_receipt(db, user.organization_id, client.document)
+    if receipt is None:
+        return JSONResponse({"ok": False, "message": "Comprovante do CAF não disponível para este cliente."}, status_code=404)
+    content, content_type, filename = receipt
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/sisgeo/caf/status")
 async def area_records_caf_status(user: User = Depends(get_current_user_web)):
     """Consulta gratuita (com cache de 5 min) da disponibilidade do serviço CAF/UFPA na Infosimples."""

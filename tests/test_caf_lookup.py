@@ -131,7 +131,7 @@ def test_consult_caf_caches_result_masks_cpfs_and_prevents_duplicate_billing():
     class FakeClient:
         def post(self, url, data=None):
             assert url == cl.INFOSIMPLES_CAF_URL
-            assert data["ignore_site_receipt"] == "1"
+            assert "ignore_site_receipt" not in data
             calls.append(data)
             return _FakeResponse(_ok_payload())
 
@@ -375,3 +375,46 @@ def test_service_status_and_fail_fast_when_unavailable():
 
     st_ok = cl.get_caf_service_status(client=StatusClient({"paused": False, "success_rate": 0.98, "duration_ms": 4200}), settings=s)
     assert st_ok["status"] == "disponivel" and st_ok["available"] is True
+
+
+def test_consult_caf_downloads_and_caches_official_pdf_receipt():
+    db = _make_db()
+    s = _settings()
+    pdf_sample = b"%PDF-1.4\n%fake caf receipt\n%%EOF"
+
+    class ReceiptFakeResp:
+        status_code = 200
+        headers = {"content-type": "application/pdf"}
+        content = pdf_sample
+
+        def raise_for_status(self):
+            return None
+
+    class ClientWithReceipt:
+        def post(self, _url, data=None):
+            payload = _ok_payload()
+            payload["site_receipts"] = ["https://storage.infosimples.com/receipts/caf_123.pdf"]
+            return _FakeResponse(payload)
+
+        def get(self, url, **_kwargs):
+            assert url == "https://storage.infosimples.com/receipts/caf_123.pdf"
+            return ReceiptFakeResp()
+
+    res = cl.consult_caf(
+        db,
+        organization_id=60,
+        cpf=VALID_CPF,
+        consent_confirmed=True,
+        requested_by="u@test.com",
+        client=ClientWithReceipt(),
+        settings=s,
+    )
+    assert res["has_receipt"] is True
+    assert res["receipt_content_type"] == "application/pdf"
+
+    saved = cl.get_cached_receipt(db, 60, VALID_CPF, settings=s)
+    assert saved is not None
+    content, ct, fname = saved
+    assert content == pdf_sample
+    assert ct == "application/pdf"
+    assert fname.endswith(".pdf") and "BA012026" in fname

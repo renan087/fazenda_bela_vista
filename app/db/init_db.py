@@ -1728,6 +1728,9 @@ def _sync_schema() -> None:
         "ALTER TABLE marketing_cards ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE marketing_banners ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE marketing_cta_presets ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE caf_consultations ADD COLUMN IF NOT EXISTS receipt_bytes BYTEA",
+        "ALTER TABLE caf_consultations ADD COLUMN IF NOT EXISTS receipt_content_type VARCHAR(80) NOT NULL DEFAULT ''",
+        "ALTER TABLE caf_consultations ADD COLUMN IF NOT EXISTS receipt_filename VARCHAR(160) NOT NULL DEFAULT ''",
         """
         CREATE TABLE IF NOT EXISTS one_time_data_migrations (
             migration_key VARCHAR(120) PRIMARY KEY,

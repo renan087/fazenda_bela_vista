@@ -293,6 +293,7 @@
             ${membros.length ? kv('Composição', membros.slice(0, 4).join(', ') + (membros.length > 4 ? ` (+${membros.length - 4})` : '')) : ''}
           </div>
           <div class="ri-caf-meta">Consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''} · MDA/CAF</div>
+          ${caf.has_receipt ? `<a class="ri-btn is-sm" href="/sisgeo/clientes/${c.id}/caf/comprovante" download>${ic('down', 15)}Baixar Extrato CAF</a>` : ''}
           ${cafSvcNotice()}
           ${data.caf_configured && !svcDown ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para atualizar esta consulta.</span></label>
           <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Atualizar CAF</button>` : ''}

@@ -27,10 +27,11 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from app.core.config import get_settings
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
@@ -41,6 +42,7 @@ INFOSIMPLES_CAF_URL = "https://api.infosimples.com/api/v2/consultas/mda/caf/ufpa
 INFOSIMPLES_SERVICE_STATUS_URL = "https://api.infosimples.com/api/admin/service"
 INFOSIMPLES_CAF_SERVICE = "mda/caf/ufpa"
 CAF_SOURCE = "CAF / MDA (Extrato Público UFPA · via Infosimples)"
+MAX_RECEIPT_BYTES = 5 * 1024 * 1024  # 5 MB máximo por comprovante
 
 _STATUS_CACHE_TTL_S = 300.0  # 5 minutos (no máximo 12 req/h; limite gratuito da Infosimples é 100/h)
 _STATUS_CACHE_LOCK = threading.Lock()
@@ -327,11 +329,68 @@ def _format_cached_row(row: CafConsultation, *, from_cache: bool) -> dict[str, A
         "enquadramento_pronaf": row.enquadramento_pronaf,
         "data_validade": row.data_validade,
         "ufpa": payload if row.status == "encontrado" else None,
+        "has_receipt": bool(row.receipt_filename),
+        "receipt_content_type": row.receipt_content_type or "",
         "consulted_at": consulted.strftime("%d/%m/%Y %H:%M") if consulted else "",
         "consulted_at_iso": consulted.isoformat() if consulted else "",
         "expires_at_iso": expires.isoformat() if expires else "",
         "source": CAF_SOURCE,
     }
+
+
+def _download_receipt(
+    http: httpx.Client,
+    site_receipts: Any,
+    numero_ufpa: str,
+) -> tuple[bytes | None, str, str]:
+    """Baixa com segurança o comprovante oficial de `site_receipts` (HTTPS, máx. 5 MB). Nunca falha a consulta."""
+    if not isinstance(site_receipts, list) or not site_receipts:
+        return None, "", ""
+    url = str(site_receipts[0] or "").strip()
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+        return None, "", ""
+    try:
+        resp = http.get(url, timeout=20.0, follow_redirects=True)
+        resp.raise_for_status()
+        content = resp.content
+        if not content or len(content) > MAX_RECEIPT_BYTES:
+            return None, "", ""
+        ct_raw = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+        is_pdf = content.startswith(b"%PDF") or ct_raw == "application/pdf"
+        content_type = "application/pdf" if is_pdf else (ct_raw or "text/html")
+        ext = "pdf" if is_pdf else "html"
+        slug = re.sub(r"[^A-Za-z0-9_-]+", "", numero_ufpa)[:40] or "ufpa"
+        filename = f"extrato_caf_{slug}.{ext}"
+        return content, content_type[:80], filename[:160]
+    except Exception as exc:
+        logger.warning("Não foi possível baixar o comprovante site_receipts do CAF: %s", type(exc).__name__)
+        return None, "", ""
+
+
+def get_cached_receipt(
+    db: Session,
+    organization_id: int | None,
+    cpf: Any,
+    *,
+    settings: Any | None = None,
+) -> tuple[bytes, str, str] | None:
+    """Retorna `(bytes, content_type, filename)` do comprovante oficial guardado em cache, se existir."""
+    digits = clean_cpf(cpf)
+    if len(digits) != 11:
+        return None
+    row = db.execute(
+        select(CafConsultation)
+        .options(undefer(CafConsultation.receipt_bytes))
+        .where(
+            _org_clause(CafConsultation, organization_id),
+            CafConsultation.cpf_hash == hash_cpf(digits, settings=settings),
+        )
+    ).scalar_one_or_none()
+    if row is None or not row.receipt_bytes or not row.receipt_filename:
+        return None
+    return row.receipt_bytes, row.receipt_content_type or "application/octet-stream", row.receipt_filename
 
 
 def _org_clause(model: Any, organization_id: int | None):
@@ -559,6 +618,9 @@ def consult_caf(
             timeout=httpx.Timeout(float(timeout_s) + 15.0, connect=10.0),
             headers={"User-Agent": "SiSFarm-SiSGeo/1.0"},
         )
+        receipt_bytes: bytes | None = None
+        receipt_ct = ""
+        receipt_name = ""
         try:
             resp = http.post(
                 INFOSIMPLES_CAF_URL,
@@ -566,7 +628,6 @@ def consult_caf(
                     "token": token,
                     "cpf": cpf_digits,
                     "timeout": str(timeout_s),
-                    "ignore_site_receipt": "1",
                 },
             )
             if resp.status_code in (401, 403):
@@ -583,6 +644,10 @@ def consult_caf(
                 )
             resp.raise_for_status()
             body = resp.json()
+            if int(body.get("code") or 0) == 200 and body.get("site_receipts"):
+                first_raw = body["data"][0] if isinstance(body.get("data"), list) and body["data"] else {}
+                ufpa_num = str((first_raw or {}).get("numero_ufpa") or "") if isinstance(first_raw, dict) else ""
+                receipt_bytes, receipt_ct, receipt_name = _download_receipt(http, body.get("site_receipts"), ufpa_num)
         except CafLookupError:
             raise
         except httpx.TimeoutException as exc:
@@ -673,6 +738,9 @@ def consult_caf(
                 enquadramento_pronaf=enquadramento,
                 data_validade=validade,
                 payload=payload,
+                receipt_bytes=receipt_bytes,
+                receipt_content_type=receipt_ct,
+                receipt_filename=receipt_name,
                 infosimples_code=code,
                 billable=billable,
                 price_brl=price_brl,
@@ -689,6 +757,9 @@ def consult_caf(
             cached.enquadramento_pronaf = enquadramento
             cached.data_validade = validade
             cached.payload = payload
+            cached.receipt_bytes = receipt_bytes
+            cached.receipt_content_type = receipt_ct
+            cached.receipt_filename = receipt_name
             cached.infosimples_code = code
             cached.billable = billable
             cached.price_brl = price_brl

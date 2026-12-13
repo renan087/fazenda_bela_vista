@@ -2,8 +2,8 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.db.base import Base
 
@@ -29,6 +29,9 @@ class CafConsultation(Base):
     enquadramento_pronaf: Mapped[str] = mapped_column(String(80), default="")
     data_validade: Mapped[str] = mapped_column(String(20), default="")
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    receipt_bytes: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    receipt_content_type: Mapped[str] = mapped_column(String(80), default="")
+    receipt_filename: Mapped[str] = mapped_column(String(160), default="")
     infosimples_code: Mapped[int] = mapped_column(Integer, default=200)
     billable: Mapped[bool] = mapped_column(Boolean, default=False)
     price_brl: Mapped[float] = mapped_column(Float, default=0.0)
