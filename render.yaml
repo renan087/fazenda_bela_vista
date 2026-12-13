@@ -68,6 +68,10 @@ services:
         sync: false
       - key: INFOSIMPLES_CAF_MONTHLY_LIMIT
         sync: false
+      - key: INFOSIMPLES_IBAMA_CNE_ENABLED
+        sync: false
+      - key: INFOSIMPLES_IBAMA_CNE_CREDIT_COST
+        sync: false
       - key: DATABASE_URL_OVERRIDE
         fromDatabase:
           name: fazenda-bela-vista-db

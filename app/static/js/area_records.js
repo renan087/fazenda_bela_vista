@@ -326,6 +326,75 @@
         <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
       </div></div>`;
   };
+  const ibamaBlock = (c) => {
+    const digits = String(c.document || '').replace(/\D+/g, '');
+    if (digits.length !== 11 && digits.length !== 14) {
+      return `<div class="ri-bl"><h4>IBAMA — Embargos e CNE</h4><div class="ri-mini-none">Informe o CPF ou CNPJ do cliente para consultar embargos no IBAMA.</div></div>`;
+    }
+    const free = c._ibamaFree;
+    const cne = c.ibama_cne;
+    const balance = Number(data.credits_balance || 0);
+    const cost = Math.max(1, Number(data.ibama_cne_cost || 1));
+    const hasCredits = balance >= cost;
+    const costLabel = plural(cost, 'crédito', 'créditos');
+    const balLabel = plural(balance, 'crédito disponível', 'créditos disponíveis');
+
+    let freeHtml = '';
+    if (free) {
+      const ok = free.status === 'nada_consta';
+      const pill = ok ? '<span class="ri-pill is-ok">Nada consta</span>'
+        : `<span class="ri-pill is-err">${plural(free.total || 0, 'embargo', 'embargos')}</span>`;
+      const items = (free.embargos || []).slice(0, 4).map((em) => {
+        const meta = [em.municipio && em.uf ? `${em.municipio}/${em.uf}` : (em.municipio || em.uf), em.area_embargada_ha ? `${Number(em.area_embargada_ha).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha` : '', em.dat_embargo].filter(Boolean).join(' · ');
+        return `<div class="ri-caf-meta" style="color:var(--ri-ink)"><b>TAD ${esc(em.num_tad || '—')}</b>${meta ? ` · ${esc(meta)}` : ''}${em.descricao ? `<br><span style="color:var(--ri-sub)">${esc(em.descricao.slice(0, 120))}</span>` : ''}</div>`;
+      }).join('');
+      freeHtml = `<div class="ri-caf-head"><b>Triagem gratuita</b>${pill}</div>
+        ${items}
+        <div class="ri-caf-meta">${esc(free.summary || 'Consulta indicativa · base pública IBAMA · 0 créditos.')}</div>`;
+    } else {
+      freeHtml = `<div class="ri-caf-head"><b>Triagem gratuita</b><span class="ri-pill is-ok">0 créditos</span></div>
+        <div class="ri-caf-meta">Consulta direta na base pública do IBAMA (PAMGIA) por ${digits.length === 14 ? 'CNPJ' : 'CPF'}.</div>`;
+    }
+
+    let cneHtml = '';
+    if (cne) {
+      const isNeg = cne.status === 'negativa';
+      const pill = isNeg ? '<span class="ri-pill is-ok">Negativa</span>' : '<span class="ri-pill is-err">Constam embargos</span>';
+      cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b>${pill}</div>
+        <div class="ri-kvs">
+          ${cne.numero_certidao ? kv('Nº Certidão', copyBtn(cne.numero_certidao, 'número da CNE'), true) : ''}
+          ${kv('Emissão', cne.emissao_data || '—')}
+          ${kv('Validade', cne.validade_data || '—')}
+          ${cne.interessado ? kv('Interessado', cne.interessado) : ''}
+        </div>
+        ${cne.mensagem ? `<div class="ri-caf-meta">${esc(cne.mensagem)}</div>` : ''}
+        <div class="ri-caf-meta">Emitida em ${esc(cne.consulted_at || '')}${cne.from_cache ? ' · em cache' : ''} · ${balLabel}</div>
+        ${cne.has_pdf ? `<a class="ri-btn is-sm is-primary" href="/sisgeo/clientes/${c.id}/ibama/cne/pdf" download>${ic('down', 15)}Baixar CNE oficial (PDF)</a>` : ''}`;
+    } else {
+      cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b><span class="ri-pill is-info">${esc(costLabel)}</span></div>
+        <div class="ri-caf-meta">Certidão oficial (Nada Consta) em PDF para dossiê bancário. Saldo da conta: <b>${esc(balLabel)}</b>.</div>`;
+    }
+
+    let emitControls = '';
+    if (!data.ibama_cne_configured) {
+      emitControls = `<div class="ri-caf-meta">Emissão de CNE oficial em PDF não ativada neste ambiente.</div>`;
+    } else if (!hasCredits) {
+      emitControls = `<div class="ri-caf-err" role="status">Saldo insuficiente (${esc(balLabel)}). Adquira créditos de certidões para emitir a CNE oficial em PDF. A triagem gratuita continua disponível.</div>`;
+    } else {
+      const btnTxt = cne ? `Atualizar CNE (PDF · ${costLabel})` : `Emitir CNE oficial (PDF · ${costLabel})`;
+      emitControls = `<label class="ri-caf-lgpd"><input type="checkbox" data-ibama-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) e o uso de ${esc(costLabel)} para emitir a CNE oficial.</span></label>
+        <button type="button" class="ri-btn is-sm${cne ? '' : ' is-primary'}" data-act="ibama-cne" data-id="${c.id}"${cne ? ' data-force="1"' : ''} disabled>${esc(btnTxt)}</button>`;
+    }
+
+    return `<div class="ri-bl"><h4>IBAMA — Embargos e CNE</h4>
+      <div class="ri-caf" data-ibama-box="${c.id}">
+        ${freeHtml}
+        <button type="button" class="ri-btn is-sm" data-act="ibama-free" data-id="${c.id}">${free ? 'Refazer triagem gratuita' : 'Triagem gratuita (IBAMA)'}</button>
+        ${cneHtml}
+        ${emitControls}
+        <div class="ri-caf-err" data-ibama-err="${c.id}" role="alert" hidden></div>
+      </div></div>`;
+  };
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);
@@ -343,6 +412,7 @@
       </div>
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
       ${cafBlock(c)}
+      ${ibamaBlock(c)}
       <p class="ri-sec">Imóveis <span>${props.length}</span></p>
       ${props.length ? `<div class="ri-mini">${props.map((p) => `<button type="button" class="ri-mini-it" data-act="go-prop" data-id="${p.id}"><span><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('chev', 17)}</span></button>`).join('')}</div>` : '<div class="ri-mini-none">Nenhum imóvel deste cliente.</div>'}
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
@@ -570,15 +640,81 @@
         }
         break;
       }
+      case 'ibama-free': {
+        if (!c || a.disabled) break;
+        const box = a.closest('[data-ibama-box]');
+        const errBox = box && box.querySelector(`[data-ibama-err="${id}"]`);
+        if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
+        const prevTxt = a.textContent;
+        a.disabled = true;
+        a.textContent = 'Consultando IBAMA…';
+        try {
+          const fd = new FormData();
+          fd.set('csrf_token', csrf);
+          fd.set('client_id', String(id));
+          const res = await fetch('/sisgeo/ibama/triagem', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível consultar o IBAMA agora.');
+          c._ibamaFree = out.data;
+          renderSide();
+          toast(out.data.status === 'nada_consta' ? 'Triagem IBAMA: nada consta (0 créditos).' : `Triagem IBAMA: ${out.data.total} embargo(s) encontrado(s).`);
+        } catch (err) {
+          a.disabled = false;
+          a.textContent = prevTxt;
+          if (errBox) { errBox.textContent = err.message || 'Falha na triagem do IBAMA.'; errBox.hidden = false; }
+        }
+        break;
+      }
+      case 'ibama-cne': {
+        if (!c || a.disabled) break;
+        const box = a.closest('[data-ibama-box]');
+        const chk = box && box.querySelector(`[data-ibama-consent="${id}"]`);
+        const errBox = box && box.querySelector(`[data-ibama-err="${id}"]`);
+        if (!chk || !chk.checked) {
+          if (errBox) { errBox.textContent = 'Marque a autorização do titular (LGPD) antes de emitir a CNE.'; errBox.hidden = false; }
+          break;
+        }
+        if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
+        const prevTxt = a.textContent;
+        a.disabled = true;
+        a.textContent = 'Emitindo CNE…';
+        try {
+          const fd = new FormData();
+          fd.set('csrf_token', csrf);
+          fd.set('client_id', String(id));
+          fd.set('consent', '1');
+          if (a.dataset.force === '1') fd.set('force', '1');
+          const res = await fetch('/sisgeo/ibama/cne/emitir', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível emitir a CNE agora.');
+          c.ibama_cne = out.data;
+          if (typeof out.data.credits_balance === 'number') data.credits_balance = out.data.credits_balance;
+          renderSide();
+          toast(out.data.from_cache ? 'CNE carregada do cache (0 créditos).' : 'CNE oficial emitida com sucesso.');
+        } catch (err) {
+          a.disabled = false;
+          a.textContent = prevTxt;
+          if (errBox) { errBox.textContent = err.message || 'Falha na emissão da CNE.'; errBox.hidden = false; }
+        }
+        break;
+      }
       default:
     }
   });
   root.addEventListener('change', (e) => {
     const chk = e.target.closest('[data-caf-consent]');
-    if (!chk) return;
-    const box = chk.closest('.ri-caf');
-    const btn = box && box.querySelector('[data-act="consult-caf"]');
-    if (btn) btn.disabled = !chk.checked;
+    if (chk) {
+      const box = chk.closest('.ri-caf');
+      const btn = box && box.querySelector('[data-act="consult-caf"]');
+      if (btn) btn.disabled = !chk.checked;
+      return;
+    }
+    const ibChk = e.target.closest('[data-ibama-consent]');
+    if (ibChk) {
+      const box = ibChk.closest('[data-ibama-box]');
+      const btn = box && box.querySelector('[data-act="ibama-cne"]');
+      if (btn) btn.disabled = !ibChk.checked;
+    }
   });
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dlg.hidden) closeSheet(); });

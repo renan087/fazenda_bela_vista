@@ -27,6 +27,8 @@ from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCache
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
+from app.models.ibama_cne import IbamaCneConsultation
+from app.models.sisgeo_credits import SisgeoCreditLedger, SisgeoCreditWallet
 from app.models.sisgeo_analysis import SisgeoAnalysisPart
 from app.models.sisgeo_job import SisgeoJob
 from app.models.sisgeo_release import SisgeoRelease
@@ -119,6 +121,9 @@ __all__ = [
     "SisgeoRelease",
     "CafConsultation",
     "CafConsultationLog",
+    "IbamaCneConsultation",
+    "SisgeoCreditWallet",
+    "SisgeoCreditLedger",
     "AccountDeletionRequest",
     "SystemMaintenance",
     "SubscriptionNotice",

@@ -183,6 +183,10 @@ class Settings(BaseSettings):
     infosimples_caf_cache_days: int = 30
     infosimples_caf_monthly_limit: int = 100  # limite inicial de consultas pagas por mês por organização (0 = sem limite)
     infosimples_caf_refresh_cooldown_min: int = 10
+    # Certidão Negativa de Embargos (CNE) do IBAMA em PDF via Infosimples — cobrada em créditos da carteira da ASTEC.
+    infosimples_ibama_cne_enabled: bool = False  # desativada por padrão até a homologação
+    infosimples_ibama_cne_cache_days: int = 15
+    infosimples_ibama_cne_credit_cost: int = 1
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     # Token da Management API. Usado exclusivamente no backend ao executar backups.

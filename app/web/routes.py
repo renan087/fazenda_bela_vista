@@ -27117,6 +27117,169 @@ async def area_records_caf_consult(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.post("/sisgeo/ibama/triagem")
+async def area_records_ibama_free_screening(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    document: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Triagem gratuita de embargos do IBAMA por CPF/CNPJ (PAMGIA oficial, custo R$ 0,00 / 0 créditos)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, ibama_cne_lookup
+
+    raw_doc = (document or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_doc = client.document or raw_doc
+    try:
+        result = await run_in_threadpool(ibama_cne_lookup.query_ibama_embargos_free, raw_doc)
+    except ibama_cne_lookup.IbamaCneError as exc:
+        return JSONResponse({"ok": False, "message": exc.message, "retryable": exc.retryable}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na triagem gratuita IBAMA (PAMGIA)")
+        return JSONResponse({"ok": False, "message": "Não foi possível consultar o IBAMA agora. Tente novamente."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/sisgeo/ibama/cne/emitir")
+async def area_records_ibama_cne_emit(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    document: str = Form(""),
+    consent: str = Form(""),
+    force: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Emite a Certidão Negativa de Embargos (CNE) oficial do IBAMA em PDF consumindo créditos da carteira ASTEC."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, ibama_cne_lookup
+
+    raw_doc = (document or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_doc = client.document or raw_doc
+
+    consent_ok = consent.strip().lower() in ("1", "true", "sim", "on")
+    force_refresh = force.strip().lower() in ("1", "true", "sim", "on")
+    try:
+        result = await run_in_threadpool(
+            ibama_cne_lookup.emit_ibama_cne,
+            db,
+            organization_id=user.organization_id,
+            document=raw_doc,
+            consent_confirmed=consent_ok,
+            requested_by=user.email or "",
+            force_refresh=force_refresh,
+        )
+    except ibama_cne_lookup.IbamaCneError as exc:
+        return JSONResponse({"ok": False, "message": exc.message, "code": exc.code, "retryable": exc.retryable}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na emissão da CNE IBAMA")
+        return JSONResponse({"ok": False, "message": "Não foi possível emitir a CNE do IBAMA agora. Tente novamente."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.get("/sisgeo/clientes/{client_id}/ibama/cne/pdf")
+async def area_records_ibama_cne_pdf(
+    client_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Baixa o PDF oficial da CNE do IBAMA armazenado em cache (0 créditos)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, ibama_cne_lookup
+
+    client = area_records.get_client(db, _area_scope(user), client_id)
+    if client is None:
+        return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+    pdf = ibama_cne_lookup.get_cached_cne_pdf(db, user.organization_id, client.document)
+    if pdf is None:
+        return JSONResponse({"ok": False, "message": "PDF oficial da CNE do IBAMA não disponível para este cliente."}, status_code=404)
+    content, content_type, filename = pdf
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/sisgeo/creditos")
+async def area_records_credits_summary(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Retorna saldo e extrato recente da carteira de créditos de certidões da organização (ASTEC)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import ibama_cne_lookup, sisgeo_credits
+
+    summary = sisgeo_credits.wallet_summary(db, user.organization_id)
+    summary["ibama_cne_cost"] = ibama_cne_lookup.cne_credit_cost()
+    return JSONResponse({"ok": True, "data": summary})
+
+
+@router.post("/sisgeo/admin/creditos/ajustar")
+async def area_records_admin_credits_adjust(
+    request: Request,
+    csrf_token: str = Form(...),
+    organization_id: str = Form(""),
+    amount: int = Form(...),
+    kind: str = Form("compra"),
+    description: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Credita ou ajusta créditos de certidões de uma organização (exclusivo super admin)."""
+    validate_csrf(request, csrf_token)
+    if not is_super_admin_email(user.email):
+        return JSONResponse({"ok": False, "message": "Acesso restrito à administração."}, status_code=403)
+    if amount == 0:
+        return JSONResponse({"ok": False, "message": "Informe uma quantidade de créditos diferente de zero."}, status_code=422)
+    clean_kind = kind.strip() if kind.strip() in ("compra", "ajuste_admin") else "compra"
+    target_org_id: int | None = None
+    if organization_id.strip():
+        try:
+            target_org_id = int(organization_id.strip())
+        except ValueError:
+            return JSONResponse({"ok": False, "message": "ID da organização inválido."}, status_code=422)
+    from app.services import sisgeo_credits
+
+    try:
+        balance = sisgeo_credits.add_credits(
+            db,
+            target_org_id,
+            int(amount),
+            kind=clean_kind,
+            service="carteira_astec",
+            description=(description or "").strip() or (f"Compra de {amount} créditos" if clean_kind == "compra" and amount > 0 else "Ajuste administrativo"),
+            actor_email=user.email or "",
+        )
+    except sisgeo_credits.InsufficientCreditsError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=422)
+    return JSONResponse({"ok": True, "data": {"organization_id": target_org_id, "balance": balance}})
+
+
 @router.post("/sisgeo/imoveis/salvar")
 async def area_records_property_save(
     request: Request,
