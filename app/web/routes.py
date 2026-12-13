@@ -27035,6 +27035,18 @@ def area_records_client_caf_cache(client_id: int, db: Session = Depends(get_db),
     return JSONResponse({"ok": True, "configured": caf_lookup.is_configured(), "data": cached})
 
 
+@router.get("/sisgeo/caf/status")
+async def area_records_caf_status(user: User = Depends(get_current_user_web)):
+    """Consulta gratuita (com cache de 5 min) da disponibilidade do serviço CAF/UFPA na Infosimples."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import caf_lookup
+
+    status_data = await run_in_threadpool(caf_lookup.get_caf_service_status)
+    return JSONResponse({"ok": True, "data": status_data})
+
+
 @router.post("/sisgeo/caf/consultar")
 async def area_records_caf_consult(
     request: Request,

@@ -329,3 +329,49 @@ def test_hmac_sha256_hash_defaults_and_pg_advisory_locks():
     assert len(executed) == 2
     assert all("pg_advisory_xact_lock" in sql for sql, _ in executed)
     assert executed[0][1]["k"] != executed[1][1]["k"]
+
+
+def test_service_status_and_fail_fast_when_unavailable():
+    cl.clear_status_cache()
+    s = _settings()
+
+    class StatusClient:
+        def __init__(self, data_payload: dict):
+            self.data_payload = data_payload
+            self.urls: list[str] = []
+
+        def post(self, url, data=None):
+            self.urls.append(url)
+            return _FakeResponse({"code": 200, "data": self.data_payload})
+
+    # 1) Indisponível (success_rate == 0.0)
+    down_client = StatusClient({"paused": False, "success_rate": 0.0, "duration_ms": 0})
+    st_down = cl.get_caf_service_status(client=down_client, settings=s)
+    assert st_down["status"] == "indisponivel"
+    assert st_down["available"] is False
+    assert down_client.urls == [cl.INFOSIMPLES_SERVICE_STATUS_URL]
+
+    # 2) Fail-fast em consult_caf: não chama o endpoint pago mda/caf/ufpa!
+    db = _make_db()
+    down_client2 = StatusClient({"paused": True, "success_rate": 0.9, "duration_ms": 1200})
+    with pytest.raises(cl.CafLookupError) as exc:
+        cl.consult_caf(
+            db,
+            organization_id=50,
+            cpf=VALID_CPF,
+            consent_confirmed=True,
+            requested_by="u@test.com",
+            client=down_client2,
+            settings=s,
+            check_service_status=True,
+        )
+    assert exc.value.status_code == 503
+    assert exc.value.retryable is True
+    assert down_client2.urls == [cl.INFOSIMPLES_SERVICE_STATUS_URL]
+
+    # 3) Instável (0 < success_rate < 0.5) e Disponível (>= 0.5)
+    st_warn = cl.get_caf_service_status(client=StatusClient({"paused": False, "success_rate": 0.35, "duration_ms": 18000}), settings=s)
+    assert st_warn["status"] == "instavel" and st_warn["available"] is True
+
+    st_ok = cl.get_caf_service_status(client=StatusClient({"paused": False, "success_rate": 0.98, "duration_ms": 4200}), settings=s)
+    assert st_ok["status"] == "disponivel" and st_ok["available"] is True

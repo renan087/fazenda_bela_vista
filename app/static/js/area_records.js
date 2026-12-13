@@ -243,11 +243,35 @@
     aoMudarClientes: (c) => { data.clients = c; renderAll(); },
     aoSalvar: (out) => { data = { ...out.data, reports: out.data.reports || [] }; ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
   });
+  let cafSvc = null;
+  let cafSvcLoading = false;
+  const ensureCafStatus = () => {
+    if (!data.caf_configured || cafSvc !== null || cafSvcLoading) return;
+    cafSvcLoading = true;
+    fetch('/sisgeo/caf/status', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      .then((r) => r.json().catch(() => ({})))
+      .then((out) => {
+        if (out && out.ok && out.data) {
+          cafSvc = out.data;
+          if (ui.sel && ui.sel.kind === 'client') renderSide();
+        }
+      })
+      .catch(() => {})
+      .finally(() => { cafSvcLoading = false; });
+  };
+  const cafSvcNotice = () => {
+    if (!cafSvc || !cafSvc.message) return '';
+    if (cafSvc.status === 'indisponivel') return `<div class="ri-caf-err" role="status">${esc(cafSvc.message)}</div>`;
+    if (cafSvc.status === 'instavel') return `<div class="ri-caf-meta" style="color:#8A5A00">${esc(cafSvc.message)}</div>`;
+    return '';
+  };
   const cafBlock = (c) => {
     const digits = String(c.document || '').replace(/\D+/g, '');
     if (digits.length !== 11) {
       return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4><div class="ri-mini-none">${digits.length === 14 ? 'O CAF (UFPA) é consultado por CPF de pessoa física.' : 'Informe o CPF do cliente para consultar o CAF (MDA).'}</div></div>`;
     }
+    ensureCafStatus();
+    const svcDown = !!(cafSvc && cafSvc.status === 'indisponivel');
     const caf = c.caf;
     if (caf && caf.status === 'encontrado' && caf.ufpa) {
       const u = caf.ufpa;
@@ -269,7 +293,8 @@
             ${membros.length ? kv('Composição', membros.slice(0, 4).join(', ') + (membros.length > 4 ? ` (+${membros.length - 4})` : '')) : ''}
           </div>
           <div class="ri-caf-meta">Consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''} · MDA/CAF</div>
-          ${data.caf_configured ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para atualizar esta consulta.</span></label>
+          ${cafSvcNotice()}
+          ${data.caf_configured && !svcDown ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para atualizar esta consulta.</span></label>
           <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Atualizar CAF</button>` : ''}
           <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
         </div></div>`;
@@ -279,7 +304,8 @@
         <div class="ri-caf">
           <div class="ri-caf-head"><b>Sem inscrição no CAF</b><span class="ri-pill">Não encontrado</span></div>
           <div class="ri-caf-meta">CPF ${esc(caf.cpf_masked || '')} consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''}.</div>
-          ${data.caf_configured ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para consultar novamente.</span></label>
+          ${cafSvcNotice()}
+          ${data.caf_configured && !svcDown ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para consultar novamente.</span></label>
           <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Consultar novamente</button>` : ''}
           <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
         </div></div>`;
@@ -287,11 +313,15 @@
     if (!data.caf_configured) {
       return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4><div class="ri-mini-none">Consulta automática ao CAF não ativada neste ambiente.</div></div>`;
     }
+    const badge = svcDown ? '<span class="ri-pill is-err">Indisponível</span>'
+      : (cafSvc && cafSvc.status === 'instavel') ? '<span class="ri-pill is-warn">Instável</span>'
+      : '<span class="ri-pill is-info">Sob demanda</span>';
     return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
       <div class="ri-caf">
-        <div class="ri-caf-head"><b>Consulta oficial (MDA)</b><span class="ri-pill is-info">Sob demanda</span></div>
-        <label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo que possuo autorização do titular (LGPD) para consultar o CPF no CAF/MDA.</span></label>
-        <button type="button" class="ri-btn is-sm is-primary" data-act="consult-caf" data-id="${c.id}" disabled>Consultar CAF (MDA)</button>
+        <div class="ri-caf-head"><b>Consulta oficial (MDA)</b>${badge}</div>
+        ${cafSvcNotice()}
+        ${svcDown ? '' : `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo que possuo autorização do titular (LGPD) para consultar o CPF no CAF/MDA.</span></label>
+        <button type="button" class="ri-btn is-sm is-primary" data-act="consult-caf" data-id="${c.id}" disabled>Consultar CAF (MDA)</button>`}
         <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
       </div></div>`;
   };

@@ -24,6 +24,7 @@ import logging
 import re
 import struct
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -37,7 +38,13 @@ from app.models.caf_consultation import CafConsultation, CafConsultationLog
 logger = logging.getLogger(__name__)
 
 INFOSIMPLES_CAF_URL = "https://api.infosimples.com/api/v2/consultas/mda/caf/ufpa"
+INFOSIMPLES_SERVICE_STATUS_URL = "https://api.infosimples.com/api/admin/service"
+INFOSIMPLES_CAF_SERVICE = "mda/caf/ufpa"
 CAF_SOURCE = "CAF / MDA (Extrato Público UFPA · via Infosimples)"
+
+_STATUS_CACHE_TTL_S = 300.0  # 5 minutos (no máximo 12 req/h; limite gratuito da Infosimples é 100/h)
+_STATUS_CACHE_LOCK = threading.Lock()
+_STATUS_CACHE: tuple[float, dict[str, Any]] | None = None
 
 # Códigos Infosimples que representam erro transitório NÃO cobrado
 _TRANSIENT_CODES = {600, 605, 609, 610, 613, 614, 615, 617, 618, 621, 622}
@@ -138,6 +145,118 @@ def _acquire_pg_advisory_locks(db: Session, organization_id: int | None, cpf_has
 def is_configured(settings: Any | None = None) -> bool:
     s = settings or get_settings()
     return bool(getattr(s, "infosimples_caf_enabled", False) and (getattr(s, "infosimples_api_token", None) or "").strip())
+
+
+def clear_status_cache() -> None:
+    """Limpa o cache em memória do status do serviço mda/caf/ufpa."""
+    global _STATUS_CACHE
+    with _STATUS_CACHE_LOCK:
+        _STATUS_CACHE = None
+
+
+def get_caf_service_status(
+    *,
+    force_refresh: bool = False,
+    client: httpx.Client | None = None,
+    settings: Any | None = None,
+) -> dict[str, Any]:
+    """Consulta gratuita (`POST /api/admin/service`) sobre a disponibilidade atual do CAF na Infosimples.
+
+    Usa cache em memória de 5 minutos (máx. 12 req/h) e degrada graciosamente se a checagem falhar.
+    """
+    global _STATUS_CACHE
+    s = settings or get_settings()
+    if not is_configured(s):
+        return {
+            "configured": False,
+            "available": False,
+            "status": "desativado",
+            "paused": False,
+            "success_rate": None,
+            "duration_ms": None,
+            "message": "Consulta automática ao CAF não está ativada neste ambiente.",
+        }
+
+    now_mono = time.monotonic()
+    use_cache = client is None and settings is None
+    if use_cache and not force_refresh:
+        with _STATUS_CACHE_LOCK:
+            if _STATUS_CACHE is not None and _STATUS_CACHE[0] > now_mono:
+                return dict(_STATUS_CACHE[1])
+
+    token = (getattr(s, "infosimples_api_token", None) or "").strip()
+    own = client is None
+    http = client or httpx.Client(timeout=httpx.Timeout(10.0, connect=5.0), headers={"User-Agent": "SiSFarm-SiSGeo/1.0"})
+    try:
+        resp = http.post(
+            INFOSIMPLES_SERVICE_STATUS_URL,
+            data={"token": token, "service": INFOSIMPLES_CAF_SERVICE},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    except Exception as exc:
+        logger.debug("Falha ao consultar status gratuito do CAF na Infosimples: %s", type(exc).__name__)
+        return {
+            "configured": True,
+            "available": True,
+            "status": "desconhecido",
+            "paused": False,
+            "success_rate": None,
+            "duration_ms": None,
+            "message": "",
+        }
+    finally:
+        if own:
+            http.close()
+
+    data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
+    if int(body.get("code") or 0) != 200 or not data:
+        return {
+            "configured": True,
+            "available": True,
+            "status": "desconhecido",
+            "paused": False,
+            "success_rate": None,
+            "duration_ms": None,
+            "message": "",
+        }
+
+    paused = bool(data.get("paused"))
+    try:
+        success_rate = float(data["success_rate"]) if data.get("success_rate") is not None else None
+    except (TypeError, ValueError):
+        success_rate = None
+    try:
+        duration_ms = int(data["duration_ms"]) if data.get("duration_ms") is not None else None
+    except (TypeError, ValueError):
+        duration_ms = None
+
+    if paused or (success_rate is not None and success_rate <= 0.0):
+        status = "indisponivel"
+        available = False
+        message = "O serviço de consulta ao CAF (MDA) está temporariamente indisponível na origem. Tente novamente mais tarde."
+    elif success_rate is not None and success_rate < 0.5:
+        status = "instavel"
+        available = True
+        message = "O portal do CAF (MDA) está com instabilidade no momento; a consulta pode demorar mais que o normal."
+    else:
+        status = "disponivel"
+        available = True
+        message = ""
+
+    result = {
+        "configured": True,
+        "available": available,
+        "status": status,
+        "paused": paused,
+        "success_rate": round(success_rate, 3) if success_rate is not None else None,
+        "duration_ms": duration_ms,
+        "message": message,
+    }
+    if use_cache:
+        with _STATUS_CACHE_LOCK:
+            _STATUS_CACHE = (now_mono + _STATUS_CACHE_TTL_S, dict(result))
+    return result
 
 
 def _sanitize_ufpa_item(raw_item: dict[str, Any]) -> dict[str, Any]:
@@ -364,6 +483,7 @@ def consult_caf(
     force_refresh: bool = False,
     client: httpx.Client | None = None,
     settings: Any | None = None,
+    check_service_status: bool | None = None,
 ) -> dict[str, Any]:
     """Consulta o CAF/UFPA por CPF com cache persistente, lock anti-duplicidade, LGPD e controle de custos."""
     s = settings or get_settings()
@@ -420,6 +540,16 @@ def consult_caf(
                 f"Limite mensal de {limit} consultas pagas ao CAF atingido para esta conta.",
                 status_code=429,
             )
+
+        should_check_status = (client is None) if check_service_status is None else check_service_status
+        if should_check_status:
+            svc = get_caf_service_status(client=client, settings=s)
+            if svc.get("status") == "indisponivel":
+                raise CafLookupError(
+                    svc.get("message") or "O serviço de consulta ao CAF (MDA) está temporariamente indisponível na origem.",
+                    status_code=503,
+                    retryable=True,
+                )
 
         timeout_s = max(15, min(600, int(getattr(s, "infosimples_caf_timeout_s", 45) or 45)))
         token = (getattr(s, "infosimples_api_token", None) or "").strip()
