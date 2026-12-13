@@ -27,7 +27,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as pdfcanvas
 
-from app.services import area_analysis, area_restrictions
+from app.services import area_analysis, area_restrictions, sigef_lookup
+from app.services.property_names import format_name
 
 ESRI_TILE = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
 IMAGERY_CREDIT = "Imagem Esri World Imagery (Esri, Maxar, Earthstar Geographics)"
@@ -160,7 +161,7 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         modulo = 0.0
     summary = {
-        "imovel": _clean(form.get("imovel"), 120),
+        "imovel": format_name(form.get("imovel"), 120),
         "proprietario": _clean(form.get("proprietario"), 120),
         "finalidade": _clean(form.get("finalidade"), 80) or "Crédito rural",
         "tecnico": _clean(form.get("tecnico"), 120),
@@ -190,6 +191,7 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "image_year": uso.get("image_year"),
         "relevo": _relief_summary(relevo) if isinstance(relevo, dict) and relevo.get("aptitude") else None,
         "restricoes": _restr_summary(restricoes) if isinstance(restricoes, dict) and restricoes.get("checks") else None,
+        "incra": _incra_summary(payload.get("incra")),
         "correcoes": _corr_summary(uso.get("corrections")),
         "revisao_source": _clean(uso.get("revisao_source"), 900),
         "benfeitorias": _bf_summary(payload.get("benfeitorias") if form.get("incluir_benfeitorias", True) else None),
@@ -250,6 +252,17 @@ def _identification(s: dict[str, Any], bioma: str) -> list[list[tuple[str, str, 
             rows.append([])
         rows[-1].append(item)
     return [*rows, tail]
+
+
+def _incra_summary(data: Any) -> dict[str, Any] | None:
+    """Registro no INCRA (None = a pessoa deixou de fora deste laudo)."""
+    if not isinstance(data, dict):
+        return None
+    if not data.get("available"):
+        return {"status": "sem_resposta"}
+    groups = sigef_lookup.group_parcels(data.get("parcelas") or [])
+    return {**groups, "status": "encontrado" if groups["dono"] or groups["imoveis"] else "nenhum", "incompleto": bool(data.get("incompleto")),
+            "covered_pct": float(data.get("area_certificada_coberta_pct") or 0), "consulted_at": _clean(data.get("consulted_at"), 40)}
 
 
 def _bf_summary(data: Any) -> dict[str, Any] | None:
@@ -877,7 +890,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     s = summary
     r = s["relevo"]
     rs = s["restricoes"]
-    total = 4 + (1 if r else 0) + (1 if rs else 0) + (1 if rs and rs.get("credito") else 0)
+    incra = s.get("incra") or {}
+    total = 4 + (1 if incra.get("status") == "encontrado" else 0) + (1 if r else 0) + (1 if rs else 0) + (1 if rs and rs.get("credito") else 0)
     buffer = io.BytesIO()
     c = pdfcanvas.Canvas(buffer, pagesize=(PAGE_W * K, PAGE_H * K))
     c.setTitle(f"Laudo {meta['number']} · {s['imovel']}")
@@ -1212,6 +1226,12 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         section_no += 1
         c.showPage()
 
+    if incra.get("status") == "encontrado":
+        n += 1
+        _incra_page(p, s, incra, meta, n, total, section_no)
+        section_no += 1
+        c.showPage()
+
     # ------------------------------------------------------------- método, ressalvas e assinatura
     n += 1
     _top(p, s, "Método e responsabilidade")
@@ -1233,6 +1253,11 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         sources.append(("Restrições", "IBAMA, ICMBio, FUNAI, INCRA, SFB e INPE", "Embargos, UCs, terras indígenas, assentamentos, florestas públicas e PRODES · bases públicas"))
         if any(chk["key"] == "mapbiomas" and chk["status"] != "error" for chk in rs["checks"]):
             sources.append(("Alertas", "MapBiomas Alerta", "Alertas de desmatamento validados · licença CC BY 4.0 · áreas medidas sobre o perímetro"))
+    if incra:
+        found = {"encontrado": "Parcelas certificadas que ficam dentro do perímetro · consulta indicativa",
+                 "nenhum": "Nenhum imóvel com medição certificada foi encontrado neste perímetro",
+                 "sem_resposta": "O sistema do INCRA não respondeu na emissão deste laudo"}[incra["status"]]
+        sources.append(("Registro no INCRA", "SIGEF, do INCRA", found))
     sources.append(("Imagem de fundo", "Esri World Imagery", "Esri, Maxar, Earthstar Geographics · data da imagem varia por região"))
     ty = 150
     _eyebrow(p, MARGIN, ty, "Tema")
@@ -1336,6 +1361,99 @@ def _table(p: _Page, y: float, cols: list[tuple[str, float, str]], rows: list[li
             p.text(x, y + 16.5, value, 10, 700, align=align)
         y += 25
     return y
+
+
+def _when(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y às %H:%M")
+    except ValueError:
+        return ""
+
+
+def _day(iso: Any) -> str:
+    parts = str(iso or "").split("-")
+    return "/".join(reversed(parts)) if len(parts) == 3 else "—"
+
+
+def _incra_page(p: _Page, s: dict[str, Any], incra: dict[str, Any], meta: dict[str, Any], n: int, total: int, section_no: int) -> None:
+    """Registro do imóvel no INCRA (SIGEF): quem cobre a área, as glebas, os outros imóveis e os vizinhos de divisa."""
+    owner, others, border = incra["dono"], incra["imoveis"], incra["divisa"]
+    width = PAGE_W - 2 * MARGIN
+    bottom = PAGE_H - 170  # sobra para os vizinhos e a nota
+    _top(p, s, "Registro no INCRA")
+    _section(p, 112, section_no, "Registro do imóvel no INCRA")
+    p.para(MARGIN, 140, "Imóveis com medição certificada no SIGEF, o sistema de gestão fundiária do INCRA, que ficam dentro do perímetro analisado.",
+           600, 11.5, 400, MUTED, leading=17)
+    y = 200
+
+    def table(y: float, title: str, cols: list[tuple[str, float, str]], widths: list[float], rows: list[list[str]], what: str) -> float:
+        _eyebrow(p, MARGIN, y, title)
+        fit = max(1, int((bottom - y - 45) // 25))
+        shown = rows if len(rows) <= fit else rows[:fit]
+        cells = [[_fit_text(v or "—", 10, 600, w) for v, w in zip(row, widths)] for row in shown]
+        y = _table(p, y + 24, cols, cells)
+        if len(rows) > len(shown):
+            y += 17
+            p.text(MARGIN, y, f"e mais {len(rows) - len(shown)} {what}", 9, 400, FAINT)
+        return y + 36
+
+    if owner:
+        parcels = owner["parcelas"]
+        p.text(MARGIN, y + 8, _fit_text(owner["nome"] or "Imóvel sem nome", 18, 700, width - 180), 18, 700, spacing=-0.2)
+        if owner["situacao"]:
+            tag = owner["situacao"]
+            tw = _width(tag, 8.5, 700) + 18
+            p.rect(PAGE_W - MARGIN - tw, y - 6, tw, 19, OK_BG, radius=9.5)
+            p.text(PAGE_W - MARGIN - tw / 2, y + 7, tag, 8.5, 700, OK, align="center")
+        cells = [("Código do imóvel no INCRA", owner["codigo"], 1), ("Matrícula", " · ".join(owner["matriculas"]), 1), ("Código do cartório (CNS)", " · ".join(owner["cns"]), 2),
+                 ("Área certificada", f"{_fmt(owner['cert'])} ha", 1), ("Dentro do perímetro", f"{_fmt(owner['ha'])} ha ({_fmt(owner['pct'], 1)}%)", 1)]
+        if len(parcels) == 1:
+            cells += [("Certificada em", _day(parcels[0].get("data_aprovacao")), 1), ("Registrada em", _day(parcels[0].get("data_registro")), 1)]
+        else:
+            cells.append(("Partes certificadas", str(len(parcels)), 2))
+        col = (width - 3 * 18) / 4
+        y, x, used = y + 30, MARGIN, 0
+        for label, value, span in cells:
+            w = col * span + 18 * (span - 1)
+            _eyebrow(p, x, y + 16, label)
+            p.text(x, y + 32, _fit_text(value or "—", 11, 600, w), 11, 600)
+            p.line(x, y + 43, x + w, y + 43, LINE_SOFT)
+            x, used = x + w + 18, used + span
+            if used == 4:
+                y, x, used = y + 46, MARGIN, 0
+        y += 14
+        if owner["cert"] and owner["ha"] / owner["cert"] < 0.7:
+            p.text(MARGIN, y + 4, "O imóvel registrado é maior que a área analisada.", 9.5, 400, MUTED)
+            y += 18
+        y += 22
+        if len(parcels) > 1:
+            y = table(y, "Partes deste imóvel", [("Parte", MARGIN, "left"), ("Matrícula", 220, "left"), ("Certificada em", 420, "left"), ("Registrada em", 530, "left"), ("Dentro da área", PAGE_W - MARGIN, "right")],
+                      [220 - MARGIN - 12, 188, 100, 90, 110],
+                      [[q["parte"] or f"Parte {i}", str(q.get("registro_matricula") or ""), _day(q.get("data_aprovacao")), _day(q.get("data_registro")), f"{_fmt(float(q['sobreposicao_ha']))} ha"]
+                       for i, q in enumerate(parcels, 1)], "partes")
+    else:
+        many = len(others) > 1
+        title = f"{len(others)} imóveis dentro desta área" if many else "1 imóvel dentro desta área"
+        detail = ("Cada um tem o seu código e a sua matrícula. Nenhum deles cobre a maior parte do perímetro." if many
+                  else "Ele cobre só uma parte do perímetro analisado.")
+        y = _check(p, MARGIN, y - 12, "warn", title, detail, width) + 24
+    if others:
+        y = table(y, "Outros imóveis dentro da área" if owner else "Imóveis certificados",
+                  [("Imóvel", MARGIN, "left"), ("Código no INCRA", 268, "left"), ("Matrícula", 392, "left"), ("Situação", 500, "left"), ("% da área", 650, "right"), ("Hectares", PAGE_W - MARGIN, "right")],
+                  [268 - MARGIN - 12, 112, 98, 92, 50, 80],
+                  [[g["nome"] or "Imóvel sem nome", g["codigo"], ", ".join(g["matriculas"]), "Em parte" if len(g["situacao"]) > 12 else g["situacao"], f"{_fmt(g['pct'], 1)}%", _fmt(g["ha"])]
+                   for g in others], "imóveis")
+    if border:
+        names = "; ".join(f"{g['nome'] or 'Imóvel sem nome'} ({_fmt(g['ha'])} ha)" for g in border[:5]) + (f"; e mais {len(border) - 5}" if len(border) > 5 else "")
+        _eyebrow(p, MARGIN, y, "Vizinhos que encostam na divisa")
+        y = p.para(MARGIN, y + 19, f"{names}. Uma sobra pequena assim costuma ser diferença de medição na cerca.", width, 9.5, 400, MUTED, leading=14, max_lines=3) + 20
+    when = _when(incra["consulted_at"])
+    note = (f"Consulta feita em {when}. " if when else "") + (f"Os imóveis certificados cobrem {_fmt(incra['covered_pct'], 1)}% do perímetro. "
+            "Consulta indicativa: confirme no CCIR e na matrícula do imóvel.")
+    if incra["incompleto"]:
+        note += " Há imóveis demais nesta área e a lista do INCRA não veio completa."
+    p.para(MARGIN, y, note, width, 8.5, 400, FAINT, leading=12)
+    _bottom(p, meta, n, total)
 
 
 def _credit_page(p: _Page, s: dict[str, Any], rs: dict[str, Any], meta: dict[str, Any], n: int, total: int, section_no: int,

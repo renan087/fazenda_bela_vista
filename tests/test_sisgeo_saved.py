@@ -249,3 +249,50 @@ def test_queue_result_is_saved_even_if_the_page_was_closed(geo, monkeypatch):
     assert "revisao" in geo.saved()["partes"]
     geo.login(BIA)
     assert geo.saved()["partes"] == {}
+
+
+# --------------------------------------------------------------------------- registro no INCRA (SIGEF)
+
+@pytest.fixture()
+def incra(monkeypatch):
+    from app.services import sigef_lookup
+
+    state = {"calls": 0, "available": True}
+
+    def lookup(geometry):
+        state["calls"] += 1
+        if not state["available"]:
+            return {"available": False, "status": "indisponivel", "parcelas": []}
+        return {"available": True, "status": "encontrado", "consulted_at": "2026-12-13T12:00:00+00:00", "area_certificada_coberta_pct": 99.9, "parcelas": [
+            {"nome_area": "FAZENDA SÃO LUIZ - Parte 1", "codigo_imovel": "9501229090501", "codigo_imovel_formatado": "950.122.909.050-1", "registro_matricula": "2614",
+             "status": "REGISTRADA", "sobreposicao_ha": 1.0, "sobreposicao_pct": 99.9, "area_certificada_ha": 1.0}]}
+
+    monkeypatch.setattr(sigef_lookup, "lookup_sigef", lookup)
+    return state
+
+
+def test_incra_registry_is_kept_and_not_asked_again(geo, incra):
+    first = geo.post("sigef").json()["data"]
+    assert first["grupos"]["nome"] == "Fazenda São Luiz"
+    assert geo.post("sigef").json()["data"] == first and incra["calls"] == 1
+    geo.post("analisar", nova="1", correcoes="[]")
+    assert geo.saved()["partes"]["sigef"] == first  # abre junto com a análise guardada
+    geo.age(31)
+    geo.post("sigef")
+    assert incra["calls"] == 2
+
+
+def test_incra_registry_found_before_saving_stays_with_the_property(geo, incra):
+    geo.post("sigef")  # Novo imóvel: busca o nome pelo CAR antes de gravar
+    prop = geo.post("imoveis/salvar", name="fAzenDa bELa vIsta", geometry_from="car").json()
+    assert next(p for p in prop["data"]["properties"] if p["id"] == prop["id"])["name"] == "Fazenda Bela Vista"
+    geo.age(3)
+    geo.post("sigef")
+    assert incra["calls"] == 1
+
+
+def test_incra_without_answer_is_not_kept(geo, incra):
+    incra["available"] = False
+    assert geo.post("sigef").json()["data"]["available"] is False and geo.count() == 0
+    incra["available"] = True
+    assert geo.post("sigef").json()["data"]["grupos"]["dono"] and incra["calls"] == 2

@@ -3,9 +3,10 @@
 from datetime import datetime
 
 from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, func
-from sqlalchemy.orm import Mapped, deferred, mapped_column
+from sqlalchemy.orm import Mapped, deferred, mapped_column, validates
 
 from app.db.base import Base
+from app.services.property_names import format_name, name_key
 
 
 class AreaClient(Base):
@@ -33,7 +34,8 @@ class AreaProperty(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
     client_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_clients.id", ondelete="SET NULL"), nullable=True, index=True)
-    name: Mapped[str] = mapped_column(String(160))
+    name: Mapped[str] = mapped_column(String(160))  # sempre padronizado: "Fazenda Bela Vista"
+    normalized_name: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)  # "FAZENDA BELA VISTA", para ordenar e procurar
     location: Mapped[str] = mapped_column(String(160), default="")  # município e UF
     car_number: Mapped[str] = mapped_column(String(80), default="")
     registration: Mapped[str] = mapped_column(String(120), default="")  # matrícula
@@ -52,6 +54,11 @@ class AreaProperty(Base):
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    @validates("name")
+    def _standard_name(self, _key: str, value: str) -> str:
+        self.normalized_name = name_key(value)
+        return format_name(value)
 
 
 class AreaSavedReport(Base):

@@ -1163,6 +1163,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <label class="aa-chv"><span class="tx">Relevo<small data-aa-ld-relevo-hint>Declividade e aptidão</small></span><input type="checkbox" role="switch" name="incluir_relevo" checked data-aa-ld-relevo></label>
         <label class="aa-chv"><span class="tx">Restrições<small data-aa-ld-restr-hint>Embargos, UCs, TIs e PRODES</small></span><input type="checkbox" role="switch" name="incluir_restricoes" checked></label>
         <label class="aa-chv"><span class="tx">Benfeitorias<small>Construções vistas no satélite</small></span><input type="checkbox" role="switch" name="incluir_benfeitorias" checked></label>
+        <label class="aa-chv"><span class="tx">Registro no INCRA<small>Código, matrícula e cartório</small></span><input type="checkbox" role="switch" name="incluir_incra" checked></label>
       </div>
     </div>
     <div class="aa-ld-foot">
@@ -1216,7 +1217,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
-<script src="/static/js/sisgeo_imovel.js?v=1"></script>
-<script src="/static/js/sisgeo_sigef.js?v=1"></script>
-<script src="/static/js/area_analysis.js?v=66"></script>
+<script src="/static/js/sisgeo_imovel.js?v=2"></script>
+<script src="/static/js/sisgeo_sigef.js?v=2"></script>
+<script src="/static/js/area_analysis.js?v=67"></script>
 {% endblock %}

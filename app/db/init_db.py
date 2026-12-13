@@ -372,6 +372,15 @@ def create_tables() -> None:
     logger.info("Esquema do PostgreSQL sincronizado.")
 
 
+def _standardize_property_names(connection) -> None:
+    """Imóveis do SiSGeo gravados antes da padronização: acerta o nome e cria a chave. Roda uma vez por imóvel."""
+    from app.services.property_names import format_name, name_key
+
+    for row in connection.execute(text("SELECT id, name FROM area_properties WHERE normalized_name IS NULL")).all():
+        connection.execute(text("UPDATE area_properties SET name = :name, normalized_name = :key WHERE id = :id"),
+                           {"name": format_name(row.name), "key": name_key(row.name), "id": row.id})
+
+
 def _sync_schema() -> None:
     # Lightweight Postgres-friendly sync for new nullable columns added after first deploy.
     statements = [
@@ -1835,6 +1844,9 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS app_ha DOUBLE PRECISION"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS activities VARCHAR(60)"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS declared_area_ha DOUBLE PRECISION"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS normalized_name VARCHAR(160)"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_area_properties_normalized_name ON area_properties (normalized_name)"))
+        _standardize_property_names(connection)
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_signing_external_signers_whatsapp_message_id ON signing_external_signers (whatsapp_message_id)"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_deleted_from_storage_at ON backup_runs(deleted_from_storage_at)"))
         connection.execute(

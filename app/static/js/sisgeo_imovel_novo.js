@@ -20,7 +20,7 @@
   const erro = (m) => { errEl.textContent = m || ''; errEl.hidden = !m; if (m) errEl.scrollIntoView({ block: 'center' }); };
 
   passo(1).innerHTML = `${S.campos.cliente(data.clients, data.client)}
-    <div class="gi-carbox"><h2 class="gi-h2">Tem o número do CAR?</h2><p class="gi-desc">Com ele preenchemos município, área e perímetro para você. Se não tiver agora, preencha abaixo.</p>
+    <div class="gi-carbox"><h2 class="gi-h2">Tem o número do CAR?</h2><p class="gi-desc">Com ele preenchemos município, área, perímetro e, se o imóvel tiver registro no INCRA, o nome. Se não tiver agora, preencha abaixo.</p>
       <div class="gi-inl" style="margin-top:12px"><input class="gi-in is-mono" name="car_number" aria-label="Número do CAR" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-pn-car>Buscar dados</button></div>
       <div data-pn-achou aria-live="polite"></div></div>
     <h2 class="gi-h2" style="margin:24px 0 12px">Identificação</h2><div class="gi-col">${S.campos.identificacao({}, true, 'Também pode ser calculada pelo mapa.')}</div>`;
@@ -36,6 +36,25 @@
   // ------------------------------------------------------------ busca no CAR
   const selos = (on) => passo(1).querySelectorAll('[data-gi-docar]').forEach((s) => { s.hidden = !on.has(s.closest('.gi-f').querySelector('[name]').name); });
   const btnCar = $('[data-pn-car]');
+  // O nome vem do registro no INCRA. Sem registro, o campo fica em branco para a pessoa informar; o que ela digitou nunca é trocado.
+  let nomeAuto = '';
+  const poeNome = async (d) => {
+    const el = f1('name');
+    if (nomeAuto && el.value === nomeAuto) el.value = '';
+    nomeAuto = '';
+    if (el.value.trim()) return;
+    const dica = el.placeholder;
+    el.placeholder = 'Buscando o nome no INCRA…';
+    const achado = await S.nomeNoIncra(csrf, d.geometry);
+    el.placeholder = dica;
+    if (car !== d || el.value.trim()) return;
+    if (!achado) { if (document.activeElement === btnCar || document.activeElement === document.body) el.focus(); return; }
+    el.value = nomeAuto = achado;
+    el.setAttribute('aria-invalid', 'false');
+    const selo = el.closest('.gi-f').querySelector('[data-gi-docar]');
+    selo.textContent = 'Do INCRA';
+    selo.hidden = false;
+  };
   const limpaCar = () => { car = null; escolhido = null; per.usaCar(null); $('[data-pn-achou]').innerHTML = ''; selos(new Set()); };
   btnCar.addEventListener('click', async () => {
     const inp = f1('car_number');
@@ -55,7 +74,7 @@
       box.innerHTML = `<div style="margin-top:12px">${S.achouCar(d)}</div>`;
       box.querySelector('.gi-box').insertAdjacentHTML('beforeend', '<button type="button" class="gi-link" data-pn-limpa>Limpar</button>');
       box.querySelector('[data-pn-limpa]').addEventListener('click', () => { inp.value = ''; limpaCar(); inp.focus(); });
-      if (!f1('name').value.trim()) f1('name').focus();
+      poeNome(d);
     } catch (err) { limpaCar(); erro(err.message); }
     btnCar.disabled = false; btnCar.textContent = 'Buscar dados';
   });

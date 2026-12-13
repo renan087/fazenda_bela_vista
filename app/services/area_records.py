@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.area_record import AreaClient, AreaProperty, AreaSavedReport
+from app.services.property_names import format_name
 
 
 class AreaRecordError(ValueError):
@@ -153,7 +154,7 @@ def client_dict(c: AreaClient, counts: dict | None = None) -> dict:
 # --------------------------------------------------------------------------- imóveis
 
 def list_properties(db: Session, org_id: int | None) -> list[AreaProperty]:
-    return _org_filter(db.query(AreaProperty), AreaProperty, org_id).order_by(func.lower(AreaProperty.name)).all()
+    return _org_filter(db.query(AreaProperty), AreaProperty, org_id).order_by(AreaProperty.normalized_name, AreaProperty.id).all()
 
 
 def get_property(db: Session, org_id: int | None, prop_id: Any) -> AreaProperty | None:
@@ -303,7 +304,7 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
     client = (clients or {}).get(r.client_id) if r.client_id else None
     return {
         "id": r.id, "number": r.number, "property_id": r.property_id if prop else None, "client_id": r.client_id if client else None,
-        "property_name": prop.name if prop else r.property_name, "client_name": client.name if client else r.client_name,
+        "property_name": prop.name if prop else format_name(r.property_name), "client_name": client.name if client else r.client_name,
         "location": r.location or "", "car_number": r.car_number or "", "area_ha": r.area_ha, "area_label": fmt_ha(r.area_ha),
         "purpose": r.purpose or "", "created_at": r.created_at.strftime("%d/%m/%Y") if r.created_at else "",
         "created_iso": r.created_at.isoformat() if r.created_at else "", "file_name": r.file_name, "has_geometry": bool(r.geometry),
@@ -345,7 +346,7 @@ def store_report(db: Session, org_id: int | None, *, report_id: int | None, numb
         _link_analysis(db, org_id, prop)
     saved = AreaSavedReport(
         organization_id=_org(org_id), report_id=report_id, property_id=prop.id if prop else None, client_id=client.id if client else None,
-        number=number, property_name=_clean(summary.get("imovel") or (prop.name if prop else ""), 160),
+        number=number, property_name=format_name(summary.get("imovel") or (prop.name if prop else "")),
         client_name=_clean(client.name if client else (summary.get("proprietario") or ""), 160),
         location=_clean((perimeter or {}).get("location") or (prop.location if prop else ""), 160),
         car_number=_clean((perimeter or {}).get("car_number") or (prop.car_number if prop else ""), 80),

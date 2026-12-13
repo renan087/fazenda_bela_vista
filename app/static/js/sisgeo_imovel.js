@@ -27,6 +27,24 @@ window.SisgeoImovel = (() => {
     const rest = d.slice(2); const cut = d.length === 11 ? 5 : 4;
     el.value = `(${d.slice(0, 2)}) ${rest.length > cut ? `${rest.slice(0, cut)}-${rest.slice(cut)}` : rest}`;
   };
+  // Nome do imóvel padronizado ("fAzenDa bELa vIsta" vira "Fazenda Bela Vista"). Mesma regra de app/services/property_names.py.
+  const MINUSCULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'na', 'no', 'nas', 'nos', 'a', 'o', 'as', 'os', 'ao', 'à', 'com', 'para', 'por', 'ou']);
+  const ABREVIADAS = new Set(['sr', 'dr', 'jr', 'st', 'km', 'mr', 'prof']);
+  const nome = (valor) => {
+    const t = String(valor == null ? '' : valor).replace(/\s+/g, ' ').trim().slice(0, 160).trim().normalize('NFC').toLowerCase().replace(/[’`]/g, "'");
+    const total = (t.match(/[\p{L}\p{N}]+/gu) || []).length;
+    let i = -1;
+    return t.replace(/[\p{L}\p{N}]+/gu, (w, pos) => {
+      i += 1;
+      if (w === 'd' && t[pos + 1] === "'") return i ? 'd' : 'D';
+      if (w === 's' && t[pos - 1] === "'") return 's';
+      if (MINUSCULAS.has(w) && i > 0 && i < total - 1) return w;
+      if (/\p{N}/u.test(w) || /^x{0,3}(ix|iv|v?i{0,3})$/.test(w)) return w.toUpperCase();
+      if (w.length <= 4 && !ABREVIADAS.has(w) && !/[aeiouyáàâãéêíóôõúü]/.test(w)) return w.toUpperCase();
+      return w[0].toUpperCase() + w.slice(1);
+    });
+  };
+  const arrumaNome = (el) => el.addEventListener('change', () => { el.value = nome(el.value); });
   const separaLocal = (text) => {
     const t = String(text || '').trim();
     const m = t.match(/^(.*?)[\s,·\-/|(]+([A-Za-z]{2})\)?$/);
@@ -78,7 +96,7 @@ window.SisgeoImovel = (() => {
     const req = soNome ? '' : ' <i aria-hidden="true">*</i>';
     const n = seq += 1;
     const src = doCar ? '<span class="gi-src" data-gi-docar hidden>Do CAR</span>' : '';
-    return `${campo('name', 'Nome do imóvel', v.name, { obrig: true, doCar, attrs: 'maxlength="160" placeholder="Ex.: Fazenda Água Limpa" autocomplete="off"' })}
+    return `${campo('name', 'Nome do imóvel', v.name, { obrig: true, doCar, attrs: 'maxlength="160" placeholder="Ex.: Fazenda Água Limpa" autocomplete="off" data-gi-nome' })}
       <div class="gi-g2"><div class="gi-f"><label class="gi-lab" for="gi-uf-${n}">Estado${req}${src}</label><select class="gi-in" id="gi-uf-${n}" name="uf" data-gi-uf${soNome ? '' : ' required'}><option value="">Selecione o estado</option>${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}"${k === v.uf ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="gi-f"><label class="gi-lab" for="gi-mun-${n}">Município${req}${src}</label><input class="gi-in" id="gi-mun-${n}" name="municipio" value="${esc(v.municipio || '')}" maxlength="120" autocomplete="off" list="gi-cid-${n}" placeholder="Escolha o município" data-gi-mun${soNome ? '' : ' required'}><datalist id="gi-cid-${n}" data-gi-cidades></datalist></div></div>
       <div class="gi-g2">${campo('declared_area_ha', 'Área total (ha)', v.declared_area_ha ? num(v.declared_area_ha) : '', { obrig: !soNome, doCar, ajuda: ajudaArea, attrs: haAttr })}</div>`;
@@ -97,6 +115,7 @@ window.SisgeoImovel = (() => {
   // Liga máscaras, municípios e o botão Novo cliente de um trecho de formulário.
   const liga = (el, o = {}) => {
     el.querySelectorAll('[data-gi-ha]').forEach((i) => i.addEventListener('input', () => mascaraHa(i)));
+    el.querySelectorAll('[data-gi-nome]').forEach(arrumaNome);
     const uf = el.querySelector('[data-gi-uf]');
     if (uf) {
       const lista = el.querySelector('[data-gi-cidades]');
@@ -117,7 +136,7 @@ window.SisgeoImovel = (() => {
   };
   const le = (el) => {
     const out = {};
-    el.querySelectorAll('input[name],select[name],textarea[name]').forEach((i) => { out[i.name] = i.value.trim(); });
+    el.querySelectorAll('input[name],select[name],textarea[name]').forEach((i) => { out[i.name] = i.matches('[data-gi-nome]') ? nome(i.value) : i.value.trim(); });
     if (el.querySelector('[data-gi-atv]')) out.activities = [...el.querySelectorAll('[data-gi-atv]:checked')].map((i) => i.value).join(',');
     if ('uf' in out) { out.location = juntaLocal(out.uf, out.municipio); }
     return out;
@@ -193,6 +212,8 @@ window.SisgeoImovel = (() => {
 
   const achouCar = (d) => `<div class="gi-box is-ok">${ic('check', 18, 2.2)}<div><b>Imóvel encontrado no CAR</b>${esc([d.location, d.area_label].filter(Boolean).join(' · '))}</div></div>`;
   const buscaCar = (csrf, numero) => envia('/sisgeo/perimetro', csrf, { mode: 'car', car: numero }).then((o) => o.data);
+  // Nome do imóvel no registro do INCRA (SIGEF). Sem registro, com vários imóveis na área ou sem resposta, volta vazio.
+  const nomeNoIncra = (csrf, geometry) => envia('/sisgeo/sigef', csrf, { geometry: JSON.stringify(geometry) }).then((o) => o.data.grupos.nome || '').catch(() => '');
 
   /* abrir(parte, { csrf, imovel, clientes, aoSalvar, avisa, sub })
      Com imovel.id grava no cadastro; sem id devolve só os valores (laudo de área ainda não cadastrada). */
@@ -402,6 +423,6 @@ window.SisgeoImovel = (() => {
     return m;
   };
 
-  return { abrir, perimetro, miniMapa, buscaCar, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+  return { abrir, perimetro, miniMapa, buscaCar, nomeNoIncra, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
     campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
 })();

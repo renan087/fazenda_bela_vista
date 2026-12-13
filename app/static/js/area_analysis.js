@@ -1242,7 +1242,7 @@
       wrap.firstChild.addEventListener('click', () => { restrUi.okOpen = !restrUi.okOpen; renderRestr(v); const b = $('[data-aa-rows] .aa-acc'); if (b) b.focus({ preventScroll: true }); });
       rows.appendChild(wrap);
     }
-    if (sigef && state.perimeter) sigef.mostra(rows.appendChild(document.createElement('div')), state.perimeter.geometry, v.data.sigef);
+    if (sigef && state.perimeter) sigef.mostra(rows.appendChild(document.createElement('div')), state.perimeter.geometry);
     $('[data-aa-body]').scrollTop = keepScroll;
   };
 
@@ -1578,6 +1578,7 @@
   const loadMissing = () => ['relevo', 'solo', 'restr', 'clima'].forEach((k) => { if (!(k === 'restr' && !restrPick.size)) loadLazy(k); });
   const whenShow = (date) => { $('[data-aa-when-tx]').textContent = date ? `Análise de ${date}` : 'Análise feita hoje'; };
   const openSaved = async (parts) => {
+    if (sigef && parts.sigef) sigef.guarda(state.perimeter.geometry, parts.sigef);
     ['relevo', 'solo', 'clima'].forEach((k) => { if (parts[k]) loadView(k, parts[k]); });
     if (parts.restricoes) { loadView('restr', parts.restricoes); loadSamplers(parts.restricoes); restrBadge(); }
     if (parts.benfeitorias) bfTake(parts.benfeitorias);
@@ -2645,7 +2646,14 @@
     show(ld.querySelector('[data-aa-ld-link]'), ldSave.checked);
     show(ld.querySelector('[data-aa-ld-newwrap]'), !ldProp.value);
   };
+  // Sugere o nome registrado no INCRA quando o campo está vazio; sem registro, continua vazio.
+  const nomeNoIncra = async (poe) => {
+    const p = state.perimeter;
+    const n = sigef && p ? await sigef.nome(p.geometry) : '';
+    if (n && state.perimeter === p) poe(n);
+  };
   const ldAuto = { imovel: '', proprietario: '' };
+  let ldOf = null;
   const ldFillAuto = (name, value) => {
     const el = ldForm.elements[name];
     if (!value || (el.value.trim() && el.value.trim() !== ldAuto[name])) return;
@@ -2661,6 +2669,7 @@
     ldCli.value = cid || (records.properties.find((p) => String(p.id) === pid) || {}).client_id || '';
     if (pid) ldFillAuto('imovel', (records.properties.find((p) => String(p.id) === pid) || {}).name);
     if (ldCli.value) ldFillAuto('proprietario', (records.clients.find((c) => String(c.id) === ldCli.value) || {}).name);
+    if (!ldForm.elements.imovel.value.trim()) nomeNoIncra((n) => { if (!ld.hidden) ldFillAuto('imovel', n); });
     ldLinkSync();
     ldItems();
   };
@@ -2770,11 +2779,15 @@
   };
   const ldOpen = () => {
     if (!state.perimeter || !views.uso.data) return;
+    if (ldOf !== state.perimeter) {  // outra área: o nome sugerido para a anterior não vale mais
+      if (ldForm.elements.imovel.value === ldAuto.imovel) ldForm.elements.imovel.value = '';
+      ldOf = state.perimeter;
+    }
     const saved = ldSaved();
     LD_KEEP.forEach((k) => { if (saved[k] != null && ldForm.elements[k]) ldForm.elements[k].value = saved[k]; });
     const car = state.perimeter.car_number || '';
     if (car && saved.imoveis && saved.imoveis[car]) {
-      ldForm.elements.imovel.value = saved.imoveis[car].imovel || '';
+      ldForm.elements.imovel.value = SI.nome(saved.imoveis[car].imovel);
       ldForm.elements.proprietario.value = saved.imoveis[car].proprietario || '';
     }
     ldSetLogo(saved.logo || '', saved.logo_name || '');
@@ -2827,9 +2840,10 @@
       await loadLazy('restr');
       if (!views.restr.data) { ldBusy(false); ldSetError('Não consegui consultar as restrições agora. Tente de novo ou desligue Restrições.'); return; }
     }
-    const form = { imovel: f.imovel.value.trim(), proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
+    f.imovel.value = SI.nome(f.imovel.value);
+    const form = { imovel: f.imovel.value, proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
       tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
-      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, incluir_benfeitorias: f.incluir_benfeitorias.checked, logo: ldLogo,
+      observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, incluir_benfeitorias: f.incluir_benfeitorias.checked, incluir_incra: f.incluir_incra.checked, logo: ldLogo,
       salvar: ldSave.checked, imovel_id: ldSave.checked ? ldProp.value : '', cliente_id: ldSave.checked ? ldCli.value : '', cadastrar_imovel: ldSave.checked && !ldProp.value && ldNew.checked,
       cadastro: Object.assign({}, ...ldData().filter((i) => i.v && !ldOff.has(i.k)).map((i) => i.out)), dados_imovel: ldProp.value ? null : ldDraft };
     const saved = ldSaved();
@@ -2904,6 +2918,7 @@
   const svGo = sv.querySelector('[data-aa-sv-go]');
   const svCli = sv.querySelector('[data-aa-sv-cli]');
   const svName = svForm.elements.name;
+  [svName, ldForm.elements.imovel].forEach(SI.arrumaNome);
   const svC = (k) => sv.querySelector(`[data-aa-sv-c="${k}"]`);
   const svBtn = $('[data-aa-save]');
   let svClientMode = false;
@@ -2959,7 +2974,8 @@
     const saved = ldSaved();
     const fromLaudo = p.car_number && saved.imoveis && saved.imoveis[p.car_number] ? saved.imoveis[p.car_number].imovel : '';
     const generic = /^(área desenhada|área analisada)$/i.test(p.label || '') || p.label === p.location;
-    svName.value = (prop && prop.name) || fromLaudo || (generic ? '' : p.label || '');
+    svName.value = SI.nome((prop && prop.name) || fromLaudo || (generic ? '' : p.label));
+    if (!svName.value) nomeNoIncra((n) => { if (!sv.hidden && !svName.value.trim()) svName.value = n; });
     svFillClients((prop && prop.client_id) || p.client_id || '');
     ['name', 'document', 'phone', 'email'].forEach((k) => { svC(k).value = ''; });
     const car = p.car_number ? `CAR ${p.car_number.slice(0, 11)}…${p.car_number.slice(-4)}` : p.source;
@@ -3018,7 +3034,7 @@
       } catch (err) { svBusy(false); svSetError(err.message); }
       return;
     }
-    const name = svName.value.trim();
+    const name = SI.nome(svName.value);
     if (!name) { svSetError('Informe o nome do imóvel.'); svName.focus(); return; }
     svSetError('');
     svBusy(true, 'Salvando…');

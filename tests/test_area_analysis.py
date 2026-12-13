@@ -1603,19 +1603,19 @@ def test_each_sisgeo_user_sees_only_what_they_created(area_app):
 
     csrf = area_app.post("/test-session", params={"email": guest["login"]}).json()["csrf_token"]
     page = area_app.get("/sisgeo/imoveis").text
-    assert "Fazenda do dono" not in page and "Cliente do dono" not in page
-    assert "Fazenda do dono" not in area_app.get("/sisgeo").text
+    assert "Fazenda do Dono" not in page and "Cliente do dono" not in page
+    assert "Fazenda do Dono" not in area_app.get("/sisgeo").text
     # não consegue usar, ligar nem apagar o que é do outro
     assert area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(mine_p)}).status_code == 422
     assert area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "X", "client_id": str(mine_c)}).status_code == 422
     linked = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do visitante"}).json()
-    assert [p["name"] for p in linked["data"]["properties"]] == ["Fazenda do visitante"] and linked["data"]["clients"] == []
+    assert [p["name"] for p in linked["data"]["properties"]] == ["Fazenda do Visitante"] and linked["data"]["clients"] == []
     area_app.post(f"/sisgeo/imoveis/{mine_p}/excluir", data={"csrf_token": csrf})
     area_app.post(f"/sisgeo/clientes/{mine_c}/excluir", data={"csrf_token": csrf})
 
     area_app.post("/test-session", params={"email": ADMIN})
     page = area_app.get("/sisgeo/imoveis").text
-    assert "Fazenda do dono" in page and "Cliente do dono" in page and "Fazenda do visitante" not in page
+    assert "Fazenda do Dono" in page and "Cliente do dono" in page and "Fazenda do Visitante" not in page
 
 
 def test_property_form_lists_municipalities_by_state(area_app):
@@ -2205,3 +2205,44 @@ def test_phone_actions_gathered_in_menu_and_tools_sheet():
         assert attr in kit
     assert html.count("data-aa-laudo>") == 1
     assert "@media (max-width:1023px){\n .aa-m{display:inline}" in html  # vale também para o tablet em pé
+
+
+def _incra(*parcels, **extra):
+    base = {"codigo_imovel": "9501229090501", "codigo_imovel_formatado": "950.122.909.050-1", "registro_matricula": "2614", "registro_cns": "01.142-9", "status": "REGISTRADA",
+            "data_aprovacao": "2019-10-21", "data_registro": "2022-08-08", "area_certificada_ha": 100.0}
+    return {"available": True, "parcelas": [{**base, **p} for p in parcels], "area_certificada_coberta_pct": 99.9, "consulted_at": "2026-12-13T12:00:00+00:00", **extra}
+
+
+def test_report_shows_the_incra_registry():
+    meta = {"number": "2026-0001", "code": "ABCD-2345", "issued": "13/12/2026", "issued_long": "13 de dezembro de 2026", "month_label": "Dezembro de 2026", "verify_url": "https://exemplo/laudo/ABCD-2345"}
+
+    def pages(incra):
+        payload = {**_laudo_payload(relevo=False, imovel="fAzenDa bELa vIsta"), "incra": incra}
+        return _pages(ar.build_pdf(ar.build_summary(payload), meta, uso=payload["uso"], relevo=None, geometry=payload["perimeter"]["geometry"], fetcher=lambda z, t: {}))
+
+    owner = pages(_incra({"nome_area": "FAZENDA SÃO LUIZ - Parte 1", "sobreposicao_ha": 99.9, "sobreposicao_pct": 99.9},
+                         {"nome_area": "Sítio Vizinho", "codigo_imovel": "2", "sobreposicao_ha": 0.5, "sobreposicao_pct": 0.5}))
+    assert len(owner) == 5 and "Fazenda Bela Vista" in owner[0]
+    for text in ("Fazenda São Luiz", "950.122.909.050-1", "2614", "01.142-9", "21/10/2019", "08/08/2022", "Sítio Vizinho (0,50 ha)", "13/12/2026 às 09:00"):
+        assert text in owner[3], text
+    many = pages(_incra(*({"nome_area": f"SÍTIO {i:02d} DA SERRA", "codigo_imovel": str(i), "sobreposicao_ha": 2.0, "sobreposicao_pct": 2.0, "area_certificada_ha": 2.0} for i in range(45))))
+    assert "45 imóveis dentro desta área" in many[3] and "Sítio 00 da Serra" in many[3] and "e mais " in many[3]
+    none = pages(_incra())
+    assert len(none) == 4 and "Nenhum imóvel com medição certificada" in none[3]
+    down = pages({"available": False})
+    assert len(down) == 4 and "não respondeu na emissão" in down[3]
+    assert "Registro no INCRA" not in pages(None)[3]
+
+
+def test_report_route_takes_the_incra_registry_from_the_server(area_app, monkeypatch):
+    from app.services import sigef_lookup
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    monkeypatch.setattr(sigef_lookup, "lookup_sigef", lambda geometry: _incra({"nome_area": "FAZENDA SÃO LUIZ", "sobreposicao_ha": 99.9, "sobreposicao_pct": 99.9}))
+    payload = _laudo_payload(relevo=False)
+    payload["incra"] = _incra({"nome_area": "INVENTADA", "sobreposicao_ha": 99.9, "sobreposicao_pct": 99.9})
+    assert len(_pages(area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).content)) == 4  # desligado
+    payload["form"]["incluir_incra"] = True
+    text = " ".join(_pages(area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).content))
+    assert "Fazenda São Luiz" in text and "inventada" not in text.lower()
