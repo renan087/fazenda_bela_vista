@@ -13,7 +13,7 @@
   const back = $('[data-pn-back]');
   const errEl = $('[data-pn-error]');
   const passo = (n) => $(`[data-pn-step="${n}"]`);
-  let atual = 1; let car = null; let escolhido = null; let mudou = false; let ocupado = false; let mini = null;
+  let atual = 1; let maior = 1; let car = null; let escolhido = null; let mudou = false; let ocupado = false; let mini = null;
 
   let toastT;
   const toast = (m) => { const t = $('[data-pn-toast]'); t.textContent = m; t.classList.add('is-on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('is-on'), 3000); };
@@ -138,54 +138,75 @@
   // ------------------------------------------------------------ passos
   const vai = (n, foco = true) => {
     if (atual === 2 && n !== 2) per.esconder();
-    atual = n;
+    atual = n; maior = Math.max(maior, n);
     erro('');
     [1, 2, 3, 4].forEach((i) => { const el = passo(i); el.hidden = i !== n; el.classList.toggle('gi-pass', i === n); });
-    $('[data-pn-steps]').innerHTML = NOMES.map((t, i) => `<li class="gi-step${i + 1 === n ? ' is-on' : i + 1 < n ? ' is-done' : ''}"${i + 1 === n ? ' aria-current="step"' : ''}><i>${i + 1 < n ? ic('check', 14, 2.6) : i + 1}</i><span>${t}</span></li>`).join('');
+    $('[data-pn-steps]').innerHTML = NOMES.map((t, i) => {
+      const k = i + 1; const feito = k !== n && k <= maior && k < 4;
+      return `<li><button type="button" class="gi-step${k === n ? ' is-on' : k <= maior ? ' is-done' : ''}" data-pn-ir="${k}"${k === n ? ' aria-current="step"' : k > maior ? ' disabled' : ` title="Ir para ${t}"`}><i>${feito ? ic('check', 14, 2.6) : k}</i><span>${t}</span></button></li>`;
+    }).join('');
     $('[data-pn-mstep]').textContent = `Passo ${n} de 4 · ${NOMES[n - 1]}`;
-    $('[data-pn-prog]').innerHTML = NOMES.map((t, i) => `<i class="${i < n ? 'is-on' : ''}"></i>`).join('');
+    $('[data-pn-prog]').innerHTML = NOMES.map((t, i) => `<button type="button" data-pn-ir="${i + 1}" aria-label="Passo ${i + 1}: ${t}"${i + 1 === n ? ' aria-current="step"' : i + 1 > maior ? ' disabled' : ''}><i class="${i < n ? 'is-on' : i < maior ? 'is-done' : ''}"></i></button>`).join('');
     back.textContent = n === 1 ? 'Cancelar' : 'Voltar';
     $('[data-pn-skip]').hidden = n !== 3;
     next.innerHTML = n === 4 ? 'Salvar imóvel' : `Continuar${ic('chev', 16, 2.2)}`;
     if (n === 2) per.mostrar();
     if (n === 4) { confere(); if (escolhido) mini = S.miniMapa($('[data-pn-mini]'), JSON.parse(escolhido.campos.geometry)); }
     root.scrollTop = 0;
-    if (foco) { const h = passo(n).querySelector('h2[tabindex]'); if (h) h.focus({ preventScroll: true }); }
+    if (foco) { const h = passo(n).querySelector('h2[tabindex]'); (h || [...root.querySelectorAll('[data-pn-ir][aria-current]')].find((b) => b.offsetParent) || next).focus({ preventScroll: true }); }
   };
   const espera = (on, t) => { ocupado = on; next.disabled = on; back.disabled = on; if (on) next.textContent = t; };
 
-  const avanca = async () => {
-    if (atual === 1) {
+  // Confere e guarda o passo k, como o Continuar. Sem dado que falte, devolve true; senão para no passo com o aviso.
+  const guarda = async (k) => {
+    if (k === 1) {
       const m = S.falta(passo(1), true);
-      if (m) { erro(m); return; }
-      vai(2);
-    } else if (atual === 2) {
-      if (!per.modo()) { erro('Escolha como informar o perímetro ou toque em Fazer depois.'); return; }
-      if (per.modo() === 'depois') escolhido = null;
-      else if (!escolhido) {
-        espera(true, 'Conferindo…');
-        try { escolhido = await per.valor(); } catch (err) { espera(false); vai(2); erro(err.message); return; }
-        espera(false);
-        if (!escolhido) { vai(2); erro(per.modo() === 'arquivo' ? 'Escolha o arquivo do perímetro.' : 'Marque pelo menos 3 cantos no mapa.'); return; }
-      }
+      if (m) erro(m);
+      return !m;
+    }
+    if (k !== 2) return true;
+    const para = (m) => { if (atual !== 2) vai(2); erro(m); return false; };
+    if (!per.modo()) return para('Escolha como informar o perímetro ou toque em Fazer depois.');
+    if (per.modo() === 'depois') escolhido = null;
+    else if (!escolhido) {
+      espera(true, 'Conferindo…');
+      let falha = '';
+      try { escolhido = await per.valor(); } catch (err) { falha = err.message; }
+      espera(false);
+      if (!escolhido) { vai(2); return para(falha || (per.modo() === 'arquivo' ? 'Escolha o arquivo do perímetro.' : 'Marque pelo menos 3 cantos no mapa.')); }
+    }
+    const area = f1('declared_area_ha');
+    if (!area.value && escolhido) area.value = num(escolhido.area_ha);
+    if (!area.value) { vai(1); area.setAttribute('aria-invalid', 'true'); area.focus(); erro('Sem o perímetro, informe a área total do imóvel.'); return false; }
+    return true;
+  };
+  // Toque num passo já aberto. Para a frente, confere cada passo do caminho; para trás, guarda o que der e não prende a pessoa.
+  const salta = async (n) => {
+    if (ocupado || n === atual || n > maior) return;
+    if (n > atual) { for (let k = atual; k < n; k += 1) if (!await guarda(k)) return; }
+    else if (atual === 2 && !escolhido && per.geometria()) {
+      espera(true, 'Conferindo…');
+      try { escolhido = await per.valor(); } catch { /* o aviso aparece ao avançar por este passo */ }
+      espera(false);
       const area = f1('declared_area_ha');
       if (!area.value && escolhido) area.value = num(escolhido.area_ha);
-      if (!area.value) { vai(1); area.setAttribute('aria-invalid', 'true'); area.focus(); erro('Sem o perímetro, informe a área total do imóvel.'); return; }
-      vai(3);
-    } else if (atual === 3) vai(4);
-    else {
-      espera(true, 'Salvando…');
-      try {
-        const out = await S.envia('/sisgeo/imoveis/salvar', csrf, { ...valores(), ...(escolhido ? escolhido.campos : {}) });
-        mudou = false;
-        location.href = `/sisgeo/imoveis?imovel=${out.id}&salvo=1`;
-      } catch (err) { espera(false); next.textContent = 'Salvar imóvel'; erro(err.message); }
     }
+    vai(n);
+  };
+  const avanca = async () => {
+    if (atual < 4) { const n = atual; if (await guarda(n)) vai(n + 1); return; }
+    espera(true, 'Salvando…');
+    try {
+      const out = await S.envia('/sisgeo/imoveis/salvar', csrf, { ...valores(), ...(escolhido ? escolhido.campos : {}) });
+      mudou = false;
+      location.href = `/sisgeo/imoveis?imovel=${out.id}&salvo=1`;
+    } catch (err) { espera(false); next.textContent = 'Salvar imóvel'; erro(err.message); }
   };
   form.addEventListener('submit', (e) => { e.preventDefault(); if (!ocupado) avanca(); });
   back.addEventListener('click', () => { if (atual === 1) location.href = '/sisgeo/imoveis'; else vai(atual - 1); });
   $('[data-pn-skip]').addEventListener('click', () => vai(4));
   passo(4).addEventListener('click', (e) => { const b = e.target.closest('[data-pn-go]'); if (b) vai(Number(b.dataset.pnGo)); });
+  $('.gi-wiz').addEventListener('click', (e) => { const b = e.target.closest('[data-pn-ir]'); if (b) salta(Number(b.dataset.pnIr)); });
   window.addEventListener('beforeunload', (e) => { if (mudou && !ocupado) { e.preventDefault(); e.returnValue = ''; } });
   vai(1, false);
 })();

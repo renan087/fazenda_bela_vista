@@ -77,13 +77,14 @@
 .gi .gi-h1{font-size:28px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
 .gi .gi-sub{margin-top:6px;color:#5B6660}
 .gi-steps{display:flex;gap:8px;margin:18px 0;padding:0;list-style:none}
-.gi-step{display:flex;flex:1 1 0;align-items:center;gap:10px;min-width:0;min-height:48px;padding:10px 12px;border:1px solid #E3E8E2;border-radius:12px;background:#fff;color:#5B6660;font-size:13px;font-weight:600;white-space:nowrap;transition:border-color .2s,color .2s,box-shadow .2s}
+.gi-steps li{display:flex;flex:1 1 0;min-width:0}
+.gi-step{display:flex;flex:1 1 0;align-items:center;gap:10px;min-width:0;font-family:inherit;text-align:left;cursor:default;min-height:48px;padding:10px 12px;border:1px solid #E3E8E2;border-radius:12px;background:#fff;color:#5B6660;font-size:13px;font-weight:600;white-space:nowrap;transition:border-color .2s,color .2s,box-shadow .2s}
 .gi-step span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .gi-step i{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#EEF1ED;font-size:12px;font-style:normal;transition:background-color .2s,color .2s}
 .gi-step.is-on{border-color:#446A36;color:#16201A;box-shadow:inset 0 0 0 1px #446A36}.gi-step.is-on i{background:#446A36;color:#fff}
-.gi-step.is-done{color:#16201A}.gi-step.is-done i{background:#E6F4E2;color:#1F7A3A}
+.gi-step.is-done{color:#16201A;cursor:pointer}.gi-step.is-done:hover{border-color:#446A36;background:#F6F8F5}.gi-step.is-done:active{transform:scale(.985)}.gi-step.is-done i{background:#E6F4E2;color:#1F7A3A}
 .gi-mprog{display:none;margin:16px 0}.gi-mprog b{font-size:13px}
-.gi-prog{display:flex;gap:6px;margin-top:8px}.gi-prog i{flex:1;height:5px;border-radius:9px;background:#DDE3DC;transition:background-color .25s}.gi-prog i.is-on{background:#446A36}
+.gi-prog{display:flex;gap:6px;margin:-8px 0 -18px}.gi-prog button{display:flex;flex:1;align-items:center;min-width:0;height:44px;padding:0;border:0;background:none}.gi-prog i{flex:1;height:5px;border-radius:9px;background:#DDE3DC;transition:background-color .25s}.gi-prog i.is-on{background:#446A36}.gi-prog i.is-done{background:#9BCB6B}
 .gi-sec{padding:20px;border:1px solid #E3E8E2;border-radius:16px;background:#fff}
 .gi-carbox{margin-top:20px;padding:18px;border:1px solid #E3E8E2;border-radius:14px;background:#F6F8F5}
 .gi-foot{display:flex;justify-content:space-between;gap:10px;margin-top:20px}.gi-foot>div{display:flex;gap:10px}

@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
 {% block content %}
 <div class="gi gi-page" data-pn data-csrf="{{ csrf_token }}">
   <div class="gi-wiz">
@@ -8,7 +8,7 @@
     <h1 class="gi-h1">Novo imóvel</h1>
     <p class="gi-sub">Comece pelo essencial. Os dados para o laudo podem ser completados depois.</p>
     <ol class="gi-steps" data-pn-steps></ol>
-    <div class="gi-mprog"><b data-pn-mstep></b><div class="gi-prog" aria-hidden="true" data-pn-prog></div></div>
+    <div class="gi-mprog"><b data-pn-mstep></b><div class="gi-prog" data-pn-prog></div></div>
     <form data-pn-form novalidate>
       <section class="gi-sec" aria-live="off">
         <div class="gi-box is-err" data-pn-error role="alert" hidden style="margin-bottom:16px"></div>
@@ -32,5 +32,5 @@
 <script type="application/json" id="pn-data">{{ pn_data|tojson }}</script>
 <script src="/static/js/sisgeo_imovel.js?v=4"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/sisgeo_imovel_novo.js?v=7"></script>
+<script src="/static/js/sisgeo_imovel_novo.js?v=8"></script>
 {% endblock %}
