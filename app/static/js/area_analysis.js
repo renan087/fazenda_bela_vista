@@ -328,17 +328,52 @@
   };
   fileInput.addEventListener('change', () => pickFile(fileInput.files[0]));
   // Ao entrar fica só o mapa; a janela de nova análise abre pelo botão, pelo menu ou ao soltar um arquivo.
+  const entry = $('[data-aa-entry]');
+  let entryMove = 0;
+  // Roda quando a animação da janela termina de verdade (ou na hora, com movimento reduzido); uma nova abertura ou saída anula a anterior.
+  const afterMove = (fn) => {
+    const turn = ++entryMove;
+    Promise.allSettled(entry.getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).map((a) => a.finished)).then(() => { if (turn === entryMove) fn(); });
+  };
+  // Os itens surgem um a um só na chegada; depois a classe sai, para não repetir ao trocar de aba ou mostrar um aviso.
+  const arrived = () => entry.classList.remove('is-arriving', 'is-load');
+  const arrive = () => {
+    entry.classList.remove('is-leaving');
+    entry.classList.add('is-arriving');
+    show(entry, true);
+    afterMove(arrived);
+  };
+  if (!entry.hidden) afterMove(arrived);
   const openEntry = (focus) => {
     if (!root.classList.contains('is-idle')) return;
     root.classList.remove('is-idle');
-    show($('[data-aa-entry]'), true);
+    arrive();
     if (focus) $('[data-aa-entry-close]').focus({ preventScroll: true });
   };
   $('[data-aa-open]').addEventListener('click', () => openEntry(true));
   $('[data-aa-entry-close]').addEventListener('click', () => {
-    show($('[data-aa-entry]'), false);
+    entry.classList.remove('is-arriving', 'is-load');
+    entry.classList.add('is-leaving');
     root.classList.add('is-idle');
     $('[data-aa-open]').focus({ preventScroll: true });
+    afterMove(() => { show(entry, false); entry.classList.remove('is-leaving'); });
+  });
+  // “Nova análise” do menu, já dentro do SiSGeo: abre aqui mesmo, sem recarregar a página.
+  document.querySelector('.ax-nav a[href="/sisgeo?nova=1"]')?.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (root.classList.contains('is-result') && !$('[data-aa-loading]').hidden) return;  // consulta em andamento: recomeça a página
+    e.preventDefault();
+    const menu = document.querySelector('[data-ax-app].is-open [data-ax-close]');
+    if (menu) menu.click();
+    if (state.draw) stopDrawing();
+    if (root.classList.contains('is-idle')) { openEntry(true); return; }
+    if (!entry.hidden && $('[data-aa-confirm]').hidden) {
+      // Já está aberta: só um leve aceno para mostrar onde ela está.
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) entry.animate([{ transform: 'none' }, { transform: 'translateX(10px)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    } else {
+      $('[data-aa-new]').click();
+    }
+    $('[data-aa-entry-close]').focus({ preventScroll: true });
   });
   if (new URLSearchParams(location.search).has('nova')) history.replaceState(null, '', location.pathname);
 
@@ -2713,7 +2748,7 @@
     show($('[data-aa-result]'), false);
     show($('[data-aa-actions]'), false);
     show($('[data-aa-confirm]'), false);
-    show($('[data-aa-entry]'), true);
+    arrive();
     $('[data-aa-title]').textContent = 'Nova análise';
     root.classList.remove('is-result');
     setStep(1);

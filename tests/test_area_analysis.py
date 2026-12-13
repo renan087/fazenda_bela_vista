@@ -265,7 +265,7 @@ def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
     assert 'class="aa is-idle"' in page.text and 'aria-labelledby="aa-entry-title" hidden>' in page.text
     for query in ("?nova=1", "?imovel=1", "?laudo=1"):
         opened = area_app.get(f"/sisgeo{query}").text
-        assert 'class="aa is-idle"' not in opened and 'aria-labelledby="aa-entry-title">' in opened
+        assert 'class="aa is-idle"' not in opened and 'aa-glass is-arriving is-load"' in opened and 'aria-labelledby="aa-entry-title">' in opened
 
 
 def test_drawn_perimeter_analysis_and_kml_download(area_app, monkeypatch):

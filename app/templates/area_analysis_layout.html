@@ -51,6 +51,12 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
  .ax-app.is-open .ax-scrim{opacity:1;pointer-events:auto}
  .ax-main .aa-top{left:64px}
 }
+/* Entre as páginas do SiSGeo o menu fica parado e só o conteúdo troca, sem tela em branco. */
+@media (prefers-reduced-motion:no-preference){
+ @view-transition{navigation:auto}
+ ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s}
+}
+@media (min-width:1024px) and (prefers-reduced-motion:no-preference){.ax-side{view-transition-name:sis-menu}}
 @media (prefers-reduced-motion:reduce){.ax-side,.ax-scrim,.ax-it{transition:none!important}}
     </style>
     {% block head_extra %}{% endblock %}

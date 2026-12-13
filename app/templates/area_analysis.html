@@ -630,10 +630,23 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-base-pop,.aa-toast{transition:opacity .18s,transform .18s,visibility .18s}
  .aa-base-btn,.aa-base-opt{transition:background-color .15s,border-color .15s,box-shadow .15s}
  .aa-btn,.aa-method,.aa-tab,.aa-zoom button{transition:background-color .2s,box-shadow .2s,color .2s,border-color .2s}
- .aa-entry,.aa-result,.aa-confirm,.aa-drawbar,.aa-idle{animation:aa-in .28s ease-out}
+ .aa-result,.aa-confirm,.aa-drawbar,.aa-idle{animation:aa-in .28s ease-out}
+ /* A janela de nova análise sai de dentro do menu (o palco corta o que ainda está atrás dele) e volta para lá ao fechar. */
+ .aa-entry{animation:aa-from-menu .62s cubic-bezier(.16,1,.3,1) both}
+ .aa-entry.is-leaving{animation:aa-to-menu .34s cubic-bezier(.5,0,.75,0) both;pointer-events:none}
+ .aa-entry.is-arriving,.aa-entry.is-leaving{z-index:30}
+ .aa-entry.is-arriving>*{animation:aa-entry-item .5s cubic-bezier(.16,1,.3,1) .16s backwards}
+ .aa-entry.is-arriving>:nth-child(3){animation-delay:.22s}.aa-entry.is-arriving>:nth-child(4){animation-delay:.28s}.aa-entry.is-arriving>:nth-child(n+5){animation-delay:.34s}
+ .aa-entry.is-load{animation-delay:.2s}.aa-entry.is-load>*{animation-delay:.4s!important}
  .aa-spin{animation:aa-rot .9s linear infinite}
  .aa-comp span{transition:width .5s ease}
 }
+@keyframes aa-from-menu{from{transform:translateX(calc(-100% - 100px));box-shadow:none}}
+@keyframes aa-to-menu{to{transform:translateX(calc(-100% - 100px));box-shadow:none}}
+@keyframes aa-entry-item{from{opacity:0;transform:translateX(-36px)}}
+@keyframes aa-from-below{from{transform:translateY(100%)}}
+@keyframes aa-to-below{to{transform:translateY(100%)}}
+@keyframes aa-item-up{from{opacity:0;transform:translateY(20px)}}
 @keyframes aa-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .aa-drawbar{animation-name:none}
 @keyframes aa-rot{to{transform:rotate(360deg)}}
@@ -654,6 +667,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-opbox){top:238px}
  .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
+ .aa-entry{animation-name:aa-from-below}.aa-entry.is-leaving{animation-name:aa-to-below}.aa-entry.is-arriving>*{animation-name:aa-item-up}
  .aa-result{height:62%}
  .aa-sheet-handle{display:block;width:40px;height:4px;border-radius:4px;background:rgba(22,32,26,.2);margin:0 auto 6px;flex:none}
  .aa-confirm{left:0;right:0;bottom:0;border-radius:22px 22px 0 0}
@@ -787,7 +801,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 
     <button type="button" class="aa-idle" data-aa-open>{{ ic('plus', 20, 2.2) }}Nova análise</button>
 
-    <section class="aa-entry aa-glass" data-aa-entry aria-labelledby="aa-entry-title"{% if not aa_opened %} hidden{% endif %}>
+    <section class="aa-entry aa-glass{% if aa_opened %} is-arriving is-load{% endif %}" data-aa-entry aria-labelledby="aa-entry-title"{% if not aa_opened %} hidden{% endif %}>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
       <div class="aa-steps" aria-label="Etapas">
         <span class="aa-step is-on" data-aa-step="1"><i>1</i>Área</span><span class="line"></span>
@@ -1006,5 +1020,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 </div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=52"></script>
+<script src="/static/js/area_analysis.js?v=53"></script>
 {% endblock %}
