@@ -290,7 +290,7 @@
   const errEntry = $('[data-aa-error]');
 
   const padding = (kind) => {
-    if (phone()) return { paddingTopLeft: [20, 120], paddingBottomRight: [20, Math.round(root.querySelector('.aa-stage').clientHeight * (kind === 'result' ? 0.64 : 0.3))] };
+    if (phone()) return { paddingTopLeft: [20, 70], paddingBottomRight: [20, kind === 'result' && level() !== 'half' ? 160 : Math.round(root.querySelector('.aa-stage').clientHeight * (kind === 'result' ? 0.64 : 0.3))] };
     if (kind === 'result') return { paddingTopLeft: [90, 110], paddingBottomRight: [470, 40] };
     if (!wide()) return { paddingTopLeft: [40, 110], paddingBottomRight: [40, 220] };
     return $('[data-aa-entry]').hidden ? { paddingTopLeft: [90, 90], paddingBottomRight: [40, 140] } : { paddingTopLeft: [580, 110], paddingBottomRight: [40, 120] };
@@ -714,6 +714,7 @@
   const renderComp = (classes) => {
     const comp = $('[data-aa-comp]');
     comp.innerHTML = '';
+    if (tab === 'uso') $('[data-aa-comp-m]').innerHTML = classes.map((c) => `<span style="flex:${Number(c.share) || 0} 1 0;background:${esc(c.color)}"></span>`).join('');  // a faixa de cores do resumo, no celular
     comp.setAttribute('aria-label', 'Composição: ' + classes.map((c) => `${c.share_label} ${c.name.toLowerCase()}`).join(', '));
     classes.forEach((c) => {
       const s = document.createElement('span');
@@ -908,6 +909,7 @@
     const chip = $('[data-aa-bioma]');
     chip.hidden = !(d && d.bioma);
     $('[data-aa-bioma-tx]').textContent = d && d.bioma ? d.bioma : '';
+    $('[data-aa-bioma-m]').textContent = d && d.bioma ? ` · ${d.bioma}` : '';
   };
   const prodesFocus = () => {
     const v = views.restr;
@@ -1662,6 +1664,7 @@
     svSync();
     fxExit();
     collapse(false, false);
+    if (phone()) root.classList.add('is-brief');  // no celular o resultado chega no resumo, com o mapa livre
     state.fixes = [];
     bfReset();
     chkReset();
@@ -1792,6 +1795,7 @@
   const level = () => (root.classList.contains('is-collapsed') ? 'hidden' : root.classList.contains('is-brief') ? 'brief' : 'half');
   const setLevel = (to, focus) => {
     const was = level();
+    root.classList.remove('is-tall');
     if (was === to) return;
     root.classList.toggle('is-brief', to === 'brief' || (to === 'hidden' && was === 'brief'));
     collapse(to === 'hidden', focus, true);
@@ -1844,11 +1848,11 @@
   const sheetEl = $('[data-aa-result]');
   const tall = (on) => root.classList.toggle('is-tall', on);
   map.on('movestart', () => tall(false));  // foi mostrar um ponto do mapa: o painel desce para ele aparecer
-  pull([sheetEl.querySelector('.aa-sheet-handle'), sheetEl.querySelector('.aa-head')], sheetEl, {
-    ready: () => hideBtn.offsetParent !== null,
+  pull([sheetEl.querySelector('.aa-sheet-handle'), sheetEl.querySelector('.aa-head'), sheetEl.querySelector('.aa-fx-head')], sheetEl, {
+    ready: () => fx.on || hideBtn.offsetParent !== null,
     down: (dy) => {
       const far = dy > sheetEl.offsetHeight * 0.6;  // arrastou quase até o fim da tela: pula a etapa seguinte
-      if (root.classList.contains('is-tall')) { if (far) setLevel('brief', false); else tall(false); } else setLevel(far || level() === 'brief' ? 'hidden' : 'brief', false);
+      if (root.classList.contains('is-tall')) { if (far) setLevel('brief', false); else tall(false); } else setLevel(!fx.on && (far || level() === 'brief') ? 'hidden' : 'brief', false);
     },
     up: (dy) => { if (level() === 'brief') { setLevel('half', false); if (dy < -300) tall(true); } else tall(true); },
     tap: (handle) => { if (level() === 'brief') setLevel('half', false); else if (handle) tall(!root.classList.contains('is-tall')); },
@@ -1992,7 +1996,7 @@
     if (!state.result || fx.on) return;
     v3.leave(true);
     msExit();
-    collapse(false, false);
+    setLevel(phone() ? 'brief' : 'half', false);  // no celular o mapa fica livre para desenhar; o painel volta para escolher a classe
     fx.on = true;
     if (tab !== 'uso' || chk.draft) showTab('uso');
     fx.layer.addTo(map);
@@ -2036,13 +2040,14 @@
 
   async function fxGo() {
     if (fx.busy) return;
+    if (phone()) setLevel('half', false);
     setError(fxErr, '');
     if (fx.step === 1) {
       if (fxEd.points.length < 3) return;
       if (!fx.pick) {
         // "Concluir" da barra do mapa sem classe escolhida: leva até a escolha, sem ir ao servidor.
         const first = $('[data-aa-fx-opts] .aa-fx-opt');
-        first?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (!phone()) first?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });  // no celular o painel ainda está subindo: rolar aqui empurra a tela
         first?.focus({ preventScroll: true });
         return;
       }
@@ -3242,7 +3247,7 @@
     shape: () => state.shape,
     pads: () => {
       if (level() === 'half' || !phone() && level() !== 'hidden') return padding(root.classList.contains('is-result') ? 'result' : 'entry');
-      return phone() ? { paddingTopLeft: [16, 290], paddingBottomRight: [16, level() === 'brief' ? 170 : 110] } : { paddingTopLeft: [90, 110], paddingBottomRight: [60, 90] };
+      return phone() ? { paddingTopLeft: [16, 76], paddingBottomRight: [16, level() === 'brief' ? 170 : 110] } : { paddingTopLeft: [90, 110], paddingBottomRight: [60, 90] };
     },
     turned: (deg) => { v3North.firstElementChild.style.transform = `rotate(${-deg}deg)`; },
     changed: (v) => {
@@ -3251,6 +3256,8 @@
       v3Btn.classList.toggle('is-busy', v.busy);
       v3Btn.setAttribute('aria-busy', String(v.busy));
       v3Btn.setAttribute('aria-pressed', String(on));
+      $('[data-aa-3d-label]').textContent = on ? 'Voltar ao 2D' : 'Ver em 3D';
+      $('[data-aa-fab-kit]').classList.toggle('is-busy', v.busy);
       v3Btn.title = on ? 'Voltar para o mapa 2D' : 'Ver o terreno em 3D';
       v3Spin.setAttribute('aria-pressed', String(v.spin));
       v3Spin.title = v.spin ? 'Parar de girar' : 'Girar em volta da área';
@@ -3264,6 +3271,43 @@
     msExit();
     v3.enter();
   });
+  // ---------------------------------------------------------------- celular: “⋯” e “Mapa e ferramentas”
+  const moreBtn = $('[data-aa-more]'), kitBtn = $('[data-aa-fab-kit]'), kit = $('[data-aa-kit]'), actions = $('[data-aa-actions]');
+  const menuOpen = (on) => {
+    root.classList.toggle('is-menu', on);
+    moreBtn.setAttribute('aria-expanded', String(on));
+    if (!on) closePop();
+  };
+  const kitOpen = (on, focus) => {
+    if (root.classList.contains('is-kit') === on) return;
+    root.classList.toggle('is-kit', on);
+    kitBtn.setAttribute('aria-expanded', String(on));
+    if (on) { kit.setAttribute('role', 'dialog'); kit.setAttribute('aria-labelledby', 'aa-kit-t'); renderFoot(); } else { kit.removeAttribute('role'); kit.removeAttribute('aria-labelledby'); coordOpen(false); }
+    if (on) $('[data-aa-kit-x]').focus({ preventScroll: true }); else if (focus) kitBtn.focus({ preventScroll: true });
+  };
+  moreBtn.addEventListener('click', () => menuOpen(!root.classList.contains('is-menu')));
+  actions.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.matches('[data-aa-src-btn],[data-aa-car-copy]')) menuOpen(false); });
+  kitBtn.addEventListener('click', () => kitOpen(true));
+  $('[data-aa-kit-x]').addEventListener('click', () => kitOpen(false, true));
+  $('[data-aa-scrim]').addEventListener('click', () => { menuOpen(false); kitOpen(false); });
+  [msBtn, v3Btn].forEach((b) => b.addEventListener('click', () => kitOpen(false)));
+  $('[data-aa-fab-2d]').addEventListener('click', () => v3.leave());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (root.classList.contains('is-menu')) { menuOpen(false); moreBtn.focus({ preventScroll: true }); }
+    kitOpen(false, true);
+  });
+  pull([kit.querySelector('.aa-sheet-handle'), kit.querySelector('.aa-kit-h')], kit, { ready: () => root.classList.contains('is-kit'), down: () => kitOpen(false) });
+  // Girar e norte ficam à mão sobre o mapa no celular; no computador, junto das outras ferramentas.
+  const small = window.matchMedia('(max-width: 639px)');
+  const place = () => {
+    menuOpen(false);
+    kitOpen(false);
+    if (small.matches) $('[data-aa-fab]').append(v3Spin, v3North); else v3Btn.after(v3Spin, v3North);
+  };
+  small.addEventListener('change', place);
+  place();
+
   v3Spin.addEventListener('click', v3.turnAround);
   v3North.addEventListener('click', v3.north);
   const v3Show = () => {

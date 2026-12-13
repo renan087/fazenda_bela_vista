@@ -12135,6 +12135,31 @@ html[data-sf-theme="dark"] .aa-hide:hover { background: rgba(22,32,26,.06); colo
 html[data-sf-theme="dark"] .aa-peek { border: 1px solid rgba(34, 44, 39, 0.7); color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-peek svg { color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-peek-tx small { color: #A3ADA6; }
+@media (max-width:639px) {
+  html[data-sf-theme="dark"] small.aa-m { color: #A3ADA6; }
+  html[data-sf-theme="dark"] .aa-scrim { background: rgba(8,14,11,.3); }
+  html[data-sf-theme="dark"] .aa-more { color: #E8EDE9; }
+  html[data-sf-theme="dark"] .aa-more[aria-expanded="true"] { background: #121916; }
+  html[data-sf-theme="dark"] .aa-actions { background: #121916; }
+  html[data-sf-theme="dark"] .aa-actions :is(.aa-btn, html[data-sf-theme="dark"] .aa-info-btn) { background: transparent; color: #E8EDE9; }
+  html[data-sf-theme="dark"] .aa-actions :is(.aa-btn, html[data-sf-theme="dark"] .aa-info-btn):active { background: #1A231F; }
+  html[data-sf-theme="dark"] .aa-actions .aa-btn>svg, html[data-sf-theme="dark"] .aa-actions .aa-info-btn>svg, html[data-sf-theme="dark"] .aa-actions [data-aa-save-ic] svg { color: #9BCB6B; }
+  html[data-sf-theme="dark"] .aa-actions [data-aa-new]::before { border-top: 1px solid #222C27; }
+  html[data-sf-theme="dark"] .aa-info-btn[aria-expanded="true"] { background: #1A231F; }
+  html[data-sf-theme="dark"] .aa-actions .aa-src-pop { background: transparent; }
+  html[data-sf-theme="dark"] .aa-fab .aa-ruler { color: #E8EDE9; }
+  html[data-sf-theme="dark"] .aa-kit { background: #121916; }
+  html[data-sf-theme="dark"] .aa-kit-h h2 { color: #E8EDE9; }
+  html[data-sf-theme="dark"] .aa-kit-h button { background: transparent; color: #A3ADA6; }
+  html[data-sf-theme="dark"] .aa-kit .aa-tools .aa-ruler { background: #1A231F; color: #E8EDE9; }
+  html[data-sf-theme="dark"] .aa-kit .aa-tools .aa-ruler:is([aria-pressed="true"], html[data-sf-theme="dark"] .is-active) { background: #4E7A3E; color: #fff; }
+  html[data-sf-theme="dark"] .aa-kit .aa-opbox { background: transparent; }
+  html[data-sf-theme="dark"] .aa-kit .aa-coord-pop { background: #1A231F; }
+  html[data-sf-theme="dark"] .aa .aa-kit .aa-base-pop { background: transparent; }
+  html[data-sf-theme="dark"] .aa-base-pop .aa-ey { color: #E8EDE9; }
+  html[data-sf-theme="dark"] .aa-base-opt { background: transparent; }
+  html[data-sf-theme="dark"] .aa-head .aa-hide { background: rgba(22,32,26,.05); }
+}
 html[data-sf-theme="dark"] .aa-bf-retry { background: #121916; color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-bf-sizes { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-bf-sizes b { color: #E8EDE9; }
@@ -12161,6 +12186,23 @@ html[data-sf-theme="dark"] .ax-back { color: #B9C3BB; }
 html[data-sf-theme="dark"] .ax-back:hover { background: #18211D; color: #fff; }
 html[data-sf-theme="dark"] .ax-main { background: #1A231F; }
 html[data-sf-theme="dark"] .ax-menu { border: 1px solid rgba(34, 44, 39, 0.7); background: rgba(11, 16, 14, .86); color: #E8EDE9; }
+html[data-sf-theme="dark"] .ax-user-btn { background: transparent; color: #DCE3DA; }
+html[data-sf-theme="dark"] .ax-user-btn:hover, html[data-sf-theme="dark"] .ax-user-btn[aria-expanded="true"] { background: #18211D; }
+html[data-sf-theme="dark"] .ax-av { background: #294127; color: #CFE6B8; }
+html[data-sf-theme="dark"] .ax-user-tx b { color: #fff; }
+html[data-sf-theme="dark"] .ax-user-tx small { color: #8C978F; }
+html[data-sf-theme="dark"] .ax-user-btn>svg { color: #8C978F; }
+html[data-sf-theme="dark"] .ax-pop { background: #18211D; }
+html[data-sf-theme="dark"] .ax-pop :is(a, html[data-sf-theme="dark"] button) { background: transparent; color: #DCE3DA; }
+html[data-sf-theme="dark"] .ax-pop :is(a, html[data-sf-theme="dark"] button):hover { background: #222E28; color: #fff; }
+html[data-sf-theme="dark"] .ax-pop svg { color: #8C978F; }
+html[data-sf-theme="dark"] .ax-pop .ax-sep { background: #2A3530; }
+html[data-sf-theme="dark"] .ax-pop .ax-out, html[data-sf-theme="dark"] .ax-pop .ax-out svg { color: #F0958B; }
+html[data-sf-theme="dark"] .ax-pop .ax-out:hover { background: #3A1F1C; color: #F9B4AC; }
+html[data-sf-theme="dark"] .ax-sw { background: #4A564F; }
+html[data-sf-theme="dark"] .ax-sw::after { background: #fff; }
+html[data-sf-theme="dark"] [aria-checked="true"]>.ax-sw { background: #5E8F4B; }
+html[data-sf-theme="dark"] .ax-user-btn:focus-visible, html[data-sf-theme="dark"] .ax-pop :is(a, html[data-sf-theme="dark"] button):focus-visible { outline: 2px solid #3F6634; }
 @media (max-width:1023px) {
   html[data-sf-theme="dark"] .ax-scrim { background: rgba(10,16,13,.45); }
 }

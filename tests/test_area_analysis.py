@@ -1510,7 +1510,9 @@ def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
 
     csrf = area_app.post("/test-session", params={"email": "geo@exemplo.com"}).json()["csrf_token"]
     home = area_app.get("/sisgeo")
-    assert home.status_code == 200 and 'href="/logout"' in home.text and "Voltar ao SiSFarm" not in home.text
+    assert home.status_code == 200 and 'href="/logout?porta=sisgeo"' in home.text and "Voltar ao SiSFarm" not in home.text
+    # No perfil do menu, quem só tem o SiSGeo vê o modo escuro e Sair, sem páginas que não abrem para ele.
+    assert "data-sf-theme-toggle" in home.text and 'href="/meu-perfil"' not in home.text and 'href="/minha-assinatura"' not in home.text
     assert 'href="/sisgeo/acessos"' not in home.text
     assert area_app.get("/sisgeo/laudos").status_code == 200
     assert area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do visitante"}).json()["ok"]
@@ -2125,6 +2127,20 @@ def test_phone_result_sheet_folds_in_steps_and_leaves_an_arrow():
 
     html = Path("app/templates/area_analysis.html").read_text(encoding="utf-8")
     js = Path("app/static/js/area_analysis.js").read_text(encoding="utf-8")
-    assert ".aa.is-brief:not(.is-fixing) .aa-result{height:" in html
+    assert ".aa.is-brief .aa-result{height:" in html
     assert ".aa-peek-tx{display:none}" in html
-    assert "level() === 'brief' ? 'hidden' : 'brief'" in js
+    assert "level() === 'brief') ? 'hidden' : 'brief'" in js
+
+
+def test_phone_actions_gathered_in_menu_and_tools_sheet():
+    """No celular: ações (com o Laudo) no “⋯” e ferramentas do mapa em “Mapa e ferramentas”."""
+    from pathlib import Path
+
+    html = Path("app/templates/area_analysis.html").read_text(encoding="utf-8")
+    menu = html[html.index('id="aa-actions"'):html.index("data-aa-more aria-expanded")]
+    for attr in ("data-aa-kml", "data-aa-fix ", "data-aa-save ", "data-aa-laudo", "data-aa-new", "data-aa-src-btn"):
+        assert attr in menu
+    kit = html[html.index('id="aa-kit"'):html.index("<aside class=\"aa-result")]
+    for attr in ("data-aa-opacity ", "data-aa-ruler ", "data-aa-coord-btn", "data-aa-3d ", "data-aa-base-btn"):
+        assert attr in kit
+    assert html.count("data-aa-laudo>") == 1

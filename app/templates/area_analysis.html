@@ -23,6 +23,7 @@
 {%- elif name == 'ban' %}<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>
 {%- elif name == 'undo' %}<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>
 {%- elif name == 'x' %}<path d="m6 6 12 12M18 6 6 18"/>
+{%- elif name == 'more' %}<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>
 {%- elif name == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
 {%- elif name == 'leaf' %}<path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 14z"/><path d="M5 19 13 11"/>
 {%- elif name == 'mount' %}<path d="m3 19 6-10 4 6 3-4 5 8z"/>
@@ -203,8 +204,6 @@
 @media (min-width:640px){.aa.is-3d.is-result:not(.is-collapsed) .aa-tools{max-width:calc(100% - 480px);flex-wrap:wrap}}
 .aa-relief label{min-width:70px}.aa-opbox.aa-relief .aa-range{width:96px}
 .aa.is-fixing .aa-3d,.aa-stage:has([data-aa-drawbar]:not([hidden])) .aa-3d{display:none}
-@media (max-width:639px){.aa.is-3d .aa-tools{right:10px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 76px)}.aa.is-3d.is-result .aa-tools{right:auto;justify-content:flex-start;max-width:calc(100% - 20px)}
- .aa.is-3d [data-aa-ruler],.aa.is-3d.is-result:not(.is-collapsed) .aa-relief{display:none}}
 @media (prefers-reduced-motion:no-preference){.aa .aa-map3d{transition:opacity .32s ease}.aa.is-3d .aa-3d-only{animation:aa-3d-in .25s ease-out}}
 @keyframes aa-3d-in{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:no-preference){.aa-tools{transition:bottom .3s cubic-bezier(.2,.8,.2,1)}}
@@ -215,8 +214,6 @@
 @media (prefers-reduced-motion:no-preference){.aa-ms-aim{transition:opacity .25s ease}}
 .aa-ms-tt{position:absolute;transform:translate(-50%,-50%);padding:3px 8px;border-radius:8px;background:rgba(15,21,19,.88);color:#fff;font:600 11.5px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
 @media (min-width:1024px){.aa.is-result:not(.is-collapsed) .aa-dp.is-ms{right:452px;width:min(560px,calc(100% - 472px))}}
-@media (max-width:639px){.aa .aa-tools{left:auto;right:90px;top:10px;bottom:auto}.aa.is-result .aa-tools{left:10px;right:auto;top:187px;flex-wrap:wrap;max-width:calc(100% - 96px)}.aa-ruler{width:44px;height:44px;border-radius:12px}
- .aa-coord{position:static}.aa-coord-pop{left:auto;right:-80px;bottom:auto;top:calc(100% + 8px);transform:translateY(-6px) scale(.98);transform-origin:top right}.aa.is-result .aa-coord-pop{left:0;right:auto;transform-origin:top left}}
 .aa .aa-entry.is-dragging [data-aa-pane]:not([data-aa-pane="arquivo"]),.aa .aa-entry.is-dragging .aa-methods,.aa .aa-entry.is-dragging .aa-entry-incl,.aa .aa-entry.is-dragging [data-aa-go],.aa .aa-entry.is-dragging [data-aa-error]{display:none!important}
 .aa .aa-entry.is-dragging [data-aa-pane="arquivo"]{display:flex!important;flex:1;min-height:260px}
 .aa-entry.is-dragging .aa-drop{flex:1;justify-content:center;gap:10px;border:2.5px dashed #446A36;background:#F7FAF5;color:#294127;animation:aa-drop-grow .22s ease-out}
@@ -523,10 +520,8 @@ html[data-sf-theme="dark"] .aa-tabs .aa-tab[aria-selected=true],html[data-sf-the
 @keyframes aa-pin{from{opacity:0;transform:translateY(4px)}}
 @keyframes aa-prog{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 @media (max-width:639px){
- .aa-opbox{height:44px;padding:0 12px}
  .aa-vd .cnt{margin-left:0;gap:4px 12px;font-size:11px}
  .aa-rc-h .ha{font-size:13.5px}.aa-rc-h .t b{font-size:13.5px}
- .aa-opbox .aa-range{width:84px}.aa-opbox output{display:none}
  .aa-done>.aa-body{margin:0 -16px;padding:4px 16px 14px}
  .aa-foot{margin:0 -16px -16px;padding:6px 8px 10px 12px}
  .aa-pk-cta{margin:10px -16px -14px;padding:12px 16px 14px}
@@ -709,27 +704,21 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 }
 @media (max-width:639px){
  .aa-stage{height:calc(100dvh - 8rem);min-height:560px;border-radius:18px;margin:0 -4px}
- .aa-top{left:10px;right:10px;top:10px;flex-wrap:wrap}
- .aa-titlecard{flex:1;padding:8px 12px}.aa-titlecard b{font-size:14px}
- .aa-actions{width:100%;justify-content:stretch;flex-wrap:wrap}.aa-actions .aa-btn{flex:1;padding:0 10px}
- .aa-actions .aa-btn .lbl-long{display:none}
- .aa-actions .aa-car{flex:1 0 100%;max-width:none;justify-content:flex-start}.aa-car .aa-car-ic{margin-left:auto}
+ .aa-top{left:10px;right:10px;top:10px;gap:8px}
+ .aa-titlecard{flex:1;display:flex;align-items:center;gap:8px;height:46px;padding:0 8px 0 14px}.aa-titlecard b{order:-1;flex:1;min-width:0;margin:0;font-size:15px}.aa-titlecard .aa-ey{display:none}
  .aa-zoom{display:none}
- .aa-base{left:auto;right:10px;top:10px}
- .aa.is-result .aa-base{top:187px}
- .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-tools){top:239px}
- .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-entry{animation-name:aa-from-below}.aa-entry.is-leaving{animation-name:aa-to-below}.aa-entry.is-arriving>*{animation-name:aa-item-up}
  .aa-sheet-handle{display:flex;align-items:center;justify-content:center;height:30px;margin:-10px -16px -2px;flex:none;touch-action:none;cursor:grab}
  .aa-sheet-handle::before{content:"";width:42px;height:5px;border-radius:5px;background:rgba(22,32,26,.28)}
  .aa-result .aa-head,.aa-entry-h,.aa-peek{touch-action:none}
  .aa-result{height:calc(62% + var(--aa-up,0px));max-height:calc(100% - 10px)}
- .aa.is-tall .aa-result{height:calc(100% - 84px + var(--aa-up,0px))}
- .aa.is-brief:not(.is-fixing) .aa-result{height:calc(108px + env(safe-area-inset-bottom) + var(--aa-up,0px));overflow:hidden}
- .aa.is-brief:not(.is-fixing) .aa-result:not(.is-pulled) .aa-done>:not(.aa-head){opacity:0;visibility:hidden}
+ .aa.is-tall .aa-result{height:calc(100% - 68px + var(--aa-up,0px))}
+ .aa.is-brief .aa-result{height:calc(128px + env(safe-area-inset-bottom) + var(--aa-up,0px));overflow:hidden}
+ .aa.is-brief .aa-result:not(.is-pulled) :is(.aa-done>:not(.aa-head,.aa-head-bar),.aa-fx>:not(.aa-fx-head)){opacity:0;visibility:hidden}
+ .aa.is-brief.is-fixing .aa-result{height:calc(104px + env(safe-area-inset-bottom) + var(--aa-up,0px))}
+ .aa.is-fixing:not(.is-brief) .aa-dp.is-fx{display:none}.aa-fx-head{touch-action:none}
  .aa-result.is-pulled,.aa-entry.is-pulled{transition:none!important}
- .aa.is-tall :is(.aa-actions,.aa-tools,.aa-base){opacity:0;visibility:hidden}
  .aa-confirm{left:0;right:0;bottom:0;border-radius:22px 22px 0 0}
  .aa-confirm .aa-btn{flex:1}
  .aa-hero b{font-size:34px}
@@ -775,7 +764,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 .aa.is-fixing .aa-done{display:none!important}
 .aa-btn[aria-pressed=true]{background:#16201A;border-color:#16201A;color:#fff}
 @media (min-width:1024px){.aa-dp.is-fx{right:470px;width:min(560px,calc(100% - 510px))}}
-@media (max-width:639px){.aa-dp.is-fx{top:122px;bottom:auto;left:8px;right:8px;border-radius:18px}}
+@media (max-width:639px){.aa-dp.is-fx{top:66px;bottom:auto;left:8px;right:8px;border-radius:18px}}
 @media (prefers-reduced-motion:no-preference){.aa-fx-opt{transition:border-color .2s,box-shadow .2s,background-color .2s}.aa-fx [data-aa-fx-pane],.aa-fx-pick{animation:aa-in .25s ease-out}}
 .aa-hide{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#5B6660;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .aa-hide:hover{background:rgba(22,32,26,.06);color:#16201A}
@@ -789,8 +778,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 @media (prefers-reduced-motion:no-preference){
  .aa-result{transition:transform .42s cubic-bezier(.2,.8,.2,1),height .42s cubic-bezier(.2,.8,.2,1),opacity .3s ease,visibility 0s linear 0s}
  .aa.is-collapsed .aa-result{transition:transform .38s cubic-bezier(.4,0,.6,1),opacity .28s ease,visibility 0s linear .38s}
- .aa-done>:not(.aa-head){transition:opacity .2s ease,visibility .2s}
- .aa-actions{transition:opacity .25s ease,visibility 0s linear .25s}.aa:not(.is-tall) .aa-actions{transition-delay:0s}
+ .aa-done>:not(.aa-head,.aa-head-bar),.aa-fx>:not(.aa-fx-head){transition:opacity .2s ease,visibility .2s}
  .aa-peek{transition:opacity .25s ease,transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s linear .3s}
  .aa.is-collapsed .aa-peek{transition:opacity .3s ease .18s,transform .35s cubic-bezier(.2,.8,.2,1) .18s,visibility 0s}
 }
@@ -799,9 +787,76 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa.is-collapsed .aa-result{transform:translateY(calc(100% + 24px))}
  .aa-peek{top:auto;bottom:0;right:50%;justify-content:center;width:84px;min-height:44px;padding:0 0 env(safe-area-inset-bottom);border-radius:18px 18px 0 0;border-bottom:0;transform:translate(50%,100%)}
  .aa-peek-tx{display:none}
- .aa.is-brief .aa-stage .leaflet-bottom{bottom:calc(108px + env(safe-area-inset-bottom))}.aa.is-collapsed .aa-stage .leaflet-bottom{bottom:calc(44px + env(safe-area-inset-bottom))}
+ .aa.is-brief .aa-stage .leaflet-bottom{bottom:calc(128px + env(safe-area-inset-bottom))}.aa.is-collapsed .aa-stage .leaflet-bottom{bottom:calc(44px + env(safe-area-inset-bottom))}
  .aa-peek svg{transform:rotate(90deg)}
  .aa.is-collapsed .aa-peek{transform:translate(50%,0)}
+}
+/* Celular: um menu “⋯” com as ações e um botão “Mapa e ferramentas”, para o mapa ficar livre. */
+.aa-m,.aa-more,.aa-scrim,.aa-fab,.aa-kit-h,.aa-head-bar{display:none}
+.aa-kit{display:contents}
+.aa:not(.is-3d) .aa-fab>:is(.aa-3d-only,.aa-fab-2d){display:none}
+@media (max-width:639px){
+ .aa-m{display:inline}.aa-ld-n{text-transform:lowercase}small.aa-m{display:block;margin-top:1px;font-size:12px;font-weight:500;color:#5B6660}
+ .aa-scrim{display:block;position:absolute;inset:0;z-index:28;border:0;padding:0;background:rgba(8,14,11,.3);opacity:0;visibility:hidden}
+ .aa.is-menu .aa-scrim{opacity:1;visibility:visible}.aa.is-kit .aa-scrim{visibility:visible}
+ .aa.is-menu .aa-top{z-index:30}
+ .aa-more{place-items:center;flex:none;width:46px;height:46px;padding:0;border-radius:14px;color:#16201A;cursor:pointer}
+ .aa-actions:not([hidden])~.aa-more{display:grid}
+ .aa-more[aria-expanded="true"]{background:#fff}
+ .aa-actions{position:absolute;right:0;top:calc(100% + 8px);flex-direction:column;align-items:stretch;gap:0;width:min(300px,calc(100vw - 20px));max-height:calc(100dvh - 90px);overflow:auto;padding:6px;border-radius:18px;background:#fff;box-shadow:0 16px 44px rgba(8,14,11,.34);opacity:0;visibility:hidden;transform:translateY(-6px) scale(.97);transform-origin:top right}
+ .aa.is-menu .aa-actions{opacity:1;visibility:visible;transform:none}
+ .aa-actions :is(.aa-btn,.aa-info-btn){display:flex;align-items:center;justify-content:flex-start;gap:14px;width:100%;max-width:none;min-height:52px;height:auto;padding:6px 12px;border:0!important;border-radius:12px;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;font:600 14.5px/1.3 Inter,system-ui,sans-serif;color:#16201A;text-align:left;white-space:normal}
+ .aa-actions :is(.aa-btn,.aa-info-btn):active{background:#F1F4EF}
+ .aa-actions :is(.aa-btn,.aa-info-btn)>:is(svg,span:first-child) {flex:none}.aa-actions .aa-btn>svg,.aa-actions .aa-info-btn>svg,.aa-actions [data-aa-save-ic] svg{width:20px;height:20px;color:#446A36}.aa-actions [data-aa-save-ic-on] svg{width:20px;height:20px}
+ .aa-actions [data-aa-fix]{order:1}.aa-actions [data-aa-save]{order:2}.aa-actions [data-aa-kml]{order:3}.aa-actions [data-aa-new]{order:4}.aa-info{order:5}
+ .aa-actions .aa-car{order:-1}.aa-actions [data-aa-laudo]{order:0}.aa-actions .aa-car-k{font-size:10px}.aa-actions .aa-car-ic{margin-left:auto}
+ .aa-actions [data-aa-new]{margin-top:13px}.aa-actions [data-aa-new]::before{content:"";position:absolute;left:18px;right:18px;margin-top:-64px;border-top:1px solid #EEF1ED}
+ .aa-info-btn[aria-expanded="true"]{background:#F6F8F5}
+ .aa-actions .aa-src-pop{position:static;width:auto;padding:8px 12px 12px;border:0;box-shadow:none;background:transparent}
+ .aa-fab{display:flex;flex-direction:column-reverse;gap:8px;position:absolute;z-index:5;right:10px;top:10px}
+ .aa-fab .aa-ruler{width:46px;height:46px;color:#16201A}.aa-fab-2d{font:700 14px Inter,system-ui,sans-serif}
+ .aa-fab [data-aa-fab-kit]{order:-1}
+ .aa-fab [data-aa-fab-kit].is-busy svg{display:none}.aa-fab [data-aa-fab-kit].is-busy::after{content:"";width:20px;height:20px;border:2.5px solid rgba(68,106,54,.25);border-top-color:#446A36;border-radius:50%;animation:aa-rot .8s linear infinite}
+ .aa.is-fixing .aa-fab>[data-aa-fab-kit]{display:grid}
+ .aa:not(.is-result) .aa-fab{flex-direction:column}
+ .aa.is-result .aa-fab{top:auto;bottom:calc(62% + 10px)}
+ .aa.is-result.is-brief .aa-fab{bottom:calc(158px + env(safe-area-inset-bottom))}
+ .aa.is-result.is-collapsed .aa-fab{bottom:calc(72px + env(safe-area-inset-bottom))}
+ .aa.is-3d.is-result:not(.is-brief,.is-collapsed) .aa-fab>.aa-3d-only{display:none}
+ .aa:is(.is-tall,.is-measuring,.is-fixing:not(.is-brief)) .aa-fab,.aa-stage:has([data-aa-drawbar]:not([hidden])) .aa-fab{opacity:0;visibility:hidden}
+ .aa-kit{display:flex;flex-direction:column;position:absolute;z-index:30;left:0;right:0;bottom:0;max-height:calc(100% - 64px);overflow:auto;padding:10px 16px calc(18px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:#fff;box-shadow:0 -10px 34px rgba(8,14,11,.34);transform:translateY(105%);visibility:hidden}
+ .aa.is-kit .aa-kit{transform:none;visibility:visible}
+ .aa-kit.is-pulled{transition:none!important}
+ .aa-kit-h{display:flex;align-items:center;justify-content:space-between;flex:none;touch-action:none}.aa-kit-h h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;color:#16201A}
+ .aa-kit-h button{width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;border:0;border-radius:12px;background:transparent;color:#5B6660;cursor:pointer}
+ .aa .aa-kit .aa-tools{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:none;margin-top:4px;flex:none}
+ .aa-kit .aa-tools .aa-ruler{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:auto;height:76px;border:0;border-radius:15px;background:#F3F5F2;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#16201A}
+ .aa-kit .aa-tools .aa-ruler .aa-m{font:600 13px Inter,system-ui,sans-serif;letter-spacing:0}
+ .aa-kit .aa-tools .aa-ruler:is([aria-pressed="true"],.is-active){background:#446A36;color:#fff}
+ .aa-kit .aa-3d>span:first-child{font-size:18px;line-height:22px}
+ .aa-kit .aa-opbox{order:3;grid-column:1/-1;height:48px;margin-top:6px;padding:0;border:0;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;font-size:13.5px}
+ .aa-kit .aa-opbox .aa-range,.aa-kit .aa-opbox.aa-relief .aa-range{flex:1;width:auto}
+ .aa-kit .aa-coord{display:contents}
+ .aa-kit .aa-coord-pop{order:2;grid-column:1/-1;position:static;display:none;width:auto;padding:4px;border:0;background:#F6F8F5;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;transform:none}
+ .aa-kit .aa-coord.is-open .aa-coord-pop{display:block;visibility:inherit}
+ .aa .aa-kit .aa-base{position:static;flex:none;margin-top:8px}.aa-kit .aa-base-btn{display:none}
+ .aa .aa-kit .aa-base-pop{position:static;width:auto;padding:0;border:0;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:1;visibility:inherit;transform:none;pointer-events:auto}
+ .aa-base-pop .aa-ey{font-size:13.5px;font-weight:600;letter-spacing:0;text-transform:none;color:#16201A}
+ .aa-base-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.aa-base-opt{align-items:center;padding:4px 4px 6px;font-size:12px;text-align:center;background:transparent}.aa-base-opt small{display:none}.aa-base-opt .aa-sw{height:46px}
+ .aa-result .aa-head{align-items:center}.aa-result .aa-chip[data-aa-bioma]{display:none}
+ .aa-result .aa-head .aa-ey{font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .aa-result .aa-hero{margin-top:3px;gap:6px;white-space:nowrap}.aa-result .aa-hero b{font-size:28px}.aa-result .aa-hero span{font-size:14px}
+ .aa-head .aa-hide{width:46px;height:46px;margin:0;border-radius:13px;background:rgba(22,32,26,.05)}
+ .aa-head-bar{flex:none;gap:2px;height:0;margin-top:0;border-radius:9px;overflow:hidden;opacity:0;display:flex}.aa.is-brief .aa-head-bar{height:9px;margin-top:12px;opacity:1}
+ .aa :is(.aa-more,.aa-kit-h button,.aa-actions button,.aa-kit button):focus-visible{outline:2px solid #446A36;outline-offset:2px}
+}
+@media (max-width:639px) and (prefers-reduced-motion:no-preference){
+ .aa-scrim{transition:opacity .2s ease,visibility .2s}
+ .aa-actions{transition:opacity .18s ease,transform .24s cubic-bezier(.2,.8,.2,1),visibility .18s}
+ .aa-kit{transition:transform .36s cubic-bezier(.2,.8,.2,1),visibility 0s linear .36s}.aa.is-kit .aa-kit{transition-delay:0s}
+ .aa-fab{transition:bottom .42s cubic-bezier(.2,.8,.2,1),opacity .2s ease,visibility .2s}
+ .aa-head-bar{transition:height .3s ease,margin-top .3s ease,opacity .3s ease}
+ .aa-kit .aa-coord.is-open .aa-coord-pop,.aa-actions .aa-src-pop{animation:aa-in .22s ease-out}
 }
 .aa-bf-spin{width:18px;height:18px;border-width:2px;flex:none}
 .aa-bf-retry{flex:none;min-height:36px;padding:0 10px;border:1px solid rgba(22,32,26,.14);border-radius:9px;background:#fff;font:600 12px Inter,sans-serif;color:#16201A;cursor:pointer}
@@ -820,15 +875,15 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <div style="display:flex;align-items:center;gap:8px"><span class="aa-ey">Análise de área</span><span class="aa-tag">Estimativa</span></div>
         <b data-aa-title>Nova análise</b>
       </div>
-      <div class="aa-actions" data-aa-actions hidden>
+      <div class="aa-actions" id="aa-actions" data-aa-actions hidden>
         <button type="button" class="aa-btn aa-car" data-aa-car-copy hidden title="Copiar o número do CAR" aria-label="Copiar o número do CAR"><span class="aa-car-k">CAR</span><span class="aa-car-n" data-aa-car-num></span><span class="aa-car-ic" data-aa-car-ic aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></svg></span></button>
-        <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}KML</button>
-        <button type="button" class="aa-btn" data-aa-fix aria-pressed="false">{{ ic('pen', 16) }}<span data-aa-fix-label>Corrigir</span></button>
-        <button type="button" class="aa-btn" data-aa-save title="Salvar em Imóveis, ligada a um cliente"><span data-aa-save-ic>{{ ic('save', 16) }}</span><span data-aa-save-ic-on hidden>{{ ic('check', 16, 2.4) }}</span><span data-aa-save-label>Salvar</span></button>
-        <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}Laudo</button>
+        <button type="button" class="aa-btn" data-aa-kml>{{ ic('dl', 16) }}<span><span class="aa-m">Baixar </span>KML<small class="aa-m">Abre no Google Earth</small></span></button>
+        <button type="button" class="aa-btn" data-aa-fix aria-pressed="false">{{ ic('pen', 16) }}<span><span data-aa-fix-label>Corrigir</span><span class="aa-m"> o mapa</span><small class="aa-m">Trocar a classe de um pedaço da área</small></span></button>
+        <button type="button" class="aa-btn" data-aa-save title="Salvar em Imóveis, ligada a um cliente"><span data-aa-save-ic>{{ ic('save', 16) }}</span><span data-aa-save-ic-on hidden>{{ ic('check', 16, 2.4) }}</span><span><span data-aa-save-label>Salvar</span><span class="aa-m"> em Imóveis</span><small class="aa-m">Com o nome e o cliente</small></span></button>
+        <button type="button" class="aa-btn" data-aa-laudo>{{ ic('doc', 16) }}<span><span class="aa-m">Gerar </span><span class="aa-ld-n">Laudo</span><small class="aa-m">Em PDF, com o mapa e os números</small></span></button>
         <button type="button" class="aa-btn is-primary" data-aa-new>{{ ic('plus', 16, 2.2) }}Nova análise</button>
         <div class="aa-info">
-          <button type="button" class="aa-info-btn aa-glass" data-aa-src-btn aria-expanded="false" aria-controls="aa-src-pop" aria-label="Fontes e mapas consultados" title="Fontes e mapas consultados">{{ ic('info', 18) }}</button>
+          <button type="button" class="aa-info-btn aa-glass" data-aa-src-btn aria-expanded="false" aria-controls="aa-src-pop" aria-label="Fontes e mapas consultados" title="Fontes e mapas consultados">{{ ic('info', 18) }}<span class="aa-m">Fontes e mapas consultados</span></button>
           <div class="aa-pop aa-src-pop" id="aa-src-pop" data-aa-src-pop role="dialog" aria-label="Fontes e mapas consultados" hidden>
             <b>Fonte desta aba</b>
             <span data-aa-src-full></span>
@@ -838,6 +893,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
           </div>
         </div>
       </div>
+      <button type="button" class="aa-more aa-glass" data-aa-more aria-expanded="false" aria-controls="aa-actions" aria-label="Mais ações">{{ ic('more', 22, 2) }}</button>
     </div>
 
     <div class="aa-zoom aa-glass">
@@ -845,21 +901,6 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       <button type="button" data-aa-zoom="-1" aria-label="Afastar">{{ ic('minus') }}</button>
     </div>
 
-    <div class="aa-base" data-aa-base>
-      <button type="button" class="aa-base-btn aa-glass" data-aa-base-btn aria-haspopup="true" aria-expanded="false" aria-label="Escolher mapa de fundo">
-        <span class="aa-sw" data-aa-base-sw data-k="esri"></span><span class="lbl" data-aa-base-name>Mapa</span>{{ ic('layers', 16) }}
-      </button>
-      <div class="aa-base-pop aa-glass" data-aa-base-pop role="radiogroup" aria-label="Mapa de fundo">
-        <div class="aa-ey" style="margin:2px 2px 8px">Mapa de fundo</div>
-        <div class="aa-base-grid">
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Padrão</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Mais nítido</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_hybrid"><span class="aa-sw" data-k="google_hybrid"></span><span>Google Híbrido<small>Com estradas e cidades</small></span></button>
-          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_road"><span class="aa-sw" data-k="google_road"></span><span>Mapa de ruas<small>Google</small></span></button>
-        </div>
-        <div class="aa-base-foot" data-aa-base-foot></div>
-      </div>
-    </div>
     <div class="aa-geo no-dark" data-aa-geo aria-hidden="true"><svg class="cp" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/></svg><svg class="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-aa-geo-tx></span></div>
     <span class="sr-only" role="status" data-aa-geo-say></span>
     <div class="aa-toast" data-aa-toast role="status" aria-live="polite"></div>
@@ -945,12 +986,20 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       <span class="aa-peek-tx"><small>Resultado</small><b data-aa-peek-area>—</b></span>
     </button>
 
+    <button type="button" class="aa-scrim" data-aa-scrim tabindex="-1" aria-hidden="true"></button>
+    <div class="aa-fab" data-aa-fab>
+      <button type="button" class="aa-ruler aa-glass aa-fab-2d" data-aa-fab-2d aria-label="Voltar para o mapa 2D">2D</button>
+      <button type="button" class="aa-ruler aa-glass" data-aa-fab-kit aria-expanded="false" aria-controls="aa-kit" aria-label="Mapa e ferramentas">{{ ic('layers', 22) }}</button>
+    </div>
+    <div class="aa-kit" id="aa-kit" data-aa-kit>
+    <span class="aa-sheet-handle" aria-hidden="true"></span>
+    <div class="aa-kit-h"><h2 id="aa-kit-t">Mapa e ferramentas</h2><button type="button" data-aa-kit-x aria-label="Fechar">{{ ic('x', 20, 2) }}</button></div>
     <div class="aa-tools">
-    <div class="aa-opbox aa-glass" data-aa-opbox><label for="aa-op">Cores</label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="80" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>80%</output>
+    <div class="aa-opbox aa-glass" data-aa-opbox><label for="aa-op">Cores<span class="aa-m"> sobre a foto</span></label><input id="aa-op" class="aa-range" type="range" min="0" max="100" step="5" value="80" data-aa-opacity aria-describedby="aa-op-hint"><output for="aa-op" data-aa-opacity-out>80%</output>
       <span id="aa-op-hint" class="sr-only">Intensidade das cores no mapa. Diminua para ver a foto de satélite por baixo.</span></div>
-    <button type="button" class="aa-ruler aa-glass" data-aa-ruler aria-pressed="false" aria-label="Medir distância e área no mapa" title="Medir distância e área">{{ ic('ruler', 20) }}</button>
+    <button type="button" class="aa-ruler aa-glass" data-aa-ruler aria-pressed="false" aria-label="Medir distância e área no mapa" title="Medir distância e área">{{ ic('ruler', 20) }}<span class="aa-m">Medir</span></button>
     <div class="aa-coord" data-aa-coord>
-      <button type="button" class="aa-ruler aa-glass" data-aa-coord-btn aria-haspopup="menu" aria-expanded="false" aria-controls="aa-coord-pop" aria-label="Coordenada do ponteiro: desligada" title="Coordenada do ponteiro">{{ ic('pointer', 20) }}</button>
+      <button type="button" class="aa-ruler aa-glass" data-aa-coord-btn aria-haspopup="menu" aria-expanded="false" aria-controls="aa-coord-pop" aria-label="Coordenada do ponteiro: desligada" title="Coordenada do ponteiro">{{ ic('pointer', 20) }}<span class="aa-m">Coordenada</span></button>
       <div class="aa-coord-pop aa-glass" id="aa-coord-pop" role="menu" aria-label="Coordenada do ponteiro" data-aa-coord-pop>
         <p>Coordenada do ponteiro</p>
         <button type="button" role="menuitemradio" data-aa-coord-opt="dec">{{ ic('mappin', 18) }}<span>Graus decimais<small>Para colar no Google Maps</small></span>{{ ic('check', 17, 2.4) }}</button>
@@ -960,10 +1009,26 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <button type="button" role="menuitemradio" data-aa-coord-opt="">{{ ic('ban', 18) }}<span>Não mostrar</span>{{ ic('check', 17, 2.4) }}</button>
       </div>
     </div>
-    <button type="button" class="aa-ruler aa-3d aa-glass" data-aa-3d aria-pressed="false" aria-label="Visão 3D do terreno" title="Ver o terreno em 3D"><span>3D</span></button>
+    <button type="button" class="aa-ruler aa-3d aa-glass" data-aa-3d aria-pressed="false" aria-label="Visão 3D do terreno" title="Ver o terreno em 3D"><span>3D</span><span class="aa-m" data-aa-3d-label>Ver em 3D</span></button>
     <button type="button" class="aa-ruler aa-3d-only aa-glass" data-aa-3d-spin aria-pressed="false" aria-label="Girar em volta da área" title="Girar em volta da área">{{ ic('orbit', 20) }}</button>
     <button type="button" class="aa-ruler aa-3d-only aa-glass" data-aa-3d-north aria-label="Voltar para o norte" title="Voltar para o norte">{{ ic('north', 20) }}</button>
     <div class="aa-opbox aa-3d-only aa-relief aa-glass" title="O realce aumenta a altura dos morros só na tela, para enxergar melhor"><label for="aa-relief" data-aa-3d-relief-label>Relevo real</label><input id="aa-relief" class="aa-range" type="range" min="1" max="3" step="0.5" value="1" data-aa-3d-relief><output for="aa-relief" data-aa-3d-relief-out>1×</output></div>
+    </div>
+    <div class="aa-base" data-aa-base>
+      <button type="button" class="aa-base-btn aa-glass" data-aa-base-btn aria-haspopup="true" aria-expanded="false" aria-label="Escolher mapa de fundo">
+        <span class="aa-sw" data-aa-base-sw data-k="esri"></span><span class="lbl" data-aa-base-name>Mapa</span>{{ ic('layers', 16) }}
+      </button>
+      <div class="aa-base-pop aa-glass" data-aa-base-pop role="radiogroup" aria-label="Mapa de fundo">
+        <div class="aa-ey" style="margin:2px 2px 8px">Mapa de fundo</div>
+        <div class="aa-base-grid">
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="esri"><span class="aa-sw" data-k="esri"></span><span>Esri Satélite<small>Padrão</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_sat"><span class="aa-sw" data-k="google_sat"></span><span>Google Satélite<small>Mais nítido</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_hybrid"><span class="aa-sw" data-k="google_hybrid"></span><span>Google Híbrido<small>Com estradas e cidades</small></span></button>
+          <button type="button" class="aa-base-opt" role="radio" data-aa-base-opt="google_road"><span class="aa-sw" data-k="google_road"></span><span>Mapa de ruas<small>Google</small></span></button>
+        </div>
+        <div class="aa-base-foot" data-aa-base-foot></div>
+      </div>
+    </div>
     </div>
     <aside class="aa-result aa-glass" data-aa-result aria-label="Resultado da análise" hidden>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
@@ -973,10 +1038,11 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       </div>
       <div class="aa-done" data-aa-done hidden style="display:flex;flex-direction:column;min-height:0;flex:1">
         <div class="aa-head">
-          <div class="aa-head-tx"><div class="aa-ey">Área do imóvel</div><div class="aa-hero"><b data-aa-area>—</b><span>hectares</span></div></div>
+          <div class="aa-head-tx"><div class="aa-ey">Área do imóvel<span class="aa-m" data-aa-bioma-m></span></div><div class="aa-hero"><b data-aa-area>—</b><span>hectares</span></div></div>
           <span class="aa-chip" data-aa-bioma title="Bioma do IBGE" hidden><i aria-hidden="true"></i><span data-aa-bioma-tx></span></span>
           <button type="button" class="aa-hide" data-aa-hide aria-expanded="true" aria-label="Ocultar o painel do resultado" title="Ocultar painel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         </div>
+        <div class="aa-head-bar" data-aa-comp-m aria-hidden="true"></div>
         <div class="aa-when"><span data-aa-when-tx></span><button type="button" class="aa-lnk" data-aa-redo>{{ ic('orbit', 15, 2) }}Refazer análise</button></div>
         <div class="aa-tabs-wrap">
           <div class="aa-tabs" role="tablist" aria-label="Tipo de análise">
@@ -1125,5 +1191,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
-<script src="/static/js/area_analysis.js?v=62"></script>
+<script src="/static/js/area_analysis.js?v=63"></script>
 {% endblock %}
