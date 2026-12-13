@@ -11829,6 +11829,9 @@ html[data-sf-theme="dark"] .aa-dp-tool:hover:not(:disabled) { background: #12191
 html[data-sf-theme="dark"] .aa-dp-tool:disabled { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-dp-cancel { background: transparent; color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-dp-cancel:hover { color: #E8EDE9; background: rgba(22,32,26,.05); }
+html[data-sf-theme="dark"] .aa .aa-map3d { background: #1d241f; }
+html[data-sf-theme="dark"] .aa .aa-map3d .maplibregl-ctrl-attrib { background: rgba(11, 16, 14, .8); }
+html[data-sf-theme="dark"] .aa .aa-map3d .maplibregl-ctrl-attrib a { color: inherit; }
 html[data-sf-theme="dark"] .aa-ruler { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-ruler:hover { background: #121916; }
 html[data-sf-theme="dark"] .aa-ruler[aria-pressed="true"] { background: #4E7A3E; border-color: #446A36; color: #fff; }

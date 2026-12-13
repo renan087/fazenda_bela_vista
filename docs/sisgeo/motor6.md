@@ -139,3 +139,10 @@ As variáveis do motor e da liberação valem para as próximas análises; as qu
 O registro gratuito do Earth Engine não cobre venda. O motor 6 não faz cálculo nele, mas o MapBiomas, o relevo, o solo, o clima, as construções e os
 motores reserva ainda usam a conta. Antes de cobrar pelo SiSGeo, registre o projeto do Google Cloud para uso comercial e ajuste
 `SISGEO_EE_USD_PER_EECU_H`.
+
+## Visão 3D do mapa
+
+- `app/static/js/area_3d.js` espelha o mapa plano (Leaflet) sobre o relevo com MapLibre, baixado só no primeiro uso. Não muda nenhum resultado.
+- Altitude: Mapterhorn (Copernicus 30 m); se falhar, SRTM/NASA 30 m da AWS. São serviços públicos, sem garantia de disponibilidade.
+- Fotos: só Esri. As regras do Google proíbem montar modelos 3D com as imagens dele. Pendente: contratar o uso comercial das imagens da Esri, que
+  também aparecem no mapa 2D.

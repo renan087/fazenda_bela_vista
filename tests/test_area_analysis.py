@@ -2104,3 +2104,16 @@ def test_utm_matches_reference_values():
     assert equator["e"] == pytest.approx(166021.443, abs=0.001) and equator["zone"] == 22
     assert (center["zone"], center["band"]) == (22, "L") and center["e"] == pytest.approx(500000, abs=0.001)
     assert center["n"] == pytest.approx(10_000_000 - 0.9996 * arc, abs=0.001) and pole is None
+
+
+def test_3d_view_is_open_to_everyone_and_never_uses_google_photos(area_app):
+    """O botão 3D aparece para todos. As regras do Google proíbem modelos 3D com as fotos dele: no 3D é sempre Esri."""
+    area_app.post("/test-session", params={"email": ADMIN})
+    page = area_app.get("/sisgeo").text
+    assert "data-aa-3d " in page and page.index("area_3d.js") < page.index("area_analysis.js")
+    root = Path(__file__).resolve().parents[1] / "app/static/js"
+    view = (root / "area_3d.js").read_text(encoding="utf-8")
+    assert "googleapis" not in view and "World_Imagery" in view
+    assert view.count("integrity: 'sha256-") == 2  # biblioteca de fora só entra com a versão conferida
+    # desenhar, corrigir e medir voltam antes para o mapa plano
+    assert (root / "area_analysis.js").read_text(encoding="utf-8").count("v3.leave(true);") == 3

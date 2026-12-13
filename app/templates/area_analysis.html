@@ -16,6 +16,8 @@
 {%- elif name == 'back' %}<path d="m15 18-6-6 6-6"/>
 {%- elif name == 'ruler' %}<path d="M16 3 21 8 8 21 3 16z"/><path d="m13.5 5.5 2 2M10.5 8.5l3 3M7.5 11.5l2 2"/>
 {%- elif name == 'pointer' %}<path d="m5 3 15 7-6.5 2.2L11 19z"/>
+{%- elif name == 'orbit' %}<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 3v4.5H16"/><circle cx="12" cy="12" r="1.6"/>
+{%- elif name == 'north' %}<path d="m12 3 4.5 9h-9z" fill="currentColor"/><path d="m12 21 4.5-9h-9z"/>
 {%- elif name == 'mappin' %}<path d="M12 21c4.5-4.8 7-8.2 7-11.5a7 7 0 1 0-14 0c0 3.3 2.5 6.7 7 11.5z"/><circle cx="12" cy="9.5" r="2.5"/>
 {%- elif name == 'grid' %}<path d="M4 4h16v16H4zM4 9.5h16M4 14.5h16M9.5 4v16M14.5 4v16"/>
 {%- elif name == 'ban' %}<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>
@@ -174,6 +176,9 @@
 }
 /* Arrastar um arquivo: a área de soltura cresce dentro do próprio quadro inicial */
 .aa-drop-big{display:none}
+/* Visão 3D: fica por cima do mapa plano, embaixo dos painéis */
+.aa .aa-map3d{position:absolute;inset:0;z-index:1;opacity:0;background:#1d241f}.aa .aa-map3d.is-on{opacity:1}
+.aa .aa-map3d .maplibregl-ctrl-attrib{margin:0;padding:1px 6px;font:11px/1.5 Inter,system-ui,sans-serif;background:rgba(255,255,255,.8)}.aa .aa-map3d .maplibregl-ctrl-attrib a{color:inherit;text-decoration:underline}
 /* Régua: distância, perímetro e área */
 .aa-tools{position:absolute;z-index:5;left:20px;bottom:44px;display:flex;align-items:center;gap:8px;pointer-events:none}.aa-tools>*{pointer-events:auto}
 .aa-ruler{flex:none;width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:14px;color:#2A332E;cursor:pointer}
@@ -191,6 +196,17 @@
 .aa-coord-pop svg{flex:none;color:#5B6660}.aa-coord-pop svg:last-child{opacity:0;transform:scale(.6);color:#446A36}.aa-coord-pop [aria-checked="true"]{background:#EEF3EB}.aa-coord-pop [aria-checked="true"] svg{color:#446A36}.aa-coord-pop [aria-checked="true"] svg:last-child{opacity:1;transform:none}
 @media (prefers-reduced-motion:no-preference){.aa-ruler{transition:background-color .2s,border-color .2s,color .2s}.aa-coord-pop{transition:opacity .18s,transform .22s cubic-bezier(.2,.8,.2,1),visibility .18s}.aa-coord-pop button{transition:background-color .15s}.aa-coord-pop svg:last-child{transition:opacity .18s,transform .22s cubic-bezier(.2,.8,.2,1)}}
 .aa.is-measuring.is-result .aa-tools{bottom:170px}
+.aa-3d span{font:700 14px Inter,system-ui,sans-serif;letter-spacing:-.01em}.aa-3d.is-busy span{display:none}
+.aa-3d.is-busy::after{content:"";width:18px;height:18px;border:2.5px solid rgba(68,106,54,.25);border-top-color:#446A36;border-radius:50%;animation:aa-rot .8s linear infinite}
+.aa:not(.is-3d) .aa-tools>.aa-3d-only{display:none}.aa.is-3d .aa-relief{display:flex}
+.aa.is-3d :is(.aa-coord,.aa-base){display:none}
+@media (min-width:640px){.aa.is-3d.is-result:not(.is-collapsed) .aa-tools{max-width:calc(100% - 480px);flex-wrap:wrap}}
+.aa-relief label{min-width:70px}.aa-opbox.aa-relief .aa-range{width:96px}
+.aa.is-fixing .aa-3d,.aa-stage:has([data-aa-drawbar]:not([hidden])) .aa-3d{display:none}
+@media (max-width:639px){.aa.is-3d .aa-tools{right:10px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 76px)}.aa.is-3d.is-result .aa-tools{right:auto;justify-content:flex-start;max-width:calc(100% - 20px)}
+ .aa.is-3d [data-aa-ruler],.aa.is-3d.is-result:not(.is-collapsed) .aa-relief{display:none}}
+@media (prefers-reduced-motion:no-preference){.aa .aa-map3d{transition:opacity .32s ease}.aa.is-3d .aa-3d-only{animation:aa-3d-in .25s ease-out}}
+@keyframes aa-3d-in{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:no-preference){.aa-tools{transition:bottom .3s cubic-bezier(.2,.8,.2,1)}}
 @media (min-width:640px) and (max-width:1023px){.aa.is-measuring .aa-tools{bottom:170px}.aa:not(.is-measuring) .aa-stage:has(.aa-confirm:not([hidden])) .aa-tools{bottom:130px}}
 .aa-ms-pt{width:28px;height:28px;display:grid;place-items:center;cursor:grab}.aa-ms-pt::before{content:"";width:13px;height:13px;border-radius:50%;background:#fff;border:3.5px solid #446A36;box-shadow:0 2px 8px rgba(8,16,10,.45);transition:transform .15s}
@@ -199,7 +215,7 @@
 @media (prefers-reduced-motion:no-preference){.aa-ms-aim{transition:opacity .25s ease}}
 .aa-ms-tt{position:absolute;transform:translate(-50%,-50%);padding:3px 8px;border-radius:8px;background:rgba(15,21,19,.88);color:#fff;font:600 11.5px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
 @media (min-width:1024px){.aa.is-result:not(.is-collapsed) .aa-dp.is-ms{right:452px;width:min(560px,calc(100% - 472px))}}
-@media (max-width:639px){.aa .aa-tools{left:auto;right:90px;top:10px;bottom:auto}.aa.is-result .aa-tools{left:10px;right:auto;top:176px;flex-wrap:wrap;max-width:calc(100% - 96px)}.aa-ruler{width:44px;height:44px;border-radius:12px}
+@media (max-width:639px){.aa .aa-tools{left:auto;right:90px;top:10px;bottom:auto}.aa.is-result .aa-tools{left:10px;right:auto;top:187px;flex-wrap:wrap;max-width:calc(100% - 96px)}.aa-ruler{width:44px;height:44px;border-radius:12px}
  .aa-coord{position:static}.aa-coord-pop{left:auto;right:-80px;bottom:auto;top:calc(100% + 8px);transform:translateY(-6px) scale(.98);transform-origin:top right}.aa.is-result .aa-coord-pop{left:0;right:auto;transform-origin:top left}}
 .aa .aa-entry.is-dragging [data-aa-pane]:not([data-aa-pane="arquivo"]),.aa .aa-entry.is-dragging .aa-methods,.aa .aa-entry.is-dragging .aa-entry-incl,.aa .aa-entry.is-dragging [data-aa-go],.aa .aa-entry.is-dragging [data-aa-error]{display:none!important}
 .aa .aa-entry.is-dragging [data-aa-pane="arquivo"]{display:flex!important;flex:1;min-height:260px}
@@ -694,8 +710,8 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-actions .aa-car{flex:1 0 100%;max-width:none;justify-content:flex-start}.aa-car .aa-car-ic{margin-left:auto}
  .aa-zoom{display:none}
  .aa-base{left:auto;right:10px;top:10px}
- .aa.is-result .aa-base{top:176px}
- .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-tools){top:238px}
+ .aa.is-result .aa-base{top:187px}
+ .aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) :is(.aa-base,.aa-tools){top:239px}
  .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-entry{animation-name:aa-from-below}.aa-entry.is-leaving{animation-name:aa-to-below}.aa-entry.is-arriving>*{animation-name:aa-item-up}
@@ -927,6 +943,10 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <button type="button" role="menuitemradio" data-aa-coord-opt="">{{ ic('ban', 18) }}<span>Não mostrar</span>{{ ic('check', 17, 2.4) }}</button>
       </div>
     </div>
+    <button type="button" class="aa-ruler aa-3d aa-glass" data-aa-3d aria-pressed="false" aria-label="Visão 3D do terreno" title="Ver o terreno em 3D"><span>3D</span></button>
+    <button type="button" class="aa-ruler aa-3d-only aa-glass" data-aa-3d-spin aria-pressed="false" aria-label="Girar em volta da área" title="Girar em volta da área">{{ ic('orbit', 20) }}</button>
+    <button type="button" class="aa-ruler aa-3d-only aa-glass" data-aa-3d-north aria-label="Voltar para o norte" title="Voltar para o norte">{{ ic('north', 20) }}</button>
+    <div class="aa-opbox aa-3d-only aa-relief aa-glass" title="O realce aumenta a altura dos morros só na tela, para enxergar melhor"><label for="aa-relief" data-aa-3d-relief-label>Relevo real</label><input id="aa-relief" class="aa-range" type="range" min="1" max="3" step="0.5" value="1" data-aa-3d-relief><output for="aa-relief" data-aa-3d-relief-out>1×</output></div>
     </div>
     <aside class="aa-result aa-glass" data-aa-result aria-label="Resultado da análise" hidden>
       <span class="aa-sheet-handle" aria-hidden="true"></span>
@@ -1077,5 +1097,6 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
-<script src="/static/js/area_analysis.js?v=58"></script>
+<script src="/static/js/area_3d.js?v=1"></script>
+<script src="/static/js/area_analysis.js?v=59"></script>
 {% endblock %}

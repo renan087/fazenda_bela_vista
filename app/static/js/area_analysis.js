@@ -10,12 +10,13 @@
 
   const map = L.map('aa-map', { zoomControl: false, attributionControl: true, minZoom: 3, maxZoom: 20 }).setView([-14.5, -51], 4);
   const syncZoomBtns = () => $$('[data-aa-zoom]').forEach((b) => {
-    const atLimit = Number(b.dataset.aaZoom) > 0 ? map.getZoom() >= map.getMaxZoom() : map.getZoom() <= map.getMinZoom();
+    const atLimit = root.classList.contains('is-3d') ? false : Number(b.dataset.aaZoom) > 0 ? map.getZoom() >= map.getMaxZoom() : map.getZoom() <= map.getMinZoom();
     b.classList.toggle('is-limit', atLimit);
     b.setAttribute('aria-disabled', atLimit ? 'true' : 'false');
   });
   map.on('zoomend', syncZoomBtns);
   $$('[data-aa-zoom]').forEach((b) => b.addEventListener('click', () => {
+    if (v3.on) { v3.zoom(Number(b.dataset.aaZoom)); return; }
     if (Number(b.dataset.aaZoom) > 0 && map.getZoom() >= map.getMaxZoom()) {
       toast('Esta é a aproximação máxima com foto de satélite neste local.');
       return;
@@ -605,6 +606,7 @@
   };
   function startDrawing() {
     if (state.draw) return;
+    v3.leave(true);
     msExit();
     const group = L.layerGroup().addTo(map);
     state.draw = { group, ed: polyEditor(group, (ed) => panelUpdate(drawbar, ed, false)) };
@@ -1646,6 +1648,7 @@
     peek.setAttribute('aria-hidden', String(!on));
     peek.tabIndex = on ? 0 : -1;
     $('[data-aa-peek-area]').textContent = `${$('[data-aa-area]').textContent} ha`;
+    v3.reframe();
     if (focus) (on ? peek : hideBtn).focus({ preventScroll: true });
   };
   hideBtn.addEventListener('click', () => collapse(true));
@@ -1779,6 +1782,7 @@
 
   function fxEnter() {
     if (!state.result || fx.on) return;
+    v3.leave(true);
     msExit();
     collapse(false, false);
     fx.on = true;
@@ -2872,6 +2876,7 @@
   };
   function msEnter() {
     if (ms.on || state.draw || fx.on) return;
+    v3.leave(true);
     ms.on = true;
     ms.folded = root.classList.contains('is-result') && !root.classList.contains('is-collapsed') && root.querySelector('.aa-stage').clientWidth < 1060;
     if (ms.folded) collapse(true, false);  // sem espaço para os dois painéis: o resultado se recolhe e volta ao sair
@@ -3013,6 +3018,49 @@
   let coordSaved = '';
   try { coordSaved = localStorage.getItem('aa-coord') || ''; } catch { /* ok */ }
   coordSet(coordSaved);
+
+  // ---------------------------------------------------------------- visão 3D
+  // Desenhar, corrigir e medir são feitos no mapa plano: ao começar, a tela volta sozinha para o 2D.
+  const v3Btn = $('[data-aa-3d]'), v3Spin = $('[data-aa-3d-spin]'), v3North = $('[data-aa-3d-north]'), v3Relief = $('[data-aa-3d-relief]');
+  const v3 = window.sfMapa3d({
+    flat: map, stage: root.querySelector('.aa-stage'), calm, say: (msg) => toast(msg),
+    shape: () => state.shape,
+    pads: () => {
+      if (!root.classList.contains('is-collapsed')) return padding(root.classList.contains('is-result') ? 'result' : 'entry');
+      return phone() ? { paddingTopLeft: [16, 290], paddingBottomRight: [16, 110] } : { paddingTopLeft: [90, 110], paddingBottomRight: [60, 90] };
+    },
+    turned: (deg) => { v3North.firstElementChild.style.transform = `rotate(${-deg}deg)`; },
+    changed: (v) => {
+      const on = v.on && !v.leaving;
+      root.classList.toggle('is-3d', on);
+      v3Btn.classList.toggle('is-busy', v.busy);
+      v3Btn.setAttribute('aria-busy', String(v.busy));
+      v3Btn.setAttribute('aria-pressed', String(on));
+      v3Btn.title = on ? 'Voltar para o mapa 2D' : 'Ver o terreno em 3D';
+      v3Spin.setAttribute('aria-pressed', String(v.spin));
+      v3Spin.title = v.spin ? 'Parar de girar' : 'Girar em volta da área';
+      v3Spin.setAttribute('aria-label', v3Spin.title);
+      if (on) { geoHide(); coordOpen(false); openPicker(false); map.closePopup(); }
+      syncZoomBtns();
+    },
+  });
+  v3Btn.addEventListener('click', () => {
+    if (v3.on || v3.busy) { v3.leave(); return; }
+    msExit();
+    v3.enter();
+  });
+  v3Spin.addEventListener('click', v3.turnAround);
+  v3North.addEventListener('click', v3.north);
+  const v3Show = () => {
+    const k = Number(v3Relief.value), text = `${k.toLocaleString('pt-BR')}×`;
+    v3Relief.style.setProperty('--p', `${((k - 1) / 2) * 100}%`);
+    $('[data-aa-3d-relief-out]').textContent = text;
+    v3Relief.setAttribute('aria-valuetext', k === 1 ? 'Relevo real' : `Relevo realçado ${text}`);
+    $('[data-aa-3d-relief-label]').textContent = k === 1 ? 'Relevo real' : 'Realçado';
+    v3.setRelief(k);
+  };
+  v3Relief.addEventListener('input', v3Show);
+  v3Show();
 
   goLabel();
 })();
