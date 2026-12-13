@@ -1,0 +1,52 @@
+/* SiSGeo · registro do imóvel no INCRA (SIGEF), na aba Restrições */
+.sg{position:relative}
+.sg small{display:block;font-size:12px;font-weight:400;line-height:1.45;color:#5B6660}
+.sg b{font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sg svg{flex:none}
+.sg-cd{padding:14px;border-radius:16px;background:#fff}
+.sg-h{display:flex;align-items:flex-start;gap:10px;padding-bottom:10px;border-bottom:1px solid #E3E8E2}
+.sg-h>div{flex:1;min-width:0}.sg-h b{display:block;font-size:15.5px;font-weight:700;line-height:1.3}.sg-h small{margin-top:2px}
+.sg-tg{flex:none;max-width:45%;padding:4px 10px;border-radius:999px;background:#E8F1FB;color:#1F5FA8;font-size:11.5px;font-weight:600;line-height:1.35}
+.sg-tg.is-ok{background:#E6F4E2;color:#1F7A3A}
+.sg-mi{margin:10px 0 2px;font-size:12.5px;line-height:1.45;color:#5B6660}
+.sg-f{display:flex;align-items:center;gap:10px;min-height:52px;border-bottom:1px solid #E3E8E2}
+.sg-f>div{flex:1;min-width:0;padding:6px 0}.sg-f b,.sg-dt b{display:block;margin-top:1px;font-size:14.5px}
+.sg-cp{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-right:-10px;padding:0;border:0;border-radius:11px;background:transparent;color:#5B6660;cursor:pointer}
+.sg-cp:hover{background:#F6F8F5;color:#16201A}.sg-cp.is-ok{color:#1F7A3A}
+.sg-dt{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:10px}
+.sg-lk{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:12px;padding:0 12px;border:1px solid #C9D2C6;border-radius:12px;background:#fff;color:#16201A;font:600 13.5px Inter,sans-serif;text-decoration:none;cursor:pointer}
+.sg-lk:hover{background:#F6F8F5;color:#16201A}
+.sg-gl{display:flex;align-items:center;gap:10px;min-height:48px;font-size:13px;color:#16201A;text-decoration:none;border-bottom:1px solid #E3E8E2}
+.sg-gl:last-child{border-bottom:0}.sg-gl .n{flex:1;min-width:0;padding:6px 0}.sg-gl .n small{overflow-wrap:anywhere}.sg-gl b{white-space:nowrap}.sg-gl svg{color:#5B6660}
+a.sg-gl:hover{color:#16201A}a.sg-gl:hover .n{text-decoration:underline}
+.sg-av{display:flex;gap:12px;margin-bottom:8px;padding:12px 14px;border-radius:14px;background:#E8F1FB;color:#1F5FA8;font-size:12.5px;line-height:1.45}
+.sg-av b{display:block;font-size:14px;font-weight:700}
+.sg-ls{margin-top:8px;padding:0 14px;border-radius:16px;background:#fff}
+.sg-it+.sg-it,.sg-mais{border-top:1px solid #E3E8E2}
+.sg-ab{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 0;border:0;background:transparent;font:600 13.5px Inter,sans-serif;color:#16201A;text-align:left;cursor:pointer}
+.sg-ab .n{flex:1;min-width:0;overflow-wrap:anywhere}.sg-ab .v{flex:none;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sg-ab svg{color:#5B6660}.sg-ab[aria-expanded=true] svg{transform:rotate(180deg)}
+.sg-co{display:grid;grid-template-rows:0fr;visibility:hidden}
+.sg-co>div{min-height:0;overflow:hidden}
+.sg-ab[aria-expanded=true]+.sg-co{grid-template-rows:1fr;visibility:visible}
+.sg-co>div>:last-child{margin-bottom:14px}
+.sg-mais{width:calc(100% + 28px);min-height:48px;margin:0 -14px;border-width:1px 0 0;border-radius:0 0 16px 16px;background:transparent;font:600 13px Inter,sans-serif;color:#16201A;cursor:pointer}
+.sg-mais:hover{background:#F6F8F5}
+.sg-sb{margin:14px 0 0;font-size:12.5px;font-weight:600;color:#5B6660}
+.sg-dv{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #E3E8E2;font-size:13px}.sg-dv b{white-space:nowrap}
+.sg-nt{margin:10px 0 0;font-size:12px;line-height:1.45;color:#5B6660}
+.sg-nt.is-al{padding:10px 12px;border-radius:12px;background:#FFF6E5;color:#8A5A00}
+.sg-vz{display:flex;gap:12px;padding:14px;border-radius:16px;background:#fff}
+.sg-vz>span{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#EEF1ED;color:#5B6660}
+.sg-vz b{display:block;font-size:14px;font-weight:700}.sg-vz small{margin-top:3px}
+.sg b.sg-er{font-size:13.5px}.sg small.sg-er{margin-top:3px}
+.sg-ld{display:flex;align-items:center;gap:10px;font-size:13px;color:#5B6660}
+.sg .aa-spin{width:16px;height:16px;border-width:2px}
+.sg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.sg button:focus-visible,.sg a:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){
+.sg-co{transition:grid-template-rows .26s ease,visibility .26s}.sg-ab svg{transition:transform .26s ease}
+.sg-cp,.sg-lk,.sg-mais{transition:background-color .2s,color .2s}
+.sg-cd,.sg-av,.sg-vz,.sg-ls{animation:sg-entra .24s ease-out}
+@keyframes sg-entra{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+}

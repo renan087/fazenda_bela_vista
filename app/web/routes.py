@@ -26746,6 +26746,30 @@ async def area_analysis_restrictions(
     return JSONResponse({"ok": True, "data": data})
 
 
+@router.post("/sisgeo/sigef")
+async def area_analysis_sigef(
+    request: Request,
+    csrf_token: str = Form(...),
+    geometry: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import sigef_lookup
+
+    try:
+        data = await run_in_threadpool(sigef_lookup.lookup_sigef, geometry)
+    except area_analysis.AreaAnalysisError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha na consulta SIGEF/INCRA da análise de área")
+        return JSONResponse({"ok": False, "message": "Não consegui consultar o SIGEF/INCRA agora. Tente de novo em alguns minutos."}, status_code=502)
+    return JSONResponse({"ok": True, "data": data})
+
+
 @router.post("/sisgeo/mapa-uso")
 def area_analysis_tile_usage(
     request: Request,

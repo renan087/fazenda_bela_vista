@@ -21,7 +21,7 @@ from typing import Any
 import httpx
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from app.services import area_analysis, mapbiomas_alerts
+from app.services import area_analysis, mapbiomas_alerts, sigef_lookup
 
 PAMGIA = "https://pamgia.ibama.gov.br/server/rest/services/01_Publicacoes_Bases/{service}/FeatureServer/{layer}/query"
 PRODES_WFS = "https://terrabrasilis.dpi.inpe.br/geoserver/{ws}/ows"
@@ -341,15 +341,17 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
             except Exception as exc:  # noqa: BLE001
                 return [], "", str(exc) or "erro"
 
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=9) as pool:
             jobs = {c["key"]: pool.submit(run, c) for c in chosen}
             prodes_jobs = [pool.submit(run_prodes, ws) for ws in PRODES_WORKSPACES] if with_prodes else []
             bioma_job = pool.submit(_bioma, client, bounds)
             alerts_job = pool.submit(run_alerts) if with_alerts else None
+            sigef_job = pool.submit(sigef_lookup.lookup_sigef, shape, client=client) if only is None else None
             results = {key: job.result() for key, job in jobs.items()}
             prodes_results = [job.result() for job in prodes_jobs]
             bioma = bioma_job.result()
             alerts_result = alerts_job.result() if alerts_job else None
+            sigef_result = sigef_job.result() if sigef_job else None
     finally:
         if own:
             client.close()
@@ -426,6 +428,7 @@ def analyze_restrictions(geometry: Any, client: httpx.Client | None = None, only
         "consulted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": SOURCE,
         "selected": [c["key"] for c in checks],
+        "sigef": sigef_result,
         "note": "Consulta indicativa nas bases públicas oficiais. Não substitui certidão negativa dos órgãos.",
     }
 

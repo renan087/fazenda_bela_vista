@@ -1169,6 +1169,8 @@
     if (tab === 'restr') showTab('restr');
     toast('Restrições consultadas de novo.', 'ok');
   };
+  // Registro do imóvel no INCRA: fica no fim da aba e não entra na contagem das restrições.
+  const sigef = window.SisgeoSigef ? window.SisgeoSigef.criar({ post, copia: (t) => copyText(t), toast }) : null;
   const renderRestr = (v) => {
     const rows = $('[data-aa-rows]');
     const keepScroll = $('[data-aa-body]').scrollTop;
@@ -1240,6 +1242,7 @@
       wrap.firstChild.addEventListener('click', () => { restrUi.okOpen = !restrUi.okOpen; renderRestr(v); const b = $('[data-aa-rows] .aa-acc'); if (b) b.focus({ preventScroll: true }); });
       rows.appendChild(wrap);
     }
+    if (sigef && state.perimeter) sigef.mostra(rows.appendChild(document.createElement('div')), state.perimeter.geometry, v.data.sigef);
     $('[data-aa-body]').scrollTop = keepScroll;
   };
 

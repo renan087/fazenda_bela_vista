@@ -11132,6 +11132,36 @@ html[data-sf-theme="dark"] .gi-toast { background: #294127; color: #fff; }
 @media (max-width:639px) {
   html[data-sf-theme="dark"] .gi-foot { border-top: 1px solid #222C27; background: #121916; }
 }
+/* sisgeo_sigef.css */
+html[data-sf-theme="dark"] .sg small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-cd { background: #121916; }
+html[data-sf-theme="dark"] .sg-h { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .sg-tg { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .sg-tg.is-ok { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .sg-mi { color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-f { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .sg-cp { background: transparent; color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-cp:hover { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .sg-cp.is-ok { color: #7FD69B; }
+html[data-sf-theme="dark"] .sg-lk { border: 1px solid #3A4740; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .sg-lk:hover { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .sg-gl { color: #E8EDE9; border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .sg-gl svg { color: #A3ADA6; }
+html[data-sf-theme="dark"] a.sg-gl:hover { color: #E8EDE9; }
+html[data-sf-theme="dark"] .sg-av { background: #12202F; color: #8DBEF2; }
+html[data-sf-theme="dark"] .sg-ls { background: #121916; }
+html[data-sf-theme="dark"] .sg-it+.sg-it, html[data-sf-theme="dark"] .sg-mais { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .sg-ab { background: transparent; color: #E8EDE9; }
+html[data-sf-theme="dark"] .sg-ab svg { color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-mais { background: transparent; color: #E8EDE9; }
+html[data-sf-theme="dark"] .sg-mais:hover { background: #1A231F; }
+html[data-sf-theme="dark"] .sg-sb { color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-dv { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .sg-nt { color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-nt.is-al { background: #2A2110; color: #F2BD5C; }
+html[data-sf-theme="dark"] .sg-vz { background: #121916; }
+html[data-sf-theme="dark"] .sg-vz>span { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .sg-ld { color: #A3ADA6; }
 /* stock_report.css */
 html[data-sf-theme="dark"] .rp { background: #121916; color: #E8EDE9; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.60); }
 html[data-sf-theme="dark"] .rp::backdrop { background: rgba(15,21,19,.42); }

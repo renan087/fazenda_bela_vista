@@ -133,6 +133,7 @@ def keep_restrictions(db: Session, scope: Scope, geometry: Any, data: dict[str, 
         new = lambda o: o["key"].split(":")[0] in answered  # noqa: E731
         checks = [answered.get(c["key"], c) for c in before["checks"]]
         data = {**before, **data, "checks": checks, "selected": [c["key"] for c in checks], "bioma": before.get("bioma") or data.get("bioma"),
+                "sigef": data.get("sigef") or before.get("sigef"),
                 "overlays": [o for o in before["overlays"] if not new(o)] + [o for o in data["overlays"] if new(o)],
                 "counts": {st: sum(c["status"] == st for c in checks) for st in ("block", "warn", "error", "ok")}}
     keep(db, scope, geometry, "restricoes", data)

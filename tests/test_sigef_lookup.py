@@ -1,0 +1,167 @@
+"""Testes unitários do cruzamento geoespacial CAR/perímetro -> SIGEF/INCRA (WFS público)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import httpx
+
+from app.services import sigef_lookup
+
+
+FARM_POLY = {
+    "type": "Polygon",
+    "coordinates": [[
+        [-42.860, -14.260],
+        [-42.850, -14.260],
+        [-42.850, -14.250],
+        [-42.860, -14.250],
+        [-42.860, -14.260],
+    ]],
+}
+
+# Vizinho que está no bbox ou encosta fora, sem sobreposição real com FARM_POLY
+NEIGHBOR_POLY = {
+    "type": "Polygon",
+    "coordinates": [[
+        [-42.849, -14.260],
+        [-42.840, -14.260],
+        [-42.840, -14.250],
+        [-42.849, -14.250],
+        [-42.849, -14.260],
+    ]],
+}
+
+
+def test_format_incra_code_and_clean_matricula():
+    assert sigef_lookup.format_incra_code("9501309168463") == "950.130.916.846-3"
+    assert sigef_lookup.format_incra_code("950.130.916.846-3") == "950.130.916.846-3"
+    assert sigef_lookup.format_incra_code("12345") == "12345"
+    assert sigef_lookup._clean_matricula("Matricula: 2.128") == "2.128"
+    assert sigef_lookup._clean_matricula("Mat. 54107") == "54107"
+    assert sigef_lookup._clean_matricula("54107") == "54107"
+
+
+def test_lookup_sigef_filters_neighbors_and_extracts_ccir_and_matricula():
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {
+                            "parcela_codigo": "684cddd3-ca11-496a-bb85-18e653f24d79",
+                            "codigo_imovel": "9501309168463",
+                            "registro_matricula": "Matricula: 54107",
+                            "registro_cns": "15.463-3",
+                            "status": "REGISTRADA",
+                            "natureza": "Particular",
+                            "nome_area": "FAZENDA TAMBORIL - Gleba 01",
+                            "data_aprovacao": "2024-06-03T11:35:13.038Z",
+                            "data_registro": "2024-08-28Z",
+                            "area_hectares": 119.5,
+                        },
+                        "geometry": FARM_POLY,
+                    },
+                    {
+                        "type": "Feature",
+                        "properties": {
+                            "parcela_codigo": "00000000-0000-0000-0000-000000000000",
+                            "codigo_imovel": "9999999999999",
+                            "registro_matricula": "99999",
+                            "status": "REGISTRADA",
+                            "area_hectares": 100.0,
+                        },
+                        "geometry": NEIGHBOR_POLY,
+                    },
+                ],
+            }
+
+    class FakeClient:
+        def get(self, url, params=None):
+            assert url == sigef_lookup.SIGEF_WFS_URL
+            assert params["typeNames"] == sigef_lookup.SIGEF_LAYER
+            return FakeResp()
+
+    res = sigef_lookup.lookup_sigef(FARM_POLY, client=FakeClient())
+    assert res["available"] is True
+    assert res["status"] == "encontrado"
+    assert len(res["parcelas"]) == 1  # vizinho fora do perímetro foi descartado
+    p = res["parcelas"][0]
+    assert p["codigo_imovel"] == "9501309168463"
+    assert p["codigo_imovel_formatado"] == "950.130.916.846-3"
+    assert p["registro_matricula"] == "54107"
+    assert p["registro_cns"] == "15.463-3"
+    assert p["data_aprovacao"] == "2024-06-03"
+    assert p["data_registro"] == "2024-08-28"
+    assert p["sobreposicao_pct"] >= 95.0
+    assert p["relacao"] == "correspondente"
+    assert p["sigef_url"].endswith("684cddd3-ca11-496a-bb85-18e653f24d79/")
+    assert res["ccir_codigos"] == ["950.130.916.846-3"]
+    assert res["matriculas"] == ["54107"]
+
+
+def test_lookup_sigef_returns_nao_certificado_when_empty():
+    class EmptyResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"type": "FeatureCollection", "features": []}
+
+    class FakeClient:
+        def get(self, _url, params=None):
+            return EmptyResp()
+
+    res = sigef_lookup.lookup_sigef(FARM_POLY, client=FakeClient())
+    assert res["available"] is True
+    assert res["status"] == "nao_certificado"
+    assert res["parcelas"] == []
+    assert res["ccir_codigos"] == []
+
+
+def test_lookup_sigef_degrades_gracefully_on_network_error():
+    class DownClient:
+        def get(self, _url, params=None):
+            raise httpx.ConnectTimeout("timeout")
+
+    res = sigef_lookup.lookup_sigef(FARM_POLY, client=DownClient())
+    assert res["available"] is False
+    assert res["status"] == "indisponivel"
+    assert res["parcelas"] == []
+
+
+def _lookup_with(payload):
+    class Client:
+        params = None
+
+        def get(self, _url, params=None):
+            Client.params = params
+            return type("R", (), {"raise_for_status": lambda self: None, "json": lambda self: payload})()
+
+    return sigef_lookup.lookup_sigef(FARM_POLY, client=Client()), Client.params
+
+
+def test_lookup_sigef_asks_for_every_parcel_and_tells_when_the_list_is_cut():
+    """Com o limite antigo (50), uma área de 1.180 ha em SP vinha com 48 das 81 parcelas, sem aviso."""
+    parcel = {"type": "Feature", "properties": {"codigo_imovel": "9501309168463", "area_hectares": 119.5}, "geometry": FARM_POLY}
+    whole, params = _lookup_with({"features": [parcel], "numberMatched": 1})
+    assert int(params["count"]) >= 1000
+    assert whole["incompleto"] is False
+    assert _lookup_with({"features": [parcel], "numberMatched": 9000})[0]["incompleto"] is True
+    assert _lookup_with({"features": [parcel], "numberMatched": "unknown"})[0]["incompleto"] is False
+
+
+def test_restrictions_tab_loads_the_incra_registry_module():
+    root = Path(__file__).resolve().parents[1] / "app"
+    page = (root / "templates/area_analysis.html").read_text(encoding="utf-8")
+    tab = (root / "static/js/area_analysis.js").read_text(encoding="utf-8")
+    module = (root / "static/js/sisgeo_sigef.js").read_text(encoding="utf-8")
+    assert "css/sisgeo_sigef.css" in page
+    assert page.index("/static/js/sisgeo_sigef.js") < page.index("/static/js/area_analysis.js")
+    assert "sigef.mostra(" in tab
+    # A consulta é própria: a tela sempre manda a lista de bases, e aí /sisgeo/restricoes não traz o SIGEF.
+    assert "post('/sisgeo/sigef'" in module and "Isto não é uma restrição" in module
