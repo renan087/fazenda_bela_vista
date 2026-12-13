@@ -60,10 +60,10 @@
 .qf-banner-t { flex: 1 1 320px; min-width: 0; }
 .qf-banner-btn { flex: none; }
 /* janela: ligar registros antigos */
-.qf-dlg { width: min(980px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 18px; background: #FFFFFF; color: #16201A; box-shadow: 0 24px 60px rgba(15, 21, 19, .28); overflow: hidden; }
+.qf-dlg { width: min(980px, calc(100vw - 32px)); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 18px; background: #FFFFFF; color: #16201A; box-shadow: 0 24px 60px rgba(15, 21, 19, .28); overflow: hidden; }
 .qf-dlg::backdrop { background: rgba(15, 21, 19, .48); }
 .qf-dlg[open] { display: flex; }
-.qf-dlg-in { display: flex; flex-direction: column; width: 100%; max-height: calc(100dvh - 48px); min-height: 0; }
+.qf-dlg-in { display: flex; flex-direction: column; width: 100%; max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); min-height: 0; }
 .qf-dlg-bar { height: 3px; flex: none; background: #446A36; }
 .qf-dlg-head { display: flex; justify-content: space-between; gap: 14px; padding: 20px 24px 12px; }
 .qf-dlg-eb { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #446A36; }
@@ -94,8 +94,8 @@
 .qf-lg-sum-r span, .qf-lg-sum-r b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qf-lg-note { margin: 12px 24px 18px; padding: 10px 12px; border-radius: 10px; background: #F6F8F5; font-size: 13px; color: #5B6660; }
 @media (max-width: 639px) {
-  .qf-dlg { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; }
-  .qf-dlg-in { max-height: 92dvh; }
+  .qf-dlg { width: 100vw; max-width: 100vw; max-height: 92vh; max-height: 92dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; }
+  .qf-dlg-in { max-height: 92vh; max-height: 92dvh; }
   .qf-dlg-head, .qf-dlg-foot { padding-left: 16px; padding-right: 16px; }
   .qf-lg-row { grid-template-columns: 44px minmax(0, 1fr); padding: 10px 16px; }
   .qf-lg-row.is-h, .qf-lg-arrow { display: none; }

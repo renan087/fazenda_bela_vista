@@ -10,7 +10,7 @@ sf-field-photos{display:flex;flex-direction:column;gap:10px;min-width:0}
 .fp-empty{display:flex;align-items:center;gap:12px;padding:14px;border:1px dashed #C9D2C6;border-radius:12px;color:#5B6660}
 .fp-empty svg{flex:none}
 .fp-retry{align-self:flex-start;min-height:44px;padding:0 16px;border:1px solid #D5DCD3;border-radius:12px;background:#fff;color:#16201A;font-size:14px;font-weight:600;cursor:pointer}
-.fp-view{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#0F1513;color:#fff}
+.fp-view{width:100vw;height:100vh; height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#0F1513;color:#fff}
 .fp-view::backdrop{background:#0F1513}
 .fp-view[open]{display:flex;flex-direction:column;gap:16px;padding:20px 16px 24px;box-sizing:border-box}
 .fp-view header,.fp-view footer{display:flex;justify-content:space-between;align-items:center;gap:12px}

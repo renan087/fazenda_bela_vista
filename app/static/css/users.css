@@ -145,7 +145,7 @@ body.us-noscroll { overflow: hidden; }
 /* Janela de edição */
 .us-dialog, .us-confirm { padding: 0; border: 0; color: #16201A; background: #FFFFFF; box-shadow: 0 24px 60px rgba(15,21,19,.28); }
 .us-dialog::backdrop, .us-confirm::backdrop { background: rgba(15,21,19,.48); }
-.us-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+.us-dialog { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; margin: 0; border-radius: 0; }
 .us-dialog[open] { display: flex; overflow: hidden; }
 .us-form { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .us-strip { height: 3px; background: #446A36; flex: none; }
@@ -331,8 +331,8 @@ body.us-noscroll { overflow: hidden; }
   .us-team-g { grid-template-columns: 1fr 1fr; }
   .us-2fa-row { flex-direction: row; align-items: flex-end; }
   .us-2fa-row .us-field { flex: 1; }
-  .us-dialog { width: calc(100vw - 48px); max-width: 1180px; height: fit-content; min-height: min(460px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); margin: auto; border-radius: 18px; }
-  .us-dialog.is-wide { max-width: 1180px; height: calc(100dvh - 64px); }
+  .us-dialog { width: calc(100vw - 48px); max-width: 1180px; height: fit-content; min-height: min(460px, calc(100vh - 48px)); min-height: min(460px, calc(100dvh - 48px)); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); margin: auto; border-radius: 18px; }
+  .us-dialog.is-wide { max-width: 1180px; height: calc(100vh - 64px); height: calc(100dvh - 64px); }
   .us-dh { padding: 18px 24px 0; }
   .us-tabs { padding: 10px 24px 0; }
   .us-dbody { padding: 18px 24px; }

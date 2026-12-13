@@ -1392,7 +1392,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
 /* Dialogs (<dialog>) */
 .ds-dialog {
   width: min(30rem, calc(100vw - 1.5rem));
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem);
   padding: 0;
   border: 1px solid var(--ds-line);
   border-radius: 18px;
@@ -1404,7 +1404,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
 .ds-dialog--wide { width: min(36rem, calc(100vw - 1.5rem)); }
 .ds-dialog--xl { width: min(38rem, calc(100vw - 1.5rem)); }
 .ds-dialog::backdrop { background: rgba(15, 21, 19, 0.45); }
-.ds-dialog-form { display: flex; flex-direction: column; max-height: calc(100dvh - 2rem); }
+.ds-dialog-form { display: flex; flex-direction: column; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); }
 .ds-dialog-head {
   display: flex;
   align-items: flex-start;
@@ -1487,7 +1487,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
 }
 .ds-viewer.is-mobile-embedded .ds-viewer-body {
   min-height: 13.5rem;
-  height: 36dvh;
+  height: 36vh; height: 36dvh;
   max-height: 21rem;
 }
 .ds-viewer.is-mobile-embedded .ds-canvas-scroll {
@@ -1581,7 +1581,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
   .ds-doc-date { font-size: 0.71rem; color: var(--ds-muted-2); flex: 0 0 auto; }
 
   /* Viewer enxuto no mobile */
-  .ds-viewer-body { min-height: 13.5rem; height: 36dvh; max-height: 21rem; }
+  .ds-viewer-body { min-height: 13.5rem; height: 36vh; height: 36dvh; max-height: 21rem; }
   .ds-canvas-scroll { padding: 0.4rem; }
   .ds-panel-pad, .ds-cert-card { padding: 0.85rem; }
   .ds-ceremony-card { gap: 0.7rem; }
@@ -1600,11 +1600,11 @@ input[type="checkbox"].ds-switch-input:checked::after {
     margin: 0;
     width: 100%;
     max-width: 100%;
-    max-height: 92dvh;
+    max-height: 92vh; max-height: 92dvh;
     border-radius: 22px 22px 0 0;
     border-bottom: 0;
   }
-  .ds-dialog-form { max-height: 92dvh; }
+  .ds-dialog-form { max-height: 92vh; max-height: 92dvh; }
   .ds-dialog-foot { flex-direction: column-reverse; }
   .ds-dialog-foot .sf-btn { width: 100%; justify-content: center; min-height: 2.75rem; }
 }
@@ -1869,7 +1869,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
    ========================================================================= */
 .ds-pub-body {
   margin: 0;
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: #F3F5F2;
@@ -2791,7 +2791,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
 .ds-team-sheet-list {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: 52dvh;
+  max-height: 52vh; max-height: 52dvh;
   overflow-y: auto;
   overflow-x: hidden;
   display: grid;
@@ -2864,7 +2864,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
     margin: auto 0 0;
     width: 100%;
     max-width: 100%;
-    max-height: 92dvh;
+    max-height: 92vh; max-height: 92dvh;
     border-radius: 22px 22px 0 0;
   }
   .ds-wizard-page,
@@ -2925,7 +2925,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
 .ds-placer-dialog {
   width: min(56rem, 96vw);
   max-width: 96vw;
-  max-height: 92dvh;
+  max-height: 92vh; max-height: 92dvh;
   border: 0;
   padding: 0;
   border-radius: 18px;
@@ -3116,7 +3116,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
     gap: 1rem;
   }
   .ds-ext-viewer .ds-canvas-scroll {
-    max-height: 58dvh;
+    max-height: 58vh; max-height: 58dvh;
   }
 }
 
@@ -3145,7 +3145,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
   .ds-ext-doc-actions { width: 100%; }
   .ds-ext-doc-actions .sf-btn { width: 100%; justify-content: center; }
   .ds-ext-toolbar { padding: 0.5rem 0.65rem; gap: 0.4rem; flex-wrap: nowrap; }
-  .ds-ext-viewer .ds-canvas-scroll { padding: 0.65rem; max-height: 50dvh; }
+  .ds-ext-viewer .ds-canvas-scroll { padding: 0.65rem; max-height: 50vh; max-height: 50dvh; }
   .ds-ext-card { padding: 1rem; }
   .ds-ro-id-top { flex-wrap: wrap; }
   .ds-ro-id-row { flex-wrap: wrap; gap: 0.25rem 0.5rem; }
@@ -3154,7 +3154,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
     margin: auto 0 0;
     width: 100%;
     max-width: 100%;
-    max-height: 94dvh;
+    max-height: 94vh; max-height: 94dvh;
     border-radius: 22px 22px 0 0;
   }
   .ds-placer-controls { padding: 0.65rem 0.85rem; }
@@ -3183,7 +3183,7 @@ input[type="checkbox"].ds-switch-input:checked::after {
    ========================================================================== */
 .sv-body {
   margin: 0;
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: #F3F5F2;
@@ -3933,7 +3933,7 @@ dialog.sv-dialog {
   background: transparent;
   max-width: 820px;
   width: calc(100% - 28px);
-  max-height: 92dvh;
+  max-height: 92vh; max-height: 92dvh;
   box-shadow: 0 24px 64px rgba(15, 21, 19, 0.35);
 }
 
@@ -3947,7 +3947,7 @@ dialog.sv-dialog::backdrop {
   border-radius: 20px;
   display: flex;
   flex-direction: column;
-  max-height: 92dvh;
+  max-height: 92vh; max-height: 92dvh;
   overflow: hidden;
 }
 
@@ -4550,7 +4550,7 @@ body.dd-no-scroll { overflow: hidden; }
   min-width: 0;
 }
 .ds-iab-screen {
-  min-height: calc(100dvh - 150px);
+  min-height: calc(100vh - 150px); min-height: calc(100dvh - 150px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4738,7 +4738,7 @@ body.dd-no-scroll { overflow: hidden; }
 }
 @media (max-width: 639px) {
   .ds-iab-screen {
-    min-height: calc(100dvh - 130px);
+    min-height: calc(100vh - 130px); min-height: calc(100dvh - 130px);
     padding: 0.25rem 0 1rem;
   }
   .ds-iab-card {

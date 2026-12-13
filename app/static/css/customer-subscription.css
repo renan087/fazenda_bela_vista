@@ -656,7 +656,7 @@
 /* Modais <dialog> */
 .ms-dialog {
     width: min(35rem, calc(100% - 2rem));
-    max-height: 88dvh;
+    max-height: 88vh; max-height: 88dvh;
     padding: 0;
     margin: auto;
     border: 1px solid var(--sf-line);
@@ -667,7 +667,7 @@
     overflow: hidden;
 }
 .ms-dialog::backdrop { background: rgba(15, 21, 19, .45); backdrop-filter: blur(2px); }
-.ms-dialog-shell { display: flex; flex-direction: column; max-height: 88dvh; }
+.ms-dialog-shell { display: flex; flex-direction: column; max-height: 88vh; max-height: 88dvh; }
 .ms-dialog-heading {
     display: flex;
     align-items: flex-start;
@@ -788,7 +788,7 @@
         width: 100%;
         max-width: none;
         margin: auto 0 0;
-        max-height: 92dvh;
+        max-height: 92vh; max-height: 92dvh;
         border-radius: 1.375rem 1.375rem 0 0;
     }
     .ms-dialog-footer { padding-bottom: calc(.875rem + env(safe-area-inset-bottom)); }

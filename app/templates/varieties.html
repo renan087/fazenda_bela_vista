@@ -2,7 +2,7 @@
 {% macro delta_txt(d) -%}{{ ('%+.1f'|format(d))|replace('.', ',')|replace('-', '−') }}{%- endmacro %}
 {% macro br1(value) %}{{ ('%.1f'|format(value))|replace('.', ',') }}{% endmacro %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', path='css/varieties.css') }}?v=20261128vr2">
+<link rel="stylesheet" href="{{ url_for('static', path='css/varieties.css') }}?v=20261128vr2a">
 {% set ov = overview %}
 <div class="sf-page vr-page" data-vr-page data-selected="{{ selected_id or '' }}">
     <header class="sf-page-header">

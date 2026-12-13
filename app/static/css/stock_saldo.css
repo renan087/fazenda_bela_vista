@@ -204,7 +204,7 @@ section.es-arch .es-arch-row{grid-template-columns:minmax(0,1fr) auto auto}
 .es-arch-head{display:flex;gap:12px;align-items:flex-start}
 .es-arch-head>div{flex:1}
 .es-arch-head h2{margin-top:0}
-.es-stale-list{margin-top:12px;max-height:min(46dvh,420px);overflow-y:auto}
+.es-stale-list{margin-top:12px;max-height:min(46vh,420px); max-height:min(46dvh,420px);overflow-y:auto}
 .es-stale-row{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 4px 10px 15px;border-bottom:1px solid #EEF1ED;cursor:pointer}
 .es-stale-row.is-all{min-height:52px;font-size:14px}
 .es-stale-row.is-all strong{flex:1}
@@ -224,7 +224,7 @@ section.es-arch .es-arch-row{grid-template-columns:minmax(0,1fr) auto auto}
   .es-arch-row{grid-template-columns:40px minmax(0,1fr) auto;row-gap:4px}
   .es-arch-last{grid-column:2;grid-row:2;white-space:normal}
   .es-arch-row .io-btn{grid-column:3;grid-row:1 / span 2}
-  .es-arch-dlg,.es-arch-dlg.is-wide{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:92dvh}
+  .es-arch-dlg,.es-arch-dlg.is-wide{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:92vh; max-height:92dvh}
   .es-arch-foot{flex-direction:column-reverse;align-items:stretch}
   .es-arch-foot .io-btn{width:100%;min-height:48px}
   .es-arch-hint{text-align:center}
