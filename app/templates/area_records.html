@@ -73,6 +73,7 @@
 .ri-side{position:sticky;top:24px;display:flex;flex-direction:column;max-height:calc(100dvh - 48px);overflow:hidden}
 .ri-side-in{display:flex;flex-direction:column;gap:14px;padding:18px;overflow-y:auto;scrollbar-width:none;opacity:1;transition:opacity .16s}
 .ri-side-in::-webkit-scrollbar{display:none}
+.ri-side-in>*{flex:none} /* a ficha rola; nenhum bloco é espremido */
 .ri-side-in.is-mais{-webkit-mask-image:linear-gradient(#000 calc(100% - 36px),transparent);mask-image:linear-gradient(#000 calc(100% - 36px),transparent)}
 .ri-menu{position:relative;flex:none;margin:-4px -6px 0 0}.ri-menu .ri-ib{width:44px;height:44px}
 .ri-menu .ri-ib[aria-expanded="true"]{background:var(--ri-soft);color:var(--ri-ink)}
