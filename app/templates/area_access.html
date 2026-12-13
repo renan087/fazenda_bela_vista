@@ -147,7 +147,7 @@
     err('');
     go.disabled = true; go.textContent = 'Criando…';
     try {
-      const out = await post('/analise-area/acessos/criar', { name: e.target.elements.name.value, email: e.target.elements.email.value });
+      const out = await post('/sisgeo/acessos/criar', { name: e.target.elements.name.value, email: e.target.elements.email.value });
       e.target.reset();
       showPass(`Acesso criado`, out);
       toast('Acesso criado. Anote a senha.');
@@ -163,7 +163,7 @@
     if (act === 'bloquear' && !confirm(`Bloquear o acesso de ${u.name}? Dá para liberar de novo depois.`)) return;
     b.disabled = true;
     try {
-      const out = await post(`/analise-area/acessos/${u.id}/${act}`);
+      const out = await post(`/sisgeo/acessos/${u.id}/${act}`);
       if (act === 'senha') showPass(`Nova senha de ${u.name}`, out);
       toast(out.message);
     } catch (ex) { toast(ex.message); b.disabled = false; }

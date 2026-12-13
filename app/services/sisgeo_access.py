@@ -3,7 +3,7 @@
 A liberação geral é a variável SISGEO_RELEASE. Com "todos", valem as regras comuns do SiSFarm: o módulo no plano da conta
 e a página liberada para o usuário (conferidos nos middlewares, como em qualquer outra página).
 
-O usuário marcado com ``sisgeo_only`` nas preferências entra direto em /analise-area e não
+O usuário marcado com ``sisgeo_only`` nas preferências entra direto em /sisgeo e não
 abre nenhuma outra página do SiSFarm (nem a API nem o app). Quem cria e gerencia esses
 acessos é o super admin, pela página Acessos do SiSGeo; a senha é gerada pelo sistema
 (curta e fácil de digitar) e mostrada uma vez.
@@ -22,7 +22,7 @@ from app.core.security import get_password_hash
 from app.models.user import User
 
 FLAG = "sisgeo_only"
-HOME = "/analise-area"
+HOME = "/sisgeo"
 ALLOWED_PREFIXES = (HOME, "/logout", "/login", "/static", "/favicon")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 

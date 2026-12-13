@@ -24,7 +24,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 READ_ONLY_WRITE_ALLOWED = ALWAYS_ALLOWED_PREFIXES + ("/meu-perfil", "/contexto", "/logout", "/login", "/auth", "/notificacoes/lidas")
 
 
-JSON_PREFIXES = ("/analise-area",)  # telas que enviam tudo por fetch: recebem a mensagem, não outra página
+JSON_PREFIXES = ("/sisgeo",)  # telas que enviam tudo por fetch: recebem a mensagem, não outra página
 
 
 def _json_denied(message: str) -> JSONResponse:

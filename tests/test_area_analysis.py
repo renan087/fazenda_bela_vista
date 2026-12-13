@@ -246,31 +246,31 @@ def area_app(monkeypatch):
 
 def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.get("/analise-area").status_code in (302, 303)
-    denied = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "desenho", "geometry": json.dumps(SQUARE)})
+    assert area_app.get("/sisgeo").status_code in (302, 303)
+    denied = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "desenho", "geometry": json.dumps(SQUARE)})
     assert denied.status_code == 403
 
     area_app.post("/test-session", params={"email": ADMIN})
-    page = area_app.get("/analise-area")
+    page = area_app.get("/sisgeo")
     assert page.status_code == 200
     assert "De onde vem o perímetro?" in page.text and "Em breve" in page.text
 
 
 def test_drawn_perimeter_analysis_and_kml_download(area_app, monkeypatch):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    perimeter = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "desenho", "geometry": json.dumps(SQUARE)})
+    perimeter = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "desenho", "geometry": json.dumps(SQUARE)})
     assert perimeter.status_code == 200
     data = perimeter.json()["data"]
     assert data["geometry"]["type"] == "MultiPolygon" and 99 < data["area_ha"] < 101.5
 
-    bad = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "arquivo"}, files={"arquivo": ("area.pdf", b"%PDF", "application/pdf")})
+    bad = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "arquivo"}, files={"arquivo": ("area.pdf", b"%PDF", "application/pdf")})
     assert bad.status_code == 422 and "Formato não aceito" in bad.json()["message"]
 
     monkeypatch.setattr(aa, "analyze_land_use", lambda geometry, corrections=None: {"area_ha": 100.0, "classes": []})
-    run = area_app.post("/analise-area/analisar", data={"csrf_token": csrf, "geometry": json.dumps(data["geometry"])})
+    run = area_app.post("/sisgeo/analisar", data={"csrf_token": csrf, "geometry": json.dumps(data["geometry"])})
     assert run.status_code == 200 and run.json()["data"]["area_ha"] == 100.0
 
-    kml = area_app.post("/analise-area/kml", data={"csrf_token": csrf, "geometry": json.dumps(data["geometry"]), "label": "Área de teste", "classes": "[]"})
+    kml = area_app.post("/sisgeo/kml", data={"csrf_token": csrf, "geometry": json.dumps(data["geometry"]), "label": "Área de teste", "classes": "[]"})
     assert kml.status_code == 200
     assert 'filename="analise-area-de-teste.kml"' in kml.headers["content-disposition"]
     assert "<Polygon>" in kml.text
@@ -287,27 +287,27 @@ def test_map_tiles_budget_counts_per_day_and_falls_back(area_app, monkeypatch):
     monkeypatch.setattr(settings, "google_map_tiles_monthly_limit", 1000)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
 
-    page = area_app.get("/analise-area")
+    page = area_app.get("/sisgeo")
     assert "chave-tiles" in page.text and "Google Satélite" in page.text and "Cores" in page.text
 
-    first = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "60"}).json()["data"]
+    first = area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "60"}).json()["data"]
     assert first["enabled"] and first["used_today"] == 60 and "key" not in first
-    over = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "999999"}).json()["data"]
+    over = area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "999999"}).json()["data"]
     assert over["used_today"] == 60 + map_tiles.MAX_REPORT and not over["enabled"] and over["reason"] == "limite_dia"
-    assert "chave-tiles" not in area_app.get("/analise-area").text  # sem chave na página quando o limite estourou
+    assert "chave-tiles" not in area_app.get("/sisgeo").text  # sem chave na página quando o limite estourou
 
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "5"}).status_code == 403
+    assert area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "5"}).status_code == 403
 
 
 def test_map_tiles_blocked_by_google_and_missing_key(area_app, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "google_map_tiles_api_key", None)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    assert area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "0"}).json()["data"]["reason"] == "sem_chave"
+    assert area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "0"}).json()["data"]["reason"] == "sem_chave"
 
     monkeypatch.setattr(settings, "google_map_tiles_api_key", "chave-tiles")
-    data = area_app.post("/analise-area/mapa-uso", data={"csrf_token": csrf, "tiles": "3", "blocked": "1"}).json()["data"]
+    data = area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "3", "blocked": "1"}).json()["data"]
     assert data["reason"] == "cota_google" and not data["enabled"]
 
 
@@ -342,10 +342,10 @@ def test_relief_needs_earth_engine_and_route_answers(area_app, monkeypatch):
     with pytest.raises(aa.AreaAnalysisError, match="Earth Engine"):
         aa.analyze_relief(SQUARE)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    response = area_app.post("/analise-area/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    response = area_app.post("/sisgeo/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+    assert area_app.post("/sisgeo/relevo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
 
 # --------------------------------------------------------------------------- textura do solo
@@ -399,10 +399,10 @@ def test_soil_works_without_fractions_and_route_answers(area_app, monkeypatch):
     assert result["mix"] is None and result["by_depth"] == [] and result["classes"]
     monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    response = area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    response = area_app.post("/sisgeo/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+    assert area_app.post("/sisgeo/solo", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
 
 def test_soil_fallback_on_403_and_total_unavailability(monkeypatch):
@@ -541,13 +541,13 @@ def test_climate_query_and_route(area_app, monkeypatch):
     call = seen["expr"]["values"]["0"]["functionInvocationValue"]
     assert call["functionName"] == "ImageCollection.getRegion" and data["summary"]["rain_year"] == sum(_RAIN)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    response = area_app.post("/analise-area/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    response = area_app.post("/sisgeo/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert response.status_code == 200 and response.json()["data"]["period"] == "1991 a 2020"
     monkeypatch.setattr(aa, "_ee_credentials", lambda: None)
-    response = area_app.post("/analise-area/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    response = area_app.post("/sisgeo/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert response.status_code == 422 and "Earth Engine" in response.json()["message"]
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+    assert area_app.post("/sisgeo/clima", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
 
 # --------------------------------------------------------------------------- laudo em PDF
@@ -627,17 +627,17 @@ def test_report_summary_and_pdf_with_and_without_relief():
 def test_report_route_numbers_reports_and_public_page_verifies(area_app, monkeypatch):
     monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": "{}"}).status_code == 403
+    assert area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": "{}"}).status_code == 403
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    first = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    first = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
     assert first.status_code == 200 and first.content.startswith(b"%PDF")
     year = first.headers["x-laudo"].split("-")[0]
     assert first.headers["x-laudo"] == f"{year}-0001" and "fazenda-teste.pdf" in first.headers["content-disposition"]
-    second = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(relevo=False))})
+    second = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(relevo=False))})
     assert second.headers["x-laudo"] == f"{year}-0002"
 
-    missing = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(imovel=""))})
+    missing = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload(imovel=""))})
     assert missing.status_code == 422 and "nome do imóvel" in missing.json()["message"]
 
     from app.models.area_report import AreaReport
@@ -773,7 +773,7 @@ def test_restrictions_route_and_report_page(area_app, monkeypatch):
     _fake_sources(monkeypatch)
     monkeypatch.setattr(rs, "_client", lambda: type("C", (), {"close": lambda self: None})())
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    res = area_app.post("/analise-area/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    res = area_app.post("/sisgeo/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert res.status_code == 200
     data = res.json()["data"]
     assert data["counts"]["block"] == 1
@@ -890,14 +890,14 @@ def test_buildings_temporal_25d_deduplicates_and_reports_height_and_reference_ye
 def test_buildings_route_and_report(area_app, monkeypatch):
     monkeypatch.setattr(ab, "_fetch", _fake_buildings)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    data = area_app.post("/analise-area/benfeitorias", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["data"]
+    data = area_app.post("/sisgeo/benfeitorias", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["data"]
     assert data["count"] == 3
 
     def down(bounds):
         raise httpx.ConnectError("fora do ar")
 
     monkeypatch.setattr(ab, "_fetch", down)
-    bad = area_app.post("/analise-area/benfeitorias", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
+    bad = area_app.post("/sisgeo/benfeitorias", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)})
     assert bad.status_code == 422 and "construções" in bad.json()["message"]
     summary = ar.build_summary({"form": {"imovel": "Faz"}, "perimeter": {"geometry": SQUARE},
                                 "uso": {"classes": [{"key": "pastagem", "name": "Pastagem", "hectares": 100, "share": 100}]}, "benfeitorias": data})
@@ -924,9 +924,9 @@ def test_restrictions_only_query_the_chosen_bases(area_app, monkeypatch):
     assert [b["key"] for b in rs.bases()][0] == "prodes" and len(rs.bases()) == 8
     monkeypatch.setattr(rs, "_client", lambda: type("C", (), {"close": lambda self: None})())
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    data = area_app.post("/analise-area/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "bases": "terra_indigena"}).json()["data"]
+    data = area_app.post("/sisgeo/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "bases": "terra_indigena"}).json()["data"]
     assert [c["key"] for c in data["checks"]] == ["terra_indigena"]
-    page = area_app.get("/analise-area")
+    page = area_app.get("/sisgeo")
     assert "data-restr-bases" in page.text and "Desmatamento (PRODES)" in page.text
 
 
@@ -1267,17 +1267,17 @@ def test_check_route(area_app, monkeypatch):
     monkeypatch.setattr(area_check, "_fetch_engine",
                         lambda *a, version=1, sources=frozenset(), **k: real_eng(*a, version=1))
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    body = area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "1"}).json()
+    body = area_app.post("/sisgeo/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "1"}).json()
     assert body["ok"] and len(body["data"]["suggestions"]) == 2 and body["data"]["engine"]["agreement_pct"]
     seen = []
     real = area_check.check_land_use
     monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or real(g, version, *a))
-    assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["ok"]
+    assert area_app.post("/sisgeo/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).json()["ok"]
     assert seen == [5]  # o motor 5 é o motor principal padrão do SiSGeo
-    assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "4"}).json()["ok"]
+    assert area_app.post("/sisgeo/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "motor": "4"}).json()["ok"]
     assert seen == [5, 4]  # motores anteriores preservados
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+    assert area_app.post("/sisgeo/conferir", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
 
 
 def test_engine_4_falls_back_to_engine_1(monkeypatch):
@@ -1323,37 +1323,37 @@ def test_legend_separates_annual_and_perennial_crops(monkeypatch):
 
 def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, monkeypatch):
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana"}).status_code == 403
+    assert area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana"}).status_code == 403
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
 
-    bad = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana", "document": "123"})
+    bad = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana", "document": "123"})
     assert bad.status_code == 422 and "CPF" in bad.json()["message"]
-    client = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()
+    client = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()
     assert client["ok"] and client["data"]["clients"][0]["document_label"] == "123.456.789-09"
     cid = client["id"]
 
-    assert area_app.post("/analise-area/imoveis/salvar", data={"csrf_token": csrf, "name": " "}).status_code == 422
+    assert area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": " "}).status_code == 422
     kml = (b'<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>'
            + " ".join(f"{x},{y}" for x, y in SQUARE["coordinates"][0]).encode() + b"</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>")
-    saved = area_app.post("/analise-area/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "client_id": str(cid), "location": "Malhada · BA"},
+    saved = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "client_id": str(cid), "location": "Malhada · BA"},
                           files={"arquivo": ("mapa.kml", kml, "application/vnd.google-earth.kml+xml")}).json()
     prop = saved["data"]["properties"][0]
     assert prop["has_geometry"] and prop["client_name"] == "Ana Souza" and 99 < prop["area_ha"] < 101.5
 
-    bare = area_app.post("/analise-area/imoveis/salvar", data={"csrf_token": csrf, "name": "Sítio Sem Mapa"}).json()
+    bare = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Sítio Sem Mapa"}).json()
     bare_id = next(p["id"] for p in bare["data"]["properties"] if p["name"] == "Sítio Sem Mapa")
-    none = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(bare_id)})
+    none = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(bare_id)})
     assert none.status_code == 422 and "ainda não tem perímetro" in none.json()["message"]
 
-    opened = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"])}).json()["data"]
+    opened = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"])}).json()["data"]
     assert opened["label"] == "Fazenda Boa Vista" and opened["property_id"] == prop["id"] and opened["client_id"] == cid
 
-    page = area_app.get("/analise-area").text
+    page = area_app.get("/sisgeo").text
     assert 'data-aa-mode="imovel"' in page and "Fazenda Boa Vista · Ana Souza" in page and "(sem perímetro)" in page
-    listing = area_app.get("/analise-area/imoveis")
+    listing = area_app.get("/sisgeo/imoveis")
     assert listing.status_code == 200 and "Fazendas e clientes cadastrados" in listing.text and "Fazenda Boa Vista" in listing.text
 
-    gone = area_app.post(f"/analise-area/clientes/{cid}/excluir", data={"csrf_token": csrf}).json()
+    gone = area_app.post(f"/sisgeo/clientes/{cid}/excluir", data={"csrf_token": csrf}).json()
     assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
 
 
@@ -1389,71 +1389,71 @@ def test_report_queue_warns_when_busy_and_frees_the_slot_after_a_failure(area_ap
     monkeypatch.setattr(routes, "_SISGEO_REPORT_WAIT", 0.3)
     assert routes._SISGEO_REPORT_SLOT.acquire(blocking=False)
     try:
-        busy = area_app.post("/analise-area/laudo", data=data)
+        busy = area_app.post("/sisgeo/laudo", data=data)
     finally:
         routes._SISGEO_REPORT_SLOT.release()
     assert busy.status_code == 503 and "outros laudos" in busy.json()["message"]
 
     with monkeypatch.context() as broken:
         broken.setattr(ar, "build_pdf", lambda *a, **k: 1 / 0)
-        assert area_app.post("/analise-area/laudo", data=data).status_code == 502
-    assert area_app.post("/analise-area/laudo", data=data).status_code == 200
+        assert area_app.post("/sisgeo/laudo", data=data).status_code == 502
+    assert area_app.post("/sisgeo/laudo", data=data).status_code == 200
 
 
 def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
     monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    cid = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza"}).json()["id"]
+    cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza"}).json()["id"]
 
-    plain = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
+    plain = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(_laudo_payload())})
     assert plain.status_code == 200 and "x-laudo-salvo" not in plain.headers
 
     payload = _laudo_payload()
     payload["form"].update({"salvar": True, "cliente_id": str(cid), "cadastrar_imovel": True})
-    kept = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)})
+    kept = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)})
     assert kept.status_code == 200 and kept.headers["x-laudo-salvo"] and kept.headers["x-imovel"]
     rid, pid = kept.headers["x-laudo-salvo"], kept.headers["x-imovel"]
 
     again = _laudo_payload(relevo=False)
     again["form"].update({"salvar": True, "imovel_id": pid})
-    second = area_app.post("/analise-area/laudo", data={"csrf_token": csrf, "dados": json.dumps(again)})
+    second = area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(again)})
     assert second.headers.get("x-imovel") == pid  # mesmo imóvel, sem cadastrar outro
 
-    page = area_app.get("/analise-area/laudos")
+    page = area_app.get("/sisgeo/laudos")
     data = json.loads(page.text.split('<script type="application/json" id="ri-data">')[1].split("</script>")[0])
     assert len(data["reports"]) == 2 and len(data["properties"]) == 1
     assert {r["client_name"] for r in data["reports"]} == {"Ana Souza"} and data["properties"][0]["reports"] == 2
     assert data["properties"][0]["has_geometry"] and data["properties"][0]["car_number"] == "BA-2920205-ABC"
 
-    pdf = area_app.get(f"/analise-area/laudos/{rid}/pdf")
+    pdf = area_app.get(f"/sisgeo/laudos/{rid}/pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and "attachment" in pdf.headers["content-disposition"]
-    assert "inline" in area_app.get(f"/analise-area/laudos/{rid}/pdf?ver=1").headers["content-disposition"]
-    reopened = area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "laudo", "laudo_id": rid}).json()["data"]
+    assert "inline" in area_app.get(f"/sisgeo/laudos/{rid}/pdf?ver=1").headers["content-disposition"]
+    reopened = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "laudo", "laudo_id": rid}).json()["data"]
     assert reopened["label"] == "Fazenda Teste" and str(reopened["property_id"]) == pid and reopened["client_id"] == cid
 
-    assert area_app.post(f"/analise-area/laudos/{rid}/excluir", data={"csrf_token": csrf}).json()["ok"]
-    assert area_app.get(f"/analise-area/laudos/{rid}/pdf").status_code == 404
+    assert area_app.post(f"/sisgeo/laudos/{rid}/excluir", data={"csrf_token": csrf}).json()["ok"]
+    assert area_app.get(f"/sisgeo/laudos/{rid}/pdf").status_code == 404
 
 
 def test_analysis_is_saved_with_client_without_report(area_app):
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
+    assert area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE)}).status_code == 403
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     shape = json.dumps(aa.normalize_geometry(SQUARE))
 
-    bad = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": "{}", "name": "X"})
+    bad = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": "{}", "name": "X"})
     assert bad.status_code == 422
-    assert area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": " "}).status_code == 422
+    assert area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": " "}).status_code == 422
 
-    cid = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "phone": "(77) 99999-1234"}).json()["id"]
-    first = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do CAR", "client_id": str(cid),
+    cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "phone": "(77) 99999-1234"}).json()["id"]
+    first = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do CAR", "client_id": str(cid),
                                                        "car_number": "BA-2907103-XYZ", "location": "Carinhanha · BA", "source": "CAR (SICAR)"}).json()
     prop = first["data"]["properties"][0]
     assert first["ok"] and prop["id"] == first["id"] and prop["client_name"] == "Ana Souza" and prop["has_geometry"]
     assert prop["car_number"] == "BA-2907103-XYZ" and 99 < prop["area_ha"] < 101.5
 
-    other = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Bruno"}).json()["id"]
-    again = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do CAR", "client_id": str(other),
+    other = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Bruno"}).json()["id"]
+    again = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do CAR", "client_id": str(other),
                                                        "imovel_id": str(first["id"])}).json()
     assert again["id"] == first["id"] and len(again["data"]["properties"]) == 1
     assert again["data"]["properties"][0]["client_name"] == "Bruno" and again["data"]["properties"][0]["car_number"] == "BA-2907103-XYZ"
@@ -1469,16 +1469,16 @@ def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
     from app.services.user_preferences import merge_user_preferences
 
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
-    assert area_app.get("/analise-area/acessos").status_code in (302, 303)
-    assert area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": "t@x.com"}).status_code == 403
+    assert area_app.get("/sisgeo/acessos").status_code in (302, 303)
+    assert area_app.post("/sisgeo/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": "t@x.com"}).status_code == 403
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    page = area_app.get("/analise-area/acessos")
+    page = area_app.get("/sisgeo/acessos")
     assert page.status_code == 200 and "Acessos provisórios só ao SiSGeo" in page.text
-    assert 'href="/analise-area/acessos"' in area_app.get("/analise-area/imoveis").text
-    bad = area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": OTHER})
+    assert 'href="/sisgeo/acessos"' in area_app.get("/sisgeo/imoveis").text
+    bad = area_app.post("/sisgeo/acessos/criar", data={"csrf_token": csrf, "name": "Teste", "email": OTHER})
     assert bad.status_code == 422 and "já tem acesso" in bad.json()["message"]
-    made = area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Visitante Geo", "email": " Geo@Exemplo.com "}).json()
+    made = area_app.post("/sisgeo/acessos/criar", data={"csrf_token": csrf, "name": "Visitante Geo", "email": " Geo@Exemplo.com "}).json()
     assert made["ok"] and made["login"] == "geo@exemplo.com" and _re.fullmatch(r"geo[2-9]{4}", made["password"])
     assert made["users"][0]["name"] == "Visitante Geo" and made["users"][0]["active"]
 
@@ -1496,60 +1496,60 @@ def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
     db.close()
 
     csrf = area_app.post("/test-session", params={"email": "geo@exemplo.com"}).json()["csrf_token"]
-    home = area_app.get("/analise-area")
+    home = area_app.get("/sisgeo")
     assert home.status_code == 200 and 'href="/logout"' in home.text and "Voltar ao SiSFarm" not in home.text
-    assert 'href="/analise-area/acessos"' not in home.text
-    assert area_app.get("/analise-area/laudos").status_code == 200
-    assert area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do visitante"}).json()["ok"]
-    for path in ("/dashboard", "/perfil", "/analise-area-falsa"):
+    assert 'href="/sisgeo/acessos"' not in home.text
+    assert area_app.get("/sisgeo/laudos").status_code == 200
+    assert area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do visitante"}).json()["ok"]
+    for path in ("/dashboard", "/perfil", "/sisgeo-falsa"):
         out = area_app.get(path)
         if out.status_code in (302, 303):
-            assert out.headers["location"] == "/analise-area"
-    assert area_app.get("/dashboard").headers.get("location") == "/analise-area"
-    assert area_app.get("/analise-area/acessos").status_code in (302, 303)
-    assert sisgeo_access.path_allowed("/analise-area/laudos") and not sisgeo_access.path_allowed("/analise-area-x")
+            assert out.headers["location"] == "/sisgeo"
+    assert area_app.get("/dashboard").headers.get("location") == "/sisgeo"
+    assert area_app.get("/sisgeo/acessos").status_code in (302, 303)
+    assert sisgeo_access.path_allowed("/sisgeo/laudos") and not sisgeo_access.path_allowed("/sisgeo-x")
     assert not sisgeo_access.path_allowed("/dashboard") and sisgeo_access.path_allowed("/logout")
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     uid = made["id"]
-    reset = area_app.post(f"/analise-area/acessos/{uid}/senha", data={"csrf_token": csrf}).json()
+    reset = area_app.post(f"/sisgeo/acessos/{uid}/senha", data={"csrf_token": csrf}).json()
     assert reset["ok"] and reset["password"].startswith("geo")
-    blocked = area_app.post(f"/analise-area/acessos/{uid}/bloquear", data={"csrf_token": csrf}).json()
+    blocked = area_app.post(f"/sisgeo/acessos/{uid}/bloquear", data={"csrf_token": csrf}).json()
     assert blocked["users"][0]["active"] is False
-    assert area_app.post("/analise-area/acessos/1/bloquear", data={"csrf_token": csrf}).status_code == 422  # o dono não é acesso provisório
+    assert area_app.post("/sisgeo/acessos/1/bloquear", data={"csrf_token": csrf}).status_code == 422  # o dono não é acesso provisório
 
 
 def test_each_sisgeo_user_sees_only_what_they_created(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    guest = area_app.post("/analise-area/acessos/criar", data={"csrf_token": csrf, "name": "Visitante", "email": "geo@exemplo.com"}).json()
+    guest = area_app.post("/sisgeo/acessos/criar", data={"csrf_token": csrf, "name": "Visitante", "email": "geo@exemplo.com"}).json()
     shape = json.dumps(aa.normalize_geometry(SQUARE))
-    mine_c = area_app.post("/analise-area/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do dono"}).json()["id"]
-    mine_p = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do dono", "client_id": str(mine_c)}).json()["id"]
+    mine_c = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Cliente do dono"}).json()["id"]
+    mine_p = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do dono", "client_id": str(mine_c)}).json()["id"]
 
     csrf = area_app.post("/test-session", params={"email": guest["login"]}).json()["csrf_token"]
-    page = area_app.get("/analise-area/imoveis").text
+    page = area_app.get("/sisgeo/imoveis").text
     assert "Fazenda do dono" not in page and "Cliente do dono" not in page
-    assert "Fazenda do dono" not in area_app.get("/analise-area").text
+    assert "Fazenda do dono" not in area_app.get("/sisgeo").text
     # não consegue usar, ligar nem apagar o que é do outro
-    assert area_app.post("/analise-area/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(mine_p)}).status_code == 422
-    assert area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "X", "client_id": str(mine_c)}).status_code == 422
-    linked = area_app.post("/analise-area/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do visitante"}).json()
+    assert area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(mine_p)}).status_code == 422
+    assert area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "X", "client_id": str(mine_c)}).status_code == 422
+    linked = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "Fazenda do visitante"}).json()
     assert [p["name"] for p in linked["data"]["properties"]] == ["Fazenda do visitante"] and linked["data"]["clients"] == []
-    area_app.post(f"/analise-area/imoveis/{mine_p}/excluir", data={"csrf_token": csrf})
-    area_app.post(f"/analise-area/clientes/{mine_c}/excluir", data={"csrf_token": csrf})
+    area_app.post(f"/sisgeo/imoveis/{mine_p}/excluir", data={"csrf_token": csrf})
+    area_app.post(f"/sisgeo/clientes/{mine_c}/excluir", data={"csrf_token": csrf})
 
     area_app.post("/test-session", params={"email": ADMIN})
-    page = area_app.get("/analise-area/imoveis").text
+    page = area_app.get("/sisgeo/imoveis").text
     assert "Fazenda do dono" in page and "Cliente do dono" in page and "Fazenda do visitante" not in page
 
 
 def test_property_form_lists_municipalities_by_state(area_app):
     area_app.post("/test-session", params={"email": OTHER})
-    assert area_app.get("/analise-area/municipios", params={"uf": "BA"}).status_code == 403
+    assert area_app.get("/sisgeo/municipios", params={"uf": "BA"}).status_code == 403
     area_app.post("/test-session", params={"email": ADMIN})
-    out = area_app.get("/analise-area/municipios", params={"uf": "ba"}).json()
+    out = area_app.get("/sisgeo/municipios", params={"uf": "ba"}).json()
     assert out["ok"] and out["uf"] == "BA" and "Carinhanha" in out["municipalities"] and len(out["municipalities"]) > 400
-    assert area_app.get("/analise-area/municipios", params={"uf": "XX"}).json()["municipalities"] == []
+    assert area_app.get("/sisgeo/municipios", params={"uf": "XX"}).json()["municipalities"] == []
 
 
 def test_engine_v2_adds_two_year_phenology_and_stable_green_sign(monkeypatch):
@@ -1771,16 +1771,16 @@ def test_engine_v5_expression_sampling_fallbacks_and_super_admin_gate(area_app, 
                         lambda g, version=1, *a: recorded.append((version, a[1] if len(a) > 1 else None)) or real_check(g, version, *a))
 
     csrf_admin = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    r_admin = area_app.post("/analise-area/conferir",
+    r_admin = area_app.post("/sisgeo/conferir",
                             data={"csrf_token": csrf_admin, "geometry": json.dumps(SQUARE), "motor": "5", "fontes": "svm_lin"})
     assert r_admin.status_code == 200 and r_admin.json()["data"]["engine_version"] == 5
     assert recorded[-1] == (5, ["svm_lin"])
 
     # Usuário provisório SiSGeo (não super admin) recebe Motor 5 por padrão, mas sem flags de diagnóstico (?fontes= ignorado)
-    made = area_app.post("/analise-area/acessos/criar",
+    made = area_app.post("/sisgeo/acessos/criar",
                          data={"csrf_token": csrf_admin, "name": "Convidado V5", "email": "convidado_v5@exemplo.com"}).json()
     csrf_guest = area_app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]
-    r_guest = area_app.post("/analise-area/conferir",
+    r_guest = area_app.post("/sisgeo/conferir",
                             data={"csrf_token": csrf_guest, "geometry": json.dumps(SQUARE), "fontes": "svm_lin"})
     assert r_guest.status_code == 200 and r_guest.json()["data"]["engine_version"] == 5
     assert recorded[-1] == (5, None)
@@ -1931,7 +1931,7 @@ def test_engine_v5_isolates_vision_failure_without_falling_back_to_v4(monkeypatc
 
 
 def test_confirmed_analysis_matches_motor5_consolidated_10m_and_respects_selection(area_app, monkeypatch):
-    """Ponto 1: ao confirmar sugestões em /analise-area/analisar, o resultado parte da base 10 m do Motor 5,
+    """Ponto 1: ao confirmar sugestões em /sisgeo/analisar, o resultado parte da base 10 m do Motor 5,
     batendo com `consolidated` quando todas as sugestões de alta confiança são confirmadas e ignorando as desmarcadas."""
     area_check.clear_consolidated_cache()
     _fake_check(monkeypatch)
@@ -1972,10 +1972,10 @@ def test_confirmed_analysis_matches_motor5_consolidated_10m_and_respects_selecti
     high_suggs = [sg for sg in v5["suggestions"] if sg["confidence"] == "alta"]
     assert high_suggs
 
-    # 1) Confirmando TODAS as sugestões de alta confiança: resultado de /analise-area/analisar bate 100% com `consolidated`
+    # 1) Confirmando TODAS as sugestões de alta confiança: resultado de /sisgeo/analisar bate 100% com `consolidated`
     all_fixes = [{"geometry": sg["geometry"], "to": sg["to"], "reason": sg["reason"]} for sg in high_suggs]
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    resp = area_app.post("/analise-area/analisar", data={
+    resp = area_app.post("/sisgeo/analisar", data={
         "csrf_token": csrf,
         "geometry": json.dumps(SQUARE),
         "correcoes": json.dumps(all_fixes),

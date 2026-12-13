@@ -113,8 +113,8 @@
     body.append('csrf_token', csrf);
     body.append('tiles', String(n));
     if (blocked) body.append('blocked', '1');
-    if (beacon && navigator.sendBeacon) { navigator.sendBeacon('/analise-area/mapa-uso', body); return; }
-    fetch('/analise-area/mapa-uso', { method: 'POST', body, credentials: 'same-origin' })
+    if (beacon && navigator.sendBeacon) { navigator.sendBeacon('/sisgeo/mapa-uso', body); return; }
+    fetch('/sisgeo/mapa-uso', { method: 'POST', body, credentials: 'same-origin' })
       .then((r) => r.json()).then((d) => {
         if (!d.ok) return;
         base.usage = { ...d.data, key: d.data.enabled ? base.usage.key : undefined };
@@ -422,7 +422,7 @@
     }
     busy(btn, true, { car: 'Buscando no SICAR…', imovel: 'Abrindo o imóvel…' }[state.mode] || 'Lendo arquivo…');
     try {
-      usePerimeter(await post('/analise-area/perimetro', fields));
+      usePerimeter(await post('/sisgeo/perimetro', fields));
     } catch (e) {
       setError(errEntry, e.message);
     } finally {
@@ -431,7 +431,7 @@
   });
   $('[data-aa-car]').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-aa-go]').click(); });
 
-  // Imóveis e clientes cadastrados (Imóveis) e abertura direta: /analise-area?imovel=ID ou ?laudo=ID
+  // Imóveis e clientes cadastrados (Imóveis) e abertura direta: /sisgeo?imovel=ID ou ?laudo=ID
   const records = (() => { try { return JSON.parse(document.getElementById('aa-records').textContent || '{}'); } catch { return {}; } })();
   records.properties = records.properties || [];
   records.clients = records.clients || [];
@@ -439,7 +439,7 @@
     const btn = $('[data-aa-go]');
     busy(btn, true, fields.mode === 'laudo' ? 'Abrindo o laudo…' : 'Abrindo o imóvel…');
     try {
-      usePerimeter(await post('/analise-area/perimetro', fields));
+      usePerimeter(await post('/sisgeo/perimetro', fields));
       history.replaceState(null, '', location.pathname);
       busy(btn, false);
       $('[data-aa-analyze]').click();
@@ -586,7 +586,7 @@
     const btn = drawbar.querySelector('[data-dp-done]');
     busy(btn, true, 'Conferindo…');
     try {
-      const data = await post('/analise-area/perimetro', { mode: 'desenho', geometry: JSON.stringify(ed.ring()) });
+      const data = await post('/sisgeo/perimetro', { mode: 'desenho', geometry: JSON.stringify(ed.ring()) });
       busy(btn, false);
       stopDrawing();
       usePerimeter(data);
@@ -606,10 +606,10 @@
   // Cada aba (uso do solo, relevo) tem suas camadas; só as da aba aberta ficam no mapa.
   const views = { uso: { data: null, overlays: {}, visible: {} }, relevo: { data: null, overlays: {}, visible: {}, loading: false }, solo: { data: null, overlays: {}, visible: {}, loading: false }, clima: { data: null, overlays: {}, visible: {}, loading: false }, restr: { data: null, overlays: {}, visible: {}, loading: false } };
   const LAZY = {
-    relevo: { url: '/analise-area/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
-    solo: { url: '/analise-area/solo', wait: ['Lendo o mapa de solos…', 'Isso leva alguns segundos.'] },
-    clima: { url: '/analise-area/clima', wait: ['Calculando o clima de 30 anos…', 'Isso leva alguns segundos.'] },
-    restr: { url: '/analise-area/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(','), car: state.perimeter.car_number || '' }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
+    relevo: { url: '/sisgeo/relevo', wait: ['Calculando a declividade…', 'Isso leva alguns segundos.'] },
+    solo: { url: '/sisgeo/solo', wait: ['Lendo o mapa de solos…', 'Isso leva alguns segundos.'] },
+    clima: { url: '/sisgeo/clima', wait: ['Calculando o clima de 30 anos…', 'Isso leva alguns segundos.'] },
+    restr: { url: '/sisgeo/restricoes', manual: true, fields: () => ({ bases: [...restrPick].join(','), car: state.perimeter.car_number || '' }), wait: ['Consultando as bases escolhidas…', 'Leva alguns segundos.'] },
   };
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let tab = 'uso';
@@ -1232,7 +1232,7 @@
     Object.assign(bf, { loading: true, error: '' });
     if (tab === 'uso' && views.uso.data) { renderRows(usoView()); usoFoot(); }
     try {
-      const data = await post('/analise-area/benfeitorias', { geometry: JSON.stringify(perimeter.geometry) });
+      const data = await post('/sisgeo/benfeitorias', { geometry: JSON.stringify(perimeter.geometry) });
       if (state.perimeter !== perimeter) return;
       bf.data = data;
       bf.layer = data.count ? bfLayer(data) : null;
@@ -1506,7 +1506,7 @@
     setStep(3);
     root.classList.add('is-result');
     try {
-      state.result = await post('/analise-area/analisar', { geometry: JSON.stringify(p.geometry) });
+      state.result = await post('/sisgeo/analisar', { geometry: JSON.stringify(p.geometry) });
       renderResult(state.result);
       loadBuildings();
       ['relevo', 'solo', 'restr', 'clima'].forEach((k) => { if (!(k === 'restr' && !restrPick.size)) loadLazy(k); });
@@ -1573,7 +1573,7 @@
     if (!state.perimeter) return;
     const form = document.createElement('form');
     form.method = 'POST';
-    form.action = '/analise-area/kml';
+    form.action = '/sisgeo/kml';
     form.hidden = true;
     const add = (name, value) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = name; i.value = value; form.appendChild(i); };
     add('csrf_token', csrf);
@@ -1615,7 +1615,7 @@
   state.fixes = [];
   const fmtPct = (n) => `${Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
   const fxShape = () => fxEd.ring();
-  const fxPost = (extra) => post('/analise-area/analisar', {
+  const fxPost = (extra) => post('/sisgeo/analisar', {
     geometry: JSON.stringify(state.perimeter.geometry),
     correcoes: JSON.stringify(extra ? [...state.fixes, extra] : state.fixes),
   });
@@ -1936,7 +1936,7 @@
   // Com a fila ligada, o servidor devolve só o número da análise: espera o resultado sem prender a conexão.
   // Devolve null se a pessoa trocou de perímetro no meio do caminho (a análise antiga é cancelada).
   const chkWait = async (job, token, fields) => {
-    const url = `/analise-area/conferencias/${job}`;
+    const url = `/sisgeo/conferencias/${job}`;
     Object.assign(chk, { job, jobStatus: '', canceling: false });
     chkRefresh();
     for (let fails = 0; ;) {
@@ -1966,7 +1966,7 @@
       if (status !== chk.jobStatus) { chk.jobStatus = status; chkRefresh(); }
       if (status === 'cancelado') throw new Error('O mapa continua disponível.');
       if (status === 'erro') {
-        if (reserva) return post('/analise-area/conferir', { ...fields, reserva: '1' });
+        if (reserva) return post('/sisgeo/conferir', { ...fields, reserva: '1' });
         throw new Error(message || 'Não deu certo agora. Tente de novo em alguns minutos.');
       }
     }
@@ -1977,7 +1977,7 @@
     if (!chk.job) return;
     const body = new FormData();
     body.append('csrf_token', csrf);
-    navigator.sendBeacon(`/analise-area/conferencias/${chk.job}/cancelar`, body);
+    navigator.sendBeacon(`/sisgeo/conferencias/${chk.job}/cancelar`, body);
   });
 
   const loadCheck = async () => {
@@ -1990,7 +1990,7 @@
       const motor = qs.get('motor') || '';
       // Testes do administrador: ?motor=4&fontes=emb,agro,mb11&perfil=1&cache=1 (consumo do Earth Engine e cache no console).
       const fields = { geometry: JSON.stringify(state.perimeter.geometry), motor, fontes: qs.get('fontes') || '', perfil: qs.get('perfil') || '', cache: qs.get('cache') || '' };
-      let data = await post('/analise-area/conferir', fields);
+      let data = await post('/sisgeo/conferir', fields);
       if (data.job) {
         const { job } = data;
         try { data = await chkWait(job, token, fields); } finally { if (chk.job === job) chk.job = null; }
@@ -2129,7 +2129,7 @@
     if (!chk.job || chk.canceling) return;
     chk.canceling = true;
     mgTick();
-    post(`/analise-area/conferencias/${chk.job}/cancelar`, {}).catch(() => {
+    post(`/sisgeo/conferencias/${chk.job}/cancelar`, {}).catch(() => {
       if (!chk.loading) return;
       chk.canceling = false;
       mgTick();
@@ -2318,7 +2318,7 @@
     chk.busy = true;
     chkRefresh();
     try {
-      const data = await post('/analise-area/analisar', { geometry: JSON.stringify(state.perimeter.geometry), correcoes: JSON.stringify(fixes) });
+      const data = await post('/sisgeo/analisar', { geometry: JSON.stringify(state.perimeter.geometry), correcoes: JSON.stringify(fixes) });
       state.fixes = fixes;
       sel.forEach((x) => { chk.done.add(x.id); chk.pick.delete(x.id); });
       chk.busy = false;
@@ -2506,7 +2506,7 @@
     try {
       let res;
       try {
-        res = await fetch('/analise-area/laudo', { method: 'POST', body, credentials: 'same-origin' });
+        res = await fetch('/sisgeo/laudo', { method: 'POST', body, credentials: 'same-origin' });
       } catch {
         throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.');
       }
@@ -2654,7 +2654,7 @@
       svSetError('');
       svBusy(true, 'Salvando o cliente…');
       try {
-        const out = await svPost('/analise-area/clientes/salvar', { name, document: svC('document').value, phone: svC('phone').value, email: svC('email').value });
+        const out = await svPost('/sisgeo/clientes/salvar', { name, document: svC('document').value, phone: svC('phone').value, email: svC('email').value });
         svBusy(false);
         svMode(false);
         svFillClients(out.id);
@@ -2668,7 +2668,7 @@
     svBusy(true, 'Salvando…');
     const p = state.perimeter;
     try {
-      const out = await svPost('/analise-area/salvar', {
+      const out = await svPost('/sisgeo/salvar', {
         geometry: JSON.stringify(p.geometry), name, client_id: svCli.value, imovel_id: p.property_id || '',
         car_number: p.car_number || '', location: p.location || '', source: p.source || '',
       });

@@ -46,7 +46,7 @@ PLAN_MODULE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/mobile/assistente/whatsapp", "plan.whatsapp"),
     ("/mobile/assistente", "plan.assistant"),
     ("/pecuaria", "plan.livestock"),
-    ("/analise-area", "plan.sisgeo"),
+    ("/sisgeo", "plan.sisgeo"),
 )
 
 

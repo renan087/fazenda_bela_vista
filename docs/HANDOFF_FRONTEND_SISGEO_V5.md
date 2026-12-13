@@ -8,15 +8,15 @@
 
 ## 1. O que mudou no Backend (resumo executivo)
 
-1. **Motor 5 é agora o motor principal padrão** de `POST /analise-area/conferir` para **todos os usuários** com acesso ao SiSGeo (não exige mais `?motor=5` nem ser super admin).
+1. **Motor 5 é agora o motor principal padrão** de `POST /sisgeo/conferir` para **todos os usuários** com acesso ao SiSGeo (não exige mais `?motor=5` nem ser super admin).
    - Os motores anteriores (`motor=1|2|3|4`) continuam funcionando integralmente para comparação/auditoria.
    - Em caso de falha inesperada no Earth Engine, o backend faz **reserva automática (`V5 → V4 → V1`)** e sinaliza `engine.reserva = true` e `engine.reserva_de = 5`.
    - Flags de diagnóstico/experimento (`fontes`, `diag`, `perfil`, `cache`) continuam **restritas ao super admin**.
 2. **Visão computacional CBERS-4A 2 m (`CC-BY 4.0`) + refinamento de bordas 2 m** roda integrada ao Motor 5 com cache persistente em 3 níveis (disco local → **Cloudflare R2** separado em `dev/` vs. `prod/` → INPE/BDC) e degradação graciosa se o INPE estiver indisponível.
 3. **Consolidação nativa em 10 m mutuamente exclusiva (`data.consolidated`)**: devolve todas as classes somando **exatamente** `perimeter.area_ha` (com eventual `sem_classificacao`), diferenciando área mantida da base, sugestões de alta confiança, dúvidas pendentes e confirmações do usuário.
 4. **IA multimodal em cascata Anthropic (`data.vision_ai`)**: acionada **somente** quando houver dúvidas inconclusivas (`status == "ia"`), usando **Claude Haiku (`claude-haiku-5-5`) → Claude Opus (`claude-opus-5-5`)** exclusivamente via `ai_models.py` sobre recortes CBERS-4A 2 m (`CC-BY 4.0`). Pode devolver `evidencia_insuficiente` (`status: "incerto"`).
-5. **Módulo Solo (`POST /analise-area/solo`)**: corrigido para **MapBiomas Solo Coleção 4 (`_psd_`)** com fallback automático para Coleção 3, expondo `is_estimate: true` e profundidades (`0–10`, `10–20`, `20–30 cm`) sempre como **estimativa geoespacial** (nunca laudo laboratorial).
-6. **Módulo Benfeitorias (`POST /analise-area/benfeitorias`)**: integrado a **Open Buildings v3 + Open Buildings 2.5D Temporal (`2023`)**, sem duplicidade, trazendo `height_m` (altura estimada), `reference_year` (`2023`) e faixas estritamente descritivas de **porte** (nunca inferindo automaticamente "casa" vs. "galpão" só pela altura).
+5. **Módulo Solo (`POST /sisgeo/solo`)**: corrigido para **MapBiomas Solo Coleção 4 (`_psd_`)** com fallback automático para Coleção 3, expondo `is_estimate: true` e profundidades (`0–10`, `10–20`, `20–30 cm`) sempre como **estimativa geoespacial** (nunca laudo laboratorial).
+6. **Módulo Benfeitorias (`POST /sisgeo/benfeitorias`)**: integrado a **Open Buildings v3 + Open Buildings 2.5D Temporal (`2023`)**, sem duplicidade, trazendo `height_m` (altura estimada), `reference_year` (`2023`) e faixas estritamente descritivas de **porte** (nunca inferindo automaticamente "casa" vs. "galpão" só pela altura).
 
 ---
 
@@ -29,7 +29,7 @@ Todos os endpoints `POST` exigem:
 
 ---
 
-### 2.1 `POST /analise-area/conferir` (Motor 5 padrão)
+### 2.1 `POST /sisgeo/conferir` (Motor 5 padrão)
 
 **FormData de entrada:**
 - `csrf_token` *(obrigatório)*
@@ -183,7 +183,7 @@ Todos os endpoints `POST` exigem:
 
 ---
 
-### 2.2 `POST /analise-area/solo` (MapBiomas Solo Coleção 4 + fallback Coleção 3)
+### 2.2 `POST /sisgeo/solo` (MapBiomas Solo Coleção 4 + fallback Coleção 3)
 
 **Novos/garantidos campos em `data`:**
 - `collection`: `"4"` (ou `"3"` no fallback)
@@ -195,7 +195,7 @@ Todos os endpoints `POST` exigem:
 
 ---
 
-### 2.3 `POST /analise-area/benfeitorias` (Open Buildings v3 + 2.5D Temporal)
+### 2.3 `POST /sisgeo/benfeitorias` (Open Buildings v3 + 2.5D Temporal)
 
 **Novos campos em `data`:**
 - `reference_year`: `2023`

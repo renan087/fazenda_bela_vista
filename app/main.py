@@ -3,7 +3,7 @@ import logging
 import time
 import traceback
 from contextlib import asynccontextmanager, suppress
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
@@ -409,6 +409,25 @@ app.add_middleware(
     same_site="lax",
     https_only=settings.is_production,
 )
+
+
+OLD_SISGEO_PATH = "/analise-area"
+
+
+@app.middleware("http")
+async def old_sisgeo_address(request: Request, call_next):
+    """O SiSGeo saiu de /analise-area para /sisgeo: favoritos, links salvos e telas já abertas continuam valendo.
+
+    Fica por fora das regras de acesso; quem confere a permissão é o endereço novo. O 308 mantém o método e os dados enviados.
+    """
+    path = request.url.path
+    if path == OLD_SISGEO_PATH or path.startswith(OLD_SISGEO_PATH + "/"):
+        query = f"?{request.url.query}" if request.url.query else ""
+        target = "/sisgeo" + quote(path[len(OLD_SISGEO_PATH):], safe="/")
+        return RedirectResponse(f"{target}{query}", status_code=308, headers={"Cache-Control": "no-store"})
+    return await call_next(request)
+
+
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 app.include_router(auth_router)

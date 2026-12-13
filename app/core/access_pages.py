@@ -68,7 +68,7 @@ ACCESS_GROUPS: tuple[tuple[str, str, tuple[tuple[str, str, tuple[str, ...], str 
         ("setores", "Setores e talhões", ("/setores", "/talhoes"), perms.PAGE_PRODUCTIVE_UNIT),
         ("variedades", "Variedades", ("/variedades",), perms.PAGE_VARIETIES),
         ("equipe", "Equipe e diárias", ("/equipe",), perms.PAGE_TEAM),
-        ("sisgeo", "SiSGeo (análise de área)", ("/analise-area",), None),
+        ("sisgeo", "SiSGeo (análise de área)", ("/sisgeo",), None),
     )),
     ("lavoura", "Lavoura", (
         ("lavoura", "Visão geral", ("/lavoura", "/operacoes"), perms.PAGE_OPERATIONS),

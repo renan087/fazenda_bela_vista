@@ -1407,7 +1407,7 @@ def apply_confirmed_on_10m(
 ) -> dict[str, Any] | None:
     """Aplica correções confirmadas pelo usuário sobre a base 10 m do Motor 5 em cache.
 
-    Garante que o resultado confirmado de /analise-area/analisar parta exatamente da mesma grade
+    Garante que o resultado confirmado de /sisgeo/analisar parta exatamente da mesma grade
     10 m da prévia `consolidated`, aplicando SOMENTE as correções que o usuário confirmou
     (mantendo 100% o contrato de retorno de `area_analysis.analyze_land_use`).
     Retorna None se não houver base 10 m em cache para este perímetro.
@@ -1674,7 +1674,7 @@ def build_consolidated_10m(
                 cls_map[i] = (grp + 1) if grp is not None else UNCLASS
                 provenance[i] = 0
 
-    # Salva a base 10 m para confirmação em /analise-area/analisar:
+    # Salva a base 10 m para confirmação em /sisgeo/analisar:
     # onde existe uma sugestão explícita para o usuário aprovar/rejeitar, a base antes da confirmação
     # volta ao MapBiomas (para que desmarcar a sugestão realmente não a aplique; marcar todas fecha 100% com a prévia).
     if _cache_meta is not None:
@@ -1707,7 +1707,7 @@ def build_consolidated_10m(
         })
 
     # 2) Aplica sugestões de ALTA confiança do Motor 5 na mesma ordem e geometria (`geometry`) enviadas ao frontend,
-    # garantindo paridade exata entre a prévia `consolidated` e a confirmação em /analise-area/analisar.
+    # garantindo paridade exata entre a prévia `consolidated` e a confirmação em /sisgeo/analisar.
     for s in suggestions:
         if s.get("confidence") != "alta":
             continue

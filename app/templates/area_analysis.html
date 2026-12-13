@@ -815,7 +815,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <select class="aa-input" id="aa-prop" data-aa-prop>
           {% for p in aa_records.properties %}<option value="{{ p.id }}"{% if not p.has_geometry and not p.car_number %} disabled{% endif %}>{{ p.name }}{% if p.client_name %} · {{ p.client_name }}{% endif %}{% if not p.has_geometry and not p.car_number %} (sem perímetro){% endif %}</option>{% endfor %}
         </select>
-        <a class="aa-prop-link" href="/analise-area/imoveis">Ver e cadastrar imóveis</a>
+        <a class="aa-prop-link" href="/sisgeo/imoveis">Ver e cadastrar imóveis</a>
       </div>{% endif %}
       <div class="aa-hint" data-aa-pane="desenho" hidden>Aproxime o mapa do imóvel e toque em “Começar a desenhar”. Clique em cada canto: a área fecha sozinha. Arraste os cantos para ajustar e toque em “Concluir”.</div>
       <div class="aa-entry-incl">
@@ -999,5 +999,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 </div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=50"></script>
+<script src="/static/js/area_analysis.js?v=51"></script>
 {% endblock %}

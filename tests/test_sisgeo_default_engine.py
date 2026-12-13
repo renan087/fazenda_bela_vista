@@ -21,8 +21,8 @@ def test_route_uses_default_engine_and_url_still_wins(area_app, monkeypatch):  #
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     form = {"csrf_token": csrf, "geometry": json.dumps(SQUARE)}
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
-    assert area_app.post("/analise-area/conferir", data=form).status_code == 200
-    assert area_app.post("/analise-area/conferir", data={**form, "motor": "5"}).status_code == 200
+    assert area_app.post("/sisgeo/conferir", data=form).status_code == 200
+    assert area_app.post("/sisgeo/conferir", data={**form, "motor": "5"}).status_code == 200
     assert seen == [4, 5]
 
 
@@ -31,15 +31,15 @@ def test_engine_5_by_url_is_admin_only(area_app, monkeypatch):  # noqa: F811
     seen = []
     monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or {"engine": {}})
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    made = area_app.post("/analise-area/acessos/criar",
+    made = area_app.post("/sisgeo/acessos/criar",
                          data={"csrf_token": csrf, "name": "Convidado", "email": "convidado_motor@exemplo.com"}).json()
     csrf = area_app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]
     form = {"csrf_token": csrf, "geometry": json.dumps(SQUARE)}
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
     for motor in ("5", "3"):
-        assert area_app.post("/analise-area/conferir", data={**form, "motor": motor}).status_code == 200
+        assert area_app.post("/sisgeo/conferir", data={**form, "motor": motor}).status_code == 200
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "6")  # o 6 nunca roda no Web para quem não é super admin
-    assert area_app.post("/analise-area/conferir", data=form).status_code == 200
+    assert area_app.post("/sisgeo/conferir", data=form).status_code == 200
     assert seen == [4, 3, 4]
 
 

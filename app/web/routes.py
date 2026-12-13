@@ -26264,7 +26264,7 @@ def _sisgeo_ctx(user: User) -> dict:
     return {"ax_sisgeo_only": is_sisgeo_only(user), "ax_super": is_super_admin_email(user.email)}
 
 
-@router.get("/analise-area")
+@router.get("/sisgeo")
 def area_analysis_page(
     request: Request,
     db: Session = Depends(get_db),
@@ -26287,7 +26287,7 @@ def area_analysis_page(
     )
 
 
-@router.post("/analise-area/perimetro")
+@router.post("/sisgeo/perimetro")
 async def area_analysis_perimeter(
     request: Request,
     csrf_token: str = Form(...),
@@ -26371,7 +26371,7 @@ async def _area_saved_perimeter(db: Session, user: User, mode: str, ref: str) ->
     return JSONResponse({"ok": True, "data": result})
 
 
-@router.post("/analise-area/analisar")
+@router.post("/sisgeo/analisar")
 async def area_analysis_run(
     request: Request,
     csrf_token: str = Form(...),
@@ -26397,7 +26397,7 @@ async def area_analysis_run(
     return JSONResponse({"ok": True, "data": result})
 
 
-@router.post("/analise-area/relevo")
+@router.post("/sisgeo/relevo")
 async def area_analysis_relief(
     request: Request,
     csrf_token: str = Form(...),
@@ -26419,7 +26419,7 @@ async def area_analysis_relief(
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.post("/analise-area/solo")
+@router.post("/sisgeo/solo")
 async def area_analysis_soil(
     request: Request,
     csrf_token: str = Form(...),
@@ -26443,7 +26443,7 @@ async def area_analysis_soil(
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.post("/analise-area/clima")
+@router.post("/sisgeo/clima")
 async def area_analysis_climate(
     request: Request,
     csrf_token: str = Form(...),
@@ -26467,7 +26467,7 @@ async def area_analysis_climate(
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.post("/analise-area/conferir")
+@router.post("/sisgeo/conferir")
 async def area_analysis_check(
     request: Request,
     csrf_token: str = Form(...),
@@ -26553,7 +26553,7 @@ async def area_analysis_check(
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.get("/analise-area/conferencias/{job_id}")
+@router.get("/sisgeo/conferencias/{job_id}")
 def area_analysis_job(job_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     """Andamento de uma análise da fila. Só quem pediu consegue ver."""
     denied = _area_analysis_denied(user)
@@ -26580,7 +26580,7 @@ def area_analysis_job(job_id: str, db: Session = Depends(get_db), user: User = D
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.post("/analise-area/conferencias/{job_id}/cancelar")
+@router.post("/sisgeo/conferencias/{job_id}/cancelar")
 def area_analysis_job_cancel(request: Request, job_id: str, csrf_token: str = Form(...), db: Session = Depends(get_db),
                              user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
@@ -26592,7 +26592,7 @@ def area_analysis_job_cancel(request: Request, job_id: str, csrf_token: str = Fo
     return JSONResponse({"ok": True, "data": {"canceled": sisgeo_jobs.cancel(db, job_id, user.id)}})
 
 
-@router.get("/analise-area/cache")
+@router.get("/sisgeo/cache")
 async def area_analysis_cache_stats(user: User = Depends(get_current_user_web)):
     """Cache experimental de blocos do SiSGeo: indicadores para o super admin (JSON até a tela ser desenhada)."""
     if not is_super_admin_email(user.email):
@@ -26603,7 +26603,7 @@ async def area_analysis_cache_stats(user: User = Depends(get_current_user_web)):
     return JSONResponse(await run_in_threadpool(area_cache.stats))
 
 
-@router.post("/analise-area/benfeitorias")
+@router.post("/sisgeo/benfeitorias")
 async def area_analysis_buildings(
     request: Request,
     csrf_token: str = Form(...),
@@ -26625,7 +26625,7 @@ async def area_analysis_buildings(
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.post("/analise-area/restricoes")
+@router.post("/sisgeo/restricoes")
 async def area_analysis_restrictions(
     request: Request,
     csrf_token: str = Form(...),
@@ -26650,7 +26650,7 @@ async def area_analysis_restrictions(
     return JSONResponse({"ok": True, "data": data})
 
 
-@router.post("/analise-area/mapa-uso")
+@router.post("/sisgeo/mapa-uso")
 def area_analysis_tile_usage(
     request: Request,
     csrf_token: str = Form(...),
@@ -26666,7 +26666,7 @@ def area_analysis_tile_usage(
     return JSONResponse({"ok": True, "data": map_tiles.record(db, tiles, blocked == "1")})
 
 
-@router.post("/analise-area/kml")
+@router.post("/sisgeo/kml")
 def area_analysis_kml(
     request: Request,
     csrf_token: str = Form(...),
@@ -26690,7 +26690,7 @@ def area_analysis_kml(
                     headers={"Content-Disposition": f'attachment; filename="analise-{slug[:60]}.kml"'})
 
 
-@router.post("/analise-area/laudo")
+@router.post("/sisgeo/laudo")
 async def area_analysis_report(
     request: Request,
     csrf_token: str = Form(...),
@@ -26773,7 +26773,7 @@ async def _area_report_response(db: Session, user: User, payload: dict, summary:
     return Response(pdf, media_type="application/pdf", headers=headers)
 
 
-@router.get("/analise-area/imoveis")
+@router.get("/sisgeo/imoveis")
 def area_records_properties_page(
     request: Request,
     db: Session = Depends(get_db),
@@ -26792,7 +26792,7 @@ def area_records_properties_page(
     )
 
 
-@router.get("/analise-area/laudos")
+@router.get("/sisgeo/laudos")
 def area_records_reports_page(
     request: Request,
     db: Session = Depends(get_db),
@@ -26827,7 +26827,7 @@ def _area_record_reply(db: Session, user: User, action, ok_message: str) -> JSON
     return JSONResponse({"ok": True, "message": ok_message, "data": area_records.reports_overview(db, _area_scope(user))})
 
 
-@router.post("/analise-area/clientes/salvar")
+@router.post("/sisgeo/clientes/salvar")
 async def area_records_client_save(request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
@@ -26849,7 +26849,7 @@ async def area_records_client_save(request: Request, csrf_token: str = Form(...)
     return reply
 
 
-@router.post("/analise-area/clientes/{client_id}/excluir")
+@router.post("/sisgeo/clientes/{client_id}/excluir")
 def area_records_client_delete(request: Request, client_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
@@ -26860,7 +26860,7 @@ def area_records_client_delete(request: Request, client_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_client(db, _area_scope(user), client_id), "Cliente excluído.")
 
 
-@router.post("/analise-area/imoveis/salvar")
+@router.post("/sisgeo/imoveis/salvar")
 async def area_records_property_save(
     request: Request,
     csrf_token: str = Form(...),
@@ -26903,7 +26903,7 @@ async def area_records_property_save(
     return reply
 
 
-@router.post("/analise-area/salvar")
+@router.post("/sisgeo/salvar")
 def area_records_save_analysis(
     request: Request,
     csrf_token: str = Form(...),
@@ -26947,7 +26947,7 @@ def area_records_save_analysis(
     return JSONResponse(body)
 
 
-@router.post("/analise-area/imoveis/{prop_id}/excluir")
+@router.post("/sisgeo/imoveis/{prop_id}/excluir")
 def area_records_property_delete(request: Request, prop_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
@@ -26958,7 +26958,7 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_property(db, _area_scope(user), prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
-@router.get("/analise-area/municipios")
+@router.get("/sisgeo/municipios")
 def area_records_municipalities(uf: str = "", user: User = Depends(get_current_user_web)):
     """Municípios oficiais (IBGE) do estado, para o cadastro de imóvel do SiSGeo."""
     denied = _area_analysis_denied(user)
@@ -26971,7 +26971,7 @@ def area_records_municipalities(uf: str = "", user: User = Depends(get_current_u
     return JSONResponse({"ok": bool(found), "uf": uf_clean, "municipalities": found}, headers={"Cache-Control": "private, max-age=86400"})
 
 
-@router.get("/analise-area/acessos")
+@router.get("/sisgeo/acessos")
 def area_access_page(
     request: Request,
     db: Session = Depends(get_db),
@@ -27005,7 +27005,7 @@ def _area_access_reply(db: Session, user: User, run, message: str) -> JSONRespon
     return JSONResponse({"ok": True, "message": message, "users": users, **extra})
 
 
-@router.post("/analise-area/acessos/criar")
+@router.post("/sisgeo/acessos/criar")
 def area_access_create(
     request: Request,
     csrf_token: str = Form(...),
@@ -27023,7 +27023,7 @@ def area_access_create(
     return _area_access_reply(db, user, run, "Acesso criado.")
 
 
-@router.post("/analise-area/acessos/{user_id}/{action}")
+@router.post("/sisgeo/acessos/{user_id}/{action}")
 def area_access_change(
     user_id: int,
     action: str,
@@ -27049,7 +27049,7 @@ def area_access_change(
     return _area_access_reply(db, user, run, messages.get(action, "Pronto."))
 
 
-@router.post("/analise-area/laudos/{report_id}/excluir")
+@router.post("/sisgeo/laudos/{report_id}/excluir")
 def area_records_report_delete(request: Request, report_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
@@ -27060,7 +27060,7 @@ def area_records_report_delete(request: Request, report_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_saved_report(db, _area_scope(user), report_id), "Laudo excluído.")
 
 
-@router.get("/analise-area/laudos/{report_id}/pdf")
+@router.get("/sisgeo/laudos/{report_id}/pdf")
 def area_records_report_pdf(request: Request, report_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     denied = _require_sisgeo(request, user)
     if denied:

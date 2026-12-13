@@ -120,7 +120,7 @@
     const sub = [p.client_name || 'Sem cliente', p.location].filter(Boolean).join(' · ');
     const per = p.has_geometry ? `<span class="ri-pill is-ok">${ic('check', 12, 2.6)}${esc(p.area_label)}</span>` : '<span class="ri-pill is-warn">Sem perímetro</span>';
     const go = p.has_geometry || p.car_number
-      ? `<a class="ri-ib" href="/analise-area?imovel=${p.id}" aria-label="Analisar ${esc(p.name)} no mapa" title="Analisar no mapa" data-stop>${ic('map', 18)}</a>` : '<span style="width:40px"></span>';
+      ? `<a class="ri-ib" href="/sisgeo?imovel=${p.id}" aria-label="Analisar ${esc(p.name)} no mapa" title="Analisar no mapa" data-stop>${ic('map', 18)}</a>` : '<span style="width:40px"></span>';
     return `<div class="ri-row${isOn('prop', p.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="prop" data-id="${p.id}" aria-label="${esc(p.name)}">
       <span class="ri-av">${esc(initials(p.name))}</span>
       <div class="ri-row-t"><div class="ri-row-title">${esc(p.name)}</div><div class="ri-row-sub">${esc(sub)}</div></div>
@@ -140,7 +140,7 @@
       <span class="ri-av is-doc">${ic('doc', 19)}</span>
       <div class="ri-row-t"><div class="ri-row-title">${esc(r.property_name || 'Imóvel sem nome')}</div><div class="ri-row-sub">${esc(sub)}</div></div>
       <div class="ri-row-end"><span class="ri-pill is-info ri-num">Nº ${esc(r.number)}</span><span class="ri-num">${r.area_ha != null ? esc(r.area_label) : ''}</span></div>
-      <a class="ri-ib" href="/analise-area/laudos/${r.id}/pdf" download aria-label="Baixar o laudo ${esc(r.number)}" title="Baixar PDF" data-stop>${ic('down', 18)}</a></div>`;
+      <a class="ri-ib" href="/sisgeo/laudos/${r.id}/pdf" download aria-label="Baixar o laudo ${esc(r.number)}" title="Baixar PDF" data-stop>${ic('down', 18)}</a></div>`;
   };
 
   const visible = () => {
@@ -160,7 +160,7 @@
     let html;
     if (!total) {
       html = {
-        report: empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/analise-area">Nova análise</a>'),
+        report: empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/sisgeo">Nova análise</a>'),
         client: empty('user', 'Nenhum cliente cadastrado', 'Cadastre os produtores ou empresas para quem você faz os laudos.', '<button type="button" class="ri-btn is-primary" data-ri-new-client>Novo cliente</button>'),
         prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', '<button type="button" class="ri-btn is-primary" data-ri-new-prop>Novo imóvel</button>'),
       }[k];
@@ -195,7 +195,7 @@
   const kv = (label, value, raw) => (value ? `<div class="ri-kv"><span>${esc(label)}</span><b>${raw ? value : esc(value)}</b></div>` : '');
   const copyBtn = (text, label) => `<button type="button" class="ri-copy" data-copy="${esc(text)}" aria-label="Copiar ${esc(label)}">${esc(text)}${ic('copy', 15)}</button>`;
   const miniReports = (reps) => (reps.length
-    ? `<div class="ri-mini">${reps.slice(0, 6).map((r) => `<a class="ri-mini-it" href="/analise-area/laudos/${r.id}/pdf" download><span><b>Nº ${esc(r.number)} · ${esc(r.property_name)}</b><small>${esc([r.created_at, r.purpose].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('down', 17)}</span></a>`).join('')}</div>`
+    ? `<div class="ri-mini">${reps.slice(0, 6).map((r) => `<a class="ri-mini-it" href="/sisgeo/laudos/${r.id}/pdf" download><span><b>Nº ${esc(r.number)} · ${esc(r.property_name)}</b><small>${esc([r.created_at, r.purpose].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('down', 17)}</span></a>`).join('')}</div>`
     : '<div class="ri-mini-none">Nenhum laudo salvo ainda.</div>');
   const head = (av, avCls, title, sub) => `<div class="ri-side-head"><span class="ri-av ${avCls}">${av}</span><div class="ri-side-tt"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
     <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>`;
@@ -207,9 +207,9 @@
     return `${head(esc(initials(p.name)), '', p.name, p.location || 'Município não informado')}
       <div>${per}</div>
       <div class="ri-acts">
-        ${canGo ? `<a class="ri-btn is-primary" href="/analise-area?imovel=${p.id}">${ic('map', 17)}Analisar no mapa</a>` : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-id="${p.id}">${ic('up', 17)}Informar o perímetro</button>`}
+        ${canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}Analisar no mapa</a>` : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-id="${p.id}">${ic('up', 17)}Informar o perímetro</button>`}
         <button type="button" class="ri-btn" data-act="edit-prop" data-id="${p.id}">${ic('edit', 16)}Editar</button>
-        <a class="ri-btn" href="/analise-area/laudos?imovel=${p.id}">${ic('doc', 16)}Laudos</a>
+        <a class="ri-btn" href="/sisgeo/laudos?imovel=${p.id}">${ic('doc', 16)}Laudos</a>
       </div>
       <div class="ri-kvs">
         ${kv('Cliente', p.client_name ? `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` : '<span style="color:var(--ri-mut);font-weight:500">Sem cliente</span>', true)}
@@ -230,7 +230,7 @@
       <div class="ri-acts">
         <button type="button" class="ri-btn is-primary" data-act="new-prop-for" data-id="${c.id}">${ic('plus', 17, 2.2)}Novo imóvel deste cliente</button>
         <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar</button>
-        <a class="ri-btn" href="/analise-area/laudos?cliente=${c.id}">${ic('doc', 16)}Laudos</a>
+        <a class="ri-btn" href="/sisgeo/laudos?cliente=${c.id}">${ic('doc', 16)}Laudos</a>
       </div>
       <div class="ri-kvs">
         ${kv('CPF/CNPJ', c.document_label ? copyBtn(c.document_label, 'documento') : '', true)}
@@ -246,12 +246,12 @@
   };
   const sideReport = (r) => `${head(ic('doc', 22), 'is-doc', r.property_name || 'Imóvel sem nome', `Laudo nº ${r.number} · ${r.created_at}`)}
       <div class="ri-acts">
-        <a class="ri-btn is-primary" href="/analise-area/laudos/${r.id}/pdf" download>${ic('down', 17)}Baixar PDF</a>
-        <a class="ri-btn" href="/analise-area/laudos/${r.id}/pdf?ver=1" target="_blank" rel="noopener">${ic('eye', 16)}Ver</a>
-        ${r.has_geometry ? `<a class="ri-btn" href="/analise-area?laudo=${r.id}">${ic('map', 16)}Reabrir no mapa</a>` : ''}
+        <a class="ri-btn is-primary" href="/sisgeo/laudos/${r.id}/pdf" download>${ic('down', 17)}Baixar PDF</a>
+        <a class="ri-btn" href="/sisgeo/laudos/${r.id}/pdf?ver=1" target="_blank" rel="noopener">${ic('eye', 16)}Ver</a>
+        ${r.has_geometry ? `<a class="ri-btn" href="/sisgeo?laudo=${r.id}">${ic('map', 16)}Reabrir no mapa</a>` : ''}
       </div>
       <div class="ri-kvs">
-        ${kv('Fazenda', r.property_id ? `<a href="/analise-area/imoveis?imovel=${r.property_id}">${esc(r.property_name)}</a>` : r.property_name, !!r.property_id)}
+        ${kv('Fazenda', r.property_id ? `<a href="/sisgeo/imoveis?imovel=${r.property_id}">${esc(r.property_name)}</a>` : r.property_name, !!r.property_id)}
         ${kv('Cliente', r.client_name || 'Sem cliente')}
         ${kv('Município', r.location)}
         ${kv('Área', r.area_ha != null ? r.area_label : '')}
@@ -382,13 +382,13 @@
         if (!wide()) select('prop', id);
         break;
       case 'del-prop':
-        runDelete(`/analise-area/imoveis/${id}/excluir`, `Excluir ${p.name}?`, p.reports ? `O cadastro e o perímetro saem da lista. ${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'O cadastro e o perímetro saem da lista. Isso não pode ser desfeito.');
+        runDelete(`/sisgeo/imoveis/${id}/excluir`, `Excluir ${p.name}?`, p.reports ? `O cadastro e o perímetro saem da lista. ${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'O cadastro e o perímetro saem da lista. Isso não pode ser desfeito.');
         break;
       case 'del-client':
-        runDelete(`/analise-area/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.` : 'O cliente sai da lista. Isso não pode ser desfeito.');
+        runDelete(`/sisgeo/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.` : 'O cliente sai da lista. Isso não pode ser desfeito.');
         break;
       case 'del-report':
-        runDelete(`/analise-area/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');
+        runDelete(`/sisgeo/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');
         break;
       default:
     }
@@ -453,7 +453,7 @@
     if (!uf) return;
     try {
       if (!cityCache[uf]) {
-        const res = await fetch(`/analise-area/municipios?uf=${encodeURIComponent(uf)}`, { credentials: 'same-origin' });
+        const res = await fetch(`/sisgeo/municipios?uf=${encodeURIComponent(uf)}`, { credentials: 'same-origin' });
         cityCache[uf] = res.ok ? ((await res.json()).municipalities || []) : [];
       }
       list.innerHTML = cityCache[uf].map((c) => `<option value="${esc(c)}"></option>`).join('');
@@ -599,7 +599,7 @@
     busy(true, label);
     try {
       if (pState.kind === 'client') {
-        const out = await post('/analise-area/clientes/salvar', { ...f, id: pState.id || '' });
+        const out = await post('/sisgeo/clientes/salvar', { ...f, id: pState.id || '' });
         busy(false, label);
         if (pState.onSaved) { toast('Cliente salvo e escolhido no imóvel.'); pState.onSaved(out.id); renderAll(); return; }
         ui.sel = { kind: 'client', id: out.id };
@@ -613,7 +613,7 @@
         saveBtn.textContent = fields.buscar_car || fields.arquivo ? 'Lendo o perímetro…' : 'Salvando…';
         const wasId = pState.id;
         const before = new Set(data.properties.map((p) => p.id));
-        const out = await post('/analise-area/imoveis/salvar', fields);
+        const out = await post('/sisgeo/imoveis/salvar', fields);
         busy(false, label);
         const created = data.properties.find((p) => !before.has(p.id));
         if (VIEW === 'imoveis') { setTab('imoveis'); ui.sel = { kind: 'prop', id: wasId || (created && created.id) }; }

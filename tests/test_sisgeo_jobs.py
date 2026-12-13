@@ -391,9 +391,9 @@ def queue_app(area_app, monkeypatch):  # noqa: F811
 
 def test_routes_queue_wait_and_deliver(queue_app):
     app, fake, calls, sessions, form = queue_app
-    answer = app.post("/analise-area/conferir", data=form)
+    answer = app.post("/sisgeo/conferir", data=form)
     assert answer.status_code == 202 and calls == []
-    url = f"/analise-area/conferencias/{answer.json()['data']['job']}"
+    url = f"/sisgeo/conferencias/{answer.json()['data']['job']}"
     assert app.get(url).json()["data"] == {"status": "na_fila"}
     jobs.tick(sessions, fake)
     assert app.get(url).json()["data"]["status"] == "processando"
@@ -404,20 +404,20 @@ def test_routes_queue_wait_and_deliver(queue_app):
 
 def test_routes_failure_uses_engine_4_never_5(queue_app):
     app, fake, calls, sessions, form = queue_app
-    url = f"/analise-area/conferencias/{app.post('/analise-area/conferir', data=form).json()['data']['job']}"
+    url = f"/sisgeo/conferencias/{app.post('/sisgeo/conferir', data=form).json()['data']['job']}"
     jobs.tick(sessions, fake)
     fake.fail("run-0", "analise_recusada", False)
     jobs.tick(sessions, fake)
     data = app.get(url).json()["data"]
     assert data["status"] == "erro" and data["reserva"] is True
-    body = app.post("/analise-area/conferir", data={**form, "reserva": "1"}).json()["data"]
+    body = app.post("/sisgeo/conferir", data={**form, "reserva": "1"}).json()["data"]
     assert calls == [4] and body["engine"] == {"reserva": True, "reserva_de": 5}
 
 
 def test_routes_satellite_down_does_not_repeat_the_fallback(queue_app, monkeypatch):
     app, fake, _, sessions, form = queue_app
     monkeypatch.setattr(get_settings(), "sisgeo_jobs_max_attempts", 1)
-    url = f"/analise-area/conferencias/{app.post('/analise-area/conferir', data=form).json()['data']['job']}"
+    url = f"/sisgeo/conferencias/{app.post('/sisgeo/conferir', data=form).json()['data']['job']}"
     jobs.tick(sessions, fake)
     fake.fail("run-0", "satelite_indisponivel", True)
     jobs.tick(sessions, fake)
@@ -426,18 +426,18 @@ def test_routes_satellite_down_does_not_repeat_the_fallback(queue_app, monkeypat
 
 def test_routes_only_the_admin_uses_the_queue_at_first(queue_app, monkeypatch):
     app, fake, calls, sessions, form = queue_app
-    made = app.post("/analise-area/acessos/criar", data={"csrf_token": form["csrf_token"], "name": "Convidado", "email": "fila2@exemplo.com"}).json()
+    made = app.post("/sisgeo/acessos/criar", data={"csrf_token": form["csrf_token"], "name": "Convidado", "email": "fila2@exemplo.com"}).json()
     form = {**form, "csrf_token": app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]}
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
-    assert app.post("/analise-area/conferir", data=form).status_code == 200 and calls == [4]
+    assert app.post("/sisgeo/conferir", data=form).status_code == 200 and calls == [4]
     monkeypatch.setattr(get_settings(), "sisgeo_queue_scope", "todos")
-    assert app.post("/analise-area/conferir", data=form).status_code == 202
+    assert app.post("/sisgeo/conferir", data=form).status_code == 202
 
 
 def test_routes_isolate_users_and_cancel(queue_app):
     app, fake, _, sessions, form = queue_app
-    url = f"/analise-area/conferencias/{app.post('/analise-area/conferir', data=form).json()['data']['job']}"
-    made = app.post("/analise-area/acessos/criar", data={"csrf_token": form["csrf_token"], "name": "Convidado", "email": "fila@exemplo.com"}).json()
+    url = f"/sisgeo/conferencias/{app.post('/sisgeo/conferir', data=form).json()['data']['job']}"
+    made = app.post("/sisgeo/acessos/criar", data={"csrf_token": form["csrf_token"], "name": "Convidado", "email": "fila@exemplo.com"}).json()
     csrf = app.post("/test-session", params={"email": made["login"]}).json()["csrf_token"]
     assert app.get(url).status_code == 404
     assert app.post(f"{url}/cancelar", data={"csrf_token": csrf}).json()["data"]["canceled"] is False
@@ -448,10 +448,10 @@ def test_routes_isolate_users_and_cancel(queue_app):
 
 def test_routes_queue_turned_off_midway(queue_app, monkeypatch):
     app, _, calls, _, form = queue_app
-    url = f"/analise-area/conferencias/{app.post('/analise-area/conferir', data=form).json()['data']['job']}"
+    url = f"/sisgeo/conferencias/{app.post('/sisgeo/conferir', data=form).json()['data']['job']}"
     monkeypatch.setattr(sisgeo_executors, "get_executor", lambda: None)
     assert app.get(url).json()["data"]["reserva"] is True
-    assert app.post("/analise-area/conferir", data=form).status_code == 200 and calls == [5]  # desligada: igual a antes
+    assert app.post("/sisgeo/conferir", data=form).status_code == 200 and calls == [5]  # desligada: igual a antes
 
 
 def test_queue_is_off_by_default_and_local_is_refused_in_production(monkeypatch):
