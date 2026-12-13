@@ -69,7 +69,7 @@
     else if (tela) {
       const dados = [doNome, ...doIncra].filter((x) => x.valor);
       const naReceita = [doItr, { rotulo: 'Situação', valor: receita.situacao }].filter((x) => x.valor);
-      tela.incra({ nome: el.value.trim(), dados, preenchidos: quantos(dados), receita: c.ccir ? { cancelado, dados: doItr.valor ? naReceita : [], preenchidos: quantos([doItr]) } : null });
+      tela.incra({ nome: el.value.trim(), dados, preenchidos: quantos(dados), receita: c.ccir ? { cancelado, fora: !!g.receita_fora, dados: doItr.valor ? naReceita : [], preenchidos: quantos([doItr]) } : null });
     }
     const areas = d.legal_reserve_ha || d.app_ha ? 'As áreas do CAR já estão preenchidas. ' : '';
     if (!g) avisaAuto('info', 'O INCRA não respondeu agora', `${areas}Preencha os registros à mão ou tente de novo.`, true);

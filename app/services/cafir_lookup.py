@@ -341,6 +341,12 @@ def lookup_by_incra_codes(
     return found
 
 
+def index_missing(codes: list[str], *, local_dir: Path | None = None, r2_client: Any = None, settings: Any | None = None) -> bool:
+    """True quando o índice não pôde ser lido (não publicado neste ambiente ou R2 fora do ar): não é o mesmo que "não encontrado"."""
+    clean = [c for c in (re.sub(r"\D+", "", str(c or "")) for c in codes) if len(c) == 13]
+    return bool(clean) and not any(_load_shard(s, local_dir=local_dir, r2_client=r2_client, settings=settings) for s in {shard_for_incra(c) for c in clean})
+
+
 def enrich_sigef_result(
     sigef_data: dict[str, Any],
     *,
@@ -373,6 +379,10 @@ def enrich_sigef_result(
         p["cafir"]["cib_formatado"] for p in relevant if isinstance(p.get("cafir"), dict) and p["cafir"].get("cib_formatado")
     ))
     sigef_data["cib_codigos"] = cib_codigos
+    sigef_data.pop("cafir_indisponivel", None)
+    if not matches and index_missing(codes, local_dir=local_dir, r2_client=r2_client, settings=settings):
+        sigef_data["cafir_indisponivel"] = True
+        logger.warning("Índice CAFIR (Receita) indisponível neste ambiente: ITR/CIB não consultado. Confira %s no R2.", _r2_prefix(settings))
     if referencia:
         sigef_data["cafir_referencia"] = referencia
     return sigef_data

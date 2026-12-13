@@ -144,6 +144,7 @@ window.SisgeoBusca = (() => {
         lendo(3, 'Levando o código do INCRA até a Receita…'); await espera(1200);
         if (!aberto) return;
         if (rec.cancelado) { completo = false; aviso(3, 'is-alerta', 'Cancelada', 'A inscrição ligada a este imóvel está cancelada na Receita, por isso não usamos. Confira o ITR / NIRF / CIB.'); await espera(900); }
+        else if (rec.fora) { completo = false; aviso(3, 'is-alerta', 'Não respondeu', 'A consulta à Receita não está disponível agora. Preencha com o documento do ITR, se tiver.'); await espera(900); }
         else if (!rec.dados.length) { completo = false; aviso(3, '', 'Não encontrada', 'Não achamos a inscrição deste imóvel. Preencha com o documento do ITR, se tiver.'); await espera(900); }
         else { achou(3, rec, 'Inscrição encontrada na Receita.'); await espera(1700); }
       }

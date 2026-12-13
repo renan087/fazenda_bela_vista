@@ -122,3 +122,13 @@ def test_lookup_degrades_gracefully_when_index_missing(tmp_path: Path):
     out = cl.enrich_sigef_result(data, local_dir=tmp_path)
     assert out["cib_codigos"] == []
     assert "cafir" not in out["parcelas"][0]
+    # índice ausente não pode parecer "imóvel sem inscrição"
+    assert sigef_lookup.with_groups(out)["grupos"]["receita_fora"] is True
+
+
+def test_code_absent_from_a_published_index_is_not_reported_as_unavailable(tmp_path: Path):
+    cl.clear_cache()
+    code = "3040260208341"
+    (tmp_path / f"{cl.shard_for_incra(code)}.tsv.gz").write_bytes(cl.encode_shard_bytes({"9999999999999": {"cib": "11111111"}}))
+    out = cl.enrich_sigef_result({"available": True, "cafir_indisponivel": True, "parcelas": [{"codigo_imovel": code, "sobreposicao_pct": 100.0}]}, local_dir=tmp_path)
+    assert "cafir_indisponivel" not in out and "receita_fora" not in sigef_lookup.with_groups(out)["grupos"]

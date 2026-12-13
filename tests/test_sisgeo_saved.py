@@ -258,6 +258,7 @@ def incra(monkeypatch):
     from app.services import cafir_lookup, sigef_lookup
 
     monkeypatch.setattr(cafir_lookup, "lookup_by_incra_codes", lambda codes, **_k: {})  # nunca lê o índice real no R2
+    monkeypatch.setattr(cafir_lookup, "index_missing", lambda codes, **_k: False)
     state = {"calls": 0, "available": True}
 
     def lookup(geometry):

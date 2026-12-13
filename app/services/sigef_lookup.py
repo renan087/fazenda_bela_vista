@@ -367,4 +367,7 @@ def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
 
 def with_groups(data: dict[str, Any]) -> dict[str, Any]:
     """Junta os grupos na hora de responder: o que fica guardado é só o dado recebido do INCRA."""
-    return {**data, "grupos": group_parcels(data.get("parcelas") or [])}
+    groups = group_parcels(data.get("parcelas") or [])
+    if data.get("cafir_indisponivel"):
+        groups["receita_fora"] = True
+    return {**data, "grupos": groups}

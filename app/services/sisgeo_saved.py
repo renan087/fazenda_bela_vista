@@ -125,7 +125,8 @@ def incra_registry(db: Session, scope: Scope, geometry: Any) -> dict[str, Any]:
             kept = _unpack(row)
             if not kept.get("cib_codigos"):  # guardado antes de o CIB (Receita) existir ou estar no ar
                 found = cafir_lookup.enrich_sigef_result(dict(kept))
-                kept = found if found["cib_codigos"] else kept
+                kept.pop("cafir_indisponivel", None)
+                kept = found if found["cib_codigos"] or found.get("cafir_indisponivel") else kept
             return sigef_lookup.with_groups(kept)
     except Exception:
         db.rollback()
