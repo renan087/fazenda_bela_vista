@@ -1696,6 +1696,7 @@
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
       show($('[data-aa-actions]'), true);
+      if (records.start && records.start.gerar) { records.start.gerar = ''; ldOpen(); }  // veio de Gerar laudo, em Imóveis
     } catch (e) {
       show($('[data-aa-result]'), false);
       show($('[data-aa-entry]'), true);
@@ -2658,16 +2659,93 @@
     if (pid) ldFillAuto('imovel', (records.properties.find((p) => String(p.id) === pid) || {}).name);
     if (ldCli.value) ldFillAuto('proprietario', (records.clients.find((c) => String(c.id) === ldCli.value) || {}).name);
     ldLinkSync();
+    ldItems();
   };
+  // Dados do cadastro que entram no laudo: uma chave por dado; o que falta tem o botão Preencher.
+  const SI = window.SisgeoImovel;
+  const ldOff = new Set(['cpf']);  // CPF ou CNPJ só entra se a pessoa ligar
+  let ldDraft = {};  // preenchido na janela quando a fazenda ainda não está em Imóveis
+  let ldDraftOf = null;
+  const ldRows = ld.querySelector('[data-aa-ld-rows]');
+  const ldClient = () => records.clients.find((c) => String(c.id) === ldCli.value) || null;
+  const ldLand = () => {
+    const p = records.properties.find((x) => String(x.id) === ldProp.value);
+    const car = (state.perimeter && state.perimeter.car_number) || '';
+    return p ? { ...p, car_number: p.car_number || car } : { car_number: car, location: (state.perimeter && state.perimeter.location) || '', ...ldDraft };
+  };
+  const ldData = () => {
+    const c = ldClient(); const m = ldLand();
+    const ha = (n, t) => (n ? `${SI.num(n)} ha ${t}` : '');
+    return [
+      { k: 'cli', t: 'Cliente', v: c ? c.name : '', part: 'identificacao', out: { cliente: c && c.name } },
+      { k: 'cpf', t: 'CPF ou CNPJ do cliente', v: c ? c.document_label : '', part: 'cliente', out: { documento: c && c.document } },
+      { k: 'car', t: 'Número do CAR', v: m.car_number, part: 'car', out: { car_number: m.car_number } },
+      { k: 'ccir', t: 'CCIR', v: m.ccir_number, part: 'registros', out: { ccir: m.ccir_number } },
+      { k: 'itr', t: 'ITR / NIRF / CIB', v: m.itr_number, part: 'registros', out: { itr: m.itr_number } },
+      { k: 'mat', t: 'Matrícula e cartório', v: [m.registration, m.registry_office].filter(Boolean).join(' · '), part: 'registros', out: { matricula: m.registration, cartorio: m.registry_office } },
+      { k: 'areas', t: 'Reserva legal e APP', v: [ha(m.legal_reserve_ha, 'de reserva'), ha(m.app_ha, 'de APP')].filter(Boolean).join(' · '), part: 'car', out: { reserva_legal_ha: m.legal_reserve_ha, app_ha: m.app_ha } },
+    ];
+  };
+  const ldItems = () => {
+    const car = state.perimeter && state.perimeter.geometry;
+    if (ldDraftOf !== car) { ldDraft = {}; ldDraftOf = car; }
+    ldRows.innerHTML = ldData().map((i) => (i.v
+      ? `<label class="aa-chv"><span class="tx">${i.t}<small>${ldEsc(i.v)}</small></span><input type="checkbox" role="switch" data-ld-item="${i.k}"${ldOff.has(i.k) ? '' : ' checked'}></label>`
+      : `<div class="aa-chv"><span class="tx">${i.t}<small>Não informado</small></span><button type="button" class="aa-chv-fill" data-ld-fill="${i.k}" aria-label="Preencher ${i.t}">Preencher</button></div>`)).join('');
+  };
+  ldRows.addEventListener('change', (e) => { const k = e.target.dataset.ldItem; if (k) { if (e.target.checked) ldOff.delete(k); else ldOff.add(k); } });
+  ldRows.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ld-fill]');
+    if (!b) return;
+    const item = ldData().find((i) => i.k === b.dataset.ldFill);
+    const prop = records.properties.find((x) => String(x.id) === ldProp.value);
+    const before = new Set(ldData().filter((i) => i.v).map((i) => i.k));
+    const done = (msg) => {
+      ldData().forEach((i) => { if (i.v && !before.has(i.k) && (i.k !== 'cpf' || item.k === 'cpf')) ldOff.delete(i.k); });
+      ldItems();
+      toast(msg, 'ok');
+      const next = ldRows.querySelector(`[data-ld-item="${item.k}"],[data-ld-fill="${item.k}"]`);
+      if (next) next.focus({ preventScroll: true });
+    };
+    const take = (d) => { records.clients = d.clients || records.clients; records.properties = d.properties || records.properties; };
+    const pickClient = (id) => {
+      ldCli.innerHTML = '<option value="">Sem cliente</option>' + records.clients.map((c) => `<option value="${c.id}">${ldEsc(c.name)}</option>`).join('');
+      ldCli.value = id ? String(id) : '';
+      const c = ldClient();
+      if (c) ldFillAuto('proprietario', c.name);
+    };
+    if (item.part === 'cliente' || (item.k === 'cli' && !prop)) {
+      SI.abrir('cliente', { csrf, cliente: item.k === 'cpf' ? ldClient() : null, sub: 'Depois de salvar, você volta para o laudo.', aoSalvar: (out) => { take(out.data); pickClient(out.id); done('Cliente salvo.'); } });
+      return;
+    }
+    SI.abrir(item.part, {
+      csrf, imovel: prop || { ...ldLand(), id: null }, clientes: records.clients, avisa: (m) => toast(m, 'ok'), aoMudarClientes: (c) => { records.clients = c; },
+      aoSalvar: (out) => {
+        if (out.valores) {
+          const v = { ...out.valores };
+          ['legal_reserve_ha', 'app_ha'].forEach((k) => { if (k in v) v[k] = SI.lerNum(v[k]); });
+          Object.assign(ldDraft, v);
+          done('Dado incluído neste laudo.');
+          return;
+        }
+        take(out.data);
+        const now = records.properties.find((x) => x.id === out.id);
+        if (item.k === 'cli' && now) pickClient(now.client_id);
+        done('Cadastro do imóvel atualizado.');
+      },
+    });
+  });
   ldSave.addEventListener('change', ldLinkSync);
   ldProp.addEventListener('change', () => {
     const p = records.properties.find((x) => String(x.id) === ldProp.value);
     if (p) { ldFillAuto('imovel', p.name); if (p.client_id) { ldCli.value = String(p.client_id); ldCli.dispatchEvent(new Event('change')); } }
     ldLinkSync();
+    ldItems();
   });
   ldCli.addEventListener('change', () => {
     const c = records.clients.find((x) => String(x.id) === ldCli.value);
     if (c) ldFillAuto('proprietario', c.name);
+    ldItems();
   });
   let ldLogo = '';
   let ldLast = null;
@@ -2740,16 +2818,17 @@
     const withRestr = f.incluir_restricoes.checked;
     if (withRelief && !views.relevo.data) {
       await loadRelief();
-      if (!views.relevo.data) { ldBusy(false); ldSetError('Não consegui calcular o relevo agora. Tente de novo ou desmarque Relevo.'); return; }
+      if (!views.relevo.data) { ldBusy(false); ldSetError('Não consegui calcular o relevo agora. Tente de novo ou desligue Relevo.'); return; }
     }
     if (withRestr && !views.restr.data) {
       await loadLazy('restr');
-      if (!views.restr.data) { ldBusy(false); ldSetError('Não consegui consultar as restrições agora. Tente de novo ou desmarque Restrições.'); return; }
+      if (!views.restr.data) { ldBusy(false); ldSetError('Não consegui consultar as restrições agora. Tente de novo ou desligue Restrições.'); return; }
     }
     const form = { imovel: f.imovel.value.trim(), proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
       tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
       observacoes: f.observacoes.value.trim(), incluir_relevo: withRelief, incluir_restricoes: withRestr, incluir_benfeitorias: f.incluir_benfeitorias.checked, logo: ldLogo,
-      salvar: ldSave.checked, imovel_id: ldSave.checked ? ldProp.value : '', cliente_id: ldSave.checked ? ldCli.value : '', cadastrar_imovel: ldSave.checked && !ldProp.value && ldNew.checked };
+      salvar: ldSave.checked, imovel_id: ldSave.checked ? ldProp.value : '', cliente_id: ldSave.checked ? ldCli.value : '', cadastrar_imovel: ldSave.checked && !ldProp.value && ldNew.checked,
+      cadastro: Object.assign({}, ...ldData().filter((i) => i.v && !ldOff.has(i.k)).map((i) => i.out)), dados_imovel: ldProp.value ? null : ldDraft };
     const saved = ldSaved();
     LD_KEEP.forEach((k) => { saved[k] = form[k]; });
     saved.logo = ldLogo;
@@ -2804,7 +2883,7 @@
       const kept = res.headers.get('X-Laudo-Salvo');
       const newProp = res.headers.get('X-Imovel');
       if (newProp && state.perimeter && !records.properties.some((p) => String(p.id) === newProp)) {
-        records.properties.push({ id: Number(newProp), name: form.imovel, client_id: form.cliente_id ? Number(form.cliente_id) : null });
+        records.properties.push({ ...ldLand(), id: Number(newProp), name: form.imovel, client_id: form.cliente_id ? Number(form.cliente_id) : null });
       }
       if (newProp && state.perimeter) { state.perimeter.property_id = Number(newProp); state.perimeter.client_id = form.cliente_id ? Number(form.cliente_id) : state.perimeter.client_id; }
       const tail = kept ? ' e salvo em Laudos' : '';
@@ -2914,7 +2993,7 @@
     const out = await res.json().catch(() => ({}));
     if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui salvar agora. Tente de novo em alguns minutos.');
     if (out.data) {
-      records.clients = (out.data.clients || []).map((c) => ({ id: c.id, name: c.name }));
+      records.clients = out.data.clients || [];
       records.properties = out.data.properties || records.properties;
     }
     return out;

@@ -1,5 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1">{% endblock %}
 {% block content %}
 <style>
 .ri{--ri-ink:#16201A;--ri-sub:#5B6660;--ri-mut:#7A857E;--ri-line:#E3E8E2;--ri-line2:#EEF1ED;--ri-soft:#F6F8F5;--ri-brand:#446A36;--ri-brand-h:#3A5C2E;--ri-brand-d:#294127;--ri-brand-l:#EEF3EB;
@@ -89,6 +90,20 @@
 .ri-kv>b a{color:var(--ri-brand);text-decoration:none}.ri-kv>b a:hover{text-decoration:underline}
 .ri-copy{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0;border:0;background:none;font:600 13.5px Inter,system-ui,sans-serif;color:var(--ri-ink);cursor:pointer;text-align:right;overflow-wrap:anywhere}
 .ri-copy svg{flex:none;color:var(--ri-mut)}.ri-copy:hover svg{color:var(--ri-brand)}
+.ri-acts.is-two{flex-wrap:nowrap}.ri-acts.is-two .ri-btn,.ri-acts.is-two .ri-btn.is-primary{flex:1 1 0;min-width:0;padding:0 10px}
+.ri-side-nm{display:flex;align-items:center;min-height:32px}
+.ri-bl{padding-top:4px;border-top:1px solid var(--ri-line2)}.ri-bl+.ri-bl{margin-top:-6px}
+.ri-bl-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.ri-bl-h h4{margin:0;font-size:14px;font-weight:700}.ri-bl-h .ri-link{min-height:44px;align-self:auto}
+.ri-fx{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;font-size:13.5px}
+.ri-fx>span{flex:none;color:var(--ri-sub)}.ri-fx>div{display:flex;align-items:center;justify-content:flex-end;min-width:0}
+.ri-fx b{min-width:0;font-weight:600;text-align:right;overflow-wrap:anywhere}.ri-fx b.is-no{color:#6B766F;font-weight:400}
+.ri-fx b a{color:var(--ri-brand);text-decoration:none}.ri-fx b a:hover{text-decoration:underline}
+.ri-fx.is-code{display:block;padding-bottom:2px}.ri-fx.is-code>div{justify-content:space-between}.ri-fx.is-code b{font:600 11.5px/1.3 ui-monospace,Menlo,monospace;text-align:left}
+.ri-cp{position:relative;flex:none;width:32px;height:32px;margin-right:-8px;border:0;border-radius:8px;background:none;color:var(--ri-sub);cursor:pointer;transition:background-color .15s,color .15s}
+.ri-cp::after{content:"";position:absolute;inset:-6px}
+.ri-cp:hover{background:var(--ri-brand-l);color:var(--ri-brand)}
+.ri-cp span{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .18s,transform .18s}
+.ri-cp span+span{opacity:0;transform:scale(.5);color:#1F7A3A}.ri-cp.is-ok span{opacity:0;transform:scale(.5)}.ri-cp.is-ok span+span{opacity:1;transform:none}
 .ri-sec{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ri-mut)}
 .ri-mini{display:flex;flex-direction:column;border:1px solid var(--ri-line2);border-radius:12px;overflow:hidden}
 .ri-mini-it{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 6px 6px 12px;border-top:1px solid var(--ri-line2);font-size:13px;text-decoration:none;color:var(--ri-ink);background:none;border-left:0;border-right:0;border-bottom:0;font-family:inherit;text-align:left;cursor:pointer;width:100%}
@@ -123,19 +138,7 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
 .ri-in:focus{outline:none;border-color:var(--ri-brand);box-shadow:0 0 0 3px rgba(68,106,54,.15)}
 .ri-hint{font-size:12px;color:var(--ri-mut);line-height:1.45}
 .ri-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.ri-inline{display:flex;gap:8px}.ri-inline .ri-in{flex:1;min-width:0}.ri-inline .ri-btn{flex:none;padding:0 12px}
-.ri-per{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--ri-line);border-radius:12px;background:var(--ri-soft);font-size:13px}
-.ri-per .ic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:#E6F4E2;color:#1F7A3A}
-.ri-per.is-none .ic{background:#FFF6E5;color:#8A5A00}
-.ri-per b{display:block;font-size:13.5px}.ri-per span{color:var(--ri-sub)}
-.ri-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13.5px;cursor:pointer}
-.ri-file{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;border:1px dashed #C9D2C6;border-radius:12px;font-size:13px;color:var(--ri-sub);cursor:pointer;transition:border-color .15s,background-color .15s}
-.ri-file:hover{border-color:var(--ri-brand);background:#FAFBF9}
-.ri-file.is-drag{border-color:var(--ri-brand);border-style:solid;background:var(--ri-brand-l);color:var(--ri-brand-d)}
-.ri-file.has-file{border-style:solid;color:var(--ri-ink)}
-.ri-file span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35}
 .ri-error{padding:10px 12px;border-radius:10px;background:#FDECEA;color:#B42318;font-size:13px;line-height:1.45}
-.ri-back{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;color:var(--ri-brand);font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
 /* confirmação e aviso */
 .ri-dlg{position:fixed;inset:0;z-index:1400;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.45);opacity:0;transition:opacity .18s}
 .ri-dlg.is-on{opacity:1}
@@ -191,7 +194,7 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
       <div class="ri-head-act">
         {% if ar_view == 'imoveis' %}
         <button type="button" class="ri-btn" data-ri-new-client><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg>Novo cliente</button>
-        <button type="button" class="ri-btn is-primary" data-ri-new-prop><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo imóvel</button>
+        <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo imóvel</a>
         {% else %}
         <a class="ri-btn is-primary" href="/sisgeo?nova=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova análise</a>
         {% endif %}
@@ -228,7 +231,7 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
   <aside class="ri-panel" data-ri-panel hidden role="dialog" aria-modal="true" aria-labelledby="ri-p-title">
     <form data-ri-form novalidate style="display:contents">
       <div class="ri-p-head">
-        <div><h2 id="ri-p-title" data-ri-p-title>Novo imóvel</h2><p data-ri-p-sub></p></div>
+        <div><h2 id="ri-p-title" data-ri-p-title>Novo cliente</h2><p data-ri-p-sub></p></div>
         <button type="button" class="ri-ib is-plain" data-ri-close aria-label="Fechar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="ri-p-body" data-ri-p-body></div>
@@ -249,5 +252,6 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
   <div class="ri-toast" data-ri-toast role="status" aria-live="polite"></div>
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
-<script src="/static/js/area_records.js?v=7"></script>
+<script src="/static/js/sisgeo_imovel.js?v=1"></script>
+<script src="/static/js/area_records.js?v=8"></script>
 {% endblock %}

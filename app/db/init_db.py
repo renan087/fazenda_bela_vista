@@ -1828,6 +1828,13 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMPTZ"))
         connection.execute(text("ALTER TABLE signing_external_signers ADD COLUMN IF NOT EXISTS access_count INTEGER NOT NULL DEFAULT 0"))
         connection.execute(text("ALTER TABLE sisgeo_jobs ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS ccir_number VARCHAR(80)"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS itr_number VARCHAR(100)"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS registry_office VARCHAR(180)"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS legal_reserve_ha DOUBLE PRECISION"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS app_ha DOUBLE PRECISION"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS activities VARCHAR(60)"))
+        connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS declared_area_ha DOUBLE PRECISION"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_signing_external_signers_whatsapp_message_id ON signing_external_signers (whatsapp_message_id)"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_deleted_from_storage_at ON backup_runs(deleted_from_storage_at)"))
         connection.execute(

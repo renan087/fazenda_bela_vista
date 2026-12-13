@@ -37,6 +37,14 @@ class AreaProperty(Base):
     location: Mapped[str] = mapped_column(String(160), default="")  # município e UF
     car_number: Mapped[str] = mapped_column(String(80), default="")
     registration: Mapped[str] = mapped_column(String(120), default="")  # matrícula
+    # Dados opcionais para o laudo, iguais aos do cadastro de fazenda do SiSFarm
+    ccir_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    itr_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    registry_office: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    legal_reserve_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    app_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    activities: Mapped[str | None] = mapped_column(String(60), nullable=True)  # códigos separados por vírgula
+    declared_area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)  # área total informada no cadastro
     notes: Mapped[str] = mapped_column(Text, default="")
     area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
     geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)

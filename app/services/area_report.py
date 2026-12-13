@@ -148,6 +148,9 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
     city, uf = split_location(location)
     car_number = _clean(perimeter.get("car_number"), 80)
     uf = uf or car_uf(car_number)
+    cadastro = _cadastro_summary(form.get("cadastro"))
+    if cadastro is not None and not cadastro["car_number"]:
+        car_number = ""  # a pessoa desligou o número do CAR neste laudo
     native = sum(float(c.get("hectares") or 0) for c in classes if c.get("key") in NATIVE_KEYS)
     opened = sum(float(c.get("hectares") or 0) for c in classes if c.get("key") not in NOT_OPEN_KEYS)
     lon, lat = _centroid(geometry)
@@ -167,6 +170,7 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "uf": uf,
         "location": f"{city} · {uf}" if city and uf else (city or uf or "—"),
         "car_number": car_number,
+        "cadastro": cadastro,
         "car_status": car_status_label(perimeter.get("car_status") or ""),
         "perimeter_source": _clean(perimeter.get("source"), 120) or "Perímetro informado",
         "area_ha": round(area, 2),
@@ -191,6 +195,61 @@ def build_summary(payload: dict[str, Any]) -> dict[str, Any]:
         "benfeitorias": _bf_summary(payload.get("benfeitorias") if form.get("incluir_benfeitorias", True) else None),
     }
     return summary
+
+
+def _cadastro_summary(data: Any) -> dict[str, Any] | None:
+    """Dados do cadastro que a pessoa deixou ligados neste laudo (None = laudo sem essa escolha)."""
+    if not isinstance(data, dict):
+        return None
+    from app.services.area_records import fmt_document
+
+    def hectares(value: Any) -> float | None:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return round(number, 2) if 0 < number < 10_000_000 else None
+
+    out = {key: _clean(data.get(key), limit) for key, limit in
+           (("cliente", 160), ("car_number", 80), ("ccir", 80), ("itr", 100), ("matricula", 120), ("cartorio", 180))}
+    out["documento"] = fmt_document(str(data.get("documento") or ""))[:20]
+    out["reserva_legal_ha"] = hectares(data.get("reserva_legal_ha"))
+    out["app_ha"] = hectares(data.get("app_ha"))
+    return out
+
+
+def _identification(s: dict[str, Any], bioma: str) -> list[list[tuple[str, str, int]]]:
+    """Linhas do quadro de identificação: (rótulo, valor, colunas), quatro colunas por linha."""
+    data = s.get("cadastro") or {}
+    area = f"{_fmt(s['area_ha'])} ha"
+    car = data.get("car_number") or s["car_number"]
+    tail = [("Coordenada central", s["coordinate"], 1), ("Bioma", bioma, 1) if bioma else ("Ano da imagem", str(s["image_year"] or "—"), 1),
+            ("Responsável técnico", _tech(s) or "—", 2)]
+    if not any(data.values()):
+        return [
+            [("Imóvel", s["imovel"], 1), ("Município / UF", s["location"], 1), ("Proprietário", s["proprietario"] or "—", 1), ("Finalidade", s["finalidade"], 1)],
+            [("Cadastro Ambiental Rural" if car else "Origem do perímetro", car or s["perimeter_source"], 3),
+             ("Situação do CAR" if car else "Área", (s["car_status"] or "Consultado") if car else area, 1)],
+            tail,
+        ]
+    client = " · ".join(v for v in (data["cliente"], data["documento"]) if v)
+    purpose = ("Finalidade", s["finalidade"], 1)
+    status = ("Situação do CAR", s["car_status"] if car and car == s["car_number"] else "", 1)
+    items = [("Imóvel", s["imovel"], 2), ("Município / UF", s["location"], 1), ("Área total", area, 1)]
+    items += [("Cliente", client, 2), ("Proprietário", s["proprietario"] or "—", 2)] if client else [("Proprietário", s["proprietario"] or "—", 2), purpose]
+    items += [("Número do CAR", car, 3), status] if car else [("Origem do perímetro", s["perimeter_source"], 2)]
+    items += [purpose] if client else []
+    items += [("CCIR", data["ccir"], 1), ("ITR / NIRF / CIB", data["itr"], 1), ("Matrícula", data["matricula"], 1),
+              ("Reserva legal", f"{_fmt(data['reserva_legal_ha'])} ha" if data["reserva_legal_ha"] else "", 1),
+              ("APP", f"{_fmt(data['app_ha'])} ha" if data["app_ha"] else "", 1), ("Cartório de registro", data["cartorio"], 2)]
+    rows: list[list[tuple[str, str, int]]] = [[]]
+    for item in items:
+        if not item[1]:
+            continue
+        if sum(cell[2] for cell in rows[-1]) + item[2] > 4:
+            rows.append([])
+        rows[-1].append(item)
+    return [*rows, tail]
 
 
 def _bf_summary(data: Any) -> dict[str, Any] | None:
@@ -891,27 +950,25 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
     p.image(mini, PAGE_W - MARGIN - 250, y - 8, 250, 330)
     p.para(PAGE_W - MARGIN - 250, y + 336, "Perímetro sobre imagem de satélite e classificação do uso do solo.", 250, 8.5, 400, FAINT, leading=12)
     gy = max(cy + 20, y + 380)
-    _eyebrow(p, MARGIN, gy, "Identificação")
-    grid = [
-        [("Imóvel", s["imovel"], 1), ("Município / UF", s["location"], 1), ("Proprietário", s["proprietario"] or "—", 1), ("Finalidade", s["finalidade"], 1)],
-        [("Cadastro Ambiental Rural" if s["car_number"] else "Origem do perímetro", s["car_number"] or s["perimeter_source"], 3),
-         ("Situação do CAR" if s["car_number"] else "Área", (s["car_status"] or "Consultado") if s["car_number"] else f"{_fmt(s['area_ha'])} ha", 1)],
-        [("Coordenada central", s["coordinate"], 1),
-         ("Bioma", rs["bioma"], 1) if rs and rs["bioma"] else ("Ano da imagem", str(s["image_year"] or "—"), 1),
-         ("Responsável técnico", _tech(s) or "—", 2)],
-    ]
+    _eyebrow(p, MARGIN, gy, "Identificação do imóvel")
+    grid = _identification(s, rs["bioma"] if rs else "")
+    noted = any((s.get("cadastro") or {}).values())
+    step = min(44.0, (PAGE_H - 52 - (24 if noted else 0) - gy - 8) / len(grid))  # com muitos dados, as linhas se juntam para caber na folha
     col = (PAGE_W - 2 * MARGIN - 3 * 18) / 4
     ry = gy + 8
     for row in grid:
         x = MARGIN
         for label, value, span in row:
             w = col * span + 18 * (span - 1)
-            _eyebrow(p, x, ry + 16, label)
+            _eyebrow(p, x, ry + step - 28, label)
             color = OK if label == "Situação do CAR" and value == "Ativo" else INK
-            p.text(x, ry + 31, _fit_text(value, 11, 600, w), 11, 600, color)
-            p.line(x, ry + 42, x + w, ry + 42, LINE_SOFT)
+            p.text(x, ry + step - 13, _fit_text(value, 11, 600, w), 11, 600, color)
+            p.line(x, ry + step - 2, x + w, ry + step - 2, LINE_SOFT)
             x += w + 18
-        ry += 44
+        ry += step
+    if noted:
+        p.text(MARGIN, ry + 15, "Registros, reserva legal e APP informados no cadastro do imóvel. Uso do solo, relevo e demais resultados são estimativas.",
+               8, 400, FAINT)
     _bottom(p, meta, n, total)
     c.showPage()
 

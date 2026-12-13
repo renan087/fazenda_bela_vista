@@ -44,7 +44,7 @@
   let toastT;
   // arquivo solto fora da área de envio não abre no navegador (perderia o formulário)
   document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
-  document.addEventListener('drop', (e) => { if (!e.target.closest || !e.target.closest('[data-ri-drop]')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => { if (!e.target.closest || !e.target.closest('[data-solta]')) e.preventDefault(); });
   const toast = (msg, warn) => {
     toastEl.textContent = msg;
     toastEl.classList.toggle('is-warn', !!warn);
@@ -162,7 +162,7 @@
       html = {
         report: empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/sisgeo">Nova análise</a>'),
         client: empty('user', 'Nenhum cliente cadastrado', 'Cadastre os produtores ou empresas para quem você faz os laudos.', '<button type="button" class="ri-btn is-primary" data-ri-new-client>Novo cliente</button>'),
-        prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', '<button type="button" class="ri-btn is-primary" data-ri-new-prop>Novo imóvel</button>'),
+        prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', '<a class="ri-btn is-primary" href="/sisgeo/imoveis/novo">Novo imóvel</a>'),
       }[k];
     } else if (!rows.length) {
       html = empty(k === 'report' ? 'doc' : k === 'client' ? 'user' : 'home', 'Nada com esse filtro', 'Troque a busca ou os filtros.');
@@ -200,36 +200,41 @@
   const head = (av, avCls, title, sub) => `<div class="ri-side-head"><span class="ri-av ${avCls}">${av}</span><div class="ri-side-tt"><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</div>
     <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>`;
 
+  const copyIcon = (text, name) => `<button type="button" class="ri-cp" data-copy="${esc(text)}" data-copy-name="${esc(name)}" aria-label="Copiar ${esc(name)}" title="Copiar"><span>${ic('copy', 15)}</span><span>${ic('check', 15, 2.6)}</span></button>`;
+  const ha = (n) => (n ? fmtHa(n) : '');
+  // linha da ficha: "Não informado" quando vazio e ícone de copiar quando pedido
+  const row = (label, value, o = {}) => `<div class="ri-fx${o.mono && value ? ' is-code' : ''}"><span>${esc(label)}</span><div><b class="${value ? '' : 'is-no'}">${value ? o.html || esc(value) : esc(o.none || 'Não informado')}</b>${value && o.copy !== false ? copyIcon(value, label) : ''}</div></div>`;
+  const block = (title, part, p, rows) => `<section class="ri-bl"><div class="ri-bl-h"><h4>${title}</h4><button type="button" class="ri-link" data-act="edit-prop" data-part="${part}" data-id="${p.id}" aria-label="Editar ${esc(title)}">${ic('edit', 14)}Editar</button></div>${rows}</section>`;
   const sideProp = (p) => {
     const reps = data.reports.filter((r) => r.property_id === p.id);
     const canGo = p.has_geometry || p.car_number;
-    const per = p.has_geometry ? `<span class="ri-pill is-ok">${ic('check', 12, 2.6)}Perímetro salvo</span>` : '<span class="ri-pill is-warn">Sem perímetro</span>';
-    return `${head(esc(initials(p.name)), '', p.name, p.location || 'Município não informado')}
-      <div>${per}</div>
-      <div class="ri-acts">
-        ${canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}Analisar no mapa</a>` : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-id="${p.id}">${ic('up', 17)}Informar o perímetro</button>`}
-        <button type="button" class="ri-btn" data-act="edit-prop" data-id="${p.id}">${ic('edit', 16)}Editar</button>
-        <a class="ri-btn" href="/sisgeo/laudos?imovel=${p.id}">${ic('doc', 16)}Laudos</a>
+    return `<div class="ri-side-head"><span class="ri-av">${esc(initials(p.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(p.name)}</h3>${copyIcon(p.name, 'Nome do imóvel')}</div><p>${esc([p.location || 'Município não informado', ha(p.total_area_ha)].filter(Boolean).join(' · '))}</p></div>
+      <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>
+      <div class="ri-acts is-two">
+        ${canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}Analisar</a><a class="ri-btn" href="/sisgeo?imovel=${p.id}&gerar=laudo">${ic('doc', 16)}Gerar laudo</a>`
+    : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar o perímetro</button>`}
       </div>
-      <div class="ri-kvs">
-        ${p.analysis ? kv('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita ao abrir'}`) : ''}
-        ${kv('Cliente', p.client_name ? `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` : '<span style="color:var(--ri-mut);font-weight:500">Sem cliente</span>', true)}
-        ${kv('Área', p.area_ha ? fmtHa(p.area_ha) : '')}
-        ${kv('CAR', p.car_number ? copyBtn(p.car_number, 'número do CAR') : '', true)}
-        ${kv('Matrícula', p.registration)}
-        ${kv('Perímetro de', p.geometry_source)}
-      </div>
+      ${block('Identificação', 'identificacao', p, row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
+      ${block('Registros do imóvel', 'registros', p, row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
+      ${block('CAR', 'car', p, row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
+      ${block('Perímetro', 'perimetro', p, row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
       ${p.notes ? `<div class="ri-note">${esc(p.notes)}</div>` : ''}
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
       ${miniReports(reps)}
       <button type="button" class="ri-link is-danger" data-act="del-prop" data-id="${p.id}">${ic('trash', 16)}Excluir imóvel</button>`;
   };
+  // edição por partes: cada bloco abre a sua gaveta e o resto do cadastro fica como está
+  const openPart = (part, p) => window.SisgeoImovel.abrir(part, {
+    csrf, imovel: p, clientes: data.clients, avisa: toast,
+    aoMudarClientes: (c) => { data.clients = c; renderAll(); },
+    aoSalvar: (out) => { data = { ...out.data, reports: out.data.reports || [] }; ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
+  });
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);
     return `${head(esc(initials(c.name)), 'is-user', c.name, c.document_label || 'Sem CPF/CNPJ')}
       <div class="ri-acts">
-        <button type="button" class="ri-btn is-primary" data-act="new-prop-for" data-id="${c.id}">${ic('plus', 17, 2.2)}Novo imóvel deste cliente</button>
+        <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo?cliente=${c.id}">${ic('plus', 17, 2.2)}Novo imóvel deste cliente</a>
         <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar</button>
         <a class="ri-btn" href="/sisgeo/laudos?cliente=${c.id}">${ic('doc', 16)}Laudos</a>
       </div>
@@ -348,14 +353,18 @@
   root.addEventListener('click', async (e) => {
     const cp = e.target.closest('[data-copy]');
     if (cp) {
-      try { await navigator.clipboard.writeText(cp.dataset.copy); toast('Copiado.'); } catch { toast('Não consegui copiar. Selecione e copie à mão.', true); }
+      try {
+        await navigator.clipboard.writeText(cp.dataset.copy);
+        toast(`${cp.dataset.copyName || 'Texto'}: copiado.`);
+        cp.classList.add('is-ok');
+        setTimeout(() => cp.classList.remove('is-ok'), 1600);
+      } catch { toast('Não consegui copiar. Selecione e copie à mão.', true); }
       return;
     }
     if (e.target.closest('[data-side-close]')) { closeSheet(); return; }
     const a = e.target.closest('[data-act]');
     if (!a) {
-      if (e.target.closest('[data-ri-new-prop]')) openProp(null);
-      else if (e.target.closest('[data-ri-new-client]')) openClient(null);
+      if (e.target.closest('[data-ri-new-client]')) openClient(null);
       return;
     }
     e.preventDefault();
@@ -364,9 +373,8 @@
     const c = byId(data.clients, id);
     const r = byId(data.reports, id);
     switch (a.dataset.act) {
-      case 'edit-prop': openProp(p); break;
+      case 'edit-prop': openPart(a.dataset.part, p); break;
       case 'edit-client': openClient(c); break;
-      case 'new-prop-for': openProp(null, { client_id: id }); break;
       case 'go-client':
         closeSheet();
         setTab('clientes');
@@ -414,7 +422,6 @@
   };
   const closePanel = () => {
     if (panel.hidden || saveBtn.disabled) return;
-    if (pState && pState.kind === 'client' && pState.back) { pState.back(); return; }
     panel.classList.remove('is-on'); scrim.classList.remove('is-on');
     setTimeout(() => { panel.hidden = true; scrim.hidden = true; }, reduce ? 0 : 240);
     pState = null;
@@ -437,30 +444,6 @@
   const busy = (on, label) => { saveBtn.disabled = on; saveBtn.textContent = on ? 'Salvando…' : label; };
   const field = (name, label, value, attrs = '', req = false) => `<div class="ri-field"><label for="ri-${name}">${esc(label)}${req ? ' <i>*</i>' : ''}</label>
     <input class="ri-in" id="ri-${name}" name="${name}" value="${esc(value || '')}" ${attrs}></div>`;
-  const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
-  const FILE_TXT = 'Arraste o arquivo do mapa aqui ou toque para escolher (KML, KMZ, GeoJSON ou .zip)';
-  const FILE_OK = /\.(kml|kmz|geojson|json|zip)$/i;
-  const splitLocation = (text) => {
-    const t = String(text || '').trim();
-    const m = t.match(/^(.*?)[\s,·\-/|(]+([A-Za-z]{2})\)?$/);
-    if (m && UFS.includes(m[2].toUpperCase())) return { uf: m[2].toUpperCase(), city: m[1].trim() };
-    if (UFS.includes(t.toUpperCase())) return { uf: t.toUpperCase(), city: '' };
-    return { uf: '', city: t };
-  };
-  const joinLocation = (uf, city) => [String(city || '').trim(), uf].filter(Boolean).join(', ');
-  const cityCache = {};
-  const loadCities = async (uf, list) => {
-    list.innerHTML = '';
-    if (!uf) return;
-    try {
-      if (!cityCache[uf]) {
-        const res = await fetch(`/sisgeo/municipios?uf=${encodeURIComponent(uf)}`, { credentials: 'same-origin' });
-        cityCache[uf] = res.ok ? ((await res.json()).municipalities || []) : [];
-      }
-      list.innerHTML = cityCache[uf].map((c) => `<option value="${esc(c)}"></option>`).join('');
-    } catch { /* sem a lista, o município continua livre para digitar */ }
-  };
-  const clientOptions = (sel) => `<option value="">Sem cliente</option>${data.clients.map((c) => `<option value="${c.id}"${String(c.id) === String(sel || '') ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}`;
   const readForm = () => {
     const out = {};
     Array.from(form.elements).forEach((el) => {
@@ -470,95 +453,12 @@
     return out;
   };
 
-  let propDraft = null;
-  function openProp(p, keep) {
-    const v = { ...(p || {}), ...(keep || {}) };
-    pState = { kind: 'prop', id: p ? p.id : (keep && keep.id) || null };
-    $('[data-ri-p-title]').textContent = pState.id ? 'Editar imóvel' : 'Novo imóvel';
-    $('[data-ri-p-sub]').textContent = pState.id ? 'Mudanças valem para as próximas análises.' : 'Com o perímetro salvo, a análise abre com um toque.';
-    const src = byId(data.properties, pState.id) || {};
-    const per = src.has_geometry
-      ? `<div class="ri-per"><span class="ic">${ic('check', 18, 2.4)}</span><div><b>Perímetro salvo · ${esc(src.area_label)}</b><span>${esc(src.geometry_source || 'Mapa do imóvel')}</span></div></div>`
-      : `<div class="ri-per is-none"><span class="ic">${ic('alert', 18)}</span><div><b>Ainda sem perímetro</b><span>Busque pelo CAR ou envie o arquivo do mapa.</span></div></div>`;
-    const loc = v.uf !== undefined || v.municipio !== undefined ? { uf: v.uf || '', city: v.municipio || '' } : splitLocation(v.location);
-    pBody.innerHTML = `
-      ${field('name', 'Nome do imóvel', v.name, 'maxlength="160" required placeholder="Ex.: Fazenda Boa Vista" autocomplete="off"', true)}
-      <div class="ri-field"><label for="ri-client">Cliente</label>
-        <div class="ri-inline"><select class="ri-in" id="ri-client" name="client_id">${clientOptions(v.client_id)}</select>
-        <button type="button" class="ri-btn" data-ri-sub-client>${ic('user', 16)}Novo</button></div></div>
-      <div class="ri-grid2">
-        <div class="ri-field"><label for="ri-uf">Estado</label>
-          <select class="ri-in" id="ri-uf" name="uf" data-ri-uf><option value="">Escolha</option>${UFS.map((u) => `<option value="${u}"${u === loc.uf ? ' selected' : ''}>${u}</option>`).join('')}</select></div>
-        ${field('municipio', 'Município', loc.city, `maxlength="120" autocomplete="off" list="ri-cities" placeholder="${loc.uf ? 'Digite o município' : 'Escolha o estado antes'}" data-ri-city`)}
-      </div>
-      <datalist id="ri-cities" data-ri-cities></datalist>
-      ${field('car_number', 'Número do CAR', v.car_number, 'maxlength="80" spellcheck="false" autocomplete="off" placeholder="Cole aqui o número do recibo" data-ri-car')}
-      ${field('registration', 'Matrícula', v.registration, 'maxlength="120" placeholder="Opcional"')}
-      <p class="ri-sec" style="margin-top:6px">Perímetro</p>
-      ${per}
-      <label class="ri-check"><span class="dt-chk"><input type="checkbox" class="dt-check" name="buscar_car" data-ri-buscar ${!src.has_geometry ? 'checked' : ''}></span><span>${src.has_geometry ? 'Buscar de novo no CAR ao salvar' : 'Buscar o perímetro no CAR ao salvar'}</span></label>
-      <label class="ri-file" data-ri-drop>${ic('up', 18)}<span data-ri-file-name>${FILE_TXT}</span>
-        <input type="file" name="arquivo" accept=".kml,.kmz,.geojson,.json,.zip" class="sr-only" data-ri-file></label>
-      <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
-    const file = pBody.querySelector('[data-ri-file]');
-    const drop = pBody.querySelector('[data-ri-drop]');
-    file.addEventListener('change', () => {
-      const f = file.files[0];
-      pBody.querySelector('[data-ri-file-name]').textContent = f ? f.name : FILE_TXT;
-      drop.classList.toggle('has-file', !!f);
-      if (f) pBody.querySelector('[data-ri-buscar]').checked = false;
-    });
-    let dragDepth = 0;
-    drop.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth += 1; drop.classList.add('is-drag'); });
-    drop.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-    drop.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) drop.classList.remove('is-drag'); });
-    drop.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dragDepth = 0;
-      drop.classList.remove('is-drag');
-      const f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (!f) return;
-      if (!FILE_OK.test(f.name)) { toast('Esse arquivo não serve. Use KML, KMZ, GeoJSON ou .zip do shapefile.', 'err'); return; }
-      const dt = new DataTransfer(); dt.items.add(f);
-      file.files = dt.files;
-      file.dispatchEvent(new Event('change'));
-    });
-    const ufSel = pBody.querySelector('[data-ri-uf]');
-    const city = pBody.querySelector('[data-ri-city]');
-    const cities = pBody.querySelector('[data-ri-cities]');
-    ufSel.addEventListener('change', () => {
-      city.placeholder = ufSel.value ? 'Digite o município' : 'Escolha o estado antes';
-      loadCities(ufSel.value, cities);
-    });
-    loadCities(ufSel.value, cities);
-    pBody.querySelector('[data-ri-car]').addEventListener('input', (e) => {
-      const m = e.target.value.trim().toUpperCase().match(/^([A-Z]{2})-/);
-      if (m && UFS.includes(m[1]) && !ufSel.value) { ufSel.value = m[1]; ufSel.dispatchEvent(new Event('change')); }
-    });
-    pBody.querySelector('[data-ri-sub-client]').addEventListener('click', () => {
-      propDraft = { ...readForm(), id: pState.id, file: file.files[0] || null };
-      openClient(null, (newId) => {
-        if (newId) propDraft.client_id = newId;
-        const keepFile = propDraft.file;
-        openProp(propDraft.id ? byId(data.properties, propDraft.id) : null, propDraft);
-        if (keepFile) {
-          const dt = new DataTransfer(); dt.items.add(keepFile);
-          const inp = pBody.querySelector('[data-ri-file]'); inp.files = dt.files; inp.dispatchEvent(new Event('change'));
-        }
-      });
-    });
-    busy(false, 'Salvar imóvel');
-    openPanel();
-  }
-
-  function openClient(c, onBack) {
+  function openClient(c) {
     const v = c || {};
-    const nested = typeof onBack === 'function';
-    pState = { kind: 'client', id: c ? c.id : null, back: nested ? () => onBack(null) : null, onSaved: nested ? onBack : null };
+    pState = { kind: 'client', id: c ? c.id : null };
     $('[data-ri-p-title]').textContent = c ? 'Editar cliente' : 'Novo cliente';
-    $('[data-ri-p-sub]').textContent = nested ? 'Depois de salvar, você volta para o imóvel.' : 'Produtor ou empresa para quem você faz os laudos.';
+    $('[data-ri-p-sub]').textContent = 'Produtor ou empresa para quem você faz os laudos.';
     pBody.innerHTML = `
-      ${nested ? `<button type="button" class="ri-back" data-ri-back>${ic('back', 16, 2.2)}Voltar ao imóvel</button>` : ''}
       ${field('name', 'Nome', v.name, 'maxlength="160" required placeholder="Nome completo ou razão social" autocomplete="off"', true)}
       ${field('document', 'CPF ou CNPJ', v.document_label, 'inputmode="numeric" maxlength="18" placeholder="Opcional" data-ri-doc')}
       <div class="ri-grid2">
@@ -566,8 +466,6 @@
         ${field('email', 'E-mail', v.email, 'type="email" maxlength="160" placeholder="Opcional"')}
       </div>
       <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
-    const back = pBody.querySelector('[data-ri-back]');
-    if (back) back.addEventListener('click', () => pState.back());
     const phone = pBody.querySelector('[data-ri-phone]');
     const maskPhone = () => {
       const d = phone.value.replace(/\D/g, '').slice(0, 11);
@@ -594,32 +492,15 @@
     e.preventDefault();
     if (!pState || saveBtn.disabled) return;
     const f = readForm();
-    if (!String(f.name || '').trim()) { setPanelError(pState.kind === 'prop' ? 'Informe o nome do imóvel.' : 'Informe o nome do cliente.'); form.elements.name.focus(); return; }
+    if (!String(f.name || '').trim()) { setPanelError('Informe o nome do cliente.'); form.elements.name.focus(); return; }
     setPanelError('');
     const label = saveBtn.textContent;
     busy(true, label);
     try {
-      if (pState.kind === 'client') {
-        const out = await post('/sisgeo/clientes/salvar', { ...f, id: pState.id || '' });
-        busy(false, label);
-        if (pState.onSaved) { toast('Cliente salvo e escolhido no imóvel.'); pState.onSaved(out.id); renderAll(); return; }
-        ui.sel = { kind: 'client', id: out.id };
-        renderAll(); closePanel(); toast(out.message || 'Cliente salvo.');
-      } else {
-        const fileEl = pBody.querySelector('[data-ri-file]');
-        const fields = { ...f, id: pState.id || '', location: joinLocation(f.uf, f.municipio) };
-        delete fields.uf; delete fields.municipio;
-        if (fileEl && fileEl.files[0]) fields.arquivo = fileEl.files[0];
-        if (!fields.car_number) fields.buscar_car = '';
-        saveBtn.textContent = fields.buscar_car || fields.arquivo ? 'Lendo o perímetro…' : 'Salvando…';
-        const wasId = pState.id;
-        const before = new Set(data.properties.map((p) => p.id));
-        const out = await post('/sisgeo/imoveis/salvar', fields);
-        busy(false, label);
-        const created = data.properties.find((p) => !before.has(p.id));
-        if (VIEW === 'imoveis') { setTab('imoveis'); ui.sel = { kind: 'prop', id: wasId || (created && created.id) }; }
-        renderAll(); closePanel(); toast(out.message || 'Imóvel salvo.', out.warn);
-      }
+      const out = await post('/sisgeo/clientes/salvar', { ...f, id: pState.id || '' });
+      busy(false, label);
+      ui.sel = { kind: 'client', id: out.id };
+      renderAll(); closePanel(); toast(out.message || 'Cliente salvo.');
     } catch (err) {
       busy(false, label);
       setPanelError(err.message);
@@ -630,4 +511,9 @@
   if (VIEW === 'imoveis' && ui.prop && byId(data.properties, ui.prop)) { ui.sel = { kind: 'prop', id: Number(ui.prop) }; ui.prop = ''; }
   if (VIEW === 'imoveis') setTab(ui.tab);
   renderAll();
+  if (VIEW === 'imoveis' && params.get('salvo') && ui.sel) {
+    toast('Imóvel salvo.');
+    history.replaceState(null, '', `/sisgeo/imoveis?imovel=${ui.sel.id}`);
+    if (!wide()) select('prop', ui.sel.id);
+  }
 })();

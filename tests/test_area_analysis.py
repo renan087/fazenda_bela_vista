@@ -1370,6 +1370,66 @@ def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, mon
     assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
 
 
+def test_property_registry_fields_are_saved_and_edited_by_parts(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()["id"]
+    page = area_app.get(f"/sisgeo/imoveis/novo?cliente={cid}")
+    assert page.status_code == 200 and "Novo imóvel" in page.text and "Ana Souza" in page.text
+
+    data = {"csrf_token": csrf, "name": "Fazenda Água Limpa", "client_id": str(cid), "location": "Piatã, BA", "car_number": "BA-2924306-ABC", "declared_area_ha": "1.186,40",
+            "ccir_number": "000.1", "itr_number": "0.2", "registration": "1.234", "registry_office": "Registro de Piatã", "legal_reserve_ha": "37,30", "app_ha": "",
+            "activities": "pecuaria,agricultura,invalida", "geometry": json.dumps(SQUARE), "geometry_from": "car"}
+    saved = area_app.post("/sisgeo/imoveis/salvar", data=data).json()
+    prop = saved["data"]["properties"][0]
+    assert saved["id"] == prop["id"] and prop["has_geometry"] and prop["geometry_source"] == "CAR (SICAR)" and 99 < prop["area_ha"] < 101.5
+    assert (prop["total_area_ha"], prop["legal_reserve_ha"], prop["app_ha"]) == (1186.4, 37.3, None)
+    assert prop["activities"] == "agricultura,pecuaria" and prop["activities_label"] == "Café e lavoura e Pecuária de corte"
+
+    # a gaveta de registros manda só os campos dela: o resto do cadastro fica como estava, e vazio apaga
+    edited = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "id": str(prop["id"]), "ccir_number": "000.9", "itr_number": ""}).json()["data"]["properties"][0]
+    assert edited == {**prop, "ccir_number": "000.9", "itr_number": ""}
+
+    # salvar a análise de novo também não apaga os registros
+    again = area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "name": "Fazenda Água Limpa", "client_id": str(cid), "imovel_id": str(prop["id"])}).json()
+    assert again["data"]["properties"][0]["registry_office"] == "Registro de Piatã"
+
+    bad = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "id": str(prop["id"]), "legal_reserve_ha": "abc"})
+    assert bad.status_code == 422 and "reserva legal" in bad.json()["message"]
+    assert area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "id": str(prop["id"]), "name": " "}).status_code == 422
+    center = area_app.get("/sisgeo/municipios", params={"uf": "BA", "cidade": "Piatã"}).json()["center"]
+    assert -14 < center[0] < -12 and -43 < center[1] < -41
+
+
+def test_report_shows_only_the_registry_data_left_on(area_app, monkeypatch):
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    meta = {"number": "2026-0001", "code": "ABCD-2345", "issued": "13/12/2026", "issued_long": "13 de dezembro de 2026", "month_label": "Dezembro de 2026", "verify_url": "https://x"}
+    payload = _laudo_payload()
+    on = {"cliente": "João da Silva", "documento": "12345678909", "car_number": "BA-2920205-ABC", "ccir": "000.1", "matricula": "1.234", "cartorio": "Registro de Piatã", "reserva_legal_ha": 37.3}
+    payload["form"]["cadastro"] = on
+
+    def second_page(p):
+        return _pages(ar.build_pdf(ar.build_summary(p), meta, uso=p["uso"], relevo=p["relevo"], geometry=p["perimeter"]["geometry"], fetcher=lambda z, t: {}))[1]
+
+    text = second_page(payload)
+    for expected in ("João da Silva · 123.456.789-09", "BA-2920205-ABC", "000.1", "1.234", "Registro de Piatã", "37,30 ha", "informados no cadastro do imóvel"):
+        assert expected in text
+    payload["form"]["cadastro"] = {"cliente": "João da Silva"}
+    text = second_page(payload)
+    assert "João da Silva" in text and "123.456" not in text and "BA-2920205-ABC" not in text
+
+    # o CPF sai no PDF, mas não fica no resumo que a página pública de verificação usa
+    from app.models.area_report import AreaReport
+
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    payload["form"].update({"cadastro": on, "salvar": True, "cadastrar_imovel": True, "dados_imovel": {"ccir_number": "000.1", "legal_reserve_ha": 37.3, "notes": "x"}})
+    assert area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).status_code == 200
+    db = next(area_app.app.dependency_overrides[get_db]())
+    assert "cadastro" not in db.query(AreaReport).one().summary
+    page = area_app.get("/sisgeo/imoveis").text
+    prop = json.loads(page.split('id="ri-data">')[1].split("</script>")[0])["properties"][0]
+    assert prop["ccir_number"] == "000.1" and prop["legal_reserve_ha"] == 37.3 and prop["notes"] == ""
+
+
 def test_reports_are_built_one_at_a_time(monkeypatch):
     import asyncio
 

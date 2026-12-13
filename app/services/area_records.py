@@ -38,6 +38,40 @@ def fmt_ha(value: float | None) -> str:
     return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " ha"
 
 
+def parse_ha(value: Any, label: str) -> float | None:
+    """Área digitada em pt-BR ("1.234,56") ou número; vazio vira None."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    else:
+        raw = re.sub(r"\s|ha$", "", str(value).strip().lower())
+        if not raw:
+            return None
+        if "," in raw:
+            raw = raw.replace(".", "").replace(",", ".")
+        try:
+            number = float(raw)
+        except ValueError as exc:
+            raise AreaRecordError(f"Confira a {label}. Use só números, como 37,30.") from exc
+    if not 0 <= number < 10_000_000:
+        raise AreaRecordError(f"Confira a {label}. O valor parece errado.")
+    return round(number, 4)
+
+
+def clean_activities(value: Any) -> str | None:
+    from app.services.livestock import ACTIVITY_CODES
+
+    picked = {part.strip() for part in str(value or "").split(",")}
+    return ",".join(code for code in ACTIVITY_CODES if code in picked) or None
+
+
+def activities_label(value: str | None) -> str:
+    from app.services.livestock import ACTIVITY_LABELS
+
+    return " e ".join(ACTIVITY_LABELS[code] for code in str(value or "").split(",") if code in ACTIVITY_LABELS)
+
+
 class Scope:
     """Quem enxerga os registros: a organização e quem criou (cada usuário vê só o que ele criou)."""
 
@@ -130,11 +164,18 @@ def get_property(db: Session, org_id: int | None, prop_id: Any) -> AreaProperty 
     return _org_filter(db.query(AreaProperty), AreaProperty, org_id).filter(AreaProperty.id == pid).first()
 
 
+_TEXT_FIELDS = {"ccir_number": 80, "itr_number": 100, "registry_office": 180}
+_AREA_FIELDS = {"declared_area_ha": "área total", "legal_reserve_ha": "reserva legal", "app_ha": "área de APP"}
+
+
 def save_property(db: Session, org_id: int | None, data: dict, user_email: str = "", prop_id: Any = None, perimeter: dict | None = None) -> AreaProperty:
-    """Grava o imóvel. `perimeter` (de describe_perimeter) troca o desenho guardado quando vem."""
+    """Grava o imóvel. `perimeter` (de describe_perimeter) troca o desenho guardado quando vem.
+
+    Num imóvel que já existe, só muda o que veio em `data`: a edição é por partes e o resto fica como está."""
     name = _clean(data.get("name"), 160)
-    if len(name) < 2:
+    if len(name) < 2 and ("name" in data or not prop_id):
         raise AreaRecordError("Informe o nome do imóvel.")
+    areas = {key: parse_ha(data.get(key), label) for key, label in _AREA_FIELDS.items() if key in data}
     client_id = data.get("client_id")
     client = get_client(db, org_id, client_id) if client_id not in (None, "", "0", 0) else None
     if client_id not in (None, "", "0", 0) and client is None:
@@ -146,12 +187,25 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
     else:
         prop = AreaProperty(organization_id=_org(org_id), created_by=user_email)
         db.add(prop)
-    prop.name = name
-    prop.client_id = client.id if client else None
-    prop.location = _clean(data.get("location"), 160)
-    prop.car_number = _clean(data.get("car_number"), 80).upper()
-    prop.registration = _clean(data.get("registration"), 120)
-    prop.notes = str(data.get("notes") or "").strip()[:1500]
+    if name:
+        prop.name = name
+    if "client_id" in data:
+        prop.client_id = client.id if client else None
+    if "location" in data:
+        prop.location = _clean(data.get("location"), 160)
+    if "car_number" in data:
+        prop.car_number = _clean(data.get("car_number"), 80).upper()
+    if "registration" in data:
+        prop.registration = _clean(data.get("registration"), 120)
+    if "notes" in data:
+        prop.notes = str(data.get("notes") or "").strip()[:1500]
+    for key, limit in _TEXT_FIELDS.items():
+        if key in data:
+            setattr(prop, key, _clean(data.get(key), limit) or None)
+    for key, number in areas.items():
+        setattr(prop, key, number or None)
+    if "activities" in data:
+        prop.activities = clean_activities(data.get("activities"))
     if perimeter:
         set_perimeter(prop, perimeter)
     db.flush()
@@ -199,6 +253,10 @@ def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None,
     return {
         "id": p.id, "name": p.name, "client_id": p.client_id, "client_name": client.name if client else "",
         "location": p.location or "", "car_number": p.car_number or "", "registration": p.registration or "",
+        "ccir_number": p.ccir_number or "", "itr_number": p.itr_number or "", "registry_office": p.registry_office or "",
+        "legal_reserve_ha": p.legal_reserve_ha, "app_ha": p.app_ha,
+        "activities": p.activities or "", "activities_label": activities_label(p.activities),
+        "total_area_ha": p.declared_area_ha or p.area_ha,
         "notes": p.notes or "", "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha), "has_geometry": bool(p.geometry),
         "geometry_source": p.geometry_source or "", "reports": (reports or {}).get(p.id, 0),
         "analysis": (analyses or {}).get(p.id),  # última análise guardada: data e se ainda vale
@@ -260,6 +318,10 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     return data
 
 
+# O que a janela do laudo pode preencher quando a fazenda ainda não está em Imóveis.
+_REPORT_FIELDS = ("car_number", "registration", *_TEXT_FIELDS, "legal_reserve_ha", "app_ha")
+
+
 def store_report(db: Session, org_id: int | None, *, report_id: int | None, number: str, summary: dict, form: dict, perimeter: dict,
                  pdf: bytes, file_name: str, user_email: str) -> AreaSavedReport:
     """Guarda o laudo emitido. Liga ao imóvel/cliente escolhidos ou cadastra o imóvel novo quando pedido."""
@@ -269,6 +331,7 @@ def store_report(db: Session, org_id: int | None, *, report_id: int | None, numb
         prop = save_property(db, org_id, {
             "name": summary.get("imovel") or form.get("imovel"), "client_id": client.id if client else None,
             "location": (perimeter or {}).get("location") or "", "car_number": (perimeter or {}).get("car_number") or "",
+            **{k: v for k, v in (form["dados_imovel"] if isinstance(form.get("dados_imovel"), dict) else {}).items() if k in _REPORT_FIELDS and v not in (None, "")},
         }, user_email)
         if perimeter and perimeter.get("geometry"):
             set_perimeter(prop, perimeter)

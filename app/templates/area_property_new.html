@@ -1,0 +1,35 @@
+{% extends "area_analysis_layout.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1">{% endblock %}
+{% block content %}
+<div class="gi gi-page" data-pn data-csrf="{{ csrf_token }}">
+  <div class="gi-wiz">
+    <nav class="gi-crumb" aria-label="Caminho"><a href="/sisgeo/imoveis">Imóveis</a><span aria-hidden="true">/</span><span>Novo imóvel</span></nav>
+    <h1 class="gi-h1">Novo imóvel</h1>
+    <p class="gi-sub">Comece pelo essencial. Os dados para o laudo podem ser completados depois.</p>
+    <ol class="gi-steps" data-pn-steps></ol>
+    <div class="gi-mprog"><b data-pn-mstep></b><div class="gi-prog" aria-hidden="true" data-pn-prog></div></div>
+    <form data-pn-form novalidate>
+      <section class="gi-sec" aria-live="off">
+        <div class="gi-box is-err" data-pn-error role="alert" hidden style="margin-bottom:16px"></div>
+        <div data-pn-step="1"></div>
+        <div data-pn-step="2" hidden>
+          <h2 class="gi-h2" tabindex="-1">Perímetro no mapa</h2>
+          <p class="gi-desc">É o contorno que o SiSGeo analisa. Com ele salvo, a análise abre com um toque.</p>
+          <div data-pn-per></div>
+        </div>
+        <div data-pn-step="3" hidden></div>
+        <div data-pn-step="4" hidden></div>
+      </section>
+      <div class="gi-foot">
+        <button type="button" class="gi-btn" data-pn-back>Cancelar</button>
+        <div><button type="button" class="gi-btn" data-pn-skip hidden>Pular</button><button type="submit" class="gi-btn is-primary" data-pn-next>Continuar</button></div>
+      </div>
+    </form>
+  </div>
+  <div class="gi-toast" data-pn-toast role="status" aria-live="polite"></div>
+</div>
+<script type="application/json" id="pn-data">{{ pn_data|tojson }}</script>
+<script src="/static/js/sisgeo_imovel.js?v=1"></script>
+<script src="/static/js/sisgeo_imovel_novo.js?v=1"></script>
+{% endblock %}

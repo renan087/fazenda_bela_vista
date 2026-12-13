@@ -1,0 +1,407 @@
+/* SiSGeo · peças do cadastro do imóvel usadas em Novo imóvel, na edição e na janela do laudo:
+   campos, gavetas por partes (por cima da tela, sem perder o que já foi preenchido) e escolha do perímetro. */
+window.SisgeoImovel = (() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const P = {
+    x: 'm6 6 12 12M18 6 6 18', check: 'M5 12l5 5 9-11', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+    user: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6', undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', chev: 'm9 6 6 6-6 6', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  };
+  const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+  const ESTADOS = { AC: 'Acre', AL: 'Alagoas', AP: 'Amapá', AM: 'Amazonas', BA: 'Bahia', CE: 'Ceará', DF: 'Distrito Federal', ES: 'Espírito Santo', GO: 'Goiás', MA: 'Maranhão', MT: 'Mato Grosso', MS: 'Mato Grosso do Sul', MG: 'Minas Gerais', PA: 'Pará', PB: 'Paraíba', PR: 'Paraná', PE: 'Pernambuco', PI: 'Piauí', RJ: 'Rio de Janeiro', RN: 'Rio Grande do Norte', RS: 'Rio Grande do Sul', RO: 'Rondônia', RR: 'Roraima', SC: 'Santa Catarina', SP: 'São Paulo', SE: 'Sergipe', TO: 'Tocantins' };
+  const ATIVIDADES = [['agricultura', 'Café e lavoura'], ['pecuaria', 'Pecuária de corte']];
+
+  // ------------------------------------------------------------ números, máscaras e endereço
+  const num = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const lerNum = (t) => { const s = String(t || '').replace(/\./g, '').replace(',', '.'); return s && !Number.isNaN(Number(s)) ? Number(s) : null; };
+  const mascaraHa = (el) => { const d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 11); el.value = d ? num(Number(d) / 100) : ''; };
+  const mascaraDoc = (el) => {
+    const d = el.value.replace(/\D/g, '').slice(0, 14);
+    el.value = d.length <= 11
+      ? d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+      : d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2})$/, '$1.$2.$3/$4-$5').replace(/-$/, '');
+  };
+  const mascaraFone = (el) => {
+    const d = el.value.replace(/\D/g, '').slice(0, 11);
+    if (d.length <= 2) { el.value = d ? `(${d}` : ''; return; }
+    const rest = d.slice(2); const cut = d.length === 11 ? 5 : 4;
+    el.value = `(${d.slice(0, 2)}) ${rest.length > cut ? `${rest.slice(0, cut)}-${rest.slice(cut)}` : rest}`;
+  };
+  const separaLocal = (text) => {
+    const t = String(text || '').trim();
+    const m = t.match(/^(.*?)[\s,·\-/|(]+([A-Za-z]{2})\)?$/);
+    if (m && ESTADOS[m[2].toUpperCase()]) return { uf: m[2].toUpperCase(), municipio: m[1].trim() };
+    if (ESTADOS[t.toUpperCase()]) return { uf: t.toUpperCase(), municipio: '' };
+    return { uf: '', municipio: t };
+  };
+  const juntaLocal = (uf, municipio) => [String(municipio || '').trim(), uf].filter(Boolean).join(', ');
+  const cidades = {};
+  const carregaCidades = async (uf, lista) => {
+    lista.innerHTML = '';
+    if (!uf) return;
+    try {
+      if (!cidades[uf]) {
+        const res = await fetch(`/sisgeo/municipios?uf=${encodeURIComponent(uf)}`, { credentials: 'same-origin' });
+        cidades[uf] = res.ok ? ((await res.json()).municipalities || []) : [];
+      }
+      lista.innerHTML = cidades[uf].map((c) => `<option value="${esc(c)}"></option>`).join('');
+    } catch { /* sem a lista, o município continua livre para digitar */ }
+  };
+
+  const envia = async (url, csrf, campos) => {
+    const body = new FormData();
+    body.append('csrf_token', csrf);
+    Object.entries(campos || {}).forEach(([k, v]) => { if (v != null) body.append(k, v); });
+    let res;
+    try { res = await fetch(url, { method: 'POST', body, credentials: 'same-origin' }); } catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui concluir agora. Tente de novo em alguns minutos.');
+    return out;
+  };
+
+  // ------------------------------------------------------------ campos
+  let seq = 0;
+  const campo = (name, label, value, o = {}) => {
+    const id = `gi-${name}-${seq += 1}`;
+    return `<div class="gi-f"><label class="gi-lab" for="${id}">${esc(label)}${o.obrig ? ' <i aria-hidden="true">*</i>' : ''}${o.doCar ? '<span class="gi-src" data-gi-docar hidden>Do CAR</span>' : ''}</label>`
+      + `<input id="${id}" class="gi-in${o.mono ? ' is-mono' : ''}" name="${name}" value="${esc(value || '')}" ${o.attrs || ''}${o.obrig ? ' required' : ''}>${o.ajuda ? `<span class="gi-help">${esc(o.ajuda)}</span>` : ''}</div>`;
+  };
+  const haAttr = 'inputmode="numeric" maxlength="16" placeholder="0,00" autocomplete="off" data-gi-ha';
+  const opcoesCliente = (clientes, sel) => `<option value="">Sem cliente</option>${clientes.map((c) => `<option value="${c.id}"${String(c.id) === String(sel || '') ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}`;
+  const campoCliente = (clientes, sel) => {
+    const id = `gi-cli-${seq += 1}`;
+    return `<div class="gi-f"><label class="gi-lab" for="${id}">Cliente</label><div class="gi-inl"><select class="gi-in" id="${id}" name="client_id" data-gi-cliente>${opcoesCliente(clientes, sel)}</select>`
+      + `<button type="button" class="gi-btn" data-gi-novo-cliente aria-label="Novo cliente">${ic('user', 17)}<span>Novo<span class="gi-so-d"> cliente</span></span></button></div>`
+      + '<span class="gi-help">Produtor ou empresa para quem você faz o laudo. O nome sai no laudo.</span></div>';
+  };
+  const camposIdent = (v, doCar, ajudaArea, soNome) => {
+    const req = soNome ? '' : ' <i aria-hidden="true">*</i>';
+    const n = seq += 1;
+    const src = doCar ? '<span class="gi-src" data-gi-docar hidden>Do CAR</span>' : '';
+    return `${campo('name', 'Nome do imóvel', v.name, { obrig: true, doCar, attrs: 'maxlength="160" placeholder="Ex.: Fazenda Água Limpa" autocomplete="off"' })}
+      <div class="gi-g2"><div class="gi-f"><label class="gi-lab" for="gi-uf-${n}">Estado${req}${src}</label><select class="gi-in" id="gi-uf-${n}" name="uf" data-gi-uf${soNome ? '' : ' required'}><option value="">Selecione o estado</option>${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}"${k === v.uf ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="gi-f"><label class="gi-lab" for="gi-mun-${n}">Município${req}${src}</label><input class="gi-in" id="gi-mun-${n}" name="municipio" value="${esc(v.municipio || '')}" maxlength="120" autocomplete="off" list="gi-cid-${n}" placeholder="Escolha o município" data-gi-mun${soNome ? '' : ' required'}><datalist id="gi-cid-${n}" data-gi-cidades></datalist></div></div>
+      <div class="gi-g2">${campo('declared_area_ha', 'Área total (ha)', v.declared_area_ha ? num(v.declared_area_ha) : '', { obrig: !soNome, doCar, ajuda: ajudaArea, attrs: haAttr })}</div>`;
+  };
+  const camposRegistro = (v) => campo('ccir_number', 'CCIR', v.ccir_number, { ajuda: 'Certificado de Cadastro de Imóvel Rural, emitido pelo Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
+    + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
+    + campo('registration', 'Matrícula', v.registration, { attrs: 'maxlength="120" placeholder="Número da matrícula" autocomplete="off"' })
+    + campo('registry_office', 'Cartório de registro', v.registry_office, { attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' });
+  const camposArea = (v) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num(v.legal_reserve_ha) : '', { ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num(v.app_ha) : '', { ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
+  const camposAtividade = (v) => {
+    const on = String(v.activities || '').split(',');
+    return `<div class="gi-f" role="group" aria-label="Atividades da fazenda"><span class="gi-lab">Atividades da fazenda</span><div class="gi-chks">${ATIVIDADES.map(([k, t]) => `<label class="gi-chk"><span class="dt-chk"><input type="checkbox" class="dt-check" data-gi-atv value="${k}"${on.includes(k) ? ' checked' : ''}></span>${t}</label>`).join('')}</div></div>`;
+  };
+  const campoObs = (v) => { const n = seq += 1; return `<div class="gi-f"><label class="gi-lab" for="gi-obs-${n}">Observações gerais</label><textarea class="gi-in" id="gi-obs-${n}" name="notes" rows="3" maxlength="1500" placeholder="Acesso, ponto de referência, contato do administrador…">${esc(v.notes || '')}</textarea></div>`; };
+
+  // Liga máscaras, municípios e o botão Novo cliente de um trecho de formulário.
+  const liga = (el, o = {}) => {
+    el.querySelectorAll('[data-gi-ha]').forEach((i) => i.addEventListener('input', () => mascaraHa(i)));
+    const uf = el.querySelector('[data-gi-uf]');
+    if (uf) {
+      const lista = el.querySelector('[data-gi-cidades]');
+      uf.addEventListener('change', () => carregaCidades(uf.value, lista));
+      carregaCidades(uf.value, lista);
+    }
+    const novo = el.querySelector('[data-gi-novo-cliente]');
+    if (novo) {
+      novo.addEventListener('click', () => abrir('cliente', {
+        csrf: o.csrf, sub: 'Depois de salvar, você volta para o imóvel.',
+        aoSalvar: (out) => {
+          if (o.clientes) o.clientes(out.data.clients);
+          el.querySelector('[data-gi-cliente]').innerHTML = opcoesCliente(out.data.clients, out.id);
+          if (o.avisa) o.avisa('Cliente cadastrado e já escolhido.');
+        },
+      }));
+    }
+  };
+  const le = (el) => {
+    const out = {};
+    el.querySelectorAll('input[name],select[name],textarea[name]').forEach((i) => { out[i.name] = i.value.trim(); });
+    if (el.querySelector('[data-gi-atv]')) out.activities = [...el.querySelectorAll('[data-gi-atv]:checked')].map((i) => i.value).join(',');
+    if ('uf' in out) { out.location = juntaLocal(out.uf, out.municipio); }
+    return out;
+  };
+  // Devolve a mensagem do primeiro campo que falta e põe o cursor nele.
+  const falta = (el, semArea) => {
+    const msgs = { name: 'Informe o nome do imóvel.', uf: 'Escolha o estado.', municipio: 'Informe o município.', declared_area_ha: 'Informe a área total do imóvel.' };
+    let first = '';
+    el.querySelectorAll('[required]').forEach((i) => {
+      const bad = !i.value.trim() && !(semArea && i.name === 'declared_area_ha');
+      i.setAttribute('aria-invalid', String(bad));
+      if (bad && !first) { first = msgs[i.name] || 'Preencha o campo.'; i.focus(); }
+    });
+    return first;
+  };
+
+  // ------------------------------------------------------------ gavetas
+  const pilha = [];
+  const abreGaveta = ({ titulo, sub, corpo, salvar = 'Salvar', larga, pronto, aoEnviar }) => {
+    const host = document.createElement('div');
+    host.className = 'gi';
+    const t = `gi-t-${seq += 1}`;
+    host.innerHTML = `<div class="gi-scrim"></div><section class="gi-dr${larga ? ' is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${t}"><form novalidate style="display:contents">
+      <div class="gi-dr-h"><div><h2 class="gi-h2" id="${t}">${esc(titulo)}</h2><p class="gi-desc">${esc(sub || '')}</p></div><button type="button" class="gi-x" data-gi-fecha aria-label="Fechar">${ic('x', 18, 2)}</button></div>
+      <div class="gi-dr-b"><div class="gi-box is-err" role="alert" data-gi-erro hidden></div>${corpo}</div>
+      <div class="gi-dr-f"><button type="button" class="gi-btn" data-gi-fecha>Cancelar</button><button type="submit" class="gi-btn is-primary">${esc(salvar)}</button></div></form></section>`;
+    document.body.appendChild(host);
+    const z = 1300 + pilha.length * 10;
+    const scrim = host.querySelector('.gi-scrim'); const dr = host.querySelector('.gi-dr');
+    scrim.style.zIndex = z; dr.style.zIndex = z + 1;
+    const antes = document.activeElement;
+    const go = host.querySelector('[type=submit]');
+    const erro = (m) => { const e = host.querySelector('[data-gi-erro]'); e.textContent = m || ''; e.hidden = !m; if (m) host.querySelector('.gi-dr-b').scrollTop = 0; };
+    const g = {
+      host, corpo: host.querySelector('.gi-dr-b'), erro, fechada: false,
+      fecha(forca) {
+        if (g.fechada || (go.disabled && !forca)) return;
+        g.fechada = true;
+        pilha.splice(pilha.indexOf(g), 1);
+        scrim.classList.remove('is-on'); dr.classList.remove('is-on');
+        setTimeout(() => host.remove(), reduce ? 0 : 240);
+        if (antes && document.contains(antes)) antes.focus({ preventScroll: true });
+      },
+    };
+    pilha.push(g);
+    host.querySelectorAll('[data-gi-fecha]').forEach((b) => b.addEventListener('click', () => g.fecha()));
+    scrim.addEventListener('click', () => g.fecha());
+    host.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (go.disabled) return;
+      erro('');
+      go.disabled = true; go.textContent = 'Salvando…';
+      try { if (await aoEnviar(g) !== false) g.fecha(true); } catch (err) { erro(err.message); }
+      go.disabled = false; go.textContent = salvar;
+    });
+    requestAnimationFrame(() => { scrim.classList.add('is-on'); dr.classList.add('is-on'); });
+    if (pronto) pronto(g);
+    setTimeout(() => { const f = g.corpo.querySelector('input:not([type=file]):not([type=checkbox]),select'); if (f && !g.fechada) f.focus({ preventScroll: true }); }, reduce ? 0 : 260);
+    return g;
+  };
+  // Esc e Tab valem só para a gaveta de cima; a janela de baixo não fecha junto.
+  window.addEventListener('keydown', (e) => {
+    const g = pilha[pilha.length - 1];
+    if (!g) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); g.fecha(); return; }
+    if (e.key !== 'Tab') return;
+    const f = [...g.host.querySelectorAll('button,input,select,textarea,a[href]')].filter((x) => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    const last = f[f.length - 1];
+    if (!g.host.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); } else if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); f[0].focus(); }
+  }, true);
+
+  const achouCar = (d) => `<div class="gi-box is-ok">${ic('check', 18, 2.2)}<div><b>Imóvel encontrado no CAR</b>${esc([d.location, d.area_label].filter(Boolean).join(' · '))}</div></div>`;
+  const buscaCar = (csrf, numero) => envia('/sisgeo/perimetro', csrf, { mode: 'car', car: numero }).then((o) => o.data);
+
+  /* abrir(parte, { csrf, imovel, clientes, aoSalvar, avisa, sub })
+     Com imovel.id grava no cadastro; sem id devolve só os valores (laudo de área ainda não cadastrada). */
+  function abrir(parte, o) {
+    const im = o.imovel || {};
+    const grava = async (campos) => {
+      if (!im.id) { o.aoSalvar({ valores: campos }); return; }
+      o.aoSalvar(await envia('/sisgeo/imoveis/salvar', o.csrf, { id: im.id, ...campos }));
+    };
+    if (parte === 'cliente') {
+      const c = o.cliente || {};
+      return abreGaveta({
+        titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente',
+        corpo: campo('name', 'Nome', c.name, { obrig: true, attrs: 'maxlength="160" placeholder="Nome completo ou razão social" autocomplete="off"' })
+          + campo('document', 'CPF ou CNPJ', c.document_label, { attrs: 'inputmode="numeric" maxlength="18" placeholder="Opcional" autocomplete="off" data-doc' })
+          + `<div class="gi-g2">${campo('phone', 'Telefone', c.phone, { attrs: 'type="tel" inputmode="tel" maxlength="15" placeholder="(00) 00000-0000" data-fone' })}${campo('email', 'E-mail', c.email, { attrs: 'type="email" maxlength="160" placeholder="Opcional"' })}</div>`,
+        pronto: (g) => {
+          const d = g.corpo.querySelector('[data-doc]'); d.addEventListener('input', () => mascaraDoc(d));
+          const f = g.corpo.querySelector('[data-fone]'); f.addEventListener('input', () => mascaraFone(f));
+        },
+        aoEnviar: async (g) => {
+          const v = le(g.corpo);
+          if (!v.name) { g.erro('Informe o nome do cliente.'); g.corpo.querySelector('[name=name]').focus(); return false; }
+          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, id: c.id || '', notes: c.notes || '' }));
+          return true;
+        },
+      });
+    }
+    if (parte === 'identificacao') {
+      const loc = separaLocal(im.location);
+      return abreGaveta({
+        titulo: 'Editar identificação', sub: 'Cliente, nome, localização e área.',
+        corpo: campoCliente(o.clientes || [], im.client_id) + camposIdent({ ...im, ...loc, declared_area_ha: im.total_area_ha }, false, im.has_geometry ? `A análise usa a área do mapa: ${im.area_label}.` : '', true) + camposAtividade(im) + campoObs(im),
+        pronto: (g) => liga(g.corpo, { csrf: o.csrf, clientes: o.aoMudarClientes, avisa: o.avisa }),
+        aoEnviar: async (g) => {
+          const m = falta(g.corpo, true);
+          if (m) { g.erro(m); return false; }
+          const v = le(g.corpo);
+          delete v.uf; delete v.municipio;
+          await grava(v);
+          return true;
+        },
+      });
+    }
+    if (parte === 'registros') {
+      return abreGaveta({ titulo: 'Registros do imóvel', sub: 'Números oficiais da propriedade.', corpo: camposRegistro(im), aoEnviar: async (g) => { await grava(le(g.corpo)); return true; } });
+    }
+    if (parte === 'car') {
+      return abreGaveta({
+        titulo: 'CAR do imóvel', sub: 'Consulte e complete com o recibo.',
+        corpo: `<div class="gi-f"><label class="gi-lab" for="gi-carn">Número do CAR</label><div class="gi-inl"><input id="gi-carn" class="gi-in is-mono" name="car_number" value="${esc(im.car_number || '')}" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-gi-consulta>Consultar</button></div><span class="gi-help">Nada muda no imóvel até você salvar.</span></div><div data-gi-achou></div>${camposArea(im)}`,
+        pronto: (g) => {
+          liga(g.corpo);
+          const b = g.corpo.querySelector('[data-gi-consulta]'); const inp = g.corpo.querySelector('#gi-carn');
+          b.addEventListener('click', async () => {
+            if (!inp.value.trim()) { g.erro('Informe o número do CAR.'); inp.focus(); return; }
+            g.erro(''); b.disabled = true; b.textContent = 'Consultando…';
+            try { const d = await buscaCar(o.csrf, inp.value.trim()); inp.value = d.car_number || inp.value; g.corpo.querySelector('[data-gi-achou]').innerHTML = achouCar(d); } catch (err) { g.corpo.querySelector('[data-gi-achou]').innerHTML = ''; g.erro(err.message); }
+            b.disabled = false; b.textContent = 'Consultar';
+          });
+        },
+        aoEnviar: async (g) => { await grava(le(g.corpo)); return true; },
+      });
+    }
+    if (parte === 'perimetro') {
+      let per;
+      return abreGaveta({
+        titulo: 'Perímetro no mapa', sub: im.has_geometry ? `Hoje: ${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}. O novo entra no lugar.` : 'É o contorno que o SiSGeo analisa.', larga: true, salvar: 'Salvar perímetro', corpo: '<div data-gi-per></div>',
+        pronto: (g) => { per = perimetro(g.corpo.querySelector('[data-gi-per]'), { csrf: o.csrf, carNumero: () => im.car_number, local: () => separaLocal(im.location), erro: g.erro }); },
+        aoEnviar: async (g) => {
+          const v = await per.valor();
+          if (!v) { g.erro(per.modo() ? 'Marque pelo menos 3 cantos no mapa ou escolha o arquivo.' : 'Escolha como informar o perímetro.'); return false; }
+          await grava(v.campos);
+          return true;
+        },
+      });
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ perímetro: CAR, desenho ou arquivo
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  const criaMapa = (el, opt = {}) => {
+    const m = L.map(el, { zoomControl: !opt.parado, scrollWheelZoom: false, dragging: !opt.parado, doubleClickZoom: false, maxZoom: 19, ...(opt.parado ? { touchZoom: false, keyboard: false, boxZoom: false } : {}) }).setView([-14.5, -47], 4);
+    if (m.zoomControl) m.zoomControl.setPosition('bottomright');
+    L.tileLayer(`${ESRI}World_Imagery/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics' }).addTo(m);
+    L.tileLayer(`${ESRI}Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, opacity: 0.85 }).addTo(m);
+    return m;
+  };
+  const TRACO = { color: '#FFFFFF', weight: 3, fillColor: '#9BCB6B', fillOpacity: 0.28 };
+  const areaHa = (pts) => {
+    const R = 6378137; const rad = Math.PI / 180; let t = 0;
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; t += (q.lng - p.lng) * rad * (2 + Math.sin(p.lat * rad) + Math.sin(q.lat * rad)); });
+    return Math.abs((t * R * R) / 2) / 10000;
+  };
+  function perimetro(el, o) {
+    const st = { modo: '', car: null, arquivo: null, pts: [], mapa: null, camada: null, cantos: [], centro: '' };
+    el.innerHTML = `<div class="gi-opts${o.depois ? '' : ' is-3'}"></div><div data-corpo></div>`;
+    const opts = el.querySelector('.gi-opts'); const corpo = el.querySelector('[data-corpo]');
+    const pinta = () => {
+      const car = st.car; const n = !car && (o.carNumero ? o.carNumero() : '');
+      const op = (k, t, d, tag, off) => `<button type="button" class="gi-opt" data-modo="${k}" aria-pressed="${st.modo === k}"${off ? ' disabled' : ''}>${tag || ''}<b>${t}</b><span>${esc(d)}</span></button>`;
+      opts.innerHTML = op('car', 'Usar o perímetro do CAR', car ? `${car.area_label}, já encontrado` : n ? 'Busca pelo número do cadastro' : o.depois ? 'Busque o CAR no passo 1' : 'Informe antes o número do CAR', car ? '<span class="gi-tag">Recomendado</span>' : '', !car && !n)
+        + op('desenho', 'Desenhar no mapa', 'Marque os cantos da propriedade') + op('arquivo', 'Importar arquivo', 'KML, KMZ, GeoJSON ou .zip') + (o.depois ? op('depois', 'Fazer depois', 'O imóvel fica salvo sem mapa') : '');
+    };
+    const tira = () => { if (st.mapa) { st.mapa.remove(); st.mapa = null; } st.cantos = []; st.camada = null; };
+    const mostra = (geo) => { st.camada = L.geoJSON(geo, { style: TRACO, interactive: false }).addTo(st.mapa); st.mapa.invalidateSize(); st.mapa.fitBounds(st.camada.getBounds(), { padding: [24, 24], animate: false }); };
+    const redesenha = () => {
+      st.cantos.forEach((c) => c.remove());
+      if (st.camada) st.camada.remove();
+      st.camada = st.pts.length > 2 ? L.polygon(st.pts, { ...TRACO, interactive: false }) : L.polyline(st.pts, { ...TRACO, interactive: false });
+      st.camada.addTo(st.mapa);
+      st.cantos = st.pts.map((p, i) => {
+        const c = L.marker(p, { draggable: true, keyboard: false, icon: L.divIcon({ className: '', html: '<div class="gi-corner"></div>', iconSize: [16, 16] }) }).addTo(st.mapa);
+        c.on('drag', () => { st.pts[i] = c.getLatLng(); st.camada.setLatLngs(st.pts); dica(); if (o.mudou) o.mudou(); });
+        return c;
+      });
+      dica();
+    };
+    const dica = () => {
+      const d = corpo.querySelector('[data-dica]'); if (!d) return;
+      const n = st.pts.length;
+      d.textContent = !n ? 'Toque no mapa para marcar o primeiro canto' : n < 3 ? `${n} ${n === 1 ? 'canto' : 'cantos'}. Continue pelo contorno` : `${n} cantos · cerca de ${num(areaHa(st.pts))} ha. Arraste um canto para ajustar`;
+      corpo.querySelectorAll('[data-desfaz],[data-limpa]').forEach((b) => { b.hidden = !n; });
+    };
+    const centra = async () => {
+      const l = o.local ? o.local() : {};
+      if (!l.uf) return;
+      let c = null;
+      if (l.municipio) {
+        try { const r = await fetch(`/sisgeo/municipios?uf=${encodeURIComponent(l.uf)}&cidade=${encodeURIComponent(l.municipio)}`, { credentials: 'same-origin' }); c = (await r.json()).center; } catch { /* fica no Brasil */ }
+      }
+      if (c && st.mapa && st.modo === 'desenho' && !st.pts.length) st.mapa.setView(c, 12, { animate: false });
+    };
+    const avisoArq = (t, sub) => `<button type="button" class="gi-drop" data-solta>${ic('up', 26)}<b>${esc(t)}</b><span>${esc(sub)}</span></button><input type="file" accept=".kml,.kmz,.geojson,.json,.zip" hidden data-arq>`;
+    const leArquivo = async (f) => {
+      if (!f) return;
+      if (!/\.(kml|kmz|geojson|json|zip)$/i.test(f.name)) { o.erro('Esse arquivo não serve. Use KML, KMZ, GeoJSON ou .zip do shapefile.'); return; }
+      o.erro('');
+      const b = corpo.querySelector('[data-solta]'); b.disabled = true; b.querySelector('b').textContent = 'Lendo o arquivo…';
+      try { const r = await envia('/sisgeo/perimetro', o.csrf, { mode: 'arquivo', arquivo: f }); st.arquivo = { ...r.data, nome: f.name }; if (o.mudou) o.mudou(); } catch (err) { o.erro(err.message); }
+      if (st.modo === 'arquivo') vista();
+    };
+    const vista = () => {
+      tira();
+      const geo = st.modo === 'car' ? st.car : st.modo === 'arquivo' ? st.arquivo : null;
+      if (st.modo === 'depois') corpo.innerHTML = `<div class="gi-box is-info">${ic('info')}<div><b>Tudo bem deixar para depois</b>Você pode pôr o perímetro quando quiser, na lista de Imóveis.</div></div>`;
+      else if (st.modo === 'desenho') {
+        corpo.innerHTML = `<div class="gi-map-w gi-pass"><div class="gi-map is-draw" aria-label="Mapa para desenhar o perímetro"></div><div class="gi-map-bar"><div class="gi-map-tip" aria-live="polite"><span data-dica></span></div><button type="button" class="gi-btn" data-desfaz aria-label="Desfazer o último canto" title="Desfazer">${ic('undo', 17)}</button><button type="button" class="gi-btn" data-limpa aria-label="Apagar o desenho" title="Apagar">${ic('trash', 17)}</button></div></div>`;
+        st.mapa = criaMapa(corpo.querySelector('.gi-map'));
+        st.mapa.scrollWheelZoom.enable();
+        st.mapa.on('click', (e) => { st.pts.push(e.latlng); redesenha(); if (o.mudou) o.mudou(); });
+        corpo.querySelector('[data-desfaz]').addEventListener('click', () => { st.pts.pop(); redesenha(); if (o.mudou) o.mudou(); });
+        corpo.querySelector('[data-limpa]').addEventListener('click', () => { st.pts = []; redesenha(); if (o.mudou) o.mudou(); });
+        redesenha();
+        if (st.pts.length) st.mapa.fitBounds(L.latLngBounds(st.pts), { padding: [30, 30], maxZoom: 16, animate: false }); else centra();
+      } else if (st.modo === 'arquivo' || geo) {
+        const arq = st.modo === 'arquivo';
+        corpo.innerHTML = (geo ? `<div class="gi-map-w gi-pass"><div class="gi-map" aria-label="Perímetro do imóvel no mapa"></div></div>` : '')
+          + (arq ? `<div${geo ? ' style="margin-top:12px"' : ''}>${geo ? avisoArq(geo.nome, `${geo.area_label} · toque para trocar o arquivo`) : avisoArq('Arraste o arquivo do perímetro aqui', 'ou toque para procurar no aparelho')}</div>` : '');
+        if (geo) { st.mapa = criaMapa(corpo.querySelector('.gi-map')); mostra(geo.geometry); }
+        if (arq) {
+          const inp = corpo.querySelector('[data-arq]'); const d = corpo.querySelector('[data-solta]');
+          d.addEventListener('click', () => inp.click());
+          inp.addEventListener('change', () => leArquivo(inp.files[0]));
+          d.addEventListener('dragover', (e) => { e.preventDefault(); d.classList.add('is-drag'); });
+          d.addEventListener('dragleave', () => d.classList.remove('is-drag'));
+          d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('is-drag'); leArquivo(e.dataTransfer.files[0]); });
+        }
+      } else corpo.innerHTML = '';
+    };
+    const escolhe = async (k) => {
+      o.erro('');
+      st.modo = k; pinta(); vista();
+      if (k === 'car' && !st.car) {
+        corpo.innerHTML = `<div class="gi-box is-info">${ic('info')}<div><b>Buscando no CAR…</b>Pode levar alguns segundos.</div></div>`;
+        try { st.car = await buscaCar(o.csrf, o.carNumero()); } catch (err) { o.erro(err.message); if (st.modo === 'car') st.modo = ''; }
+        pinta(); vista();
+      }
+      if (o.mudou) o.mudou();
+    };
+    opts.addEventListener('click', (e) => { const b = e.target.closest('[data-modo]'); if (b && !b.disabled) { const k = b.dataset.modo; escolhe(k); const nb = opts.querySelector(`[data-modo="${k}"]`); if (nb) nb.focus({ preventScroll: true }); } });
+    pinta();
+    return {
+      modo: () => st.modo,
+      usaCar(d) { st.car = d; if (d) { st.modo = 'car'; } else if (st.modo === 'car') st.modo = ''; pinta(); tira(); corpo.innerHTML = ''; },
+      mostrar() { pinta(); vista(); },
+      esconder: tira,
+      geometria() {
+        if (st.modo === 'car') return st.car && st.car.geometry;
+        if (st.modo === 'arquivo') return st.arquivo && st.arquivo.geometry;
+        return st.modo === 'desenho' && st.pts.length > 2 ? { type: 'Polygon', coordinates: [[...st.pts, st.pts[0]].map((p) => [p.lng, p.lat])] } : null;
+      },
+      // Confere no servidor e devolve o que vai para o cadastro.
+      async valor() {
+        const geometry = this.geometria();
+        if (!geometry) return null;
+        const d = st.modo === 'desenho' ? (await envia('/sisgeo/perimetro', o.csrf, { mode: 'desenho', geometry: JSON.stringify(geometry) })).data : st.modo === 'car' ? st.car : st.arquivo;
+        return { area_ha: d.area_ha, area_label: d.area_label, campos: { geometry: JSON.stringify(d.geometry), geometry_from: st.modo, geometry_name: st.modo === 'arquivo' ? st.arquivo.nome : '' } };
+      },
+    };
+  }
+  const miniMapa = (el, geometry) => {
+    el.innerHTML = '<div class="gi-map-w"><div class="gi-map" aria-label="Perímetro do imóvel no mapa"></div></div>';
+    const m = criaMapa(el.querySelector('.gi-map'), { parado: true });
+    m.fitBounds(L.geoJSON(geometry, { style: TRACO, interactive: false }).addTo(m).getBounds(), { padding: [16, 16], animate: false });
+    return m;
+  };
+
+  return { abrir, perimetro, miniMapa, buscaCar, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+    campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
+})();

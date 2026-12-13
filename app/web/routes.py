@@ -26277,12 +26277,13 @@ def area_analysis_page(
     from app.services import area_records
 
     records = area_records.overview(db, _area_scope(user))
-    start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or ""}
+    start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or "",
+             "gerar": "1" if request.query_params.get("gerar") == "laudo" else ""}
     opened = bool(start["imovel"] or start["laudo"] or "nova" in request.query_params)  # sem isso, abre só o mapa
     return templates.TemplateResponse(
         "area_analysis.html",
         _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", ax_active="nova", **_sisgeo_ctx(user), map_tiles=map_tiles.status(db),
-                      aa_records={"properties": records["properties"], "clients": [{"id": c["id"], "name": c["name"]} for c in records["clients"]], "start": start},
+                      aa_records={"properties": records["properties"], "clients": records["clients"], "start": start},
                       aa_opened=opened, restr_bases=area_restrictions.bases(),
                       fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
     )
@@ -26829,7 +26830,8 @@ async def _area_report_response(db: Session, user: User, payload: dict, summary:
     code = area_report.new_code()
     while db.query(AreaReport.id).filter(AreaReport.code == code).first():
         code = area_report.new_code()
-    stored = {k: v for k, v in summary.items() if k != "observacoes"}
+    # A página pública de verificação lê este resumo: o CPF e os registros do cadastro ficam só no PDF.
+    stored = {k: v for k, v in summary.items() if k not in ("observacoes", "cadastro")}
     report = AreaReport(year=now.year, sequence=sequence, code=code, created_by=user.email or "", summary=stored)
     meta = {
         "number": f"{now.year}-{sequence:04d}", "code": code, "issued": now.strftime("%d/%m/%Y"),
@@ -26884,6 +26886,25 @@ def area_records_properties_page(
         "area_records.html",
         _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="imoveis", ar_view="imoveis", **_sisgeo_ctx(user),
                       ar_data=area_records.reports_overview(db, _area_scope(user))),
+    )
+
+
+@router.get("/sisgeo/imoveis/novo")
+def area_records_property_new_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return templates.TemplateResponse(
+        "area_property_new.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Novo imóvel", ax_active="imoveis", **_sisgeo_ctx(user),
+                      pn_data={"clients": area_records.overview(db, _area_scope(user))["clients"], "client": request.query_params.get("cliente") or ""}),
     )
 
 
@@ -26977,6 +26998,9 @@ async def area_records_property_save(
             content = await arquivo.read(area_analysis.MAX_UPLOAD_BYTES + 1)
             name = arquivo.filename.rsplit("/", 1)[-1]
             perimeter = area_analysis.describe_perimeter(area_analysis.parse_upload(name, content), source=f"Arquivo {name}")
+        elif form.get("geometry", "").strip():  # perímetro já conferido na tela: CAR, desenho ou arquivo
+            origin = {"car": "CAR (SICAR)", "arquivo": f"Arquivo {form.get('geometry_name', '')[:120]}".strip()}.get(form.get("geometry_from", ""), "Desenhado no mapa")
+            perimeter = area_analysis.describe_perimeter(form["geometry"], source=origin)
         elif form.get("buscar_car") and form.get("car_number", "").strip():
             try:
                 data = await run_in_threadpool(lookup_public_car, form["car_number"])
@@ -26989,13 +27013,19 @@ async def area_records_property_save(
     except Exception:
         logger.exception("Falha ao ler perimetro do imovel")
         note = " Não consegui ler o perímetro agora; o imóvel foi salvo sem ele."
-    reply = _area_record_reply(db, user, lambda: area_records.save_property(db, _area_scope(user), form, user.email or "", form.get("id") or None, perimeter),
-                               "Imóvel salvo." + note)
-    if reply.status_code == 200 and note:
-        body = json.loads(reply.body)
+    holder = {}
+
+    def run():
+        holder["p"] = area_records.save_property(db, _area_scope(user), form, user.email or "", form.get("id") or None, perimeter)
+
+    reply = _area_record_reply(db, user, run, "Imóvel salvo." + note)
+    if reply.status_code != 200:
+        return reply
+    body = json.loads(reply.body)
+    body["id"] = holder["p"].id
+    if note:
         body["warn"] = True
-        return JSONResponse(body)
-    return reply
+    return JSONResponse(body)
 
 
 @router.post("/sisgeo/salvar")
@@ -27054,14 +27084,16 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
 
 
 @router.get("/sisgeo/municipios")
-def area_records_municipalities(uf: str = "", user: User = Depends(get_current_user_web)):
+def area_records_municipalities(uf: str = "", cidade: str = "", user: User = Depends(get_current_user_web)):
     """Municípios oficiais (IBGE) do estado, para o cadastro de imóvel do SiSGeo."""
     denied = _area_analysis_denied(user)
     if denied:
         return denied
-    from app.services.ibge_municipalities import list_municipalities_by_uf
+    from app.services.ibge_municipalities import list_municipalities_by_uf, resolve_municipality_coords
 
     uf_clean = str(uf or "").strip().upper()
+    if cidade.strip():  # centro do município, para abrir o mapa perto do imóvel
+        return JSONResponse({"ok": True, "center": resolve_municipality_coords(f"{cidade.strip()[:120]}, {uf_clean}")})
     found = list_municipalities_by_uf(uf_clean)
     return JSONResponse({"ok": bool(found), "uf": uf_clean, "municipalities": found}, headers={"Cache-Control": "private, max-age=86400"})
 
