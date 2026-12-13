@@ -88,7 +88,7 @@
           <h3 data-ac-pass-t>Acesso criado</h3>
           <dl><dt>Login</dt><dd data-ac-login></dd><dt>Senha</dt><dd class="ac-pw" data-ac-pw></dd></dl>
           <button type="button" class="ac-btn is-sm" data-ac-copy>Copiar login e senha</button>
-          <small>Entrar em {{ request.url.scheme }}://{{ request.url.netloc }}/login. A senha não aparece de novo; se perder, gere outra.</small>
+          <small>Entrar em {{ request.url.scheme }}://{{ request.url.netloc }}/sisgeo/entrar. A senha é provisória: no primeiro acesso a pessoa cria a dela. Ela não aparece de novo; se perder, gere outra.</small>
         </div>
       </aside>
     </div>
@@ -169,7 +169,7 @@
     } catch (ex) { toast(ex.message); b.disabled = false; }
   });
   $('[data-ac-copy]').addEventListener('click', async () => {
-    const text = `Login: ${$('[data-ac-login]').textContent}\nSenha: ${$('[data-ac-pw]').textContent}`;
+    const text = `Entrar em: ${location.origin}/sisgeo/entrar\nLogin: ${$('[data-ac-login]').textContent}\nSenha: ${$('[data-ac-pw]').textContent}`;
     try { await navigator.clipboard.writeText(text); toast('Login e senha copiados.'); } catch { toast('Não consegui copiar. Selecione e copie à mão.'); }
   });
   render();

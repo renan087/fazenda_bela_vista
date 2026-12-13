@@ -10,7 +10,14 @@ from app.core.security import decode_token
 from app.db.session import get_db
 from app.models.user import User
 from app.services.farm_plan_guard import bind_farm_plan_actor
-from app.services.sisgeo_access import HOME as SISGEO_HOME, is_sisgeo_only, path_allowed as sisgeo_path_allowed
+from app.services.sisgeo_access import (
+    ENTRY as SISGEO_ENTRY,
+    HOME as SISGEO_HOME,
+    NEW_PASSWORD_PATH,
+    is_sisgeo_only,
+    needs_new_password,
+    path_allowed as sisgeo_path_allowed,
+)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token")
 
@@ -53,19 +60,23 @@ def get_current_user_web(
     request: Request,
     db: Session = Depends(get_db),
 ) -> User:
+    path = request.url.path
+    entry = SISGEO_ENTRY if path == SISGEO_HOME or path.startswith(SISGEO_HOME + "/") else "/login"  # o SiSGeo tem a sua tela de entrada
     if clear_expired_session(request):
-        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": "/login"})
+        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": entry})
 
     email = request.session.get("user_email")
     if not email:
-        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": "/login"})
+        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": entry})
 
     user = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
     if not user or not authenticator_session_matches(request, user):
         request.session.clear()
-        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": "/login"})
-    if is_sisgeo_only(user) and not sisgeo_path_allowed(request.url.path):
+        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": entry})
+    if is_sisgeo_only(user) and not sisgeo_path_allowed(path):
         raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": SISGEO_HOME})
+    if needs_new_password(user) and path != NEW_PASSWORD_PATH:
+        raise HTTPException(status_code=status.HTTP_303_SEE_OTHER, headers={"Location": NEW_PASSWORD_PATH})
     sync_user_context_from_preferences(request, db, user)
     touch_session_activity(request)
     bind_farm_plan_actor(db, user)

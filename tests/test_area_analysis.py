@@ -235,6 +235,13 @@ def area_app(monkeypatch):
 
     @app.post("/test-session")
     def set_test_session(request: Request, email: str):
+        from app.services.sisgeo_access import password_created
+
+        with sessions() as db:  # quem entra nestes testes já criou a própria senha (o primeiro acesso está em test_sisgeo_login.py)
+            user = db.query(User).filter(User.email == email).first()
+            if user:
+                password_created(user)
+                db.commit()
         request.session.clear()
         request.session["user_email"] = email
         return {"csrf_token": ensure_csrf_token(request)}

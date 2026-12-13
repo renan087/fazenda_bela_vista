@@ -1,0 +1,122 @@
+{#- Entrada do SiSGeo. Cada resposta traz uma etapa só (`step`); sisgeo_entrar.js troca a etapa sem recarregar o planeta.
+    Sem JavaScript, tudo funciona com as páginas normais. -#}
+{% import "partials/auth_ui.html" as au with context %}
+{% set TITLES = {'entrar': 'Entrar', 'codigo': 'Código de acesso', 'criar': 'Crie sua senha', 'sem': 'SiSGeo não liberado', 'esqueci': 'Esqueci a senha', 'enviado': 'Link enviado', 'redefinir': 'Nova senha', 'link': 'Link vencido'} %}
+{% set req = authenticator_challenge if authenticator_challenge else None %}
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+{% macro notice() %}
+{% if error %}<div class="lg-err" role="alert">{{ au.icon('alert', 20, 2, '#FFB4A8') }}<span>{{ error }}</span></div>
+{% elif info %}<div class="lg-ok" role="status">{{ au.icon('check', 20, 2.4, '#8FE0A8') }}<span>{{ info }}</span></div>{% endif %}
+{% endmacro %}
+{% macro password(label, name, auto, hint, min=0, attrs='') %}
+<div class="lg-f lg-pw"><label><span>{{ label }}</span><input class="lg-in" type="password" name="{{ name }}" autocomplete="{{ auto }}" placeholder="{{ hint }}" required{% if min %} minlength="{{ min }}"{% endif %} {{ attrs }}></label><button type="button" class="lg-eye" aria-label="Mostrar senha" aria-pressed="false" data-lg-eye>{{ au.icon('eye', 18, 1.8, 'currentColor', 'lg-onn') }}{{ au.icon('eyeoff', 18, 1.8, 'currentColor', 'lg-off') }}<span>Mostrar</span></button></div>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="pt-BR" class="no-js">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#050908">
+    <title>{{ TITLES[step] }} · SiSGeo</title>
+    <script>document.documentElement.classList.remove('no-js');</script>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261208">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_entrar.css') }}?v=1">
+</head>
+<body>
+<div class="lg" data-lg data-step="{{ step }}" data-globe="{{ url_for('static', path='js/sisgeo_globo.js') }}?v=1">
+    <picture><source media="(max-width: 759px)" srcset="{{ url_for('static', path='images/sisgeo/planeta-alto.jpg') }}?v=1"><img class="lg-photo" src="{{ url_for('static', path='images/sisgeo/planeta-largo.jpg') }}?v=1" alt="" fetchpriority="high"></picture>
+    <canvas class="lg-canvas" role="img" aria-label="Planeta Terra em três dimensões, com dois satélites em órbita. Arraste para girar."></canvas>
+    <div class="lg-scrim lg-chrome" aria-hidden="true"></div>
+    <div class="lg-scroll">
+        <main class="lg-col">
+{% if step == 'entrar' %}
+            <form class="lg-s is-enter{% if error %} has-err{% endif %}" method="post" action="/login" data-lg-form data-busy="Entrando…">
+                {{ csrf() }}<input type="hidden" name="porta" value="sisgeo">
+                <h1>Sua terra, vista do espaço.</h1>
+                <p class="lg-sub">Entre com seu acesso do SiSGeo. Se você já usa o SiSFarm, é o mesmo login.</p>
+                {{ notice() }}
+                <label class="lg-f"><span>E-mail</span><input class="lg-in" type="email" name="email" value="{{ email or '' }}" autocomplete="email" placeholder="voce@exemplo.com.br" required></label>
+                {{ password('Senha', 'password', 'current-password', 'Sua senha') }}
+                <div class="lg-row lg-end"><a class="lg-tx" href="/login/recuperar-senha" data-lg-link>Esqueci minha senha</a></div>
+                <button type="submit" class="lg-go">Entrar</button>
+                {% if google_login_enabled %}<a class="lg-gh lg-2" href="/auth/google?porta=sisgeo">{{ au.google_icon() }}Entrar com Google</a>{% endif %}
+            </form>
+{% elif step == 'codigo' %}
+            {% set totp = req and req.stage == 'totp' %}
+            <form class="lg-s{% if error %} has-err{% endif %}" method="post" action="/login/verificacao" data-lg-form data-busy="Conferindo…">
+                {{ csrf() }}<input type="hidden" name="method" value="{{ 'totp' if totp else 'email' }}" data-lg-method>
+                {% if totp %}
+                <h1>Confirme que é você.</h1>
+                <p class="lg-sub" data-lg-code-sub>Digite o código de 6 números do seu aplicativo autenticador.</p>
+                {% else %}
+                <h1>Confira seu e-mail.</h1>
+                <p class="lg-sub">Digite o código de 6 números que enviamos para <b>{{ (req.email if req else None) or email }}</b>. Se não chegar, olhe também no spam.</p>
+                {% endif %}
+                {{ notice() }}
+                <div role="group" aria-label="Código de verificação">
+                    <span class="lg-lb" data-lg-code-label>Código de verificação</span>
+                    <div class="lg-boxes" data-lg-boxes>{% for i in range(6) %}<input class="lg-in lg-cd" type="text" inputmode="numeric" autocomplete="{{ 'one-time-code' if i == 0 else 'off' }}" aria-label="Número {{ i + 1 }} de 6">{% endfor %}</div>
+                    <input class="lg-in lg-raw" type="text" name="code" autocomplete="off" aria-label="Código" maxlength="80" data-lg-code>
+                </div>
+                {% if not req %}<label class="lg-chk"><input type="checkbox" name="trust_browser" value="on" {% if trust_browser_checked %}checked{% endif %}><span>Confiar neste aparelho por {{ trusted_browser_days }} dias</span></label>{% endif %}
+                <button type="submit" class="lg-go lg-2">Confirmar</button>
+                <div class="lg-row"><a class="lg-tx" href="/sisgeo/entrar" data-lg-link>Voltar</a>
+                {% if totp %}{% if 'recovery' in req.methods %}<button type="button" class="lg-tx" data-lg-recovery>Usar código de recuperação</button>{% endif %}
+                {% else %}<button type="submit" class="lg-tx" formaction="/login/verificacao/reenviar" formnovalidate data-lg-resend="{{ (req.resend_available_in if req else resend_cooldown_seconds) or 0 }}">Reenviar código</button>{% endif %}</div>
+            </form>
+{% elif step == 'criar' or step == 'redefinir' %}
+            <form class="lg-s{% if error %} has-err{% endif %}" method="post" action="{{ '/login/criar-senha' if step == 'criar' else '/login/redefinir-senha' }}" data-lg-form data-busy="Salvando…">
+                {{ csrf() }}{% if step == 'redefinir' %}<input type="hidden" name="token" value="{{ token }}">{% endif %}
+                <h1>{{ 'Agora, uma senha só sua.' if step == 'criar' else 'Crie uma senha nova.' }}</h1>
+                <p class="lg-sub">{% if step == 'criar' %}É o seu primeiro acesso. A senha provisória deixa de valer depois que você criar a nova.{% else %}{% if email %}Para a conta <b>{{ email }}</b>. {% endif %}Use uma senha que você não usa em outros sites.{% endif %}</p>
+                {{ notice() }}
+                {{ password('Nova senha', 'new_password', 'new-password', '8 ou mais caracteres', 8, 'data-lg-new') }}
+                <label class="lg-f"><span>Repita a senha</span><input class="lg-in" type="password" name="confirm_password" autocomplete="new-password" placeholder="A mesma senha" required data-lg-again></label>
+                <p class="lg-note" role="status" data-lg-note></p>
+                {% if step == 'redefinir' %}<label class="lg-chk lg-tight"><input type="checkbox" name="logout_others" value="1" checked><span>Sair da conta nos outros aparelhos</span></label>{% endif %}
+                <button type="submit" class="lg-go">{{ 'Salvar e entrar' if step == 'criar' else 'Salvar senha' }}</button>
+            </form>
+{% elif step == 'sem' %}
+            <section class="lg-s">
+                <h1>Falta liberar o SiSGeo.</h1>
+                <p class="lg-sub">Você entrou como <b>{{ email }}</b>, mas essa conta ainda não tem o SiSGeo. Peça a liberação a quem administra a conta da fazenda.</p>
+                <a class="lg-go" href="/dashboard">Ir para o SiSFarm</a>
+                <a class="lg-gh lg-2" href="/logout?porta=sisgeo">Entrar com outra conta</a>
+            </section>
+{% elif step == 'esqueci' %}
+            <form class="lg-s{% if error %} has-err{% endif %}" method="post" action="/login/recuperar-senha" data-lg-form data-busy="Enviando…">
+                {{ csrf() }}
+                <h1>Esqueceu a senha?</h1>
+                <p class="lg-sub">Acontece. Digite o e-mail da sua conta e enviamos um link para você criar uma nova.</p>
+                {{ notice() }}
+                <label class="lg-f"><span>E-mail</span><input class="lg-in" type="email" name="email" value="{{ email or '' }}" autocomplete="email" placeholder="voce@exemplo.com.br" required></label>
+                <button type="submit" class="lg-go lg-2">Enviar link</button>
+                <div class="lg-row"><a class="lg-tx" href="/sisgeo/entrar" data-lg-link>Voltar para o login</a></div>
+            </form>
+{% elif step == 'enviado' %}
+            <section class="lg-s">
+                <h1>Link enviado.</h1>
+                <p class="lg-sub">Se existir uma conta com <b>{{ email }}</b>, o link para criar uma nova senha chega em alguns minutos. Olhe também no spam.</p>
+                <a class="lg-go" href="/sisgeo/entrar" data-lg-link>Voltar para o login</a>
+            </section>
+{% else %}
+            <section class="lg-s">
+                <h1>Este link não vale mais.</h1>
+                <p class="lg-sub">{{ error or 'Este link é inválido ou já expirou.' }}</p>
+                <a class="lg-go" href="/login/recuperar-senha" data-lg-link>Pedir um novo link</a>
+                <div class="lg-row"><a class="lg-tx" href="/sisgeo/entrar" data-lg-link>Voltar para o login</a></div>
+            </section>
+{% endif %}
+        </main>
+    </div>
+    <header class="lg-top lg-chrome"><img src="{{ url_for('static', path='images/logo-icon.svg') }}?v=20261130" alt="" width="38" height="38"><span>SiSGeo</span></header>
+    <div class="lg-pin" aria-hidden="true"><span></span></div>
+    <div class="lg-open" role="status" data-lg-open></div>
+</div>
+<script src="{{ url_for('static', path='js/sisgeo_entrar.js') }}?v=1" defer></script>
+</body>
+</html>

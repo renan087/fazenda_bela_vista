@@ -70,6 +70,7 @@ WEB_PATH_PUBLIC_PREFIXES: frozenset[str] = frozenset(
         "/static/",
         "/health",
         "/login",
+        "/sisgeo/entrar",
         "/logout",
         "/cadastro",
         "/acesso-whatsapp/",

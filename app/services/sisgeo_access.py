@@ -6,7 +6,11 @@ e a página liberada para o usuário (conferidos nos middlewares, como em qualqu
 O usuário marcado com ``sisgeo_only`` nas preferências entra direto em /sisgeo e não
 abre nenhuma outra página do SiSFarm (nem a API nem o app). Quem cria e gerencia esses
 acessos é o super admin, pela página Acessos do SiSGeo; a senha é gerada pelo sistema
-(curta e fácil de digitar) e mostrada uma vez.
+(curta e fácil de digitar) e mostrada uma vez. Ela é provisória: no primeiro acesso a pessoa
+cria a própria senha antes de abrir qualquer página.
+
+O SiSGeo tem a sua porta de entrada (ENTRY), com as mesmas contas do SiSFarm. Quem entra por ela
+vai para o SiSGeo; a sessão lembra a porta em DOOR para as telas seguintes (código, senha, aviso).
 """
 
 from __future__ import annotations
@@ -22,7 +26,13 @@ from app.core.security import get_password_hash
 from app.models.user import User
 
 FLAG = "sisgeo_only"
+NEW_PASSWORD_FLAG = "sisgeo_new_password"
 HOME = "/sisgeo"
+ENTRY = "/sisgeo/entrar"
+NEW_PASSWORD_PATH = "/login/criar-senha"
+NO_ACCESS_PATH = "/login/sem-sisgeo"
+DOOR = "sisgeo_door"
+MIN_PASSWORD = 8
 ALLOWED_PREFIXES = (HOME, "/logout", "/login", "/static", "/favicon")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -38,15 +48,60 @@ def released() -> bool:
     return (get_settings().sisgeo_release or "").strip().lower() == "todos"
 
 
-def is_sisgeo_only(user: Any) -> bool:
+def _prefs(user: Any) -> dict:
     raw = getattr(user, "preferences_json", None) if user is not None else None
-    if not raw:
-        return False
     try:
-        data = json.loads(raw)
+        data = json.loads(raw) if raw else {}
     except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_prefs(user: User, data: dict) -> None:
+    user.preferences_json = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def is_sisgeo_only(user: Any) -> bool:
+    return _prefs(user).get(FLAG) is True
+
+
+def needs_new_password(user: Any) -> bool:
+    """Acesso só do SiSGeo que ainda usa a senha provisória gerada pelo sistema."""
+    data = _prefs(user)
+    return data.get(FLAG) is True and data.get(NEW_PASSWORD_FLAG) is True
+
+
+def password_created(user: User) -> None:
+    """A pessoa já tem a senha dela (criada no primeiro acesso ou pelo link do e-mail)."""
+    data = _prefs(user)
+    if data.pop(NEW_PASSWORD_FLAG, None) is not None:
+        _save_prefs(user, data)
+
+
+def can_open(db: Session, user: User) -> bool:
+    """A conta abre o SiSGeo? As mesmas regras dos middlewares, para avisar com clareza antes de mandar para lá."""
+    from app.core.admin_access import is_super_admin_email
+    from app.core.path_access import required_access_for_web_path, required_permission_for_web_path
+    from app.core.timezone import today_in_app_timezone
+    from app.services.entitlements import compute_entitlements, plan_module_for_web_path
+    from app.services.rbac_service import permission_codes_for_user
+
+    if is_sisgeo_only(user) or is_super_admin_email(user.email):
+        return True
+    if not released():
         return False
-    return isinstance(data, dict) and data.get(FLAG) is True
+    codes = permission_codes_for_user(db, user)
+    if not all(code in codes for code in required_access_for_web_path(HOME, "GET", {}) or ()):
+        return False
+    plan = compute_entitlements(db, user.organization_id, today_in_app_timezone())
+    return plan.module_allowed(required_permission_for_web_path(HOME)) and plan.module_allowed(plan_module_for_web_path(HOME))
+
+
+def landing(db: Session, user: User) -> str:
+    """Para onde vai quem entrou pela porta do SiSGeo."""
+    if needs_new_password(user):
+        return NEW_PASSWORD_PATH
+    return HOME if can_open(db, user) else NO_ACCESS_PATH
 
 
 def path_allowed(path: str) -> bool:
@@ -60,14 +115,9 @@ def new_password() -> str:
 
 
 def _set_flag(user: User) -> None:
-    try:
-        data = json.loads(user.preferences_json or "{}")
-    except (TypeError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    data[FLAG] = True
-    user.preferences_json = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    data = _prefs(user)
+    data[FLAG] = data[NEW_PASSWORD_FLAG] = True
+    _save_prefs(user, data)
 
 
 def list_users(db: Session, organization_id: int | None) -> list[User]:
@@ -105,6 +155,7 @@ def create_user(db: Session, creator: User, name: str, email: str) -> tuple[User
 def reset_password(db: Session, user: User) -> str:
     password = new_password()
     user.hashed_password = get_password_hash(password)
+    _set_flag(user)
     db.flush()
     return password
 

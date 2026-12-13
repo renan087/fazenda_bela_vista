@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.core.csrf import ensure_csrf_token, validate_csrf
+from app.core.deps import get_current_user_web
 from app.core.config import get_settings
 from app.core.admin_access import is_super_admin_email
 from app.core.session import AUTHENTICATOR_SESSION_VERSION, authenticator_session_version, clear_expired_session, touch_session_activity
@@ -20,7 +21,7 @@ from app.core.timezone import utc_now
 from app.db.session import get_db
 from app.models import User
 from app.schemas.auth import Token
-from app.services import authenticator as mfa, login_throttle
+from app.services import authenticator as mfa, login_throttle, sisgeo_access
 from app.services.asaas_environment import app_public_base, current_asaas_environment
 from app.services.audit_log_service import append_audit_event
 from app.services.email_service import send_access_code_email, send_password_reset_email
@@ -49,6 +50,37 @@ GOOGLE_OAUTH_NONCE = "google_oauth_nonce"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_TOKEN_INFO_URL = "https://oauth2.googleapis.com/tokeninfo"
+
+
+def _set_door(request: Request, sisgeo: bool) -> None:
+    """Lembra por qual tela a pessoa está entrando: a do SiSGeo ou a do SiSFarm. A conta é a mesma."""
+    if sisgeo:
+        request.session[sisgeo_access.DOOR] = True
+    else:
+        request.session.pop(sisgeo_access.DOOR, None)
+
+
+def _at_sisgeo(request: Request) -> bool:
+    return bool(request.session.get(sisgeo_access.DOOR))
+
+
+def _login_url(request: Request) -> str:
+    return sisgeo_access.ENTRY if _at_sisgeo(request) else "/login"
+
+
+def _entry_response(request: Request, step: str, template: str, context: dict, **kwargs):
+    """Mesmos dados, na tela do SiSGeo (com a etapa) ou na do SiSFarm."""
+    if _at_sisgeo(request):
+        return templates.TemplateResponse("sisgeo_entrar.html", {**context, "step": step}, **kwargs)
+    return templates.TemplateResponse(template, context, **kwargs)
+
+
+def _redirect_logged_in(request: Request, db: Session) -> RedirectResponse:
+    target = "/dashboard"
+    if _at_sisgeo(request):
+        user = db.query(User).filter(User.email == request.session.get("user_email"), User.is_active.is_(True)).first()
+        target = sisgeo_access.landing(db, user) if user else sisgeo_access.HOME
+    return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
 
 
 def _mark_login_code_sent(request: Request) -> None:
@@ -124,7 +156,7 @@ def _complete_web_login(
         verified_authenticator_version != session_version
     ):
         _clear_pending_2fa(request)
-        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+        return RedirectResponse(url=_login_url(request), status_code=status.HTTP_303_SEE_OTHER)
     try:
         user.last_login_at = utc_now()
         db.add(user)
@@ -159,7 +191,7 @@ def _complete_web_login(
     touch_session_activity(request)
     request.session["sf_welcome"] = True  # a primeira página depois de entrar surge com animação
     append_audit_event(request=request, actor_user=user, event_type="auth.login.success", outcome="success")
-    target_url = prefs.get("start_page") or "/dashboard"
+    target_url = sisgeo_access.landing(db, user) if _at_sisgeo(request) else prefs.get("start_page") or "/dashboard"
     response = RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
     if clear_trusted_browser_cookie:
         _clear_trusted_browser_cookie(response)
@@ -373,7 +405,9 @@ def _render_login(
         info = "Se existir uma conta para este e-mail, enviaremos as instruções."
     elif notice_key == "password-reset-success":
         info = "Senha redefinida com sucesso. Entre com sua nova senha."
-    return templates.TemplateResponse(
+    return _entry_response(
+        request,
+        "entrar",
         "login.html",
         {
             "request": request,
@@ -398,7 +432,9 @@ def _render_login_verification(
     trust_browser_checked: bool = False,
     authenticator_challenge: dict | None = None,
 ):
-    return templates.TemplateResponse(
+    return _entry_response(
+        request,
+        "codigo",
         "login_verify.html",
         {
             "request": request,
@@ -418,7 +454,9 @@ def _render_login_verification(
 
 
 def _render_forgot_password(request: Request, error: str | None = None, info: str | None = None, *, email: str = ""):
-    return templates.TemplateResponse(
+    return _entry_response(
+        request,
+        "enviado" if info and not error else "esqueci",
         "forgot_password.html",
         {
             "request": request,
@@ -441,7 +479,9 @@ def _render_password_reset(
     *,
     email: str = "",
 ):
-    return templates.TemplateResponse(
+    return _entry_response(
+        request,
+        "redefinir" if token else "link",
         "reset_password.html",
         {
             "request": request,
@@ -459,18 +499,31 @@ def _render_password_reset(
 @router.get("/login")
 def login_page(request: Request, db: Session = Depends(get_db)):
     clear_expired_session(request)
+    _set_door(request, False)
     if request.session.get("user_email"):
         touch_session_activity(request)
-        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        return _redirect_logged_in(request, db)
+    return _render_login(request)
+
+
+@router.get(sisgeo_access.ENTRY)
+def sisgeo_login_page(request: Request, db: Session = Depends(get_db)):
+    """Entrada própria do SiSGeo, com as mesmas contas do SiSFarm."""
+    clear_expired_session(request)
+    _set_door(request, True)
+    if request.session.get("user_email"):
+        touch_session_activity(request)
+        return _redirect_logged_in(request, db)
     return _render_login(request)
 
 
 @router.get("/auth/google")
-def login_google_start(request: Request):
+def login_google_start(request: Request, porta: str = "", db: Session = Depends(get_db)):
     clear_expired_session(request)
+    _set_door(request, porta == "sisgeo")
     if request.session.get("user_email"):
         touch_session_activity(request)
-        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        return _redirect_logged_in(request, db)
     if not _google_login_enabled():
         return _render_login(request, "O login com Google não está configurado.")
     if not _google_login_enabled_for_request(request):
@@ -479,8 +532,8 @@ def login_google_start(request: Request):
 
 
 @router.get("/login/google")
-def login_google_start_alias(request: Request):
-    return login_google_start(request)
+def login_google_start_alias(request: Request, porta: str = "", db: Session = Depends(get_db)):
+    return login_google_start(request, porta, db)
 
 
 @router.get("/auth/google/callback")
@@ -494,7 +547,7 @@ def login_google_callback(
     clear_expired_session(request)
     if request.session.get("user_email"):
         touch_session_activity(request)
-        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        return _redirect_logged_in(request, db)
     if not _google_login_enabled():
         return _render_login(request, "O login com Google não está configurado.")
     if not _google_login_enabled_for_request(request):
@@ -515,6 +568,8 @@ def login_google_callback(
     email = (claims.get("email") or "").strip().lower()
     user = db.query(User).filter(User.email == email).first()
     _reactivate_super_admin_if_needed(db, user)
+    if not user and _at_sisgeo(request):
+        return _render_login(request, "Não encontramos uma conta com esse e-mail do Google. Peça o acesso a quem cuida do SiSGeo.")
     if not user:
         # Sem conta: segue para o autocadastro com o e-mail ja confirmado pelo Google.
         previous = request.session.get(SIGNUP_SESSION) or {}
@@ -571,6 +626,8 @@ def forgot_password_action(
     try:
         reset_token = issue_password_reset_token(db, user)
         reset_link = str(request.url_for("password_reset_page")) + f"?token={reset_token}"
+        if _at_sisgeo(request) or sisgeo_access.is_sisgeo_only(user):
+            reset_link += "&porta=sisgeo"
         send_password_reset_email(user.email, reset_link, get_settings().password_reset_token_minutes)
     except RuntimeError:
         logger.exception(
@@ -592,23 +649,14 @@ def forgot_password_action(
 def password_reset_page(
     request: Request,
     token: str | None = None,
+    porta: str = "",
     db: Session = Depends(get_db),
 ):
     clear_expired_session(request)
+    _set_door(request, porta == "sisgeo")
     record = get_valid_password_reset_token(db, token)
     if not record:
-        return templates.TemplateResponse(
-            "reset_password.html",
-            {
-                "request": request,
-                "token": "",
-                "error": "Este link é inválido ou já expirou. Peça um novo link para criar a senha.",
-                "info": None,
-                "csrf_token": ensure_csrf_token(request),
-                "page": "login",
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+        return _render_password_reset(request, "", error="Este link é inválido ou já expirou. Peça um novo link para criar a senha.")
     account = db.get(User, record.user_id)
     return _render_password_reset(request, token or "", email=account.email if account else "")
 
@@ -648,6 +696,7 @@ def password_reset_action(
         return _render_password_reset(request, normalized_token, error="A nova senha precisa ser diferente da anterior.")
 
     user.hashed_password = get_password_hash(normalized_new_password)
+    sisgeo_access.password_created(user)
     record.used_at = utc_now()
     db.add(user)
     db.add(record)
@@ -664,8 +713,9 @@ def password_reset_action(
         revoke_active_login_codes(db, user.id)
     revoke_user_password_reset_tokens(db, user.id)
 
+    entry = _login_url(request)
     request.session.clear()
-    return RedirectResponse(url="/login?notice=password-reset-success", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(url=f"{entry}?notice=password-reset-success", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/login")
@@ -674,9 +724,11 @@ def login_web(
     email: str = Form(...),
     password: str = Form(...),
     csrf_token: str = Form(...),
+    porta: str = Form(""),
     db: Session = Depends(get_db),
 ):
     validate_csrf(request, csrf_token)
+    _set_door(request, porta == "sisgeo")
     normalized_email = email.strip().lower()
     ip = _client_ip(request)
     wait = login_throttle.blocked_for(normalized_email, ip)
@@ -721,7 +773,7 @@ def _expired_verification(request: Request):
         return mfa.authenticator_error_reply(
             mfa.AuthenticatorError("challenge_expired", "A verificação expirou. Entre novamente.", 409)
         )
-    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER, headers=mfa.NO_STORE)
+    return RedirectResponse(url=_login_url(request), status_code=status.HTTP_303_SEE_OTHER, headers=mfa.NO_STORE)
 
 
 def _authenticator_login_state(request: Request, user: User, challenge) -> dict:
@@ -829,7 +881,7 @@ def login_verification_page(
     clear_expired_session(request)
     if request.session.get("user_email"):
         touch_session_activity(request)
-        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        return _redirect_logged_in(request, db)
     user = _pending_2fa_user(request, db)
     if not user:
         return _expired_verification(request)
@@ -856,7 +908,7 @@ def login_verification_web(
     if not user:
         return _expired_verification(request)
     if mfa.authenticator_login_required(user) or request.session.get(PENDING_AUTHENTICATOR_TOKEN):
-        return _verify_authenticator_login(db, request, user, code, method)
+        return _redirect_for_page_fetch(request, _verify_authenticator_login(db, request, user, code, method))
     if method not in (None, "email"):
         return mfa.authenticator_error_reply(mfa.AuthenticatorError("wrong_stage", "Use o código por e-mail.", 409))
     trust_browser_checked = _trust_browser_requested(trust_browser)
@@ -1001,13 +1053,70 @@ def resend_login_verification_code(
 
 
 @router.get("/logout")
-def logout(request: Request, db: Session = Depends(get_db)):
+def logout(request: Request, porta: str = "", db: Session = Depends(get_db)):
     email = request.session.get("user_email")
     actor = db.query(User).filter(User.email == email).first() if email else None
     if actor:
         append_audit_event(request=request, actor_user=actor, event_type="auth.logout", outcome="success")
     request.session.clear()
-    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    entry = sisgeo_access.ENTRY if porta == "sisgeo" or sisgeo_access.is_sisgeo_only(actor) else "/login"
+    return RedirectResponse(url=entry, status_code=status.HTTP_303_SEE_OTHER)
+
+
+def _render_new_password(request: Request, user: User, error: str | None = None):
+    return templates.TemplateResponse(
+        "sisgeo_entrar.html",
+        {"request": request, "step": "criar", "error": error, "email": user.email, "csrf_token": ensure_csrf_token(request)},
+        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        headers=mfa.NO_STORE,
+    )
+
+
+@router.get(sisgeo_access.NEW_PASSWORD_PATH)
+def sisgeo_new_password_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Primeiro acesso com a senha provisória: a pessoa cria a dela antes de abrir o SiSGeo."""
+    if not sisgeo_access.needs_new_password(user):
+        return RedirectResponse(url=sisgeo_access.landing(db, user), status_code=status.HTTP_303_SEE_OTHER)
+    return _render_new_password(request, user)
+
+
+@router.post(sisgeo_access.NEW_PASSWORD_PATH)
+def sisgeo_new_password_action(
+    request: Request,
+    new_password: str = Form(""),
+    confirm_password: str = Form(""),
+    csrf_token: str = Form(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    if sisgeo_access.needs_new_password(user):
+        password = new_password.strip()
+        if len(password) < sisgeo_access.MIN_PASSWORD:
+            return _render_new_password(request, user, f"A senha precisa ter {sisgeo_access.MIN_PASSWORD} ou mais caracteres.")
+        if password != confirm_password.strip():
+            return _render_new_password(request, user, "As duas senhas estão diferentes. Confira e tente de novo.")
+        if verify_password(password, user.hashed_password):
+            return _render_new_password(request, user, "Escolha uma senha diferente da provisória.")
+        user.hashed_password = get_password_hash(password)
+        sisgeo_access.password_created(user)
+        # Quem mais tiver entrado com a senha provisória sai; esta sessão continua.
+        user.totp_session_version = authenticator_session_version(user) + 1
+        db.add(user)
+        db.commit()
+        request.session[AUTHENTICATOR_SESSION_VERSION] = authenticator_session_version(user)
+        append_audit_event(request=request, actor_user=user, event_type="auth.password.created", outcome="success")
+    return _redirect_for_page_fetch(
+        request, RedirectResponse(url=sisgeo_access.landing(db, user), status_code=status.HTTP_303_SEE_OTHER)
+    )
+
+
+@router.get(sisgeo_access.NO_ACCESS_PATH)
+def sisgeo_no_access_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Entrou pela tela do SiSGeo com uma conta que não tem o SiSGeo."""
+    if sisgeo_access.can_open(db, user):
+        return RedirectResponse(url=sisgeo_access.HOME, status_code=status.HTTP_303_SEE_OTHER)
+    return templates.TemplateResponse("sisgeo_entrar.html", {"request": request, "step": "sem", "email": user.email})
 
 
 @api_router.post("/token", response_model=Token)
@@ -1127,6 +1236,7 @@ def _finish_signup(request: Request, db: Session, state: dict, password_hash: st
 @router.head("/cadastro", include_in_schema=False)
 @router.get("/cadastro")
 def signup_page(request: Request, plano: int | None = None):
+    _set_door(request, False)
     clear_expired_session(request)
     if request.session.get("user_email"):
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
@@ -1192,6 +1302,7 @@ def signup_email_action(
 
 @router.get("/cadastro/google")
 def signup_google_start(request: Request):
+    _set_door(request, False)
     if not _google_login_enabled_for_request(request):
         return RedirectResponse(url="/cadastro", status_code=status.HTTP_303_SEE_OTHER)
     return RedirectResponse(url=_build_google_authorization_url(request), status_code=status.HTTP_302_FOUND)
