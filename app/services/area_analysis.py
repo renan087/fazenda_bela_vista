@@ -1,4 +1,4 @@
-"""Análise de área (módulo em teste): lê um perímetro e estima o uso do solo.
+"""Análise de área (SiSGeo): lê um perímetro e estima o uso do solo.
 
 Fluxo: perímetro (CAR, arquivo ou desenho) → conferência pelo usuário →
 classificação por satélite com hectares por classe. Nada é gravado no banco.
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 WORLDCOVER_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{name}_Map.tif"
 WORLDCOVER_SOURCE = "ESA WorldCover 10 m (2021) · © ESA WorldCover project, CC-BY 4.0"
 MAPBIOMAS_FALLBACK_ASSET = "projects/mapbiomas-public/assets/brazil/lulc/collection9/mapbiomas_collection90_integration_v1"
-MAPBIOMAS_SOURCE = "MapBiomas Coleção {collection} ({year}) · Projeto MapBiomas, CC-BY-SA 4.0, via Google Earth Engine"
+MAPBIOMAS_SOURCE = "MapBiomas Coleção {collection} ({year}) · Projeto MapBiomas, CC BY 4.0, via Google Earth Engine"
 EE_API = "https://earthengine.googleapis.com/v1"
 MAPBIOMAS_STEP = 0.00026949458523585647  # 1 pixel do MapBiomas (~30 m)
 MAX_AREA_HA = 30000.0

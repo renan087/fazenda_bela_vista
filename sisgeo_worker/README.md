@@ -1,6 +1,6 @@
 # Executor do SiSGeo
 
-Roda a análise de uso do solo (motores 1 a 5) em um processo separado do servidor Web. O site só o usa com a fila ligada
+Roda a análise de uso do solo (motores 1 a 6) em um processo separado do servidor Web. O site só o usa com a fila ligada
 (`SISGEO_EXECUTOR`, desligada por padrão; regras em `app/services/sisgeo_jobs.py`).
 
 - `contract.py`: entrada e saída versionadas.
@@ -14,7 +14,7 @@ FastAPI, SQLAlchemy ou boto3.
 
 ## Rodar na máquina
 
-Na raiz do projeto, com o `.env` configurado (consome o Earth Engine e, no motor 5, a IA):
+Na raiz do projeto, com o `.env` configurado (o motor 6 usa a IA; os outros também consomem o Earth Engine):
 
 ```bash
 python -m sisgeo_worker perimetro.geojson -o resultado.json
@@ -25,7 +25,7 @@ python -m sisgeo_worker perimetro.geojson -o resultado.json
 Entrada:
 
 ```json
-{"contract": 1, "job_id": "abc123", "geometry": {"type": "Polygon", "coordinates": []}, "engine": 5, "sources": null, "profile": false}
+{"contract": 1, "job_id": "abc123", "geometry": {"type": "Polygon", "coordinates": []}, "engine": 6, "sources": null, "profile": false}
 ```
 
 Saída: `status` é `ok` (com `data`, igual ao que a tela já recebe) ou `erro` (com `error.code`, `error.message` e
@@ -63,15 +63,17 @@ do SDK.
 Duas tarefas, ambas no plano Flex e sem novas tentativas do Render (quem repete é a fila do SiSFarm):
 
 - `analyze`: a análise. Recebe o contrato de entrada.
-- `check`: confere credenciais e acesso ao Earth Engine, sem analisar nada. Entrada: `[]`. Rodar depois de cada deploy.
+- `check`: confere o modelo próprio, as imagens abertas, as credenciais e o Earth Engine, sem analisar nada. Entrada: `[]`. Rodar depois de cada deploy.
 
 ## Variáveis do Workflow
 
 - `PYTHON_VERSION`: `3.12.8`.
 - `EARTHENGINE_SERVICE_ACCOUNT`: JSON da conta de serviço, ou o caminho de um *Secret File*. Use uma conta só do executor, com os papéis
   *Earth Engine Resource Viewer* e *Service Usage Consumer*. O sistema pede ao Google só o acesso de leitura.
+  Sem esta variável, só o motor 6 funciona, com o ESA WorldCover no lugar do MapBiomas. Nesse caso, defina também
+  `SISGEO_DEFAULT_ENGINE=6` aqui, para a tarefa `check` aceitar a falta da conta.
 - `EARTHENGINE_PROJECT`: projeto do Google Cloud.
-- `ANTHROPIC_API_KEY`: dúvidas do motor 5, só com o Haiku. Use uma chave só do executor.
+- `ANTHROPIC_API_KEY`: dúvidas dos motores 5 e 6, só com o Haiku. Use uma chave só do executor.
 - `SISGEO_JOB_MAX_HA` (padrão 4500) e `SISGEO_JOBS_TIMEOUT_MIN` (padrão 20): opcionais, iguais às do Web.
 
 Nunca coloque `DATABASE_URL`, `SECRET_KEY` ou `RENDER_API_KEY` no Workflow: ele se recusa a iniciar.

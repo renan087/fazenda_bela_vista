@@ -172,8 +172,11 @@ def test_result_above_the_provider_limit_is_an_error(monkeypatch):
 def test_self_check_never_returns_secrets(monkeypatch):
     import httpx
 
+    from app.services import area_model
+
     from app.core.config import get_settings
 
+    monkeypatch.setattr(area_model, "self_check", lambda: [2025, 2024])
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-segredo")
     for name in runner.FORBIDDEN:
         monkeypatch.delenv(name, raising=False)
@@ -192,6 +195,15 @@ def test_self_check_never_returns_secrets(monkeypatch):
     assert good["ok"] and good["earth_engine"] == "ok" and "haiku" in good["ia_modelo"] and good["ia_escalonamento"] is False
     bad = runner.self_check()
     assert not bad["ok"] and "403" in bad["earth_engine"]
+    # Sem Earth Engine, só o motor 6 funciona; credencial digitada errada é sempre falha.
     monkeypatch.setattr(area_analysis, "_ee_credentials", lambda: None)
+    monkeypatch.delenv("EARTHENGINE_SERVICE_ACCOUNT", raising=False)
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "5")
     assert not runner.self_check()["ok"]
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "6")
+    assert runner.self_check()["ok"]
+    monkeypatch.setenv("EARTHENGINE_SERVICE_ACCOUNT", "{errada")
+    assert not runner.self_check()["ok"]
+    monkeypatch.setattr(area_model, "self_check", lambda: (_ for _ in ()).throw(RuntimeError("segredo")))
+    assert runner.self_check()["modelo"] == "falhou (RuntimeError)"
     assert "segredo" not in json.dumps([good, bad]) and "conta@" not in json.dumps([good, bad])

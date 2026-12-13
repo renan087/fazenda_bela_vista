@@ -89,7 +89,7 @@ SOURCE_ERRORS = {"radar": ("VH_median", "VV_median", "VH_stdDev"), "emb": ("'A00
 EMB_CREDIT = " · The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind (CC BY 4.0)"
 CH_CREDIT = " · Global 1m Canopy Height Maps (Meta e World Resources Institute, CC BY 4.0)"
 SOURCE_V5 = ("Motor SiSFarm v5 ({clf} + concordância por cosseno, 10 m, treinado na região do imóvel) "
-             "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) e MapBiomas (CC-BY-SA 4.0) · {year} · via Google Earth Engine")
+             "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) e MapBiomas (CC BY 4.0) · {year} · via Google Earth Engine")
 SOURCE = ("Motor SiSFarm (Random Forest com Sentinel-2 e Sentinel-1, 10 m, treinado na região do imóvel) "
           "cruzado com o Dynamic World (Google e WRI, CC-BY 4.0) · {year} · via Google Earth Engine")
 FACTOR = 3  # 3 × 3 pixels de 10 m dentro de cada pixel de 30 m do MapBiomas
@@ -116,6 +116,10 @@ INSET = 0.25
 OPEN_KEYS = ("pastagem", "lavoura", "solo_exposto", "construcoes")
 WRONG_OPEN = {"pastagem", "lavoura", "mosaico", "solo_exposto"}
 SAME = {"mosaico": {"pastagem", "lavoura", "lavoura_perene", "mosaico"}}
+SOURCE_V6 = "Modelo SiSFarm 6 (10 m, imagens de {years}) comparado com {base}"
+NOTE_V6 = ("Estimativa automática por satélite: o modelo do SiSFarm aponta, só dentro do perímetro, manchas de pelo menos 0,5 ha "
+           "em que discorda do mapa de referência. Ele pode errar, principalmente em café e pomar novos e em pasto degradado. "
+           "Confira na foto e em campo antes de aceitar.")
 NOTE = ("Sugestões automáticas: o motor do SiSFarm aprende na região do imóvel como mata, pasto e lavoura aparecem "
         "nos satélites Sentinel-2 e Sentinel-1 e aponta, só dentro do perímetro, manchas de pelo menos 0,5 ha em que "
         "discorda do MapBiomas. Confiança alta = o Dynamic World também concorda. Confira na foto antes de aceitar.")
@@ -140,7 +144,18 @@ EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
 # Versão 3: a série entra só nos sinais de cultivo (janela da fazenda, leve); o motor de aprendizado fica como
 # na versão 1. Talhão de bordas retas, verde o ano todo e já aberto antes vira sugestão de pomar (confiança média)
 # também sobre pasto, lavoura e mosaico — o MapBiomas da região às vezes rotula pomar assim e o motor aprende junto.
-ENGINE_VERSIONS = (1, 2, 3, 4, 5)
+ENGINE_VERSIONS = (1, 2, 3, 4, 5, 6)
+# Motor 6 — modelo próprio pronto (area_model.py), sem treinar no Earth Engine a cada análise. A leitura dele vira sugestão
+# direto: nas 12 áreas de referência, exigir a confirmação do Dynamic World deixava o mapa final quase igual ao MapBiomas.
+V6_OPTIONAL = ("sem_visao", "sem_ia")  # diagnóstico do super admin
+V6_MIN_PROB = {"lavoura_perene": 0.75, "silvicultura": 0.75, "campo_nativo": 0.75}  # classes em que o modelo erra mais
+V6_ORCHARD_HINT = 0.35  # chance de lavoura perene que já vale uma dúvida para a IA conferir
+V6_FINE_RECTS = 2_500  # retângulos das manchas pequenas: mantém a correção enviada pela tela abaixo de 1 MB
+V6_FINE_MAX = 8  # sugestões de manchas pequenas, uma por troca de classe
+V6_FINE_MIN_HA = 0.25
+V6_VISION_HINT = 0.15  # chance mínima para aceitar fileiras vistas a 2 m (nas 12 áreas, 98% dos pixels aceitos eram lavoura)
+# ESA WorldCover nos códigos do MapBiomas: base do motor 6 quando o Earth Engine não está configurado ou não responde.
+_WORLDCOVER_TO_MB = {10: 3, 20: 4, 30: 15, 40: 18, 50: 24, 60: 25, 70: 25, 80: 33, 90: 11, 95: 5, 100: 25}
 PHENO_YEARS = 2
 PHENO_FEATURES = ["ndvi_p10", "ndvi_p90", "ndvi_sd", "solo_frac", "vh_sd"]
 FEATURES_V2 = FEATURES + PHENO_FEATURES
@@ -890,13 +905,26 @@ def rectangularity(cells: list[tuple[int, int]]) -> float:
     return min(1.0, len(cells) / best) if best else 1.0
 
 
+def _trusted_kind(mb_key: str, eng_key: str | None, orchard_hint: bool) -> tuple[str, str, bool] | None:
+    """Motor 6: o que fazer com a célula em que o modelo e o mapa de referência não dizem a mesma coisa."""
+    native = ("vegetacao", "campo_nativo")
+    if mb_key in ("construcoes", "agua") or eng_key == mb_key or (eng_key in native and mb_key in native):
+        return None
+    if eng_key:
+        direction = ("pomar" if eng_key == "lavoura_perene" else "nativa" if eng_key in native
+                     else "aberta" if mb_key in native else "divergencia")
+        return direction, eng_key, True
+    return ("pomar", "lavoura_perene", False) if orchard_hint and mb_key != "lavoura_perene" else None
+
+
 def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, height: int, left: float, top: float, step: float,
           area_ha: float, factor: int = FACTOR, evidence: bytes | None = None, open_orchards: bool = False,
-          resolve: bool = False) -> dict[str, Any]:
+          resolve: bool = False, trust_engine: bool = False) -> dict[str, Any]:
     """Cruza MapBiomas × motor SiSFarm × Dynamic World célula a célula e agrupa as discordâncias em manchas.
 
     resolve (motor 4): só vira sugestão o que tem confiança alta; pomar só pelos sinais, floresta plantada → nativa e
-    qualquer outra divergência do motor com o MapBiomas viram "dúvidas" (segunda opinião da IA ou incerto)."""
+    qualquer outra divergência do motor com o MapBiomas viram "dúvidas" (segunda opinião da IA ou incerto).
+    trust_engine (motor 6): o que o modelo viu com confiança vira sugestão; só a suspeita de pomar vira dúvida."""
     lookup = aa._MB_TO_GROUP
     fine_w = width * factor
     subs = factor * factor
@@ -955,6 +983,10 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             orchard = pomar_eng or ev_orchard >= need
             history[i] = ev_history >= need
             stable_cell[i] = ev_stable >= need
+            if trust_engine:
+                kind[i] = _trusted_kind(mb_key, eng_key, ev_stable >= need)
+                backed[i] = bool(eng_key)
+                continue
             if mb_key in WRONG_OPEN and votes.get(veg, 0) >= need and not orchard:
                 kind[i] = ("nativa", "vegetacao", dw_woody >= agree_need)
             elif mb_key in ("vegetacao", "campo_nativo") and orchard:
@@ -1017,7 +1049,8 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             continue
         rect = rectangularity(cells) if direction == "pomar" else None
         # Só os sinais de cultivo, sem o motor ver plantio: exige talhão de bordas retas (o desenho do plantio) e ≥ 1 ha.
-        if direction == "pomar" and eng_mass < 0.5 * mass and (rect < RECT_MIN or hectares < POMAR_SIGNS_HA):
+        # (No motor 6 basta o tamanho: quem confere o desenho é a visão de 2 m ou a IA.)
+        if direction == "pomar" and eng_mass < 0.5 * mass and ((rect < RECT_MIN and not trust_engine) or hectares < POMAR_SIGNS_HA):
             cx = sum(c[0] for c in cells) / len(cells)
             cy = sum(c[1] for c in cells) / len(cells)
             dropped.append({"ha": round(hectares, 1), "retangular": round(rect, 2),
@@ -1028,20 +1061,24 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                       "engine": eng_mass >= 0.5 * mass, "history": hist_mass >= 0.5 * mass, "stable": stab_mass >= 0.5 * mass})
     found.sort(key=lambda s: (not s["high"], -s["hectares"]))
     seen_pct = 100 * sum(engine_mass.values()) / total if total > 0 else 0.0
+    # No motor 6 falta de imagem já é falha de leitura; pouca leitura segura só quer dizer um modelo em dúvida.
+    low_coverage = seen_pct < LOW_COVERAGE_PCT and not trust_engine
     doubts: list[dict[str, Any]] = []
     if resolve:
         auto, pending = [], []
         for s in found:
             s["score"] = round(0.6 * s["dw_share"] / 100 + 0.4 * (s["engine"] or s["direction"] != "pomar"), 2)
-            sure = s["high"] and s["direction"] in ("pomar", "nativa", "aberta") and (s["direction"] != "pomar" or s["engine"]) \
+            sure = s["high"] if trust_engine else s["high"] and s["direction"] in ("pomar", "nativa", "aberta") and (s["direction"] != "pomar" or s["engine"]) \
                 and not (s["direction"] == "nativa" and s["from"] == "silvicultura")
-            (auto if sure and seen_pct >= LOW_COVERAGE_PCT else pending).append(s)
+            (auto if sure and not low_coverage else pending).append(s)
         found = auto
         pending.sort(key=lambda s: -s["hectares"])
         for n, s in enumerate(pending, start=1):
             cx = sum(c[0] for c in s["cells"]) / len(s["cells"])
             cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
-            if s["direction"] == "pomar":
+            if trust_engine:
+                why = "pode ser café ou pomar, mas o modelo não tem certeza"
+            elif s["direction"] == "pomar":
                 why = "pomar só pelos sinais de cultivo (o motor não vê plantio)"
             elif s["direction"] == "nativa" and s["from"] == "silvicultura":
                 why = "parece mata nativa dentro da floresta plantada"
@@ -1049,7 +1086,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                 why = "o motor vê outra classe e não há regra para decidir"
             else:
                 why = "o motor vê a mudança, mas o Dynamic World não confirma"
-            review = seen_pct >= LOW_COVERAGE_PCT and n <= MAX_DOUBTS
+            review = not low_coverage and n <= MAX_DOUBTS
             doubts.append({"id": f"d{n}", "from": s["from"], "to": s["to"], "kind": s["direction"], "hectares": round(s["hectares"], 2),
                            "score": s["score"], "reason": why, "status": "ia" if review else "incerto",
                            "center": [top - (cy + 0.5) * step, left + (cx + 0.5) * step],
@@ -1070,7 +1107,9 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         cx = sum(c[0] for c in s["cells"]) / len(s["cells"])
         cy = sum(c[1] for c in s["cells"]) / len(s["cells"])
         to, src = aa.GROUPS[aa.GROUP_INDEX[s["to"]]], aa.GROUPS[aa.GROUP_INDEX[s["from"]]]
-        if s["direction"] == "pomar":
+        if s["direction"] == "pomar" and trust_engine:
+            reason = "Parece café, pomar ou outra lavoura perene na imagem de satélite."
+        elif s["direction"] == "pomar":
             signs = ["verde o ano todo, sem solo nu" if s["stable"] else "verde na seca"]
             if s["history"]:
                 signs.append("já foi aberta antes")
@@ -1105,7 +1144,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
         },
     }
     if resolve:
-        if seen_pct < LOW_COVERAGE_PCT:
+        if low_coverage:
             # Imagem insuficiente: o motor não confirma nem contesta o MapBiomas — a área toda vai à IA (ou fica incerta).
             cells = [(i % width, i // width) for i in range(width * height) if inside[i]]
             doubts.insert(0, {"id": "d0", "from": None, "to": None, "kind": "cobertura", "hectares": round(area_ha, 2), "score": 0.0,
@@ -1115,7 +1154,7 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
                                   [[[left + x0 * step, top - y0 * step], [left + x1 * step, top - y0 * step], [left + x1 * step, top - y1 * step],
                                     [left + x0 * step, top - y1 * step], [left + x0 * step, top - y0 * step]]] for x0, y0, x1, y1 in _rects(cells)]}})
         result["doubts"] = doubts
-        result["engine"]["imagem_insuficiente"] = seen_pct < LOW_COVERAGE_PCT
+        result["engine"]["imagem_insuficiente"] = low_coverage
     return result
 
 
@@ -1326,6 +1365,7 @@ def _get_consolidated_base(shape: dict[str, Any]) -> dict[str, Any] | None:
 
 
 _BASE_FIELDS = ("left", "top", "fstep", "width", "height", "step", "year", "collection")
+_BASE_OPTIONAL = ("source", "source_key")  # só o motor 6 preenche: a base dele não é só o MapBiomas
 
 
 def export_confirm_base(shape: dict[str, Any]) -> dict[str, Any] | None:
@@ -1336,7 +1376,7 @@ def export_confirm_base(shape: dict[str, Any]) -> dict[str, Any] | None:
     buf = io.BytesIO()
     Image.frombytes("L", (entry["fw"], entry["fh"]), entry["base_cls_map"]).save(buf, format="PNG", optimize=True)
     return {"key": _perimeter_cache_key(shape), "map": base64.b64encode(buf.getvalue()).decode("ascii"),
-            **{name: entry[name] for name in _BASE_FIELDS}}
+            **{name: entry[name] for name in _BASE_FIELDS + _BASE_OPTIONAL if name in _BASE_FIELDS or entry.get(name)}}
 
 
 def restore_confirm_base(shape: dict[str, Any], data: dict[str, Any]) -> None:
@@ -1350,7 +1390,8 @@ def restore_confirm_base(shape: dict[str, Any], data: dict[str, Any]) -> None:
         cls_map = image.tobytes()
     # Fora do perímetro o mapa vale 0; dentro, toda célula tem classe (ou o código de "sem classificação").
     _store_consolidated_base(shape, {"base_cls_map": cls_map, "inside_10m": cls_map.translate(bytes([0]) + bytes([1]) * 255),
-                                     "fw": fw, "fh": fh, **{name: data[name] for name in _BASE_FIELDS}})
+                                     "fw": fw, "fh": fh, **{name: data[name] for name in _BASE_FIELDS},
+                                     **{name: str(data[name])[:600] for name in _BASE_OPTIONAL if data.get(name)}})
 
 
 def clear_consolidated_cache() -> None:
@@ -1499,11 +1540,11 @@ def apply_confirmed_on_10m(
         "classes": classes,
         "overlays": overlays,
         "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
-        "source": aa.MAPBIOMAS_SOURCE.format(collection=collection, year=year),
-        "source_key": "mapbiomas",
+        "source": entry.get("source") or aa.MAPBIOMAS_SOURCE.format(collection=collection, year=year),
+        "source_key": entry.get("source_key") or "mapbiomas",
         "source_warning": aa._last_fallback.get("detail", ""),
         "image_year": year,
-        "note": "Estimativa por satélite (MapBiomas, feito para o Brasil). Confira em campo antes de usar no projeto.",
+        "note": NOTE_V6 if entry.get("source") else "Estimativa por satélite (MapBiomas, feito para o Brasil). Confira em campo antes de usar no projeto.",
         "coverage_pct": round(covered, 1),
         "corrections": corrections_out,
     }
@@ -1527,6 +1568,7 @@ def build_consolidated_10m(
     vision: dict[str, Any] | None = None,
     confirmed_corrections: list[dict[str, Any]] | None = None,
     buildings_mask_10m: bytes | None = None,
+    trust_engine: bool = False,
     _cache_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Consolidação experimental em resolução nativa de 10 m com classes mutuamente exclusivas (Etapas 4 e 5).
@@ -1580,7 +1622,13 @@ def build_consolidated_10m(
             # Em 10 m, se o motor 10 m vê água ou construção com concordância do classificador auxiliar,
             # preserva pequenos açudes e construções que o MapBiomas 30 m apagou.
             e_val = engine[fi]
-            if e_val % 16 >= ENGINE_CONF:
+            if trust_engine:
+                # Motor 6: só as sugestões mudam o mapa (as manchas pequenas viram sugestão em _fine_suggestions). A leitura
+                # segura entra direto apenas onde o mapa de referência não tem classe nenhuma.
+                if grp is None and e_val % 16 >= ENGINE_CONF:
+                    cls_map[fi] = e_val // 16
+                    provenance[fi] = 1
+            elif e_val % 16 >= ENGINE_CONF:
                 e_cls = e_val // 16
                 dw_woody, dw_open = _dw_votes(dw[fi])
                 if e_cls == wat_code and cls_map[fi] != wat_code:
@@ -1655,6 +1703,7 @@ def build_consolidated_10m(
             "step": step,
             "year": _cache_meta["year"],
             "collection": _cache_meta["collection"],
+            **{name: _cache_meta[name] for name in _BASE_OPTIONAL if name in _cache_meta},
         })
 
     # 2) Aplica sugestões de ALTA confiança do Motor 5 na mesma ordem e geometria (`geometry`) enviadas ao frontend,
@@ -1783,7 +1832,7 @@ def build_consolidated_10m(
 
 
 def default_engine() -> int:
-    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 5). Valor inválido: aviso no log e motor 5."""
+    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 6). Valor inválido: aviso no log e motor 5."""
     from app.core.config import get_settings
 
     raw = (get_settings().sisgeo_default_engine or "").strip()
@@ -1813,6 +1862,8 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             # Se o admin passou só flags opcionais (ex.: fontes=svm_lin), mantém as fontes base do V5 ligadas.
             base_v5 = picked & set(V5_SOURCES)
             extra_sources = frozenset((base_v5 or set(V5_SOURCES)) | (picked & set(V5_OPTIONAL)))
+    elif version == 6:
+        extra_sources = frozenset(s for s in sources or () if s in V6_OPTIONAL)
     else:
         extra_sources = frozenset()
     profile_ids: list[str] | None = [] if profile else None
@@ -1826,6 +1877,8 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             # inesperadas acionam a reserva automática V5 -> V4 -> V1.
             if isinstance(exc, aa.AreaAnalysisError) and not isinstance(exc, _EngineComputeError):
                 raise
+            if version == 6:
+                return _v6_fallback(geometry, exc, profile_ids)
             if version == 5:
                 logger.warning("Motor 5 da conferência falhou (%s); tentando reserva no motor 4", exc)
                 try:
@@ -1853,8 +1906,270 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
         _PROFILE.reset(token)
 
 
+def _v6_fallback(geometry: Any, error: Exception, profile_ids: list[str] | None) -> dict[str, Any]:
+    """Reserva do motor 6: os motores 5, 4 e 1, que dependem do Earth Engine. Sem a conta configurada, pede para tentar depois."""
+    if not aa._ee_credentials():
+        raise _EngineComputeError("Não consegui ler as imagens de satélite agora. Tente de novo em alguns minutos.") from error
+    for version, sources in ((5, V5_SOURCES), (4, V4_SOURCES), (1, ())):
+        logger.warning("Motor 6 da conferência falhou (%s); tentando o motor %s", error, version)
+        try:
+            result = _check_land_use(geometry, version, False, frozenset(sources), profile_ids, False)
+        except Exception as exc:
+            if version == 1 or (isinstance(exc, aa.AreaAnalysisError) and not isinstance(exc, _EngineComputeError)):
+                raise
+            error = exc
+            continue
+        result["engine"].update(reserva=True, reserva_de=6)
+        return result
+    raise error
+
+
+def _vision_step(result: dict[str, Any], shape: dict[str, Any], year: int, engine: bytes, evidence: bytes, grid: bytes, inside: bytes,
+                 width: int, height: int, left: float, top: float, step: float, area_ha: float, factor: int, *,
+                 use_vlm: bool, locate_doubts: bool = False) -> tuple[dict[str, Any], str]:
+    """Visão CBERS-4A 2 m e segunda opinião da IA sobre as dúvidas. Nunca derruba a análise: sem imagem ou sem IA, segue sem elas.
+
+    locate_doubts (motor 6): as dúvidas do próprio modelo também vão à IA, recortadas na mesma imagem."""
+    credit = ""
+    try:
+        from app.services import area_vision
+
+        grid_10m = (width * factor, height * factor, left, top, step / factor)
+        lav_code = aa.GROUP_INDEX["lavoura"] + 1
+        annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
+        vision = area_vision.analyze_cbers_vision(
+            shape, year=year, evidence_grid=(bytes(evidence), *grid_10m), annual_pivot_mask_10m=(annual_mask, *grid_10m), keep_image=use_vlm)
+        rgb = vision.pop("_rgb_stretched", None)
+        geo = vision.pop("_geo", None)
+        result["vision"] = vision
+        if vision.get("available"):
+            credit = f" · {vision['attribution']}"
+            _merge_vision_candidates(result, vision, grid, inside, width, height, left, top, step, area_ha)
+            if locate_doubts:  # fileiras vistas onde o mapa já diz lavoura perene só confirmam: não há o que o usuário decidir
+                result["suggestions"] = [s for s in result["suggestions"] if s["from"] != s["to"]]
+            if locate_doubts and geo and rgb is not None:
+                _locate_doubts(result.get("doubts") or [], geo, rgb.shape)
+            if use_vlm and result.get("doubts"):
+                try:
+                    from app.services import area_vision_ai
+
+                    result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(result["doubts"], rgb)
+                except Exception as exc:
+                    logger.warning("Segunda opinião da IA indisponível; seguindo sem ela: %s", exc)
+                    result["vision_ai"] = {"status": "indisponivel", "reason": f"Escalonamento multimodal indisponível ({type(exc).__name__}).",
+                                           "evaluated": 0}
+        return vision, credit
+    except Exception as exc:
+        logger.warning("Visão CBERS-4A 2 m indisponível; seguindo apenas com a classificação de 10 m: %s", exc)
+        result["vision"] = {"status": "indisponivel", "available": False, "reason": f"Visão 2 m indisponível ({type(exc).__name__}).",
+                            "candidates": [], "inconclusive": [], "rejected": []}
+        return result["vision"], credit
+
+
+def _locate_doubts(doubts: list[dict[str, Any]], geo: dict[str, Any], size: tuple[int, ...]) -> None:
+    """Marca onde cada dúvida do modelo cai na imagem de 2 m. As maiores vão primeiro para a IA."""
+    from app.services.area_vision import lonlat_to_utm
+
+    for doubt in doubts:
+        if doubt.get("bbox_px") or doubt.get("status") != "ia" or not doubt.get("shape"):
+            continue
+        points = [lonlat_to_utm(x, y, int(geo["zone"]), south=bool(geo["south"])) for polygon in doubt["shape"]["coordinates"] for x, y in polygon[0]]
+        cols = [(x - geo["origin_ux"]) / geo["step_x"] for x, _ in points]
+        rows = [(geo["origin_uy"] - y) / geo["step_y"] for _, y in points]
+        box = [max(0, int(min(cols))), max(0, int(min(rows))), min(size[1], int(max(cols)) + 1), min(size[0], int(max(rows)) + 1)]
+        if box[2] - box[0] >= 16 and box[3] - box[1] >= 16:
+            doubt["bbox_px"] = box
+    doubts.sort(key=lambda d: -float(d.get("hectares") or 0))
+
+
+def _fine_suggestions(result: dict[str, Any], shape: dict[str, Any], grid: bytes, engine: bytes, width: int, height: int,
+                      left: float, top: float, step: float, area_ha: float, factor: int) -> None:
+    """Motor 6: reúne em sugestões por classe as manchas pequenas e as bordas que o modelo leu com segurança.
+
+    As sugestões comuns saem em células de 30 m, e o que sobra em 10 m soma bastante. Sem isto, ou a leitura se perderia, ou
+    mudaria o mapa sem o usuário marcar. O que está em dúvida fica de fora: a tela promete que dúvida não muda nada."""
+    fw, fh, fstep = width * factor, height * factor, step / factor
+    inside = _rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep)
+    taken = bytearray(fw * fh)
+    for item in (*result["suggestions"], *(result.get("doubts") or [])):
+        geometry = item.get("geometry") or item.get("shape")
+        if geometry:
+            for i, value in enumerate(_rasterize_geojson_to_grid(geometry, fw, fh, left, top, fstep)):
+                if value:
+                    taken[i] = 1
+    change: list[tuple[str, str] | None] = [None] * (fw * fh)
+    total = 0.0
+    for fy in range(fh):
+        weight = math.cos(math.radians(top - (fy + 0.5) * fstep))
+        line = (fy // factor) * width
+        for fx in range(fw):
+            i = fy * fw + fx
+            if not inside[i]:
+                continue
+            total += weight
+            group = aa._MB_TO_GROUP.get(grid[line + fx // factor])
+            if taken[i] or group is None or engine[i] % 16 < ENGINE_CONF:
+                continue
+            source, target = aa.GROUPS[group]["key"], _LABELS[engine[i] // 16]
+            if _trusted_kind(source, target, False):
+                change[i] = (source, target)
+    if total <= 0:
+        return
+    patches: list[tuple[float, str, list[int]]] = []
+    seen = bytearray(fw * fh)
+    for start in range(fw * fh):
+        if seen[start] or change[start] is None:
+            continue
+        target, stack, cells, mass = change[start][1], [start], [], 0.0
+        seen[start] = 1
+        while stack:
+            i = stack.pop()
+            cells.append(i)
+            x, y = i % fw, i // fw
+            mass += math.cos(math.radians(top - (y + 0.5) * fstep))
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < fw and 0 <= ny < fh:
+                    j = ny * fw + nx
+                    if not seen[j] and change[j] is not None and change[j][1] == target:
+                        seen[j] = 1
+                        stack.append(j)
+        hectares = area_ha * mass / total
+        if hectares >= V5_MIN_HA_BY_CLASS.get(target, MIN_HA):
+            patches.append((hectares, target, cells))
+    patches.sort(key=lambda patch: -patch[0])
+    rects: dict[tuple[str, str], list[tuple[int, int, int, int]]] = {}
+    room = V6_FINE_RECTS
+    for _, _, cells in patches:  # as maiores primeiro, até o limite de desenho; o resto fica como no mapa de referência
+        pairs: dict[tuple[str, str], list[tuple[int, int]]] = {}
+        for i in cells:
+            pairs.setdefault(change[i], []).append((i % fw, i // fw))
+        for pair, members in pairs.items():
+            drawn = _rects(members)
+            if len(drawn) <= room:
+                rects.setdefault(pair, []).extend(drawn)
+                room -= len(drawn)
+    found = []
+    for (source, target), boxes in rects.items():
+        mass = sum((x1 - x0) * sum(math.cos(math.radians(top - (y + 0.5) * fstep)) for y in range(y0, y1)) for x0, y0, x1, y1 in boxes)
+        found.append((area_ha * mass / total, source, target, boxes))
+    found.sort(key=lambda item: -item[0])
+    for n, (hectares, source, target, boxes) in enumerate([item for item in found if item[0] >= V6_FINE_MIN_HA][:V6_FINE_MAX], start=1):
+        src, to = aa.GROUPS[aa.GROUP_INDEX[source]], aa.GROUPS[aa.GROUP_INDEX[target]]
+        polygons = []
+        for x0, y0, x1, y1 in boxes:
+            w, e = round(left + (x0 + INSET) * fstep, 7), round(left + (x1 - INSET) * fstep, 7)
+            nn, ss = round(top - (y0 + INSET) * fstep, 7), round(top - (y1 - INSET) * fstep, 7)
+            polygons.append([[[w, nn], [e, nn], [e, ss], [w, ss], [w, nn]]])
+        x0, y0, x1, y1 = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        geometry = {"type": "MultiPolygon", "coordinates": polygons}
+        result["suggestions"].append({
+            "id": f"f{n}", "kind": "ajuste_fino", "to": target, "to_name": to["name"], "to_color": to["color"],
+            "from": source, "from_name": src["name"], "from_color": src["color"],
+            "hectares": round(hectares, 2), "hectares_label": f"{aa._fmt(hectares)} ha", "confidence": "alta",
+            "note": "Manchas pequenas e bordas", "reason": "Manchas pequenas e bordas vistas na imagem de satélite de 10 m.",
+            "center": [top - (y0 + y1) / 2 * fstep, left + (x0 + x1) / 2 * fstep], "geometry": geometry, "shape": geometry,
+        })
+
+
+def _v6_base(bounds: tuple[float, float, float, float]) -> dict[str, Any]:
+    """Mapa de referência do motor 6: MapBiomas e, sem o Earth Engine, o ESA WorldCover (aberto, 10 m) nos mesmos códigos."""
+    if aa._ee_credentials():
+        try:
+            grid, width, height, left, top, step, year, collection = aa._cached_read(*bounds, aa._read_mapbiomas)
+            return {"grid": bytes(grid), "width": width, "height": height, "left": left, "top": top, "step": step, "year": year,
+                    "collection": collection, "key": "mapbiomas", "name": f"o MapBiomas {year} (Coleção {collection})",
+                    "source": aa.MAPBIOMAS_SOURCE.format(collection=collection, year=year)}
+        except aa.AreaAnalysisError:
+            raise
+        except Exception:
+            logger.exception("Motor 6: MapBiomas indisponível; usando o ESA WorldCover como base")
+    try:
+        cover, wc_width, wc_height, wc_left, wc_top, wc_step = aa._cached_read(*bounds, aa._read_window)
+    except aa.AreaAnalysisError:
+        raise
+    except Exception as exc:
+        raise _EngineComputeError("Não consegui baixar as imagens de satélite agora. Tente de novo em alguns minutos.") from exc
+    west, south, east, north = bounds
+    step = aa.MAPBIOMAS_STEP
+    col0, row0 = math.floor(west / step), math.floor(-north / step)
+    width, height = math.ceil(east / step) - col0, math.ceil(-south / step) - row0
+    left, top = col0 * step, -row0 * step
+    grid = bytearray(width * height)
+    cols = [min(max(int((left + (x + 0.5) * step - wc_left) / wc_step), 0), wc_width - 1) for x in range(width)]
+    for y in range(height):
+        line = min(max(int((wc_top - (top - (y + 0.5) * step)) / wc_step), 0), wc_height - 1) * wc_width
+        for x in range(width):
+            grid[y * width + x] = _WORLDCOVER_TO_MB.get(cover[line + cols[x]], 0)
+    return {"grid": bytes(grid), "width": width, "height": height, "left": left, "top": top, "step": step, "year": 2021,
+            "collection": "", "key": "worldcover", "name": "o ESA WorldCover 2021 (CC BY 4.0)", "source": aa.WORLDCOVER_SOURCE}
+
+
+def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
+    """Motor 6: modelo próprio sobre imagens públicas, sem conta no Earth Engine, com visão de 2 m e IA só nas dúvidas."""
+    from app.services import area_model
+
+    started = time.monotonic()
+    perimeter = aa.describe_perimeter(geometry, source="")
+    shape, area_ha = perimeter["geometry"], perimeter["area_ha"]
+    base = _v6_base(aa.geometry_bounds(shape))
+    grid, width, height = base["grid"], base["width"], base["height"]
+    left, top, step = base["left"], base["top"], base["step"]
+    factor = FACTOR if width * height * FACTOR * FACTOR <= MAX_FINE_PX else 1
+    fw, fh, fstep = width * factor, height * factor, step / factor
+    inside = _rasterize_geojson_to_grid(shape, width, height, left, top, step)
+    # As células de 30 m da divisa votam com todos os pixels de 10 m, mesmo os que passam um pouco do perímetro.
+    wanted = bytearray(_rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep))
+    for y in range(fh):
+        row = inside[(y // factor) * width:(y // factor + 1) * width]
+        if any(row):
+            for x in range(fw):
+                if row[x // factor]:
+                    wanted[y * fw + x] = 1
+    reading = area_model.classify(wanted, fw, fh, left, top, fstep)
+    engine = area_model.engine_pixels(reading, fw, fh, V6_MIN_PROB)
+    hint = area_model.chance_mask(reading, "lavoura_perene", V6_ORCHARD_HINT, fw, fh).tobytes()
+    rows_hint = area_model.chance_mask(reading, "lavoura_perene", V6_VISION_HINT, fw, fh).tobytes()
+    # Os mesmos sinais de cultivo dos outros motores, tirados do modelo e do mapa de referência.
+    signs = bytes((EV_PERENNIAL if code in PERENNIAL_MB else 0) | (EV_HISTORY if code in ANTHROPIC_MB else 0) for code in range(256))
+    evidence, vision_signs = bytearray(fw * fh), bytearray(fw * fh)
+    for y in range(fh):
+        line = (y // factor) * width
+        for x in range(fw):
+            i = y * fw + x
+            sign = signs[grid[line + x // factor]]
+            evidence[i] = sign | (EV_STABLE | EV_HISTORY if hint[i] else 0)
+            vision_signs[i] = sign | (EV_STABLE if rows_hint[i] else 0)
+    no_dw = bytes(fw * fh)  # o motor 6 não usa o Dynamic World
+    result = cross(grid, engine, no_dw, inside, width, height, left, top, step, area_ha, factor, evidence,
+                   open_orchards=True, resolve=True, trust_engine=True)
+    years = reading["years"]
+    source = SOURCE_V6.format(years=" e ".join(str(y) for y in years), base=base["name"]) + f" · {area_model.CREDIT}"
+    result["engine"].update({
+        "overlay": engine_overlay(engine, fw, fh, shape, left, top, fstep),
+        "overlay_bounds": [[top - height * step, left], [top, left + width * step]],
+        "radar": False, "fontes": ["alphaearth_aberto"], "fontes_faltando": [] if base["key"] == "mapbiomas" else ["mapbiomas"],
+        "classifier": "modelo_sisfarm", "model_version": area_model.MODEL_VERSION, "model_years": years, "base": base["key"],
+        "calibrated_probability": False,
+    })
+    vision = None
+    if "sem_visao" not in options:
+        vision, credit = _vision_step(result, shape, max(years), engine, vision_signs, grid, inside, width, height, left, top, step, area_ha,
+                                      factor, use_vlm="sem_ia" not in options, locate_doubts=True)
+        source += credit
+    _fine_suggestions(result, shape, grid, engine, width, height, left, top, step, area_ha, factor)
+    result["consolidated"] = build_consolidated_10m(
+        grid, engine, no_dw, shape, width, height, left, top, step, area_ha, factor, result["suggestions"], result.get("doubts") or [],
+        vision=vision, trust_engine=True,
+        _cache_meta={"year": base["year"], "collection": base["collection"], "source": f"{source} · {base['source']}", "source_key": base["key"]},
+    )
+    return {"year": base["year"], **result, "source": source, "note": NOTE_V6, "engine_version": 6,
+            "elapsed_s": round(time.monotonic() - started, 1), "eecu_s": 0.0}
+
+
 def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozenset[str], profile_ids: list[str] | None,
                     cache: bool = False) -> dict[str, Any]:
+    if version == 6:
+        return _check_v6(geometry, v4_sources)
     started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
     shape = perimeter["geometry"]
@@ -1928,53 +2243,11 @@ def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozens
             result["engine"]["radar"] = False  # V5 com AlphaEarth dispensa recompor Sentinel-1
 
         # Visão computacional CBERS-4A 2 m como componente central do Motor 5 (degradação graciosa se falhar)
-        # Escalonamento VLM (Claude Haiku -> Claude Opus) roda apenas quando houver dúvidas inconclusivas e chave Anthropic.
         vision_data: dict[str, Any] | None = None
-        use_vlm = "sem_ia" not in active_v5
         if "sem_visao" not in active_v5:
-            try:
-                from app.services import area_vision
-
-                fw, fh = width * factor, height * factor
-                fstep = step / factor
-                lav_code = aa.GROUP_INDEX["lavoura"] + 1
-                annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
-                vision_data = area_vision.analyze_cbers_vision(
-                    shape,
-                    year=year,
-                    evidence_grid=(bytes(evidence), fw, fh, left, top, fstep),
-                    annual_pivot_mask_10m=(annual_mask, fw, fh, left, top, fstep),
-                    keep_image=use_vlm,
-                )
-                rgb_for_vlm = vision_data.pop("_rgb_stretched", None)
-                vision_data.pop("_geo", None)
-                result["vision"] = vision_data
-                if vision_data.get("available"):
-                    source += f" · {vision_data['attribution']}"
-                    _merge_vision_candidates(result, vision_data, grid, mask.tobytes(), width, height, left, top, step, perimeter["area_ha"])
-                    if use_vlm and result.get("doubts"):
-                        try:
-                            from app.services import area_vision_ai
-
-                            result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(result["doubts"], rgb_for_vlm)
-                        except Exception as vlm_exc:
-                            logger.warning("Escalonamento multimodal indisponível no Motor 5; seguindo sem VLM: %s", vlm_exc)
-                            result["vision_ai"] = {
-                                "status": "indisponivel",
-                                "reason": f"Escalonamento multimodal indisponível ({type(vlm_exc).__name__}).",
-                                "evaluated": 0,
-                            }
-            except Exception as vis_exc:
-                logger.warning("Visão CBERS-4A 2 m indisponível no Motor 5; seguindo apenas com classificação 10 m: %s", vis_exc)
-                vision_data = {
-                    "status": "indisponivel",
-                    "available": False,
-                    "reason": f"Visão 2 m indisponível ({type(vis_exc).__name__}).",
-                    "candidates": [],
-                    "inconclusive": [],
-                    "rejected": [],
-                }
-                result["vision"] = vision_data
+            vision_data, credit = _vision_step(result, shape, year, engine, evidence, grid, mask.tobytes(), width, height, left, top, step,
+                                               perimeter["area_ha"], factor, use_vlm="sem_ia" not in active_v5)
+            source += credit
 
         result["consolidated"] = build_consolidated_10m(
             grid, engine, dw, shape, width, height, left, top, step, perimeter["area_ha"], factor,

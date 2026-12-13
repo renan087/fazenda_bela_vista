@@ -67,13 +67,13 @@ def run(raw: Any) -> dict[str, Any]:
             return fail("area_acima_do_limite", f"A área tem {area_ha:.0f} ha, e o limite por análise é {limit:.0f} ha.", False)
         data = area_check.check_land_use(job.geometry, job.engine, False,
                                          None if job.sources is None else list(job.sources), job.profile)
-        if job.engine == 5 and (base := area_check.export_confirm_base(perimeter["geometry"])):
+        if job.engine >= 5 and (base := area_check.export_confirm_base(perimeter["geometry"])):
             data["confirm_base"] = base  # o Web precisa dela para confirmar as sugestões na mesma grade da prévia
         if len(json.dumps(data, allow_nan=False)) > contract.MAX_OUTPUT_BYTES:
             logger.error("Tarefa %s: resultado acima do tamanho permitido", job_id)
             return fail("resultado_grande", "O resultado desta área ficou grande demais.", False)
     except area_check._EngineComputeError as exc:
-        logger.warning("Tarefa %s: Earth Engine indisponível: %s", job_id, exc)
+        logger.warning("Tarefa %s: imagens de satélite indisponíveis: %s", job_id, exc)
         return fail("satelite_indisponivel", "O satélite não respondeu agora. Tente de novo em alguns minutos.", True)
     except area_analysis.AreaAnalysisError as exc:
         return fail("analise_recusada", str(exc), False)
@@ -89,18 +89,28 @@ def forbidden_variables() -> list[str]:
 
 
 def self_check() -> dict[str, Any]:
-    """Confere credenciais e acesso ao Earth Engine com um cálculo constante. Nunca devolve segredos."""
+    """Confere o modelo próprio, as imagens abertas e o Earth Engine (com um cálculo constante). Nunca devolve segredos.
+
+    Sem credencial do Earth Engine, o executor só serve ao motor 6 (que usa o WorldCover como mapa de base); com uma
+    credencial recusada, a conferência falha, porque é sinal de configuração errada."""
     import httpx
 
     from app.services import area_analysis as aa
-    from app.services import area_vision, area_vision_ai  # noqa: F401  (confirma que o motor 5 carrega)
+    from app.services import area_check, area_model, area_vision, area_vision_ai  # noqa: F401  (confirma que os motores carregam)
 
     started, cpu_started = time.monotonic(), time.process_time()
     key, model, _ = area_vision_ai.resolve_vision_ai_config()
     out: dict[str, Any] = {"earth_engine": "ok", "ia_modelo": model, "ia_chave": bool(key), "ia_escalonamento": area_vision_ai.opus_enabled(),
                            "area_maxima_ha": max_area_ha(), "variaveis_proibidas": forbidden_variables()}
+    try:
+        out["modelo_anos"] = area_model.self_check()
+        out["modelo"] = "ok"
+    except Exception as exc:
+        out["modelo"] = f"falhou ({type(exc).__name__})"
     creds = aa._ee_credentials()
-    if not creds or not aa._ee_project(creds):
+    if not creds and not os.getenv("EARTHENGINE_SERVICE_ACCOUNT", "").strip():
+        out["earth_engine"] = "sem credencial (só o motor 6)"
+    elif not creds or not aa._ee_project(creds):
         out["earth_engine"] = "credencial ausente ou inválida"
     else:
         try:
@@ -111,6 +121,8 @@ def self_check() -> dict[str, Any]:
             out["earth_engine"] = f"recusado pelo Google (HTTP {exc.response.status_code})"
         except Exception as exc:
             out["earth_engine"] = f"falhou ({type(exc).__name__})"
-    out["ok"] = out["earth_engine"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"] and not out["variaveis_proibidas"]
+    ee_ok = out["earth_engine"] == "ok" or (out["earth_engine"].startswith("sem credencial") and area_check.default_engine() == 6)
+    out["motor_padrao"] = area_check.default_engine()
+    out["ok"] = ee_ok and out["modelo"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"] and not out["variaveis_proibidas"]
     out["metrics"] = _metrics(started, cpu_started)
     return out
