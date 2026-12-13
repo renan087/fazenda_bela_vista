@@ -38,6 +38,7 @@
     search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',
     area: 'M5 6l9-2 5 7-3 8-10 1zM5 6h.01M14 4h.01M19 11h.01M16 19h.01M6 20h.01',
     chev: 'm9 6 6 6-6 6',
+    gleba: 'M3 10 12 4l9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const byId = (list, id) => list.find((x) => String(x.id) === String(id));
@@ -213,7 +214,7 @@
     const bt = (act, icon, t, cls = '', extra = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${p.id}"${extra}>${ic(icon, 17)}${t}</button>`;
     const go = (href, icon, t) => `<a role="menuitem" href="${href}">${ic(icon, 17)}${t}</a>`;
     return `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(p.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
-      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(`/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}
+      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(`/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}${go(`/sisgeo/imoveis/${p.id}/glebas`, 'gleba', 'Glebas para o banco')}
         ${bt('edit-prop', 'search', 'Buscar dados pelo CAR', '', ' data-part="imovel" data-buscar')}${bt('edit-prop', 'area', p.has_geometry ? 'Trocar o perímetro' : 'Informar o perímetro', '', ' data-part="perimetro"')}
         <hr>${bt('del-prop', 'trash', 'Excluir imóvel', 'is-danger')}</div></div>`;
   };
@@ -231,6 +232,7 @@
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
       ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
+      ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
       ${p.notes ? `<div class="ri-note">${esc(p.notes)}</div>` : ''}
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
       ${miniReports(reps)}`;
@@ -440,7 +442,7 @@
         if (!wide()) select('prop', id);
         break;
       case 'del-prop':
-        runDelete(`/sisgeo/imoveis/${id}/excluir`, `Excluir ${p.name}?`, p.reports ? `O cadastro e o perímetro saem da lista. ${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'O cadastro e o perímetro saem da lista. Isso não pode ser desfeito.');
+        runDelete(`/sisgeo/imoveis/${id}/excluir`, `Excluir ${p.name}?`, `O cadastro e o perímetro saem da lista.${p.glebas ? ` ${plural(p.glebas, 'gleba será apagada', 'glebas serão apagadas')} junto.` : ''} ${p.reports ? `${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'Isso não pode ser desfeito.'}`);
         break;
       case 'del-client':
         runDelete(`/sisgeo/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.` : 'O cliente sai da lista. Isso não pode ser desfeito.');

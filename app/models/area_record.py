@@ -92,3 +92,31 @@ class AreaSavedReport(Base):
     pdf: Mapped[bytes] = deferred(mapped_column(LargeBinary))
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AreaGleba(Base):
+    """Gleba do imóvel para crédito rural: pedaço do perímetro (lavoura, pasto) ou faixa fina de cerca, com margem por dentro da divisa."""
+
+    __tablename__ = "area_glebas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    property_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="area")  # area ou cerca
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(80), default="")
+    geometry: Mapped[dict] = mapped_column(JSON)  # Polygon de um anel só, como o banco recebe
+    uncultivated: Mapped[list] = mapped_column(JSON, default=list)  # anéis das partes sem lavoura
+    drawing: Mapped[dict] = mapped_column(JSON, default=dict)  # cantos marcados e opções, para reabrir a edição
+    margin_m: Mapped[int] = mapped_column(Integer, default=5)
+    area_ha: Mapped[float] = mapped_column(Float, default=0)
+    uncultivated_ha: Mapped[float] = mapped_column(Float, default=0)
+    length_m: Mapped[float | None] = mapped_column(Float, nullable=True)  # só cerca
+    beneficiary_name: Mapped[str] = mapped_column(String(160), default="")
+    beneficiary_document: Mapped[str] = mapped_column(String(20), default="")
+    incra_code: Mapped[str] = mapped_column(String(13), default="")
+    perimeter_key: Mapped[str] = mapped_column(String(64), default="")  # perímetro em que foi conferida; se ele mudar, confere de novo
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # enviada ao banco: contorno travado
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

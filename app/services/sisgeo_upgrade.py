@@ -14,7 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Organization, OrganizationAccessGrant, SubscriptionPlan
-from app.models.area_record import AreaClient, AreaProperty, AreaSavedReport
+from app.models.area_record import AreaClient, AreaGleba, AreaProperty, AreaSavedReport
 from app.models.sisgeo_job import SisgeoJob
 from app.models.user import User
 from app.services import sisgeo_access
@@ -102,7 +102,7 @@ def upgrade(db: Session, admin: User, user_id: int, *, farm: str, plan_id: Any, 
     organization = Organization(name=farm, slug=_unique(db, Organization.slug, _slugify(farm), "-"), is_active=True)
     db.add(organization)
     db.flush()
-    for model in _RECORDS.values():
+    for model in (*_RECORDS.values(), AreaGleba):
         _owned(db.query(model), model, old_org, user.email).update({model.organization_id: organization.id}, synchronize_session=False)
     db.query(SisgeoJob).filter(SisgeoJob.user_id == user.id).update({SisgeoJob.organization_id: organization.id}, synchronize_session=False)
 

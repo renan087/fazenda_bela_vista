@@ -27126,6 +27126,137 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_property(db, _area_scope(user), prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
+# ---- Glebas do imóvel (crédito rural)
+
+@router.get("/sisgeo/imoveis/{prop_id}/glebas")
+def area_glebas_page(
+    request: Request,
+    prop_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_glebas, area_records
+
+    prop = area_records.get_property(db, _area_scope(user), prop_id)
+    if prop is None:
+        return _redirect("/sisgeo/imoveis")
+    return templates.TemplateResponse(
+        "area_glebas.html",
+        _base_context(request, user, csrf_token, "area_analysis", title=f"Glebas · {prop.name}", ax_active="imoveis", **_sisgeo_ctx(user),
+                      gb_data=area_glebas.overview(db, _area_scope(user), prop)),
+    )
+
+
+def _area_gleba_reply(db: Session, user: User, action, ok_message: str) -> JSONResponse:
+    """Roda a ação, grava e devolve a lista de glebas do imóvel. `action` devolve (id do imóvel, id da gleba ou None)."""
+    from app.services import area_glebas, area_records
+
+    try:
+        prop_id, gleba_id = action()
+        db.commit()
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar gleba do SiSGeo")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+    prop = area_records.get_property(db, _area_scope(user), prop_id)
+    return JSONResponse({"ok": True, "message": ok_message, "id": gleba_id, "data": area_glebas.overview(db, _area_scope(user), prop)})
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/glebas/salvar")
+def area_glebas_save(request: Request, prop_id: int, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_glebas
+
+    def run():
+        item = area_glebas.save_gleba(db, _area_scope(user), prop_id, area_glebas.parse_payload(dados), user.email or "")
+        return item.property_id, item.id
+
+    return _area_gleba_reply(db, user, run, "Gleba salva.")
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/glebas/arquivo")
+async def area_glebas_file(
+    request: Request,
+    prop_id: int,
+    csrf_token: str = Form(...),
+    cerca: str = Form(""),
+    arquivo: UploadFile = File(...),
+    user: User = Depends(get_current_user_web),
+):
+    """Lê o arquivo do GPS e devolve os cantos para conferir no mapa. Não grava nada."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_glebas, area_records
+
+    content = await arquivo.read(area_analysis.MAX_UPLOAD_BYTES + 1)
+    name = (arquivo.filename or "").rsplit("/", 1)[-1]
+    try:
+        data = await run_in_threadpool(area_glebas.parse_file, name, content, bool(cerca))
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha ao ler arquivo de gleba")
+        return JSONResponse({"ok": False, "message": "Não consegui ler esse arquivo. Confira se é KML, GPX ou .zip."}, status_code=422)
+    return JSONResponse({"ok": True, "data": data})
+
+
+@router.post("/sisgeo/glebas/{gleba_id}/enviada")
+def area_glebas_sent(request: Request, gleba_id: int, csrf_token: str = Form(...), desfazer: str = Form(""), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_glebas
+
+    def run():
+        item = area_glebas.mark_sent(db, _area_scope(user), gleba_id, not desfazer)
+        return item.property_id, item.id
+
+    return _area_gleba_reply(db, user, run, "Envio desfeito." if desfazer else "Gleba marcada como enviada.")
+
+
+@router.post("/sisgeo/glebas/{gleba_id}/excluir")
+def area_glebas_delete(request: Request, gleba_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_glebas
+
+    def run():
+        prop_id = area_glebas.get_gleba(db, _area_scope(user), gleba_id).property_id
+        area_glebas.delete_gleba(db, _area_scope(user), gleba_id)
+        return prop_id, None
+
+    return _area_gleba_reply(db, user, run, "Gleba excluída.")
+
+
+@router.get("/sisgeo/glebas/{gleba_id}/kml")
+def area_glebas_kml(request: Request, gleba_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_glebas, area_records
+
+    try:
+        name, body = area_glebas.kml(area_glebas.get_gleba(db, _area_scope(user), gleba_id))
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/imoveis")
+    return Response(body, media_type="application/vnd.google-earth.kml+xml", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
 @router.get("/sisgeo/municipios")
 def area_records_municipalities(uf: str = "", cidade: str = "", user: User = Depends(get_current_user_web)):
     """Municípios oficiais (IBGE) do estado, para o cadastro de imóvel do SiSGeo."""

@@ -287,8 +287,9 @@ def delete_property(db: Session, org_id: int | None, prop_id: Any) -> None:
     prop = get_property(db, org_id, prop_id)
     if prop is None:
         raise AreaRecordError("Não achei esse imóvel. Atualize a página.")
-    from app.services import sisgeo_saved
+    from app.services import area_glebas, sisgeo_saved
 
+    area_glebas.delete_for_property(db, prop.id)
     sisgeo_saved.unlink(db, prop.id)
     db.delete(prop)
 
@@ -322,10 +323,11 @@ def overview(db: Session, org_id: int | None) -> dict:
     clients = list_clients(db, org_id)
     by_id = {c.id: c for c in clients}
     cnt = counts(db, org_id)
-    from app.services import sisgeo_saved
+    from app.services import area_glebas, sisgeo_saved
 
     analyses = sisgeo_saved.dates(db, org_id)
-    props = [property_dict(p, by_id, cnt["reports_by_property"], analyses) for p in list_properties(db, org_id)]
+    glebas = area_glebas.counts(db, org_id)
+    props = [{**property_dict(p, by_id, cnt["reports_by_property"], analyses), "glebas": glebas.get(p.id, 0)} for p in list_properties(db, org_id)]
     return {"clients": [client_dict(c, cnt) for c in clients], "properties": props}
 
 

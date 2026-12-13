@@ -1,0 +1,42 @@
+{% extends "area_analysis_layout.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_desenho.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_glebas.css') }}?v=1">{% endblock %}
+{% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
+{% block content %}
+<div class="gb" data-gb data-csrf="{{ csrf_token }}">
+  <div class="gb-map" id="gb-map" role="application" aria-label="Mapa do imóvel com o limite e as glebas"></div>
+  <div class="gb-topo gb-vid">
+    <a class="gb-ico" href="/sisgeo/imoveis?imovel={{ gb_data.property.id }}" aria-label="Voltar ao imóvel">{{ ic('m15 18-6-6 6-6', 20, 2) }}</a>
+    <div><b>{{ gb_data.property.name }}</b><small data-gb-sub></small></div>
+  </div>
+  <div class="gb-zoom gb-vid"><button type="button" class="gb-ico" aria-label="Aproximar" data-gb-mais>{{ ic('M12 5v14M5 12h14') }}</button><button type="button" class="gb-ico" aria-label="Afastar" data-gb-menos>{{ ic('M5 12h14') }}</button></div>
+  <div class="gb-dica" data-gb-dica role="status" aria-live="polite"></div>
+  <div class="gb-lente gb-vid" data-gb-lente hidden></div>
+  <div class="gb-leg gb-vid" data-gb-leg></div>
+  <div class="aa-dp" data-gb-barra role="toolbar" aria-label="Ferramentas do desenho" hidden>
+    <div class="aa-dp-top">
+      <span class="aa-dp-ic" aria-hidden="true">{{ ic('M4 7 9 4l11 4-2 12-12-2z', 20) }}</span>
+      <div class="aa-dp-tx"><b data-gb-titulo></b><small data-dp-hint aria-live="polite"></small></div>
+      <div class="aa-dp-area"><b data-dp-area></b><small data-dp-count></small></div>
+    </div>
+    <div class="aa-dp-bar">
+      <div class="aa-dp-tools">
+        <button type="button" class="aa-dp-tool" data-dp-undo disabled title="Desfazer (Ctrl+Z)" aria-label="Desfazer">{{ ic('M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2', 16) }}<span>Desfazer</span></button>
+        <button type="button" class="aa-dp-tool" data-dp-remove disabled title="Remove o canto selecionado (ou o último)" aria-label="Remover ponto">{{ ic('M5 12h14', 16) }}<span>Remover ponto</span></button>
+        <button type="button" class="aa-dp-tool" data-dp-clear disabled title="Apaga todos os cantos" aria-label="Limpar">{{ ic('m6 6 12 12M18 6 6 18', 16) }}<span>Limpar</span></button>
+      </div>
+      <div class="aa-dp-act">
+        <button type="button" class="aa-dp-cancel" data-dp-cancel>Cancelar</button>
+        <button type="button" class="aa-btn is-primary" data-dp-done disabled>{{ ic('m5 12 5 5 9-10', 16, 2.2) }}Concluir</button>
+      </div>
+    </div>
+  </div>
+  <section class="gb-pan gb-vid" data-gb-pan aria-label="Glebas do imóvel"></section>
+  <input type="file" data-gb-file accept=".kml,.kmz,.gpx,.zip,.geojson,.json" hidden aria-label="Arquivo da gleba">
+</div>
+<script type="application/json" id="gb-data">{{ gb_data|tojson }}</script>
+<script src="/static/js/geodesia.js?v=2"></script>
+<script src="/static/js/gleba_geo.js?v=1"></script>
+<script src="/static/js/sisgeo_desenho.js?v=1"></script>
+<script src="/static/js/sisgeo_glebas.js?v=1"></script>
+{% endblock %}

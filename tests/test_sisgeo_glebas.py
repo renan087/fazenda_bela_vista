@@ -1,0 +1,195 @@
+"""Glebas do SiSGeo: dentro do imóvel com margem, cerca em faixa, KML para o banco e só da própria conta."""
+
+import io
+import json
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
+from fastapi.staticfiles import StaticFiles
+
+from app.models.area_record import AreaGleba
+from app.services import area_glebas as g
+from app.services.area_records import AreaRecordError
+from tests.test_sisgeo_saved import BIA, SQUARE, geo  # noqa: F401
+
+NS = {"k": "http://www.opengis.net/kml/2.2"}
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def box(x0, y0, x1, y1):
+    """Retângulo em metros a partir do canto do imóvel (-47, -19), que mede cerca de 1.053 x 1.107 m."""
+    p = g.Plane(-47.0, -19.0)
+    return [[-47 + x / p.kx, -19 + y / p.ky] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))]
+
+
+def dados(**extra):
+    return {"kind": "area", "name": "Café do alto", "description": "Café arábica", "margin_m": 5, "ring": box(50, 50, 450, 450), **extra}
+
+
+@pytest.fixture
+def conta(geo):  # noqa: F811
+    csrf = geo.csrf
+    imovel = geo.client.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "geometry": json.dumps(SQUARE)}).json()["data"]["properties"][0]["id"]
+
+    geo.client.app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+    class Conta:
+        id = imovel
+        client, sessions = geo.client, geo.sessions
+
+        def login(self, email):
+            geo.login(email)
+            self.csrf = geo.csrf
+
+        def post(self, url, **data):
+            return self.client.post(url, data={"csrf_token": self.csrf, **data})
+
+        def salva(self, **extra):
+            return self.post(f"/sisgeo/imoveis/{imovel}/glebas/salvar", dados=json.dumps(dados(**extra)))
+
+    c = Conta()
+    c.csrf = csrf
+    return c
+
+
+def test_salva_gleba_e_mostra_na_pagina(conta):
+    out = conta.salva(beneficiary_document="529.982.247-25", incra_code="304.026.020.834-1").json()
+    assert out["ok"], out
+    gleba = out["data"]["glebas"][0]
+    assert gleba["area_ha"] == pytest.approx(16, abs=0.05) and gleba["fits"] and gleba["incra_code"] == "3040260208341"
+    page = conta.client.get(f"/sisgeo/imoveis/{conta.id}/glebas")
+    assert page.status_code == 200 and "Fazenda Boa Vista" in page.text and "sisgeo_glebas.js" in page.text
+
+
+@pytest.mark.parametrize(("extra", "parte"), [
+    ({"ring": box(2, 50, 450, 450)}, "margem de 5 m"),
+    ({"ring": box(-200, 50, 450, 450)}, "margem de 5 m"),
+    ({"ring": [box(50, 50, 450, 450)[i] for i in (0, 2, 1, 3, 0)]}, "cruza ele mesmo"),
+    ({"ring": box(50, 50, 450, 450)[:2]}, "3 cantos"),
+    ({"name": " "}, "nome"),
+    ({"description": ""}, "descrição"),
+    ({"beneficiary_document": "123"}, "CPF"),
+    ({"incra_code": "99"}, "INCRA"),
+    ({"uncultivated": [box(20, 20, 480, 480)]}, "gleba inteira"),
+])
+def test_recusa_o_que_o_banco_devolveria(conta, extra, parte):
+    res = conta.salva(**extra)
+    assert res.status_code == 422 and parte in res.json()["message"]
+
+
+def test_mais_de_100_pontos_e_recusado(conta):
+    linha = box(50, 50, 450, 450)
+    borda = [[linha[0][0] + (linha[1][0] - linha[0][0]) * i / 120, linha[0][1]] for i in range(120)]
+    assert conta.salva(ring=[*borda, *linha[1:]]).status_code == 422
+
+
+def test_gleba_nao_repete_area_mas_pode_encostar_e_cerca_pode_cruzar(conta):
+    assert conta.salva().json()["ok"]
+    assert "repete área da gleba Café do alto" in conta.salva(name="Milho", ring=box(400, 50, 800, 450)).json()["message"]
+    assert conta.salva(name="Milho", ring=box(450, 50, 800, 450)).json()["ok"]
+    cerca = conta.salva(name="Cerca", kind="cerca", margin_m=2, ring=box(10, 200, 900, 201), length_m=890, drawing={"points": [[-47, -19]], "width": 1}).json()
+    assert cerca["ok"] and cerca["data"]["glebas"][2]["length_m"] == 890 and cerca["data"]["glebas"][2]["area_ha"] == pytest.approx(0.09, abs=0.01)
+
+
+def test_desconta_so_o_que_cai_na_gleba_sem_contar_duas_vezes(conta):
+    partes = [box(400, 100, 500, 200), box(400, 100, 500, 200), box(600, 600, 700, 700)]  # metade fora, repetida e longe
+    gleba = conta.salva(uncultivated=partes).json()["data"]["glebas"][0]
+    assert gleba["uncultivated_ha"] == pytest.approx(0.5, abs=0.01)
+
+
+def test_kml_tem_um_contorno_anti_horario_com_11_casas(conta):
+    gid = conta.salva(name="Café & <alto>", ring=box(50, 50, 450, 450)[::-1], uncultivated=[box(100, 100, 150, 150)]).json()["id"]
+    res = conta.client.get(f"/sisgeo/glebas/{gid}/kml")
+    assert 'filename="gleba-cafe-alto.kml"' in res.headers["content-disposition"]
+    root = ElementTree.fromstring(res.content)
+    assert root.find(".//k:Placemark/k:name", NS).text == "Café & <alto>"
+    rings = root.findall(".//k:LinearRing/k:coordinates", NS)
+    assert len(rings) == 1 and not root.findall(".//k:innerBoundaryIs", NS)
+    points = [p.split(",") for p in rings[0].text.split()]
+    assert points[0] == points[-1] and len(points) == 5 and all(len(p) == 3 and len(p[0].split(".")[1]) == 11 and p[2] == "0" for p in points)
+    xy = [(float(a), float(b)) for a, b, _ in points]
+    assert sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(xy, xy[1:])) > 0
+
+
+def test_enviada_trava_ate_desfazer(conta):
+    gid = conta.salva().json()["id"]
+    assert conta.post(f"/sisgeo/glebas/{gid}/enviada").json()["data"]["glebas"][0]["sent_at"]
+    assert "já foi enviada" in conta.salva(id=gid).json()["message"]
+    assert conta.post(f"/sisgeo/glebas/{gid}/excluir").status_code == 422
+    assert not conta.post(f"/sisgeo/glebas/{gid}/enviada", desfazer="1").json()["data"]["glebas"][0]["sent_at"]
+    assert conta.salva(id=gid, name="Novo nome").json()["data"]["glebas"][0]["name"] == "Novo nome"
+    assert conta.post(f"/sisgeo/glebas/{gid}/excluir").json()["data"]["glebas"] == []
+
+
+def test_perimetro_trocado_pede_revisao(conta):
+    conta.salva()
+    menor = {"type": "Polygon", "coordinates": [box(0, 0, 300, 300)]}
+    conta.post("/sisgeo/imoveis/salvar", id=conta.id, name="Fazenda Boa Vista", geometry=json.dumps(menor))
+    page = conta.client.get(f"/sisgeo/imoveis/{conta.id}/glebas").text
+    assert '"fits": false' in page
+
+
+def test_excluir_imovel_apaga_as_glebas(conta):
+    conta.salva()
+    assert conta.post(f"/sisgeo/imoveis/{conta.id}/excluir").json()["ok"]
+    with conta.sessions() as db:
+        assert db.query(AreaGleba).count() == 0
+
+
+def test_outra_pessoa_nao_ve_nem_mexe(conta):
+    gid = conta.salva().json()["id"]
+    conta.login(BIA)
+    assert conta.client.get(f"/sisgeo/imoveis/{conta.id}/glebas").status_code in (302, 303)
+    assert conta.client.get(f"/sisgeo/glebas/{gid}/kml").status_code in (302, 303)
+    assert conta.salva().status_code == 422 and conta.post(f"/sisgeo/glebas/{gid}/excluir").status_code == 422
+
+
+def gpx(points):
+    return ("<gpx><trk><trkseg>" + "".join(f'<trkpt lon="{x}" lat="{y}"/>' for x, y in points) + "</trkseg></trk></gpx>").encode()
+
+
+def test_le_trilha_do_gps(conta):
+    assert g.parse_file("cerca.gpx", gpx([[-47 + i * 1e-5, -19 + (i % 2) * 1e-6] for i in range(500)]))["points"].__len__() == 2
+    volta = g.parse_file("lavoura.gpx", gpx(box(50, 50, 450, 450)))
+    assert volta["kind"] == "area" and len(volta["points"]) == 4
+    assert g.parse_file("lavoura.gpx", gpx(box(50, 50, 450, 450)), fence=True)["kind"] == "cerca"
+    pacote = io.BytesIO()
+    with zipfile.ZipFile(pacote, "w") as z:
+        z.writestr("x/trilha.gpx", gpx([[-47, -19], [-46.995, -19]]))
+    assert g.parse_file("a.zip", pacote.getvalue())["kind"] == "cerca"
+    res = conta.client.post(f"/sisgeo/imoveis/{conta.id}/glebas/arquivo", data={"csrf_token": conta.csrf}, files={"arquivo": ("t.gpx", gpx([[-47, -19], [-46.995, -19]]))})
+    assert res.json()["data"]["kind"] == "cerca"
+
+
+def test_le_o_proprio_kml(conta):
+    gid = conta.salva().json()["id"]
+    lido = g.parse_file("g.kml", conta.client.get(f"/sisgeo/glebas/{gid}/kml").content)
+    assert lido["kind"] == "area" and len(lido["points"]) == 4
+
+
+@pytest.mark.parametrize(("nome", "corpo"), [("a.gpx", b"<gpx/>"), ("a.gpx", b"nada"), ("a.gpx", b'<!DOCTYPE x [<!ENTITY a "b">]><gpx/>'), ("a.txt", b"oi"), ("a.kml", b""), ("a.zip", b"PK")])
+def test_arquivo_ruim_da_mensagem_clara(nome, corpo):
+    with pytest.raises(AreaRecordError):
+        g.parse_file(nome, corpo)
+
+
+JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
+
+
+@pytest.mark.skipif(not Path(JSC).exists() and not shutil.which("node"), reason="sem interpretador de JavaScript")
+def test_contorno_da_tela_passa_na_conferencia_do_servidor(tmp_path):
+    """Imóvel inteiro, cerca de um trecho e cerca na divisa toda, em um imóvel com reentrância."""
+    casa = [(0.0, 0.0), (900.0, 40.0), (860.0, 500.0), (470.0, 380.0), (420.0, 700.0), (30.0, 640.0)]
+    script = tmp_path / "g.js"
+    script.write_text((ROOT / "app/static/js/gleba_geo.js").read_text(encoding="utf-8") + f"""
+;var say = typeof print === 'function' ? print : console.log, G = globalThis.sfGleba, P = [[{json.dumps(casa)}]];
+var S = G.recuo(P, 5), L = G.recuo(P, 2.5), B = G.recuo(P, 2);
+say(JSON.stringify([G.contorno(G.marcos(S[0]), S, true), G.cerca([[3, 3], [897, 42]].map((p) => G.prende(p, L, 5).p), L, 1, true, false, B), G.cerca(G.marcos(L[0]), L, 1, true, true, B)].map((r) => r.erro || r.anel || r)));""", encoding="utf-8")
+    run = subprocess.run([JSC if Path(JSC).exists() else "node", str(script)], capture_output=True, text=True, timeout=30)
+    inteiro, trecho, volta = ([tuple(p) for p in ring] for ring in json.loads(run.stdout))
+    for ring, margem in ((inteiro, 5), (trecho, 2), (volta, 2)):
+        assert 3 <= len(ring) < g.MAX_POINTS and g.is_simple(ring) and g.keeps_margin(ring, [casa], margem - g.SLACK_M)
