@@ -1775,8 +1775,9 @@
   // O painel do resultado desliza para fora e deixa uma pílula com a área para trazê-lo de volta.
   const hideBtn = $('[data-aa-hide]');
   const peek = $('[data-aa-peek]');
-  const collapse = (on, focus = true) => {
+  const collapse = (on, focus = true, keepBrief = false) => {
     root.classList.remove('is-tall');
+    if (!on && !keepBrief) root.classList.remove('is-brief');
     if (root.classList.contains('is-collapsed') === on) return;
     root.classList.toggle('is-collapsed', on);
     hideBtn.setAttribute('aria-expanded', String(!on));
@@ -1786,14 +1787,20 @@
     v3.reframe();
     if (focus) (on ? peek : hideBtn).focus({ preventScroll: true });
   };
-  // No celular o mapa acompanha o painel: ao recolher, o imóvel desce para o meio da parte livre; ao abrir, volta.
-  const fold = (on, focus) => {
-    const was = root.classList.contains('is-collapsed');
-    collapse(on, focus);
-    if (phone() && was !== on && !root.classList.contains('is-3d')) map.panBy([0, (on ? -1 : 1) * Math.round(root.querySelector('.aa-stage').clientHeight * 0.22)], { animate: !matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.4 });
+  // No celular o painel recolhe em etapas: metade → resumo (só a área) → escondido, com uma seta para trazer de volta.
+  // O mapa acompanha: quando o painel sai da frente, o imóvel desce para o meio da parte livre; ao abrir, volta.
+  const level = () => (root.classList.contains('is-collapsed') ? 'hidden' : root.classList.contains('is-brief') ? 'brief' : 'half');
+  const setLevel = (to, focus) => {
+    const was = level();
+    if (was === to) return;
+    root.classList.toggle('is-brief', to === 'brief' || (to === 'hidden' && was === 'brief'));
+    collapse(to === 'hidden', focus, true);
+    if (!phone() || (was === 'half') === (to === 'half')) return;
+    if (root.classList.contains('is-3d')) v3.reframe();
+    else map.panBy([0, (to === 'half' ? 1 : -1) * Math.round(root.querySelector('.aa-stage').clientHeight * 0.22)], { animate: !matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.4 });
   };
-  hideBtn.addEventListener('click', () => fold(true));
-  peek.addEventListener('click', () => fold(false));
+  hideBtn.addEventListener('click', () => setLevel(phone() && level() === 'half' ? 'brief' : 'hidden'));
+  peek.addEventListener('click', () => setLevel('half'));
 
   // No celular os painéis acompanham o dedo pelo tracinho: para baixo recolhe, para cima abre quase até o topo.
   const pull = (grip, sheet, { ready, down, up, tap }) => {
@@ -1805,10 +1812,10 @@
       g = null;
       sheet.classList.remove('is-pulled');
       const go = e.type === 'pointerup';
-      if (go && !moved) { if (tap && e.target.closest('.aa-sheet-handle')) tap(); return; }
+      if (go && !moved) { if (tap) tap(!!e.target.closest('.aa-sheet-handle')); return; }
       void sheet.offsetHeight;  // parte de onde o dedo soltou
       if (go && (dy > 90 || (dy > 24 && speed > 0.5))) down(dy);
-      else if (go && up && (dy < -50 || (dy < -16 && speed < -0.5))) up();
+      else if (go && up && (dy < -50 || (dy < -16 && speed < -0.5))) up(dy);
       sheet.style.removeProperty('--aa-up');
       if (!sheet.classList.contains('is-leaving')) sheet.style.transform = '';
     };
@@ -1839,18 +1846,21 @@
   map.on('movestart', () => tall(false));  // foi mostrar um ponto do mapa: o painel desce para ele aparecer
   pull([sheetEl.querySelector('.aa-sheet-handle'), sheetEl.querySelector('.aa-head')], sheetEl, {
     ready: () => hideBtn.offsetParent !== null,
-    down: (dy) => { if (root.classList.contains('is-tall') && dy < sheetEl.offsetHeight * 0.5) tall(false); else fold(true, false); },
-    up: () => tall(true),
-    tap: () => tall(!root.classList.contains('is-tall')),
+    down: (dy) => {
+      const far = dy > sheetEl.offsetHeight * 0.6;  // arrastou quase até o fim da tela: pula a etapa seguinte
+      if (root.classList.contains('is-tall')) { if (far) setLevel('brief', false); else tall(false); } else setLevel(far || level() === 'brief' ? 'hidden' : 'brief', false);
+    },
+    up: (dy) => { if (level() === 'brief') { setLevel('half', false); if (dy < -300) tall(true); } else tall(true); },
+    tap: (handle) => { if (level() === 'brief') setLevel('half', false); else if (handle) tall(!root.classList.contains('is-tall')); },
   });
   pull([entry.querySelector('.aa-sheet-handle'), entry.querySelector('.aa-entry-h')], entry, {
     ready: () => !entry.classList.contains('is-leaving'),
     down: () => { $('[data-aa-entry-close]').click(); afterMove(() => { show(entry, false); entry.classList.remove('is-leaving'); entry.style.transform = ''; }); },
   });
-  // A pílula que fica no lugar do painel também abre puxando para cima.
+  // A seta que fica no lugar do painel também abre puxando para cima.
   let peekY = 0;
   peek.addEventListener('pointerdown', (e) => { peekY = e.clientY; peek.setPointerCapture(e.pointerId); });
-  peek.addEventListener('pointerup', (e) => { if (peekY - e.clientY > 16) fold(false, false); });
+  peek.addEventListener('pointerup', (e) => { if (peekY - e.clientY > 16) setLevel('half', false); });
 
   // ---------------------------------------------------------------- corrigir
   // O técnico desenha a área que o satélite errou, escolhe a classe certa e confere o impacto antes de salvar.
@@ -3117,7 +3127,7 @@
     root.classList.remove('is-measuring');
     msBtn.setAttribute('aria-pressed', 'false');
     show(msBox, false);
-    if (ms.folded) collapse(false, false);
+    if (ms.folded) collapse(false, false, true);
     ms.folded = false;
     if (focus === true) msBtn.focus({ preventScroll: true });
   }
@@ -3231,8 +3241,8 @@
     flat: map, stage: root.querySelector('.aa-stage'), calm, say: (msg) => toast(msg),
     shape: () => state.shape,
     pads: () => {
-      if (!root.classList.contains('is-collapsed')) return padding(root.classList.contains('is-result') ? 'result' : 'entry');
-      return phone() ? { paddingTopLeft: [16, 290], paddingBottomRight: [16, 110] } : { paddingTopLeft: [90, 110], paddingBottomRight: [60, 90] };
+      if (level() === 'half' || !phone() && level() !== 'hidden') return padding(root.classList.contains('is-result') ? 'result' : 'entry');
+      return phone() ? { paddingTopLeft: [16, 290], paddingBottomRight: [16, level() === 'brief' ? 170 : 110] } : { paddingTopLeft: [90, 110], paddingBottomRight: [60, 90] };
     },
     turned: (deg) => { v3North.firstElementChild.style.transform = `rotate(${-deg}deg)`; },
     changed: (v) => {

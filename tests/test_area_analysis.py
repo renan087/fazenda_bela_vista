@@ -2117,3 +2117,14 @@ def test_3d_view_is_open_to_everyone_and_never_uses_google_photos(area_app):
     assert view.count("integrity: 'sha256-") == 2  # biblioteca de fora só entra com a versão conferida
     # desenhar, corrigir e medir voltam antes para o mapa plano
     assert (root / "area_analysis.js").read_text(encoding="utf-8").count("v3.leave(true);") == 3
+
+
+def test_phone_result_sheet_folds_in_steps_and_leaves_an_arrow():
+    """No celular: metade → resumo → escondido, só com a seta para abrir de novo."""
+    from pathlib import Path
+
+    html = Path("app/templates/area_analysis.html").read_text(encoding="utf-8")
+    js = Path("app/static/js/area_analysis.js").read_text(encoding="utf-8")
+    assert ".aa.is-brief:not(.is-fixing) .aa-result{height:" in html
+    assert ".aa-peek-tx{display:none}" in html
+    assert "level() === 'brief' ? 'hidden' : 'brief'" in js

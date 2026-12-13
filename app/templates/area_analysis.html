@@ -726,6 +726,8 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-result .aa-head,.aa-entry-h,.aa-peek{touch-action:none}
  .aa-result{height:calc(62% + var(--aa-up,0px));max-height:calc(100% - 10px)}
  .aa.is-tall .aa-result{height:calc(100% - 84px + var(--aa-up,0px))}
+ .aa.is-brief:not(.is-fixing) .aa-result{height:calc(108px + env(safe-area-inset-bottom) + var(--aa-up,0px));overflow:hidden}
+ .aa.is-brief:not(.is-fixing) .aa-result:not(.is-pulled) .aa-done>:not(.aa-head){opacity:0;visibility:hidden}
  .aa-result.is-pulled,.aa-entry.is-pulled{transition:none!important}
  .aa.is-tall :is(.aa-actions,.aa-tools,.aa-base){opacity:0;visibility:hidden}
  .aa-confirm{left:0;right:0;bottom:0;border-radius:22px 22px 0 0}
@@ -787,6 +789,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 @media (prefers-reduced-motion:no-preference){
  .aa-result{transition:transform .42s cubic-bezier(.2,.8,.2,1),height .42s cubic-bezier(.2,.8,.2,1),opacity .3s ease,visibility 0s linear 0s}
  .aa.is-collapsed .aa-result{transition:transform .38s cubic-bezier(.4,0,.6,1),opacity .28s ease,visibility 0s linear .38s}
+ .aa-done>:not(.aa-head){transition:opacity .2s ease,visibility .2s}
  .aa-actions{transition:opacity .25s ease,visibility 0s linear .25s}.aa:not(.is-tall) .aa-actions{transition-delay:0s}
  .aa-peek{transition:opacity .25s ease,transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s linear .3s}
  .aa.is-collapsed .aa-peek{transition:opacity .3s ease .18s,transform .35s cubic-bezier(.2,.8,.2,1) .18s,visibility 0s}
@@ -794,7 +797,9 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 @media (max-width:639px){
  .aa-hide svg{transform:rotate(90deg)}
  .aa.is-collapsed .aa-result{transform:translateY(calc(100% + 24px))}
- .aa-peek{top:auto;bottom:16px;right:50%;transform:translate(50%,16px)}
+ .aa-peek{top:auto;bottom:0;right:50%;justify-content:center;width:84px;min-height:44px;padding:0 0 env(safe-area-inset-bottom);border-radius:18px 18px 0 0;border-bottom:0;transform:translate(50%,100%)}
+ .aa-peek-tx{display:none}
+ .aa.is-brief .aa-stage .leaflet-bottom{bottom:calc(108px + env(safe-area-inset-bottom))}.aa.is-collapsed .aa-stage .leaflet-bottom{bottom:calc(44px + env(safe-area-inset-bottom))}
  .aa-peek svg{transform:rotate(90deg)}
  .aa.is-collapsed .aa-peek{transform:translate(50%,0)}
 }
@@ -1120,5 +1125,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
-<script src="/static/js/area_analysis.js?v=61"></script>
+<script src="/static/js/area_analysis.js?v=62"></script>
 {% endblock %}
