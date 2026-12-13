@@ -1357,6 +1357,49 @@ def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, mon
     assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
 
 
+def test_reports_are_built_one_at_a_time(monkeypatch):
+    import asyncio
+
+    running, peak, done = 0, 0, []
+
+    async def fake_build(db, user, payload, summary):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.05)
+        running -= 1
+        done.append(payload["n"])
+        return payload["n"]
+
+    monkeypatch.setattr(routes, "validate_csrf", lambda *a: None)
+    monkeypatch.setattr(routes, "_area_analysis_denied", lambda user: None)
+    monkeypatch.setattr(routes, "_area_report_response", fake_build)
+
+    async def three():
+        return await asyncio.gather(*(routes.area_analysis_report(None, "x", json.dumps({**_laudo_payload(), "n": n}), None, None) for n in range(3)))
+
+    assert asyncio.run(three()) == [0, 1, 2]
+    assert peak == 1 and sorted(done) == [0, 1, 2]
+
+
+def test_report_queue_warns_when_busy_and_frees_the_slot_after_a_failure(area_app, monkeypatch):
+    monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    data = {"csrf_token": csrf, "dados": json.dumps(_laudo_payload())}
+    monkeypatch.setattr(routes, "_SISGEO_REPORT_WAIT", 0.3)
+    assert routes._SISGEO_REPORT_SLOT.acquire(blocking=False)
+    try:
+        busy = area_app.post("/analise-area/laudo", data=data)
+    finally:
+        routes._SISGEO_REPORT_SLOT.release()
+    assert busy.status_code == 503 and "outros laudos" in busy.json()["message"]
+
+    with monkeypatch.context() as broken:
+        broken.setattr(ar, "build_pdf", lambda *a, **k: 1 / 0)
+        assert area_app.post("/analise-area/laudo", data=data).status_code == 502
+    assert area_app.post("/analise-area/laudo", data=data).status_code == 200
+
+
 def test_report_is_saved_by_farm_and_client_and_reopens(area_app, monkeypatch):
     monkeypatch.setattr(ar, "esri_fetcher", lambda z, tiles: {})
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]

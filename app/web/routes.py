@@ -1,4 +1,5 @@
 from collections import defaultdict
+import asyncio
 import contextlib
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -26237,6 +26238,8 @@ def _sisgeo_limits(db: Session, user: User) -> dict[str, int]:
 
 
 _SISGEO_WEB_ENGINE = threading.BoundedSemaphore(1)  # motor reserva no servidor Web: um por vez, para não travar o sistema
+_SISGEO_REPORT_SLOT = threading.BoundedSemaphore(1)  # laudo em PDF: um por vez, porque cada um passa de 200 MB de memória
+_SISGEO_REPORT_WAIT = 40.0  # segundos que um pedido de laudo espera a vez antes de avisar o usuário
 
 
 def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
@@ -26707,6 +26710,21 @@ async def area_analysis_report(
     except (ValueError, area_report.AreaReportError) as exc:
         message = str(exc) if isinstance(exc, area_report.AreaReportError) else "Não consegui ler os dados do laudo. Refaça a análise."
         return JSONResponse({"ok": False, "message": message}, status_code=422)
+    # Espera a vez sem prender uma thread; a vez cobre também o número do laudo, para dois pedidos não saírem com o mesmo.
+    deadline = monotonic_time.monotonic() + _SISGEO_REPORT_WAIT
+    while not _SISGEO_REPORT_SLOT.acquire(blocking=False):
+        if monotonic_time.monotonic() >= deadline:
+            return JSONResponse({"ok": False, "message": "Há outros laudos sendo gerados agora. Espere um minuto e tente de novo; sua análise continua aqui."},
+                                status_code=503, headers={"Retry-After": "60"})
+        await asyncio.sleep(0.25)
+    try:
+        return await _area_report_response(db, user, payload, summary)
+    finally:
+        _SISGEO_REPORT_SLOT.release()
+
+
+async def _area_report_response(db: Session, user: User, payload: dict, summary: dict) -> Response:
+    """Numera, monta, guarda (se pedido) e devolve o PDF do laudo. Chamar só com a vez de _SISGEO_REPORT_SLOT."""
     from zoneinfo import ZoneInfo
 
     from app.models.area_report import AreaReport

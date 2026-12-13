@@ -12,6 +12,9 @@ Decisão de 12/12/2026: encerrar a fase experimental e liberar o SiSGeo aos clie
 5. Nada muda no mapa sem o usuário marcar e confirmar: manchas pequenas e bordas também viram itens marcáveis (`_fine_suggestions`), e dúvida não
    muda nada. Todo resultado é apresentado como estimativa.
 
+O laudo em PDF é montado no servidor Web, um por vez (`_SISGEO_REPORT_SLOT`), porque cada um usa cerca de 200 MB. Os demais pedidos esperam até
+40 segundos e depois recebem um aviso para tentar de novo. A trava vale por processo: hoje o site roda com um só.
+
 | Parte | Fonte | Licença | Precisa do Earth Engine? |
 |---|---|---|---|
 | Leitura do motor 6 | AlphaEarth, arquivo público do Google | CC BY 4.0 | Não |
