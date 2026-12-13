@@ -162,3 +162,20 @@ def test_without_earth_engine_there_is_no_old_engine_to_call(offline):
     offline.setattr(area_model, "classify", lambda *a: (_ for _ in ()).throw(area_model.AreaModelError("fora do ar")))
     with pytest.raises(area_check._EngineComputeError, match="Tente de novo"):
         area_check.check_land_use(SQUARE, 6)
+
+
+def test_recent_change_disagreement_becomes_ia_doubt_without_changing_map(offline):
+    """Grandes áreas (>= 5 ha) onde os 2 anos do AlphaEarth discordam viram dúvida 'mudanca_recente' para o Haiku."""
+    def classify_changing(inside, width, height, *_):
+        names = ["lavoura" if x < width // 2 else "pastagem" for _ in range(height) for x in range(width)]
+        rec = _reading(width, height, names)
+        # Simula mudança recente (anos discordam) na metade direita inteira (~50 ha)
+        agree = np.array([x < width // 2 for _ in range(height) for x in range(width)], dtype=bool)
+        rec["agree"] = agree
+        return rec
+
+    offline.setattr(area_model, "classify", classify_changing)
+    out = area_check.check_land_use(SQUARE, 6, False, ["sem_visao"])
+    recent = [d for d in (out.get("doubts") or []) if d.get("kind") == "mudanca_recente"]
+    assert len(recent) >= 1 and recent[0]["status"] == "ia" and recent[0]["hectares"] >= 5.0
+    assert recent[0].get("shape") is not None

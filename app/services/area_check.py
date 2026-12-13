@@ -1924,13 +1924,63 @@ def _v6_fallback(geometry: Any, error: Exception, profile_ids: list[str] | None)
     raise error
 
 
+def _run_vlm_on_doubts(
+    result: dict[str, Any],
+    shape: dict[str, Any],
+    rgb: Any,
+    *,
+    use_temporal: bool = True,
+) -> str:
+    """Executa o Haiku nas dúvidas elegíveis (`status == 'ia'`), enriquecendo com Prancha Visual v2 (S2 + S1) quando disponível."""
+    doubts = result.get("doubts") or []
+    if not any(d.get("status") == "ia" for d in doubts):
+        return ""
+    try:
+        from app.services import area_vision_ai
+
+        api_key, _fast, _opus = area_vision_ai.resolve_vision_ai_config()
+        temporal_data = None
+        extra_credit = ""
+        if use_temporal and api_key:
+            try:
+                from app.services import area_temporal_2026
+
+                temporal_data = area_temporal_2026.fetch_temporal_evidence(shape)
+                if temporal_data.get("available"):
+                    result["temporal_evidence"] = {
+                        "available": True,
+                        "s2_dates": (temporal_data.get("s2") or {}).get("dates") or [],
+                        "s1_dates": (temporal_data.get("s1") or {}).get("dates") or [],
+                        "attribution": temporal_data.get("attribution") or "",
+                        "elapsed_s": temporal_data.get("elapsed_s"),
+                    }
+                    if temporal_data.get("attribution"):
+                        extra_credit = f" · {temporal_data['attribution']}"
+            except Exception as t_exc:
+                logger.warning("Evidência temporal recente (S2/S1) indisponível; seguindo sem ela: %s", t_exc)
+
+        result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(
+            doubts,
+            rgb,
+            temporal_data=temporal_data,
+        )
+        return extra_credit
+    except Exception as exc:
+        logger.warning("Segunda opinião da IA indisponível; seguindo sem ela: %s", exc)
+        result["vision_ai"] = {
+            "status": "indisponivel",
+            "reason": f"Escalonamento multimodal indisponível ({type(exc).__name__}).",
+            "evaluated": 0,
+        }
+        return ""
+
+
 def _vision_step(result: dict[str, Any], shape: dict[str, Any], year: int, engine: bytes, evidence: bytes, grid: bytes, inside: bytes,
                  width: int, height: int, left: float, top: float, step: float, area_ha: float, factor: int, *,
                  use_vlm: bool, locate_doubts: bool = False) -> tuple[dict[str, Any], str]:
-    """Visão CBERS-4A 2 m e segunda opinião da IA sobre as dúvidas. Nunca derruba a análise: sem imagem ou sem IA, segue sem elas.
-
-    locate_doubts (motor 6): as dúvidas do próprio modelo também vão à IA, recortadas na mesma imagem."""
+    """Visão CBERS-4A 2 m e segunda opinião da IA (Prancha Visual v2) sobre as dúvidas. Nunca derruba a análise."""
     credit = ""
+    rgb = None
     try:
         from app.services import area_vision
 
@@ -1949,21 +1999,15 @@ def _vision_step(result: dict[str, Any], shape: dict[str, Any], year: int, engin
                 result["suggestions"] = [s for s in result["suggestions"] if s["from"] != s["to"]]
             if locate_doubts and geo and rgb is not None:
                 _locate_doubts(result.get("doubts") or [], geo, rgb.shape)
-            if use_vlm and result.get("doubts"):
-                try:
-                    from app.services import area_vision_ai
-
-                    result["vision_ai"] = area_vision_ai.resolve_inconclusive_doubts(result["doubts"], rgb)
-                except Exception as exc:
-                    logger.warning("Segunda opinião da IA indisponível; seguindo sem ela: %s", exc)
-                    result["vision_ai"] = {"status": "indisponivel", "reason": f"Escalonamento multimodal indisponível ({type(exc).__name__}).",
-                                           "evaluated": 0}
-        return vision, credit
     except Exception as exc:
         logger.warning("Visão CBERS-4A 2 m indisponível; seguindo apenas com a classificação de 10 m: %s", exc)
         result["vision"] = {"status": "indisponivel", "available": False, "reason": f"Visão 2 m indisponível ({type(exc).__name__}).",
                             "candidates": [], "inconclusive": [], "rejected": []}
-        return result["vision"], credit
+
+    # Mesmo se o CBERS 2 m estiver fora do ar, no Motor 6 (`locate_doubts`) o Haiku ainda pode analisar dúvidas via Prancha S2+S1.
+    if use_vlm and result.get("doubts") and (rgb is not None or locate_doubts):
+        credit += _run_vlm_on_doubts(result, shape, rgb, use_temporal=locate_doubts)
+    return result["vision"], credit
 
 
 def _locate_doubts(doubts: list[dict[str, Any]], geo: dict[str, Any], size: tuple[int, ...]) -> None:
@@ -2104,6 +2148,129 @@ def _v6_base(bounds: tuple[float, float, float, float]) -> dict[str, Any]:
             "collection": "", "key": "worldcover", "name": "o ESA WorldCover 2021 (CC BY 4.0)", "source": aa.WORLDCOVER_SOURCE}
 
 
+def _add_recent_change_doubts(
+    result: dict[str, Any],
+    reading: dict[str, Any],
+    grid: bytes,
+    shape: dict[str, Any],
+    width: int,
+    height: int,
+    left: float,
+    top: float,
+    step: float,
+    area_ha: float,
+    factor: int,
+    *,
+    min_ha: float = 5.0,
+    max_items: int = 2,
+) -> None:
+    """Motor 6: destaca grandes áreas (>= 5 ha) onde os 2 anos do AlphaEarth discordam (mudança recente) como dúvidas para a Prancha Visual 2026."""
+    import numpy as np
+
+    valid = reading.get("valid")
+    agree = reading.get("agree")
+    index = reading.get("index")
+    prob = reading.get("prob")
+    if valid is None or agree is None or index is None or prob is None:
+        return
+    changed_mask = valid & (~agree)
+    if not np.any(changed_mask):
+        return
+
+    fw, fh, fstep = width * factor, height * factor, step / factor
+    inside_10m = _rasterize_geojson_to_grid(shape, fw, fh, left, top, fstep)
+    taken = bytearray(fw * fh)
+    for item in (*(result.get("suggestions") or []), *(result.get("doubts") or [])):
+        geom = item.get("geometry") or item.get("shape")
+        if geom:
+            for i, val in enumerate(_rasterize_geojson_to_grid(geom, fw, fh, left, top, fstep)):
+                if val:
+                    taken[i] = 1
+
+    # Marca em 10 m apenas pixels de mudança recente ainda não cobertos por sugestão/dúvida
+    chg_grid = bytearray(fw * fh)
+    for pos in np.nonzero(changed_mask)[0]:
+        px = int(index[pos])
+        if 0 <= px < fw * fh and inside_10m[px] and not taken[px]:
+            chg_grid[px] = 1
+    if not any(chg_grid):
+        return
+
+    total_w = sum(
+        math.cos(math.radians(top - (fy + 0.5) * fstep)) * sum(inside_10m[fy * fw:(fy + 1) * fw])
+        for fy in range(fh)
+    )
+    if total_w <= 0:
+        return
+
+    seen = bytearray(fw * fh)
+    patches: list[tuple[float, list[tuple[int, int]]]] = []
+    for start in range(fw * fh):
+        if seen[start] or not chg_grid[start]:
+            continue
+        stack, cells, mass = [start], [], 0.0
+        seen[start] = 1
+        while stack:
+            i = stack.pop()
+            x, y = i % fw, i // fw
+            cells.append((x, y))
+            mass += math.cos(math.radians(top - (y + 0.5) * fstep))
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < fw and 0 <= ny < fh:
+                    j = ny * fw + nx
+                    if not seen[j] and chg_grid[j]:
+                        seen[j] = 1
+                        stack.append(j)
+        ha = area_ha * mass / total_w
+        if ha >= min_ha:
+            patches.append((ha, cells))
+    if not patches:
+        return
+
+    patches.sort(key=lambda item: -item[0])
+    from app.services import area_model
+
+    model_names = area_model.model_classes()
+    top_by_px = {int(index[p]): model_names[int(prob[p].argmax())] for p in np.nonzero(changed_mask)[0]}
+    doubts = list(result.get("doubts") or [])
+    for idx, (ha, cells) in enumerate(patches[:max_items], start=1):
+        boxes = _rects(cells)
+        if not boxes:
+            continue
+        polygons = []
+        for x0, y0, x1, y1 in boxes:
+            w_b, e_b = round(left + (x0 + INSET) * fstep, 7), round(left + (x1 - INSET) * fstep, 7)
+            nn_b, ss_b = round(top - (y0 + INSET) * fstep, 7), round(top - (y1 - INSET) * fstep, 7)
+            polygons.append([[[w_b, nn_b], [e_b, nn_b], [e_b, ss_b], [w_b, ss_b], [w_b, nn_b]]])
+        x0, y0, x1, y1 = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        from_counts: dict[str, int] = {}
+        to_counts: dict[str, int] = {}
+        for cx, cy in cells:
+            grp = aa._MB_TO_GROUP.get(grid[(cy // factor) * width + (cx // factor)])
+            if grp is not None:
+                k = aa.GROUPS[grp]["key"]
+                from_counts[k] = from_counts.get(k, 0) + 1
+            tk = top_by_px.get(cy * fw + cx)
+            if tk and tk in aa.GROUP_INDEX:
+                to_counts[tk] = to_counts.get(tk, 0) + 1
+        from_key = max(from_counts, key=from_counts.get) if from_counts else "pastagem"
+        to_key = max(to_counts, key=to_counts.get) if to_counts else from_key
+        geom = {"type": "MultiPolygon", "coordinates": polygons}
+        doubts.append({
+            "id": f"dc{idx}",
+            "from": from_key,
+            "to": to_key,
+            "kind": "mudanca_recente",
+            "hectares": round(ha, 2),
+            "score": 0.5,
+            "reason": "Uso do solo mudou entre os dois últimos anos no satélite; recomenda-se conferência com imagens recentes.",
+            "status": "ia",
+            "center": [top - (y0 + y1) / 2 * fstep, left + (x0 + x1) / 2 * fstep],
+            "shape": geom,
+        })
+    result["doubts"] = doubts
+
+
 def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
     """Motor 6: modelo próprio sobre imagens públicas, sem conta no Earth Engine, com visão de 2 m e IA só nas dúvidas."""
     from app.services import area_model
@@ -2152,6 +2319,7 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
         "calibrated_probability": False,
     })
     vision = None
+    _add_recent_change_doubts(result, reading, grid, shape, width, height, left, top, step, area_ha, factor)
     if "sem_visao" not in options:
         vision, credit = _vision_step(result, shape, max(years), engine, vision_signs, grid, inside, width, height, left, top, step, area_ha,
                                       factor, use_vlm="sem_ia" not in options, locate_doubts=True)

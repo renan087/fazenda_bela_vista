@@ -100,3 +100,70 @@ def test_fast_model_is_always_a_haiku(monkeypatch):
     assert vai.resolve_vision_ai_config()[1] == ai_models.ANTHROPIC_FAST_DEFAULT
     monkeypatch.setenv("SISGEO_VISION_FAST_MODEL", "claude-haiku-4-5")
     assert vai.resolve_vision_ai_config()[1] == "claude-haiku-4-5"
+
+
+def test_prancha_visual_v2_works_with_temporal_data_even_without_cbers(monkeypatch):
+    """Prancha Visual v2 (Sentinel-2 + Radar Sentinel-1) resolve dúvidas no Haiku mesmo se o CBERS 2 m estiver fora do ar."""
+    square = {
+        "type": "Polygon",
+        "coordinates": [[[-43.46, -13.95], [-43.45, -13.95], [-43.45, -13.94], [-43.46, -13.94], [-43.46, -13.95]]],
+    }
+    gh, gw = 40, 40
+    temporal = {
+        "available": True,
+        "bounds": (-43.465, -13.955, -43.445, -13.935),
+        "grid_shape": (gh, gw),
+        "inside": np.ones((gh, gw), dtype=bool),
+        "s2": {
+            "available": True,
+            "dates": ["2026-03-11", "2026-09-04", "2026-12-06"],
+            "rgb": np.full((3, gh, gw, 3), 110, dtype=np.uint8),
+            "ndvi": np.stack([np.full((gh, gw), v, dtype=np.float32) for v in (0.84, 0.22, 0.19)], axis=0),
+            "evi2": np.stack([np.full((gh, gw), v, dtype=np.float32) for v in (0.55, 0.14, 0.12)], axis=0),
+            "bsi": np.stack([np.full((gh, gw), v, dtype=np.float32) for v in (-0.18, 0.26, 0.31)], axis=0),
+            "farm_ref_ndvi": [0.85, 0.30, 0.74],
+            "farm_ref_evi2": [0.58, 0.18, 0.45],
+        },
+        "s1": {
+            "available": True,
+            "dates": ["2026-10-01", "2026-12-12"],
+            "vh_db": np.full((gh, gw), -21.5, dtype=np.float32),
+            "vv_db": np.full((gh, gw), -13.5, dtype=np.float32),
+            "vh_vv": np.full((gh, gw), -8.0, dtype=np.float32),
+            "farm_vh_med": -16.0,
+        },
+    }
+    doubts = [{
+        "id": "dc1",
+        "from": "vegetacao",
+        "to": "lavoura",
+        "kind": "mudanca_recente",
+        "hectares": 42.5,
+        "status": "ia",
+        "shape": square,
+    }]
+    seen_prompts: list[str] = []
+
+    def fake_caller(img_b64, prompt, *, model, api_key):
+        assert len(img_b64) > 500
+        seen_prompts.append(prompt)
+        return {
+            "ok": True,
+            "provider": "anthropic",
+            "model": model,
+            "classe": "lavoura",
+            "confianca": 0.85,
+            "justificativa": "Solo preparado na janela de chuvas (BSI 0,31) com radar VH baixo (-21,5 dB).",
+            "status": "resolvido_ia",
+            "input_tokens": 1200,
+            "output_tokens": 80,
+            "cost_usd": 0.00034,
+            "latency_s": 1.2,
+        }
+
+    out = vai.resolve_inconclusive_doubts(doubts, None, temporal_data=temporal, caller=fake_caller)
+    assert out["ran"] is True and len(out["resolved"]) == 1
+    r0 = out["resolved"][0]
+    assert r0["classe"] == "lavoura" and r0["board_mode"] == "prancha_multitemporal_v2"
+    assert "Sentinel-2" in r0["image_license"] and "Sentinel-1" in r0["image_license"]
+    assert "evidencia_temporal_12m" in seen_prompts[0] and "-21.5" in seen_prompts[0]

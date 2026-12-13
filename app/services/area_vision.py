@@ -507,17 +507,86 @@ def assess_radiometry(rgb: np.ndarray, inside_mask: np.ndarray | None = None) ->
     }
 
 
+def stretch_rgb_cielab(
+    rgb: np.ndarray,
+    clear_mask: np.ndarray | None = None,
+    *,
+    gain_sat: float = 1.08,
+) -> np.ndarray:
+    """Normaliza contraste em CIELAB (apenas luminância L*, P2–P98), preservando matiz (a*, b*) fiel.
+
+    Ao contrário do esticamento independente por canal RGB, evita distorcer o balanço de cores
+    em propriedades dominadas por solo vermelho ou vegetação densa.
+    """
+    if rgb.ndim != 3 or rgb.shape[2] < 3:
+        return rgb.astype(np.uint8)
+    arr = np.clip(rgb[..., :3].astype(np.float32) / 255.0, 0.0, 1.0)
+    mask = clear_mask if (clear_mask is not None and np.any(clear_mask)) else np.any(rgb[..., :3] > 0, axis=-1)
+    if int(np.sum(mask)) < 16:
+        return rgb[..., :3].astype(np.uint8)
+
+    # sRGB -> RGB linear -> XYZ (D65) -> CIELAB
+    lin = np.where(arr <= 0.04045, arr / 12.92, ((arr + 0.055) / 1.055) ** 2.4)
+    X = 0.4124564 * lin[..., 0] + 0.3575761 * lin[..., 1] + 0.1804375 * lin[..., 2]
+    Y = 0.2126729 * lin[..., 0] + 0.7151522 * lin[..., 1] + 0.0721750 * lin[..., 2]
+    Z = 0.0193339 * lin[..., 0] + 0.1191920 * lin[..., 1] + 0.9503041 * lin[..., 2]
+
+    def _f_lab(t: np.ndarray) -> np.ndarray:
+        return np.where(t > 0.008856, np.cbrt(np.maximum(t, 1e-8)), 7.787 * t + 16.0 / 116.0)
+
+    fx, fy, fz = _f_lab(X / 0.95047), _f_lab(Y), _f_lab(Z / 1.08883)
+    L = 116.0 * fy - 16.0
+    a = 500.0 * (fx - fy)
+    b = 200.0 * (fy - fz)
+
+    lo, hi = np.percentile(L[mask], [2, 98])
+    span = float(hi - lo)
+    if span > 4.0:
+        # Limita o fator de amplificação (<= 2.5x) para não transformar cenas uniformes em preto/branco extremo
+        scale = min(84.0 / span, 2.5)
+        mid = float(lo + hi) * 0.5
+        target_mid = float(np.clip(mid, 38.0, 62.0))
+        L_st = np.clip((L - mid) * scale + target_mid, 6.0, 96.0)
+    else:
+        L_st = L
+    # Mantém a cromaticidade dentro do gamut sRGB quando L* reduz
+    chroma_scale = np.minimum(float(gain_sat), (L_st + 12.0) / np.maximum(L + 12.0, 1.0))
+    a_st = a * chroma_scale
+    b_st = b * chroma_scale
+
+    fy2 = (L_st + 16.0) / 116.0
+    fx2 = a_st / 500.0 + fy2
+    fz2 = fy2 - b_st / 200.0
+
+    def _f_inv(t: np.ndarray) -> np.ndarray:
+        t3 = t ** 3
+        return np.where(t3 > 0.008856, t3, (t - 16.0 / 116.0) / 7.787)
+
+    X2, Y2, Z2 = 0.95047 * _f_inv(fx2), _f_inv(fy2), 1.08883 * _f_inv(fz2)
+    r_lin = 3.2404542 * X2 - 1.5371385 * Y2 - 0.4985314 * Z2
+    g_lin = -0.9692660 * X2 + 1.8760108 * Y2 + 0.0415560 * Z2
+    b_lin = 0.0556434 * X2 - 0.2040259 * Y2 + 1.0572252 * Z2
+    lin2 = np.clip(np.stack([r_lin, g_lin, b_lin], axis=-1), 0.0, 1.0)
+    srgb = np.where(lin2 <= 0.0031308, 12.92 * lin2, 1.055 * (lin2 ** (1.0 / 2.4)) - 0.055)
+    return np.clip(srgb * 255.0, 0.0, 255.0).astype(np.uint8)
+
+
+def compute_excess_green(rgb: np.ndarray) -> np.ndarray:
+    """Índice colorimétrico Excess Green (ExG = 2G - R - B) normalizado em [0..1].
+
+    Realça o contraste entre copas verdes e entrelinhas de solo vermelho/arenoso na resolução de 2 m.
+    """
+    r = rgb[..., 0].astype(np.float32) / 255.0
+    g = rgb[..., 1].astype(np.float32) / 255.0
+    b = rgb[..., 2].astype(np.float32) / 255.0
+    denom = np.maximum(r + g + b, 1e-4)
+    exg = (2.0 * g - r - b) / denom
+    return np.clip((exg + 0.5) / 1.5, 0.0, 1.0).astype(np.float32)
+
+
 def stretch_rgb_robust(rgb: np.ndarray, clear_mask: np.ndarray | None = None) -> np.ndarray:
-    """Equalização linear P2–P98 calculada apenas nos pixels limpos (sem nuvem/nodata)."""
-    out = rgb.astype(np.float32)
-    mask = clear_mask if (clear_mask is not None and np.any(clear_mask)) else np.any(rgb > 0, axis=-1)
-    for ch in range(3):
-        plane = out[:, :, ch]
-        vals = plane[mask]
-        if len(vals) >= 16:
-            lo, hi = np.percentile(vals, [2, 98])
-            out[:, :, ch] = np.clip((plane - lo) / max(float(hi - lo), 1.0) * 255.0, 0.0, 255.0)
-    return out.astype(np.uint8)
+    """Equalização robusta preservando matiz (CIELAB) nos pixels limpos (sem nuvem/nodata)."""
+    return stretch_rgb_cielab(rgb, clear_mask=clear_mask)
 
 
 # --------------------------------------------------------------------------- Descritores espectrais e geométricos 2 m
@@ -942,7 +1011,10 @@ def scan_cbers_perennial_candidates(
     rad = assess_radiometry(rgb_raw, inside_2m)
     clear_2m = rad["clear_mask"]
     rgb_st = stretch_rgb_robust(rgb_raw, clear_2m)
-    gray = (0.299 * rgb_st[:, :, 0] + 0.587 * rgb_st[:, :, 1] + 0.114 * rgb_st[:, :, 2]) / 255.0
+    gray_lum = (0.299 * rgb_st[:, :, 0] + 0.587 * rgb_st[:, :, 1] + 0.114 * rgb_st[:, :, 2]) / 255.0
+    exg = compute_excess_green(rgb_st)
+    # Combina luminância + Excess Green (ExG) para destacar fileiras verdes sobre solo vermelho/arenoso sem perder estabilidade
+    gray = (0.78 * gray_lum + 0.22 * exg).astype(np.float32)
 
     # 2) Grade intermediária de agregação espacial (células de 8 m = 4 x 4 px a 2 m)
     cell_px = max(1, round(8.0 / max(step_m, 0.5)))

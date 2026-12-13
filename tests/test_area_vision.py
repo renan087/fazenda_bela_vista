@@ -421,3 +421,23 @@ def test_refine_boundary_2m_snaps_to_bright_pivot_and_dark_pond_edges():
     dense_ring = [(i, 0) for i in range(0, 40)] + [(40, j) for j in range(0, 30)] + [(i, 30) for i in range(40, 0, -1)] + [(0, j) for j in range(30, 0, -1)]
     simp = av._douglas_peucker_closed(dense_ring, tol_px=1.25)
     assert len(simp) <= 8 and len(simp) >= 4
+
+
+def test_cielab_stretch_preserves_hue_and_exg_highlights_green_over_red_soil():
+    # Imagem dominada por solo vermelho (R > G > B) com uma faixa de copa verde no centro
+    img = np.zeros((64, 64, 3), dtype=np.uint8)
+    img[:, :, 0] = 150
+    img[:, :, 1] = 85
+    img[:, :, 2] = 60
+    img[20:44, 20:44, 0] = 65
+    img[20:44, 20:44, 1] = 130
+    img[20:44, 20:44, 2] = 55
+
+    st = av.stretch_rgb_cielab(img)
+    # Solo vermelho deve continuar com R > G > B (sem distorcer matiz para verde!)
+    assert int(st[5, 5, 0]) > int(st[5, 5, 1]) > int(st[5, 5, 2])
+    # Copa verde deve continuar com G > R
+    assert int(st[32, 32, 1]) > int(st[32, 32, 0])
+
+    exg = av.compute_excess_green(st)
+    assert float(exg[32, 32]) > float(exg[5, 5]) + 0.25

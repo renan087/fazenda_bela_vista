@@ -44,13 +44,21 @@ ALLOWED_CLASSES = {
 }
 
 SYSTEM_PROMPT = (
-    "Você é um fotointerpretador agrícola especialista em imagens orbitais brasileiras CBERS-4A WPM (2 m/pixel). "
-    "Avalie APENAS a área destacada pelo contorno ciano na imagem e os indicadores numéricos fornecidos. "
+    "Você é um engenheiro agrônomo fotointerpretador especialista em imagens orbitais brasileiras "
+    "(CBERS-4A WPM 2 m, Sentinel-2 L2A multitemporal e Radar Sentinel-1 RTC VH/VV). "
+    "Avalie APENAS a área destacada pelo contorno ciano na imagem (ou prancha visual multipainel) e os indicadores numéricos fornecidos.\n"
+    "Critérios físicos para distinguir as classes principais:\n"
+    "- lavoura / lavoura_perene: preparo de solo/solo exposto na janela de plantio (BSI alto / NDVI baixo quando a mata ao redor já reverdeceu), "
+    "queda brusca de NDVI por colheita, geometria retilínea/pivô ou fileiras regulares em 2 m com verde mantido.\n"
+    "- vegetacao: radar Sentinel-1 VH atual alto (tipicamente >= -16 dB = estrutura lenhosa em pé hoje), textura orgânica/irregular, "
+    "acompanha ou supera o vigor de referência da fazenda nas águas sem preparo mecanizado.\n"
+    "- pastagem: área aberta com radar VH atual baixo (tipicamente <= -17,5 dB), responde às chuvas sem solo arado prolongado, "
+    "com vigor menor ou mais irregular que a mata nativa.\n"
     "Responda SOMENTE com um objeto JSON válido com as chaves:\n"
     '  "classe": uma entre ["lavoura_perene", "lavoura", "pastagem", "vegetacao", "silvicultura", "agua", "construcoes", "evidencia_insuficiente"],\n'
     '  "confianca": número entre 0.0 e 1.0,\n'
-    '  "justificativa": frase curta em português do Brasil explicando o padrão visual observado.\n'
-    "REGRA CRÍTICA: se a resolução de 2 m, a sombra ou a mistura de cobertura não permitirem afirmar a classe com segurança, "
+    '  "justificativa": frase curta em português do Brasil explicando o padrão visual e temporal observado.\n'
+    "REGRA CRÍTICA: se a resolução, a sombra ou a mistura de cobertura não permitirem afirmar a classe com segurança, "
     'responda obrigatoriamente "classe": "evidencia_insuficiente" e "confianca": 0.0. Nunca chute.'
 )
 
@@ -151,11 +159,183 @@ def _parse_vlm_json(text: str) -> dict[str, Any]:
     }
 
 
-def _build_user_prompt(doubt: dict[str, Any]) -> str:
-    summary = {
+def _draw_mask_outline(img: Image.Image, mask_crop: np.ndarray, color: tuple[int, int, int] = (0, 245, 255), thickness: int = 2) -> None:
+    eroded = mask_crop.copy()
+    for _ in range(thickness):
+        p = np.pad(eroded, 1, mode="constant", constant_values=False)
+        eroded = p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    border = mask_crop & (~eroded)
+    if np.any(border):
+        arr = np.asarray(img).copy()
+        arr[border] = color
+        img.paste(Image.fromarray(arr))
+
+
+def _draw_scale_bar(dr: ImageDraw.ImageDraw, x: int, y: int, px_per_m: float, bar_m: int = 200) -> None:
+    bar_px = max(24, min(140, int(round(bar_m * px_per_m))))
+    dr.rectangle([x - 4, y - 16, x + bar_px + 8, y + 8], fill=(15, 21, 19))
+    dr.rectangle([x, y, x + bar_px, y + 4], fill=(255, 255, 255))
+    dr.text((x, y - 14), f"{bar_m} m", fill=(255, 255, 255))
+
+
+def build_doubt_board_png_b64(
+    doubt: dict[str, Any],
+    *,
+    rgb_stretched: np.ndarray | None = None,
+    temporal_data: dict[str, Any] | None = None,
+    poly_summary: dict[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Monta a Prancha Visual v2 (CBERS 2 m CIELAB + épocas Sentinel-2 + Radar S1 VH atual + curva EVI2/NDVI/BSI).
+
+    Retorna `(png_base64, image_license)`. Se `temporal_data` não estiver disponível, recua para o recorte
+    simples CBERS 2 m (`crop_inconclusive_png_b64`), preservando 100% da retrocompatibilidade.
+    """
+    if not temporal_data or not temporal_data.get("available") or not poly_summary:
+        if rgb_stretched is None or not doubt.get("bbox_px"):
+            raise ValueError("Sem imagem CBERS 2 m nem evidência temporal para montar a prancha.")
+        return (
+            crop_inconclusive_png_b64(rgb_stretched, doubt["bbox_px"]),
+            "CC-BY 4.0 (CBERS-4A WPM 2 m, INPE/BDC)",
+        )
+
+    from app.services import area_temporal_2026 as at
+
+    gh, gw = temporal_data["grid_shape"]
+    w, s, e, n = temporal_data["bounds"]
+    x0, y0, x1, y1 = poly_summary["bbox_grid"]
+    bw, bh = max(12, x1 - x0), max(12, y1 - y0)
+    pad_x, pad_y = max(12, int(bw * 0.45)), max(12, int(bh * 0.45))
+    cx0, cy0 = max(0, x0 - pad_x), max(0, y0 - pad_y)
+    cx1, cy1 = min(gw, x1 + pad_x), min(gh, y1 + pad_y)
+    pmask = poly_summary["mask"][cy0:cy1, cx0:cx1]
+    crop_w_m = max(50.0, (cx1 - cx0) * ((e - w) / max(gw, 1)) * 111_320.0)
+
+    tw, th = 300, 220
+    canvas = Image.new("RGB", (960, 560), (248, 250, 247))
+    dr = ImageDraw.Draw(canvas)
+    ha_txt = f"{float(doubt.get('hectares') or 0):.1f} ha"
+    dr.rectangle([0, 0, 960, 32], fill=(22, 32, 26))
+    dr.text((12, 9), f"Prancha Visual SiSGeo ({ha_txt}) — Contorno ciano = area em duvida", fill=(255, 255, 255))
+
+    m_rs = np.asarray(Image.fromarray(pmask.astype(np.uint8) * 255).resize((tw, th), Image.NEAREST)) > 127
+    px_per_m = tw / crop_w_m
+    bar_m = 500 if crop_w_m > 1600 else (200 if crop_w_m > 600 else 100)
+
+    s2 = temporal_data.get("s2") or {}
+    s1 = temporal_data.get("s1") or {}
+    top_panels: list[tuple[str, Image.Image]] = []
+    licenses: list[str] = []
+
+    if rgb_stretched is not None and doubt.get("bbox_px"):
+        licenses.append("CBERS-4A WPM 2 m (INPE/BDC, CC-BY 4.0)")
+        h_c, w_c, _ = rgb_stretched.shape
+        bx0, by0, bx1, by1 = [int(v) for v in doubt["bbox_px"]]
+        pad_c = max(36, int(max(bx1 - bx0, by1 - by0) * 0.4))
+        rx0, ry0 = max(0, bx0 - pad_c), max(0, by0 - pad_c)
+        rx1, ry1 = min(w_c, bx1 + pad_c), min(h_c, by1 + pad_c)
+        cbers_im = Image.fromarray(rgb_stretched[ry0:ry1, rx0:rx1], mode="RGB").resize((tw, th), Image.LANCZOS)
+        cdr = ImageDraw.Draw(cbers_im)
+        sx, sy = tw / max(rx1 - rx0, 1), th / max(ry1 - ry0, 1)
+        cdr.rectangle(
+            [int((bx0 - rx0) * sx), int((by0 - ry0) * sy), int((bx1 - rx0) * sx), int((by1 - ry0) * sy)],
+            outline=(0, 245, 255),
+            width=2,
+        )
+        _draw_scale_bar(cdr, 10, th - 14, tw / max((rx1 - rx0) * 2.0, 20.0), bar_m=100 if (rx1 - rx0) * 2.0 < 600 else 200)
+        top_panels.append(("A. CBERS-4A 2m (cor fiel CIELAB)", cbers_im))
+
+    if s2.get("available") and s2.get("dates"):
+        licenses.append("Copernicus Sentinel-2 L2A (AWS Open Data)")
+        dates = s2["dates"]
+        ndvi_c = poly_summary.get("ndvi_curve") or [0.0] * len(dates)
+        # Escolhe até 2 ou 3 épocas informativas: pico verde (máx NDVI), seca/mínimo e mais recente
+        i_max = int(np.argmax(ndvi_c))
+        i_min = int(np.argmin(ndvi_c))
+        i_last = len(dates) - 1
+        slots = 3 - len(top_panels)
+        chosen: list[tuple[str, int]] = []
+        if slots >= 3:
+            chosen = [("A. Pico verde", i_max), ("B. Minimo/seca", i_min), ("C. Mais recente", i_last)]
+        elif slots == 2:
+            chosen = [("B. Pico verde S2", i_max), ("C. Mais recente S2", i_last if i_last != i_max else i_min)]
+        elif slots == 1:
+            chosen = [("C. Mais recente S2", i_last)]
+        for title, idx in chosen:
+            arr = s2["rgb"][idx][cy0:cy1, cx0:cx1]
+            im = Image.fromarray(arr, mode="RGB").resize((tw, th), Image.BILINEAR)
+            _draw_mask_outline(im, m_rs, color=(0, 245, 255), thickness=2)
+            if not top_panels:
+                _draw_scale_bar(ImageDraw.Draw(im), 10, th - 14, px_per_m, bar_m=bar_m)
+            top_panels.append((f"{title} ({dates[idx]})", im))
+
+    for idx, (lbl, im) in enumerate(top_panels[:3]):
+        xp = 15 + idx * (tw + 15)
+        dr.text((xp, 40), lbl, fill=(22, 32, 26))
+        canvas.paste(im, (xp, 56))
+
+    # Painel D (baixo esquerda): Radar Sentinel-1 VH atual (ou texto fallback)
+    if s1.get("available"):
+        licenses.append("Copernicus Sentinel-1 RTC (Planetary Computer)")
+        vh_arr = at.colorize_vh_db(s1["vh_db"][cy0:cy1, cx0:cx1])
+        im_vh = Image.fromarray(vh_arr, mode="RGB").resize((tw, th), Image.BILINEAR)
+        _draw_mask_outline(im_vh, m_rs, color=(0, 245, 255), thickness=2)
+        dr.text((15, 288), "D. Radar S1 VH atual (bege=aberto, vd=mata)", fill=(22, 32, 26))
+        canvas.paste(im_vh, (15, 304))
+    else:
+        dr.rectangle([15, 304, 15 + tw, 304 + th], fill=(238, 241, 237), outline=(214, 221, 213))
+        dr.text((28, 405), "Radar Sentinel-1 indisponivel", fill=(91, 102, 96))
+
+    # Painel E (baixo direita): Curva temporal EVI2/NDVI/BSI + ficha numérica
+    gx0, gy0, gx1, gy1 = 335, 304, 945, 524
+    dr.rectangle([gx0, gy0, gx1, gy1], fill=(255, 255, 255), outline=(214, 221, 213))
+    dr.text((gx0 + 10, gy0 + 8), "E. Serie 12m: Verde=NDVI | Cinza=Ref.Fazenda(P80) | Marrom=BSI Solo", fill=(22, 32, 26))
+    px0, py0, px1, py1 = gx0 + 44, gy0 + 30, gx1 - 16, gy0 + 148
+    dr.rectangle([px0, py0, px1, py1], fill=(250, 252, 249), outline=(227, 232, 226))
+    for v in (0.0, 0.25, 0.5, 0.75):
+        yy = int(py1 - (v + 0.2) / 1.1 * (py1 - py0))
+        dr.line([px0, yy, px1, yy], fill=(232, 236, 231), width=1)
+        dr.text((gx0 + 8, yy - 6), f"{v:.2f}", fill=(91, 102, 96))
+
+    dates_c = poly_summary.get("dates") or []
+    if len(dates_c) >= 2:
+        ndvi_c = poly_summary["ndvi_curve"]
+        ref_c = poly_summary.get("farm_ref_ndvi") or ndvi_c
+        bsi_c = poly_summary["bsi_curve"]
+        n_pts = len(dates_c)
+        pts_n, pts_r, pts_b = [], [], []
+        for idx in range(n_pts):
+            xx = int(px0 + idx / (n_pts - 1) * (px1 - px0))
+            yn = int(py1 - (max(-0.2, min(0.9, ndvi_c[idx])) + 0.2) / 1.1 * (py1 - py0))
+            yr = int(py1 - (max(-0.2, min(0.9, ref_c[idx])) + 0.2) / 1.1 * (py1 - py0))
+            yb = int(py1 - (max(-0.2, min(0.9, bsi_c[idx])) + 0.2) / 1.1 * (py1 - py0))
+            pts_n.append((xx, yn))
+            pts_r.append((xx, yr))
+            pts_b.append((xx, yb))
+            dr.text((xx - 14, py1 + 3), dates_c[idx][2:7], fill=(91, 102, 96))
+        dr.line(pts_r, fill=(130, 140, 134), width=2)
+        dr.line(pts_b, fill=(166, 94, 46), width=2)
+        dr.line(pts_n, fill=(31, 122, 58), width=3)
+        for pt in pts_n:
+            dr.ellipse([pt[0] - 3, pt[1] - 3, pt[0] + 3, pt[1] + 3], fill=(31, 122, 58))
+
+    vh_txt = f"VH={poly_summary['vh_db']:.1f} dB (ref={poly_summary.get('farm_vh_med')})" if poly_summary.get("vh_db") is not None else "VH=n/d"
+    evi_txt = f"EVI2={poly_summary.get('evi2_min')}/{poly_summary.get('evi2_max')}" if poly_summary.get("evi2_max") is not None else ""
+    ndvi_txt = f"NDVI rec={poly_summary.get('ndvi_recente')} | BSI rec={poly_summary.get('bsi_recente')}" if poly_summary.get("ndvi_recente") is not None else ""
+    dr.rectangle([gx0 + 8, gy0 + 168, gx1 - 8, gy1 - 8], fill=(243, 245, 242))
+    dr.text((gx0 + 14, gy0 + 176), f"Radar S1 atual: {vh_txt} | {evi_txt}", fill=(22, 32, 26))
+    dr.text((gx0 + 14, gy0 + 195), f"Fenologia 12m: {ndvi_txt} | maior queda={poly_summary.get('maior_queda_ndvi')}", fill=(22, 32, 26))
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG", optimize=True)
+    return base64.b64encode(buf.getvalue()).decode("ascii"), " · ".join(licenses) or "CC-BY 4.0"
+
+
+def _build_user_prompt(doubt: dict[str, Any], poly_summary: dict[str, Any] | None = None) -> str:
+    summary: dict[str, Any] = {
         "area_ha": doubt.get("hectares"),
         "classe_base_mapbiomas": doubt.get("from"),
         "hipotese_deterministica": doubt.get("to"),
+        "tipo_duvida": doubt.get("kind"),
         "fft_log_z": doubt.get("fft_log_z"),
         "fft_conc": doubt.get("fft_conc"),
         "coerencia_direcional": doubt.get("coherence"),
@@ -164,10 +344,28 @@ def _build_user_prompt(doubt: dict[str, Any]) -> str:
         "fracao_irrigada_seca_s2": doubt.get("irrigated_frac"),
         "fracao_lavoura_anual_10m": doubt.get("annual_crop_frac"),
     }
+    if poly_summary:
+        summary["evidencia_temporal_12m"] = {
+            "datas": poly_summary.get("dates"),
+            "ndvi_curva": poly_summary.get("ndvi_curve"),
+            "evi2_curva": poly_summary.get("evi2_curve"),
+            "bsi_curva": poly_summary.get("bsi_curve"),
+            "ndvi_ref_fazenda_p80": poly_summary.get("farm_ref_ndvi"),
+            "maior_queda_ndvi": poly_summary.get("maior_queda_ndvi"),
+            "radar_s1_vh_db_atual": poly_summary.get("vh_db"),
+            "radar_s1_vh_vv_db": poly_summary.get("vh_vv_db"),
+            "radar_s1_vh_mediana_fazenda": poly_summary.get("farm_vh_med"),
+        }
+        header = (
+            "Prancha Visual SiSGeo (CBERS-4A 2 m + Sentinel-2 L2A multitemporal + Radar Sentinel-1 RTC atual). "
+            "A área em dúvida está marcada pelo contorno ciano.\n"
+        )
+    else:
+        header = "Imagem CBERS-4A WPM 2 m (CC-BY 4.0, INPE/BDC). A área em dúvida está marcada pelo contorno ciano.\n"
     return (
-        "Imagem CBERS-4A WPM 2 m (CC-BY 4.0, INPE/BDC). A área em dúvida está marcada pelo contorno ciano.\n"
-        f"Indicadores espectrais/fenológicos auxiliares: {json.dumps(summary, ensure_ascii=False)}\n"
-        "Classifique a cobertura predominante dentro do contorno ciano ou declare evidencia_insuficiente."
+        header
+        + f"Indicadores espectrais/fenológicos auxiliares: {json.dumps(summary, ensure_ascii=False)}\n"
+        + "Classifique a cobertura predominante dentro do contorno ciano ou declare evidencia_insuficiente."
     )
 
 
@@ -252,6 +450,7 @@ def resolve_inconclusive_doubts(
     doubts: list[dict[str, Any]],
     rgb_stretched: np.ndarray | None,
     *,
+    temporal_data: dict[str, Any] | None = None,
     max_items: int = 3,
     allow_opus_escalation: bool | None = None,
     escalation_threshold: float = 0.75,
@@ -260,11 +459,16 @@ def resolve_inconclusive_doubts(
 ) -> dict[str, Any]:
     """Resolve apenas dúvidas inconclusivas com o Claude Haiku. A segunda etapa, com o Opus, fica desligada (ver opus_enabled).
 
-    Nunca utiliza GPT-4o-mini ou imagens Google/Esri. Se não houver chave Anthropic ou imagem CBERS 2 m,
-    preserva as dúvidas como `incerto` sem interromper a análise.
+    Nunca utiliza GPT-4o-mini ou imagens Google/Esri. Se `temporal_data` (Sentinel-2 + Sentinel-1) estiver
+    disponível, monta a Prancha Visual v2 (mesmo que o CBERS 2 m esteja fora do ar). Se não houver chave
+    Anthropic nem imagem válida, preserva as dúvidas como `incerto` sem interromper a análise.
     """
-    eligible = [d for d in doubts if d.get("status") == "ia" and d.get("bbox_px")]
-    if not eligible or rgb_stretched is None:
+    has_temporal = bool(temporal_data and temporal_data.get("available"))
+    eligible = [
+        d for d in doubts
+        if d.get("status") == "ia" and ((rgb_stretched is not None and d.get("bbox_px")) or (has_temporal and d.get("shape")))
+    ]
+    if not eligible:
         return {"ran": False, "resolved": [], "total_cost_usd": 0.0, "total_latency_s": 0.0, "escalations": 0}
 
     api_key, fast_model, opus_model = resolve_vision_ai_config(settings)
@@ -286,9 +490,21 @@ def resolve_inconclusive_doubts(
     total_lat = 0.0
     escalations = 0
 
+    from app.services import area_temporal_2026 as at
+
     for item in eligible[:max_items]:
-        img_b64 = crop_inconclusive_png_b64(rgb_stretched, item["bbox_px"])
-        prompt = _build_user_prompt(item)
+        poly_summary = (
+            at.summarize_polygon_temporal(temporal_data, item["shape"])
+            if (has_temporal and item.get("shape"))
+            else None
+        )
+        img_b64, img_license = build_doubt_board_png_b64(
+            item,
+            rgb_stretched=rgb_stretched,
+            temporal_data=temporal_data,
+            poly_summary=poly_summary,
+        )
+        prompt = _build_user_prompt(item, poly_summary=poly_summary)
         try:
             first = fn(img_b64, prompt, model=fast_model, api_key=api_key or "mock")
         except Exception as exc:
@@ -342,7 +558,8 @@ def resolve_inconclusive_doubts(
                 logger.warning("Escalonamento Opus falhou para dúvida %s: %s", item.get("id"), exc)
 
         final["doubt_id"] = item.get("id")
-        final["image_license"] = "CC-BY 4.0 (CBERS-4A WPM 2 m, INPE/BDC)"
+        final["image_license"] = img_license
+        final["board_mode"] = "prancha_multitemporal_v2" if poly_summary else "cbers_2m_simples"
         resolved.append(final)
 
     return {
