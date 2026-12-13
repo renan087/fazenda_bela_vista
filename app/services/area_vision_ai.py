@@ -320,9 +320,10 @@ def build_doubt_board_png_b64(
 
     vh_txt = f"VH={poly_summary['vh_db']:.1f} dB (ref={poly_summary.get('farm_vh_med')})" if poly_summary.get("vh_db") is not None else "VH=n/d"
     evi_txt = f"EVI2={poly_summary.get('evi2_min')}/{poly_summary.get('evi2_max')}" if poly_summary.get("evi2_max") is not None else ""
+    ndre_txt = f" | NDRE={poly_summary.get('ndre_min')}/{poly_summary.get('ndre_max')}" if poly_summary.get("ndre_max") is not None else ""
     ndvi_txt = f"NDVI rec={poly_summary.get('ndvi_recente')} | BSI rec={poly_summary.get('bsi_recente')}" if poly_summary.get("ndvi_recente") is not None else ""
     dr.rectangle([gx0 + 8, gy0 + 168, gx1 - 8, gy1 - 8], fill=(243, 245, 242))
-    dr.text((gx0 + 14, gy0 + 176), f"Radar S1 atual: {vh_txt} | {evi_txt}", fill=(22, 32, 26))
+    dr.text((gx0 + 14, gy0 + 176), f"Radar S1 atual: {vh_txt} | {evi_txt}{ndre_txt}", fill=(22, 32, 26))
     dr.text((gx0 + 14, gy0 + 195), f"Fenologia 12m: {ndvi_txt} | maior queda={poly_summary.get('maior_queda_ndvi')}", fill=(22, 32, 26))
 
     buf = io.BytesIO()
@@ -345,7 +346,7 @@ def _build_user_prompt(doubt: dict[str, Any], poly_summary: dict[str, Any] | Non
         "fracao_lavoura_anual_10m": doubt.get("annual_crop_frac"),
     }
     if poly_summary:
-        summary["evidencia_temporal_12m"] = {
+        ev_temp: dict[str, Any] = {
             "datas": poly_summary.get("dates"),
             "ndvi_curva": poly_summary.get("ndvi_curve"),
             "evi2_curva": poly_summary.get("evi2_curve"),
@@ -356,6 +357,11 @@ def _build_user_prompt(doubt: dict[str, Any], poly_summary: dict[str, Any] | Non
             "radar_s1_vh_vv_db": poly_summary.get("vh_vv_db"),
             "radar_s1_vh_mediana_fazenda": poly_summary.get("farm_vh_med"),
         }
+        if poly_summary.get("msavi_curve") is not None:
+            ev_temp["msavi_curva"] = poly_summary["msavi_curve"]
+        if poly_summary.get("ndre_curve") is not None:
+            ev_temp["ndre_curva"] = poly_summary["ndre_curve"]
+        summary["evidencia_temporal_12m"] = ev_temp
         header = (
             "Prancha Visual SiSGeo (CBERS-4A 2 m + Sentinel-2 L2A multitemporal + Radar Sentinel-1 RTC atual). "
             "A área em dúvida está marcada pelo contorno ciano.\n"

@@ -24,7 +24,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 import numpy as np
@@ -45,6 +45,51 @@ S1_ATTRIBUTION = "Copernicus Sentinel-1 RTC (Microsoft Planetary Computer)"
 
 # Semáforo dedicado para AWS S3 / Azure Blob (mais rápido que o semáforo conservador do INPE)
 _CLOUD_SEM = threading.Semaphore(6)
+
+# Cache em memória de tokens SAS da Microsoft Planetary Computer por (host, container)
+_SAS_CACHE_TTL_S = 2400.0  # 40 min (tokens SAS MPC valem ~60 min)
+_SAS_CACHE_LOCK = threading.Lock()
+_SAS_CACHE: dict[tuple[str, str], tuple[float, str]] = {}
+
+
+def clear_sas_cache() -> None:
+    """Limpa o cache em memória de tokens SAS da Microsoft Planetary Computer."""
+    with _SAS_CACHE_LOCK:
+        _SAS_CACHE.clear()
+
+
+def _sas_cache_key(href: str) -> tuple[str, str] | None:
+    parts = urlsplit(href)
+    if not parts.netloc:
+        return None
+    segs = [seg for seg in parts.path.split("/") if seg]
+    if not segs:
+        return None
+    return (parts.netloc.lower(), segs[0])
+
+
+def _sign_mpc_href(client: httpx.Client, href: str, *, force_refresh: bool = False) -> str:
+    """Assina um asset Azure Blob da Planetary Computer reutilizando o token SAS por container."""
+    key = _sas_cache_key(href)
+    now = time.monotonic()
+    if key is not None and not force_refresh:
+        with _SAS_CACHE_LOCK:
+            entry = _SAS_CACHE.get(key)
+        if entry is not None and entry[0] > now:
+            parts = urlsplit(href)
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, entry[1], parts.fragment))
+
+    signed_href = _cloud_request(
+        client,
+        "GET",
+        f"{MPC_SIGN_URL}?href={quote(href, safe='')}",
+    ).json()["href"]
+
+    signed_parts = urlsplit(signed_href)
+    if key is not None and signed_parts.query:
+        with _SAS_CACHE_LOCK:
+            _SAS_CACHE[key] = (now + _SAS_CACHE_TTL_S, signed_parts.query)
+    return signed_href
 
 
 def _cloud_request(
@@ -359,7 +404,7 @@ def _fetch_s2_series(
                 "collections": ["sentinel-2-l2a"],
                 "bbox": list(bbox_perim),
                 "datetime": f"{a_dt.strftime('%Y-%m-%dT00:00:00Z')}/{b_dt.strftime('%Y-%m-%dT23:59:59Z')}",
-                "query": {"eo:cloud_cover": {"lt": 30}},
+                "query": {"eo:cloud_cover": {"lt": 60}},
                 "limit": 40,
             },
         )
@@ -371,8 +416,12 @@ def _fetch_s2_series(
     ndvi_list: list[np.ndarray] = []
     evi2_list: list[np.ndarray] = []
     bsi_list: list[np.ndarray] = []
+    msavi_list: list[np.ndarray] = []
+    ndre_list: list[np.ndarray] = []
 
-    def _read_date(feat: dict[str, Any]) -> tuple[str, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    def _read_date(
+        feat: dict[str, Any],
+    ) -> tuple[str, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
         dt = str((feat.get("properties") or {}).get("datetime") or "")[:10]
         assets = feat.get("assets") or {}
         if not all(k in assets for k in ("red", "green", "blue", "nir", "swir16", "scl")):
@@ -390,25 +439,41 @@ def _fetch_s2_series(
         ndvi = (nir_b - r_b) / np.maximum(nir_b + r_b, 1e-4)
         evi2 = 2.5 * (nir_b - r_b) / np.maximum(nir_b + 2.4 * r_b + 1.0, 1e-4)
         bsi = ((swir_b + r_b) - (nir_b + b_b)) / np.maximum((swir_b + r_b) + (nir_b + b_b), 1e-4)
+        msavi_disc = np.maximum((2.0 * nir_b + 1.0) ** 2 - 8.0 * (nir_b - r_b), 0.0)
+        msavi = 0.5 * (2.0 * nir_b + 1.0 - np.sqrt(msavi_disc))
+
+        ndre = np.full((gh, gw), np.nan, dtype=np.float32)
+        if "nir08" in assets and "rededge1" in assets:
+            try:
+                b8a = _GenericCogReader(client, assets["nir08"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
+                b05 = _GenericCogReader(client, assets["rededge1"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
+                ndre_raw = (b8a - b05) / np.maximum(b8a + b05, 1e-4)
+                ndre = np.where(valid, np.clip(ndre_raw, -0.5, 1.0), np.nan).astype(np.float32)
+            except Exception as exc:
+                logger.debug("NDRE indisponível para %s: %s", dt, exc)
 
         ndvi = np.where(valid, np.clip(ndvi, -0.5, 1.0), np.nan).astype(np.float32)
         evi2 = np.where(valid, np.clip(evi2, -0.5, 1.2), np.nan).astype(np.float32)
         bsi = np.where(valid, np.clip(bsi, -1.0, 1.0), np.nan).astype(np.float32)
+        msavi = np.where(valid, np.clip(msavi, -0.5, 1.0), np.nan).astype(np.float32)
+        rgb_raw = np.nan_to_num(np.stack([r_b, g_b, b_b], axis=-1), nan=0.0, posinf=1.0, neginf=0.0)
         rgb_u8 = av.stretch_rgb_cielab(
-            np.clip(np.stack([r_b, g_b, b_b], axis=-1) * 3.0 * 255.0, 0.0, 255.0).astype(np.uint8),
+            np.clip(rgb_raw * 3.0 * 255.0, 0.0, 255.0).astype(np.uint8),
             clear_mask=inside & valid if np.any(inside & valid) else valid,
         )
-        return dt, rgb_u8, ndvi, evi2, bsi
+        return dt, rgb_u8, ndvi, evi2, bsi, msavi, ndre
 
     with ThreadPoolExecutor(max_workers=min(3, max(1, len(picked)))) as pool:
         for res in pool.map(lambda f: _safe_call(_read_date, f), picked):
             if res is not None:
-                dt, rgb_u8, ndvi, evi2, bsi = res
+                dt, rgb_u8, ndvi, evi2, bsi, msavi, ndre = res
                 dates.append(dt)
                 rgb_list.append(rgb_u8)
                 ndvi_list.append(ndvi)
                 evi2_list.append(evi2)
                 bsi_list.append(bsi)
+                msavi_list.append(msavi)
+                ndre_list.append(ndre)
 
     if not dates:
         return {"available": False, "dates": []}
@@ -418,6 +483,8 @@ def _fetch_s2_series(
     ndvi_arr = np.stack([ndvi_list[i] for i in order], axis=0)
     evi2_arr = np.stack([evi2_list[i] for i in order], axis=0)
     bsi_arr = np.stack([bsi_list[i] for i in order], axis=0)
+    msavi_arr = np.stack([msavi_list[i] for i in order], axis=0)
+    ndre_arr = np.stack([ndre_list[i] for i in order], axis=0)
     farm_ref_ndvi = [
         round(float(np.nanpercentile(ndvi_arr[t][inside], 80)), 3) if np.any(np.isfinite(ndvi_arr[t][inside])) else 0.0
         for t in range(len(dates))
@@ -433,6 +500,8 @@ def _fetch_s2_series(
         "ndvi": ndvi_arr,
         "evi2": evi2_arr,
         "bsi": bsi_arr,
+        "msavi": msavi_arr,
+        "ndre": ndre_arr,
         "farm_ref_ndvi": farm_ref_ndvi,
         "farm_ref_evi2": farm_ref_evi2,
     }
@@ -469,6 +538,16 @@ def _fetch_s1_radar(
     step = max(1, len(feats) // max_scenes)
     picked = feats[::step][:max_scenes]
 
+    def _read_s1_band(raw_href: str) -> np.ndarray:
+        signed = _sign_mpc_href(client, raw_href)
+        try:
+            return _GenericCogReader(client, signed).sample_lonlat_grid(w, s, e, n, gw, gh)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                signed = _sign_mpc_href(client, raw_href, force_refresh=True)
+                return _GenericCogReader(client, signed).sample_lonlat_grid(w, s, e, n, gw, gh)
+            raise
+
     vhs: list[np.ndarray] = []
     vvs: list[np.ndarray] = []
     s1_dates: list[str] = []
@@ -477,10 +556,8 @@ def _fetch_s1_radar(
         if "vh" not in assets or "vv" not in assets:
             continue
         dt = str((feat.get("properties") or {}).get("datetime") or "")[:10]
-        vh_signed = _cloud_request(client, "GET", f"{MPC_SIGN_URL}?href={quote(assets['vh']['href'], safe='')}").json()["href"]
-        vv_signed = _cloud_request(client, "GET", f"{MPC_SIGN_URL}?href={quote(assets['vv']['href'], safe='')}").json()["href"]
-        vh_lin = _GenericCogReader(client, vh_signed).sample_lonlat_grid(w, s, e, n, gw, gh)
-        vv_lin = _GenericCogReader(client, vv_signed).sample_lonlat_grid(w, s, e, n, gw, gh)
+        vh_lin = _read_s1_band(assets["vh"]["href"])
+        vv_lin = _read_s1_band(assets["vv"]["href"])
         vh_db = np.where(vh_lin > 1e-6, 10.0 * np.log10(np.maximum(vh_lin, 1e-6)), np.nan).astype(np.float32)
         vv_db = np.where(vv_lin > 1e-6, 10.0 * np.log10(np.maximum(vv_lin, 1e-6)), np.nan).astype(np.float32)
         vhs.append(vh_db)
@@ -645,6 +722,30 @@ def summarize_polygon_temporal(temporal: dict[str, Any], polygon_geojson: dict[s
             "bsi_recente": bsi_curve[-1],
             "maior_queda_ndvi": max(drops) if drops else 0.0,
         })
+        if "msavi" in s2:
+            msavi_curve = [
+                round(float(np.nanmedian(s2["msavi"][t][mask])), 3) if np.any(np.isfinite(s2["msavi"][t][mask])) else 0.0
+                for t in range(len(dates))
+            ]
+            out.update({
+                "msavi_curve": msavi_curve,
+                "msavi_max": max(msavi_curve),
+                "msavi_min": min(msavi_curve),
+                "msavi_recente": msavi_curve[-1],
+            })
+        if "ndre" in s2:
+            ndre_curve = [
+                round(float(np.nanmedian(s2["ndre"][t][mask])), 3) if np.any(np.isfinite(s2["ndre"][t][mask])) else None
+                for t in range(len(dates))
+            ]
+            ndre_valid = [v for v in ndre_curve if v is not None]
+            if ndre_valid:
+                out.update({
+                    "ndre_curve": ndre_curve,
+                    "ndre_max": max(ndre_valid),
+                    "ndre_min": min(ndre_valid),
+                    "ndre_recente": ndre_valid[-1],
+                })
 
     s1 = temporal.get("s1") or {}
     if s1.get("available"):

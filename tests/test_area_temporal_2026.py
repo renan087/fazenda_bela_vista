@@ -98,3 +98,181 @@ def test_fetch_temporal_evidence_degrades_gracefully_on_network_failure():
     res = at.fetch_temporal_evidence(SQUARE, client=DownClient())
     assert res["available"] is False
     assert res["s2"]["available"] is False and res["s1"]["available"] is False
+
+
+def test_sign_mpc_href_caches_sas_token_per_container():
+    at.clear_sas_cache()
+    calls: list[str] = []
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def request(self, method: str, url: str, **_kwargs):
+            calls.append(url)
+            token = f"sv=2024&sig=tok{len(calls)}"
+            # Extrai o href original da query
+            from urllib.parse import parse_qs, urlsplit
+            orig = parse_qs(urlsplit(url).query)["href"][0]
+            return FakeResp({"href": f"{orig}?{token}"})
+
+    client = FakeClient()
+    u1 = "https://s1rtc.blob.core.windows.net/sentinel1-rtc/scene1/vh.tif"
+    u2 = "https://s1rtc.blob.core.windows.net/sentinel1-rtc/scene1/vv.tif"
+    u3 = "https://s1rtc.blob.core.windows.net/sentinel1-rtc/scene2/vh.tif"
+    u_other = "https://s1rtc.blob.core.windows.net/outro-container/scene1/vh.tif"
+
+    s1 = at._sign_mpc_href(client, u1)
+    s2 = at._sign_mpc_href(client, u2)
+    s3 = at._sign_mpc_href(client, u3)
+    assert len(calls) == 1
+    assert s1.endswith("?sv=2024&sig=tok1")
+    assert s2 == f"{u2}?sv=2024&sig=tok1"
+    assert s3 == f"{u3}?sv=2024&sig=tok1"
+
+    # Outro container gera nova assinatura
+    s_other = at._sign_mpc_href(client, u_other)
+    assert len(calls) == 2
+    assert s_other.endswith("?sv=2024&sig=tok2")
+
+    # force_refresh renova o token do container
+    s1_refreshed = at._sign_mpc_href(client, u1, force_refresh=True)
+    assert len(calls) == 3
+    assert s1_refreshed.endswith("?sv=2024&sig=tok3")
+
+    at.clear_sas_cache()
+    at._sign_mpc_href(client, u1)
+    assert len(calls) == 4
+    at.clear_sas_cache()
+
+
+def test_fetch_s2_series_uses_cloud_lt_60_computes_msavi_ndre_and_handles_nan_without_warning(monkeypatch):
+    import warnings
+
+    stac_queries: list[dict] = []
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def request(self, _method: str, _url: str, *, json=None, **_kwargs):
+            if json is not None:
+                stac_queries.append(json)
+            return FakeResp({
+                "features": [
+                    {
+                        "id": "s2_scene_1",
+                        "properties": {"datetime": "2026-05-10T13:00:00Z", "eo:cloud_cover": 45.0},
+                        "assets": {
+                            "scl": {"href": "mock://scl"},
+                            "red": {"href": "mock://red"},
+                            "green": {"href": "mock://green"},
+                            "blue": {"href": "mock://blue"},
+                            "nir": {"href": "mock://nir"},
+                            "swir16": {"href": "mock://swir16"},
+                            "nir08": {"href": "mock://nir08"},
+                            "rededge1": {"href": "mock://rededge1"},
+                        },
+                    }
+                ]
+            })
+
+    band_values = {
+        "mock://scl": 4.0,
+        "mock://red": 1000.0,       # 0.10
+        "mock://green": 1200.0,     # 0.12
+        "mock://blue": 800.0,       # 0.08
+        "mock://nir": 5000.0,       # 0.50
+        "mock://swir16": 2000.0,    # 0.20
+        "mock://nir08": 4800.0,     # 0.48
+        "mock://rededge1": 1600.0,  # 0.16
+    }
+
+    class FakeCogReader:
+        def __init__(self, _client, url: str, **_kwargs):
+            self.url = url
+
+        def sample_lonlat_grid(self, _w, _s, _e, _n, gw: int, gh: int) -> np.ndarray:
+            arr = np.full((gh, gw), band_values[self.url], dtype=np.float32)
+            # Introduz NaN em um pixel fora de borda para testar ausência de RuntimeWarning no cast uint8
+            if self.url in ("mock://red", "mock://green", "mock://blue"):
+                arr[0, 0] = np.nan
+            return arr
+
+    monkeypatch.setattr(at, "_GenericCogReader", FakeCogReader)
+
+    inside = np.ones((16, 16), dtype=bool)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        res = at._fetch_s2_series(
+            FakeClient(),
+            (-43.46, -13.95, -43.45, -13.94),
+            (-43.465, -13.955, -43.445, -13.935),
+            16,
+            16,
+            inside,
+            max_dates=2,
+        )
+
+    runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
+    assert runtime_warnings == []
+    assert stac_queries and stac_queries[0]["query"] == {"eo:cloud_cover": {"lt": 60}}
+    assert res["available"] is True
+    assert "msavi" in res and "ndre" in res
+    # NDRE esperado: (0.48 - 0.16) / (0.48 + 0.16) = 0.50
+    assert np.isclose(float(np.nanmedian(res["ndre"][0])), 0.50, atol=1e-3)
+    # MSAVI esperado para NIR=0.50, RED=0.10: 0.5 * (2.0 - sqrt(4.0 - 3.2)) ≈ 0.5528
+    assert np.isclose(float(np.nanmedian(res["msavi"][0])), 0.5528, atol=1e-3)
+
+
+def test_summarize_and_prompt_include_msavi_and_ndre():
+    from app.services import area_vision_ai as avai
+
+    w, s, e, n = -43.465, -13.955, -43.445, -13.935
+    gh, gw = 20, 20
+    temporal = {
+        "available": True,
+        "bounds": (w, s, e, n),
+        "grid_shape": (gh, gw),
+        "inside": np.ones((gh, gw), dtype=bool),
+        "s2": {
+            "available": True,
+            "dates": ["2026-03-11", "2026-09-04"],
+            "rgb": np.full((2, gh, gw, 3), 120, dtype=np.uint8),
+            "ndvi": np.stack([np.full((gh, gw), 0.78, np.float32), np.full((gh, gw), 0.22, np.float32)]),
+            "evi2": np.stack([np.full((gh, gw), 0.52, np.float32), np.full((gh, gw), 0.14, np.float32)]),
+            "bsi": np.stack([np.full((gh, gw), -0.10, np.float32), np.full((gh, gw), 0.25, np.float32)]),
+            "msavi": np.stack([np.full((gh, gw), 0.61, np.float32), np.full((gh, gw), 0.19, np.float32)]),
+            "ndre": np.stack([np.full((gh, gw), 0.44, np.float32), np.full((gh, gw), 0.12, np.float32)]),
+            "farm_ref_ndvi": [0.80, 0.35],
+            "farm_ref_evi2": [0.55, 0.20],
+        },
+        "s1": {"available": False},
+    }
+    summary = at.summarize_polygon_temporal(temporal, SQUARE)
+    assert summary is not None
+    assert summary["msavi_curve"] == [0.61, 0.19]
+    assert summary["ndre_curve"] == [0.44, 0.12]
+    assert summary["ndre_max"] == 0.44 and summary["msavi_max"] == 0.61
+
+    prompt = avai._build_user_prompt({"hectares": 12.5, "from": "pastagem", "to": "lavoura_perene"}, summary)
+    assert '"msavi_curva": [0.61, 0.19]' in prompt
+    assert '"ndre_curva": [0.44, 0.12]' in prompt
