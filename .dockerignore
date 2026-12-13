@@ -8,5 +8,9 @@
 .uv-cache
 .aws
 work
+.claude
+sisfarm-geospatial-*.json
+docs/sisgeo
+docs/capturas-brevo
 **/__pycache__
 **/.DS_Store

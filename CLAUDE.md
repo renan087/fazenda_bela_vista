@@ -41,6 +41,11 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 - Sem validação de contador: o usuário ativa a operação marcando que conferiu os dados e assume a responsabilidade. Emissão e cancelamento só simulados no ambiente de teste; não habilitar transmissão real sem pedido.
 - DANFE (`nfe_danfe_preview.py`) no padrão retrato; nunca usar o logo do SiSFarm — só o logotipo enviado pelo produtor.
 
+## SiSGeo (análise de área)
+- Arquitetura, resultados, custos, deploy e rollback: `docs/sisgeo/motor6.md`. Motor padrão por `SISGEO_DEFAULT_ENGINE`; liberação aos clientes por `SISGEO_RELEASE`.
+- Os motores 5 e 6 rodam só no executor (`sisgeo_worker/`), nunca no servidor Web para clientes. Haiku é a única IA. Resultado é sempre estimativa, confirmada pelo usuário.
+- Imóveis de referência e experimentos ficam só em `work/sisgeo-teste/` (fora do GitHub, que é público).
+
 ## App mobile (SiSFarm Mobile)
 - App em repositório próprio (`renan087/sisfarm-mobile`, Expo). Aqui fica a API `/api/m1` (`app/api/mobile/`, `app/services/mobile/`). Arquitetura, decisões e pendências: `docs/mobile/arquitetura.md` e `docs/mobile/progresso.md`.
 - Tabelas/colunas novas do app vão por **Alembic** (`migrations/`, tabelas com `info={"managed_by": "alembic"}`); o legado segue em `_sync_schema`. Tabela sincronizada ganha gatilhos de `sync_changes` — nunca usar `TRUNCATE` nela.
