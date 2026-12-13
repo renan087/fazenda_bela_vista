@@ -11828,6 +11828,12 @@ html[data-sf-theme="dark"] .aa-dp-tool:hover:not(:disabled) { background: #12191
 html[data-sf-theme="dark"] .aa-dp-tool:disabled { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-dp-cancel { background: transparent; color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-dp-cancel:hover { color: #E8EDE9; background: rgba(22,32,26,.05); }
+html[data-sf-theme="dark"] .aa-ruler { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-ruler:hover { background: #121916; }
+html[data-sf-theme="dark"] .aa-ruler[aria-pressed="true"] { background: #4E7A3E; border-color: #446A36; color: #fff; }
+html[data-sf-theme="dark"] .aa-ms-pt::before { background: #fff; }
+html[data-sf-theme="dark"] .aa-ms-pt.is-close::before { border-color: #D18A00; }
+html[data-sf-theme="dark"] .aa-ms-tt { background: rgba(15,21,19,.88); color: #fff; }
 html[data-sf-theme="dark"] .aa-entry.is-dragging .aa-drop { background: #1A231F; color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-drop-big .ic { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-drop-big b { color: #E8EDE9; }

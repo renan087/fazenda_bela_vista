@@ -2064,3 +2064,24 @@ def test_review_only_starts_from_the_button():
     assert "const mgStart = () => {\n    loadCheck();" in js
     html = (root / "templates/area_analysis.html").read_text(encoding="utf-8")
     assert "data-aa-mg hidden" in html and "data-aa-mg-box" in html
+
+
+def test_ruler_measures_on_the_real_shape_of_the_earth(area_app):
+    """A régua do mapa usa o elipsoide WGS84: confere com as distâncias de referência publicadas (erro menor que 1 mm)."""
+    import json as _json
+    import shutil
+    import subprocess
+
+    area_app.post("/test-session", params={"email": ADMIN})
+    page = area_app.get("/sisgeo").text
+    assert "data-aa-ruler" in page and page.index("geodesia.js") < page.index("area_analysis.js")
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sem node para rodar o JavaScript")
+    code = """require('./app/static/js/geodesia.js');const g=globalThis.sfGeodesia,P=(lat,lng)=>({lat,lng});
+    console.log(JSON.stringify([g.distance(P(-37.95103341666667,144.42486788888888),P(-37.65282113888889,143.92649552777777)),
+      g.distance(P(0,0),P(1,0)),g.distance(P(0,0),P(0,1)),g.distance(P(0,179.5),P(0,-179.5)),g.distance(P(-15,-41),P(-15,-41)),
+      g.area([P(0,0),P(0,1),P(1,1),P(1,0)]),g.length([P(0,0),P(0,1),P(1,1)],true)>g.length([P(0,0),P(0,1),P(1,1)])]))"""
+    got = _json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert got[:5] == pytest.approx([54972.271, 110574.389, 111319.491, 111319.491, 0], abs=0.001)
+    assert got[5] == pytest.approx(12_308_778_361, rel=5e-5) and got[6] is True

@@ -14,6 +14,7 @@
 {%- elif name == 'minus' %}<path d="M5 12h14"/>
 {%- elif name == 'check' %}<path d="m5 12 5 5 9-10"/>
 {%- elif name == 'back' %}<path d="m15 18-6-6 6-6"/>
+{%- elif name == 'ruler' %}<path d="M16 3 21 8 8 21 3 16z"/><path d="m13.5 5.5 2 2M10.5 8.5l3 3M7.5 11.5l2 2"/>
 {%- elif name == 'undo' %}<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>
 {%- elif name == 'x' %}<path d="m6 6 12 12M18 6 6 18"/>
 {%- elif name == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
@@ -169,6 +170,19 @@
 }
 /* Arrastar um arquivo: a área de soltura cresce dentro do próprio quadro inicial */
 .aa-drop-big{display:none}
+/* Régua: distância, perímetro e área */
+.aa-ruler{position:absolute;z-index:5;right:20px;top:18px;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:#2A332E;cursor:pointer}
+.aa-ruler:hover{background:#fff}.aa-ruler:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-ruler[aria-pressed="true"]{background:#446A36;border-color:#446A36;color:#fff}
+.aa.is-result .aa-ruler{top:100px;right:452px}.aa.is-collapsed .aa-ruler{top:164px;right:20px}
+.aa.is-fixing .aa-ruler,.aa-stage:has([data-aa-drawbar]:not([hidden])) .aa-ruler{display:none}
+.aa.is-measuring :is(.aa-entry,.aa-confirm,.aa-peek){display:none}
+.aa.is-measuring .aa-opbox{bottom:170px}
+.aa-ms-pt{width:28px;height:28px;display:grid;place-items:center;cursor:grab}.aa-ms-pt::before{content:"";width:13px;height:13px;border-radius:50%;background:#fff;border:3.5px solid #446A36;box-shadow:0 2px 8px rgba(8,16,10,.45);transition:transform .15s}
+.aa-ms-pt:hover::before{transform:scale(1.25)}.aa-ms-pt.is-close{cursor:pointer}.aa-ms-pt.is-close::before{border-color:#D18A00;transform:scale(1.25)}
+.aa-ms-tt{position:absolute;transform:translate(-50%,-50%);padding:3px 8px;border-radius:8px;background:rgba(15,21,19,.88);color:#fff;font:600 11.5px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+@media (min-width:1024px){.aa.is-result:not(.is-collapsed) .aa-dp.is-ms{right:452px;width:min(560px,calc(100% - 472px))}}
+@media (max-width:639px){.aa .aa-ruler,.aa.is-collapsed .aa-ruler{top:10px;right:90px}.aa.is-result .aa-ruler{top:176px;right:90px}.aa.is-result .aa-stage:has([data-aa-car-copy]:not([hidden])) .aa-ruler{top:238px}.aa.is-measuring .aa-opbox{bottom:auto}}
 .aa .aa-entry.is-dragging [data-aa-pane]:not([data-aa-pane="arquivo"]),.aa .aa-entry.is-dragging .aa-methods,.aa .aa-entry.is-dragging .aa-entry-incl,.aa .aa-entry.is-dragging [data-aa-go],.aa .aa-entry.is-dragging [data-aa-error]{display:none!important}
 .aa .aa-entry.is-dragging [data-aa-pane="arquivo"]{display:flex!important;flex:1;min-height:260px}
 .aa-entry.is-dragging .aa-drop{flex:1;justify-content:center;gap:10px;border:2.5px dashed #446A36;background:#F7FAF5;color:#294127;animation:aa-drop-grow .22s ease-out}
@@ -850,6 +864,21 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
       <button type="button" class="aa-btn is-primary" style="margin-top:auto;width:100%;min-height:48px;flex:none" data-aa-go>{{ ic('search', 16) }}<span data-aa-go-label>Buscar perímetro</span></button>
     </section>
 
+    <button type="button" class="aa-ruler aa-glass" data-aa-ruler aria-pressed="false" aria-label="Medir distância e área no mapa" title="Medir distância e área">{{ ic('ruler', 20) }}</button>
+    <div class="aa-dp aa-glass is-ms" data-aa-ms role="toolbar" aria-label="Medir no mapa" hidden>
+      <div class="aa-dp-top">
+        <span class="aa-dp-ic" aria-hidden="true">{{ ic('ruler', 20) }}</span>
+        <div class="aa-dp-tx"><b data-ms-title>Medir distância</b><small data-ms-hint aria-live="polite"></small></div>
+        <div class="aa-dp-area"><b data-ms-total class="is-empty">0,00 m</b><small data-ms-sub></small></div>
+      </div>
+      <div class="aa-dp-bar">
+        <div class="aa-dp-tools">
+          <button type="button" class="aa-dp-tool" data-ms-undo disabled title="Desfazer (Ctrl+Z)">{{ ic('undo', 16) }}<span>Desfazer</span></button>
+          <button type="button" class="aa-dp-tool" data-ms-clear disabled>{{ ic('x', 16) }}<span>Limpar</span></button>
+        </div>
+        <div class="aa-dp-act"><button type="button" class="aa-btn is-primary" data-ms-exit title="Fechar a régua (Esc)">{{ ic('check', 16, 2.2) }}Concluir</button></div>
+      </div>
+    </div>
     {{ draw_panel('data-aa-drawbar', 'Desenhar o perímetro', 'Desenhe o perímetro', 'Cancelar', 'Parar de desenhar (Esc)') }}
 
     {{ draw_panel('data-aa-fxbar', 'Desenhar a área a corrigir', 'Marque a área errada', 'Sair', 'Sair da correção (Esc)', 'is-fx') }}
@@ -1016,5 +1045,6 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 </div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=55"></script>
+<script src="/static/js/geodesia.js?v=1"></script>
+<script src="/static/js/area_analysis.js?v=56"></script>
 {% endblock %}

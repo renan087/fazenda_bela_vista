@@ -333,6 +333,7 @@
   // Os itens surgem um a um só na chegada; depois a classe sai, para não repetir ao trocar de aba ou mostrar um aviso.
   const arrived = () => entry.classList.remove('is-arriving', 'is-load');
   const arrive = () => {
+    msExit();
     entry.classList.remove('is-leaving');
     entry.classList.add('is-arriving');
     show(entry, true);
@@ -360,6 +361,7 @@
     const menu = document.querySelector('[data-ax-app].is-open [data-ax-close]');
     if (menu) menu.click();
     if (state.draw) stopDrawing();
+    msExit();
     if (root.classList.contains('is-idle')) { openEntry(true); return; }
     if (!entry.hidden && $('[data-aa-confirm]').hidden) {
       // Já está aberta: só um leve aceno para mostrar onde ela está.
@@ -603,6 +605,7 @@
   };
   function startDrawing() {
     if (state.draw) return;
+    msExit();
     const group = L.layerGroup().addTo(map);
     state.draw = { group, ed: polyEditor(group, (ed) => panelUpdate(drawbar, ed, false)) };
     map.getContainer().style.cursor = 'crosshair';
@@ -835,7 +838,7 @@
     return null;
   };
   map.on('click', (e) => {
-    if (tab !== 'restr' || state.draw || (typeof fx !== 'undefined' && fx.on)) return;
+    if (tab !== 'restr' || state.draw || ms.on || (typeof fx !== 'undefined' && fx.on)) return;
     const key = prodesAt(e.latlng);
     if (!key) return;
     const c = views.restr.data.checks.find((x) => x.key === 'prodes');
@@ -1776,6 +1779,7 @@
 
   function fxEnter() {
     if (!state.result || fx.on) return;
+    msExit();
     collapse(false, false);
     fx.on = true;
     if (tab !== 'uso' || chk.draft) showTab('uso');
@@ -2750,16 +2754,137 @@
     setError(errEntry, '');
   });
 
+  // ---------------------------------------------------------------- régua
+  // Cada clique marca um ponto e soma o trecho; clicar no primeiro ponto fecha a área. Arrastar ajusta e clicar num ponto o remove.
+  // As contas são sobre a forma real da Terra (geodesia.js), não sobre o desenho plano do mapa.
+  const msBox = $('[data-aa-ms]'), msBtn = $('[data-aa-ruler]');
+  const ms = { on: false, pts: [], closed: false, hist: [], folded: false, layer: L.layerGroup(), lines: L.layerGroup() };
+  const dec2 = (n) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const msDist = (m) => (m < 1000 ? `${dec2(m)} m` : `${dec2(m / 1000)} km`);
+  const msSnap = () => { ms.hist.push({ pts: ms.pts.slice(), closed: ms.closed }); if (ms.hist.length > 60) ms.hist.shift(); };
+  const msPanel = () => {
+    const n = ms.pts.length, len = sfGeodesia.length(ms.pts, ms.closed), total = $('[data-ms-total]');
+    $('[data-ms-title]').textContent = ms.closed ? 'Área medida' : 'Medir distância';
+    $('[data-ms-hint]').textContent = ms.closed ? 'Arraste os pontos para ajustar. Clique em um para remover.'
+      : n === 0 ? 'Clique no mapa para marcar o primeiro ponto.'
+      : n === 1 ? 'Clique no próximo ponto.'
+      : n === 2 ? 'Continue clicando para somar trechos.'
+      : 'Clique no primeiro ponto para fechar e ver a área.';
+    total.classList.toggle('is-empty', n < 2);
+    if (ms.closed) {
+      const m2 = sfGeodesia.area(ms.pts);
+      total.textContent = m2 < 10000 ? `${dec2(m2)} m²` : fmtHa(m2 / 10000);
+      $('[data-ms-sub]').textContent = `Perímetro ${msDist(len)}`;
+    } else {
+      total.textContent = msDist(len);
+      $('[data-ms-sub]').textContent = len >= 1000 ? `${dec2(len)} m` : `${n} ${n === 1 ? 'ponto' : 'pontos'}`;
+    }
+    $('[data-ms-undo]').disabled = !ms.hist.length;
+    $('[data-ms-clear]').disabled = !n;
+  };
+  const msLines = () => {
+    ms.lines.clearLayers();
+    const path = ms.closed ? [...ms.pts, ms.pts[0]] : ms.pts;
+    if (path.length > 1) {
+      if (ms.closed) L.polygon(ms.pts, { stroke: false, fillColor: '#9BCB6B', fillOpacity: 0.28, interactive: false }).addTo(ms.lines);
+      L.polyline(path, { color: '#FFFFFF', weight: 6, opacity: 0.95, interactive: false }).addTo(ms.lines);
+      L.polyline(path, { color: '#446A36', weight: 3, interactive: false }).addTo(ms.lines);
+    }
+    for (let i = 1; i < path.length; i += 1) {
+      const a = map.latLngToLayerPoint(path[i - 1]), b = map.latLngToLayerPoint(path[i]);
+      if (a.distanceTo(b) < 74) continue;  // trecho curto na tela: o rótulo cobriria a linha
+      L.marker(map.layerPointToLatLng(a.add(b).divideBy(2)), {
+        icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="aa-ms-tt">${msDist(sfGeodesia.distance(path[i - 1], path[i]))}</div>` }), interactive: false, keyboard: false,
+      }).addTo(ms.lines);
+    }
+    msPanel();
+  };
+  const msRender = () => {
+    geoHide();  // o valor da etiqueta vale para a medida anterior; volta no próximo movimento do mouse
+    ms.layer.clearLayers();
+    ms.pts.forEach((p, i) => {
+      const closes = i === 0 && !ms.closed && ms.pts.length > 2;
+      const m = L.marker(p, {
+        icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<div class="aa-ms-pt${closes ? ' is-close' : ''}"></div>` }),
+        draggable: true, keyboard: false, title: closes ? 'Fechar e medir a área' : 'Arraste para ajustar ou clique para remover',
+      });
+      m.on('click', (e) => {
+        L.DomEvent.stop(e);
+        msSnap();
+        if (closes) ms.closed = true;
+        else { ms.pts.splice(i, 1); if (ms.pts.length < 3) ms.closed = false; }
+        msRender();
+      });
+      m.on('dragstart', msSnap);
+      m.on('drag', (e) => { ms.pts[i] = e.target.getLatLng(); msLines(); });
+      m.addTo(ms.layer);
+    });
+    msLines();
+  };
+  const msClick = (e) => {
+    if (geo.dismiss || ms.closed) return;
+    const last = ms.pts[ms.pts.length - 1];
+    if (last && map.latLngToContainerPoint(last).distanceTo(e.containerPoint) < 4) return;  // clique duplo no mesmo lugar
+    msSnap();
+    ms.pts.push(e.latlng);
+    msRender();
+  };
+  const msUndo = () => { const h = ms.hist.pop(); if (h) { ms.pts = h.pts; ms.closed = h.closed; msRender(); } };
+  // Na etiqueta do mouse: quanto a medida terá se clicar ali.
+  const msLive = (ll) => (ms.on && ms.pts.length && !ms.closed ? msDist(sfGeodesia.length([...ms.pts, ll])) : '');
+  const msKey = (e) => {
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
+    if (e.key === 'Escape') msExit(true);
+    else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); msUndo(); }
+  };
+  function msEnter() {
+    if (ms.on || state.draw || fx.on) return;
+    ms.on = true;
+    ms.folded = root.classList.contains('is-result') && !root.classList.contains('is-collapsed') && root.querySelector('.aa-stage').clientWidth < 1060;
+    if (ms.folded) collapse(true, false);  // sem espaço para os dois painéis: o resultado se recolhe e volta ao sair
+    root.classList.add('is-measuring');
+    msBtn.setAttribute('aria-pressed', 'true');
+    ms.lines.addTo(map);
+    ms.layer.addTo(map);
+    map.doubleClickZoom.disable();
+    map.on('click', msClick);
+    map.on('zoomend', msLines);
+    document.addEventListener('keydown', msKey);
+    show(msBox, true);
+    msRender();
+  }
+  function msExit(focus) {
+    if (!ms.on) return;
+    ms.on = false;
+    Object.assign(ms, { pts: [], hist: [], closed: false });
+    ms.layer.clearLayers(); ms.lines.clearLayers();
+    map.removeLayer(ms.layer); map.removeLayer(ms.lines);
+    map.doubleClickZoom.enable();
+    map.off('click', msClick);
+    map.off('zoomend', msLines);
+    document.removeEventListener('keydown', msKey);
+    root.classList.remove('is-measuring');
+    msBtn.setAttribute('aria-pressed', 'false');
+    show(msBox, false);
+    if (ms.folded) collapse(false, false);
+    ms.folded = false;
+    if (focus === true) msBtn.focus({ preventScroll: true });
+  }
+  msBtn.addEventListener('click', () => (ms.on ? msExit(true) : msEnter()));
+  $('[data-ms-undo]').addEventListener('click', msUndo);
+  $('[data-ms-clear]').addEventListener('click', () => { msSnap(); ms.pts = []; ms.closed = false; msRender(); });
+  $('[data-ms-exit]').addEventListener('click', () => msExit(true));
+
   // ---------------------------------------------------------------- coordenada do ponto
   // Acompanha o mouse e, ao clicar, copia "latitude, longitude" em graus decimais: é só colar na busca do Google Maps.
   // Desenhando ou corrigindo, o clique marca um canto: a coordenada aparece, mas não é copiada.
   const geo = { el: $('[data-aa-geo]'), tx: $('[data-aa-geo-tx]'), say: $('[data-aa-geo-say]'), box: map.getContainer(), pt: null, timer: 0, dismiss: false };
   const geoText = (ll) => { const p = ll.wrap(); return `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`; };
-  const geoMarking = () => !!state.draw || fx.on;
+  const geoMarking = () => !!state.draw || fx.on || ms.on;
   const geoHover = window.matchMedia('(hover: hover) and (pointer: fine)');
   const geoDraw = (pt) => {
     geo.pt = pt;
-    if (!geo.el.classList.contains('is-ok')) geo.tx.textContent = geoText(map.containerPointToLatLng(pt));
+    if (!geo.el.classList.contains('is-ok')) { const ll = map.containerPointToLatLng(pt); geo.tx.textContent = msLive(ll) || geoText(ll); }
     geo.el.classList.toggle('is-marking', geoMarking());
     const w = geo.el.offsetWidth, h = geo.el.offsetHeight, W = geo.box.clientWidth, H = geo.box.clientHeight;
     const x = pt.x + 18 + w > W - 8 ? pt.x - w - 14 : pt.x + 18;
