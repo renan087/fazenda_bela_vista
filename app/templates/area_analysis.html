@@ -1,5 +1,5 @@
 {% extends "area_analysis_layout.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=2">{% endblock %}
 {% macro ic(name, size=18, sw=1.8) -%}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
@@ -654,11 +654,9 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 .aa-sv-area .ic{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:#EEF3EB;color:#446A36}
 .aa-sv-row{display:flex;gap:8px}.aa-sv-row .aa-input{flex:1;min-width:0}
 .aa-ld .aa-sv-new{flex:none;min-height:44px;box-shadow:none;border-color:#E3E8E2;background:#fff;padding:0 12px}
-.aa-sv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.aa-sv-back{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;color:#446A36;font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
 .aa-field label i{font-style:normal;color:#B42318}
 .aa [data-aa-save].is-saved{color:#1F7A3A}
-@media (max-width:639px){.aa-sv-grid{grid-template-columns:1fr}.aa-sv-row{flex-wrap:wrap}.aa-ld .aa-sv-new{flex:1 1 100%}}
+@media (max-width:639px){.aa-sv-row{flex-wrap:wrap}.aa-ld .aa-sv-new{flex:1 1 100%}}
 .aa-ld-link{margin-top:12px}
 .aa-prop-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:32px;font-size:12.5px;font-weight:600;color:#446A36;text-decoration:none}.aa-prop-link:hover{text-decoration:underline}
 .aa-ld-logo{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px dashed #C9D2C6;border-radius:12px}
@@ -1193,15 +1191,6 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
           <div class="aa-sv-row"><select id="aa-sv-cli" class="aa-input" name="client_id" data-aa-sv-cli></select>
           <button type="button" class="aa-btn aa-sv-new" data-aa-sv-new>{{ ic('user', 16) }}Novo cliente</button></div></div>
       </div>
-      <div class="aa-sv-pane" data-aa-sv-client hidden>
-        <button type="button" class="aa-sv-back" data-aa-sv-back>{{ ic('back', 16, 2.2) }}Voltar sem cadastrar</button>
-        <div class="aa-field"><label for="aa-sv-cname">Nome do cliente <i>*</i></label><input id="aa-sv-cname" class="aa-input" maxlength="160" autocomplete="off" placeholder="Nome completo ou razão social" data-aa-sv-c="name"></div>
-        <div class="aa-sv-grid">
-          <div class="aa-field"><label for="aa-sv-cdoc">CPF ou CNPJ</label><input id="aa-sv-cdoc" class="aa-input" inputmode="numeric" maxlength="18" placeholder="Opcional" data-aa-sv-c="document"></div>
-          <div class="aa-field"><label for="aa-sv-cphone">Telefone</label><input id="aa-sv-cphone" class="aa-input" type="tel" inputmode="tel" maxlength="15" autocomplete="tel" placeholder="(00) 00000-0000" data-aa-sv-c="phone"></div>
-        </div>
-        <div class="aa-field"><label for="aa-sv-cmail">E-mail</label><input id="aa-sv-cmail" class="aa-input" type="email" maxlength="160" placeholder="Opcional" data-aa-sv-c="email"></div>
-      </div>
     </div>
     <div class="aa-ld-foot">
       <div class="aa-error" data-aa-sv-error role="alert" hidden></div>
@@ -1224,7 +1213,8 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/sisgeo_rodape.js?v=1"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
-<script src="/static/js/sisgeo_imovel.js?v=4"></script>
+<script src="/static/js/sisgeo_endereco.js?v=1"></script>
+<script src="/static/js/sisgeo_imovel.js?v=5"></script>
 <script src="/static/js/sisgeo_sigef.js?v=2"></script>
-<script src="/static/js/area_analysis.js?v=68"></script>
+<script src="/static/js/area_analysis.js?v=69"></script>
 {% endblock %}

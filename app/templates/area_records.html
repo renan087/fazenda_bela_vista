@@ -1,10 +1,11 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
+{% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
 .ri{--ri-ink:#16201A;--ri-sub:#5B6660;--ri-mut:#7A857E;--ri-line:#E3E8E2;--ri-line2:#EEF1ED;--ri-soft:#F6F8F5;--ri-brand:#446A36;--ri-brand-h:#3A5C2E;--ri-brand-d:#294127;--ri-brand-l:#EEF3EB;
-  height:100vh;height:100dvh;overflow-y:auto;font-family:Inter,system-ui,sans-serif;color:var(--ri-ink);background:#F3F5F2}
+  min-height:100vh;min-height:100dvh;font-family:Inter,system-ui,sans-serif;color:var(--ri-ink);background:#F3F5F2}
 .ri *,.ri *::before,.ri *::after{box-sizing:border-box}
 .ri [hidden]{display:none!important}
 .ri-wrap{width:100%;max-width:90rem;margin:0 auto;padding:24px 16px 80px;display:flex;flex-direction:column;gap:20px}
@@ -130,28 +131,6 @@
 .ri-link{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;border:0;background:none;font:600 13px Inter,system-ui,sans-serif;color:var(--ri-brand);cursor:pointer;text-decoration:none}
 .ri-link.is-danger{color:#B42318}
 .ri-side-empty{padding:40px 24px;text-align:center;font-size:13.5px;color:var(--ri-mut);line-height:1.5}
-/* gaveta de formulário */
-.ri-scrim{position:fixed;inset:0;z-index:1250;background:rgba(10,16,13,.4);opacity:0;transition:opacity .2s}
-.ri-scrim.is-on{opacity:1}
-.ri-panel{position:fixed;top:0;right:0;bottom:0;z-index:1260;width:min(480px,100%);display:flex;flex-direction:column;background:#fff;box-shadow:-20px 0 60px rgba(10,16,13,.2);transform:translateX(104%);transition:transform .24s ease}
-.ri-panel.is-on{transform:none}
-.ri-p-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 14px;border-bottom:1px solid var(--ri-line2)}
-.ri-p-head h2{margin:0;font-size:18px;font-weight:700}.ri-p-head p{margin:3px 0 0;font-size:13px;color:var(--ri-sub)}
-.ri-p-head .ri-ib{margin:-6px -8px 0 auto;flex:none;width:44px;height:44px}
-.ri-p-body{flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:14px}
-.ri-p-foot{display:flex;gap:10px;padding:14px 22px;border-top:1px solid var(--ri-line2)}
-.ri-p-foot .ri-btn.is-primary{margin-left:auto}
-.ri-field{display:flex;flex-direction:column;gap:6px;min-width:0}
-.ri-field label{font-size:13px;font-weight:600;color:var(--ri-sub)}
-.ri-field label i{font-style:normal;color:#B42318}
-.ri-in{display:block;width:100%;height:44px;padding:0 14px;border:1px solid var(--ri-line);border-radius:10px;background:#fff;font:500 14px/1.2 Inter,system-ui,sans-serif;color:var(--ri-ink);text-overflow:ellipsis}
-textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;line-height:1.45}
-.ri-in::placeholder{color:#9AA39D}
-.ri-in:hover{border-color:#C9D2C6}
-.ri-in:focus{outline:none;border-color:var(--ri-brand);box-shadow:0 0 0 3px rgba(68,106,54,.15)}
-.ri-hint{font-size:12px;color:var(--ri-mut);line-height:1.45}
-.ri-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.ri-error{padding:10px 12px;border-radius:10px;background:#FDECEA;color:#B42318;font-size:13px;line-height:1.45}
 /* confirmação e aviso */
 .ri-dlg{position:fixed;inset:0;z-index:1400;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,16,13,.45);opacity:0;transition:opacity .18s}
 .ri-dlg.is-on{opacity:1}
@@ -186,8 +165,6 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
  .ri-row{grid-template-columns:40px minmax(0,1fr) auto;padding:10px 12px;gap:10px}
  .ri-row .ri-row-end{display:none}
  .ri-row-title,.ri-row-sub{white-space:normal;overflow-wrap:anywhere}
- .ri-panel{top:auto;width:100%;max-height:92vh;border-radius:18px 18px 0 0;transform:translateY(104%)}
- .ri-grid2{grid-template-columns:1fr}
  .ri-dlg{align-items:flex-end;padding:0}.ri-dlg-box{width:100%;border-radius:18px 18px 0 0}
 }
 @media (prefers-reduced-motion:reduce){.ri *{transition:none!important}}
@@ -240,21 +217,6 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
     </div>
   </div>
 
-  <div class="ri-scrim" data-ri-scrim hidden></div>
-  <aside class="ri-panel" data-ri-panel hidden role="dialog" aria-modal="true" aria-labelledby="ri-p-title">
-    <form data-ri-form novalidate style="display:contents">
-      <div class="ri-p-head">
-        <div><h2 id="ri-p-title" data-ri-p-title>Novo cliente</h2><p data-ri-p-sub></p></div>
-        <button type="button" class="ri-ib is-plain" data-ri-close aria-label="Fechar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-      </div>
-      <div class="ri-p-body" data-ri-p-body></div>
-      <div class="ri-p-foot">
-        <button type="button" class="ri-btn" data-ri-close>Cancelar</button>
-        <button type="submit" class="ri-btn is-primary" data-ri-save>Salvar</button>
-      </div>
-    </form>
-  </aside>
-
   <div class="ri-dlg" data-ri-dlg hidden role="alertdialog" aria-modal="true" aria-labelledby="ri-dlg-t" aria-describedby="ri-dlg-p">
     <div class="ri-dlg-box">
       <h3 id="ri-dlg-t" data-ri-dlg-t></h3>
@@ -265,7 +227,8 @@ textarea.ri-in{height:auto;min-height:84px;padding:10px 14px;resize:vertical;lin
   <div class="ri-toast" data-ri-toast role="status" aria-live="polite"></div>
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
-<script src="/static/js/sisgeo_imovel.js?v=4"></script>
+<script src="/static/js/sisgeo_endereco.js?v=1"></script>
+<script src="/static/js/sisgeo_imovel.js?v=5"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/area_records.js?v=9"></script>
+<script src="/static/js/area_records.js?v=10"></script>
 {% endblock %}

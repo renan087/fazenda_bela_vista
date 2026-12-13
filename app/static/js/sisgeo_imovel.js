@@ -125,7 +125,7 @@ window.SisgeoImovel = (() => {
     const novo = el.querySelector('[data-gi-novo-cliente]');
     if (novo) {
       novo.addEventListener('click', () => abrir('cliente', {
-        csrf: o.csrf, sub: 'Depois de salvar, você volta para o imóvel.',
+        csrf: o.csrf, sub: 'Depois de salvar, você volta para o imóvel.', cidade: uf && uf.value ? juntaLocal(uf.value, el.querySelector('[data-gi-mun]').value) : '',
         aoSalvar: (out) => {
           if (o.clientes) o.clientes(out.data.clients);
           el.querySelector('[data-gi-cliente]').innerHTML = opcoesCliente(out.data.clients, out.id);
@@ -155,16 +155,16 @@ window.SisgeoImovel = (() => {
 
   // ------------------------------------------------------------ gavetas
   const pilha = [];
-  const abreGaveta = ({ titulo, sub, corpo, salvar = 'Salvar', larga, centro, pronto, aoEnviar }) => {
-    // Editar imóvel é um modal no centro da tela; o que abre por cima dele também fica no centro.
+  const abreGaveta = ({ titulo, sub, corpo, salvar = 'Salvar', larga, centro, classe, semRodape, pronto, aoEnviar }) => {
+    // Editar imóvel e o cliente são modais no centro da tela; o que abre por cima dele também fica no centro.
     const noCentro = centro || (pilha.length > 0 && pilha[pilha.length - 1].centro);
     const host = document.createElement('div');
     host.className = 'gi';
     const t = `gi-t-${seq += 1}`;
-    host.innerHTML = `<div class="gi-scrim"></div><section class="gi-dr${larga ? ' is-wide' : ''}${noCentro ? ' is-centro' : ''}" role="dialog" aria-modal="true" aria-labelledby="${t}"><form novalidate style="display:contents">
+    host.innerHTML = `<div class="gi-scrim"></div><section class="gi-dr${larga ? ' is-wide' : ''}${noCentro ? ' is-centro' : ''}${classe ? ` ${classe}` : ''}" role="dialog" aria-modal="true" aria-labelledby="${t}"><form novalidate style="display:contents">
       <div class="gi-dr-h"><div><h2 class="gi-h2" id="${t}">${esc(titulo)}</h2><p class="gi-desc">${esc(sub || '')}</p></div><button type="button" class="gi-x" data-gi-fecha aria-label="Fechar">${ic('x', 18, 2)}</button></div>
       <div class="gi-dr-b"><div class="gi-box is-err" role="alert" data-gi-erro hidden></div>${corpo}</div>
-      <div class="gi-dr-f"><button type="button" class="gi-btn" data-gi-fecha>Cancelar</button><button type="submit" class="gi-btn is-primary">${esc(salvar)}</button></div></form></section>`;
+      <div class="gi-dr-f"${semRodape ? ' hidden' : ''}><button type="button" class="gi-btn" data-gi-fecha>Cancelar</button><button type="submit" class="gi-btn is-primary">${esc(salvar)}</button></div></form></section>`;
     document.body.appendChild(host);
     const z = 1300 + pilha.length * 10;
     const scrim = host.querySelector('.gi-scrim'); const dr = host.querySelector('.gi-dr');
@@ -267,19 +267,29 @@ window.SisgeoImovel = (() => {
     };
     if (parte === 'cliente') {
       const c = o.cliente || {};
+      const E = window.SisgeoEndereco; const S = { esc, reduce, separaLocal, abreGaveta };
+      let ender;
       return abreGaveta({
-        titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente',
-        corpo: campo('name', 'Nome', c.name, { obrig: true, attrs: 'maxlength="160" placeholder="Nome completo ou razão social" autocomplete="off"' })
-          + campo('document', 'CPF ou CNPJ', c.document_label, { attrs: 'inputmode="numeric" maxlength="18" placeholder="Opcional" autocomplete="off" data-doc' })
-          + `<div class="gi-g2">${campo('phone', 'Telefone', c.phone, { attrs: 'type="tel" inputmode="tel" maxlength="15" placeholder="(00) 00000-0000" data-fone' })}${campo('email', 'E-mail', c.email, { attrs: 'type="email" maxlength="160" placeholder="Opcional"' })}</div>`,
+        titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente', centro: true, classe: 'ge-m',
+        corpo: E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
+          + `<div class="ge-g2">${E.campo('CPF ou CNPJ (opcional)', 'name="document" inputmode="numeric" maxlength="18" data-doc', c.document_label, S)}${E.campo('Telefone (opcional)', 'name="phone" inputmode="tel" maxlength="15" data-fone', c.phone, S)}</div>`
+          + E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)
+          + `<div class="ge-cima"><h3>Endereço</h3><span class="ge-op">Opcional</span></div><div class="ge" data-ge></div>
+            <label class="ge-c"><textarea name="notes" rows="2" maxlength="1500" placeholder=" ">${esc(c.notes || '')}</textarea><span>Observações (opcional)</span></label>`,
         pronto: (g) => {
           const d = g.corpo.querySelector('[data-doc]'); d.addEventListener('input', () => mascaraDoc(d));
           const f = g.corpo.querySelector('[data-fone]'); f.addEventListener('input', () => mascaraFone(f));
+          const n = g.corpo.querySelector('[name=name]'); n.addEventListener('input', () => { if (n.value.trim() && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); } });
+          ender = E.monta(g.corpo.querySelector('[data-ge]'), c, S, { cidade: o.cidade });
         },
         aoEnviar: async (g) => {
           const v = le(g.corpo);
-          if (!v.name) { g.erro('Informe o nome do cliente.'); g.corpo.querySelector('[name=name]').focus(); return false; }
-          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, id: c.id || '', notes: c.notes || '' }));
+          const n = g.corpo.querySelector('[name=name]');
+          n.setAttribute('aria-invalid', String(!v.name));
+          if (!v.name) { g.erro('Informe o nome do cliente.'); n.focus(); return false; }
+          const falta = ender.falta();
+          if (falta) { g.erro(falta); ender.foca(); return false; }
+          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, ...ender.valor(), id: c.id || '' }));
           return true;
         },
       });

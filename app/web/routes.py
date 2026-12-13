@@ -27141,6 +27141,47 @@ def area_records_municipalities(uf: str = "", cidade: str = "", user: User = Dep
     return JSONResponse({"ok": bool(found), "uf": uf_clean, "municipalities": found}, headers={"Cache-Control": "private, max-age=86400"})
 
 
+@router.get("/sisgeo/enderecos")
+def area_records_addresses(q: str = "", cidade: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Sugestões de endereço enquanto a pessoa digita. Sem `q`, devolve só a cidade de partida."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import address_search, area_records
+
+    city, uf = address_search.split_city(cidade[:140]) if cidade.strip() else area_records.default_city(db, _area_scope(user))
+    try:
+        return JSONResponse({"ok": True, **address_search.search(q, city, uf)})
+    except address_search.AddressServiceDown:
+        return JSONResponse({"ok": False, "message": "A busca de endereços não respondeu agora. Tente de novo ou digite à mão."}, status_code=502)
+
+
+@router.get("/sisgeo/enderecos/cidades")
+def area_records_address_cities(q: str = "", user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import address_search
+
+    return JSONResponse({"ok": True, "items": address_search.cities(q[:140])})
+
+
+@router.get("/sisgeo/enderecos/cep-da-cidade")
+def area_records_address_city_cep(cidade: str = "", user: User = Depends(get_current_user_web)):
+    """CEP geral da cidade; vazio quando cada rua tem o seu."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import address_search
+
+    city, uf = address_search.split_city(cidade[:140])
+    try:
+        cep = address_search.city_cep(city, uf) if city else ""
+    except address_search.AddressServiceDown:
+        return JSONResponse({"ok": False, "message": "A busca de endereços não respondeu agora. Tente de novo ou digite à mão."}, status_code=502)
+    return JSONResponse({"ok": True, "cep": cep})
+
+
 @router.get("/sisgeo/acessos")
 def area_access_page(
     request: Request,

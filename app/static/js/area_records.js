@@ -253,6 +253,7 @@
       <div class="ri-kvs">
         ${kv('CPF/CNPJ', c.document_label ? copyBtn(c.document_label, 'documento') : '', true)}
         ${kv('Telefone', c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '', true)}
+        ${kv('Endereço', c.address_label ? copyBtn(c.address_label, 'endereço') : '', true)}
         ${kv('E-mail', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '', true)}
       </div>
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
@@ -451,109 +452,19 @@
     }
   });
 
-  // ------------------------------------------------------------ gaveta de formulário
-  const panel = $('[data-ri-panel]');
-  const scrim = $('[data-ri-scrim]');
-  const form = $('[data-ri-form]');
-  const pBody = $('[data-ri-p-body]');
-  const saveBtn = $('[data-ri-save]');
-  let pState = null;
-  let pLast = null;
-  const openPanel = () => {
-    if (panel.hidden) {
-      pLast = document.activeElement;
-      panel.hidden = false; scrim.hidden = false;
-      requestAnimationFrame(() => { panel.classList.add('is-on'); scrim.classList.add('is-on'); });
-    }
-    pBody.scrollTop = 0;
-    setTimeout(() => { const f = pBody.querySelector('input:not([type=file]):not([type=checkbox]),select'); if (f) f.focus(); }, 80);
-  };
-  const closePanel = () => {
-    if (panel.hidden || saveBtn.disabled) return;
-    panel.classList.remove('is-on'); scrim.classList.remove('is-on');
-    setTimeout(() => { panel.hidden = true; scrim.hidden = true; }, reduce ? 0 : 240);
-    pState = null;
-    if (pLast && document.contains(pLast)) pLast.focus({ preventScroll: true });
-  };
-  $$('[data-ri-close]').forEach((b) => b.addEventListener('click', closePanel));
-  scrim.addEventListener('click', closePanel);
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !dlg.hidden) return;
-    if (!panel.hidden) { closePanel(); return; }
-    closeSheet();
-  });
-  const setPanelError = (msg) => {
-    let el = pBody.querySelector('.ri-error');
-    if (!msg) { if (el) el.remove(); return; }
-    if (!el) { el = document.createElement('div'); el.className = 'ri-error'; el.setAttribute('role', 'alert'); pBody.prepend(el); }
-    el.textContent = msg;
-    pBody.scrollTop = 0;
-  };
-  const busy = (on, label) => { saveBtn.disabled = on; saveBtn.textContent = on ? 'Salvando…' : label; };
-  const field = (name, label, value, attrs = '', req = false) => `<div class="ri-field"><label for="ri-${name}">${esc(label)}${req ? ' <i>*</i>' : ''}</label>
-    <input class="ri-in" id="ri-${name}" name="${name}" value="${esc(value || '')}" ${attrs}></div>`;
-  const readForm = () => {
-    const out = {};
-    Array.from(form.elements).forEach((el) => {
-      if (!el.name || el.type === 'file') return;
-      out[el.name] = el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value;
-    });
-    return out;
-  };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dlg.hidden) closeSheet(); });
 
+  // ------------------------------------------------------------ cliente (janela em sisgeo_imovel.js)
   function openClient(c) {
-    const v = c || {};
-    pState = { kind: 'client', id: c ? c.id : null };
-    $('[data-ri-p-title]').textContent = c ? 'Editar cliente' : 'Novo cliente';
-    $('[data-ri-p-sub]').textContent = 'Produtor ou empresa para quem você faz os laudos.';
-    pBody.innerHTML = `
-      ${field('name', 'Nome', v.name, 'maxlength="160" required placeholder="Nome completo ou razão social" autocomplete="off"', true)}
-      ${field('document', 'CPF ou CNPJ', v.document_label, 'inputmode="numeric" maxlength="18" placeholder="Opcional" data-ri-doc')}
-      <div class="ri-grid2">
-        ${field('phone', 'Telefone', v.phone, 'type="tel" inputmode="tel" maxlength="15" placeholder="(00) 00000-0000" autocomplete="tel" data-ri-phone')}
-        ${field('email', 'E-mail', v.email, 'type="email" maxlength="160" placeholder="Opcional"')}
-      </div>
-      <div class="ri-field"><label for="ri-notes">Observações</label><textarea class="ri-in" id="ri-notes" name="notes" maxlength="1500" placeholder="Opcional">${esc(v.notes || '')}</textarea></div>`;
-    const phone = pBody.querySelector('[data-ri-phone]');
-    const maskPhone = () => {
-      const d = phone.value.replace(/\D/g, '').slice(0, 11);
-      if (!d) { phone.value = ''; return; }
-      if (d.length <= 2) { phone.value = `(${d}`; return; }
-      const rest = d.slice(2);
-      const cut = d.length === 11 ? 5 : 4;
-      phone.value = `(${d.slice(0, 2)}) ${rest.length > cut ? `${rest.slice(0, cut)}-${rest.slice(cut)}` : rest}`;
-    };
-    phone.addEventListener('input', maskPhone);
-    maskPhone();
-    const doc = pBody.querySelector('[data-ri-doc]');
-    doc.addEventListener('input', () => {
-      const d = doc.value.replace(/\D/g, '').slice(0, 14);
-      doc.value = d.length <= 11
-        ? d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2')
-        : d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+    window.SisgeoImovel.abrir('cliente', {
+      csrf, cliente: c,
+      aoSalvar: (out) => {
+        data = { ...data, ...out.data };
+        ui.sel = { kind: 'client', id: out.id };
+        renderAll(); toast(out.message || 'Cliente salvo.');
+      },
     });
-    busy(false, 'Salvar cliente');
-    openPanel();
   }
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!pState || saveBtn.disabled) return;
-    const f = readForm();
-    if (!String(f.name || '').trim()) { setPanelError('Informe o nome do cliente.'); form.elements.name.focus(); return; }
-    setPanelError('');
-    const label = saveBtn.textContent;
-    busy(true, label);
-    try {
-      const out = await post('/sisgeo/clientes/salvar', { ...f, id: pState.id || '' });
-      busy(false, label);
-      ui.sel = { kind: 'client', id: out.id };
-      renderAll(); closePanel(); toast(out.message || 'Cliente salvo.');
-    } catch (err) {
-      busy(false, label);
-      setPanelError(err.message);
-    }
-  });
 
   // abre já no item pedido pela URL (?imovel=ID na página de Imóveis)
   if (VIEW === 'imoveis' && ui.prop && byId(data.properties, ui.prop)) { ui.sel = { kind: 'prop', id: Number(ui.prop) }; ui.prop = ''; }

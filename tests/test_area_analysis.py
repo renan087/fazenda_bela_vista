@@ -2260,3 +2260,83 @@ def test_report_route_takes_the_incra_registry_from_the_server(area_app, monkeyp
     payload["form"]["incluir_incra"] = True
     text = " ".join(_pages(area_app.post("/sisgeo/laudo", data={"csrf_token": csrf, "dados": json.dumps(payload)}).content))
     assert "Fazenda São Luiz" in text and "inventada" not in text.lower()
+
+
+VIA_OLIVIA = [
+    {"cep": "45023-180", "logradouro": "Rua Bolívia", "complemento": "", "unidade": "", "bairro": "Jurema", "localidade": "Vitória da Conquista", "uf": "BA"},
+    {"cep": "45028-100", "logradouro": "Avenida Olívia Flores", "complemento": "até 666/667", "unidade": "", "bairro": "Candeias", "localidade": "Vitória da Conquista", "uf": "BA"},
+    {"cep": "45031-000", "logradouro": "Avenida Olívia Flores", "complemento": "de 3500/3501 ao fim", "unidade": "", "bairro": "Universidade", "localidade": "Vitória da Conquista", "uf": "BA"},
+    {"cep": "45028-906", "logradouro": "Avenida Olívia Flores", "complemento": "2500", "unidade": "Shopping", "bairro": "Candeias", "localidade": "Vitória da Conquista", "uf": "BA"},
+    {"cep": "45028-610", "logradouro": "Avenida Olívia Flores", "complemento": "de 668/669 a 3498/3499", "unidade": "", "bairro": "Candeias", "localidade": "Vitória da Conquista", "uf": "BA"},
+]
+VIA_PLANALTO = [{"cep": "45190-000", "logradouro": "", "complemento": "", "unidade": "", "bairro": "", "localidade": "Planalto", "uf": "BA"}]
+
+
+def _fake_viacep(monkeypatch):
+    from urllib.parse import unquote
+
+    from app.services import address_search
+
+    def fetch(path):
+        path = unquote(path)
+        if path == "45190000":
+            return VIA_PLANALTO[0]
+        if path.startswith("BA/Planalto/"):
+            return VIA_PLANALTO
+        return VIA_OLIVIA if "olivia" in path and "Conquista" in path else []
+
+    monkeypatch.setattr(address_search, "_fetch", fetch)
+    return address_search
+
+
+def test_address_search_groups_street_by_number_range(monkeypatch):
+    search = _fake_viacep(monkeypatch)
+    out = search.search("av olivia 1200", "Vitória da Conquista", "BA")
+    first = out["items"][0]
+    assert first["street"] == "Avenida Olívia Flores" and out["number"] == "1200"  # quem começa com o termo vem antes de Bolívia
+    assert [(r["cep"], r["from"], r["to"]) for r in first["ranges"]] == [("45028-100", 0, 667), ("45028-610", 668, 3499), ("45031-000", 3500, None)]
+    assert search.parse_range("de 499 a 909 - lado ímpar") == {"from": 499, "to": 909, "side": "impar", "label": "de 499 a 909, ímpar"}
+    assert search.parse_range("s/n") is None
+
+    typed = search.search("olivia flores, vitoria da conquista", "Planalto", "BA")  # a cidade escrita vale mais que a de partida
+    assert typed["city"] == "Vitória da Conquista" and typed["items"][0]["street"]
+    assert search.search("olivia flores")["need_city"] is True
+
+
+def test_address_search_handles_city_wide_cep(monkeypatch):
+    search = _fake_viacep(monkeypatch)
+    by_cep = search.search("45190-000")["items"][0]
+    assert (by_cep["street"], by_cep["city"], by_cep["ranges"][0]["cep"]) == ("", "Planalto", "45190-000")
+    farm = search.search("Fazenda Boa Esperança", "Planalto", "BA")  # não confunde com a cidade Esperança, PB
+    assert farm["city"] == "Planalto" and farm["items"][0]["ranges"][0]["cep"] == "45190-000"
+    assert search.search("planalto", "Vitória da Conquista", "BA")["items"][0]["city"] == "Planalto"
+    assert search.search("99999999")["items"] == []
+
+
+def test_client_address_is_optional_and_kept_when_not_sent(area_app, monkeypatch):
+    search = _fake_viacep(monkeypatch)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    plain = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Sem Endereço"}).json()
+    assert next(c for c in plain["data"]["clients"] if c["id"] == plain["id"])["address_label"] == ""
+
+    data = {"csrf_token": csrf, "name": "José Ribeiro", "postal_code": "45028610", "street": "Avenida Olívia Flores", "number": "1200", "complement": "Sala 3",
+            "district": "Candeias", "city": "Vitória da Conquista", "state": "ba", "reference": "Perto da praça"}
+    assert area_app.post("/sisgeo/clientes/salvar", data={**data, "postal_code": "450"}).status_code == 422
+    saved = area_app.post("/sisgeo/clientes/salvar", data=data).json()
+    client = next(c for c in saved["data"]["clients"] if c["id"] == saved["id"])
+    assert client["address_label"] == "Avenida Olívia Flores, 1200, Sala 3 · Candeias · Vitória da Conquista, BA · CEP 45028-610" and client["reference"] == "Perto da praça"
+
+    again = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "id": saved["id"], "name": "José C. Ribeiro"}).json()
+    assert next(c for c in again["data"]["clients"] if c["id"] == saved["id"])["street"] == "Avenida Olívia Flores"
+
+    found = area_app.get("/sisgeo/enderecos", params={"q": "olivia"}).json()  # parte da cidade do último cliente
+    assert found["city"] == "Vitória da Conquista" and found["items"]
+    assert area_app.get("/sisgeo/enderecos/cidades", params={"q": "vitoria da con"}).json()["items"][0]["state"] == "BA"
+    assert area_app.get("/sisgeo/enderecos/cep-da-cidade", params={"cidade": "Planalto, BA"}).json()["cep"] == "45190-000"
+
+    def down(path):
+        raise search.AddressServiceDown
+
+    monkeypatch.setattr(search, "_fetch", down)
+    off = area_app.get("/sisgeo/enderecos", params={"q": "olivia"})
+    assert off.status_code == 502 and "digite à mão" in off.json()["message"]

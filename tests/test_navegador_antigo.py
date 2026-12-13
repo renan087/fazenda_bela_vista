@@ -19,3 +19,12 @@ def test_every_dvh_has_a_vh_fallback_right_before():
             if re.sub(r"\s", "", before) != re.sub(r"\s", "", want):
                 missing.append(f"{path.name}: {m[0][:80]}")
     assert not missing, missing
+
+
+def test_sisgeo_pages_scroll_with_the_document():
+    """Fora o mapa, quem rola é a página inteira: caixa interna de rolagem travou no Safari 17."""
+    for name in ("area_property_new", "area_records", "area_access"):
+        text = (APP / f"templates/{name}.html").read_text(encoding="utf-8")
+        assert "{% block body_class %} ax-rola{% endblock %}" in text, name
+    css = (APP / "static/css/sisgeo_imovel.css").read_text(encoding="utf-8")
+    assert "overflow" not in re.search(r"\.gi-page\{[^}]*\}", css)[0]

@@ -109,6 +109,48 @@ def get_client(db: Session, org_id: int | None, client_id: Any) -> AreaClient | 
     return _org_filter(db.query(AreaClient), AreaClient, org_id).filter(AreaClient.id == cid).first()
 
 
+ADDRESS_FIELDS = {"street": 180, "number": 20, "complement": 120, "district": 120, "city": 120, "reference": 180}
+
+
+def _save_address(client: AreaClient, data: dict) -> None:
+    """Grava o endereço, todo opcional. Tela que não mostra o endereço não manda os campos e não apaga o que havia."""
+    from app.services.ibge_municipalities import get_state_name
+
+    if not any(key in data for key in (*ADDRESS_FIELDS, "postal_code", "state")):
+        return
+    cep = digits(data.get("postal_code"))
+    if cep and len(cep) != 8:
+        raise AreaRecordError("O CEP tem 8 números. Confira ou deixe em branco.")
+    state = _clean(data.get("state"), 2).upper()
+    if state and not get_state_name(state):
+        raise AreaRecordError("Confira o estado do endereço.")
+    client.postal_code = f"{cep[:5]}-{cep[5:]}" if cep else None
+    client.state = state or None
+    for key, size in ADDRESS_FIELDS.items():
+        setattr(client, key, _clean(data.get(key), size) or None)
+
+
+def address_label(c: AreaClient) -> str:
+    """"Avenida Olívia Flores, 1200, Sala 3 · Candeias · Vitória da Conquista, BA · CEP 45028-610"."""
+    line = ", ".join(filter(None, [c.street, c.number, c.complement]))
+    place = ", ".join(filter(None, [c.city, c.state]))
+    return " · ".join(filter(None, [line, c.district, place, f"CEP {c.postal_code}" if c.postal_code else ""]))
+
+
+def default_city(db: Session, scope: Any) -> tuple[str, str]:
+    """(cidade, UF) de onde começar a busca de endereço: a do último cliente com endereço ou a do último imóvel."""
+    from app.services.ibge_municipalities import parse_location_uf_city
+
+    client = _org_filter(db.query(AreaClient), AreaClient, scope).filter(AreaClient.city.isnot(None), AreaClient.state.isnot(None)).order_by(AreaClient.id.desc()).first()
+    if client:
+        return client.city, client.state
+    for (location,) in _org_filter(db.query(AreaProperty.location), AreaProperty, scope).order_by(AreaProperty.id.desc()).limit(10):
+        uf, city = parse_location_uf_city(location)
+        if uf and city:
+            return city, uf
+    return "", ""
+
+
 def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "", client_id: Any = None) -> AreaClient:
     name = _clean(data.get("name"), 160)
     if len(name) < 2:
@@ -131,6 +173,7 @@ def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "
     client.phone = _clean(data.get("phone"), 30)
     client.email = email
     client.notes = str(data.get("notes") or "").strip()[:1500]
+    _save_address(client, data)
     db.flush()
     return client
 
@@ -147,6 +190,7 @@ def client_dict(c: AreaClient, counts: dict | None = None) -> dict:
     return {
         "id": c.id, "name": c.name, "document": c.document, "document_label": fmt_document(c.document),
         "phone": c.phone or "", "email": c.email or "", "notes": c.notes or "",
+        **{key: getattr(c, key) or "" for key in ("postal_code", "state", *ADDRESS_FIELDS)}, "address_label": address_label(c),
         "properties": counts.get("properties", {}).get(c.id, 0), "reports": counts.get("reports", {}).get(c.id, 0),
     }
 

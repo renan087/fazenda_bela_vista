@@ -20,6 +20,15 @@ class AreaClient(Base):
     document: Mapped[str] = mapped_column(String(20), default="")  # CPF ou CNPJ, só números
     phone: Mapped[str] = mapped_column(String(30), default="")
     email: Mapped[str] = mapped_column(String(160), default="")
+    # Endereço, todo opcional.
+    postal_code: Mapped[str | None] = mapped_column(String(9), nullable=True)
+    street: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    complement: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    district: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    reference: Mapped[str | None] = mapped_column(String(180), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

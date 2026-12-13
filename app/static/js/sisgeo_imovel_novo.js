@@ -152,7 +152,7 @@
     next.innerHTML = n === 4 ? 'Salvar imóvel' : `Continuar${ic('chev', 16, 2.2)}`;
     if (n === 2) per.mostrar();
     if (n === 4) { confere(); if (escolhido) mini = S.miniMapa($('[data-pn-mini]'), JSON.parse(escolhido.campos.geometry)); }
-    root.scrollTop = 0;
+    window.scrollTo(0, 0);
     if (foco) { const h = passo(n).querySelector('h2[tabindex]'); (h || [...root.querySelectorAll('[data-pn-ir][aria-current]')].find((b) => b.offsetParent) || next).focus({ preventScroll: true }); }
   };
   const espera = (on, t) => { ocupado = on; next.disabled = on; back.disabled = on; if (on) next.textContent = t; };
