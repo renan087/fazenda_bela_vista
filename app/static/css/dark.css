@@ -11982,8 +11982,11 @@ html[data-sf-theme="dark"] .aa-acc .ck { background: #1D2A1D; color: #7FD69B; }
 html[data-sf-theme="dark"] .aa-acc .cv { color: #8C978F; }
 html[data-sf-theme="dark"] .aa-okl span { color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-okl svg { color: #7FD69B; }
-html[data-sf-theme="dark"] .aa-er { color: #A3ADA6; }
-html[data-sf-theme="dark"] .aa-er b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-nr { background: rgba(11, 16, 14, .72); color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-nr small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .aa-nr-btn { border: 1px solid #3A4740; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .aa-nr-btn:hover { background: #1A231F; }
+html[data-sf-theme="dark"][data-sf-theme="dark"] .aa-tabs .aa-tab[aria-selected=true], html[data-sf-theme="dark"][data-sf-theme="dark"] .aa-seg.aa-seg button[aria-checked=true] { background: #2B3A32; color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-pk-head p { color: #A3ADA6; }
 html[data-sf-theme="dark"] .aa-pk { background: transparent; color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-pk:hover { background: rgba(22,32,26,.04); }

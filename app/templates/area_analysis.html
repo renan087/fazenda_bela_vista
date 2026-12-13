@@ -123,7 +123,7 @@
 .aa-comp{display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;margin-top:16px;background:rgba(22,32,26,.06)}
 .aa-comp span{display:block;height:100%}
 .aa-tabs{display:flex;gap:2px;padding:3px;border-radius:12px;background:rgba(22,32,26,.06);overflow-x:auto;scrollbar-width:none}
-.aa-tab{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 10px;border:0;border-radius:9px;background:transparent;font:600 12px Inter,sans-serif;color:#5B6660;cursor:pointer;white-space:nowrap}
+.aa-tab{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 10px;border:0;border-radius:9px;background:transparent;font:600 12px Inter,sans-serif;color:#5B6660;cursor:pointer;white-space:nowrap}
 .aa-tab[aria-selected=true]{background:#fff;color:#16201A;box-shadow:0 1px 4px rgba(10,16,13,.14)}
 .aa-tab[disabled]{cursor:not-allowed;opacity:.55}
 .aa-rows{margin-top:2px}
@@ -434,7 +434,12 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
 .aa-acc .cv{margin-left:auto;color:#7A857E;transition:transform .2s}.aa-acc[aria-expanded=true] .cv{transform:rotate(180deg)}
 .aa-okl{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;padding:4px 14px 2px}
 .aa-okl span{display:flex;align-items:center;gap:8px;min-height:32px;font-size:12.5px;color:#3A443E}.aa-okl svg{color:#1F7A3A;flex:none}
-.aa-er{display:flex;align-items:center;gap:10px;min-height:44px;font-size:12.5px;color:#5B6660}.aa-er b{color:#16201A;font-weight:600}
+.aa-nr{display:flex;flex-direction:column;padding:14px;border-radius:14px;background:rgba(255,255,255,.72);font-size:13.5px;color:#16201A}
+.aa-nr b{font-weight:600}.aa-nr small{margin-top:3px;font-size:12.5px;line-height:1.45;color:#5B6660}
+.aa-nr-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:12px;border:1px solid #C9D2C6;border-radius:12px;background:#fff;font:600 13.5px Inter,sans-serif;color:#16201A;cursor:pointer;transition:background-color .2s}
+.aa-nr-btn:hover{background:#F6F8F5}.aa-nr-btn[aria-disabled=true]{cursor:progress}.aa-nr-btn:focus-visible{outline:2px solid #446A36;outline-offset:2px}
+.aa-nr-btn .aa-spin{width:16px;height:16px;border-width:2px;flex:none}
+html[data-sf-theme="dark"] .aa-tabs .aa-tab[aria-selected=true],html[data-sf-theme="dark"] .aa-seg.aa-seg button[aria-checked=true]{background:#2B3A32;color:#E8EDE9}
 .aa-pk-head{display:flex;align-items:flex-end;gap:10px;margin:4px 0 2px}
 .aa-pk-head h3{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}.aa-pk-head p{margin:2px 0 0;font-size:12.5px;color:#5B6660}
 .aa-pk{display:flex;align-items:center;gap:12px;width:calc(100% + 20px);min-height:52px;margin:0 -10px;padding:8px 10px;border:0;border-radius:12px;background:transparent;font:inherit;color:#16201A;text-align:left;cursor:pointer}
@@ -906,5 +911,5 @@ input[type="checkbox"].aa-sw-tg:focus-visible{outline:2px solid #446A36;outline-
   </form>
 </div>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
-<script src="/static/js/area_analysis.js?v=48"></script>
+<script src="/static/js/area_analysis.js?v=49"></script>
 {% endblock %}

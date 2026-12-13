@@ -378,9 +378,11 @@ def conclusions(s: dict[str, Any]) -> list[tuple[str, str, str]]:
                           "; ".join(f"{c['name']}: {_fmt(c['hectares'])} ha" for c in blocks) + "."))
         if warns:
             items.append(("warn", "Pontos ambientais para verificar", "; ".join(f"{c['name']}: {_fmt(c['hectares'])} ha" for c in warns) + "."))
-        if not blocks and not warns:
-            items.append(("ok", "Nada consta nas bases ambientais consultadas",
-                          ", ".join(c["name"] for c in rs["checks"]) + "."))
+        clear = [c for c in rs["checks"] if c["status"] == "ok"]
+        if clear and not blocks and not warns:  # só as bases que responderam entram no "nada consta"
+            title = (f"Nada consta em {len(clear)} de {len(rs['checks'])} bases ambientais" if errors
+                     else "Nada consta nas bases ambientais consultadas")
+            items.append(("ok", title, ", ".join(c["name"] for c in clear) + "."))
         if errors:
             items.append(("warn", "Bases sem resposta na consulta", ", ".join(c["name"] for c in errors) + ": refazer a consulta."))
     return items
@@ -412,8 +414,13 @@ def synthesis(s: dict[str, Any]) -> str:
             text += " Há restrição ambiental que impede o uso de parte da área."
         elif rs["counts"]["warn"]:
             text += " Há pontos ambientais a verificar antes do projeto."
-        else:
-            text += " Nada consta nas bases ambientais consultadas."
+        elif rs["counts"]["ok"]:
+            text += " Nada consta nas bases ambientais que responderam." if rs["counts"]["error"] else " Nada consta nas bases ambientais consultadas."
+        missing = rs["counts"]["error"]
+        if missing and missing == len(rs["checks"]):
+            text += " As bases ambientais não responderam: refazer a consulta."
+        elif missing:
+            text += f" {missing} {'base ficou' if missing == 1 else 'bases ficaram'} sem resposta: refazer a consulta."
     return text
 
 

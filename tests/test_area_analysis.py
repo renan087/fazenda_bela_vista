@@ -793,6 +793,28 @@ def test_restrictions_route_and_report_page(area_app, monkeypatch):
     assert "Restrições ambientais" in pages[4] and "Termo de embargo 123-C" in pages[4] and "Caatinga" in pages[1]
 
 
+def test_report_never_lists_a_silent_base_as_clear():
+    def laudo(*statuses):
+        payload = _laudo_payload()
+        payload["form"]["incluir_restricoes"] = True
+        payload["restricoes"] = {"checks": [{"key": f"b{i}", "name": f"Base {i}", "status": st, "tag": "", "summary": "", "hectares": 0}
+                                            for i, st in enumerate(statuses)]}
+        summary = ar.build_summary(payload)
+        return {title: (state, detail) for state, title, detail in ar.conclusions(summary)}, ar.synthesis(summary)
+
+    items, text = laudo("ok", "ok", "error")
+    assert items["Nada consta em 2 de 3 bases ambientais"] == ("ok", "Base 0, Base 1.")
+    assert items["Bases sem resposta na consulta"] == ("warn", "Base 2: refazer a consulta.")
+    assert "que responderam" in text and "1 base ficou sem resposta" in text
+
+    items, text = laudo("error", "error")
+    assert not any("Nada consta" in title for title in items) and "Nada consta" not in text
+    assert "não responderam" in text
+
+    items, text = laudo("ok", "ok")
+    assert items["Nada consta nas bases ambientais consultadas"] == ("ok", "Base 0, Base 1.") and "sem resposta" not in text
+
+
 # --------------------------------------------------------------------------- benfeitorias
 
 from app.services import area_buildings as ab  # noqa: E402

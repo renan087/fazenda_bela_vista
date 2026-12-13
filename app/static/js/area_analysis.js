@@ -620,6 +620,7 @@
     eye: SVG('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', 17, 1.8),
     eyeOff: SVG('<path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.7 0 3.2-.5 4.5-1.1"/>', 17, 1.8),
     chev: SVG('<path d="m6 9 6 6 6-6"/>'),
+    redo: SVG('<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/>'),
     check: SVG('<path d="M20 6 9 17l-5-5"/>', 13, 3),
     tip: SVG('<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/>'),
     warn: SVG('<path d="M12 8v5M12 16h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/>', 18, 2.4),
@@ -1035,6 +1036,63 @@
     card.appendChild(body);
     return card;
   };
+  const basesLabel = (k) => (k === 1 ? '1 base' : `${k} bases`);
+  // Consulta de novo só as bases que não responderam; as outras respostas continuam na tela.
+  const restrRetry = async () => {
+    const v = views.restr;
+    const before = v.data;
+    const perimeter = state.perimeter;
+    if (!before || !perimeter || restrUi.retry === before) return;
+    const keys = before.checks.filter((c) => c.status === 'error').map((c) => c.key);
+    // O aviso de área repetida compara PRODES e MapBiomas: se um dos dois faltou, consulta o par junto.
+    const pair = ['prodes', 'mapbiomas'];
+    if (pair.some((k) => keys.includes(k))) pair.forEach((k) => { if (!keys.includes(k) && before.checks.some((c) => c.key === k)) keys.push(k); });
+    const shown = () => views.restr.data === v.data && tab === 'restr' && !v.picking && !v.loading;
+    const redraw = () => {
+      if (!shown()) return;
+      const focused = !!(document.activeElement && document.activeElement.matches('[data-rs-retry]'));
+      renderRestr(v);
+      const b = $('[data-aa-rows] [data-rs-retry]');
+      if (focused && b) b.focus({ preventScroll: true });
+    };
+    restrUi.retry = before;
+    redraw();
+    let fresh;
+    try {
+      fresh = await post(LAZY.restr.url, { geometry: JSON.stringify(perimeter.geometry), bases: keys.join(','), car: perimeter.car_number || '' });
+    } catch (e) {
+      if (v.data !== before) return; // trocou de área ou de bases enquanto esperava
+      restrUi.retry = null;
+      redraw();
+      toast(e.message);
+      return;
+    }
+    if (v.data !== before) return;
+    restrUi.retry = null;
+    // Resposta boa nunca é trocada por uma falha da nova consulta.
+    const got = new Map(fresh.checks.filter((c) => c.status !== 'error').map((c) => [c.key, c]));
+    const isNew = (o) => got.has(o.key.split(':')[0]);
+    const checks = before.checks.map((c) => got.get(c.key) || c);
+    const count = (st) => checks.filter((c) => c.status === st).length;
+    const merged = {
+      ...before, ...fresh, checks, selected: checks.map((c) => c.key), bioma: before.bioma || fresh.bioma,
+      overlays: before.overlays.filter((o) => !isNew(o)).concat(fresh.overlays.filter(isNew)), counts: { block: count('block'), warn: count('warn'), error: count('error'), ok: count('ok') },
+    };
+    const hidden = Object.keys(v.visible).filter((k) => v.visible[k] === false);
+    loadView('restr', merged);
+    hidden.forEach((k) => { if (k in v.visible) v.visible[k] = false; });
+    loadSamplers(merged);
+    restrBadge();
+    const left = merged.counts.error;
+    if (tab === 'restr' && !v.picking) {
+      const top = $('[data-aa-body]').scrollTop;
+      showTab('restr');
+      $('[data-aa-body]').scrollTop = top;
+      const b = $('[data-aa-rows] [data-rs-retry]');
+      if (b) b.focus({ preventScroll: true });
+    }
+    toast(left ? `${left === 1 ? '1 base ainda não respondeu' : `${left} bases ainda não responderam`}. Tente de novo em alguns minutos.` : 'Todas as bases responderam.', left ? '' : 'ok');
+  };
   const renderRestr = (v) => {
     const rows = $('[data-aa-rows]');
     const keepScroll = $('[data-aa-body]').scrollTop;
@@ -1054,10 +1112,18 @@
     } else if (n.warn) {
       cls = 'is-warn'; icon = IC.warn;
       title = n.warn === 1 ? '1 ponto para verificar' : `${n.warn} pontos para verificar`;
-      sub = 'Nenhum impedimento. Confira os pontos abaixo antes de levar ao banco.';
+      sub = n.error ? 'Nenhum impedimento nas bases que responderam.' : 'Nenhum impedimento. Confira os pontos abaixo antes de levar ao banco.';
     } else if (n.error && !n.ok) {
-      cls = 'is-warn'; icon = IC.warn; title = 'As bases não responderam'; sub = 'Tente de novo em alguns minutos.';
+      cls = 'is-warn'; icon = IC.warn;
+      title = total === 1 ? 'A base não respondeu' : 'As bases não responderam';
+      sub = 'Ainda não dá para dizer se há restrição. Consulte de novo em alguns minutos.';
+    } else if (n.error) {
+      // Sem todas as respostas, nunca mostra o "Nada consta" verde.
+      cls = 'is-warn'; icon = IC.warn;
+      title = `Nada consta em ${n.ok} de ${total} bases`;
+      sub = `Falta a resposta de ${basesLabel(n.error)}. Consulte de novo antes de levar ao banco.`;
     }
+    if (n.error && (n.block || n.warn)) sub += ` Ainda falta a resposta de ${basesLabel(n.error)}.`;
     const cnt = [[n.block, 'impede', '#B42318'], [n.warn, 'verificar', '#D18A00'], [n.ok, 'nada consta', '#1F7A3A']]
       .concat(n.error ? [[n.error, 'sem resposta', '#9AA39C']] : [])
       .map(([k, t, c]) => `<span><i style="background:${c}"></i><strong>${k}</strong>${t}</span>`).join('');
@@ -1072,7 +1138,15 @@
     const errs = checks.filter((c) => c.status === 'error');
     if (errs.length) {
       rows.insertAdjacentHTML('beforeend', `<div class="aa-sec">Sem resposta<span>${errs.length}</span></div>`);
-      errs.forEach((c) => rows.insertAdjacentHTML('beforeend', `<div class="aa-er"><span class="aa-row-dot" style="width:8px;height:8px;border-radius:50%;background:#9AA39C;flex:none"></span><span><b>${esc(c.name)}</b> · ${esc(c.summary)}</span></div>`));
+      const busyNow = restrUi.retry === v.data;
+      const names = errs.map((c) => c.name).join(', ');
+      const card = document.createElement('div');
+      card.className = 'aa-nr';
+      card.innerHTML = `<b>${esc(errs.length === 1 ? names : `${errs.length} bases sem resposta`)}</b>`
+        + `<small role="status">${busyNow ? `Aguardando a resposta ${errs.length === 1 ? 'da base' : 'das bases'}…` : esc(errs.length === 1 ? 'Esta base não respondeu agora.' : errs.length === total && total > 3 ? 'Embargos, áreas protegidas e desmatamento.' : `${names}.`)}</small>`
+        + `<button type="button" class="aa-nr-btn" data-rs-retry aria-disabled="${busyNow}">${busyNow ? '<span class="aa-spin" aria-hidden="true"></span>Consultando…' : `${IC.redo}Consultar de novo`}</button>`;
+      card.querySelector('[data-rs-retry]').addEventListener('click', restrRetry);
+      rows.appendChild(card);
     }
     const oks = checks.filter((c) => c.status === 'ok');
     if (oks.length) {
