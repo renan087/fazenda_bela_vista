@@ -46,6 +46,7 @@ PLAN_MODULE_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/mobile/assistente/whatsapp", "plan.whatsapp"),
     ("/mobile/assistente", "plan.assistant"),
     ("/pecuaria", "plan.livestock"),
+    ("/analise-area", "plan.sisgeo"),
 )
 
 
@@ -85,6 +86,7 @@ class Entitlements:
     max_assistant_messages: int | None = None  # Pezinho por mes; None = sem limite
     max_nfe_per_month: int | None = None
     max_documents_per_month: int | None = None
+    max_sisgeo_per_month: int | None = None  # None = limite padrao do sistema
     billing_state: str = "ok"  # ok | aviso | restrito | liberado | teste
     trial_ends_on: date | None = None
     trial_ended: bool = False
@@ -190,6 +192,7 @@ def compute_entitlements(db: Session, organization_id: int | None, today: date) 
         max_assistant_messages=plan.max_assistant_messages if plan and not is_trial else None,
         max_nfe_per_month=plan.max_nfe_per_month if plan and not is_trial else None,
         max_documents_per_month=plan.max_documents_per_month if plan and not is_trial else None,
+        max_sisgeo_per_month=plan.max_sisgeo_per_month if plan and not is_trial else None,
         billing_state=state,
         days_overdue=days_overdue,
         overdue_amount=overdue_amount,
@@ -254,6 +257,7 @@ MODULE_PITCH: dict[str, str] = {
     "plan.assistant": "Pergunte e lance pelo Pezinho no SiSFarm, por texto ou áudio, sempre conferindo antes de gravar.",
     "plan.whatsapp": "Fale com o Pezinho pelo WhatsApp: consultas, lançamentos por áudio e foto de nota, com confirmação.",
     "plan.livestock": "Controle o gado no mesmo sistema do café: rebanho, pastos, pesagens, vacinas e vendas, com o menu próprio da Pecuária.",
+    "plan.sisgeo": "Desenhe ou importe o perímetro da fazenda e veja quanto tem de lavoura, pasto, mata e água, com relevo, solo, chuva e laudo em PDF.",
 }
 
 # Detalhe de cada modulo na landing page: grupos (titulo, itens) em linguagem do produtor.
@@ -333,5 +337,9 @@ MODULE_DETAILS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "plan.livestock": (
         ("Menu próprio", ("Escolha entre Agricultura e Pecuária no menu do perfil", "Financeiro, equipe, estoque e máquinas iguais nos dois lados")),
         ("Rebanho e pastos", ("Fazendas com pecuária marcada nas atividades", "Rebanho, pastos, sanidade e vendas chegando por etapas")),
+    ),
+    "plan.sisgeo": (
+        ("Uso do solo", ("Estimativa por satélite de lavoura, pasto, mata e água", "Você confere, corrige e só depois confirma")),
+        ("Laudo da área", ("Relevo, solo, chuva e restrições ambientais", "PDF com código para conferir a autenticidade")),
     ),
 }

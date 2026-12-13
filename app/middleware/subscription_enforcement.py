@@ -6,7 +6,7 @@ import logging
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.core.admin_access import is_super_admin_email
@@ -22,6 +22,13 @@ logger = logging.getLogger(__name__)
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Alteracoes que continuam permitidas no modo somente leitura (conta, sessao e pagamento).
 READ_ONLY_WRITE_ALLOWED = ALWAYS_ALLOWED_PREFIXES + ("/meu-perfil", "/contexto", "/logout", "/login", "/auth", "/notificacoes/lidas")
+
+
+JSON_PREFIXES = ("/analise-area",)  # telas que enviam tudo por fetch: recebem a mensagem, não outra página
+
+
+def _json_denied(message: str) -> JSONResponse:
+    return JSONResponse({"ok": False, "message": message}, status_code=403)
 
 
 def _starts_with_any(path: str, prefixes) -> bool:
@@ -71,6 +78,8 @@ class SubscriptionEnforcementMiddleware(BaseHTTPMiddleware):
         if not entitlements.module_allowed(module):
             if request.method in SAFE_METHODS:
                 return RedirectResponse(url=upgrade_url(module), status_code=303)
+            if _starts_with_any(path, JSON_PREFIXES):
+                return _json_denied("O SiSGeo não faz parte do seu plano. Veja os planos em Minha assinatura.")
             request.session["flash"] = {"kind": "error", "message": "Este módulo não faz parte do seu plano."}
             return RedirectResponse(url=upgrade_url(module), status_code=303)
 
@@ -80,6 +89,9 @@ class SubscriptionEnforcementMiddleware(BaseHTTPMiddleware):
                 request.session["flash"] = {"kind": "error", "message": "Este recurso não faz parte do seu plano."}
             return RedirectResponse(url=upgrade_url(module, feature), status_code=303)
 
+        blocked_write = request.method not in SAFE_METHODS and not _starts_with_any(path, READ_ONLY_WRITE_ALLOWED)
+        if blocked_write and (excess_user or entitlements.read_only) and _starts_with_any(path, JSON_PREFIXES):
+            return _json_denied("Sua conta está em modo consulta. Confira a situação do plano em Minha assinatura.")
         if excess_user and request.method not in SAFE_METHODS and not _starts_with_any(path, READ_ONLY_WRITE_ALLOWED):
             request.session["flash"] = {
                 "kind": "error",

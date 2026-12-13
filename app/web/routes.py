@@ -19,6 +19,7 @@ from markupsafe import Markup
 import segno
 import logging
 import re
+import threading
 import unicodedata
 import urllib.error
 import urllib.request
@@ -230,6 +231,7 @@ from app.services.plan_changes import (
     has_confirmed_subscription_payment, is_downgrade, schedule_downgrade,
 )
 from app.services.plan_usage import plan_usage, quota_write_entitlements, regularization_status, user_exceeds_plan
+from app.services.sisgeo_access import released as sisgeo_released
 from app.services.entitlements import ALWAYS_ALLOWED_PREFIXES, MODULE_DETAILS, MODULE_PITCH, UNRESTRICTED, Entitlements, MODULE_LABELS, compute_entitlements, farm_limit_error, user_limit_error
 from app.middleware.subscription_enforcement import upgrade_url
 from app.services.entitlements import feature_for_web_path, plan_module_for_web_path
@@ -248,6 +250,8 @@ from app.services.subscription_plans import (
     PLAN_FEATURES,
     PLAN_MODULE_GROUPS,
     PLAN_MODULES,
+    public_modules_of,
+    public_plan_modules,
     PLAN_STATUSES,
     SUBSCRIPTION_CYCLES,
     PlanValidationError,
@@ -1113,6 +1117,7 @@ MENU_ITEM_VISIBILITY_RULES = {
     "billing": lambda user, pc: bool(user and ACCESS_BILLING_MANAGE in pc),
     # Acesso por página do menu: pg_<chave> (ex.: pg_fazendas, pg_notas)
     **{f"pg_{key}": (lambda code: lambda user, pc: bool(user and code in pc))(access_view_code(key)) for key in ACCESS_PAGE_KEYS},
+    "pg_sisgeo": lambda user, pc: bool(user and (is_super_admin_email(user.email) or (sisgeo_released() and access_view_code("sisgeo") in pc))),
 }
 
 
@@ -4687,9 +4692,9 @@ def home(request: Request, db: Session = Depends(get_db)):
     support = (get_settings().support_email or "").strip()
     return templates.TemplateResponse("landing.html", {
         "request": request, "plans_catalog": catalog, "premium_plan_id": _premium_plan_id(catalog),
-        "plan_prices_of": plan_prices, "plan_modules_of": plan_modules,
+        "plan_prices_of": plan_prices, "plan_modules_of": public_modules_of,
         # A Pecuária ainda está em construção: fica fora da vitrine pública até ter as telas do rebanho.
-        "plan_modules_catalog": tuple(m for m in PLAN_MODULES if m[0] != "plan.livestock"), "module_pitch": MODULE_PITCH, "module_details": MODULE_DETAILS,
+        "plan_modules_catalog": tuple(m for m in public_plan_modules() if m[0] != "plan.livestock"), "module_pitch": MODULE_PITCH, "module_details": MODULE_DETAILS,
         "trial_days": SELF_SIGNUP_TRIAL_DAYS,
         "contact_href": f"mailto:{support}?subject=Quero%20conhecer%20o%20SisFarm" if support else "/cadastro",
         "signup_href": "/cadastro",
@@ -9470,6 +9475,7 @@ def _plan_form_fields(form) -> dict:
         "max_farms": form.get("max_farms"), "max_users": form.get("max_users"), "max_hectares": form.get("max_hectares"),
         "max_assistant_messages": form.get("max_assistant_messages"),
         "max_nfe_per_month": form.get("max_nfe_per_month"), "max_documents_per_month": form.get("max_documents_per_month"),
+        "max_sisgeo_per_month": form.get("max_sisgeo_per_month"),
         "modules": form.getlist("modules"), "features": form.getlist("features"), "trial_days": form.get("trial_days"),
         "display_order": form.get("display_order"), "is_featured": form.get("is_featured"), "icon": form.get("icon"),
     }
@@ -9704,7 +9710,7 @@ def _customer_subscription_context(db: Session, organization: Organization) -> d
         end = paid_cycle_end(current, latest, today)
         if end and end > today:
             cancellation_period_end = end
-    module_labels = dict(PLAN_MODULES)
+    module_labels = dict(public_plan_modules())
     grant = active_grant(db, organization.id, today)
     display = _customer_subscription_display(current, migration, charges, today)
     if is_pix_subscription and display:
@@ -9804,7 +9810,7 @@ def _customer_subscription_context(db: Session, organization: Organization) -> d
         "situation": portfolio.rows[0] if portfolio.rows else None,
         "saved_card": None if mp_active else _saved_card_charge(db, organization.id),
         "plan": plan,
-        "plan_module_labels": [module_labels[code] for code in plan_modules(plan)] if plan else [],
+        "plan_module_labels": [module_labels[code] for code in plan_modules(plan) if code in module_labels] if plan else [],
         "today_iso": today.isoformat(),
         "support_email": (get_settings().support_email or "").strip() or None,
         "active_access_grant": grant,
@@ -10756,14 +10762,14 @@ def plan_upgrade_page(request: Request, modulo: str | None = Query(None), db: Se
         title="Planos disponíveis", module_code=module_code,
         module_label=PLAN_FEATURE_LABELS[feature_code] if feature_code else MODULE_LABELS.get(module_code),
         module_pitch=FEATURE_PITCH.get(feature_code) if feature_code else MODULE_PITCH.get(module_code), plans_catalog=ordered,
-        plan_modules_of=plan_modules,
+        plan_modules_of=public_modules_of,
         plan_prices_of=prices_fn,
         available_cycles=cycle_order,
         selected_cycle=selected_cycle,
         max_yearly_discount_pct=max_yearly_discount_pct,
         pending_charges_count=pending_charges_count,
         organization_name=org_name,
-        module_labels=MODULE_LABELS, support_email=(get_settings().support_email or "").strip() or None,
+        module_labels=dict(public_plan_modules()), support_email=(get_settings().support_email or "").strip() or None,
         _repo=_repository(db),
     ))
 
@@ -26197,21 +26203,47 @@ def map_page(
     )
 
 
-# --------------------------------------------------------------------------- Análise de área (em teste)
+# --------------------------------------------------------------------------- SiSGeo (Análise de área)
 
 def _area_analysis_denied(user: User) -> JSONResponse | None:
     from app.services.sisgeo_access import is_sisgeo_only
 
-    if is_super_admin_email(user.email) or is_sisgeo_only(user):
+    # Com o SiSGeo liberado, o plano da conta e a página do usuário já foram conferidos nos middlewares.
+    if is_super_admin_email(user.email) or is_sisgeo_only(user) or sisgeo_released():
         return None
-    return JSONResponse({"ok": False, "message": "A Análise de área está em teste e ainda não foi liberada para você."}, status_code=403)
+    return JSONResponse({"ok": False, "message": "O SiSGeo ainda não foi liberado para a sua conta."}, status_code=403)
+
+
+def _sisgeo_query_denied(db: Session, user: User, resource: str = monthly_quotas.SISGEO_QUERY, limit: int | None = None) -> JSONResponse | None:
+    """Conta uma consulta leve (mapa, relevo, solo, clima…) ou o uso do motor reserva e barra quando a conta passa do limite do mês."""
+    limit = get_settings().sisgeo_org_monthly_queries if limit is None else limit
+    if limit <= 0 or is_super_admin_email(user.email) or not user.organization_id:
+        return None
+    if monthly_quotas.used(db, user.organization_id, resource) >= limit:
+        return JSONResponse({"ok": False, "message": "Sua conta chegou ao limite de consultas do SiSGeo neste mês. A contagem recomeça no dia 1º."},
+                            status_code=429)
+    monthly_quotas.register(db, user.organization_id, resource)
+    db.commit()
+    return None
+
+
+def _sisgeo_limits(db: Session, user: User) -> dict[str, int]:
+    """Análises por mês da conta (plano ou padrão) e do usuário. O super admin não tem cota."""
+    if is_super_admin_email(user.email):
+        return {}
+    settings = get_settings()
+    from_plan = getattr(_entitlements_for(db, user), "max_sisgeo_per_month", None)
+    return {"org_limit": from_plan or settings.sisgeo_org_monthly_limit, "user_limit": settings.sisgeo_user_monthly_limit}
+
+
+_SISGEO_WEB_ENGINE = threading.BoundedSemaphore(1)  # motor reserva no servidor Web: um por vez, para não travar o sistema
 
 
 def _require_sisgeo(request: Request, user: User) -> RedirectResponse | None:
-    """Páginas do SiSGeo: super admin ou acesso provisório só ao SiSGeo."""
+    """Páginas do SiSGeo: super admin, acesso provisório ou, com o SiSGeo liberado, quem tem o módulo e a página."""
     from app.services.sisgeo_access import is_sisgeo_only
 
-    if is_sisgeo_only(user):
+    if is_sisgeo_only(user) or sisgeo_released():
         return None
     return _require_super_admin(request, user)
 
@@ -26342,16 +26374,23 @@ async def area_analysis_run(
     csrf_token: str = Form(...),
     geometry: str = Form(...),
     correcoes: str = Form(""),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
+    if not denied and not correcoes.strip(" []"):  # refazer a conta de uma correção não gasta consulta
+        denied = await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     try:
         result = await run_in_threadpool(area_analysis.analyze_land_use, geometry, correcoes)
     except area_analysis.AreaAnalysisError as exc:
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    from app.services import area_check
+
+    # Só o motor 6 revisa o mapa reserva da ESA; os anteriores comparam com o MapBiomas.
+    result["can_review"] = result.get("source_key") == "mapbiomas" or area_check.default_engine() == 6
     return JSONResponse({"ok": True, "data": result})
 
 
@@ -26360,10 +26399,11 @@ async def area_analysis_relief(
     request: Request,
     csrf_token: str = Form(...),
     geometry: str = Form(...),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
-    denied = _area_analysis_denied(user)
+    denied = _area_analysis_denied(user) or await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     try:
@@ -26381,10 +26421,11 @@ async def area_analysis_soil(
     request: Request,
     csrf_token: str = Form(...),
     geometry: str = Form(...),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
-    denied = _area_analysis_denied(user)
+    denied = _area_analysis_denied(user) or await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     from app.services import area_soil
@@ -26404,10 +26445,11 @@ async def area_analysis_climate(
     request: Request,
     csrf_token: str = Form(...),
     geometry: str = Form(...),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
-    denied = _area_analysis_denied(user)
+    denied = _area_analysis_denied(user) or await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     from app.services import area_climate
@@ -26444,29 +26486,51 @@ async def area_analysis_check(
     from app.services.sisgeo_executors import get_executor
 
     admin = is_super_admin_email(user.email)
-    # O motor padrão vem de SISGEO_DEFAULT_ENGINE (sem a variável, o 5); se falhar, a reserva entra sozinha (5 → 4 → 1).
-    # ?motor=1|2|3|4 escolhe outro motor só naquela conferência, para comparação e auditoria. O 5 baixa imagens de 2 m e
-    # pode esgotar a memória do servidor Web: pelo endereço, só o super admin; os demais ficam com o motor padrão.
+    # O motor padrão vem de SISGEO_DEFAULT_ENGINE; se falhar, a reserva entra sozinha (6 → 5 → 4 → 1).
+    # ?motor=1|2|3|4 escolhe outro motor só naquela conferência, para comparação e auditoria. O 5 e o 6 baixam imagens de
+    # 2 m e podem esgotar a memória do servidor Web: pelo endereço, só o super admin; os demais ficam com o motor padrão.
     m_raw = motor.strip()
-    allowed = ("1", "2", "3", "4", "5") if admin else ("1", "2", "3", "4")
+    allowed = ("1", "2", "3", "4", "5", "6") if admin else () if sisgeo_released() else ("1", "2", "3", "4")
     version = int(m_raw) if m_raw in allowed else area_check.default_engine()
     # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
     diagnostics = admin and bool(diag.strip() or cache.strip())  # usam o banco: ficam sempre no servidor Web
     wanted = version
+    client = sisgeo_released() and not admin  # cliente comum: com cota, e no servidor Web só o motor leve, um por vez
+    web_slot = False
     try:
-        in_scope = admin or get_settings().sisgeo_queue_scope.strip().lower() == "todos"
-        if in_scope and not diagnostics and get_executor() is not None:
-            # Com a fila ligada, o motor 5 nunca roda aqui: sem vaga no executor ou depois de uma falha, entra o motor 4.
+        in_scope = admin or sisgeo_released() or get_settings().sisgeo_queue_scope.strip().lower() == "todos"
+        queue_on = in_scope and not diagnostics and get_executor() is not None
+        reason = None
+        if queue_on or client:
+            perimeter = await run_in_threadpool(area_analysis.describe_perimeter, geometry, source="")
+            reason = await run_in_threadpool(sisgeo_jobs.unavailable_reason, db, perimeter["area_ha"])
+        limits = await run_in_threadpool(_sisgeo_limits, db, user) if queue_on or client else {}
+        if queue_on and reason is None and not reserva.strip():
+            job = await run_in_threadpool(
+                lambda: sisgeo_jobs.enqueue(db, user_id=user.id, organization_id=user.organization_id, geometry=perimeter["geometry"],
+                                            area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
+                                            profile=True, **limits))  # mede o consumo do Earth Engine, para o controle de custos
+            return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
+        if queue_on or client or (version > 5 and not admin):
+            # Os motores 5 e 6 não cabem na memória do servidor Web: sem vaga no executor ou depois de uma falha, entra o 4.
             version = min(version, 4)
-            if not reserva.strip():
-                perimeter = await run_in_threadpool(area_analysis.describe_perimeter, geometry, source="")
-                if await run_in_threadpool(sisgeo_jobs.available, db, perimeter["area_ha"]):
-                    job = await run_in_threadpool(
-                        lambda: sisgeo_jobs.enqueue(db, user_id=user.id, organization_id=user.organization_id, geometry=perimeter["geometry"],
-                                                    area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
-                                                    profile=True))  # mede o consumo do Earth Engine, para o controle de custos
-                    return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
+        if client:
+            max_ha = get_settings().sisgeo_job_max_ha
+            if perimeter["area_ha"] > max_ha:
+                return JSONResponse({"ok": False, "message": f"A revisão automática vai até {max_ha:.0f} ha por vez. "
+                                     "Divida a área em partes menores. O mapa continua disponível."}, status_code=422)
+            if reason == "limite":
+                return JSONResponse({"ok": False, "message": "A revisão automática chegou ao limite deste mês no SiSGeo. O mapa continua disponível."},
+                                    status_code=503)
+            if reason is None and not await run_in_threadpool(sisgeo_jobs.failed_recently, db, user.id):
+                return JSONResponse({"ok": False, "message": "Faça a conferência de novo."}, status_code=409)
+            web_slot = _SISGEO_WEB_ENGINE.acquire(blocking=False)
+            if not web_slot:
+                return JSONResponse({"ok": False, "message": "O serviço de análise está ocupado agora. Tente de novo em alguns minutos."}, status_code=503)
+            denied = await run_in_threadpool(_sisgeo_query_denied, db, user, monthly_quotas.SISGEO_BACKUP, limits["org_limit"])
+            if denied:
+                return denied
         data = await run_in_threadpool(area_check.check_land_use, geometry, version,
                                        bool(diag.strip()) and admin,  # calibração: só o administrador
                                        sources, bool(perfil.strip()) and admin,
@@ -26480,6 +26544,9 @@ async def area_analysis_check(
     except Exception:
         logger.exception("Falha na conferência da análise de área")
         return JSONResponse({"ok": False, "message": "Não consegui conferir com o satélite de 10 m agora. Tente de novo em alguns minutos."}, status_code=502)
+    finally:
+        if web_slot:
+            _SISGEO_WEB_ENGINE.release()
     return JSONResponse({"ok": True, "data": data})
 
 
@@ -26538,10 +26605,11 @@ async def area_analysis_buildings(
     request: Request,
     csrf_token: str = Form(...),
     geometry: str = Form(...),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
-    denied = _area_analysis_denied(user)
+    denied = _area_analysis_denied(user) or await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     try:
@@ -26561,10 +26629,11 @@ async def area_analysis_restrictions(
     geometry: str = Form(...),
     bases: str = Form(""),
     car: str = Form(""),
+    db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
     validate_csrf(request, csrf_token)
-    denied = _area_analysis_denied(user)
+    denied = _area_analysis_denied(user) or await run_in_threadpool(_sisgeo_query_denied, db, user)
     if denied:
         return denied
     try:

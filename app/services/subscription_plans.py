@@ -57,14 +57,17 @@ PLAN_MODULES: tuple[tuple[str, str], ...] = (
     ("plan.assistant", "Assistente Pezinho (web)"),
     ("plan.whatsapp", "Pezinho no WhatsApp"),
     ("plan.livestock", "Pecuária (rebanho e pastos)"),
+    ("plan.sisgeo", "SiSGeo (análise de área)"),
 )
 PLAN_MODULE_CODES = frozenset(code for code, _ in PLAN_MODULES)
 # Modulos que so existem no plano (a permissao do usuario vem do modulo da pagina, ex.: NF-e usa Colheita).
 # Planos gravados antes deles (sem o marcador de recursos) continuam com eles liberados.
 PLAN_ONLY_MODULES = ("plan.nfe", "plan.documents", "plan.certificates", "plan.assistant", "plan.whatsapp")
+SISGEO_MODULE = "plan.sisgeo"
+SISGEO_MARKER = "sisgeo:v1"  # planos gravados antes do SiSGeo (sem o marcador) ja vem com ele, para atender todos os clientes
 # Grupos do formulario de planos, na ordem do menu lateral.
 PLAN_MODULE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Propriedade", (perms.PAGE_PRODUCTIVE_UNIT, perms.PAGE_MAP, perms.PAGE_VARIETIES, perms.PAGE_AGRONOMIC, perms.PAGE_TEAM)),
+    ("Propriedade", (perms.PAGE_PRODUCTIVE_UNIT, perms.PAGE_MAP, perms.PAGE_VARIETIES, perms.PAGE_AGRONOMIC, perms.PAGE_TEAM, "plan.sisgeo")),
     ("Lavoura", (perms.PAGE_OPERATIONS, perms.PAGE_AGENDA, perms.PAGE_SOIL, perms.PAGE_PESTS)),
     ("Clima e água", (perms.PAGE_RAINFALL, perms.PAGE_IRRIGATION)),
     ("Colheita e venda", (perms.PAGE_PRODUCTION, "plan.nfe")),
@@ -138,6 +141,7 @@ class PlanForm:
     max_assistant_messages: int | None = None
     max_nfe_per_month: int | None = None
     max_documents_per_month: int | None = None
+    max_sisgeo_per_month: int | None = None
 
 
 def cycle_months(cycle: str) -> int:
@@ -159,7 +163,20 @@ def plan_modules(plan: SubscriptionPlan) -> list[str]:
     except ValueError:
         return []
     legacy = FEATURES_MARKER not in values
-    return [code for code, _ in PLAN_MODULES if code in values or (legacy and code in PLAN_ONLY_MODULES)]
+    return [code for code, _ in PLAN_MODULES if code in values or (legacy and code in PLAN_ONLY_MODULES)
+            or (code == SISGEO_MODULE and SISGEO_MARKER not in values)]
+
+
+def public_plan_modules() -> tuple[tuple[str, str], ...]:
+    """Modulos mostrados aos clientes: o SiSGeo so aparece depois de liberado (SISGEO_RELEASE)."""
+    from app.services.sisgeo_access import released
+
+    return tuple(module for module in PLAN_MODULES if module[0] != SISGEO_MODULE or released())
+
+
+def public_modules_of(plan: SubscriptionPlan) -> list[str]:
+    shown = {code for code, _ in public_plan_modules()}
+    return [code for code in plan_modules(plan) if code in shown]
 
 
 def plan_features(plan: SubscriptionPlan) -> list[str]:
@@ -202,7 +219,7 @@ def _positive_int(value: str | None, label: str, *, allow_zero: bool = False, ma
 def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_semiannual, price_yearly,
                     max_farms, max_users, max_hectares, modules, trial_days, display_order, is_featured, icon=None,
                     features=None, max_assistant_messages=None, max_nfe_per_month=None,
-                    max_documents_per_month=None) -> PlanForm:
+                    max_documents_per_month=None, max_sisgeo_per_month=None) -> PlanForm:
     clean_name = (name or "").strip()
     if not clean_name or len(clean_name) > 120:
         raise PlanValidationError("Informe o nome do plano (até 120 caracteres).")
@@ -248,6 +265,7 @@ def parse_plan_form(*, name, description, price_monthly, price_quarterly, price_
         max_assistant_messages=_positive_int((max_assistant_messages or "").replace(".", ""), "Mensagens do Pezinho por mês"),
         max_nfe_per_month=_positive_int((max_nfe_per_month or "").replace(".", ""), "NF-e por mês"),
         max_documents_per_month=_positive_int((max_documents_per_month or "").replace(".", ""), "Documentos para assinatura por mês"),
+        max_sisgeo_per_month=_positive_int((max_sisgeo_per_month or "").replace(".", ""), "Análises do SiSGeo por mês"),
     )
 
 
@@ -287,7 +305,8 @@ def _apply_commercial_terms(plan: SubscriptionPlan, form: PlanForm) -> None:
     plan.max_assistant_messages = form.max_assistant_messages
     plan.max_nfe_per_month = form.max_nfe_per_month
     plan.max_documents_per_month = form.max_documents_per_month
-    plan.modules_json = json.dumps([*form.modules, *form.features, FEATURES_MARKER])
+    plan.max_sisgeo_per_month = form.max_sisgeo_per_month
+    plan.modules_json = json.dumps([*form.modules, *form.features, FEATURES_MARKER, SISGEO_MARKER])
     plan.trial_days = form.trial_days
 
 
@@ -317,6 +336,7 @@ def _same_terms(plan: SubscriptionPlan, form: PlanForm) -> bool:
         and plan.max_assistant_messages == form.max_assistant_messages
         and plan.max_nfe_per_month == form.max_nfe_per_month
         and plan.max_documents_per_month == form.max_documents_per_month
+        and plan.max_sisgeo_per_month == form.max_sisgeo_per_month
         and plan_modules(plan) == form.modules
         and plan_features(plan) == form.features
         and plan.trial_days == form.trial_days
@@ -343,7 +363,7 @@ def create_new_version(db: Session, plan: SubscriptionPlan) -> SubscriptionPlan:
         price_monthly=plan.price_monthly, price_quarterly=plan.price_quarterly, price_semiannual=plan.price_semiannual,
         price_yearly=plan.price_yearly, max_farms=plan.max_farms, max_users=plan.max_users, max_hectares=plan.max_hectares,
         max_assistant_messages=plan.max_assistant_messages, max_nfe_per_month=plan.max_nfe_per_month,
-        max_documents_per_month=plan.max_documents_per_month, modules_json=plan.modules_json, trial_days=plan.trial_days, display_order=plan.display_order, is_featured=plan.is_featured, icon=plan.icon,
+        max_documents_per_month=plan.max_documents_per_month, max_sisgeo_per_month=plan.max_sisgeo_per_month, modules_json=plan.modules_json, trial_days=plan.trial_days, display_order=plan.display_order, is_featured=plan.is_featured, icon=plan.icon,
     )
     db.add(clone)
     db.flush()

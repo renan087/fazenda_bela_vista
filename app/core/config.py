@@ -134,9 +134,15 @@ class Settings(BaseSettings):
     sisgeo_cache_folder: str = "sisgeo_cache"
     sisgeo_cache_max_gb: float = 200.0  # dos 250 GB do projeto no Earth Engine
     sisgeo_cache_max_eecu_h_month: float = 30.0  # gravação de blocos por mês
-    # SiSGeo — motor padrão da conferência (1 a 5), trocado pela variável SISGEO_DEFAULT_ENGINE no painel do Render.
+    # SiSGeo — motor padrão da conferência (1 a 6), trocado pela variável SISGEO_DEFAULT_ENGINE no painel do Render.
     # Texto, e não número, para um valor digitado errado não impedir o sistema de subir (ver area_check.default_engine).
     sisgeo_default_engine: str = "5"
+    # Liberação do SiSGeo: "admin" (só o super admin e os acessos provisórios) ou "todos" (quem tem o módulo no plano e a
+    # página liberada). É também o botão de voltar atrás. Com "todos", a fila de análises vale para todo mundo.
+    sisgeo_release: str = "admin"
+    sisgeo_org_monthly_limit: int = 30  # análises por mês de cada conta, quando o plano não define; 0 = sem limite
+    sisgeo_user_monthly_limit: int = 20  # análises por mês de cada usuário; 0 = sem limite
+    sisgeo_org_monthly_queries: int = 400  # consultas leves por conta no mês (uso do solo, relevo, solo, clima…); 0 = sem limite
     # SiSGeo — fila de análises (app/services/sisgeo_jobs.py). Sem executor, a análise roda na própria requisição.
     sisgeo_executor: str = ""  # vazio = desligada; "render" = Render Workflows; "local" = só em desenvolvimento
     sisgeo_queue_scope: str = "admin"  # quem usa a fila: "admin" (só o super admin) ou "todos"
@@ -149,8 +155,9 @@ class Settings(BaseSettings):
     sisgeo_jobs_max_attempts: int = 3  # tentativas no total
     sisgeo_jobs_monthly_limit: int = 0  # análises por mês no sistema todo; 0 = sem limite
     sisgeo_jobs_monthly_usd: float = 5.0  # gasto estimado por mês (Render, IA e Earth Engine); 0 = sem limite
+    sisgeo_job_max_usd: float = 0.15  # teto por análise: limita o tempo e as novas tentativas; 0 = sem teto
     sisgeo_ee_usd_per_eecu_h: float = 0.0  # preço do Earth Engine: 0 no uso não comercial; 0.40 no plano comercial
-    sisgeo_job_max_ha: float = 4_500.0  # acima disso, a análise fica no servidor Web com um motor leve
+    sisgeo_job_max_ha: float = 4_500.0  # acima disso, o super admin usa um motor leve no Web e o cliente recebe um aviso
     # SiSGeo — cache persistente de recortes CBERS-4A 2 m no Cloudflare R2 (separado entre dev e produção).
     # Quando vazios, reutiliza as credenciais/bucket R2 já configurados no SiSFarm com prefixo isolado por ambiente.
     sisgeo_cbers_r2_enabled: bool = True

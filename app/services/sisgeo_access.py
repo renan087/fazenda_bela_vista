@@ -1,4 +1,7 @@
-"""Acesso provisório só ao SiSGeo (Análise de área).
+"""Quem pode usar o SiSGeo (Análise de área): liberação geral e acesso provisório.
+
+A liberação geral é a variável SISGEO_RELEASE. Com "todos", valem as regras comuns do SiSFarm: o módulo no plano da conta
+e a página liberada para o usuário (conferidos nos middlewares, como em qualquer outra página).
 
 O usuário marcado com ``sisgeo_only`` nas preferências entra direto em /analise-area e não
 abre nenhuma outra página do SiSFarm (nem a API nem o app). Quem cria e gerencia esses
@@ -26,6 +29,13 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 class SisgeoAccessError(ValueError):
     pass
+
+
+def released() -> bool:
+    """O SiSGeo está aberto a todos os clientes? Qualquer valor diferente de "todos" mantém fechado."""
+    from app.core.config import get_settings
+
+    return (get_settings().sisgeo_release or "").strip().lower() == "todos"
 
 
 def is_sisgeo_only(user: Any) -> bool:

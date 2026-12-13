@@ -16,6 +16,8 @@ from app.core.timezone import today_in_app_timezone
 from app.models import MonthlyUsage
 
 PEZINHO, NFE, DOCUMENTS = "pezinho", "nfe", "documents"
+SISGEO_QUERY = "sisgeo_consulta"  # consultas leves do SiSGeo; as análises são contadas na própria fila
+SISGEO_BACKUP = "sisgeo_reserva"  # conferências com o motor reserva, no servidor Web
 WARN_SHARE = 0.9  # avisa quando passar de 90% da cota
 
 

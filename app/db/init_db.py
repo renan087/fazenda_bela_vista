@@ -999,6 +999,7 @@ def _sync_schema() -> None:
         "ALTER TABLE system_maintenance ADD COLUMN IF NOT EXISTS redirect_render_host BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS max_nfe_per_month INTEGER",
         "ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS max_documents_per_month INTEGER",
+        "ALTER TABLE subscription_plans ADD COLUMN IF NOT EXISTS max_sisgeo_per_month INTEGER",
         "ALTER TABLE organization_access_grants ADD COLUMN IF NOT EXISTS notices_sent VARCHAR(80) NOT NULL DEFAULT ''",
         # Nome de fazenda passa a ser unico por organizacao (antes era global e quebrava o autocadastro).
         "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ",

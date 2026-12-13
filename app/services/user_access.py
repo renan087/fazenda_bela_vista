@@ -21,6 +21,7 @@ from app.core.access_pages import (
     PROFILE_BY_KEY,
     PROFILE_BY_LABEL,
     SOON_PAGES,
+    UNCOUNTED_PAGES,
     TEAM_MONEY,
     VIEW,
     access_from_codes,
@@ -117,10 +118,18 @@ def user_access_state(db: Session, user: User) -> dict:
     return state
 
 
+def soon_pages() -> frozenset[str]:
+    """Páginas que aparecem com “Em breve”: as fixas e o SiSGeo enquanto não é liberado para todos."""
+    from app.services.sisgeo_access import released
+
+    return SOON_PAGES if released() else SOON_PAGES | {"sisgeo"}
+
+
 def access_summary(state: dict, *, admin: bool = False) -> dict:
     """Resumo curto para a lista e o painel lateral."""
     levels = state["levels"]
-    pages = [key for key in PAGE_KEYS if key not in SOON_PAGES]
+    soon = soon_pages()
+    pages = [key for key in PAGE_KEYS if key not in soon]
     seen = sum(1 for key in pages if levels.get(key, 0) >= VIEW)
     edits = sum(1 for key in pages if levels.get(key, 0) >= EDIT)
     if admin:
@@ -133,7 +142,7 @@ def access_summary(state: dict, *, admin: bool = False) -> dict:
     rows = []
     none_groups = []
     for group, group_label, items in ACCESS_GROUPS:
-        keys = [key for key, *_ in items if key not in SOON_PAGES]
+        keys = [key for key, *_ in items if key not in soon]
         v = sum(1 for key in keys if levels.get(key, 0) >= VIEW)
         e = sum(1 for key in keys if levels.get(key, 0) >= EDIT)
         if not v:
@@ -162,17 +171,18 @@ def access_summary(state: dict, *, admin: bool = False) -> dict:
 
 def _profile_diff(profile: dict, state: dict) -> int:
     team = set(state["team"])
-    return sum(1 for key in PAGE_KEYS if state["levels"].get(key, 0) != profile["levels"][key]) + sum(
+    return sum(1 for key in PAGE_KEYS if key not in UNCOUNTED_PAGES and state["levels"].get(key, 0) != profile["levels"][key]) + sum(
         1 for code, _, _ in TEAM_MONEY if (code in team) != (code in profile["team"])
     )
 
 
 def access_catalog_for_ui() -> dict:
     """Catálogo enviado à tela (grupos, páginas, perfis e dinheiro da equipe)."""
+    soon = soon_pages()
     return {
         "groups": [
             {"key": group, "label": label, "pages": [
-                {"key": key, "label": page_label, "soon": key in SOON_PAGES} for key, page_label, _, _ in pages]}
+                {"key": key, "label": page_label, "soon": key in soon} for key, page_label, _, _ in pages]}
             for group, label, pages in ACCESS_GROUPS
         ],
         "profiles": [

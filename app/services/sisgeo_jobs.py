@@ -97,6 +97,21 @@ def month_cost(db: Session) -> float:
     return float(db.scalar(select(func.coalesce(func.sum(SisgeoJob.cost_usd), 0)).where(SisgeoJob.created_at >= _month_start())))
 
 
+def month_usage(db: Session, *, organization_id: int | None = None, user_id: int | None = None) -> int:
+    """Análises que contam na cota do mês: em andamento, prontas e as canceladas depois de começar. Falha não conta."""
+    owner = SisgeoJob.user_id == user_id if user_id is not None else SisgeoJob.organization_id == organization_id
+    return db.scalar(select(func.count()).select_from(SisgeoJob).where(
+        owner, SisgeoJob.created_at >= _month_start(),
+        SisgeoJob.status.in_((*ACTIVE, DONE)) | ((SisgeoJob.status == CANCELED) & (SisgeoJob.attempts > 0))))
+
+
+def failed_recently(db: Session, user_id: int, window: timedelta = timedelta(minutes=30)) -> bool:
+    """A última análise do usuário falhou há pouco? Só assim a tela pode pedir o motor reserva no servidor Web."""
+    last = db.execute(select(SisgeoJob.status, SisgeoJob.created_at, SisgeoJob.finished_at).where(SisgeoJob.user_id == user_id)
+                      .order_by(SisgeoJob.created_at.desc()).limit(1)).first()
+    return bool(last and last[0] == FAILED and _aware(last[2] or last[1]) >= _now() - window)
+
+
 def _over_budget(db: Session) -> bool:
     limit = get_settings().sisgeo_jobs_monthly_usd
     return limit > 0 and month_cost(db) >= limit
@@ -110,30 +125,39 @@ _OCCUPIED = (SisgeoJob.status == RUNNING) | ((SisgeoJob.status == CANCELED) & Si
 
 def available(db: Session, area_ha: float) -> bool:
     """A fila pode receber esta análise? Se não, a conferência segue no servidor Web com um motor leve."""
+    return unavailable_reason(db, area_ha) is None
+
+
+def unavailable_reason(db: Session, area_ha: float) -> str | None:
+    """Por que a fila não recebe esta análise: "desligada", "area", "limite" (mês ou orçamento) ou "executor" (fora do ar)."""
     settings = get_settings()
-    if get_executor() is None or area_ha > settings.sisgeo_job_max_ha:
-        return False
+    if get_executor() is None:
+        return "desligada"
+    if area_ha > settings.sisgeo_job_max_ha:
+        return "area"
     if settings.sisgeo_jobs_monthly_limit > 0:
         used = db.scalar(select(func.count()).select_from(SisgeoJob).where(SisgeoJob.created_at >= _month_start(), SisgeoJob.attempts > 0))
         if used >= settings.sisgeo_jobs_monthly_limit:
             logger.warning("SiSGeo: limite mensal de %s análises atingido", settings.sisgeo_jobs_monthly_limit)
-            return False
+            return "limite"
     if _over_budget(db):
         logger.warning("SiSGeo: orçamento mensal de US$ %.2f atingido", settings.sisgeo_jobs_monthly_usd)
-        return False
+        return "limite"
     # Disjuntor: com falhas seguidas do executor, não faz o usuário esperar outra.
     recent = db.execute(select(SisgeoJob.status, SisgeoJob.error_code)
                         .where(SisgeoJob.status.in_((DONE, FAILED)), SisgeoJob.finished_at >= _now() - BREAKER_WINDOW)
                         .order_by(SisgeoJob.finished_at.desc()).limit(BREAKER_FAILURES)).all()
     if len(recent) == BREAKER_FAILURES and all(s == FAILED and code in INFRA_ERRORS for s, code in recent):
         logger.warning("SiSGeo: executor com falhas seguidas; conferência no servidor Web")
-        return False
-    return True
+        return "executor"
+    return None
 
 
 def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry: dict[str, Any], area_ha: float, engine: int,
-            sources: list[str] | None = None, profile: bool = False) -> SisgeoJob:
-    """Grava o pedido. Se o mesmo pedido do usuário já está em andamento, devolve o que existe."""
+            sources: list[str] | None = None, profile: bool = False, org_limit: int = 0, user_limit: int = 0) -> SisgeoJob:
+    """Grava o pedido. Se o mesmo pedido do usuário já está em andamento, devolve o que existe.
+
+    org_limit e user_limit: análises por mês da conta e do usuário (0 = sem limite)."""
     body = {"geometry": geometry, "engine": engine, "sources": sorted(sources) if sources else None, "profile": profile}
     request_key = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
@@ -147,6 +171,10 @@ def enqueue(db: Session, *, user_id: int, organization_id: int | None, geometry:
     pending = db.scalar(select(func.count()).select_from(SisgeoJob).where(SisgeoJob.user_id == user_id, SisgeoJob.status.in_(ACTIVE)))
     if pending >= MAX_PENDING_PER_USER:
         raise JobLimitError("Você já tem várias análises em andamento. Espere uma terminar e tente de novo.")
+    if org_limit > 0 and organization_id is not None and month_usage(db, organization_id=organization_id) >= org_limit:
+        raise JobLimitError(f"Sua conta já usou as {org_limit} análises deste mês. A contagem recomeça no dia 1º. O mapa continua disponível.")
+    if user_limit > 0 and month_usage(db, user_id=user_id) >= user_limit:
+        raise JobLimitError(f"Você já usou as {user_limit} análises deste mês. A contagem recomeça no dia 1º. O mapa continua disponível.")
     job_id = uuid.uuid4().hex
     payload = contract.JobInput(job_id, geometry, engine, tuple(sources) if sources else None, profile).to_dict()
     job = SisgeoJob(id=job_id, organization_id=organization_id, user_id=user_id, request_key=request_key, status=QUEUED, engine=engine,
@@ -220,13 +248,20 @@ def _change(sessions, job_id: str, attempt: int, *, cost: float = 0.0, **values:
     return bool(changed)
 
 
+def _minutes_left(spent_usd: float) -> float:
+    """Quantos minutos ainda cabem no teto de custo da análise, contando o preço máximo do executor."""
+    limit = get_settings().sisgeo_job_max_usd
+    return float("inf") if limit <= 0 else max(limit - spent_usd, 0.0) / FLEX_MAX_USD_H * 60
+
+
 def _attempt_failed(sessions, job_id: str, attempt: int, code: str, message: str | None = None, *, retryable: bool = True,
                     cost: float = 0.0) -> None:
     message = (message or MESSAGES.get(code) or "Não consegui concluir a análise agora.")[:300]
     values: dict[str, Any] = {"error_code": code[:40], "error_message": message, "external_ref": None}
     if retryable and attempt < _limit(get_settings().sisgeo_jobs_max_attempts):
         with sessions() as db:
-            retryable = not _over_budget(db)
+            spent = float(db.scalar(select(SisgeoJob.cost_usd).where(SisgeoJob.id == job_id)) or 0) + cost
+            retryable = not _over_budget(db) and _minutes_left(spent) >= 1
     else:
         retryable = False
     if retryable:
@@ -359,7 +394,7 @@ def claim_next(sessions, executor_name: str) -> tuple[str, int, dict[str, Any]] 
             return None
         job.status, job.attempts, job.executor, job.external_ref = RUNNING, job.attempts + 1, executor_name, None
         job.started_at = _now()
-        job.deadline_at = job.started_at + timedelta(minutes=_limit(settings.sisgeo_jobs_timeout_min))
+        job.deadline_at = job.started_at + timedelta(minutes=min(_limit(settings.sisgeo_jobs_timeout_min), max(_minutes_left(float(job.cost_usd or 0)), 1)))
         claimed = (job.id, job.attempts, json.loads(job.payload))
         db.commit()
         return claimed

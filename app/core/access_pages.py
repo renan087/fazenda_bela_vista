@@ -68,6 +68,7 @@ ACCESS_GROUPS: tuple[tuple[str, str, tuple[tuple[str, str, tuple[str, ...], str 
         ("setores", "Setores e talhões", ("/setores", "/talhoes"), perms.PAGE_PRODUCTIVE_UNIT),
         ("variedades", "Variedades", ("/variedades",), perms.PAGE_VARIETIES),
         ("equipe", "Equipe e diárias", ("/equipe",), perms.PAGE_TEAM),
+        ("sisgeo", "SiSGeo (análise de área)", ("/analise-area",), None),
     )),
     ("lavoura", "Lavoura", (
         ("lavoura", "Visão geral", ("/lavoura", "/operacoes"), perms.PAGE_OPERATIONS),
@@ -106,6 +107,8 @@ ACCESS_GROUPS: tuple[tuple[str, str, tuple[tuple[str, str, tuple[str, ...], str 
 )
 
 SOON_PAGES: frozenset[str] = frozenset({"relatorio"})
+# Página criada depois que os perfis já estavam em uso: a falta dela não marca o usuário como "ajustado".
+UNCOUNTED_PAGES: frozenset[str] = frozenset({"sisgeo"})
 ALWAYS_VISIBLE_PAGES: frozenset[str] = frozenset({"inicio"})
 
 PAGE_GROUP: dict[str, str] = {key: group for group, _, pages in ACCESS_GROUPS for key, *_ in pages}
@@ -181,6 +184,10 @@ def expand_access_codes(codes) -> frozenset[str]:
             write = perms.write_permission_for_page(legacy)
             if write and write in result:
                 result.add(edit_code(key))
+        if perms.PAGE_PRODUCTIVE_UNIT in result:  # quem cuida das fazendas usa o SiSGeo
+            result.add(view_code("sisgeo"))
+            if edit_code("fazendas") in result:
+                result.add(edit_code("sisgeo"))
         if perms.PAGE_IRRIGATION in result and view_code("balanco") not in result:
             result.add(view_code("balanco"))
             any_page = True
@@ -236,7 +243,7 @@ ACCESS_PROFILES: tuple[dict, ...] = (
     {
         "key": "agronomia", "label": "Agronomia",
         "desc": "planeja e acompanha a lavoura, o clima e os setores",
-        "levels": _levels(lambda g, k: EDIT if g in {"lavoura", "clima"} or k in {"agenda", "mapa", "setores", "variedades"} else (
+        "levels": _levels(lambda g, k: EDIT if g in {"lavoura", "clima"} or k in {"agenda", "mapa", "setores", "variedades", "sisgeo"} else (
             NONE if g in {"colheita", "financeiro", "documentos"} or k == "equipe" else VIEW)),
         "team": (),
     },
@@ -305,7 +312,7 @@ def closest_profile(levels: dict[str, int], team) -> tuple[dict, int]:
     team_set = set(team)
 
     def diff(profile: dict) -> int:
-        return sum(1 for key in PAGE_KEYS if levels.get(key, 0) != profile["levels"][key]) + sum(
+        return sum(1 for key in PAGE_KEYS if key not in UNCOUNTED_PAGES and levels.get(key, 0) != profile["levels"][key]) + sum(
             1 for code in TEAM_MONEY_CODES if (code in team_set) != (code in profile["team"])
         )
 

@@ -40,6 +40,18 @@ services:
         sync: false
       - key: SISGEO_DEFAULT_ENGINE
         sync: false
+      - key: SISGEO_RELEASE
+        sync: false
+      - key: SISGEO_EXECUTOR
+        sync: false
+      - key: SISGEO_RENDER_TASK
+        sync: false
+      - key: RENDER_API_KEY
+        sync: false
+      - key: SISGEO_JOBS_MONTHLY_USD
+        sync: false
+      - key: SISGEO_EE_USD_PER_EECU_H
+        sync: false
       - key: GOOGLE_MAP_TILES_API_KEY
         sync: false
       - key: MAPBIOMAS_ALERTA_EMAIL

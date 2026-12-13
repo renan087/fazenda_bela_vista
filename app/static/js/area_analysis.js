@@ -1,4 +1,4 @@
-/* Análise de área (em teste): perímetro → conferir → uso do solo por satélite. */
+/* SiSGeo (Análise de área): perímetro → conferir → uso do solo por satélite. */
 (() => {
   const root = document.querySelector('[data-aa]');
   if (!root || !window.L) return;
@@ -1266,7 +1266,7 @@
     if (tab === 'uso' && v.draft) {
       const st = v.data.by_status_ha || {};
       box.innerHTML = `<div class="aa-chips"><span class="aa-chip">${chkOpen().length ? 'Prévia · ainda não confirmada' : 'Prévia do SiSFarm'}</span></div>`
-        + `<p class="aa-ck-p">${st.sugestao_alta_confianca ? `<b>${fmtHa(st.sugestao_alta_confianca)}</b> revistos pelo SiSFarm sobre o mapa do MapBiomas. ` : ''}${st.confirmado_usuario ? `<b>${fmtHa(st.confirmado_usuario)}</b> confirmados por você. ` : ''}O laudo usa só o que você confirmar.</p>`;
+        + `<p class="aa-ck-p">${st.sugestao_alta_confianca ? `<b>${fmtHa(st.sugestao_alta_confianca)}</b> revistos pelo SiSFarm sobre o mapa ${chk.data?.engine?.base === 'worldcover' ? 'da ESA' : 'do MapBiomas'}. ` : ''}${st.confirmado_usuario ? `<b>${fmtHa(st.confirmado_usuario)}</b> confirmados por você. ` : ''}O laudo usa só o que você confirmar.</p>`;
       box.hidden = false;
       return;
     }
@@ -1435,7 +1435,7 @@
       state.result = await post('/analise-area/analisar', { geometry: JSON.stringify(p.geometry) });
       renderResult(state.result);
       loadBuildings();
-      if (state.result.source_key === 'mapbiomas') loadCheck();
+      if (state.result.can_review) loadCheck();
       ['relevo', 'solo', 'restr', 'clima'].forEach((k) => { if (!(k === 'restr' && !restrPick.size)) loadLazy(k); });
       show($('[data-aa-loading]'), false);
       show($('[data-aa-done]'), true);
@@ -1810,7 +1810,7 @@
     return v;
   };
   const clsOf = (key) => [...fixClasses, ...(state.result?.classes || []), ...(chk.data?.consolidated?.classes || [])].find((c) => c.key === key) || { key, name: '', color: '#9CA3AF' };
-  // Dúvidas do motor 5 com o parecer da IA: o que ela reconheceu vira sugestão desmarcada; o resto fica só como aviso.
+  // Dúvidas dos motores 5 e 6 com o parecer da IA: o que ela reconheceu vira sugestão desmarcada; o resto fica só como aviso.
   const DOUBT_TX = {
     pomar_visao: 'Parece ter fileiras de plantio, mas a imagem não dá certeza.',
     pomar: 'Parece pomar, mas o plantio não foi confirmado.',
@@ -1819,7 +1819,7 @@
   const chkDoubts = (data) => {
     const items = [];
     const notes = [];
-    if (data.engine_version !== 5) return { items, notes };  // nos motores anteriores as dúvidas seguem fora da tela
+    if (data.engine_version < 5) return { items, notes };  // nos motores anteriores as dúvidas seguem fora da tela
     const ai = Object.fromEntries((data.vision_ai?.resolved || []).map((x) => [x.doubt_id, x]));
     [...(data.doubts || [])].sort((a, b) => b.hectares - a.hectares).forEach((d) => {
       const says = ai[d.id];
@@ -1863,7 +1863,8 @@
   // Devolve null se a pessoa trocou de perímetro no meio do caminho (a análise antiga é cancelada).
   const chkWait = async (job, token, fields) => {
     const url = `/analise-area/conferencias/${job}`;
-    chk.job = job;
+    Object.assign(chk, { job, jobStatus: '', canceling: false });
+    chkRefresh();
     for (let fails = 0; ;) {
       await new Promise((done) => { setTimeout(done, 3000); });
       if (token !== chk.token) {
@@ -1885,7 +1886,8 @@
       if (gone) throw new Error(gone);
       const { status, result, reserva, message } = body.data;
       if (status === 'pronto') return result;
-      if (status === 'cancelado') throw new Error('Esta análise foi cancelada. Tente de novo.');
+      if (status !== chk.jobStatus) { chk.jobStatus = status; chkRefresh(); }
+      if (status === 'cancelado') throw new Error('O mapa continua disponível.');
       if (status === 'erro') {
         if (reserva) return post('/analise-area/conferir', { ...fields, reserva: '1' });
         throw new Error(message || 'Não deu certo agora. Tente de novo em alguns minutos.');
@@ -1980,11 +1982,21 @@
     wrap.innerHTML = '<div class="aa-sec">Revisão da imagem</div>';
     const line = (title, sub, tail) => `<div class="aa-lr is-static" style="grid-template-columns:14px minmax(0,1fr) auto"><span class="sw" style="background:#1F5FA8"></span><span class="n">${title}<small>${sub}</small></span>${tail || '<span></span>'}</div>`;
     if (chk.loading) {
-      wrap.insertAdjacentHTML('beforeend', line('O motor do SiSFarm está analisando a imagem…', 'Aprende a região e confere o perímetro · até 1 minuto', '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>'));
+      const tail = chk.job
+        ? `<button type="button" class="aa-bf-retry" data-ck-cancel${chk.canceling ? ' disabled' : ''}>${chk.canceling ? 'Cancelando…' : 'Cancelar'}</button>`
+        : '<span class="aa-spin aa-bf-spin" aria-hidden="true"></span>';
+      wrap.insertAdjacentHTML('beforeend', chk.job && chk.jobStatus === 'na_fila'
+        ? line('Sua análise está na fila…', 'Começa sozinha assim que houver vaga', tail)
+        : line('O SiSFarm está analisando a imagem…', 'Áreas grandes podem levar alguns minutos', tail));
+      wrap.querySelector('[data-ck-cancel]')?.addEventListener('click', () => {
+        chk.canceling = true;
+        chkRefresh();
+        post(`/analise-area/conferencias/${chk.job}/cancelar`, {}).catch(() => { chk.canceling = false; chkRefresh(); });
+      });
       return wrap;
     }
     if (chk.error) {
-      wrap.insertAdjacentHTML('beforeend', line('Não deu para conferir', '<span data-e></span>', '<button type="button" class="aa-bf-retry">Tentar de novo</button>'));
+      wrap.insertAdjacentHTML('beforeend', line(chk.canceling ? 'Revisão cancelada' : 'Não deu para conferir', '<span data-e></span>', '<button type="button" class="aa-bf-retry">Tentar de novo</button>'));
       wrap.querySelector('[data-e]').textContent = chk.error;
       wrap.querySelector('button').addEventListener('click', loadCheck);
       return wrap;

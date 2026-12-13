@@ -9,7 +9,7 @@ from app.services import area_analysis, area_check
 from tests.test_area_analysis import ADMIN, SQUARE, area_app  # noqa: F401  (fixture da página)
 
 
-@pytest.mark.parametrize("value,expected", [("1", 1), ("2", 2), ("3", 3), (" 4 ", 4), ("5", 5), ("", 5), ("9", 5), ("motor 4", 5)])
+@pytest.mark.parametrize("value,expected", [("1", 1), ("2", 2), ("3", 3), (" 4 ", 4), ("5", 5), ("6", 6), ("", 5), ("9", 5), ("motor 4", 5)])
 def test_default_engine_from_settings(monkeypatch, value, expected):
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", value)
     assert area_check.default_engine() == expected
@@ -29,7 +29,7 @@ def test_route_uses_default_engine_and_url_still_wins(area_app, monkeypatch):  #
 def test_engine_5_by_url_is_admin_only(area_app, monkeypatch):  # noqa: F811
     """O motor 5 pode esgotar a memória do servidor Web: quem não é super admin fica com o motor padrão."""
     seen = []
-    monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or {"ok": 1})
+    monkeypatch.setattr(area_check, "check_land_use", lambda g, version=1, *a: seen.append(version) or {"engine": {}})
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     made = area_app.post("/analise-area/acessos/criar",
                          data={"csrf_token": csrf, "name": "Convidado", "email": "convidado_motor@exemplo.com"}).json()
@@ -38,11 +38,13 @@ def test_engine_5_by_url_is_admin_only(area_app, monkeypatch):  # noqa: F811
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "4")
     for motor in ("5", "3"):
         assert area_app.post("/analise-area/conferir", data={**form, "motor": motor}).status_code == 200
-    assert seen == [4, 3]
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "6")  # o 6 nunca roda no Web para quem não é super admin
+    assert area_app.post("/analise-area/conferir", data=form).status_code == 200
+    assert seen == [4, 3, 4]
 
 
 @pytest.mark.parametrize("version,broken,chain", [
-    (5, {5}, [5, 4]), (5, {5, 4}, [5, 4, 1]), (4, {4}, [4, 1]), (3, {3}, [3, 1]), (2, {2}, [2, 1]),
+    (6, {6}, [6, 5]), (6, {6, 5, 4}, [6, 5, 4, 1]), (5, {5}, [5, 4]), (5, {5, 4}, [5, 4, 1]), (4, {4}, [4, 1]), (3, {3}, [3, 1]), (2, {2}, [2, 1]),
 ])
 def test_every_engine_has_a_fallback(monkeypatch, version, broken, chain):
     tried = []
@@ -54,6 +56,7 @@ def test_every_engine_has_a_fallback(monkeypatch, version, broken, chain):
         return {"engine": {}, "engine_version": v}
 
     monkeypatch.setattr(area_check, "_check_land_use", fake)
+    monkeypatch.setattr(area_analysis, "_ee_credentials", lambda: {"client_email": "conta@x"})
     out = area_check.check_land_use(SQUARE, version=version)
     assert tried == chain and out["engine_version"] == chain[-1]
     assert out["engine"] == {"reserva": True, "reserva_de": version}

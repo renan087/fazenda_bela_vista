@@ -29,6 +29,7 @@ class SubscriptionPlan(Base):
     max_assistant_messages: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Pezinho por mes; vazio = sem limite
     max_nfe_per_month: Mapped[int | None] = mapped_column(Integer, nullable=True)  # NF-e emitidas por mes
     max_documents_per_month: Mapped[int | None] = mapped_column(Integer, nullable=True)  # documentos para assinatura por mes
+    max_sisgeo_per_month: Mapped[int | None] = mapped_column(Integer, nullable=True)  # analises do SiSGeo por mes; vazio = limite padrao
     modules_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     trial_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
