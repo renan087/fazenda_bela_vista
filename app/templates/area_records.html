@@ -86,6 +86,10 @@
 .ri-menu-p hr{height:1px;margin:6px 4px;border:0;background:var(--ri-line2)}
 .ri-menu-p .is-danger,.ri-menu-p .is-danger svg{color:#B42318}.ri-menu-p .is-danger:hover{background:#FDECEA}
 .ri-side-in.is-swap{opacity:0}
+/* nome e botões ficam parados; só a ficha rola por baixo */
+.ri-fixo{position:sticky;top:-20px;z-index:5;display:flex;flex-direction:column;gap:14px;margin:-20px -18px -14px;padding:20px 18px 14px;border-bottom:1px solid transparent;background:#fff;transition:border-color .16s}
+.ri-side-in.is-rolou .ri-fixo{border-bottom-color:var(--ri-line)}
+.ri-side-in>:not(.ri-fixo) :is(a,button,input),.ri-side-in>:is(a,button){scroll-margin-top:210px} /* foco pelo teclado não some atrás do cabeçalho */
 .ri-side-head{display:flex;align-items:flex-start;gap:12px}
 .ri-side-head .ri-av{width:48px;height:48px;border-radius:14px;font-size:15px}
 .ri-side-tt{flex:1;min-width:0}
@@ -157,7 +161,7 @@
  .ri-row.is-on{box-shadow:none;background:none}
  .ri-side{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:1240;max-height:88vh;border-radius:18px 18px 0 0;border:0;box-shadow:0 -20px 60px rgba(10,16,13,.25);transform:translateY(104%);transition:transform .24s ease;visibility:hidden}
  .ri-side.is-open{transform:none;visibility:visible}
- .ri-side-in{padding:16px 18px 24px}
+ .ri-side-in{padding:16px 18px 24px}.ri-fixo{top:-18px;margin-top:-18px;padding-top:18px}
  .ri-side-x{display:grid;margin:-6px -8px 0 0;width:44px;height:44px}
  .ri-side-scrim{position:fixed;inset:0;z-index:1230;background:rgba(10,16,13,.4);opacity:0;transition:opacity .2s}
  .ri-side-scrim.is-on{opacity:1}
@@ -175,6 +179,7 @@
  .ri-row-title,.ri-row-sub{white-space:normal;overflow-wrap:anywhere}
  .ri-dlg{align-items:flex-end;padding:0}.ri-dlg-box{width:100%;border-radius:18px 18px 0 0}
 }
+@media (max-height:480px){.ri-fixo{position:relative;top:0}}
 @media (prefers-reduced-motion:reduce){.ri *{transition:none!important}}
 </style>
 <div class="ri" data-ri data-view="{{ ar_view }}" data-csrf="{{ csrf_token }}">
@@ -238,5 +243,5 @@
 <script src="/static/js/sisgeo_endereco.js?v=1"></script>
 <script src="/static/js/sisgeo_imovel.js?v=5"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/area_records.js?v=14"></script>
+<script src="/static/js/area_records.js?v=15"></script>
 {% endblock %}

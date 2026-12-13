@@ -221,13 +221,13 @@
   const sideProp = (p) => {
     const reps = data.reports.filter((r) => r.property_id === p.id);
     const canGo = p.has_geometry || p.car_number;
-    return `<div class="ri-side-head"><span class="ri-av">${esc(initials(p.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(p.name)}</h3>${copyIcon(p.name, 'Nome do imóvel')}</div><p>${esc([p.location || 'Município não informado', ha(p.total_area_ha)].filter(Boolean).join(' · '))}</p></div>${menuProp(p, reps, canGo)}
+    return `<div class="ri-fixo"><div class="ri-side-head"><span class="ri-av">${esc(initials(p.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(p.name)}</h3>${copyIcon(p.name, 'Nome do imóvel')}</div><p>${esc([p.location || 'Município não informado', ha(p.total_area_ha)].filter(Boolean).join(' · '))}</p></div>${menuProp(p, reps, canGo)}
       <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>
       <div class="ri-acts is-two">
         ${canGo ? `<a class="ri-btn is-primary" href="/sisgeo?imovel=${p.id}">${ic('map', 17)}Analisar</a>`
     : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar perímetro</button>`}
         <button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 16)}Editar imóvel</button>
-      </div>
+      </div></div>
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
@@ -329,12 +329,12 @@
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);
-    return `${head(esc(initials(c.name)), 'is-user', c.name, c.document_label || 'Sem CPF/CNPJ')}
+    return `<div class="ri-fixo">${head(esc(initials(c.name)), 'is-user', c.name, c.document_label || 'Sem CPF/CNPJ')}
       <div class="ri-acts">
         <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo?cliente=${c.id}">${ic('plus', 17, 2.2)}Novo imóvel deste cliente</a>
         <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar</button>
         <a class="ri-btn" href="/sisgeo/laudos?cliente=${c.id}">${ic('doc', 16)}Laudos</a>
-      </div>
+      </div></div>
       <div class="ri-kvs">
         ${kv('CPF/CNPJ', c.document_label ? copyBtn(c.document_label, 'documento') : '', true)}
         ${kv('Telefone', c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '', true)}
@@ -349,12 +349,12 @@
       ${miniReports(reps)}
       <button type="button" class="ri-link is-danger" data-act="del-client" data-id="${c.id}">${ic('trash', 16)}Excluir cliente</button>`;
   };
-  const sideReport = (r) => `${head(ic('doc', 22), 'is-doc', r.property_name || 'Imóvel sem nome', `Laudo nº ${r.number} · ${r.created_at}`)}
+  const sideReport = (r) => `<div class="ri-fixo">${head(ic('doc', 22), 'is-doc', r.property_name || 'Imóvel sem nome', `Laudo nº ${r.number} · ${r.created_at}`)}
       <div class="ri-acts">
         <a class="ri-btn is-primary" href="/sisgeo/laudos/${r.id}/pdf" download>${ic('down', 17)}Baixar PDF</a>
         <a class="ri-btn" href="/sisgeo/laudos/${r.id}/pdf?ver=1" target="_blank" rel="noopener">${ic('eye', 16)}Ver</a>
         ${r.has_geometry ? `<a class="ri-btn" href="/sisgeo?laudo=${r.id}">${ic('map', 16)}Reabrir no mapa</a>` : ''}
-      </div>
+      </div></div>
       <div class="ri-kvs">
         ${kv('Fazenda', r.property_id ? `<a href="/sisgeo/imoveis?imovel=${r.property_id}">${esc(r.property_name)}</a>` : r.property_name, !!r.property_id)}
         ${kv('Cliente', r.client_name || 'Sem cliente')}
@@ -376,7 +376,11 @@
     setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; temMais(); }, 90);
   }
   // sem barra de rolagem: um esmaecido no pé mostra que a ficha continua
-  function temMais() { sideIn.classList.toggle('is-mais', sideIn.scrollHeight - sideIn.clientHeight - sideIn.scrollTop > 4); }
+  // e uma linha sob o cabeçalho, que fica fixo, mostra que há conteúdo por trás dele
+  function temMais() {
+    sideIn.classList.toggle('is-mais', sideIn.scrollHeight - sideIn.clientHeight - sideIn.scrollTop > 4);
+    sideIn.classList.toggle('is-rolou', sideIn.scrollTop > 2);
+  }
   sideIn.addEventListener('scroll', temMais, { passive: true });
 
   // menu de três pontinhos: fecha ao clicar fora, com Esc e ao escolher
@@ -400,7 +404,7 @@
     p.hidden = false;
     p.getBoundingClientRect();
     p.classList.add('is-on');
-    if (!e.detail) p.querySelector('[role=menuitem]').focus(); // aberto pelo teclado
+    if (!e.detail) p.querySelector('[role=menuitem]').focus({ preventScroll: true }); // aberto pelo teclado
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && fechaMenu(true)) { e.stopImmediatePropagation(); return; }
