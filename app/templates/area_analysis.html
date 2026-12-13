@@ -1,5 +1,5 @@
 {% extends "area_analysis_layout.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=2">{% endblock %}
 {% macro ic(name, size=18, sw=1.8) -%}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
@@ -167,6 +167,10 @@
 .aa-dp-cancel{min-height:44px;padding:0 12px;border:0;background:transparent;color:#5B6660;font:inherit;font-size:13px;font-weight:600;border-radius:10px;cursor:pointer}
 .aa-dp-cancel:hover{color:#16201A;background:rgba(22,32,26,.05)}
 .aa-dp-act .aa-btn{min-height:44px;padding:0 18px}
+/* Painel estreito (resultado aberto ao lado): primeiro o ícone sobe para cima do texto; mais estreito ainda, duas linhas. */
+.aa-dp{container:aa-dp/inline-size}
+@container aa-dp (max-width:545px){.aa-dp-tool{flex-direction:column;justify-content:center;gap:2px;min-height:44px;padding:4px 9px;font-size:11px}}
+@container aa-dp (max-width:430px){.aa-dp-ic{display:none}.aa-dp-area{padding-left:10px}.aa-dp-area b{font-size:17px}.aa-dp-bar{flex-wrap:wrap}.aa-dp-tools{flex:1 0 100%}.aa-dp-tool{flex:1;padding:4px 2px}.aa-dp-act{flex:1 0 100%;margin-left:0}.aa-dp-act .aa-btn{flex:1;justify-content:center}}
 @media (max-width:639px){
  .aa-dp{left:0;right:0;bottom:0;width:auto;border-radius:22px 22px 0 0;padding:12px 12px 14px}
  .aa-dp-ic{display:none}

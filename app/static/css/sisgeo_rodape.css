@@ -10,7 +10,7 @@
 .aa .sr-bar .leaflet-control-scale{float:none;clear:both;margin:0}
 .aa .sr-bar .leaflet-control-scale-line{box-sizing:border-box;height:15px;padding:0 4px 1px;border:solid rgba(255,255,255,.75);border-width:0 1px 1px;background:none;color:#fff;font:500 11.5px/13px Inter,system-ui,sans-serif;text-align:right;text-shadow:none}
 .sr-bar.is-3d :is(.leaflet-control-attribution,[data-rp-esc]){display:none}
-@container (max-width:760px){[data-rp-cam],[data-rp-pct]{display:none}}
+@container (max-width:760px){[data-rp-cam],[data-rp-pct],.sr-w{display:none}}
 @media (max-width:1023px){.sr-bar{flex-wrap:wrap}.sr-w{display:none}}
 @media (max-width:639px){
  .sr-bar{padding:4px 12px;gap:1px 12px}.sr-cred{flex-basis:100%;order:2}.sr-info{flex:1;justify-content:space-between;gap:10px}
@@ -33,3 +33,6 @@
  .aa-stage:has(.aa-entry:not([hidden])) .aa-tools{flex-direction:column;align-items:flex-start} /* ao lado do quadro de abertura, sem ficar embaixo dele */
 }
 @media (max-width:1023px){.aa .aa-kit .aa-tools .aa-base-btn{display:none}}
+/* Corrigindo: o quadro de desenho nunca fica embaixo do painel (tablet em pé) nem por cima de “Cores” (janela estreita). */
+@media (min-width:640px) and (max-width:1023px){.aa .aa-stage:has(.aa-dp.is-fx:not([hidden])) .aa-result{bottom:186px}}
+@media (min-width:1024px) and (max-width:1250px){.aa.is-fixing .aa-stage .aa-tools{bottom:268px}}
