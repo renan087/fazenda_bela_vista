@@ -189,3 +189,24 @@ def test_name_is_only_suggested_when_one_property_covers_the_area():
     assert sigef_lookup.group_parcels([_parcel("Gleba 01", "1", 90, 90, 90)])["nome"] == ""  # parte, não nome de fazenda
     assert sigef_lookup.group_parcels([_parcel("", "1", 90, 90, 90)])["nome"] == ""
     assert sigef_lookup.group_parcels([])["dono"] is None
+
+
+def test_registry_fields_leave_out_the_parcel_that_only_touches_the_border():
+    """Caso real (Fazenda Órion, Gleba B): a Gleba A tem o mesmo código do INCRA, mas só encosta na área analisada."""
+    groups = sigef_lookup.group_parcels([
+        _parcel("FAZENDA ÓRION - GLEBA B", "950.289.162.787-2", 5.03, 99.8, 5.04, registro_matricula="2750", registro_cns="00.745-0", cobertura_parcela_pct=99.8),
+        _parcel("FAZENDA ÓRION - GLEBA A", "950.289.162.787-2", 0.15, 2.9, 45.13, registro_matricula="2749", registro_cns="00.745-0", cobertura_parcela_pct=0.3)])
+    assert groups["cadastro"] == {"ccir": "950.289.162.787-2", "matricula": "2750", "cartorio": "CNS 00.745-0"}
+    # gleba pequena, mas toda dentro da área: a matrícula dela é do imóvel
+    both = sigef_lookup.group_parcels([_parcel("A", "1", 98, 98, 98, registro_matricula="10"), _parcel("B", "1", 2, 2, 2, registro_matricula="11", cobertura_parcela_pct=100)])
+    assert both["cadastro"]["matricula"] == "10, 11"
+    many = [_parcel("Sítio Real", "1", 40, 40, 40), _parcel("Sítio Sol", "2", 30, 30, 30)]
+    assert set(sigef_lookup.group_parcels(many)["cadastro"].values()) == {""}
+
+
+def test_registrations_that_do_not_fit_are_counted_and_never_cut():
+    codes = [str(10000 + n) for n in range(40)]
+    text = sigef_lookup._fits(codes, 120)
+    shown, rest = text.split(" e mais ")
+    assert len(text) <= 120 and shown.split(", ") == codes[:len(codes) - int(rest)]
+    assert sigef_lookup._fits(["2614"], 120) == "2614" and sigef_lookup._fits([], 120) == ""

@@ -101,11 +101,11 @@ window.SisgeoImovel = (() => {
       <div class="gi-f"><label class="gi-lab" for="gi-mun-${n}">Município${req}${src}</label><input class="gi-in" id="gi-mun-${n}" name="municipio" value="${esc(v.municipio || '')}" maxlength="120" autocomplete="off" list="gi-cid-${n}" placeholder="Escolha o município" data-gi-mun${soNome ? '' : ' required'}><datalist id="gi-cid-${n}" data-gi-cidades></datalist></div></div>
       <div class="gi-g2">${campo('declared_area_ha', 'Área total (ha)', v.declared_area_ha ? num(v.declared_area_ha) : '', { obrig: !soNome, doCar, ajuda: ajudaArea, attrs: haAttr })}</div>`;
   };
-  const camposRegistro = (v) => campo('ccir_number', 'CCIR', v.ccir_number, { ajuda: 'Certificado de Cadastro de Imóvel Rural, emitido pelo Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
-    + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
-    + campo('registration', 'Matrícula', v.registration, { attrs: 'maxlength="120" placeholder="Número da matrícula" autocomplete="off"' })
-    + campo('registry_office', 'Cartório de registro', v.registry_office, { attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' });
-  const camposArea = (v) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num(v.legal_reserve_ha) : '', { ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num(v.app_ha) : '', { ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
+  const camposRegistro = (v, doCar) => campo('ccir_number', 'CCIR', v.ccir_number, { doCar, ajuda: 'Certificado de Cadastro de Imóvel Rural, emitido pelo Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
+    + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { doCar, ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
+    + campo('registration', 'Matrícula', v.registration, { doCar, attrs: 'maxlength="120" placeholder="Número da matrícula" autocomplete="off"' })
+    + campo('registry_office', 'Cartório de registro', v.registry_office, { doCar, attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' });
+  const camposArea = (v, doCar) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num(v.legal_reserve_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num(v.app_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
   const camposAtividade = (v) => {
     const on = String(v.activities || '').split(',');
     return `<div class="gi-f" role="group" aria-label="Atividades da fazenda"><span class="gi-lab">Atividades da fazenda</span><div class="gi-chks">${ATIVIDADES.map(([k, t]) => `<label class="gi-chk"><span class="dt-chk"><input type="checkbox" class="dt-check" data-gi-atv value="${k}"${on.includes(k) ? ' checked' : ''}></span>${t}</label>`).join('')}</div></div>`;
@@ -212,8 +212,29 @@ window.SisgeoImovel = (() => {
 
   const achouCar = (d) => `<div class="gi-box is-ok">${ic('check', 18, 2.2)}<div><b>Imóvel encontrado no CAR</b>${esc([d.location, d.area_label].filter(Boolean).join(' · '))}</div></div>`;
   const buscaCar = (csrf, numero) => envia('/sisgeo/perimetro', csrf, { mode: 'car', car: numero }).then((o) => o.data);
-  // Nome do imóvel no registro do INCRA (SIGEF). Sem registro, com vários imóveis na área ou sem resposta, volta vazio.
-  const nomeNoIncra = (csrf, geometry) => envia('/sisgeo/sigef', csrf, { geometry: JSON.stringify(geometry) }).then((o) => o.data.grupos.nome || '').catch(() => '');
+  // Registro do imóvel no INCRA (SIGEF): { nome, cadastro: { ccir, matricula, cartorio } }, com textos vazios quando não há
+  // registro ou a área tem vários imóveis. Sem resposta do INCRA, volta null.
+  const registroNoIncra = (csrf, geometry) => envia('/sisgeo/sigef', csrf, { geometry: JSON.stringify(geometry) }).then((o) => (o.data.available ? o.data.grupos : null)).catch(() => null);
+  // Preenche um campo vazio e mostra de onde veio. O que a pessoa digitou nunca é trocado. Devolve se preencheu.
+  const preenche = (el, valor, origem) => {
+    if (!valor || el.value.trim()) return false;
+    el.value = valor;
+    el.dataset.giAuto = valor;
+    el.setAttribute('aria-invalid', 'false');
+    const selo = el.closest('.gi-f').querySelector('[data-gi-docar]');
+    if (selo) { selo.textContent = origem; selo.hidden = false; }
+    return true;
+  };
+  // Tira só o que foi preenchido sozinho e ninguém mudou.
+  const desfaz = (el) => {
+    if (el.dataset.giAuto && el.value === el.dataset.giAuto) {
+      el.value = '';
+      const selo = el.closest('.gi-f').querySelector('[data-gi-docar]');
+      if (selo) selo.hidden = true;
+    }
+    delete el.dataset.giAuto;
+  };
+  const areasDoCar = (el, d) => ['legal_reserve_ha', 'app_ha'].forEach((n) => { const i = el.querySelector(`[name="${n}"]`); desfaz(i); preenche(i, d[n] && num(d[n]), 'Do CAR'); });
 
   /* abrir(parte, { csrf, imovel, clientes, aoSalvar, avisa, sub })
      Com imovel.id grava no cadastro; sem id devolve só os valores (laudo de área ainda não cadastrada). */
@@ -264,14 +285,15 @@ window.SisgeoImovel = (() => {
     if (parte === 'car') {
       return abreGaveta({
         titulo: 'CAR do imóvel', sub: 'Consulte e complete com o recibo.',
-        corpo: `<div class="gi-f"><label class="gi-lab" for="gi-carn">Número do CAR</label><div class="gi-inl"><input id="gi-carn" class="gi-in is-mono" name="car_number" value="${esc(im.car_number || '')}" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-gi-consulta>Consultar</button></div><span class="gi-help">Nada muda no imóvel até você salvar.</span></div><div data-gi-achou></div>${camposArea(im)}`,
+        corpo: `<div class="gi-f"><label class="gi-lab" for="gi-carn">Número do CAR</label><div class="gi-inl"><input id="gi-carn" class="gi-in is-mono" name="car_number" value="${esc(im.car_number || '')}" maxlength="80" spellcheck="false" autocomplete="off" placeholder="UF-0000000-XXXX…"><button type="button" class="gi-btn" data-gi-consulta>Consultar</button></div><span class="gi-help">Nada muda no imóvel até você salvar.</span></div><div data-gi-achou></div>${camposArea(im, true)}`,
         pronto: (g) => {
           liga(g.corpo);
+          g.corpo.addEventListener('input', (e) => { const s = e.target.closest('.gi-f')?.querySelector('[data-gi-docar]'); if (s) s.hidden = true; });
           const b = g.corpo.querySelector('[data-gi-consulta]'); const inp = g.corpo.querySelector('#gi-carn');
           b.addEventListener('click', async () => {
             if (!inp.value.trim()) { g.erro('Informe o número do CAR.'); inp.focus(); return; }
             g.erro(''); b.disabled = true; b.textContent = 'Consultando…';
-            try { const d = await buscaCar(o.csrf, inp.value.trim()); inp.value = d.car_number || inp.value; g.corpo.querySelector('[data-gi-achou]').innerHTML = achouCar(d); } catch (err) { g.corpo.querySelector('[data-gi-achou]').innerHTML = ''; g.erro(err.message); }
+            try { const d = await buscaCar(o.csrf, inp.value.trim()); inp.value = d.car_number || inp.value; g.corpo.querySelector('[data-gi-achou]').innerHTML = achouCar(d); areasDoCar(g.corpo, d); } catch (err) { g.corpo.querySelector('[data-gi-achou]').innerHTML = ''; g.erro(err.message); }
             b.disabled = false; b.textContent = 'Consultar';
           });
         },
@@ -423,6 +445,6 @@ window.SisgeoImovel = (() => {
     return m;
   };
 
-  return { abrir, perimetro, miniMapa, buscaCar, nomeNoIncra, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+  return { abrir, perimetro, miniMapa, buscaCar, registroNoIncra, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
     campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
 })();

@@ -299,13 +299,36 @@ def _unique(values: Any) -> list[str]:
     return list(dict.fromkeys(v for v in (str(x or "").strip() for x in values) if v))
 
 
+def _fits(values: list[str], limit: int) -> str:
+    """Junta sem cortar um número ao meio quando não cabe tudo no campo do cadastro."""
+    for n in range(len(values), 0, -1):
+        text = ", ".join(values[:n]) + (f" e mais {len(values) - n}" if n < len(values) else "")
+        if len(text) <= limit:
+            return text
+    return ""
+
+
+def registry_fields(owner: dict[str, Any] | None) -> dict[str, str]:
+    """CCIR, matrícula e cartório para preencher o cadastro.
+
+    Um imóvel do INCRA pode ter glebas fora da área, que só encostam na divisa: a matrícula delas não entra. Vale a
+    parcela que está pelo menos pela metade dentro da área, ou que ocupa um quarto dela."""
+    if not owner:
+        return {"ccir": "", "matricula": "", "cartorio": ""}
+    inside = [p for p in owner["parcelas"] if float(p.get("cobertura_parcela_pct") or 0) >= 50 or float(p.get("sobreposicao_pct") or 0) >= 25]
+    split = lambda key: _unique(code for p in inside for code in str(p.get(key) or "").split(";"))  # noqa: E731
+    cns = split("registro_cns")
+    return {"ccir": owner["codigo"][:80], "matricula": _fits(split("registro_matricula"), 120), "cartorio": f"CNS {_fits(cns, 170)}" if cns else ""}
+
+
 def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
     """O SIGEF devolve parcelas; um imóvel pode ter várias, todas com o mesmo código do INCRA.
 
     - `dono`: o imóvel que cobre pelo menos 70% da área analisada.
     - `imoveis`: os outros que estão dentro dela.
     - `divisa`: vizinhos que pegam pouco da área e têm quase todo o imóvel do lado de fora.
-    - `nome`: nome do dono para sugerir no cadastro; vazio quando não dá para saber."""
+    - `nome`: nome do dono para sugerir no cadastro; vazio quando não dá para saber.
+    - `cadastro`: CCIR, matrícula e cartório do dono, também para sugerir."""
     groups: dict[str, dict[str, Any]] = {}
     for i, parcel in enumerate(parcels or []):
         key = parcel.get("codigo_imovel") or parcel.get("parcela_codigo") or f"sem-{i}"
@@ -328,7 +351,7 @@ def group_parcels(parcels: list[dict[str, Any]]) -> dict[str, Any]:
     inside = [g for g in ordered if g not in border]
     owner = inside[0] if inside and inside[0]["pct"] >= OWNER_PCT else None
     name = owner["nome"] if owner and not _ONLY_PART.match(owner["nome"]) else ""
-    return {"dono": owner, "imoveis": inside[1:] if owner else inside, "divisa": border, "nome": name}
+    return {"dono": owner, "imoveis": inside[1:] if owner else inside, "divisa": border, "nome": name, "cadastro": registry_fields(owner)}
 
 
 def with_groups(data: dict[str, Any]) -> dict[str, Any]:

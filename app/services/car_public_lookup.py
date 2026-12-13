@@ -124,6 +124,8 @@ def _lookup_via_portal(normalized: str) -> dict[str, Any] | None:
         "total_area": _number_or_none(details.get("haRegisteredArea") or dbf_meta.get("area")),
         "status": status_label,
         "condition": _clean_text(dbf_meta.get("tipo")),
+        "legal_reserve_ha": _declared_area(zip_bytes, "reserva_legal"),
+        "app_ha": _declared_area(zip_bytes, "preservacao_permanente"),
         "source": "Consulta Publica SICAR",
     }
 
@@ -214,6 +216,25 @@ def _extract_area_imovel_from_zip(zip_bytes: bytes) -> tuple[dict[str, Any] | No
     return geometry, meta
 
 
+def _declared_area(zip_bytes: bytes, theme: str) -> float | None:
+    """Área declarada no CAR (reserva legal ou APP), da linha "Total" do tema; None quando não há ou não dá para saber.
+
+    As outras linhas são partes que podem se sobrepor: somar daria um número diferente do recibo."""
+    try:
+        outer = zipfile.ZipFile(io.BytesIO(zip_bytes))
+        name = next((n for n in outer.namelist() if theme in n.lower() and n.lower().endswith(".zip")), None)
+        if not name:
+            return None
+        inner = zipfile.ZipFile(io.BytesIO(outer.read(name)))
+        dbf = next((n for n in inner.namelist() if n.lower().endswith(".dbf")), None)
+        rows = _parse_dbf_rows(inner.read(dbf), limit=10000) if dbf else []
+    except (zipfile.BadZipFile, KeyError, OSError):
+        return None
+    totals = [r for r in rows if "total" in _ascii_lower(r.get("tema", ""))] or (rows if len(rows) == 1 else [])
+    area = _number_or_none(totals[0].get("area")) if len(totals) == 1 else None
+    return area or None
+
+
 def _parse_shp_records(data: bytes) -> list[dict[str, Any]]:
     """Lê cada registro individual de um shapefile de polígonos (tipo 5, 15 ou 25)."""
     if len(data) < 100 or struct.unpack(">i", data[:4])[0] != 9994:
@@ -254,7 +275,7 @@ def _parse_shp_records(data: bytes) -> list[dict[str, Any]]:
     return out
 
 
-def _parse_dbf_rows(data: bytes) -> list[dict[str, str]]:
+def _parse_dbf_rows(data: bytes, limit: int = 50) -> list[dict[str, str]]:
     """Lê atributos de um arquivo dBASE III (.dbf) sem dependências externas."""
     if len(data) < 33:
         return []
@@ -270,7 +291,7 @@ def _parse_dbf_rows(data: bytes) -> list[dict[str, str]]:
             pos += 32
         rows: list[dict[str, str]] = []
         offset = header_len
-        for _ in range(min(num_records, 50)):
+        for _ in range(min(num_records, limit)):
             if offset + record_len > len(data):
                 break
             rec = data[offset:offset + record_len]

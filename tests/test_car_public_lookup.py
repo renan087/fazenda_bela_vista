@@ -219,3 +219,35 @@ def test_portal_consulta_car_returns_single_area_do_imovel_without_duplicating_l
 
     with pytest.raises(car_public_lookup.CarPublicLookupError, match="Nenhum imovel publico"):
         car_public_lookup.lookup_public_car("BA-2907103-000000000000")
+
+
+def _theme_zip(name: str, rows: list[tuple[str, str]]) -> bytes:
+    import io
+    import struct
+    import zipfile
+
+    fields = [("tema", 60), ("area", 34)]
+    rec_len = 1 + sum(size for _, size in fields)
+    dbf = bytearray(struct.pack("<BBBBIHH20x", 3, 26, 12, 12, len(rows), 32 + 32 * len(fields) + 1, rec_len))
+    for field, size in fields:
+        dbf.extend(field.encode().ljust(11, b"\x00") + b"C" + b"\x00" * 4 + bytes([size, 0]) + b"\x00" * 14)
+    dbf.append(0x0D)
+    for tema, area in rows:
+        dbf.extend(b" " + tema.encode().ljust(60) + area.encode().ljust(34))
+    inner, outer = io.BytesIO(), io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as zf:
+        zf.writestr(f"{name}.dbf", bytes(dbf))
+    with zipfile.ZipFile(outer, "w") as zf:
+        zf.writestr(f"{name}.zip", inner.getvalue())
+    return outer.getvalue()
+
+
+def test_declared_legal_reserve_and_app_come_from_the_total_row():
+    area = car_public_lookup._declared_area
+    reserve = _theme_zip("Reserva_Legal", [("Reserva Legal Proposta", "0.3757000000"), ("Área de Reserva Legal Total", "0.3757000000")])
+    assert area(reserve, "reserva_legal") == 0.38
+    assert area(reserve, "preservacao_permanente") is None  # imóvel sem APP declarada
+    many = [(f"APP de Rios {n}", "1.5") for n in range(80)] + [("APP Total", "90.25")]  # o total é a última linha
+    assert area(_theme_zip("Area_de_Preservacao_Permanente", many), "preservacao_permanente") == 90.25
+    assert area(_theme_zip("Reserva_Legal", [("Averbada", "1"), ("Proposta", "2")]), "reserva_legal") is None  # sem total, não adivinha
+    assert area(b"quebrado", "reserva_legal") is None

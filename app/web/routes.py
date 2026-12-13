@@ -26316,6 +26316,7 @@ async def area_analysis_perimeter(
                 car_number=data.get("car_number") or "",
             )
             result["car_status"] = data.get("status") or ""
+            result["legal_reserve_ha"], result["app_ha"] = data.get("legal_reserve_ha"), data.get("app_ha")
         elif mode == "arquivo":
             if arquivo is None or not arquivo.filename:
                 raise area_analysis.AreaAnalysisError("Escolha o arquivo do perímetro.")
