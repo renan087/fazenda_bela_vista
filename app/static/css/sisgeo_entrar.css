@@ -22,7 +22,10 @@ body{margin:0;background:#050908}a{color:#9BCB6B}a:hover{color:#B8DE90}
 .lg-scroll{scrollbar-width:none}.lg-scroll::-webkit-scrollbar{display:none}
 @container (max-width:1099px){.lg-col{margin-left:40px!important}.lg-top{padding:32px 40px!important}.lg-scrim{background:linear-gradient(90deg,rgba(5,9,8,.95) 0%,rgba(5,9,8,.86) 48%,rgba(5,9,8,0) 84%)!important}}
 @container (max-width:759px){.lg-col{margin:0 auto!important;width:100%!important;max-width:460px;padding:250px 20px 20px!important}.lg-s{align-self:end}.lg h1{font-size:34px}.lg-sub{margin:8px 0 20px;font-size:16px}.lg-top{padding:16px 20px!important}.lg-scrim{background:linear-gradient(0deg,#050908 46%,rgba(5,9,8,.78) 62%,rgba(5,9,8,0) 82%)!important}.lg-s.has-err.is-enter .lg-sub{display:none}.lg-s.has-err.is-enter .lg-err{margin-top:14px}}
+/* No celular é esta camada que recebe o toque, para a página rolar; sisgeo_entrar.js repassa ao planeta o toque fora do formulário. */
+@container (max-width:759px){.lg-scroll{pointer-events:auto!important;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.lg-col{padding-bottom:calc(20px + env(safe-area-inset-bottom))!important}}
 @container (max-width:759px) and (max-height:760px){.lg-col{padding-top:170px!important}}
+@container (max-width:759px) and (max-height:700px){.lg-col{padding-top:92px!important}.lg h1{font-size:30px}}
 @container (min-width:760px) and (max-height:760px){.lg h1{font-size:42px}}
 @media (prefers-reduced-motion:reduce){.lg *{transition-duration:.01s!important;transition-delay:0s!important}}
 

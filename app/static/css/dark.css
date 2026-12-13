@@ -12105,7 +12105,7 @@ html[data-sf-theme="dark"] .aa-ld-foot .aa-btn { border-color: #222C27; backgrou
 html[data-sf-theme="dark"] .aa-ld-foot .aa-btn.is-primary { background: #4E7A3E; border-color: #446A36; color: #fff; }
 html[data-sf-theme="dark"] .aa-ld-foot .aa-btn.is-primary:hover { background: #5A8A48; }
 @media (max-width:639px) {
-  html[data-sf-theme="dark"] .aa-sheet-handle { background: rgba(22,32,26,.2); }
+  html[data-sf-theme="dark"] .aa-sheet-handle::before { background: rgba(22,32,26,.28); }
 }
 html[data-sf-theme="dark"] .aa-fx-x { background: transparent; color: #E8EDE9; }
 html[data-sf-theme="dark"] .aa-fx-x:hover { background: rgba(22,32,26,.06); }

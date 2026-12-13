@@ -232,3 +232,12 @@ def test_recovery_for_a_sisfarm_account_keeps_the_usual_screen(door):
     client.get("/sisgeo/entrar")
     page = client.get(f"/login/redefinir-senha?token={reset}")
     assert page.status_code == 200 and "data-lg" not in page.text
+
+
+def test_phone_login_layer_receives_touch_so_the_page_scrolls():
+    """Sem isto, no celular o toque vai para o planeta e o botão do Google fica cortado, sem rolagem."""
+    from pathlib import Path
+
+    css = Path("app/static/css/sisgeo_entrar.css").read_text(encoding="utf-8")
+    assert "@container (max-width:759px){.lg-scroll{pointer-events:auto!important" in css
+    assert ".lg-scroll{scrollbar-width:none}" in css

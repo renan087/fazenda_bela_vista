@@ -721,8 +721,13 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
  .aa-base-pop{left:auto;right:0;transform-origin:top right;width:min(300px,calc(100vw - 32px))}
  .aa-entry,.aa-result{left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72%;border-radius:24px 24px 0 0;padding:10px 16px 16px}
  .aa-entry{animation-name:aa-from-below}.aa-entry.is-leaving{animation-name:aa-to-below}.aa-entry.is-arriving>*{animation-name:aa-item-up}
- .aa-result{height:62%}
- .aa-sheet-handle{display:block;width:40px;height:4px;border-radius:4px;background:rgba(22,32,26,.2);margin:0 auto 6px;flex:none}
+ .aa-sheet-handle{display:flex;align-items:center;justify-content:center;height:30px;margin:-10px -16px -2px;flex:none;touch-action:none;cursor:grab}
+ .aa-sheet-handle::before{content:"";width:42px;height:5px;border-radius:5px;background:rgba(22,32,26,.28)}
+ .aa-result .aa-head,.aa-entry-h,.aa-peek{touch-action:none}
+ .aa-result{height:calc(62% + var(--aa-up,0px));max-height:calc(100% - 10px)}
+ .aa.is-tall .aa-result{height:calc(100% - 84px + var(--aa-up,0px))}
+ .aa-result.is-pulled,.aa-entry.is-pulled{transition:none!important}
+ .aa.is-tall :is(.aa-actions,.aa-tools,.aa-base){opacity:0;visibility:hidden}
  .aa-confirm{left:0;right:0;bottom:0;border-radius:22px 22px 0 0}
  .aa-confirm .aa-btn{flex:1}
  .aa-hero b{font-size:34px}
@@ -780,8 +785,9 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 .aa.is-collapsed .aa-result{transform:translateX(calc(100% + 40px));opacity:0;visibility:hidden}
 .aa.is-collapsed .aa-peek{opacity:1;visibility:visible;transform:none}
 @media (prefers-reduced-motion:no-preference){
- .aa-result{transition:transform .42s cubic-bezier(.2,.8,.2,1),opacity .3s ease,visibility 0s linear 0s}
+ .aa-result{transition:transform .42s cubic-bezier(.2,.8,.2,1),height .42s cubic-bezier(.2,.8,.2,1),opacity .3s ease,visibility 0s linear 0s}
  .aa.is-collapsed .aa-result{transition:transform .38s cubic-bezier(.4,0,.6,1),opacity .28s ease,visibility 0s linear .38s}
+ .aa-actions{transition:opacity .25s ease,visibility 0s linear .25s}.aa:not(.is-tall) .aa-actions{transition-delay:0s}
  .aa-peek{transition:opacity .25s ease,transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s linear .3s}
  .aa.is-collapsed .aa-peek{transition:opacity .3s ease .18s,transform .35s cubic-bezier(.2,.8,.2,1) .18s,visibility 0s}
 }
@@ -1114,5 +1120,5 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
-<script src="/static/js/area_analysis.js?v=60"></script>
+<script src="/static/js/area_analysis.js?v=61"></script>
 {% endblock %}

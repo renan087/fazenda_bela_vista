@@ -1776,6 +1776,7 @@
   const hideBtn = $('[data-aa-hide]');
   const peek = $('[data-aa-peek]');
   const collapse = (on, focus = true) => {
+    root.classList.remove('is-tall');
     if (root.classList.contains('is-collapsed') === on) return;
     root.classList.toggle('is-collapsed', on);
     hideBtn.setAttribute('aria-expanded', String(!on));
@@ -1785,8 +1786,71 @@
     v3.reframe();
     if (focus) (on ? peek : hideBtn).focus({ preventScroll: true });
   };
-  hideBtn.addEventListener('click', () => collapse(true));
-  peek.addEventListener('click', () => collapse(false));
+  // No celular o mapa acompanha o painel: ao recolher, o imóvel desce para o meio da parte livre; ao abrir, volta.
+  const fold = (on, focus) => {
+    const was = root.classList.contains('is-collapsed');
+    collapse(on, focus);
+    if (phone() && was !== on && !root.classList.contains('is-3d')) map.panBy([0, (on ? -1 : 1) * Math.round(root.querySelector('.aa-stage').clientHeight * 0.22)], { animate: !matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.4 });
+  };
+  hideBtn.addEventListener('click', () => fold(true));
+  peek.addEventListener('click', () => fold(false));
+
+  // No celular os painéis acompanham o dedo pelo tracinho: para baixo recolhe, para cima abre quase até o topo.
+  const pull = (grip, sheet, { ready, down, up, tap }) => {
+    let g = null;
+    const end = (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      const { dy, speed } = g;
+      const moved = g.moved;
+      g = null;
+      sheet.classList.remove('is-pulled');
+      const go = e.type === 'pointerup';
+      if (go && !moved) { if (tap && e.target.closest('.aa-sheet-handle')) tap(); return; }
+      void sheet.offsetHeight;  // parte de onde o dedo soltou
+      if (go && (dy > 90 || (dy > 24 && speed > 0.5))) down(dy);
+      else if (go && up && (dy < -50 || (dy < -16 && speed < -0.5))) up();
+      sheet.style.removeProperty('--aa-up');
+      if (!sheet.classList.contains('is-leaving')) sheet.style.transform = '';
+    };
+    grip.forEach((el) => {
+      el.addEventListener('pointerdown', (e) => {
+        if (g || e.button || !phone() || !ready() || e.target.closest('button,a,input,select')) return;
+        g = { id: e.pointerId, y: e.clientY, last: e.clientY, at: e.timeStamp, dy: 0, speed: 0, moved: false };
+        el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!g || e.pointerId !== g.id) return;
+        g.dy = e.clientY - g.y;
+        if (!g.moved && Math.abs(g.dy) < 6) return;
+        g.moved = true;
+        if (e.timeStamp > g.at) g.speed = (e.clientY - g.last) / (e.timeStamp - g.at);
+        g.last = e.clientY;
+        g.at = e.timeStamp;
+        sheet.classList.add('is-pulled');
+        sheet.style.transform = `translateY(${Math.max(0, g.dy)}px)`;
+        if (up) sheet.style.setProperty('--aa-up', `${Math.max(0, -g.dy)}px`);
+      });
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    });
+  };
+  const sheetEl = $('[data-aa-result]');
+  const tall = (on) => root.classList.toggle('is-tall', on);
+  map.on('movestart', () => tall(false));  // foi mostrar um ponto do mapa: o painel desce para ele aparecer
+  pull([sheetEl.querySelector('.aa-sheet-handle'), sheetEl.querySelector('.aa-head')], sheetEl, {
+    ready: () => hideBtn.offsetParent !== null,
+    down: (dy) => { if (root.classList.contains('is-tall') && dy < sheetEl.offsetHeight * 0.5) tall(false); else fold(true, false); },
+    up: () => tall(true),
+    tap: () => tall(!root.classList.contains('is-tall')),
+  });
+  pull([entry.querySelector('.aa-sheet-handle'), entry.querySelector('.aa-entry-h')], entry, {
+    ready: () => !entry.classList.contains('is-leaving'),
+    down: () => { $('[data-aa-entry-close]').click(); afterMove(() => { show(entry, false); entry.classList.remove('is-leaving'); entry.style.transform = ''; }); },
+  });
+  // A pílula que fica no lugar do painel também abre puxando para cima.
+  let peekY = 0;
+  peek.addEventListener('pointerdown', (e) => { peekY = e.clientY; peek.setPointerCapture(e.pointerId); });
+  peek.addEventListener('pointerup', (e) => { if (peekY - e.clientY > 16) fold(false, false); });
 
   // ---------------------------------------------------------------- corrigir
   // O técnico desenha a área que o satélite errou, escolhe a classe certa e confere o impacto antes de salvar.

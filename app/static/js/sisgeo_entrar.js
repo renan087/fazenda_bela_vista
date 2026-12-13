@@ -23,6 +23,15 @@
     document.body.append(tag);
   }
 
+  // No celular a camada do formulário fica por cima para a página rolar; o toque fora dos campos segue para o planeta.
+  const canvas = root.querySelector('.lg-canvas');
+  const layer = root.querySelector('.lg-scroll');
+  const logo = root.querySelector('.lg-top');
+  layer.addEventListener('scroll', () => { logo.style.transform = layer.scrollTop ? `translateY(${-layer.scrollTop}px)` : ''; }, { passive: true });
+  layer.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.lg-s > *')) canvas.dispatchEvent(new PointerEvent('pointerdown', e));
+  });
+
   const ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFB4A8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.1"/></svg>';
   const fail = (text) => {
     const step = $('.lg-s');
