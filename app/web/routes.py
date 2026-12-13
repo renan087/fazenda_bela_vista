@@ -27019,6 +27019,67 @@ def area_records_client_delete(request: Request, client_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_client(db, _area_scope(user), client_id), "Cliente excluído.")
 
 
+@router.get("/sisgeo/clientes/{client_id}/caf")
+def area_records_client_caf_cache(client_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Lê apenas o cache do CAF (custo zero, sem chamar a Infosimples e sem CPF na URL)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, caf_lookup
+
+    scope = _area_scope(user)
+    client = area_records.get_client(db, scope, client_id)
+    if client is None:
+        return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+    cached = caf_lookup.get_cached_caf(db, user.organization_id, client.document)
+    return JSONResponse({"ok": True, "configured": caf_lookup.is_configured(), "data": cached})
+
+
+@router.post("/sisgeo/caf/consultar")
+async def area_records_caf_consult(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    cpf: str = Form(""),
+    consent: str = Form(""),
+    force: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Consulta o CAF/UFPA (MDA) via API Infosimples com cache, controle de custos e consentimento LGPD."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, caf_lookup
+
+    raw_cpf = (cpf or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_cpf = client.document or raw_cpf
+
+    consent_ok = consent.strip().lower() in ("1", "true", "sim", "on")
+    force_refresh = force.strip().lower() in ("1", "true", "sim", "on")
+    try:
+        result = await run_in_threadpool(
+            caf_lookup.consult_caf,
+            db,
+            organization_id=user.organization_id,
+            cpf=raw_cpf,
+            consent_confirmed=consent_ok,
+            requested_by=user.email or "",
+            force_refresh=force_refresh,
+        )
+    except caf_lookup.CafLookupError as exc:
+        return JSONResponse({"ok": False, "message": exc.message, "code": exc.code, "retryable": exc.retryable}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na consulta CAF (Infosimples)")
+        return JSONResponse({"ok": False, "message": "Não foi possível consultar o CAF agora. Tente novamente mais tarde."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
 @router.post("/sisgeo/imoveis/salvar")
 async def area_records_property_save(
     request: Request,

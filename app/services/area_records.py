@@ -358,10 +358,18 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
 
 
 def reports_overview(db: Session, org_id: int | None) -> dict:
+    from app.services import caf_lookup
+
     data = overview(db, org_id)
     props = {p.id: p for p in list_properties(db, org_id)}
     clients = {c.id: c for c in list_clients(db, org_id)}
     data["reports"] = [saved_report_dict(r, props, clients) for r in list_saved_reports(db, org_id)]
+    caf_map = caf_lookup.get_cached_caf_map(db, _org(org_id), [c.get("document") or "" for c in data.get("clients") or []])
+    for item in data.get("clients") or []:
+        doc = digits(item.get("document"))
+        if len(doc) == 11 and doc in caf_map:
+            item["caf"] = caf_map[doc]
+    data["caf_configured"] = caf_lookup.is_configured()
     return data
 
 

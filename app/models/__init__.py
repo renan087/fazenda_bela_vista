@@ -26,6 +26,7 @@ from app.models.farm import Farm
 from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCache
+from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.models.sisgeo_analysis import SisgeoAnalysisPart
 from app.models.sisgeo_job import SisgeoJob
 from app.models.sisgeo_release import SisgeoRelease
@@ -116,6 +117,8 @@ __all__ = [
     "OrganizationAccessGrant",
     "SisgeoAnalysisPart",
     "SisgeoRelease",
+    "CafConsultation",
+    "CafConsultationLog",
     "AccountDeletionRequest",
     "SystemMaintenance",
     "SubscriptionNotice",

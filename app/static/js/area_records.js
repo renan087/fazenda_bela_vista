@@ -243,6 +243,58 @@
     aoMudarClientes: (c) => { data.clients = c; renderAll(); },
     aoSalvar: (out) => { data = { ...out.data, reports: out.data.reports || [] }; ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
   });
+  const cafBlock = (c) => {
+    const digits = String(c.document || '').replace(/\D+/g, '');
+    if (digits.length !== 11) {
+      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4><div class="ri-mini-none">${digits.length === 14 ? 'O CAF (UFPA) é consultado por CPF de pessoa física.' : 'Informe o CPF do cliente para consultar o CAF (MDA).'}</div></div>`;
+    }
+    const caf = c.caf;
+    if (caf && caf.status === 'encontrado' && caf.ufpa) {
+      const u = caf.ufpa;
+      const info = u.informacoes_ufpa || {};
+      const sit = (caf.situacao || '').toUpperCase();
+      const pillCls = sit.includes('ATIV') ? 'is-ok' : 'is-warn';
+      const membros = (u.composicao_familiar || []).map((m) => `${m.nome}${m.parentesco ? ` (${m.parentesco})` : ''}`).filter(Boolean);
+      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
+        <div class="ri-caf">
+          <div class="ri-caf-head"><b>Extrato UFPA</b><span class="ri-pill ${pillCls}">${esc(caf.situacao || 'Encontrado')}</span></div>
+          <div class="ri-kvs">
+            ${kv('Nº UFPA', caf.numero_ufpa ? copyBtn(caf.numero_ufpa, 'número do CAF') : '', true)}
+            ${kv('Enquadramento', caf.enquadramento_pronaf || '—')}
+            ${kv('Validade', caf.data_validade || '—')}
+            ${kv('Atividade', u.atividade_principal || '—')}
+            ${kv('Posse', info.condicao_posse || '—')}
+            ${kv('Estabelecimento', info.tamanho_imovel_principal || (info.total_estabelecimento_ha ? `${info.total_estabelecimento_ha} ha` : '—'))}
+            ${kv('Município', info.municipio_uf || '—')}
+            ${membros.length ? kv('Composição', membros.slice(0, 4).join(', ') + (membros.length > 4 ? ` (+${membros.length - 4})` : '')) : ''}
+          </div>
+          <div class="ri-caf-meta">Consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''} · MDA/CAF</div>
+          ${data.caf_configured ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para atualizar esta consulta.</span></label>
+          <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Atualizar CAF</button>` : ''}
+          <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
+        </div></div>`;
+    }
+    if (caf && caf.status === 'nao_encontrado') {
+      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
+        <div class="ri-caf">
+          <div class="ri-caf-head"><b>Sem inscrição no CAF</b><span class="ri-pill">Não encontrado</span></div>
+          <div class="ri-caf-meta">CPF ${esc(caf.cpf_masked || '')} consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''}.</div>
+          ${data.caf_configured ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para consultar novamente.</span></label>
+          <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Consultar novamente</button>` : ''}
+          <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
+        </div></div>`;
+    }
+    if (!data.caf_configured) {
+      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4><div class="ri-mini-none">Consulta automática ao CAF não ativada neste ambiente.</div></div>`;
+    }
+    return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
+      <div class="ri-caf">
+        <div class="ri-caf-head"><b>Consulta oficial (MDA)</b><span class="ri-pill is-info">Sob demanda</span></div>
+        <label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo que possuo autorização do titular (LGPD) para consultar o CPF no CAF/MDA.</span></label>
+        <button type="button" class="ri-btn is-sm is-primary" data-act="consult-caf" data-id="${c.id}" disabled>Consultar CAF (MDA)</button>
+        <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
+      </div></div>`;
+  };
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);
@@ -259,6 +311,7 @@
         ${kv('E-mail', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '', true)}
       </div>
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
+      ${cafBlock(c)}
       <p class="ri-sec">Imóveis <span>${props.length}</span></p>
       ${props.length ? `<div class="ri-mini">${props.map((p) => `<button type="button" class="ri-mini-it" data-act="go-prop" data-id="${p.id}"><span><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('chev', 17)}</span></button>`).join('')}</div>` : '<div class="ri-mini-none">Nenhum imóvel deste cliente.</div>'}
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
@@ -450,8 +503,47 @@
       case 'del-report':
         runDelete(`/sisgeo/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');
         break;
+      case 'consult-caf': {
+        if (!c || a.disabled) break;
+        const box = a.closest('.ri-caf');
+        const chk = box && box.querySelector(`[data-caf-consent="${id}"]`);
+        const errBox = box && box.querySelector(`[data-caf-err="${id}"]`);
+        if (!chk || !chk.checked) {
+          if (errBox) { errBox.textContent = 'Marque a autorização do titular (LGPD) antes de consultar.'; errBox.hidden = false; }
+          break;
+        }
+        if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
+        const prevTxt = a.textContent;
+        a.disabled = true;
+        a.textContent = 'Consultando…';
+        try {
+          const fd = new FormData();
+          fd.set('csrf_token', csrf);
+          fd.set('client_id', String(id));
+          fd.set('consent', '1');
+          if (a.dataset.force === '1') fd.set('force', '1');
+          const res = await fetch('/sisgeo/caf/consultar', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível consultar o CAF agora.');
+          c.caf = out.data;
+          renderSide();
+          toast(out.data.cooldown_notice || (out.data.from_cache ? 'CAF carregado do cache.' : 'CAF consultado com sucesso.'));
+        } catch (err) {
+          a.disabled = false;
+          a.textContent = prevTxt;
+          if (errBox) { errBox.textContent = err.message || 'Falha na consulta ao CAF.'; errBox.hidden = false; }
+        }
+        break;
+      }
       default:
     }
+  });
+  root.addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-caf-consent]');
+    if (!chk) return;
+    const box = chk.closest('.ri-caf');
+    const btn = box && box.querySelector('[data-act="consult-caf"]');
+    if (btn) btn.disabled = !chk.checked;
   });
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dlg.hidden) closeSheet(); });

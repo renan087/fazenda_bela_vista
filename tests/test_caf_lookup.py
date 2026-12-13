@@ -1,0 +1,331 @@
+"""Testes unitários da consulta CAF/UFPA via API Infosimples (100% simulados, zero chamadas pagas)."""
+from __future__ import annotations
+
+import threading
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db.base import Base
+from app.models.caf_consultation import CafConsultation, CafConsultationLog
+from app.services import caf_lookup as cl
+
+VALID_CPF = "52998224725"
+VALID_CPF_2 = "11144477735"
+
+
+def _make_db():
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine)
+    return SessionLocal()
+
+
+def _settings(**overrides):
+    defaults = {
+        "secret_key": "chave_secreta_padrao_teste",
+        "infosimples_cpf_hash_key": "chave_hmac_caf_teste",
+        "infosimples_api_token": "tok_secreto_teste_nao_vazar",
+        "infosimples_caf_enabled": True,
+        "infosimples_caf_timeout_s": 45,
+        "infosimples_caf_cache_days": 30,
+        "infosimples_caf_monthly_limit": 100,
+        "infosimples_caf_refresh_cooldown_min": 10,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def _ok_payload():
+    return {
+        "code": 200,
+        "code_message": "A requisição foi processada com sucesso.",
+        "errors": [],
+        "header": {"billable": True, "price": "0.06", "service": "mda/caf/ufpa"},
+        "data_count": 1,
+        "data": [
+            {
+                "numero_ufpa": "BA012026.01.000123456CAF",
+                "situacao": "ATIVA",
+                "data_inscricao": "16/07/2025",
+                "ultima_atualizacao": "01/11/2026",
+                "enquadramento_pronaf": "Grupo V",
+                "data_validade": "16/07/2027",
+                "especificacao_ufpa": {
+                    "atividade_principal": "Cafeicultura",
+                    "caracterizacao_ufpa": "Agricultor familiar",
+                },
+                "composicao_familiar": [
+                    {"nome": "Produtor Teste", "cpf": VALID_CPF, "relacao_parentesco_declarante": "Declarante", "mao_de_obra_familiar": "Sim"},
+                    {"nome": "Cônjuge Teste", "cpf": VALID_CPF_2, "relacao_parentesco_declarante": "Cônjuge", "mao_de_obra_familiar": "Sim"},
+                ],
+                "informacoes_ufpa": {
+                    "numero_imoveis_explorados": "1",
+                    "condicao_posse_uso_terra_imovel_principal": "Proprietário(a)",
+                    "tamanho_imovel_principal": "5,0400 ha",
+                    "total_estabelecimento_ha": "5,0400",
+                    "municipio_uf": "Planalto/BA",
+                },
+                "entidade_responsavel_inscricao": {
+                    "entidade": "ATER Bahia",
+                    "cnpj": "12.345.678/0001-99",
+                    "cadastrador": "Técnico ATER",
+                },
+                "formas_associativas": [],
+                "data_emissao_documento": "13/12/2026",
+            }
+        ],
+    }
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict, status_code: int = 200):
+        self._payload = payload
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            req = httpx.Request("POST", cl.INFOSIMPLES_CAF_URL)
+            raise httpx.HTTPStatusError("err", request=req, response=httpx.Response(self.status_code, request=req))
+
+    def json(self):
+        return self._payload
+
+
+def test_validate_cpf_blocks_invalid_and_cnpj_before_api():
+    assert cl.validate_cpf("529.982.247-25") == VALID_CPF
+    with pytest.raises(cl.CafLookupError) as exc_cnpj:
+        cl.validate_cpf("15.554.500/0001-42")
+    assert exc_cnpj.value.status_code == 422
+    assert "CNPJ" in exc_cnpj.value.message
+
+    with pytest.raises(cl.CafLookupError):
+        cl.validate_cpf("111.111.111-11")
+    with pytest.raises(cl.CafLookupError):
+        cl.validate_cpf("529.982.247-26")  # dígito verificador incorreto
+
+
+def test_consult_caf_requires_lgpd_consent():
+    db = _make_db()
+    with pytest.raises(cl.CafLookupError) as exc:
+        cl.consult_caf(
+            db,
+            organization_id=1,
+            cpf=VALID_CPF,
+            consent_confirmed=False,
+            requested_by="tec@fazenda.com",
+            settings=_settings(),
+        )
+    assert exc.value.status_code == 422
+    assert "LGPD" in exc.value.message
+
+
+def test_consult_caf_caches_result_masks_cpfs_and_prevents_duplicate_billing():
+    db = _make_db()
+    calls: list[dict] = []
+
+    class FakeClient:
+        def post(self, url, data=None):
+            assert url == cl.INFOSIMPLES_CAF_URL
+            assert data["ignore_site_receipt"] == "1"
+            calls.append(data)
+            return _FakeResponse(_ok_payload())
+
+    s = _settings()
+    r1 = cl.consult_caf(
+        db,
+        organization_id=10,
+        cpf=VALID_CPF,
+        consent_confirmed=True,
+        requested_by="tec@fazenda.com",
+        client=FakeClient(),
+        settings=s,
+    )
+    assert len(calls) == 1
+    assert r1["status"] == "encontrado"
+    assert r1["from_cache"] is False
+    assert r1["numero_ufpa"] == "BA012026.01.000123456CAF"
+    assert r1["enquadramento_pronaf"] == "Grupo V"
+    # CPFs dos membros devem estar mascarados
+    assert r1["ufpa"]["composicao_familiar"][0]["cpf_masked"] == "***.982.247-**"
+    assert VALID_CPF not in str(r1)
+
+    # Segunda consulta normal vem do cache sem chamar a Infosimples
+    r2 = cl.consult_caf(
+        db,
+        organization_id=10,
+        cpf=VALID_CPF,
+        consent_confirmed=True,
+        requested_by="tec@fazenda.com",
+        client=FakeClient(),
+        settings=s,
+    )
+    assert len(calls) == 1
+    assert r2["from_cache"] is True
+
+    # force_refresh dentro do cooldown de 10 min também não cobra de novo
+    r3 = cl.consult_caf(
+        db,
+        organization_id=10,
+        cpf=VALID_CPF,
+        consent_confirmed=True,
+        requested_by="tec@fazenda.com",
+        force_refresh=True,
+        client=FakeClient(),
+        settings=s,
+    )
+    assert len(calls) == 1
+    assert r3["from_cache"] is True
+    assert "cooldown_notice" in r3
+
+    # Trilha de auditoria: 1 paga + 2 cache hits
+    assert cl.monthly_billable_count(db, 10) == 1
+    assert db.query(CafConsultationLog).count() == 3
+
+
+def test_consult_caf_caches_code_612_not_found_and_enforces_monthly_limit():
+    db = _make_db()
+    calls = 0
+
+    class FakeClient:
+        def post(self, _url, data=None):
+            nonlocal calls
+            calls += 1
+            return _FakeResponse({
+                "code": 612,
+                "code_message": "Não encontrado.",
+                "header": {"billable": True, "price": "0.06"},
+                "data": [],
+            })
+
+    s = _settings(infosimples_caf_monthly_limit=1)
+    r1 = cl.consult_caf(db, organization_id=20, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=FakeClient(), settings=s)
+    assert r1["status"] == "nao_encontrado"
+    assert calls == 1
+
+    # Repetição do mesmo CPF não cobra novamente (vem do cache!)
+    r2 = cl.consult_caf(db, organization_id=20, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=FakeClient(), settings=s)
+    assert r2["from_cache"] is True
+    assert calls == 1
+
+    # Segundo CPF distinto bate no limite mensal de 1 consulta paga
+    with pytest.raises(cl.CafLookupError) as exc:
+        cl.consult_caf(db, organization_id=20, cpf=VALID_CPF_2, consent_confirmed=True, requested_by="a@b.com", client=FakeClient(), settings=s)
+    assert exc.value.status_code == 429
+    assert calls == 1
+
+
+def test_consult_caf_handles_infosimples_errors_without_leaking_token():
+    db = _make_db()
+    s = _settings()
+
+    class TimeoutApiClient:
+        def post(self, _url, data=None):
+            return _FakeResponse({"code": 605, "code_message": "Timeout", "header": {"billable": False, "price": "0"}})
+
+    with pytest.raises(cl.CafLookupError) as exc605:
+        cl.consult_caf(db, organization_id=30, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=TimeoutApiClient(), settings=s)
+    assert exc605.value.status_code == 504
+    assert exc605.value.retryable is True
+    assert "tok_secreto" not in exc605.value.message
+
+    class NoBalanceClient:
+        def post(self, _url, data=None):
+            return _FakeResponse({}, status_code=402)
+
+    with pytest.raises(cl.CafLookupError) as exc402:
+        cl.consult_caf(db, organization_id=30, cpf=VALID_CPF, consent_confirmed=True, requested_by="a@b.com", client=NoBalanceClient(), settings=s)
+    assert exc402.value.status_code == 503
+    assert "saldo" in exc402.value.message.lower()
+
+
+def test_consult_caf_concurrent_requests_call_api_only_once():
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    # Compartilha a mesma conexão in-memory entre threads via StaticPool
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine)
+
+    calls = 0
+    call_lock = threading.Lock()
+
+    class SlowFakeClient:
+        def post(self, _url, data=None):
+            nonlocal calls
+            with call_lock:
+                calls += 1
+            time.sleep(0.15)
+            return _FakeResponse(_ok_payload())
+
+    results = []
+    errors = []
+
+    def worker():
+        s_db = SessionLocal()
+        try:
+            res = cl.consult_caf(
+                s_db,
+                organization_id=40,
+                cpf=VALID_CPF,
+                consent_confirmed=True,
+                requested_by="u@test.com",
+                client=SlowFakeClient(),
+                settings=_settings(),
+            )
+            results.append(res)
+        except Exception as e:
+            errors.append(e)
+        finally:
+            s_db.close()
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    assert errors == []
+    assert len(results) == 2
+    assert calls == 1  # lock in-flight garantiu apenas 1 chamada paga!
+    assert sum(1 for r in results if r["from_cache"]) == 1
+
+
+def test_hmac_sha256_hash_defaults_and_pg_advisory_locks():
+    import hashlib
+    from app.core.config import Settings
+
+    # Defaults seguros: desativada por padrão e limite mensal inicial = 100
+    s_default = Settings(_env_file=None)
+    assert s_default.infosimples_caf_enabled is False
+    assert s_default.infosimples_caf_monthly_limit == 100
+    assert cl.is_configured(s_default) is False
+
+    # HMAC-SHA256 com chave secreta (não é SHA-256 puro sem chave)
+    h1 = cl.hash_cpf(VALID_CPF, settings=_settings(infosimples_cpf_hash_key="segredo_A"))
+    h2 = cl.hash_cpf(VALID_CPF, settings=_settings(infosimples_cpf_hash_key="segredo_B"))
+    plain_sha = hashlib.sha256(VALID_CPF.encode("ascii")).hexdigest()
+    assert len(h1) == 64
+    assert h1 != h2
+    assert h1 != plain_sha
+
+    # Em PostgreSQL, adquire pg_advisory_xact_lock na ordem organização -> CPF
+    executed = []
+
+    class FakePgDb:
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def execute(self, stmt, params=None):
+            executed.append((str(stmt), params))
+
+    assert cl._acquire_pg_advisory_locks(FakePgDb(), 7, h1) is True
+    assert len(executed) == 2
+    assert all("pg_advisory_xact_lock" in sql for sql, _ in executed)
+    assert executed[0][1]["k"] != executed[1][1]["k"]

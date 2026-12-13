@@ -58,6 +58,16 @@ services:
         sync: false
       - key: MAPBIOMAS_ALERTA_PASSWORD
         sync: false
+      - key: INFOSIMPLES_API_TOKEN
+        sync: false
+      - key: INFOSIMPLES_CPF_HASH_KEY
+        sync: false
+      - key: INFOSIMPLES_CAF_ENABLED
+        sync: false
+      - key: INFOSIMPLES_CAF_CACHE_DAYS
+        sync: false
+      - key: INFOSIMPLES_CAF_MONTHLY_LIMIT
+        sync: false
       - key: DATABASE_URL_OVERRIDE
         fromDatabase:
           name: fazenda-bela-vista-db

@@ -175,6 +175,14 @@ class Settings(BaseSettings):
     # Alertas do MapBiomas (SiSGeo): conta gratuita da plataforma; sem as duas variáveis a base não aparece na tela.
     mapbiomas_alerta_email: str | None = None
     mapbiomas_alerta_password: str | None = None
+    # Consulta CAF/UFPA (MDA) via API Infosimples — credencial exclusiva no backend, com cache, HMAC-SHA256 e controle de custos.
+    infosimples_api_token: str | None = None
+    infosimples_cpf_hash_key: str | None = None  # chave dedicada para HMAC-SHA256 dos CPFs; se vazia, usa SECRET_KEY
+    infosimples_caf_enabled: bool = False  # desativada por padrão até a homologação
+    infosimples_caf_timeout_s: int = 45
+    infosimples_caf_cache_days: int = 30
+    infosimples_caf_monthly_limit: int = 100  # limite inicial de consultas pagas por mês por organização (0 = sem limite)
+    infosimples_caf_refresh_cooldown_min: int = 10
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     # Token da Management API. Usado exclusivamente no backend ao executar backups.

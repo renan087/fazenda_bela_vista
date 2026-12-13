@@ -1,0 +1,585 @@
+"""Consulta ao CAF (Cadastro Nacional da Agricultura Familiar — UFPA / MDA) via API Infosimples.
+
+Documentação oficial:
+- https://api.infosimples.com/consultas/docs.md
+- https://api.infosimples.com/consultas/docs/mda/caf/ufpa.md
+
+Garantias de segurança, LGPD e controle de custos:
+1. Credencial (`INFOSIMPLES_API_TOKEN`) usada exclusivamente no backend; nunca exposta em logs, erros ou frontend.
+2. Validação completa de CPF (dígitos verificadores) antes de chamar a API, evitando cobranças por parâmetro inválido.
+3. Consentimento LGPD obrigatório (`consent_confirmed=True`) registrado na trilha de auditoria (`caf_consultation_logs`).
+4. Cache persistente em banco (`caf_consultations`) por `(organization_id, sha256(cpf))`, incluindo `code=612`
+   (não encontrado, que também é cobrado pela Infosimples), com TTL configurável (`INFOSIMPLES_CAF_CACHE_DAYS`).
+5. Lock in-flight por `(organization_id, cpf_hash)` + cooldown de reconsulta forçada para impedir cobranças duplicadas
+   por cliques repetidos ou abas simultâneas.
+6. Limite mensal de consultas pagas por organização (`INFOSIMPLES_CAF_MONTHLY_LIMIT`) e zero retry automático em
+   códigos cobráveis.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import re
+import struct
+import threading
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.caf_consultation import CafConsultation, CafConsultationLog
+
+logger = logging.getLogger(__name__)
+
+INFOSIMPLES_CAF_URL = "https://api.infosimples.com/api/v2/consultas/mda/caf/ufpa"
+CAF_SOURCE = "CAF / MDA (Extrato Público UFPA · via Infosimples)"
+
+# Códigos Infosimples que representam erro transitório NÃO cobrado
+_TRANSIENT_CODES = {600, 605, 609, 610, 613, 614, 615, 617, 618, 621, 622}
+
+_INFLIGHT_GUARD = threading.Lock()
+_INFLIGHT_LOCKS: dict[tuple[int, str], threading.Lock] = {}
+
+
+class CafLookupError(Exception):
+    """Erro controlado da consulta CAF, com status HTTP e mensagem segura para o usuário."""
+
+    def __init__(self, message: str, *, status_code: int = 422, code: int | None = None, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.code = code
+        self.retryable = retryable
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _get_lock(org_id: int | None, cpf_hash: str) -> threading.Lock:
+    key = (int(org_id or 0), cpf_hash)
+    with _INFLIGHT_GUARD:
+        lock = _INFLIGHT_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _INFLIGHT_LOCKS[key] = lock
+        return lock
+
+
+def clean_cpf(raw: Any) -> str:
+    return re.sub(r"\D+", "", str(raw or ""))
+
+
+def validate_cpf(raw: Any) -> str:
+    """Valida CPF brasileiro (11 dígitos + dígitos verificadores). Levanta CafLookupError se inválido."""
+    digits = clean_cpf(raw)
+    if len(digits) == 14:
+        raise CafLookupError("O CAF (UFPA) é consultado por CPF de pessoa física, não por CNPJ.", status_code=422)
+    if len(digits) != 11 or len(set(digits)) == 1:
+        raise CafLookupError("Informe um CPF válido com 11 dígitos para consultar o CAF.", status_code=422)
+    for pos in (9, 10):
+        total = sum(int(digits[i]) * (pos + 1 - i) for i in range(pos))
+        expected = (total * 10) % 11
+        if expected == 10:
+            expected = 0
+        if int(digits[pos]) != expected:
+            raise CafLookupError("CPF inválido. Confira os dígitos antes de consultar o CAF.", status_code=422)
+    return digits
+
+
+def mask_cpf(raw: Any) -> str:
+    """Mascara o CPF no formato `***.456.789-**` para logs, persistência e exibição segura."""
+    digits = clean_cpf(raw)
+    if len(digits) != 11:
+        return ""
+    return f"***.{digits[3:6]}.{digits[6:9]}-**"
+
+
+def _hmac_key(settings: Any | None = None) -> bytes:
+    """Chave secreta para HMAC-SHA256 dos CPFs (dedicada ou derivada de SECRET_KEY)."""
+    s = settings or get_settings()
+    raw = (getattr(s, "infosimples_cpf_hash_key", None) or getattr(s, "secret_key", None) or "").strip()
+    if not raw:
+        raise CafLookupError("Configuração de segurança (SECRET_KEY / INFOSIMPLES_CPF_HASH_KEY) ausente.", status_code=503)
+    return raw.encode("utf-8")
+
+
+def hash_cpf(cpf_digits: str, *, settings: Any | None = None) -> str:
+    """Calcula HMAC-SHA256 com chave secreta e domínio dedicado, impedindo reversão por rainbow table."""
+    msg = f"sisgeo:caf:cpf:v1:{cpf_digits}".encode("ascii")
+    return hmac.new(_hmac_key(settings), msg, hashlib.sha256).hexdigest()
+
+
+def _advisory_lock_id(namespace: str, value: str) -> int:
+    digest = hashlib.sha256(f"sisgeo:caf:lock:{namespace}:{value}".encode("utf-8")).digest()
+    return struct.unpack(">q", digest[:8])[0]
+
+
+def _acquire_pg_advisory_locks(db: Session, organization_id: int | None, cpf_hash: str) -> bool:
+    """Adquire locks transacionais no PostgreSQL para serializar cota e CPF entre múltiplos processos/instâncias.
+
+    Ordem fixa (organização -> CPF) para evitar deadlock. Em SQLite (testes), é no-op e usa o lock de thread.
+    """
+    bind = db.get_bind()
+    dialect = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect != "postgresql":
+        return False
+    org_key = str(organization_id if organization_id is not None else "global")
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _advisory_lock_id("org_quota", org_key)})
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _advisory_lock_id("org_cpf", f"{org_key}:{cpf_hash}")})
+    return True
+
+
+def is_configured(settings: Any | None = None) -> bool:
+    s = settings or get_settings()
+    return bool(getattr(s, "infosimples_caf_enabled", False) and (getattr(s, "infosimples_api_token", None) or "").strip())
+
+
+def _sanitize_ufpa_item(raw_item: dict[str, Any]) -> dict[str, Any]:
+    """Normaliza e sanitiza o item UFPA retornado pela Infosimples, mascarando CPFs dos familiares."""
+    esp = raw_item.get("especificacao_ufpa") or {}
+    info = raw_item.get("informacoes_ufpa") or {}
+    ent = raw_item.get("entidade_responsavel_inscricao") or {}
+
+    membros = []
+    for m in raw_item.get("composicao_familiar") or []:
+        if not isinstance(m, dict):
+            continue
+        membros.append({
+            "nome": str(m.get("nome") or "").strip(),
+            "cpf_masked": mask_cpf(m.get("cpf")),
+            "parentesco": str(m.get("relacao_parentesco_declarante") or "").strip(),
+            "mao_de_obra_familiar": str(m.get("mao_de_obra_familiar") or "").strip(),
+        })
+
+    associativas = []
+    for fa in raw_item.get("formas_associativas") or []:
+        if not isinstance(fa, dict):
+            continue
+        associativas.append({
+            "razao_social": str(fa.get("razao_social") or "").strip(),
+            "cnpj": str(fa.get("cnpj") or "").strip(),
+            "responsavel_legal": str(fa.get("responsavel_legal") or "").strip(),
+            "entidade_emissora": str(fa.get("entidade_emissora") or "").strip(),
+        })
+
+    return {
+        "numero_ufpa": str(raw_item.get("numero_ufpa") or "").strip(),
+        "situacao": str(raw_item.get("situacao") or "").strip(),
+        "data_inscricao": str(raw_item.get("data_inscricao") or "").strip(),
+        "ultima_atualizacao": str(raw_item.get("ultima_atualizacao") or "").strip(),
+        "data_validade": str(raw_item.get("data_validade") or "").strip(),
+        "data_emissao_documento": str(raw_item.get("data_emissao_documento") or "").strip(),
+        "enquadramento_pronaf": str(raw_item.get("enquadramento_pronaf") or "").strip(),
+        "atividade_principal": str(esp.get("atividade_principal") or "").strip(),
+        "caracterizacao_ufpa": str(esp.get("caracterizacao_ufpa") or "").strip(),
+        "informacoes_ufpa": {
+            "numero_imoveis_explorados": str(info.get("numero_imoveis_explorados") or "").strip(),
+            "condicao_posse": str(info.get("condicao_posse_uso_terra_imovel_principal") or "").strip(),
+            "tamanho_imovel_principal": str(info.get("tamanho_imovel_principal") or "").strip(),
+            "total_estabelecimento_ha": str(info.get("total_estabelecimento_ha") or "").strip(),
+            "municipio_uf": str(info.get("municipio_uf") or "").strip(),
+        },
+        "entidade_responsavel": {
+            "entidade": str(ent.get("entidade") or "").strip(),
+            "cnpj": str(ent.get("cnpj") or "").strip(),
+            "cadastrador": str(ent.get("cadastrador") or "").strip(),
+        },
+        "composicao_familiar": membros,
+        "formas_associativas": associativas,
+    }
+
+
+def _format_cached_row(row: CafConsultation, *, from_cache: bool) -> dict[str, Any]:
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    consulted = row.consulted_at
+    expires = row.expires_at
+    return {
+        "status": row.status,
+        "from_cache": from_cache,
+        "cpf_masked": row.cpf_masked,
+        "numero_ufpa": row.numero_ufpa,
+        "situacao": row.situacao,
+        "enquadramento_pronaf": row.enquadramento_pronaf,
+        "data_validade": row.data_validade,
+        "ufpa": payload if row.status == "encontrado" else None,
+        "consulted_at": consulted.strftime("%d/%m/%Y %H:%M") if consulted else "",
+        "consulted_at_iso": consulted.isoformat() if consulted else "",
+        "expires_at_iso": expires.isoformat() if expires else "",
+        "source": CAF_SOURCE,
+    }
+
+
+def _org_clause(model: Any, organization_id: int | None):
+    if organization_id is None:
+        return model.organization_id.is_(None)
+    return model.organization_id == organization_id
+
+
+def _find_cache_row(db: Session, organization_id: int | None, cpf_hash: str) -> CafConsultation | None:
+    return db.execute(
+        select(CafConsultation).where(
+            _org_clause(CafConsultation, organization_id),
+            CafConsultation.cpf_hash == cpf_hash,
+        )
+    ).scalar_one_or_none()
+
+
+def get_cached_caf(db: Session, organization_id: int | None, cpf: Any, *, settings: Any | None = None) -> dict[str, Any] | None:
+    """Lê apenas do cache em banco (custo zero, nunca chama a Infosimples)."""
+    digits = clean_cpf(cpf)
+    if len(digits) != 11:
+        return None
+    row = _find_cache_row(db, organization_id, hash_cpf(digits, settings=settings))
+    if row is None or (row.expires_at and row.expires_at <= _now_utc()):
+        return None
+    return _format_cached_row(row, from_cache=True)
+
+
+def get_cached_caf_map(db: Session, organization_id: int | None, cpfs: list[str], *, settings: Any | None = None) -> dict[str, dict[str, Any]]:
+    """Busca em lote no cache em banco (1 query SQL) retornando `{cpf_11_digitos: caf_dict}`."""
+    clean_map = {hash_cpf(d, settings=settings): d for d in (clean_cpf(c) for c in cpfs) if len(d) == 11}
+    if not clean_map:
+        return {}
+    now = _now_utc()
+    rows = db.execute(
+        select(CafConsultation).where(
+            _org_clause(CafConsultation, organization_id),
+            CafConsultation.cpf_hash.in_(list(clean_map.keys())),
+            CafConsultation.expires_at > now,
+        )
+    ).scalars().all()
+    return {clean_map[r.cpf_hash]: _format_cached_row(r, from_cache=True) for r in rows if r.cpf_hash in clean_map}
+
+
+def monthly_billable_count(db: Session, organization_id: int | None) -> int:
+    """Conta quantas consultas CAF pagas (billable=True) a organização fez no mês atual."""
+    now = _now_utc()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    val = db.execute(
+        select(func.count(CafConsultationLog.id)).where(
+            _org_clause(CafConsultationLog, organization_id),
+            CafConsultationLog.billable.is_(True),
+            CafConsultationLog.created_at >= month_start,
+        )
+    ).scalar_one()
+    return int(val or 0)
+
+
+def _record_log(
+    db: Session,
+    *,
+    organization_id: int | None,
+    cpf_h: str,
+    cpf_m: str,
+    requested_by: str,
+    consent_confirmed: bool,
+    cache_hit: bool,
+    billable: bool,
+    price_brl: float,
+    infosimples_code: int | None,
+    status: str,
+) -> None:
+    db.add(CafConsultationLog(
+        organization_id=organization_id,
+        cpf_hash=cpf_h,
+        cpf_masked=cpf_m,
+        requested_by=(requested_by or "")[:255],
+        consent_confirmed=consent_confirmed,
+        cache_hit=cache_hit,
+        billable=billable,
+        price_brl=round(float(price_brl or 0.0), 4),
+        infosimples_code=infosimples_code,
+        status=status[:32],
+    ))
+
+
+def _parse_price(header: dict[str, Any]) -> float:
+    try:
+        return float(str(header.get("price") or "0").replace(",", "."))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _error_for_infosimples_code(code: int, code_message: str) -> CafLookupError:
+    if code in (601, 602, 603):
+        return CafLookupError(
+            "A integração da consulta CAF está temporariamente indisponível por configuração da credencial. Avise o suporte.",
+            status_code=503,
+            code=code,
+        )
+    if code == 605:
+        return CafLookupError(
+            "O portal do CAF (MDA) demorou mais do que o esperado para responder. Essa tentativa não foi cobrada; tente novamente em instantes.",
+            status_code=504,
+            code=code,
+            retryable=True,
+        )
+    if code in (606, 607, 608):
+        return CafLookupError(
+            "O CPF informado não foi aceito pelo portal do CAF (MDA). Confira os dígitos.",
+            status_code=422,
+            code=code,
+        )
+    if code in (609, 610, 613, 614, 615, 617, 618):
+        return CafLookupError(
+            "O portal oficial do CAF (MDA) está instável ou indisponível no momento. Tente novamente em alguns minutos.",
+            status_code=503,
+            code=code,
+            retryable=True,
+        )
+    if code == 622:
+        return CafLookupError(
+            "Muitas consultas seguidas para este CPF. Aguarde alguns minutos antes de tentar novamente.",
+            status_code=429,
+            code=code,
+            retryable=True,
+        )
+    if code in (611, 619, 620):
+        return CafLookupError(
+            "O portal do CAF retornou dados incompletos ou recusou a consulta para este CPF.",
+            status_code=422,
+            code=code,
+        )
+    return CafLookupError(
+        code_message or "Não foi possível consultar o CAF agora. Tente novamente mais tarde.",
+        status_code=502,
+        code=code,
+        retryable=code in _TRANSIENT_CODES,
+    )
+
+
+def consult_caf(
+    db: Session,
+    *,
+    organization_id: int | None,
+    cpf: Any,
+    consent_confirmed: bool,
+    requested_by: str,
+    force_refresh: bool = False,
+    client: httpx.Client | None = None,
+    settings: Any | None = None,
+) -> dict[str, Any]:
+    """Consulta o CAF/UFPA por CPF com cache persistente, lock anti-duplicidade, LGPD e controle de custos."""
+    s = settings or get_settings()
+    cpf_digits = validate_cpf(cpf)
+    if not consent_confirmed:
+        raise CafLookupError(
+            "Confirme que possui autorização do titular (LGPD) antes de consultar o CPF no CAF.",
+            status_code=422,
+        )
+    if not is_configured(s):
+        raise CafLookupError(
+            "A consulta automática ao CAF ainda não está ativada neste ambiente.",
+            status_code=503,
+        )
+
+    cpf_h = hash_cpf(cpf_digits, settings=s)
+    cpf_m = mask_cpf(cpf_digits)
+    lock = _get_lock(organization_id, cpf_h)
+
+    with lock:
+        _acquire_pg_advisory_locks(db, organization_id, cpf_h)
+        now = _now_utc()
+        cached = _find_cache_row(db, organization_id, cpf_h)
+        cooldown_min = max(0, int(getattr(s, "infosimples_caf_refresh_cooldown_min", 10) or 0))
+        if cached is not None and cached.expires_at and cached.expires_at > now:
+            recently_checked = (
+                cached.consulted_at is not None
+                and cooldown_min > 0
+                and (now - cached.consulted_at) < timedelta(minutes=cooldown_min)
+            )
+            if not force_refresh or recently_checked:
+                _record_log(
+                    db,
+                    organization_id=organization_id,
+                    cpf_h=cpf_h,
+                    cpf_m=cpf_m,
+                    requested_by=requested_by,
+                    consent_confirmed=True,
+                    cache_hit=True,
+                    billable=False,
+                    price_brl=0.0,
+                    infosimples_code=cached.infosimples_code,
+                    status=cached.status,
+                )
+                db.commit()
+                out = _format_cached_row(cached, from_cache=True)
+                if force_refresh and recently_checked:
+                    out["cooldown_notice"] = f"Consulta já atualizada há menos de {cooldown_min} min; exibindo o resultado em cache."
+                return out
+
+        limit = int(getattr(s, "infosimples_caf_monthly_limit", 100) or 0)
+        if limit > 0 and monthly_billable_count(db, organization_id) >= limit:
+            raise CafLookupError(
+                f"Limite mensal de {limit} consultas pagas ao CAF atingido para esta conta.",
+                status_code=429,
+            )
+
+        timeout_s = max(15, min(600, int(getattr(s, "infosimples_caf_timeout_s", 45) or 45)))
+        token = (getattr(s, "infosimples_api_token", None) or "").strip()
+
+        own = client is None
+        http = client or httpx.Client(
+            timeout=httpx.Timeout(float(timeout_s) + 15.0, connect=10.0),
+            headers={"User-Agent": "SiSFarm-SiSGeo/1.0"},
+        )
+        try:
+            resp = http.post(
+                INFOSIMPLES_CAF_URL,
+                data={
+                    "token": token,
+                    "cpf": cpf_digits,
+                    "timeout": str(timeout_s),
+                    "ignore_site_receipt": "1",
+                },
+            )
+            if resp.status_code in (401, 403):
+                logger.error("Infosimples CAF retornou HTTP %s (verifique INFOSIMPLES_API_TOKEN)", resp.status_code)
+                raise CafLookupError(
+                    "Credencial da integração CAF recusada. Avise o administrador.",
+                    status_code=503,
+                )
+            if resp.status_code == 402:
+                logger.error("Infosimples CAF retornou HTTP 402 (sem saldo na conta)")
+                raise CafLookupError(
+                    "A integração da consulta CAF está sem saldo disponível no momento. Avise o administrador.",
+                    status_code=503,
+                )
+            resp.raise_for_status()
+            body = resp.json()
+        except CafLookupError:
+            raise
+        except httpx.TimeoutException as exc:
+            logger.warning("Timeout local ao consultar CAF (%s): %s", cpf_m, type(exc).__name__)
+            _record_log(
+                db,
+                organization_id=organization_id,
+                cpf_h=cpf_h,
+                cpf_m=cpf_m,
+                requested_by=requested_by,
+                consent_confirmed=True,
+                cache_hit=False,
+                billable=False,
+                price_brl=0.0,
+                infosimples_code=605,
+                status="timeout",
+            )
+            db.commit()
+            raise CafLookupError(
+                "A consulta ao CAF demorou demais para responder. Tente novamente em instantes.",
+                status_code=504,
+                code=605,
+                retryable=True,
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Erro HTTP ao consultar CAF (%s): %s", cpf_m, type(exc).__name__)
+            raise CafLookupError(
+                "Não foi possível conectar ao serviço de consulta do CAF agora. Tente novamente mais tarde.",
+                status_code=502,
+                retryable=True,
+            ) from exc
+        finally:
+            if own:
+                http.close()
+
+        code = int(body.get("code") or 0)
+        code_message = str(body.get("code_message") or "")
+        header = body.get("header") or {}
+        billable = bool(header.get("billable"))
+        price_brl = _parse_price(header)
+
+        if code not in (200, 612):
+            logger.info("Infosimples CAF (%s) retornou código %s (billable=%s)", cpf_m, code, billable)
+            _record_log(
+                db,
+                organization_id=organization_id,
+                cpf_h=cpf_h,
+                cpf_m=cpf_m,
+                requested_by=requested_by,
+                consent_confirmed=True,
+                cache_hit=False,
+                billable=billable,
+                price_brl=price_brl,
+                infosimples_code=code,
+                status=f"erro_{code}",
+            )
+            db.commit()
+            raise _error_for_infosimples_code(code, code_message)
+
+        cache_days = max(1, int(getattr(s, "infosimples_caf_cache_days", 30) or 30))
+        expires_at = now + timedelta(days=cache_days)
+
+        if code == 200 and body.get("data"):
+            first = body["data"][0] if isinstance(body["data"], list) else body["data"]
+            ufpa = _sanitize_ufpa_item(first if isinstance(first, dict) else {})
+            status = "encontrado"
+            numero_ufpa = ufpa["numero_ufpa"]
+            situacao = ufpa["situacao"]
+            enquadramento = ufpa["enquadramento_pronaf"]
+            validade = ufpa["data_validade"]
+            payload = ufpa
+        else:
+            status = "nao_encontrado"
+            numero_ufpa = ""
+            situacao = ""
+            enquadramento = ""
+            validade = ""
+            payload = {}
+
+        if cached is None:
+            cached = CafConsultation(
+                organization_id=organization_id,
+                cpf_hash=cpf_h,
+                cpf_masked=cpf_m,
+                status=status,
+                numero_ufpa=numero_ufpa,
+                situacao=situacao,
+                enquadramento_pronaf=enquadramento,
+                data_validade=validade,
+                payload=payload,
+                infosimples_code=code,
+                billable=billable,
+                price_brl=price_brl,
+                consent_confirmed=True,
+                requested_by=(requested_by or "")[:255],
+                consulted_at=now,
+                expires_at=expires_at,
+            )
+            db.add(cached)
+        else:
+            cached.status = status
+            cached.numero_ufpa = numero_ufpa
+            cached.situacao = situacao
+            cached.enquadramento_pronaf = enquadramento
+            cached.data_validade = validade
+            cached.payload = payload
+            cached.infosimples_code = code
+            cached.billable = billable
+            cached.price_brl = price_brl
+            cached.consent_confirmed = True
+            cached.requested_by = (requested_by or "")[:255]
+            cached.consulted_at = now
+            cached.expires_at = expires_at
+
+        _record_log(
+            db,
+            organization_id=organization_id,
+            cpf_h=cpf_h,
+            cpf_m=cpf_m,
+            requested_by=requested_by,
+            consent_confirmed=True,
+            cache_hit=False,
+            billable=billable,
+            price_brl=price_brl,
+            infosimples_code=code,
+            status=status,
+        )
+        db.commit()
+        db.refresh(cached)
+        return _format_cached_row(cached, from_cache=False)

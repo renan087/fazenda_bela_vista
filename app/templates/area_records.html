@@ -118,6 +118,13 @@
 .ri-cp::after{content:"";position:absolute;inset:-6px}
 .ri-cp:hover{background:var(--ri-brand-l);color:var(--ri-brand)}
 .ri-cp span{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .18s,transform .18s}
+.ri-caf{padding:12px;border:1px solid var(--ri-line);border-radius:12px;background:var(--ri-soft);display:flex;flex-direction:column;gap:10px}
+.ri-caf-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ri-caf-head b{font-size:13.5px}
+.ri-caf-lgpd{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.4;color:var(--ri-sub);cursor:pointer}
+.ri-caf-lgpd input{width:18px;height:18px;margin-top:1px;flex:none;accent-color:var(--ri-brand)}
+.ri-caf-meta{font-size:11.5px;color:var(--ri-mut)}
+.ri-caf-err{font-size:12.5px;color:#B42318;background:#FDECEA;padding:8px 10px;border-radius:8px}
 .ri-cp span+span{opacity:0;transform:scale(.5);color:#1F7A3A}.ri-cp.is-ok span{opacity:0;transform:scale(.5)}.ri-cp.is-ok span+span{opacity:1;transform:none}
 .ri-sec{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ri-mut)}
 .ri-mini{display:flex;flex-direction:column;border:1px solid var(--ri-line2);border-radius:12px;overflow:hidden}
@@ -231,5 +238,5 @@
 <script src="/static/js/sisgeo_endereco.js?v=1"></script>
 <script src="/static/js/sisgeo_imovel.js?v=5"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/area_records.js?v=11"></script>
+<script src="/static/js/area_records.js?v=12"></script>
 {% endblock %}
