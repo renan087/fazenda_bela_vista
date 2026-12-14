@@ -1,0 +1,187 @@
+"""Relação de semoventes do SiSGeo: animais por imóvel, marca, declaração do rebanho e PDF para o banco."""
+
+import io
+import json
+
+import pypdfium2
+import pytest
+from PIL import Image
+
+from app.db.session import get_db
+from app.models import AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
+from app.services import area_livestock
+from test_area_analysis import ADMIN, OTHER, area_app  # noqa: F401
+
+BASE = {"place": "Fazenda Água Limpa", "species": "Bovino", "category": "Matrizes", "quantity": "80", "breed": "nelore", "blood": "1/2 sangue", "color": "branca",
+        "purpose": "Cria", "age_months": "48", "unit_value": "4.500,00", "all_mine": True, "pledgeable": True, "lien": "nao"}
+GARROTES = {**BASE, "category": "Garrotes", "quantity": "30", "unit_value": "3.400,00", "lien": "externo", "lien_holder": "Banco Exemplo", "lien_contract": "0000/2025"}
+TOUROS = {**BASE, "place": "sítio são josé", "category": "Touros", "quantity": "2", "unit_value": "12.000,00", "all_mine": False, "share": "50", "partner_name": "Maria Andrade"}
+
+
+class Sheet:
+    """Atalhos para as rotas da relação de um cliente."""
+
+    def __init__(self, app):
+        self.app = app
+        self.csrf = app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+        self.client = app.post("/sisgeo/clientes/salvar", data={"csrf_token": self.csrf, "name": "João da Silva", "document": "123.456.789-09"}).json()["id"]
+        app.post("/sisgeo/imoveis/salvar", data={"csrf_token": self.csrf, "dados": "{}", "name": "Fazenda Água Limpa", "client_id": self.client, "location": "Piatã, BA", "registration": "1.234"})
+        self.url = f"/sisgeo/clientes/{self.client}/semoventes"
+
+    def post(self, path, data=None, files=None, client=None):
+        url = f"/sisgeo/clientes/{client}/semoventes" if client else self.url
+        return self.app.post(url + path, data={"csrf_token": self.csrf, **({"dados": json.dumps(data)} if data is not None else {})}, files=files)
+
+    def add(self, *groups):
+        for group in groups:
+            reply = self.post("/salvar", group)
+            assert reply.status_code == 200, reply.text
+        return reply.json()
+
+    def db(self):
+        return next(self.app.app.dependency_overrides[get_db]())
+
+    def emit(self, **extra):
+        return self.post("/emitir", {"checked": True, "company": "Exemplo Rural", "name": "Carlos Pereira", "role": "Engenheiro agrônomo", "registry": "BA 00000/D", **extra})
+
+
+@pytest.fixture
+def sheet(area_app):  # noqa: F811
+    return Sheet(area_app)
+
+
+def _pdf_text(content):
+    pages = pypdfium2.PdfDocument(content)
+    return len(pages), "\n".join(page.get_textpage().get_text_range() for page in pages)
+
+
+def test_page_lists_animals_by_property_and_sums_what_is_free(sheet):
+    empty = sheet.app.get(sheet.url)
+    assert empty.status_code == 200 and "Semoventes" in empty.text
+    out = sheet.add(BASE, GARROTES, TOUROS)
+    assert "id" in out
+    data = out["data"]
+    assert [(p["name"], p["animals"], p["total"]) for p in data["places"]] == [("Fazenda Água Limpa", 110, 462000.0), ("Sítio São José", 2, 24000.0)]
+    assert data["places"][0]["detail"] == "Piatã, BA · Matrícula 1.234" and data["places"][1]["detail"] == ""  # o segundo não está no cadastro
+    first = data["places"][0]["groups"][0]
+    assert (first["breed"], first["color"], first["missing"]) == ("Nelore", "Branca", [])
+    t = data["totals"]
+    # livre: matrizes inteiras + metade dos touros; dívida: garrotes; fora: a outra metade dos touros
+    assert (t["animals"], t["total"], t["free"], t["owed"], t["outside"]) == (112, 486000.0, 372000.0, 102000.0, 12000.0)
+    assert (t["females"], t["males"], t["other_sex"], t["has_blocked"]) == (80, 32, 0, False)
+    records = sheet.app.get("/sisgeo/imoveis").text
+    assert '"livestock": {"animals": 112, "places": 2}' in records
+
+
+def test_group_can_be_corrected_and_deleted(sheet):
+    group = sheet.add(BASE)["id"]
+    changed = sheet.post("/salvar", {**BASE, "id": group, "quantity": "50", "pledgeable": False}).json()["data"]
+    assert changed["totals"]["animals"] == 50 and changed["totals"]["free"] == 0 and changed["totals"]["has_blocked"] is True
+    assert sheet.post("/grupos/999/excluir").status_code == 422
+    assert sheet.post(f"/grupos/{group}/excluir").json()["data"]["places"] == []
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"place": ""}, "imóvel"), ({"species": ""}, "espécie"), ({"category": " "}, "categoria"), ({"quantity": "0"}, "quantidade"), ({"quantity": "1.5"}, "quantidade"),
+    ({"unit_value": ""}, "valor"), ({"unit_value": "NaN"}, "valor"), ({"unit_value": "-5"}, "valor"), ({"all_mine": False, "share": "100"}, "1 a 99"),
+    ({"all_mine": False, "share": "50", "partner_document": "123"}, "CPF"), ({"age_months": "900"}, "idade"), ({"lien": "talvez"}, "dívida"), ({"id": "77"}, "Não achei"),
+])
+def test_group_errors_say_what_to_fix(sheet, change, message):
+    reply = sheet.post("/salvar", {**BASE, **change})
+    assert reply.status_code == 422 and message in reply.json()["message"]
+
+
+def test_brand_is_stored_as_png_and_bad_files_are_refused(sheet):
+    photo = io.BytesIO()
+    Image.new("RGB", (1600, 900), "gray").save(photo, "JPEG")
+    data = {"place": "perna", "side": "direita", "ear_mark": "corte na ponta", "registry": "12"}
+    assert sheet.app.get(sheet.url + "/marca").status_code == 404
+    assert sheet.post("/marca", {**data, "side": ""}).status_code == 422
+    assert "JPG ou PNG" in sheet.post("/marca", data, {"imagem": ("x.png", b"<svg/>", "image/png")}).json()["message"]
+    brand = sheet.post("/marca", data, {"imagem": ("marca.jpg", photo.getvalue(), "image/jpeg")}).json()["data"]["brand"]
+    assert (brand["label"], brand["version"]) == ("perna direita", 1)
+    served = sheet.app.get(sheet.url + "/marca")
+    assert served.headers["content-type"] == "image/png" and max(Image.open(io.BytesIO(served.content)).size) == 640
+    assert sheet.post("/marca", {**data, "place": "cara"}).json()["data"]["brand"]["label"] == "cara, lado direito"
+    assert sheet.app.get(sheet.url + "/marca").status_code == 200  # trocar o lugar não apaga o desenho
+
+
+def test_declaration_is_kept_per_property(sheet):
+    sheet.add(BASE, TOUROS)
+    entries = [{"place": "Fazenda Água Limpa", "animals": "84", "date": "20/09/2026"}, {"place": "Sítio São José", "animals": "", "date": ""}]
+    data = sheet.post("/declaracoes", entries, {"pdf_0": ("Declaração ADAB.pdf", b"%PDF-1.4 x", "application/pdf")}).json()["data"]
+    first = data["places"][0]["declaration"]
+    assert (first["animals"], first["date"], first["file_name"]) == (84, "20/09/2026", "declaracao-adab.pdf") and data["places"][1]["declaration"] is None
+    assert data["agency"] == "ADAB"
+    pdf = f"{sheet.url}/declaracoes/{first['id']}/pdf"
+    assert sheet.app.get(pdf).content == b"%PDF-1.4 x"
+    assert sheet.post("/declaracoes", [{**entries[0], "date": "31/02/2026"}]).status_code == 422
+    assert sheet.post("/declaracoes", entries[:1], {"pdf_0": ("a.pdf", b"nada", "application/pdf")}).status_code == 422
+    sheet.post("/declaracoes", [{**entries[0], "remove_file": True}])
+    assert sheet.app.get(pdf).status_code == 404
+
+
+def test_pdf_has_only_the_model_fields_and_is_kept(sheet):
+    assert "Adicione os animais" in sheet.emit().json()["message"]
+    sheet.add(BASE, GARROTES, TOUROS)
+    assert "conferiu" in sheet.emit(checked=False).json()["message"]
+    out = sheet.emit().json()
+    assert out["data"]["documents"][0]["animals"] == 112 and out["data"]["signer"]["company"] == "Exemplo Rural"
+    served = sheet.app.get(f"{sheet.url}/emitidas/{out['id']}/pdf")
+    assert served.headers["content-type"] == "application/pdf" and "relacao-de-semoventes-joao-da-silva.pdf" in served.headers["content-disposition"]
+    pages, text = _pdf_text(served.content)
+    assert pages == 1
+    for piece in ("Declaração de semoventes", "João da Silva", "123.456.789-09", "Fazenda Água Limpa", "Sítio São José", "360.000,00", "Externo", "Subtotal", "R$ 486.000,00",
+                  "112 animais", "Penhorável:", "Declaro para os devidos fins", "CREA BA 00000/D", "Assinatura do cadastrado", "Validamos as informações"):
+        assert piece in text, piece
+    for extra in ("SiSFarm", "SiSGeo", "Maria Andrade", "Banco Exemplo", "ADAB", "Todos os animais apresentam marca", "Folha"):
+        assert extra not in text, extra
+
+
+def test_long_list_goes_to_other_pages_with_the_header_again(sheet):
+    sheet.add(*[{**BASE, "quantity": str(n)} for n in range(1, 45)])
+    out = sheet.emit().json()
+    pages, text = _pdf_text(sheet.app.get(f"{sheet.url}/emitidas/{out['id']}/pdf").content)
+    assert pages == 2 and "(continuação)" in text and "Folha 2 de 2" in text and text.count("Assinatura do cadastrado") == 1
+    assert f"{sum(range(1, 45))} animais" in text
+
+
+def test_last_emitted_can_be_copied_into_an_empty_sheet(sheet):
+    sheet.add(BASE, TOUROS)
+    sheet.emit()
+    assert sheet.post("/copiar").status_code == 422  # só quando a relação está vazia
+    for group in sheet.db().query(AreaLivestockGroup).all():
+        sheet.post(f"/grupos/{group.id}/excluir")
+    data = sheet.post("/copiar").json()["data"]
+    assert data["totals"]["total"] == 384000.0 and data["places"][1]["groups"][0]["partner_name"] == "Maria Andrade"
+
+
+def test_property_leaving_keeps_animals_and_client_leaving_erases_all(sheet):
+    sheet.add(BASE)
+    sheet.post("/marca", {"place": "perna", "side": "direita"})
+    sheet.post("/declaracoes", [{"place": "Fazenda Água Limpa", "animals": "80"}])
+    sheet.emit()
+    prop = sheet.db().query(AreaLivestockGroup).one().property_id
+    assert prop
+    sheet.app.post(f"/sisgeo/imoveis/{prop}/excluir", data={"csrf_token": sheet.csrf})
+    page = area_livestock.overview(sheet.db(), 1, sheet.client)["places"]
+    assert page[0]["name"] == "Fazenda Água Limpa" and page[0]["declaration"]["animals"] == 80
+    sheet.app.post(f"/sisgeo/clientes/{sheet.client}/excluir", data={"csrf_token": sheet.csrf})
+    for model in (AreaLivestockGroup, AreaLivestockSheet, AreaLivestockDeclaration, AreaLivestockDocument):
+        assert sheet.db().query(model).count() == 0
+
+
+def test_other_people_do_not_reach_the_sheet(sheet, monkeypatch):
+    sheet.add(BASE)
+    out = sheet.emit().json()
+    files = [f"{sheet.url}/emitidas/{out['id']}/pdf", f"{sheet.url}/marca"]
+    sheet.csrf = sheet.app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert sheet.app.get(sheet.url).status_code in (302, 303)
+    assert sheet.post("/salvar", BASE).status_code == 403 and all(sheet.app.get(url).status_code == 403 for url in files)
+    # mesmo com o módulo liberado, o cliente de outra pessoa não aparece
+    from app.web import routes
+
+    monkeypatch.setattr(routes, "_area_analysis_denied", lambda user: None)
+    monkeypatch.setattr(routes, "_require_sisgeo", lambda request, user: None)
+    assert sheet.app.get(sheet.url).status_code in (302, 303)
+    assert sheet.post("/salvar", BASE).status_code == 422 and all(sheet.app.get(url).status_code == 404 for url in files)
