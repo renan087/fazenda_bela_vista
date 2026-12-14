@@ -236,7 +236,7 @@
           papel: ['CND Federal', 'Receita Federal / PGFN', cliente, vazio('Situação', 104) + vazio('Vale até', 70), r && campo('Situação', r.lida ? r.selo : 'Veja no PDF') + campo('Vale até', r.x.validade_data || 'Veja no PDF'), r && r.ruim],
           leg: r ? `<b>${esc(r.titulo)}</b>${r.x.validade_data ? `${r.velha ? 'Valeu' : 'Vale'} até ${esc(r.x.validade_data)}` : `Guardada em ${r.dia}`}` : 'Regularidade fiscal do CPF (vale 180 dias).',
           corpo: r ? certo(r.titulo, !r.lida ? 'Confira no PDF a situação e a validade.' : !r.negativa ? 'Confira pendências fiscais com o cliente.' : r.velha ? 'Emita uma nova certidão na Receita Federal.' : `CPF de ${item.name} regular na Receita Federal/PGFN.`,
-            bloco(linha('Código de controle', r.x.certidao_codigo, true) + linha('Emitida em', r.x.emissao_data) + linha('Vale até', r.x.validade_data) + (!r.x.validade_data ? linha('Guardada em', r.dia) : '')), r.ruim) : corpo(),
+            bloco(linha('Código de controle da certidão', r.x.certidao_codigo || 'Veja no PDF', !!r.x.certidao_codigo) + linha('Emitida dia', r.x.emissao_data || 'Veja no PDF') + linha('Válida até', r.x.validade_data || 'Veja no PDF') + linha('Guardada em', r.dia)), r.ruim) : corpo(),
           pe: r ? denovo('Emitir de novo') + (r.x.has_pdf ? baixar(`/sisgeo/clientes/${item.id}/cnd-cpf/pdf`, 'Baixar PDF') : fechar) : fechar + (st.via === 'a' ? acao('Emitir certidão', st.carr || !st.aut || !st.nasc || saldo < custo) : ''),
         };
       },

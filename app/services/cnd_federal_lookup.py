@@ -455,7 +455,29 @@ def emit_cnd_cpf(
 
 
 def _extract_cnd_cpf_pdf_meta(pdf_bytes: bytes) -> dict[str, str]:
+    """Extrai metadados da CND Federal (CPF) usando o motor `document_reader` (pyhanko/ToUnicode), com fallback zlib."""
+    from app.services import document_reader
+
+    meta: dict[str, str] = {}
+    reading = document_reader.read_document(pdf_bytes, "cnd_cpf")
+    if reading:
+        if reading.number:
+            meta["certidao_codigo"] = reading.number[:80]
+        if reading.issued_on:
+            meta["emissao_data"] = reading.issued_on.strftime("%d/%m/%Y")
+        if reading.valid_until:
+            meta["validade_data"] = reading.valid_until.strftime("%d/%m/%Y")
+        if reading.extra.get("status"):
+            meta["status"] = reading.extra["status"]
+        if reading.extra.get("situacao"):
+            meta["situacao"] = reading.extra["situacao"]
+        if meta.get("certidao_codigo") or meta.get("validade_data") or meta.get("emissao_data"):
+            return meta
+
     chunks: list[str] = []
+    extracted_txt = document_reader.pdf_text(pdf_bytes)
+    if extracted_txt:
+        chunks.append(extracted_txt)
     try:
         chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
         for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
@@ -466,15 +488,14 @@ def _extract_cnd_cpf_pdf_meta(pdf_bytes: bytes) -> dict[str, str]:
     except Exception:
         pass
     txt = "\n".join(chunks)
-    meta: dict[str, str] = {}
-    m_ctrl = re.search(r"C[oó]digo\s+de\s+controle\s*[:\-]?\s*([A-Z0-9.\-]{8,40})", txt, flags=re.IGNORECASE)
-    if m_ctrl:
-        meta["certidao_codigo"] = m_ctrl.group(1).strip()[:80]
+    m_ctrl = re.search(r"C[oó]digo\s+de\s+controle(?:\s+da\s+certid[aã]o)?\s*[:\-]?\s*([0-9A-F]{4}(?:\.[0-9A-F]{4}){3}|[A-Z0-9.\-]{8,40})", txt, flags=re.IGNORECASE)
+    if m_ctrl and not meta.get("certidao_codigo"):
+        meta["certidao_codigo"] = m_ctrl.group(1).strip().upper()[:80]
     m_emi = re.search(r"Emitida\s+(?:[àa]s\s+[\d:]+\s+do\s+dia\s+|em\s*[:\-]?\s*)(\d{2}/\d{2}/\d{4})", txt, flags=re.IGNORECASE)
-    if m_emi:
+    if m_emi and not meta.get("emissao_data"):
         meta["emissao_data"] = m_emi.group(1).strip()
     m_val = re.search(r"V[aá]lida\s+at[eé]\s*[:\-]?\s*(\d{2}/\d{2}/\d{4})", txt, flags=re.IGNORECASE)
-    if m_val:
+    if m_val and not meta.get("validade_data"):
         meta["validade_data"] = m_val.group(1).strip()
     if re.search(r"POSITIVA\s+COM\s+EFEITOS\s+DE\s+NEGATIVA", txt, flags=re.IGNORECASE):
         meta["status"] = "positiva_com_efeitos"
@@ -510,7 +531,7 @@ def save_manual_cnd_cpf_pdf(
     final_status = extracted.get("status") or "negativa"
     final_sit = extracted.get("situacao") or "Guardada"
     final_cod = extracted.get("certidao_codigo") or ""
-    final_emi = extracted.get("emissao_data") or now.strftime("%d/%m/%Y")
+    final_emi = extracted.get("emissao_data") or ""
     final_val = extracted.get("validade_data") or ""
     final_msg = f"Certidão {final_sit} anexada manualmente (0 créditos)."
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", final_cod)[:40] or "manual"

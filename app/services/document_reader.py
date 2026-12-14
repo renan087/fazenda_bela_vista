@@ -114,3 +114,29 @@ def _cnd_itr(text: str) -> dict:
         "valid_until": find_date(text, r"V[aá]lida\s+at[eé]"),
         "extra": {"cib": re.sub(r"[^0-9A-Z]", "", find(text, r"\bCIB\s*:\s*([0-9A-Z.\-]{8,14})").upper())},
     }
+
+
+@reader(
+    "cnd_cpf",
+    title="CND Federal (CPF)",
+    marks=r"CERTID[AÃ]O\s+(?:NEGATIVA|POSITIVA).{0,260}?(?:TRIBUTOS\s+FEDERAIS|CR[EÉ]DITOS\s+TRIBUT[AÁ]RIOS\s+FEDERAIS)",
+)
+def _cnd_cpf(text: str) -> dict:
+    control = find(text, r"C[oó]digo\s+de\s+controle(?:\s+da\s+certid[aã]o)?\s*:?\s*([0-9A-F]{4}(?:\.[0-9A-F]{4}){3})").upper()
+    if not control:
+        control = find(text, r"C[oó]digo\s+de\s+controle(?:\s+da\s+certid[aã]o)?\s*:?\s*([A-Z0-9.\-]{8,40})").upper()
+    issued = find_date(text, r"Emitida\s+[aà]s\s+[\d:]+\s+do\s+dia") or find_date(text, r"Emitida\s+em")
+    valid = find_date(text, r"V[aá]lida\s+at[eé]")
+    if re.search(r"POSITIVA\s+COM\s+EFEITOS\s+DE\s+NEGATIVA", text, _FLAGS):
+        status, situacao = "positiva_com_efeitos", "Positiva com efeitos de negativa"
+    elif re.search(r"CERTID[AÃ]O\s+NEGATIVA", text, _FLAGS):
+        status, situacao = "negativa", "Negativa"
+    else:
+        status, situacao = "negativa", "Guardada"
+    return {
+        "number": control,
+        "reference": f"Código de controle {control}" if control else "",
+        "issued_on": issued,
+        "valid_until": valid,
+        "extra": {"status": status, "situacao": situacao},
+    }

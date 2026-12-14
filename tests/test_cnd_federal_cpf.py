@@ -215,3 +215,32 @@ def test_save_client_birth_date_roundtrip():
     # Data inválida é rejeitada
     with pytest.raises(ar.AreaRecordError):
         ar.save_client(db, 1, {"name": "Produtor", "birth_date": "31/02/1990"}, "tec@astec.com")
+
+
+def test_document_reader_reads_cnd_cpf_control_issued_and_valid(monkeypatch):
+    from datetime import date
+    from app.services import document_reader
+
+    sample_text = (
+        "MINISTÉRIO DA FAZENDA\n"
+        "Secretaria Especial da Receita Federal do Brasil\n"
+        "CERTIDÃO NEGATIVA DE DÉBITOS RELATIVOS AOS TRIBUTOS FEDERAIS E À DÍVIDA ATIVA DA UNIÃO\n"
+        "CPF: 529.982.247-25\n"
+        "Emitida às 14:32:10 do dia 13/12/2026 <hora e data de Brasília>.\n"
+        "Válida até 11/06/2027.\n"
+        "Código de controle da certidão: 4A1F.9B02.C3D4.E5F6\n"
+    )
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: sample_text)
+
+    reading = document_reader.read_document(b"%PDF-1.4\n%%EOF", "cnd_cpf")
+    assert reading.kind == "cnd_cpf"
+    assert reading.number == "4A1F.9B02.C3D4.E5F6"
+    assert reading.issued_on == date(2026, 12, 13)
+    assert reading.valid_until == date(2027, 6, 11)
+    assert reading.extra["status"] == "negativa"
+
+    db = _make_db()
+    res = cf.save_manual_cnd_cpf_pdf(db, organization_id=1, cpf=VALID_CPF, pdf_bytes=b"%PDF-1.4\n%%EOF", settings=_settings())
+    assert res["certidao_codigo"] == "4A1F.9B02.C3D4.E5F6"
+    assert res["emissao_data"] == "13/12/2026"
+    assert res["validade_data"] == "11/06/2027"
