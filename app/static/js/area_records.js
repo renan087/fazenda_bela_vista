@@ -289,7 +289,7 @@
   const menuClient = (c, reps) => `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(c.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
       <div class="ri-menu-p" role="menu" data-menu-p hidden>${reps.length ? `<a role="menuitem" href="/sisgeo/laudos?cliente=${c.id}">${ic('eye', 17)}Ver laudos</a><hr>` : ''}<button type="button" role="menuitem" class="is-danger" data-act="del-client" data-id="${c.id}">${ic('trash', 17)}Excluir cliente</button></div></div>`;
   // a relação de animais para o banco tem página própria
-  const semoventes = (c) => `<a class="ri-li" href="/sisgeo/clientes/${c.id}/semoventes"><span class="ri-li-t"><b>Relação de semoventes</b><small>${c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Ainda não montada'}</small></span>${ic('chev', 17, 2)}</a>`;
+  const semoventes = (c) => `<a class="ri-li" href="/sisgeo/clientes/${c.id}/semoventes?de=cliente"><span class="ri-li-t"><b>Relação de semoventes</b><small>${c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Ainda não montada'}</small></span>${ic('chev', 17, 2)}</a>`;
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);

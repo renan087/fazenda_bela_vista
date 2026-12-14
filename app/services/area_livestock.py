@@ -464,6 +464,31 @@ def counts(db: Session, scope: Any) -> dict[int, dict]:
     return {key: {"animals": item["animals"], "places": len(item["keys"])} for key, item in out.items()}
 
 
+def clients_overview(db: Session, scope: Any) -> dict:
+    """Página Semoventes: todos os clientes, com o que cada um já tem na relação. Quem tem animais vem primeiro."""
+    from app.services.area_records import list_clients
+
+    sheets = counts(db, scope)
+    values = dict(_org_filter(db.query(AreaLivestockGroup.client_id, func.sum(AreaLivestockGroup.quantity * AreaLivestockGroup.unit_value)), AreaLivestockGroup, scope)
+                  .group_by(AreaLivestockGroup.client_id).all())
+    issued = dict(_org_filter(db.query(AreaLivestockDocument.client_id, func.max(AreaLivestockDocument.created_at)), AreaLivestockDocument, scope)
+                  .group_by(AreaLivestockDocument.client_id).all())
+    rows = []
+    for client in list_clients(db, scope):
+        sheet = sheets.get(client.id) or {"animals": 0, "places": 0}
+        when = issued.get(client.id)
+        words = [word for word in (client.name or "").split() if len(word) > 2] or (client.name or "?").split() or ["?"]
+        rows.append({
+            "id": client.id, "name": client.name, "document": fmt_document(client.document), "animals": sheet["animals"], "places": sheet["places"],
+            "value": brl(values.get(client.id)), "issued": when.strftime("%d/%m/%Y") if when else "",
+            "initials": (words[0][0] + (words[-1][0] if len(words) > 1 else "")).upper(), "search": f"{name_key(client.name)} {digits(client.document)}",
+        })
+    rows.sort(key=lambda row: (not row["animals"], name_key(row["name"])))
+    ready = [row for row in rows if row["animals"]]
+    return {"clients": rows, "ready": len(ready), "pending": len(rows) - len(ready), "animals": sum(row["animals"] for row in ready),
+            "value": brl(sum((Decimal(values.get(row["id"]) or 0) for row in ready), Decimal(0)))}
+
+
 # --------------------------------------------------------------------------- emissão
 
 def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = "") -> AreaLivestockDocument:

@@ -107,7 +107,7 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
     </style>
     <link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_topo.css') }}?v=1">
     {% block head_extra %}{% endblock %}
-    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark.css" href="{{ url_for('static', path='css/dark.css') }}?v=165">');</script>
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark.css" href="{{ url_for('static', path='css/dark.css') }}?v=166">');</script>
 </head>
 <body class="ax-body{% block body_class %}{% endblock %}">
 <a class="ax-skip" href="#ax-conteudo">Pular para o conteúdo</a>
@@ -115,6 +115,7 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
     'nova': 'M12 5v14M5 12h14',
     'laudos': 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
     'imoveis': 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6',
+    'semoventes': 'M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01',
     'acessos': 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6.5 7-6.5 1.3 0 2.5.3 3.5.8M16.5 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM18.3 17.3 22 21M20 19l1.5-1.5',
     'ajuda': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
 } %}
@@ -142,6 +143,7 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
             {{ ax_item('nova', 'Nova análise', '/sisgeo?nova=1', ax_active == 'nova', 'Análise') }}
             {{ ax_item('laudos', 'Laudos', '/sisgeo/laudos', ax_active == 'laudos') }}
             {{ ax_item('imoveis', 'Imóveis', '/sisgeo/imoveis', ax_active == 'imoveis') }}
+            {{ ax_item('semoventes', 'Semoventes', '/sisgeo/semoventes', ax_active == 'semoventes') }}
             {% if ax_super %}{{ ax_item('acessos', 'Acessos', '/sisgeo/acessos', ax_active == 'acessos') }}{% endif %}
             <p class="ax-lbl">Ajuda</p>
             {{ ax_item('ajuda', 'Como ler', curto='Ajuda') }}

@@ -1,0 +1,70 @@
+{% extends "area_analysis_layout.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_semoventes.css') }}?v=3">{% endblock %}
+{% block body_class %} ax-rola{% endblock %}
+{% macro sml_ic(d, size=18, sw=1.9) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
+{% macro sml_n(n, one, many) -%}{{ '{:,}'.format(n).replace(',', '.') }} {{ one if n == 1 else many }}{%- endmacro %}
+{% block content %}
+<div class="smv" data-sml>
+  <div class="smv-pg is-vazia">
+    <header class="sml-h"><p>Escolha o cliente para montar ou abrir a relação de animais.</p>
+      <a class="smv-b" href="/sisgeo/imoveis?aba=clientes&amp;novo=cliente">{{ sml_ic('M12 5v14M5 12h14', 16, 2.2) }}Novo cliente</a></header>
+    {% if sml.clients %}
+    <section class="smv-cd sml-r" aria-label="Resumo">
+      <div><span>Clientes com relação</span><b>{{ sml.ready }}</b></div>
+      <div><span>Animais</span><b>{{ '{:,}'.format(sml.animals).replace(',', '.') }}</b></div>
+      <div><span>Valor total</span><b><small>R$</small>{{ sml.value }}</b></div>
+    </section>
+    <section class="smv-cd sml-l" aria-labelledby="sml-t">
+      <div class="sml-f"><h2 id="sml-t">Clientes <span data-sml-n>{{ sml.clients|length }}</span></h2>
+        <div class="sml-b">{{ sml_ic('M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-3.9-3.9', 17) }}<input type="search" data-sml-q placeholder="Buscar por nome ou CPF" aria-label="Buscar cliente por nome, CPF ou CNPJ" autocomplete="off"></div>
+        {% if sml.ready and sml.pending %}<div class="smv-sg" role="group" aria-label="Mostrar">{% for k, t in (('', 'Todos'), ('1', 'Com animais'), ('0', 'Sem animais')) %}<button type="button" data-sml-f="{{ k }}" aria-pressed="{{ 'false' if k else 'true' }}"{% if not k %} class="is-on"{% endif %}>{{ t }}</button>{% endfor %}</div>{% endif %}</div>
+      <ul class="sml-u">
+        {% for c in sml.clients %}
+        <li data-sml-c="{{ c.search }}" data-tem="{{ '1' if c.animals else '0' }}"><a href="/sisgeo/clientes/{{ c.id }}/semoventes">
+          <span class="sml-av" aria-hidden="true">{{ c.initials }}</span>
+          <span class="sml-nm"><b title="{{ c.name }}">{{ c.name }}</b><small>{{ [c.document, sml_n(c.places, 'imóvel', 'imóveis') if c.places else '', 'PDF de ' ~ c.issued if c.issued else '']|select|join(' · ') or 'Sem CPF' }}</small></span>
+          <span class="sml-vl">{% if c.animals %}<b>{{ sml_n(c.animals, 'animal', 'animais') }}</b><small>R$ {{ c.value }}</small>{% else %}<small>Ainda não montada</small>{% endif %}</span>
+          {{ sml_ic('m9 6 6 6-6 6', 18) }}</a></li>
+        {% endfor %}
+      </ul>
+      <p class="sml-0" data-sml-0 role="status" hidden>Nenhum cliente com essa busca.</p>
+    </section>
+    {% else %}
+    <section class="smv-cd smv-v">{{ sml_ic('M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01', 44, 1.4) }}<h2>Nenhum cliente cadastrado</h2><p>A relação de semoventes é feita por cliente. Cadastre o produtor para começar.</p>
+      <a class="smv-b is-p sml-c1" href="/sisgeo/imoveis?aba=clientes&amp;novo=cliente">Novo cliente</a></section>
+    {% endif %}
+  </div>
+</div>
+<script>
+(() => {
+  const raiz = document.querySelector('[data-sml]');
+  const q = raiz.querySelector('[data-sml-q]');
+  if (!q) return;
+  const linhas = [...raiz.querySelectorAll('[data-sml-c]')];
+  const botoes = [...raiz.querySelectorAll('[data-sml-f]')];
+  const limpa = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  let filtro = '';
+  const mostra = () => {
+    const texto = limpa(q.value);
+    const numero = /[a-z]/.test(texto) ? '' : texto.replace(/\D+/g, '');
+    let n = 0;
+    linhas.forEach((l) => {
+      const alvo = limpa(l.dataset.smlC);
+      const sim = (!filtro || l.dataset.tem === filtro) && (!texto || (numero ? alvo.includes(numero) : texto.split(/\s+/).every((p) => alvo.includes(p))));
+      l.hidden = !sim;
+      n += sim ? 1 : 0;
+    });
+    raiz.querySelector('[data-sml-n]').textContent = n === linhas.length ? n : `${n} de ${linhas.length}`;
+    raiz.querySelector('[data-sml-0]').hidden = n > 0;
+  };
+  q.addEventListener('input', mostra);
+  botoes.forEach((b) => b.addEventListener('click', () => {
+    filtro = b.dataset.smlF;
+    botoes.forEach((x) => { x.classList.toggle('is-on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+    mostra();
+  }));
+  if (q.value) mostra();
+})();
+</script>
+{% endblock %}

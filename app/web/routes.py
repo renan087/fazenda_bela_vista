@@ -27819,6 +27819,26 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
 
 # ---- Relação de semoventes do cliente (declaração de animais para o banco)
 
+@router.get("/sisgeo/semoventes")
+def area_livestock_clients_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    """Escolha do cliente para abrir a relação de semoventes."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_livestock
+
+    return templates.TemplateResponse(
+        "area_livestock_clients.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Semoventes", ax_active="semoventes", **_sisgeo_ctx(user),
+                      sml=area_livestock.clients_overview(db, _area_scope(user))),
+    )
+
+
 @router.get("/sisgeo/clientes/{client_id}/semoventes")
 def area_livestock_page(
     request: Request,
@@ -27835,11 +27855,11 @@ def area_livestock_page(
     try:
         data = area_livestock.overview(db, _area_scope(user), client_id)
     except area_records.AreaRecordError:
-        return _redirect("/sisgeo/imoveis?aba=clientes")
+        return _redirect("/sisgeo/semoventes")
     return templates.TemplateResponse(
         "area_livestock.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="imoveis", **_sisgeo_ctx(user),
-                      smv_data=data, smv_options=area_livestock.options()),
+        _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="semoventes", **_sisgeo_ctx(user),
+                      smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options=area_livestock.options()),
     )
 
 

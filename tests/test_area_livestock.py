@@ -254,3 +254,16 @@ def test_client_caf_can_be_deleted_from_the_window(sheet, monkeypatch):
     assert sheet.app.post(url + "/excluir", data={"csrf_token": sheet.csrf}).json() == {"ok": True, "data": None}
     assert sheet.app.get(url + "/comprovante").status_code == 404 and sheet.app.get(url).json()["data"] is None
     assert sheet.app.get(f"/sisgeo/clientes/{sheet.client}/semoventes").status_code == 200  # o cliente continua
+
+
+def test_menu_page_lists_clients_and_opens_the_sheet(sheet):
+    empty = sheet.app.post("/sisgeo/clientes/salvar", data={"csrf_token": sheet.csrf, "name": "Ana Sem Animais"}).json()["id"]
+    sheet.add(BASE, GARROTES, TOUROS)
+    sheet.emit()
+    page = sheet.app.get("/sisgeo/semoventes")
+    assert page.status_code == 200 and 'href="/sisgeo/semoventes" aria-current="page"' in page.text
+    assert page.text.index(f'href="{sheet.url}"') < page.text.index(f'href="/sisgeo/clientes/{empty}/semoventes"')  # quem tem animais vem primeiro
+    for piece in ("112 animais", "R$ 486.000,00", "2 imóveis", "PDF de ", "Ainda não montada", "123.456.789-09"):
+        assert piece in page.text, piece
+    assert 'href="/sisgeo/semoventes" aria-label="Voltar aos semoventes"' in sheet.app.get(sheet.url).text
+    assert 'aria-label="Voltar ao cliente"' in sheet.app.get(sheet.url + "?de=cliente").text
