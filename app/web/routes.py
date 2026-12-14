@@ -27300,6 +27300,68 @@ async def area_records_property_ccir_pdf(
     )
 
 
+@router.post("/sisgeo/imoveis/{property_id}/cnd-itr/upload")
+async def area_records_property_cnd_itr_upload(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Anexa o PDF oficial da CND do ITR (Receita Federal) na ficha do imóvel (0 créditos)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    content = await arquivo.read(area_records.MAX_PROPERTY_DOC_PDF_BYTES + 1)
+    fname = (arquivo.filename or "cnd_itr.pdf").rsplit("/", 1)[-1]
+    try:
+        doc = await run_in_threadpool(
+            area_records.save_property_cnd_itr_pdf,
+            db,
+            _area_scope(user),
+            property_id,
+            pdf_bytes=content,
+            filename=fname,
+            user_email=user.email or "",
+        )
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha inesperada ao anexar PDF da CND do ITR")
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF da CND do ITR agora."}, status_code=500)
+    return JSONResponse({"ok": True, "data": doc})
+
+
+@router.get("/sisgeo/imoveis/{property_id}/cnd-itr/pdf")
+async def area_records_property_cnd_itr_pdf(
+    property_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Baixa o PDF oficial da CND do ITR anexado ao imóvel (custo zero)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    pdf = area_records.get_property_cnd_itr_pdf(db, _area_scope(user), property_id)
+    if pdf is None:
+        return JSONResponse({"ok": False, "message": "PDF da CND do ITR não anexado para este imóvel."}, status_code=404)
+    content, content_type, filename = pdf
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/sisgeo/clientes/{client_id}/ibama/cne/pdf")
 async def area_records_ibama_cne_pdf(
     client_id: int,

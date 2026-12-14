@@ -58,6 +58,12 @@
       const d = item.ccir_doc;
       return d ? { texto: `PDF guardado em ${dia(d.uploaded_at)}`, selo: d.year_ref || 'Guardado', cor: 'is-ok' } : { texto: 'Ainda não guardado' };
     }
+    if (k === 'cnd_itr') {
+      const d = item.cnd_itr_doc;
+      if (!d) return { texto: 'Ainda não guardada' };
+      const velha = vencido(d.year_ref);
+      return { texto: d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${d.year_ref}` : `PDF guardado em ${dia(d.uploaded_at)}`, selo: velha ? 'Vencida' : 'Guardada', cor: velha ? 'is-warn' : 'is-ok' };
+    }
     if (k === 'caf') {
       const r = leCaf(item);
       if (r) return { texto: r.tem && r.x.data_validade ? `${vencido(r.x.data_validade) ? 'Valeu' : 'Vale'} até ${r.x.data_validade}` : `Consultado em ${r.dia}`, selo: r.selo, cor: r.ruim ? 'is-warn' : 'is-ok' };
@@ -107,9 +113,10 @@
     const $ = (s) => raiz.querySelector(s);
     const caixa = $('.ct-mo');
 
-    const tem = () => (st.refaz ? null : { ccir: () => item.ccir_doc, caf: () => leCaf(item), emb: () => vistos[item.id], cne: () => leCne(item) }[st.k]());
+    const tem = () => (st.refaz ? null : { ccir: () => item.ccir_doc, cnd_itr: () => item.cnd_itr_doc, caf: () => leCaf(item), emb: () => vistos[item.id], cne: () => leCne(item) }[st.k]());
     const cliente = campo('Cliente', item.name) + campo(docNome, item.document_label);
     const ccirCod = item.ccir_number || '';
+    const cibCod = item.itr_number || '';
     const largo = () => matchMedia('(min-width: 640px)').matches;
 
     const passos = (site, txt) => `<div class="ct-tr is-passos"><div class="ct-ps"><i>1</i><div><h3>Emita no site ${site}</h3><p>${esc(txt)}</p><button type="button" class="ct-b is-p" data-ct-site>${ic('fora', 16)}Abrir o site ${site}</button></div></div>
@@ -128,6 +135,18 @@
           corpo: d ? certo('CCIR guardado', 'O certificado está junto do cadastro do imóvel.', bloco(linha('Código do imóvel', ccirCod || d.doc_number, true) + linha('Ano', d.year_ref) + linha('Guardado em', dia(d.uploaded_at))))
             : passos('do INCRA', ccirCod ? `O código do imóvel já vai copiado.${largo() ? ' Os outros dados ficam numa janelinha ao lado do site.' : ''}` : 'Com o CCIR preenchido no cadastro do imóvel, o código já vai copiado.'),
           pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/ccir/pdf`, 'Baixar PDF') : fechar,
+        };
+      },
+      cnd_itr: () => {
+        const d = tem();
+        const velha = !!(d && vencido(d.year_ref));
+        return {
+          t: 'CND do ITR', d: `Regularidade fiscal de ${item.name}`,
+          papel: ['CND do ITR', 'Receita Federal', campo('Imóvel', item.name) + campo('CIB / NIRF', cibCod) + campo('Município', item.location), vazio('Vale até', 70), d && campo('Vale até', d.year_ref || 'Veja no PDF'), velha],
+          leg: d ? `<b>${velha ? 'Certidão vencida' : 'Guardada no cadastro'}</b>${d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${esc(d.year_ref)}` : dia(d.uploaded_at)}` : 'Emissão gratuita na Receita Federal (vale 180 dias).',
+          corpo: d ? certo(velha ? 'CND do ITR vencida' : 'CND do ITR guardada', velha ? 'Emita uma nova certidão no site da Receita Federal.' : 'A certidão está junto do cadastro do imóvel.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number && d.doc_number !== cibCod ? d.doc_number : '', true) + linha('Vale até', d.year_ref) + linha('Guardada em', dia(d.uploaded_at))), velha)
+            : passos('da Receita Federal', cibCod ? `O número do CIB/NIRF já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o ITR/CIB preenchido no cadastro do imóvel, o número já vai copiado.'),
+          pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar,
         };
       },
       caf: () => {
@@ -243,8 +262,9 @@
       st.guarda = f.name; st.refaz = true; st.via = 's'; st.erro = null;
       pinta('[data-ct-x]');
       try {
-        const d = await envia(k === 'ccir' ? `/sisgeo/imoveis/${item.id}/ccir/upload` : '/sisgeo/ibama/cne/upload', k === 'ccir' ? { arquivo: f } : { client_id: String(item.id), arquivo: f });
-        if (k === 'ccir') item.ccir_doc = d; else item.ibama_cne = d;
+        const upUrl = k === 'ccir' ? `/sisgeo/imoveis/${item.id}/ccir/upload` : k === 'cnd_itr' ? `/sisgeo/imoveis/${item.id}/cnd-itr/upload` : '/sisgeo/ibama/cne/upload';
+        const d = await envia(upUrl, (k === 'ccir' || k === 'cnd_itr') ? { arquivo: f } : { client_id: String(item.id), arquivo: f });
+        if (k === 'ccir') item.ccir_doc = d; else if (k === 'cnd_itr') item.cnd_itr_doc = d; else item.ibama_cne = d;
         st.refaz = false;
         ctx.aoMudar();
         ctx.avisa('PDF guardado.');
@@ -263,7 +283,7 @@
       if (v === soEst) return;
       soEst = v;
       if (v) {
-        const [t, d] = v === 'tipo' ? ['Este arquivo não é PDF', 'O documento precisa estar em PDF.'] : v === 'varios' ? ['Solte um arquivo por vez', 'Cada documento é um PDF só.'] : [tem() || (st.k === 'ccir' ? item.ccir_doc : leCne(item)) ? 'Solte para trocar o PDF' : 'Solte o PDF aqui', 'Pode soltar em qualquer lugar da janela, até 10 MB'];
+        const [t, d] = v === 'tipo' ? ['Este arquivo não é PDF', 'O documento precisa estar em PDF.'] : v === 'varios' ? ['Solte um arquivo por vez', 'Cada documento é um PDF só.'] : [tem() || (st.k === 'ccir' ? item.ccir_doc : st.k === 'cnd_itr' ? item.cnd_itr_doc : leCne(item)) ? 'Solte para trocar o PDF' : 'Solte o PDF aqui', 'Pode soltar em qualquer lugar da janela, até 10 MB'];
         so.innerHTML = `<div>${folha(v === 'ok' ? 'M35 40v28M24 58l11 11 11-11' : 'M25 45l20 20M45 45 25 65')}<b>${t}</b><small>${d}</small></div>`;
         so.classList.toggle('is-ruim', v !== 'ok');
       }
@@ -274,7 +294,7 @@
       const d = e.dataTransfer;
       if (!d || ![...d.types].includes('Files')) return;
       e.preventDefault();
-      if (!['ccir', 'cne'].includes(st.k) || st.carr || st.guarda) { d.dropEffect = 'none'; return; }
+      if (!['ccir', 'cnd_itr', 'cne'].includes(st.k) || st.carr || st.guarda) { d.dropEffect = 'none'; return; }
       const it = [...(d.items || [])].filter((i) => i.kind === 'file');
       const v = it.length > 1 ? 'varios' : it.length && it[0].type && it[0].type !== 'application/pdf' ? 'tipo' : 'ok';
       d.dropEffect = v === 'ok' ? 'copy' : 'none';
@@ -288,7 +308,7 @@
       e.preventDefault();
       clearTimeout(soT);
       solta('');
-      if (!['ccir', 'cne'].includes(st.k) || st.carr || st.guarda) return;
+      if (!['ccir', 'cnd_itr', 'cne'].includes(st.k) || st.carr || st.guarda) return;
       const f = [...((e.dataTransfer && e.dataTransfer.files) || [])];
       if (f.length === 1) guarda(f[0]);
       else if (f.length) { st.erroArq = 'Solte um arquivo por vez.'; st.refaz = true; st.via = 's'; pinta('[data-ct-escolhe]'); }

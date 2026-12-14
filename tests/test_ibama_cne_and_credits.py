@@ -432,3 +432,32 @@ def test_save_and_get_property_ccir_pdf():
     # Rejeita arquivo que não é PDF
     with pytest.raises(ar.AreaRecordError):
         ar.save_property_ccir_pdf(db, 1, prop.id, pdf_bytes=b"texto comum", filename="x.txt", user_email="tec@astec.com")
+
+
+def test_save_and_get_property_cnd_itr_pdf():
+    import zlib
+    from app.models.area_record import AreaProperty
+    from app.services import area_records as ar
+
+    db = _make_db()
+    prop = AreaProperty(organization_id=1, name="Fazenda Teste", location="Planalto/BA", itr_number="1.234.567-8")
+    db.add(prop)
+    db.commit()
+    db.refresh(prop)
+
+    text_stream = b"CERTIDAO DE DEBITOS RELATIVOS A IMOVEL RURAL\nValida ate: 11/06/2027\nCodigo de controle: A1B2.C3D4.E5F6.0001\n"
+    fake_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nstream\n" + zlib.compress(text_stream) + b"\nendstream\nendobj\n%%EOF"
+
+    doc = ar.save_property_cnd_itr_pdf(db, 1, prop.id, pdf_bytes=fake_pdf, filename="cnd.pdf", user_email="tec@astec.com")
+    assert doc["doc_kind"] == "cnd_itr"
+    assert doc["year_ref"] == "11/06/2027"
+    assert doc["doc_number"] == "A1B2.C3D4.E5F6.0001"
+    assert doc["file_name"] == "cnd_itr_12345678.pdf"
+
+    got = ar.get_property_cnd_itr_pdf(db, 1, prop.id)
+    assert got is not None
+    assert got[0] == fake_pdf
+    assert got[1] == "application/pdf"
+
+    with pytest.raises(ar.AreaRecordError):
+        ar.save_property_cnd_itr_pdf(db, 1, prop.id, pdf_bytes=b"nao e pdf", filename="x.txt", user_email="tec@astec.com")

@@ -13,6 +13,7 @@ from app.models.area_record import AreaClient, AreaProperty, AreaPropertyDocumen
 from app.services.property_names import format_name
 
 INCRA_CCIR_PORTAL_URL = "https://sncr.serpro.gov.br/ccir/emissao"
+RFB_CND_ITR_PORTAL_URL = "https://servicos.receitafederal.gov.br/servico/certidoes/#/home/imovelRural"
 MAX_PROPERTY_DOC_PDF_BYTES = 10 * 1024 * 1024
 
 
@@ -380,14 +381,17 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     props_list = data.get("properties") or []
     docs_map = get_property_docs_map(db, _org(org_id), [p["id"] for p in props_list])
     for prop_item in props_list:
-        ccir_doc = docs_map.get(prop_item["id"], {}).get("ccir")
-        if ccir_doc:
-            prop_item["ccir_doc"] = ccir_doc
+        p_docs = docs_map.get(prop_item["id"], {})
+        if p_docs.get("ccir"):
+            prop_item["ccir_doc"] = p_docs["ccir"]
+        if p_docs.get("cnd_itr"):
+            prop_item["cnd_itr_doc"] = p_docs["cnd_itr"]
     data["caf_configured"] = caf_lookup.is_configured()
     data["ibama_cne_configured"] = ibama_cne_lookup.is_cne_configured()
     data["ibama_cne_cost"] = ibama_cne_lookup.cne_credit_cost()
     data["ibama_portal_url"] = ibama_cne_lookup.IBAMA_CNE_PORTAL_URL
     data["incra_ccir_portal_url"] = INCRA_CCIR_PORTAL_URL
+    data["rfb_cnd_itr_portal_url"] = RFB_CND_ITR_PORTAL_URL
     data["credits_balance"] = sisgeo_credits.get_balance(db, _org(org_id))
     return data
 
@@ -557,3 +561,98 @@ def get_property_ccir_pdf(db: Session, org_id: int | None, property_id: Any) -> 
     if row is None or not row.pdf_bytes:
         return None
     return row.pdf_bytes, row.content_type or "application/pdf", row.file_name or "ccir.pdf"
+
+
+def _extract_cnd_itr_pdf_meta(pdf_bytes: bytes) -> tuple[str, str]:
+    """Tenta extrair código de controle e data de validade de uma CND de Imóvel Rural (Receita Federal)."""
+    chunks: list[str] = []
+    try:
+        chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
+        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
+            try:
+                chunks.append(zlib.decompress(m.group(1)).decode("latin-1", errors="ignore"))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    txt = "\n".join(chunks)
+    valid_until = ""
+    m_val = re.search(r"V[aá]lida\s+at[eé]\s*[:\-]?\s*(\d{2}/\d{2}/\d{4})", txt, flags=re.IGNORECASE)
+    if m_val:
+        valid_until = m_val.group(1).strip()[:20]
+    ctrl = ""
+    m_ctrl = re.search(r"C[oó]digo\s+de\s+controle\s*[:\-]?\s*([A-Z0-9.\-]{8,40})", txt, flags=re.IGNORECASE)
+    if m_ctrl:
+        ctrl = m_ctrl.group(1).strip()[:80]
+    return ctrl, valid_until
+
+
+def save_property_cnd_itr_pdf(
+    db: Session,
+    org_id: int | None,
+    property_id: Any,
+    *,
+    pdf_bytes: bytes,
+    filename: str = "",
+    user_email: str = "",
+) -> dict[str, Any]:
+    """Anexa (ou substitui) o PDF oficial da CND do ITR (Receita Federal) no imóvel rural (0 créditos)."""
+    prop = get_property(db, org_id, property_id)
+    if prop is None:
+        raise AreaRecordError("Imóvel não encontrado.")
+    if not pdf_bytes:
+        raise AreaRecordError("Selecione o arquivo PDF da CND do ITR emitido na Receita Federal.")
+    if len(pdf_bytes) > MAX_PROPERTY_DOC_PDF_BYTES:
+        raise AreaRecordError("O PDF da CND do ITR ultrapassa o limite de 10 MB.")
+    if not pdf_bytes.lstrip().startswith(b"%PDF"):
+        raise AreaRecordError("Arquivo inválido. Envie o PDF oficial da CND do ITR baixado na Receita Federal.")
+
+    ctrl, valid_until = _extract_cnd_itr_pdf_meta(pdf_bytes)
+    final_num = (ctrl or prop.itr_number or "").strip()[:80]
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(prop.itr_number) or prop.name)[:40] or f"imovel_{prop.id}"
+    clean_name = f"cnd_itr_{slug}.pdf"[:160]
+
+    row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id).filter(
+        AreaPropertyDocument.property_id == prop.id,
+        AreaPropertyDocument.doc_kind == "cnd_itr",
+    ).first()
+    if row is None:
+        row = AreaPropertyDocument(
+            organization_id=_org(org_id),
+            property_id=prop.id,
+            doc_kind="cnd_itr",
+            file_name=clean_name,
+            content_type="application/pdf",
+            size_bytes=len(pdf_bytes),
+            doc_number=final_num,
+            year_ref=valid_until,
+            pdf_bytes=pdf_bytes,
+            uploaded_by=(user_email or "")[:255],
+        )
+        db.add(row)
+    else:
+        row.file_name = clean_name
+        row.content_type = "application/pdf"
+        row.size_bytes = len(pdf_bytes)
+        row.doc_number = final_num
+        row.year_ref = valid_until
+        row.pdf_bytes = pdf_bytes
+        row.uploaded_by = (user_email or "")[:255]
+    db.commit()
+    db.refresh(row)
+    return _property_doc_dict(row)
+
+
+def get_property_cnd_itr_pdf(db: Session, org_id: int | None, property_id: Any) -> tuple[bytes, str, str] | None:
+    prop = get_property(db, org_id, property_id)
+    if prop is None:
+        return None
+    row = (
+        _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id)
+        .options(undefer(AreaPropertyDocument.pdf_bytes))
+        .filter(AreaPropertyDocument.property_id == prop.id, AreaPropertyDocument.doc_kind == "cnd_itr")
+        .first()
+    )
+    if row is None or not row.pdf_bytes:
+        return None
+    return row.pdf_bytes, row.content_type or "application/pdf", row.file_name or "cnd_itr.pdf"
