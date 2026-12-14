@@ -181,7 +181,7 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
         {% elif ar_view == 'imoveis' %}
         <p class="ri-sub">{% if ar_owner %}Só os imóveis de {{ ar_owner.name }}.{% else %}Fazendas cadastradas para análise.{% endif %}</p>
         {% else %}
-        <p class="ri-sub">Laudos salvos, por fazenda e por cliente.</p>
+        <p class="ri-sub">{% if ar_owner %}Só os laudos de {{ ar_owner.name }}.{% else %}Laudos salvos, por fazenda e por cliente.{% endif %}</p>
         {% endif %}
       </div>
       <div class="ri-head-act">
@@ -189,6 +189,8 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
         <button type="button" class="ri-btn is-primary" data-ri-new-client><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg>Novo cliente</button>
         {% elif ar_view == 'imoveis' %}
         <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo{% if ar_owner %}?cliente={{ ar_owner.id }}{% endif %}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo imóvel</a>
+        {% elif ar_owner %}
+        <a class="ri-btn is-primary" href="/sisgeo/clientes/{{ ar_owner.id }}/imoveis"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>Analisar um imóvel</a>
         {% else %}
         <a class="ri-btn is-primary" href="/sisgeo?nova=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova análise</a>
         {% endif %}
@@ -242,5 +244,5 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 <script src="/static/js/sisgeo_imovel.js?v=10"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
 <script src="/static/js/sisgeo_certidoes.js?v=15"></script>
-<script src="/static/js/area_records.js?v=33"></script>
+<script src="/static/js/area_records.js?v=34"></script>
 {% endblock %}

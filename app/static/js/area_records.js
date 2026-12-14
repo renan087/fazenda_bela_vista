@@ -10,9 +10,10 @@
   const wide = () => matchMedia('(min-width: 1024px)').matches;
   let data = JSON.parse(document.getElementById('ri-data').textContent || '{}');
   data.reports = data.reports || [];
-  // página dos imóveis de um cliente: o que volta do servidor depois de salvar também fica só com os dele
+  // página dos imóveis ou dos laudos de um cliente: o que volta do servidor depois de salvar também fica só com os dele
   const DONO = Number(root.dataset.dono) || 0;
   const recebe = (d) => { data = { ...data, ...d, reports: d.reports || [] }; if (DONO) ['properties', 'reports'].forEach((k) => { data[k] = data[k].filter((x) => x.client_id === DONO); }); };
+  const laudosDe = (id, im) => `/sisgeo/clientes/${id}/laudos${im ? `?imovel=${im}` : ''}`;
   const imoveisDe = (id, im) => `/sisgeo/clientes/${id}/imoveis${im ? `?imovel=${im}` : ''}`;
   const params = new URLSearchParams(location.search);
   const ui = { f: '', q: '', client: params.get('cliente') || '', prop: params.get('imovel') || '', sel: null };
@@ -84,8 +85,9 @@
     const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
     if (ui.client && !byId(data.clients, ui.client)) ui.client = '';
     if (ui.prop && !byId(data.properties, ui.prop)) ui.prop = '';
-    if (!fClient) return;
-    fClient.innerHTML = opt('', 'Todos os clientes') + data.clients.map((c) => opt(c.id, c.name, String(c.id) === ui.client)).join('');
+    if (!fClient && !fProp) return;
+    if (fClient) fClient.innerHTML = opt('', 'Todos os clientes') + data.clients.map((c) => opt(c.id, c.name, String(c.id) === ui.client)).join('');
+    if (fProp && DONO) fProp.hidden = data.properties.length < 2 && !ui.prop; // com um imóvel só não há o que escolher
     if (fProp) fProp.innerHTML = opt('', 'Todas as fazendas') + data.properties.map((p) => opt(p.id, p.name, String(p.id) === ui.prop)).join('');
   };
   qEl.addEventListener('input', () => { ui.q = norm(qEl.value); renderList(); });
@@ -152,7 +154,9 @@
       const month = new Date().toISOString().slice(0, 7);
       const thisMonth = reps.filter((r) => (r.created_iso || '').slice(0, 7) === month).length;
       html = kpi('Laudos salvos', reps.length, thisMonth ? `${thisMonth} neste mês` : 'nenhum neste mês')
-        + kpi('Fazendas', farms, 'com laudo salvo') + kpi('Clientes', clients, 'atendidos')
+        + (DONO ? kpi('Imóveis com laudo', props.filter((p) => reps.some((r) => r.property_id === p.id)).length, `de ${plural(props.length, 'imóvel', 'imóveis')}`)
+          + kpi('Área com laudo', fmtHa(props.filter((p) => reps.some((r) => r.property_id === p.id)).reduce((s, p) => s + (p.area_ha || p.total_area_ha || 0), 0)), 'somando os imóveis')
+          : kpi('Fazendas', farms, 'com laudo salvo') + kpi('Clientes', clients, 'atendidos'))
         + kpi('Último laudo', reps.length ? reps[0].created_at : '—', reps.length ? reps[0].property_name : 'faça uma análise');
     }
     $('[data-ri-sum]').innerHTML = html;
@@ -193,7 +197,7 @@
   };
   const cidade = (c, props) => (c.city ? [c.city, c.state].filter(Boolean).join(', ') : ((props.find((p) => p.location) || {}).location || ''));
   const rowReport = (r) => {
-    const sub = [r.client_name || 'Sem cliente', r.created_at].filter(Boolean).join(' · ');
+    const sub = [DONO ? r.purpose : r.client_name || 'Sem cliente', r.created_at].filter(Boolean).join(' · ');
     return `<div class="ri-row${isOn('report', r.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="report" data-id="${r.id}" aria-label="Laudo ${esc(r.number)} · ${esc(r.property_name)}">
       <span class="ri-av is-doc">${ic('doc', 19)}</span>
       <div class="ri-row-t"><div class="ri-row-title">${esc(r.property_name || 'Imóvel sem nome')}</div><div class="ri-row-sub">${esc(sub)}</div></div>
@@ -221,7 +225,7 @@
     let html;
     if (!total) {
       html = {
-        report: empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/sisgeo?nova=1">Nova análise</a>'),
+        report: DONO ? empty('doc', 'Nenhum laudo deste cliente', 'Analise um imóvel dele e, ao gerar o laudo, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui.', `<a class="ri-btn is-primary" href="${imoveisDe(DONO)}">Escolher o imóvel</a>`) : empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/sisgeo?nova=1">Nova análise</a>'),
         client: '',
         prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', `<a class="ri-btn is-primary" href="/sisgeo/imoveis/novo${DONO ? `?cliente=${DONO}` : ''}">Novo imóvel</a>`),
       }[k];
@@ -264,7 +268,7 @@
     const bt = (act, icon, t, cls = '', extra = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${p.id}"${extra}>${ic(icon, 17)}${t}</button>`;
     const go = (href, icon, t) => `<a role="menuitem" href="${href}">${ic(icon, 17)}${t}</a>`;
     return `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(p.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
-      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(`/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}${go(`/sisgeo/imoveis/${p.id}/glebas${DONO ? '?de=cliente' : ''}`, 'gleba', 'Glebas para o banco')}
+      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(DONO ? laudosDe(DONO, p.id) : `/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}${go(`/sisgeo/imoveis/${p.id}/glebas${DONO ? '?de=cliente' : ''}`, 'gleba', 'Glebas para o banco')}
         ${bt('edit-prop', 'search', 'Buscar dados pelo CAR', '', ' data-part="imovel" data-buscar')}${bt('edit-prop', 'area', p.has_geometry ? 'Trocar o perímetro' : 'Informar o perímetro', '', ' data-part="perimetro"')}
         <hr>${bt('del-prop', 'trash', 'Excluir imóvel', 'is-danger')}</div></div>`;
   };
@@ -384,7 +388,7 @@
       <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div></div>
       ${passo(c, s)}
       ${block('Trabalhos', tr(s.props.length ? lista : `/sisgeo/imoveis/novo?cliente=${c.id}`, 'home', 'Imóveis', s.props.length ? [plural(s.props.length, 'imóvel', 'imóveis'), s.ha ? fmtHa(s.ha) : ''].filter(Boolean).join(' · ') : 'Cadastre o primeiro', s.pend.length ? `<span class="ri-pill ${s.pend.some((d) => d.st === 'falta') ? 'is-err' : 'is-warn'}">${plural(s.pend.length, 'pendência', 'pendências')}</span>` : '')
-    + tr(`/sisgeo/laudos?cliente=${c.id}`, 'doc', 'Análises e laudos', reps.length ? plural(reps.length, 'laudo salvo', 'laudos salvos') : 'Nenhum laudo ainda')
+    + tr(laudosDe(c.id), 'doc', 'Análises e laudos', reps.length ? plural(reps.length, 'laudo salvo', 'laudos salvos') : 'Nenhum laudo ainda')
     + (s.props.length ? tr(um1 ? `/sisgeo/imoveis/${um1.id}/glebas?de=cliente` : lista, 'poli', 'Glebas', glebas ? plural(glebas, 'gleba', 'glebas') : 'Nenhuma ainda') : '')
     + tr(`/sisgeo/clientes/${c.id}/semoventes?de=cliente`, 'boi', 'Semoventes', c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Relação ainda não montada')
     + `<div class="ri-li cl-tr is-breve" aria-disabled="true"><span class="cl-ic">${ic('banco', 18)}</span><span class="ri-li-t"><b>Projeto de crédito</b><small>Proposta para o banco</small></span><span class="ri-pill is-warn">Em breve</span></div>`)}
@@ -400,7 +404,7 @@
         ${r.has_geometry ? `<a class="ri-btn" href="/sisgeo?laudo=${r.id}">${ic('map', 16)}Reabrir no mapa</a>` : ''}
       </div></div>
       <div class="ri-kvs">
-        ${kv('Fazenda', r.property_id ? `<a href="/sisgeo/imoveis?imovel=${r.property_id}">${esc(r.property_name)}</a>` : r.property_name, !!r.property_id)}
+        ${kv('Fazenda', r.property_id ? `<a href="${DONO ? imoveisDe(DONO, r.property_id) : `/sisgeo/imoveis?imovel=${r.property_id}`}">${esc(r.property_name)}</a>` : r.property_name, !!r.property_id)}
         ${kv('Cliente', r.client_name || 'Sem cliente')}
         ${kv('Município', r.location)}
         ${kv('Área', r.area_ha != null ? r.area_label : '')}

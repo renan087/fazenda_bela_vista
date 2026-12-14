@@ -26984,14 +26984,15 @@ def area_records_properties_page(
 
 
 @router.get("/sisgeo/clientes/{client_id}/imoveis")
-def area_records_client_properties_page(
+@router.get("/sisgeo/clientes/{client_id}/laudos")
+def area_records_client_page(
     request: Request,
     client_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
-    """Página só com os imóveis deste cliente, aberta pela ficha dele."""
+    """Página só com os imóveis, ou só com os laudos, deste cliente. Abre pela ficha dele."""
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
@@ -27001,10 +27002,11 @@ def area_records_client_properties_page(
         data = area_records.client_overview(db, _area_scope(user), client_id)
     except area_records.AreaRecordError:
         return _redirect("/sisgeo/clientes")
+    view = "laudos" if request.url.path.endswith("/laudos") else "imoveis"
     return templates.TemplateResponse(
         "area_records.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="clientes", ar_view="imoveis", **_sisgeo_ctx(user),
-                      ar_owner=data["owner"], ar_data=data),
+        _base_context(request, user, csrf_token, "area_analysis", title="Laudos" if view == "laudos" else "Imóveis", ax_active="clientes", ar_view=view,
+                      **_sisgeo_ctx(user), ar_owner=data["owner"], ar_data=data),
     )
 
 
@@ -28032,7 +28034,7 @@ def area_livestock_page(
         return _redirect("/sisgeo/semoventes")
     return templates.TemplateResponse(
         "area_livestock.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="semoventes", **_sisgeo_ctx(user),
+        _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="clientes" if request.query_params.get("de") == "cliente" else "semoventes", **_sisgeo_ctx(user),
                       smv_from_client=request.query_params.get("de") == "cliente", smv_data=data, smv_options=area_livestock.options()),
     )
 

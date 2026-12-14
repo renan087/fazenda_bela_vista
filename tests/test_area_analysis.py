@@ -1439,6 +1439,21 @@ def test_client_has_a_page_with_only_their_own_properties(area_app):
     assert "Fazenda do Rui" not in page.text and "Fazenda Sem Dono" not in page.text
     assert "data-ri-f-client" not in page.text  # página própria, não a lista geral filtrada
     assert f'href="/sisgeo/clientes?ficha={ana}"' in page.text and f"/sisgeo/imoveis/novo?cliente={ana}" in page.text
+    # laudos: a mesma página, só com os dele
+    from app.models.area_record import AreaSavedReport
+
+    db = next(area_app.app.dependency_overrides[get_db]())
+    for number, owner, farm_name in (("2026-0001", ana, "Fazenda da Ana"), ("2026-0002", rui, "Fazenda do Rui")):
+        db.add(AreaSavedReport(organization_id=1, created_by=ADMIN, client_id=owner, number=number, property_name=farm_name, pdf=b"%PDF"))
+    db.commit()
+    reports = area_app.get(f"/sisgeo/clientes/{ana}/laudos")
+    listed = json.loads(reports.text.split('id="ri-data">', 1)[1].split("</script>", 1)[0])["reports"]
+    assert [r["number"] for r in listed] == ["2026-0001"] and "2026-0002" not in reports.text
+    assert "Só os laudos de Ana Prado" in reports.text and "data-ri-f-client" not in reports.text
+    assert area_app.get("/sisgeo/clientes/9999/laudos", follow_redirects=False).headers["location"] == "/sisgeo/clientes"
+    # semoventes: já é só do cliente; vindo da ficha, o menu continua em Clientes e a volta é para ela
+    herd = area_app.get(f"/sisgeo/clientes/{ana}/semoventes?de=cliente").text
+    assert "Fazenda da Ana" in herd and "Fazenda do Rui" not in herd and f'href="/sisgeo/clientes?ficha={ana}"' in herd
     assert area_app.get("/sisgeo/clientes/9999/imoveis", follow_redirects=False).headers["location"] == "/sisgeo/clientes"
     assert f"/sisgeo/clientes/{ana}/imoveis?imovel={farm}" in area_app.get(f"/sisgeo/imoveis/{farm}/glebas?de=cliente").text
     assert f'"/sisgeo/imoveis?imovel={farm}"' in area_app.get(f"/sisgeo/imoveis/{farm}/glebas").text
