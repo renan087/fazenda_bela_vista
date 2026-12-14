@@ -13,7 +13,7 @@ from app.models.area_record import AreaClient, AreaProperty, AreaPropertyDocumen
 from app.services.property_names import format_name
 
 INCRA_CCIR_PORTAL_URL = "https://sncr.serpro.gov.br/ccir/emissao"
-RFB_CND_ITR_PORTAL_URL = "https://servicos.receitafederal.gov.br/servico/certidoes/#/home/imovelRural"
+RFB_CND_ITR_PORTAL_URL = "https://servicos.receitafederal.gov.br/servico/certidoes/#/home/cib"
 MAX_PROPERTY_DOC_PDF_BYTES = 10 * 1024 * 1024
 
 
@@ -581,7 +581,7 @@ def _extract_cnd_itr_pdf_meta(pdf_bytes: bytes) -> tuple[str, str]:
     if m_val:
         valid_until = m_val.group(1).strip()[:20]
     ctrl = ""
-    m_ctrl = re.search(r"C[oó]digo\s+de\s+controle\s*[:\-]?\s*([A-Z0-9.\-]{8,40})", txt, flags=re.IGNORECASE)
+    m_ctrl = re.search(r"C[oó]digo\s+de\s+controle(?:\s+d[ae]\s+certid[aã]o)?\s*[:\-]?\s*([A-Z0-9.\-]{8,40})", txt, flags=re.IGNORECASE)
     if m_ctrl:
         ctrl = m_ctrl.group(1).strip()[:80]
     return ctrl, valid_until
@@ -601,18 +601,18 @@ def save_property_cnd_itr_pdf(
     if prop is None:
         raise AreaRecordError("Imóvel não encontrado.")
     if not pdf_bytes:
-        raise AreaRecordError("Selecione o arquivo PDF da CND do ITR emitido na Receita Federal.")
+        raise AreaRecordError("Selecione o arquivo PDF da certidão do ITR emitida na Receita Federal.")
     if len(pdf_bytes) > MAX_PROPERTY_DOC_PDF_BYTES:
-        raise AreaRecordError("O PDF da CND do ITR ultrapassa o limite de 10 MB.")
+        raise AreaRecordError("O PDF da certidão do ITR ultrapassa o limite de 10 MB.")
     if not pdf_bytes.lstrip().startswith(b"%PDF"):
-        raise AreaRecordError("Arquivo inválido. Envie o PDF oficial da CND do ITR baixado na Receita Federal.")
+        raise AreaRecordError("Arquivo inválido. Envie o PDF original da certidão do ITR, baixado na Receita Federal.")
 
     ctrl, valid_until = _extract_cnd_itr_pdf_meta(pdf_bytes)
     final_num = (ctrl or prop.itr_number or "").strip()[:80]
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(prop.itr_number) or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"cnd_itr_{slug}.pdf"[:160]
 
-    row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id).filter(
+    row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id)).filter(
         AreaPropertyDocument.property_id == prop.id,
         AreaPropertyDocument.doc_kind == "cnd_itr",
     ).first()
@@ -648,7 +648,7 @@ def get_property_cnd_itr_pdf(db: Session, org_id: int | None, property_id: Any) 
     if prop is None:
         return None
     row = (
-        _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id)
+        _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id))
         .options(undefer(AreaPropertyDocument.pdf_bytes))
         .filter(AreaPropertyDocument.property_id == prop.id, AreaPropertyDocument.doc_kind == "cnd_itr")
         .first()

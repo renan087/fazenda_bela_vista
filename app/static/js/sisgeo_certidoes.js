@@ -62,7 +62,7 @@
       const d = item.cnd_itr_doc;
       if (!d) return { texto: 'Ainda não guardada' };
       const velha = vencido(d.year_ref);
-      return { texto: d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${d.year_ref}` : `PDF guardado em ${dia(d.uploaded_at)}`, selo: velha ? 'Vencida' : 'Guardada', cor: velha ? 'is-warn' : 'is-ok' };
+      return { texto: d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${d.year_ref}` : `PDF guardado em ${dia(d.uploaded_at)}`, selo: velha ? 'Vencida' : 'Guardada', cor: velha ? 'is-warn' : '' };
     }
     if (k === 'caf') {
       const r = leCaf(item);
@@ -141,11 +141,11 @@
         const d = tem();
         const velha = !!(d && vencido(d.year_ref));
         return {
-          t: 'CND do ITR', d: `Regularidade fiscal de ${item.name}`,
-          papel: ['CND do ITR', 'Receita Federal', campo('Imóvel', item.name) + campo('CIB / NIRF', cibCod) + campo('Município', item.location), vazio('Vale até', 70), d && campo('Vale até', d.year_ref || 'Veja no PDF'), velha],
-          leg: d ? `<b>${velha ? 'Certidão vencida' : 'Guardada no cadastro'}</b>${d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${esc(d.year_ref)}` : dia(d.uploaded_at)}` : 'Emissão gratuita na Receita Federal (vale 180 dias).',
-          corpo: d ? certo(velha ? 'CND do ITR vencida' : 'CND do ITR guardada', velha ? 'Emita uma nova certidão no site da Receita Federal.' : 'A certidão está junto do cadastro do imóvel.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number && d.doc_number !== cibCod ? d.doc_number : '', true) + linha('Vale até', d.year_ref) + linha('Guardada em', dia(d.uploaded_at))), velha)
-            : passos('da Receita Federal', cibCod ? `O número do CIB/NIRF já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o ITR/CIB preenchido no cadastro do imóvel, o número já vai copiado.'),
+          t: 'Certidão do ITR', d: `Imposto da terra de ${item.name}`,
+          papel: ['Certidão', 'Imposto da terra (ITR)', campo('Imóvel', item.name) + campo('CIB / NIRF', cibCod) + campo('Município', item.location), vazio('Vale até', 70), d && campo('Vale até', d.year_ref || 'Veja no PDF'), velha],
+          leg: d ? `<b>${velha ? 'Certidão vencida' : 'Guardada no cadastro'}</b>${d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${esc(d.year_ref)}` : dia(d.uploaded_at)}` : 'Emissão gratuita no site da Receita Federal.',
+          corpo: d ? certo(velha ? 'Certidão vencida' : 'Certidão guardada', velha ? 'Emita uma nova no site da Receita Federal.' : 'Confira no PDF o resultado e a validade.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number && d.doc_number !== cibCod ? d.doc_number : '', true) + linha('Vale até', d.year_ref) + linha('Guardada em', dia(d.uploaded_at))), velha)
+            : passos('da Receita Federal', cibCod ? `O número do imóvel na Receita (CIB) já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o número do ITR (CIB) preenchido no cadastro do imóvel, ele já vai copiado.'),
           pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar,
         };
       },

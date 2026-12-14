@@ -1390,6 +1390,22 @@ def test_ccir_and_ibama_pdfs_are_attached_replaced_and_downloaded_by_the_owner(a
     assert area_app.get(f"/sisgeo/imoveis/{pid}/ccir/pdf").status_code == 403
 
 
+def test_itr_certificate_is_attached_replaced_and_downloaded_by_the_owner(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    pid = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "itr_number": "1.234.567-8"}).json()["id"]
+    real = "%PDF-1.4 Código de controle da certidão: A1B2.C3D4.E5F6.0001 Válida até 11/06/2027.".encode("latin-1")
+    for content in (b"%PDF-1.4 primeiro", real):
+        pdf = {"arquivo": ("certidao.pdf", content, "application/pdf")}
+        sent = area_app.post(f"/sisgeo/imoveis/{pid}/cnd-itr/upload", data={"csrf_token": csrf}, files=pdf)
+        assert sent.status_code == 200
+        assert area_app.get(f"/sisgeo/imoveis/{pid}/cnd-itr/pdf").content == content
+    assert sent.json()["data"]["doc_number"] == "A1B2.C3D4.E5F6.0001" and sent.json()["data"]["year_ref"] == "11/06/2027"
+    assert '"cnd_itr_doc"' in area_app.get("/sisgeo/imoveis").text
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post(f"/sisgeo/imoveis/{pid}/cnd-itr/upload", data={"csrf_token": csrf}, files=pdf).status_code == 403
+    assert area_app.get(f"/sisgeo/imoveis/{pid}/cnd-itr/pdf").status_code == 403
+
+
 def test_sisgeo_header_is_on_every_page_but_the_map_and_the_files_have_no_technical_text(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     pid = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista"}).json()["id"]

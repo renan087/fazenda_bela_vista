@@ -267,7 +267,7 @@
       </div></div>
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + cartorio(p.registry_office))}
-      ${block('Documentos', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'CND do ITR (Receita Federal)', p))}
+      ${block('Documentos', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
       ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
       ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
@@ -532,9 +532,9 @@
       add(`${docNome} do titular`, dono && dono.document_label, doc);
     } else if (qual === 'cnd_itr') {
       copiado = String(x.itr_number || '').replace(/\D+/g, '');
-      copiadoLabel = 'CIB / NIRF';
+      copiadoLabel = 'Número do imóvel';
       site = 'da Receita Federal';
-      url = data.rfb_cnd_itr_portal_url || 'https://servicos.receitafederal.gov.br/servico/certidoes/#/home/imovelRural';
+      url = data.rfb_cnd_itr_portal_url || 'https://servicos.receitafederal.gov.br/servico/certidoes/#/home/cib';
       add('CIB / NIRF', x.itr_number, copiado);
       add('Imóvel', x.name);
       add('Município / UF', x.location);

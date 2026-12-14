@@ -27332,7 +27332,7 @@ async def area_records_property_cnd_itr_upload(
         return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     except Exception:
         logger.exception("Falha inesperada ao anexar PDF da CND do ITR")
-        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF da CND do ITR agora."}, status_code=500)
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF da certidão do ITR agora."}, status_code=500)
     return JSONResponse({"ok": True, "data": doc})
 
 
@@ -27350,7 +27350,7 @@ async def area_records_property_cnd_itr_pdf(
 
     pdf = area_records.get_property_cnd_itr_pdf(db, _area_scope(user), property_id)
     if pdf is None:
-        return JSONResponse({"ok": False, "message": "PDF da CND do ITR não anexado para este imóvel."}, status_code=404)
+        return JSONResponse({"ok": False, "message": "PDF da certidão do ITR não anexado para este imóvel."}, status_code=404)
     content, content_type, filename = pdf
     return Response(
         content=content,
