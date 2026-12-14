@@ -11418,6 +11418,11 @@ html[data-sf-theme="dark"] .smv-op button { background: none; color: #E8EDE9; }
 html[data-sf-theme="dark"] .smv-op button:hover, html[data-sf-theme="dark"] .smv-op button.is-foco { background: #1A231F; }
 html[data-sf-theme="dark"] .smv-op button[aria-selected=true] { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .smv-op p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .smv-dd { border: 1.5px solid #222C27; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .smv-dd:not(:disabled):hover { border-color: #3F6634; }
+html[data-sf-theme="dark"] .smv-dd.is-on { border-color: #446A36; background: #1D2A1D; }
+html[data-sf-theme="dark"] .no-dark.smv-dd-i { background: #fff; color: #66716A; }
+html[data-sf-theme="dark"] .smv-j .smv-dn { color: #A3ADA6; }
 html[data-sf-theme="dark"] .smv-tt { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .smv-sg { background: #1A231F; }
 html[data-sf-theme="dark"] .smv-sg button { background: none; color: #A3ADA6; }

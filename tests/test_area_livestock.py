@@ -185,3 +185,44 @@ def test_other_people_do_not_reach_the_sheet(sheet, monkeypatch):
     monkeypatch.setattr(routes, "_require_sisgeo", lambda request, user: None)
     assert sheet.app.get(sheet.url).status_code in (302, 303)
     assert sheet.post("/salvar", BASE).status_code == 422 and all(sheet.app.get(url).status_code == 404 for url in files)
+
+
+def _paper_photo(size=(1200, 900), ink=(40, 60, 160), line=True) -> bytes:
+    """Foto de mentira: marca a caneta azul numa folha com sombra e uma linha preta impressa por cima."""
+    import numpy as np
+    from PIL import ImageDraw
+
+    sheet = Image.new("RGB", size, (240, 237, 228))
+    pen = ImageDraw.Draw(sheet)
+    if line:
+        pen.line([(0, 560), (size[0], 560)], fill=(35, 35, 35), width=7)
+    if ink:
+        pen.line([(420, 250), (420, 650), (560, 650)], fill=ink, width=10)
+        pen.ellipse([620, 330, 820, 650], outline=ink, width=10)
+    shade = np.linspace(1, 0.65, size[0])[None, :, None]
+    out = io.BytesIO()
+    Image.fromarray((np.asarray(sheet) * shade).astype("uint8")).save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def test_brand_photo_becomes_a_clean_drawing(sheet):
+    import base64
+
+    data = {"place": "perna", "side": "direita"}
+    files = {"imagem": ("papel.jpg", _paper_photo(), "image/jpeg")}
+    reply = sheet.post("/marca/desenho", {}, files).json()
+    drawing = Image.open(io.BytesIO(base64.b64decode(reply["image"].split(",")[1]))).convert("L")
+    assert 0.9 < drawing.width / drawing.height < 1.1  # recortado na marca (400 x 400), na proporção do papel
+    assert drawing.getpixel((drawing.width // 2, 12)) > 200 and drawing.histogram()[0] > 5000  # traço preto em fundo branco
+    assert drawing.getpixel((drawing.width * 3 // 4, int(drawing.height * 0.775))) > 200  # a linha impressa dentro do círculo saiu
+    assert sheet.app.get(sheet.url + "/marca").status_code == 404  # conferir não grava
+
+    turned = sheet.post("/marca/desenho", {"turns": 1}, {"imagem": ("p.jpg", _paper_photo(line=False), "image/jpeg")}).json()
+    assert turned["ok"]
+    assert sheet.post("/marca", {**data, "digital": True}, files).json()["ok"]
+    saved = Image.open(io.BytesIO(sheet.app.get(sheet.url + "/marca").content)).convert("L")
+    assert saved.size == drawing.size
+
+    blank = sheet.post("/marca/desenho", {}, {"imagem": ("b.jpg", _paper_photo(ink=None, line=False), "image/jpeg")})
+    assert blank.status_code == 422 and "use a foto" in blank.json()["message"]
+    assert sheet.post("/marca/desenho", {}).status_code == 422

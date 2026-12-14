@@ -27888,6 +27888,27 @@ def area_livestock_brand_save(
     return _area_livestock_reply(db, user, client_id, lambda: live.save_brand(db, _area_scope(user), client_id, live.parse_payload(dados), raw, user.email or ""), "Marca salva.")
 
 
+@router.post("/sisgeo/clientes/{client_id}/semoventes/marca/desenho")
+def area_livestock_brand_draw(
+    request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form("{}"), imagem: UploadFile | None = File(None),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+):
+    """Passa a limpo a foto da marca para conferência na tela; só o "Salvar marca" grava."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live, area_records
+
+    if area_records.get_client(db, _area_scope(user), client_id) is None:
+        return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+    try:
+        png = live.draw_brand(live.parse_payload(dados), imagem.file.read(live.MAX_FILE_BYTES + 1) if imagem and imagem.filename else None)
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    return JSONResponse({"ok": True, "image": "data:image/png;base64," + base64.b64encode(png).decode()})
+
+
 @router.post("/sisgeo/clientes/{client_id}/semoventes/declaracoes")
 async def area_livestock_declarations_save(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     """Uma declaração por imóvel; o PDF de cada uma chega em `pdf_<posição>`."""

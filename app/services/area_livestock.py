@@ -214,8 +214,11 @@ def copy_last(db: Session, scope: Any, client_id: Any, user_email: str = "") -> 
 
 # --------------------------------------------------------------------------- marca a ferro
 
-def _brand_png(raw: bytes) -> bytes:
+def _brand_png(raw: bytes, digital: bool = False, turns: int = 0) -> bytes:
+    """Imagem da marca em PNG: a própria foto ou, com `digital`, só o traço passado a limpo e recortado."""
     from PIL import Image, ImageOps
+
+    from app.services import brand_drawing
 
     if len(raw) > MAX_FILE_BYTES:
         raise AreaRecordError("A imagem da marca passa de 10 MB. Envie uma menor.")
@@ -223,22 +226,40 @@ def _brand_png(raw: bytes) -> bytes:
         image = Image.open(io.BytesIO(raw))
         if image.format not in ("PNG", "JPEG", "WEBP") or image.width * image.height > 60_000_000:
             raise ValueError("formato")
-        image = ImageOps.exif_transpose(image).convert("RGBA")
-        image.thumbnail((640, 640))
-        paper = Image.new("RGB", image.size, "white")
-        paper.paste(image, mask=image.getchannel("A"))
-        out = io.BytesIO()
-        paper.save(out, format="PNG", optimize=True)
+        image.load()
+        if digital:
+            picture = brand_drawing.digitize(image, turns)
+        else:
+            image = ImageOps.exif_transpose(image).convert("RGBA")
+            image.thumbnail((640, 640))
+            image = image.rotate(-90 * (turns % 4), expand=True)
+            picture = Image.new("RGB", image.size, "white")
+            picture.paste(image, mask=image.getchannel("A"))
     except Exception as exc:
         raise AreaRecordError("Não consegui abrir essa imagem. Envie uma foto em JPG ou PNG.") from exc
+    if picture is None:
+        raise AreaRecordError("Não consegui separar o desenho do fundo. Tire a foto de perto, com boa luz, ou use a foto.")
+    out = io.BytesIO()
+    picture.save(out, format="PNG", optimize=True)
     return out.getvalue()
+
+
+def _turns(value: Any) -> int:
+    return int(value or 0) % 4 if re.fullmatch(r"[0-9]{0,2}", str(value or "")) else 0
+
+
+def draw_brand(data: dict, image: bytes | None) -> bytes:
+    """Desenho digital para a pessoa conferir antes de salvar. Nada é guardado."""
+    if not image:
+        raise AreaRecordError("Envie a foto da marca.")
+    return _brand_png(image, True, _turns(data.get("turns") if isinstance(data, dict) else 0))
 
 
 def save_brand(db: Session, scope: Any, client_id: Any, data: dict, image: bytes | None, user_email: str = "") -> None:
     place, side = str(data.get("place") or ""), str(data.get("side") or "")
     if place not in PLACES or side not in SIDES:
         raise AreaRecordError("Informe em que parte do animal e de que lado fica a marca.")
-    png = _brand_png(image) if image else None
+    png = _brand_png(image, bool(data.get("digital")), _turns(data.get("turns"))) if image else None
     sheet = _sheet(db, scope, _client(db, scope, client_id), user_email)
     sheet.brand_place, sheet.brand_side = place, side
     sheet.ear_mark, sheet.brand_registry = _clean(data.get("ear_mark"), 80), _clean(data.get("registry"), 60)

@@ -21,7 +21,7 @@
   const lista = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} e ${a[a.length - 1]}`);
   const P = {
     mais: 'M12 5v14M5 12h14', doc: 'M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6', lapis: 'm4 20 4-1L19 8l-3-3L5 16zM14 7l3 3', lixo: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
-    vai: 'm9 6 6 6-6 6', baixo: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', ok: 'm5 12.5 4.5 4.5L19 7.5', alerta: 'M12 10v4M12 17h.01M12 4 2.8 20h18.4z', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
+    gira: 'M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6', vai: 'm9 6 6 6-6 6', baixo: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', ok: 'm5 12.5 4.5 4.5L19 7.5', alerta: 'M12 10v4M12 17h.01M12 4 2.8 20h18.4z', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
     copia: 'M9 9h12v12H9zM5 15H3V3h12v2', dinheiro: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M14.8 9.2c-.5-1-1.5-1.5-2.8-1.5-1.6 0-2.8.8-2.8 2.1 0 3 5.7 1.4 5.7 4.4 0 1.3-1.2 2.1-2.9 2.1-1.4 0-2.5-.6-3-1.7M12 6v12',
     boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01',
   };
@@ -349,33 +349,53 @@
   // ------------------------------------------------------------ marca a ferro
   function abreMarca(depois) {
     const b = D.brand;
-    let arq = null; let url = '';
+    let arq = null; let url = ''; let giro = 0; let desenho = ''; let falhou = ''; let vai = 'digital'; let vez = 0;
     const el = janela({
       titulo: 'Marca a ferro', sub: 'Sai desenhada no documento, para identificar o rebanho.', foco: '[data-smv-marca]', aoFechar: () => { if (url) URL.revokeObjectURL(url); },
-      corpo: `<div class="smv-it" style="gap:16px"><span class="smv-mk is-g no-dark" data-ver>${marcaImg() || ic('boi', 30, 1.4)}</span><button type="button" class="ct-dz" data-solta>${ic('sobe', 22)}<span><b data-dz>${b.version ? 'Trocar a imagem' : 'Enviar a imagem'}</b><small class="ct-so1">Foto ou desenho da marca, ou arraste para cá</small><small class="ct-so2">Foto ou desenho da marca</small></span></button><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-arq aria-label="Imagem da marca"></div>
+      corpo: `<div data-quadro><div class="smv-it" style="gap:16px"><span class="smv-mk is-g no-dark" data-ver>${marcaImg() || ic('boi', 30, 1.4)}</span><button type="button" class="ct-dz" data-solta>${ic('sobe', 22)}<span><b data-dz>${b.version ? 'Trocar a imagem' : 'Enviar a imagem'}</b><small class="ct-so1">Foto ou desenho da marca, ou arraste para cá</small><small class="ct-so2">Foto ou desenho da marca</small></span></button></div></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-arq aria-label="Imagem da marca">
         <div class="smv-f"><span class="smv-lb">Em que parte do animal?</span>${segm('place', 'Em que parte do animal?', [['perna', 'Perna'], ['paleta', 'Paleta'], ['cara', 'Cara']], b.place)}</div><div class="smv-f"><span class="smv-lb">De que lado?</span>${segm('side', 'De que lado?', [['direita', 'Direito'], ['esquerda', 'Esquerdo']], b.side)}</div>
         <div class="smv-g">${campo('ear_mark', 'Sinal na orelha <i>(se tiver)</i>', b.ear_mark, { c: 'is-3 is-m', ph: 'Ex.: corte na ponta da direita', max: 80 })}${campo('registry', 'Registro da marca <i>(se tiver)</i>', b.registry, { c: 'is-3 is-m', ph: 'Número na prefeitura', max: 60 })}</div>`,
       pe: '<button type="button" class="ct-b" data-cancela>Cancelar</button><button type="button" class="ct-b is-p" data-salva>Salvar marca</button>',
     });
     const entrada = el.querySelector('[data-arq]');
-    const zona = el.querySelector('[data-solta]');
+    // foto e desenho digital lado a lado: a pessoa vê o que vai para o documento antes de salvar
+    const quadro = el.querySelector('[data-quadro]');
+    const opcao = (k, titulo, miolo, trava) => `<button type="button" class="smv-dd${vai === k ? ' is-on' : ''}" data-vai="${k}" aria-pressed="${vai === k}"${trava ? ' disabled' : ''}><span class="smv-dd-i no-dark">${miolo}</span><b>${titulo}</b></button>`;
+    const mostra = () => {
+      const foco = document.activeElement && quadro.contains(document.activeElement) ? ['vai', 'gira', 'outra'].find((k) => document.activeElement.dataset[k] !== undefined) : '';
+      const lendo = !desenho && !falhou;
+      quadro.innerHTML = `<span class="smv-ds-t">Qual vai para o documento?</span><div class="smv-ds">${opcao('digital', 'Desenho digital', desenho ? `<img src="${desenho}" alt="Desenho digital da marca">` : lendo ? '<span class="ct-gira is-v" aria-hidden="true"></span>' : `${ic('alerta', 22)}<small>Não deu para separar</small>`, !desenho)}${opcao('foto', 'Foto', `<img src="${url}" alt="Foto enviada" style="transform:rotate(${giro * 90}deg)">`)}</div>
+        <p class="smv-dn" role="status">${falhou ? esc(falhou) : lendo ? 'Passando a limpo…' : ''}</p>
+        <div class="smv-da"><button type="button" class="smv-ln" data-gira>${ic('gira', 17)}Girar</button><button type="button" class="smv-ln" data-outra>${ic('sobe', 17)}Trocar a imagem</button></div>`;
+      const alvo = foco && quadro.querySelector(foco === 'vai' ? `[data-vai="${vai}"]` : `[data-${foco}]`);
+      if (alvo) alvo.focus({ preventScroll: true });
+    };
+    const passaLimpo = async () => {
+      const minha = ++vez; desenho = ''; falhou = ''; mostra();
+      try { const r = await envia('/marca/desenho', { turns: giro }, { imagem: arq }); if (minha !== vez) return; desenho = r.image; } catch (e) { if (minha !== vez) return; falhou = e.message; vai = 'foto'; }
+      mostra();
+    };
     const guarda = (f) => {
       if (!f) return;
       if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) { erro(el, 'Envie uma foto em JPG ou PNG.'); return; }
       if (f.size > MAX) { erro(el, 'A imagem passa de 10 MB. Envie uma menor.'); return; }
-      erro(el, ''); arq = f; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(f);
-      el.querySelector('[data-ver]').innerHTML = `<img src="${url}" alt="Desenho escolhido">`; el.querySelector('[data-dz]').textContent = f.name;
+      erro(el, ''); arq = f; giro = 0; vai = 'digital'; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(f);
+      passaLimpo();
     };
-    zona.addEventListener('click', () => entrada.click());
+    quadro.addEventListener('click', (e) => {
+      const o = e.target.closest('[data-vai]');
+      if (o) { vai = o.dataset.vai; mostra(); } else if (e.target.closest('[data-gira]')) { giro = (giro + 1) % 4; const era = vai; passaLimpo(); if (era === 'foto') vai = 'foto'; } else if (e.target.closest('[data-solta],[data-outra]')) { entrada.value = ''; entrada.click(); }
+    });
     entrada.addEventListener('change', () => guarda(entrada.files[0]));
-    zona.addEventListener('dragover', (e) => e.preventDefault());
-    zona.addEventListener('drop', (e) => { e.preventDefault(); guarda(e.dataTransfer.files[0]); });
+    quadro.addEventListener('dragover', (e) => e.preventDefault());
+    quadro.addEventListener('drop', (e) => { e.preventDefault(); guarda(e.dataTransfer.files[0]); });
     el.querySelectorAll('[data-seg]').forEach((s) => s.addEventListener('click', (e) => { const x = e.target.closest('button'); if (x) { erro(el, ''); s.querySelectorAll('button').forEach((y) => y.setAttribute('aria-pressed', String(y === x))); } }));
     const v = (k) => (el.querySelector(`[data-seg=${k}] [aria-pressed=true]`) || { dataset: {} }).dataset.v || '';
     el.querySelector('[data-cancela]').addEventListener('click', () => fecha());
     el.querySelector('[data-salva]').addEventListener('click', () => {
+      if (arq && vai === 'digital' && !desenho) { erro(el, 'Espere o desenho digital ficar pronto ou escolha a foto.'); return; }
       if (!v('place') || !v('side')) { erro(el, 'Informe em que parte do animal e de que lado fica a marca.'); return; }
-      grava(el, async () => { const r = await envia('/marca', { place: v('place'), side: v('side'), ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value }, { imagem: arq }); fecha(); recebe(r); if (depois) depois(); });
+      grava(el, async () => { const r = await envia('/marca', { place: v('place'), side: v('side'), ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: vai === 'digital', turns: giro }, { imagem: arq }); fecha(); recebe(r); if (depois) depois(); });
     });
   }
 
