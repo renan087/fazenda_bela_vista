@@ -478,7 +478,7 @@ def _property_doc_dict(d: AreaPropertyDocument) -> dict[str, Any]:
 def get_property_docs_map(db: Session, org_id: int | None, property_ids: list[int]) -> dict[int, dict[str, dict[str, Any]]]:
     if not property_ids:
         return {}
-    rows = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id).filter(
+    rows = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id)).filter(
         AreaPropertyDocument.property_id.in_(property_ids)
     ).all()
     out: dict[int, dict[str, dict[str, Any]]] = {}
@@ -512,7 +512,8 @@ def save_property_ccir_pdf(
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(final_num) or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"ccir_{slug}.pdf"[:160]
 
-    row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id).filter(
+    # o imóvel já foi conferido por conta e usuário; o documento não guarda dono próprio, só a conta
+    row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id)).filter(
         AreaPropertyDocument.property_id == prop.id,
         AreaPropertyDocument.doc_kind == "ccir",
     ).first()
@@ -548,7 +549,7 @@ def get_property_ccir_pdf(db: Session, org_id: int | None, property_id: Any) -> 
     if prop is None:
         return None
     row = (
-        _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id)
+        _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id))
         .options(undefer(AreaPropertyDocument.pdf_bytes))
         .filter(AreaPropertyDocument.property_id == prop.id, AreaPropertyDocument.doc_kind == "ccir")
         .first()

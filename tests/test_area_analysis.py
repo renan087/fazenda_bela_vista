@@ -1370,6 +1370,26 @@ def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, mon
     assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
 
 
+def test_ccir_and_ibama_pdfs_are_attached_replaced_and_downloaded_by_the_owner(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()["id"]
+    pid = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "client_id": str(cid)}).json()["id"]
+    for content in (b"%PDF-1.4 primeiro", b"%PDF-1.4 segundo"):
+        pdf = {"arquivo": ("certidao.pdf", content, "application/pdf")}
+        sent = area_app.post(f"/sisgeo/imoveis/{pid}/ccir/upload", data={"csrf_token": csrf}, files=pdf)
+        assert sent.status_code == 200 and sent.json()["data"]["uploaded_at"]
+        assert area_app.get(f"/sisgeo/imoveis/{pid}/ccir/pdf").content == content
+        sent = area_app.post("/sisgeo/ibama/cne/upload", data={"csrf_token": csrf, "client_id": str(cid)}, files=pdf)
+        assert sent.status_code == 200 and sent.json()["data"]["has_pdf"]
+        assert area_app.get(f"/sisgeo/clientes/{cid}/ibama/cne/pdf").content == content
+    assert '"ccir_doc"' in area_app.get("/sisgeo/imoveis").text
+    refused = area_app.post(f"/sisgeo/imoveis/{pid}/ccir/upload", data={"csrf_token": csrf}, files={"arquivo": ("foto.png", b"PNG", "image/png")})
+    assert refused.status_code == 422 and "PDF" in refused.json()["message"]
+    csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
+    assert area_app.post(f"/sisgeo/imoveis/{pid}/ccir/upload", data={"csrf_token": csrf}, files=pdf).status_code == 403
+    assert area_app.get(f"/sisgeo/imoveis/{pid}/ccir/pdf").status_code == 403
+
+
 def test_property_registry_fields_are_saved_and_edited_by_parts(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()["id"]
