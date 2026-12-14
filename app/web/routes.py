@@ -27669,6 +27669,29 @@ async def area_records_credits_summary(
     return JSONResponse({"ok": True, "data": summary})
 
 
+@router.get("/sisgeo/admin/creditos")
+async def area_records_admin_credits_get(
+    organization_id: str = "",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Consulta saldo, extrato e mapa de saldos de créditos SiSGeo (exclusivo super admin)."""
+    if not is_super_admin_email(user.email):
+        return JSONResponse({"ok": False, "message": "Acesso restrito à administração."}, status_code=403)
+    target_org_id: int | None = None
+    if organization_id.strip():
+        try:
+            target_org_id = int(organization_id.strip())
+        except ValueError:
+            return JSONResponse({"ok": False, "message": "ID da organização inválido."}, status_code=422)
+    from app.services import sisgeo_credits
+
+    summary = sisgeo_credits.wallet_summary(db, target_org_id, recent_limit=20)
+    summary["organization_id"] = target_org_id
+    summary["balances"] = sisgeo_credits.list_all_balances(db)
+    return JSONResponse({"ok": True, "data": summary})
+
+
 @router.post("/sisgeo/admin/creditos/ajustar")
 async def area_records_admin_credits_adjust(
     request: Request,

@@ -124,6 +124,7 @@ def test_wallet_add_consume_refund_and_isolation():
     assert summary["total_consumed"] == 0
     kinds = [e["kind"] for e in summary["entries"]]
     assert kinds == ["estorno", "consumo", "compra"]
+    assert sc.list_all_balances(db) == {"10": 5}
 
 
 # --------------------------------------------------------------------------- Forma 1: Triagem gratuita PAMGIA

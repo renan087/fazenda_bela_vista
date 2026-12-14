@@ -23,6 +23,10 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="6"/><path d="m8 14-1 8 5-3 5 3-1-8"/></svg>
                 Selo e-CNPJ
             </a>
+            <button type="button" class="sf-btn sf-btn-secondary" data-og-credits-open>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.6-1-1.6-1.5-2.8-1.5-1.5 0-2.7.9-2.7 2s1.2 1.8 2.8 2 2.8.9 2.8 2.1-1.2 2-2.9 2c-1.3 0-2.3-.5-2.9-1.5M12 6.5v11"/></svg>
+                Créditos SiSGeo
+            </button>
             <button type="button" class="sf-btn sf-btn-secondary" data-og-open-transfer>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
                 Transferir vínculo
@@ -215,6 +219,80 @@
     </div>
 </dialog>
 
+{# Modal Créditos de Certidões SiSGeo (Carteira ASTEC) #}
+<dialog class="og-dialog" data-og-credits-dialog aria-labelledby="og-credits-title">
+    <div class="og-modal-box">
+        <header class="og-modal-head">
+            <div>
+                <h2 id="og-credits-title">Créditos SiSGeo (Certidões)</h2>
+                <p>Credite ou ajuste o saldo de emissões pagas (CNE IBAMA e CND Federal) por organização.</p>
+            </div>
+            <button type="button" class="og-icon-close" data-og-credits-close aria-label="Fechar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <form class="og-modal-form" data-og-credits-form>
+            <div class="og-modal-scroll" style="display:flex;flex-direction:column;gap:14px">
+                <label class="og-field">
+                    <span>Organização (ASTEC)</span>
+                    <select name="organization_id" data-og-credits-org>
+                        {% for organization in organizations %}
+                        <option value="{{ organization.id }}">{{ organization.name }} (#{{ organization.id }})</option>
+                        {% endfor %}
+                        <option value="">Organização padrão (sem ID)</option>
+                    </select>
+                </label>
+                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px" data-og-credits-kpis>
+                    <div style="padding:12px 14px;border:1px solid #E3E8E2;border-radius:12px;background:#F6F8F5">
+                        <span style="display:block;font-size:11.5px;font-weight:600;color:#5B6660;text-transform:uppercase">Saldo atual</span>
+                        <strong style="font-size:22px;font-variant-numeric:tabular-nums;color:#16201A" data-og-cr-bal>—</strong>
+                    </div>
+                    <div style="padding:12px 14px;border:1px solid #E3E8E2;border-radius:12px;background:#FFFFFF">
+                        <span style="display:block;font-size:11.5px;font-weight:600;color:#5B6660;text-transform:uppercase">Comprados</span>
+                        <strong style="font-size:22px;font-variant-numeric:tabular-nums;color:#1F7A3A" data-og-cr-in>—</strong>
+                    </div>
+                    <div style="padding:12px 14px;border:1px solid #E3E8E2;border-radius:12px;background:#FFFFFF">
+                        <span style="display:block;font-size:11.5px;font-weight:600;color:#5B6660;text-transform:uppercase">Consumidos</span>
+                        <strong style="font-size:22px;font-variant-numeric:tabular-nums;color:#5B6660" data-og-cr-out>—</strong>
+                    </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                    <label class="og-field">
+                        <span>Operação</span>
+                        <select name="kind" data-og-cr-kind>
+                            <option value="compra">Compra / Recarga</option>
+                            <option value="ajuste_admin">Ajuste administrativo</option>
+                        </select>
+                    </label>
+                    <label class="og-field">
+                        <span>Quantidade de créditos</span>
+                        <input type="number" name="amount" step="1" value="20" required data-og-cr-amount>
+                    </label>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                    <button type="button" class="sf-btn sf-btn-secondary og-btn-sm" data-og-cr-quick="10">+10</button>
+                    <button type="button" class="sf-btn sf-btn-secondary og-btn-sm" data-og-cr-quick="20">+20</button>
+                    <button type="button" class="sf-btn sf-btn-secondary og-btn-sm" data-og-cr-quick="50">+50</button>
+                    <button type="button" class="sf-btn sf-btn-secondary og-btn-sm" data-og-cr-quick="100">+100</button>
+                </div>
+                <label class="og-field">
+                    <span>Motivo / observação (opcional)</span>
+                    <input type="text" name="description" maxlength="200" placeholder="Ex.: Pacote 50 créditos — Pix" data-og-cr-desc>
+                </label>
+                <div role="status" data-og-cr-msg hidden style="padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600"></div>
+                <div>
+                    <p class="pd-eyebrow" style="margin:4px 0 8px">Extrato recente</p>
+                    <div data-og-cr-list style="border:1px solid #E3E8E2;border-radius:12px;overflow:hidden;font-size:13px"></div>
+                </div>
+            </div>
+            <footer class="og-modal-foot">
+                <button type="button" class="sf-btn sf-btn-secondary" data-og-credits-close>Fechar</button>
+                <button type="submit" class="sf-btn sf-btn-primary" data-og-cr-submit>Salvar créditos</button>
+            </footer>
+        </form>
+    </div>
+</dialog>
+
 {# Formulário oculto genérico para ações POST diretas do menu ··· (responsável, pausar/retomar, status, desbloquear) #}
 <form method="post" data-og-action-form hidden>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -231,4 +309,5 @@
 }|tojson }}</script>
 {% endif %}
 <script src="{{ url_for('static', path='js/organizations.js') if request is defined else '/static/js/organizations.js' }}?v=20261126org" defer></script>
+<script src="{{ url_for('static', path='js/organizations_credits.js') if request is defined else '/static/js/organizations_credits.js' }}?v=1" defer></script>
 {% endblock %}

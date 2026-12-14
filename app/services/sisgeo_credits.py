@@ -73,6 +73,12 @@ def get_balance(db: Session, org_id: int | None) -> int:
     return int(wallet.balance) if wallet else 0
 
 
+def list_all_balances(db: Session) -> dict[str, int]:
+    """Retorna `{str(org_id) ou '': balance}` para todas as carteiras existentes."""
+    rows = db.execute(select(SisgeoCreditWallet)).scalars().all()
+    return {("" if w.organization_id is None else str(w.organization_id)): int(w.balance or 0) for w in rows}
+
+
 def wallet_summary(db: Session, org_id: int | None, *, recent_limit: int = 15) -> dict[str, Any]:
     wallet = db.execute(select(SisgeoCreditWallet).where(_org_clause(SisgeoCreditWallet, org_id))).scalar_one_or_none()
     entries = db.execute(
