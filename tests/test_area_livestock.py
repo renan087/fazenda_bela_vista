@@ -239,3 +239,18 @@ def test_brand_photo_becomes_a_clean_drawing(sheet):
     blank = sheet.post("/marca/desenho", {}, {"imagem": ("b.jpg", _paper_photo(ink=None, line=False), "image/jpeg")})
     assert blank.status_code == 422 and "use a foto" in blank.json()["message"]
     assert sheet.post("/marca/desenho", {}).status_code == 422
+
+
+def test_client_caf_can_be_deleted_from_the_window(sheet, monkeypatch):
+    from app.services import document_reader
+
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: "CADASTRO NACIONAL DA AGRICULTURA FAMILIAR - CAF\nSituação: ATIVA\n")
+    saved = sheet.app.post("/sisgeo/caf/upload", data={"csrf_token": sheet.csrf, "client_id": sheet.client}, files={"arquivo": ("caf.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")})
+    assert saved.status_code == 200, saved.text
+    url = f"/sisgeo/clientes/{sheet.client}/caf"
+    assert sheet.app.get(url + "/comprovante").status_code == 200
+    assert sheet.app.post(url + "/excluir", data={"csrf_token": "errado"}).status_code == 403
+    assert sheet.app.post("/sisgeo/clientes/9999/caf/excluir", data={"csrf_token": sheet.csrf}).status_code == 404
+    assert sheet.app.post(url + "/excluir", data={"csrf_token": sheet.csrf}).json() == {"ok": True, "data": None}
+    assert sheet.app.get(url + "/comprovante").status_code == 404 and sheet.app.get(url).json()["data"] is None
+    assert sheet.app.get(f"/sisgeo/clientes/{sheet.client}/semoventes").status_code == 200  # o cliente continua

@@ -27087,6 +27087,27 @@ def area_records_client_caf_receipt(client_id: int, db: Session = Depends(get_db
     )
 
 
+@router.post("/sisgeo/clientes/{client_id}/caf/excluir")
+def area_records_client_caf_delete(
+    request: Request, client_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+):
+    """Exclui o CAF guardado do cliente e o PDF dele."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, caf_lookup
+
+    client = area_records.get_client(db, _area_scope(user), client_id)
+    if client is None:
+        return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+    try:
+        caf_lookup.delete_caf(db, organization_id=user.organization_id, cpf=client.document, requested_by=user.email or "")
+    except caf_lookup.CafLookupError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    return JSONResponse({"ok": True, "data": None})
+
+
 @router.get("/sisgeo/caf/status")
 async def area_records_caf_status(user: User = Depends(get_current_user_web)):
     """Consulta gratuita (com cache de 5 min) da disponibilidade do serviço CAF/UFPA na Infosimples."""

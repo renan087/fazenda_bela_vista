@@ -7,7 +7,7 @@
   const num = (v) => String(v || '').replace(/\D+/g, '');
   const P = {
     x: 'm6 6 12 12M18 6 6 18', ok: 'M5 12l5 5 9-11', vai: 'm9 6 6 6-6 6', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
-    fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', alerta: 'M12 4 2.8 20h18.4zM12 10v4M12 17h.01', raio: 'M13 3 5 13.5h6L10 21l8.5-11H12.5z', copia: 'M9 9h10v10H9zM5 15V5h10',
+    fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', alerta: 'M12 4 2.8 20h18.4zM12 10v4M12 17h.01', raio: 'M13 3 5 13.5h6L10 21l8.5-11H12.5z', copia: 'M9 9h10v10H9zM5 15V5h10', lixo: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   };
   const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const rosa = (w) => `<svg class="ct-gl" width="${w}" height="${w}" viewBox="-100 -100 200 200" fill="none" stroke="currentColor" stroke-width=".55" aria-hidden="true">${[30, 52].map((ry) => Array.from({ length: 15 }, (_, i) => `<ellipse rx="96" ry="${ry}" transform="rotate(${i * 12})"/>`).join('')).join('')}</svg>`;
@@ -207,7 +207,7 @@
               bloco(r.tem ? linha('Número', r.x.numero_ufpa || 'Veja no PDF', !!r.x.numero_ufpa) + linha('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + linha('Vale até', r.x.data_validade || 'Veja no PDF') + linha('Atividade', u.atividade_principal) + linha('Município', i.municipio_uf) + linha('Uso da terra', i.condicao_posse) + linha('Família', gente.join(', ')) + linha('Atualizado em', r.dia)
                 : linha('CPF', item.document_label, true) + linha('Consultado em', r.dia)), r.ruim))
             : corpoVazio(),
-          pe: fora ? fechar : r ? denovo('Trocar / Consultar') + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar PDF') : fechar)
+          pe: fora ? fechar : r ? `<button type="button" class="ct-b is-del" data-ct-del aria-label="Excluir o CAF">${ic('lixo', 17)}<span>Excluir</span></button>` + denovo('Trocar / Consultar') + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar PDF') : fechar)
             : fechar + (daqui && st.via === 'a' ? acao('Consultar', st.carr || !st.aut) : ''),
         };
       },
@@ -373,6 +373,50 @@
       const t = el.querySelector('#ct-al-t');
       if (t) t.focus({ preventScroll: true });
     };
+    const excluiCaf = () => {
+      const pdf = !!(item.caf && item.caf.has_receipt);
+      const el = document.createElement('div');
+      el.className = 'ct is-pq';
+      el.innerHTML = `<div class="ct-fd" data-al-x></div><section class="ct-mo" role="alertdialog" aria-modal="true" aria-labelledby="ct-de-t" aria-describedby="ct-de-d">
+        <div class="ct-xc"><span class="ct-xc-i">${ic('lixo', 28, 2)}</span><h2 id="ct-de-t" tabindex="-1">Excluir o CAF?</h2>
+          <p id="ct-de-d">${pdf ? 'O PDF guardado também será excluído.' : 'O resultado guardado será excluído.'} Não dá para desfazer.<b title="${esc(item.name)}">${esc(item.name)}</b></p><p class="ct-xe" role="alert"></p></div>
+        <div class="ct-xf"><button type="button" class="ct-b" data-al-x>Cancelar</button><button type="button" class="ct-b is-x" data-al-sim>Excluir</button></div></section>`;
+      const sim = el.querySelector('[data-al-sim]');
+      let indo = false;
+      const sai = () => {
+        if (indo) return;
+        document.removeEventListener('keydown', onEsc, true);
+        el.classList.add('is-sai');
+        setTimeout(() => el.remove(), reduce ? 0 : 180);
+        const b = st.viva && ($('[data-ct-del]') || $('[data-ct-t]'));
+        if (b) b.focus({ preventScroll: true });
+      };
+      const onEsc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); sai(); } };
+      el.querySelectorAll('[data-al-x]').forEach((b) => b.addEventListener('click', sai));
+      sim.addEventListener('click', async () => {
+        if (indo) return;
+        indo = true;
+        el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        sim.innerHTML = '<span class="ct-gira" aria-hidden="true"></span>Excluindo…';
+        try {
+          await envia(`/sisgeo/clientes/${item.id}/caf/excluir`, {});
+          item.caf = null;
+          ctx.aoMudar();
+          if (st.viva) { limpa(); pinta('[data-ct-t]'); }
+          indo = false; sai();
+          ctx.avisa(pdf ? 'CAF e PDF excluídos.' : 'CAF excluído.');
+        } catch (err) {
+          indo = false;
+          el.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+          sim.textContent = 'Excluir';
+          el.querySelector('.ct-xe').textContent = [0, 401, 403].includes(err.status) ? motivo(err).join('. ') : 'Não consegui excluir. Tente de novo.';
+          sim.focus({ preventScroll: true });
+        }
+      });
+      document.addEventListener('keydown', onEsc, true);
+      (ctx.onde || document.body).appendChild(el);
+      el.querySelector('#ct-de-t').focus({ preventScroll: true });
+    };
     const guarda = async (f) => {
       if (st.carr || st.guarda || !f) return;
       st.erroArq = !(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) ? 'Este arquivo não é PDF. Escolha o documento em PDF.' : f.size > MAX ? 'O PDF passa de 10 MB. Escolha um arquivo menor.' : !f.size ? 'Este arquivo está vazio. Baixe o PDF de novo no site.' : '';
@@ -469,6 +513,7 @@
       } else if (tem1('site')) ctx.site(st.k);
       else if (tem1('escolhe')) { const a = $('[data-ct-arq]'); a.value = ''; a.click(); }
       else if (tem1('vai')) consulta();
+      else if (tem1('del')) excluiCaf();
       else if (tem1('refaz')) { limpa(); st.refaz = true; pinta('[data-ct-t]'); }
       else if (tem1('cne')) { limpa(); st.k = 'cne'; pinta('[data-ct-t]'); }
       else if (tem1('via')) { st.via = b.dataset.ctVia; st.erro = null; st.erroArq = ''; pinta(`[data-ct-via="${st.via}"]`); }

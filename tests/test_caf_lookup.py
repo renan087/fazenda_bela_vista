@@ -464,6 +464,26 @@ def test_save_manual_caf_pdf_uses_document_reader_and_mark_nao_pronaf(monkeypatc
     assert cl.get_cached_caf_map(db, 70, [VALID_CPF], settings=s)[VALID_CPF]["status"] == "encontrado"
 
 
+def test_delete_caf_erases_record_and_pdf_only_for_that_farm(monkeypatch):
+    from app.services import document_reader
+
+    db, s = _make_db(), _settings()
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: "CADASTRO NACIONAL DA AGRICULTURA FAMILIAR - CAF\nSituação: ATIVA\n")
+    for org in (70, 71):
+        cl.save_manual_caf_pdf(db, organization_id=org, cpf=VALID_CPF, pdf_bytes=b"%PDF-1.4\n%%EOF", settings=s)
+
+    assert cl.delete_caf(db, organization_id=70, cpf=VALID_CPF, requested_by="tec@astec.com", settings=s) is True
+    assert [row.organization_id for row in db.query(CafConsultation).all()] == [71]  # registro e PDF são a mesma linha
+    assert cl.get_cached_receipt(db, 70, VALID_CPF, settings=s) is None
+    log = db.query(CafConsultationLog).filter_by(status="excluido").one()
+    assert log.requested_by == "tec@astec.com" and VALID_CPF not in log.cpf_masked and log.billable is False
+    assert cl.delete_caf(db, organization_id=70, cpf=VALID_CPF, settings=s) is False  # excluir de novo não dá erro
+
+    cl.mark_caf_nao_pronaf(db, organization_id=70, cpf=VALID_CPF, settings=s)
+    assert cl.delete_caf(db, organization_id=70, cpf=VALID_CPF, settings=s) is False  # a marcação "não é Pronaf" fica
+    assert cl.get_cached_caf(db, 70, VALID_CPF, settings=s)["status"] == "nao_pronaf"
+
+
 def test_save_manual_caf_pdf_blocks_wrong_client_cpf_and_accepts_masked(monkeypatch):
     from app.services import document_reader
 

@@ -940,6 +940,30 @@ def clear_caf_nao_pronaf(db: Session, *, organization_id: int | None, cpf: Any, 
         db.commit()
 
 
+def delete_caf(db: Session, *, organization_id: int | None, cpf: Any, requested_by: str = "", settings: Any | None = None) -> bool:
+    """Apaga o CAF guardado do cliente, com o PDF junto. A marcação "Não é público do Pronaf" não é tocada. False quando não havia."""
+    cpf_digits = validate_cpf(cpf)
+    cpf_h = hash_cpf(cpf_digits, settings=settings or get_settings())
+    with _get_lock(organization_id, cpf_h):
+        _acquire_pg_advisory_locks(db, organization_id, cpf_h)
+        rows = db.execute(
+            select(CafConsultation).where(
+                _org_clause(CafConsultation, organization_id),
+                CafConsultation.cpf_hash == cpf_h,
+                CafConsultation.status != "nao_pronaf",
+            )
+        ).scalars().all()
+        for row in rows:
+            db.delete(row)
+        if rows:  # fica só o registro de quem excluiu e quando, sem dados do documento
+            _record_log(
+                db, organization_id=organization_id, cpf_h=cpf_h, cpf_m=mask_cpf(cpf_digits), requested_by=requested_by, consent_confirmed=False,
+                cache_hit=False, billable=False, price_brl=0.0, infosimples_code=None, status="excluido",
+            )
+        db.commit()
+    return bool(rows)
+
+
 def mark_caf_nao_pronaf(
     db: Session,
     *,
