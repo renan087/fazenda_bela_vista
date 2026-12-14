@@ -26983,6 +26983,31 @@ def area_records_properties_page(
     )
 
 
+@router.get("/sisgeo/clientes/{client_id}/imoveis")
+def area_records_client_properties_page(
+    request: Request,
+    client_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    """Página só com os imóveis deste cliente, aberta pela ficha dele."""
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    try:
+        data = area_records.client_overview(db, _area_scope(user), client_id)
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/clientes")
+    return templates.TemplateResponse(
+        "area_records.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Imóveis", ax_active="clientes", ar_view="imoveis", **_sisgeo_ctx(user),
+                      ar_owner=data["owner"], ar_data=data),
+    )
+
+
 @router.get("/sisgeo/imoveis/novo")
 def area_records_property_new_page(
     request: Request,
@@ -28196,7 +28221,7 @@ def area_glebas_page(
     return templates.TemplateResponse(
         "area_glebas.html",
         _base_context(request, user, csrf_token, "area_analysis", title=f"Glebas · {prop.name}", ax_active="imoveis", **_sisgeo_ctx(user),
-                      gb_data=area_glebas.overview(db, _area_scope(user), prop)),
+                      gb_from_client=prop.client_id if request.query_params.get("de") == "cliente" else None, gb_data=area_glebas.overview(db, _area_scope(user), prop)),
     )
 
 

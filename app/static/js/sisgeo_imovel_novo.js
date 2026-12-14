@@ -7,6 +7,7 @@
   const $ = (s, el = root) => el.querySelector(s);
   const csrf = root.dataset.csrf;
   const data = JSON.parse(document.getElementById('pn-data').textContent || '{}');
+  const lista = data.clients.some((c) => String(c.id) === data.client) ? `/sisgeo/clientes/${data.client}/imoveis` : '/sisgeo/imoveis'; // de onde a pessoa veio
   const NOMES = ['Identificação', 'Perímetro', 'Dados para o laudo', 'Conferir'];
   const form = $('[data-pn-form]');
   const next = $('[data-pn-next]');
@@ -199,11 +200,12 @@
     try {
       const out = await S.envia('/sisgeo/imoveis/salvar', csrf, { ...valores(), ...(escolhido ? escolhido.campos : {}) });
       mudou = false;
-      location.href = `/sisgeo/imoveis?imovel=${out.id}&salvo=1`;
+      const dele = lista !== '/sisgeo/imoveis' && (out.data.properties.find((p) => p.id === out.id) || {}).client_id === Number(data.client); // veio da ficha e continua do mesmo cliente
+      location.href = `${dele ? lista : '/sisgeo/imoveis'}?imovel=${out.id}&salvo=1`;
     } catch (err) { espera(false); next.textContent = 'Salvar imóvel'; erro(err.message); }
   };
   form.addEventListener('submit', (e) => { e.preventDefault(); if (!ocupado) avanca(); });
-  back.addEventListener('click', () => { if (atual === 1) location.href = '/sisgeo/imoveis'; else vai(atual - 1); });
+  back.addEventListener('click', () => { if (atual === 1) location.href = lista; else vai(atual - 1); });
   $('[data-pn-skip]').addEventListener('click', () => vai(4));
   passo(4).addEventListener('click', (e) => { const b = e.target.closest('[data-pn-go]'); if (b) vai(Number(b.dataset.pnGo)); });
   $('.gi-wiz').addEventListener('click', (e) => { const b = e.target.closest('[data-pn-ir]'); if (b) salta(Number(b.dataset.pnIr)); });

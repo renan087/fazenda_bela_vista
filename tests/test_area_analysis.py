@@ -1423,6 +1423,27 @@ def test_sisgeo_header_is_on_every_page_but_the_map_and_the_files_have_no_techni
         assert not any(term in js for term in ("Infosimples", "PAMGIA", "LGPD", "em cache", "0 créditos"))
 
 
+def test_client_has_a_page_with_only_their_own_properties(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+
+    def save(path, **data):
+        return area_app.post(path, data={"csrf_token": csrf, **data}).json()["id"]
+
+    ana, rui = save("/sisgeo/clientes/salvar", name="Ana Prado"), save("/sisgeo/clientes/salvar", name="Rui Lemos")
+    farm = save("/sisgeo/imoveis/salvar", name="Fazenda da Ana", client_id=str(ana))
+    save("/sisgeo/imoveis/salvar", name="Fazenda do Rui", client_id=str(rui))
+    save("/sisgeo/imoveis/salvar", name="Fazenda Sem Dono")
+    page = area_app.get(f"/sisgeo/clientes/{ana}/imoveis")
+    data = json.loads(page.text.split('id="ri-data">', 1)[1].split("</script>", 1)[0])
+    assert [p["id"] for p in data["properties"]] == [farm] and data["owner"]["name"] == "Ana Prado"
+    assert "Fazenda do Rui" not in page.text and "Fazenda Sem Dono" not in page.text
+    assert "data-ri-f-client" not in page.text  # página própria, não a lista geral filtrada
+    assert f'href="/sisgeo/clientes?ficha={ana}"' in page.text and f"/sisgeo/imoveis/novo?cliente={ana}" in page.text
+    assert area_app.get("/sisgeo/clientes/9999/imoveis", follow_redirects=False).headers["location"] == "/sisgeo/clientes"
+    assert f"/sisgeo/clientes/{ana}/imoveis?imovel={farm}" in area_app.get(f"/sisgeo/imoveis/{farm}/glebas?de=cliente").text
+    assert f'"/sisgeo/imoveis?imovel={farm}"' in area_app.get(f"/sisgeo/imoveis/{farm}/glebas").text
+
+
 def test_property_registry_fields_are_saved_and_edited_by_parts(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()["id"]

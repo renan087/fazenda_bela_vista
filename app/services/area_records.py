@@ -462,6 +462,18 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
     }
 
 
+def client_overview(db: Session, org_id: int | None, client_id: Any) -> dict:
+    """Só os imóveis (e os laudos) de um cliente. A lista de clientes vai inteira: a edição do imóvel permite trocar o dono."""
+    data = reports_overview(db, org_id)
+    owner = next((c for c in data["clients"] if c["id"] == client_id), None)
+    if owner is None:
+        raise AreaRecordError("Esse cliente não está mais cadastrado.")
+    data["properties"] = [p for p in data["properties"] if p["client_id"] == client_id]
+    data["reports"] = [r for r in data["reports"] if r["client_id"] == client_id]
+    data["owner"] = {"id": owner["id"], "name": owner["name"]}
+    return data
+
+
 def reports_overview(db: Session, org_id: int | None) -> dict:
     from app.services import area_livestock, caf_lookup, cnd_federal_lookup, ibama_cne_lookup, sisgeo_credits
 

@@ -10,6 +10,10 @@
   const wide = () => matchMedia('(min-width: 1024px)').matches;
   let data = JSON.parse(document.getElementById('ri-data').textContent || '{}');
   data.reports = data.reports || [];
+  // página dos imóveis de um cliente: o que volta do servidor depois de salvar também fica só com os dele
+  const DONO = Number(root.dataset.dono) || 0;
+  const recebe = (d) => { data = { ...data, ...d, reports: d.reports || [] }; if (DONO) ['properties', 'reports'].forEach((k) => { data[k] = data[k].filter((x) => x.client_id === DONO); }); };
+  const imoveisDe = (id, im) => `/sisgeo/clientes/${id}/imoveis${im ? `?imovel=${im}` : ''}`;
   const params = new URLSearchParams(location.search);
   const ui = { f: '', q: '', client: params.get('cliente') || '', prop: params.get('imovel') || '', sel: null };
 
@@ -67,7 +71,7 @@
     try { res = await fetch(url, { method: 'POST', body, credentials: 'same-origin' }); } catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
     const out = await res.json().catch(() => ({}));
     if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui salvar agora. Tente de novo em alguns minutos.');
-    if (out.data) data = { ...out.data, reports: out.data.reports || [] };
+    if (out.data) recebe(out.data);
     return out;
   };
   const show = (el, on) => { if (el) el.hidden = !on; };
@@ -89,22 +93,21 @@
   if (fProp) fProp.addEventListener('change', () => { ui.prop = fProp.value; renderList(); });
   const match = (...vals) => !ui.q || vals.some((v) => norm(v).includes(ui.q));
 
-  // ------------------------------------------------------------ clientes: situação de cada um
+  // ------------------------------------------------------------ situação dos documentos: CCIR e ITR são do imóvel; o resto, do cliente
   const DOCS = { caf: 'CAF', cnd_cpf: 'CND Federal', emb: 'Embargos do IBAMA', ccir: 'CCIR', cnd_itr: 'Certidão do ITR' };
   const ORDEM = { falta: 0, vence: 1, livre: 2, ok: 3 };
   const FILTROS = [['', 'Todos'], ['novo', 'Sem imóvel'], ['falta', 'Falta documento'], ['vence', 'Vence em 30 dias'], ['ok', 'Em dia']];
   const propsOf = (c) => data.properties.filter((p) => p.client_id === c.id);
+  const estados = (ks, item) => ks.map((k) => { const e = window.SisgeoCertidoes.estado(k, item, data); return e && { ...e, k, id: item.id, nome: DOCS[k] }; }).filter(Boolean);
+  const pendImovel = (p) => estados(['ccir', 'cnd_itr'], p).filter((d) => ORDEM[d.st] < 2);
   const situacao = (c) => {
     const props = propsOf(c);
-    const docs = [];
-    const add = (k, item, im) => { const e = window.SisgeoCertidoes.estado(k, item, data); if (e) docs.push({ ...e, k, id: item.id, nome: DOCS[k], im }); };
-    ['caf', 'cnd_cpf', 'emb'].forEach((k) => add(k, c));
-    props.forEach((p) => ['ccir', 'cnd_itr'].forEach((k) => add(k, p, p.name)));
-    docs.sort((a, b) => ORDEM[a.st] - ORDEM[b.st]); // os pendentes primeiro
-    const st = !props.length ? 'novo' : docs.length && ORDEM[docs[0].st] < 2 ? docs[0].st : 'ok';
-    const alvo = docs.find((d) => d.st === st);
-    const pill = { novo: ['is-info', 'Sem imóvel'], falta: ['is-err', alvo && alvo.editar ? 'Sem CPF ou CNPJ' : alvo && alvo.ruim ? alvo.selo : 'Falta documento'], vence: ['is-warn', 'Vence em breve'], ok: ['is-ok', 'Em dia'] }[st];
-    return { st, props, docs, alvo, pill, ha: props.reduce((s, p) => s + (p.area_ha || p.total_area_ha || 0), 0) };
+    const docs = estados(['caf', 'cnd_cpf', 'emb'], c).sort((a, b) => ORDEM[a.st] - ORDEM[b.st]); // os pendentes primeiro
+    const pend = props.flatMap((p) => pendImovel(p).map((d) => ({ ...d, im: p.name }))); // na ficha do cliente, só o aviso
+    const alvo = props.length ? [...docs, ...pend].filter((d) => ORDEM[d.st] < 2).sort((a, b) => ORDEM[a.st] - ORDEM[b.st])[0] : null;
+    const st = !props.length ? 'novo' : alvo ? alvo.st : 'ok';
+    const pill = { novo: ['is-info', 'Sem imóvel'], falta: ['is-err', alvo && alvo.editar ? 'Sem CPF ou CNPJ' : alvo && alvo.im ? 'Falta no imóvel' : alvo && alvo.ruim ? alvo.selo : 'Falta documento'], vence: ['is-warn', 'Vence em breve'], ok: ['is-ok', 'Em dia'] }[st];
+    return { st, props, docs, pend, alvo, pill, ha: props.reduce((s, p) => s + (p.area_ha || p.total_area_ha || 0), 0) };
   };
   const renderFilters = () => {
     const box = $('[data-ri-sum]');
@@ -135,7 +138,11 @@
       const ha = withGeo.reduce((t, p) => t + (p.area_ha || 0), 0);
       const without = props.length - withGeo.length;
       const noClient = props.filter((p) => !p.client_id).length;
-      html = kpi('Imóveis', props.length, noClient ? `${noClient} sem cliente` : 'todos com cliente')
+      const pend = props.reduce((n, p) => n + pendImovel(p).length, 0);
+      html = DONO ? kpi('Imóveis', props.length, 'deste cliente') + kpi('Área total', fmtHa(props.reduce((t, p) => t + (p.area_ha || p.total_area_ha || 0), 0)), 'somando os imóveis')
+        + kpi('CCIR e ITR', pend ? plural(pend, 'pendência', 'pendências') : props.length ? 'Em dia' : '—', pend ? 'toque no imóvel para enviar' : props.length ? 'documentos guardados' : 'nenhum imóvel ainda', pend > 0)
+        + kpi('Sem perímetro', without, without ? 'informe o CAR ou o arquivo' : props.length ? 'tudo pronto' : 'nenhum imóvel ainda', without > 0)
+        : kpi('Imóveis', props.length, noClient ? `${noClient} sem cliente` : 'todos com cliente')
         + kpi('Clientes', data.clients.length, data.clients.length ? plural(data.clients.filter((c) => c.properties).length, 'com imóvel', 'com imóveis') : 'nenhum ainda')
         + kpi('Área com perímetro', fmtHa(ha), plural(withGeo.length, 'imóvel pronto para analisar', 'imóveis prontos para analisar'))
         + kpi('Sem perímetro', without, without ? 'informe o CAR ou o arquivo' : 'tudo pronto', without > 0);
@@ -157,14 +164,21 @@
   const kind = () => (VIEW === 'laudos' ? 'report' : VIEW === 'clientes' ? 'client' : 'prop');
   const isOn = (k, id) => ui.sel && ui.sel.kind === k && ui.sel.id === id;
 
+  // "Falta CCIR e Certidão do ITR" ou "Certidão do ITR: vence 20/12"
+  const avisoProp = (p) => {
+    const d = pendImovel(p);
+    const falta = d.filter((x) => x.st === 'falta' && !x.ruim).map((x) => x.nome);
+    const t = [falta.length && `Falta ${falta.join(' e ')}`, ...d.filter((x) => x.st === 'vence' || x.ruim).map((x) => `${x.nome}: ${x.selo.toLowerCase()}`)].filter(Boolean).join(' · ');
+    return t ? `<div class="ri-row-sub ${d.some((x) => x.st === 'falta') ? 'is-falta' : 'is-vence'}">${esc(t)}</div>` : '';
+  };
   const rowProp = (p) => {
-    const sub = [p.client_name || 'Sem cliente', p.location].filter(Boolean).join(' · ');
+    const sub = [DONO ? '' : p.client_name || 'Sem cliente', p.location || (DONO ? 'Município não informado' : '')].filter(Boolean).join(' · ');
     const per = p.has_geometry ? `<span class="ri-pill is-ok">${ic('check', 12, 2.6)}${esc(p.area_label)}</span>` : '<span class="ri-pill is-warn">Sem perímetro</span>';
     const go = p.has_geometry || p.car_number
       ? `<a class="ri-ib" href="/sisgeo?imovel=${p.id}" aria-label="Analisar ${esc(p.name)} no mapa" title="Analisar no mapa" data-stop>${ic('map', 18)}</a>` : '<span style="width:40px"></span>';
     return `<div class="ri-row${isOn('prop', p.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="prop" data-id="${p.id}" aria-label="${esc(p.name)}">
       <span class="ri-av">${esc(initials(p.name))}</span>
-      <div class="ri-row-t"><div class="ri-row-title">${esc(p.name)}</div><div class="ri-row-sub">${esc(sub)}</div>${p.analysis ? `<div class="ri-row-sub ri-num">Análise de ${esc(p.analysis.date)}</div>` : ''}</div>
+      <div class="ri-row-t"><div class="ri-row-title">${esc(p.name)}</div><div class="ri-row-sub">${esc(sub)}</div>${p.analysis ? `<div class="ri-row-sub ri-num">Análise de ${esc(p.analysis.date)}</div>` : ''}${avisoProp(p)}</div>
       <div class="ri-row-end">${per}<span>${p.reports ? plural(p.reports, 'laudo', 'laudos') : 'Nenhum laudo'}</span></div>${go}</div>`;
   };
   const rowClient = (c) => {
@@ -209,7 +223,7 @@
       html = {
         report: empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/sisgeo?nova=1">Nova análise</a>'),
         client: '',
-        prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', '<a class="ri-btn is-primary" href="/sisgeo/imoveis/novo">Novo imóvel</a>'),
+        prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', `<a class="ri-btn is-primary" href="/sisgeo/imoveis/novo${DONO ? `?cliente=${DONO}` : ''}">Novo imóvel</a>`),
       }[k];
     } else if (!rows.length) {
       html = empty(k === 'report' ? 'doc' : k === 'client' ? 'user' : 'home', k === 'client' ? 'Nenhum cliente encontrado' : 'Nada com esse filtro', k === 'client' ? 'Confira a busca ou toque em Todos.' : 'Troque a busca ou os filtros.');
@@ -250,14 +264,15 @@
     const bt = (act, icon, t, cls = '', extra = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${p.id}"${extra}>${ic(icon, 17)}${t}</button>`;
     const go = (href, icon, t) => `<a role="menuitem" href="${href}">${ic(icon, 17)}${t}</a>`;
     return `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(p.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
-      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(`/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}${go(`/sisgeo/imoveis/${p.id}/glebas`, 'gleba', 'Glebas para o banco')}
+      <div class="ri-menu-p" role="menu" data-menu-p hidden>${canGo ? go(`/sisgeo?imovel=${p.id}&gerar=laudo`, 'doc', 'Gerar laudo') : ''}${reps.length ? go(`/sisgeo/laudos?imovel=${p.id}`, 'eye', 'Ver laudos') : ''}${go(`/sisgeo/imoveis/${p.id}/glebas${DONO ? '?de=cliente' : ''}`, 'gleba', 'Glebas para o banco')}
         ${bt('edit-prop', 'search', 'Buscar dados pelo CAR', '', ' data-part="imovel" data-buscar')}${bt('edit-prop', 'area', p.has_geometry ? 'Trocar o perímetro' : 'Informar o perímetro', '', ' data-part="perimetro"')}
         <hr>${bt('del-prop', 'trash', 'Excluir imóvel', 'is-danger')}</div></div>`;
   };
   // linha de documento ou consulta: o estado fica na ficha, o resto acontece na janela
   const docRow = (k, label, item) => {
     const r = window.SisgeoCertidoes.resumo(k, item, data);
-    const pill = r.selo ? `<span class="ri-pill ${r.cor || ''}">${esc(r.selo)}</span>` : '';
+    const e = window.SisgeoCertidoes.estado(k, item, data);
+    const pill = e && ORDEM[e.st] < 2 && !e.ruim ? `<span class="ri-pill ${e.st === 'falta' ? 'is-err' : 'is-warn'}">${esc(e.selo)}</span>` : r.selo ? `<span class="ri-pill ${r.cor || ''}">${esc(r.selo)}</span>` : '';
     const tx = `<span class="ri-li-t"><b>${esc(label)}</b><small>${esc(r.texto)}</small></span>${pill}`;
     if (r.parada) return `<div class="ri-li is-parada">${tx}</div>`;
     return r.editar ? `<button type="button" class="ri-li" data-act="edit-client" data-id="${item.id}">${tx}${ic('chev', 17, 2)}</button>`
@@ -301,12 +316,12 @@
     : `<button type="button" class="ri-btn is-primary" data-act="edit-prop" data-part="perimetro" data-id="${p.id}">${ic('up', 17)}Informar perímetro</button>`}
         <button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 16)}Editar imóvel</button>
       </div></div>
+      ${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p))}
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + cartorio(p.registry_office))}
-      ${block('Documentos', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
       ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
-      ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
+      ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas${DONO ? '?de=cliente' : ''}">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
       ${p.notes ? `<div class="ri-note">${esc(p.notes)}</div>` : ''}
       <p class="ri-sec">Laudos <span>${reps.length}</span></p>
       ${miniReports(reps)}`;
@@ -315,12 +330,12 @@
   const openPart = (part, p, buscar) => window.SisgeoImovel.abrir(part, {
     csrf, buscar, centro: true, imovel: p, clientes: data.clients, avisa: toast,
     aoMudarClientes: (c) => { data.clients = c; renderAll(); },
-    aoSalvar: (out) => { data = { ...out.data, reports: out.data.reports || [] }; ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
+    aoSalvar: (out) => { recebe(out.data); ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
   });
   // abre a janela do documento; o cadastro vem sempre da lista atual
   const abreDoc = (k, item) => window.SisgeoCertidoes.abrir(k, {
     item, dados: data, csrf, avisa: toast, onde: root, foco: `[data-act="doc"][data-kind="${k}"][data-id="${item.id}"]`,
-    aoMudar: () => { if (VIEW === 'clientes') { renderSummary(); renderList(true); } if (VIEW !== 'clientes' || !wide()) renderSide(true); }, site: (qual) => abreSite(qual, item),
+    aoMudar: () => { renderSummary(); renderList(true); if (!wide()) renderSide(true); }, site: (qual) => abreSite(qual, item),
   });
   const menuClient = (c) => `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(c.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
       <div class="ri-menu-p" role="menu" data-menu-p hidden><button type="button" role="menuitem" data-act="edit-client" data-id="${c.id}">${ic('edit', 17)}Editar cliente</button><a role="menuitem" href="/sisgeo/imoveis/novo?cliente=${c.id}">${ic('plus', 17, 2.2)}Novo imóvel</a>
@@ -335,12 +350,14 @@
       : `<button type="button" class="ri-btn is-primary" data-act="doc" data-kind="${d.k}" data-id="${d.id}">${t}</button>`);
     if (s.st === 'novo') return card('is-info', 'Próximo passo', 'Cadastrar o primeiro imóvel', go(`/sisgeo/imoveis/novo?cliente=${c.id}`, 'Cadastrar imóvel'));
     if (s.st === 'falta' && d.editar) return card('is-err', 'Próximo passo', 'Informar o CPF ou CNPJ do cliente', abre());
-    if (s.st === 'falta') return d.ruim ? card('is-err', 'Precisa de atenção', `${what}: ${d.selo.toLowerCase()}`, abre('Abrir documento')) : card('is-err', 'Falta um documento', what, abre(d.k === 'ccir' || d.k === 'cnd_itr' ? 'Enviar PDF' : 'Consultar ou enviar PDF'));
+    // o documento é do imóvel: daqui só leva até lá
+    if (d && d.im) return card(s.st === 'vence' ? 'is-warn' : 'is-err', s.st === 'vence' ? 'Perto de vencer no imóvel' : d.ruim ? 'Precisa de atenção no imóvel' : 'Falta um documento do imóvel', d.ruim || s.st === 'vence' ? `${what}: ${d.selo.toLowerCase()}` : what, go(imoveisDe(c.id, d.id), 'Abrir o imóvel'));
+    if (s.st === 'falta') return d.ruim ? card('is-err', 'Precisa de atenção', `${what}: ${d.selo.toLowerCase()}`, abre('Abrir documento')) : card('is-err', 'Falta um documento', what, abre('Consultar ou enviar PDF'));
     if (s.st === 'vence') return card('is-warn', 'Perto de vencer', `${what} · ${d.selo.toLowerCase()}`, abre('Renovar'));
     const p = s.props[0];
-    if (s.props.length > 1) return card('is-ok', 'Documentos em dia', 'Pronto para uma nova análise', go(`/sisgeo/imoveis?cliente=${c.id}`, 'Escolher o imóvel'));
+    if (s.props.length > 1) return card('is-ok', 'Documentos em dia', 'Pronto para uma nova análise', go(imoveisDe(c.id), 'Escolher o imóvel'));
     return p.has_geometry || p.car_number ? card('is-ok', 'Documentos em dia', 'Pronto para uma nova análise', go(`/sisgeo?imovel=${p.id}`, 'Analisar área'))
-      : card('is-ok', 'Documentos em dia', `Falta o perímetro de ${p.name}`, go(`/sisgeo/imoveis?imovel=${p.id}`, 'Abrir o imóvel'));
+      : card('is-ok', 'Documentos em dia', `Falta o perímetro de ${p.name}`, go(imoveisDe(c.id, p.id), 'Abrir o imóvel'));
   };
   // documentos pessoais guardados (CNH, RG, comprovante): tocar abre; nos três pontinhos, baixar, trocar e excluir
   const guardados = (c) => block('Documentos guardados', c.files.map((f) => {
@@ -359,19 +376,19 @@
     const mail = c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '';
     const glebas = s.props.reduce((n, p) => n + (p.glebas || 0), 0);
     const um1 = s.props.length === 1 && s.props[0];
-    const lista = `/sisgeo/imoveis?cliente=${c.id}`;
-    const tr = (href, icon, t, sub) => `<a class="ri-li cl-tr" href="${href}"><span class="cl-ic">${ic(icon, 18)}</span><span class="ri-li-t"><b>${t}</b><small>${esc(sub)}</small></span>${ic('chev', 17, 2)}</a>`;
+    const lista = imoveisDe(c.id);
+    const tr = (href, icon, t, sub, selo = '') => `<a class="ri-li cl-tr" href="${href}"><span class="cl-ic">${ic(icon, 18)}</span><span class="ri-li-t"><b>${t}</b><small>${esc(sub)}</small></span>${selo}${ic('chev', 17, 2)}</a>`;
     const PILL = { falta: 'is-err', vence: 'is-warn', ok: 'is-ok', livre: '' };
-    const dr = (d) => `<button type="button" class="ri-li cl-dc" data-id="${d.id}" ${d.editar ? 'data-act="edit-client"' : `aria-haspopup="dialog" data-act="doc" data-kind="${d.k}"`}><span class="ri-li-t"><b>${d.nome}</b>${d.im ? `<small>${esc(d.im)}</small>` : ''}</span><span class="ri-pill ${PILL[d.st]}">${esc(d.selo)}</span>${ic('chev', 16, 2)}</button>`;
+    const dr = (d) => `<button type="button" class="ri-li cl-dc" data-id="${d.id}" ${d.editar ? 'data-act="edit-client"' : `aria-haspopup="dialog" data-act="doc" data-kind="${d.k}"`}><span class="ri-li-t"><b>${d.nome}</b></span><span class="ri-pill ${PILL[d.st]}">${esc(d.selo)}</span>${ic('chev', 16, 2)}</button>`;
     return `<div class="ri-fixo"><div class="ri-side-head"><span class="ri-av">${esc(initials(c.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(c.name)}</h3>${copyIcon(c.name, 'Nome do cliente')}</div><p>${esc([c.document_label || 'Sem CPF ou CNPJ', cidade(c, s.props)].filter(Boolean).join(' · '))}</p></div>${menuClient(c)}
       <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div></div>
       ${passo(c, s)}
-      ${block('Trabalhos', tr(um1 ? `/sisgeo/imoveis?imovel=${um1.id}` : s.props.length ? lista : `/sisgeo/imoveis/novo?cliente=${c.id}`, 'home', 'Imóveis', s.props.length ? [plural(s.props.length, 'imóvel', 'imóveis'), s.ha ? fmtHa(s.ha) : ''].filter(Boolean).join(' · ') : 'Cadastre o primeiro')
+      ${block('Trabalhos', tr(s.props.length ? lista : `/sisgeo/imoveis/novo?cliente=${c.id}`, 'home', 'Imóveis', s.props.length ? [plural(s.props.length, 'imóvel', 'imóveis'), s.ha ? fmtHa(s.ha) : ''].filter(Boolean).join(' · ') : 'Cadastre o primeiro', s.pend.length ? `<span class="ri-pill ${s.pend.some((d) => d.st === 'falta') ? 'is-err' : 'is-warn'}">${plural(s.pend.length, 'pendência', 'pendências')}</span>` : '')
     + tr(`/sisgeo/laudos?cliente=${c.id}`, 'doc', 'Análises e laudos', reps.length ? plural(reps.length, 'laudo salvo', 'laudos salvos') : 'Nenhum laudo ainda')
-    + (s.props.length ? tr(um1 ? `/sisgeo/imoveis/${um1.id}/glebas` : lista, 'poli', 'Glebas', glebas ? plural(glebas, 'gleba', 'glebas') : 'Nenhuma ainda') : '')
+    + (s.props.length ? tr(um1 ? `/sisgeo/imoveis/${um1.id}/glebas?de=cliente` : lista, 'poli', 'Glebas', glebas ? plural(glebas, 'gleba', 'glebas') : 'Nenhuma ainda') : '')
     + tr(`/sisgeo/clientes/${c.id}/semoventes?de=cliente`, 'boi', 'Semoventes', c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Relação ainda não montada')
     + `<div class="ri-li cl-tr is-breve" aria-disabled="true"><span class="cl-ic">${ic('banco', 18)}</span><span class="ri-li-t"><b>Projeto de crédito</b><small>Proposta para o banco</small></span><span class="ri-pill is-warn">Em breve</span></div>`)}
-      ${s.docs.length ? block('Documentos', s.docs.map(dr).join('')) : ''}
+      ${s.docs.length ? block('Documentos do cliente', s.docs.map(dr).join('')) : ''}
       ${guardados(c)}
       ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + window.SisgeoImovel.linhasDoc(c).map(([a, b]) => row(a, b)).join('') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}`;
@@ -692,7 +709,7 @@
       case 'file-new': case 'file-edit':
         window.SisgeoImovel.abrir('documento', {
           csrf, cliente: c, doc: byId(c.files, Number(a.dataset.file)),
-          aoSalvar: (out) => { data = { ...data, ...out.data }; renderSide(true); toast(out.message); },
+          aoSalvar: (out) => { recebe(out.data); renderSide(true); toast(out.message); },
         });
         break;
       case 'file-del': {
@@ -724,7 +741,7 @@
     window.SisgeoImovel.abrir('cliente', {
       csrf, cliente: c,
       aoSalvar: (out) => {
-        data = { ...data, ...out.data };
+        recebe(out.data);
         ui.sel = { kind: 'client', id: out.id };
         if (!c) { ui.f = ''; ui.q = ''; qEl.value = ''; } // o recém-cadastrado aparece mesmo com um filtro ligado
         renderAll(); toast(out.message || 'Cliente salvo.');
@@ -740,11 +757,10 @@
   if (VIEW === 'laudos' && laudo && byId(data.reports, laudo)) ui.sel = { kind: 'report', id: Number(laudo) };
   const pediu = ui.sel;
   renderAll();
-  if ((ficha || laudo) && pediu && !wide()) select(pediu.kind, pediu.id);
+  if ((ficha || laudo || params.get('imovel')) && pediu && !wide()) select(pediu.kind, pediu.id);
   if (VIEW === 'clientes' && params.has('novo')) { history.replaceState(null, '', '/sisgeo/clientes'); openClient(null); }
   if (VIEW === 'imoveis' && params.get('salvo') && ui.sel) {
     toast('Imóvel salvo.');
-    history.replaceState(null, '', `/sisgeo/imoveis?imovel=${ui.sel.id}`);
-    if (!wide()) select('prop', ui.sel.id);
+    history.replaceState(null, '', `${location.pathname}?imovel=${ui.sel.id}`);
   }
 })();

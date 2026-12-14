@@ -43,7 +43,7 @@
     state = 'lendo';
     try {
       let raw = document.getElementById('ri-data');
-      if (!raw) {
+      if (!raw || document.querySelector('[data-ri][data-dono]')) { // a página de um cliente só tem os imóveis dele
         const res = await fetch('/sisgeo/imoveis', { credentials: 'same-origin' });
         raw = new DOMParser().parseFromString(await res.text(), 'text/html').getElementById('ri-data');
       }
