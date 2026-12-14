@@ -34,7 +34,9 @@ window.SisgeoEndereco = (() => {
       }, espera);
     };
   };
-  const url = (q, cidade) => `/sisgeo/enderecos?q=${encodeURIComponent(q)}${cidade ? `&cidade=${encodeURIComponent(cidade)}` : ''}`;
+  const url = (q, cidade, ampliar) => `/sisgeo/enderecos?q=${encodeURIComponent(q)}${cidade ? `&cidade=${encodeURIComponent(cidade)}` : ''}${ampliar ? '&ampliar=1' : ''}`;
+  // Digitou a própria cidade ("Planalto" ou "Planalto, BA") ou um CEP: não é nome de rua.
+  const ehRua = (q, i) => !!q && !soCep(q) && !limpo(local(i)).startsWith(limpo(q).replace(/\s*,\s*/g, ', '));
 
   const TIPOS = /^(rua|avenida|praca|travessa|rodovia|alameda|estrada|das?|dos?)$/;
   const destaca = (texto, q, S) => {
@@ -47,7 +49,7 @@ window.SisgeoEndereco = (() => {
   const espera = '<div class="ge-esp" aria-hidden="true"><i></i><div><i></i><i></i></div></div>'.repeat(2);
 
   const monta = (el, v, S, o = {}) => {
-    const st = { modo: 'busca', item: null, k: -1, salvo: false, q: '', cidade: o.cidade || '', lista: [], i: 0, n: '', sn: false, comp: '', ref: '', rua: '', bairro: '', cid: '', cep: '' };
+    const st = { modo: 'busca', item: null, k: -1, salvo: false, q: '', rq: '', fixa: false, cidade: o.cidade || '', lista: [], i: 0, n: '', sn: false, comp: '', ref: '', rua: '', bairro: '', cid: '', cep: '' };
     const antes = { rua: v.street || '', bairro: v.district || '', cid: local(v), cep: v.postal_code || '' };
     const busca = buscador();
     const $ = (s) => el.querySelector(s);
@@ -99,8 +101,8 @@ window.SisgeoEndereco = (() => {
       busca('');
       Object.assign(st, { modo: item.street ? 'rua' : 'cidade', item, k, salvo: false, cidade: local(item) || st.cidade, sn: false });
       if (!item.street) {
-        const q = st.q.trim(); // "Fazenda Boa Esperança" numa cidade de CEP único já entra no campo da rua
-        st.rua = !q || soCep(q) || limpo(local(item)).startsWith(limpo(q).replace(/\s*,\s*/g, ', ')) ? '' : q; st.bairro = '';
+        const q = st.rq || st.q.trim(); // "Fazenda Boa Esperança" numa cidade de CEP único já entra no campo da rua
+        st.rua = ehRua(q, item) ? q : ''; st.bairro = '';
       }
       escolhido(true);
     };
@@ -117,8 +119,9 @@ window.SisgeoEndereco = (() => {
     };
 
     // ---------------------------------------------------- busca
-    const dica = () => { const d = $('[data-ge-dica]'); if (d) d.textContent = st.cidade ? `Buscando em ${st.cidade}` : 'Escreva a rua e a cidade, ou o CEP.'; };
+    const dica = (onde) => { const d = $('[data-ge-dica]'); if (d) d.innerHTML = st.cidade ? `Buscando em ${S.esc(onde || st.cidade)} <button type="button" class="ge-lk" data-ge-cidade>Trocar cidade</button>` : 'Escreva a rua e a cidade, ou o CEP.'; };
     const opcoes = () => st.lista.map((x) => {
+      if (!x.street && x.ranges.length && ehRua(st.rq, x)) return { titulo: S.esc(st.rq), sub: `${local(x)} · CEP geral da cidade`, cep: x.ranges[0].cep };
       if (!x.street) return { titulo: destaca(local(x), st.q, S), sub: x.ranges.length ? 'CEP geral da cidade' : 'Ver endereços desta cidade', cep: x.ranges.length ? x.ranges[0].cep : '' };
       const bs = unicos(x.ranges.map((f) => f.district));
       return { titulo: destaca(x.street, st.q, S), sub: [bs.length > 2 ? `${bs[0]} e outros bairros` : bs.join(' e '), local(x)].filter(Boolean).join(' · '), cep: x.ranges.length > 1 ? '' : x.ranges[0].cep, nota: 'CEP pelo número' };
@@ -133,10 +136,10 @@ window.SisgeoEndereco = (() => {
     const lista = () => mostra(`<div role="listbox" id="ge-lista" aria-label="Endereços encontrados">${opcoes().map((x, i) => linha(x, i, i === st.i, S)).join('')}</div>`);
     const chegou = (r) => {
       if (st.modo !== 'busca') return;
-      st.lista = r.items; st.i = 0;
+      st.lista = r.items; st.i = 0; st.rq = r.typed || '';
       if (r.number) { st.n = r.number; st.sn = false; }
       if (soCep(st.q) && r.items.length === 1) { usa(r.items[0], r.items[0].ranges.length > 1 ? 0 : -1); return; }
-      if (r.city && !soCep(st.q)) { const d = $('[data-ge-dica]'); d.textContent = `Buscando em ${local(r)}`; }
+      if (r.city && !soCep(st.q)) dica(local(r));
       if (r.items.length) lista();
       else if (soCep(st.q)) mostra(nada('CEP não encontrado', 'Confira os números ou busque pelo nome da rua.'));
       else if (r.need_city) mostra(nada('Em qual cidade fica?', 'Escreva a cidade depois da rua. Ex.: Rua Bolívia, Vitória da Conquista.'));
@@ -145,11 +148,11 @@ window.SisgeoEndereco = (() => {
     const digitou = () => {
       const inp = $('[data-ge-q]');
       if (soCep(inp.value)) inp.value = mCep(inp.value);
-      st.q = inp.value; st.n = ''; $('[data-ge-limpa]').hidden = !st.q;
+      st.q = inp.value; st.rq = ''; st.n = ''; $('[data-ge-limpa]').hidden = !st.q;
       const t = st.q.trim(); const num = t.replace(/\D/g, '');
       if (soCep(t) ? num.length < 8 : t.length < 3) { busca(''); st.lista = []; mostra(''); dica(); return; }
       if (!st.lista.length) mostra(espera);
-      busca(url(t, st.cidade), soCep(t) ? 0 : 320, chegou, (m) => { st.lista = []; mostra(nada('A busca falhou', S.esc(m))); });
+      busca(url(t, st.cidade, !st.fixa), soCep(t) ? 0 : 320, chegou, (m) => { st.lista = []; mostra(nada('A busca falhou', S.esc(m))); });
     };
     const escolhe = async (i) => {
       const x = st.lista[i];
@@ -159,7 +162,7 @@ window.SisgeoEndereco = (() => {
       let cep = '';
       try { cep = (await pede(`/sisgeo/enderecos/cep-da-cidade?cidade=${encodeURIComponent(local(x))}`)).cep; } catch { /* segue pela busca de ruas */ }
       if (st.modo !== 'busca' || st.lista[i] !== x) return;
-      st.cidade = local(x);
+      st.cidade = local(x); st.fixa = true;
       if (cep) { usa({ ...x, ranges: [{ cep, district: '', from: 0, to: null, side: '' }] }); return; }
       st.q = ''; st.lista = []; procurar(); $('[data-ge-q]').focus();
     };
@@ -172,10 +175,10 @@ window.SisgeoEndereco = (() => {
     };
 
     // ---------------------------------------------------- não sei o CEP
-    const consulta = () => {
-      const q0 = soCep(st.q) ? '' : st.q; let cid = st.cidade; let itens = []; let vendo = 'ruas'; const b1 = buscador();
+    const consulta = (trocar) => {
+      const q0 = soCep(st.q) ? '' : st.rq ? [st.rq, st.n].filter(Boolean).join(' ') : st.q; let cid = trocar ? '' : st.cidade; let itens = []; let vendo = 'ruas'; const b1 = buscador();
       S.abreGaveta({
-        titulo: 'Encontrar o CEP', sub: 'Um pedaço do nome da rua já basta.', centro: true, classe: 'ge-m is-cons', semRodape: true,
+        titulo: trocar ? 'Trocar a cidade' : 'Encontrar o CEP', sub: trocar ? 'Escolha a cidade e depois a rua.' : 'Um pedaço do nome da rua já basta.', centro: true, classe: 'ge-m is-cons', semRodape: true,
         corpo: `${campo('Cidade e estado', 'data-ge-cid maxlength="124"', cid, S)}
           <div class="ge-c is-pin"><input type="text" data-ge-cq autocomplete="off" placeholder=" " maxlength="120" aria-label="Parte do endereço" value="${S.esc(q0)}"><span aria-hidden="true">Parte do endereço</span><i>${ic('lupa', 22)}</i></div>
           <p class="ge-conta" data-ge-conta role="status"></p><div class="ge-sug is-cons" data-ge-res hidden></div>`,
@@ -191,9 +194,9 @@ window.SisgeoEndereco = (() => {
             if (t.length < 3) { b1(''); itens = []; pinta([], 'Os resultados aparecem enquanto você digita.'); return; }
             if (!itens.length) carrega();
             b1(url(t, cid), ms, (r) => {
-              itens = r.items.filter((x) => x.ranges.length).flatMap((x) => x.ranges.map((f, k) => ({ x, k: x.ranges.length > 1 ? k : -1, f, n: r.number })));
+              itens = r.items.filter((x) => x.ranges.length).flatMap((x) => x.ranges.map((f, k) => ({ x, k: x.ranges.length > 1 ? k : -1, f, n: r.number, rq: r.typed })));
               const total = itens.length;
-              pinta(itens.map(({ x, f }) => ({ titulo: destaca(x.street || local(x), t, S), sub: x.street ? [f.label, f.district, local(x) === cid ? '' : local(x)].filter(Boolean).join(' · ') || local(x) : 'CEP geral da cidade', cep: f.cep })), total ? `${total} ${total === 1 ? 'resultado' : 'resultados'}. Toque no seu endereço.` : 'Nada com esse nome nessa cidade. Confira a cidade ou tente outra palavra.');
+              pinta(itens.map(({ x, f }) => ({ titulo: !x.street && ehRua(t, x) ? S.esc(t) : destaca(x.street || local(x), t, S), sub: x.street ? [f.label, f.district, local(x) === cid ? '' : local(x)].filter(Boolean).join(' · ') || local(x) : ehRua(t, x) ? `${local(x)} · CEP geral da cidade` : 'CEP geral da cidade', cep: f.cep })), total ? `${total} ${total === 1 ? 'resultado' : 'resultados'}. Toque no seu endereço.` : 'Nada com esse nome nessa cidade. Confira a cidade ou tente outra palavra.');
             }, falhou);
           };
           const cidades = () => {
@@ -204,15 +207,15 @@ window.SisgeoEndereco = (() => {
           };
           const toca = (i) => {
             if (!itens[i]) return;
-            if (vendo === 'cidades') { cid = local(itens[i]); c.value = cid; itens = []; q.focus(); ruas(0); return; }
-            const { x, k, n } = itens[i];
-            st.q = q.value; st.n = n || ''; g.fecha(true); usa(x, k);
+            if (vendo === 'cidades') { cid = local(itens[i]); c.value = cid; itens = []; st.cidade = cid; st.fixa = true; if (st.modo === 'busca') dica(); q.focus(); ruas(0); return; }
+            const { x, k, n, rq } = itens[i];
+            st.q = q.value; st.rq = rq || ''; st.n = n || ''; g.fecha(true); usa(x, k);
           };
           c.addEventListener('input', cidades); q.addEventListener('input', () => ruas(320));
           [c, q].forEach((x) => x.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); toca(0); } }));
           res.addEventListener('click', (e) => { const b = e.target.closest('[data-ge-i]'); if (b) toca(Number(b.dataset.geI)); });
           ruas(0);
-          setTimeout(() => { if (!g.fechada && cid) q.focus({ preventScroll: true }); }, S.reduce ? 30 : 300);
+          setTimeout(() => { if (!g.fechada) (cid ? q : c).focus({ preventScroll: true }); }, S.reduce ? 30 : 300);
         },
         aoEnviar: () => false,
       });
@@ -228,7 +231,7 @@ window.SisgeoEndereco = (() => {
         busca('');
         Object.assign(st, { modo: 'mao', item: { street: '', city: '', state: '', ranges: [] }, rua: soCep(st.q) ? antes.rua : st.q.trim(), cep: soCep(st.q) ? st.q : '', cid: st.cidade, bairro: '' });
         escolhido(true);
-      } else if ('geConsulta' in b.dataset) consulta();
+      } else if ('geConsulta' in b.dataset) consulta(); else if ('geCidade' in b.dataset) consulta(true);
     });
     el.addEventListener('input', (e) => {
       const i = e.target;

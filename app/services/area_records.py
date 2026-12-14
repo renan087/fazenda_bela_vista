@@ -142,6 +142,19 @@ def address_label(c: AreaClient) -> str:
     return " · ".join(filter(None, [line, c.district, place, f"CEP {c.postal_code}" if c.postal_code else ""]))
 
 
+def known_cities(db: Session, scope: Any, limit: int = 6) -> list[tuple[str, str]]:
+    """Cidades dos clientes e dos imóveis, da mais recente para a mais antiga, sem repetir."""
+    from app.services.ibge_municipalities import parse_location_uf_city
+
+    clients = _org_filter(db.query(AreaClient.city, AreaClient.state), AreaClient, scope).filter(AreaClient.city.isnot(None), AreaClient.state.isnot(None)).order_by(AreaClient.id.desc()).limit(60)
+    found = [(city, uf) for city, uf in clients if city and uf]
+    for (location,) in _org_filter(db.query(AreaProperty.location), AreaProperty, scope).order_by(AreaProperty.id.desc()).limit(60):
+        uf, city = parse_location_uf_city(location)
+        if uf and city:
+            found.append((city, uf))
+    return list(dict.fromkeys(found))[:limit]
+
+
 def default_city(db: Session, scope: Any) -> tuple[str, str]:
     """(cidade, UF) de onde começar a busca de endereço: a do último cliente com endereço ou a do último imóvel."""
     from app.services.ibge_municipalities import parse_location_uf_city

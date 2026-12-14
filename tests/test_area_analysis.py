@@ -2366,6 +2366,30 @@ def test_address_search_handles_city_wide_cep(monkeypatch):
     assert search.search("99999999")["items"] == []
 
 
+def test_address_search_looks_in_other_known_cities(monkeypatch):
+    """Cidade de partida com CEP único responde a qualquer rua: a rua certa, em outra cidade conhecida, vem antes dela."""
+    search = _fake_viacep(monkeypatch)
+    out = search.search("av olivia flores 1200", "Planalto", "BA", [("Planalto", "BA"), ("Vitória da Conquista", "BA")])
+    assert (out["items"][0]["street"], out["items"][0]["city"], out["number"]) == ("Avenida Olívia Flores", "Vitória da Conquista", "1200")
+    assert out["items"][-1]["city"] == "Planalto" and out["items"][-1]["street"] == "" and out["typed"] == "av olivia flores"
+
+    alone = search.search("Rua Bolívia, 120", "Planalto", "BA")  # o que foi digitado volta para preencher o campo da rua
+    assert (alone["typed"], alone["number"], alone["items"][0]["city"]) == ("Rua Bolívia", "120", "Planalto")
+    written = search.search("olivia flores, planalto", "Vitória da Conquista", "BA", [("Vitória da Conquista", "BA")])
+    assert all(i["city"] == "Planalto" for i in written["items"])  # cidade escrita: não procura em outra
+
+
+def test_address_route_widens_only_when_asked(area_app, monkeypatch):
+    _fake_viacep(monkeypatch)
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    for name, city in (("Ana", "Vitória da Conquista"), ("Bento", "Planalto")):
+        area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": name, "city": city, "state": "BA"})
+    wide = area_app.get("/sisgeo/enderecos", params={"q": "olivia flores", "ampliar": 1}).json()
+    assert wide["city"] == "Planalto" and wide["items"][0]["city"] == "Vitória da Conquista"
+    fixed = area_app.get("/sisgeo/enderecos", params={"q": "olivia flores", "cidade": "Planalto, BA"}).json()
+    assert [i["city"] for i in fixed["items"]] == ["Planalto"]
+
+
 def test_client_address_is_optional_and_kept_when_not_sent(area_app, monkeypatch):
     search = _fake_viacep(monkeypatch)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]

@@ -27852,8 +27852,8 @@ def area_records_municipalities(uf: str = "", cidade: str = "", user: User = Dep
 
 
 @router.get("/sisgeo/enderecos")
-def area_records_addresses(q: str = "", cidade: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
-    """Sugestões de endereço enquanto a pessoa digita. Sem `q`, devolve só a cidade de partida."""
+def area_records_addresses(q: str = "", cidade: str = "", ampliar: bool = False, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Sugestões de endereço enquanto a pessoa digita. Sem `q`, devolve só a cidade de partida. `ampliar` procura também nas outras cidades já cadastradas."""
     denied = _area_analysis_denied(user)
     if denied:
         return denied
@@ -27861,7 +27861,8 @@ def area_records_addresses(q: str = "", cidade: str = "", db: Session = Depends(
 
     city, uf = address_search.split_city(cidade[:140]) if cidade.strip() else area_records.default_city(db, _area_scope(user))
     try:
-        return JSONResponse({"ok": True, **address_search.search(q, city, uf)})
+        others = area_records.known_cities(db, _area_scope(user)) if ampliar and q.strip() else []
+        return JSONResponse({"ok": True, **address_search.search(q, city, uf, others)})
     except address_search.AddressServiceDown:
         return JSONResponse({"ok": False, "message": "A busca de endereços não respondeu agora. Tente de novo ou digite à mão."}, status_code=502)
 
