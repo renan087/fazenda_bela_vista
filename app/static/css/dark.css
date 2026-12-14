@@ -11131,6 +11131,7 @@ html[data-sf-theme="dark"] .ct-ec.is-on svg { color: #9BCB6B; }
 html[data-sf-theme="dark"] .ct-ec small { color: #A3ADA6; }
 html[data-sf-theme="dark"] .ct-lk { border-top: 1px solid #222C27; background: none; color: #A3ADA6; }
 html[data-sf-theme="dark"] .ct-lk b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ct-lk em { color: #9BCB6B; }
 html[data-sf-theme="dark"] .ct-gira { border-top-color: #121916; }
 html[data-sf-theme="dark"] .ct-gira.is-v { border-color: #222C27; }
 html[data-sf-theme="dark"][data-sf-theme="dark"] .no-dark.ct-vt { background: #0B100E; }

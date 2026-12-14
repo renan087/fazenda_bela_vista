@@ -151,8 +151,8 @@
     const cibCod = item.itr_number || '';
     const largo = () => matchMedia('(min-width: 640px)').matches;
 
-    const passos = (site, txt) => `<div class="ct-tr is-passos"><div class="ct-ps"><i>1</i><div><h3>Emita no site ${site}</h3><p>${esc(txt)}</p><button type="button" class="ct-b is-p" data-ct-site>${ic('fora', 16)}Abrir o site ${site}</button></div></div>
-      <div class="ct-ps"><i>2</i><div><h3>Guarde o PDF aqui</h3><button type="button" class="ct-dz" data-ct-escolhe${st.guarda ? ' disabled' : ''}>${st.guarda ? `<span class="ct-gira is-v" aria-hidden="true"></span><span><b>${esc(st.guarda)}</b><small>Guardando…</small></span>` : `${ic('sobe', 22)}<span>Escolher o PDF<small class="ct-so1">ou arraste o arquivo para cá</small><small class="ct-so2">Fica junto do cadastro</small></span>`}</button>${st.erroArq ? `<div class="ct-ea" role="alert">${ic('alerta', 17)}<span>${esc(st.erroArq)}</span></div>` : ''}</div></div></div>`;
+    const passos = (site, txt, curto) => `<div class="ct-tr is-passos"><div class="ct-ps"><i>1</i><div><h3>${curto || `Emita no site ${site}`}</h3><p>${esc(txt)}</p><button type="button" class="ct-b is-p" data-ct-site>${ic('fora', 16)}Abrir o site ${site}</button></div></div>
+      <div class="ct-ps"><i>2</i><div><h3>${curto ? 'Guarde o PDF' : 'Guarde o PDF aqui'}</h3><button type="button" class="ct-dz" data-ct-escolhe${st.guarda ? ' disabled' : ''}>${st.guarda ? `<span class="ct-gira is-v" aria-hidden="true"></span><span><b>${esc(st.guarda)}</b><small>Guardando…</small></span>` : curto ? `${ic('sobe', 22)}<span>Escolher${largo() ? ' ou arrastar' : ''} o PDF</span>` : `${ic('sobe', 22)}<span>Escolher o PDF<small class="ct-so1">ou arraste o arquivo para cá</small><small class="ct-so2">Fica junto do cadastro</small></span>`}</button>${st.erroArq ? `<div class="ct-ea" role="alert">${ic('alerta', 17)}<span>${esc(st.erroArq)}</span></div>` : ''}</div></div></div>`;
     const autoriza = () => `<label class="ct-ck"><span>O cliente autorizou esta consulta</span><input type="checkbox" role="switch" data-ct-aut${st.aut ? ' checked' : ''}${st.carr ? ' disabled' : ''}></label>`;
     const acao = (t, trava) => `<button type="button" class="ct-b is-p" data-ct-vai${trava ? ' disabled' : ''}>${st.carr ? '<span class="ct-gira" aria-hidden="true"></span>Consultando…' : t}</button>`;
     const denovo = (t) => `<button type="button" class="ct-b" data-ct-refaz>${t}</button>`;
@@ -188,17 +188,17 @@
         const gente = (u.composicao_familiar || []).map((m) => m.nome).filter(Boolean);
         const parado = !st.erro && st.fora;
         const daqui = !!dados.caf_configured;
-        const cart = (v, i2, t, d, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i2, 22, 1.7)}<b>${t}</b><small>${d}</small><span>${p}</span></button>`;
-        const btnNaoPronaf = `<button type="button" class="ct-lk" data-ct-naopronaf${st.carr || st.guarda ? ' disabled' : ''}><span>Produtor não se enquadra no Pronaf? <b>Marcar como não é público do Pronaf</b></span>${ic('ok', 17, 2.2)}</button>`;
-        const corpoVazio = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar PDF do CAF', 'Você emite no MDA e anexa o PDF aqui', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', 'O SiSGeo busca os dados no MDA', 'Automático')}</div>` : '')
+        const cart = (v, i2, t, p) => `<button type="button" class="ct-ec is-curto${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i2, 22, 1.7)}<b>${t}</b><span>${p}</span></button>`;
+        const btnNaoPronaf = `<button type="button" class="ct-lk" data-ct-naopronaf${st.carr || st.guarda ? ' disabled' : ''}><span><b>Não é público do Pronaf</b></span><em>Marcar</em></button>`;
+        const corpoVazio = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar o PDF', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', 'Automático')}</div>` : '')
           + (st.via === 's' || !daqui
-            ? passos('do MDA (CAF)', `O CPF já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''} Envie o PDF do Extrato CAF para leitura automática.`)
-            : `<div class="ct-tr"><p class="ct-ex">Confira se o cliente está inscrito como agricultor familiar, qual é o enquadramento no Pronaf e até quando o cadastro vale.</p>${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`)
+            ? passos('do MDA', 'O CPF já vai copiado.', 'Emita o extrato')
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`)
           + btnNaoPronaf;
         return {
-          t: 'Agricultura familiar', d: `Cadastro CAF de ${item.name}`,
+          t: 'Agricultura familiar', d: item.name,
           papel: ['CAF', 'Agricultura familiar', cliente, vazio('Enquadramento', 96) + vazio('Vale até', 70), r && (r.naoPronaf ? campo('Situação', 'Não é público Pronaf') + campo('Marcado em', r.dia) : r.tem ? campo('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + campo('Vale até', r.x.data_validade || 'Veja no PDF') : campo('Resultado', 'Sem cadastro') + campo('Consultado em', r.dia)), r && r.ruim],
-          leg: r ? `<b>${esc(r.titulo)}</b>${r.naoPronaf ? `Marcado em ${r.dia}` : `Atualizado em ${r.dia}`}` : 'Extrato CAF (PDF) ou dispensa de Pronaf.',
+          leg: r ? `<b>${esc(r.titulo)}</b>${r.naoPronaf ? `Marcado em ${r.dia}` : `Atualizado em ${r.dia}`}` : '',
           corpo: r ? (r.naoPronaf
             ? certo('Não é público do Pronaf', `${item.name} foi marcado fora do enquadramento Pronaf/CAF.`, bloco(linha('Situação', 'Não é público do Pronaf') + linha('Marcado em', r.dia)), false)
             : certo(r.titulo, r.tem ? (r.ruim ? 'Confira com o cliente antes de usar este cadastro.' : `${item.name} está no cadastro da agricultura familiar.`) : `Não achamos inscrição com o CPF de ${item.name}.`,
