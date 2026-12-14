@@ -462,3 +462,48 @@ def test_save_manual_caf_pdf_uses_document_reader_and_mark_nao_pronaf(monkeypatc
     cl.save_manual_caf_pdf(db, organization_id=70, cpf=VALID_CPF, pdf_bytes=pdf_bytes, requested_by="tec@astec.com", settings=s)
     cl.clear_caf_nao_pronaf(db, organization_id=70, cpf=VALID_CPF, settings=s)
     assert cl.get_cached_caf_map(db, 70, [VALID_CPF], settings=s)[VALID_CPF]["status"] == "encontrado"
+
+
+def test_save_manual_caf_pdf_blocks_wrong_client_cpf_and_accepts_masked(monkeypatch):
+    from app.services import document_reader
+
+    db = _make_db()
+    s = _settings()
+
+    # PDF pertence a outro CPF (VALID_CPF_2) -> bloqueia com 409 client_mismatch sem salvar
+    other_txt = (
+        "CADASTRO NACIONAL DA AGRICULTURA FAMILIAR - CAF\n"
+        "EXTRATO DO CAF\n"
+        "Número do CAF: BA012026.01.000999111CAF\n"
+        "Declarante: Maria de Souza\n"
+        f"CPF: {VALID_CPF_2[:3]}.{VALID_CPF_2[3:6]}.{VALID_CPF_2[6:9]}-{VALID_CPF_2[9:]}\n"
+        "Situação: ATIVA\n"
+    )
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: other_txt)
+    with pytest.raises(cl.CafLookupError) as exc:
+        cl.save_manual_caf_pdf(
+            db,
+            organization_id=71,
+            cpf=VALID_CPF,
+            pdf_bytes=b"%PDF-1.4\n%%EOF",
+            client_name="João Produtor",
+            requested_by="tec@astec.com",
+            settings=s,
+        )
+    assert exc.value.status_code == 409
+    assert exc.value.code == "client_mismatch"
+    assert exc.value.details["expected_name"] == "João Produtor"
+    assert exc.value.details["found_name"] == "Maria de Souza"
+    assert db.query(CafConsultation).count() == 0
+
+    # PDF com CPF mascarado batendo com os 6 dígitos centrais de VALID_CPF (982.247) -> aceita!
+    masked_ok_txt = (
+        "CADASTRO NACIONAL DA AGRICULTURA FAMILIAR - CAF\n"
+        "Número do CAF: BA012026.01.000555444CAF\n"
+        "CPF: ***.982.247-**\n"
+        "Situação: ATIVA\n"
+    )
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: masked_ok_txt)
+    res = cl.save_manual_caf_pdf(db, organization_id=71, cpf=VALID_CPF, pdf_bytes=b"%PDF-1.4\n%%EOF", settings=s)
+    assert res["status"] == "encontrado"
+    assert res["numero_ufpa"] == "BA012026.01.000555444CAF"

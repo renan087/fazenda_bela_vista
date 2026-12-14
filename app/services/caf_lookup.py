@@ -59,12 +59,21 @@ _INFLIGHT_LOCKS: dict[tuple[int, str], threading.Lock] = {}
 class CafLookupError(Exception):
     """Erro controlado da consulta CAF, com status HTTP e mensagem segura para o usuário."""
 
-    def __init__(self, message: str, *, status_code: int = 422, code: int | None = None, retryable: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 422,
+        code: int | str | None = None,
+        retryable: bool = False,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.code = code
         self.retryable = retryable
+        self.details = details
 
 
 def _now_utc() -> datetime:
@@ -794,6 +803,7 @@ def save_manual_caf_pdf(
     cpf: Any,
     pdf_bytes: bytes,
     filename: str = "",
+    client_name: str = "",
     requested_by: str = "",
     settings: Any | None = None,
 ) -> dict[str, Any]:
@@ -810,6 +820,31 @@ def save_manual_caf_pdf(
         raise CafLookupError("Arquivo inválido. Envie o PDF original do Extrato CAF.", status_code=422)
 
     reading = document_reader.read_document(pdf_bytes, "caf")
+    if reading:
+        pdf_cpfs = [c for c in (reading.extra.get("cpfs") or "").split(",") if len(c) == 11]
+        pdf_masked = [m for m in (reading.extra.get("masked_cpfs") or "").split(",") if len(m) == 6]
+        matched_full = cpf_digits in pdf_cpfs
+        matched_masked = cpf_digits[3:9] in pdf_masked
+        if (pdf_cpfs or pdf_masked) and not (matched_full or matched_masked):
+            found_cpf_label = (
+                f"{pdf_cpfs[0][:3]}.{pdf_cpfs[0][3:6]}.{pdf_cpfs[0][6:9]}-{pdf_cpfs[0][9:]}"
+                if pdf_cpfs
+                else f"***.{pdf_masked[0][:3]}.{pdf_masked[0][3:]}-**"
+            )
+            expected_cpf_label = f"{cpf_digits[:3]}.{cpf_digits[3:6]}.{cpf_digits[6:9]}-{cpf_digits[9:]}"
+            raise CafLookupError(
+                "Este Extrato CAF pertence a outro CPF e não foi salvo neste cliente.",
+                status_code=409,
+                code="client_mismatch",
+                details={
+                    "expected_name": (client_name or "").strip(),
+                    "expected_cpf": expected_cpf_label,
+                    "found_name": (reading.extra.get("titular") or "").strip(),
+                    "found_cpf": found_cpf_label,
+                    "numero_ufpa": (reading.number or "").strip(),
+                },
+            )
+
     now = _now_utc()
     numero = (reading.number or "").strip()[:80]
     situacao = (reading.extra.get("situacao") or "ATIVA").strip()[:40] if reading else "Guardado"

@@ -300,7 +300,7 @@
       let res;
       try { res = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } }); } catch { throw Object.assign(new Error('Sem conexão. Confira a internet e tente de novo.'), { status: 0 }); }
       const out = await res.json().catch(() => ({}));
-      if (!res.ok || !out.ok) throw Object.assign(new Error(out.message || ''), { status: res.status });
+      if (!res.ok || !out.ok) throw Object.assign(new Error(out.message || ''), { status: res.status, code: out.code, details: out.details });
       return out.data;
     };
     const motivo = (e) => {
@@ -336,6 +336,43 @@
       st.carr = false;
       if (st.viva) pinta(st.erro ? '[data-ct-vai]' : '[data-ct-res]');
     };
+    const abreAlertaTitular = (det = {}) => {
+      const el = document.createElement('div');
+      el.className = 'ct is-pq';
+      const espNome = det.expected_name || item.name || 'este cliente';
+      const espCpf = det.expected_cpf || item.document_label || '';
+      const achado = [det.found_name, det.found_cpf].filter(Boolean).join(' · ') || 'Outro CPF';
+      const numCaf = det.numero_ufpa ? `<div><dt>CAF no PDF</dt><dd>${esc(det.numero_ufpa)}</dd></div>` : '';
+      el.innerHTML = `<div class="ct-fd" data-al-x></div><section class="ct-mo" role="alertdialog" aria-modal="true" aria-labelledby="ct-al-t" aria-describedby="ct-al-d">
+        <div class="ct-xc">
+          <span class="ct-xc-i">${ic('alerta', 28, 2.2)}</span>
+          <h2 id="ct-al-t" tabindex="-1">Este CAF é de outro cliente</h2>
+          <p id="ct-al-d">O PDF enviado não confere com o CPF de <b>${esc(espNome)}</b> e não foi salvo.</p>
+          <dl>
+            <div><dt>Cliente selecionado</dt><dd>${esc([espNome, espCpf].filter(Boolean).join(' · '))}</dd></div>
+            <div><dt>Consta no PDF</dt><dd class="is-err">${esc(achado)}</dd></div>
+            ${numCaf}
+          </dl>
+        </div>
+        <div class="ct-xf">
+          <button type="button" class="ct-b" data-al-x>Fechar</button>
+          <button type="button" class="ct-b is-p" data-al-troca>Escolher outro PDF</button>
+        </div>
+      </section>`;
+      const sai = (escolher) => {
+        document.removeEventListener('keydown', onEsc, true);
+        el.classList.add('is-sai');
+        setTimeout(() => el.remove(), reduce ? 0 : 180);
+        if (escolher && st.viva) { const inp = $('[data-ct-arq]'); if (inp) { inp.value = ''; inp.click(); } }
+      };
+      const onEsc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); sai(false); } };
+      el.querySelectorAll('[data-al-x]').forEach((b) => b.addEventListener('click', () => sai(false)));
+      el.querySelector('[data-al-troca]').addEventListener('click', () => sai(true));
+      document.addEventListener('keydown', onEsc, true);
+      (ctx.onde || document.body).appendChild(el);
+      const t = el.querySelector('#ct-al-t');
+      if (t) t.focus({ preventScroll: true });
+    };
     const guarda = async (f) => {
       if (st.carr || st.guarda || !f) return;
       st.erroArq = !(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) ? 'Este arquivo não é PDF. Escolha o documento em PDF.' : f.size > MAX ? 'O PDF passa de 10 MB. Escolha um arquivo menor.' : !f.size ? 'Este arquivo está vazio. Baixe o PDF de novo no site.' : '';
@@ -343,6 +380,7 @@
       const k = st.k;
       st.guarda = f.name; st.refaz = true; st.via = 's'; st.erro = null;
       pinta('[data-ct-x]');
+      let divergente = null;
       try {
         const upUrl = k === 'ccir' ? `/sisgeo/imoveis/${item.id}/ccir/upload`
           : k === 'cnd_itr' ? `/sisgeo/imoveis/${item.id}/cnd-itr/upload`
@@ -359,10 +397,18 @@
         ctx.aoMudar();
         ctx.avisa('PDF guardado.');
       } catch (e) {
-        st.erroArq = e.status === 0 ? e.message : e.status === 403 || e.status === 401 ? 'Sua sessão terminou. Atualize a página e entre de novo.' : e.status === 422 ? 'Não consegui ler este arquivo. Envie o PDF original, baixado do site.' : 'Não consegui guardar o PDF agora. Tente de novo em alguns minutos.';
+        if (e.status === 409 && e.code === 'client_mismatch') {
+          divergente = e.details || {};
+          st.erroArq = '';
+        } else {
+          st.erroArq = e.status === 0 ? e.message : e.status === 403 || e.status === 401 ? 'Sua sessão terminou. Atualize a página e entre de novo.' : e.status === 422 ? 'Não consegui ler este arquivo. Envie o PDF original, baixado do site.' : 'Não consegui guardar o PDF agora. Tente de novo em alguns minutos.';
+        }
       }
       st.guarda = '';
-      if (st.viva) pinta(st.erroArq ? '[data-ct-escolhe]' : '[data-ct-res]');
+      if (st.viva) {
+        pinta(st.erroArq ? '[data-ct-escolhe]' : '[data-ct-res]');
+        if (divergente) abreAlertaTitular(divergente);
+      }
     };
 
     // ---- arrastar e soltar em qualquer ponto da janela

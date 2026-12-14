@@ -182,6 +182,21 @@ def _caf(text: str) -> dict:
     ativ = find(text, r"Atividade\s+Principal\s*:?\s*([^\n\r]{2,80})")
     mun = find(text, r"Munic[ií]pio(?:\s*/\s*UF)?\s*:?\s*([^\n\r]{2,60})")
     posse = find(text, r"Condi[cç][aã]o\s+de\s+Posse[^\n\r:]*:\s*([^\n\r]{2,60})")
+    # CPFs completos (ex.: 123.456.789-01) e mascarados (ex.: ***.456.789-**) da composição familiar / declarante
+    cpfs = list(
+        dict.fromkeys(
+            re.sub(r"\D+", "", m)
+            for m in re.findall(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)", text)
+            if len(re.sub(r"\D+", "", m)) == 11
+        )
+    )
+    masked_cpfs = list(
+        dict.fromkeys(
+            f"{a}{b}"
+            for a, b in re.findall(r"\*{2,3}\.?(\d{3})\.?(\d{3})-?\*{2}", text)
+        )
+    )
+    titular = find(text, r"(?:Declarante|Titular|Nome(?:\s+Completo)?)\s*:?[ \t]*([A-ZÀ-ÿ][A-ZÀ-ÿ ]{3,80})")
     return {
         "number": num,
         "reference": f"CAF {num}" if num else "",
@@ -193,5 +208,8 @@ def _caf(text: str) -> dict:
             "atividade_principal": ativ,
             "municipio_uf": mun,
             "condicao_posse": posse,
+            "cpfs": ",".join(cpfs),
+            "masked_cpfs": ",".join(masked_cpfs),
+            "titular": titular[:120],
         },
     }

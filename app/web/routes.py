@@ -27162,11 +27162,13 @@ async def area_records_caf_upload(
     from app.services import area_records, caf_lookup
 
     raw_cpf = (cpf or "").strip()
+    client_name = ""
     if client_id.strip():
         client = area_records.get_client(db, _area_scope(user), client_id.strip())
         if client is None:
             return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
         raw_cpf = client.document or raw_cpf
+        client_name = client.name or ""
 
     content = await arquivo.read(caf_lookup.MAX_RECEIPT_BYTES + 1)
     fname = (arquivo.filename or "extrato_caf.pdf").rsplit("/", 1)[-1]
@@ -27178,10 +27180,16 @@ async def area_records_caf_upload(
             cpf=raw_cpf,
             pdf_bytes=content,
             filename=fname,
+            client_name=client_name,
             requested_by=user.email or "",
         )
     except caf_lookup.CafLookupError as exc:
-        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+        body = {"ok": False, "message": exc.message}
+        if exc.code is not None:
+            body["code"] = exc.code
+        if exc.details:
+            body["details"] = exc.details
+        return JSONResponse(body, status_code=exc.status_code)
     except Exception:
         logger.exception("Falha inesperada ao anexar PDF manual do CAF")
         return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF do CAF agora."}, status_code=500)
