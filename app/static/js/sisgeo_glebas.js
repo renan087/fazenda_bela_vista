@@ -122,9 +122,12 @@
     if (st.tipo === 'cerca') {
       const c = G.cerca(pts, Sl, st.larg, st.segue, st.volta, S);
       Object.assign(r, { anel: c.anel, linha: c.linha, erro: c.erro, m: c.anel.length || c.erro ? G.comprimento(c.linha) : 0 });
+    } else if (!ed.fechada) {  // ainda desenhando: só a linha, sem ligar o último canto ao primeiro
+      const l = G.caminho(pts, S, st.segue);
+      Object.assign(r, { linha: l || pts, erro: l ? '' : 'separado' });
     } else if (pts.length > 2) {
       const c = G.contorno(pts, S, st.segue);
-      Object.assign(r, { anel: c.anel, erro: c.erro });
+      Object.assign(r, { anel: c.anel, fim: c.fim, erro: c.erro });
       if (!c.erro) {
         if (reserva) r.res = G.comum([c.anel], reserva.map((x) => [x])) / 10000;
         dados.glebas.forEach((g) => {
@@ -145,13 +148,15 @@
     const r = st.res, ruim = !!r.erro || r.outra > 0.01;
     const est = { pane: 'gb-desenho', color: ruim ? '#FFB4A8' : '#BBDCFF', weight: 2.5, fillColor: ruim ? '#D8453A' : '#3B82D6', fillOpacity: 0.45, interactive: false };
     if (r.anel.length > 2) L.polygon(r.anel.map(pt), est).addTo(cam.forma);
-    const l = st.tipo === 'cerca' ? r.linha : r.anel.length < 3 ? r.anel.length ? r.anel : ed.points.map(xy) : [];
-    if (l.length > 1) L.polyline(l.map(pt), { pane: 'gb-desenho', color: ruim ? '#FFB4A8' : '#BBDCFF', weight: st.tipo === 'cerca' ? 4 : 2.5, dashArray: st.tipo === 'cerca' ? null : '6 4', interactive: false }).addTo(cam.forma);
+    const l = r.linha;
+    if (l.length > 1) L.polyline(l.map(pt), { pane: 'gb-desenho', color: ruim ? '#FFB4A8' : st.tipo === 'cerca' ? '#BBDCFF' : '#4A9BF5', weight: 4, interactive: false }).addTo(cam.forma);
   };
   let presoT = 0;
   const ed = D.polyEditor(edG, () => { vivo(); }, {
     forma,
     aberto: () => st.tipo === 'cerca' && !st.volta,
+    fecha: () => st.tipo === 'area',
+    cedo: () => dica('Marque pelo menos 3 cantos antes de fechar.'),
     prende: (latlng, arrasta) => {
       const S = zonas().L;
       if (!S.length) return latlng;
@@ -161,11 +166,11 @@
       return pt(r.p);
     },
     meio: (p, q) => {
-      const a = xy(p), b = xy(q), S = zonas().L, m = S.length ? G.meio(a, b, S, st.segue) : null;
+      const a = xy(p), b = xy(q), S = zonas().L, volta = ed.fechada && p === ed.points[ed.points.length - 1] && st.res && st.res.fim, m = volta || (S.length ? G.meio(a, b, S, st.segue) : null);
       return pt(G.noMeio([a, ...(m || []), b]));
     },
   });
-  const edPt = D.polyEditor(edP, () => { vivo(); });
+  const edPt = D.polyEditor(edP, () => { vivo(); }, { fecha: () => true, cedo: () => dica('Marque pelo menos 3 cantos antes de fechar.') });
   const ativo = () => (st.marca ? edPt : ed);
 
   // ------------------------------------------------------------ partes sem lavoura
@@ -280,6 +285,7 @@
       let av = '';
       if (r.erro) av = aviso('is-er', 'alerta', ...ERROS[r.erro]);
       else if (c) av = st.volta ? aviso('is-ok', 'ok', 'A volta toda, em um contorno só', 'Deixamos um vão de 1 m para o arquivo não sair com buraco.') : aviso(r.anel.length ? 'is-ok' : '', r.anel.length ? 'ok' : 'info', 'Você marca só a linha', 'O SiSGeo faz a ida e a volta e fecha o polígono.');
+      else if (!ed.fechada && ed.points.length > 2) av = aviso('', 'info', 'Para fechar, toque no canto 1', 'Ou arraste o último canto até ele. Enquanto isso, pode continuar marcando.');
       else if (r.anel.length < 3) av = aviso('', 'info', 'Toque nos cantos da gleba', 'Se passar da divisa, o canto volta sozinho para a margem.');
       else {
         if (r.outra > 0.01) av += aviso('is-er', 'alerta', `${dec(r.outra)} ha repetem outra gleba`, `Afaste os cantos da gleba ${esc(r.outraNome)}.`);
@@ -292,7 +298,7 @@
       const p = contaPartes(), ha = st.res.ha;
       el.innerHTML = soma([['Gleba', ha], ['Não cultivada', p.total], ['Financiável', Math.max(0, cent(ha) - cent(p.total))]])
         + (st.partes.length ? `<ul>${st.partes.map((x, i) => `<li><div class="gb-lin"><i class="gb-cor" style="background:#F2B84B"></i><span><b>Parte ${i + 1}</b><small>${p.cada[i] > 0.0001 ? 'Marcada no mapa' : 'Fora da gleba, não desconta'}</small></span><span class="gb-ha">${dec(p.cada[i])} ha</span><button type="button" class="gb-ico" data-a="tiraParte" data-v="${i}" aria-label="Tirar a parte ${i + 1}">${ic('lixo')}</button></div></li>`).join('')}</ul>` : '')
-        + (st.marca ? aviso('', 'info', 'Toque nos cantos da parte sem lavoura', 'Depois toque em Concluir para descontar.') : `<button type="button" class="gb-bt" data-a="marca">${ic('mais', 16, 2.2)}Marcar uma parte no mapa</button>`);
+        + (st.marca ? aviso('', 'info', 'Toque nos cantos da parte sem lavoura', 'Feche tocando no primeiro canto e depois em Concluir.') : `<button type="button" class="gb-bt" data-a="marca">${ic('mais', 16, 2.2)}Marcar uma parte no mapa</button>`);
     }
     pintaBarra();
     pintaLente();
@@ -349,7 +355,7 @@
     Object.assign(st, { tipo, margem: tipo === 'cerca' ? 2 : 5, bNome: c.name || '', bDoc: c.document || '', incra: im.incra_code || '' }, extra);
   };
   const faltas = () => [(!st.bNome || !st.bDoc) && 'b', !st.incra && 'i'].filter(Boolean).join('');
-  const usaAnel = (anel) => { ed.points = G.marcos(anel).map(pt); };
+  const usaAnel = (anel) => { ed.points = G.marcos(anel).map(pt); ed.fechada = true; };
   const carrega = (g, copia) => {
     inicia(g.kind, { id: copia ? null : g.id, margem: g.margin_m, partes: g.uncultivated.map((r) => [...r]), nome: copia ? `${g.name.slice(0, 52)} (cópia)` : g.name, desc: g.description, bNome: g.beneficiary_name || st.bNome, bDoc: g.beneficiary_document || st.bDoc, incra: g.incra_code || st.incra });
     const d = g.drawing || {};
@@ -357,6 +363,7 @@
     if (g.kind === 'cerca') { st.larg = d.width || 1; st.volta = !!d.loop; }
     const pts = d.points && d.points.length ? d.points : g.ring.slice(0, -1);
     ed.points = pts.map((p) => L.latLng(p[1], p[0]));
+    ed.fechada = g.kind === 'area';
     vai('desenho');
     enquadra(limites(g.ring));
   };
@@ -476,7 +483,7 @@
   // Barra de desenho
   const conclui = () => {
     if (st.marca) {
-      if (edPt.points.length < 3) return;
+      if (edPt.points.length < 3 || !edPt.fechada) return;
       const anel = edPt.points.map(xy);
       if (!G.simples(anel)) { dica('O traço cruza ele mesmo. Arraste ou remova o canto fora de ordem.', 5000); return; }
       st.partes.push(edPt.ring().coordinates[0]);
@@ -506,6 +513,7 @@
   $('[data-dp-done]', barra).addEventListener('click', conclui);
   $('[data-dp-cancel]', barra).addEventListener('click', cancela);
   map.on('click', (e) => {
+    if ((st.marca || (st.tela === 'desenho' && st.tipo === 'area')) && ativo().fechada) { dica('O contorno já está fechado. Arraste um canto ou use o + para criar outro.'); return; }
     if (st.tela === 'furo' && st.marca) edPt.add(e.latlng);
     else if (st.tela === 'desenho' && !(st.tipo === 'cerca' && st.volta)) { st.mudou = true; ed.add(e.latlng); }
     else if (st.tela === 'desenho') dica('A divisa toda já está marcada. Arraste um canto para ajustar.');
@@ -536,6 +544,7 @@
       const S = zonas().L;
       let fora = 0;
       if (S.length) ed.points = pts.map((p) => { const r = G.prende(xy(p), S, 0); if (r.preso) fora += 1; return pt(r.p); });
+      ed.fechada = d.kind === 'area';
       st.mudou = true;
       vai('desenho');
       enquadra(L.latLngBounds(ed.points));

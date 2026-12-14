@@ -146,13 +146,13 @@
     return saida;
   };
 
-  // Caminho pela margem entre dois pontos dela, pelo lado mais curto. Só os cantos do meio.
-  const borda = (a, b, x, y, r) => {
+  // Caminho pela margem entre dois pontos dela, pelo lado mais curto (ou pelo comprido). Só os cantos do meio.
+  const borda = (a, b, x, y, r, comprido = false) => {
     const n = r.length;
     const anda = (p, q) => { const c = []; let i = p.i; if (p.i === q.i && q.t >= p.t) return c; do { i = (i + 1) % n; c.push(r[i]); } while (i !== q.i && c.length <= n); return c; };
     const mede = (c) => [a, ...c, b].reduce((t, q, i, l) => (i ? t + dist(l[i - 1], q) : 0), 0);
     const c1 = anda(x, y), c2 = anda(y, x).reverse();
-    return mede(c1) <= mede(c2) ? c1 : c2;
+    return (mede(c1) <= mede(c2)) !== comprido ? c1 : c2;
   };
   // Pontos que entram entre dois cantos para o traço não sair da margem. null: não há caminho (pedaços separados do imóvel).
   const meio = (a, b, S, segue) => {
@@ -242,21 +242,38 @@
     return virou ? r.reverse() : r;
   };
 
-  // Contorno da gleba a partir dos cantos marcados. erro: 'separado' | 'cruza'.
-  const contorno = (pts, S, segue) => {
-    if (pts.length < 3) return { anel: pts, erro: '' };
+  // Linha da gleba ainda aberta: passa pelos cantos na ordem marcada, sem voltar ao primeiro. null: partes separadas do imóvel.
+  const caminho = (pts, S, segue) => {
     const r = [];
     for (let i = 0; i < pts.length; i += 1) {
-      const m = meio(pts[i], pts[(i + 1) % pts.length], S, segue);
-      if (!m) return { anel: pts, erro: 'separado' };
-      r.push(pts[i], ...m);
+      r.push(pts[i]);
+      const m = i < pts.length - 1 ? meio(pts[i], pts[i + 1], S, segue) : [];
+      if (!m) return null;
+      r.push(...m);
     }
-    let anel = limpa(r, true, 0.05);
+    return r;
+  };
+  // Jeitos de ligar o último canto ao primeiro: pela divisa no lado curto, reto por dentro e pela divisa no lado comprido.
+  const voltas = (a, b, S, segue) => {
+    const v = [meio(a, b, S, segue)];
+    if (!segue) return v;
+    const x = perto(a, S), y = perto(b, S);
+    if (x.d < 0.6 && y.d < 0.6 && x.k === y.k) v.push(meio(a, b, S, false), borda(a, b, x, y, S[x.k], true));
+    return v;
+  };
+  // Contorno da gleba a partir dos cantos marcados. erro: 'separado' | 'cruza'. fim: pontos entre o último canto e o primeiro.
+  const contorno = (pts, S, segue) => {
+    if (pts.length < 3) return { anel: pts, erro: '' };
+    const r = caminho(pts, S, segue), fins = r ? voltas(pts[pts.length - 1], pts[0], S, segue).filter(Boolean) : [];
+    if (!fins.length) return { anel: pts, erro: 'separado' };
+    const aneis = fins.map((fim) => ({ fim, anel: limpa([...r, ...fim], true, 0.05) }));
+    const { fim, anel: bom } = aneis.find((x) => x.anel.length > 2 && simples(x.anel)) || aneis[0];
+    let anel = bom;
     if (anel.length < 3) return { anel: pts, erro: 'cruza' };
     if (!simples(anel)) return { anel, erro: 'cruza' };
     if (S.some((b) => area2(b) < 0 && dentro(b[0], [anel]))) return { anel, erro: 'buraco' };
     if (anel.length > MAX_VERTICES) anel = reduz(anel, MAX_VERTICES);
-    return { anel, erro: anel.length > MAX_VERTICES ? 'pontos' : '' };
+    return { anel, fim, erro: anel.length > MAX_VERTICES ? 'pontos' : '' };
   };
 
   const comprimento = (l) => l.reduce((t, q, i) => (i ? t + dist(l[i - 1], q) : 0), 0);
@@ -357,5 +374,5 @@
     return r;
   };
 
-  globalThis.sfGleba = { MAX_VERTICES, plano, dist, area: (r) => Math.abs(area2(r)) / 2, dentro, perto, recuo, meio, prende, simples, reduz, contorno, comprimento, noMeio, faixa, cerca, comum, marcos, limpa };
+  globalThis.sfGleba = { MAX_VERTICES, plano, dist, area: (r) => Math.abs(area2(r)) / 2, dentro, perto, recuo, meio, prende, simples, reduz, caminho, contorno, comprimento, noMeio, faixa, cerca, comum, marcos, limpa };
 })();

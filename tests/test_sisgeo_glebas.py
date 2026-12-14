@@ -193,3 +193,18 @@ say(JSON.stringify([G.contorno(G.marcos(S[0]), S, true), G.cerca([[3, 3], [897, 
     inteiro, trecho, volta = ([tuple(p) for p in ring] for ring in json.loads(run.stdout))
     for ring, margem in ((inteiro, 5), (trecho, 2), (volta, 2)):
         assert 3 <= len(ring) < g.MAX_POINTS and g.is_simple(ring) and g.keeps_margin(ring, [casa], margem - g.SLACK_M)
+
+
+@pytest.mark.skipif(not Path(JSC).exists(), reason="jsc só existe no macOS")
+def test_desenho_aberto_nao_fecha_sozinho_e_fechar_na_divisa_nao_cruza(tmp_path):
+    """Cantos seguidos na borda: a linha aberta não volta ao primeiro; ao fechar, o traço de volta não passa por cima da ida."""
+    script = tmp_path / "t.js"
+    script.write_text((ROOT / "app/static/js/gleba_geo.js").read_text(encoding="utf-8") + """
+const G = globalThis.sfGleba, S = G.recuo([[[[0, 0], [400, 0], [400, 400], [0, 400]]]], 5);
+const pts = [[100, 5], [395, 100], [395, 250]];
+const l = G.caminho(pts, S, true), c = G.contorno(pts, S, true);
+print(JSON.stringify({ fim: l[l.length - 1], inicio: l[0], erro: c.erro, area: G.area(c.anel), simples: G.simples(c.anel), sem: G.caminho([], S, true) }));
+""", encoding="utf-8")
+    saida = json.loads(subprocess.run([JSC, str(script)], capture_output=True, text=True, check=True).stdout)
+    assert saida["inicio"] == [100, 5] and saida["fim"] == [395, 250] and saida["sem"] == []
+    assert saida["erro"] == "" and saida["simples"] and saida["area"] > 1000

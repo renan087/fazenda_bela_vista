@@ -11137,6 +11137,8 @@ html[data-sf-theme="dark"][data-sf-theme="dark"] .no-dark.ct-vt { background: #0
 /* sisgeo_desenho.css */
 html[data-sf-theme="dark"] .aa-vx { background: #4E7A3E; border: 3px solid #121916; color: #fff; }
 html[data-sf-theme="dark"] .aa-vx.is-on { background: #9BCB6B; color: #16201A; }
+html[data-sf-theme="dark"] .leaflet-marker-icon .aa-vx.is-fecha { background: #fff; color: #294127; }
+html[data-sf-theme="dark"] .leaflet-marker-icon:hover>.aa-vx.is-fecha, html[data-sf-theme="dark"] .leaflet-marker-icon.is-perto>.aa-vx.is-fecha { background: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-vx-mid { background: rgba(11, 16, 14, .92); color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-dp-ic { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .aa-dp-tx b { color: #E8EDE9; }
