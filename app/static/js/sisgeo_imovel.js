@@ -269,9 +269,17 @@ window.SisgeoImovel = (() => {
       const c = o.cliente || {};
       const E = window.SisgeoEndereco; const S = { esc, reduce, separaLocal, abreGaveta };
       let ender;
+      const docBar = `<div class="ge-doc" data-doc-drop>
+          <span class="ge-doc-i" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M14 9h4M14 13h4M6.5 16c.6-1.3 1.5-2 2.5-2s1.9.7 2.5 2"/></svg></span>
+          <div class="ge-doc-t"><b>Preencher por documento</b><small>Foto ou PDF de CNH, RG, Cartão CNPJ ou comprovante de residência.</small></div>
+          <button type="button" class="ge-doc-b" data-doc-pick>Ler documento</button>
+          <input type="file" accept="image/*,application/pdf,.pdf" data-doc-file hidden>
+        </div>
+        <div data-doc-msg role="status" hidden></div>`;
       return abreGaveta({
         titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente', centro: true, classe: 'ge-m',
-        corpo: E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
+        corpo: docBar
+          + E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
           + `<div class="ge-g2">${E.campo('CPF ou CNPJ (opcional)', 'name="document" inputmode="numeric" maxlength="18" data-doc', c.document_label, S)}${E.campo('Telefone (opcional)', 'name="phone" inputmode="tel" maxlength="15" data-fone', c.phone, S)}</div>`
           + `<div class="ge-g2">${E.campo('Data de nascimento (opcional)', 'name="birth_date" inputmode="numeric" maxlength="10" data-nasc', c.birth_date_label, S)}${E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)}</div>`
           + `<div class="ge-cima"><h3>Endereço</h3><span class="ge-op">Opcional</span></div><div class="ge" data-ge></div>
@@ -285,7 +293,79 @@ window.SisgeoImovel = (() => {
             b.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x;
           });
           const n = g.corpo.querySelector('[name=name]'); n.addEventListener('input', () => { if (n.value.trim() && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); } });
-          ender = E.monta(g.corpo.querySelector('[data-ge]'), c, S, { cidade: o.cidade });
+          const geEl = g.corpo.querySelector('[data-ge]');
+          ender = E.monta(geEl, c, S, { cidade: o.cidade });
+
+          // leitura automatizada de CNH / RG / Cartão CNPJ / comprovante
+          const drop = g.corpo.querySelector('[data-doc-drop]');
+          const pick = g.corpo.querySelector('[data-doc-pick]');
+          const finp = g.corpo.querySelector('[data-doc-file]');
+          const msg = g.corpo.querySelector('[data-doc-msg]');
+          const setDocMsg = (txt, err = false) => {
+            if (!txt) { msg.hidden = true; msg.textContent = ''; msg.className = ''; return; }
+            msg.className = err ? 'ge-doc-err' : 'ge-doc-ok';
+            msg.textContent = txt;
+            msg.hidden = false;
+          };
+          const lerArquivo = async (file) => {
+            if (!file || pick.disabled) return;
+            setDocMsg('');
+            const prev = pick.textContent;
+            pick.disabled = true;
+            pick.textContent = 'Lendo…';
+            try {
+              const fd = new FormData();
+              fd.set('csrf_token', o.csrf);
+              fd.set('arquivo', file);
+              const res = await fetch('/sisgeo/clientes/ler-documento', { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+              const out = await res.json().catch(() => ({}));
+              if (!res.ok || !out.ok) throw new Error((out && out.message) || 'Não foi possível ler este documento.');
+              const fld = (out.data && out.data.fields) || {};
+              const setVal = (sel, val, maskFn) => {
+                if (!val) return;
+                const el = g.corpo.querySelector(sel);
+                if (!el) return;
+                el.value = val;
+                if (maskFn) maskFn(el);
+              };
+              setVal('[name=name]', fld.name);
+              if (fld.name && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); }
+              setVal('[data-doc]', fld.document_label || fld.document, mascaraDoc);
+              setVal('[data-nasc]', fld.birth_date_label);
+              setVal('[data-fone]', fld.phone, mascaraFone);
+              setVal('[name=email]', fld.email);
+              if (fld.postal_code || fld.street || fld.city || fld.district) {
+                const curAddr = (ender && ender.valor()) || {};
+                const merged = {
+                  postal_code: fld.postal_code || curAddr.postal_code || '',
+                  street: fld.street || curAddr.street || '',
+                  number: fld.number || curAddr.number || '',
+                  complement: fld.complement || curAddr.complement || '',
+                  district: fld.district || curAddr.district || '',
+                  city: fld.city || curAddr.city || '',
+                  state: fld.state || curAddr.state || '',
+                  reference: curAddr.reference || '',
+                };
+                ender = E.monta(geEl, merged, S, { cidade: o.cidade });
+              }
+              const tipo = (out.data && out.data.document_type) || 'Documento';
+              const lista = ((out.data && out.data.filled_labels) || []).join(', ');
+              setDocMsg(`${tipo} lido: preenchemos ${lista}. Confira os campos antes de salvar.`);
+            } catch (err) {
+              setDocMsg(err.message || 'Falha ao ler documento.', true);
+            } finally {
+              pick.disabled = false;
+              pick.textContent = prev;
+            }
+          };
+          pick.addEventListener('click', () => { finp.value = ''; finp.click(); });
+          finp.addEventListener('change', () => { if (finp.files && finp.files[0]) lerArquivo(finp.files[0]); });
+          ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+          ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
+          drop.addEventListener('drop', (e) => {
+            const f0 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (f0) lerArquivo(f0);
+          });
         },
         aoEnviar: async (g) => {
           const v = le(g.corpo);

@@ -178,3 +178,24 @@
  @keyframes ge-surge{from{opacity:0}to{opacity:1}}
  @keyframes ge-pulsa{from{opacity:.55}to{opacity:1}}
 }
+/* leitura automática de documento do cliente (CNH, RG, CNPJ, comprovante) */
+.ge-doc{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1.5px dashed #BDD0B5;border-radius:14px;background:#F6F8F5;transition:border-color .18s,background-color .18s}
+.ge-doc.is-over{border-color:#446A36;background:#EEF3EB}
+.ge-doc-i{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:#EEF3EB;color:#446A36}
+.ge-doc-t{flex:1;min-width:0}
+.ge-doc-t b{display:block;font-size:13.5px;font-weight:600;color:#16201A}
+.ge-doc-t small{display:block;margin-top:2px;font-size:12px;color:#5B6660;line-height:1.35}
+.ge-doc-b{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border:1px solid #C7D9BE;border-radius:10px;background:#FFFFFF;color:#294127;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background-color .15s,border-color .15s}
+.ge-doc-b:hover:not(:disabled){background:#EEF3EB;border-color:#446A36}
+.ge-doc-b:disabled{opacity:.65;cursor:progress}
+.ge-doc-ok{padding:10px 12px;border-radius:10px;background:#E6F4E2;color:#1F7A3A;font-size:12.5px;font-weight:600;line-height:1.4}
+.ge-doc-err{padding:10px 12px;border-radius:10px;background:#FDECEA;color:#B42318;font-size:12.5px;font-weight:600;line-height:1.4}
+@media (max-width:639px){
+ .ge-doc{flex-wrap:wrap}
+ .ge-doc-b{width:100%;justify-content:center;min-height:44px}
+}
+html[data-sf-theme="dark"] .ge-doc{border-color:#34483A;background:#18211C}
+html[data-sf-theme="dark"] .ge-doc-i{background:#223328;color:#9BCB6B}
+html[data-sf-theme="dark"] .ge-doc-t b{color:#E8EFEA}
+html[data-sf-theme="dark"] .ge-doc-t small{color:#A3B0A8}
+html[data-sf-theme="dark"] .ge-doc-b{border-color:#34483A;background:#1E2923;color:#E8EFEA}

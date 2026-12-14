@@ -27013,6 +27013,39 @@ def _area_record_reply(db: Session, user: User, action, ok_message: str) -> JSON
     return JSONResponse({"ok": True, "message": ok_message, "data": area_records.reports_overview(db, _area_scope(user))})
 
 
+@router.post("/sisgeo/clientes/ler-documento")
+async def area_records_client_read_document(
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Lê foto ou PDF de documento oficial (CNH, RG, Cartão CNPJ, comprovante) para pré-preencher o cadastro do cliente."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import client_doc_reader
+
+    content = await arquivo.read(client_doc_reader.MAX_CLIENT_DOC_BYTES + 1)
+    fname = (arquivo.filename or "documento").rsplit("/", 1)[-1]
+    ctype = (arquivo.content_type or "").split(";")[0].strip().lower()
+    try:
+        data = await run_in_threadpool(
+            client_doc_reader.read_client_document,
+            content,
+            fname,
+            content_type=ctype,
+        )
+    except client_doc_reader.ClientDocReaderError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na leitura automática de documento do cliente")
+        return JSONResponse({"ok": False, "message": "Não foi possível ler este documento agora. Tente novamente ou digite à mão."}, status_code=500)
+    return JSONResponse({"ok": True, "data": data})
+
+
 @router.post("/sisgeo/clientes/salvar")
 async def area_records_client_save(request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     validate_csrf(request, csrf_token)
