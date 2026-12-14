@@ -27194,6 +27194,112 @@ async def area_records_ibama_cne_emit(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.post("/sisgeo/ibama/cne/upload")
+async def area_records_ibama_cne_upload(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    document: str = Form(""),
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Anexa manualmente o PDF da CNE emitido gratuitamente no portal oficial do IBAMA (0 créditos)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, ibama_cne_lookup
+
+    raw_doc = (document or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_doc = client.document or raw_doc
+
+    content = await arquivo.read(ibama_cne_lookup.MAX_MANUAL_CNE_PDF_BYTES + 1)
+    fname = (arquivo.filename or "cne_ibama.pdf").rsplit("/", 1)[-1]
+    try:
+        result = await run_in_threadpool(
+            ibama_cne_lookup.save_manual_cne_pdf,
+            db,
+            organization_id=user.organization_id,
+            document=raw_doc,
+            pdf_bytes=content,
+            filename=fname,
+            requested_by=user.email or "",
+        )
+    except ibama_cne_lookup.IbamaCneError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada ao anexar PDF manual da CNE IBAMA")
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF da CNE agora."}, status_code=500)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/sisgeo/imoveis/{property_id}/ccir/upload")
+async def area_records_property_ccir_upload(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Anexa o PDF oficial do CCIR (INCRA/SNCR) na ficha do imóvel (custo R$ 0,00 / 0 créditos)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    content = await arquivo.read(area_records.MAX_PROPERTY_DOC_PDF_BYTES + 1)
+    fname = (arquivo.filename or "ccir.pdf").rsplit("/", 1)[-1]
+    try:
+        doc = await run_in_threadpool(
+            area_records.save_property_ccir_pdf,
+            db,
+            _area_scope(user),
+            property_id,
+            pdf_bytes=content,
+            filename=fname,
+            user_email=user.email or "",
+        )
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        logger.exception("Falha inesperada ao anexar PDF do CCIR")
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF do CCIR agora."}, status_code=500)
+    return JSONResponse({"ok": True, "data": doc})
+
+
+@router.get("/sisgeo/imoveis/{property_id}/ccir/pdf")
+async def area_records_property_ccir_pdf(
+    property_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Baixa o PDF oficial do CCIR anexado ao imóvel (custo zero)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    pdf = area_records.get_property_ccir_pdf(db, _area_scope(user), property_id)
+    if pdf is None:
+        return JSONResponse({"ok": False, "message": "PDF do CCIR não anexado para este imóvel."}, status_code=404)
+    content, content_type, filename = pdf
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/sisgeo/clientes/{client_id}/ibama/cne/pdf")
 async def area_records_ibama_cne_pdf(
     client_id: int,

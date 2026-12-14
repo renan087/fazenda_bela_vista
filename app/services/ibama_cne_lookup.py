@@ -20,6 +20,7 @@ import re
 import struct
 import threading
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,10 +36,13 @@ from app.services import caf_lookup, sisgeo_credits
 logger = logging.getLogger(__name__)
 
 PAMGIA_EMBARGOS_URL = "https://pamgia.ibama.gov.br/server/rest/services/01_Publicacoes_Bases/adm_embargos_ibama_a/FeatureServer/0/query"
+IBAMA_CNE_PORTAL_URL = "https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php"
 INFOSIMPLES_IBAMA_CNE_URL = "https://api.infosimples.com/api/v2/consultas/ibama/certidao-embargos"
 INFOSIMPLES_IBAMA_CNE_SERVICE = "ibama/certidao-embargos"
 IBAMA_FREE_SOURCE = "IBAMA / PAMGIA (base pública oficial · consulta indicativa)"
 IBAMA_CNE_SOURCE = "IBAMA — Certidão Negativa de Embargos (Nada Consta · via Infosimples)"
+IBAMA_CNE_MANUAL_SOURCE = "IBAMA — Certidão de Embargos (PDF anexado manualmente · 0 créditos)"
+MAX_MANUAL_CNE_PDF_BYTES = 10 * 1024 * 1024
 
 _CNE_STATUS_TTL_S = 300.0
 _CNE_STATUS_LOCK = threading.Lock()
@@ -295,9 +299,10 @@ def _format_row(row: IbamaCneConsultation, *, from_cache: bool, balance: int | N
         "interessado": row.interessado,
         "mensagem": row.mensagem,
         "has_pdf": bool(row.receipt_filename),
+        "manual_upload": bool((row.payload or {}).get("manual_upload")),
         "credits_charged": 0 if from_cache else int(row.credits_charged or 0),
         "consulted_at": row.consulted_at.strftime("%d/%m/%Y %H:%M") if row.consulted_at else "",
-        "source": IBAMA_CNE_SOURCE,
+        "source": IBAMA_CNE_MANUAL_SOURCE if (row.payload or {}).get("manual_upload") else IBAMA_CNE_SOURCE,
     }
     if balance is not None:
         out["credits_balance"] = balance
@@ -525,3 +530,145 @@ def emit_ibama_cne(
         db.commit()
         db.refresh(cached)
         return _format_row(cached, from_cache=False, balance=new_balance)
+
+
+def _extract_cne_metadata_from_pdf(pdf_bytes: bytes) -> dict[str, str]:
+    """Tenta extrair metadados básicos de uma CNE oficial do IBAMA usando apenas a stdlib (`zlib`)."""
+    chunks: list[str] = []
+    try:
+        chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
+        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
+            raw = m.group(1)
+            try:
+                chunks.append(zlib.decompress(raw).decode("latin-1", errors="ignore"))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    text_all = "\n".join(chunks)
+    meta: dict[str, str] = {}
+    m_num = re.search(r"(?:N[uú]mero\s+da\s+Certid[aã]o|C[oó]digo\s+para\s+Consulta)\s*:\s*([A-Z0-9]{8,32})", text_all, flags=re.IGNORECASE)
+    if m_num:
+        meta["numero_certidao"] = m_num.group(1).strip().upper()[:80]
+    m_emi = re.search(r"Emitido\s+em\s*:\s*(\d{2}/\d{2}/\d{4})", text_all, flags=re.IGNORECASE)
+    if m_emi:
+        meta["emissao_data"] = m_emi.group(1).strip()
+    m_val = re.search(r"Validade\s+at[eé]\s*:\s*(\d{2}/\d{2}/\d{4})", text_all, flags=re.IGNORECASE)
+    if m_val:
+        meta["validade_data"] = m_val.group(1).strip()
+    if re.search(r"NADA\s+CONSTA", text_all, flags=re.IGNORECASE):
+        meta["status"] = "negativa"
+        meta["mensagem"] = "NADA CONSTA NA LISTA DE EMBARGOS DO IBAMA"
+    return meta
+
+
+def save_manual_cne_pdf(
+    db: Session,
+    *,
+    organization_id: int | None,
+    document: Any,
+    pdf_bytes: bytes,
+    filename: str = "",
+    requested_by: str = "",
+    status: str = "",
+    numero_certidao: str = "",
+    emissao_data: str = "",
+    validade_data: str = "",
+    settings: Any | None = None,
+) -> dict[str, Any]:
+    """Armazena uma CNE oficial do IBAMA emitida manualmente no portal do órgão (custo R$ 0,00 / 0 créditos)."""
+    s = settings or get_settings()
+    digits, doc_type = validate_cpf_or_cnpj(document)
+    if not pdf_bytes:
+        raise IbamaCneError("Envie o arquivo PDF da CNE emitida no portal do IBAMA.", status_code=422)
+    if len(pdf_bytes) > MAX_MANUAL_CNE_PDF_BYTES:
+        raise IbamaCneError("O PDF da CNE ultrapassa o limite de 10 MB.", status_code=422)
+    if not pdf_bytes.lstrip().startswith(b"%PDF"):
+        raise IbamaCneError("Arquivo inválido. Envie o PDF original baixado do portal do IBAMA.", status_code=422)
+
+    extracted = _extract_cne_metadata_from_pdf(pdf_bytes)
+    now = _now_utc()
+    final_status = (status or extracted.get("status") or "negativa").strip().lower()
+    if final_status not in ("negativa", "positiva"):
+        final_status = "negativa"
+    conseguiu = final_status == "negativa"
+    final_num = (numero_certidao or extracted.get("numero_certidao") or "").strip()[:80]
+    final_emi = (emissao_data or extracted.get("emissao_data") or now.strftime("%d/%m/%Y")).strip()[:20]
+    final_val = (validade_data or extracted.get("validade_data") or (now + timedelta(days=30)).strftime("%d/%m/%Y")).strip()[:20]
+    final_msg = extracted.get("mensagem") or ("Certidão Negativa anexada manualmente (0 créditos)." if conseguiu else "Certidão com registros anexada manualmente.")
+
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "", final_num)[:40] or "manual"
+    clean_fname = f"cne_ibama_{slug}.pdf"[:160]
+    doc_h = hash_doc(digits, settings=s)
+    doc_m = mask_doc(digits)
+    expires_at = now + timedelta(days=30)
+
+    payload = {
+        "manual_upload": True,
+        "original_filename": (filename or clean_fname)[:160],
+        "numero": final_num,
+        "emissao_data": final_emi,
+        "validade_data": final_val,
+        "mensagem": final_msg,
+        "doc_masked": doc_m,
+    }
+
+    lock = _get_lock(organization_id, doc_h)
+    with lock:
+        _lock_doc_pg(db, organization_id, doc_h)
+        row = db.execute(
+            select(IbamaCneConsultation).where(
+                _org_clause(IbamaCneConsultation, organization_id),
+                IbamaCneConsultation.doc_hash == doc_h,
+            )
+        ).scalar_one_or_none()
+
+        if row is None:
+            row = IbamaCneConsultation(
+                organization_id=organization_id,
+                doc_hash=doc_h,
+                doc_type=doc_type,
+                doc_masked=doc_m,
+                status=final_status,
+                conseguiu_emitir=conseguiu,
+                numero_certidao=final_num,
+                emissao_data=final_emi,
+                validade_data=final_val,
+                interessado="",
+                mensagem=final_msg[:400],
+                payload=payload,
+                receipt_bytes=pdf_bytes,
+                receipt_content_type="application/pdf",
+                receipt_filename=clean_fname,
+                infosimples_code=0,
+                credits_charged=0,
+                price_brl="0.00",
+                consent_confirmed=True,
+                requested_by=(requested_by or "")[:255],
+                consulted_at=now,
+                expires_at=expires_at,
+            )
+            db.add(row)
+        else:
+            row.status = final_status
+            row.conseguiu_emitir = conseguiu
+            row.numero_certidao = final_num
+            row.emissao_data = final_emi
+            row.validade_data = final_val
+            row.interessado = ""
+            row.mensagem = final_msg[:400]
+            row.payload = payload
+            row.receipt_bytes = pdf_bytes
+            row.receipt_content_type = "application/pdf"
+            row.receipt_filename = clean_fname
+            row.infosimples_code = 0
+            row.credits_charged = 0
+            row.price_brl = "0.00"
+            row.consent_confirmed = True
+            row.requested_by = (requested_by or "")[:255]
+            row.consulted_at = now
+            row.expires_at = expires_at
+
+        db.commit()
+        db.refresh(row)
+        return _format_row(row, from_cache=False, balance=sisgeo_credits.get_balance(db, organization_id))

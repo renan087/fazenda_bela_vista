@@ -218,6 +218,33 @@
         ${bt('edit-prop', 'search', 'Buscar dados pelo CAR', '', ' data-part="imovel" data-buscar')}${bt('edit-prop', 'area', p.has_geometry ? 'Trocar o perímetro' : 'Informar o perímetro', '', ' data-part="perimetro"')}
         <hr>${bt('del-prop', 'trash', 'Excluir imóvel', 'is-danger')}</div></div>`;
   };
+  const ccirBlock = (p) => {
+    const cli = p.client_id ? byId(data.clients, p.client_id) : null;
+    const doc = p.ccir_doc;
+    const codeDigits = String(p.ccir_number || '').replace(/\D+/g, '');
+    const cliDoc = cli && cli.document_label ? cli.document_label : '';
+    const statusPill = doc
+      ? `<span class="ri-pill is-ok">${doc.year_ref ? `CCIR ${esc(doc.year_ref)}` : 'PDF anexado'}</span>`
+      : '<span class="ri-pill is-ok">Grátis · INCRA</span>';
+    const helperRows = [
+      p.ccir_number ? kv('Código INCRA', copyBtn(codeDigits || p.ccir_number, 'código do imóvel (INCRA)'), true) : '',
+      p.location ? kv('Município / UF', p.location) : '',
+      cliDoc ? kv('CPF/CNPJ titular', copyBtn(String(cli.document || '').replace(/\D+/g, '') || cliDoc, 'CPF/CNPJ do titular'), true) : '',
+    ].filter(Boolean).join('');
+    return `<div class="ri-bl"><h4>CCIR — Certificado do INCRA</h4>
+      <div class="ri-caf" data-ccir-box="${p.id}">
+        <div class="ri-caf-head"><b>Emissão gratuita (SNCR)</b>${statusPill}</div>
+        ${helperRows ? `<div class="ri-kvs">${helperRows}</div>` : '<div class="ri-caf-meta">Informe o código INCRA (13 dígitos) no cadastro do imóvel para agilizar a emissão no portal.</div>'}
+        ${doc ? `<div class="ri-caf-meta">Anexado em ${esc(doc.uploaded_at || '')} · 0 créditos</div>
+        <a class="ri-btn is-sm is-primary" href="/sisgeo/imoveis/${p.id}/ccir/pdf" download>${ic('down', 15)}Baixar CCIR (PDF)</a>` : '<div class="ri-caf-meta">Emita grátis no portal oficial do INCRA/SERPRO e anexe o PDF aqui para o dossiê do imóvel.</div>'}
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+          <button type="button" class="ri-btn is-sm" data-act="ccir-portal" data-id="${p.id}">Emitir CCIR grátis (INCRA)</button>
+          <button type="button" class="ri-btn is-sm" data-act="ccir-upload-pick" data-id="${p.id}">${doc ? 'Substituir PDF' : 'Anexar PDF do CCIR'}</button>
+          <input type="file" accept="application/pdf,.pdf" data-ccir-file="${p.id}" hidden>
+        </div>
+        <div class="ri-caf-err" data-ccir-err="${p.id}" role="alert" hidden></div>
+      </div></div>`;
+  };
   const sideProp = (p) => {
     const reps = data.reports.filter((r) => r.property_id === p.id);
     const canGo = p.has_geometry || p.car_number;
@@ -230,6 +257,7 @@
       </div></div>
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
+      ${ccirBlock(p)}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
       ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
       ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
@@ -360,30 +388,38 @@
     if (cne) {
       const isNeg = cne.status === 'negativa';
       const pill = isNeg ? '<span class="ri-pill is-ok">Negativa</span>' : '<span class="ri-pill is-err">Constam embargos</span>';
+      const showInt = cne.interessado && String(cne.interessado).trim().toUpperCase() !== 'N/A';
+      const originLabel = cne.manual_upload ? 'anexada manualmente · 0 créditos' : (cne.from_cache ? 'em cache' : 'via Infosimples');
       cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b>${pill}</div>
         <div class="ri-kvs">
           ${cne.numero_certidao ? kv('Nº Certidão', copyBtn(cne.numero_certidao, 'número da CNE'), true) : ''}
           ${kv('Emissão', cne.emissao_data || '—')}
           ${kv('Validade', cne.validade_data || '—')}
-          ${cne.interessado ? kv('Interessado', cne.interessado) : ''}
+          ${showInt ? kv('Interessado', cne.interessado) : ''}
         </div>
         ${cne.mensagem ? `<div class="ri-caf-meta">${esc(cne.mensagem)}</div>` : ''}
-        <div class="ri-caf-meta">Emitida em ${esc(cne.consulted_at || '')}${cne.from_cache ? ' · em cache' : ''} · ${balLabel}</div>
+        <div class="ri-caf-meta">${cne.manual_upload ? 'Anexada' : 'Emitida'} em ${esc(cne.consulted_at || '')} · ${originLabel}${data.ibama_cne_configured ? ` · ${balLabel}` : ''}</div>
         ${cne.has_pdf ? `<a class="ri-btn is-sm is-primary" href="/sisgeo/clientes/${c.id}/ibama/cne/pdf" download>${ic('down', 15)}Baixar CNE oficial (PDF)</a>` : ''}`;
     } else {
-      cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b><span class="ri-pill is-info">${esc(costLabel)}</span></div>
-        <div class="ri-caf-meta">Certidão oficial (Nada Consta) em PDF para dossiê bancário. Saldo da conta: <b>${esc(balLabel)}</b>.</div>`;
+      cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b><span class="ri-pill is-ok">Grátis ou ${esc(costLabel)}</span></div>
+        <div class="ri-caf-meta">Emita grátis no portal oficial do IBAMA e anexe o PDF aqui (0 créditos)${data.ibama_cne_configured ? `, ou emita em 1 clique usando créditos (saldo: <b>${esc(balLabel)}</b>).` : '.'}</div>`;
     }
 
+    const manualControls = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+        <button type="button" class="ri-btn is-sm" data-act="ibama-portal" data-id="${c.id}">Emitir grátis no IBAMA</button>
+        <button type="button" class="ri-btn is-sm" data-act="ibama-upload-pick" data-id="${c.id}">${cne && cne.has_pdf ? 'Substituir PDF' : 'Anexar PDF da CNE'}</button>
+        <input type="file" accept="application/pdf,.pdf" data-ibama-file="${c.id}" hidden>
+      </div>`;
+
     let emitControls = '';
-    if (!data.ibama_cne_configured) {
-      emitControls = `<div class="ri-caf-meta">Emissão de CNE oficial em PDF não ativada neste ambiente.</div>`;
-    } else if (!hasCredits) {
-      emitControls = `<div class="ri-caf-err" role="status">Saldo insuficiente (${esc(balLabel)}). Adquira créditos de certidões para emitir a CNE oficial em PDF. A triagem gratuita continua disponível.</div>`;
-    } else {
-      const btnTxt = cne ? `Atualizar CNE (PDF · ${costLabel})` : `Emitir CNE oficial (PDF · ${costLabel})`;
-      emitControls = `<label class="ri-caf-lgpd"><input type="checkbox" data-ibama-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) e o uso de ${esc(costLabel)} para emitir a CNE oficial.</span></label>
-        <button type="button" class="ri-btn is-sm${cne ? '' : ' is-primary'}" data-act="ibama-cne" data-id="${c.id}"${cne ? ' data-force="1"' : ''} disabled>${esc(btnTxt)}</button>`;
+    if (data.ibama_cne_configured) {
+      if (!hasCredits) {
+        emitControls = `<div class="ri-caf-meta" style="margin-top:4px">Emissão automática em 1 clique requer ${esc(costLabel)} (saldo atual: ${esc(balLabel)}). Você pode usar o botão <b>Emitir grátis no IBAMA</b> acima sem custo.</div>`;
+      } else {
+        const btnTxt = cne ? `Atualizar em 1 clique (${costLabel})` : `Emitir em 1 clique (PDF · ${costLabel})`;
+        emitControls = `<label class="ri-caf-lgpd"><input type="checkbox" data-ibama-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) e o uso de ${esc(costLabel)} para emissão automática.</span></label>
+          <button type="button" class="ri-btn is-sm${cne ? '' : ' is-primary'}" data-act="ibama-cne" data-id="${c.id}"${cne ? ' data-force="1"' : ''} disabled>${esc(btnTxt)}</button>`;
+      }
     }
 
     return `<div class="ri-bl"><h4>IBAMA — Embargos e CNE</h4>
@@ -391,6 +427,7 @@
         ${freeHtml}
         <button type="button" class="ri-btn is-sm" data-act="ibama-free" data-id="${c.id}">${free ? 'Refazer triagem gratuita' : 'Triagem gratuita (IBAMA)'}</button>
         ${cneHtml}
+        ${manualControls}
         ${emitControls}
         <div class="ri-caf-err" data-ibama-err="${c.id}" role="alert" hidden></div>
       </div></div>`;
@@ -665,6 +702,42 @@
         }
         break;
       }
+      case 'ibama-portal': {
+        if (!c) break;
+        const docDigits = String(c.document || '').replace(/\D+/g, '');
+        if (docDigits && navigator.clipboard) {
+          navigator.clipboard.writeText(docDigits).catch(() => {});
+        }
+        const url = data.ibama_portal_url || 'https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php';
+        window.open(url, '_blank', 'noopener,noreferrer');
+        toast(`${docDigits.length === 14 ? 'CNPJ' : 'CPF'} copiado! Cole no portal do IBAMA, baixe o PDF e anexe aqui.`);
+        break;
+      }
+      case 'ibama-upload-pick': {
+        if (!c) break;
+        const box = a.closest('[data-ibama-box]');
+        const inp = box && box.querySelector(`[data-ibama-file="${id}"]`);
+        if (inp) { inp.value = ''; inp.click(); }
+        break;
+      }
+      case 'ccir-portal': {
+        if (!p) break;
+        const code = String(p.ccir_number || '').replace(/\D+/g, '');
+        if (code && navigator.clipboard) {
+          navigator.clipboard.writeText(code).catch(() => {});
+        }
+        const url = data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao';
+        window.open(url, '_blank', 'noopener,noreferrer');
+        toast(code ? 'Código INCRA copiado! Cole no portal do SNCR, baixe o PDF do CCIR e anexe aqui.' : 'Portal do INCRA aberto. Emita o CCIR e anexe o PDF aqui.');
+        break;
+      }
+      case 'ccir-upload-pick': {
+        if (!p) break;
+        const box = a.closest('[data-ccir-box]');
+        const inp = box && box.querySelector(`[data-ccir-file="${id}"]`);
+        if (inp) { inp.value = ''; inp.click(); }
+        break;
+      }
       case 'ibama-cne': {
         if (!c || a.disabled) break;
         const box = a.closest('[data-ibama-box]');
@@ -714,6 +787,63 @@
       const box = ibChk.closest('[data-ibama-box]');
       const btn = box && box.querySelector('[data-act="ibama-cne"]');
       if (btn) btn.disabled = !ibChk.checked;
+      return;
+    }
+    const ibFile = e.target.closest('[data-ibama-file]');
+    if (ibFile && ibFile.files && ibFile.files[0]) {
+      const id = Number(ibFile.dataset.ibamaFile);
+      const c = byId(data.clients, id);
+      if (!c) return;
+      const box = ibFile.closest('[data-ibama-box]');
+      const errBox = box && box.querySelector(`[data-ibama-err="${id}"]`);
+      const pickBtn = box && box.querySelector('[data-act="ibama-upload-pick"]');
+      if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
+      const prevTxt = pickBtn ? pickBtn.textContent : '';
+      if (pickBtn) { pickBtn.disabled = true; pickBtn.textContent = 'Enviando PDF…'; }
+      const fd = new FormData();
+      fd.set('csrf_token', csrf);
+      fd.set('client_id', String(id));
+      fd.set('arquivo', ibFile.files[0]);
+      fetch('/sisgeo/ibama/cne/upload', { method: 'POST', body: fd, headers: { Accept: 'application/json' } })
+        .then((res) => res.json().catch(() => ({})).then((out) => ({ ok: res.ok && out.ok, out })))
+        .then(({ ok, out }) => {
+          if (!ok) throw new Error((out && out.message) || 'Não foi possível anexar o PDF da CNE.');
+          c.ibama_cne = out.data;
+          renderSide();
+          toast('PDF da CNE anexado com sucesso (0 créditos).');
+        })
+        .catch((err) => {
+          if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = prevTxt; }
+          if (errBox) { errBox.textContent = err.message || 'Falha ao anexar o PDF da CNE.'; errBox.hidden = false; }
+        });
+      return;
+    }
+    const ccirFile = e.target.closest('[data-ccir-file]');
+    if (ccirFile && ccirFile.files && ccirFile.files[0]) {
+      const id = Number(ccirFile.dataset.ccirFile);
+      const p = byId(data.properties, id);
+      if (!p) return;
+      const box = ccirFile.closest('[data-ccir-box]');
+      const errBox = box && box.querySelector(`[data-ccir-err="${id}"]`);
+      const pickBtn = box && box.querySelector('[data-act="ccir-upload-pick"]');
+      if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
+      const prevTxt = pickBtn ? pickBtn.textContent : '';
+      if (pickBtn) { pickBtn.disabled = true; pickBtn.textContent = 'Enviando PDF…'; }
+      const fd = new FormData();
+      fd.set('csrf_token', csrf);
+      fd.set('arquivo', ccirFile.files[0]);
+      fetch(`/sisgeo/imoveis/${id}/ccir/upload`, { method: 'POST', body: fd, headers: { Accept: 'application/json' } })
+        .then((res) => res.json().catch(() => ({})).then((out) => ({ ok: res.ok && out.ok, out })))
+        .then(({ ok, out }) => {
+          if (!ok) throw new Error((out && out.message) || 'Não foi possível anexar o PDF do CCIR.');
+          p.ccir_doc = out.data;
+          renderSide();
+          toast('PDF do CCIR anexado com sucesso (0 créditos).');
+        })
+        .catch((err) => {
+          if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = prevTxt; }
+          if (errBox) { errBox.textContent = err.message || 'Falha ao anexar o PDF do CCIR.'; errBox.hidden = false; }
+        });
     }
   });
 

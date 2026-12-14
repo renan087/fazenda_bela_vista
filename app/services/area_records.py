@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import re
+import zlib
 from typing import Any
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
-from app.models.area_record import AreaClient, AreaProperty, AreaSavedReport
+from app.models.area_record import AreaClient, AreaProperty, AreaPropertyDocument, AreaSavedReport
 from app.services.property_names import format_name
+
+INCRA_CCIR_PORTAL_URL = "https://sncr.serpro.gov.br/ccir/emissao"
+MAX_PROPERTY_DOC_PDF_BYTES = 10 * 1024 * 1024
 
 
 class AreaRecordError(ValueError):
@@ -373,9 +377,17 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
             item["caf"] = caf_map[doc]
         if len(doc) in (11, 14) and doc in cne_map:
             item["ibama_cne"] = cne_map[doc]
+    props_list = data.get("properties") or []
+    docs_map = get_property_docs_map(db, _org(org_id), [p["id"] for p in props_list])
+    for prop_item in props_list:
+        ccir_doc = docs_map.get(prop_item["id"], {}).get("ccir")
+        if ccir_doc:
+            prop_item["ccir_doc"] = ccir_doc
     data["caf_configured"] = caf_lookup.is_configured()
     data["ibama_cne_configured"] = ibama_cne_lookup.is_cne_configured()
     data["ibama_cne_cost"] = ibama_cne_lookup.cne_credit_cost()
+    data["ibama_portal_url"] = ibama_cne_lookup.IBAMA_CNE_PORTAL_URL
+    data["incra_ccir_portal_url"] = INCRA_CCIR_PORTAL_URL
     data["credits_balance"] = sisgeo_credits.get_balance(db, _org(org_id))
     return data
 
@@ -424,3 +436,123 @@ def delete_saved_report(db: Session, org_id: int | None, report_id: Any) -> None
     if r is None:
         raise AreaRecordError("Não achei esse laudo. Atualize a página.")
     db.delete(r)
+
+
+# --------------------------------------------------------------------------- documentos do imóvel (CCIR PDF)
+
+def _extract_ccir_pdf_meta(pdf_bytes: bytes) -> tuple[str, str]:
+    """Tenta extrair exercício (ex.: 2025/2026) e código INCRA (13 dígitos) de um PDF de CCIR."""
+    chunks: list[str] = []
+    try:
+        chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
+        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
+            try:
+                chunks.append(zlib.decompress(m.group(1)).decode("latin-1", errors="ignore"))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    txt = "\n".join(chunks)
+    year_ref = ""
+    m_yr = re.search(r"Exerc[ií]cio\s*[:\-]?\s*(\d{4}(?:\s*/\s*\d{4})?)", txt, flags=re.IGNORECASE)
+    if m_yr:
+        year_ref = re.sub(r"\s+", "", m_yr.group(1))[:20]
+    doc_num = ""
+    m_code = re.search(r"(\d{3}\.\d{3}\.\d{3}\.\d{3}-\d|\b\d{13}\b)", txt)
+    if m_code:
+        doc_num = m_code.group(1).strip()[:80]
+    return doc_num, year_ref
+
+
+def _property_doc_dict(d: AreaPropertyDocument) -> dict[str, Any]:
+    return {
+        "doc_kind": d.doc_kind,
+        "file_name": d.file_name,
+        "size_bytes": int(d.size_bytes or 0),
+        "doc_number": d.doc_number or "",
+        "year_ref": d.year_ref or "",
+        "uploaded_at": d.uploaded_at.strftime("%d/%m/%Y %H:%M") if d.uploaded_at else "",
+    }
+
+
+def get_property_docs_map(db: Session, org_id: int | None, property_ids: list[int]) -> dict[int, dict[str, dict[str, Any]]]:
+    if not property_ids:
+        return {}
+    rows = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id).filter(
+        AreaPropertyDocument.property_id.in_(property_ids)
+    ).all()
+    out: dict[int, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        out.setdefault(row.property_id, {})[row.doc_kind] = _property_doc_dict(row)
+    return out
+
+
+def save_property_ccir_pdf(
+    db: Session,
+    org_id: int | None,
+    property_id: Any,
+    *,
+    pdf_bytes: bytes,
+    filename: str = "",
+    user_email: str = "",
+) -> dict[str, Any]:
+    """Anexa (ou substitui) o PDF oficial do CCIR no imóvel rural (custo R$ 0,00 / 0 créditos)."""
+    prop = get_property(db, org_id, property_id)
+    if prop is None:
+        raise AreaRecordError("Imóvel não encontrado.")
+    if not pdf_bytes:
+        raise AreaRecordError("Selecione o arquivo PDF do CCIR emitido no portal do INCRA.")
+    if len(pdf_bytes) > MAX_PROPERTY_DOC_PDF_BYTES:
+        raise AreaRecordError("O PDF do CCIR ultrapassa o limite de 10 MB.")
+    if not pdf_bytes.lstrip().startswith(b"%PDF"):
+        raise AreaRecordError("Arquivo inválido. Envie o PDF oficial do CCIR baixado do portal do INCRA.")
+
+    doc_num, year_ref = _extract_ccir_pdf_meta(pdf_bytes)
+    final_num = (prop.ccir_number or doc_num or "").strip()[:80]
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(final_num) or prop.name)[:40] or f"imovel_{prop.id}"
+    clean_name = f"ccir_{slug}.pdf"[:160]
+
+    row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id).filter(
+        AreaPropertyDocument.property_id == prop.id,
+        AreaPropertyDocument.doc_kind == "ccir",
+    ).first()
+    if row is None:
+        row = AreaPropertyDocument(
+            organization_id=_org(org_id),
+            property_id=prop.id,
+            doc_kind="ccir",
+            file_name=clean_name,
+            content_type="application/pdf",
+            size_bytes=len(pdf_bytes),
+            doc_number=final_num,
+            year_ref=year_ref,
+            pdf_bytes=pdf_bytes,
+            uploaded_by=(user_email or "")[:255],
+        )
+        db.add(row)
+    else:
+        row.file_name = clean_name
+        row.content_type = "application/pdf"
+        row.size_bytes = len(pdf_bytes)
+        row.doc_number = final_num
+        row.year_ref = year_ref
+        row.pdf_bytes = pdf_bytes
+        row.uploaded_by = (user_email or "")[:255]
+    db.commit()
+    db.refresh(row)
+    return _property_doc_dict(row)
+
+
+def get_property_ccir_pdf(db: Session, org_id: int | None, property_id: Any) -> tuple[bytes, str, str] | None:
+    prop = get_property(db, org_id, property_id)
+    if prop is None:
+        return None
+    row = (
+        _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, org_id)
+        .options(undefer(AreaPropertyDocument.pdf_bytes))
+        .filter(AreaPropertyDocument.property_id == prop.id, AreaPropertyDocument.doc_kind == "ccir")
+        .first()
+    )
+    if row is None or not row.pdf_bytes:
+        return None
+    return row.pdf_bytes, row.content_type or "application/pdf", row.file_name or "ccir.pdf"

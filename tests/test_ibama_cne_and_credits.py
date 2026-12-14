@@ -336,3 +336,99 @@ def test_cne_fail_fast_when_service_down_does_not_debit_credits():
     # Somente a chamada gratuita de status foi feita (nenhuma chamada paga ao endpoint CNE)
     assert len(http_down.post_calls) == 1
     assert "api/admin/service" in http_down.post_calls[0][0]
+
+
+# --------------------------------------------------------------------------- Upload manual gratuito de PDF da CNE
+
+def test_save_manual_cne_pdf_extracts_metadata_and_charges_zero_credits():
+    import zlib
+
+    db = _make_db()
+    s = _settings()
+    sc.add_credits(db, 1, 2, kind="compra", actor_email="admin@sisfarm.com")
+
+    # PDF sintético contendo stream comprimido igual ao do IBAMA
+    text_stream = (
+        "Certidao de Embargo\n"
+        "Numero da Certidao: ABCDEF1234567890\n"
+        "Emitido em: 13/12/2026\n"
+        "Validade ate: 12/01/2027\n"
+        "NADA CONSTA NA LISTA DE EMBARGOS DO IBAMA\n"
+    ).encode("latin-1")
+    fake_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nstream\n" + zlib.compress(text_stream) + b"\nendstream\nendobj\n%%EOF"
+
+    res = ib.save_manual_cne_pdf(
+        db,
+        organization_id=1,
+        document=VALID_CPF,
+        pdf_bytes=fake_pdf,
+        filename="certidao_ibama.pdf",
+        requested_by="tec@astec.com",
+        settings=s,
+    )
+    assert res["status"] == "negativa"
+    assert res["manual_upload"] is True
+    assert res["has_pdf"] is True
+    assert res["credits_charged"] == 0
+    assert res["credits_balance"] == 2
+    assert sc.get_balance(db, 1) == 2  # nenhum crédito consumido
+    assert res["numero_certidao"] == "ABCDEF1234567890"
+    assert res["emissao_data"] == "13/12/2026"
+    assert res["validade_data"] == "12/01/2027"
+
+    pdf_out = ib.get_cached_cne_pdf(db, 1, VALID_CPF, settings=s)
+    assert pdf_out is not None
+    assert pdf_out[0] == fake_pdf
+    assert pdf_out[1] == "application/pdf"
+    assert pdf_out[2] == "cne_ibama_ABCDEF1234567890.pdf"
+
+
+def test_save_manual_cne_pdf_rejects_non_pdf_and_oversized():
+    db = _make_db()
+    s = _settings()
+
+    with pytest.raises(ib.IbamaCneError) as exc1:
+        ib.save_manual_cne_pdf(db, organization_id=1, document=VALID_CPF, pdf_bytes=b"<html>nao e pdf</html>", settings=s)
+    assert exc1.value.status_code == 422
+
+    with pytest.raises(ib.IbamaCneError) as exc2:
+        ib.save_manual_cne_pdf(
+            db,
+            organization_id=1,
+            document=VALID_CPF,
+            pdf_bytes=b"%PDF-1.4\n" + b"0" * (ib.MAX_MANUAL_CNE_PDF_BYTES + 10),
+            settings=s,
+        )
+    assert exc2.value.status_code == 422
+
+
+# --------------------------------------------------------------------------- Anexo gratuito de PDF do CCIR por imóvel
+
+def test_save_and_get_property_ccir_pdf():
+    import zlib
+    from app.models.area_record import AreaProperty
+    from app.services import area_records as ar
+
+    db = _make_db()
+    prop = AreaProperty(organization_id=1, name="Fazenda Teste", location="Planalto/BA", ccir_number="1234567890123")
+    db.add(prop)
+    db.commit()
+    db.refresh(prop)
+
+    text_stream = b"CERTIFICADO DE CADASTRO DE IMOVEL RURAL - CCIR\nExercicio: 2025/2026\nCodigo: 1234567890123\n"
+    fake_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nstream\n" + zlib.compress(text_stream) + b"\nendstream\nendobj\n%%EOF"
+
+    doc = ar.save_property_ccir_pdf(db, 1, prop.id, pdf_bytes=fake_pdf, filename="ccir.pdf", user_email="tec@astec.com")
+    assert doc["doc_kind"] == "ccir"
+    assert doc["year_ref"] == "2025/2026"
+    assert doc["doc_number"] == "1234567890123"
+    assert doc["file_name"] == "ccir_1234567890123.pdf"
+
+    got = ar.get_property_ccir_pdf(db, 1, prop.id)
+    assert got is not None
+    assert got[0] == fake_pdf
+    assert got[1] == "application/pdf"
+
+    # Rejeita arquivo que não é PDF
+    with pytest.raises(ar.AreaRecordError):
+        ar.save_property_ccir_pdf(db, 1, prop.id, pdf_bytes=b"texto comum", filename="x.txt", user_email="tec@astec.com")

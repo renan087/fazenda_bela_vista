@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, func
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, deferred, mapped_column, validates
 
 from app.db.base import Base
@@ -120,3 +120,23 @@ class AreaGleba(Base):
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaPropertyDocument(Base):
+    """Documento oficial em PDF anexado ao imóvel rural no SiSGeo (ex.: CCIR do INCRA)."""
+
+    __tablename__ = "area_property_documents"
+    __table_args__ = (UniqueConstraint("property_id", "doc_kind", name="uq_area_property_doc_kind"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    property_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="CASCADE"), index=True)
+    doc_kind: Mapped[str] = mapped_column(String(32), default="ccir")
+    file_name: Mapped[str] = mapped_column(String(200), default="documento.pdf")
+    content_type: Mapped[str] = mapped_column(String(80), default="application/pdf")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    doc_number: Mapped[str] = mapped_column(String(80), default="")
+    year_ref: Mapped[str] = mapped_column(String(20), default="")
+    pdf_bytes: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    uploaded_by: Mapped[str] = mapped_column(String(255), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

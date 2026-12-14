@@ -26,6 +26,7 @@ from app.models.farm import Farm
 from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCache
+from app.models.area_record import AreaClient, AreaGleba, AreaProperty, AreaPropertyDocument, AreaSavedReport
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.models.ibama_cne import IbamaCneConsultation
 from app.models.sisgeo_credits import SisgeoCreditLedger, SisgeoCreditWallet
