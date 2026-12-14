@@ -370,7 +370,7 @@
     }
     $('[data-aa-entry-close]').focus({ preventScroll: true });
   });
-  if (new URLSearchParams(location.search).has('nova')) history.replaceState(null, '', location.pathname);
+  if (new URLSearchParams(location.search).has('nova')) history.replaceState(null, '', `${location.pathname}?mapa=1`);
 
   // Arrastar um arquivo sobre a página abre uma área de soltura grande (só na etapa de informar a área).
   const FILE_OK = /\.(kml|kmz|geojson|json|zip)$/i;
@@ -484,7 +484,7 @@
     busy(btn, true, fields.mode === 'laudo' ? 'Abrindo o laudo…' : 'Abrindo o imóvel…');
     try {
       usePerimeter(await post('/sisgeo/perimetro', fields));
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(null, '', `${location.pathname}?mapa=1`);
       busy(btn, false);
       $('[data-aa-analyze]').click();
     } catch (e) {

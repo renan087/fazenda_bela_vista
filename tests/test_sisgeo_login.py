@@ -107,7 +107,7 @@ def test_wrong_password_stays_on_the_sisgeo_screen(door):
 def test_sisfarm_account_enters_by_the_sisgeo_door_and_by_the_usual_one(door, monkeypatch):
     client = door[0]
     assert enter(client, ADMIN).headers["location"] == "/sisgeo"
-    assert client.get("/sisgeo").status_code == 200
+    assert client.get("/sisgeo/clientes").status_code == 200
     assert client.get("/sisgeo/entrar").headers["location"] == "/sisgeo"
     assert client.get("/logout").headers["location"] == "/login"
     page = client.get("/login")
@@ -150,7 +150,7 @@ def test_first_access_must_create_a_password_before_anything_else(door):
         assert refused.status_code == 400 and message in refused.text
     assert client.post("/login/criar-senha", data={"csrf_token": "x", "new_password": "cafezal2026", "confirm_password": "cafezal2026"}).status_code == 403
     assert save("cafezal2026").headers["location"] == "/sisgeo"
-    assert client.get("/sisgeo").status_code == 200
+    assert client.get("/sisgeo/clientes").status_code == 200
     assert client.get("/login/criar-senha").headers["location"] == "/sisgeo"
     assert other.get("/sisgeo").headers["location"] == "/sisgeo/entrar"  # a sessão aberta com a senha provisória caiu
     with sessions() as db:

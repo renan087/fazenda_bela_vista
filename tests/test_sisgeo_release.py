@@ -40,7 +40,7 @@ def test_closed_by_default_and_typos_keep_it_closed(area_app, monkeypatch):  # n
 
 def test_released_page_opens_without_the_access_manager(client_app):
     app = client_app[0]
-    page = app.get("/sisgeo")
+    page = app.get("/sisgeo?mapa=1")
     assert page.status_code == 200 and "/sisgeo/acessos" not in page.text and "Em teste" not in page.text
     assert app.get("/sisgeo/acessos").status_code in (302, 303)
 
@@ -216,10 +216,10 @@ def test_page_permission_blocks_by_user(access_app, monkeypatch):  # noqa: F811
             db.commit()
 
     allow(NONE)
-    assert client.get("/sisgeo").status_code == 303
+    assert client.get("/sisgeo/clientes").status_code == 303
     assert client.post("/sisgeo/perimetro", data=form).status_code == 403
     allow(VIEW)
-    assert client.get("/sisgeo").status_code == 200
+    assert client.get("/sisgeo/clientes").status_code == 200
     denied = client.post("/sisgeo/perimetro", data=form)
     assert denied.status_code == 403 and "administrador da conta" in denied.json()["message"]
     allow(EDIT)

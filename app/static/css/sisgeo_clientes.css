@@ -1,0 +1,60 @@
+/* SiSGeo · página inicial de clientes (complementa os estilos .ri de area_records.html) */
+/* resumo que também filtra */
+.cl .ri-sum{grid-template-columns:repeat(5,minmax(0,1fr));overflow:hidden}
+.cl-f{position:relative;min-width:0;min-height:76px;padding:14px 18px;border:0;border-left:1px solid #EEF1ED;background:none;color:#16201A;font-family:inherit;text-align:left;cursor:pointer;transition:background-color .18s}
+.cl-f:first-child{border-left:0}
+.cl-f:hover{background:#F6F8F5}
+.cl-f span{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#5B6660;white-space:nowrap}
+.cl-f strong{display:block;margin-top:2px;font-size:24px;line-height:1.25;font-weight:700}
+.cl-f i{flex:none;width:8px;height:8px;border-radius:50%}
+.cl-f i.is-novo{background:#2F74BD}.cl-f i.is-falta{background:#C4382A}.cl-f i.is-vence{background:#D18A00}.cl-f i.is-ok{background:#2E8B4A}
+.cl-f::after{content:"";position:absolute;left:18px;right:18px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:#446A36;transform:scaleX(0);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.cl-f[aria-pressed="true"]::after{transform:none}
+.ri .cl-f:focus-visible{outline-offset:-3px}
+/* lista */
+.cl .ri-body{grid-template-columns:minmax(0,1fr) 410px;gap:20px}
+.cl .ri-search{flex:0 1 320px;order:0}
+.cl .cl-row{grid-template-columns:44px minmax(0,1.5fr) minmax(0,1fr) 132px 18px;gap:14px;min-height:72px}
+.cl-row .ri-av{width:44px;height:44px;border-radius:13px}
+.cl-row>.ri-pill{justify-self:end;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cl-im .ri-row-title{font-weight:500}
+.cl-ch{display:grid;color:#7A857E}
+/* ficha */
+.cl-np{padding:14px;border-radius:14px}
+.cl-np.is-info{background:#E8F1FB}.cl-np.is-err{background:#FDECEA}.cl-np.is-warn{background:#FFF6E5}.cl-np.is-ok{background:#E6F4E2}
+.cl-np small{display:block;font-size:12.5px;color:#16201A}
+.cl-np b{display:block;margin:1px 0 12px;font-size:15px;line-height:1.35;color:#16201A;overflow-wrap:anywhere}
+.cl-np .ri-btn{width:100%}
+.cl-tr{gap:12px}
+.cl-ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#EEF3EB;color:#446A36}
+.cl-tr.is-breve{color:#5B6660}.cl-tr.is-breve .cl-ic{background:#EEF1ED;color:#7A857E}
+.cl .cl-dc{min-height:46px}.cl-dc .ri-li-t b{font-weight:500}
+/* primeiro acesso */
+.cl-ini{display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:calc(100dvh - 150px);padding:40px 24px;text-align:center}
+.cl.is-vazia .cl-ini{display:flex}
+.cl.is-vazia :is(.ri-head,.ri-sum,.ri-body){display:none}
+.cl-ini .cl-ini-ic{width:64px;height:64px;border-radius:20px}
+.cl-ini h2{margin:0;font-size:26px;font-weight:700;line-height:1.25;letter-spacing:-.01em}
+.cl-ini p{max-width:520px;margin:0;font-size:15px;line-height:1.55;color:#5B6660}
+.cl-ini ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:880px;margin:22px 0 0;padding:0;list-style:none;text-align:left}
+.cl-ini li{padding:0 24px;border-left:1px solid #E3E8E2}.cl-ini li:first-child{border-left:0}
+.cl-ini li svg{color:#446A36}.cl-ini li b{display:block;margin:10px 0 2px;font-size:15px}.cl-ini li span{font-size:13.5px;line-height:1.5;color:#5B6660}
+@media (max-width:1023px){
+ .cl .ri-body{grid-template-columns:minmax(0,1fr)}
+ .cl .ri-sum{display:flex;overflow-x:auto;scrollbar-width:none}.cl .ri-sum::-webkit-scrollbar{display:none}
+ .cl-f{flex:1 0 auto}
+}
+@media (max-width:639px){
+ .cl .ri-sub{display:none}
+ .cl .ri-head>div:first-child{display:none}
+ .cl-f{min-height:68px;padding:12px 16px}.cl-f strong{font-size:20px}.cl-f span{font-size:12.5px}
+ .cl .ri-search{flex:1 1 100%}
+ .cl .cl-row{grid-template-columns:44px minmax(0,1fr) 18px;gap:6px 12px}
+ .cl-row .cl-im{display:none}
+ .cl-row>.ri-pill{grid-column:2;grid-row:2;justify-self:start}
+ .cl-ch{grid-column:3;grid-row:1/3}
+ .cl-ini{min-height:0;padding:32px 20px}.cl-ini h2{font-size:22px}
+ .cl-ini .ri-btn{width:100%}
+ .cl-ini ol{grid-template-columns:1fr;gap:16px}
+ .cl-ini li{display:grid;grid-template-columns:34px 1fr;padding:0;border:0}.cl-ini li b{margin:0}.cl-ini li span{grid-column:2}
+}

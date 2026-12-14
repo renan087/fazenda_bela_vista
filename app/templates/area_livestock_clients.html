@@ -8,7 +8,7 @@
 <div class="smv" data-sml>
   <div class="smv-pg is-vazia">
     <header class="sml-h"><p>Escolha o cliente para montar ou abrir a relação de animais.</p>
-      <a class="smv-b" href="/sisgeo/imoveis?aba=clientes&amp;novo=cliente">{{ sml_ic('M12 5v14M5 12h14', 16, 2.2) }}Novo cliente</a></header>
+      <a class="smv-b" href="/sisgeo/clientes?novo=1">{{ sml_ic('M12 5v14M5 12h14', 16, 2.2) }}Novo cliente</a></header>
     {% if sml.clients %}
     <section class="smv-cd sml-r" aria-label="Resumo">
       <div><span>Clientes com relação</span><b>{{ sml.ready }}</b></div>
@@ -32,7 +32,7 @@
     </section>
     {% else %}
     <section class="smv-cd smv-v">{{ sml_ic('M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01', 44, 1.4) }}<h2>Nenhum cliente cadastrado</h2><p>A relação de semoventes é feita por cliente. Cadastre o produtor para começar.</p>
-      <a class="smv-b is-p sml-c1" href="/sisgeo/imoveis?aba=clientes&amp;novo=cliente">Novo cliente</a></section>
+      <a class="smv-b is-p sml-c1" href="/sisgeo/clientes?novo=1">Novo cliente</a></section>
     {% endif %}
   </div>
 </div>

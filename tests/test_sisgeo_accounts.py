@@ -53,7 +53,7 @@ def test_release_opens_only_that_account_and_can_be_ended(acc):
     assert not sisgeo_access.open_to(_user(db, NEIGHBOR)) and "sisgeo" in user_access.soon_pages(_user(db, NEIGHBOR))
 
     client.post("/test-session", params={"email": BOSS})
-    assert client.get("/sisgeo").status_code == 200
+    assert client.get("/sisgeo/clientes").status_code == 200
     assert client.get("/sisgeo/acessos").status_code in (302, 303)
     client.post("/test-session", params={"email": NEIGHBOR})
     assert client.get("/sisgeo").status_code in (302, 303)

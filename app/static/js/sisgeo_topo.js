@@ -16,7 +16,7 @@
     const open = boxes.find((b) => b.classList.contains('is-on'));
     if (open) { set(open, false); open.querySelector('[data-tp-bt]').focus(); }
   });
-  // "Novo cliente" na própria página de Imóveis abre a janela sem recarregar
+  // "Novo cliente" na própria página de Clientes abre a janela sem recarregar
   tp.querySelector('[data-tp-cliente]')?.addEventListener('click', (e) => {
     const here = document.querySelector('[data-ri-new-client]');
     if (here) { e.preventDefault(); here.click(); }
@@ -50,7 +50,7 @@
       const d = JSON.parse(raw.textContent);
       base = [
         { t: 'Imóveis', ic: ICON.casa, l: (d.properties || []).map((p) => ({ t: p.name, s: [p.client_name, p.location, p.has_geometry ? p.area_label : ''].filter(Boolean).join(' · '), q: [p.car_number, p.registration].join(' '), h: `/sisgeo/imoveis?imovel=${p.id}` })) },
-        { t: 'Clientes', ic: ICON.gente, l: (d.clients || []).map((c) => ({ t: c.name, s: plural(c.properties, 'imóvel', 'imóveis'), q: [c.document, c.document_label, c.phone, c.email].join(' '), h: `/sisgeo/imoveis?aba=clientes&ficha=${c.id}` })) },
+        { t: 'Clientes', ic: ICON.gente, l: (d.clients || []).map((c) => ({ t: c.name, s: plural(c.properties, 'imóvel', 'imóveis'), q: [c.document, c.document_label, c.phone, c.email].join(' '), h: `/sisgeo/clientes?ficha=${c.id}` })) },
         { t: 'Laudos', ic: ICON.doc, l: (d.reports || []).map((r) => ({ t: `Laudo ${r.number}`, s: [r.property_name, r.client_name, r.created_at].filter(Boolean).join(' · '), q: r.car_number, h: `/sisgeo/laudos?laudo=${r.id}` })) },
       ];
       state = '';

@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=8"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=8"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=1">{% endif %}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
@@ -32,14 +32,6 @@
 .ri-kpi-v{margin-top:2px;font-size:22px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ri-kpi-n{margin-top:2px;font-size:12px;color:var(--ri-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ri-kpi-n.is-warn{color:#8A5A00}
-/* abas */
-.ri .ri-tabs{background:none;box-shadow:none;padding:0;margin:0}
-.ri-tabs{display:flex;gap:4px;border-bottom:1px solid var(--ri-line);overflow-x:auto;scrollbar-width:none}
-.ri-tabs button{height:44px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;font:600 14px Inter,system-ui,sans-serif;color:var(--ri-sub);cursor:pointer;white-space:nowrap;transition:color .15s,border-color .15s}
-.ri-tabs button:hover{color:var(--ri-ink)}
-.ri-tabs button[aria-selected="true"]{color:var(--ri-brand-d);border-bottom-color:var(--ri-brand)}
-.ri-tabs b{margin-left:6px;padding:2px 7px;border-radius:999px;background:var(--ri-line2);font-size:11.5px;font-weight:600;color:var(--ri-sub)}
-.ri-tabs button[aria-selected="true"] b{background:var(--ri-brand-l);color:var(--ri-brand-d)}
 /* corpo: lista + painel */
 .ri-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
 .ri-list-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--ri-line2)}
@@ -179,19 +171,22 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 @media (max-height:480px){.ri-fixo{position:relative;top:0}}
 @media (prefers-reduced-motion:reduce){.ri *{transition:none!important}}
 </style>
-<div class="ri" data-ri data-view="{{ ar_view }}" data-csrf="{{ csrf_token }}">
+<div class="ri{% if ar_view == 'clientes' %} cl{% endif %}" data-ri data-view="{{ ar_view }}" data-csrf="{{ csrf_token }}">
   <div class="ri-wrap">
     <header class="ri-head">
       <div style="min-width:0">
-        {% if ar_view == 'imoveis' %}
-        <p class="ri-sub">Fazendas e clientes cadastrados para análise.</p>
+        {% if ar_view == 'clientes' %}
+        <p class="ri-sub">Escolha um cliente para continuar ou cadastre um novo.</p>
+        {% elif ar_view == 'imoveis' %}
+        <p class="ri-sub">Fazendas cadastradas para análise.</p>
         {% else %}
         <p class="ri-sub">Laudos salvos, por fazenda e por cliente.</p>
         {% endif %}
       </div>
       <div class="ri-head-act">
-        {% if ar_view == 'imoveis' %}
-        <button type="button" class="ri-btn" data-ri-new-client><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg>Novo cliente</button>
+        {% if ar_view == 'clientes' %}
+        <button type="button" class="ri-btn is-primary" data-ri-new-client><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg>Novo cliente</button>
+        {% elif ar_view == 'imoveis' %}
         <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo imóvel</a>
         {% else %}
         <a class="ri-btn is-primary" href="/sisgeo?nova=1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova análise</a>
@@ -201,19 +196,26 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 
     <section class="ri-card ri-sum" data-ri-sum aria-label="Resumo"></section>
 
-    {% if ar_view == 'imoveis' %}
-    <nav class="ri-tabs" role="tablist" aria-label="Seções de Imóveis">
-      <button type="button" role="tab" aria-selected="true" data-ri-tab="imoveis">Imóveis<b data-ri-count="imoveis">0</b></button>
-      <button type="button" role="tab" aria-selected="false" data-ri-tab="clientes">Clientes<b data-ri-count="clientes">0</b></button>
-    </nav>
+    {% if ar_view == 'clientes' %}
+    <section class="ri-card cl-ini" aria-labelledby="cl-ini-t">
+      <span class="ri-av cl-ini-ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg></span>
+      <h2 id="cl-ini-t">Comece pelo cliente</h2>
+      <p>Cadastre o produtor uma vez. Imóveis, análises, documentos e animais ficam todos ligados a ele.</p>
+      <button type="button" class="ri-btn is-primary" data-ri-new-client>Cadastrar cliente</button>
+      <ol>
+        <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7M18.5 15.5c2.2.8 3.5 2.7 3.5 5.5"/></svg><b>Cliente</b><span>Nome, CPF ou CNPJ e contato.</span></li>
+        <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6"/></svg><b>Imóvel</b><span>Com o número do CAR, o contorno vem pronto.</span></li>
+        <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg><b>Trabalhos</b><span>Análise, laudo, glebas, semoventes e certidões.</span></li>
+      </ol>
+    </section>
     {% endif %}
 
     <div class="ri-body">
       <section class="ri-card" aria-labelledby="ri-list-title">
         <div class="ri-list-head">
           <h2 id="ri-list-title" data-ri-list-title></h2>
-          <input class="ri-search" type="search" data-ri-q placeholder="Buscar por nome, município ou CAR" aria-label="Buscar">
-          <select class="ri-sel" data-ri-f-client aria-label="Filtrar por cliente"></select>
+          <input class="ri-search" type="search" data-ri-q placeholder="{{ 'Nome, CPF ou imóvel' if ar_view == 'clientes' else 'Buscar por nome, município ou CAR' }}" aria-label="Buscar">
+          {% if ar_view != 'clientes' %}<select class="ri-sel" data-ri-f-client aria-label="Filtrar por cliente"></select>{% endif %}
           {% if ar_view == 'laudos' %}<select class="ri-sel" data-ri-f-prop aria-label="Filtrar por fazenda"></select>{% endif %}
         </div>
         <div class="ri-rows" data-ri-list role="list"></div>
@@ -238,6 +240,6 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 <script src="/static/js/sisgeo_endereco.js?v=3"></script>
 <script src="/static/js/sisgeo_imovel.js?v=7"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/sisgeo_certidoes.js?v=14"></script>
-<script src="/static/js/area_records.js?v=28"></script>
+<script src="/static/js/sisgeo_certidoes.js?v=15"></script>
+<script src="/static/js/area_records.js?v=29"></script>
 {% endblock %}

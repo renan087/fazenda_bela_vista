@@ -26301,6 +26301,8 @@ def area_analysis_page(
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
+    if not request.query_params:  # sem nada pedido no endereço, o SiSGeo começa pelos clientes
+        return _redirect("/sisgeo/clientes")
     from app.services import area_records
 
     records = area_records.overview(db, _area_scope(user))
@@ -26940,6 +26942,25 @@ async def _area_report_response(db: Session, user: User, payload: dict, summary:
     return Response(pdf, media_type="application/pdf", headers=headers)
 
 
+@router.get("/sisgeo/clientes")
+def area_records_clients_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return templates.TemplateResponse(
+        "area_records.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Clientes", ax_active="clientes", ar_view="clientes", **_sisgeo_ctx(user),
+                      ar_data=area_records.reports_overview(db, _area_scope(user))),
+    )
+
+
 @router.get("/sisgeo/imoveis")
 def area_records_properties_page(
     request: Request,
@@ -26950,6 +26971,9 @@ def area_records_properties_page(
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
+    if request.query_params.get("aba") == "clientes":  # endereço antigo, de quando clientes era uma aba daqui
+        ficha = request.query_params.get("ficha") or ""
+        return _redirect("/sisgeo/clientes" + (f"?ficha={ficha}" if ficha.isdigit() else "?novo=1" if request.query_params.get("novo") else ""))
     from app.services import area_records
 
     return templates.TemplateResponse(

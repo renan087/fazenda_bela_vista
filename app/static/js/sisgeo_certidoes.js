@@ -114,6 +114,24 @@
     return { texto: r.lida && r.x.validade_data ? `${r.velha ? 'Valeu' : 'Vale'} até ${r.x.validade_data}` : `PDF guardado em ${r.dia}`, selo: r.selo, cor: r.lida && !r.negativa ? 'is-err' : r.velha ? 'is-warn' : 'is-ok' };
   };
 
+  // Situação para a página de clientes: { st: ok | vence | falta | livre, selo, ruim, editar }; null quando não se aplica
+  const PERTO = 30; // dias
+  const estado = (k, item, dados) => {
+    const r = resumo(k, item, dados);
+    if (r.parada) return null;
+    if (k === 'emb') { // consulta livre, na hora: só embargo encontrado pede atenção
+      if (r.cor === 'is-err') return { st: 'falta', selo: r.selo, ruim: true };
+      return r.cor === 'is-ok' ? { st: 'ok', selo: r.selo } : { st: r.editar ? 'falta' : 'livre', selo: r.editar ? 'Falta o CPF' : 'Consultar', editar: r.editar };
+    }
+    if (!r.selo) return { st: 'falta', selo: r.editar ? 'Falta o CPF' : 'Falta', editar: r.editar };
+    if (r.cor === 'is-err' || r.cor === 'is-warn') return { st: 'falta', selo: r.selo, ruim: true };
+    const ate = { caf: item.caf && item.caf.data_validade, cnd_cpf: item.cnd_cpf && item.cnd_cpf.validade_data, cnd_itr: item.cnd_itr_doc && item.cnd_itr_doc.year_ref }[k];
+    const m = String(ate || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (!m) return { st: 'ok', selo: r.selo };
+    const faltam = (new Date(+m[3], +m[2] - 1, +m[1], 23, 59, 59) - new Date()) / 864e5;
+    return faltam <= PERTO ? { st: 'vence', selo: `Vence ${m[1]}/${m[2]}` } : { st: 'ok', selo: `Até ${m[0]}` };
+  };
+
   // ------------------------------------------------------------ peças da janela
   const linha = (a, b, copiar) => (b ? `<div class="ct-fx"><span>${esc(a)}</span><div><b title="${esc(b)}">${esc(b)}</b>${copiar ? `<button type="button" class="ct-cp" data-ct-copia="${esc(b)}" aria-label="Copiar ${esc(a)}" title="Copiar">${ic('copia', 15)}</button>` : ''}</div></div>` : '');
   const campo = (a, b) => `<span>${esc(a)}</span><b>${esc(b || '—')}</b>`;
@@ -576,5 +594,5 @@
     statusCaf();
   }
 
-  window.SisgeoCertidoes = { abrir, resumo };
+  window.SisgeoCertidoes = { abrir, resumo, estado };
 })();

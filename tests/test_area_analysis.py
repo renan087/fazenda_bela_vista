@@ -258,7 +258,7 @@ def test_page_and_api_are_only_for_the_super_admin_while_in_test(area_app):
     assert denied.status_code == 403
 
     area_app.post("/test-session", params={"email": ADMIN})
-    page = area_app.get("/sisgeo")
+    page = area_app.get("/sisgeo?mapa=1")
     assert page.status_code == 200
     assert "De onde vem o perímetro?" in page.text and "Em breve" in page.text
     # ao entrar, só o mapa; a janela de nova análise abre pelo menu (?nova=1) ou com um imóvel escolhido
@@ -300,14 +300,14 @@ def test_map_tiles_budget_counts_per_day_and_falls_back(area_app, monkeypatch):
     monkeypatch.setattr(settings, "google_map_tiles_monthly_limit", 1000)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
 
-    page = area_app.get("/sisgeo")
+    page = area_app.get("/sisgeo?mapa=1")
     assert "chave-tiles" in page.text and "Google Satélite" in page.text and "Cores" in page.text
 
     first = area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "60"}).json()["data"]
     assert first["enabled"] and first["used_today"] == 60 and "key" not in first
     over = area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "999999"}).json()["data"]
     assert over["used_today"] == 60 + map_tiles.MAX_REPORT and not over["enabled"] and over["reason"] == "limite_dia"
-    assert "chave-tiles" not in area_app.get("/sisgeo").text  # sem chave na página quando o limite estourou
+    assert "chave-tiles" not in area_app.get("/sisgeo?mapa=1").text  # sem chave na página quando o limite estourou
 
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]
     assert area_app.post("/sisgeo/mapa-uso", data={"csrf_token": csrf, "tiles": "5"}).status_code == 403
@@ -939,7 +939,7 @@ def test_restrictions_only_query_the_chosen_bases(area_app, monkeypatch):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     data = area_app.post("/sisgeo/restricoes", data={"csrf_token": csrf, "geometry": json.dumps(SQUARE), "bases": "terra_indigena"}).json()["data"]
     assert [c["key"] for c in data["checks"]] == ["terra_indigena"]
-    page = area_app.get("/sisgeo")
+    page = area_app.get("/sisgeo?mapa=1")
     assert "data-restr-bases" in page.text and "Desmatamento (PRODES)" in page.text
 
 
@@ -1361,10 +1361,10 @@ def test_clients_and_properties_are_registered_and_open_on_the_map(area_app, mon
     opened = area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(prop["id"])}).json()["data"]
     assert opened["label"] == "Fazenda Boa Vista" and opened["property_id"] == prop["id"] and opened["client_id"] == cid
 
-    page = area_app.get("/sisgeo").text
+    page = area_app.get("/sisgeo?mapa=1").text
     assert 'data-aa-mode="imovel"' in page and "Fazenda Boa Vista · Ana Souza" in page and "(sem perímetro)" in page
     listing = area_app.get("/sisgeo/imoveis")
-    assert listing.status_code == 200 and "Fazendas e clientes cadastrados" in listing.text and "Fazenda Boa Vista" in listing.text
+    assert listing.status_code == 200 and "Fazendas cadastradas" in listing.text and "Fazenda Boa Vista" in listing.text
 
     gone = area_app.post(f"/sisgeo/clientes/{cid}/excluir", data={"csrf_token": csrf}).json()
     assert gone["ok"] and gone["data"]["properties"][0]["client_id"] in (None, cid) and not gone["data"]["clients"]
@@ -1412,11 +1412,11 @@ def test_itr_certificate_is_attached_replaced_and_downloaded_by_the_owner(area_a
 def test_sisgeo_header_is_on_every_page_but_the_map_and_the_files_have_no_technical_text(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     pid = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista"}).json()["id"]
-    for path in ("/sisgeo/imoveis", "/sisgeo/imoveis/novo", "/sisgeo/laudos", "/sisgeo/acessos", f"/sisgeo/imoveis/{pid}/glebas"):
+    for path in ("/sisgeo/clientes", "/sisgeo/imoveis", "/sisgeo/imoveis/novo", "/sisgeo/laudos", "/sisgeo/acessos", f"/sisgeo/imoveis/{pid}/glebas"):
         page = area_app.get(path).text
         assert page.count('class="tp"') == 1 and "data-tp-busca" in page and "data-ax-rec" in page, path
         assert page.count("<h1") <= 1, path
-    new_map = area_app.get("/sisgeo").text
+    new_map = area_app.get("/sisgeo?mapa=1").text
     assert 'class="tp"' not in new_map and "data-ax-rec" in new_map
     for name in ("area_records.js", "sisgeo_certidoes.js"):  # a tela fala a língua do cliente
         js = open(f"app/static/js/{name}", encoding="utf-8").read()
@@ -1622,7 +1622,8 @@ def test_sisgeo_only_access_is_created_by_admin_and_opens_only_sisgeo(area_app):
     db.close()
 
     csrf = area_app.post("/test-session", params={"email": "geo@exemplo.com"}).json()["csrf_token"]
-    home = area_app.get("/sisgeo")
+    assert area_app.get("/sisgeo").headers["location"] == "/sisgeo/clientes"
+    home = area_app.get("/sisgeo/clientes")
     assert home.status_code == 200 and 'href="/logout?porta=sisgeo"' in home.text and "Voltar ao SiSFarm" not in home.text
     # No perfil do menu, quem só tem o SiSGeo vê o modo escuro e Sair, sem páginas que não abrem para ele.
     assert "data-sf-theme-toggle" in home.text and 'href="/meu-perfil"' not in home.text and 'href="/minha-assinatura"' not in home.text
@@ -1657,7 +1658,7 @@ def test_each_sisgeo_user_sees_only_what_they_created(area_app):
     csrf = area_app.post("/test-session", params={"email": guest["login"]}).json()["csrf_token"]
     page = area_app.get("/sisgeo/imoveis").text
     assert "Fazenda do Dono" not in page and "Cliente do dono" not in page
-    assert "Fazenda do Dono" not in area_app.get("/sisgeo").text
+    assert "Fazenda do Dono" not in area_app.get("/sisgeo?mapa=1").text
     # não consegue usar, ligar nem apagar o que é do outro
     assert area_app.post("/sisgeo/perimetro", data={"csrf_token": csrf, "mode": "imovel", "imovel_id": str(mine_p)}).status_code == 422
     assert area_app.post("/sisgeo/salvar", data={"csrf_token": csrf, "geometry": shape, "name": "X", "client_id": str(mine_c)}).status_code == 422
@@ -2188,7 +2189,7 @@ def test_ruler_measures_on_the_real_shape_of_the_earth(area_app):
     import subprocess
 
     area_app.post("/test-session", params={"email": ADMIN})
-    page = area_app.get("/sisgeo").text
+    page = area_app.get("/sisgeo?mapa=1").text
     assert "data-aa-ruler" in page and page.index("geodesia.js") < page.index("area_analysis.js")
     node = shutil.which("node")
     if not node:
@@ -2224,7 +2225,7 @@ def test_utm_matches_reference_values():
 def test_3d_view_is_open_to_everyone_and_never_uses_google_photos(area_app):
     """O botão 3D aparece para todos. As regras do Google proíbem modelos 3D com as fotos dele: no 3D é sempre Esri."""
     area_app.post("/test-session", params={"email": ADMIN})
-    page = area_app.get("/sisgeo").text
+    page = area_app.get("/sisgeo?mapa=1").text
     assert "data-aa-3d " in page and page.index("area_3d.js") < page.index("area_analysis.js")
     root = Path(__file__).resolve().parents[1] / "app/static/js"
     view = (root / "area_3d.js").read_text(encoding="utf-8")
@@ -2414,3 +2415,24 @@ def test_client_address_is_optional_and_kept_when_not_sent(area_app, monkeypatch
     monkeypatch.setattr(search, "_query", down)
     off = area_app.get("/sisgeo/enderecos", params={"q": "olivia"})
     assert off.status_code == 502 and "digite à mão" in off.json()["message"]
+
+
+def test_sisgeo_starts_at_the_clients_page_and_old_tab_address_still_works(area_app):
+    """Tudo parte do cliente: a entrada abre em Clientes e a antiga aba de Imóveis leva para lá."""
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    assert area_app.get("/sisgeo").headers["location"] == "/sisgeo/clientes"
+    assert area_app.get("/sisgeo?nova=1").status_code == 200  # o mapa continua em Nova análise
+    page = area_app.get("/sisgeo/clientes").text
+    assert "Comece pelo cliente" in page and 'data-view="clientes"' in page
+    assert page.index('href="/sisgeo/clientes" aria-current="page"') < page.index('href="/sisgeo?nova=1"')  # primeiro item do menu
+
+    cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza"}).json()["data"]["clients"][0]["id"]
+    assert "Ana Souza" in area_app.get("/sisgeo/clientes").text
+    for old, new in {"?aba=clientes": "", f"?aba=clientes&ficha={cid}": f"?ficha={cid}", "?aba=clientes&novo=cliente": "?novo=1",
+                     "?aba=clientes&ficha=//mau.com": ""}.items():
+        assert area_app.get("/sisgeo/imoveis" + old).headers["location"] == "/sisgeo/clientes" + new
+    listing = area_app.get("/sisgeo/imoveis").text
+    assert "data-ri-tab" not in listing and "data-ri-new-client" not in listing
+
+    area_app.post("/test-session", params={"email": OTHER})
+    assert area_app.get("/sisgeo/clientes").headers["location"] != "/sisgeo/clientes"

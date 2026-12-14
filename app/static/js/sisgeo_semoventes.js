@@ -451,7 +451,7 @@
     const el = janela({
       titulo: 'Conferir e emitir', sub: D.places.length > 1 ? 'Um documento só, com os animais separados por imóvel.' : 'Confira antes de gerar o PDF para assinar.', foco: '[data-smv-conf]', aoFechar: () => { assina = le(); },
       corpo: `<div>${cv(`${pl(t.animals, 'animal', 'animais')}, ${rs(t.total)}`, lista(D.places.map((p) => p.name)))}
-        ${D.client.document ? '' : cv('CPF do cliente não informado', 'Complete no cadastro do cliente', 1, `<a class="smv-ln" href="/sisgeo/imoveis?aba=clientes&ficha=${D.client.id}">Completar</a>`)}
+        ${D.client.document ? '' : cv('CPF do cliente não informado', 'Complete no cadastro do cliente', 1, `<a class="smv-ln" href="/sisgeo/clientes?ficha=${D.client.id}">Completar</a>`)}
         ${D.brand.label ? cv(`Marca na ${D.brand.label}`, D.brand.version ? 'Desenho incluído no documento' : 'Sem o desenho da marca', !D.brand.version, D.brand.version ? '' : ver('marca', 'Enviar')) : cv('Marca a ferro não informada', 'O documento sai sem a marca', 1, ver('marca', 'Informar'))}
         ${faltam.map((g) => cv(`${nomeGrupo(g)}: falta informar`, lista(g.missing), 1, ver(g.id, 'Completar'))).slice(0, 4).join('')}${faltam.length > 4 ? cv(`Mais ${pl(faltam.length - 4, 'grupo', 'grupos')} com dados faltando`, 'Saem com um traço no documento', 1) : ''}
         ${preso.length ? cv(`${lista(preso.map(nomeGrupo))} com dívida`, preso.map((g) => (g.lien_holder || 'Credor não informado') + (g.lien_contract ? `, contrato ${g.lien_contract}` : '')).filter((x, i, a) => a.indexOf(x) === i).join('; ')) : ''}
