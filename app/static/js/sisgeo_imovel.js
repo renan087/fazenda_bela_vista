@@ -259,6 +259,151 @@ window.SisgeoImovel = (() => {
 
   /* abrir(parte, { csrf, imovel, clientes, aoSalvar, avisa, sub })
      Com imovel.id grava no cadastro; sem id devolve só os valores (laudo de área ainda não cadastrada). */
+  // ------------------------------------------------------------ ler documento do cliente (CNH, RG, Cartão CNPJ, comprovante)
+  // Arrastou um arquivo sobre a janela: a área cresce. Soltou: o documento é lido à vista e os campos se preenchem em sequência.
+  const DOC_IC = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M14 9h4M14 13h4M6.5 16c.6-1.3 1.5-2 2.5-2s1.9.7 2.5 2"/></svg>';
+  const DOC_TIPOS = 'Foto ou PDF de CNH, RG, Cartão CNPJ ou comprovante de residência.';
+  const LEITOR = `<div class="ge-doc" data-doc-drop data-solta data-est="pronto">
+      <div class="ge-doc-p is-linha"><div><div class="ge-doc-l"><span class="ge-doc-i">${DOC_IC}${ic('check', 20, 2.6)}</span>
+        <div class="ge-doc-t" role="status"><b data-doc-tit>Preencher por documento</b><small data-doc-sub>${DOC_TIPOS}</small></div>
+        <button type="button" class="ge-doc-b" data-doc-pick>Ler documento</button></div></div></div>
+      <div class="ge-doc-p is-solta" aria-hidden="true"><div><div class="ge-doc-a"><svg class="ge-doc-fo" viewBox="0 0 76 92" width="62" height="75" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path class="ge-doc-fp" d="M8 2h40l20 20v62a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z"/><path d="M48 2v20h20"/><path data-doc-seta d="M35 40v28M24 58l11 11 11-11"/></svg><b data-doc-st></b><small data-doc-ss></small></div></div></div>
+      <div class="ge-doc-p is-cena"><div><div class="ge-doc-c no-dark"><div class="ge-doc-m" aria-hidden="true"><div class="ge-doc-pg" data-doc-pg></div></div>
+        <div class="ge-doc-n"><b data-doc-cn tabindex="-1"></b><p data-doc-cs aria-live="polite"></p><ul data-doc-ac></ul></div></div></div></div>
+      <input type="file" accept="image/*,application/pdf,.pdf" data-doc-file hidden>
+    </div>
+    <div data-doc-msg role="alert" class="ge-doc-err" hidden></div>`;
+  const ehPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+  const ehHeic = (f) => /hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name || '');
+  const ehFoto = (f) => /^image\//.test(f.type) || ehHeic(f);
+  const carrega = (url) => new Promise((ok, nao) => { const i = new Image(); i.onload = () => ok(i); i.onerror = nao; i.src = url; });
+  // Foto grande ou do iPhone (HEIC) vira um JPG leve no próprio aparelho: sobe mais rápido e o leitor consegue abrir.
+  const preparaFoto = async (f, img) => {
+    if (!ehHeic(f) && f.size < 2.5e6) return f;
+    if (!img) { if (ehHeic(f)) throw new Error('Esta foto está no formato HEIC do iPhone, que não abre neste navegador. Envie em JPG, PNG ou PDF.'); return f; }
+    const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((r) => { cv.toBlob(r, 'image/jpeg', 0.88); });
+    return blob ? new File([blob], 'documento.jpg', { type: 'image/jpeg' }) : f;
+  };
+  const LETRAS = 'ABCDEFGHKMNPRSTUVXZ0123456789';
+  // O campo já recebe o valor certo; por cima, o texto se decifra letra por letra, como na busca pelo CAR.
+  const decifraCampo = (el) => {
+    const caixa = el.closest('.ge-c'); const texto = el.value;
+    if (!caixa || !texto) return;
+    const capa = document.createElement('em'); capa.className = 'ge-dec'; capa.setAttribute('aria-hidden', 'true');
+    caixa.append(capa); caixa.classList.add('is-dec');
+    const passo = Math.max(0.9, texto.length / 18); let k = 0; let tempo = 0;
+    const fim = () => { clearInterval(tempo); capa.remove(); caixa.classList.remove('is-dec'); el.removeEventListener('input', fim); el.removeEventListener('focus', fim); };
+    const pinta = () => { const certo = Math.floor((k - 4) * passo); if (certo >= texto.length) { fim(); return; } capa.textContent = [...texto].map((c, j) => (j < certo || ' .,-/()@'.includes(c) ? c : LETRAS[(k * 7 + j * 5) % LETRAS.length])).join(''); k += 1; };
+    el.addEventListener('input', fim); el.addEventListener('focus', fim);
+    tempo = setInterval(pinta, 36); pinta();
+  };
+  const chegam = (els) => els.forEach((el, i) => {
+    const campo = el.matches('input');
+    if (reduce) return;
+    el.style.setProperty('--i', i); el.classList.add('ge-chega');
+    el.addEventListener('animationend', (e) => { if (e.animationName === 'ge-chega') el.classList.remove('ge-chega'); });
+    if (campo) setTimeout(() => { if (el.isConnected) decifraCampo(el); }, i * 170);
+  });
+
+  function leitor(g, csrf, preenche) {
+    const $ = (s) => g.corpo.querySelector(s);
+    const cx = $('[data-doc-drop]'); const pick = $('[data-doc-pick]'); const finp = $('[data-doc-file]'); const msg = $('[data-doc-msg]');
+    const espera = (ms) => new Promise((r) => { setTimeout(r, reduce ? 0 : ms); });
+    let base = 'pronto'; let lendo = false; let sai = 0;
+    const est = (v) => { cx.dataset.est = v; };
+    const volta = (v) => { const foco = cx.contains(document.activeElement); est(v); pick.disabled = false; if (foco) pick.focus({ preventScroll: true }); };
+    const erro = (t) => { msg.textContent = t || ''; msg.hidden = !t; };
+    const topo = () => g.corpo.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+
+    const ler = async (file) => {
+      if (!file || lendo) return;
+      erro('');
+      if (!ehPdf(file) && !ehFoto(file)) { est(base); erro('Este arquivo não serve. Envie uma foto ou um PDF do documento.'); return; }
+      lendo = true; pick.disabled = true;
+      const pg = $('[data-doc-pg]'); const cn = $('[data-doc-cn]'); const cs = $('[data-doc-cs]'); const ac = $('[data-doc-ac]');
+      const url = ehFoto(file) ? URL.createObjectURL(file) : '';
+      cx.classList.remove('is-achou'); ac.innerHTML = '<li></li><li></li><li></li>';
+      pg.className = 'ge-doc-pg is-pdf'; pg.innerHTML = '<i></i><i></i><i></i><i></i><i></i><i></i>';
+      cn.textContent = 'Lendo o documento'; cs.textContent = 'Abrindo o arquivo…';
+      est('lendo'); topo(); cn.focus({ preventScroll: true });
+      const falas = [[900, 'Procurando o nome e o CPF ou CNPJ…'], [3200, 'Procurando datas e endereço…'], [8000, 'Está quase. Fotos maiores levam um pouco mais.']].map(([ms, t]) => setTimeout(() => { cs.textContent = t; }, ms));
+      try {
+        const img = url ? await carrega(url).catch(() => null) : null;
+        if (img) { pg.className = `ge-doc-pg${img.naturalHeight > img.naturalWidth ? ' is-pe' : ''}`; pg.replaceChildren(img); }
+        const fd = new FormData();
+        fd.set('csrf_token', csrf);
+        fd.set('arquivo', url ? await preparaFoto(file, img) : file);
+        const pede = async () => {
+          let res;
+          try { res = await fetch('/sisgeo/clientes/ler-documento', { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } }); } catch { throw new Error('Sem conexão com a internet. Confira e tente de novo.'); }
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível ler este documento. Tente de novo ou digite à mão.');
+          return out.data || {};
+        };
+        // A resposta pode vir na hora: a leitura dura o mínimo para ser vista.
+        const [data] = await Promise.all([pede(), espera(1800)]);
+        if (g.fechada) return;
+        falas.forEach(clearTimeout);
+        const nomes = data.filled_labels || []; const tipo = data.document_type || 'Documento';
+        const conta = `${nomes.length} ${nomes.length === 1 ? 'campo encontrado' : 'campos encontrados'}`;
+        cx.classList.add('is-achou'); cn.textContent = tipo; cs.textContent = conta;
+        ac.innerHTML = nomes.map((x, i) => `<li style="--i:${i}">${ic('check', 13, 3)}${esc(x)}</li>`).join('');
+        await espera(1100 + nomes.length * 90);
+        if (g.fechada) return;
+        base = 'feito'; volta(base);
+        $('[data-doc-tit]').textContent = `${tipo}: ${conta.replace('encontrado', 'preenchido')}`;
+        $('[data-doc-sub]').textContent = 'Confira antes de salvar. Nada foi salvo ainda.';
+        pick.textContent = 'Ler outro';
+        await espera(260);
+        if (g.fechada) return;
+        const els = preenche(data.fields || {});
+        chegam(els);
+        // O endereço fica mais abaixo: depois dos primeiros campos, a janela desce até ele.
+        const ult = els[els.length - 1];
+        if (ult && !ult.matches('input')) { await espera(els.length * 170 + 500); if (!g.fechada && !g.corpo.contains(document.activeElement.closest('.ge-c'))) ult.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }); }
+      } catch (e) {
+        if (!g.fechada) { volta(base); erro(e.message || 'Não foi possível ler este documento. Tente de novo ou digite à mão.'); pick.textContent = 'Tentar de novo'; }
+      } finally {
+        falas.forEach(clearTimeout); lendo = false; pick.disabled = false;
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    };
+
+    pick.addEventListener('click', () => { finp.value = ''; finp.click(); });
+    finp.addEventListener('change', () => ler(finp.files[0]));
+
+    // Vale soltar em qualquer ponto da tela enquanto a janela está aberta; a página de baixo não recebe o arquivo.
+    const arquivos = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const paraDeArrastar = () => { clearTimeout(sai); if (cx.dataset.est === 'solta') est(base); };
+    const arrasta = (e) => {
+      if (!arquivos(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (lendo) { e.dataTransfer.dropEffect = 'none'; return; }
+      const it = [...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file');
+      const ruim = it.length > 1 ? ['Solte um arquivo por vez', 'Frente e verso podem ir em duas leituras.'] : it.length && it[0].type && !/^image\/|^application\/pdf$/.test(it[0].type) ? ['Este arquivo não serve', 'Use uma foto ou um PDF do documento.'] : null;
+      e.dataTransfer.dropEffect = ruim ? 'none' : 'copy';
+      const [a, b] = ruim || ['Solte o documento aqui', 'Vale em qualquer lugar da janela, até 10 MB.'];
+      if ($('[data-doc-st]').textContent !== a) { $('[data-doc-st]').textContent = a; $('[data-doc-ss]').textContent = b; $('[data-doc-seta]').setAttribute('d', ruim ? 'M25 45l20 20M45 45 25 65' : 'M35 40v28M24 58l11 11 11-11'); }
+      cx.classList.toggle('is-ruim', !!ruim);
+      if (cx.dataset.est !== 'solta') { erro(''); est('solta'); topo(); }
+      clearTimeout(sai); sai = setTimeout(paraDeArrastar, 450);
+    };
+    g.host.addEventListener('dragenter', arrasta);
+    g.host.addEventListener('dragover', arrasta);
+    g.host.addEventListener('drop', (e) => {
+      if (!arquivos(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const f = e.dataTransfer.files;
+      if (lendo) return;
+      clearTimeout(sai);
+      if (f.length > 1) { est(base); erro('Solte um arquivo por vez.'); return; }
+      ler(f[0]);
+    });
+  }
+
   function abrir(parte, o) {
     const im = o.imovel || {};
     const grava = async (campos) => {
@@ -269,16 +414,9 @@ window.SisgeoImovel = (() => {
       const c = o.cliente || {};
       const E = window.SisgeoEndereco; const S = { esc, reduce, separaLocal, abreGaveta };
       let ender;
-      const docBar = `<div class="ge-doc" data-doc-drop>
-          <span class="ge-doc-i" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M14 9h4M14 13h4M6.5 16c.6-1.3 1.5-2 2.5-2s1.9.7 2.5 2"/></svg></span>
-          <div class="ge-doc-t"><b>Preencher por documento</b><small>Foto ou PDF de CNH, RG, Cartão CNPJ ou comprovante de residência.</small></div>
-          <button type="button" class="ge-doc-b" data-doc-pick>Ler documento</button>
-          <input type="file" accept="image/*,application/pdf,.pdf" data-doc-file hidden>
-        </div>
-        <div data-doc-msg role="status" hidden></div>`;
       return abreGaveta({
         titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente', centro: true, classe: 'ge-m',
-        corpo: docBar
+        corpo: LEITOR
           + E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
           + `<div class="ge-g2">${E.campo('CPF ou CNPJ (opcional)', 'name="document" inputmode="numeric" maxlength="18" data-doc', c.document_label, S)}${E.campo('Telefone (opcional)', 'name="phone" inputmode="tel" maxlength="15" data-fone', c.phone, S)}</div>`
           + `<div class="ge-g2">${E.campo('Data de nascimento (opcional)', 'name="birth_date" inputmode="numeric" maxlength="10" data-nasc', c.birth_date_label, S)}${E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)}</div>`
@@ -296,75 +434,24 @@ window.SisgeoImovel = (() => {
           const geEl = g.corpo.querySelector('[data-ge]');
           ender = E.monta(geEl, c, S, { cidade: o.cidade });
 
-          // leitura automatizada de CNH / RG / Cartão CNPJ / comprovante
-          const drop = g.corpo.querySelector('[data-doc-drop]');
-          const pick = g.corpo.querySelector('[data-doc-pick]');
-          const finp = g.corpo.querySelector('[data-doc-file]');
-          const msg = g.corpo.querySelector('[data-doc-msg]');
-          const setDocMsg = (txt, err = false) => {
-            if (!txt) { msg.hidden = true; msg.textContent = ''; msg.className = ''; return; }
-            msg.className = err ? 'ge-doc-err' : 'ge-doc-ok';
-            msg.textContent = txt;
-            msg.hidden = false;
-          };
-          const lerArquivo = async (file) => {
-            if (!file || pick.disabled) return;
-            setDocMsg('');
-            const prev = pick.textContent;
-            pick.disabled = true;
-            pick.textContent = 'Lendo…';
-            try {
-              const fd = new FormData();
-              fd.set('csrf_token', o.csrf);
-              fd.set('arquivo', file);
-              const res = await fetch('/sisgeo/clientes/ler-documento', { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } });
-              const out = await res.json().catch(() => ({}));
-              if (!res.ok || !out.ok) throw new Error((out && out.message) || 'Não foi possível ler este documento.');
-              const fld = (out.data && out.data.fields) || {};
-              const setVal = (sel, val, maskFn) => {
-                if (!val) return;
-                const el = g.corpo.querySelector(sel);
-                if (!el) return;
-                el.value = val;
-                if (maskFn) maskFn(el);
-              };
-              setVal('[name=name]', fld.name);
-              if (fld.name && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); }
-              setVal('[data-doc]', fld.document_label || fld.document, mascaraDoc);
-              setVal('[data-nasc]', fld.birth_date_label);
-              setVal('[data-fone]', fld.phone, mascaraFone);
-              setVal('[name=email]', fld.email);
-              if (fld.postal_code || fld.street || fld.city || fld.district) {
-                const curAddr = (ender && ender.valor()) || {};
-                const merged = {
-                  postal_code: fld.postal_code || curAddr.postal_code || '',
-                  street: fld.street || curAddr.street || '',
-                  number: fld.number || curAddr.number || '',
-                  complement: fld.complement || curAddr.complement || '',
-                  district: fld.district || curAddr.district || '',
-                  city: fld.city || curAddr.city || '',
-                  state: fld.state || curAddr.state || '',
-                  reference: curAddr.reference || '',
-                };
-                ender = E.monta(geEl, merged, S, { cidade: o.cidade });
-              }
-              const tipo = (out.data && out.data.document_type) || 'Documento';
-              const lista = ((out.data && out.data.filled_labels) || []).join(', ');
-              setDocMsg(`${tipo} lido: preenchemos ${lista}. Confira os campos antes de salvar.`);
-            } catch (err) {
-              setDocMsg(err.message || 'Falha ao ler documento.', true);
-            } finally {
-              pick.disabled = false;
-              pick.textContent = prev;
+          // o que veio do documento entra nos campos, um depois do outro
+          leitor(g, o.csrf, (fld) => {
+            const ordem = [['[name=name]', fld.name], ['[data-doc]', fld.document_label || fld.document, mascaraDoc], ['[data-fone]', fld.phone, mascaraFone], ['[data-nasc]', fld.birth_date_label], ['[name=email]', fld.email]];
+            const cheios = ordem.map(([sel, val, mascara]) => {
+              const el = val && g.corpo.querySelector(sel);
+              if (!el) return null;
+              el.value = val; if (mascara) mascara(el);
+              return el;
+            }).filter(Boolean);
+            if (fld.name && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); }
+            if (fld.postal_code || fld.street || fld.city || fld.district) {
+              const tem = ender.valor() || {};
+              const novo = { reference: tem.reference || '' };
+              ['postal_code', 'street', 'number', 'complement', 'district', 'city', 'state'].forEach((k) => { novo[k] = fld[k] || tem[k] || ''; });
+              ender = E.monta(geEl, novo, S, { cidade: o.cidade });
+              cheios.push(...geEl.children);
             }
-          };
-          pick.addEventListener('click', () => { finp.value = ''; finp.click(); });
-          finp.addEventListener('change', () => { if (finp.files && finp.files[0]) lerArquivo(finp.files[0]); });
-          ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
-          ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
-          drop.addEventListener('drop', (e) => {
-            const f0 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-            if (f0) lerArquivo(f0);
+            return cheios;
           });
         },
         aoEnviar: async (g) => {

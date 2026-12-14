@@ -116,3 +116,38 @@ def test_read_client_document_rejects_corrupt_or_empty():
     with pytest.raises(cdr.ClientDocReaderError) as exc2:
         cdr.read_client_document(b"nao e imagem nem pdf", "lixo.jpg")
     assert exc2.value.status_code == 422
+
+
+def test_haiku_call_only_uses_parameters_the_installed_sdk_accepts(monkeypatch):
+    """A leitura por foto falhava sempre: a chamada levava um parâmetro que o SDK não aceita mais."""
+    import inspect
+    from types import SimpleNamespace
+
+    import anthropic
+    from anthropic.resources.messages import Messages
+
+    sent = {}
+
+    def create(**params):
+        inspect.signature(Messages.create).bind(None, **params)
+        sent.update(params)
+        block = SimpleNamespace(type="tool_use", name="extrair_dados_cliente", input={"document_type": "RG", "name": "JOSE LIMA", "document": VALID_CPF})
+        return SimpleNamespace(content=[SimpleNamespace(type="thinking"), block])
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    res = cdr.read_client_document(_sample_jpeg(), "rg.jpg", content_type="image/jpeg")
+    assert res["fields"]["name"] == "Jose Lima"
+    assert "haiku" in sent["model"]
+    assert not {"temperature", "top_p", "top_k"} & set(sent)
+
+
+def test_client_window_grows_reads_and_fills_with_animation():
+    from pathlib import Path
+
+    js = Path("app/static/js/sisgeo_imovel.js").read_text(encoding="utf-8")
+    css = Path("app/static/css/sisgeo_imovel.css").read_text(encoding="utf-8")
+    for state in ("pronto", "solta", "lendo", "feito"):
+        assert f"data-est={state}]" in css
+    assert "/sisgeo/clientes/ler-documento" in js and "decifraCampo" in js
+    assert "prefers-reduced-motion" in css

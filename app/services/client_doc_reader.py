@@ -340,11 +340,11 @@ def _call_haiku_reader(
     try:
         resp = client.messages.create(
             model=model,
-            max_tokens=700,
-            temperature=0.0,
+            max_tokens=4000,  # o Haiku 5.5 pensa antes de responder e isso conta no limite
+            output_config={"effort": "low"},
             system=_SYSTEM_PROMPT,
             tools=[_TOOL_SPEC],
-            tool_choice={"type": "tool", "name": "extrair_dados_cliente"},
+            tool_choice=ai_models.anthropic_tool_choice(model, "extrair_dados_cliente"),
             messages=[
                 {
                     "role": "user",
@@ -356,7 +356,7 @@ def _call_haiku_reader(
             ],
         )
     except Exception as exc:
-        logger.warning("Falha na leitura de documento do cliente via Haiku: %s", type(exc).__name__)
+        logger.warning("Falha na leitura de documento do cliente via Haiku: %s (%s)", type(exc).__name__, getattr(exc, "status_code", "-"))
         raise ClientDocReaderError("Não foi possível ler o documento agora. Tente novamente ou digite à mão.", status_code=502) from exc
 
     for block in getattr(resp, "content", []) or []:
