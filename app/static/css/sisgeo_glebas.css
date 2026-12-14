@@ -1,7 +1,7 @@
 /* SiSGeo · Glebas do imóvel para crédito rural (prefixo gb-). O desenho no mapa vem de sisgeo_desenho.css. */
 html:has(.gb){scrollbar-gutter:auto}
 .gb,.gb *,.gb *::before,.gb *::after{box-sizing:border-box}
-.gb{position:absolute;inset:0;overflow:hidden;background:#1d241f;font:400 14px/1.45 Inter,system-ui,sans-serif;color:#16201A}
+.gb{position:absolute;inset:68px 0 0;overflow:hidden;background:#1d241f;font:400 14px/1.45 Inter,system-ui,sans-serif;color:#16201A}
 .gb [hidden]{display:none!important}
 .gb :is(h1,h2,p,ul,dl,dd){margin:0;padding:0}.gb ul{list-style:none}
 .gb button{font-family:inherit;cursor:pointer}
@@ -10,15 +10,12 @@ html:has(.gb){scrollbar-gutter:auto}
 .gb-map.is-des{cursor:crosshair}.gb-map.is-des .leaflet-interactive:not(.leaflet-marker-icon){cursor:crosshair}
 .gb-map .leaflet-control-attribution{font-size:10px}
 .gb-vid{border-width:1px;border-style:solid;border-color:#E3E8E2;background:rgba(255,255,255,.96);box-shadow:0 12px 36px rgba(10,16,13,.28)}
-.gb-topo{position:absolute;z-index:5;left:20px;top:20px;display:flex;align-items:center;gap:4px;max-width:min(430px,calc(100% - 500px));padding:6px 18px 6px 6px;border-radius:16px}
-.gb-topo>div{min-width:0}.gb-topo :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gb-topo b{font-size:15.5px;line-height:1.3}.gb-topo small{color:#5B6660;font-size:12.5px}
 .gb-ico{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:#5B6660;transition:background-color .15s,color .15s}
 .gb-ico:hover{background:#EEF1ED;color:#16201A}.gb-ico.is-ja{background:#E6F4E2;color:#1F7A3A}
-.gb-zoom{position:absolute;z-index:5;left:20px;top:96px;display:grid;border-radius:14px;overflow:hidden}.gb-zoom .gb-ico{border-radius:0}
+.gb-zoom{position:absolute;z-index:5;left:20px;top:20px;display:grid;border-radius:14px;overflow:hidden}.gb-zoom .gb-ico{border-radius:0}
 .gb-leg{position:absolute;z-index:4;left:20px;bottom:24px;display:flex;flex-wrap:wrap;gap:6px 16px;max-width:calc(100% - 500px);padding:10px 14px;border-radius:13px;font-size:12.5px;font-weight:500}
 .gb-leg>span{display:flex;align-items:center;gap:7px}.gb-leg i{width:16px;height:10px;border-radius:3px}
-.gb-dica{position:absolute;z-index:7;left:calc((100% - 440px)/2);top:90px;max-width:330px;padding:10px 15px;border-radius:13px;background:#16201A;color:#fff;font-size:13px;font-weight:500;box-shadow:0 10px 30px rgba(10,16,13,.35);opacity:0;visibility:hidden;transform:translate(-50%,-6px);transition:opacity .2s,transform .2s,visibility .2s}
+.gb-dica{position:absolute;z-index:7;left:calc((100% - 440px)/2);top:24px;max-width:330px;padding:10px 15px;border-radius:13px;background:#16201A;color:#fff;font-size:13px;font-weight:500;box-shadow:0 10px 30px rgba(10,16,13,.35);opacity:0;visibility:hidden;transform:translate(-50%,-6px);transition:opacity .2s,transform .2s,visibility .2s}
 .gb-dica.is-on{opacity:1;visibility:visible;transform:translate(-50%,0)}
 /* Painel */
 .gb-pan{position:absolute;z-index:6;right:20px;top:20px;bottom:20px;width:420px;border-radius:22px;display:flex;flex-direction:column;overflow:hidden}
@@ -73,17 +70,17 @@ html:has(.gb){scrollbar-gutter:auto}
 .gb-dlg{position:fixed;inset:0;z-index:1300;display:grid;place-items:center;padding:20px;background:rgba(10,16,13,.5);animation:gb-fun .18s ease-out}@keyframes gb-fun{from{opacity:0}}
 .gb-dlg>div{width:min(400px,100%);padding:22px;border-radius:20px;background:#fff;box-shadow:0 24px 60px rgba(10,16,13,.35);animation:gb-ent .22s ease-out}.gb-dlg h2{font-size:18px;font-weight:700;line-height:1.3}.gb-dlg p{margin-top:6px;color:#5B6660}.gb-dlg>div>div{display:flex;gap:10px;margin-top:18px}.gb-dlg .gb-bt{flex:1}
 @media (min-width:640px) and (max-width:1023px){
- .gb-pan{width:360px}.gb-topo{left:68px;max-width:calc(100% - 460px)}.gb-zoom{top:84px}.gb-leg{display:none}.gb-lente{display:none}
+ .gb-pan{width:360px}.gb-leg{display:none}.gb-lente{display:none}
  .gb .aa-dp{right:392px;width:calc(100% - 404px);left:12px}.gb-dica{left:calc((100% - 380px)/2)}
  .gb-cab{padding-left:20px}.gb-corpo{padding-left:20px;padding-right:20px}.gb-pe{padding-left:20px;padding-right:20px}.gb-pas{padding-left:20px;padding-right:20px}
 }
+@media (max-width:1023px){.gb{top:60px}}
 @media (max-width:639px){
  .gb-pan{left:0;right:0;top:auto;bottom:0;width:auto;height:58%;border-width:1px 0 0;border-radius:24px 24px 0 0;background:#fff;transition:height .24s ease-out}.gb-pan.is-baixo{height:270px}.gb-pan.is-alto{height:76%}
  .gb-cab{padding:12px 8px 8px 20px}.gb-cab h1{font-size:19px}.gb-corpo{padding:2px 20px 14px}.gb-pe{padding:12px 20px calc(16px + env(safe-area-inset-bottom))}.gb-pas{padding:0 20px 12px}
- .gb-topo{left:64px;right:12px;top:12px;max-width:none;min-height:44px;padding:0 14px 0 0;border-radius:14px}.gb-topo b{font-size:14px}.gb-topo small{font-size:11.5px}
  .gb-zoom,.gb-leg,.gb-lente{display:none}
  .gb .aa-dp{left:10px;right:10px;bottom:280px;width:auto;padding:8px;border-radius:17px}.gb .aa-dp-top{display:none}.gb .aa-dp-bar{flex-wrap:nowrap}.gb .aa-dp-tools{flex:none}.gb .aa-dp-tool{flex:none;width:44px;min-height:44px;padding:0;align-items:center;justify-content:center}.gb .aa-dp-tool span,.gb .aa-dp-cancel{display:none}.gb .aa-dp-act{flex:1}
- .gb-dica{left:12px;right:12px;top:68px;max-width:none;transform:translateY(-6px)}.gb-dica.is-on{transform:none}
+ .gb-dica{left:12px;right:12px;top:12px;max-width:none;transform:translateY(-6px)}.gb-dica.is-on{transform:none}
  .gb-map .leaflet-bottom{bottom:58%}.gb-map.is-des .leaflet-bottom{bottom:346px}
 }
 @media (prefers-reduced-motion:reduce){.gb *,.gb-dlg,.gb-dlg>div{animation:none!important;transition:none!important}}

@@ -1,20 +1,19 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=6"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
 .ri{--ri-ink:#16201A;--ri-sub:#5B6660;--ri-mut:#7A857E;--ri-line:#E3E8E2;--ri-line2:#EEF1ED;--ri-soft:#F6F8F5;--ri-brand:#446A36;--ri-brand-h:#3A5C2E;--ri-brand-d:#294127;--ri-brand-l:#EEF3EB;
-  min-height:100vh;min-height:100dvh;font-family:Inter,system-ui,sans-serif;color:var(--ri-ink);background:#F3F5F2}
+  min-height:calc(100vh - 68px);min-height:calc(100dvh - 68px);font-family:Inter,system-ui,sans-serif;color:var(--ri-ink);background:#F3F5F2}
 .ri *,.ri *::before,.ri *::after{box-sizing:border-box}
 .ri [hidden]{display:none!important}
 .ri-wrap{width:100%;max-width:90rem;margin:0 auto;padding:24px 16px 80px;display:flex;flex-direction:column;gap:20px}
 @media (min-width:640px){.ri-wrap{padding:32px 24px 48px;gap:24px}}
 .ri-num{font-variant-numeric:tabular-nums}
 /* cabeçalho */
-.ri-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
-.ri-h1{margin:0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
-.ri-sub{margin:6px 0 0;font-size:14px;color:var(--ri-sub)}
+.ri-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
+.ri-sub{margin:0;font-size:14px;color:var(--ri-sub)}
 .ri-head-act{display:flex;flex-wrap:wrap;gap:8px}
 .ri-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--ri-line);border-radius:12px;background:#fff;color:var(--ri-ink);font:600 14px/1 Inter,system-ui,sans-serif;text-decoration:none;cursor:pointer;white-space:nowrap;transition:background-color .15s,border-color .15s,color .15s}
 .ri-btn svg{flex:none}
@@ -71,7 +70,7 @@
 .ri-empty .ic{width:52px;height:52px;margin-bottom:6px;border-radius:16px;background:var(--ri-brand-l);color:var(--ri-brand);display:grid;place-items:center}
 .ri-empty b{font-size:15px}.ri-empty p{margin:0 0 10px;max-width:420px;font-size:13.5px;line-height:1.5;color:var(--ri-sub)}
 /* painel de detalhes */
-.ri-side{position:sticky;top:24px;display:flex;flex-direction:column;max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow:hidden}
+.ri-side{position:sticky;top:92px;display:flex;flex-direction:column;max-height:calc(100vh - 116px);max-height:calc(100dvh - 116px);overflow:hidden}
 .ri-side-in{display:flex;flex-direction:column;gap:14px;padding:18px;overflow-y:auto;scrollbar-width:none;opacity:1;transition:opacity .16s}
 .ri-side-in::-webkit-scrollbar{display:none}
 .ri-side-in>*{flex:none} /* a ficha rola; nenhum bloco é espremido */
@@ -122,13 +121,14 @@
 .ri-cp::after{content:"";position:absolute;inset:-6px}
 .ri-cp:hover{background:var(--ri-brand-l);color:var(--ri-brand)}
 .ri-cp span{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .18s,transform .18s}
-.ri-caf{padding:12px;border:1px solid var(--ri-line);border-radius:12px;background:var(--ri-soft);display:flex;flex-direction:column;gap:10px}
-.ri-caf-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ri-caf-head b{font-size:13.5px}
-.ri-caf-lgpd{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.4;color:var(--ri-sub);cursor:pointer}
-.ri-caf-lgpd input{width:18px;height:18px;margin-top:1px;flex:none;accent-color:var(--ri-brand)}
-.ri-caf-meta{font-size:11.5px;color:var(--ri-mut)}
-.ri-caf-err{font-size:12.5px;color:#B42318;background:#FDECEA;padding:8px 10px;border-radius:8px}
+.ri-bl h4 span{color:var(--ri-mut)}.ri-nada{margin:6px 0 0;font-size:13.5px;color:var(--ri-sub)}
+.ri-li{display:flex;align-items:center;gap:10px;width:calc(100% + 20px);min-height:56px;margin:0 -10px;padding:6px 10px;border:0;border-radius:12px;background:none;color:var(--ri-ink);font:400 13.5px/1.4 Inter,system-ui,sans-serif;text-align:left;transition:background-color .15s}
+button.ri-li{cursor:pointer}button.ri-li:hover{background:var(--ri-soft)}.ri-li>svg{flex:none;color:var(--ri-mut)}.ri-li .ri-pill{flex:none}
+.ri-li-t{flex:1;min-width:0}.ri-li-t :is(b,small){display:block;overflow-wrap:anywhere}.ri-li-t b{font-weight:600}.ri-li-t small{font-size:12.5px;color:var(--ri-sub)}
+.ri-cart{align-items:flex-start;padding:6px 0}.ri-cart>span{padding-top:1px}.ri-cart .ri-cp{margin-top:-4px}.ri-cart>div{flex:1;align-items:flex-start}
+.ri-cart-t{position:relative;min-width:0;border-radius:6px;text-align:right;cursor:default}.ri-cart-t:focus-visible{outline:2px solid var(--ri-brand);outline-offset:2px}.ri-cart-t :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ri-cart-t small{margin-top:1px;font-size:13px;font-weight:600;color:var(--ri-ink)}
+.ri-dica{position:absolute;right:0;top:calc(100% + 6px);z-index:4;width:min(290px,72vw);padding:10px 12px;border-radius:10px;background:#16201A;color:#fff;font-size:12.5px;font-weight:500;line-height:1.45;text-align:left;box-shadow:0 12px 30px rgba(10,16,13,.28);opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .15s,transform .15s,visibility .15s;pointer-events:none}
+.ri-cart-t:is(:hover,:focus) .ri-dica{opacity:1;visibility:visible;transform:none}
 .ri-cp span+span{opacity:0;transform:scale(.5);color:#1F7A3A}.ri-cp.is-ok span{opacity:0;transform:scale(.5)}.ri-cp.is-ok span+span{opacity:1;transform:none}
 .ri-sec{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ri-mut)}
 .ri-mini{display:flex;flex-direction:column;border:1px solid var(--ri-line2);border-radius:12px;overflow:hidden}
@@ -154,7 +154,6 @@
 .ri-toast.is-on{opacity:1;transform:translate(-50%,0)}
 .ri-toast.is-warn{background:#8A5A00}
 @media (max-width:1023px){
- .ri-head{padding-left:56px;min-height:44px}
  .ri-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
  .ri-kpi:nth-child(3){border-left:0}.ri-kpi:nth-child(n+3){border-top:1px solid var(--ri-line2)}
  .ri-body{grid-template-columns:minmax(0,1fr)}
@@ -168,8 +167,6 @@
  .ri-side-empty{display:none}
 }
 @media (max-width:639px){
- .ri-head{align-items:flex-start;padding-left:0;padding-top:52px}
- .ri-h1{font-size:22px}
  .ri-head-act{width:100%;flex-wrap:nowrap}.ri-head-act .ri-btn{flex:1 1 0;min-width:0}
  .ri-kpi{padding:12px 14px}.ri-kpi-v{font-size:18px}
  .ri-search{flex:1 1 100%}.ri-sel{flex:1 1 100%}
@@ -187,10 +184,8 @@
     <header class="ri-head">
       <div style="min-width:0">
         {% if ar_view == 'imoveis' %}
-        <h1 class="ri-h1">Imóveis</h1>
         <p class="ri-sub">Fazendas e clientes cadastrados para análise.</p>
         {% else %}
-        <h1 class="ri-h1">Laudos</h1>
         <p class="ri-sub">Laudos salvos, por fazenda e por cliente.</p>
         {% endif %}
       </div>
@@ -243,5 +238,6 @@
 <script src="/static/js/sisgeo_endereco.js?v=1"></script>
 <script src="/static/js/sisgeo_imovel.js?v=5"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/area_records.js?v=19"></script>
+<script src="/static/js/sisgeo_certidoes.js?v=1"></script>
+<script src="/static/js/area_records.js?v=20"></script>
 {% endblock %}

@@ -1390,6 +1390,20 @@ def test_ccir_and_ibama_pdfs_are_attached_replaced_and_downloaded_by_the_owner(a
     assert area_app.get(f"/sisgeo/imoveis/{pid}/ccir/pdf").status_code == 403
 
 
+def test_sisgeo_header_is_on_every_page_but_the_map_and_the_files_have_no_technical_text(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    pid = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista"}).json()["id"]
+    for path in ("/sisgeo/imoveis", "/sisgeo/imoveis/novo", "/sisgeo/laudos", "/sisgeo/acessos", f"/sisgeo/imoveis/{pid}/glebas"):
+        page = area_app.get(path).text
+        assert page.count('class="tp"') == 1 and "data-tp-busca" in page and "data-ax-rec" in page, path
+        assert page.count("<h1") <= 1, path
+    new_map = area_app.get("/sisgeo").text
+    assert 'class="tp"' not in new_map and "data-ax-rec" in new_map
+    for name in ("area_records.js", "sisgeo_certidoes.js"):  # a tela fala a língua do cliente
+        js = open(f"app/static/js/{name}", encoding="utf-8").read()
+        assert not any(term in js for term in ("Infosimples", "PAMGIA", "LGPD", "em cache", "0 créditos"))
+
+
 def test_property_registry_fields_are_saved_and_edited_by_parts(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     cid = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", "document": "123.456.789-09"}).json()["id"]

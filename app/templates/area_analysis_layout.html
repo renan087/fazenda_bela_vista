@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
-    <script>window.sfThemeKey = 'sisfarm.painelTema.' + {{ user.id|tojson }}; try { if (localStorage.getItem(window.sfThemeKey) === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {}</script>
+    <script>window.sfThemeKey = 'sisfarm.painelTema.' + {{ user.id|tojson }}; try { if (localStorage.getItem(window.sfThemeKey) === 'escuro') document.documentElement.dataset.sfTheme = 'dark'; } catch (e) {} try { if (localStorage.getItem('sisgeo.menuRecolhido') === '1') document.documentElement.classList.add('ax-rec'); } catch (e) {}</script>
     <title>{% block title %}Análise de área{% endblock %} · SiSFarm</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}?v=20261208">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,13 +20,14 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
 .ax-skip{position:absolute;left:-999px;top:8px;z-index:2000;padding:10px 14px;border-radius:10px;background:#fff;color:#16201A;font-weight:600}
 .ax-skip:focus{left:8px}
 .ax-app{display:flex;height:100vh;height:100dvh}
-.ax-side{width:260px;flex:none;background:#0F1513;color:#DCE3DA;display:flex;flex-direction:column;gap:20px;padding:20px 14px;height:100vh;height:100dvh;overflow-y:auto}
+.ax-side{width:260px;flex:none;background:#0F1513;color:#DCE3DA;display:flex;flex-direction:column;gap:20px;padding:20px 14px;height:100vh;height:100dvh;box-sizing:border-box}
 .ax-brand{display:flex;align-items:center;gap:10px;padding:4px 6px}
 .ax-brand-ic{width:34px;height:34px;flex:none;display:block;object-fit:contain}
 .ax-brand-tx{display:flex;flex-direction:column;flex:1;min-width:0}.ax-brand-tx strong{color:#fff;font-size:15px}.ax-brand-tx small{color:#9BCB6B;font-size:12px;font-weight:600}
 .ax-close{display:none;width:44px;height:44px;flex:none;border:0;border-radius:10px;background:transparent;color:#B9C3BB;cursor:pointer;place-items:center}
 .ax-close:hover{background:#18211D;color:#fff}
-.ax-nav{display:flex;flex-direction:column;gap:2px}
+.ax-nav{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none}.ax-nav::-webkit-scrollbar{display:none}
+.ax-nav>*{flex:none}.ax-ct{display:none}
 .ax-lbl{margin:0;padding:0 10px 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#8C978F}
 .ax-lbl+.ax-it{margin-top:0}.ax-nav .ax-lbl:not(:first-child){margin-top:14px}
 .ax-it{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:10px;color:#B9C3BB;font-size:13.5px;font-weight:500;text-decoration:none;transition:background .15s,color .15s}
@@ -47,7 +48,30 @@ body.ax-body{margin:0;background:#0F1513;font-family:Inter,system-ui,sans-serif;
 body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
 .ax-rola .ax-app{height:auto;min-height:100vh;min-height:100dvh}
 .ax-rola .ax-main{height:auto;min-height:100vh;min-height:100dvh}
-@media (min-width:1024px){.ax-rola .ax-side{position:sticky;top:0;align-self:flex-start}}
+.ax-main.tem-topo{--ax-topo:68px}
+.ax-app:has(.tp) .ax-menu{display:none}
+.ax-rec-bt{display:none}
+@media (min-width:1024px){
+ .ax-side{position:relative;z-index:60;transition:width .34s cubic-bezier(.2,.8,.2,1),padding .34s cubic-bezier(.2,.8,.2,1)}
+ .ax-rola .ax-side{position:sticky;top:0;align-self:flex-start}
+ /* Menu que recolhe, como no SiSFarm: a escolha fica guardada neste aparelho. */
+ .ax-rec-bt{position:absolute;right:-14px;top:24px;z-index:2;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid #E3E8E2;border-radius:50%;background:#FFFFFF;color:#16201A;box-shadow:0 4px 12px rgba(10,16,13,.16);cursor:pointer;transition:background-color .15s}
+ .ax-rec-bt::after{content:"";position:absolute;inset:-8px}.ax-rec-bt:hover{background:#EEF3EB}.ax-rec-bt:focus-visible{outline:2px solid #9BCB6B;outline-offset:2px}
+ .ax-rec-bt svg{transition:transform .34s cubic-bezier(.2,.8,.2,1)}.ax-rec .ax-rec-bt svg{transform:rotate(180deg)}
+ .ax-rec .ax-side{width:88px;padding:14px 8px 12px;gap:6px}
+ .ax-rec :is(.ax-brand-tx,.ax-lg,.ax-lbl,.ax-user-tx,.ax-user-btn>svg,.ax-soon){display:none}
+ .ax-rec .ax-brand{justify-content:center;min-height:54px;padding:0}.ax-rec .ax-brand-ic{width:48px;height:48px}
+ .ax-rec .ax-it,.ax-rec .ax-back{position:relative;flex-direction:column;justify-content:center;gap:4px;width:72px;height:48px;min-height:48px;margin:0 auto;padding:0;border-radius:12px;color:#A7B2AB;font-size:10.5px;font-weight:500;line-height:1}
+ .ax-rec .ax-it:not(.ax-off):hover,.ax-rec .ax-back:hover{background:rgba(255,255,255,.05);color:#fff}
+ .ax-rec .ax-it svg{width:20px;height:20px}.ax-rec .ax-back svg{width:18px;height:18px}
+ .ax-rec .ax-ct{display:block;flex:none!important;animation:ax-troca .24s ease-out}
+ .ax-rec .ax-it.ax-on{background:rgba(155,203,107,.14);color:#fff;font-weight:600}.ax-rec .ax-it.ax-on svg{color:#9BCB6B}
+ .ax-rec .ax-it.ax-on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:#9BCB6B}
+ .ax-rec .ax-user{display:grid;justify-items:center}.ax-rec .ax-user-btn{justify-content:center;width:52px;padding:0}
+ .ax-rec .ax-pop{left:calc(100% + 12px);right:auto;bottom:0;width:232px;transform:translateX(-8px) scale(.98);transform-origin:left bottom}
+ html:not(.ax-rec) :is(.ax-lg,.ax-brand-tx,.ax-user-tx){animation:ax-troca .3s ease-out}
+}
+@keyframes ax-troca{from{opacity:0}to{opacity:1}}
 /* Perfil: o cartão no pé do menu abre as opções para cima. */
 .ax-user{position:relative;border-top:1px solid #1E2A24;padding-top:10px}
 .ax-user-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:6px 8px;border:0;border-radius:12px;background:transparent;color:#DCE3DA;font:inherit;text-align:left;cursor:pointer;transition:background .15s}
@@ -79,10 +103,11 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
  ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s}
 }
 @media (min-width:1024px) and (prefers-reduced-motion:no-preference){.ax-side{view-transition-name:sis-menu}}
-@media (prefers-reduced-motion:reduce){.ax-side,.ax-scrim,.ax-it,.ax-pop,.ax-user-btn>svg,.ax-sw,.ax-sw::after{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.ax-rec-bt svg,.ax-side,.ax-scrim,.ax-it,.ax-pop,.ax-user-btn>svg,.ax-sw,.ax-sw::after{transition:none!important}}
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_topo.css') }}?v=1">
     {% block head_extra %}{% endblock %}
-    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark.css" href="{{ url_for('static', path='css/dark.css') }}?v=158">');</script>
+    <script>if (document.documentElement.dataset.sfTheme === 'dark') document.write('<link rel="stylesheet" media="screen" id="sf-dark.css" href="{{ url_for('static', path='css/dark.css') }}?v=159">');</script>
 </head>
 <body class="ax-body{% block body_class %}{% endblock %}">
 <a class="ax-skip" href="#ax-conteudo">Pular para o conteúdo</a>
@@ -93,11 +118,13 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
     'acessos': 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6.5 7-6.5 1.3 0 2.5.3 3.5.8M16.5 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM18.3 17.3 22 21M20 19l1.5-1.5',
     'ajuda': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
 } %}
-{% macro ax_item(key, label, href=None, on=False) -%}
+{% macro ax_item(key, label, href=None, on=False, curto=None) -%}
 {% if href %}<a class="ax-it{% if on %} ax-on{% endif %}" href="{{ href }}"{% if on %} aria-current="page"{% endif %}>{% else %}<span class="ax-it ax-off" aria-disabled="true">{% endif %}
-<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ax_icons[key] }}"/></svg><span>{{ label }}</span>{% if not href %}<span class="ax-soon">Em breve</span>{% endif %}
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ax_icons[key] }}"/></svg><span class="ax-lg">{{ label }}</span><span class="ax-ct">{{ curto or label }}</span>{% if not href %}<span class="ax-soon">Em breve</span>{% endif %}
 {% if href %}</a>{% else %}</span>{% endif %}
 {%- endmacro %}
+{% set ax_parts = (user.name or '').split() %}
+{% set ax_name = user.display_name or ((ax_parts[0] ~ ' ' ~ ax_parts[-1]) if ax_parts|length > 1 else (ax_parts[0] if ax_parts else user.email)) %}
 <div class="ax-app" data-ax-app>
     <button type="button" class="ax-menu" aria-label="Abrir o menu" aria-expanded="false" aria-controls="ax-side" data-ax-open>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -112,22 +139,20 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
         </div>
         <nav class="ax-nav" aria-label="Menu da Análise de área">
             <p class="ax-lbl">Analisar</p>
-            {{ ax_item('nova', 'Nova análise', '/sisgeo?nova=1', ax_active == 'nova') }}
+            {{ ax_item('nova', 'Nova análise', '/sisgeo?nova=1', ax_active == 'nova', 'Análise') }}
             {{ ax_item('laudos', 'Laudos', '/sisgeo/laudos', ax_active == 'laudos') }}
             {{ ax_item('imoveis', 'Imóveis', '/sisgeo/imoveis', ax_active == 'imoveis') }}
             {% if ax_super %}{{ ax_item('acessos', 'Acessos', '/sisgeo/acessos', ax_active == 'acessos') }}{% endif %}
             <p class="ax-lbl">Ajuda</p>
-            {{ ax_item('ajuda', 'Como ler') }}
+            {{ ax_item('ajuda', 'Como ler', curto='Ajuda') }}
         </nav>
         <div class="ax-foot">
             {% if not ax_sisgeo_only %}
             <a class="ax-back" href="/dashboard">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-                Voltar ao SiSFarm
+                <span class="ax-lg">Voltar ao SiSFarm</span><span class="ax-ct">SiSFarm</span>
             </a>
             {% endif %}
-            {% set ax_parts = (user.name or '').split() %}
-            {% set ax_name = user.display_name or ((ax_parts[0] ~ ' ' ~ ax_parts[-1]) if ax_parts|length > 1 else (ax_parts[0] if ax_parts else user.email)) %}
             <div class="ax-user" data-ax-user>
                 <div class="ax-pop" id="ax-user-pop" aria-label="Sua conta" role="group">
                     {% if not ax_sisgeo_only %}
@@ -147,16 +172,18 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
                 </button>
             </div>
         </div>
+        <button type="button" class="ax-rec-bt" aria-label="Recolher menu" aria-expanded="true" aria-controls="ax-side" data-ax-rec><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
     </aside>
     <button type="button" class="ax-scrim" aria-label="Fechar o menu" tabindex="-1" data-ax-close></button>
-    <main class="ax-main" id="ax-conteudo" tabindex="-1">
+    <main class="ax-main{% block main_class %} tem-topo{% endblock %}" id="ax-conteudo" tabindex="-1">
+        {% block topo %}{% include "partials/sisgeo_topo.html" %}{% endblock %}
         {% block content %}{% endblock %}
     </main>
 </div>
 <script>
 (() => {
   const app = document.querySelector('[data-ax-app]');
-  const openBtn = app.querySelector('[data-ax-open]');
+  const openBtn = app.querySelector('.tp [data-ax-open]') || app.querySelector('[data-ax-open]');
   const side = app.querySelector('.ax-side');
   const user = app.querySelector('[data-ax-user]');
   const set = (on) => {
@@ -168,6 +195,21 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
   app.querySelectorAll('[data-ax-close]').forEach((b) => b.addEventListener('click', () => set(false)));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !user.classList.contains('is-open') && app.classList.contains('is-open')) set(false); });
 
+  // Recolher o menu (computador): guarda a escolha e avisa os mapas que a largura mudou.
+  const rec = app.querySelector('[data-ax-rec]');
+  const recSync = () => {
+    const on = document.documentElement.classList.contains('ax-rec');
+    rec.setAttribute('aria-expanded', String(!on));
+    rec.setAttribute('aria-label', on ? 'Expandir menu' : 'Recolher menu');
+  };
+  recSync();
+  rec.addEventListener('click', () => {
+    const on = document.documentElement.classList.toggle('ax-rec');
+    try { localStorage.setItem('sisgeo.menuRecolhido', on ? '1' : '0'); } catch (e) {}
+    recSync();
+    [120, 360].forEach((ms) => setTimeout(() => window.dispatchEvent(new Event('resize')), ms));
+  });
+
   // Perfil: abre para cima; fecha com Esc ou clicando fora.
   const userBtn = user.querySelector('[data-ax-user-btn]');
   const account = (on) => { user.classList.toggle('is-open', on); userBtn.setAttribute('aria-expanded', String(on)); };
@@ -176,6 +218,7 @@ body.ax-rola{height:auto;min-height:100%;overflow:visible;background:#F3F5F2}
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && user.classList.contains('is-open')) { account(false); userBtn.focus(); } });
 })();
 </script>
+<script src="/static/js/sisgeo_topo.js?v=1"></script>
 {% include "partials/theme_switch.html" %}
 {% block scripts_extra %}{% endblock %}
 </body>

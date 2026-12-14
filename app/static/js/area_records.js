@@ -218,32 +218,42 @@
         ${bt('edit-prop', 'search', 'Buscar dados pelo CAR', '', ' data-part="imovel" data-buscar')}${bt('edit-prop', 'area', p.has_geometry ? 'Trocar o perímetro' : 'Informar o perímetro', '', ' data-part="perimetro"')}
         <hr>${bt('del-prop', 'trash', 'Excluir imóvel', 'is-danger')}</div></div>`;
   };
-  const ccirBlock = (p) => {
-    const cli = p.client_id ? byId(data.clients, p.client_id) : null;
-    const doc = p.ccir_doc;
-    const codeDigits = String(p.ccir_number || '').replace(/\D+/g, '');
-    const cliDoc = cli && cli.document_label ? cli.document_label : '';
-    const statusPill = doc
-      ? `<span class="ri-pill is-ok">${doc.year_ref ? `CCIR ${esc(doc.year_ref)}` : 'PDF anexado'}</span>`
-      : '<span class="ri-pill is-ok">Grátis · INCRA</span>';
-    const helperRows = [
-      p.ccir_number ? kv('Código INCRA', copyBtn(codeDigits || p.ccir_number, 'código do imóvel (INCRA)'), true) : '',
-      p.location ? kv('Município / UF', p.location) : '',
-      cliDoc ? kv('CPF/CNPJ titular', copyBtn(String(cli.document || '').replace(/\D+/g, '') || cliDoc, 'CPF/CNPJ do titular'), true) : '',
-    ].filter(Boolean).join('');
-    return `<div class="ri-bl"><h4>CCIR — Certificado do INCRA</h4>
-      <div class="ri-caf" data-ccir-box="${p.id}">
-        <div class="ri-caf-head"><b>Emissão gratuita (SNCR)</b>${statusPill}</div>
-        ${helperRows ? `<div class="ri-kvs">${helperRows}</div>` : '<div class="ri-caf-meta">Informe o código INCRA (13 dígitos) no cadastro do imóvel para agilizar a emissão no portal.</div>'}
-        ${doc ? `<div class="ri-caf-meta">Anexado em ${esc(doc.uploaded_at || '')} · 0 créditos</div>
-        <a class="ri-btn is-sm is-primary" href="/sisgeo/imoveis/${p.id}/ccir/pdf" download>${ic('down', 15)}Baixar CCIR (PDF)</a>` : '<div class="ri-caf-meta">Emita grátis no portal oficial do INCRA/SERPRO e anexe o PDF aqui para o dossiê do imóvel.</div>'}
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
-          <button type="button" class="ri-btn is-sm" data-act="ccir-portal" data-id="${p.id}">Emitir CCIR grátis (INCRA)</button>
-          <button type="button" class="ri-btn is-sm" data-act="ccir-upload-pick" data-id="${p.id}">${doc ? 'Substituir PDF' : 'Anexar PDF do CCIR'}</button>
-          <input type="file" accept="application/pdf,.pdf" data-ccir-file="${p.id}" hidden>
-        </div>
-        <div class="ri-caf-err" data-ccir-err="${p.id}" role="alert" hidden></div>
-      </div></div>`;
+  // linha de documento ou consulta: o estado fica na ficha, o resto acontece na janela
+  const docRow = (k, label, item) => {
+    const r = window.SisgeoCertidoes.resumo(k, item, data);
+    const pill = r.selo ? `<span class="ri-pill ${r.cor || ''}">${esc(r.selo)}</span>` : '';
+    const tx = `<span class="ri-li-t"><b>${esc(label)}</b><small>${esc(r.texto)}</small></span>${pill}`;
+    if (r.parada) return `<div class="ri-li is-parada">${tx}</div>`;
+    return r.editar ? `<button type="button" class="ri-li" data-act="edit-client" data-id="${item.id}">${tx}${ic('chev', 17, 2)}</button>`
+      : `<button type="button" class="ri-li" aria-haspopup="dialog" data-act="doc" data-kind="${k}" data-id="${item.id}">${tx}${ic('chev', 17, 2)}</button>`;
+  };
+  // nome de cartório costuma ser enorme: nome curto numa linha; município e CNS na outra. O texto inteiro aparece ao passar o mouse e vai na cópia.
+  const cartorio = (txt) => {
+    const t = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (!t) return row('Cartório', '');
+    const CNS = /\(?\s*\bCNS\b\s*[:nº°.]*\s*(\d[\d.\-\s]*\d)\s*\)?/gi;
+    const cns = [...t.matchAll(CNS)].map((m) => m[1].replace(/\s+/g, ''));
+    let l1 = '';
+    let l2 = '';
+    if (cns.length > 1) {
+      const it = t.split(';').map((x) => { const m = [...x.matchAll(CNS)][0]; return { lugar: x.replace(CNS, '').replace(/\s+e mais \d+\s*$/, '').trim(), cns: m ? m[1].trim() : '' }; });
+      const um = (x) => [x.lugar, x.cns && `CNS ${x.cns}`].filter(Boolean).join(' · ');
+      const resto = (Number((t.match(/ e mais (\d+)\s*$/) || [])[1]) || 0) + it.length - 2;
+      l1 = esc(um(it[0]));
+      l2 = `${esc(um(it[1]))}${resto > 0 ? ` e mais ${resto}` : ''}`;
+    } else {
+      let nome = t.replace(CNS, '').replace(/[\s,;–—-]+$/, '').trim();
+      let lugar = '';
+      const m = nome.match(/\s*,?\s*(?:d[aeo]\s+)?Comarca\s+d[aeo]\s+(.+)$/i) || nome.match(/\s+[–—-]\s+([^–—]+?,\s*[A-Z]{2})$/);
+      if (m) { lugar = m[1].trim(); nome = nome.slice(0, m.index).trim(); }
+      if (nome.length > 34) {
+        nome = nome.replace(/^Cart[óo]rio\s+d[eo]\s+/i, '').replace(/^Of[íi]cio\s+d[eo]\s+/i, '').replace(/Registros? de Im[óo]veis/gi, 'Reg. de Imóveis').replace(/T[íi]tulos e Documentos/gi, 'Títulos e Doc.')
+          .replace(/Pessoas Jur[íi]dicas/gi, 'P. Jurídicas').replace(/Pessoas Naturais/gi, 'P. Naturais').replace(/Tabelionato de/gi, 'Tab. de').replace(/Registro Civil/gi, 'Reg. Civil');
+      }
+      l1 = esc(nome || t);
+      l2 = [esc(lugar), cns[0] && `<span class="ri-num">CNS ${esc(cns[0])}</span>`].filter(Boolean).join(' · ');
+    }
+    return `<div class="ri-fx ri-cart"><span>Cartório</span><div><div class="ri-cart-t" tabindex="0" aria-label="${esc(t)}"><b>${l1}</b>${l2 ? `<small>${l2}</small>` : ''}<span class="ri-dica" aria-hidden="true">${esc(t)}</span></div>${copyIcon(t, 'Cartório')}</div></div>`;
   };
   const sideProp = (p) => {
     const reps = data.reports.filter((r) => r.property_id === p.id);
@@ -256,8 +266,8 @@
         <button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 16)}Editar imóvel</button>
       </div></div>
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
-      ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + row('Cartório', p.registry_office))}
-      ${ccirBlock(p)}
+      ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + cartorio(p.registry_office))}
+      ${block('Documentos', docRow('ccir', 'Certificado do INCRA (CCIR)', p))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
       ${block('Perímetro', row('Área no mapa', p.has_geometry ? p.area_label : '', { copy: false, none: 'Sem perímetro' }) + (p.has_geometry ? row('Origem', p.geometry_source, { copy: false }) : '') + (p.analysis ? row('Última análise', `${p.analysis.date}${p.analysis.fresh ? '' : ' · será refeita'}`, { copy: false }) : ''))}
       ${p.has_geometry ? block('Glebas para o banco', row('Cadastradas', p.glebas ? plural(p.glebas, 'gleba', 'glebas') : '', { copy: false, none: 'Nenhuma ainda' }) + `<a class="ri-btn ri-glebas" href="/sisgeo/imoveis/${p.id}/glebas">${ic('gleba', 17)}${p.glebas ? 'Abrir glebas' : 'Criar gleba'}</a>`) : ''}
@@ -271,190 +281,30 @@
     aoMudarClientes: (c) => { data.clients = c; renderAll(); },
     aoSalvar: (out) => { data = { ...out.data, reports: out.data.reports || [] }; ui.sel = { kind: 'prop', id: p.id }; renderAll(); toast('Imóvel atualizado.'); },
   });
-  let cafSvc = null;
-  let cafSvcLoading = false;
-  const ensureCafStatus = () => {
-    if (!data.caf_configured || cafSvc !== null || cafSvcLoading) return;
-    cafSvcLoading = true;
-    fetch('/sisgeo/caf/status', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
-      .then((r) => r.json().catch(() => ({})))
-      .then((out) => {
-        if (out && out.ok && out.data) {
-          cafSvc = out.data;
-          if (ui.sel && ui.sel.kind === 'client') renderSide();
-        }
-      })
-      .catch(() => {})
-      .finally(() => { cafSvcLoading = false; });
-  };
-  const cafSvcNotice = () => {
-    if (!cafSvc || !cafSvc.message) return '';
-    if (cafSvc.status === 'indisponivel') return `<div class="ri-caf-err" role="status">${esc(cafSvc.message)}</div>`;
-    if (cafSvc.status === 'instavel') return `<div class="ri-caf-meta" style="color:#8A5A00">${esc(cafSvc.message)}</div>`;
-    return '';
-  };
-  const cafBlock = (c) => {
-    const digits = String(c.document || '').replace(/\D+/g, '');
-    if (digits.length !== 11) {
-      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4><div class="ri-mini-none">${digits.length === 14 ? 'O CAF (UFPA) é consultado por CPF de pessoa física.' : 'Informe o CPF do cliente para consultar o CAF (MDA).'}</div></div>`;
-    }
-    ensureCafStatus();
-    const svcDown = !!(cafSvc && cafSvc.status === 'indisponivel');
-    const caf = c.caf;
-    if (caf && caf.status === 'encontrado' && caf.ufpa) {
-      const u = caf.ufpa;
-      const info = u.informacoes_ufpa || {};
-      const sit = (caf.situacao || '').toUpperCase();
-      const pillCls = sit.includes('ATIV') ? 'is-ok' : 'is-warn';
-      const membros = (u.composicao_familiar || []).map((m) => `${m.nome}${m.parentesco ? ` (${m.parentesco})` : ''}`).filter(Boolean);
-      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
-        <div class="ri-caf">
-          <div class="ri-caf-head"><b>Extrato UFPA</b><span class="ri-pill ${pillCls}">${esc(caf.situacao || 'Encontrado')}</span></div>
-          <div class="ri-kvs">
-            ${kv('Nº UFPA', caf.numero_ufpa ? copyBtn(caf.numero_ufpa, 'número do CAF') : '', true)}
-            ${kv('Enquadramento', caf.enquadramento_pronaf || '—')}
-            ${kv('Validade', caf.data_validade || '—')}
-            ${kv('Atividade', u.atividade_principal || '—')}
-            ${kv('Posse', info.condicao_posse || '—')}
-            ${kv('Estabelecimento', info.tamanho_imovel_principal || (info.total_estabelecimento_ha ? `${info.total_estabelecimento_ha} ha` : '—'))}
-            ${kv('Município', info.municipio_uf || '—')}
-            ${membros.length ? kv('Composição', membros.slice(0, 4).join(', ') + (membros.length > 4 ? ` (+${membros.length - 4})` : '')) : ''}
-          </div>
-          <div class="ri-caf-meta">Consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''} · MDA/CAF</div>
-          ${caf.has_receipt ? `<a class="ri-btn is-sm" href="/sisgeo/clientes/${c.id}/caf/comprovante" download>${ic('down', 15)}Baixar Extrato CAF</a>` : ''}
-          ${cafSvcNotice()}
-          ${data.caf_configured && !svcDown ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para atualizar esta consulta.</span></label>
-          <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Atualizar CAF</button>` : ''}
-          <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
-        </div></div>`;
-    }
-    if (caf && caf.status === 'nao_encontrado') {
-      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
-        <div class="ri-caf">
-          <div class="ri-caf-head"><b>Sem inscrição no CAF</b><span class="ri-pill">Não encontrado</span></div>
-          <div class="ri-caf-meta">CPF ${esc(caf.cpf_masked || '')} consultado em ${esc(caf.consulted_at || '')}${caf.from_cache ? ' · em cache' : ''}.</div>
-          ${cafSvcNotice()}
-          ${data.caf_configured && !svcDown ? `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) para consultar novamente.</span></label>
-          <button type="button" class="ri-btn is-sm" data-act="consult-caf" data-id="${c.id}" data-force="1" disabled>Consultar novamente</button>` : ''}
-          <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
-        </div></div>`;
-    }
-    if (!data.caf_configured) {
-      return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4><div class="ri-mini-none">Consulta automática ao CAF não ativada neste ambiente.</div></div>`;
-    }
-    const badge = svcDown ? '<span class="ri-pill is-err">Indisponível</span>'
-      : (cafSvc && cafSvc.status === 'instavel') ? '<span class="ri-pill is-warn">Instável</span>'
-      : '<span class="ri-pill is-info">Sob demanda</span>';
-    return `<div class="ri-bl"><h4>CAF — Agricultura Familiar</h4>
-      <div class="ri-caf">
-        <div class="ri-caf-head"><b>Consulta oficial (MDA)</b>${badge}</div>
-        ${cafSvcNotice()}
-        ${svcDown ? '' : `<label class="ri-caf-lgpd"><input type="checkbox" data-caf-consent="${c.id}"><span>Confirmo que possuo autorização do titular (LGPD) para consultar o CPF no CAF/MDA.</span></label>
-        <button type="button" class="ri-btn is-sm is-primary" data-act="consult-caf" data-id="${c.id}" disabled>Consultar CAF (MDA)</button>`}
-        <div class="ri-caf-err" data-caf-err="${c.id}" role="alert" hidden></div>
-      </div></div>`;
-  };
-  const ibamaBlock = (c) => {
-    const digits = String(c.document || '').replace(/\D+/g, '');
-    if (digits.length !== 11 && digits.length !== 14) {
-      return `<div class="ri-bl"><h4>IBAMA — Embargos e CNE</h4><div class="ri-mini-none">Informe o CPF ou CNPJ do cliente para consultar embargos no IBAMA.</div></div>`;
-    }
-    const free = c._ibamaFree;
-    const cne = c.ibama_cne;
-    const balance = Number(data.credits_balance || 0);
-    const cost = Math.max(1, Number(data.ibama_cne_cost || 1));
-    const hasCredits = balance >= cost;
-    const costLabel = plural(cost, 'crédito', 'créditos');
-    const balLabel = plural(balance, 'crédito disponível', 'créditos disponíveis');
-
-    let freeHtml = '';
-    if (free) {
-      const ok = free.status === 'nada_consta';
-      const pill = ok ? '<span class="ri-pill is-ok">Nada consta</span>'
-        : `<span class="ri-pill is-err">${plural(free.total || 0, 'embargo', 'embargos')}</span>`;
-      const items = (free.embargos || []).slice(0, 4).map((em) => {
-        const meta = [em.municipio && em.uf ? `${em.municipio}/${em.uf}` : (em.municipio || em.uf), em.area_embargada_ha ? `${Number(em.area_embargada_ha).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} ha` : '', em.dat_embargo].filter(Boolean).join(' · ');
-        return `<div class="ri-caf-meta" style="color:var(--ri-ink)"><b>TAD ${esc(em.num_tad || '—')}</b>${meta ? ` · ${esc(meta)}` : ''}${em.descricao ? `<br><span style="color:var(--ri-sub)">${esc(em.descricao.slice(0, 120))}</span>` : ''}</div>`;
-      }).join('');
-      freeHtml = `<div class="ri-caf-head"><b>Triagem gratuita</b>${pill}</div>
-        ${items}
-        <div class="ri-caf-meta">${esc(free.summary || 'Consulta indicativa · base pública IBAMA · 0 créditos.')}</div>`;
-    } else {
-      freeHtml = `<div class="ri-caf-head"><b>Triagem gratuita</b><span class="ri-pill is-ok">0 créditos</span></div>
-        <div class="ri-caf-meta">Consulta direta na base pública do IBAMA (PAMGIA) por ${digits.length === 14 ? 'CNPJ' : 'CPF'}.</div>`;
-    }
-
-    let cneHtml = '';
-    if (cne) {
-      const isNeg = cne.status === 'negativa';
-      const pill = isNeg ? '<span class="ri-pill is-ok">Negativa</span>' : '<span class="ri-pill is-err">Constam embargos</span>';
-      const showInt = cne.interessado && String(cne.interessado).trim().toUpperCase() !== 'N/A';
-      const originLabel = cne.manual_upload ? 'anexada manualmente · 0 créditos' : (cne.from_cache ? 'em cache' : 'via Infosimples');
-      cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b>${pill}</div>
-        <div class="ri-kvs">
-          ${cne.numero_certidao ? kv('Nº Certidão', copyBtn(cne.numero_certidao, 'número da CNE'), true) : ''}
-          ${kv('Emissão', cne.emissao_data || '—')}
-          ${kv('Validade', cne.validade_data || '—')}
-          ${showInt ? kv('Interessado', cne.interessado) : ''}
-        </div>
-        ${cne.mensagem ? `<div class="ri-caf-meta">${esc(cne.mensagem)}</div>` : ''}
-        <div class="ri-caf-meta">${cne.manual_upload ? 'Anexada' : 'Emitida'} em ${esc(cne.consulted_at || '')} · ${originLabel}${data.ibama_cne_configured ? ` · ${balLabel}` : ''}</div>
-        ${cne.has_pdf ? `<a class="ri-btn is-sm is-primary" href="/sisgeo/clientes/${c.id}/ibama/cne/pdf" download>${ic('down', 15)}Baixar CNE oficial (PDF)</a>` : ''}`;
-    } else {
-      cneHtml = `<div class="ri-caf-head" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ri-line2)"><b>CNE oficial (PDF)</b><span class="ri-pill is-ok">Grátis ou ${esc(costLabel)}</span></div>
-        <div class="ri-caf-meta">Emita grátis no portal oficial do IBAMA e anexe o PDF aqui (0 créditos)${data.ibama_cne_configured ? `, ou emita em 1 clique usando créditos (saldo: <b>${esc(balLabel)}</b>).` : '.'}</div>`;
-    }
-
-    const manualControls = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
-        <button type="button" class="ri-btn is-sm" data-act="ibama-portal" data-id="${c.id}">Emitir grátis no IBAMA</button>
-        <button type="button" class="ri-btn is-sm" data-act="ibama-upload-pick" data-id="${c.id}">${cne && cne.has_pdf ? 'Substituir PDF' : 'Anexar PDF da CNE'}</button>
-        <input type="file" accept="application/pdf,.pdf" data-ibama-file="${c.id}" hidden>
-      </div>`;
-
-    let emitControls = '';
-    if (data.ibama_cne_configured) {
-      if (!hasCredits) {
-        emitControls = `<div class="ri-caf-meta" style="margin-top:4px">Emissão automática em 1 clique requer ${esc(costLabel)} (saldo atual: ${esc(balLabel)}). Você pode usar o botão <b>Emitir grátis no IBAMA</b> acima sem custo.</div>`;
-      } else {
-        const btnTxt = cne ? `Atualizar em 1 clique (${costLabel})` : `Emitir em 1 clique (PDF · ${costLabel})`;
-        emitControls = `<label class="ri-caf-lgpd"><input type="checkbox" data-ibama-consent="${c.id}"><span>Confirmo autorização do titular (LGPD) e o uso de ${esc(costLabel)} para emissão automática.</span></label>
-          <button type="button" class="ri-btn is-sm${cne ? '' : ' is-primary'}" data-act="ibama-cne" data-id="${c.id}"${cne ? ' data-force="1"' : ''} disabled>${esc(btnTxt)}</button>`;
-      }
-    }
-
-    return `<div class="ri-bl"><h4>IBAMA — Embargos e CNE</h4>
-      <div class="ri-caf" data-ibama-box="${c.id}">
-        ${freeHtml}
-        <button type="button" class="ri-btn is-sm" data-act="ibama-free" data-id="${c.id}">${free ? 'Refazer triagem gratuita' : 'Triagem gratuita (IBAMA)'}</button>
-        ${cneHtml}
-        ${manualControls}
-        ${emitControls}
-        <div class="ri-caf-err" data-ibama-err="${c.id}" role="alert" hidden></div>
-      </div></div>`;
-  };
+  // abre a janela do documento; o cadastro vem sempre da lista atual
+  const abreDoc = (k, item) => window.SisgeoCertidoes.abrir(k, {
+    item, dados: data, csrf, avisa: toast, onde: root, foco: `[data-act="doc"][data-kind="${k}"]`,
+    aoMudar: () => renderSide(true), site: (qual) => abreSite(qual, item),
+  });
+  const menuClient = (c, reps) => `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(c.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
+      <div class="ri-menu-p" role="menu" data-menu-p hidden>${reps.length ? `<a role="menuitem" href="/sisgeo/laudos?cliente=${c.id}">${ic('eye', 17)}Ver laudos</a><hr>` : ''}<button type="button" role="menuitem" class="is-danger" data-act="del-client" data-id="${c.id}">${ic('trash', 17)}Excluir cliente</button></div></div>`;
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);
-    return `<div class="ri-fixo">${head(esc(initials(c.name)), 'is-user', c.name, c.document_label || 'Sem CPF/CNPJ')}
-      <div class="ri-acts">
-        <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo?cliente=${c.id}">${ic('plus', 17, 2.2)}Novo imóvel deste cliente</a>
-        <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar</button>
-        <a class="ri-btn" href="/sisgeo/laudos?cliente=${c.id}">${ic('doc', 16)}Laudos</a>
+    const doc = String(c.document || '').replace(/\D+/g, '');
+    const tel = c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '';
+    const mail = c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '';
+    return `<div class="ri-fixo"><div class="ri-side-head"><span class="ri-av is-user">${esc(initials(c.name))}</span><div class="ri-side-tt"><div class="ri-side-nm"><h3>${esc(c.name)}</h3>${copyIcon(c.name, 'Nome do cliente')}</div><p>${esc([plural(props.length, 'imóvel', 'imóveis'), reps.length ? plural(reps.length, 'laudo', 'laudos') : 'nenhum laudo'].join(' · '))}</p></div>${menuClient(c, reps)}
+      <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>
+      <div class="ri-acts is-two">
+        <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo?cliente=${c.id}">${ic('plus', 17, 2.2)}Novo imóvel</a>
+        <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar cliente</button>
       </div></div>
-      <div class="ri-kvs">
-        ${kv('CPF/CNPJ', c.document_label ? copyBtn(c.document_label, 'documento') : '', true)}
-        ${kv('Telefone', c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '', true)}
-        ${kv('Endereço', c.address_label ? copyBtn(c.address_label, 'endereço') : '', true)}
-        ${kv('E-mail', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '', true)}
-      </div>
+      ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
+      ${block('Documentos e consultas', docRow('caf', 'Agricultura familiar (CAF)', c) + docRow('emb', 'Embargos no IBAMA', c) + docRow('cne', 'Certidão do IBAMA', c))}
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
-      ${cafBlock(c)}
-      ${ibamaBlock(c)}
-      <p class="ri-sec">Imóveis <span>${props.length}</span></p>
-      ${props.length ? `<div class="ri-mini">${props.map((p) => `<button type="button" class="ri-mini-it" data-act="go-prop" data-id="${p.id}"><span><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span><span class="ri-ib is-plain" style="flex:none">${ic('chev', 17)}</span></button>`).join('')}</div>` : '<div class="ri-mini-none">Nenhum imóvel deste cliente.</div>'}
-      <p class="ri-sec">Laudos <span>${reps.length}</span></p>
-      ${miniReports(reps)}
-      <button type="button" class="ri-link is-danger" data-act="del-client" data-id="${c.id}">${ic('trash', 16)}Excluir cliente</button>`;
+      ${block(`Imóveis <span>${props.length}</span>`, props.length ? props.map((p) => `<button type="button" class="ri-li" data-act="go-prop" data-id="${p.id}"><span class="ri-li-t"><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span>${ic('chev', 17, 2)}</button>`).join('') : '<p class="ri-nada">Nenhum imóvel deste cliente.</p>')}
+      ${block(`Laudos <span>${reps.length}</span>`, reps.length ? miniReports(reps) : '<p class="ri-nada">Nenhum laudo salvo ainda.</p>')}`;
   };
   const sideReport = (r) => `<div class="ri-fixo">${head(ic('doc', 22), 'is-doc', r.property_name || 'Imóvel sem nome', `Laudo nº ${r.number} · ${r.created_at}`)}
       <div class="ri-acts">
@@ -473,11 +323,12 @@
       </div>
       <button type="button" class="ri-link is-danger" data-act="del-report" data-id="${r.id}">${ic('trash', 16)}Excluir laudo</button>`;
 
-  function renderSide() {
+  function renderSide(parado) {
     const s = ui.sel;
     const item = s && byId({ prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
     const html = item ? { prop: sideProp, client: sideClient, report: sideReport }[s.kind](item)
       : `<div class="ri-side-empty">${{ report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
+    if (parado) { const y = sideIn.scrollTop; sideIn.innerHTML = html; sideIn.scrollTop = y; temMais(); return; }
     if (reduce || !wide()) { sideIn.innerHTML = html; temMais(); return; }
     sideIn.classList.add('is-swap');
     setTimeout(() => { sideIn.innerHTML = html; sideIn.classList.remove('is-swap'); sideIn.scrollTop = 0; temMais(); }, 90);
@@ -604,7 +455,7 @@
       </div>`).join('');
     doc.body.innerHTML = `
       <div class="hd"><p class="hd-t">${esc(title)}</p><p class="hd-s">${esc(subtitle)}</p></div>
-      <div class="bd">${rowsHtml || '<div class="it"><div class="it-v" style="color:#5B6660;font-weight:500">Cadastre o documento ou código INCRA para copiar daqui.</div></div>'}</div>
+      <div class="bd">${rowsHtml || '<div class="it"><div class="it-v" style="color:#5B6660;font-weight:500">Complete o cadastro para copiar os dados daqui.</div></div>'}</div>
       <div class="ft">${esc(footer)}</div>`;
     doc.body.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-cp]');
@@ -656,6 +507,31 @@
     const pop = window.open('', 'sisgeo_helper_win', `width=350,height=${height},resizable=yes,scrollbars=yes`);
     if (pop) renderHelperDoc(pop.document, pop, cfg);
     openPortal();
+  };
+
+  // abre o site do INCRA ou do IBAMA com o documento copiado e a janelinha de dados ao lado
+  const abreSite = async (qual, x) => {
+    const items = [];
+    const add = (label, display, copy) => { if (display) items.push({ label, display, copy: copy || display }); };
+    const dono = qual === 'ccir' ? (x.client_id ? byId(data.clients, x.client_id) : null) : x;
+    const doc = String((dono && dono.document) || '').replace(/\D+/g, '');
+    const docNome = doc.length === 14 ? 'CNPJ' : 'CPF';
+    let copiado = doc;
+    if (qual === 'ccir') {
+      copiado = String(x.ccir_number || '').replace(/\D+/g, '');
+      const loc = splitCityUf(x.location);
+      add('Código do imóvel', x.ccir_number, copiado);
+      add('UF', loc.uf);
+      add('Município', loc.city);
+      add(`${docNome} do titular`, dono && dono.document_label, doc);
+    } else {
+      add(docNome, x.document_label, doc);
+      add('Nome', x.name);
+    }
+    if (copiado && navigator.clipboard) navigator.clipboard.writeText(copiado).catch(() => {});
+    const site = qual === 'ccir' ? 'INCRA' : 'IBAMA';
+    await openFloatingHelper({ title: `Dados para o site do ${site}`, subtitle: x.name || '', footer: `Esta janelinha fica ao lado do site do ${site}`, items }, qual === 'ccir' ? data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao' : data.ibama_portal_url || 'https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php');
+    toast(copiado ? `${qual === 'ccir' ? 'Código do imóvel' : docNome} copiado. É só colar no site.` : `Site do ${site} aberto em outra aba.`);
   };
 
   // ------------------------------------------------------------ confirmação
@@ -737,236 +613,10 @@
       case 'del-report':
         runDelete(`/sisgeo/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');
         break;
-      case 'consult-caf': {
-        if (!c || a.disabled) break;
-        const box = a.closest('.ri-caf');
-        const chk = box && box.querySelector(`[data-caf-consent="${id}"]`);
-        const errBox = box && box.querySelector(`[data-caf-err="${id}"]`);
-        if (!chk || !chk.checked) {
-          if (errBox) { errBox.textContent = 'Marque a autorização do titular (LGPD) antes de consultar.'; errBox.hidden = false; }
-          break;
-        }
-        if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
-        const prevTxt = a.textContent;
-        a.disabled = true;
-        a.textContent = 'Consultando…';
-        try {
-          const fd = new FormData();
-          fd.set('csrf_token', csrf);
-          fd.set('client_id', String(id));
-          fd.set('consent', '1');
-          if (a.dataset.force === '1') fd.set('force', '1');
-          const res = await fetch('/sisgeo/caf/consultar', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
-          const out = await res.json().catch(() => ({}));
-          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível consultar o CAF agora.');
-          c.caf = out.data;
-          renderSide();
-          toast(out.data.cooldown_notice || (out.data.from_cache ? 'CAF carregado do cache.' : 'CAF consultado com sucesso.'));
-        } catch (err) {
-          a.disabled = false;
-          a.textContent = prevTxt;
-          if (errBox) { errBox.textContent = err.message || 'Falha na consulta ao CAF.'; errBox.hidden = false; }
-        }
-        break;
-      }
-      case 'ibama-free': {
-        if (!c || a.disabled) break;
-        const box = a.closest('[data-ibama-box]');
-        const errBox = box && box.querySelector(`[data-ibama-err="${id}"]`);
-        if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
-        const prevTxt = a.textContent;
-        a.disabled = true;
-        a.textContent = 'Consultando IBAMA…';
-        try {
-          const fd = new FormData();
-          fd.set('csrf_token', csrf);
-          fd.set('client_id', String(id));
-          const res = await fetch('/sisgeo/ibama/triagem', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
-          const out = await res.json().catch(() => ({}));
-          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível consultar o IBAMA agora.');
-          c._ibamaFree = out.data;
-          renderSide();
-          toast(out.data.status === 'nada_consta' ? 'Triagem IBAMA: nada consta (0 créditos).' : `Triagem IBAMA: ${out.data.total} embargo(s) encontrado(s).`);
-        } catch (err) {
-          a.disabled = false;
-          a.textContent = prevTxt;
-          if (errBox) { errBox.textContent = err.message || 'Falha na triagem do IBAMA.'; errBox.hidden = false; }
-        }
-        break;
-      }
-      case 'ibama-portal': {
-        if (!c) break;
-        const docDigits = String(c.document || '').replace(/\D+/g, '');
-        if (docDigits && navigator.clipboard) {
-          navigator.clipboard.writeText(docDigits).catch(() => {});
-        }
-        const docLabel = docDigits.length === 14 ? 'CNPJ' : 'CPF';
-        const items = [];
-        if (docDigits) items.push({ label: `${docLabel} do produtor`, display: c.document_label || docDigits, copy: docDigits });
-        if (c.name) items.push({ label: 'Nome / Razão social', display: c.name, copy: c.name });
-        const url = data.ibama_portal_url || 'https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php';
-        await openFloatingHelper({
-          title: 'Dados para a CNE · SiSGeo',
-          subtitle: `${c.name || 'Cliente'} · sempre no topo`,
-          footer: 'Fica visível sobre a aba do IBAMA · 0 créditos',
-          items,
-        }, url);
-        toast(`${docLabel} copiado! Use a janelinha flutuante sobre o portal do IBAMA.`);
-        break;
-      }
-      case 'ibama-upload-pick': {
-        if (!c) break;
-        const box = a.closest('[data-ibama-box]');
-        const inp = box && box.querySelector(`[data-ibama-file="${id}"]`);
-        if (inp) { inp.value = ''; inp.click(); }
-        break;
-      }
-      case 'ccir-portal': {
-        if (!p) break;
-        const code = String(p.ccir_number || '').replace(/\D+/g, '');
-        if (code && navigator.clipboard) {
-          navigator.clipboard.writeText(code).catch(() => {});
-        }
-        const cli = p.client_id ? byId(data.clients, p.client_id) : null;
-        const cliDigits = cli ? String(cli.document || '').replace(/\D+/g, '') : '';
-        const loc = splitCityUf(p.location);
-        const items = [];
-        if (p.ccir_number) items.push({ label: 'Código INCRA (13 dígitos)', display: p.ccir_number, copy: code || p.ccir_number });
-        if (loc.uf) items.push({ label: 'UF Sede', display: loc.uf, copy: loc.uf });
-        if (loc.city) items.push({ label: 'Município Sede', display: loc.city, copy: loc.city });
-        if (cliDigits) {
-          items.push({
-            label: cliDigits.length === 14 ? 'CNPJ do titular' : 'CPF do titular',
-            display: cli.document_label || cliDigits,
-            copy: cliDigits,
-          });
-        }
-        const url = data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao';
-        await openFloatingHelper({
-          title: 'Dados para o CCIR · SiSGeo',
-          subtitle: `${p.name || 'Imóvel'} · sempre no topo`,
-          footer: 'Fica visível sobre a aba do INCRA · 0 créditos',
-          items,
-        }, url);
-        toast(code ? 'Código INCRA copiado! Use a janelinha flutuante sobre o portal do SNCR.' : 'Portal do INCRA aberto com a janelinha de dados.');
-        break;
-      }
-      case 'ccir-upload-pick': {
-        if (!p) break;
-        const box = a.closest('[data-ccir-box]');
-        const inp = box && box.querySelector(`[data-ccir-file="${id}"]`);
-        if (inp) { inp.value = ''; inp.click(); }
-        break;
-      }
-      case 'ibama-cne': {
-        if (!c || a.disabled) break;
-        const box = a.closest('[data-ibama-box]');
-        const chk = box && box.querySelector(`[data-ibama-consent="${id}"]`);
-        const errBox = box && box.querySelector(`[data-ibama-err="${id}"]`);
-        if (!chk || !chk.checked) {
-          if (errBox) { errBox.textContent = 'Marque a autorização do titular (LGPD) antes de emitir a CNE.'; errBox.hidden = false; }
-          break;
-        }
-        if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
-        const prevTxt = a.textContent;
-        a.disabled = true;
-        a.textContent = 'Emitindo CNE…';
-        try {
-          const fd = new FormData();
-          fd.set('csrf_token', csrf);
-          fd.set('client_id', String(id));
-          fd.set('consent', '1');
-          if (a.dataset.force === '1') fd.set('force', '1');
-          const res = await fetch('/sisgeo/ibama/cne/emitir', { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
-          const out = await res.json().catch(() => ({}));
-          if (!res.ok || !out.ok) throw new Error(out.message || 'Não foi possível emitir a CNE agora.');
-          c.ibama_cne = out.data;
-          if (typeof out.data.credits_balance === 'number') data.credits_balance = out.data.credits_balance;
-          renderSide();
-          toast(out.data.from_cache ? 'CNE carregada do cache (0 créditos).' : 'CNE oficial emitida com sucesso.');
-        } catch (err) {
-          a.disabled = false;
-          a.textContent = prevTxt;
-          if (errBox) { errBox.textContent = err.message || 'Falha na emissão da CNE.'; errBox.hidden = false; }
-        }
-        break;
-      }
+      case 'doc': abreDoc(a.dataset.kind, a.dataset.kind === 'ccir' ? p : c); break;
       default:
     }
   });
-  root.addEventListener('change', (e) => {
-    const chk = e.target.closest('[data-caf-consent]');
-    if (chk) {
-      const box = chk.closest('.ri-caf');
-      const btn = box && box.querySelector('[data-act="consult-caf"]');
-      if (btn) btn.disabled = !chk.checked;
-      return;
-    }
-    const ibChk = e.target.closest('[data-ibama-consent]');
-    if (ibChk) {
-      const box = ibChk.closest('[data-ibama-box]');
-      const btn = box && box.querySelector('[data-act="ibama-cne"]');
-      if (btn) btn.disabled = !ibChk.checked;
-      return;
-    }
-    const ibFile = e.target.closest('[data-ibama-file]');
-    if (ibFile && ibFile.files && ibFile.files[0]) {
-      const id = Number(ibFile.dataset.ibamaFile);
-      const c = byId(data.clients, id);
-      if (!c) return;
-      const box = ibFile.closest('[data-ibama-box]');
-      const errBox = box && box.querySelector(`[data-ibama-err="${id}"]`);
-      const pickBtn = box && box.querySelector('[data-act="ibama-upload-pick"]');
-      if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
-      const prevTxt = pickBtn ? pickBtn.textContent : '';
-      if (pickBtn) { pickBtn.disabled = true; pickBtn.textContent = 'Enviando PDF…'; }
-      const fd = new FormData();
-      fd.set('csrf_token', csrf);
-      fd.set('client_id', String(id));
-      fd.set('arquivo', ibFile.files[0]);
-      fetch('/sisgeo/ibama/cne/upload', { method: 'POST', body: fd, headers: { Accept: 'application/json' } })
-        .then((res) => res.json().catch(() => ({})).then((out) => ({ ok: res.ok && out.ok, out })))
-        .then(({ ok, out }) => {
-          if (!ok) throw new Error((out && out.message) || 'Não foi possível anexar o PDF da CNE.');
-          c.ibama_cne = out.data;
-          renderSide();
-          toast('PDF da CNE anexado com sucesso (0 créditos).');
-        })
-        .catch((err) => {
-          if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = prevTxt; }
-          if (errBox) { errBox.textContent = err.message || 'Falha ao anexar o PDF da CNE.'; errBox.hidden = false; }
-        });
-      return;
-    }
-    const ccirFile = e.target.closest('[data-ccir-file]');
-    if (ccirFile && ccirFile.files && ccirFile.files[0]) {
-      const id = Number(ccirFile.dataset.ccirFile);
-      const p = byId(data.properties, id);
-      if (!p) return;
-      const box = ccirFile.closest('[data-ccir-box]');
-      const errBox = box && box.querySelector(`[data-ccir-err="${id}"]`);
-      const pickBtn = box && box.querySelector('[data-act="ccir-upload-pick"]');
-      if (errBox) { errBox.textContent = ''; errBox.hidden = true; }
-      const prevTxt = pickBtn ? pickBtn.textContent : '';
-      if (pickBtn) { pickBtn.disabled = true; pickBtn.textContent = 'Enviando PDF…'; }
-      const fd = new FormData();
-      fd.set('csrf_token', csrf);
-      fd.set('arquivo', ccirFile.files[0]);
-      fetch(`/sisgeo/imoveis/${id}/ccir/upload`, { method: 'POST', body: fd, headers: { Accept: 'application/json' } })
-        .then((res) => res.json().catch(() => ({})).then((out) => ({ ok: res.ok && out.ok, out })))
-        .then(({ ok, out }) => {
-          if (!ok) throw new Error((out && out.message) || 'Não foi possível anexar o PDF do CCIR.');
-          p.ccir_doc = out.data;
-          renderSide();
-          toast('PDF do CCIR anexado com sucesso (0 créditos).');
-        })
-        .catch((err) => {
-          if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = prevTxt; }
-          if (errBox) { errBox.textContent = err.message || 'Falha ao anexar o PDF do CCIR.'; errBox.hidden = false; }
-        });
-    }
-  });
-
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dlg.hidden) closeSheet(); });
 
   // ------------------------------------------------------------ cliente (janela em sisgeo_imovel.js)
@@ -983,8 +633,16 @@
 
   // abre já no item pedido pela URL (?imovel=ID na página de Imóveis)
   if (VIEW === 'imoveis' && ui.prop && byId(data.properties, ui.prop)) { ui.sel = { kind: 'prop', id: Number(ui.prop) }; ui.prop = ''; }
+  const ficha = params.get('ficha');
+  if (VIEW === 'imoveis' && ui.tab === 'clientes' && ficha && byId(data.clients, ficha)) ui.sel = { kind: 'client', id: Number(ficha) };
+  const laudo = params.get('laudo');
+  if (VIEW === 'laudos' && laudo && byId(data.reports, laudo)) ui.sel = { kind: 'report', id: Number(laudo) };
+  const pediu = ui.sel;
   if (VIEW === 'imoveis') setTab(ui.tab);
+  if (pediu) ui.sel = pediu;
   renderAll();
+  if ((ficha || laudo) && pediu && !wide()) select(pediu.kind, pediu.id);
+  if (VIEW === 'imoveis' && params.get('novo') === 'cliente') { history.replaceState(null, '', '/sisgeo/imoveis?aba=clientes'); openClient(null); }
   if (VIEW === 'imoveis' && params.get('salvo') && ui.sel) {
     toast('Imóvel salvo.');
     history.replaceState(null, '', `/sisgeo/imoveis?imovel=${ui.sel.id}`);

@@ -1,12 +1,11 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=6"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <div class="gi gi-page" data-pn data-csrf="{{ csrf_token }}">
   <div class="gi-wiz">
     <nav class="gi-crumb" aria-label="Caminho"><a href="/sisgeo/imoveis">Imóveis</a><span aria-hidden="true">/</span><span>Novo imóvel</span></nav>
-    <h1 class="gi-h1">Novo imóvel</h1>
     <p class="gi-sub">Comece pelo essencial. Os dados para o laudo podem ser completados depois.</p>
     <ol class="gi-steps" data-pn-steps></ol>
     <div class="gi-mprog"><b data-pn-mstep></b><div class="gi-prog" data-pn-prog></div></div>

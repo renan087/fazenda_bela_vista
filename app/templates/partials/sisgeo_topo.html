@@ -1,0 +1,50 @@
+{# Cabeçalho das páginas do SiSGeo (todas, menos Nova análise). Usa ax_name, ax_sisgeo_only e menu_visibility do layout. #}
+{% macro tp_ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
+{% set tp_lupa = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-3.9-3.9' %}
+<header class="tp" data-tp>
+    {% if gb_data %}
+    <a class="tp-bt" href="/sisgeo/imoveis?imovel={{ gb_data.property.id }}" aria-label="Voltar ao imóvel">{{ tp_ic('m15 18-6-6 6-6', 20, 2.2) }}</a>
+    <div class="tp-ti is-nome"><small>{{ gb_data.property.name }}<span data-gb-sub></span></small><p class="tp-h">Glebas</p></div>
+    {% else %}
+    <button type="button" class="tp-bt tp-menu" aria-label="Abrir o menu" aria-expanded="false" aria-controls="ax-side" data-ax-open>{{ tp_ic('M4 7h16M4 12h16M4 17h16', 21) }}</button>
+    <div class="tp-ti"><small>SiSGeo</small><h1 class="tp-h">{{ title }}</h1></div>
+    {% endif %}
+    <button type="button" class="tp-bu" aria-haspopup="dialog" data-tp-busca>{{ tp_ic(tp_lupa, 17, 2) }}<span>Buscar imóvel, cliente ou laudo…</span><kbd>⌘K</kbd></button>
+    <div class="tp-rt">
+        <button type="button" class="tp-bt tp-lupa" aria-haspopup="dialog" aria-label="Buscar imóvel, cliente ou laudo" data-tp-busca>{{ tp_ic(tp_lupa, 20, 2) }}</button>
+        <div class="tp-rel tp-novo" data-tp-box>
+            <button type="button" class="tp-nv" aria-expanded="false" aria-controls="tp-novo" data-tp-bt>{{ tp_ic('M12 5v14M5 12h14', 16, 2.4) }}Novo</button>
+            <div class="tp-pop" id="tp-novo">
+                <p class="tp-pl">Criar</p>
+                <a class="tp-mi" href="/sisgeo?nova=1">{{ tp_ic('M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14') }}Nova análise</a>
+                <a class="tp-mi" href="/sisgeo/imoveis/novo">{{ tp_ic('M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6') }}Novo imóvel</a>
+                <a class="tp-mi" href="/sisgeo/imoveis?aba=clientes&amp;novo=cliente" data-tp-cliente>{{ tp_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6') }}Novo cliente</a>
+            </div>
+        </div>
+        <span class="tp-sp" aria-hidden="true"></span>
+        <div class="tp-rel" data-tp-box>
+            <button type="button" class="tp-bt" aria-label="Abrir avisos" aria-expanded="false" aria-controls="tp-avisos" data-tp-bt>{{ tp_ic('M18 9a6 6 0 1 0-12 0c0 6-2.5 7.5-2.5 7.5h17S18 15 18 9M10 20.5a2.2 2.2 0 0 0 4 0', 21) }}</button>
+            <div class="tp-pop is-aviso" id="tp-avisos"><div><h2>Avisos</h2><span class="tp-breve">Em breve</span></div><p>Aqui você vai saber quando uma análise ficar pronta e quando uma certidão estiver perto de vencer.</p></div>
+        </div>
+        <div class="tp-rel" data-tp-box>
+            <button type="button" class="tp-me" aria-label="Sua conta" aria-expanded="false" aria-controls="tp-conta" data-tp-bt><span class="tp-av" aria-hidden="true">{% if user.avatar_data and not ax_sisgeo_only %}<img src="/meu-perfil/avatar" alt="" width="38" height="38" decoding="async">{% else %}{{ (ax_name or 'U')[:1]|upper }}{% endif %}</span>{{ tp_ic('m6 9 6 6 6-6', 14, 2) }}</button>
+            <div class="tp-pop" id="tp-conta">
+                {% if not ax_sisgeo_only %}
+                <a class="tp-mi" href="/meu-perfil">{{ tp_ic('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0') }}Meu perfil</a>
+                {% if (menu_visibility or {}).get('billing') %}<a class="tp-mi" href="/minha-assinatura">{{ tp_ic('M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18') }}Minha assinatura</a>{% endif %}
+                {% endif %}
+                <button type="button" class="tp-mi" role="switch" aria-checked="false" data-sf-theme-toggle>{{ tp_ic('M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z') }}Modo escuro<i class="tp-sw" aria-hidden="true"></i></button>
+                <span class="tp-hr" aria-hidden="true"></span>
+                {% if not ax_sisgeo_only %}<a class="tp-mi" href="/dashboard">{{ tp_ic('m15 18-6-6 6-6') }}Voltar ao SiSFarm</a>{% endif %}
+                <a class="tp-mi is-sair" href="/logout?porta=sisgeo">{{ tp_ic('M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11') }}Sair</a>
+            </div>
+        </div>
+    </div>
+</header>
+<div class="tp-cmd" data-tp-cmd role="dialog" aria-modal="true" aria-label="Buscar no SiSGeo" hidden>
+    <div class="tp-cx">
+        <div class="tp-ci">{{ tp_ic(tp_lupa, 19, 2) }}<input type="text" role="combobox" aria-expanded="true" aria-controls="tp-lista" aria-label="Buscar imóvel, cliente ou laudo" placeholder="Nome, município, CAR ou laudo" autocomplete="off" spellcheck="false"><button type="button" class="tp-bt" aria-label="Fechar" data-tp-x>{{ tp_ic('m6 6 12 12M18 6 6 18') }}</button></div>
+        <div class="tp-cl sf-scroll" id="tp-lista" role="listbox" aria-label="Resultados" data-tp-list></div>
+        <div class="tp-cf" aria-hidden="true"><span>↑ ↓ escolher</span><span>Enter abrir</span><span>Esc fechar</span></div>
+    </div>
+</div>

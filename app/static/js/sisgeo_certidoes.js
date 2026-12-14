@@ -1,0 +1,357 @@
+/* SiSGeo · janelas de documentos e consultas: CCIR, CAF, embargos e certidão do IBAMA (prefixo ct-)
+   Uso: SisgeoCertidoes.abrir('ccir'|'caf'|'emb'|'cne', contexto) e SisgeoCertidoes.resumo(tipo, item, dados) para a linha da ficha. */
+(() => {
+  const MAX = 10 * 1024 * 1024;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => String(v || '').replace(/\D+/g, '');
+  const P = {
+    x: 'm6 6 12 12M18 6 6 18', ok: 'M5 12l5 5 9-11', vai: 'm9 6 6 6-6 6', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
+    fora: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', alerta: 'M12 4 2.8 20h18.4zM12 10v4M12 17h.01', raio: 'M13 3 5 13.5h6L10 21l8.5-11H12.5z', copia: 'M9 9h10v10H9zM5 15V5h10',
+  };
+  const ic = (k, s = 18, w = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+  const rosa = (w) => `<svg class="ct-gl" width="${w}" height="${w}" viewBox="-100 -100 200 200" fill="none" stroke="currentColor" stroke-width=".55" aria-hidden="true">${[30, 52].map((ry) => Array.from({ length: 15 }, (_, i) => `<ellipse rx="96" ry="${ry}" transform="rotate(${i * 12})"/>`).join('')).join('')}</svg>`;
+  const SELO = 'M97.6 50.0L96.8 51.5L94.9 52.9L93.0 54.2L92.0 55.5L92.6 57.0L94.1 58.8L95.6 60.6L96.0 62.3L94.8 63.6L92.6 64.5L90.4 65.2L89.2 66.2L89.3 67.8L90.4 69.9L91.3 72.1L91.2 73.8L89.8 74.7L87.4 75.0L85.1 75.1L83.6 75.8L83.4 77.4L83.8 79.7L84.2 82.0L83.7 83.7L82.0 84.2L79.7 83.8L77.4 83.4L75.8 83.6L75.1 85.1L75.0 87.4L74.7 89.8L73.8 91.2L72.1 91.3L69.9 90.4L67.8 89.3L66.2 89.2L65.2 90.4L64.5 92.6L63.6 94.8L62.3 96.0L60.6 95.6L58.8 94.1L57.0 92.6L55.5 92.0L54.2 93.0L52.9 94.9L51.5 96.8L50.0 97.6L48.5 96.8L47.1 94.9L45.8 93.0L44.5 92.0L43.0 92.6L41.2 94.1L39.4 95.6L37.7 96.0L36.4 94.8L35.5 92.6L34.8 90.4L33.8 89.2L32.2 89.3L30.1 90.4L27.9 91.3L26.2 91.2L25.3 89.8L25.0 87.4L24.9 85.1L24.2 83.6L22.6 83.4L20.3 83.8L18.0 84.2L16.3 83.7L15.8 82.0L16.2 79.7L16.6 77.4L16.4 75.8L14.9 75.1L12.6 75.0L10.2 74.7L8.8 73.8L8.7 72.1L9.6 69.9L10.7 67.8L10.8 66.2L9.6 65.2L7.4 64.5L5.2 63.6L4.0 62.3L4.4 60.6L5.9 58.8L7.4 57.0L8.0 55.5L7.0 54.2L5.1 52.9L3.2 51.5L2.4 50.0L3.2 48.5L5.1 47.1L7.0 45.8L8.0 44.5L7.4 43.0L5.9 41.2L4.4 39.4L4.0 37.7L5.2 36.4L7.4 35.5L9.6 34.8L10.8 33.8L10.7 32.2L9.6 30.1L8.7 27.9L8.8 26.2L10.2 25.3L12.6 25.0L14.9 24.9L16.4 24.2L16.6 22.6L16.2 20.3L15.8 18.0L16.3 16.3L18.0 15.8L20.3 16.2L22.6 16.6L24.2 16.4L24.9 14.9L25.0 12.6L25.3 10.2L26.2 8.8L27.9 8.7L30.1 9.6L32.2 10.7L33.8 10.8L34.8 9.6L35.5 7.4L36.4 5.2L37.7 4.0L39.4 4.4L41.2 5.9L43.0 7.4L44.5 8.0L45.8 7.0L47.1 5.1L48.5 3.2L50.0 2.4L51.5 3.2L52.9 5.1L54.2 7.0L55.5 8.0L57.0 7.4L58.8 5.9L60.6 4.4L62.3 4.0L63.6 5.2L64.5 7.4L65.2 9.6L66.2 10.8L67.8 10.7L69.9 9.6L72.1 8.7L73.8 8.8L74.7 10.2L75.0 12.6L75.1 14.9L75.8 16.4L77.4 16.6L79.7 16.2L82.0 15.8L83.7 16.3L84.2 18.0L83.8 20.3L83.4 22.6L83.6 24.2L85.1 24.9L87.4 25.0L89.8 25.3L91.2 26.2L91.3 27.9L90.4 30.1L89.3 32.2L89.2 33.8L90.4 34.8L92.6 35.5L94.8 36.4L96.0 37.7L95.6 39.4L94.1 41.2L92.6 43.0L92.0 44.5L93.0 45.8L94.9 47.1L96.8 48.5Z';
+  const selo = (ruim) => `<div class="ct-sl${ruim ? ' is-ruim' : ''}"><svg width="82" height="82" viewBox="0 0 100 100" aria-hidden="true"><path d="${SELO}" fill="currentColor"/><circle cx="50" cy="50" r="36" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.5"/></svg><span>${ic(ruim ? 'alerta' : 'ok', 30, 2.6)}</span></div>`;
+  const folha = (d) => `<svg class="ct-fo" viewBox="0 0 76 92" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path class="ct-fo-p" d="M8 2h40l20 20v62a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z"/><path d="M48 2v20h20"/><path d="${d}"/></svg>`;
+
+  // ------------------------------------------------------------ datas e leitura dos resultados
+  // As consultas chegam com a hora de Londres (UTC); aqui vira o dia certo no aparelho.
+  const dia = (v) => {
+    const m = String(v || '').match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!m) return '';
+    if (!m[4]) return m[0];
+    return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5])).toLocaleDateString('pt-BR');
+  };
+  const vencido = (v) => {
+    const m = String(v || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    return !!m && new Date(+m[3], +m[2] - 1, +m[1], 23, 59, 59) < new Date();
+  };
+  const leCaf = (c) => {
+    const x = c && c.caf;
+    if (!x) return null;
+    if (x.status === 'nao_encontrado') return { tem: false, ruim: true, selo: 'Sem cadastro', titulo: 'Sem cadastro no CAF', dia: dia(x.consulted_at), x };
+    if (x.status !== 'encontrado') return null;
+    const sit = String(x.situacao || '').trim();
+    const ativo = /\bATIV[OA]\b/i.test(sit);
+    const velho = vencido(x.data_validade);
+    const nome = sit ? sit.charAt(0).toUpperCase() + sit.slice(1).toLowerCase() : 'Encontrado';
+    return { tem: true, ruim: !ativo || velho, selo: velho ? 'Vencido' : nome, titulo: velho ? 'Cadastro vencido' : `Cadastro ${nome.toLowerCase()}`, dia: dia(x.consulted_at), x };
+  };
+  const leCne = (c) => {
+    const x = c && c.ibama_cne;
+    if (!x || x.status === 'nao_emitida') return null;
+    const quando = dia(x.consulted_at);
+    // PDF guardado à mão: só vale como negativa quando o texto do PDF foi lido
+    if (x.manual_upload && !/nada consta/i.test(x.mensagem || '')) return { lida: false, ruim: false, selo: 'Guardada', titulo: 'Certidão guardada', dia: quando, x };
+    const negativa = x.status === 'negativa';
+    const velha = vencido(x.validade_data);
+    return { lida: true, ruim: !negativa || velha, negativa, velha, selo: !negativa ? 'Com embargo' : velha ? 'Vencida' : 'Negativa', titulo: !negativa ? 'Consta embargo' : velha ? 'Certidão vencida' : 'Certidão negativa', dia: quando, x };
+  };
+  const vistos = {}; // consulta de embargos desta visita, por cliente
+  const plural = (n) => `${n} ${n === 1 ? 'embargo' : 'embargos'}`;
+
+  // Linha da ficha: { texto, selo, cor, parada }
+  const resumo = (k, item, dados) => {
+    const doc = num(item.document);
+    if (k === 'ccir') {
+      const d = item.ccir_doc;
+      return d ? { texto: `PDF guardado em ${dia(d.uploaded_at)}`, selo: d.year_ref || 'Guardado', cor: 'is-ok' } : { texto: 'Ainda não guardado' };
+    }
+    if (k === 'caf') {
+      const r = leCaf(item);
+      if (r) return { texto: r.tem && r.x.data_validade ? `${vencido(r.x.data_validade) ? 'Valeu' : 'Vale'} até ${r.x.data_validade}` : `Consultado em ${r.dia}`, selo: r.selo, cor: r.ruim ? 'is-warn' : 'is-ok' };
+      if (doc.length === 14) return { texto: 'Só para pessoa física', parada: true };
+      if (!doc) return { texto: 'Cadastre o CPF para consultar', editar: true };
+      if (!dados.caf_configured) return { texto: 'Consulta por aqui', parada: true, selo: 'Em breve', cor: 'is-warn' };
+      return { texto: 'Ainda não consultado' };
+    }
+    if (!doc) return { texto: 'Cadastre o CPF ou CNPJ para consultar', editar: true };
+    if (k === 'emb') {
+      const r = vistos[item.id];
+      return r ? { texto: `Consultado em ${dia(r.consulted_at)}`, selo: r.total ? plural(r.total) : 'Nada consta', cor: r.total ? 'is-err' : 'is-ok' } : { texto: 'Consulta na hora, pelo CPF ou CNPJ' };
+    }
+    const r = leCne(item);
+    if (!r) return { texto: 'Ainda não emitida' };
+    return { texto: r.lida && r.x.validade_data ? `${r.velha ? 'Valeu' : 'Vale'} até ${r.x.validade_data}` : `PDF guardado em ${r.dia}`, selo: r.selo, cor: r.lida && !r.negativa ? 'is-err' : r.velha ? 'is-warn' : 'is-ok' };
+  };
+
+  // ------------------------------------------------------------ peças da janela
+  const linha = (a, b, copiar) => (b ? `<div class="ct-fx"><span>${esc(a)}</span><div><b title="${esc(b)}">${esc(b)}</b>${copiar ? `<button type="button" class="ct-cp" data-ct-copia="${esc(b)}" aria-label="Copiar ${esc(a)}" title="Copiar">${ic('copia', 15)}</button>` : ''}</div></div>` : '');
+  const campo = (a, b) => `<span>${esc(a)}</span><b>${esc(b || '—')}</b>`;
+  const vazio = (a, w) => `<span>${esc(a)}</span><i style="width:${w}px"></i>`;
+  const certo = (t, d, fatos, ruim) => `<div class="ct-tr"><div class="ct-rs${ruim ? ' is-ruim' : ''}"><span class="ct-bo">${ic(ruim ? 'alerta' : 'ok', 24, 2.4)}</span><div><b tabindex="-1" data-ct-res>${esc(t)}</b><span>${esc(d)}</span></div></div>${fatos}</div>`;
+  const bloco = (h) => (h ? `<div class="ct-fa">${h}</div>` : '');
+  const aviso = (t, d) => `<div class="ct-av" role="alert">${ic('alerta', 20)}<div><b>${esc(t)}</b>${esc(d)}</div></div>`;
+  const fechar = '<button type="button" class="ct-b" data-ct-x>Fechar</button>';
+  const baixar = (url, t) => `<a class="ct-b is-p" href="${url}" download>${ic('desce', 17)}${t}</a>`;
+
+  let aberta = null;
+
+  function abrir(tipo, ctx) {
+    if (aberta) aberta.fechar(true);
+    const item = ctx.item;
+    const dados = ctx.dados;
+    const doc = num(item.document);
+    const docNome = doc.length === 14 ? 'CNPJ' : 'CPF';
+    const volta = document.activeElement;
+    const st = { k: tipo, refaz: false, carr: false, guarda: '', erro: null, erroArq: '', aut: false, via: 's', viva: true };
+    const raiz = document.createElement('div');
+    raiz.className = 'ct';
+    raiz.dataset.solta = '';
+    raiz.innerHTML = `<div class="ct-fd" data-ct-fora></div><section class="ct-mo" role="dialog" aria-modal="true" aria-labelledby="ct-t" aria-describedby="ct-d">
+      <div class="ct-vt no-dark">${rosa(420)}<div class="ct-pa" data-ct-papel></div><div class="ct-vl" role="status" data-ct-leg></div></div>
+      <div class="ct-dr"><div class="ct-mh"><div><h2 id="ct-t" tabindex="-1" data-ct-t></h2><p id="ct-d" data-ct-d></p></div><button type="button" class="ct-x" aria-label="Fechar" data-ct-x>${ic('x', 18)}</button></div>
+        <div class="ct-mb sf-scroll" data-ct-corpo></div><div class="ct-mf" data-ct-pe></div><div class="ct-so" data-ct-so aria-hidden="true"></div></div>
+      <input type="file" accept="application/pdf,.pdf" hidden aria-label="Escolher o PDF" data-ct-arq></section>`;
+    const $ = (s) => raiz.querySelector(s);
+    const caixa = $('.ct-mo');
+
+    const tem = () => (st.refaz ? null : { ccir: () => item.ccir_doc, caf: () => leCaf(item), emb: () => vistos[item.id], cne: () => leCne(item) }[st.k]());
+    const cliente = campo('Cliente', item.name) + campo(docNome, item.document_label);
+    const ccirCod = item.ccir_number || '';
+    const largo = () => matchMedia('(min-width: 640px)').matches;
+
+    const passos = (site, txt) => `<div class="ct-tr is-passos"><div class="ct-ps"><i>1</i><div><h3>Emita no site ${site}</h3><p>${esc(txt)}</p><button type="button" class="ct-b is-p" data-ct-site>${ic('fora', 16)}Abrir o site ${site}</button></div></div>
+      <div class="ct-ps"><i>2</i><div><h3>Guarde o PDF aqui</h3><button type="button" class="ct-dz" data-ct-escolhe${st.guarda ? ' disabled' : ''}>${st.guarda ? `<span class="ct-gira is-v" aria-hidden="true"></span><span><b>${esc(st.guarda)}</b><small>Guardando…</small></span>` : `${ic('sobe', 22)}<span>Escolher o PDF<small class="ct-so1">ou arraste o arquivo para cá</small><small class="ct-so2">Fica junto do cadastro</small></span>`}</button>${st.erroArq ? `<div class="ct-ea" role="alert">${ic('alerta', 17)}<span>${esc(st.erroArq)}</span></div>` : ''}</div></div></div>`;
+    const autoriza = () => `<label class="ct-ck"><span>O cliente autorizou esta consulta</span><input type="checkbox" role="switch" data-ct-aut${st.aut ? ' checked' : ''}${st.carr ? ' disabled' : ''}></label>`;
+    const acao = (t, trava) => `<button type="button" class="ct-b is-p" data-ct-vai${trava ? ' disabled' : ''}>${st.carr ? '<span class="ct-gira" aria-hidden="true"></span>Consultando…' : t}</button>`;
+    const denovo = (t) => `<button type="button" class="ct-b" data-ct-refaz>${t}</button>`;
+
+    const TELA = {
+      ccir: () => {
+        const d = tem();
+        return {
+          t: 'Certificado do INCRA', d: `CCIR do imóvel ${item.name}`,
+          papel: ['CCIR', 'Cadastro do imóvel rural', campo('Imóvel', item.name) + campo('Código do imóvel', ccirCod) + campo('Área', item.has_geometry ? item.area_label : ''), vazio('Ano', 54), d && campo('Ano', d.year_ref || 'Veja no PDF')],
+          leg: d ? `<b>Guardado no cadastro</b>${dia(d.uploaded_at)}` : 'Emissão gratuita no site do INCRA.',
+          corpo: d ? certo('CCIR guardado', 'O certificado está junto do cadastro do imóvel.', bloco(linha('Código do imóvel', ccirCod || d.doc_number, true) + linha('Ano', d.year_ref) + linha('Guardado em', dia(d.uploaded_at))))
+            : passos('do INCRA', ccirCod ? `O código do imóvel já vai copiado.${largo() ? ' Os outros dados ficam numa janelinha ao lado do site.' : ''}` : 'Com o CCIR preenchido no cadastro do imóvel, o código já vai copiado.'),
+          pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/ccir/pdf`, 'Baixar PDF') : fechar,
+        };
+      },
+      caf: () => {
+        const r = tem();
+        const u = (r && r.x.ufpa) || {};
+        const i = u.informacoes_ufpa || {};
+        const gente = (u.composicao_familiar || []).map((m) => m.nome).filter(Boolean);
+        const parado = !st.erro && st.fora;
+        return {
+          t: 'Agricultura familiar', d: `Cadastro CAF de ${item.name}`,
+          papel: ['CAF', 'Agricultura familiar', cliente, vazio('Enquadramento', 96) + vazio('Vale até', 70), r && (r.tem ? campo('Enquadramento', r.x.enquadramento_pronaf) + campo('Vale até', r.x.data_validade) : campo('Resultado', 'Sem cadastro') + campo('Consultado em', r.dia)), r && r.ruim],
+          leg: r ? `<b>${esc(r.titulo)}</b>Consultado em ${r.dia}` : 'Consulta no cadastro do governo.',
+          corpo: r ? certo(r.titulo, r.tem ? (r.ruim ? 'Confira com o cliente antes de usar este cadastro.' : `${item.name} está no cadastro da agricultura familiar.`) : `Não achamos inscrição com o CPF de ${item.name}.`,
+            bloco(r.tem ? linha('Número', r.x.numero_ufpa, true) + linha('Enquadramento', r.x.enquadramento_pronaf) + linha('Vale até', r.x.data_validade) + linha('Atividade', u.atividade_principal) + linha('Município', i.municipio_uf) + linha('Uso da terra', i.condicao_posse) + linha('Família', gente.join(', ')) + linha('Consultado em', r.dia)
+              : linha('CPF', item.document_label, true) + linha('Consultado em', r.dia)), r.ruim)
+            : `<div class="ct-tr"><p class="ct-ex">Confira se o cliente está inscrito como agricultor familiar, qual é o enquadramento no Pronaf e até quando o cadastro vale.</p>${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`,
+          pe: r ? (dados.caf_configured ? denovo('Consultar de novo') : fechar) + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar extrato') : dados.caf_configured ? fechar : '') : fechar + acao('Consultar', st.carr || !st.aut),
+        };
+      },
+      emb: () => {
+        const r = tem();
+        const ruim = !!(r && r.total);
+        const q = r ? dia(r.consulted_at) : '';
+        return {
+          t: 'Embargos no IBAMA', d: `Consulta pelo ${docNome} de ${item.name}`,
+          papel: ['Embargos', 'Consulta ao IBAMA', cliente, vazio('Resultado', 104) + vazio('Consultado em', 70), r && campo('Resultado', ruim ? plural(r.total) : 'Nada consta') + campo('Consultado em', q), ruim],
+          leg: r ? `<b>${ruim ? 'Consta embargo' : 'Nada consta'}</b>Consultado em ${q}` : 'Consulta gratuita, só para conferência.',
+          corpo: (r ? certo(ruim ? `Consta${r.total === 1 ? '' : 'm'} ${plural(r.total)}` : 'Nada consta', ruim ? 'Confira com o cliente antes de seguir com o laudo.' : `Nenhuma área embargada no nome de ${item.name}.`,
+            ruim ? (r.embargos || []).map((e) => bloco(linha('Termo', e.num_tad, true) + linha('Município', [e.municipio, e.uf].filter(Boolean).join(', ')) + linha('Área embargada', e.area_embargada_ha ? `${Number(e.area_embargada_ha).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ha` : '') + linha('Data', e.dat_embargo))).join('') : bloco(linha(docNome, item.document_label, true) + linha('Consultado em', q)), ruim)
+            : `<div class="ct-tr"><p class="ct-ex">Veja na hora se há alguma área embargada no nome do cliente.</p>${st.erro ? aviso(...st.erro) : ''}</div>`)
+            + `<button type="button" class="ct-lk" data-ct-cne${st.carr ? ' disabled' : ''}><span>Vai levar ao banco? <b>Use a Certidão do IBAMA</b></span>${ic('vai', 17, 2)}</button>`,
+          pe: r ? fechar + denovo('Consultar de novo') : fechar + acao('Consultar', st.carr),
+        };
+      },
+      cne: () => {
+        const r = tem();
+        const custo = Number(dados.ibama_cne_cost || 1);
+        const saldo = Number(dados.credits_balance || 0);
+        const daqui = !!dados.ibama_cne_configured;
+        const cart = (v, i, t, d, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i, 22, 1.7)}<b>${t}</b><small>${d}</small><span>${p}</span></button>`;
+        const cred = (n) => `${n} ${n === 1 ? 'crédito' : 'créditos'}`;
+        const corpo = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Emitir pelo site', 'Você emite e guarda o PDF aqui', 'Grátis')}${cart('a', 'raio', 'Emitir por aqui', 'O SiSGeo busca o PDF para você', cred(custo))}</div>` : '')
+          + (st.via === 's' ? passos('do IBAMA', `O ${docNome} já vai copiado para você colar.`)
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : saldo < custo ? aviso('Faltam créditos para emitir por aqui', 'Pelo site do IBAMA a emissão é gratuita.') : ''}<div class="ct-fa">${linha('Seus créditos', String(saldo))}${saldo >= custo ? linha('Depois desta emissão', String(saldo - custo)) : ''}</div>${autoriza()}</div>`);
+        return {
+          t: 'Certidão do IBAMA', d: `Embargo ambiental de ${item.name}`,
+          papel: ['Certidão', 'Embargos no IBAMA', cliente, vazio('Resultado', 104) + vazio('Vale até', 70), r && campo('Resultado', r.lida ? (r.negativa ? 'Negativa' : 'Com embargo') : 'Veja no PDF') + campo('Vale até', r.lida ? r.x.validade_data : 'Veja no PDF'), r && r.ruim],
+          leg: r ? `<b>${esc(r.titulo)}</b>${r.lida && r.x.validade_data ? `${r.velha ? 'Valeu' : 'Vale'} até ${esc(r.x.validade_data)}` : `Guardada em ${r.dia}`}` : 'É a certidão que o banco costuma pedir.',
+          corpo: r ? certo(r.titulo, !r.lida ? 'Confira no PDF o resultado e a validade.' : !r.negativa ? 'Confira com o cliente antes de seguir com o laudo.' : r.velha ? 'Emita uma nova para levar ao banco.' : `Nenhum embargo no nome de ${item.name}.`,
+            bloco(linha('Número', r.x.numero_certidao, true) + (r.lida ? linha('Emitida em', r.x.emissao_data) + linha('Vale até', r.x.validade_data) : linha('Guardada em', r.dia))), r.ruim) : corpo(),
+          pe: r ? denovo('Emitir de novo') + (r.x.has_pdf ? baixar(`/sisgeo/clientes/${item.id}/ibama/cne/pdf`, 'Baixar PDF') : fechar) : fechar + (st.via === 'a' ? acao('Emitir certidão', st.carr || !st.aut || saldo < custo) : ''),
+        };
+      },
+    };
+
+    const pinta = (foco) => {
+      const v = TELA[st.k]();
+      const [t, sub, fixo, vago, cheio, ruim] = v.papel;
+      const ocupado = st.carr || st.guarda;
+      $('[data-ct-t]').textContent = v.t;
+      $('[data-ct-d]').textContent = v.d;
+      $('[data-ct-papel]').innerHTML = `${rosa(250)}<div class="ct-pt"><img src="/static/images/logo-icon.svg?v=20261130" alt="" width="30" height="30"><b>${esc(t)}</b><small>${esc(sub)}</small></div><div class="ct-pf">${fixo}</div><div class="ct-pf">${cheio || vago}</div>${cheio ? selo(ruim) : ocupado ? '' : '<div class="ct-vg">Aguardando</div>'}${ocupado ? '<div class="ct-fe"></div>' : ''}`;
+      $('[data-ct-leg]').innerHTML = ocupado ? `<b>${st.guarda ? 'Guardando…' : 'Consultando…'}</b>${st.guarda ? 'Conferindo o PDF.' : 'Pode deixar esta janela aberta.'}` : v.leg;
+      $('[data-ct-corpo]').innerHTML = v.corpo;
+      $('[data-ct-pe]').innerHTML = v.pe;
+      caixa.setAttribute('aria-busy', String(!!ocupado));
+      if (foco) { const el = $(foco) || $('[data-ct-t]'); el.focus({ preventScroll: true }); }
+    };
+
+    // ---- envio
+    const envia = async (url, campos) => {
+      const fd = new FormData();
+      fd.set('csrf_token', ctx.csrf);
+      Object.entries(campos).forEach(([a, b]) => fd.set(a, b));
+      let res;
+      try { res = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } }); } catch { throw Object.assign(new Error('Sem conexão. Confira a internet e tente de novo.'), { status: 0 }); }
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) throw Object.assign(new Error(out.message || ''), { status: res.status });
+      return out.data;
+    };
+    const motivo = (e) => {
+      if (e.status === 0) return ['Sem conexão com a internet', 'Confira a internet e tente de novo.'];
+      if (e.status === 401 || e.status === 403) return ['Sua sessão terminou', 'Atualize a página e entre de novo.'];
+      if (e.status === 402) return ['Faltam créditos para emitir por aqui', 'Pelo site do IBAMA a emissão é gratuita.'];
+      if (e.status === 422) return [`Confira o ${docNome} do cliente`, 'O número cadastrado não foi aceito na consulta.'];
+      if (e.status === 429) return /limite mensal/i.test(e.message) ? ['Limite de consultas do mês', 'A contagem recomeça no dia 1º.'] : ['Muitas consultas seguidas', 'Espere alguns minutos e tente de novo.'];
+      if (st.k === 'caf') return ['O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.'];
+      if (st.k === 'cne') return ['O IBAMA não respondeu', `${e.status === 503 || /estornado/i.test(e.message) ? 'Nenhum crédito foi usado. ' : ''}Tente de novo ou emita pelo site.`];
+      return ['O IBAMA não respondeu', 'Tente de novo daqui a pouco.'];
+    };
+    const consulta = async () => {
+      if (st.carr || st.guarda) return;
+      const k = st.k;
+      st.carr = true; st.erro = null;
+      pinta('[data-ct-x]');
+      try {
+        const id = String(item.id);
+        const d = await envia({ caf: '/sisgeo/caf/consultar', emb: '/sisgeo/ibama/triagem', cne: '/sisgeo/ibama/cne/emitir' }[k],
+          k === 'emb' ? { client_id: id } : { client_id: id, consent: '1', ...((k === 'caf' ? item.caf : item.ibama_cne) ? { force: '1' } : {}) });
+        if (k === 'caf') item.caf = d; else if (k === 'emb') vistos[item.id] = d; else { item.ibama_cne = d; if (typeof d.credits_balance === 'number') dados.credits_balance = d.credits_balance; }
+        st.refaz = false;
+        ctx.aoMudar();
+        if (k === 'caf' && d.cooldown_notice) ctx.avisa('A última consulta foi há poucos minutos. Mostramos o mesmo resultado.');
+      } catch (e) { st.erro = motivo(e); }
+      st.carr = false;
+      if (st.viva) pinta(st.erro ? '[data-ct-vai]' : '[data-ct-res]');
+    };
+    const guarda = async (f) => {
+      if (st.carr || st.guarda || !f) return;
+      st.erroArq = !(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) ? 'Este arquivo não é PDF. Escolha o documento em PDF.' : f.size > MAX ? 'O PDF passa de 10 MB. Escolha um arquivo menor.' : !f.size ? 'Este arquivo está vazio. Baixe o PDF de novo no site.' : '';
+      if (st.erroArq) { if (st.k === 'cne') st.via = 's'; st.refaz = true; pinta('[data-ct-escolhe]'); return; }
+      const k = st.k;
+      st.guarda = f.name; st.refaz = true; st.via = 's'; st.erro = null;
+      pinta('[data-ct-x]');
+      try {
+        const d = await envia(k === 'ccir' ? `/sisgeo/imoveis/${item.id}/ccir/upload` : '/sisgeo/ibama/cne/upload', k === 'ccir' ? { arquivo: f } : { client_id: String(item.id), arquivo: f });
+        if (k === 'ccir') item.ccir_doc = d; else item.ibama_cne = d;
+        st.refaz = false;
+        ctx.aoMudar();
+        ctx.avisa('PDF guardado.');
+      } catch (e) {
+        st.erroArq = e.status === 0 ? e.message : e.status === 403 || e.status === 401 ? 'Sua sessão terminou. Atualize a página e entre de novo.' : e.status === 422 ? 'Não consegui ler este arquivo. Envie o PDF original, baixado do site.' : 'Não consegui guardar o PDF agora. Tente de novo em alguns minutos.';
+      }
+      st.guarda = '';
+      if (st.viva) pinta(st.erroArq ? '[data-ct-escolhe]' : '[data-ct-res]');
+    };
+
+    // ---- arrastar e soltar em qualquer ponto da janela
+    const so = $('[data-ct-so]');
+    let soT;
+    let soEst = '';
+    const solta = (v) => {
+      if (v === soEst) return;
+      soEst = v;
+      if (v) {
+        const [t, d] = v === 'tipo' ? ['Este arquivo não é PDF', 'O documento precisa estar em PDF.'] : v === 'varios' ? ['Solte um arquivo por vez', 'Cada documento é um PDF só.'] : [tem() || (st.k === 'ccir' ? item.ccir_doc : leCne(item)) ? 'Solte para trocar o PDF' : 'Solte o PDF aqui', 'Pode soltar em qualquer lugar da janela, até 10 MB'];
+        so.innerHTML = `<div>${folha(v === 'ok' ? 'M35 40v28M24 58l11 11 11-11' : 'M25 45l20 20M45 45 25 65')}<b>${t}</b><small>${d}</small></div>`;
+        so.classList.toggle('is-ruim', v !== 'ok');
+      }
+      so.classList.toggle('is-on', !!v);
+      caixa.classList.toggle('is-sol', v === 'ok');
+    };
+    const arrasta = (e) => {
+      const d = e.dataTransfer;
+      if (!d || ![...d.types].includes('Files')) return;
+      e.preventDefault();
+      if (!['ccir', 'cne'].includes(st.k) || st.carr || st.guarda) { d.dropEffect = 'none'; return; }
+      const it = [...(d.items || [])].filter((i) => i.kind === 'file');
+      const v = it.length > 1 ? 'varios' : it.length && it[0].type && it[0].type !== 'application/pdf' ? 'tipo' : 'ok';
+      d.dropEffect = v === 'ok' ? 'copy' : 'none';
+      solta(v);
+      clearTimeout(soT);
+      soT = setTimeout(() => solta(''), 450);
+    };
+    raiz.addEventListener('dragenter', arrasta);
+    raiz.addEventListener('dragover', arrasta);
+    raiz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      clearTimeout(soT);
+      solta('');
+      if (!['ccir', 'cne'].includes(st.k) || st.carr || st.guarda) return;
+      const f = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+      if (f.length === 1) guarda(f[0]);
+      else if (f.length) { st.erroArq = 'Solte um arquivo por vez.'; st.refaz = true; st.via = 's'; pinta('[data-ct-escolhe]'); }
+    });
+
+    // ---- cliques e teclado
+    const limpa = () => Object.assign(st, { refaz: false, erro: null, erroArq: '', aut: false, via: 's' });
+    const statusCaf = () => {
+      if (st.k !== 'caf' || !dados.caf_configured || st.fora != null) return;
+      st.fora = false;
+      fetch('/sisgeo/caf/status', { headers: { Accept: 'application/json' }, credentials: 'same-origin' }).then((r) => r.json()).then((o) => {
+        if (o && o.ok && o.data && o.data.status === 'indisponivel') { st.fora = true; if (st.viva && st.k === 'caf' && !st.carr && !tem()) pinta(); }
+      }).catch(() => {});
+    };
+    raiz.addEventListener('click', async (e) => {
+      const b = e.target.closest('button,a,[data-ct-fora]');
+      if (!b) return;
+      const tem1 = (n) => b.hasAttribute(`data-ct-${n}`);
+      if (tem1('x') || tem1('fora')) fecha();
+      else if (tem1('copia')) {
+        try { await navigator.clipboard.writeText(b.dataset.ctCopia); ctx.avisa('Copiado.'); } catch { ctx.avisa('Não consegui copiar. Selecione e copie à mão.', true); }
+      } else if (tem1('site')) ctx.site(st.k);
+      else if (tem1('escolhe')) { const a = $('[data-ct-arq]'); a.value = ''; a.click(); }
+      else if (tem1('vai')) consulta();
+      else if (tem1('refaz')) { limpa(); st.refaz = true; pinta('[data-ct-t]'); }
+      else if (tem1('cne')) { limpa(); st.k = 'cne'; pinta('[data-ct-t]'); }
+      else if (tem1('via')) { st.via = b.dataset.ctVia; st.erro = null; st.erroArq = ''; pinta(`[data-ct-via="${st.via}"]`); }
+    });
+    raiz.addEventListener('change', (e) => {
+      if (e.target.matches('[data-ct-aut]')) {
+        st.aut = e.target.checked;
+        const v = $('[data-ct-vai]');
+        if (v) v.disabled = !st.aut || (st.k === 'cne' && Number(dados.credits_balance || 0) < Number(dados.ibama_cne_cost || 1));
+      } else if (e.target.matches('[data-ct-arq]')) guarda(e.target.files[0]);
+    });
+    const tecla = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); fecha(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...caixa.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]):not([hidden])')].filter((x) => x.offsetParent);
+      if (!f.length) return;
+      const a = document.activeElement;
+      if (e.shiftKey && (a === f[0] || !f.includes(a))) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    };
+    document.addEventListener('keydown', tecla, true);
+    function fecha(ja) {
+      if (!st.viva) return;
+      st.viva = false;
+      aberta = null;
+      document.removeEventListener('keydown', tecla, true);
+      raiz.classList.add('is-sai');
+      document.documentElement.style.overflow = '';
+      setTimeout(() => raiz.remove(), ja || reduce ? 0 : 210);
+      const alvo = (ctx.foco && document.querySelector(ctx.foco)) || volta;
+      if (alvo && document.contains(alvo)) alvo.focus({ preventScroll: true });
+    }
+    aberta = { fechar: fecha };
+    pinta();
+    (ctx.onde || document.body).appendChild(raiz);
+    document.documentElement.style.overflow = 'hidden';
+    $('[data-ct-t]').focus({ preventScroll: true });
+    statusCaf();
+  }
+
+  window.SisgeoCertidoes = { abrir, resumo };
+})();

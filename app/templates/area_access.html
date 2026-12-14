@@ -4,13 +4,12 @@
 {% block content %}
 <style>
 .ac{--ac-ink:#16201A;--ac-sub:#5B6660;--ac-mut:#7A857E;--ac-line:#E3E8E2;--ac-line2:#EEF1ED;--ac-soft:#F6F8F5;--ac-brand:#446A36;--ac-brand-h:#3A5C2E;--ac-brand-l:#EEF3EB;
-  min-height:100vh;min-height:100dvh;font-family:Inter,system-ui,sans-serif;color:var(--ac-ink);background:#F3F5F2}
+  min-height:calc(100vh - 68px);min-height:calc(100dvh - 68px);font-family:Inter,system-ui,sans-serif;color:var(--ac-ink);background:#F3F5F2}
 .ac *,.ac *::before,.ac *::after{box-sizing:border-box}
 .ac [hidden]{display:none!important}
 .ac-wrap{width:100%;max-width:90rem;margin:0 auto;padding:24px 16px 80px;display:flex;flex-direction:column;gap:20px}
 @media (min-width:640px){.ac-wrap{padding:32px 24px 48px;gap:24px}}
-.ac-h1{margin:0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
-.ac-sub{margin:6px 0 0;font-size:14px;color:var(--ac-sub);max-width:62ch}
+.ac-sub{margin:0;font-size:14px;color:var(--ac-sub);max-width:62ch}
 .ac-card{background:#fff;border:1px solid var(--ac-line);border-radius:16px}
 .ac-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
 .ac-list-head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--ac-line2)}
@@ -34,7 +33,7 @@
 .ac-btn[disabled]{opacity:.6;cursor:default}
 .ac-empty{padding:40px 20px;text-align:center;color:var(--ac-sub);font-size:14px}
 .ac-empty b{display:block;color:var(--ac-ink);font-size:15px;margin-bottom:4px}
-.ac-side{position:sticky;top:24px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.ac-side{position:sticky;top:92px;padding:20px;display:flex;flex-direction:column;gap:14px}
 .ac-form{display:flex;flex-direction:column;gap:14px}
 .ac-side h2{margin:0;font-size:16px;font-weight:700}
 .ac-side p{margin:0;font-size:13px;color:var(--ac-sub)}
@@ -73,13 +72,10 @@
 @media (prefers-reduced-motion:reduce){.ac-pass,.ac-st,.ac-note{animation:none}.ac-pn,.ac-scrim{transition-duration:.01s;transition-delay:0s}}
 .ac-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1400;padding:12px 16px;border-radius:12px;background:#16201A;color:#fff;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
 @media (max-width:1023px){
- .ac-head{padding-left:56px;min-height:44px}
  .ac-body{grid-template-columns:minmax(0,1fr)}
  .ac-side{position:static;order:-1}
 }
 @media (max-width:639px){
- .ac-head{padding-left:0;padding-top:52px}
- .ac-h1{font-size:22px}
  .ac-row{flex-wrap:wrap;padding:12px 16px}
  .ac-acts{width:100%}.ac-list-head{padding:12px 16px}.ac-list-head .ac-btn{min-height:44px}.ac-long{display:none}
  .ac-pn{top:auto;left:0;width:auto;max-height:92%;border-radius:24px 24px 0 0;transform:translateY(100%)}
@@ -90,7 +86,6 @@
 <div class="ac" data-ac>
   <div class="ac-wrap">
     <header class="ac-head">
-      <h1 class="ac-h1">Acessos</h1>
       <p class="ac-sub">Quem entra por aqui usa só o SiSGeo. Quando a pessoa quiser o SiSFarm inteiro, amplie o acesso dela. Quem já é cliente do SiSFarm recebe o SiSGeo em “Clientes do SiSFarm”.</p>
     </header>
     <div class="ac-body">
