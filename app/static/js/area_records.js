@@ -531,7 +531,7 @@
       add('Município', loc.city);
       add(`${docNome} do titular`, dono && dono.document_label, doc);
     } else if (qual === 'cnd_itr') {
-      copiado = String(x.itr_number || '').replace(/\D+/g, '');
+      copiado = String(x.itr_number || '').replace(/[^0-9a-z]+/gi, '').toUpperCase(); // os CIB novos têm letras
       copiadoLabel = 'Número do imóvel';
       site = 'da Receita Federal';
       url = data.rfb_cnd_itr_portal_url || 'https://servicos.receitafederal.gov.br/servico/certidoes/#/home/cib';

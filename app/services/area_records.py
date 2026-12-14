@@ -609,7 +609,7 @@ def save_property_cnd_itr_pdf(
 
     ctrl, valid_until = _extract_cnd_itr_pdf_meta(pdf_bytes)
     final_num = (ctrl or prop.itr_number or "").strip()[:80]
-    slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(prop.itr_number) or prop.name)[:40] or f"imovel_{prop.id}"
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "", re.sub(r"[^A-Za-z0-9]+", "", prop.itr_number or "") or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"cnd_itr_{slug}.pdf"[:160]
 
     row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id)).filter(
