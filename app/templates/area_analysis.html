@@ -1,5 +1,5 @@
 {% extends "area_analysis_layout.html" %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=11"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_desenho.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_sigef.css') }}?v=1"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_desenho.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_rodape.css') }}?v=2">{% endblock %}
 {% macro ic(name, size=18, sw=1.8) -%}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
@@ -626,6 +626,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 .aa-prop-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:32px;font-size:12.5px;font-weight:600;color:#446A36;text-decoration:none}.aa-prop-link:hover{text-decoration:underline}
 .aa-ld-logo{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px dashed #C9D2C6;border-radius:12px}
 .aa-ld-logo img{max-width:120px;max-height:40px;object-fit:contain}
+.aa-ld-logo img.no-dark{max-width:132px;max-height:52px;padding:6px;border-radius:8px;background:#fff}.aa-ld-logo .aa-btn{min-height:44px;box-shadow:none;border-color:#E3E8E2;background:#fff}
 .aa-ld-logo span{flex:1;min-width:0;font-size:12.5px;color:#5B6660}
 .aa-ld-foot{display:flex;align-items:center;gap:10px;padding:14px 22px;border-top:1px solid #EEF1ED}
 .aa-ld-foot .aa-error{flex:1;margin:0}
@@ -638,7 +639,7 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
 @media (max-width:639px){
  .aa-ld{align-items:flex-end;padding:0}
  .aa-ld-box{width:100%;max-height:92vh;border-radius:18px 18px 0 0;transform:translateY(24px)}
- .aa-ld-grid,.aa-ld-opts{grid-template-columns:1fr}
+ .aa-ld-grid,.aa-ld-opts{grid-template-columns:minmax(0,1fr)}.aa-ld-logo{flex-wrap:wrap}.aa-ld-logo img.no-dark{max-width:calc(100% - 56px);order:-2}.aa-ld-logo .aa-ld-x{order:-1;margin-left:auto!important}.aa-ld-logo span{flex:1 1 50%}
  .aa-ld-foot{flex-wrap:wrap}.aa-ld-foot .aa-error{flex-basis:100%}.aa-ld-foot .aa-btn{flex:1}
 }
 @media (prefers-reduced-motion:no-preference){.aa-ld{transition:opacity .2s,visibility .2s}.aa-ld-box{transition:transform .22s ease}}
@@ -1106,12 +1107,12 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
         <div class="aa-field"><label for="aa-ld-prop">Proprietário</label><input id="aa-ld-prop" class="aa-input" name="proprietario" maxlength="120" placeholder="Nome completo"></div>
         <div class="aa-field"><label for="aa-ld-fin">Finalidade</label><input id="aa-ld-fin" class="aa-input" name="finalidade" maxlength="80" list="aa-ld-fins" value="Crédito rural">
           <datalist id="aa-ld-fins"><option value="Crédito rural"><option value="Custeio agrícola"><option value="Investimento"><option value="Compra e venda"><option value="Arrendamento"></datalist></div>
-        <div class="aa-field"><label for="aa-ld-tec">Responsável técnico</label><input id="aa-ld-tec" class="aa-input" name="tecnico" maxlength="120" placeholder="Ex.: Eng. Agr. Maria Souza"></div>
+        <div class="aa-field"><label for="aa-ld-tec">Responsável técnico</label><input id="aa-ld-tec" class="aa-input" name="tecnico" maxlength="120" list="aa-ld-tecs" autocomplete="off" placeholder="Ex.: Eng. Agr. Maria Souza"><datalist id="aa-ld-tecs">{% for t in aa_office.technicians %}<option value="{{ t.name }}">{{ t.registry }}</option>{% endfor %}</datalist></div>
         <div class="aa-field"><label for="aa-ld-reg">Registro CREA/CFTA</label><input id="aa-ld-reg" class="aa-input" name="registro" maxlength="60" placeholder="Ex.: CREA-BA 12345/D"></div>
         <div class="aa-field"><label for="aa-ld-mf">Módulo fiscal do município (ha)</label><input id="aa-ld-mf" class="aa-input" name="modulo_fiscal" inputmode="decimal" maxlength="8" placeholder="Opcional"><span class="aa-ld-hint">Para mostrar a área em módulos fiscais</span></div>
         <div class="aa-field"><label>Logotipo do escritório</label>
-          <div class="aa-ld-logo"><img data-aa-ld-logo-img alt="" hidden><span data-aa-ld-logo-name>Opcional · PNG ou JPG</span>
-            <button type="button" class="aa-btn" data-aa-ld-logo-pick style="min-height:36px;box-shadow:none;border-color:#E3E8E2;background:#fff">{{ ic('up', 15) }}Escolher</button>
+          <div class="aa-ld-logo"><img class="no-dark" data-aa-ld-logo-img alt="" hidden><span data-aa-ld-logo-name>Opcional · PNG ou JPG</span>
+            <button type="button" class="aa-btn" data-aa-ld-logo-pick>{{ ic('up', 15) }}Escolher</button>
             <button type="button" class="aa-ld-x" data-aa-ld-logo-clear aria-label="Tirar o logotipo" hidden style="margin:0">{{ ic('x', 16) }}</button></div>
           <input type="file" accept="image/png,image/jpeg" data-aa-ld-logo hidden></div>
         <div class="aa-field is-wide"><label for="aa-ld-obs">Parecer do responsável técnico</label><textarea id="aa-ld-obs" class="aa-input" name="observacoes" maxlength="1500" placeholder="Ex.: Vistoria realizada em 05/12. Pastagem em bom estado, cercas e aguadas em todos os piquetes."></textarea></div>
@@ -1174,13 +1175,14 @@ html[data-sf-theme="dark"] .aa-mg-steps .aa-mg-step:not(.is-done):not(.is-now) i
     <div class="aa-mg-act"><button type="button" class="aa-mg-sec" data-rd-close>Cancelar</button><button type="button" class="aa-mg-pri" data-rd-go>Refazer análise</button></div>
   </div></div></div>
 <div class="aa-mg" data-aa-mg hidden role="dialog" aria-modal="true" aria-labelledby="aa-mg-title"><div class="aa-mg-box" data-aa-mg-box></div></div>
+<script type="application/json" id="aa-office">{{ aa_office|tojson }}</script>
 <script type="application/json" id="aa-records">{{ aa_records|tojson }}</script>
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/sisgeo_rodape.js?v=1"></script>
 <script src="/static/js/area_3d.js?v=1"></script>
-<script src="/static/js/sisgeo_endereco.js?v=3"></script>
-<script src="/static/js/sisgeo_imovel.js?v=10"></script>
+<script src="/static/js/sisgeo_endereco.js?v=4"></script>
+<script src="/static/js/sisgeo_imovel.js?v=11"></script>
 <script src="/static/js/sisgeo_sigef.js?v=2"></script>
 <script src="/static/js/sisgeo_desenho.js?v=2"></script>
-<script src="/static/js/area_analysis.js?v=71"></script>
+<script src="/static/js/area_analysis.js?v=72"></script>
 {% endblock %}

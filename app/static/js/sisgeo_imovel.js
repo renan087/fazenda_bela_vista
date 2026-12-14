@@ -905,6 +905,6 @@ window.SisgeoImovel = (() => {
     return m;
   };
 
-  return { abrir, linhasDoc, tamanho, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+  return { abrir, abreGaveta, chegam, mascaraFone, reduce, linhasDoc, tamanho, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
     campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
 })();

@@ -2686,6 +2686,25 @@
     ldLogoName.textContent = ldLogo ? (name || 'Logotipo escolhido') : 'Opcional · PNG ou JPG';
     ldLogoClear.hidden = !ldLogo;
   };
+  // Empresa de assistência técnica: logotipo e técnico padrão já vêm escolhidos em cada laudo; dá para trocar aqui.
+  const office = (() => { try { return JSON.parse(document.getElementById('aa-office').textContent); } catch { return { logo: '', technicians: [] }; } })();
+  let ldOfficeLogo = null;
+  let ldLogoAuto = false;
+  const ldLoadLogo = () => {
+    ldOfficeLogo = ldOfficeLogo || fetch(office.logo, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error('logo'); return r.blob(); })
+      .then((b) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = no; fr.readAsDataURL(b); })).catch(() => { ldOfficeLogo = null; return ''; });
+    return ldOfficeLogo.then((data) => { if (ldLogoAuto && data) ldSetLogo(data, 'Logotipo da empresa'); });
+  };
+  const ldFillOffice = () => {
+    const t = office.technicians[0];
+    if (t) { ldForm.elements.tecnico.value = t.name; ldForm.elements.registro.value = t.registry; }
+    ldLogoAuto = !!office.logo;
+    if (ldLogoAuto) { ldSetLogo('', ''); ldLogoName.textContent = 'Logotipo da empresa'; ldLoadLogo(); }
+  };
+  ldForm.elements.tecnico.addEventListener('input', (e) => {
+    const t = office.technicians.find((x) => x.name === e.target.value);
+    if (t) ldForm.elements.registro.value = t.registry;
+  });
   const ldBusy = (on) => {
     ldGo.disabled = on;
     ldGo.querySelector('span').textContent = on ? 'Gerando o laudo…' : 'Gerar PDF';
@@ -2707,6 +2726,7 @@
       ldForm.elements.proprietario.value = saved.imoveis[car].proprietario || '';
     }
     ldSetLogo(saved.logo || '', saved.logo_name || '');
+    ldFillOffice();
     ldLinkFill();
     const hint = ld.querySelector('[data-aa-ld-relevo-hint]');
     hint.textContent = views.relevo.data ? 'Declividade e aptidão' : 'Será calculado agora';
@@ -2728,7 +2748,7 @@
   ld.addEventListener('click', (e) => { if (e.target === ld && !ldGo.disabled) ldClose(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ld.hidden && !ldGo.disabled) ldClose(); });
   ld.querySelector('[data-aa-ld-logo-pick]').addEventListener('click', () => ldLogoInput.click());
-  ldLogoClear.addEventListener('click', () => ldSetLogo('', ''));
+  ldLogoClear.addEventListener('click', () => { ldLogoAuto = false; ldSetLogo('', ''); });
   ldLogoInput.addEventListener('change', () => {
     const file = ldLogoInput.files[0];
     ldLogoInput.value = '';
@@ -2736,7 +2756,7 @@
     if (!/^image\/(png|jpeg)$/.test(file.type)) { ldSetError('Use um logotipo em PNG ou JPG.'); return; }
     if (file.size > 1024 * 1024) { ldSetError('O logotipo passa de 1 MB. Use uma imagem menor.'); return; }
     const reader = new FileReader();
-    reader.onload = () => { ldSetError(''); ldSetLogo(String(reader.result), file.name); };
+    reader.onload = () => { ldSetError(''); ldLogoAuto = false; ldSetLogo(String(reader.result), file.name); };
     reader.readAsDataURL(file);
   });
   ldForm.addEventListener('submit', async (e) => {
@@ -2756,6 +2776,7 @@
       await loadLazy('restr');
       if (!views.restr.data) { ldBusy(false); ldSetError('Não consegui consultar as restrições agora. Tente de novo ou desligue Restrições.'); return; }
     }
+    if (ldLogoAuto && !ldLogo) await ldLoadLogo();
     f.imovel.value = SI.nome(f.imovel.value);
     const form = { imovel: f.imovel.value, proprietario: f.proprietario.value.trim(), finalidade: f.finalidade.value.trim(),
       tecnico: f.tecnico.value.trim(), registro: f.registro.value.trim(), modulo_fiscal: f.modulo_fiscal.value.trim(),
@@ -2764,8 +2785,8 @@
       cadastro: Object.assign({}, ...ldData().filter((i) => i.v && !ldOff.has(i.k)).map((i) => i.out)), dados_imovel: ldProp.value ? null : ldDraft };
     const saved = ldSaved();
     LD_KEEP.forEach((k) => { saved[k] = form[k]; });
-    saved.logo = ldLogo;
-    saved.logo_name = ldLogo ? ldLogoName.textContent : '';
+    saved.logo = ldLogoAuto ? '' : ldLogo;  // o da empresa vem sempre do cadastro
+    saved.logo_name = saved.logo ? ldLogoName.textContent : '';
     const car = state.perimeter.car_number || '';
     if (car) { saved.imoveis = saved.imoveis || {}; saved.imoveis[car] = { imovel: form.imovel, proprietario: form.proprietario }; }
     try { localStorage.setItem('aa-laudo', JSON.stringify(saved)); } catch { /* sem espaço: segue sem guardar */ }

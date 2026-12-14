@@ -482,7 +482,7 @@
   // ------------------------------------------------------------ conferir e emitir
   let assina = null;
   function abreConf() {
-    const s = assina || D.signer;
+    const s = assina || D.signer; const tecs = D.signer.technicians || [];
     const gs = grupos();
     const t = D.totals;
     const cv = (a, b, w, bt = '') => `<div class="smv-cv"><span${w ? ' class="is-w"' : ''}>${ic(w ? 'alerta' : 'ok', 16, 2.2)}</span><div><b>${esc(a)}</b><small>${esc(b)}</small></div>${bt}</div>`;
@@ -500,11 +500,14 @@
         ${preso.length ? cv(`${lista(preso.map(nomeGrupo))} com dívida`, preso.map((g) => (g.lien_holder || 'Credor não informado') + (g.lien_contract ? `, contrato ${g.lien_contract}` : '')).filter((x, i, a) => a.indexOf(x) === i).join('; ')) : ''}
         ${outro.length ? cv(`${lista(outro.map(nomeGrupo))} com outro dono`, outro.map((g) => g.partner_name || 'Nome não informado').filter((x, i, a) => a.indexOf(x) === i).join(', ')) : ''}
         ${difs.length ? cv(difs.join('; '), 'A emissão não fica travada', 1, ver('decl', 'Ver')) : ''}</div>
-        <div class="smv-g">${campo('company', 'Empresa', s.company, { c: 'is-3' })}${campo('name', 'Técnico responsável', s.name, { c: 'is-3' })}${campo('role', 'Profissão', s.role, { c: 'is-3', ph: 'Ex.: Engenheiro agrônomo', max: 80 })}${campo('registry', 'CREA', s.registry, { c: 'is-3', max: 40 })}</div>
+        <div class="smv-g">${campo('company', 'Empresa', s.company, { c: 'is-3' })}${(tecs.length ? combo : campo)('name', 'Técnico responsável', s.name, { c: 'is-3', max: 120 })}${campo('role', 'Profissão', s.role, { c: 'is-3', ph: 'Ex.: Engenheiro agrônomo', max: 80 })}${campo('registry', 'Registro (CREA ou CFTA)', s.registry, { c: 'is-3', max: 40 })}</div>
         <div class="smv-ks">${chave2('checked', 'O produtor conferiu os dados', 'Sem isso o documento não é emitido', false)}</div>`,
       pe: `<button type="button" class="ct-b" data-cancela>Voltar</button><button type="button" class="ct-b is-p" data-emite disabled>${ic('doc', 17)}Emitir PDF</button>`,
     });
     const le = () => Object.fromEntries(['company', 'name', 'role', 'registry'].map((k) => [k, el.querySelector(`[name=${k}]`).value.trim()]));
+    // Trocou o técnico por outro do cadastro da empresa: a profissão e o registro vão junto.
+    if (tecs.length) ligaCombos(el, () => tecs.map((t) => t.name), () => { const n = chave(el.querySelector('[name=name]').value); const t = tecs.find((x) => chave(x.name) === n); if (t && n !== atual) { el.querySelector('[name=role]').value = t.role; el.querySelector('[name=registry]').value = t.registry; } atual = n; });
+    let atual = chave(s.name);
     const ok = el.querySelector('[name=checked]'); const bt = el.querySelector('[data-emite]');
     ok.addEventListener('change', () => { bt.disabled = !ok.checked; });
     el.querySelector('[data-cancela]').addEventListener('click', () => fecha());

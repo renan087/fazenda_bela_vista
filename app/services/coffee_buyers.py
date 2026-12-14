@@ -205,6 +205,8 @@ def lookup_cnpj(cnpj: str) -> dict | None:
         "city": city, "state": state, "municipality_code": resolve_municipality_code(city, state),
         "phone": (data.get("ddd_telefone_1") or "").strip(), "email": (data.get("email") or "").strip().lower(),
         "active": str(data.get("descricao_situacao_cadastral") or "").upper() in {"", "ATIVA"},
+        "manager": next((str(s.get("nome_socio") or "").strip() for s in data.get("qsa") or []
+                         if re.search(r"administrador|titular|presidente|diretor", str(s.get("qualificacao_socio") or ""), re.I)), ""),
     }
 
 

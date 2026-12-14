@@ -90,7 +90,7 @@ window.SisgeoEndereco = (() => {
         ${mao ? `<div class="ge-g2 ge-entra">${campo('Cidade e estado', 'data-ge-f="cid" maxlength="124"', st.cid, S)}${campo('CEP (se souber)', 'data-ge-f="cep" inputmode="numeric" maxlength="9"', st.cep, S)}</div>` : ''}
         <div class="ge-g3 ge-entra">${campo('Número', `data-ge-f="n" inputmode="numeric" maxlength="10"${st.sn ? ' disabled' : ''}`, st.sn ? 'S/N' : st.n, S)}${campo('Complemento', 'data-ge-f="comp" maxlength="120"', st.comp, S)}</div>
         <div class="ge-entra is-2">${campo('Ponto de referência', 'data-ge-f="ref" maxlength="180"', st.ref, S)}</div>
-        <label class="ge-sn ge-entra is-2"><span class="dt-chk"><input type="checkbox" class="dt-check" data-ge-sn${st.sn ? ' checked' : ''}></span>Endereço sem número</label>`;
+        <label class="ge-sn ge-entra is-2"><input type="checkbox" role="switch" class="ge-sw" data-ge-sn${st.sn ? ' checked' : ''}>Endereço sem número</label>`;
       cartao();
       if (!foco) return;
       const alvo = $(`[data-ge-f="${livre && !st.rua ? 'rua' : 'n'}"]`);

@@ -17,7 +17,7 @@ from app.models import Organization, OrganizationAccessGrant, SubscriptionPlan
 from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, AreaProperty, AreaPropertyDocument, AreaSavedReport
 from app.models.sisgeo_job import SisgeoJob
 from app.models.user import User
-from app.services import area_livestock, sisgeo_access
+from app.services import area_company, area_livestock, sisgeo_access
 from app.services.access_grants import MAX_GRANT_DAYS, TRIAL_GRANT_REASON, GrantValidationError, create_grant
 from app.services.commercial_audit import record_commercial_event
 from app.services.sisgeo_access import SisgeoAccessError
@@ -106,7 +106,7 @@ def upgrade(db: Session, admin: User, user_id: int, *, farm: str, plan_id: Any, 
     own_properties = _owned(db.query(AreaProperty.id), AreaProperty, old_org, user.email)
     db.query(AreaPropertyDocument).filter(AreaPropertyDocument.property_id.in_(own_properties)).update(
         {AreaPropertyDocument.organization_id: organization.id}, synchronize_session=False)
-    for model in (*_RECORDS.values(), AreaGleba, AreaClientDocument, *area_livestock.MODELS):
+    for model in (*_RECORDS.values(), AreaGleba, AreaClientDocument, *area_livestock.MODELS, *area_company.MODELS):
         _owned(db.query(model), model, old_org, user.email).update({model.organization_id: organization.id}, synchronize_session=False)
     db.query(SisgeoJob).filter(SisgeoJob.user_id == user.id).update({SisgeoJob.organization_id: organization.id}, synchronize_session=False)
 

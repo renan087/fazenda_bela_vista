@@ -657,6 +657,17 @@ def decode_logo(data: Any) -> Image.Image | None:
         return None
 
 
+def _dark_cutout(logo: Image.Image) -> bool:
+    """Logotipo sem fundo e de cores escuras: precisa de uma base branca na capa."""
+    from PIL import ImageStat
+
+    alpha = logo.getchannel("A")
+    if alpha.getextrema()[0] > 250:
+        return False
+    mask = alpha.point(lambda a: 255 if a > 128 else 0)
+    return bool(mask.getbbox()) and ImageStat.Stat(logo.convert("L"), mask).mean[0] < 150
+
+
 def _cover_shade(image: Image.Image) -> Image.Image:
     w, h = image.size
     stops = [(0.0, 0.82), (0.34, 0.18), (0.55, 0.12), (0.80, 0.93), (1.0, 0.96)]
@@ -909,6 +920,8 @@ def build_pdf(summary: dict[str, Any], meta: dict[str, Any], *, uso: dict[str, A
         lw, lh = logo.size
         box_w, box_h = 150.0, 48.0
         ratio = min(box_w / lw, box_h / lh)
+        if _dark_cutout(logo):  # letras escuras sem fundo sumiriam sobre a foto da capa
+            p.rect(MARGIN - 10, 34, lw * ratio + 20, lh * ratio + 20, "#FFFFFF", radius=8)
         p.png(logo, MARGIN, 44, lw * ratio, lh * ratio)
     p.text(PAGE_W - MARGIN, 52, f"LAUDO Nº {meta['number']}", 8, 500, "#FFFFFF", align="right", spacing=1.3, alpha=0.75)
     p.text(PAGE_W - MARGIN, 64, meta["month_label"].upper(), 8, 700, "#FFFFFF", align="right", spacing=1.3)

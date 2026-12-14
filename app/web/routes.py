@@ -26303,7 +26303,7 @@ def area_analysis_page(
         return denied
     if not request.query_params:  # sem nada pedido no endereço, o SiSGeo começa pelos clientes
         return _redirect("/sisgeo/clientes")
-    from app.services import area_records
+    from app.services import area_company, area_records
 
     records = area_records.overview(db, _area_scope(user))
     start = {"imovel": request.query_params.get("imovel") or "", "laudo": request.query_params.get("laudo") or "",
@@ -26312,7 +26312,7 @@ def area_analysis_page(
     return templates.TemplateResponse(
         "area_analysis.html",
         _base_context(request, user, csrf_token, "area_analysis", _repo=_repository(db), title="Análise de área", ax_active="nova", **_sisgeo_ctx(user), map_tiles=map_tiles.status(db),
-                      aa_records={"properties": records["properties"], "clients": records["clients"], "start": start},
+                      aa_records={"properties": records["properties"], "clients": records["clients"], "start": start}, aa_office=area_company.for_documents(db, _area_scope(user)),
                       aa_opened=opened, restr_bases=area_restrictions.bases(),
                       fix_classes=[{k: g[k] for k in ("key", "name", "detail", "color")} for g in area_analysis.GROUPS if g["key"] != "mosaico"]),
     )
@@ -28339,6 +28339,113 @@ def area_glebas_kml(request: Request, gleba_id: int, db: Session = Depends(get_d
     except area_records.AreaRecordError:
         return _redirect("/sisgeo/imoveis")
     return Response(body, media_type="application/vnd.google-earth.kml+xml", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+# ---- Empresa de assistência técnica (entra nos laudos, nos semoventes e nos próximos documentos)
+
+@router.get("/sisgeo/empresa")
+def area_company_page(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web), csrf_token: str = Depends(get_csrf_token)):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_company
+
+    return templates.TemplateResponse(
+        "area_company.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Empresa", ax_active="empresa", **_sisgeo_ctx(user), emp_data=area_company.overview(db, _area_scope(user))),
+    )
+
+
+def _area_company_reply(db: Session, user: User, action, ok_message: str) -> JSONResponse:
+    """Roda a ação, grava e devolve o cadastro inteiro."""
+    from app.services import area_company, area_records
+
+    try:
+        action()
+        db.commit()
+        data = area_company.overview(db, _area_scope(user))
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar a empresa de assistência técnica")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+    return JSONResponse({"ok": True, "message": ok_message, "data": data})
+
+
+@router.post("/sisgeo/empresa/cnpj")
+def area_company_lookup(request: Request, csrf_token: str = Form(...), cnpj: str = Form(""), user: User = Depends(get_current_user_web)):
+    """Dados públicos do CNPJ para preencher a tela; só o "Salvar" grava."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_company, area_records
+
+    try:
+        return JSONResponse({"ok": True, "data": area_company.lookup(cnpj)})
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+
+
+@router.post("/sisgeo/empresa/salvar")
+async def area_company_save(request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_company
+
+    form = await request.form()
+    files = {}
+    for key in ("logo", "logo_source"):
+        upload = form.get(key)
+        files[key] = await upload.read(area_company.MAX_LOGO_BYTES + 1) if getattr(upload, "filename", "") else None
+    fields = {key: value for key, value in form.items() if isinstance(value, str)}
+    return await run_in_threadpool(_area_company_reply, db, user, lambda: area_company.save(db, _area_scope(user), fields, user.email or "", files["logo"], files["logo_source"]), "Empresa salva.")
+
+
+@router.get("/sisgeo/empresa/logotipo")
+@router.get("/sisgeo/empresa/logotipo/original")
+def area_company_logo(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_company
+
+    company = area_company.get(db, _area_scope(user))
+    content = (company.logo_source or company.logo if request.url.path.endswith("/original") else company.logo) if company else None
+    if not content:
+        return JSONResponse({"ok": False, "message": "Esta empresa ainda não tem logotipo."}, status_code=404)
+    return Response(content, media_type="image/png", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"})
+
+
+@router.post("/sisgeo/empresa/tecnicos/salvar")
+async def area_company_technician_save(request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_company
+
+    fields = dict(await request.form())
+    return _area_company_reply(db, user, lambda: area_company.save_technician(db, _area_scope(user), fields, user.email or ""), "Técnico salvo.")
+
+
+@router.post("/sisgeo/empresa/tecnicos/{technician_id}/{action}")
+def area_company_technician_action(request: Request, technician_id: int, action: str, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_company
+
+    known = {"padrao": (area_company.set_default, "Pronto. Este técnico já vem escolhido nos documentos."), "excluir": (area_company.delete_technician, "Técnico excluído.")}
+    if action not in known:
+        return JSONResponse({"ok": False, "message": "Ação não encontrada."}, status_code=404)
+    run, message = known[action]
+    return _area_company_reply(db, user, lambda: run(db, _area_scope(user), technician_id), message)
 
 
 @router.get("/sisgeo/municipios")

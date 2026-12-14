@@ -417,11 +417,14 @@ def _agency(locations: list[str]) -> str:
 
 
 def _signer(db: Session, scope: Any, sheet: AreaLivestockSheet | None) -> dict:
-    """Quem assina como técnico. Numa relação nova, vem o último que a pessoa usou."""
+    """Quem assina como técnico: o padrão do cadastro da empresa. Sem cadastro, vem o último que a pessoa usou."""
+    from app.services import area_company
+
+    office = area_company.for_documents(db, scope)
     if sheet is None or not (sheet.company or sheet.technician):
         sheet = _org_filter(db.query(AreaLivestockSheet), AreaLivestockSheet, scope).filter(AreaLivestockSheet.technician != "").order_by(AreaLivestockSheet.updated_at.desc()).first() or sheet
-    return {"company": sheet.company if sheet else "", "name": sheet.technician if sheet else "",
-            "role": sheet.technician_role if sheet else "", "registry": sheet.technician_registry if sheet else ""}
+    last = {"name": sheet.technician if sheet else "", "role": sheet.technician_role if sheet else "", "registry": sheet.technician_registry if sheet else ""}
+    return {"company": office["company"] or (sheet.company if sheet else ""), **(office["technicians"] or [last])[0], "technicians": office["technicians"]}
 
 
 def overview(db: Session, scope: Any, client_id: Any) -> dict:
@@ -501,7 +504,7 @@ def clients_overview(db: Session, scope: Any) -> dict:
 # --------------------------------------------------------------------------- emissão
 
 def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = "") -> AreaLivestockDocument:
-    from app.services import area_livestock_pdf
+    from app.services import area_company, area_livestock_pdf
 
     client = _client(db, scope, client_id)
     if not isinstance(data, dict) or data.get("checked") is not True:
@@ -518,7 +521,7 @@ def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
     pdf = area_livestock_pdf.build(
         name=client.name, document=fmt_document(client.document), document_kind="CNPJ" if len(client.document or "") == 14 else "CPF",
         places=[((name, _place_detail(props.get(items[0].property_id))), items) for name, items in by_place(groups)], brand=brand_label(sheet), brand_png=sheet.brand_image,
-        signer=[sheet.company, sheet.technician, sheet.technician_role, f"CREA {re.sub(r'(?i)^crea[ :-]*', '', sheet.technician_registry)}" if sheet.technician_registry else ""],
+        signer=[sheet.company, sheet.technician, sheet.technician_role, area_company.registry_label(sheet.technician_registry)],
     )
     sums = totals(groups)
     item = AreaLivestockDocument(
