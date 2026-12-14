@@ -13,6 +13,7 @@
   // página dos imóveis ou dos laudos de um cliente: o que volta do servidor depois de salvar também fica só com os dele
   const DONO = Number(root.dataset.dono) || 0;
   const recebe = (d) => { data = { ...data, ...d, reports: d.reports || [] }; if (DONO) ['properties', 'reports'].forEach((k) => { data[k] = data[k].filter((x) => x.client_id === DONO); }); };
+  const glebasDe = (id) => `/sisgeo/clientes/${id}/glebas`;
   const laudosDe = (id, im) => `/sisgeo/clientes/${id}/laudos${im ? `?imovel=${im}` : ''}`;
   const imoveisDe = (id, im) => `/sisgeo/clientes/${id}/imoveis${im ? `?imovel=${im}` : ''}`;
   const params = new URLSearchParams(location.search);
@@ -135,7 +136,15 @@
     const reps = data.reports;
     let html;
     if (VIEW === 'clientes') { renderFilters(); return; }
-    if (VIEW === 'imoveis') {
+    if (VIEW === 'glebas') {
+      const gs = data.glebas;
+      const env = gs.filter((g) => g.sent_at).length;
+      const rever = gs.filter((g) => !g.sent_at && !g.fits).length;
+      html = kpi('Glebas', gs.length, gs.length ? `em ${plural(new Set(gs.map((g) => g.property_id)).size, 'imóvel', 'imóveis')}` : 'nenhuma ainda')
+        + kpi('Área em glebas', fmtHa(gs.reduce((t, g) => t + g.area_ha, 0)), `${fmtHa(gs.reduce((t, g) => t + g.area_ha - g.uncultivated_ha, 0))} financiáveis`)
+        + kpi('Enviadas ao banco', env, gs.length - env ? plural(gs.length - env, 'ainda não enviada', 'ainda não enviadas') : gs.length ? 'todas enviadas' : 'nenhuma ainda')
+        + kpi('Rever o contorno', rever, rever ? 'o perímetro do imóvel mudou' : gs.length ? 'tudo certo' : 'nenhuma ainda', rever > 0);
+    } else if (VIEW === 'imoveis') {
       const withGeo = props.filter((p) => p.has_geometry);
       const ha = withGeo.reduce((t, p) => t + (p.area_ha || 0), 0);
       const without = props.length - withGeo.length;
@@ -165,7 +174,7 @@
   // ------------------------------------------------------------ lista
   const list = $('[data-ri-list]');
   const empty = (icon, title, text, btn) => `<div class="ri-empty"><span class="ic">${ic(icon, 24)}</span><b>${esc(title)}</b><p>${esc(text)}</p>${btn || ''}</div>`;
-  const kind = () => (VIEW === 'laudos' ? 'report' : VIEW === 'clientes' ? 'client' : 'prop');
+  const kind = () => (VIEW === 'glebas' ? 'gleba' : VIEW === 'laudos' ? 'report' : VIEW === 'clientes' ? 'client' : 'prop');
   const isOn = (k, id) => ui.sel && ui.sel.kind === k && ui.sel.id === id;
 
   // "Falta CCIR e Certidão do ITR" ou "Certidão do ITR: vence 20/12"
@@ -205,7 +214,27 @@
       <a class="ri-ib" href="/sisgeo/laudos/${r.id}/pdf" download aria-label="Baixar o laudo ${esc(r.number)}" title="Baixar PDF" data-stop>${ic('down', 18)}</a></div>`;
   };
 
+  const seloGleba = (g) => (g.sent_at ? ['is-info', 'Enviada ao banco'] : g.fits ? ['is-ok', 'Pronta'] : ['is-warn', 'Rever o contorno']);
+  const mapaGleba = (g) => `/sisgeo/imoveis/${g.property_id}/glebas?de=glebas&gleba=${g.id}`;
+  const rowGleba = (g) => {
+    const [cor, selo] = seloGleba(g);
+    return `<div class="ri-row${isOn('gleba', g.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="gleba" data-id="${g.id}" aria-label="${esc(g.name)}, ${selo}">
+      <span class="ri-av">${ic('poli', 19)}</span>
+      <div class="ri-row-t"><div class="ri-row-title">${esc(g.name)}</div><div class="ri-row-sub ri-num">${fmtHa(g.area_ha)} · ${esc(g.description)}</div>${!g.fits && !g.sent_at ? '<div class="ri-row-sub is-vence">O perímetro do imóvel mudou</div>' : ''}</div>
+      <div class="ri-row-end"><span class="ri-pill ${cor}">${selo}</span></div>
+      <a class="ri-ib" href="${mapaGleba(g)}" aria-label="Abrir ${esc(g.name)} no mapa" title="Abrir no mapa" data-stop>${ic('map', 18)}</a></div>`;
+  };
+  // um título por imóvel, com o "Nova gleba" dele; procurando, só aparecem os que têm resultado
+  const gruposGleba = (rows) => data.properties.filter((p) => (!ui.prop || String(p.id) === ui.prop) && (!ui.q || rows.some((g) => g.property_id === p.id))).map((p) => {
+    const dele = rows.filter((g) => g.property_id === p.id);
+    const sub = !p.has_geometry ? 'Sem perímetro: a gleba é marcada dentro dele' : [p.area_label, dele.length ? `${plural(dele.length, 'gleba', 'glebas')}, ${fmtHa(dele.reduce((t, g) => t + g.area_ha, 0))}` : 'nenhuma gleba ainda'].join(' · ');
+    const bt = p.has_geometry ? `<a class="ri-btn" href="/sisgeo/imoveis/${p.id}/glebas?de=glebas&nova=1" aria-label="Nova gleba em ${esc(p.name)}">${ic('plus', 16, 2.2)}Nova gleba</a>`
+      : `<a class="ri-btn" href="${imoveisDe(DONO, p.id)}" aria-label="Informar o perímetro de ${esc(p.name)}">${ic('area', 16)}Informar</a>`;
+    return `<div class="ri-gr" role="listitem"><div><b>${esc(p.name)}</b><small>${esc(sub)}</small></div>${bt}</div>${dele.map(rowGleba).join('')}`;
+  }).join('');
+
   const visible = () => {
+    if (VIEW === 'glebas') return data.properties.flatMap((p) => data.glebas.filter((g) => g.property_id === p.id && (!ui.prop || String(p.id) === ui.prop) && match(g.name, g.description, p.name)));
     if (VIEW === 'laudos') {
       return data.reports.filter((r) => (!ui.client || String(r.client_id) === ui.client) && (!ui.prop || String(r.property_id) === ui.prop)
         && match(r.property_name, r.client_name, r.location, r.car_number, r.number, r.purpose));
@@ -220,11 +249,14 @@
   const renderList = (parado) => {
     const rows = visible();
     const k = kind();
-    const total = { report: data.reports.length, client: data.clients.length, prop: data.properties.length }[k];
-    $('[data-ri-list-title]').innerHTML = `${{ report: 'Laudos', client: 'Clientes', prop: 'Imóveis' }[k]}<span class="ri-num">${rows.length === total ? total : `${rows.length} de ${total}`}</span>`;
+    const total = { gleba: (data.glebas || []).length, report: data.reports.length, client: data.clients.length, prop: data.properties.length }[k];
+    $('[data-ri-list-title]').innerHTML = `${{ gleba: 'Glebas', report: 'Laudos', client: 'Clientes', prop: 'Imóveis' }[k]}<span class="ri-num">${rows.length === total ? total : `${rows.length} de ${total}`}</span>`;
     let html;
-    if (!total) {
+    if (k === 'gleba' && data.properties.length && (rows.length || !ui.q)) {
+      html = gruposGleba(rows);
+    } else if (!total && !(k === 'gleba' && data.properties.length)) {
       html = {
+        gleba: empty('poli', 'Cadastre um imóvel primeiro', 'A gleba é marcada dentro do imóvel. Cadastre o primeiro deste cliente e volte aqui.', `<a class="ri-btn is-primary" href="/sisgeo/imoveis/novo?cliente=${DONO}">Novo imóvel</a>`),
         report: DONO ? empty('doc', 'Nenhum laudo deste cliente', 'Analise um imóvel dele e, ao gerar o laudo, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui.', `<a class="ri-btn is-primary" href="${imoveisDe(DONO)}">Escolher o imóvel</a>`) : empty('doc', 'Nenhum laudo salvo ainda', 'Ao gerar um laudo na análise, deixe marcado “Salvar o laudo no SiSFarm”. Ele aparece aqui para baixar de novo ou reabrir no mapa.', '<a class="ri-btn is-primary" href="/sisgeo?nova=1">Nova análise</a>'),
         client: '',
         prop: empty('home', 'Nenhum imóvel cadastrado', 'Cadastre a fazenda com o número do CAR ou o arquivo do mapa. Depois é só tocar em analisar.', `<a class="ri-btn is-primary" href="/sisgeo/imoveis/novo${DONO ? `?cliente=${DONO}` : ''}">Novo imóvel</a>`),
@@ -389,7 +421,7 @@
       ${passo(c, s)}
       ${block('Trabalhos', tr(s.props.length ? lista : `/sisgeo/imoveis/novo?cliente=${c.id}`, 'home', 'Imóveis', s.props.length ? [plural(s.props.length, 'imóvel', 'imóveis'), s.ha ? fmtHa(s.ha) : ''].filter(Boolean).join(' · ') : 'Cadastre o primeiro', s.pend.length ? `<span class="ri-pill ${s.pend.some((d) => d.st === 'falta') ? 'is-err' : 'is-warn'}">${plural(s.pend.length, 'pendência', 'pendências')}</span>` : '')
     + tr(laudosDe(c.id), 'doc', 'Análises e laudos', reps.length ? plural(reps.length, 'laudo salvo', 'laudos salvos') : 'Nenhum laudo ainda')
-    + (s.props.length ? tr(um1 ? `/sisgeo/imoveis/${um1.id}/glebas?de=cliente` : lista, 'poli', 'Glebas', glebas ? plural(glebas, 'gleba', 'glebas') : 'Nenhuma ainda') : '')
+    + (s.props.length ? tr(glebasDe(c.id), 'poli', 'Glebas', glebas ? plural(glebas, 'gleba', 'glebas') : 'Nenhuma ainda') : '')
     + tr(`/sisgeo/clientes/${c.id}/semoventes?de=cliente`, 'boi', 'Semoventes', c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Relação ainda não montada')
     + `<div class="ri-li cl-tr is-breve" aria-disabled="true"><span class="cl-ic">${ic('banco', 18)}</span><span class="ri-li-t"><b>Projeto de crédito</b><small>Proposta para o banco</small></span><span class="ri-pill is-warn">Em breve</span></div>`)}
       ${s.docs.length ? block('Documentos do cliente', s.docs.map(dr).join('')) : ''}
@@ -414,11 +446,24 @@
       </div>
       <button type="button" class="ri-link is-danger" data-act="del-report" data-id="${r.id}">${ic('trash', 16)}Excluir laudo</button>`;
 
+  const sideGleba = (g) => {
+    const p = byId(data.properties, g.property_id);
+    const [cor, selo] = seloGleba(g);
+    const rever = !g.fits && !g.sent_at;
+    return `<div class="ri-fixo">${head(ic('poli', 22), '', g.name, [p.name, g.description].join(' · '))}
+      <div class="ri-acts is-two"><a class="ri-btn is-primary" href="${mapaGleba(g)}">${ic('map', 17)}${rever ? 'Rever no mapa' : 'Abrir no mapa'}</a>${rever ? '' : `<a class="ri-btn" href="/sisgeo/glebas/${g.id}/kml" download>${ic('down', 17)}Baixar KML</a>`}</div></div>
+      ${rever ? '<div class="ri-note">O perímetro do imóvel mudou e esta gleba ficou fora da margem. Abra no mapa e ajuste o contorno.</div>' : ''}
+      ${block('Gleba', `<div class="ri-fx"><span>Situação</span><div><span class="ri-pill ${cor}">${selo}</span></div></div>` + (g.sent_at ? row('Enviada em', g.sent_at, { copy: false }) : '') + row('Tipo', g.kind === 'cerca' ? 'Cerca' : 'Área', { copy: false })
+    + row('Área', fmtHa(g.area_ha), { copy: false }) + row('Não cultivada', fmtHa(g.uncultivated_ha), { copy: false }) + row('Financiável', fmtHa(g.area_ha - g.uncultivated_ha), { copy: false }) + row('Margem', `${g.margin_m} m`, { copy: false }))}
+      ${block('Dados para o banco', row('Beneficiário', g.beneficiary_name) + row('CPF ou CNPJ', g.beneficiary_label) + row('Código do INCRA', g.incra_code))}
+      ${block('Imóvel', row('Nome', p.name, { copy: false, html: `<a href="${imoveisDe(DONO, p.id)}">${esc(p.name)}</a>` }) + row('Município', p.location, { copy: false }))}`;
+  };
+
   function renderSide(parado) {
     const s = ui.sel;
-    const item = s && byId({ prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
-    const html = item ? { prop: sideProp, client: sideClient, report: sideReport }[s.kind](item)
-      : `<div class="ri-side-empty">${{ report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
+    const item = s && byId({ gleba: data.glebas, prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
+    const html = item ? { gleba: sideGleba, prop: sideProp, client: sideClient, report: sideReport }[s.kind](item)
+      : `<div class="ri-side-empty">${{ gleba: data.properties.length ? 'As glebas aparecem aqui. Toque em “Nova gleba” no imóvel para marcar a primeira.' : 'Os detalhes da gleba aparecem aqui.', report: 'Escolha um laudo na lista para ver os detalhes.', client: 'Escolha um cliente na lista para ver os imóveis e laudos dele.', prop: 'Escolha um imóvel na lista para ver os detalhes.' }[kind()]}</div>`;
     if (parado) { const y = sideIn.scrollTop; sideIn.innerHTML = html; sideIn.scrollTop = y; temMais(); return; }
     if (reduce || !wide()) { sideIn.innerHTML = html; temMais(); return; }
     sideIn.classList.add('is-swap');

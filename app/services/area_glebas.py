@@ -347,6 +347,22 @@ def gleba_dict(g: AreaGleba, fits: bool = True) -> dict:
     }
 
 
+def client_glebas(db: Session, scope: Any, client_id: int) -> list[dict]:
+    """As glebas de todos os imóveis de um cliente, sem os contornos: a lista só mostra; o desenho fica na página do imóvel."""
+    out = []
+    for prop in _org_filter(db.query(AreaProperty), AreaProperty, scope).filter(AreaProperty.client_id == client_id).order_by(AreaProperty.name, AreaProperty.id):
+        items = list_glebas(db, scope, prop)
+        if not items or not prop.geometry:
+            continue
+        perimeter = area_analysis.normalize_geometry(prop.geometry)
+        plane, rings = _plane(perimeter)
+        key = perimeter_key(perimeter)
+        for g in items:
+            row = gleba_dict(g, _still_fits(g, key, plane, rings))
+            out.append({**{k: v for k, v in row.items() if k not in ("ring", "uncultivated", "drawing")}, "property_id": prop.id})
+    return out
+
+
 def overview(db: Session, scope: Any, prop: AreaProperty) -> dict:
     """Tudo o que a tela precisa: imóvel, dono, perímetro e glebas."""
     client = db.get(AreaClient, prop.client_id) if prop.client_id else None

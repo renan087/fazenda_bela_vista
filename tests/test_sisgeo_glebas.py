@@ -133,6 +133,27 @@ def test_perimetro_trocado_pede_revisao(conta):
     assert '"fits": false' in page
 
 
+def test_cliente_tem_pagina_so_com_as_glebas_dele(conta):
+    def dados_da(page):
+        return json.loads(page.text.split('id="ri-data">', 1)[1].split("</script>", 1)[0])
+
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado").json()["id"]
+    rui = conta.post("/sisgeo/clientes/salvar", name="Rui Lemos").json()["id"]
+    dela = conta.post("/sisgeo/imoveis/salvar", name="Fazenda da Ana", client_id=str(ana), geometry=json.dumps(SQUARE)).json()["id"]
+    dele = conta.post("/sisgeo/imoveis/salvar", name="Fazenda do Rui", client_id=str(rui), geometry=json.dumps(SQUARE)).json()["id"]
+    for imovel, nome in ((dela, "Café da Ana"), (dele, "Café do Rui")):
+        assert conta.post(f"/sisgeo/imoveis/{imovel}/glebas/salvar", dados=json.dumps(dados(name=nome))).json()["ok"]
+    conta.salva()  # gleba de um imóvel sem cliente
+
+    page = conta.client.get(f"/sisgeo/clientes/{ana}/glebas")
+    lista = dados_da(page)["glebas"]
+    assert [(x["name"], x["property_id"], x["fits"]) for x in lista] == [("Café da Ana", dela, True)] and "ring" not in lista[0]
+    assert "Café do Rui" not in page.text and "Só as glebas de Ana Prado" in page.text
+    # da gleba, a volta é para a página do cliente; sem isso, para o imóvel
+    assert f'href="/sisgeo/clientes/{ana}/glebas"' in conta.client.get(f"/sisgeo/imoveis/{dela}/glebas?de=glebas").text
+    assert f'href="/sisgeo/imoveis?imovel={dela}"' in conta.client.get(f"/sisgeo/imoveis/{dela}/glebas").text
+
+
 def test_excluir_imovel_apaga_as_glebas(conta):
     conta.salva()
     assert conta.post(f"/sisgeo/imoveis/{conta.id}/excluir").json()["ok"]

@@ -231,7 +231,7 @@
         + `<div class="gb-corpo">${soma([['Imóvel', im.area_ha], ['Em glebas', usado], ['Livre', Math.max(0, im.area_ha - usado)]])}${itens ? `<ul>${itens}</ul>` : '<div class="gb-vazio"><b>Nenhuma gleba ainda</b>Marque a lavoura, o pasto ou a cerca que vai para o financiamento.</div>'}</div>`
         + `<div class="gb-pe"><button type="button" class="gb-bt is-pri is-x" data-a="comeco">${ic('mais', 17, 2.2)}Nova gleba</button></div>`;
     },
-    sem: () => cab('Glebas', 'Pedaços do imóvel para apresentar ao banco.') + `<div class="gb-corpo"><div class="gb-vazio"><b>Este imóvel está sem perímetro</b>A gleba é marcada dentro dele. Informe o CAR ou o arquivo do mapa e volte aqui.</div></div><div class="gb-pe"><a class="gb-bt is-pri is-x" href="/sisgeo/imoveis?imovel=${im.id}">Informar perímetro</a></div>`,
+    sem: () => cab('Glebas', 'Pedaços do imóvel para apresentar ao banco.') + `<div class="gb-corpo"><div class="gb-vazio"><b>Este imóvel está sem perímetro</b>A gleba é marcada dentro dele. Informe o CAR ou o arquivo do mapa e volte aqui.</div></div><div class="gb-pe"><a class="gb-bt is-pri is-x" href="${esc(document.querySelector('[data-gb]').dataset.imovel)}">Informar perímetro</a></div>`,
     comeco: () => cab('Nova gleba', 'Como você quer marcar a área?', 'lista') + `<div class="gb-corpo">${op('desenhar', 'lapis', 'Desenhar no mapa', 'Toque nos cantos da lavoura ou do pasto')}${op('cercar', 'cerca', 'Cerca', 'Marque só a linha. A ida e a volta saem prontas')}${op('inteiro', 'todo', 'Usar o imóvel inteiro', 'Já sai com a margem de segurança por dentro')}${op('importar', 'up', 'Importar arquivo', 'KML, GPX ou .zip, inclusive a trilha de uma cerca')}
       <button type="button" class="gb-op" disabled><i>${ic('camada', 20)}</i><span><b>A partir do uso do solo <span class="gb-selo is-am">Em breve</span></b><small>Toque na lavoura que o SiSGeo já reconheceu</small></span></button></div>`,
     desenho: () => {
@@ -568,6 +568,12 @@
   };
 
   document.querySelector('[data-gb-sub]').textContent = ' · ' + [(dados.client || {}).name || 'Sem cliente', tem ? `${dec(im.area_ha)} ha${im.from_car ? ' pelo CAR' : ''}` : 'sem perímetro'].join(' · ');
-  if (tem) { map.fitBounds(caixa, { animate: false }); vai('lista', false); enquadra(caixa); buscaReserva(); } else pinta(false);
+  if (tem) {
+    map.fitBounds(caixa, { animate: false }); vai('lista', false); enquadra(caixa); buscaReserva();
+    const url = new URLSearchParams(location.search); // a lista de glebas do cliente abre direto a gleba ou uma nova
+    const ver = Number(url.get('gleba'));
+    if (ver && dados.glebas.some((g) => g.id === ver)) abre(ver); else if (url.has('nova')) vai('comeco');
+    if (ver || url.has('nova')) { url.delete('gleba'); url.delete('nova'); history.replaceState(null, '', `${location.pathname}${url.size ? `?${url}` : ''}`); }
+  } else pinta(false);
   addEventListener('resize', () => { map.invalidateSize(); pintaLente(); });
 })();

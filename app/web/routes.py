@@ -26985,6 +26985,7 @@ def area_records_properties_page(
 
 @router.get("/sisgeo/clientes/{client_id}/imoveis")
 @router.get("/sisgeo/clientes/{client_id}/laudos")
+@router.get("/sisgeo/clientes/{client_id}/glebas")
 def area_records_client_page(
     request: Request,
     client_id: int,
@@ -26992,7 +26993,7 @@ def area_records_client_page(
     user: User = Depends(get_current_user_web),
     csrf_token: str = Depends(get_csrf_token),
 ):
-    """Página só com os imóveis, ou só com os laudos, deste cliente. Abre pela ficha dele."""
+    """Página só com os imóveis, só com os laudos ou só com as glebas deste cliente. Abre pela ficha dele."""
     denied = _require_sisgeo(request, user)
     if denied:
         return denied
@@ -27002,10 +27003,14 @@ def area_records_client_page(
         data = area_records.client_overview(db, _area_scope(user), client_id)
     except area_records.AreaRecordError:
         return _redirect("/sisgeo/clientes")
-    view = "laudos" if request.url.path.endswith("/laudos") else "imoveis"
+    view = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+    if view == "glebas":
+        from app.services import area_glebas
+
+        data["glebas"] = area_glebas.client_glebas(db, _area_scope(user), client_id)
     return templates.TemplateResponse(
         "area_records.html",
-        _base_context(request, user, csrf_token, "area_analysis", title="Laudos" if view == "laudos" else "Imóveis", ax_active="clientes", ar_view=view,
+        _base_context(request, user, csrf_token, "area_analysis", title={"laudos": "Laudos", "glebas": "Glebas"}.get(view, "Imóveis"), ax_active="clientes", ar_view=view,
                       **_sisgeo_ctx(user), ar_owner=data["owner"], ar_data=data),
     )
 
@@ -28220,10 +28225,13 @@ def area_glebas_page(
     prop = area_records.get_property(db, _area_scope(user), prop_id)
     if prop is None:
         return _redirect("/sisgeo/imoveis")
+    # quem veio pela ficha do cliente volta para a página dele: a de glebas ou a de imóveis
+    origin = request.query_params.get("de") if prop.client_id else None
+    owner = f"/sisgeo/clientes/{prop.client_id}" if origin in ("cliente", "glebas") else "/sisgeo"
     return templates.TemplateResponse(
         "area_glebas.html",
-        _base_context(request, user, csrf_token, "area_analysis", title=f"Glebas · {prop.name}", ax_active="imoveis", **_sisgeo_ctx(user),
-                      gb_from_client=prop.client_id if request.query_params.get("de") == "cliente" else None, gb_data=area_glebas.overview(db, _area_scope(user), prop)),
+        _base_context(request, user, csrf_token, "area_analysis", title=f"Glebas · {prop.name}", ax_active="imoveis" if owner == "/sisgeo" else "clientes", **_sisgeo_ctx(user),
+                      gb_property=f"{owner}/imoveis?imovel={prop.id}", gb_back=f"{owner}/glebas" if origin == "glebas" else "", gb_data=area_glebas.overview(db, _area_scope(user), prop)),
     )
 
 

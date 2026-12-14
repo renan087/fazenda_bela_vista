@@ -3,7 +3,7 @@
 {% set tp_lupa = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-3.9-3.9' %}
 <header class="tp" data-tp>
     {% if gb_data %}
-    <a class="tp-bt" href="{% if gb_from_client %}/sisgeo/clientes/{{ gb_from_client }}/imoveis{% else %}/sisgeo/imoveis{% endif %}?imovel={{ gb_data.property.id }}" aria-label="Voltar ao imóvel">{{ tp_ic('m15 18-6-6 6-6', 20, 2.2) }}</a>
+    <a class="tp-bt" href="{{ gb_back or gb_property }}" aria-label="{{ 'Voltar às glebas do cliente' if gb_back else 'Voltar ao imóvel' }}">{{ tp_ic('m15 18-6-6 6-6', 20, 2.2) }}</a>
     <div class="tp-ti is-nome"><small>{{ gb_data.property.name }}<span data-gb-sub></span></small><p class="tp-h">Glebas</p></div>
     {% elif smv_data %}
     <a class="tp-bt" {% if smv_from_client %}href="/sisgeo/clientes?ficha={{ smv_data.client.id }}" aria-label="Voltar ao cliente"{% else %}href="/sisgeo/semoventes" aria-label="Voltar aos semoventes"{% endif %}>{{ tp_ic('m15 18-6-6 6-6', 20, 2.2) }}</a>

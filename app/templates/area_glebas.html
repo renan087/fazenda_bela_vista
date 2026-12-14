@@ -3,7 +3,7 @@
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_desenho.css') }}?v=2"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_glebas.css') }}?v=4">{% endblock %}
 {% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
 {% block content %}
-<div class="gb" data-gb data-csrf="{{ csrf_token }}">
+<div class="gb" data-gb data-csrf="{{ csrf_token }}" data-imovel="{{ gb_property }}">
   <div class="gb-map" id="gb-map" role="application" aria-label="Mapa do imóvel com o limite e as glebas"></div>
   <div class="gb-zoom gb-vid"><button type="button" class="gb-ico" aria-label="Aproximar" data-gb-mais>{{ ic('M12 5v14M5 12h14') }}</button><button type="button" class="gb-ico" aria-label="Afastar" data-gb-menos>{{ ic('M5 12h14') }}</button></div>
   <div class="gb-dica" data-gb-dica role="status" aria-live="polite"></div>
@@ -34,5 +34,5 @@
 <script src="/static/js/geodesia.js?v=2"></script>
 <script src="/static/js/gleba_geo.js?v=2"></script>
 <script src="/static/js/sisgeo_desenho.js?v=2"></script>
-<script src="/static/js/sisgeo_glebas.js?v=4"></script>
+<script src="/static/js/sisgeo_glebas.js?v=5"></script>
 {% endblock %}

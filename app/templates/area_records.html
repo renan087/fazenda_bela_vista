@@ -53,6 +53,9 @@
 .ri-row-title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ri-row-sub{margin-top:2px;font-size:12.5px;color:var(--ri-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ri-row-end{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:12.5px;color:var(--ri-sub);white-space:nowrap}
+/* glebas do cliente: um título por imóvel */
+.ri-gr{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 16px;border-top:1px solid var(--ri-line2);background:var(--ri-soft)}.ri-rows .ri-gr:first-child{border-top:0}.ri-rows .ri-gr:last-child{border-radius:0 0 15px 15px}
+.ri-gr>div{flex:1;min-width:0}.ri-gr b,.ri-gr small{display:block;overflow-wrap:anywhere}.ri-gr b{font-size:14px;font-weight:600}.ri-gr small{margin-top:1px;font-size:12.5px;color:var(--ri-sub)}.ri-gr .ri-btn{flex:none;padding:0 12px;font-size:13px}
 .ri-row-sub.is-falta{color:#B42318;font-weight:500}.ri-row-sub.is-vence{color:#8A5A00;font-weight:500}
 .ri-pill{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--ri-line2);color:var(--ri-sub);white-space:nowrap}
 .ri-pill.is-ok{background:#E6F4E2;color:#1F7A3A}.ri-pill.is-warn{background:#FFF6E5;color:#8A5A00}.ri-pill.is-info{background:#E8F1FB;color:#1F5FA8}.ri-pill.is-err{background:#FDECEA;color:#B42318}
@@ -181,7 +184,7 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
         {% elif ar_view == 'imoveis' %}
         <p class="ri-sub">{% if ar_owner %}Só os imóveis de {{ ar_owner.name }}.{% else %}Fazendas cadastradas para análise.{% endif %}</p>
         {% else %}
-        <p class="ri-sub">{% if ar_owner %}Só os laudos de {{ ar_owner.name }}.{% else %}Laudos salvos, por fazenda e por cliente.{% endif %}</p>
+        <p class="ri-sub">{% if ar_view == 'glebas' %}Só as glebas de {{ ar_owner.name }}, separadas por imóvel.{% elif ar_owner %}Só os laudos de {{ ar_owner.name }}.{% else %}Laudos salvos, por fazenda e por cliente.{% endif %}</p>
         {% endif %}
       </div>
       <div class="ri-head-act">
@@ -189,6 +192,7 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
         <button type="button" class="ri-btn is-primary" data-ri-new-client><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/></svg>Novo cliente</button>
         {% elif ar_view == 'imoveis' %}
         <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo{% if ar_owner %}?cliente={{ ar_owner.id }}{% endif %}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo imóvel</a>
+        {% elif ar_view == 'glebas' %}{# cada imóvel da lista tem o seu "Nova gleba" #}
         {% elif ar_owner %}
         <a class="ri-btn is-primary" href="/sisgeo/clientes/{{ ar_owner.id }}/imoveis"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>Analisar um imóvel</a>
         {% else %}
@@ -217,9 +221,9 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
       <section class="ri-card" aria-labelledby="ri-list-title">
         <div class="ri-list-head">
           <h2 id="ri-list-title" data-ri-list-title></h2>
-          <input class="ri-search" type="search" data-ri-q placeholder="{{ 'Nome, CPF ou imóvel' if ar_view == 'clientes' else 'Buscar por nome, município ou CAR' }}" aria-label="Buscar">
+          <input class="ri-search" type="search" data-ri-q placeholder="{{ {'clientes': 'Nome, CPF ou imóvel', 'glebas': 'Buscar por gleba, cultivo ou imóvel'}.get(ar_view, 'Buscar por nome, município ou CAR') }}" aria-label="Buscar">
           {% if ar_view != 'clientes' and not ar_owner %}<select class="ri-sel" data-ri-f-client aria-label="Filtrar por cliente"></select>{% endif %}
-          {% if ar_view == 'laudos' %}<select class="ri-sel" data-ri-f-prop aria-label="Filtrar por fazenda"></select>{% endif %}
+          {% if ar_view in ('laudos', 'glebas') %}<select class="ri-sel" data-ri-f-prop aria-label="Filtrar por fazenda"></select>{% endif %}
         </div>
         <div class="ri-rows" data-ri-list role="list"></div>
       </section>
@@ -244,5 +248,5 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 <script src="/static/js/sisgeo_imovel.js?v=10"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
 <script src="/static/js/sisgeo_certidoes.js?v=15"></script>
-<script src="/static/js/area_records.js?v=34"></script>
+<script src="/static/js/area_records.js?v=35"></script>
 {% endblock %}

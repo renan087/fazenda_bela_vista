@@ -132,9 +132,11 @@ def test_pdf_has_only_the_model_fields_and_is_kept(sheet):
     pages, text = _pdf_text(served.content)
     assert pages == 1
     for piece in ("Declaração de semoventes", "João da Silva", "123.456.789-09", "Fazenda Água Limpa", "Sítio São José", "360.000,00", "Externo", "Subtotal", "R$ 486.000,00",
-                  "112 animais", "Penhorável:", "Declaro para os devidos fins", "CREA BA 00000/D", "Assinatura do cadastrado", "Validamos as informações"):
+                  "112 animais", "Penhorável:", "Declaro para os devidos fins", "CREA BA 00000/D", "Assinatura do cadastrado",
+                  "Garantia de dívida com terceiros", "Credor: Banco Exemplo", "Contrato: 0000/2025", "Validamos as informações"):
         assert piece in text, piece
-    for extra in ("SiSFarm", "SiSGeo", "Maria Andrade", "Banco Exemplo", "ADAB", "Todos os animais apresentam marca", "Folha"):
+    assert text.count("Garantia de dívida") == 1  # só embaixo do animal que está preso
+    for extra in ("SiSFarm", "SiSGeo", "Maria Andrade", "ADAB", "Todos os animais apresentam marca", "Folha"):
         assert extra not in text, extra
     place = next(line for line in text.splitlines() if "Fazenda Água Limpa" in line)
     assert place.index("Fazenda") < place.index("Matrícula 1.234") < place.index("Piatã, BA")  # tudo na mesma linha

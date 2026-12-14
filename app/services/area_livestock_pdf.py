@@ -1,6 +1,6 @@
 """PDF da declaração de semoventes: folha A4 em pé, com os campos, os textos e as três assinaturas do modelo usado no banco.
 
-O documento leva só o que o modelo pede. Avisos, conferências e resumos ficam na tela.
+O documento leva só o que o modelo pede, mais o credor e o contrato do animal preso em dívida. Avisos, conferências e resumos ficam na tela.
 """
 
 from __future__ import annotations
@@ -52,6 +52,18 @@ def _values(g: Any) -> list[str]:
         f"{g.quantity:,}".replace(",", "."), g.category if g.species == "Bovino" else f"{g.category} ({g.species.lower()})", g.breed or "-", g.purpose or "-", g.blood or "-",
         "-" if g.age_months is None else f"{g.age_months:02d}", "2" if g.pledgeable else "1", g.color or "-", f"{g.share}%", LIENS[g.lien], brl(g.unit_value), brl(g.quantity * g.unit_value),
     ]
+
+
+def _debt(g: Any) -> str:
+    """De que dívida o animal é garantia. Vai logo abaixo da linha dele."""
+    if g.lien == "nao":
+        return ""
+    parts = ["Garantia de dívida neste banco" if g.lien == "interno" else "Garantia de dívida com terceiros"]
+    if g.lien_holder:
+        parts.append(f"Credor: {g.lien_holder}")
+    if g.lien_contract:
+        parts.append(f"Contrato: {g.lien_contract}")
+    return "  ·  ".join(parts)
 
 
 class _Sheet:
@@ -135,8 +147,14 @@ def _aligned(s: _Sheet, x: float, w: float, y: float, text: str, size: float, we
     s.p.text(at, y, text, size, weight, color, align=align)
 
 
-def _row(s: _Sheet, cells: list[tuple[list[str], float]], height: float) -> None:
+# recuo da coluna Espécie, para a dívida ficar embaixo do animal
+_DEBT_X, _DEBT_SIZE, _DEBT_LINE = LEFT + WIDTH * 0.053 + 3, 11.0, 14.0
+
+
+def _row(s: _Sheet, cells: list[tuple[list[str], float]], height: float, debt: list[str]) -> None:
     x = LEFT
+    note_h = _DEBT_LINE * len(debt) + 6 if debt else 0.0
+    height -= note_h
     for (title, share, align, bold), (lines, size) in zip(COLUMNS, cells):
         w = WIDTH * share / 100
         leading = size * 1.2
@@ -144,7 +162,9 @@ def _row(s: _Sheet, cells: list[tuple[list[str], float]], height: float) -> None
         for i, line in enumerate(lines):
             _aligned(s, x, w, top + i * leading, line, size, 600 if bold else 400, INK, align, title)
         x += w
-    s.y += height
+    for i, line in enumerate(debt):
+        s.p.text(_DEBT_X, s.y + height + 7 + i * _DEBT_LINE, line, _DEBT_SIZE, 600, "#3F4A43")
+    s.y += height + note_h
     s.p.line(LEFT, s.y, RIGHT, s.y, LINE)
 
 
@@ -170,18 +190,20 @@ def _group(s: _Sheet, place: tuple[str, str], groups: list, label: str) -> None:
         for (title, share, _align, bold), text in zip(COLUMNS, _values(g)):
             gap = 12 if title in ("Qtde", "Valor total") else 6
             cells.append(_cell(text, WIDTH * share / 100 - gap, 600 if bold else 400))
-        rows.append((cells, max(31.0, max(len(lines) * size * 1.2 for lines, size in cells) + 10)))
+        text = _debt(g)
+        debt = _cell(text, RIGHT - 8 - _DEBT_X, 600, _DEBT_SIZE)[0] if text else []
+        rows.append((cells, max(31.0, max(len(lines) * size * 1.2 for lines, size in cells) + 10) + (_DEBT_LINE * len(debt) + 6 if debt else 0), debt))
     strong = label == "Total"
     foot = 44 if strong else 36
     if not s.room(28 + HEAD_H + rows[0][1] + (foot if len(rows) == 1 else 0)):
         s.new_page()
     _table_head(s, place, False)
-    for i, (cells, height) in enumerate(rows):
+    for i, (cells, height, debt) in enumerate(rows):
         # a última linha nunca fica sozinha, longe da soma
         if not s.room(height + (foot if i == len(rows) - 1 else 0)):
             s.new_page()
             _table_head(s, place, True)
-        _row(s, cells, height)
+        _row(s, cells, height, debt)
     _sum_line(s, label, sum(g.quantity for g in groups), sum((g.quantity * g.unit_value for g in groups), Decimal(0)), strong)
 
 
