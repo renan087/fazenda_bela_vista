@@ -566,6 +566,90 @@
     temMais();
   });
 
+  // ------------------------------------------------------------ janelinha flutuante (Document PiP + fallback)
+  let pipWinRef = null;
+  const splitCityUf = (loc) => {
+    const raw = String(loc || '').trim();
+    if (!raw) return { city: '', uf: '' };
+    const m = raw.match(/^(.*?)\s*[-/,]\s*([A-Za-z]{2})$/);
+    if (m) return { city: m[1].trim(), uf: m[2].toUpperCase() };
+    return { city: raw, uf: '' };
+  };
+  const renderHelperDoc = (doc, win, { title, subtitle, footer, items }) => {
+    doc.title = title;
+    const style = doc.createElement('style');
+    style.textContent = `
+      *{box-sizing:border-box}
+      body{margin:0;font-family:Inter,system-ui,-apple-system,sans-serif;background:#fff;color:#16201A;display:flex;flex-direction:column;min-height:100vh}
+      .hd{background:#294127;color:#fff;padding:12px 14px}
+      .hd-t{margin:0;font-size:14px;font-weight:700;letter-spacing:-.01em}
+      .hd-s{margin:3px 0 0;font-size:11.5px;color:rgba(255,255,255,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .bd{flex:1;padding:6px 14px}
+      .it{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #EEF1ED}
+      .it:last-child{border-bottom:0}
+      .it-tx{min-width:0}
+      .it-l{font-size:11px;font-weight:600;color:#5B6660;text-transform:uppercase;letter-spacing:.03em}
+      .it-v{margin-top:2px;font-size:14px;font-weight:600;color:#16201A;font-variant-numeric:tabular-nums;word-break:break-word}
+      .cp{flex:none;min-height:32px;padding:0 12px;border:0;border-radius:9px;background:#446A36;color:#fff;font:600 12.5px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background-color .15s,color .15s}
+      .cp:hover{background:#3A5C2E}
+      .cp.is-ok{background:#E6F4E2;color:#1F7A3A}
+      .ft{padding:9px 14px;background:#F6F8F5;border-top:1px solid #EEF1ED;font-size:11px;color:#5B6660;text-align:center}
+    `;
+    doc.head.innerHTML = '';
+    doc.head.appendChild(style);
+    const rowsHtml = items.map((it, idx) => `
+      <div class="it">
+        <div class="it-tx"><div class="it-l">${esc(it.label)}</div><div class="it-v">${esc(it.display)}</div></div>
+        <button type="button" class="cp" data-cp="${idx}">Copiar</button>
+      </div>`).join('');
+    doc.body.innerHTML = `
+      <div class="hd"><p class="hd-t">${esc(title)}</p><p class="hd-s">${esc(subtitle)}</p></div>
+      <div class="bd">${rowsHtml || '<div class="it"><div class="it-v" style="color:#5B6660;font-weight:500">Cadastre o documento ou código INCRA para copiar daqui.</div></div>'}</div>
+      <div class="ft">${esc(footer)}</div>`;
+    doc.body.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-cp]');
+      if (!btn) return;
+      const item = items[Number(btn.dataset.cp)];
+      if (!item) return;
+      const val = String(item.copy || '');
+      const done = () => {
+        btn.textContent = 'Copiado ✓';
+        btn.classList.add('is-ok');
+        setTimeout(() => { btn.textContent = 'Copiar'; btn.classList.remove('is-ok'); }, 1800);
+      };
+      const copyApi = (win.navigator && win.navigator.clipboard) || navigator.clipboard;
+      if (copyApi && copyApi.writeText) {
+        copyApi.writeText(val).then(done).catch(() => {
+          try {
+            const ta = doc.createElement('textarea');
+            ta.value = val; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            doc.body.appendChild(ta); ta.select(); doc.execCommand('copy'); ta.remove();
+            done();
+          } catch {}
+        });
+      }
+    });
+  };
+  const openFloatingHelper = (cfg) => {
+    if (!wide() && innerWidth <= 639) return; // no celular, abre apenas a aba sem popup extra
+    const height = Math.min(460, Math.max(230, 118 + (cfg.items.length || 1) * 62));
+    if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+      try { if (pipWinRef && !pipWinRef.closed) pipWinRef.close(); } catch {}
+      window.documentPictureInPicture.requestWindow({ width: 340, height })
+        .then((pipWin) => {
+          pipWinRef = pipWin;
+          renderHelperDoc(pipWin.document, pipWin, cfg);
+        })
+        .catch(() => {
+          const pop = window.open('', 'sisgeo_helper_win', `width=350,height=${height},resizable=yes,scrollbars=yes`);
+          if (pop) { renderHelperDoc(pop.document, pop, cfg); pop.focus(); }
+        });
+      return;
+    }
+    const pop = window.open('', 'sisgeo_helper_win', `width=350,height=${height},resizable=yes,scrollbars=yes`);
+    if (pop) { renderHelperDoc(pop.document, pop, cfg); }
+  };
+
   // ------------------------------------------------------------ confirmação
   const dlg = $('[data-ri-dlg]');
   const confirmDel = (title, text) => new Promise((resolve) => {
@@ -708,9 +792,19 @@
         if (docDigits && navigator.clipboard) {
           navigator.clipboard.writeText(docDigits).catch(() => {});
         }
+        const docLabel = docDigits.length === 14 ? 'CNPJ' : 'CPF';
+        const items = [];
+        if (docDigits) items.push({ label: `${docLabel} do produtor`, display: c.document_label || docDigits, copy: docDigits });
+        if (c.name) items.push({ label: 'Nome / Razão social', display: c.name, copy: c.name });
+        openFloatingHelper({
+          title: 'Dados para a CNE · SiSGeo',
+          subtitle: `${c.name || 'Cliente'} · sempre no topo`,
+          footer: 'Fica visível sobre a aba do IBAMA · 0 créditos',
+          items,
+        });
         const url = data.ibama_portal_url || 'https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php';
         window.open(url, '_blank', 'noopener,noreferrer');
-        toast(`${docDigits.length === 14 ? 'CNPJ' : 'CPF'} copiado! Cole no portal do IBAMA, baixe o PDF e anexe aqui.`);
+        toast(`${docLabel} copiado! Use a janelinha flutuante sobre o portal do IBAMA.`);
         break;
       }
       case 'ibama-upload-pick': {
@@ -726,9 +820,29 @@
         if (code && navigator.clipboard) {
           navigator.clipboard.writeText(code).catch(() => {});
         }
+        const cli = p.client_id ? byId(data.clients, p.client_id) : null;
+        const cliDigits = cli ? String(cli.document || '').replace(/\D+/g, '') : '';
+        const loc = splitCityUf(p.location);
+        const items = [];
+        if (p.ccir_number) items.push({ label: 'Código INCRA (13 dígitos)', display: p.ccir_number, copy: code || p.ccir_number });
+        if (loc.uf) items.push({ label: 'UF Sede', display: loc.uf, copy: loc.uf });
+        if (loc.city) items.push({ label: 'Município Sede', display: loc.city, copy: loc.city });
+        if (cliDigits) {
+          items.push({
+            label: cliDigits.length === 14 ? 'CNPJ do titular' : 'CPF do titular',
+            display: cli.document_label || cliDigits,
+            copy: cliDigits,
+          });
+        }
+        openFloatingHelper({
+          title: 'Dados para o CCIR · SiSGeo',
+          subtitle: `${p.name || 'Imóvel'} · sempre no topo`,
+          footer: 'Fica visível sobre a aba do INCRA · 0 créditos',
+          items,
+        });
         const url = data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao';
         window.open(url, '_blank', 'noopener,noreferrer');
-        toast(code ? 'Código INCRA copiado! Cole no portal do SNCR, baixe o PDF do CCIR e anexe aqui.' : 'Portal do INCRA aberto. Emita o CCIR e anexe o PDF aqui.');
+        toast(code ? 'Código INCRA copiado! Use a janelinha flutuante sobre o portal do SNCR.' : 'Portal do INCRA aberto com a janelinha de dados.');
         break;
       }
       case 'ccir-upload-pick': {
