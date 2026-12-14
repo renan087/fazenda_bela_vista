@@ -11135,6 +11135,19 @@ html[data-sf-theme="dark"] .ct-lk em { color: #9BCB6B; }
 html[data-sf-theme="dark"] .ct-gira { border-top-color: #121916; }
 html[data-sf-theme="dark"] .ct-gira.is-v { border-color: #222C27; }
 html[data-sf-theme="dark"][data-sf-theme="dark"] .no-dark.ct-vt { background: #0B100E; }
+html[data-sf-theme="dark"] .ct-xc h2 { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ct-xc>p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .ct-xc>p b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ct-xc-i { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .ct-xc dl { border: 1px solid #222C27; background: #1A231F; }
+html[data-sf-theme="dark"] .ct-xc dl>div { color: #A3ADA6; }
+html[data-sf-theme="dark"] .ct-xc dl>div+div { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .ct-xc dd { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ct-xc dd.is-err { color: #F4A097; }
+html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc h2 { color: #E8EFEA; }
+html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc dl { border-color: #29332D; background: #1A231F; }
+html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc dd { color: #E8EFEA; }
+html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc dd.is-err { color: #F97066; }
 /* sisgeo_desenho.css */
 html[data-sf-theme="dark"] .aa-vx { background: #4E7A3E; border: 3px solid #121916; color: #fff; }
 html[data-sf-theme="dark"] .aa-vx.is-on { background: #9BCB6B; color: #16201A; }

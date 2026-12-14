@@ -341,16 +341,16 @@
       el.className = 'ct is-pq';
       const espNome = det.expected_name || item.name || 'este cliente';
       const espCpf = det.expected_cpf || item.document_label || '';
-      const achado = [det.found_name, det.found_cpf].filter(Boolean).join(' · ') || 'Outro CPF';
+      const pessoa = (nome, cpf) => [nome, cpf].filter(Boolean).map((x) => `<span title="${esc(x)}">${esc(x)}</span>`).join('') || 'Outro CPF';
       const numCaf = det.numero_ufpa ? `<div><dt>CAF no PDF</dt><dd>${esc(det.numero_ufpa)}</dd></div>` : '';
       el.innerHTML = `<div class="ct-fd" data-al-x></div><section class="ct-mo" role="alertdialog" aria-modal="true" aria-labelledby="ct-al-t" aria-describedby="ct-al-d">
         <div class="ct-xc">
           <span class="ct-xc-i">${ic('alerta', 28, 2.2)}</span>
           <h2 id="ct-al-t" tabindex="-1">Este CAF é de outro cliente</h2>
-          <p id="ct-al-d">O PDF enviado não confere com o CPF de <b>${esc(espNome)}</b> e não foi salvo.</p>
+          <p id="ct-al-d">O PDF não foi salvo: o CPF não é o de <b title="${esc(espNome)}">${esc(espNome)}</b></p>
           <dl>
-            <div><dt>Cliente selecionado</dt><dd>${esc([espNome, espCpf].filter(Boolean).join(' · '))}</dd></div>
-            <div><dt>Consta no PDF</dt><dd class="is-err">${esc(achado)}</dd></div>
+            <div><dt>Cliente selecionado</dt><dd>${pessoa(espNome, espCpf)}</dd></div>
+            <div><dt>Consta no PDF</dt><dd class="is-err">${pessoa(det.found_name, det.found_cpf)}</dd></div>
             ${numCaf}
           </dl>
         </div>
@@ -502,9 +502,10 @@
       } else if (e.target.matches('[data-ct-arq]')) guarda(e.target.files[0]);
     });
     const tecla = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); fecha(); return; }
+      const alerta = document.querySelector('.ct.is-pq:not(.is-sai)'); // aberto por cima: o teclado é só dele
+      if (e.key === 'Escape') { if (alerta) return; e.preventDefault(); e.stopImmediatePropagation(); fecha(); return; }
       if (e.key !== 'Tab') return;
-      const f = [...caixa.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]):not([hidden])')].filter((x) => x.offsetParent);
+      const f = [...(alerta || caixa).querySelectorAll('button:not([disabled]),a[href],input:not([disabled]):not([hidden])')].filter((x) => x.offsetParent);
       if (!f.length) return;
       const a = document.activeElement;
       if (e.shiftKey && (a === f[0] || !f.includes(a))) { e.preventDefault(); f[f.length - 1].focus(); }
