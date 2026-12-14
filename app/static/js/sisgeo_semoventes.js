@@ -258,8 +258,8 @@
   const PADRAO = { nelore: { blood: '1/2 sangue', color: 'Branca' } }; // o mais comum de cada raça; a pessoa pode trocar
   let rascunho = null; // o que foi digitado e não salvo volta se a janela fechar sem querer
   function novoGrupo(onde) {
-    const u = grupos().slice(-1)[0]; // o próximo grupo costuma repetir espécie, raça, grau e cor do anterior
-    return { place: onde || (D.places.length ? D.places[D.places.length - 1].name : D.properties.length === 1 ? D.properties[0].name : ''), species: u ? u.species : 'Bovino', category: '', quantity: '', breed: u ? u.breed : '', blood: u ? u.blood : '', color: u ? u.color : '', purpose: '', age_months: '', unit_value: '', all_mine: true, share: '', partner_name: '', partner_document: '', pledgeable: true, lien: 'nao', lien_holder: '', lien_contract: '' };
+    // só o imóvel vem do grupo anterior; o resto começa limpo
+    return { place: onde || (D.places.length ? D.places[D.places.length - 1].name : D.properties.length === 1 ? D.properties[0].name : ''), species: 'Bovino', category: '', quantity: '', breed: '', blood: '', color: '', purpose: '', age_months: '', unit_value: '', all_mine: true, share: '', partner_name: '', partner_document: '', pledgeable: true, lien: 'nao', lien_holder: '', lien_contract: '' };
   }
   function abreGrupo(g, onde, { mexido, depois } = {}) {
     const tinha = !g && !!rascunho;
