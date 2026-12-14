@@ -255,6 +255,7 @@
   }
 
   // ------------------------------------------------------------ adicionar e corrigir
+  const PADRAO = { nelore: { blood: '1/2 sangue', color: 'Branca' } }; // o mais comum de cada raça; a pessoa pode trocar
   let rascunho = null; // o que foi digitado e não salvo volta se a janela fechar sem querer
   function novoGrupo(onde) {
     const u = grupos().slice(-1)[0]; // o próximo grupo costuma repetir espécie, raça, grau e cor do anterior
@@ -282,13 +283,31 @@
     const especie = () => Object.keys(OP.species).find((s) => chave(s) === chave(q('species').value));
     const opcoes = (k) => ({ place: D.properties.map((p) => p.name).concat(D.places.map((p) => p.name)).filter((x, i, a) => a.indexOf(x) === i), species: Object.keys(OP.species), category: especie() ? OP.species[especie()].categories : [], breed: especie() ? OP.species[especie()].breeds : [], blood: OP.bloods, color: OP.colors, purpose: OP.purposes })[k];
     let antes = especie();
+    let raca = chave(q('breed').value);
+    const posto = { blood: q('blood').value, color: q('color').value };
+    const trocouRaca = () => {
+      const nova = chave(q('breed').value);
+      if (nova === raca) return;
+      const de = PADRAO[raca]; const para = PADRAO[nova];
+      raca = nova;
+      Object.keys(posto).forEach((n) => {
+        const i = q(n);
+        if (i.value !== posto[n]) return; // a pessoa já escolheu: fica o dela
+        const v = para ? para[n] : de && i.value === de[n] ? '' : i.value;
+        if (v === i.value) return;
+        i.value = v; posto[n] = v;
+        if (!matchMedia('(prefers-reduced-motion:reduce)').matches) i.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
+      });
+    };
     ligaMascaras(el);
     ligaCombos(el, opcoes, (k, digitando) => {
+      if (k === 'breed' && !digitando) trocouRaca();
       if (k !== 'species' || digitando || !especie() || especie() === antes) return;
       // trocou a espécie: categoria e raça que são da outra saem
       const fora = (n, l) => { if (antes && OP.species[antes][l].some((x) => chave(x) === chave(q(n).value)) && !opcoes(n).some((x) => chave(x) === chave(q(n).value))) q(n).value = ''; };
       fora('category', 'categories'); fora('breed', 'breeds');
       antes = especie();
+      trocouRaca();
     });
     el.addEventListener('input', () => { erro(el, ''); conta(); });
     q('all_mine').addEventListener('change', (e) => { abreDobra(el, 'dono', !e.target.checked); if (!e.target.checked) q('share').focus(); });
