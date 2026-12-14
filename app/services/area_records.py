@@ -233,6 +233,9 @@ def delete_client(db: Session, org_id: int | None, client_id: Any) -> None:
     client = get_client(db, org_id, client_id)
     if client is None:
         raise AreaRecordError("Não achei esse cliente. Atualize a página.")
+    from app.services import area_livestock
+
+    area_livestock.delete_for_client(db, client.id)
     db.delete(client)
 
 
@@ -339,9 +342,10 @@ def delete_property(db: Session, org_id: int | None, prop_id: Any) -> None:
     prop = get_property(db, org_id, prop_id)
     if prop is None:
         raise AreaRecordError("Não achei esse imóvel. Atualize a página.")
-    from app.services import area_glebas, sisgeo_saved
+    from app.services import area_glebas, area_livestock, sisgeo_saved
 
     area_glebas.delete_for_property(db, prop.id)
+    area_livestock.unlink_property(db, prop.id)
     sisgeo_saved.unlink(db, prop.id)
     db.delete(prop)
 
@@ -410,9 +414,10 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
 
 
 def reports_overview(db: Session, org_id: int | None) -> dict:
-    from app.services import caf_lookup, cnd_federal_lookup, ibama_cne_lookup, sisgeo_credits
+    from app.services import area_livestock, caf_lookup, cnd_federal_lookup, ibama_cne_lookup, sisgeo_credits
 
     data = overview(db, org_id)
+    livestock = area_livestock.counts(db, org_id)
     props = {p.id: p for p in list_properties(db, org_id)}
     clients = {c.id: c for c in list_clients(db, org_id)}
     data["reports"] = [saved_report_dict(r, props, clients) for r in list_saved_reports(db, org_id)]
@@ -422,6 +427,7 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     cnd_map = cnd_federal_lookup.get_cached_cnd_map(db, _org(org_id), client_docs)
     for item in data.get("clients") or []:
         doc = digits(item.get("document"))
+        item["livestock"] = livestock.get(item["id"])
         if len(doc) == 11 and doc in caf_map:
             item["caf"] = caf_map[doc]
         if len(doc) == 11 and doc in cnd_map:
@@ -445,6 +451,7 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     data["incra_ccir_portal_url"] = INCRA_CCIR_PORTAL_URL
     data["rfb_cnd_itr_portal_url"] = RFB_CND_ITR_PORTAL_URL
     data["rfb_cnd_cpf_portal_url"] = cnd_federal_lookup.RFB_CND_CPF_PORTAL_URL
+    data["mda_caf_portal_url"] = caf_lookup.MDA_CAF_PORTAL_URL
     data["credits_balance"] = sisgeo_credits.get_balance(db, _org(org_id))
     return data
 

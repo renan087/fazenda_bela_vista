@@ -30,20 +30,22 @@
   const leCaf = (c) => {
     const x = c && c.caf;
     if (!x) return null;
+    if (x.status === 'nao_pronaf') return { tem: false, naoPronaf: true, ruim: false, selo: 'Não é Pronaf', titulo: 'Não é público do Pronaf', dia: dia(x.consulted_at), x };
     if (x.status === 'nao_encontrado') return { tem: false, ruim: true, selo: 'Sem cadastro', titulo: 'Sem cadastro no CAF', dia: dia(x.consulted_at), x };
     if (x.status !== 'encontrado') return null;
     const sit = String(x.situacao || '').trim();
-    const ativo = /\bATIV[OA]\b/i.test(sit);
+    const ativo = /\bATIV[OA]\b/i.test(sit) || sit.toLowerCase() === 'guardado';
     const velho = vencido(x.data_validade);
     const nome = sit ? sit.charAt(0).toUpperCase() + sit.slice(1).toLowerCase() : 'Encontrado';
-    return { tem: true, ruim: !ativo || velho, selo: velho ? 'Vencido' : nome, titulo: velho ? 'Cadastro vencido' : `Cadastro ${nome.toLowerCase()}`, dia: dia(x.consulted_at), x };
+    return { tem: true, ruim: !ativo || velho, selo: velho ? 'Vencido' : nome, titulo: velho ? 'Cadastro vencido' : sit.toLowerCase() === 'guardado' ? 'Extrato CAF guardado' : `Cadastro ${nome.toLowerCase()}`, dia: dia(x.consulted_at), x };
   };
   const leCne = (c) => {
     const x = c && c.ibama_cne;
     if (!x || x.status === 'nao_emitida') return null;
     const quando = dia(x.consulted_at);
-    // PDF guardado à mão: só vale como negativa quando o texto do PDF foi lido
-    if (x.manual_upload && !/nada consta/i.test(x.mensagem || '')) return { lida: false, ruim: false, selo: 'Guardada', titulo: 'Certidão guardada', dia: quando, x };
+    // PDF guardado à mão: vale como lido quando o leitor extraiu Nada Consta ou constatou embargo
+    const msg = String(x.mensagem || '');
+    if (x.manual_upload && !/nada consta|constam? embargo/i.test(msg) && x.status !== 'positiva') return { lida: false, ruim: false, selo: 'Guardada', titulo: 'Certidão guardada', dia: quando, x };
     const negativa = x.status === 'negativa';
     const velha = vencido(x.validade_data);
     return { lida: true, ruim: !negativa || velha, negativa, velha, selo: !negativa ? 'Com embargo' : velha ? 'Vencida' : 'Negativa', titulo: !negativa ? 'Consta embargo' : velha ? 'Certidão vencida' : 'Certidão negativa', dia: quando, x };
@@ -79,10 +81,10 @@
     }
     if (k === 'caf') {
       const r = leCaf(item);
-      if (r) return { texto: r.tem && r.x.data_validade ? `${vencido(r.x.data_validade) ? 'Valeu' : 'Vale'} até ${r.x.data_validade}` : `Consultado em ${r.dia}`, selo: r.selo, cor: r.ruim ? 'is-warn' : 'is-ok' };
+      if (r && r.naoPronaf) return { texto: 'Marcado como não público do Pronaf', selo: 'Não é Pronaf', cor: 'is-ok' };
+      if (r) return { texto: r.tem && r.x.data_validade ? `${vencido(r.x.data_validade) ? 'Valeu' : 'Vale'} até ${r.x.data_validade}` : `Guardado em ${r.dia}`, selo: r.selo, cor: r.ruim ? 'is-warn' : 'is-ok' };
       if (doc.length === 14) return { texto: 'Só para pessoa física', parada: true };
       if (!doc) return { texto: 'Cadastre o CPF para consultar', editar: true };
-      if (!dados.caf_configured) return { texto: 'Consulta por aqui', parada: true, selo: 'Em breve', cor: 'is-warn' };
       return { texto: 'Ainda não consultado' };
     }
     if (k === 'cnd_cpf') {
@@ -95,7 +97,17 @@
     if (!doc) return { texto: 'Cadastre o CPF ou CNPJ para consultar', editar: true };
     if (k === 'emb') {
       const r = vistos[item.id];
-      return r ? { texto: `Consultado em ${dia(r.consulted_at)}`, selo: r.total ? plural(r.total) : 'Nada consta', cor: r.total ? 'is-err' : 'is-ok' } : { texto: 'Consulta na hora, pelo CPF ou CNPJ' };
+      if (r) return { texto: `Consultado em ${dia(r.consulted_at)}`, selo: r.total ? plural(r.total) : 'Nada consta', cor: r.total ? 'is-err' : 'is-ok' };
+      const cne = leCne(item);
+      if (cne && cne.lida) {
+        const ref = cne.x.emissao_data || cne.dia;
+        return {
+          texto: `Da certidão do IBAMA · ${ref}`,
+          selo: cne.negativa ? (cne.velha ? 'Vencida' : 'Nada consta') : 'Com embargo',
+          cor: !cne.negativa ? 'is-err' : cne.velha ? 'is-warn' : 'is-ok',
+        };
+      }
+      return { texto: 'Consulta na hora, pelo CPF ou CNPJ' };
     }
     const r = leCne(item);
     if (!r) return { texto: 'Ainda não emitida' };
@@ -175,30 +187,52 @@
         const i = u.informacoes_ufpa || {};
         const gente = (u.composicao_familiar || []).map((m) => m.nome).filter(Boolean);
         const parado = !st.erro && st.fora;
+        const daqui = !!dados.caf_configured;
+        const cart = (v, i2, t, d, p) => `<button type="button" class="ct-ec${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i2, 22, 1.7)}<b>${t}</b><small>${d}</small><span>${p}</span></button>`;
+        const btnNaoPronaf = `<button type="button" class="ct-lk" data-ct-naopronaf${st.carr || st.guarda ? ' disabled' : ''}><span>Produtor não se enquadra no Pronaf? <b>Marcar como não é público do Pronaf</b></span>${ic('ok', 17, 2.2)}</button>`;
+        const corpoVazio = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar PDF do CAF', 'Você emite no MDA e anexa o PDF aqui', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', 'O SiSGeo busca os dados no MDA', 'Automático')}</div>` : '')
+          + (st.via === 's' || !daqui
+            ? passos('do MDA (CAF)', `O CPF já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''} Envie o PDF do Extrato CAF para leitura automática.`)
+            : `<div class="ct-tr"><p class="ct-ex">Confira se o cliente está inscrito como agricultor familiar, qual é o enquadramento no Pronaf e até quando o cadastro vale.</p>${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`)
+          + btnNaoPronaf;
         return {
           t: 'Agricultura familiar', d: `Cadastro CAF de ${item.name}`,
-          papel: ['CAF', 'Agricultura familiar', cliente, vazio('Enquadramento', 96) + vazio('Vale até', 70), r && (r.tem ? campo('Enquadramento', r.x.enquadramento_pronaf) + campo('Vale até', r.x.data_validade) : campo('Resultado', 'Sem cadastro') + campo('Consultado em', r.dia)), r && r.ruim],
-          leg: r ? `<b>${esc(r.titulo)}</b>Consultado em ${r.dia}` : 'Consulta no cadastro do governo.',
-          corpo: r ? certo(r.titulo, r.tem ? (r.ruim ? 'Confira com o cliente antes de usar este cadastro.' : `${item.name} está no cadastro da agricultura familiar.`) : `Não achamos inscrição com o CPF de ${item.name}.`,
-            bloco(r.tem ? linha('Número', r.x.numero_ufpa, true) + linha('Enquadramento', r.x.enquadramento_pronaf) + linha('Vale até', r.x.data_validade) + linha('Atividade', u.atividade_principal) + linha('Município', i.municipio_uf) + linha('Uso da terra', i.condicao_posse) + linha('Família', gente.join(', ')) + linha('Consultado em', r.dia)
-              : linha('CPF', item.document_label, true) + linha('Consultado em', r.dia)), r.ruim)
-            : `<div class="ct-tr"><p class="ct-ex">Confira se o cliente está inscrito como agricultor familiar, qual é o enquadramento no Pronaf e até quando o cadastro vale.</p>${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`,
-          pe: r ? (dados.caf_configured ? denovo('Consultar de novo') : fechar) + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar extrato') : dados.caf_configured ? fechar : '') : fechar + acao('Consultar', st.carr || !st.aut),
+          papel: ['CAF', 'Agricultura familiar', cliente, vazio('Enquadramento', 96) + vazio('Vale até', 70), r && (r.naoPronaf ? campo('Situação', 'Não é público Pronaf') + campo('Marcado em', r.dia) : r.tem ? campo('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + campo('Vale até', r.x.data_validade || 'Veja no PDF') : campo('Resultado', 'Sem cadastro') + campo('Consultado em', r.dia)), r && r.ruim],
+          leg: r ? `<b>${esc(r.titulo)}</b>${r.naoPronaf ? `Marcado em ${r.dia}` : `Atualizado em ${r.dia}`}` : 'Extrato CAF (PDF) ou dispensa de Pronaf.',
+          corpo: r ? (r.naoPronaf
+            ? certo('Não é público do Pronaf', `${item.name} foi marcado fora do enquadramento Pronaf/CAF.`, bloco(linha('Situação', 'Não é público do Pronaf') + linha('Marcado em', r.dia)), false)
+            : certo(r.titulo, r.tem ? (r.ruim ? 'Confira com o cliente antes de usar este cadastro.' : `${item.name} está no cadastro da agricultura familiar.`) : `Não achamos inscrição com o CPF de ${item.name}.`,
+              bloco(r.tem ? linha('Número', r.x.numero_ufpa || 'Veja no PDF', !!r.x.numero_ufpa) + linha('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + linha('Vale até', r.x.data_validade || 'Veja no PDF') + linha('Atividade', u.atividade_principal) + linha('Município', i.municipio_uf) + linha('Uso da terra', i.condicao_posse) + linha('Família', gente.join(', ')) + linha('Atualizado em', r.dia)
+                : linha('CPF', item.document_label, true) + linha('Consultado em', r.dia)), r.ruim))
+            : corpoVazio(),
+          pe: r ? denovo(r.naoPronaf ? 'Alterar' : 'Trocar / Consultar') + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar PDF') : fechar)
+            : fechar + (daqui && st.via === 'a' ? acao('Consultar', st.carr || !st.aut) : ''),
         };
       },
       emb: () => {
         const r = tem();
-        const ruim = !!(r && r.total);
-        const q = r ? dia(r.consulted_at) : '';
+        const cne = !r && !st.refaz ? leCne(item) : null;
+        const daCne = !!(cne && cne.lida);
+        const ruim = r ? !!(r.total) : daCne ? !cne.negativa : false;
+        const q = r ? dia(r.consulted_at) : daCne ? (cne.x.emissao_data || cne.dia) : '';
+        const temRes = !!(r || daCne);
+        const titulo = r
+          ? (ruim ? `Consta${r.total === 1 ? '' : 'm'} ${plural(r.total)}` : 'Nada consta')
+          : daCne ? (ruim ? 'Consta embargo na certidão' : 'Nada consta') : '';
+        const desc = r
+          ? (ruim ? 'Confira com o cliente antes de seguir com o laudo.' : `Nenhuma área embargada no nome de ${item.name}.`)
+          : daCne ? (ruim ? 'A certidão do IBAMA anexada indica embargo.' : `Confirmado pela certidão do IBAMA guardada (${cne.x.validade_data ? `vale até ${cne.x.validade_data}` : q}).`) : '';
+        const fatos = r
+          ? (ruim ? (r.embargos || []).map((e) => bloco(linha('Termo', e.num_tad, true) + linha('Município', [e.municipio, e.uf].filter(Boolean).join(', ')) + linha('Área embargada', e.area_embargada_ha ? `${Number(e.area_embargada_ha).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ha` : '') + linha('Data', e.dat_embargo))).join('') : bloco(linha(docNome, item.document_label, true) + linha('Consultado em', q)))
+          : daCne ? bloco(linha('Origem', 'Certidão do IBAMA anexada') + linha('Número da certidão', cne.x.numero_certidao, true) + linha('Emitida em', cne.x.emissao_data) + linha('Vale até', cne.x.validade_data)) : '';
         return {
           t: 'Embargos no IBAMA', d: `Consulta pelo ${docNome} de ${item.name}`,
-          papel: ['Embargos', 'Consulta ao IBAMA', cliente, vazio('Resultado', 104) + vazio('Consultado em', 70), r && campo('Resultado', ruim ? plural(r.total) : 'Nada consta') + campo('Consultado em', q), ruim],
-          leg: r ? `<b>${ruim ? 'Consta embargo' : 'Nada consta'}</b>Consultado em ${q}` : 'Consulta gratuita, só para conferência.',
-          corpo: (r ? certo(ruim ? `Consta${r.total === 1 ? '' : 'm'} ${plural(r.total)}` : 'Nada consta', ruim ? 'Confira com o cliente antes de seguir com o laudo.' : `Nenhuma área embargada no nome de ${item.name}.`,
-            ruim ? (r.embargos || []).map((e) => bloco(linha('Termo', e.num_tad, true) + linha('Município', [e.municipio, e.uf].filter(Boolean).join(', ')) + linha('Área embargada', e.area_embargada_ha ? `${Number(e.area_embargada_ha).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ha` : '') + linha('Data', e.dat_embargo))).join('') : bloco(linha(docNome, item.document_label, true) + linha('Consultado em', q)), ruim)
+          papel: ['Embargos', 'Consulta ao IBAMA', cliente, vazio('Resultado', 104) + vazio('Consultado em', 70), temRes && campo('Resultado', r ? (ruim ? plural(r.total) : 'Nada consta') : (ruim ? 'Com embargo' : 'Nada consta')) + campo(daCne ? 'Certidão de' : 'Consultado em', q), ruim],
+          leg: temRes ? `<b>${ruim ? 'Consta embargo' : 'Nada consta'}</b>${daCne ? `Da certidão do IBAMA (${q})` : `Consultado em ${q}`}` : 'Consulta gratuita, só para conferência.',
+          corpo: (temRes ? certo(titulo, desc, fatos, ruim)
             : `<div class="ct-tr"><p class="ct-ex">Veja na hora se há alguma área embargada no nome do cliente.</p>${st.erro ? aviso(...st.erro) : ''}</div>`)
-            + `<button type="button" class="ct-lk" data-ct-cne${st.carr ? ' disabled' : ''}><span>Vai levar ao banco? <b>Use a Certidão do IBAMA</b></span>${ic('vai', 17, 2)}</button>`,
-          pe: r ? fechar + denovo('Consultar de novo') : fechar + acao('Consultar', st.carr),
+            + `<button type="button" class="ct-lk" data-ct-cne${st.carr ? ' disabled' : ''}><span>${daCne ? 'Ver ou baixar a' : 'Vai levar ao banco?'} <b>${daCne ? 'Certidão do IBAMA' : 'Use a Certidão do IBAMA'}</b></span>${ic('vai', 17, 2)}</button>`,
+          pe: temRes ? fechar + denovo('Consultar na hora') : fechar + acao('Consultar', st.carr),
         };
       },
       cne: () => {
@@ -311,11 +345,13 @@
         const upUrl = k === 'ccir' ? `/sisgeo/imoveis/${item.id}/ccir/upload`
           : k === 'cnd_itr' ? `/sisgeo/imoveis/${item.id}/cnd-itr/upload`
           : k === 'cnd_cpf' ? '/sisgeo/cnd-cpf/upload'
+          : k === 'caf' ? '/sisgeo/caf/upload'
           : '/sisgeo/ibama/cne/upload';
         const d = await envia(upUrl, (k === 'ccir' || k === 'cnd_itr') ? { arquivo: f } : { client_id: String(item.id), arquivo: f });
         if (k === 'ccir') item.ccir_doc = d;
         else if (k === 'cnd_itr') item.cnd_itr_doc = d;
         else if (k === 'cnd_cpf') item.cnd_cpf = d;
+        else if (k === 'caf') item.caf = d;
         else item.ibama_cne = d;
         st.refaz = false;
         ctx.aoMudar();
@@ -335,7 +371,7 @@
       if (v === soEst) return;
       soEst = v;
       if (v) {
-        const [t, d] = v === 'tipo' ? ['Este arquivo não é PDF', 'O documento precisa estar em PDF.'] : v === 'varios' ? ['Solte um arquivo por vez', 'Cada documento é um PDF só.'] : [tem() || (st.k === 'ccir' ? item.ccir_doc : st.k === 'cnd_itr' ? item.cnd_itr_doc : st.k === 'cnd_cpf' ? leCnd(item) : leCne(item)) ? 'Solte para trocar o PDF' : 'Solte o PDF aqui', 'Pode soltar em qualquer lugar da janela, até 10 MB'];
+        const [t, d] = v === 'tipo' ? ['Este arquivo não é PDF', 'O documento precisa estar em PDF.'] : v === 'varios' ? ['Solte um arquivo por vez', 'Cada documento é um PDF só.'] : [tem() || (st.k === 'ccir' ? item.ccir_doc : st.k === 'cnd_itr' ? item.cnd_itr_doc : st.k === 'cnd_cpf' ? leCnd(item) : st.k === 'caf' ? leCaf(item) : leCne(item)) ? 'Solte para trocar o PDF' : 'Solte o PDF aqui', 'Pode soltar em qualquer lugar da janela, até 10 MB'];
         so.innerHTML = `<div>${folha(v === 'ok' ? 'M35 40v28M24 58l11 11 11-11' : 'M25 45l20 20M45 45 25 65')}<b>${t}</b><small>${d}</small></div>`;
         so.classList.toggle('is-ruim', v !== 'ok');
       }
@@ -346,7 +382,7 @@
       const d = e.dataTransfer;
       if (!d || ![...d.types].includes('Files')) return;
       e.preventDefault();
-      if (!['ccir', 'cnd_itr', 'cnd_cpf', 'cne'].includes(st.k) || st.carr || st.guarda) { d.dropEffect = 'none'; return; }
+      if (!['ccir', 'cnd_itr', 'cnd_cpf', 'caf', 'cne'].includes(st.k) || st.carr || st.guarda) { d.dropEffect = 'none'; return; }
       const it = [...(d.items || [])].filter((i) => i.kind === 'file');
       const v = it.length > 1 ? 'varios' : it.length && it[0].type && it[0].type !== 'application/pdf' ? 'tipo' : 'ok';
       d.dropEffect = v === 'ok' ? 'copy' : 'none';
@@ -360,7 +396,7 @@
       e.preventDefault();
       clearTimeout(soT);
       solta('');
-      if (!['ccir', 'cnd_itr', 'cnd_cpf', 'cne'].includes(st.k) || st.carr || st.guarda) return;
+      if (!['ccir', 'cnd_itr', 'cnd_cpf', 'caf', 'cne'].includes(st.k) || st.carr || st.guarda) return;
       const f = [...((e.dataTransfer && e.dataTransfer.files) || [])];
       if (f.length === 1) guarda(f[0]);
       else if (f.length) { st.erroArq = 'Solte um arquivo por vez.'; st.refaz = true; st.via = 's'; pinta('[data-ct-escolhe]'); }
@@ -387,6 +423,19 @@
       else if (tem1('vai')) consulta();
       else if (tem1('refaz')) { limpa(); st.refaz = true; pinta('[data-ct-t]'); }
       else if (tem1('cne')) { limpa(); st.k = 'cne'; pinta('[data-ct-t]'); }
+      else if (tem1('naopronaf')) {
+        if (st.carr || st.guarda) return;
+        st.carr = true; st.erro = null;
+        pinta('[data-ct-x]');
+        try {
+          item.caf = await envia('/sisgeo/caf/nao-pronaf', { client_id: String(item.id) });
+          st.refaz = false;
+          ctx.aoMudar();
+          ctx.avisa('Marcado como não é público do Pronaf.');
+        } catch (err) { st.erro = motivo(err); }
+        st.carr = false;
+        if (st.viva) pinta('[data-ct-res]');
+      }
       else if (tem1('via')) { st.via = b.dataset.ctVia; st.erro = null; st.erroArq = ''; pinta(`[data-ct-via="${st.via}"]`); }
     });
     raiz.addEventListener('change', (e) => {

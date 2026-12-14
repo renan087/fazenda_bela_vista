@@ -459,3 +459,34 @@ def test_save_and_get_property_cnd_itr_pdf():
 
     with pytest.raises(ar.AreaRecordError):
         ar.save_property_cnd_itr_pdf(db, 1, prop.id, pdf_bytes=b"nao e pdf", filename="x.txt", user_email="tec@astec.com")
+
+
+def test_document_reader_reads_ibama_cne_negative_and_positive(monkeypatch):
+    from datetime import date
+    from app.services import document_reader
+
+    neg_txt = (
+        "INSTITUTO BRASILEIRO DO MEIO AMBIENTE - IBAMA\n"
+        "Certidão de Embargo\n"
+        "Número da Certidão: URYCSY6ZWMXFK8E3\n"
+        "Emitido em: 13/12/2026\n"
+        "Validade até: 12/01/2027\n"
+        "NADA CONSTA NA LISTA DE EMBARGOS DO IBAMA\n"
+    )
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: neg_txt)
+    r_neg = document_reader.read_document(b"%PDF-1.4\n%%EOF", "ibama_cne")
+    assert r_neg.kind == "ibama_cne"
+    assert r_neg.number == "URYCSY6ZWMXFK8E3"
+    assert r_neg.issued_on == date(2026, 12, 13)
+    assert r_neg.valid_until == date(2027, 1, 12)
+    assert r_neg.extra["status"] == "negativa"
+
+    pos_txt = (
+        "Certidão de Embargo\n"
+        "Número da Certidão: POS1234567890\n"
+        "Emitido em: 13/12/2026\n"
+        "CONSTAM EMBARGOS ativos — TERMO DE EMBARGO nº 998877\n"
+    )
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: pos_txt)
+    r_pos = document_reader.read_document(b"%PDF-1.4\n%%EOF", "ibama_cne")
+    assert r_pos.extra["status"] == "positiva"

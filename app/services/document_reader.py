@@ -140,3 +140,58 @@ def _cnd_cpf(text: str) -> dict:
         "valid_until": valid,
         "extra": {"status": status, "situacao": situacao},
     }
+
+
+@reader(
+    "ibama_cne",
+    title="Certidão do IBAMA",
+    marks=r"(?:CERTID[AÃ]O\s+DE\s+EMBARGO|LISTA\s+DE\s+EMBARGOS\s+DO\s+IBAMA|TERMOS?\s+DE\s+EMBARGO)",
+)
+def _ibama_cne(text: str) -> dict:
+    num = find(text, r"(?:N[uú]mero\s+da\s+Certid[aã]o|C[oó]digo\s+para\s+Consulta)\s*:?\s*([A-Z0-9]{8,32})").upper()
+    issued = find_date(text, r"Emitid[oa]\s+em")
+    valid = find_date(text, r"Validade\s+at[eé]") or find_date(text, r"V[aá]lid[oa]\s+at[eé]")
+    if re.search(r"NADA\s+CONSTA", text, _FLAGS):
+        status, msg = "negativa", "NADA CONSTA NA LISTA DE EMBARGOS DO IBAMA"
+    elif re.search(r"(?:CONSTAM?\s+EMBARGOS?|TERMO\s+DE\s+EMBARGO|AUTUA[CÇ][AÃ]O|N[UÚ]MERO\s+DO\s+TAD)", text, _FLAGS):
+        status, msg = "positiva", "Constam embargos na certidão oficial do IBAMA."
+    else:
+        status, msg = "", ""
+    return {
+        "number": num,
+        "reference": f"Certidão {num}" if num else "",
+        "issued_on": issued,
+        "valid_until": valid,
+        "extra": {"status": status, "mensagem": msg},
+    }
+
+
+@reader(
+    "caf",
+    title="Extrato CAF",
+    marks=r"(?:CADASTRO\s+NACIONAL\s+DA\s+AGRICULTURA\s+FAMILIAR|EXTRATO\s+DO\s+CAF|UNIDADE\s+FAMILIAR\s+DE\s+PRODU[CÇ][AÃ]O\s+AGR[AÁ]RIA)",
+)
+def _caf(text: str) -> dict:
+    num = find(text, r"(?:N[uú]mero\s+(?:do\s+CAF|da\s+UFPA|CAF)|UFPA)\s*:?\s*([A-Z]{2}[0-9A-Z.\-/]{8,30})").upper()
+    if not num:
+        num = find(text, r"\b([A-Z]{2}\d{6}\.\d{2}\.\d{6,12}CAF)\b").upper()
+    issued = find_date(text, r"Data\s+de\s+(?:inscri[cç][aã]o|emiss[aã]o)") or find_date(text, r"Emitid[oa]\s+em")
+    valid = find_date(text, r"(?:Data\s+de\s+)?Validade") or find_date(text, r"V[aá]lid[oa]\s+at[eé]")
+    sit = find(text, r"Situa[cç][aã]o(?:\s+da\s+inscri[cç][aã]o)?\s*:?\s*(ATIV[OA]|INATIV[OA]|SUSPENS[OA]|CANCELAD[OA]|EXPIRAD[OA])").upper()
+    enq = find(text, r"Enquadramento(?:\s+PRONAF)?\s*:?\s*([^\n\r]{2,60})")
+    ativ = find(text, r"Atividade\s+Principal\s*:?\s*([^\n\r]{2,80})")
+    mun = find(text, r"Munic[ií]pio(?:\s*/\s*UF)?\s*:?\s*([^\n\r]{2,60})")
+    posse = find(text, r"Condi[cç][aã]o\s+de\s+Posse[^\n\r:]*:\s*([^\n\r]{2,60})")
+    return {
+        "number": num,
+        "reference": f"CAF {num}" if num else "",
+        "issued_on": issued,
+        "valid_until": valid,
+        "extra": {
+            "situacao": sit or "ATIVA",
+            "enquadramento_pronaf": enq,
+            "atividade_principal": ativ,
+            "municipio_uf": mun,
+            "condicao_posse": posse,
+        },
+    }

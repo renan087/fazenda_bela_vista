@@ -288,6 +288,8 @@
   });
   const menuClient = (c, reps) => `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(c.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
       <div class="ri-menu-p" role="menu" data-menu-p hidden>${reps.length ? `<a role="menuitem" href="/sisgeo/laudos?cliente=${c.id}">${ic('eye', 17)}Ver laudos</a><hr>` : ''}<button type="button" role="menuitem" class="is-danger" data-act="del-client" data-id="${c.id}">${ic('trash', 17)}Excluir cliente</button></div></div>`;
+  // a relação de animais para o banco tem página própria
+  const semoventes = (c) => `<a class="ri-li" href="/sisgeo/clientes/${c.id}/semoventes"><span class="ri-li-t"><b>Relação de semoventes</b><small>${c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Ainda não montada'}</small></span>${ic('chev', 17, 2)}</a>`;
   const sideClient = (c) => {
     const props = data.properties.filter((p) => p.client_id === c.id);
     const reps = data.reports.filter((r) => r.client_id === c.id);
@@ -301,7 +303,7 @@
         <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar cliente</button>
       </div></div>
       ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
-      ${block('Documentos e consultas', docRow('caf', 'Agricultura familiar (CAF)', c) + docRow('cnd_cpf', 'CND Federal (CPF)', c) + docRow('emb', 'Embargos no IBAMA', c) + docRow('cne', 'Certidão do IBAMA', c))}
+      ${block('Documentos e consultas', docRow('caf', 'Agricultura familiar (CAF)', c) + docRow('cnd_cpf', 'CND Federal (CPF)', c) + docRow('emb', 'Embargos no IBAMA', c) + docRow('cne', 'Certidão do IBAMA', c) + semoventes(c))}
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
       ${block(`Imóveis <span>${props.length}</span>`, props.length ? props.map((p) => `<button type="button" class="ri-li" data-act="go-prop" data-id="${p.id}"><span class="ri-li-t"><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span>${ic('chev', 17, 2)}</button>`).join('') : '<p class="ri-nada">Nenhum imóvel deste cliente.</p>')}
       ${block(`Laudos <span>${reps.length}</span>`, reps.length ? miniReports(reps) : '<p class="ri-nada">Nenhum laudo salvo ainda.</p>')}`;
@@ -546,6 +548,13 @@
       add('CPF do titular', x.document_label, doc);
       add('Data de nascimento', x.birth_date_label);
       add('Nome', x.name);
+    } else if (qual === 'caf') {
+      copiado = doc;
+      copiadoLabel = 'CPF';
+      site = 'do MDA (CAF)';
+      url = data.mda_caf_portal_url || 'https://caf.mda.gov.br/consulta-publica/ufpa';
+      add('CPF do agricultor', x.document_label, doc);
+      add('Nome', x.name);
     } else {
       add(docNome, x.document_label, doc);
       add('Nome', x.name);
@@ -629,7 +638,7 @@
         runDelete(`/sisgeo/imoveis/${id}/excluir`, `Excluir ${p.name}?`, `O cadastro e o perímetro saem da lista.${p.glebas ? ` ${plural(p.glebas, 'gleba será apagada', 'glebas serão apagadas')} junto.` : ''} ${p.reports ? `${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'Isso não pode ser desfeito.'}`);
         break;
       case 'del-client':
-        runDelete(`/sisgeo/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.` : 'O cliente sai da lista. Isso não pode ser desfeito.');
+        runDelete(`/sisgeo/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.${c.livestock ? ' A relação de semoventes é apagada.' : ''}` : `O cliente sai da lista.${c.livestock ? ' A relação de semoventes é apagada junto.' : ''} Isso não pode ser desfeito.`);
         break;
       case 'del-report':
         runDelete(`/sisgeo/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');

@@ -533,8 +533,29 @@ def emit_ibama_cne(
 
 
 def _extract_cne_metadata_from_pdf(pdf_bytes: bytes) -> dict[str, str]:
-    """Tenta extrair metadados básicos de uma CNE oficial do IBAMA usando apenas a stdlib (`zlib`)."""
+    """Extrai metadados da CNE do IBAMA usando o motor `document_reader` (pyhanko/ToUnicode), com fallback zlib."""
+    from app.services import document_reader
+
+    meta: dict[str, str] = {}
+    reading = document_reader.read_document(pdf_bytes, "ibama_cne")
+    if reading:
+        if reading.number:
+            meta["numero_certidao"] = reading.number[:80]
+        if reading.issued_on:
+            meta["emissao_data"] = reading.issued_on.strftime("%d/%m/%Y")
+        if reading.valid_until:
+            meta["validade_data"] = reading.valid_until.strftime("%d/%m/%Y")
+        if reading.extra.get("status"):
+            meta["status"] = reading.extra["status"]
+        if reading.extra.get("mensagem"):
+            meta["mensagem"] = reading.extra["mensagem"]
+        if meta.get("numero_certidao") or meta.get("mensagem") or meta.get("validade_data"):
+            return meta
+
     chunks: list[str] = []
+    extracted_txt = document_reader.pdf_text(pdf_bytes)
+    if extracted_txt:
+        chunks.append(extracted_txt)
     try:
         chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
         for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
@@ -546,11 +567,10 @@ def _extract_cne_metadata_from_pdf(pdf_bytes: bytes) -> dict[str, str]:
     except Exception:
         pass
     text_all = "\n".join(chunks)
-    meta: dict[str, str] = {}
     m_num = re.search(r"(?:N[uú]mero\s+da\s+Certid[aã]o|C[oó]digo\s+para\s+Consulta)\s*:\s*([A-Z0-9]{8,32})", text_all, flags=re.IGNORECASE)
     if m_num:
         meta["numero_certidao"] = m_num.group(1).strip().upper()[:80]
-    m_emi = re.search(r"Emitido\s+em\s*:\s*(\d{2}/\d{2}/\d{4})", text_all, flags=re.IGNORECASE)
+    m_emi = re.search(r"Emitid[oa]\s+em\s*:\s*(\d{2}/\d{2}/\d{4})", text_all, flags=re.IGNORECASE)
     if m_emi:
         meta["emissao_data"] = m_emi.group(1).strip()
     m_val = re.search(r"Validade\s+at[eé]\s*:\s*(\d{2}/\d{2}/\d{4})", text_all, flags=re.IGNORECASE)
@@ -559,6 +579,9 @@ def _extract_cne_metadata_from_pdf(pdf_bytes: bytes) -> dict[str, str]:
     if re.search(r"NADA\s+CONSTA", text_all, flags=re.IGNORECASE):
         meta["status"] = "negativa"
         meta["mensagem"] = "NADA CONSTA NA LISTA DE EMBARGOS DO IBAMA"
+    elif re.search(r"(?:CONSTAM?\s+EMBARGOS?|TERMO\s+DE\s+EMBARGO)", text_all, flags=re.IGNORECASE):
+        meta["status"] = "positiva"
+        meta["mensagem"] = "Constam embargos na certidão oficial do IBAMA."
     return meta
 
 

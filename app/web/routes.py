@@ -27144,6 +27144,88 @@ async def area_records_caf_consult(
     return JSONResponse({"ok": True, "data": result})
 
 
+@router.post("/sisgeo/caf/upload")
+async def area_records_caf_upload(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    cpf: str = Form(""),
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Anexa manualmente o PDF do Extrato CAF e lê os dados via document_reader (custo zero)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, caf_lookup
+
+    raw_cpf = (cpf or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_cpf = client.document or raw_cpf
+
+    content = await arquivo.read(caf_lookup.MAX_RECEIPT_BYTES + 1)
+    fname = (arquivo.filename or "extrato_caf.pdf").rsplit("/", 1)[-1]
+    try:
+        result = await run_in_threadpool(
+            caf_lookup.save_manual_caf_pdf,
+            db,
+            organization_id=user.organization_id,
+            cpf=raw_cpf,
+            pdf_bytes=content,
+            filename=fname,
+            requested_by=user.email or "",
+        )
+    except caf_lookup.CafLookupError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada ao anexar PDF manual do CAF")
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF do CAF agora."}, status_code=500)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/sisgeo/caf/nao-pronaf")
+async def area_records_caf_nao_pronaf(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    cpf: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Marca o cliente como não público do Pronaf para dispensar consulta ao CAF (custo zero)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, caf_lookup
+
+    raw_cpf = (cpf or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_cpf = client.document or raw_cpf
+    try:
+        result = await run_in_threadpool(
+            caf_lookup.mark_caf_nao_pronaf,
+            db,
+            organization_id=user.organization_id,
+            cpf=raw_cpf,
+            requested_by=user.email or "",
+        )
+    except caf_lookup.CafLookupError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada ao marcar cliente como não público do Pronaf")
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar esta marcação agora."}, status_code=500)
+    return JSONResponse({"ok": True, "data": result})
+
+
 @router.post("/sisgeo/ibama/triagem")
 async def area_records_ibama_free_screening(
     request: Request,
@@ -27705,6 +27787,174 @@ def area_records_property_delete(request: Request, prop_id: int, csrf_token: str
     return _area_record_reply(db, user, lambda: area_records.delete_property(db, _area_scope(user), prop_id), "Imóvel excluído. Os laudos dele continuam salvos.")
 
 
+# ---- Relação de semoventes do cliente (declaração de animais para o banco)
+
+@router.get("/sisgeo/clientes/{client_id}/semoventes")
+def area_livestock_page(
+    request: Request,
+    client_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_livestock, area_records
+
+    try:
+        data = area_livestock.overview(db, _area_scope(user), client_id)
+    except area_records.AreaRecordError:
+        return _redirect("/sisgeo/imoveis?aba=clientes")
+    return templates.TemplateResponse(
+        "area_livestock.html",
+        _base_context(request, user, csrf_token, "area_analysis", title="Relação de semoventes", ax_active="imoveis", **_sisgeo_ctx(user),
+                      smv_data=data, smv_options=area_livestock.options()),
+    )
+
+
+def _area_livestock_reply(db: Session, user: User, client_id: int, action, ok_message: str) -> JSONResponse:
+    """Roda a ação, grava e devolve a relação inteira. `action` pode devolver o id do que mudou."""
+    from app.services import area_livestock, area_records
+
+    try:
+        changed = action()
+        db.commit()
+        data = area_livestock.overview(db, _area_scope(user), client_id)
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar a relação de semoventes")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+    return JSONResponse({"ok": True, "message": ok_message, "id": changed, "data": data})
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/salvar")
+def area_livestock_save(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live
+
+    return _area_livestock_reply(db, user, client_id, lambda: live.save_group(db, _area_scope(user), client_id, live.parse_payload(dados), user.email or "").id, "Animais salvos.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/grupos/{group_id}/excluir")
+def area_livestock_delete(request: Request, client_id: int, group_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live
+
+    return _area_livestock_reply(db, user, client_id, lambda: live.delete_group(db, _area_scope(user), client_id, group_id), "Grupo excluído.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/copiar")
+def area_livestock_copy(request: Request, client_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live
+
+    return _area_livestock_reply(db, user, client_id, lambda: live.copy_last(db, _area_scope(user), client_id, user.email or ""), "Relação copiada. Confira os números.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/marca")
+def area_livestock_brand_save(
+    request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), imagem: UploadFile | None = File(None),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user_web),
+):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live
+
+    raw = imagem.file.read(live.MAX_FILE_BYTES + 1) if imagem and imagem.filename else None
+    return _area_livestock_reply(db, user, client_id, lambda: live.save_brand(db, _area_scope(user), client_id, live.parse_payload(dados), raw, user.email or ""), "Marca salva.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/declaracoes")
+async def area_livestock_declarations_save(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Uma declaração por imóvel; o PDF de cada uma chega em `pdf_<posição>`."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live
+
+    files = {}
+    for key, value in (await request.form()).multi_items():
+        if re.fullmatch(r"pdf_[0-9]{1,3}", key) and getattr(value, "filename", ""):
+            files[int(key[4:])] = (value.filename, await value.read(live.MAX_FILE_BYTES + 1))
+    return _area_livestock_reply(db, user, client_id, lambda: live.save_declarations(db, _area_scope(user), client_id, live.parse_payload(dados), files, user.email or ""), "Declaração salva.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/semoventes/emitir")
+def area_livestock_emit(request: Request, client_id: int, csrf_token: str = Form(...), dados: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_livestock as live
+
+    return _area_livestock_reply(db, user, client_id, lambda: live.emit(db, _area_scope(user), client_id, live.parse_payload(dados), user.email or "").id, "PDF pronto para imprimir e assinar.")
+
+
+def _area_livestock_file(db: Session, user: User, read, media_type: str, missing: str) -> Response:
+    from app.services import area_records
+
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    try:
+        found = read(_area_scope(user))
+    except area_records.AreaRecordError:
+        found = None
+    if not found:
+        return JSONResponse({"ok": False, "message": missing}, status_code=404)
+    content, disposition = found
+    return Response(content, media_type=media_type, headers={"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"})
+
+
+@router.get("/sisgeo/clientes/{client_id}/semoventes/marca")
+def area_livestock_brand_image(client_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_livestock as live
+
+    def read(scope):
+        image = live.brand_image(db, scope, client_id)
+        return (image, "inline") if image else None
+
+    return _area_livestock_file(db, user, read, "image/png", "A marca ainda não tem desenho.")
+
+
+@router.get("/sisgeo/clientes/{client_id}/semoventes/declaracoes/{declaration_id}/pdf")
+def area_livestock_declaration_pdf(client_id: int, declaration_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_livestock as live
+
+    def read(scope):
+        found = live.declaration_pdf(db, scope, client_id, declaration_id)
+        return (found[0], f'attachment; filename="{found[1]}"') if found else None
+
+    return _area_livestock_file(db, user, read, "application/pdf", "Não achei o PDF dessa declaração.")
+
+
+@router.get("/sisgeo/clientes/{client_id}/semoventes/emitidas/{document_id}/pdf")
+def area_livestock_document_pdf(client_id: int, document_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    from app.services import area_livestock as live
+
+    def read(scope):
+        found = live.document_pdf(db, scope, client_id, document_id)
+        return (found[0], f'attachment; filename="{found[1]}"') if found else None
+
+    return _area_livestock_file(db, user, read, "application/pdf", "Não achei essa relação.")
+
+
 # ---- Glebas do imóvel (crédito rural)
 
 @router.get("/sisgeo/imoveis/{prop_id}/glebas")
@@ -27853,7 +28103,7 @@ def area_records_municipalities(uf: str = "", cidade: str = "", user: User = Dep
 
 @router.get("/sisgeo/enderecos")
 def area_records_addresses(q: str = "", cidade: str = "", ampliar: bool = False, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
-    """Sugestões de endereço enquanto a pessoa digita. Sem `q`, devolve só a cidade de partida. `ampliar` procura também nas outras cidades já cadastradas."""
+    """Sugestões de endereço enquanto a pessoa digita. Sem `q`, devolve só a cidade de partida. `ampliar` procura também no resto do Brasil."""
     denied = _area_analysis_denied(user)
     if denied:
         return denied
@@ -27862,7 +28112,7 @@ def area_records_addresses(q: str = "", cidade: str = "", ampliar: bool = False,
     city, uf = address_search.split_city(cidade[:140]) if cidade.strip() else area_records.default_city(db, _area_scope(user))
     try:
         others = area_records.known_cities(db, _area_scope(user)) if ampliar and q.strip() else []
-        return JSONResponse({"ok": True, **address_search.search(q, city, uf, others)})
+        return JSONResponse({"ok": True, **address_search.search(q, city, uf, others, brazil=ampliar)})
     except address_search.AddressServiceDown:
         return JSONResponse({"ok": False, "message": "A busca de endereços não respondeu agora. Tente de novo ou digite à mão."}, status_code=502)
 

@@ -418,3 +418,40 @@ def test_consult_caf_downloads_and_caches_official_pdf_receipt():
     assert content == pdf_sample
     assert ct == "application/pdf"
     assert fname.endswith(".pdf") and "BA012026" in fname
+
+
+def test_save_manual_caf_pdf_uses_document_reader_and_mark_nao_pronaf(monkeypatch):
+    from app.services import document_reader
+
+    db = _make_db()
+    s = _settings()
+    sample_txt = (
+        "CADASTRO NACIONAL DA AGRICULTURA FAMILIAR - CAF\n"
+        "EXTRATO DO CAF - UNIDADE FAMILIAR DE PRODUÇÃO AGRÁRIA\n"
+        "Número do CAF: BA012026.01.000777888CAF\n"
+        "Situação: ATIVA\n"
+        "Enquadramento PRONAF: Grupo V\n"
+        "Data de Validade: 15/08/2027\n"
+        "Atividade Principal: Cafeicultura\n"
+        "Município/UF: Planalto/BA\n"
+    )
+    monkeypatch.setattr(document_reader, "pdf_text", lambda _b: sample_txt)
+
+    pdf_bytes = b"%PDF-1.4\n%%EOF"
+    res = cl.save_manual_caf_pdf(db, organization_id=70, cpf=VALID_CPF, pdf_bytes=pdf_bytes, requested_by="tec@astec.com", settings=s)
+    assert res["status"] == "encontrado"
+    assert res["numero_ufpa"] == "BA012026.01.000777888CAF"
+    assert res["situacao"] == "ATIVA"
+    assert res["enquadramento_pronaf"] == "Grupo V"
+    assert res["data_validade"] == "15/08/2027"
+    assert res["has_receipt"] is True
+
+    # Marcar como não é público do Pronaf
+    res_np = cl.mark_caf_nao_pronaf(db, organization_id=70, cpf=VALID_CPF, requested_by="tec@astec.com", settings=s)
+    assert res_np["status"] == "nao_pronaf"
+    assert res_np["situacao"] == "Não é público do Pronaf"
+    assert res_np["has_receipt"] is False
+
+    # Aparece no mapa em cache da ficha do cliente
+    cmap = cl.get_cached_caf_map(db, 70, [VALID_CPF], settings=s)
+    assert cmap[VALID_CPF]["status"] == "nao_pronaf"

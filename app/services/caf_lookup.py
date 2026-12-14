@@ -41,8 +41,9 @@ logger = logging.getLogger(__name__)
 INFOSIMPLES_CAF_URL = "https://api.infosimples.com/api/v2/consultas/mda/caf/ufpa"
 INFOSIMPLES_SERVICE_STATUS_URL = "https://api.infosimples.com/api/admin/service"
 INFOSIMPLES_CAF_SERVICE = "mda/caf/ufpa"
+MDA_CAF_PORTAL_URL = "https://caf.mda.gov.br/consulta-publica/ufpa"
 CAF_SOURCE = "CAF / MDA (Extrato Público UFPA · via Infosimples)"
-MAX_RECEIPT_BYTES = 5 * 1024 * 1024  # 5 MB máximo por comprovante
+MAX_RECEIPT_BYTES = 10 * 1024 * 1024  # 10 MB máximo por comprovante
 
 _STATUS_CACHE_TTL_S = 300.0  # 5 minutos (no máximo 12 req/h; limite gratuito da Infosimples é 100/h)
 _STATUS_CACHE_LOCK = threading.Lock()
@@ -784,3 +785,174 @@ def consult_caf(
         db.commit()
         db.refresh(cached)
         return _format_cached_row(cached, from_cache=False)
+
+
+def save_manual_caf_pdf(
+    db: Session,
+    *,
+    organization_id: int | None,
+    cpf: Any,
+    pdf_bytes: bytes,
+    filename: str = "",
+    requested_by: str = "",
+    settings: Any | None = None,
+) -> dict[str, Any]:
+    """Guarda o PDF do Extrato CAF emitido manualmente no portal do MDA, lendo os campos via `document_reader` (custo zero)."""
+    from app.services import document_reader
+
+    s = settings or get_settings()
+    cpf_digits = validate_cpf(cpf)
+    if not pdf_bytes:
+        raise CafLookupError("Envie o arquivo PDF do Extrato CAF.", status_code=422)
+    if len(pdf_bytes) > MAX_RECEIPT_BYTES:
+        raise CafLookupError("O PDF do Extrato CAF ultrapassa o limite de 10 MB.", status_code=422)
+    if not pdf_bytes.lstrip().startswith(b"%PDF"):
+        raise CafLookupError("Arquivo inválido. Envie o PDF original do Extrato CAF.", status_code=422)
+
+    reading = document_reader.read_document(pdf_bytes, "caf")
+    now = _now_utc()
+    numero = (reading.number or "").strip()[:80]
+    situacao = (reading.extra.get("situacao") or "ATIVA").strip()[:40] if reading else "Guardado"
+    enquadramento = (reading.extra.get("enquadramento_pronaf") or "").strip()[:80]
+    validade = reading.valid_until.strftime("%d/%m/%Y") if reading.valid_until else ""
+    payload = {
+        "manual_upload": True,
+        "numero_ufpa": numero,
+        "situacao": situacao,
+        "enquadramento_pronaf": enquadramento,
+        "data_validade": validade,
+        "atividade_principal": (reading.extra.get("atividade_principal") or "").strip()[:120],
+        "informacoes_ufpa": {
+            "municipio_uf": (reading.extra.get("municipio_uf") or "").strip()[:80],
+            "condicao_posse": (reading.extra.get("condicao_posse") or "").strip()[:80],
+        },
+        "composicao_familiar": [],
+    }
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "", numero)[:40] or "manual"
+    clean_fname = f"extrato_caf_{slug}.pdf"[:160]
+    cpf_h = hash_cpf(cpf_digits, settings=s)
+    cpf_m = mask_cpf(cpf_digits)
+    expires_at = now + timedelta(days=365)
+
+    lock = _get_lock(organization_id, cpf_h)
+    with lock:
+        _acquire_pg_advisory_locks(db, organization_id, cpf_h)
+        row = db.execute(
+            select(CafConsultation).where(
+                _org_clause(CafConsultation, organization_id),
+                CafConsultation.cpf_hash == cpf_h,
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            row = CafConsultation(
+                organization_id=organization_id,
+                cpf_hash=cpf_h,
+                cpf_masked=cpf_m,
+                status="encontrado",
+                numero_ufpa=numero,
+                situacao=situacao,
+                enquadramento_pronaf=enquadramento,
+                data_validade=validade,
+                payload=payload,
+                receipt_bytes=pdf_bytes,
+                receipt_content_type="application/pdf",
+                receipt_filename=clean_fname,
+                infosimples_code=0,
+                billable=False,
+                price_brl="0.00",
+                consent_confirmed=True,
+                requested_by=(requested_by or "")[:255],
+                consulted_at=now,
+                expires_at=expires_at,
+            )
+            db.add(row)
+        else:
+            row.status = "encontrado"
+            row.numero_ufpa = numero
+            row.situacao = situacao
+            row.enquadramento_pronaf = enquadramento
+            row.data_validade = validade
+            row.payload = payload
+            row.receipt_bytes = pdf_bytes
+            row.receipt_content_type = "application/pdf"
+            row.receipt_filename = clean_fname
+            row.infosimples_code = 0
+            row.billable = False
+            row.price_brl = "0.00"
+            row.consent_confirmed = True
+            row.requested_by = (requested_by or "")[:255]
+            row.consulted_at = now
+            row.expires_at = expires_at
+        db.commit()
+        db.refresh(row)
+        return _format_cached_row(row, from_cache=False)
+
+
+def mark_caf_nao_pronaf(
+    db: Session,
+    *,
+    organization_id: int | None,
+    cpf: Any,
+    requested_by: str = "",
+    settings: Any | None = None,
+) -> dict[str, Any]:
+    """Marca o cliente como 'Não é público do Pronaf' para dispensar consulta ao CAF (custo zero)."""
+    s = settings or get_settings()
+    cpf_digits = validate_cpf(cpf)
+    now = _now_utc()
+    cpf_h = hash_cpf(cpf_digits, settings=s)
+    cpf_m = mask_cpf(cpf_digits)
+    expires_at = now + timedelta(days=3650)
+
+    lock = _get_lock(organization_id, cpf_h)
+    with lock:
+        _acquire_pg_advisory_locks(db, organization_id, cpf_h)
+        row = db.execute(
+            select(CafConsultation).where(
+                _org_clause(CafConsultation, organization_id),
+                CafConsultation.cpf_hash == cpf_h,
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            row = CafConsultation(
+                organization_id=organization_id,
+                cpf_hash=cpf_h,
+                cpf_masked=cpf_m,
+                status="nao_pronaf",
+                numero_ufpa="",
+                situacao="Não é público do Pronaf",
+                enquadramento_pronaf="",
+                data_validade="",
+                payload={"nao_pronaf": True},
+                receipt_bytes=None,
+                receipt_content_type="",
+                receipt_filename="",
+                infosimples_code=0,
+                billable=False,
+                price_brl="0.00",
+                consent_confirmed=True,
+                requested_by=(requested_by or "")[:255],
+                consulted_at=now,
+                expires_at=expires_at,
+            )
+            db.add(row)
+        else:
+            row.status = "nao_pronaf"
+            row.numero_ufpa = ""
+            row.situacao = "Não é público do Pronaf"
+            row.enquadramento_pronaf = ""
+            row.data_validade = ""
+            row.payload = {"nao_pronaf": True}
+            row.receipt_bytes = None
+            row.receipt_content_type = ""
+            row.receipt_filename = ""
+            row.infosimples_code = 0
+            row.billable = False
+            row.price_brl = "0.00"
+            row.consent_confirmed = True
+            row.requested_by = (requested_by or "")[:255]
+            row.consulted_at = now
+            row.expires_at = expires_at
+        db.commit()
+        db.refresh(row)
+        return _format_cached_row(row, from_cache=False)

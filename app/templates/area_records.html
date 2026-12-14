@@ -123,7 +123,7 @@
 .ri-cp span{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .18s,transform .18s}
 .ri-bl h4 span{color:var(--ri-mut)}.ri-nada{margin:6px 0 0;font-size:13.5px;color:var(--ri-sub)}
 .ri-li{display:flex;align-items:center;gap:10px;width:calc(100% + 20px);min-height:56px;margin:0 -10px;padding:6px 10px;border:0;border-radius:12px;background:none;color:var(--ri-ink);font:400 13.5px/1.4 Inter,system-ui,sans-serif;text-align:left;transition:background-color .15s}
-button.ri-li{cursor:pointer}button.ri-li:hover{background:var(--ri-soft)}.ri-li>svg{flex:none;color:var(--ri-mut)}.ri-li .ri-pill{flex:none}
+button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri-soft)}a.ri-li{text-decoration:none}.ri-li>svg{flex:none;color:var(--ri-mut)}.ri-li .ri-pill{flex:none}
 .ri-li-t{flex:1;min-width:0}.ri-li-t :is(b,small){display:block;overflow-wrap:anywhere}.ri-li-t b{font-weight:600}.ri-li-t small{font-size:12.5px;color:var(--ri-sub)}
 .ri-cart{align-items:flex-start;padding:6px 0}.ri-cart>span{padding-top:1px}.ri-cart .ri-cp{margin-top:-4px}.ri-cart>div{flex:1;align-items:flex-start}
 .ri-cart-t{position:relative;min-width:0;border-radius:6px;text-align:right;cursor:default}.ri-cart-t:focus-visible{outline:2px solid var(--ri-brand);outline-offset:2px}.ri-cart-t :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ri-cart-t small{margin-top:1px;font-size:13px;font-weight:600;color:var(--ri-ink)}
@@ -235,9 +235,9 @@ button.ri-li{cursor:pointer}button.ri-li:hover{background:var(--ri-soft)}.ri-li>
   <div class="ri-toast" data-ri-toast role="status" aria-live="polite"></div>
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
-<script src="/static/js/sisgeo_endereco.js?v=2"></script>
+<script src="/static/js/sisgeo_endereco.js?v=3"></script>
 <script src="/static/js/sisgeo_imovel.js?v=6"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
-<script src="/static/js/sisgeo_certidoes.js?v=7"></script>
-<script src="/static/js/area_records.js?v=25"></script>
+<script src="/static/js/sisgeo_certidoes.js?v=9"></script>
+<script src="/static/js/area_records.js?v=27"></script>
 {% endblock %}
