@@ -19,6 +19,13 @@ class AreaClient(Base):
     name: Mapped[str] = mapped_column(String(160))
     document: Mapped[str] = mapped_column(String(20), default="")  # CPF ou CNPJ, só números
     birth_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD (opcional, PF)
+    # Documento de identificação, todo opcional (tipos e campos de cada um em area_records.ID_DOC_TYPES).
+    id_doc_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    id_doc_number: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    id_doc_expiry: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD
+    id_doc_rg: Mapped[str | None] = mapped_column(String(30), nullable=True)  # identidade impressa na CNH
+    id_doc_issuer: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    id_doc_issuer_state: Mapped[str | None] = mapped_column(String(2), nullable=True)
     phone: Mapped[str] = mapped_column(String(30), default="")
     email: Mapped[str] = mapped_column(String(160), default="")
     # Endereço, todo opcional.

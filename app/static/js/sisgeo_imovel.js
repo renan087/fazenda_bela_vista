@@ -404,6 +404,91 @@ window.SisgeoImovel = (() => {
     });
   }
 
+  // ------------------------------------------------------------ documento de identificação do cliente (recolhido, tudo opcional)
+  // O que cada tipo tem além do número. Mesma lista de ID_DOC_TYPES em app/services/area_records.py.
+  const DOCS = {
+    cnh: { nome: 'CNH', num: 'Número de registro', tem: ['expiry', 'rg', 'issuer'] },
+    rg: { nome: 'RG', num: 'Número do RG', tem: ['issuer'] },
+    cin: { nome: 'CIN', longo: 'CIN (nova identidade)', num: 'Número (o mesmo do CPF)', tem: ['expiry', 'issuer'] },
+    passaporte: { nome: 'Passaporte', num: 'Número do passaporte', tem: ['expiry'] },
+    rnm: { nome: 'RNM', longo: 'RNM (estrangeiro)', num: 'Número do RNM', tem: ['expiry'] },
+    profissional: { nome: 'Carteira profissional', longo: 'Carteira profissional (CREA, OAB…)', num: 'Número do registro', tem: ['issuer'] },
+  };
+  const CH_ID = ['type', 'number', 'expiry', 'rg', 'issuer', 'issuer_state'];
+  const mascaraData = (el) => { const x = el.value.replace(/\D+/g, '').slice(0, 8); el.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x; };
+  const dataDe = (t) => { const m = String(t || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return null; const d = new Date(+m[3], +m[2] - 1, +m[1], 23, 59, 59); return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? d : null; };
+  // Linhas prontas para a ficha do cliente: [rótulo, valor].
+  const linhasDoc = (c) => {
+    const t = DOCS[c.id_doc_type];
+    if (!t) return [];
+    const v = dataDe(c.id_doc_expiry);
+    return [[t.nome, c.id_doc_number], ['Validade', c.id_doc_expiry && `${c.id_doc_expiry}${v && v < new Date() ? ' (vencida)' : ''}`], ['Identidade', c.id_doc_rg],
+      ['Órgão emissor', [c.id_doc_issuer, c.id_doc_issuer_state].filter(Boolean).join('/')]].filter(([, x], i) => !i || x);
+  };
+  const campoSel = (rotulo, name, opcoes, valor, classe) => `<label class="ge-c is-sel ${classe || ''}"><select name="${name}">${opcoes.map(([v, t]) => `<option value="${v}"${v === (valor || '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select><span>${rotulo}</span>${ic('chev', 16, 2)}</label>`;
+  const camposDoc = (c, S) => {
+    const E = window.SisgeoEndereco;
+    return `<div class="ge-id" data-id>
+      <button type="button" class="ge-id-b" aria-expanded="false" aria-controls="ge-id-p" data-id-abre><span class="ge-doc-i">${DOC_IC}</span><span class="ge-id-t"><b>Documento de identificação</b><small data-id-res></small></span><span class="ge-id-s">${ic('chev', 18, 2)}</span></button>
+      <div class="ge-id-p" id="ge-id-p"><div><div class="ge-idg">
+        ${campoSel('Tipo do documento', 'id_doc_type', [['', 'Escolha o tipo'], ...Object.entries(DOCS).map(([k, d]) => [k, d.longo || d.nome])], c.id_doc_type, 'is-3')}
+        ${E.campo('Número', 'name="id_doc_number" maxlength="30" spellcheck="false"', c.id_doc_number, S, 'is-3')}
+        ${E.campo('Validade (opcional)', 'name="id_doc_expiry" inputmode="numeric" maxlength="10"', c.id_doc_expiry, S, 'is-3')}
+        <button type="button" class="ge-lk" data-id-rg>Incluir a identidade que está na CNH</button>
+        ${E.campo('Identidade (RG)', 'name="id_doc_rg" maxlength="30" spellcheck="false"', c.id_doc_rg, S, 'is-3')}
+        ${E.campo('Órgão emissor', 'name="id_doc_issuer" maxlength="20" autocapitalize="characters" spellcheck="false"', c.id_doc_issuer, S, 'is-2')}
+        ${campoSel('UF', 'id_doc_issuer_state', [['', '–'], ...Object.keys(ESTADOS).map((u) => [u, u])], c.id_doc_issuer_state, 'is-1')}
+        <p class="ge-id-v" role="status" data-id-venc hidden></p>
+      </div></div></div></div>`;
+  };
+  const ligaDoc = (g) => {
+    const cx = g.corpo.querySelector('[data-id]'); const bt = cx.querySelector('[data-id-abre]'); const maisRg = cx.querySelector('[data-id-rg]');
+    const f = Object.fromEntries(CH_ID.map((k) => [k, cx.querySelector(`[name="id_doc_${k}"]`)]));
+    const num1 = f.number.closest('.ge-c').querySelector('span');
+    let comRg = !!(f.rg.value || f.issuer.value || f.issuer_state.value);
+    const mostra = (el, v) => { if (el.hidden === !v) return; el.hidden = !v; el.classList.toggle('ge-vira', v); };
+    const valores = () => Object.fromEntries(CH_ID.map((k) => [`id_doc_${k}`, f[k].value.trim()]));
+    const pinta = () => {
+      const t = DOCS[f.type.value]; const tem = t ? t.tem : []; const cnh = f.type.value === 'cnh';
+      cx.querySelector('.ge-idg').dataset.tipo = f.type.value;
+      num1.textContent = t ? t.num : 'Número';
+      f.number.inputMode = cnh || f.type.value === 'cin' ? 'numeric' : 'text';
+      const iden = tem.includes('issuer') && (!cnh || comRg);
+      mostra(f.number.closest('.ge-c'), !!t); mostra(f.expiry.closest('.ge-c'), tem.includes('expiry'));
+      mostra(maisRg, cnh && !comRg); mostra(f.rg.closest('.ge-c'), cnh && comRg);
+      mostra(f.issuer.closest('.ge-c'), iden); mostra(f.issuer_state.closest('.ge-c'), iden);
+      const v = tem.includes('expiry') ? dataDe(f.expiry.value) : null; const venc = !!v && v < new Date();
+      const av = cx.querySelector('[data-id-venc]'); av.hidden = !venc; av.textContent = venc ? `Este documento venceu em ${f.expiry.value}. Você pode salvar assim mesmo.` : '';
+      cx.querySelector('[data-id-res]').textContent = !t ? 'CNH, RG ou outro. Opcional.' : [t.nome, f.number.value.trim(), v && `${venc ? 'venceu em' : 'vale até'} ${f.expiry.value}`].filter(Boolean).join(' · ');
+    };
+    const abre = (v) => { cx.classList.toggle('is-on', v); bt.setAttribute('aria-expanded', String(v)); };
+    bt.addEventListener('click', () => abre(!cx.classList.contains('is-on')));
+    maisRg.addEventListener('click', () => { comRg = true; pinta(); f.rg.focus(); });
+    f.expiry.addEventListener('input', () => { mascaraData(f.expiry); f.expiry.removeAttribute('aria-invalid'); });
+    f.number.addEventListener('input', () => { if (f.type.value === 'cnh') f.number.value = f.number.value.replace(/\D/g, '').slice(0, 11); });
+    cx.addEventListener('input', pinta); cx.addEventListener('change', pinta);
+    pinta(); cx.querySelectorAll('.ge-vira').forEach((x) => x.classList.remove('ge-vira'));
+    return {
+      // Veio da leitura: abre a parte recolhida e devolve os campos que mudaram. Outro tipo de documento começa do zero.
+      poe(fld) {
+        if (!fld.id_doc_type || !DOCS[fld.id_doc_type]) return [];
+        if (f.type.value !== fld.id_doc_type) { CH_ID.forEach((k) => { f[k].value = ''; }); comRg = false; }
+        const novos = CH_ID.filter((k) => fld[`id_doc_${k}`]).map((k) => { f[k].value = fld[`id_doc_${k}`]; return f[k]; });
+        comRg = comRg || !!(f.rg.value || f.issuer.value || f.issuer_state.value);
+        pinta(); abre(true);
+        return novos;
+      },
+      // Data digitada pela metade: mostra onde está.
+      falta() {
+        const t = DOCS[f.type.value]; const x = f.expiry.value.trim();
+        if (!t || !t.tem.includes('expiry') || !x || dataDe(x)) return '';
+        abre(true); f.expiry.setAttribute('aria-invalid', 'true'); f.expiry.focus();
+        return 'Confira a validade do documento. Use dia, mês e ano, como 10/05/2030.';
+      },
+      valores,
+    };
+  };
+
   function abrir(parte, o) {
     const im = o.imovel || {};
     const grava = async (campos) => {
@@ -413,23 +498,22 @@ window.SisgeoImovel = (() => {
     if (parte === 'cliente') {
       const c = o.cliente || {};
       const E = window.SisgeoEndereco; const S = { esc, reduce, separaLocal, abreGaveta };
-      let ender;
+      let ender; let idDoc;
       return abreGaveta({
         titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente', centro: true, classe: 'ge-m',
         corpo: LEITOR
           + E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
           + `<div class="ge-g2">${E.campo('CPF ou CNPJ (opcional)', 'name="document" inputmode="numeric" maxlength="18" data-doc', c.document_label, S)}${E.campo('Telefone (opcional)', 'name="phone" inputmode="tel" maxlength="15" data-fone', c.phone, S)}</div>`
           + `<div class="ge-g2">${E.campo('Data de nascimento (opcional)', 'name="birth_date" inputmode="numeric" maxlength="10" data-nasc', c.birth_date_label, S)}${E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)}</div>`
+          + camposDoc(c, S)
           + `<div class="ge-cima"><h3>Endereço</h3><span class="ge-op">Opcional</span></div><div class="ge" data-ge></div>
             <label class="ge-c"><textarea name="notes" rows="2" maxlength="1500" placeholder=" ">${esc(c.notes || '')}</textarea><span>Observações (opcional)</span></label>`,
         pronto: (g) => {
           const d = g.corpo.querySelector('[data-doc]'); d.addEventListener('input', () => mascaraDoc(d));
           const f = g.corpo.querySelector('[data-fone]'); f.addEventListener('input', () => mascaraFone(f));
           const b = g.corpo.querySelector('[data-nasc]');
-          if (b) b.addEventListener('input', () => {
-            const x = b.value.replace(/\D+/g, '').slice(0, 8);
-            b.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x;
-          });
+          b.addEventListener('input', () => mascaraData(b));
+          idDoc = ligaDoc(g);
           const n = g.corpo.querySelector('[name=name]'); n.addEventListener('input', () => { if (n.value.trim() && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); } });
           const geEl = g.corpo.querySelector('[data-ge]');
           ender = E.monta(geEl, c, S, { cidade: o.cidade });
@@ -444,6 +528,7 @@ window.SisgeoImovel = (() => {
               return el;
             }).filter(Boolean);
             if (fld.name && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); }
+            cheios.push(...idDoc.poe(fld));
             if (fld.postal_code || fld.street || fld.city || fld.district) {
               const tem = ender.valor() || {};
               const novo = { reference: tem.reference || '' };
@@ -459,9 +544,11 @@ window.SisgeoImovel = (() => {
           const n = g.corpo.querySelector('[name=name]');
           n.setAttribute('aria-invalid', String(!v.name));
           if (!v.name) { g.erro('Informe o nome do cliente.'); n.focus(); return false; }
+          const semData = idDoc.falta();
+          if (semData) { g.erro(semData); return false; }
           const falta = ender.falta();
           if (falta) { g.erro(falta); ender.foca(); return false; }
-          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, ...ender.valor(), id: c.id || '' }));
+          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, ...idDoc.valores(), ...ender.valor(), id: c.id || '' }));
           return true;
         },
       });
@@ -746,6 +833,6 @@ window.SisgeoImovel = (() => {
     return m;
   };
 
-  return { abrir, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+  return { abrir, linhasDoc, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
     campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
 })();

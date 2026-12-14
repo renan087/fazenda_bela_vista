@@ -363,7 +363,7 @@
     + tr(`/sisgeo/clientes/${c.id}/semoventes?de=cliente`, 'boi', 'Semoventes', c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Relação ainda não montada')
     + `<div class="ri-li cl-tr is-breve" aria-disabled="true"><span class="cl-ic">${ic('banco', 18)}</span><span class="ri-li-t"><b>Projeto de crédito</b><small>Proposta para o banco</small></span><span class="ri-pill is-warn">Em breve</span></div>`)}
       ${s.docs.length ? block('Documentos', s.docs.map(dr).join('')) : ''}
-      ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
+      ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + window.SisgeoImovel.linhasDoc(c).map(([a, b]) => row(a, b)).join('') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}`;
   };
   const sideReport = (r) => `<div class="ri-fixo">${head(ic('doc', 22), 'is-doc', r.property_name || 'Imóvel sem nome', `Laudo nº ${r.number} · ${r.created_at}`)}

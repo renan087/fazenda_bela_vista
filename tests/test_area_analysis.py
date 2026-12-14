@@ -2436,3 +2436,22 @@ def test_sisgeo_starts_at_the_clients_page_and_old_tab_address_still_works(area_
 
     area_app.post("/test-session", params={"email": OTHER})
     assert area_app.get("/sisgeo/clientes").headers["location"] != "/sisgeo/clientes"
+
+
+def test_client_identity_document_is_optional_and_follows_the_type(area_app):
+    csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    save = lambda **kw: area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Ana Souza", **kw})
+    mine = lambda out: next(c for c in out["data"]["clients"] if c["id"] == out["id"])
+    out = save().json()
+    assert mine(out)["id_doc_type"] == "" and mine(out)["id_doc_expiry"] == ""
+    cnh = {"id_doc_type": "cnh", "id_doc_number": "01234567890", "id_doc_expiry": "10/05/2031", "id_doc_rg": "1234567", "id_doc_issuer": "ssp/ba"}
+    saved = mine(save(id=out["id"], **cnh).json())
+    assert (saved["id_doc_number"], saved["id_doc_expiry"], saved["id_doc_rg"], saved["id_doc_issuer"], saved["id_doc_issuer_state"]) == ("01234567890", "10/05/2031", "1234567", "SSP", "BA")
+    # quem salva sem esses campos não apaga o que já estava guardado
+    assert mine(save(id=out["id"]).json())["id_doc_number"] == "01234567890"
+    # RG não tem validade nem identidade da CNH; sem tipo, nada fica guardado
+    rg = mine(save(id=out["id"], **{**cnh, "id_doc_type": "rg"}).json())
+    assert rg["id_doc_expiry"] == "" and rg["id_doc_rg"] == "" and rg["id_doc_issuer"] == "SSP"
+    assert mine(save(id=out["id"], **{**cnh, "id_doc_type": ""}).json())["id_doc_number"] == ""
+    bad = save(id=out["id"], **{**cnh, "id_doc_expiry": "31/02/2031"})
+    assert bad.status_code == 422 and "validade" in bad.json()["message"]

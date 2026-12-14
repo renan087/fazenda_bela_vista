@@ -38,6 +38,12 @@ _FIELD_LABELS = {
     "name": "Nome",
     "document": "CPF/CNPJ",
     "birth_date": "Data de nascimento",
+    "id_doc_type": "Tipo do documento",
+    "id_doc_number": "Número do documento",
+    "id_doc_expiry": "Validade",
+    "id_doc_rg": "Identidade",
+    "id_doc_issuer": "Órgão emissor",
+    "id_doc_issuer_state": "UF do órgão",
     "phone": "Telefone",
     "email": "E-mail",
     "postal_code": "CEP",
@@ -60,7 +66,14 @@ _SYSTEM_PROMPT = (
     "e a data de nascimento (DD/MM/AAAA). Não confunda data de emissão, validade ou 1ª habilitação com data de nascimento.\n"
     "4. Em Cartão CNPJ, extraia a razão social em `name`, o CNPJ (14 dígitos) em `document`, e o endereço completo.\n"
     "5. Em comprovante de residência, extraia o nome do titular (se claro) e o endereço completo (CEP, rua, número, bairro, cidade, UF).\n"
-    "6. Retorne string vazia para qualquer campo ausente ou ilegível."
+    "6. `id_doc_number` é o número do próprio documento, nunca o CPF (a exceção é a CIN, cujo número é o CPF). "
+    "Na CNH é o campo Nº REGISTRO, com 11 dígitos; não use o número do espelho, o RENACH nem o código de segurança. No RG é o REGISTRO GERAL.\n"
+    "7. `id_doc_expiry` é a data de VALIDADE do documento; não confunda com emissão. O RG antigo não tem validade.\n"
+    "8. Na CNH, o campo DOC. IDENTIDADE / ÓRG. EMISSOR / UF vai separado em `id_doc_rg`, `id_doc_issuer` e `id_doc_issuer_state`. "
+    "No RG e na CIN, preencha só o órgão e a UF que emitiram o documento.\n"
+    "9. Em Cartão CNPJ, comprovantes e CAF, deixe todos os campos `id_doc_*` vazios.\n"
+    "10. Documento pessoal (CNH, RG, CIN) não tem endereço: o local de emissão e a naturalidade não são o endereço do titular.\n"
+    "11. Retorne string vazia para qualquer campo ausente ou ilegível."
 )
 
 _TOOL_SPEC = {
@@ -76,6 +89,16 @@ _TOOL_SPEC = {
             "name": {"type": "string", "description": "Nome completo do titular ou razão social."},
             "document": {"type": "string", "description": "CPF (11 dígitos) ou CNPJ (14 dígitos) do titular."},
             "birth_date": {"type": "string", "description": "Data de nascimento no formato DD/MM/AAAA (somente PF)."},
+            "id_doc_type": {
+                "type": "string",
+                "enum": ["", "cnh", "rg", "cin", "passaporte", "rnm", "profissional"],
+                "description": "Tipo do documento de identificação; vazio para Cartão CNPJ, comprovantes e CAF. cin = Carteira de Identidade Nacional; rnm = Registro Nacional Migratório; profissional = CREA, OAB, CRMV e outros conselhos.",
+            },
+            "id_doc_number": {"type": "string", "description": "Número do documento de identificação (CNH: Nº Registro, 11 dígitos; RG: Registro Geral)."},
+            "id_doc_expiry": {"type": "string", "description": "Validade do documento no formato DD/MM/AAAA, se constar."},
+            "id_doc_rg": {"type": "string", "description": "Somente na CNH: número do documento de identidade impresso nela, sem órgão nem UF."},
+            "id_doc_issuer": {"type": "string", "description": "Órgão emissor da identidade (ex.: SSP, DETRAN, PC). Na CNH, o órgão do documento de identidade, não o DETRAN que emitiu a CNH."},
+            "id_doc_issuer_state": {"type": "string", "description": "UF do órgão emissor da identidade, 2 letras."},
             "phone": {"type": "string", "description": "Telefone com DDD, se constar no documento."},
             "email": {"type": "string", "description": "E-mail, se constar no documento."},
             "postal_code": {"type": "string", "description": "CEP (8 dígitos), se constar."},
@@ -189,7 +212,40 @@ def _clean_birth_date(raw: Any) -> tuple[str, str]:
     return dt.isoformat(), f"{d:02d}/{mo:02d}/{y:04d}"
 
 
+def _clean_id_doc(raw: dict[str, Any], cpf: str) -> dict[str, str]:
+    """Documento de identificação lido: só o que o tipo tem e com formato possível."""
+    from app.services import area_records
+
+    empty = dict.fromkeys(("id_doc_type", "id_doc_number", "id_doc_expiry", "id_doc_rg", "id_doc_issuer", "id_doc_issuer_state"), "")
+    kind = str(raw.get("id_doc_type") or "").strip().lower()
+    if kind not in area_records.ID_DOC_TYPES:
+        return empty
+    has = area_records.ID_DOC_TYPES[kind][1]
+    code = lambda v: re.sub(r"[^0-9A-Za-z./-]", "", str(v or "")).upper()[:30]  # noqa: E731
+    number = code(raw.get("id_doc_number"))
+    if kind == "cnh":
+        number = _digits(number)
+        if len(number) != 11:
+            number = ""
+    if kind == "cin":
+        number = _fmt_doc(cpf) or (_fmt_doc(_digits(number)) if _is_valid_cpf(_digits(number)) else "")
+    elif cpf and _digits(number) == cpf:  # o CPF impresso não é o número do documento
+        number = ""
+    try:
+        expiry = area_records.fmt_birth_date(area_records.parse_expiry(raw.get("id_doc_expiry"))) if "expiry" in has else ""
+    except area_records.AreaRecordError:
+        expiry = ""
+    issuer, state = area_records.clean_issuer(raw.get("id_doc_issuer"), raw.get("id_doc_issuer_state")) if "issuer" in has else ("", "")
+    found = {
+        "id_doc_number": number, "id_doc_expiry": expiry,
+        "id_doc_rg": code(raw.get("id_doc_rg")) if "rg" in has else "",
+        "id_doc_issuer": issuer, "id_doc_issuer_state": state,
+    }
+    return {"id_doc_type": kind, **found} if any(found.values()) else empty
+
+
 def _sanitize_fields(raw: dict[str, Any]) -> dict[str, Any]:
+    from app.services.area_records import ID_DOC_TYPES
     from app.services.ibge_municipalities import get_state_name
 
     name = _clean_name(raw.get("name"))
@@ -214,6 +270,7 @@ def _sanitize_fields(raw: dict[str, Any]) -> dict[str, Any]:
         "document_label": _fmt_doc(valid_doc),
         "birth_date": birth_iso,
         "birth_date_label": birth_br,
+        **_clean_id_doc(raw, valid_doc if len(valid_doc) == 11 else ""),
         "phone": phone,
         "email": email,
         "postal_code": postal_code,
@@ -224,6 +281,9 @@ def _sanitize_fields(raw: dict[str, Any]) -> dict[str, Any]:
         "city": _clean_name(raw.get("city"))[:120],
         "state": state,
     }
+    if str(raw.get("id_doc_type") or "").strip().lower() in ID_DOC_TYPES:
+        # documento pessoal não traz endereço: a cidade impressa é a de emissão ou a de nascimento
+        clean.update(dict.fromkeys(("postal_code", "street", "number", "complement", "district", "city", "state"), ""))
     filled_keys = [k for k in _FIELD_LABELS if clean.get(k)]
     return {
         "document_type": re.sub(r"\s+", " ", str(raw.get("document_type") or "Documento oficial")).strip()[:60] or "Documento oficial",

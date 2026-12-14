@@ -185,6 +185,63 @@ def fmt_birth_date(iso: str | None) -> str:
     return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else ""
 
 
+# Documento de identificação do cliente: o que cada tipo tem além do número. A tela usa a mesma lista (DOCS em sisgeo_imovel.js).
+ID_DOC_TYPES: dict[str, tuple[str, frozenset[str]]] = {
+    "cnh": ("CNH", frozenset({"expiry", "rg", "issuer"})),
+    "rg": ("RG", frozenset({"issuer"})),
+    "cin": ("CIN", frozenset({"expiry", "issuer"})),
+    "passaporte": ("Passaporte", frozenset({"expiry"})),
+    "rnm": ("RNM", frozenset({"expiry"})),
+    "profissional": ("Carteira profissional", frozenset({"issuer"})),
+}
+_UFS = frozenset("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split())
+
+
+def clean_issuer(issuer: Any, state: Any = "") -> tuple[str, str]:
+    """"SSP/BA" ou "SSP BA" vira ("SSP", "BA"); estado desconhecido sai vazio."""
+    uf = re.sub(r"[^A-Za-z]", "", str(state or "")).upper()
+    uf = uf if uf in _UFS else ""
+    org = re.sub(r"[^A-Z0-9/ .-]", "", _clean(issuer, 40).upper()).strip(" /.-")
+    m = re.fullmatch(r"(.+?)[\s/.-]+([A-Z]{2})", org)
+    if m and m[2] in _UFS and uf in ("", m[2]):
+        org, uf = m[1].strip(" /.-"), m[2]
+    return org[:20], uf
+
+
+def parse_expiry(value: Any) -> str | None:
+    """DD/MM/AAAA ou YYYY-MM-DD para YYYY-MM-DD; None se vazio."""
+    from datetime import date
+
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    br = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", raw)
+    iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw)
+    try:
+        dt = date(int(br[3]), int(br[2]), int(br[1])) if br else date(*map(int, iso.groups())) if iso else None
+    except ValueError:
+        dt = None
+    if dt is None or not 1950 <= dt.year <= 2100:
+        raise AreaRecordError("Confira a validade do documento (use DD/MM/AAAA).")
+    return dt.isoformat()
+
+
+def _save_id_doc(client: AreaClient, data: dict) -> None:
+    """Grava só o que o tipo escolhido tem. Sem tipo, não sobra nada guardado."""
+    if "id_doc_type" not in data:
+        return
+    kind = str(data.get("id_doc_type") or "").strip().lower()
+    if kind and kind not in ID_DOC_TYPES:
+        raise AreaRecordError("Escolha o tipo do documento na lista.")
+    has = ID_DOC_TYPES[kind][1] if kind else frozenset()
+    issuer, state = clean_issuer(data.get("id_doc_issuer"), data.get("id_doc_issuer_state")) if "issuer" in has else ("", "")
+    client.id_doc_expiry = parse_expiry(data.get("id_doc_expiry")) if "expiry" in has else None
+    client.id_doc_type = kind or None
+    client.id_doc_number = (_clean(data.get("id_doc_number"), 30) or None) if kind else None
+    client.id_doc_rg = (_clean(data.get("id_doc_rg"), 30) or None) if "rg" in has else None
+    client.id_doc_issuer, client.id_doc_issuer_state = issuer or None, state or None
+
+
 def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "", client_id: Any = None) -> AreaClient:
     name = _clean(data.get("name"), 160)
     if len(name) < 2:
@@ -211,6 +268,7 @@ def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "
     client.phone = _clean(data.get("phone"), 30)
     client.email = email
     client.notes = str(data.get("notes") or "").strip()[:1500]
+    _save_id_doc(client, data)
     _save_address(client, data)
     db.flush()
     return client
@@ -231,6 +289,8 @@ def client_dict(c: AreaClient, counts: dict | None = None) -> dict:
     return {
         "id": c.id, "name": c.name, "document": c.document, "document_label": fmt_document(c.document),
         "birth_date": c.birth_date or "", "birth_date_label": fmt_birth_date(c.birth_date),
+        **{key: getattr(c, key) or "" for key in ("id_doc_type", "id_doc_number", "id_doc_rg", "id_doc_issuer", "id_doc_issuer_state")},
+        "id_doc_expiry": fmt_birth_date(c.id_doc_expiry),
         "phone": c.phone or "", "email": c.email or "", "notes": c.notes or "",
         **{key: getattr(c, key) or "" for key in ("postal_code", "state", *ADDRESS_FIELDS)}, "address_label": address_label(c),
         "properties": counts.get("properties", {}).get(c.id, 0), "reports": counts.get("reports", {}).get(c.id, 0),

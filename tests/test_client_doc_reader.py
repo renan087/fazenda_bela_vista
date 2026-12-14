@@ -151,3 +151,36 @@ def test_client_window_grows_reads_and_fills_with_animation():
         assert f"data-est={state}]" in css
     assert "/sisgeo/clientes/ler-documento" in js and "decifraCampo" in js
     assert "prefers-reduced-motion" in css
+
+
+def _read(**fields):
+    return cdr.read_client_document(_sample_jpeg(), "doc.jpg", content_type="image/jpeg", ai_caller=lambda *a, **k: fields)["fields"]
+
+
+def test_cnh_brings_number_expiry_and_the_identity_printed_on_it():
+    got = _read(document_type="CNH", name="ANA LIMA", document=VALID_CPF, id_doc_type="cnh", id_doc_number="0123 4567 890", id_doc_expiry="10/05/2031", id_doc_rg="1234567", id_doc_issuer="SSP BA", city="VITORIA DA CONQUISTA", state="BA")
+    assert got["city"] == "" and got["state"] == ""  # local de emissão não é endereço
+    assert (got["id_doc_type"], got["id_doc_number"], got["id_doc_expiry"]) == ("cnh", "01234567890", "10/05/2031")
+    assert (got["id_doc_rg"], got["id_doc_issuer"], got["id_doc_issuer_state"]) == ("1234567", "SSP", "BA")
+
+
+def test_id_document_keeps_only_what_the_type_has_and_drops_doubtful_numbers():
+    rg = _read(document_type="RG", name="ANA LIMA", document=VALID_CPF, id_doc_type="rg", id_doc_number="12.345.678-9", id_doc_expiry="10/05/2031", id_doc_rg="999", id_doc_issuer="SSP", id_doc_issuer_state="SP")
+    assert rg["id_doc_number"] == "12.345.678-9" and rg["id_doc_issuer"] == "SSP" and rg["id_doc_issuer_state"] == "SP"
+    assert rg["id_doc_expiry"] == "" and rg["id_doc_rg"] == ""
+    # o CPF impresso na CNH não vira número da CNH; sem mais nada, o tipo também não entra
+    assert _read(document_type="CNH", name="ANA LIMA", document=VALID_CPF, id_doc_type="cnh", id_doc_number=VALID_CPF)["id_doc_type"] == ""
+    assert _read(document_type="Conta de luz", name="ANA LIMA", id_doc_type="", id_doc_number="555")["id_doc_number"] == ""
+
+
+def test_screen_and_server_agree_on_the_document_types():
+    import re
+    from pathlib import Path
+
+    from app.services.area_records import ID_DOC_TYPES
+
+    js = Path("app/static/js/sisgeo_imovel.js").read_text(encoding="utf-8")
+    block = js[js.index("const DOCS = {"):js.index("const CH_ID")]
+    screen = {m[1]: set(re.findall(r"'(\w+)'", m[2])) for m in re.finditer(r"^\s{4}(\w+): \{.*tem: \[([^\]]*)\]", block, re.M)}
+    assert screen == {kind: set(has) for kind, (_, has) in ID_DOC_TYPES.items()}
+    assert set(cdr._TOOL_SPEC["input_schema"]["properties"]["id_doc_type"]["enum"]) == {"", *ID_DOC_TYPES}
