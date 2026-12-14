@@ -630,24 +630,32 @@
       }
     });
   };
-  const openFloatingHelper = (cfg) => {
-    if (!wide() && innerWidth <= 639) return; // no celular, abre apenas a aba sem popup extra
+  const openFloatingHelper = async (cfg, portalUrl) => {
+    const openPortal = () => {
+      if (portalUrl) window.open(portalUrl, '_blank', 'noopener,noreferrer');
+    };
+    if (!wide() && innerWidth <= 639) {
+      openPortal();
+      return;
+    }
     const height = Math.min(460, Math.max(230, 118 + (cfg.items.length || 1) * 62));
     if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
-      try { if (pipWinRef && !pipWinRef.closed) pipWinRef.close(); } catch {}
-      window.documentPictureInPicture.requestWindow({ width: 340, height })
-        .then((pipWin) => {
-          pipWinRef = pipWin;
-          renderHelperDoc(pipWin.document, pipWin, cfg);
-        })
-        .catch(() => {
-          const pop = window.open('', 'sisgeo_helper_win', `width=350,height=${height},resizable=yes,scrollbars=yes`);
-          if (pop) { renderHelperDoc(pop.document, pop, cfg); pop.focus(); }
-        });
+      try {
+        if (pipWinRef && !pipWinRef.closed) pipWinRef.close();
+        const pipWin = await window.documentPictureInPicture.requestWindow({ width: 340, height });
+        pipWinRef = pipWin;
+        renderHelperDoc(pipWin.document, pipWin, cfg);
+      } catch {
+        const pop = window.open('', 'sisgeo_helper_win', `width=350,height=${height},resizable=yes,scrollbars=yes`);
+        if (pop) renderHelperDoc(pop.document, pop, cfg);
+      }
+      // Abre a aba do portal POR ÚLTIMO para que o foco fique na aba do INCRA/IBAMA (e não volte ao SiSGeo)
+      openPortal();
       return;
     }
     const pop = window.open('', 'sisgeo_helper_win', `width=350,height=${height},resizable=yes,scrollbars=yes`);
-    if (pop) { renderHelperDoc(pop.document, pop, cfg); }
+    if (pop) renderHelperDoc(pop.document, pop, cfg);
+    openPortal();
   };
 
   // ------------------------------------------------------------ confirmação
@@ -796,14 +804,13 @@
         const items = [];
         if (docDigits) items.push({ label: `${docLabel} do produtor`, display: c.document_label || docDigits, copy: docDigits });
         if (c.name) items.push({ label: 'Nome / Razão social', display: c.name, copy: c.name });
-        openFloatingHelper({
+        const url = data.ibama_portal_url || 'https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php';
+        await openFloatingHelper({
           title: 'Dados para a CNE · SiSGeo',
           subtitle: `${c.name || 'Cliente'} · sempre no topo`,
           footer: 'Fica visível sobre a aba do IBAMA · 0 créditos',
           items,
-        });
-        const url = data.ibama_portal_url || 'https://servicos.ibama.gov.br/ctf/publico/areasembargadas/ConsultaPublicaAreasEmbargadas.php';
-        window.open(url, '_blank', 'noopener,noreferrer');
+        }, url);
         toast(`${docLabel} copiado! Use a janelinha flutuante sobre o portal do IBAMA.`);
         break;
       }
@@ -834,14 +841,13 @@
             copy: cliDigits,
           });
         }
-        openFloatingHelper({
+        const url = data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao';
+        await openFloatingHelper({
           title: 'Dados para o CCIR · SiSGeo',
           subtitle: `${p.name || 'Imóvel'} · sempre no topo`,
           footer: 'Fica visível sobre a aba do INCRA · 0 créditos',
           items,
-        });
-        const url = data.incra_ccir_portal_url || 'https://sncr.serpro.gov.br/ccir/emissao';
-        window.open(url, '_blank', 'noopener,noreferrer');
+        }, url);
         toast(code ? 'Código INCRA copiado! Use a janelinha flutuante sobre o portal do SNCR.' : 'Portal do INCRA aberto com a janelinha de dados.');
         break;
       }
