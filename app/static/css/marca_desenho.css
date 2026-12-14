@@ -1,0 +1,22 @@
+/* Quadro de desenhar a marca a ferro (prefixo md-): janela da marca e página do telefone */
+.md{display:flex;flex-direction:column;gap:6px;min-width:0}
+.no-dark.md-q{position:relative;height:340px;overflow:hidden;border:1.5px solid #C9D2C6;border-radius:16px;background:#fff radial-gradient(circle,#DDE3DB 1.1px,transparent 1.5px) 50% 50%/24px 24px;cursor:crosshair;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.no-dark.md-q svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}.no-dark.md-q path{fill:none;stroke:#16201A;stroke-linecap:round;stroke-linejoin:round}
+.no-dark .md-d{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin:0;padding:24px;color:#5B6660;font-size:14px;line-height:1.45;text-align:center;pointer-events:none;transition:opacity .18s}.no-dark .md-d b{color:#16201A;font-size:18px;font-weight:700}.no-dark.md-q.is-tem .md-d{opacity:0}
+.md-b{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;min-height:44px}.md-e{flex:1}
+.md .md-s{margin:0 6px 0 2px;color:#5B6660;font-size:13px}.md .md-s:empty{display:none}
+.md .md-l{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:0;border-radius:10px;background:none;color:#446A36;font:600 13.5px/1.2 Inter,system-ui,sans-serif;cursor:pointer;transition:background-color .15s,opacity .15s}.md .md-l[hidden]{display:none}.md .md-l:not(:disabled):hover{background:#EEF3EB}.md .md-l:disabled{opacity:.45;cursor:default}.md .md-l:focus-visible{outline:2px solid #446A36;outline-offset:1px}
+@media (max-width:639px){.no-dark.md-q{height:300px}.md .md-s,.md .md-s:empty{display:block;flex-basis:100%;min-height:20px;margin-top:6px}.md .md-l{padding:0 6px;font-size:13px}.md-b{gap:0}}
+@media (prefers-reduced-motion:reduce){.no-dark .md-d,.md .md-l{transition:none}}
+/* página que o cliente abre no telefone */
+.mdp{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;margin:0;background:#F3F5F2;color:#16201A;font:400 15px/1.5 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+.mdp main{display:flex;flex:1;flex-direction:column;gap:14px;width:100%;max-width:640px;min-height:0;margin:0 auto;padding:20px 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box}
+.mdp h1{margin:0;font-size:24px;font-weight:700;line-height:1.2;letter-spacing:-.02em}.mdp header p{margin:6px 0 0;color:#5B6660}
+.mdp .md{flex:1}.mdp .no-dark.md-q{flex:1;height:auto;min-height:280px}
+.mdp .mdp-ir{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;border:0;border-radius:14px;background:#446A36;color:#fff;font:600 16px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background-color .15s,opacity .15s}.mdp .mdp-ir:hover{background:#3A5C2E}.mdp .mdp-ir:disabled{opacity:.5;cursor:default}.mdp .mdp-ir:focus-visible{outline:3px solid #9BCB6B;outline-offset:2px}
+.mdp .mdp-ir.is-b{border:1px solid #C9D2C6;background:#fff;color:#16201A}
+.mdp-er{margin:0;padding:12px 14px;border-radius:12px;background:#FDECEA;color:#B42318;font-size:14px;font-weight:600}.mdp [hidden]{display:none!important}
+.mdp-fim{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}.mdp-fim p{max-width:34ch;margin:0;color:#5B6660}.mdp-fim h1:focus{outline:none}
+.mdp-fim>span{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:#446A36;color:#fff}.mdp-fim>span.is-x{background:#E3E8E2;color:#5B6660}
+.mdp-fim img{width:170px;height:170px;margin:6px 0;padding:14px;border:1px solid #E3E8E2;border-radius:18px;background:#fff;object-fit:contain;box-sizing:border-box}
+@media (prefers-reduced-motion:no-preference){@keyframes mdp-sobe{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}.mdp-fim>*{animation:mdp-sobe .4s cubic-bezier(.2,.9,.2,1) both}.mdp-fim>:nth-child(2){animation-delay:.07s}.mdp-fim>:nth-child(n+3){animation-delay:.14s}}

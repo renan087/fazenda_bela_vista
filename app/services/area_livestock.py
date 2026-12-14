@@ -13,12 +13,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func
 from sqlalchemy.orm import Session, undefer
 
-from app.models.area_livestock import AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
+from app.models.area_livestock import AreaLivestockBrandLink, AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
 from app.models.area_record import AreaClient, AreaProperty
 from app.services.area_records import AreaRecordError, _clean, _org, _org_filter, digits, fmt_document, get_client, list_properties
 from app.services.property_names import format_name, name_key
 
-MODELS = (AreaLivestockSheet, AreaLivestockGroup, AreaLivestockDeclaration, AreaLivestockDocument)
+MODELS = (AreaLivestockSheet, AreaLivestockGroup, AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockBrandLink)
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_GROUPS = 200
 CENT = Decimal("0.01")
@@ -259,8 +259,14 @@ def save_brand(db: Session, scope: Any, client_id: Any, data: dict, image: bytes
     place, side = str(data.get("place") or ""), str(data.get("side") or "")
     if place not in PLACES or side not in SIDES:
         raise AreaRecordError("Informe em que parte do animal e de que lado fica a marca.")
-    png = _brand_png(image, bool(data.get("digital")), _turns(data.get("turns"))) if image else None
-    sheet = _sheet(db, scope, _client(db, scope, client_id), user_email)
+    from app.services import brand_links
+
+    client = _client(db, scope, client_id)
+    if data.get("link_id"):
+        png = brand_links.use(db, scope, client, data["link_id"], data.get("link_version"))  # desenho que chegou pelo telefone
+    else:
+        png = _brand_png(image, bool(data.get("digital")), _turns(data.get("turns"))) if image else None
+    sheet = _sheet(db, scope, client, user_email)
     sheet.brand_place, sheet.brand_side = place, side
     sheet.ear_mark, sheet.brand_registry = _clean(data.get("ear_mark"), 80), _clean(data.get("registry"), 60)
     if png:
@@ -422,6 +428,8 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
     client = _client(db, scope, client_id)
     mine = [p for p in list_properties(db, scope) if p.client_id == client.id]
     props = {p.id: p for p in mine}
+    from app.services import brand_links
+
     groups = ordered_groups(db, scope, client)
     declarations = _rows(db, scope, AreaLivestockDeclaration, client).all()
     _refresh_places(groups, props)
@@ -440,12 +448,13 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
         })
     documents = _rows(db, scope, AreaLivestockDocument, client).order_by(AreaLivestockDocument.id.desc()).limit(50).all()
     return {
-        "client": {"id": client.id, "name": client.name, "document": fmt_document(client.document), "document_kind": "CNPJ" if len(client.document or "") == 14 else "CPF"},
+        "client": {"id": client.id, "name": client.name, "document": fmt_document(client.document), "document_kind": "CNPJ" if len(client.document or "") == 14 else "CPF", "phone": digits(client.phone)},
         "properties": [{"name": p.name, "location": p.location or ""} for p in mine],
         "places": places, "totals": totals(groups), "agency": _agency([props[g.property_id].location for g in groups if g.property_id in props]),
         "brand": {
             "label": brand_label(sheet), "place": sheet.brand_place if sheet else "", "side": sheet.brand_side if sheet else "",
             "ear_mark": sheet.ear_mark if sheet else "", "registry": sheet.brand_registry if sheet else "", "version": (sheet.brand_version or 0) if sheet else 0,
+            "received": brand_links.waiting(db, scope, client),
         },
         "signer": _signer(db, scope, sheet),
         "documents": [{"id": d.id, "date": d.created_at.strftime("%d/%m/%Y"), "animals": d.animals, "total": float(d.total)} for d in documents],

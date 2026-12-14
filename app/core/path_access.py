@@ -77,6 +77,7 @@ WEB_PATH_PUBLIC_PREFIXES: frozenset[str] = frozenset(
         "/acesso-compartilhado/",
         "/validar",
         "/assinar/",
+        "/marca/",  # o cliente desenha a marca a ferro pelo link
         "/termos",
         "/privacidade",
         "/marketing-ai",

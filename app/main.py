@@ -62,6 +62,7 @@ from app.middleware.maintenance import MaintenanceMiddleware
 from app.middleware.subscription_enforcement import SubscriptionEnforcementMiddleware
 from app.services.runtime_memory_monitor import get_current_rss_mb, run_runtime_memory_monitor
 from app.web.routes import router as web_router
+from app.web.brand_links import router as brand_links_router
 from app.web.digital_documents import router as digital_documents_router
 from app.web.team import router as team_router
 from app.web.livestock import router as livestock_router
@@ -440,6 +441,7 @@ app.include_router(whatsapp_record_access_router)
 app.include_router(assistant_shared_reports_router)
 app.include_router(web_router)
 app.include_router(digital_documents_router)
+app.include_router(brand_links_router)
 app.include_router(team_router)
 app.include_router(livestock_router)
 app.include_router(marketing_router)

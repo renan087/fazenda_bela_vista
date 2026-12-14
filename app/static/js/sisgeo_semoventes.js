@@ -22,6 +22,7 @@
   const P = {
     mais: 'M12 5v14M5 12h14', doc: 'M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6', lapis: 'm4 20 4-1L19 8l-3-3L5 16zM14 7l3 3', lixo: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
     gira: 'M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6', vai: 'm9 6 6 6-6 6', baixo: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', ok: 'm5 12.5 4.5 4.5L19 7.5', alerta: 'M12 10v4M12 17h.01M12 4 2.8 20h18.4z', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
+    dedo: 'M3 17c3-6 5-9 7-9s-1 7 1.500 7S15 9 17 9s1 5 4 5', fone: 'M7 3h10v18H7zM11 18h2', foto: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6', zap: 'M4 20l1.200-4A8 8 0 1 1 8.200 18.900zM9 9c0 3 3 6 6 6', volta: 'M15 6l-6 6 6 6',
     copia: 'M9 9h12v12H9zM5 15H3V3h12v2', dinheiro: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M14.8 9.2c-.5-1-1.5-1.5-2.8-1.5-1.6 0-2.8.8-2.8 2.1 0 3 5.7 1.4 5.7 4.4 0 1.3-1.2 2.1-2.9 2.1-1.4 0-2.5-.6-3-1.7M12 6v12',
     boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01',
   };
@@ -93,7 +94,7 @@
     const b = D.brand;
     const docs = verTodas ? D.documents : D.documents.slice(0, 3);
     return `<div class="smv-3"><section class="smv-cd smv-c"><header><h2>Marca a ferro</h2><button type="button" class="smv-ln" data-smv-marca>${ic(b.label ? 'lapis' : 'mais', 15)}${b.label ? 'Alterar' : 'Informar'}</button></header>
-        <div class="smv-it"><span class="smv-mk no-dark">${marcaImg() || ic('boi', 24, 1.5)}</span><div>${b.label ? `<b>${esc(b.label[0].toUpperCase() + b.label.slice(1))}</b><small>${b.version ? 'Todos os animais' : 'Falta o desenho da marca'}</small>` : '<b>Não informada</b><small>Sai no documento para identificar o rebanho</small>'}</div></div></section>
+        <div class="smv-it"><span class="smv-mk no-dark">${marcaImg() || ic('boi', 24, 1.5)}</span><div>${b.label ? `<b>${esc(b.label[0].toUpperCase() + b.label.slice(1))}</b><small>${b.received ? 'Chegou um desenho. Confira' : b.version ? 'Todos os animais' : 'Falta o desenho da marca'}</small>` : '<b>Não informada</b><small>Sai no documento para identificar o rebanho</small>'}</div></div></section>
       ${D.places.length ? `<section class="smv-cd smv-c"><header><h2>${decl()}</h2><button type="button" class="smv-ln" data-smv-decl>${ic(D.places.some((p) => p.declaration) ? 'lapis' : 'mais', 15)}${D.places.some((p) => p.declaration) ? 'Alterar' : 'Informar'}</button></header>
         ${D.places.map((p) => { const c = confere(p); const d = p.declaration; return `<div class="smv-it"><div><b>${esc(p.name)}</b>${d && d.animals != null ? `<small>${pl(d.animals, 'animal', 'animais')}${d.date ? ` em ${d.date}` : ''}</small>` : ''}</div><span class="smv-pi ${c.c}">${c.t}</span></div>`; }).join('')}</section>` : ''}
       <section class="smv-cd smv-c"><header><h2>Já emitidas</h2>${D.documents.length > 3 ? `<button type="button" class="smv-ln" data-smv-todas aria-expanded="${verTodas}">${verTodas ? 'Ver menos' : `Ver todas (${D.documents.length})`}</button>` : ''}</header>
@@ -350,9 +351,10 @@
   function abreMarca(depois) {
     const b = D.brand;
     let arq = null; let url = ''; let giro = 0; let desenho = ''; let falhou = ''; let vai = 'digital'; let vez = 0;
+    let modo = ''; let pad = null; let chegou = b.received; let relogio = 0; // modo: '', foto, desenho, fone ou recebido
     const el = janela({
-      titulo: 'Marca a ferro', sub: 'Sai desenhada no documento, para identificar o rebanho.', foco: '[data-smv-marca]', aoFechar: () => { if (url) URL.revokeObjectURL(url); },
-      corpo: `<div data-quadro><div class="smv-it" style="gap:16px"><span class="smv-mk is-g no-dark" data-ver>${marcaImg() || ic('boi', 30, 1.4)}</span><button type="button" class="ct-dz" data-solta>${ic('sobe', 22)}<span><b data-dz>${b.version ? 'Trocar a imagem' : 'Enviar a imagem'}</b><small class="ct-so1">Foto ou desenho da marca, ou arraste para cá</small><small class="ct-so2">Foto ou desenho da marca</small></span></button></div></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-arq aria-label="Imagem da marca">
+      titulo: 'Marca a ferro', sub: 'Sai desenhada no documento, para identificar o rebanho.', foco: '[data-smv-marca]', aoFechar: () => { clearTimeout(relogio); modo = ''; if (url) URL.revokeObjectURL(url); },
+      corpo: `<div data-quadro></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-arq aria-label="Imagem da marca">
         <div class="smv-f"><span class="smv-lb">Em que parte do animal?</span>${segm('place', 'Em que parte do animal?', [['perna', 'Perna'], ['paleta', 'Paleta'], ['cara', 'Cara']], b.place)}</div><div class="smv-f"><span class="smv-lb">De que lado?</span>${segm('side', 'De que lado?', [['direita', 'Direito'], ['esquerda', 'Esquerdo']], b.side)}</div>
         <div class="smv-g">${campo('ear_mark', 'Sinal na orelha <i>(se tiver)</i>', b.ear_mark, { c: 'is-3 is-m', ph: 'Ex.: corte na ponta da direita', max: 80 })}${campo('registry', 'Registro da marca <i>(se tiver)</i>', b.registry, { c: 'is-3 is-m', ph: 'Número na prefeitura', max: 60 })}</div>`,
       pe: '<button type="button" class="ct-b" data-cancela>Cancelar</button><button type="button" class="ct-b is-p" data-salva>Salvar marca</button>',
@@ -361,12 +363,48 @@
     // foto e desenho digital lado a lado: a pessoa vê o que vai para o documento antes de salvar
     const quadro = el.querySelector('[data-quadro]');
     const opcao = (k, titulo, miolo, trava) => `<button type="button" class="smv-dd${vai === k ? ' is-on' : ''}" data-vai="${k}" aria-pressed="${vai === k}"${trava ? ' disabled' : ''}><span class="smv-dd-i no-dark">${miolo}</span><b>${titulo}</b></button>`;
+    // começo: três jeitos de pôr o desenho da marca
+    const jeito = (k, icone, titulo, texto) => `<button type="button" class="smv-je" data-jeito="${k}">${ic(icone, 24, 1.7)}<span><b>${titulo}</b><small>${texto}</small></span></button>`;
+    const voltar = '<button type="button" class="smv-ln" data-jeito="">' + ic('volta', 17) + 'Outro jeito</button>';
+    const tela = (html) => { quadro.innerHTML = html; if (!reduz) { quadro.classList.remove('is-troca'); void quadro.offsetWidth; quadro.classList.add('is-troca'); } };
+    const abreModo = (k, foca = true) => {
+      clearTimeout(relogio); erro(el, ''); modo = k; pad = null;
+      if (k !== 'foto') { arq = null; vez += 1; }
+      if (k === 'desenho') { tela(`<div data-pad></div><div class="smv-da">${voltar}</div>`); pad = window.MarcaDesenho.monta(quadro.querySelector('[data-pad]'), { aoMudar: () => erro(el, '') }); }
+      else if (k === 'fone') abreFone();
+      else if (k === 'recebido') tela(`<div class="smv-re"><span class="smv-dd-i no-dark"><img src="${base}/marca/recebida/${chegou.id}?v=${chegou.version}" alt="Desenho recebido do cliente"></span><div role="status"><b>O desenho chegou</b><small>Enviado em ${esc(chegou.at)}. Confira e toque em “Salvar marca” para ele ir para o documento.</small></div></div><div class="smv-da"><button type="button" class="smv-ln" data-descarta>${ic('gira', 17)}Pedir outro desenho</button>${voltar}</div>`);
+      else tela(`${b.version ? `<div class="smv-it" style="gap:16px"><span class="smv-mk is-g no-dark">${marcaImg()}</span><div><b>Desenho atual</b><small>Para trocar, escolha um jeito abaixo.</small></div></div>` : ''}<div class="smv-js">${jeito('desenho', 'dedo', 'Desenhar aqui', 'O traço se corrige sozinho')}${jeito('fone', 'fone', 'Desenhar no telefone', 'QR Code ou link para o cliente')}${jeito('envia', 'foto', 'Enviar foto', 'Passamos a limpo')}</div>${chegou ? `<div class="smv-da"><button type="button" class="smv-ln" data-jeito="recebido">${ic('vai', 17)}Ver o desenho que chegou</button></div>` : ''}`);
+      const alvo = foca && quadro.querySelector('button'); if (alvo) alvo.focus({ preventScroll: true });
+    };
+    // QR Code e link são o mesmo endereço; a janela percebe sozinha quando o desenho chega
+    const pergunta = () => { relogio = setTimeout(async () => {
+      if (modo !== 'fone') return;
+      if (!document.hidden) { try { const r = await fetch(`${base}/marca/recebida`, { headers: { Accept: 'application/json' } }); const j = await r.json(); if (modo !== 'fone') return; if (j.ok && j.received) { chegou = j.received; D.brand.received = chegou; pinta(); abreModo('recebido'); return; } } catch { /* sem internet: tenta de novo */ } }
+      pergunta();
+    }, 3000); };
+    const abreFone = async () => {
+      tela(`<div class="smv-qr is-lendo"><span class="no-dark smv-qr-i"><span class="ct-gira is-v"></span></span><div><b>Preparando o link…</b></div></div><div class="smv-da">${voltar}</div>`);
+      let r; try { r = await envia('/marca/link'); } catch (e) { if (modo === 'fone') { abreModo(''); erro(el, e.message); } return; }
+      if (modo !== 'fone') return;
+      const nome = D.client.name.split(' ')[0]; const emp = D.signer.company;
+      const texto = `Olá, ${nome}. ${emp ? `Aqui é da ${emp}. ` : ''}Abra este link no telefone e desenhe com o dedo a marca a ferro do seu rebanho: ${r.url}`;
+      const tel = D.client.phone || ''; const para = /^\d{10,11}$/.test(tel) ? `55${tel}` : /^55\d{10,11}$/.test(tel) ? tel : '';
+      tela(`<div class="smv-qr"><span class="no-dark smv-qr-i" role="img" aria-label="QR Code para desenhar no telefone">${r.qr}</span><div><b>Aponte a câmera do telefone</b><small>A página de desenhar abre direto, sem senha.</small>
+          <b class="smv-qr-2">Ou mande o link para o cliente</b><div class="smv-qr-b"><a class="ct-b" href="https://wa.me/${para}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">${ic('zap', 17)}WhatsApp</a><button type="button" class="ct-b" data-copia>${ic('copia', 17)}Copiar link</button></div><small>Vale até ${esc(r.until)}. Se você fechar esta janela, o desenho fica guardado aqui para conferir.</small></div></div>
+        <p class="smv-es" role="status"><i aria-hidden="true"></i>Esperando o desenho…</p><div class="smv-da">${voltar}</div>`);
+      quadro.querySelector('[data-copia]').addEventListener('click', async (e) => {
+        const bt = e.currentTarget;
+        try { await navigator.clipboard.writeText(r.url); } catch { const i = document.createElement('textarea'); i.value = r.url; el.append(i); i.select(); document.execCommand('copy'); i.remove(); }
+        bt.innerHTML = `${ic('ok', 17, 2.4)}Link copiado`; setTimeout(() => { bt.innerHTML = `${ic('copia', 17)}Copiar link`; }, 2200);
+      });
+      pergunta();
+    };
     const mostra = () => {
       const foco = document.activeElement && quadro.contains(document.activeElement) ? ['vai', 'gira', 'outra'].find((k) => document.activeElement.dataset[k] !== undefined) : '';
       const lendo = !desenho && !falhou;
       quadro.innerHTML = `<span class="smv-ds-t">Qual vai para o documento?</span><div class="smv-ds">${opcao('digital', 'Desenho digital', desenho ? `<img src="${desenho}" alt="Desenho digital da marca">` : lendo ? '<span class="ct-gira is-v" aria-hidden="true"></span>' : `${ic('alerta', 22)}<small>Não deu para separar</small>`, !desenho)}${opcao('foto', 'Foto', `<img src="${url}" alt="Foto enviada" style="transform:rotate(${giro * 90}deg)">`)}</div>
         <p class="smv-dn" role="status">${falhou ? esc(falhou) : lendo ? 'Passando a limpo…' : ''}</p>
-        <div class="smv-da"><button type="button" class="smv-ln" data-gira>${ic('gira', 17)}Girar</button><button type="button" class="smv-ln" data-outra>${ic('sobe', 17)}Trocar a imagem</button></div>`;
+        <div class="smv-da"><button type="button" class="smv-ln" data-gira>${ic('gira', 17)}Girar</button><button type="button" class="smv-ln" data-outra>${ic('sobe', 17)}Trocar a imagem</button>${voltar}</div>`;
       const alvo = foco && quadro.querySelector(foco === 'vai' ? `[data-vai="${vai}"]` : `[data-${foco}]`);
       if (alvo) alvo.focus({ preventScroll: true });
     };
@@ -379,12 +417,15 @@
       if (!f) return;
       if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) { erro(el, 'Envie uma foto em JPG ou PNG.'); return; }
       if (f.size > MAX) { erro(el, 'A imagem passa de 10 MB. Envie uma menor.'); return; }
-      erro(el, ''); arq = f; giro = 0; vai = 'digital'; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(f);
+      clearTimeout(relogio); erro(el, ''); modo = 'foto'; pad = null; arq = f; giro = 0; vai = 'digital'; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(f);
       passaLimpo();
     };
     quadro.addEventListener('click', (e) => {
+      const j = e.target.closest('[data-jeito]');
+      if (j) { if (j.dataset.jeito === 'envia') { entrada.value = ''; entrada.click(); } else abreModo(j.dataset.jeito); return; }
+      if (e.target.closest('[data-descarta]')) { e.target.closest('button').disabled = true; envia(`/marca/recebida/${chegou.id}/descartar`).then((r) => { chegou = null; D = r.data; pinta(); abreModo('fone'); }).catch((x) => { chegou = null; abreModo(''); erro(el, x.message); }); return; }
       const o = e.target.closest('[data-vai]');
-      if (o) { vai = o.dataset.vai; mostra(); } else if (e.target.closest('[data-gira]')) { giro = (giro + 1) % 4; const era = vai; passaLimpo(); if (era === 'foto') vai = 'foto'; } else if (e.target.closest('[data-solta],[data-outra]')) { entrada.value = ''; entrada.click(); }
+      if (o) { vai = o.dataset.vai; mostra(); } else if (e.target.closest('[data-gira]')) { giro = (giro + 1) % 4; const era = vai; passaLimpo(); if (era === 'foto') vai = 'foto'; } else if (e.target.closest('[data-outra]')) { entrada.value = ''; entrada.click(); }
     });
     entrada.addEventListener('change', () => guarda(entrada.files[0]));
     quadro.addEventListener('dragover', (e) => e.preventDefault());
@@ -393,10 +434,12 @@
     const v = (k) => (el.querySelector(`[data-seg=${k}] [aria-pressed=true]`) || { dataset: {} }).dataset.v || '';
     el.querySelector('[data-cancela]').addEventListener('click', () => fecha());
     el.querySelector('[data-salva]').addEventListener('click', () => {
+      if (pad && pad.vazio()) { erro(el, 'Desenhe a marca no quadro ou escolha outro jeito.'); return; }
       if (arq && vai === 'digital' && !desenho) { erro(el, 'Espere o desenho digital ficar pronto ou escolha a foto.'); return; }
       if (!v('place') || !v('side')) { erro(el, 'Informe em que parte do animal e de que lado fica a marca.'); return; }
-      grava(el, async () => { const r = await envia('/marca', { place: v('place'), side: v('side'), ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: vai === 'digital', turns: giro }, { imagem: arq }); fecha(); recebe(r); if (depois) depois(); });
+      grava(el, async () => { const r = await envia('/marca', { place: v('place'), side: v('side'), ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: !pad && vai === 'digital', turns: pad ? 0 : giro, link_id: modo === 'recebido' ? chegou.id : null, link_version: modo === 'recebido' ? chegou.version : null }, { imagem: pad ? await pad.arquivo() : arq }); fecha(); recebe(r); if (depois) depois(); });
     });
+    abreModo(chegou ? 'recebido' : '', false);
   }
 
   // ------------------------------------------------------------ declaração do rebanho

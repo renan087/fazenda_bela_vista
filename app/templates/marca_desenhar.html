@@ -1,0 +1,52 @@
+{#- Página pública, aberta pelo QR Code ou pelo link: o cliente desenha a marca a ferro e envia. Sem login. -#}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#F3F5F2">
+    <title>Desenhar a marca a ferro</title>
+    <meta property="og:title" content="Desenhar a marca a ferro">
+    <meta property="og:description" content="Abra no telefone e desenhe a marca do rebanho com o dedo.">
+    <link rel="icon" href="/favicon.ico">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/marca_desenho.css') }}?v=1">
+</head>
+<body class="mdp">
+{% if state == 'aberto' %}
+<main data-mdp>
+    <header><h1>Desenhe a marca a ferro</h1><p>{% if invite.name %}{{ invite.name }}, use{% else %}Use{% endif %} o dedo para desenhar a marca do seu rebanho. O traço se corrige sozinho.{% if invite.company %} Pedido de {{ invite.company }}.{% endif %}</p></header>
+    <div data-mdp-q></div>
+    <p class="mdp-er" role="alert" data-mdp-er hidden></p>
+    <button type="button" class="mdp-ir" data-mdp-ir disabled>Enviar desenho</button>
+</main>
+<main data-mdp-fim hidden><div class="mdp-fim"><span><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><h1 tabindex="-1">Desenho enviado</h1><img alt="Marca enviada" data-mdp-img><p>Já chegou para quem pediu. Pode fechar esta página.</p></div>
+    <button type="button" class="mdp-ir is-b" data-mdp-de>Desenhar de novo</button></main>
+<script src="/static/js/marca_desenho.js?v=1"></script>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const ir = $('[data-mdp-ir]'); const er = $('[data-mdp-er]'); const fim = $('[data-mdp-fim]'); const tela = $('[data-mdp]'); let url = '';
+  const pad = window.MarcaDesenho.monta($('[data-mdp-q]'), { aoMudar: (tem) => { ir.disabled = !tem; er.hidden = true; } });
+  ir.addEventListener('click', async () => {
+    ir.disabled = true; ir.textContent = 'Enviando…'; er.hidden = true;
+    try {
+      const arq = await pad.arquivo(); const corpo = new FormData(); corpo.append('imagem', arq);
+      let r; try { r = await fetch(location.pathname, { method: 'POST', body: corpo, headers: { Accept: 'application/json' } }); } catch { throw new Error('Sem conexão agora. Confira a internet e tente de novo. O desenho continua aqui.'); }
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.message || 'Não consegui enviar agora. Tente de novo em alguns minutos.');
+      if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(arq);
+      $('[data-mdp-img]').src = url; tela.hidden = true; fim.hidden = false; fim.querySelector('h1').focus();
+    } catch (e) { er.textContent = e.message; er.hidden = false; }
+    ir.disabled = false; ir.textContent = 'Enviar desenho';
+  });
+  $('[data-mdp-de]').addEventListener('click', () => { fim.hidden = true; tela.hidden = false; });
+})();
+</script>
+{% else %}
+{% set t = {'vencido': ('Este link venceu', 'Peça um novo a quem enviou.'), 'usado': ('A marca já foi recebida', 'Não precisa fazer mais nada. Para mudar o desenho, peça um novo link.')}.get(state, ('Link não encontrado', 'Confira se o endereço está completo ou peça um novo a quem enviou.')) %}
+<main><div class="mdp-fim"><span class="is-x"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ 'm5 12.5 4.5 4.5L19 7.5' if state == 'usado' else 'M12 7v6M12 17h.01' }}"/></svg></span><h1>{{ t[0] }}</h1><p>{{ t[1] }}</p></div></main>
+{% endif %}
+</body>
+</html>

@@ -9089,6 +9089,25 @@ html[data-sf-theme="dark"] .lv-timeline small { color: var(--lv-faint); }
   html[data-sf-theme="dark"] .lv-backdrop { background: rgba(15, 21, 19, .45); }
   html[data-sf-theme="dark"] .lv-grab { background: #2A3530; }
 }
+/* marca_desenho.css */
+html[data-sf-theme="dark"] .no-dark.md-q { background: #fff radial-gradient(circle,#DDE3DB 1.1px,transparent 1.5px) 50% 50%/24px 24px; }
+html[data-sf-theme="dark"] .no-dark.md-q path { fill: none; stroke: #16201A; }
+html[data-sf-theme="dark"] .no-dark .md-d { color: #5B6660; }
+html[data-sf-theme="dark"] .no-dark .md-d b { color: #16201A; }
+html[data-sf-theme="dark"] .md .md-s { color: #A3ADA6; }
+html[data-sf-theme="dark"] .md .md-l { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .md .md-l:not(:disabled):hover { background: #1D2A1D; }
+html[data-sf-theme="dark"] .mdp { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .mdp header p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mdp .mdp-ir { background: #4E7A3E; color: #fff; }
+html[data-sf-theme="dark"] .mdp .mdp-ir:hover { background: #5A8A48; }
+html[data-sf-theme="dark"] .mdp .mdp-ir:focus-visible { outline: 3px solid #3F6634; }
+html[data-sf-theme="dark"] .mdp .mdp-ir.is-b { border: 1px solid #3A4740; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .mdp-er { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .mdp-fim p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .mdp-fim>span { background: #4E7A3E; color: #fff; }
+html[data-sf-theme="dark"] .mdp-fim>span.is-x { background: #2A3530; color: #A3ADA6; }
+html[data-sf-theme="dark"] .mdp-fim img { border: 1px solid #222C27; background: #121916; }
 /* marketing.css */
 html[data-sf-theme="dark"] .mk-body { background: #1A231F; color: #E8EDE9; }
 html[data-sf-theme="dark"] .mk-body a { color: #9BCB6B; }
@@ -11491,6 +11510,14 @@ html[data-sf-theme="dark"] .smv-dd:not(:disabled):hover { border-color: #3F6634;
 html[data-sf-theme="dark"] .smv-dd.is-on { border-color: #446A36; background: #1D2A1D; }
 html[data-sf-theme="dark"] .no-dark.smv-dd-i { background: #fff; color: #66716A; }
 html[data-sf-theme="dark"] .smv-j .smv-dn { color: #A3ADA6; }
+html[data-sf-theme="dark"] .smv-je { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .smv-je:hover { border-color: #3F6634; background: #1A231F; }
+html[data-sf-theme="dark"] .smv-je svg { color: #9BCB6B; }
+html[data-sf-theme="dark"] .smv-je small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .smv-qr small, html[data-sf-theme="dark"] .smv-re small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .no-dark.smv-qr-i { background: #fff; }
+html[data-sf-theme="dark"] .smv-j .smv-es { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .smv-es i { background: #4E7A3E; }
 html[data-sf-theme="dark"] .smv-tt { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .smv-sg { background: #1A231F; }
 html[data-sf-theme="dark"] .smv-sg button { background: none; color: #A3ADA6; }

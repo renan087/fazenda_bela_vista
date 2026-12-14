@@ -267,3 +267,81 @@ def test_menu_page_lists_clients_and_opens_the_sheet(sheet):
         assert piece in page.text, piece
     assert 'href="/sisgeo/semoventes" aria-label="Voltar aos semoventes"' in sheet.app.get(sheet.url).text
     assert 'aria-label="Voltar ao cliente"' in sheet.app.get(sheet.url + "?de=cliente").text
+
+
+# --------------------------------------------------------------------------- desenho da marca pelo telefone
+
+def _drawing(ink="black"):
+    from PIL import ImageDraw
+
+    image = Image.new("RGB", (300, 200), "white")
+    ImageDraw.Draw(image).line([(30, 30), (270, 170)], fill=ink, width=18)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return {"imagem": ("marca.png", out.getvalue(), "image/png")}
+
+
+@pytest.fixture
+def phone(sheet):
+    from app.web import brand_links as web
+
+    sheet.app.app.include_router(web.router)
+    return sheet
+
+
+def test_client_draws_the_brand_by_link_and_it_waits_for_review(phone):
+    link = phone.post("/marca/link").json()
+    path = "/marca/" + link["url"].rsplit("/", 1)[1]
+    assert "<svg" in link["qr"] and phone.post("/marca/link").json()["url"] == link["url"]  # QR Code e link enviado são o mesmo
+    assert phone.app.get(phone.url + "/marca/recebida").json()["received"] is None
+
+    phone.app.cookies.clear()  # o telefone do cliente não tem login
+    page = phone.app.get(path)
+    assert page.status_code == 200 and "João, use" in page.text and "da Silva" not in page.text and "123.456" not in page.text
+    assert page.headers["cache-control"] == "private, no-store"
+    assert "vazio" in phone.app.post(path, files=_drawing("white")).json()["message"]
+    assert phone.app.post(path, files={"imagem": ("x.png", b"<svg/>", "image/png")}).status_code == 422
+    assert phone.app.post(path, files=_drawing()).json() == {"ok": True}
+    assert phone.app.post(path[:-1] + ("A" if path[-1] != "A" else "B"), files=_drawing()).status_code == 404
+    assert phone.app.get("/marca/1-abc").status_code == 404
+
+    phone.csrf = phone.app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    got = phone.app.get(phone.url + "/marca/recebida").json()["received"]
+    assert phone.app.get(phone.url + "/marca").status_code == 404  # chegou, mas ainda não é a marca
+    drawn = phone.app.get(f"{phone.url}/marca/recebida/{got['id']}").content
+    use = {"place": "perna", "side": "direita", "link_id": got["id"]}
+    assert "outro desenho" in phone.post("/marca", {**use, "link_version": got["version"] - 1}).json()["message"]  # só salva o que foi conferido
+    brand = phone.post("/marca", {**use, "link_version": got["version"]}).json()["data"]["brand"]
+    assert brand["version"] == 1 and brand["received"] is None
+    assert phone.app.get(phone.url + "/marca").content == drawn
+    assert phone.app.get(path).status_code == 410 and phone.app.post(path, files=_drawing()).status_code == 422  # link usado não aceita outro
+    assert phone.post("/marca", {"place": "perna", "side": "direita", "link_id": got["id"]}).status_code == 422
+
+
+def test_discarded_drawing_reopens_the_link_and_old_links_expire(phone):
+    from datetime import timedelta
+
+    from app.models import AreaLivestockBrandLink
+
+    path = "/marca/" + phone.post("/marca/link").json()["url"].rsplit("/", 1)[1]
+    phone.app.post(path, files=_drawing())
+    got = phone.app.get(phone.url + "/marca/recebida").json()["received"]["id"]
+    assert phone.post(f"/marca/recebida/{got}/descartar").json()["data"]["brand"]["received"] is None
+    assert phone.app.post(path, files=_drawing()).status_code == 200
+    db = phone.db()
+    db.query(AreaLivestockBrandLink).one().expires_at -= timedelta(days=30)
+    db.commit()
+    assert phone.app.get(path).status_code == 410 and "venceu" in phone.app.get(path).text
+
+    # outra pessoa do SiSGeo não chega ao desenho; excluir o cliente apaga o link
+    phone.app.post("/test-session", params={"email": OTHER})
+    assert phone.app.get(f"{phone.url}/marca/recebida/{got}").status_code in (302, 303, 403, 404)
+    phone.csrf = phone.app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
+    phone.app.post(f"/sisgeo/clientes/{phone.client}/excluir", data={"csrf_token": phone.csrf})
+    assert phone.app.get(path).status_code == 404
+
+
+def test_brand_page_opens_without_login():
+    from app.core.path_access import is_public_web_prefix
+
+    assert is_public_web_prefix("/marca/1-abc") and not is_public_web_prefix("/marcas")

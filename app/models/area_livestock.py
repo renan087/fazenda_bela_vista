@@ -31,6 +31,22 @@ class AreaLivestockSheet(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
+class AreaLivestockBrandLink(Base):
+    """Link (e QR Code) para o cliente desenhar a marca no telefone. O desenho espera aqui até alguém conferir e salvar a marca."""
+
+    __tablename__ = "area_livestock_brand_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    client_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_clients.id", ondelete="CASCADE"), index=True)
+    nonce: Mapped[str] = mapped_column(String(32))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    image: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))  # sempre PNG
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # o desenho virou a marca: o link não aceita outro
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+
+
 class AreaLivestockGroup(Base):
     """Um grupo de animais iguais: uma linha da relação."""
 
