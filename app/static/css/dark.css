@@ -11313,6 +11313,7 @@ html[data-sf-theme="dark"] .ge-op { border: 1px solid #222C27; background: #1A23
 html[data-sf-theme="dark"] .ge-baixo { color: #A3ADA6; }
 html[data-sf-theme="dark"] .ge-lk { background: none; color: #9BCB6B; }
 html[data-sf-theme="dark"] .ge-sug { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .ge-fonte { color: #A3ADA6; }
 html[data-sf-theme="dark"] .ge-it { background: none; color: #E8EDE9; }
 html[data-sf-theme="dark"] .ge-it+.ge-it { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .ge-it:hover, html[data-sf-theme="dark"] .ge-it.is-on { background: #1D2A1D; }

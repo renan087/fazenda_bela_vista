@@ -28110,9 +28110,10 @@ def area_records_addresses(q: str = "", cidade: str = "", ampliar: bool = False,
     from app.services import address_search, area_records
 
     city, uf = address_search.split_city(cidade[:140]) if cidade.strip() else area_records.default_city(db, _area_scope(user))
+    if not q.strip():
+        address_search.warm()
     try:
-        others = area_records.known_cities(db, _area_scope(user)) if ampliar and q.strip() else []
-        return JSONResponse({"ok": True, **address_search.search(q, city, uf, others)})
+        return JSONResponse({"ok": True, **address_search.search(q, city, uf, brazil=ampliar)})
     except address_search.AddressServiceDown:
         return JSONResponse({"ok": False, "message": "A busca de endereços não respondeu agora. Tente de novo ou digite à mão."}, status_code=502)
 

@@ -1,21 +1,37 @@
-"""Busca de endereço brasileiro por pedaço do nome da rua, por cidade ou pelo CEP (ViaCEP, com a BrasilAPI de reserva no CEP)."""
+"""Busca de endereço brasileiro por pedaço do nome da rua, por cidade ou pelo CEP.
+
+Usa a nossa própria base, app/data/enderecos_br.sqlite.gz (origem e licença em app/data/ENDERECOS.md), sem depender de outro site.
+Só o CEP que não está nela, por ser novo, é perguntado ao ViaCEP e à BrasilAPI."""
 
 from __future__ import annotations
 
+import gzip
+import logging
+import os
 import re
+import shutil
+import sqlite3
+import tempfile
+import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import quote
+from contextlib import closing
+from math import cos, hypot, radians
+from pathlib import Path
 
 import httpx
 
-from app.services.ibge_municipalities import list_brazil_states, list_municipalities_by_uf
+from app.services.ibge_municipalities import list_brazil_states, list_municipalities_by_uf, resolve_municipality_coords
+
+logger = logging.getLogger(__name__)
+DATA = Path(__file__).resolve().parent.parent / "data" / "enderecos_br.sqlite.gz"
 
 VIACEP = "https://viacep.com.br/ws"
 TIMEOUT = 5.0
 MAX_ITEMS = 6
-MAX_OTHERS = 4
+MAX_BRAZIL = 12
+_SKIP = {"de", "da", "do", "das", "dos", "e", "a", "o"}
+_unpack = threading.Lock()
 _TTL = 24 * 3600
 _cache: dict[str, tuple[float, object]] = {}
 
@@ -30,6 +46,44 @@ class AddressServiceDown(Exception):
 def _norm(text: str | None) -> str:
     plain = unicodedata.normalize("NFD", str(text or "")).encode("ascii", "ignore").decode()
     return " ".join(re.sub(r"[^a-z0-9]+", " ", plain.lower()).split())
+
+
+def _base() -> Path:
+    """Base aberta numa pasta temporária: descompacta só na primeira busca depois de cada publicação."""
+    stat = DATA.stat()
+    target = Path(tempfile.gettempdir()) / f"sisfarm-enderecos-{stat.st_size}-{int(stat.st_mtime)}.sqlite"
+    if not target.exists():
+        with _unpack:
+            if not target.exists():
+                handle, part = tempfile.mkstemp(dir=target.parent, prefix=target.stem)
+                try:
+                    with gzip.open(DATA, "rb") as packed, os.fdopen(handle, "wb") as out:
+                        shutil.copyfileobj(packed, out, 1 << 20)
+                    os.replace(part, target)  # outro processo pode estar fazendo o mesmo: vale o último, inteiro
+                except BaseException:
+                    Path(part).unlink(missing_ok=True)
+                    raise
+    return target
+
+
+def warm() -> None:
+    """Abre a base em segundo plano quando a pessoa abre o campo, para a primeira busca já sair rápida."""
+    def run() -> None:
+        try:
+            _base()
+        except (OSError, EOFError):
+            logger.exception("Base de endereços não abriu")
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _query(sql: str, args: tuple | list = ()) -> list[tuple]:
+    try:
+        with closing(sqlite3.connect(f"file:{_base()}?mode=ro&immutable=1", uri=True)) as db:
+            return db.execute(sql, args).fetchall()
+    except (OSError, EOFError, sqlite3.Error) as exc:
+        logger.exception("Base de endereços não abriu")
+        raise AddressServiceDown from exc
 
 
 def _fetch(path: str):
@@ -79,10 +133,10 @@ def parse_range(text: str | None) -> dict | None:
 def _group(rows: list[dict]) -> list[dict]:
     """Uma linha por rua: os CEPs por faixa de número ficam juntos; CEP de prédio ou empresa fica de fora."""
     rows = [r for r in rows if r.get("cep") and not r.get("erro") and r.get("logradouro") and not r.get("unidade")]
-    ranged = {_norm(r["logradouro"]) for r in rows if parse_range(r.get("complemento"))}
+    ranged = {(_norm(r["logradouro"]), r.get("localidade"), r.get("uf")) for r in rows if parse_range(r.get("complemento"))}
     groups: dict[tuple, dict] = {}
     for r in rows:
-        street = _norm(r["logradouro"])
+        street = (_norm(r["logradouro"]), r.get("localidade"), r.get("uf"))
         span = parse_range(r.get("complemento"))
         if street in ranged and not span:
             continue
@@ -102,15 +156,8 @@ def by_cep(cep: str) -> dict | None:
     number = re.sub(r"\D", "", str(cep or ""))
     if len(number) != 8:
         return None
-    try:
-        data = _fetch(number)
-    except AddressServiceDown:
-        from app.services.coffee_buyers import lookup_cep
-
-        other = lookup_cep(number)
-        if not other:
-            raise
-        data = {"cep": f"{number[:5]}-{number[5:]}", "logradouro": other["street"], "bairro": other["district"], "localidade": other["city"], "uf": other["state"]}
+    rows = _query(_ROWS + " WHERE cep.cep = ?", (int(number),))
+    data = _row(rows[0]) if rows else _cep_elsewhere(number)
     if not isinstance(data, dict) or data.get("erro") or not data.get("localidade"):
         return None
     item = city_item(data["localidade"], data.get("uf") or "", data.get("cep") or f"{number[:5]}-{number[5:]}")
@@ -119,31 +166,114 @@ def by_cep(cep: str) -> dict | None:
     return item
 
 
-def by_street(term: str, city: str, uf: str) -> list[dict]:
-    """Ruas da cidade com esse pedaço de nome. Em cidade de CEP único, devolve a própria cidade com o CEP."""
+def _cep_elsewhere(number: str) -> dict | None:
+    """CEP que ainda não está na nossa base."""
+    try:
+        return _fetch(number)
+    except AddressServiceDown:
+        from app.services.coffee_buyers import lookup_cep
+
+        other = lookup_cep(number)
+        if not other:
+            raise
+        return {"cep": f"{number[:5]}-{number[5:]}", "logradouro": other["street"], "bairro": other["district"], "localidade": other["city"], "uf": other["state"]}
+
+
+_ROWS = """SELECT cep.cep, street.name, cep.extra, district.name, city.name, city.uf FROM cep
+    JOIN city ON city.id = cep.city LEFT JOIN street ON street.id = cep.street LEFT JOIN district ON district.id = cep.district"""
+
+
+def _row(row: tuple) -> dict:
+    cep = f"{row[0]:08d}"
+    return {"cep": f"{cep[:5]}-{cep[5:]}", "logradouro": row[1] or "", "complemento": row[2] or "", "bairro": row[3] or "", "localidade": row[4], "uf": row[5]}
+
+
+def _asked(term: str) -> list[str]:
+    """Palavras que a rua precisa ter. O tipo (rua, avenida) fica de fora: muita gente troca um pelo outro."""
     words = [_SHORT.get(w, w) for w in _norm(term).split()]
-    text = " ".join(words)
-    if len(text) < 3 or not city or not uf:
+    return [w for w in words if w not in _KINDS and w not in _SKIP]
+
+
+def _named(asked: list[str]) -> tuple[str, list[str]]:
+    """Consulta dos nomes de rua que têm todas as palavras, mesmo escritas pela metade."""
+    part = "SELECT street FROM word WHERE word >= ? AND word < ?"
+    return " INTERSECT ".join([part] * len(asked)), [x for w in asked for x in (w, w + "~")]
+
+
+def _exact(term: str):
+    """Ordem de um nome de rua: igual ao digitado, começando igual, e o resto."""
+    words = [_SHORT.get(w, w) for w in _norm(term).split()]
+    full, bare = " ".join(words), " ".join(w for w in words if w not in _KINDS)
+
+    def rank(street: str) -> int:
+        have = _norm(street)
+        name = " ".join(w for w in have.split() if w not in _KINDS)
+        return 0 if have == full else 1 if name == bare else 2 if name.startswith(bare) else 3
+
+    return rank
+
+
+def by_street(term: str, city: str, uf: str) -> list[dict]:
+    """Ruas da cidade com esse pedaço de nome. Sem nenhuma, e em cidade de CEP único, devolve a própria cidade com o CEP."""
+    if len(_norm(term)) < 3 or not city or not uf:
         return []
-    rows = _fetch(f"{quote(uf)}/{quote(city)}/{quote(text)}") or []
-    rows = rows if isinstance(rows, list) else []
-    items = _group(rows)
-    if not items:
-        whole = next((r for r in rows if r.get("cep") and not r.get("logradouro")), None)
-        return [city_item(whole.get("localidade") or city, whole.get("uf") or uf, whole["cep"])] if whole else []
-    asked = [w for w in words if w not in _KINDS] or words
-
-    def rank(item: dict) -> tuple:
-        have = _norm(item["street"]).split()
-        return (sum(not any(h.startswith(w) for h in have) for w in asked), _norm(item["street"]))
-
-    return sorted(items, key=rank)
+    asked = _asked(term)
+    if asked:
+        names, args = _named(asked)
+        rows = _query(f"{_ROWS} WHERE cep.street IN ({names}) AND city.name = ? AND city.uf = ? AND cep.cep % 1000 < 900 LIMIT 2000", [*args, city, uf])
+        if items := _group([_row(r) for r in rows]):
+            rank = _exact(term)
+            return sorted(items, key=lambda i: (rank(i["street"]), _norm(i["street"])))
+    cep = city_cep(city, uf)
+    return [city_item(city, uf, cep)] if cep else []
 
 
 def city_cep(city: str, uf: str) -> str:
     """CEP geral da cidade; vazio quando cada rua tem o seu."""
-    rows = _fetch(f"{quote(uf)}/{quote(city)}/rua") or []
-    return next((r["cep"] for r in rows if r.get("cep") and not r.get("logradouro")), "") if isinstance(rows, list) else ""
+    rows = _query("SELECT cep FROM city WHERE name = ? AND uf = ? AND cep IS NOT NULL", (city, uf))
+    return f"{rows[0][0]:08d}"[:5] + "-" + f"{rows[0][0]:08d}"[5:] if rows else ""
+
+
+def in_brazil(term: str, city: str = "", uf: str = "", limit: int = MAX_BRAZIL) -> list[dict]:
+    """Ruas com esse nome no país inteiro: nome igual primeiro, nas cidades mais perto da de partida e nas maiores."""
+    asked = _asked(term)
+    if len("".join(asked)) < 3:
+        return []
+    names, args = _named(asked)
+    rows = _query(f"""SELECT DISTINCT street.id, street.name, city.id, city.lat, city.lng, city.size, city.name, city.uf FROM cep
+        JOIN street ON street.id = cep.street JOIN city ON city.id = cep.city
+        WHERE cep.street IN ({names}) AND cep.cep % 1000 < 900 LIMIT 40000""", args)
+    start = resolve_municipality_coords(f"{city}, {uf}") if city and uf else None
+    rank = _exact(term)
+    ranks = {r[0]: rank(r[1]) for r in rows}
+
+    def near(row: tuple) -> tuple:
+        if not start or row[3] is None:
+            return ranks[row[0]], 999.0
+        return ranks[row[0]], hypot(row[3] - start[0], (row[4] - start[1]) * cos(radians(start[0])))
+
+    # Metade da lista são as cidades mais perto, o resto as maiores do país; cada cidade aparece uma vez.
+    best: list[tuple] = []
+    used: set[int] = set()
+    for key, room in ((near, limit // 2 if start else 0), (lambda r: (ranks[r[0]], -(r[5] or 0)), limit)):
+        for row in sorted(rows, key=key):
+            if len(best) >= room:
+                break
+            if row[2] not in used:
+                used.add(row[2])
+                best.append(row)
+    if not best:
+        return []
+    where = " OR ".join(["(cep.street = ? AND cep.city = ?)"] * len(best))
+    items = _group([_row(r) for r in _query(f"{_ROWS} WHERE cep.cep % 1000 < 900 AND ({where})", [x for r in best for x in (r[0], r[2])])])
+    place = {(_norm(r[1]), r[6], r[7]): n for n, r in reversed(list(enumerate(best)))}
+    out, count = [], {}
+    for item in sorted(items, key=lambda i: place.get((_norm(i["street"]), i["city"], i["state"]), limit)):
+        spot = (item["city"], item["state"])
+        count[spot] = count.get(spot, 0) + 1
+        if count[spot] == 1:  # a mesma rua em outros bairros aparece quando a pessoa escreve a cidade
+            out.append(item)
+    return out
 
 
 def _states() -> dict[str, str]:
@@ -175,24 +305,10 @@ def cities(text: str, uf: str = "", limit: int = MAX_ITEMS) -> list[dict]:
     return [city_item(c, s) for c, s in found[:limit]]
 
 
-def _elsewhere(term: str, places: list[tuple[str, str]]) -> list[dict]:
-    """Ruas com esse nome nas outras cidades conhecidas, duas por cidade. Cidade que não responde fica de fora."""
-    def look(place: tuple[str, str]) -> list[dict]:
-        try:
-            return [i for i in by_street(term, *place) if i["street"]][:2]
-        except AddressServiceDown:
-            return []
-
-    if not places:
-        return []
-    with ThreadPoolExecutor(max_workers=MAX_OTHERS) as pool:
-        return [item for items in pool.map(look, places[:MAX_OTHERS]) for item in items]
-
-
-def search(text: str, city: str = "", uf: str = "", others: list[tuple[str, str]] | None = None) -> dict:
+def search(text: str, city: str = "", uf: str = "", brazil: bool = False) -> dict:
     """Sugestões para o que a pessoa digitou. `city`/`uf` é a cidade de partida; uma cidade escrita no texto vale mais.
 
-    `others` são as demais cidades conhecidas: entram quando a cidade de partida não tem a rua e a pessoa não escreveu a cidade.
+    `brazil` acrescenta as ruas com esse nome no resto do país, quando a pessoa não escreveu a cidade.
     Cidade de CEP único responde o CEP geral a qualquer rua, por isso ele fica depois das ruas achadas.
 
     {"items": [...], "number": "1200", "typed": "Rua Bolívia", "city": "…", "state": "BA", "need_city": False}"""
@@ -231,11 +347,15 @@ def search(text: str, city: str = "", uf: str = "", others: list[tuple[str, str]
                 break
     named_cities = cities(text, uf, 4)
     is_city = bool(named_cities) and _norm(named_cities[0]["city"]) in (_norm(text), _norm(re.sub(r"[\s,]+\w\w$", "", text)))
-    if not written and not is_city and not any(i["street"] for i in items):
-        items = _elsewhere(street, [o for o in others or [] if o != (city, uf)]) + items
+    if not written and not is_city:
+        streets, general = [i for i in items if i["street"]], [i for i in items if not i["street"]]
+        known = {(_norm(i["street"]), i["city"], i["state"]) for i in streets}
+        far = [i for i in in_brazil(street, city, uf) if (_norm(i["street"]), i["city"], i["state"]) not in known] if brazil else []
+        items = streets[:MAX_ITEMS - 1] + far
+        items = items[:(MAX_BRAZIL if far else MAX_ITEMS) - len(general)] + general
     places = [c for c in named_cities[:3] if not any(not i["street"] and (i["city"], i["state"]) == (c["city"], c["state"]) for i in items)]
     if places and items and not items[0]["street"] and _norm(items[0]["city"]) != _norm(places[0]["city"]):
         items = []  # digitou o nome de uma cidade: o CEP geral da cidade de partida só confundiria
     here = bool(items) and not items[0]["street"] and _norm(items[0]["city"]) == _norm(named_cities[0]["city"]) if is_city else False
     items = (places[:1] + items + places[1:]) if is_city and not here else items + places
-    return {**out, "items": items[:MAX_ITEMS], "typed": street, "city": city, "state": uf, "need_city": not city and not items}
+    return {**out, "items": items[:MAX_BRAZIL if brazil else MAX_ITEMS], "typed": street, "city": city, "state": uf, "need_city": not city and not items}

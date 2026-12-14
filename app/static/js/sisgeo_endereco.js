@@ -119,7 +119,7 @@ window.SisgeoEndereco = (() => {
     };
 
     // ---------------------------------------------------- busca
-    const dica = (onde) => { const d = $('[data-ge-dica]'); if (d) d.innerHTML = st.cidade ? `Buscando em ${S.esc(onde || st.cidade)} <button type="button" class="ge-lk" data-ge-cidade>Trocar cidade</button>` : 'Escreva a rua e a cidade, ou o CEP.'; };
+    const dica = (onde) => { const d = $('[data-ge-dica]'); if (d) d.innerHTML = st.cidade ? `Buscando em ${S.esc(onde || st.cidade)}${st.fixa || onde ? '' : ' e no resto do Brasil'} <button type="button" class="ge-lk" data-ge-cidade>Trocar cidade</button>` : 'Busca no Brasil inteiro, pela rua ou pelo CEP.'; };
     const opcoes = () => st.lista.map((x) => {
       if (!x.street && x.ranges.length && ehRua(st.rq, x)) return { titulo: S.esc(st.rq), sub: `${local(x)} · CEP geral da cidade`, cep: x.ranges[0].cep };
       if (!x.street) return { titulo: destaca(local(x), st.q, S), sub: x.ranges.length ? 'CEP geral da cidade' : 'Ver endereços desta cidade', cep: x.ranges.length ? x.ranges[0].cep : '' };
@@ -129,7 +129,7 @@ window.SisgeoEndereco = (() => {
     const mostra = (miolo) => {
       const s = $('[data-ge-sug]'); const abrindo = s.hidden && !!miolo;
       s.hidden = !miolo; $('[data-ge-q]').setAttribute('aria-expanded', String(!!miolo));
-      s.innerHTML = miolo ? `${miolo}<button type="button" class="ge-mao" data-ge-mao>${ic('lapis', 17)}Não está na lista? Digitar à mão</button>` : '';
+      s.innerHTML = miolo ? `${miolo}${soCep(st.q) ? '' : `<button type="button" class="ge-mao" data-ge-cidade>${ic('pin', 17)}Fica em outra cidade? Escolher a cidade</button>`}<button type="button" class="ge-mao" data-ge-mao>${ic('lapis', 17)}Não está na lista? Digitar à mão</button>` : '';
       if (abrindo) s.scrollIntoView({ block: 'nearest', behavior: S.reduce ? 'auto' : 'smooth' });
     };
     const nada = (t, d) => `<div class="ge-nada" role="status"><b>${t}</b>${d}</div>`;
@@ -139,7 +139,7 @@ window.SisgeoEndereco = (() => {
       st.lista = r.items; st.i = 0; st.rq = r.typed || '';
       if (r.number) { st.n = r.number; st.sn = false; }
       if (soCep(st.q) && r.items.length === 1) { usa(r.items[0], r.items[0].ranges.length > 1 ? 0 : -1); return; }
-      if (r.city && !soCep(st.q)) dica(local(r));
+      if (r.city && !soCep(st.q)) dica(local(r) === st.cidade ? '' : local(r));
       if (r.items.length) lista();
       else if (soCep(st.q)) mostra(nada('CEP não encontrado', 'Confira os números ou busque pelo nome da rua.'));
       else if (r.need_city) mostra(nada('Em qual cidade fica?', 'Escreva a cidade depois da rua. Ex.: Rua Bolívia, Vitória da Conquista.'));
@@ -181,7 +181,7 @@ window.SisgeoEndereco = (() => {
         titulo: trocar ? 'Trocar a cidade' : 'Encontrar o CEP', sub: trocar ? 'Escolha a cidade e depois a rua.' : 'Um pedaço do nome da rua já basta.', centro: true, classe: 'ge-m is-cons', semRodape: true,
         corpo: `${campo('Cidade e estado', 'data-ge-cid maxlength="124"', cid, S)}
           <div class="ge-c is-pin"><input type="text" data-ge-cq autocomplete="off" placeholder=" " maxlength="120" aria-label="Parte do endereço" value="${S.esc(q0)}"><span aria-hidden="true">Parte do endereço</span><i>${ic('lupa', 22)}</i></div>
-          <p class="ge-conta" data-ge-conta role="status"></p><div class="ge-sug is-cons" data-ge-res hidden></div>`,
+          <p class="ge-conta" data-ge-conta role="status"></p><div class="ge-sug is-cons" data-ge-res hidden></div><p class="ge-fonte">Ruas e CEPs: IBGE e CEP Aberto.</p>`,
         pronto: (g) => {
           const c = g.corpo.querySelector('[data-ge-cid]'); const q = g.corpo.querySelector('[data-ge-cq]'); const conta = g.corpo.querySelector('[data-ge-conta]'); const res = g.corpo.querySelector('[data-ge-res]');
           const pinta = (linhas, texto) => { res.hidden = !linhas.length; res.innerHTML = `<div role="listbox" aria-label="Resultados">${linhas.map((x, i) => linha(x, i, false, S)).join('')}</div>`; conta.textContent = texto; };

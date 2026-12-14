@@ -2315,35 +2315,19 @@ def test_report_route_takes_the_incra_registry_from_the_server(area_app, monkeyp
     assert "Fazenda São Luiz" in text and "inventada" not in text.lower()
 
 
-VIA_OLIVIA = [
-    {"cep": "45023-180", "logradouro": "Rua Bolívia", "complemento": "", "unidade": "", "bairro": "Jurema", "localidade": "Vitória da Conquista", "uf": "BA"},
-    {"cep": "45028-100", "logradouro": "Avenida Olívia Flores", "complemento": "até 666/667", "unidade": "", "bairro": "Candeias", "localidade": "Vitória da Conquista", "uf": "BA"},
-    {"cep": "45031-000", "logradouro": "Avenida Olívia Flores", "complemento": "de 3500/3501 ao fim", "unidade": "", "bairro": "Universidade", "localidade": "Vitória da Conquista", "uf": "BA"},
-    {"cep": "45028-906", "logradouro": "Avenida Olívia Flores", "complemento": "2500", "unidade": "Shopping", "bairro": "Candeias", "localidade": "Vitória da Conquista", "uf": "BA"},
-    {"cep": "45028-610", "logradouro": "Avenida Olívia Flores", "complemento": "de 668/669 a 3498/3499", "unidade": "", "bairro": "Candeias", "localidade": "Vitória da Conquista", "uf": "BA"},
-]
-VIA_PLANALTO = [{"cep": "45190-000", "logradouro": "", "complemento": "", "unidade": "", "bairro": "", "localidade": "Planalto", "uf": "BA"}]
-
-
-def _fake_viacep(monkeypatch):
-    from urllib.parse import unquote
-
+def _own_addresses(monkeypatch):
+    """A busca usa a base própria do repositório; nenhum teste pode chamar outro site."""
     from app.services import address_search
 
     def fetch(path):
-        path = unquote(path)
-        if path == "45190000":
-            return VIA_PLANALTO[0]
-        if path.startswith("BA/Planalto/"):
-            return VIA_PLANALTO
-        return VIA_OLIVIA if "olivia" in path and "Conquista" in path else []
+        raise AssertionError(f"consulta externa: {path}")
 
     monkeypatch.setattr(address_search, "_fetch", fetch)
     return address_search
 
 
 def test_address_search_groups_street_by_number_range(monkeypatch):
-    search = _fake_viacep(monkeypatch)
+    search = _own_addresses(monkeypatch)
     out = search.search("av olivia 1200", "Vitória da Conquista", "BA")
     first = out["items"][0]
     assert first["street"] == "Avenida Olívia Flores" and out["number"] == "1200"  # quem começa com o termo vem antes de Bolívia
@@ -2357,33 +2341,46 @@ def test_address_search_groups_street_by_number_range(monkeypatch):
 
 
 def test_address_search_handles_city_wide_cep(monkeypatch):
-    search = _fake_viacep(monkeypatch)
+    search = _own_addresses(monkeypatch)
     by_cep = search.search("45190-000")["items"][0]
     assert (by_cep["street"], by_cep["city"], by_cep["ranges"][0]["cep"]) == ("", "Planalto", "45190-000")
     farm = search.search("Fazenda Boa Esperança", "Planalto", "BA")  # não confunde com a cidade Esperança, PB
     assert farm["city"] == "Planalto" and farm["items"][0]["ranges"][0]["cep"] == "45190-000"
     assert search.search("planalto", "Vitória da Conquista", "BA")["items"][0]["city"] == "Planalto"
+    monkeypatch.setattr(search, "_fetch", lambda path: {"erro": "true"})  # CEP fora da base: pergunta lá fora
     assert search.search("99999999")["items"] == []
 
 
-def test_address_search_looks_in_other_known_cities(monkeypatch):
-    """Cidade de partida com CEP único responde a qualquer rua: a rua certa, em outra cidade conhecida, vem antes dela."""
-    search = _fake_viacep(monkeypatch)
-    out = search.search("av olivia flores 1200", "Planalto", "BA", [("Planalto", "BA"), ("Vitória da Conquista", "BA")])
-    assert (out["items"][0]["street"], out["items"][0]["city"], out["number"]) == ("Avenida Olívia Flores", "Vitória da Conquista", "1200")
-    assert out["items"][-1]["city"] == "Planalto" and out["items"][-1]["street"] == "" and out["typed"] == "av olivia flores"
+def test_address_search_covers_the_whole_country(monkeypatch):
+    """Em cidade de CEP único, a rua digitada aparece nas cidades mais perto e nas maiores do Brasil."""
+    search = _own_addresses(monkeypatch)
+    out = search.search("rua bolivia 120", "Planalto", "BA", brazil=True)
+    found = [(i["street"], i["city"], i["state"]) for i in out["items"]]
+    assert found[0] == ("Rua Bolívia", "Vitória da Conquista", "BA") and out["items"][0]["ranges"][0]["cep"] == "45023-180"
+    assert ("Rua Bolívia", "São Paulo", "SP") in found and len({i[2] for i in found}) >= 5 and len(found) <= search.MAX_BRAZIL
+    assert found[-1] == ("", "Planalto", "BA") and (out["typed"], out["number"]) == ("rua bolivia", "120")
+    assert search.search("rua chile", brazil=True)["items"][0]["city"] == "São Paulo"  # sem cidade de partida: as maiores primeiro
 
-    alone = search.search("Rua Bolívia, 120", "Planalto", "BA")  # o que foi digitado volta para preencher o campo da rua
-    assert (alone["typed"], alone["number"], alone["items"][0]["city"]) == ("Rua Bolívia", "120", "Planalto")
-    written = search.search("olivia flores, planalto", "Vitória da Conquista", "BA", [("Vitória da Conquista", "BA")])
-    assert all(i["city"] == "Planalto" for i in written["items"])  # cidade escrita: não procura em outra
+    alone = search.search("Rua Bolívia, 120", "Planalto", "BA")  # cidade escolhida pela pessoa: só ela
+    assert [i["city"] for i in alone["items"]] == ["Planalto"] and (alone["typed"], alone["number"]) == ("Rua Bolívia", "120")
+    written = search.search("olivia flores, planalto", "Vitória da Conquista", "BA", brazil=True)
+    assert [i["city"] for i in written["items"]] == ["Planalto"]
+
+
+def test_address_base_spells_names_and_finds_by_pieces(monkeypatch):
+    search = _own_addresses(monkeypatch)
+    streets = [i["street"] for i in search.by_street("sao jose", "Poções", "BA")]
+    assert "Rua São José" in streets  # no Censo vem "RUA SAO JOSE"
+    assert search.by_street("flores oliv", "Vitória da Conquista", "BA")[0]["street"] == "Avenida Olívia Flores"
+    assert search.by_street("' OR 1=1 --", "Planalto", "BA")[0]["street"] == ""
+    assert search.city_cep("Planalto", "BA") == "45190-000" and search.city_cep("Vitória da Conquista", "BA") == ""
 
 
 def test_address_route_widens_only_when_asked(area_app, monkeypatch):
-    _fake_viacep(monkeypatch)
+    _own_addresses(monkeypatch)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
-    for name, city in (("Ana", "Vitória da Conquista"), ("Bento", "Planalto")):
-        area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": name, "city": city, "state": "BA"})
+    area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Bento", "city": "Planalto", "state": "BA"})
+    assert area_app.get("/sisgeo/enderecos").json()["city"] == "Planalto"
     wide = area_app.get("/sisgeo/enderecos", params={"q": "olivia flores", "ampliar": 1}).json()
     assert wide["city"] == "Planalto" and wide["items"][0]["city"] == "Vitória da Conquista"
     fixed = area_app.get("/sisgeo/enderecos", params={"q": "olivia flores", "cidade": "Planalto, BA"}).json()
@@ -2391,7 +2388,7 @@ def test_address_route_widens_only_when_asked(area_app, monkeypatch):
 
 
 def test_client_address_is_optional_and_kept_when_not_sent(area_app, monkeypatch):
-    search = _fake_viacep(monkeypatch)
+    search = _own_addresses(monkeypatch)
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     plain = area_app.post("/sisgeo/clientes/salvar", data={"csrf_token": csrf, "name": "Sem Endereço"}).json()
     assert next(c for c in plain["data"]["clients"] if c["id"] == plain["id"])["address_label"] == ""
@@ -2411,9 +2408,9 @@ def test_client_address_is_optional_and_kept_when_not_sent(area_app, monkeypatch
     assert area_app.get("/sisgeo/enderecos/cidades", params={"q": "vitoria da con"}).json()["items"][0]["state"] == "BA"
     assert area_app.get("/sisgeo/enderecos/cep-da-cidade", params={"cidade": "Planalto, BA"}).json()["cep"] == "45190-000"
 
-    def down(path):
+    def down(*args):
         raise search.AddressServiceDown
 
-    monkeypatch.setattr(search, "_fetch", down)
+    monkeypatch.setattr(search, "_query", down)
     off = area_app.get("/sisgeo/enderecos", params={"q": "olivia"})
     assert off.status_code == 502 and "digite à mão" in off.json()["message"]
