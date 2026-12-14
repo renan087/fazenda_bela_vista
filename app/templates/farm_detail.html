@@ -346,7 +346,7 @@
             <div class="fz-field"><label class="fz-lab" for="d-val">Validade (opcional)</label><input id="d-val" class="fz-in" type="date" name="valid_until"></div>
         </div>
         <label class="fz-drop" data-fz-drop>{{ icon('upload', 26) }}<b style="color:#16201A" data-fz-drop-label>Arraste o arquivo aqui</b><span>ou <span class="fz-link">procure no aparelho</span> · PDF, JPG ou PNG</span><input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" required data-fz-file-input></label>
-        <div class="fz-box info">{{ icon('info') }}<div data-fz-doc-hint>O arquivo fica ligado ao registro CCIR em Registros do imóvel.</div></div>
+        <div class="fz-box info">{{ icon('info') }}<div data-fz-doc-hint role="status">O arquivo fica ligado ao registro CCIR em Registros do imóvel.</div></div>
     </div>
     <div class="fz-df"><button type="button" class="fz-btn" data-fz-close>Cancelar</button><button type="submit" class="fz-btn pri">Anexar</button></div>
 </form>
@@ -484,5 +484,5 @@
 <script type="application/json" id="fz-location">{{ {"query": farm.location or ""}|tojson }}</script>
 <script>window.__GOOGLE_MAPS_API_KEY = {{ google_maps_web_key | tojson }};</script>
 <script src="{{ url_for('static', path='js/farm_boundary_editor.js') }}?v=20261130fz3"></script>
-<script src="{{ url_for('static', path='js/fazendas.js') }}?v=20261128fz2"></script>
+<script src="{{ url_for('static', path='js/fazendas.js') }}?v=20261213fz3"></script>
 {% endblock %}

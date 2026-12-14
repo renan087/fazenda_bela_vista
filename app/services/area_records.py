@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-import zlib
 from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session, undefer
 
 from app.models.area_record import AreaClient, AreaProperty, AreaPropertyDocument, AreaSavedReport
+from app.services.document_reader import read_document
 from app.services.property_names import format_name
 
 INCRA_CCIR_PORTAL_URL = "https://sncr.serpro.gov.br/ccir/emissao"
@@ -444,30 +444,6 @@ def delete_saved_report(db: Session, org_id: int | None, report_id: Any) -> None
 
 # --------------------------------------------------------------------------- documentos do imóvel (CCIR PDF)
 
-def _extract_ccir_pdf_meta(pdf_bytes: bytes) -> tuple[str, str]:
-    """Tenta extrair exercício (ex.: 2025/2026) e código INCRA (13 dígitos) de um PDF de CCIR."""
-    chunks: list[str] = []
-    try:
-        chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
-        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
-            try:
-                chunks.append(zlib.decompress(m.group(1)).decode("latin-1", errors="ignore"))
-            except Exception:
-                continue
-    except Exception:
-        pass
-    txt = "\n".join(chunks)
-    year_ref = ""
-    m_yr = re.search(r"Exerc[ií]cio\s*[:\-]?\s*(\d{4}(?:\s*/\s*\d{4})?)", txt, flags=re.IGNORECASE)
-    if m_yr:
-        year_ref = re.sub(r"\s+", "", m_yr.group(1))[:20]
-    doc_num = ""
-    m_code = re.search(r"(\d{3}\.\d{3}\.\d{3}\.\d{3}-\d|\b\d{13}\b)", txt)
-    if m_code:
-        doc_num = m_code.group(1).strip()[:80]
-    return doc_num, year_ref
-
-
 def _property_doc_dict(d: AreaPropertyDocument) -> dict[str, Any]:
     return {
         "doc_kind": d.doc_kind,
@@ -511,8 +487,9 @@ def save_property_ccir_pdf(
     if not pdf_bytes.lstrip().startswith(b"%PDF"):
         raise AreaRecordError("Arquivo inválido. Envie o PDF oficial do CCIR baixado do portal do INCRA.")
 
-    doc_num, year_ref = _extract_ccir_pdf_meta(pdf_bytes)
-    final_num = (prop.ccir_number or doc_num or "").strip()[:80]
+    read = read_document(pdf_bytes, "ccir")
+    year_ref = read.year[:20]
+    final_num = (prop.ccir_number or read.number).strip()[:80]
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(final_num) or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"ccir_{slug}.pdf"[:160]
 
@@ -563,30 +540,6 @@ def get_property_ccir_pdf(db: Session, org_id: int | None, property_id: Any) -> 
     return row.pdf_bytes, row.content_type or "application/pdf", row.file_name or "ccir.pdf"
 
 
-def _extract_cnd_itr_pdf_meta(pdf_bytes: bytes) -> tuple[str, str]:
-    """Tenta extrair código de controle e data de validade de uma CND de Imóvel Rural (Receita Federal)."""
-    chunks: list[str] = []
-    try:
-        chunks.append(pdf_bytes.decode("latin-1", errors="ignore"))
-        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, flags=re.DOTALL):
-            try:
-                chunks.append(zlib.decompress(m.group(1)).decode("latin-1", errors="ignore"))
-            except Exception:
-                continue
-    except Exception:
-        pass
-    txt = "\n".join(chunks)
-    valid_until = ""
-    m_val = re.search(r"V[aá]lida\s+at[eé]\s*[:\-]?\s*(\d{2}/\d{2}/\d{4})", txt, flags=re.IGNORECASE)
-    if m_val:
-        valid_until = m_val.group(1).strip()[:20]
-    ctrl = ""
-    m_ctrl = re.search(r"C[oó]digo\s+de\s+controle(?:\s+d[ae]\s+certid[aã]o)?\s*[:\-]?\s*([A-Z0-9.\-]{8,40})", txt, flags=re.IGNORECASE)
-    if m_ctrl:
-        ctrl = m_ctrl.group(1).strip()[:80]
-    return ctrl, valid_until
-
-
 def save_property_cnd_itr_pdf(
     db: Session,
     org_id: int | None,
@@ -607,8 +560,9 @@ def save_property_cnd_itr_pdf(
     if not pdf_bytes.lstrip().startswith(b"%PDF"):
         raise AreaRecordError("Arquivo inválido. Envie o PDF original da certidão do ITR, baixado na Receita Federal.")
 
-    ctrl, valid_until = _extract_cnd_itr_pdf_meta(pdf_bytes)
-    final_num = (ctrl or prop.itr_number or "").strip()[:80]
+    read = read_document(pdf_bytes, "cnd_itr")
+    valid_until = read.valid_until.strftime("%d/%m/%Y") if read.valid_until else ""
+    final_num = read.number[:80]  # código de controle da certidão
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", re.sub(r"[^A-Za-z0-9]+", "", prop.itr_number or "") or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"cnd_itr_{slug}.pdf"[:160]
 

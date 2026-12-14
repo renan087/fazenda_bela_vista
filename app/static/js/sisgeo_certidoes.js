@@ -144,7 +144,7 @@
           t: 'Certidão do ITR', d: `Imposto da terra de ${item.name}`,
           papel: ['Certidão', 'Imposto da terra (ITR)', campo('Imóvel', item.name) + campo('CIB / NIRF', cibCod) + campo('Município', item.location), vazio('Vale até', 70), d && campo('Vale até', d.year_ref || 'Veja no PDF'), velha],
           leg: d ? `<b>${velha ? 'Certidão vencida' : 'Guardada no cadastro'}</b>${d.year_ref ? `${velha ? 'Valeu' : 'Vale'} até ${esc(d.year_ref)}` : dia(d.uploaded_at)}` : 'Emissão gratuita no site da Receita Federal.',
-          corpo: d ? certo(velha ? 'Certidão vencida' : 'Certidão guardada', velha ? 'Emita uma nova no site da Receita Federal.' : 'Confira no PDF o resultado e a validade.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number && d.doc_number !== cibCod ? d.doc_number : '', true) + linha('Vale até', d.year_ref) + linha('Guardada em', dia(d.uploaded_at))), velha)
+          corpo: d ? certo(velha ? 'Certidão vencida' : 'Certidão guardada', velha ? 'Emita uma nova no site da Receita Federal.' : 'Confira no PDF o resultado e a validade.', bloco(linha('CIB / NIRF', cibCod, true) + linha('Código de controle', d.doc_number || 'Veja no PDF', !!d.doc_number) + linha('Vale até', d.year_ref || 'Veja no PDF') + linha('Guardada em', dia(d.uploaded_at))), velha)
             : passos('da Receita Federal', cibCod ? `O número do imóvel na Receita (CIB) já vai copiado.${largo() ? ' Ele também fica numa janelinha ao lado do site.' : ''}` : 'Com o número do ITR (CIB) preenchido no cadastro do imóvel, ele já vai copiado.'),
           pe: d ? denovo('Trocar o PDF') + baixar(`/sisgeo/imoveis/${item.id}/cnd-itr/pdf`, 'Baixar PDF') : fechar,
         };

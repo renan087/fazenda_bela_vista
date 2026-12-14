@@ -405,7 +405,7 @@ def test_save_manual_cne_pdf_rejects_non_pdf_and_oversized():
 # --------------------------------------------------------------------------- Anexo gratuito de PDF do CCIR por imóvel
 
 def test_save_and_get_property_ccir_pdf():
-    import zlib
+    from test_document_reader import CCIR, make_pdf
     from app.models.area_record import AreaProperty
     from app.services import area_records as ar
 
@@ -415,8 +415,7 @@ def test_save_and_get_property_ccir_pdf():
     db.commit()
     db.refresh(prop)
 
-    text_stream = b"CERTIFICADO DE CADASTRO DE IMOVEL RURAL - CCIR\nExercicio: 2025/2026\nCodigo: 1234567890123\n"
-    fake_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nstream\n" + zlib.compress(text_stream) + b"\nendstream\nendobj\n%%EOF"
+    fake_pdf = make_pdf(CCIR.replace("EXERCÍCIO 2026", "EXERCÍCIO 2025/2026"))
 
     doc = ar.save_property_ccir_pdf(db, 1, prop.id, pdf_bytes=fake_pdf, filename="ccir.pdf", user_email="tec@astec.com")
     assert doc["doc_kind"] == "ccir"
@@ -435,7 +434,7 @@ def test_save_and_get_property_ccir_pdf():
 
 
 def test_save_and_get_property_cnd_itr_pdf():
-    import zlib
+    from test_document_reader import CND_ITR, make_pdf
     from app.models.area_record import AreaProperty
     from app.services import area_records as ar
 
@@ -445,13 +444,12 @@ def test_save_and_get_property_cnd_itr_pdf():
     db.commit()
     db.refresh(prop)
 
-    text_stream = b"CERTIDAO DE DEBITOS RELATIVOS A IMOVEL RURAL\nValida ate: 11/06/2027\nCodigo de controle: A1B2.C3D4.E5F6.0001\n"
-    fake_pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nstream\n" + zlib.compress(text_stream) + b"\nendstream\nendobj\n%%EOF"
+    fake_pdf = make_pdf(CND_ITR)
 
     doc = ar.save_property_cnd_itr_pdf(db, 1, prop.id, pdf_bytes=fake_pdf, filename="cnd.pdf", user_email="tec@astec.com")
     assert doc["doc_kind"] == "cnd_itr"
-    assert doc["year_ref"] == "11/06/2027"
-    assert doc["doc_number"] == "A1B2.C3D4.E5F6.0001"
+    assert doc["year_ref"] == "03/05/2027"
+    assert doc["doc_number"] == "A1B2.3C4D.5E6F.7081"
     assert doc["file_name"] == "cnd_itr_12345678.pdf"
 
     got = ar.get_property_cnd_itr_pdf(db, 1, prop.id)

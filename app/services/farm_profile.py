@@ -21,6 +21,8 @@ DOC_TYPES = [
     "Contrato de arrendamento",
     "Outro",
 ]
+# Tipo do anexo da fazenda para cada documento que o leitor de PDF reconhece.
+READABLE_DOC_TYPES = {"ccir": "CCIR", "cnd_itr": "ITR"}
 REGISTRY_DOC_TYPES = {"CCIR", "ITR", "Matrícula"}
 EXPIRING_DOC_TYPES = {"Licença ambiental", "Outorga de água", "Contrato de arrendamento"}
 EXPIRY_WARNING_DAYS = 60

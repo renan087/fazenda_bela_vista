@@ -356,6 +356,9 @@
             if (openDrawer) closeDrawer(); else closeMenus();
         });
 
+        /* Referência longa (código de controle) ocupa a linha toda, para não ficar cortada */
+        const ajustaRef = (campo) => { campo.closest('.fz-g2').style.gridTemplateColumns = campo.value.length > 24 ? 'minmax(0, 1fr)' : ''; };
+
         /* Anexo: tipo, dica e arquivo */
         const anexo = $('[data-fz-anexo]');
         if (anexo) {
@@ -379,13 +382,49 @@
                 ref.placeholder = linked || value === 'Recibo do CAR' ? 'Ex.: exercício ' + new Date().getFullYear() : 'Ex.: número do processo';
             };
             $$('[data-fz-choice]', anexo).forEach((lab) => $('input', lab).addEventListener('change', (e) => setType(e.target.value)));
-            const showFile = () => { dropLabel.textContent = fileInput.files && fileInput.files[0] ? fileInput.files[0].name : 'Arraste o arquivo aqui'; };
+            /* CCIR e certidão do ITR: lê o PDF e preenche referência e validade; quem confirma é a pessoa, em Anexar */
+            const valid = $('[name="valid_until"]', anexo);
+            let leitura = 0;
+            const lido = new Map(); // o que a leitura preencheu; o que a pessoa digitou nunca é trocado
+            const preenche = (campo, valor) => {
+                if (campo.value && campo.value !== lido.get(campo)) return false;
+                campo.value = valor || '';
+                lido.set(campo, campo.value);
+                ajustaRef(ref);
+                return !!valor;
+            };
+            const leDocumento = async (file) => {
+                const vez = ++leitura;
+                preenche(ref, ''); preenche(valid, '');
+                if (!file || !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) || file.size > 10 * 1024 * 1024) return;
+                const escolhido = () => ($('[name="doc_type"]:checked', anexo) || {}).value || '';
+                hint.textContent = 'Lendo o documento…';
+                let d = {};
+                try {
+                    const fd = new FormData();
+                    fd.set('csrf_token', $('[name="csrf_token"]', anexo).value);
+                    fd.set('file', file);
+                    const res = await fetch('/fazendas/' + farmId + '/anexos/ler', { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+                    d = (res.ok && (await res.json()).data) || {};
+                } catch (_) { d = {}; }
+                if (vez !== leitura) return;
+                if (d.doc_type) setType(d.doc_type); else setType(escolhido());
+                const campos = [preenche(ref, d.reference) && (d.doc_type === 'ITR' ? 'o código de controle' : 'o exercício'), preenche(valid, d.valid_until) && 'a validade'].filter(Boolean);
+                if (campos.length) hint.textContent = 'Reconhecemos: ' + d.title + '. Preenchemos ' + campos.join(' e ') + '. Confira antes de anexar.';
+                else if (!d.doc_type && ['CCIR', 'ITR'].includes(escolhido())) hint.textContent = 'Não reconhecemos os dados deste PDF. Se quiser, preencha a referência e a validade à mão.';
+            };
+            const showFile = () => {
+                const file = fileInput.files && fileInput.files[0];
+                dropLabel.textContent = file ? file.name : 'Arraste o arquivo aqui';
+                leDocumento(file);
+            };
             fileInput.addEventListener('change', showFile);
             ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
             ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('is-over')));
             drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { fileInput.files = e.dataTransfer.files; showFile(); } });
             drawerOpeners.anexo = (trigger) => {
                 anexo.reset();
+                lido.clear();
                 showFile();
                 setType((trigger && trigger.dataset.fzDoc) || 'CCIR');
             };
@@ -399,6 +438,7 @@
             $('[data-fz-ef-type]', editFile).value = t.dataset.fzFileType || 'Outro';
             $('[data-fz-ef-ref]', editFile).value = t.dataset.fzFileRef || '';
             $('[data-fz-ef-valid]', editFile).value = t.dataset.fzFileValid || '';
+            ajustaRef($('[data-fz-ef-ref]', editFile));
         };
         const delFile = $('[data-fz-del-file]');
         if (delFile) drawerOpeners.excluirarquivo = (t) => {

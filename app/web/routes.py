@@ -8054,7 +8054,7 @@ def _farm_sheet_context(db: Session, repo: FarmRepository, farm: Farm, backgroun
         if doc_type and value and att is None:
             need = "Falta o arquivo"
         elif doc_type == "ITR" and att is not None and fp.attachment_status(att, today)[1] == "warn":
-            need = f"Falta o ITR {today.year}"
+            need = "Renovar a certidão" if att.valid_until else f"Falta o ITR {today.year}"
         registry.append({"label": label, "doc_type": doc_type, "value": value or "", "file": att, "need": need})
 
     ie = (
@@ -8379,6 +8379,33 @@ async def upload_farm_document_action(
     db.commit()
     _flash(request, "success", "Documento anexado.")
     return _redirect(_farm_tab_url(farm.id, "documentos"))
+
+
+@router.post("/fazendas/{farm_id:int}/anexos/ler")
+async def read_farm_document_action(
+    farm_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Lê o PDF escolhido e devolve o que preencher no anexo. Nada é guardado aqui."""
+    from app.services.document_reader import read_document
+    from app.services.farm_profile import READABLE_DOC_TYPES
+
+    validate_csrf(request, csrf_token)
+    _farm, error = _farm_for_write(request, db, user, farm_id)
+    if error:
+        return error
+    content = await file.read(_MAX_ATTACHMENT_SIZE_BYTES + 1)
+    if len(content) > _MAX_ATTACHMENT_SIZE_BYTES:
+        return JSONResponse({"ok": False, "message": "O arquivo passa de 10 MB."}, status_code=422)
+    found = await run_in_threadpool(read_document, content)
+    return JSONResponse({"ok": True, "data": {
+        "doc_type": READABLE_DOC_TYPES.get(found.kind, ""), "title": found.title, "reference": found.reference[:120],
+        "valid_until": found.valid_until.isoformat() if found.valid_until else "",
+    }})
 
 
 @router.post("/fazendas/{farm_id:int}/anexos/{attachment_id:int}/editar")

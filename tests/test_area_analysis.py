@@ -1393,13 +1393,15 @@ def test_ccir_and_ibama_pdfs_are_attached_replaced_and_downloaded_by_the_owner(a
 def test_itr_certificate_is_attached_replaced_and_downloaded_by_the_owner(area_app):
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     pid = area_app.post("/sisgeo/imoveis/salvar", data={"csrf_token": csrf, "name": "Fazenda Boa Vista", "itr_number": "2P39A1SE"}).json()["id"]
-    real = "%PDF-1.4 Código de controle da certidão: A1B2.C3D4.E5F6.0001 Válida até 11/06/2027.".encode("latin-1")
+    from test_document_reader import CND_ITR, make_pdf
+
+    real = make_pdf(CND_ITR)
     for content in (b"%PDF-1.4 primeiro", real):
         pdf = {"arquivo": ("certidao.pdf", content, "application/pdf")}
         sent = area_app.post(f"/sisgeo/imoveis/{pid}/cnd-itr/upload", data={"csrf_token": csrf}, files=pdf)
         assert sent.status_code == 200
         assert area_app.get(f"/sisgeo/imoveis/{pid}/cnd-itr/pdf").content == content
-    assert sent.json()["data"]["doc_number"] == "A1B2.C3D4.E5F6.0001" and sent.json()["data"]["year_ref"] == "11/06/2027"
+    assert sent.json()["data"]["doc_number"] == "A1B2.3C4D.5E6F.7081" and sent.json()["data"]["year_ref"] == "03/05/2027"
     assert sent.json()["data"]["file_name"] == "cnd_itr_2P39A1SE.pdf"  # os CIB novos têm letras
     assert '"cnd_itr_doc"' in area_app.get("/sisgeo/imoveis").text
     csrf = area_app.post("/test-session", params={"email": OTHER}).json()["csrf_token"]

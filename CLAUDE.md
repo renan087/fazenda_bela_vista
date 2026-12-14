@@ -41,6 +41,9 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 - Sem validação de contador: o usuário ativa a operação marcando que conferiu os dados e assume a responsabilidade. Emissão e cancelamento só simulados no ambiente de teste; não habilitar transmissão real sem pedido.
 - DANFE (`nfe_danfe_preview.py`) no padrão retrato; nunca usar o logo do SiSFarm — só o logotipo enviado pelo produtor.
 
+## Leitura de documentos em PDF
+- Ler CCIR, certidão do ITR e os próximos documentos sempre por `app/services/document_reader.py` (local, sem IA): `read_document(pdf)`; documento novo = um `@reader(...)` lá + teste em `tests/test_document_reader.py`. O que foi lido só preenche campos; quem confirma é a pessoa.
+
 ## SiSGeo (análise de área)
 - Arquitetura, resultados, custos, deploy e rollback: `docs/sisgeo/motor6.md`. Motor padrão por `SISGEO_DEFAULT_ENGINE`; liberação aos clientes por `SISGEO_RELEASE`.
 - Os motores 5 e 6 rodam só no executor (`sisgeo_worker/`), nunca no servidor Web para clientes. Haiku é a única IA. Resultado é sempre estimativa, confirmada pelo usuário.
