@@ -30,7 +30,7 @@
 .cl-tr.is-breve{color:#5B6660}.cl-tr.is-breve .cl-ic{background:#EEF1ED;color:#7A857E}
 .cl .cl-dc{min-height:46px}.cl-dc .ri-li-t b{font-weight:500}
 /* primeiro acesso */
-.cl-ini{display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:calc(100dvh - 150px);padding:40px 24px;text-align:center}
+.cl-ini{display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:calc(100vh - 150px);min-height:calc(100dvh - 150px);padding:40px 24px;text-align:center}
 .cl.is-vazia .cl-ini{display:flex}
 .cl.is-vazia :is(.ri-head,.ri-sum,.ri-body){display:none}
 .cl-ini .cl-ini-ic{width:64px;height:64px;border-radius:20px}
