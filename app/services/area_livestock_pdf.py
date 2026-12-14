@@ -86,13 +86,31 @@ class _Sheet:
         return self.p.text(x, y, text, 11, 600, SUB, spacing=0.77, upper=True)
 
 
-def _table_head(s: _Sheet, place: str, again: bool) -> None:
-    width = s.eyebrow(LEFT, s.y + 16, "Localização")
-    title = f"{place} (continuação)" if again else place
-    lines, size = _cell(title, WIDTH - width - 12, 700, 16)
-    for i, line in enumerate(lines):
-        s.p.text(LEFT + width + 12, s.y + 16 + i * 20, line, size, 700, INK)
-    s.y += 8 + 20 * len(lines)
+def _cut(text: str, width: float, size: float, weight: int) -> str:
+    if _width(text, size, weight) <= width:
+        return text
+    while text and _width(text + "…", size, weight) > width:
+        text = text[:-1]
+    return text.rstrip(" ·,") + "…"
+
+
+def _one_line(name: str, detail: str, width: float) -> tuple[str, float, str, float]:
+    """Imóvel, matrícula e município na mesma linha: a letra diminui e, no limite, o nome ganha reticências."""
+    size, small = 16.0, 14.0
+    while size > 11 and _width(name, size, 700) + _width(detail, small, 400) > width:
+        size, small = size - 0.5, max(10.5, small - 0.5)
+    name = _cut(name, max(width - _width(detail, small, 400), width * 0.4), size, 700)
+    return name, size, _cut(detail, width - _width(name, size, 700), small, 400), small
+
+
+def _table_head(s: _Sheet, place: tuple[str, str], again: bool) -> None:
+    x = LEFT + s.eyebrow(LEFT, s.y + 16, "Localização") + 12
+    detail = (f"  ·  {place[1]}" if place[1] else "") + ("  (continuação)" if again else "")
+    name, size, detail, small = _one_line(place[0], detail, RIGHT - x)
+    s.p.text(x, s.y + 16, name, size, 700, INK)
+    if detail:
+        s.p.text(x + _width(name, size, 700), s.y + 16, detail, small, 400, INK)
+    s.y += 28
     # uma forma só, cortada embaixo: cantos redondos em cima e retos onde a tabela começa
     s.c.saveState()
     clip = s.c.beginPath()
@@ -145,7 +163,7 @@ def _sum_line(s: _Sheet, label: str, animals: int, total: Decimal, strong: bool)
     s.y += height
 
 
-def _group(s: _Sheet, place: str, groups: list, label: str) -> None:
+def _group(s: _Sheet, place: tuple[str, str], groups: list, label: str) -> None:
     rows = []
     for g in groups:
         cells = []
@@ -207,7 +225,7 @@ def build(**data: Any) -> bytes:
     return pdf if pages == 1 else _draw(pages, **data)[1]  # só na segunda passada se sabe o "de quantas folhas"
 
 
-def _draw(total: int, *, name: str, document: str, document_kind: str, places: list[tuple[str, list]], brand: str, brand_png: bytes | None, signer: list[str]) -> tuple[int, bytes]:
+def _draw(total: int, *, name: str, document: str, document_kind: str, places: list[tuple[tuple[str, str], list]], brand: str, brand_png: bytes | None, signer: list[str]) -> tuple[int, bytes]:
     from PIL import Image
 
     s = _Sheet(total)

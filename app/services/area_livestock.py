@@ -375,6 +375,14 @@ def by_place(groups: list[AreaLivestockGroup]) -> list[tuple[str, list[AreaLives
     return [(items[0].place, items) for items in out.values()]
 
 
+def _place_detail(prop: AreaProperty | None) -> str:
+    """Matrícula e município do imóvel, para sair ao lado do nome no documento."""
+    if prop is None:
+        return ""
+    number = re.sub(r"(?i)^matr[ií]cula\s*(n[º°o.]*\s*)?:?\s*", "", (prop.registration or "").strip())
+    return "  ·  ".join(filter(None, [f"Matrícula {number}" if number else "", (prop.location or "").strip()]))
+
+
 def _refresh_places(groups: list, props: dict[int, AreaProperty]) -> None:
     """O nome do imóvel acompanha o cadastro enquanto ele existir."""
     for item in groups:
@@ -467,14 +475,15 @@ def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
     groups = ordered_groups(db, scope, client)
     if not groups:
         raise AreaRecordError("Adicione os animais antes de emitir.")
-    _refresh_places(groups, {p.id: p for p in list_properties(db, scope)})
+    props = {p.id: p for p in list_properties(db, scope)}
+    _refresh_places(groups, props)
     sheet = _sheet(db, scope, client, user_email)
     sheet.company, sheet.technician = _clean(data.get("company"), 120), _clean(data.get("name"), 120)
     sheet.technician_role, sheet.technician_registry = _clean(data.get("role"), 80), _clean(data.get("registry"), 40)
     db.flush()
     pdf = area_livestock_pdf.build(
         name=client.name, document=fmt_document(client.document), document_kind="CNPJ" if len(client.document or "") == 14 else "CPF",
-        places=by_place(groups), brand=brand_label(sheet), brand_png=sheet.brand_image,
+        places=[((name, _place_detail(props.get(items[0].property_id))), items) for name, items in by_place(groups)], brand=brand_label(sheet), brand_png=sheet.brand_image,
         signer=[sheet.company, sheet.technician, sheet.technician_role, f"CREA {re.sub(r'(?i)^crea[ :-]*', '', sheet.technician_registry)}" if sheet.technician_registry else ""],
     )
     sums = totals(groups)

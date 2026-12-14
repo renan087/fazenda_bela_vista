@@ -136,6 +136,19 @@ def test_pdf_has_only_the_model_fields_and_is_kept(sheet):
         assert piece in text, piece
     for extra in ("SiSFarm", "SiSGeo", "Maria Andrade", "Banco Exemplo", "ADAB", "Todos os animais apresentam marca", "Folha"):
         assert extra not in text, extra
+    place = next(line for line in text.splitlines() if "Fazenda Água Limpa" in line)
+    assert place.index("Fazenda") < place.index("Matrícula 1.234") < place.index("Piatã, BA")  # tudo na mesma linha
+
+
+def test_pdf_place_line_never_breaks_or_overflows():
+    from app.services import area_livestock_pdf as paper
+
+    paper._register_fonts()
+    detail = "  ·  Matrícula 12.345  ·  Vitória da Conquista, BA"
+    for name in ("Sítio", "Fazenda Santa Maria da Boa Esperança do Rio de Contas", "Fazenda " + "Comprida " * 15):
+        shown, size, rest, small = paper._one_line(name, detail, 600)
+        assert rest == detail and paper._width(shown, size, 700) + paper._width(rest, small, 400) <= 600
+    assert shown.endswith("…")
 
 
 def test_long_list_goes_to_other_pages_with_the_header_again(sheet):
