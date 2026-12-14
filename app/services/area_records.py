@@ -278,9 +278,10 @@ def delete_client(db: Session, org_id: int | None, client_id: Any) -> None:
     client = get_client(db, org_id, client_id)
     if client is None:
         raise AreaRecordError("Não achei esse cliente. Atualize a página.")
-    from app.services import area_livestock
+    from app.services import area_client_files, area_livestock
 
     area_livestock.delete_for_client(db, client.id)
+    area_client_files.delete_for_client(db, client.id)
     db.delete(client)
 
 
@@ -426,12 +427,13 @@ def overview(db: Session, org_id: int | None) -> dict:
     clients = list_clients(db, org_id)
     by_id = {c.id: c for c in clients}
     cnt = counts(db, org_id)
-    from app.services import area_glebas, sisgeo_saved
+    from app.services import area_client_files, area_glebas, sisgeo_saved
 
     analyses = sisgeo_saved.dates(db, org_id)
     glebas = area_glebas.counts(db, org_id)
     props = [{**property_dict(p, by_id, cnt["reports_by_property"], analyses), "glebas": glebas.get(p.id, 0)} for p in list_properties(db, org_id)]
-    return {"clients": [client_dict(c, cnt) for c in clients], "properties": props}
+    files = area_client_files.by_client(db, list(by_id))
+    return {"clients": [{**client_dict(c, cnt), "files": files.get(c.id, [])} for c in clients], "properties": props}
 
 
 # --------------------------------------------------------------------------- laudos salvos

@@ -159,7 +159,7 @@ textarea.mk-input { padding: 10px 12px; line-height: 1.5; resize: vertical; min-
 /* Checkbox padrão do SiSFarm (igual ao de Agendamentos) */
 .dt-chk { width: 44px; height: 44px; flex: none; display: grid; place-items: center; cursor: pointer; }
 input[type="checkbox"].dt-check { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin: 0; border-radius: 7px; border: 2px solid #C9D2C6; background: #FFFFFF; cursor: pointer; display: grid; place-items: center; transition: background-color .2s, border-color .2s, transform .15s; }
-input[type="checkbox"].dt-check::after { content: ""; width: 6px; height: 11px; border: solid #FFFFFF; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) scale(0); margin-top: -3px; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+input[type="checkbox"].dt-check::after { content: ""; width: 6px; height: 11px; border: solid rgb(255, 255, 255); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) scale(0); margin-top: -3px; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
 input[type="checkbox"].dt-check:hover { border-color: #446A36; }
 input[type="checkbox"].dt-check:checked { background: #446A36; border-color: #446A36; }
 input[type="checkbox"].dt-check:checked::after { transform: rotate(45deg) scale(1); }

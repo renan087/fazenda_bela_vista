@@ -27,7 +27,7 @@ from app.models.farm_attachment import FarmAttachment
 from app.models.farm_preview_cache import FarmPreviewCache
 from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCache
 from app.models.area_livestock import AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
-from app.models.area_record import AreaClient, AreaGleba, AreaProperty, AreaPropertyDocument, AreaSavedReport
+from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, AreaProperty, AreaPropertyDocument, AreaSavedReport
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.models.cnd_federal import CndFederalConsultation
 from app.models.ibama_cne import IbamaCneConsultation

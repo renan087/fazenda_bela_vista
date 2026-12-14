@@ -27076,13 +27076,22 @@ async def area_records_client_save(request: Request, csrf_token: str = Form(...)
     denied = _area_analysis_denied(user)
     if denied:
         return denied
-    from app.services import area_records
+    from app.services import area_client_files, area_records
 
-    form = dict(await request.form())
+    raw_form = await request.form()
+    form = dict(raw_form)
+    names = raw_form.getlist("documento_nome")
+    uploads = [await f.read(area_client_files.MAX_BYTES + 1) for f in raw_form.getlist("documento")[:6] if hasattr(f, "read")]
+    try:
+        files = [await run_in_threadpool(area_client_files.prepare, content) for content in uploads]
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
     holder = {}
 
     def run():
         holder["c"] = area_records.save_client(db, _area_scope(user), form, user.email or "", form.get("id") or None)
+        for i, file in enumerate(files):
+            area_client_files.save(db, _area_scope(user), holder["c"].id, name=names[i] if i < len(names) else "", file=file, user_email=user.email or "")
 
     reply = _area_record_reply(db, user, run, "Cliente salvo.")
     if "c" in holder and reply.status_code == 200:
@@ -27101,6 +27110,66 @@ def area_records_client_delete(request: Request, client_id: int, csrf_token: str
     from app.services import area_records
 
     return _area_record_reply(db, user, lambda: area_records.delete_client(db, _area_scope(user), client_id), "Cliente excluído.")
+
+
+@router.post("/sisgeo/clientes/{client_id}/documentos")
+async def area_records_client_file_save(
+    request: Request,
+    client_id: int,
+    csrf_token: str = Form(...),
+    nome: str = Form(""),
+    documento_id: int | None = Form(None),
+    arquivo: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Guarda um documento do cliente, ou troca o nome e o arquivo de um já guardado."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_client_files, area_records
+
+    file = None
+    if arquivo is not None and arquivo.filename:
+        try:
+            file = await run_in_threadpool(area_client_files.prepare, await arquivo.read(area_client_files.MAX_BYTES + 1))
+        except area_records.AreaRecordError as exc:
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    return _area_record_reply(
+        db, user, lambda: area_client_files.save(db, _area_scope(user), client_id, name=nome, file=file, user_email=user.email or "", document_id=documento_id), "Documento guardado.")
+
+
+@router.get("/sisgeo/clientes/{client_id}/documentos/{document_id}")
+def area_records_client_file(client_id: int, document_id: int, ver: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Baixa (ou mostra, com ?ver=1) um documento guardado do cliente."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from urllib.parse import quote
+
+    from app.services import area_client_files
+
+    found = area_client_files.read(db, _area_scope(user), client_id, document_id)
+    if found is None:
+        return JSONResponse({"ok": False, "message": "Não achei esse documento."}, status_code=404)
+    content, content_type, filename = found
+    return Response(content, media_type=content_type, headers={
+        "Content-Disposition": f"{'inline' if ver else 'attachment'}; filename*=UTF-8''{quote(filename)}",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    })
+
+
+@router.post("/sisgeo/clientes/{client_id}/documentos/{document_id}/excluir")
+def area_records_client_file_delete(request: Request, client_id: int, document_id: int, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_client_files
+
+    return _area_record_reply(db, user, lambda: area_client_files.delete(db, _area_scope(user), client_id, document_id), "Documento excluído.")
 
 
 @router.get("/sisgeo/clientes/{client_id}/caf")

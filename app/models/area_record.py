@@ -43,6 +43,23 @@ class AreaClient(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
+class AreaClientDocument(Base):
+    """Documento do cliente guardado para baixar depois (CNH, RG, comprovante de residência). Dado pessoal: nunca tem link público."""
+
+    __tablename__ = "area_client_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    client_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_clients.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60), default="Documento")
+    content_type: Mapped[str] = mapped_column(String(40), default="application/pdf")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    content: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class AreaProperty(Base):
     """Imóvel cadastrado para análise: nome da fazenda, cliente, CAR e perímetro."""
 

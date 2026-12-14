@@ -69,7 +69,7 @@ window.SisgeoImovel = (() => {
   const envia = async (url, csrf, campos) => {
     const body = new FormData();
     body.append('csrf_token', csrf);
-    Object.entries(campos || {}).forEach(([k, v]) => { if (v != null) body.append(k, v); });
+    Object.entries(campos || {}).forEach(([k, v]) => { (Array.isArray(v) ? v : [v]).forEach((x) => { if (x != null) body.append(k, x); }); });
     let res;
     try { res = await fetch(url, { method: 'POST', body, credentials: 'same-origin' }); } catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
     const out = await res.json().catch(() => ({}));
@@ -272,7 +272,28 @@ window.SisgeoImovel = (() => {
         <div class="ge-doc-n"><b data-doc-cn tabindex="-1"></b><p data-doc-cs aria-live="polite"></p><ul data-doc-ac></ul></div></div></div></div>
       <input type="file" accept="image/*,application/pdf,.pdf" data-doc-file hidden>
     </div>
-    <div data-doc-msg role="alert" class="ge-doc-err" hidden></div>`;
+    <div data-doc-msg role="alert" class="ge-doc-err" hidden></div>
+    <div class="ge-gd" data-guarda role="group" aria-label="Documentos para guardar na ficha"><div><ul data-guarda-l></ul></div></div>`;
+  const tamanho = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  const MAX_GUARDA = 6;
+  // Cada documento lido entra aqui já marcado; só vai para a ficha ao salvar o cliente, e quem não quiser desmarca.
+  const ligaGuarda = (g) => {
+    const cx = g.corpo.querySelector('[data-guarda]'); const ul = cx.querySelector('ul'); const lista = [];
+    return {
+      poe(file, nomeDoc) {
+        if (lista.length >= MAX_GUARDA) return;
+        const n = lista.filter((x) => x.base === nomeDoc).length;
+        const it = { file, base: nomeDoc, nome: n ? `${nomeDoc} (${n + 1})` : nomeDoc, vai: true };
+        lista.push(it);
+        const li = document.createElement('li');
+        li.innerHTML = `<label><span class="dt-chk"><input type="checkbox" class="dt-check" checked></span><span class="ge-gd-t"><b>Guardar ${esc(it.nome)} na ficha do cliente</b><small>${ehPdf(file) ? 'PDF' : 'Foto'} · ${tamanho(file.size)} · dá para baixar depois</small></span></label>`;
+        li.querySelector('input').addEventListener('change', (e) => { it.vai = e.target.checked; });
+        ul.append(li);
+        requestAnimationFrame(() => cx.classList.add('is-on'));
+      },
+      valores() { const v = lista.filter((x) => x.vai); return { documento: v.map((x) => x.file), documento_nome: v.map((x) => x.nome) }; },
+    };
+  };
   const ehPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
   const ehHeic = (f) => /hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name || '');
   const ehFoto = (f) => /^image\//.test(f.type) || ehHeic(f);
@@ -308,7 +329,7 @@ window.SisgeoImovel = (() => {
     if (campo) setTimeout(() => { if (el.isConnected) decifraCampo(el); }, i * 170);
   });
 
-  function leitor(g, csrf, preenche) {
+  function leitor(g, csrf, preenche, guarda) {
     const $ = (s) => g.corpo.querySelector(s);
     const cx = $('[data-doc-drop]'); const pick = $('[data-doc-pick]'); const finp = $('[data-doc-file]'); const msg = $('[data-doc-msg]');
     const espera = (ms) => new Promise((r) => { setTimeout(r, reduce ? 0 : ms); });
@@ -335,7 +356,8 @@ window.SisgeoImovel = (() => {
         if (img) { pg.className = `ge-doc-pg${img.naturalHeight > img.naturalWidth ? ' is-pe' : ''}`; pg.replaceChildren(img); }
         const fd = new FormData();
         fd.set('csrf_token', csrf);
-        fd.set('arquivo', url ? await preparaFoto(file, img) : file);
+        const pronto = url ? await preparaFoto(file, img) : file;
+        fd.set('arquivo', pronto);
         const pede = async () => {
           let res;
           try { res = await fetch('/sisgeo/clientes/ler-documento', { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } }); } catch { throw new Error('Sem conexão com a internet. Confira e tente de novo.'); }
@@ -354,9 +376,10 @@ window.SisgeoImovel = (() => {
         await espera(1100 + nomes.length * 90);
         if (g.fechada) return;
         base = 'feito'; volta(base);
-        $('[data-doc-tit]').textContent = `${tipo}: ${conta.replace('encontrado', 'preenchido')}`;
+        $('[data-doc-tit]').textContent = `${tipo}: ${conta}`;
         $('[data-doc-sub]').textContent = 'Confira antes de salvar. Nada foi salvo ainda.';
         pick.textContent = 'Ler outro';
+        guarda.poe(pronto, data.file_label || tipo);
         await espera(260);
         if (g.fechada) return;
         const els = preenche(data.fields || {});
@@ -489,6 +512,48 @@ window.SisgeoImovel = (() => {
     };
   };
 
+  // Guardar um documento na ficha do cliente, ou trocar o nome e o arquivo de um já guardado (o.doc).
+  function guardaDocumento(o) {
+    const d = o.doc; let arq = null;
+    return abreGaveta({
+      titulo: d ? 'Trocar documento' : 'Guardar documento', sub: o.cliente.name, salvar: d ? 'Salvar' : 'Guardar', centro: true, classe: 'ge-m',
+      corpo: `<button type="button" class="gi-drop" data-solta>${ic('up', 26)}<b data-ar-t>${d ? 'Escolher outro arquivo' : 'Escolher o arquivo'}</b><span data-ar-s>${d ? 'Sem escolher, fica o arquivo que já está guardado.' : 'Foto ou PDF, até 10 MB. Também dá para soltar aqui.'}</span></button>
+        <input type="file" accept="image/*,application/pdf,.pdf" data-ar hidden>
+        <label class="ge-c"><input type="text" name="nome" autocomplete="off" maxlength="60" placeholder=" " value="${esc(d ? d.name : '')}"><span>Nome do documento</span></label>
+        <div class="ge-sg" role="group" aria-label="Nomes mais usados">${['CNH', 'RG', 'CPF', 'Comprovante de residência', 'Cartão CNPJ', 'Procuração'].map((x) => `<button type="button" data-sg>${x}</button>`).join('')}</div>`,
+      pronto: (g) => {
+        const $ = (s) => g.corpo.querySelector(s);
+        const inp = $('[data-ar]'); const bt = $('[data-solta]'); const nm = $('[name=nome]');
+        const pega = async (f) => {
+          if (!f) return;
+          g.erro('');
+          if (!ehPdf(f) && !ehFoto(f)) { g.erro('Este arquivo não serve. Envie uma foto ou um PDF do documento.'); return; }
+          const url = ehPdf(f) ? '' : URL.createObjectURL(f);
+          try {
+            const novo = url ? await preparaFoto(f, await carrega(url).catch(() => null)) : f;
+            if (novo.size > 10 * 1024 * 1024) throw new Error('O arquivo passa de 10 MB. Envie um menor.');
+            arq = novo;
+            $('[data-ar-t]').textContent = f.name || 'Arquivo escolhido'; $('[data-ar-s]').textContent = `${ehPdf(f) ? 'PDF' : 'Foto'} · ${tamanho(novo.size)} · toque para trocar`;
+            bt.classList.add('is-tem');
+          } catch (e) { g.erro(e.message); } finally { if (url) URL.revokeObjectURL(url); }
+        };
+        bt.addEventListener('click', () => { inp.value = ''; inp.click(); });
+        inp.addEventListener('change', () => pega(inp.files[0]));
+        ['dragenter', 'dragover'].forEach((t) => g.host.addEventListener(t, (e) => { e.preventDefault(); bt.classList.add('is-sobre'); }));
+        g.host.addEventListener('dragleave', (e) => { if (!g.host.contains(e.relatedTarget)) bt.classList.remove('is-sobre'); });
+        g.host.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); bt.classList.remove('is-sobre'); pega(e.dataTransfer.files[0]); });
+        g.corpo.addEventListener('click', (e) => { const s = e.target.closest('[data-sg]'); if (s) { nm.value = s.textContent; nm.focus(); } });
+      },
+      aoEnviar: async (g) => {
+        const nm = g.corpo.querySelector('[name=nome]');
+        if (!d && !arq) { g.erro('Escolha uma foto ou um PDF do documento.'); g.corpo.querySelector('[data-solta]').focus(); return false; }
+        if (!nm.value.trim()) { g.erro('Dê um nome ao documento, como CNH ou RG.'); nm.focus(); return false; }
+        o.aoSalvar(await envia(`/sisgeo/clientes/${o.cliente.id}/documentos`, o.csrf, { nome: nm.value.trim(), documento_id: d ? d.id : null, arquivo: arq }));
+        return true;
+      },
+    });
+  }
+
   function abrir(parte, o) {
     const im = o.imovel || {};
     const grava = async (campos) => {
@@ -498,7 +563,7 @@ window.SisgeoImovel = (() => {
     if (parte === 'cliente') {
       const c = o.cliente || {};
       const E = window.SisgeoEndereco; const S = { esc, reduce, separaLocal, abreGaveta };
-      let ender; let idDoc;
+      let ender; let idDoc; let guarda;
       return abreGaveta({
         titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente', centro: true, classe: 'ge-m',
         corpo: LEITOR
@@ -514,6 +579,7 @@ window.SisgeoImovel = (() => {
           const b = g.corpo.querySelector('[data-nasc]');
           b.addEventListener('input', () => mascaraData(b));
           idDoc = ligaDoc(g);
+          guarda = ligaGuarda(g);
           const n = g.corpo.querySelector('[name=name]'); n.addEventListener('input', () => { if (n.value.trim() && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); } });
           const geEl = g.corpo.querySelector('[data-ge]');
           ender = E.monta(geEl, c, S, { cidade: o.cidade });
@@ -521,9 +587,13 @@ window.SisgeoImovel = (() => {
           // o que veio do documento entra nos campos, um depois do outro
           leitor(g, o.csrf, (fld) => {
             const ordem = [['[name=name]', fld.name], ['[data-doc]', fld.document_label || fld.document, mascaraDoc], ['[data-fone]', fld.phone, mascaraFone], ['[data-nasc]', fld.birth_date_label], ['[name=email]', fld.email]];
+            // Comprovante de residência pode estar no nome de outra pessoa: só completa o que está vazio.
+            const soVazio = !fld.id_doc_type && String(fld.document || '').replace(/\D+/g, '').length !== 14;
+            let mantidos = 0;
             const cheios = ordem.map(([sel, val, mascara]) => {
               const el = val && g.corpo.querySelector(sel);
               if (!el) return null;
+              if (soVazio && el.value.trim()) { if (limpo(el.value) !== limpo(val)) mantidos += 1; return null; }
               el.value = val; if (mascara) mascara(el);
               return el;
             }).filter(Boolean);
@@ -536,8 +606,9 @@ window.SisgeoImovel = (() => {
               ender = E.monta(geEl, novo, S, { cidade: o.cidade });
               cheios.push(...geEl.children);
             }
+            if (mantidos) g.corpo.querySelector('[data-doc-sub]').textContent = 'O que já estava preenchido foi mantido. Confira antes de salvar.';
             return cheios;
-          });
+          }, guarda);
         },
         aoEnviar: async (g) => {
           const v = le(g.corpo);
@@ -548,11 +619,12 @@ window.SisgeoImovel = (() => {
           if (semData) { g.erro(semData); return false; }
           const falta = ender.falta();
           if (falta) { g.erro(falta); ender.foca(); return false; }
-          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, ...idDoc.valores(), ...ender.valor(), id: c.id || '' }));
+          o.aoSalvar(await envia('/sisgeo/clientes/salvar', o.csrf, { ...v, ...idDoc.valores(), ...ender.valor(), ...guarda.valores(), id: c.id || '' }));
           return true;
         },
       });
     }
+    if (parte === 'documento') return guardaDocumento(o);
     if (parte === 'imovel') return editaImovel(im, grava, o);
     if (parte === 'identificacao') {
       const loc = separaLocal(im.location);
@@ -833,6 +905,6 @@ window.SisgeoImovel = (() => {
     return m;
   };
 
-  return { abrir, linhasDoc, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
+  return { abrir, linhasDoc, tamanho, perimetro, miniMapa, buscaCar, registroNoIncra, poeRegistros, preenche, desfaz, areasDoCar, nome, arrumaNome, achouCar, envia, liga, le, falta, esc, ic, num, lerNum, separaLocal, juntaLocal, ESTADOS, ATIVIDADES,
     campos: { cliente: campoCliente, identificacao: camposIdent, registros: camposRegistro, areas: camposArea, atividades: camposAtividade, observacoes: campoObs } };
 })();

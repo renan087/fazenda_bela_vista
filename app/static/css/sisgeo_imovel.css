@@ -248,3 +248,14 @@
  @keyframes ge-ficha{from{opacity:0;transform:translateY(8px) scale(.8)}to{opacity:1;transform:none}}
  @keyframes ge-chega{0%{opacity:.2;transform:translateY(-6px);box-shadow:0 0 0 0 rgba(155,203,107,0)}35%{opacity:1;transform:none;box-shadow:0 0 0 5px rgba(155,203,107,.45)}100%{box-shadow:0 0 0 0 rgba(155,203,107,0)}}
 }
+/* documentos lidos que vão ficar guardados na ficha do cliente */
+.ge-gd{display:grid;grid-template-rows:0fr;visibility:hidden;margin-top:-12px}.ge-gd>div{min-height:0;overflow:hidden}.ge-gd.is-on{grid-template-rows:1fr;visibility:visible;margin-top:0}
+.ge-gd ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.ge-gd label{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;border:1px solid #E3E8E2;border-radius:14px;background:#FFFFFF;cursor:pointer}
+.ge-gd-t{flex:1;min-width:0}.ge-gd-t b{display:block;color:#16201A;font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}.ge-gd-t small{display:block;margin-top:2px;color:#5B6660;font-size:12.5px;line-height:1.35}
+.ge-sg{display:flex;flex-wrap:wrap;gap:8px}.ge-sg button{min-height:44px;padding:0 14px;border:1px solid #E3E8E2;border-radius:12px;background:#FFFFFF;color:#16201A;font:500 13.5px/1 Inter,system-ui,sans-serif;cursor:pointer}.ge-sg button:hover{background:#EEF3EB;border-color:#446A36}
+.gi-drop.is-sobre,.gi-drop.is-tem{border-color:#446A36;background:#EEF3EB}.gi-drop b{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:no-preference){
+ .ge-gd{transition:grid-template-rows .4s cubic-bezier(.2,.9,.2,1),margin-top .4s cubic-bezier(.2,.9,.2,1)}.ge-gd li{animation:ge-sobe .3s ease-out}
+ .ge-sg button,.gi-drop{transition:background-color .15s,border-color .15s}
+}

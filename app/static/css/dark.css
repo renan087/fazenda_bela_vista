@@ -4340,7 +4340,6 @@ html[data-sf-theme="dark"] .dt-sec-title .is-today { background: #294127; }
 html[data-sf-theme="dark"] .dt-sec-title .is-next { background: #2A3530; }
 html[data-sf-theme="dark"] .dt-ok { background: #1A231F; color: #A3ADA6; }
 html[data-sf-theme="dark"] input[type="checkbox"].dt-check { border: 2px solid #3A4740; background-color: #121916; background-image: none; color: transparent; }
-html[data-sf-theme="dark"] input[type="checkbox"].dt-check::after { border: solid #121916; }
 html[data-sf-theme="dark"] input[type="checkbox"].dt-check:hover { border-color: #446a36; }
 html[data-sf-theme="dark"] input[type="checkbox"].dt-check:checked, html[data-sf-theme="dark"] input[type="checkbox"].dt-check:checked:hover, html[data-sf-theme="dark"] input[type="checkbox"].dt-check:checked:focus { background-color: #4E7A3E; border-color: #446a36; background-image: none; }
 html[data-sf-theme="dark"] .dt-chev { background: transparent; color: #A3ADA6; }
@@ -9175,7 +9174,6 @@ html[data-sf-theme="dark"] .mk-body strong.is-low { color: #F4A097; }
 html[data-sf-theme="dark"] .mk-avatar { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .mk-avatar.is-lg { background: #4E7A3E; color: #FFFFFF; }
 html[data-sf-theme="dark"] input[type="checkbox"].dt-check { border: 2px solid #3A4740; background: #121916; }
-html[data-sf-theme="dark"] input[type="checkbox"].dt-check::after { border: solid #121916; }
 html[data-sf-theme="dark"] input[type="checkbox"].dt-check:hover { border-color: #446A36; }
 html[data-sf-theme="dark"] input[type="checkbox"].dt-check:checked { background: #4E7A3E; border-color: #446A36; }
 html[data-sf-theme="dark"] .mk-ficha-name p { color: #A3ADA6; }
@@ -11412,6 +11410,12 @@ html[data-sf-theme="dark"] .no-dark .ge-doc-n li { background: rgba(155,203,107,
 html[data-sf-theme="dark"] .no-dark .ge-doc-n li:empty { background: #1E2A24; }
 html[data-sf-theme="dark"] .ge-dec { color: #9BCB6B; }
 html[data-sf-theme="dark"] .ge-c.is-dec input { color: transparent!important; }
+html[data-sf-theme="dark"] .ge-gd label { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .ge-gd-t b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .ge-gd-t small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .ge-sg button { border: 1px solid #222C27; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .ge-sg button:hover { background: #1D2A1D; border-color: #446A36; }
+html[data-sf-theme="dark"] .gi-drop.is-sobre, html[data-sf-theme="dark"] .gi-drop.is-tem { border-color: #446A36; background: #1D2A1D; }
 /* sisgeo_rodape.css */
 html[data-sf-theme="dark"] .sr-bar { background: rgba(15,21,19,.82); color: #fff; }
 html[data-sf-theme="dark"] .aa .sr-bar .leaflet-control-attribution, html[data-sf-theme="dark"] .aa .sr-bar .maplibregl-ctrl-attrib { background: none!important; color: rgba(255,255,255,.82); }

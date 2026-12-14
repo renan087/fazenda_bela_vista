@@ -287,6 +287,7 @@ def _sanitize_fields(raw: dict[str, Any]) -> dict[str, Any]:
     filled_keys = [k for k in _FIELD_LABELS if clean.get(k)]
     return {
         "document_type": re.sub(r"\s+", " ", str(raw.get("document_type") or "Documento oficial")).strip()[:60] or "Documento oficial",
+        "file_label": ID_DOC_TYPES[clean["id_doc_type"]][0] if clean["id_doc_type"] else re.sub(r"\s*\(.*", "", re.sub(r"\s+", " ", str(raw.get("document_type") or ""))).strip()[:50] or "Documento",
         "fields": clean,
         "filled_keys": filled_keys,
         "filled_labels": [_FIELD_LABELS[k] for k in filled_keys],

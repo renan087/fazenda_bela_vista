@@ -342,6 +342,15 @@
     return p.has_geometry || p.car_number ? card('is-ok', 'Documentos em dia', 'Pronto para uma nova análise', go(`/sisgeo?imovel=${p.id}`, 'Analisar área'))
       : card('is-ok', 'Documentos em dia', `Falta o perímetro de ${p.name}`, go(`/sisgeo/imoveis?imovel=${p.id}`, 'Abrir o imóvel'));
   };
+  // documentos pessoais guardados (CNH, RG, comprovante): tocar abre; nos três pontinhos, baixar, trocar e excluir
+  const guardados = (c) => block('Documentos guardados', c.files.map((f) => {
+    const url = `/sisgeo/clientes/${c.id}/documentos/${f.id}`;
+    const dia = f.saved_at ? new Date(`${f.saved_at.slice(0, 19)}Z`).toLocaleDateString('pt-BR') : '';
+    const it = (act, icon, t, cls = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${c.id}" data-file="${f.id}">${ic(icon, 17)}${t}</button>`;
+    return `<div class="cl-ar"><a class="ri-li cl-tr" href="${url}?ver=1" target="_blank" rel="noopener" aria-label="Ver ${esc(f.name)}"><span class="cl-ic">${ic('doc', 18)}</span><span class="ri-li-t"><b>${esc(f.name)}</b><small>${[f.pdf ? 'PDF' : 'Foto', window.SisgeoImovel.tamanho(f.size), dia].filter(Boolean).join(' · ')}</small></span></a>
+      <div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações de ${esc(f.name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
+        <div class="ri-menu-p" role="menu" data-menu-p hidden><a role="menuitem" href="${url}?ver=1" target="_blank" rel="noopener">${ic('eye', 17)}Ver</a><a role="menuitem" href="${url}" download>${ic('down', 17)}Baixar</a>${it('file-edit', 'edit', 'Trocar nome ou arquivo')}<hr>${it('file-del', 'trash', 'Excluir', 'is-danger')}</div></div></div>`;
+  }).join('') + `<button type="button" class="ri-li cl-tr" data-act="file-new" data-id="${c.id}"><span class="cl-ic">${ic('plus', 18, 2.2)}</span><span class="ri-li-t"><b>Guardar documento</b><small>CNH, RG, comprovante de residência</small></span></button>`);
   const sideClient = (c) => {
     const s = situacao(c);
     const reps = data.reports.filter((r) => r.client_id === c.id);
@@ -363,6 +372,7 @@
     + tr(`/sisgeo/clientes/${c.id}/semoventes?de=cliente`, 'boi', 'Semoventes', c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Relação ainda não montada')
     + `<div class="ri-li cl-tr is-breve" aria-disabled="true"><span class="cl-ic">${ic('banco', 18)}</span><span class="ri-li-t"><b>Projeto de crédito</b><small>Proposta para o banco</small></span><span class="ri-pill is-warn">Em breve</span></div>`)}
       ${s.docs.length ? block('Documentos', s.docs.map(dr).join('')) : ''}
+      ${guardados(c)}
       ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + window.SisgeoImovel.linhasDoc(c).map(([a, b]) => row(a, b)).join('') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}`;
   };
@@ -420,6 +430,8 @@
     const p = b.nextElementSibling;
     b.setAttribute('aria-expanded', 'true');
     p.hidden = false;
+    // perto do pé da ficha o menu abre para cima, para não ficar cortado
+    p.classList.toggle('is-cima', b.getBoundingClientRect().bottom + p.offsetHeight + 12 > Math.min(sideIn.getBoundingClientRect().bottom, innerHeight));
     p.getBoundingClientRect();
     p.classList.add('is-on');
     if (!e.detail) p.querySelector('[role=menuitem]').focus({ preventScroll: true }); // aberto pelo teclado
@@ -677,6 +689,18 @@
     switch (a.dataset.act) {
       case 'edit-prop': openPart(a.dataset.part, p, 'buscar' in a.dataset); break;
       case 'edit-client': openClient(c); break;
+      case 'file-new': case 'file-edit':
+        window.SisgeoImovel.abrir('documento', {
+          csrf, cliente: c, doc: byId(c.files, Number(a.dataset.file)),
+          aoSalvar: (out) => { data = { ...data, ...out.data }; renderSide(true); toast(out.message); },
+        });
+        break;
+      case 'file-del': {
+        const f = byId(c.files, Number(a.dataset.file));
+        if (!(await confirmDel(`Excluir ${f.name}?`, `O arquivo sai da ficha de ${c.name}. Isso não pode ser desfeito.`))) break;
+        try { const out = await post(`/sisgeo/clientes/${id}/documentos/${f.id}/excluir`); renderSide(true); toast(out.message); } catch (err) { toast(err.message, true); }
+        break;
+      }
       case 'go-client':
         location.href = `/sisgeo/clientes?ficha=${id}`;
         break;
@@ -684,7 +708,7 @@
         runDelete(`/sisgeo/imoveis/${id}/excluir`, `Excluir ${p.name}?`, `O cadastro e o perímetro saem da lista.${p.glebas ? ` ${plural(p.glebas, 'gleba será apagada', 'glebas serão apagadas')} junto.` : ''} ${p.reports ? `${plural(p.reports, 'laudo já salvo continua', 'laudos já salvos continuam')} em Laudos.` : 'Isso não pode ser desfeito.'}`);
         break;
       case 'del-client':
-        runDelete(`/sisgeo/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.${c.livestock ? ' A relação de semoventes é apagada.' : ''}` : `O cliente sai da lista.${c.livestock ? ' A relação de semoventes é apagada junto.' : ''} Isso não pode ser desfeito.`);
+        runDelete(`/sisgeo/clientes/${id}/excluir`, `Excluir ${c.name}?`, c.properties ? `${plural(c.properties, 'imóvel fica', 'imóveis ficam')} sem cliente, mas continuam cadastrados. Os laudos continuam salvos.${c.livestock ? ' A relação de semoventes é apagada.' : ''}${c.files.length ? ` ${plural(c.files.length, 'documento guardado é apagado', 'documentos guardados são apagados')} junto.` : ''}` : `O cliente sai da lista.${c.livestock ? ' A relação de semoventes é apagada junto.' : ''}${c.files.length ? ` ${plural(c.files.length, 'documento guardado é apagado', 'documentos guardados são apagados')} junto.` : ''} Isso não pode ser desfeito.`);
         break;
       case 'del-report':
         runDelete(`/sisgeo/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');

@@ -8,7 +8,7 @@ import pytest
 from app.core.config import get_settings
 from app.core.timezone import today_in_app_timezone
 from app.models import Organization, OrganizationAccessGrant, SubscriptionPlan, User
-from app.models.area_record import AreaClient, AreaProperty, AreaSavedReport
+from app.models.area_record import AreaClient, AreaClientDocument, AreaPropertyDocument, AreaProperty, AreaSavedReport
 from app.models.audit_log import AuditLog
 from app.models.sisgeo_job import SisgeoJob
 from app.services import sisgeo_access
@@ -35,6 +35,8 @@ def up(area_app, monkeypatch):  # noqa: F811
         db.add(AreaClient(id=n, organization_id=1, name=f"Cliente {n}", created_by=owner))
         db.add(AreaProperty(id=n, organization_id=1, client_id=n, name=f"Sítio {n}", geometry=SQUARE, created_by=owner))
         db.add(AreaSavedReport(id=n, organization_id=1, property_id=n, pdf=b"%PDF", created_by=owner))
+    db.add_all([AreaClientDocument(id=n, organization_id=1, client_id=n, content=b"x", created_by=owner) for owner, n in ((GUEST, 1), (GUEST, 2), (ADMIN, 3))])
+    db.add_all([AreaPropertyDocument(id=n, organization_id=1, property_id=n, pdf_bytes=b"%PDF", uploaded_by="") for n in (1, 2, 3)])
     db.add(SisgeoJob(id="a" * 32, organization_id=1, user_id=made["id"], request_key="k", status="pronto", engine=6, payload="{}", area_ha=1, next_attempt_at=datetime(2026, 12, 13)))
     db.commit()
 
@@ -69,7 +71,7 @@ def test_upgrade_moves_only_the_persons_records_to_a_new_account(up):
     org = db.get(Organization, user.organization_id)
     assert org.id != 1 and org.primary_user_id == user.id and org.is_active and user.is_admin
     assert user.email == GUEST and user.hashed_password == before
-    for model in (AreaClient, AreaProperty, AreaSavedReport):
+    for model in (AreaClient, AreaProperty, AreaSavedReport, AreaClientDocument, AreaPropertyDocument):
         assert [r.organization_id for r in db.query(model).order_by(model.id)] == [org.id, org.id, 1]
     assert db.query(SisgeoJob).one().organization_id == org.id
     grant = db.query(OrganizationAccessGrant).one()

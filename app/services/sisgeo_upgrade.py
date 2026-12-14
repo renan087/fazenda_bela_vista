@@ -14,7 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Organization, OrganizationAccessGrant, SubscriptionPlan
-from app.models.area_record import AreaClient, AreaGleba, AreaProperty, AreaSavedReport
+from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, AreaProperty, AreaPropertyDocument, AreaSavedReport
 from app.models.sisgeo_job import SisgeoJob
 from app.models.user import User
 from app.services import area_livestock, sisgeo_access
@@ -102,7 +102,11 @@ def upgrade(db: Session, admin: User, user_id: int, *, farm: str, plan_id: Any, 
     organization = Organization(name=farm, slug=_unique(db, Organization.slug, _slugify(farm), "-"), is_active=True)
     db.add(organization)
     db.flush()
-    for model in (*_RECORDS.values(), AreaGleba, *area_livestock.MODELS):
+    # Os PDFs do imóvel (CCIR, certidão do ITR) não têm dono próprio: vão com o imóvel.
+    own_properties = _owned(db.query(AreaProperty.id), AreaProperty, old_org, user.email)
+    db.query(AreaPropertyDocument).filter(AreaPropertyDocument.property_id.in_(own_properties)).update(
+        {AreaPropertyDocument.organization_id: organization.id}, synchronize_session=False)
+    for model in (*_RECORDS.values(), AreaGleba, AreaClientDocument, *area_livestock.MODELS):
         _owned(db.query(model), model, old_org, user.email).update({model.organization_id: organization.id}, synchronize_session=False)
     db.query(SisgeoJob).filter(SisgeoJob.user_id == user.id).update({SisgeoJob.organization_id: organization.id}, synchronize_session=False)
 
