@@ -27194,10 +27194,11 @@ async def area_records_caf_nao_pronaf(
     csrf_token: str = Form(...),
     client_id: str = Form(""),
     cpf: str = Form(""),
+    publico: bool = Form(False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
-    """Marca o cliente como não público do Pronaf para dispensar consulta ao CAF (custo zero)."""
+    """Marca o cliente como não público do Pronaf (dispensa o CAF, custo zero) ou, com `publico`, desfaz a marcação."""
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
     if denied:
@@ -27212,7 +27213,7 @@ async def area_records_caf_nao_pronaf(
         raw_cpf = client.document or raw_cpf
     try:
         result = await run_in_threadpool(
-            caf_lookup.mark_caf_nao_pronaf,
+            caf_lookup.clear_caf_nao_pronaf if publico else caf_lookup.mark_caf_nao_pronaf,
             db,
             organization_id=user.organization_id,
             cpf=raw_cpf,

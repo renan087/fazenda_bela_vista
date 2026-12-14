@@ -189,23 +189,25 @@
         const parado = !st.erro && st.fora;
         const daqui = !!dados.caf_configured;
         const cart = (v, i2, t, p) => `<button type="button" class="ct-ec is-curto${st.via === v ? ' is-on' : ''}" aria-pressed="${st.via === v}" data-ct-via="${v}"${st.carr ? ' disabled' : ''}>${ic(i2, 22, 1.7)}<b>${t}</b><span>${p}</span></button>`;
-        const btnNaoPronaf = `<button type="button" class="ct-lk" data-ct-naopronaf${st.carr || st.guarda ? ' disabled' : ''}><span><b>Não é público do Pronaf</b></span><em>Marcar</em></button>`;
-        const corpoVazio = () => (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar o PDF', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', 'Automático')}</div>` : '')
+        const fora = !!(r && r.naoPronaf);
+        const salvo = leCaf(item);
+        // Com CAF guardado a pergunta não aparece: desligar apagaria o documento.
+        const publico = salvo && salvo.tem ? '' : `<label class="ct-ck"><span><b>É público do Pronaf?</b></span><input type="checkbox" role="switch" data-ct-publico${fora ? '' : ' checked'}${st.carr || st.guarda || st.salva ? ' disabled' : ''}></label>`;
+        const corpoVazio = () => publico + (daqui ? `<div class="ct-es">${cart('s', 'fora', 'Guardar o PDF', 'Grátis')}${cart('a', 'raio', 'Consultar por aqui', 'Automático')}</div>` : '')
           + (st.via === 's' || !daqui
             ? passos('do MDA', 'O CPF já vai copiado.', 'Emita o extrato')
-            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`)
-          + btnNaoPronaf;
+            : `<div class="ct-tr">${st.erro ? aviso(...st.erro) : parado ? aviso('O serviço do governo está fora do ar', 'Não é problema no cadastro. Tente de novo daqui a pouco.') : ''}${autoriza()}</div>`);
         return {
           t: 'Agricultura familiar', d: item.name,
           papel: ['CAF', 'Agricultura familiar', cliente, vazio('Enquadramento', 96) + vazio('Vale até', 70), r && (r.naoPronaf ? campo('Situação', 'Não é público Pronaf') + campo('Marcado em', r.dia) : r.tem ? campo('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + campo('Vale até', r.x.data_validade || 'Veja no PDF') : campo('Resultado', 'Sem cadastro') + campo('Consultado em', r.dia)), r && r.ruim],
           leg: r ? `<b>${esc(r.titulo)}</b>${r.naoPronaf ? `Marcado em ${r.dia}` : `Atualizado em ${r.dia}`}` : '',
           corpo: r ? (r.naoPronaf
-            ? certo('Não é público do Pronaf', `${item.name} foi marcado fora do enquadramento Pronaf/CAF.`, bloco(linha('Situação', 'Não é público do Pronaf') + linha('Marcado em', r.dia)), false)
+            ? `${publico}<div class="ct-tr">${st.erro ? aviso(...st.erro) : ''}<p class="ct-ex">Este cliente não precisa de CAF.</p></div>`
             : certo(r.titulo, r.tem ? (r.ruim ? 'Confira com o cliente antes de usar este cadastro.' : `${item.name} está no cadastro da agricultura familiar.`) : `Não achamos inscrição com o CPF de ${item.name}.`,
               bloco(r.tem ? linha('Número', r.x.numero_ufpa || 'Veja no PDF', !!r.x.numero_ufpa) + linha('Enquadramento', r.x.enquadramento_pronaf || 'Veja no PDF') + linha('Vale até', r.x.data_validade || 'Veja no PDF') + linha('Atividade', u.atividade_principal) + linha('Município', i.municipio_uf) + linha('Uso da terra', i.condicao_posse) + linha('Família', gente.join(', ')) + linha('Atualizado em', r.dia)
                 : linha('CPF', item.document_label, true) + linha('Consultado em', r.dia)), r.ruim))
             : corpoVazio(),
-          pe: r ? denovo(r.naoPronaf ? 'Alterar' : 'Trocar / Consultar') + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar PDF') : fechar)
+          pe: fora ? fechar : r ? denovo('Trocar / Consultar') + (r.x.has_receipt ? baixar(`/sisgeo/clientes/${item.id}/caf/comprovante`, 'Baixar PDF') : fechar)
             : fechar + (daqui && st.via === 'a' ? acao('Consultar', st.carr || !st.aut) : ''),
         };
       },
@@ -423,22 +425,24 @@
       else if (tem1('vai')) consulta();
       else if (tem1('refaz')) { limpa(); st.refaz = true; pinta('[data-ct-t]'); }
       else if (tem1('cne')) { limpa(); st.k = 'cne'; pinta('[data-ct-t]'); }
-      else if (tem1('naopronaf')) {
-        if (st.carr || st.guarda) return;
-        st.carr = true; st.erro = null;
-        pinta('[data-ct-x]');
-        try {
-          item.caf = await envia('/sisgeo/caf/nao-pronaf', { client_id: String(item.id) });
-          st.refaz = false;
-          ctx.aoMudar();
-          ctx.avisa('Marcado como não é público do Pronaf.');
-        } catch (err) { st.erro = motivo(err); }
-        st.carr = false;
-        if (st.viva) pinta('[data-ct-res]');
-      }
       else if (tem1('via')) { st.via = b.dataset.ctVia; st.erro = null; st.erroArq = ''; pinta(`[data-ct-via="${st.via}"]`); }
     });
+    const marcaPublico = async (chave) => {
+      const sim = chave.checked;
+      st.salva = true; st.erro = null; chave.disabled = true;
+      try {
+        item.caf = await envia('/sisgeo/caf/nao-pronaf', { client_id: String(item.id), publico: sim ? '1' : '' });
+        st.refaz = false;
+        ctx.aoMudar();
+        ctx.avisa(sim ? 'Marcado como público do Pronaf.' : 'Marcado como não é público do Pronaf.');
+      } catch (err) {
+        ctx.avisa([0, 401, 403].includes(err.status) ? motivo(err).join('. ') : 'Não consegui salvar. Tente de novo.', true);
+      }
+      st.salva = false;
+      if (st.viva) pinta('[data-ct-publico]');
+    };
     raiz.addEventListener('change', (e) => {
+      if (e.target.matches('[data-ct-publico]')) { marcaPublico(e.target); return; }
       if (e.target.matches('[data-ct-aut]')) {
         st.aut = e.target.checked;
         const v = $('[data-ct-vai]');

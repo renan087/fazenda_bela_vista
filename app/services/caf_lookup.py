@@ -888,6 +888,23 @@ def save_manual_caf_pdf(
         return _format_cached_row(row, from_cache=False)
 
 
+def clear_caf_nao_pronaf(db: Session, *, organization_id: int | None, cpf: Any, requested_by: str = "", settings: Any | None = None) -> None:
+    """Desfaz a marcação "Não é público do Pronaf". Consulta ou PDF guardado não é tocado."""
+    cpf_h = hash_cpf(validate_cpf(cpf), settings=settings or get_settings())
+    with _get_lock(organization_id, cpf_h):
+        _acquire_pg_advisory_locks(db, organization_id, cpf_h)
+        row = db.execute(
+            select(CafConsultation).where(
+                _org_clause(CafConsultation, organization_id),
+                CafConsultation.cpf_hash == cpf_h,
+                CafConsultation.status == "nao_pronaf",
+            )
+        ).scalar_one_or_none()
+        if row is not None:
+            db.delete(row)
+        db.commit()
+
+
 def mark_caf_nao_pronaf(
     db: Session,
     *,

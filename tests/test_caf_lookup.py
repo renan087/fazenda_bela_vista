@@ -455,3 +455,10 @@ def test_save_manual_caf_pdf_uses_document_reader_and_mark_nao_pronaf(monkeypatc
     # Aparece no mapa em cache da ficha do cliente
     cmap = cl.get_cached_caf_map(db, 70, [VALID_CPF], settings=s)
     assert cmap[VALID_CPF]["status"] == "nao_pronaf"
+
+    # Voltar a ser público do Pronaf: some só a marcação, nunca um CAF guardado
+    cl.clear_caf_nao_pronaf(db, organization_id=70, cpf=VALID_CPF, settings=s)
+    assert VALID_CPF not in cl.get_cached_caf_map(db, 70, [VALID_CPF], settings=s)
+    cl.save_manual_caf_pdf(db, organization_id=70, cpf=VALID_CPF, pdf_bytes=pdf_bytes, requested_by="tec@astec.com", settings=s)
+    cl.clear_caf_nao_pronaf(db, organization_id=70, cpf=VALID_CPF, settings=s)
+    assert cl.get_cached_caf_map(db, 70, [VALID_CPF], settings=s)[VALID_CPF]["status"] == "encontrado"
