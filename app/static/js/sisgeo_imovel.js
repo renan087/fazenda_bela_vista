@@ -273,12 +273,17 @@ window.SisgeoImovel = (() => {
         titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: o.sub || 'Produtor ou empresa para quem você faz os laudos.', salvar: 'Salvar cliente', centro: true, classe: 'ge-m',
         corpo: E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
           + `<div class="ge-g2">${E.campo('CPF ou CNPJ (opcional)', 'name="document" inputmode="numeric" maxlength="18" data-doc', c.document_label, S)}${E.campo('Telefone (opcional)', 'name="phone" inputmode="tel" maxlength="15" data-fone', c.phone, S)}</div>`
-          + E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)
+          + `<div class="ge-g2">${E.campo('Data de nascimento (opcional)', 'name="birth_date" inputmode="numeric" maxlength="10" data-nasc', c.birth_date_label, S)}${E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)}</div>`
           + `<div class="ge-cima"><h3>Endereço</h3><span class="ge-op">Opcional</span></div><div class="ge" data-ge></div>
             <label class="ge-c"><textarea name="notes" rows="2" maxlength="1500" placeholder=" ">${esc(c.notes || '')}</textarea><span>Observações (opcional)</span></label>`,
         pronto: (g) => {
           const d = g.corpo.querySelector('[data-doc]'); d.addEventListener('input', () => mascaraDoc(d));
           const f = g.corpo.querySelector('[data-fone]'); f.addEventListener('input', () => mascaraFone(f));
+          const b = g.corpo.querySelector('[data-nasc]');
+          if (b) b.addEventListener('input', () => {
+            const x = b.value.replace(/\D+/g, '').slice(0, 8);
+            b.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x;
+          });
           const n = g.corpo.querySelector('[name=name]'); n.addEventListener('input', () => { if (n.value.trim() && n.getAttribute('aria-invalid') === 'true') { n.removeAttribute('aria-invalid'); g.erro(''); } });
           ender = E.monta(g.corpo.querySelector('[data-ge]'), c, S, { cidade: o.cidade });
         },

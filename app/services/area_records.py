@@ -156,6 +156,35 @@ def default_city(db: Session, scope: Any) -> tuple[str, str]:
     return "", ""
 
 
+def _parse_birth_date(value: Any) -> str | None:
+    """Aceita DD/MM/AAAA ou YYYY-MM-DD e devolve YYYY-MM-DD (ou None se vazio)."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    m_br = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", raw)
+    if m_br:
+        d, mo, y = int(m_br.group(1)), int(m_br.group(2)), int(m_br.group(3))
+    else:
+        m_iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw)
+        if not m_iso:
+            raise AreaRecordError("Confira a data de nascimento (use DD/MM/AAAA).")
+        y, mo, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+    from datetime import date
+
+    try:
+        dt = date(y, mo, d)
+    except ValueError as exc:
+        raise AreaRecordError("Data de nascimento inválida.") from exc
+    if y < 1900 or dt > date.today():
+        raise AreaRecordError("Confira a data de nascimento informada.")
+    return dt.isoformat()
+
+
+def fmt_birth_date(iso: str | None) -> str:
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(iso or "").strip())
+    return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else ""
+
+
 def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "", client_id: Any = None) -> AreaClient:
     name = _clean(data.get("name"), 160)
     if len(name) < 2:
@@ -166,6 +195,8 @@ def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "
     email = _clean(data.get("email"), 160)
     if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise AreaRecordError("Confira o e-mail do cliente.")
+    birth_date_provided = "birth_date" in data
+    parsed_birth = _parse_birth_date(data.get("birth_date")) if birth_date_provided else None
     if client_id:
         client = get_client(db, org_id, client_id)
         if client is None:
@@ -175,6 +206,8 @@ def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "
         db.add(client)
     client.name = name
     client.document = doc
+    if birth_date_provided:
+        client.birth_date = parsed_birth
     client.phone = _clean(data.get("phone"), 30)
     client.email = email
     client.notes = str(data.get("notes") or "").strip()[:1500]
@@ -194,6 +227,7 @@ def client_dict(c: AreaClient, counts: dict | None = None) -> dict:
     counts = counts or {}
     return {
         "id": c.id, "name": c.name, "document": c.document, "document_label": fmt_document(c.document),
+        "birth_date": c.birth_date or "", "birth_date_label": fmt_birth_date(c.birth_date),
         "phone": c.phone or "", "email": c.email or "", "notes": c.notes or "",
         **{key: getattr(c, key) or "" for key in ("postal_code", "state", *ADDRESS_FIELDS)}, "address_label": address_label(c),
         "properties": counts.get("properties", {}).get(c.id, 0), "reports": counts.get("reports", {}).get(c.id, 0),
@@ -363,7 +397,7 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
 
 
 def reports_overview(db: Session, org_id: int | None) -> dict:
-    from app.services import caf_lookup, ibama_cne_lookup, sisgeo_credits
+    from app.services import caf_lookup, cnd_federal_lookup, ibama_cne_lookup, sisgeo_credits
 
     data = overview(db, org_id)
     props = {p.id: p for p in list_properties(db, org_id)}
@@ -372,10 +406,13 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     client_docs = [c.get("document") or "" for c in data.get("clients") or []]
     caf_map = caf_lookup.get_cached_caf_map(db, _org(org_id), client_docs)
     cne_map = ibama_cne_lookup.get_cached_cne_map(db, _org(org_id), client_docs)
+    cnd_map = cnd_federal_lookup.get_cached_cnd_map(db, _org(org_id), client_docs)
     for item in data.get("clients") or []:
         doc = digits(item.get("document"))
         if len(doc) == 11 and doc in caf_map:
             item["caf"] = caf_map[doc]
+        if len(doc) == 11 and doc in cnd_map:
+            item["cnd_cpf"] = cnd_map[doc]
         if len(doc) in (11, 14) and doc in cne_map:
             item["ibama_cne"] = cne_map[doc]
     props_list = data.get("properties") or []
@@ -389,9 +426,12 @@ def reports_overview(db: Session, org_id: int | None) -> dict:
     data["caf_configured"] = caf_lookup.is_configured()
     data["ibama_cne_configured"] = ibama_cne_lookup.is_cne_configured()
     data["ibama_cne_cost"] = ibama_cne_lookup.cne_credit_cost()
+    data["cnd_cpf_configured"] = cnd_federal_lookup.is_cnd_configured()
+    data["cnd_cpf_cost"] = cnd_federal_lookup.cnd_credit_cost()
     data["ibama_portal_url"] = ibama_cne_lookup.IBAMA_CNE_PORTAL_URL
     data["incra_ccir_portal_url"] = INCRA_CCIR_PORTAL_URL
     data["rfb_cnd_itr_portal_url"] = RFB_CND_ITR_PORTAL_URL
+    data["rfb_cnd_cpf_portal_url"] = cnd_federal_lookup.RFB_CND_CPF_PORTAL_URL
     data["credits_balance"] = sisgeo_credits.get_balance(db, _org(org_id))
     return data
 

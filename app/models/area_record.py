@@ -18,6 +18,7 @@ class AreaClient(Base):
     organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(160))
     document: Mapped[str] = mapped_column(String(20), default="")  # CPF ou CNPJ, só números
+    birth_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD (opcional, PF)
     phone: Mapped[str] = mapped_column(String(30), default="")
     email: Mapped[str] = mapped_column(String(160), default="")
     # Endereço, todo opcional.

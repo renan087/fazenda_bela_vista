@@ -300,8 +300,8 @@
         <a class="ri-btn is-primary" href="/sisgeo/imoveis/novo?cliente=${c.id}">${ic('plus', 17, 2.2)}Novo imóvel</a>
         <button type="button" class="ri-btn" data-act="edit-client" data-id="${c.id}">${ic('edit', 16)}Editar cliente</button>
       </div></div>
-      ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
-      ${block('Documentos e consultas', docRow('caf', 'Agricultura familiar (CAF)', c) + docRow('emb', 'Embargos no IBAMA', c) + docRow('cne', 'Certidão do IBAMA', c))}
+      ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
+      ${block('Documentos e consultas', docRow('caf', 'Agricultura familiar (CAF)', c) + docRow('cnd_cpf', 'CND Federal (CPF)', c) + docRow('emb', 'Embargos no IBAMA', c) + docRow('cne', 'Certidão do IBAMA', c))}
       ${c.notes ? `<div class="ri-note">${esc(c.notes)}</div>` : ''}
       ${block(`Imóveis <span>${props.length}</span>`, props.length ? props.map((p) => `<button type="button" class="ri-li" data-act="go-prop" data-id="${p.id}"><span class="ri-li-t"><b>${esc(p.name)}</b><small>${esc([p.location, p.has_geometry ? p.area_label : 'Sem perímetro'].filter(Boolean).join(' · '))}</small></span>${ic('chev', 17, 2)}</button>`).join('') : '<p class="ri-nada">Nenhum imóvel deste cliente.</p>')}
       ${block(`Laudos <span>${reps.length}</span>`, reps.length ? miniReports(reps) : '<p class="ri-nada">Nenhum laudo salvo ainda.</p>')}`;
@@ -538,6 +538,14 @@
       add('CIB / NIRF', x.itr_number, copiado);
       add('Imóvel', x.name);
       add('Município / UF', x.location);
+    } else if (qual === 'cnd_cpf') {
+      copiado = doc;
+      copiadoLabel = 'CPF';
+      site = 'da Receita Federal';
+      url = data.rfb_cnd_cpf_portal_url || 'https://servicos.receitafederal.gov.br/servico/certidoes/#/home/cpf';
+      add('CPF do titular', x.document_label, doc);
+      add('Data de nascimento', x.birth_date_label);
+      add('Nome', x.name);
     } else {
       add(docNome, x.document_label, doc);
       add('Nome', x.name);

@@ -27418,6 +27418,129 @@ async def area_records_ibama_cne_pdf(
     )
 
 
+@router.post("/sisgeo/cnd-cpf/emitir")
+async def area_records_cnd_cpf_emit(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    cpf: str = Form(""),
+    birthdate: str = Form(""),
+    consent: str = Form(""),
+    force: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Emite a CND Federal Pessoa Física (CPF) via Infosimples consumindo créditos da carteira ASTEC."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, cnd_federal_lookup
+
+    raw_cpf = (cpf or "").strip()
+    raw_birth = (birthdate or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_cpf = client.document or raw_cpf
+        if not raw_birth and getattr(client, "birth_date", None):
+            raw_birth = client.birth_date
+
+    consent_ok = consent.strip().lower() in ("1", "true", "sim", "on")
+    force_refresh = force.strip().lower() in ("1", "true", "sim", "on")
+    try:
+        result = await run_in_threadpool(
+            cnd_federal_lookup.emit_cnd_cpf,
+            db,
+            organization_id=user.organization_id,
+            cpf=raw_cpf,
+            birthdate=raw_birth,
+            consent_confirmed=consent_ok,
+            requested_by=user.email or "",
+            force_refresh=force_refresh,
+        )
+    except cnd_federal_lookup.CndFederalError as exc:
+        return JSONResponse({"ok": False, "message": exc.message, "code": exc.code, "retryable": exc.retryable}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada na emissão da CND Federal (CPF)")
+        return JSONResponse({"ok": False, "message": "Não foi possível emitir a CND Federal agora. Tente novamente."}, status_code=502)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.post("/sisgeo/cnd-cpf/upload")
+async def area_records_cnd_cpf_upload(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_id: str = Form(""),
+    cpf: str = Form(""),
+    arquivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Anexa manualmente o PDF oficial da CND Federal (CPF) emitido gratuitamente na Receita Federal (0 créditos)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, cnd_federal_lookup
+
+    raw_cpf = (cpf or "").strip()
+    if client_id.strip():
+        client = area_records.get_client(db, _area_scope(user), client_id.strip())
+        if client is None:
+            return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+        raw_cpf = client.document or raw_cpf
+
+    content = await arquivo.read(cnd_federal_lookup.MAX_MANUAL_CND_PDF_BYTES + 1)
+    fname = (arquivo.filename or "cnd_federal.pdf").rsplit("/", 1)[-1]
+    try:
+        result = await run_in_threadpool(
+            cnd_federal_lookup.save_manual_cnd_cpf_pdf,
+            db,
+            organization_id=user.organization_id,
+            cpf=raw_cpf,
+            pdf_bytes=content,
+            filename=fname,
+            requested_by=user.email or "",
+        )
+    except cnd_federal_lookup.CndFederalError as exc:
+        return JSONResponse({"ok": False, "message": exc.message}, status_code=exc.status_code)
+    except Exception:
+        logger.exception("Falha inesperada ao anexar PDF manual da CND Federal (CPF)")
+        return JSONResponse({"ok": False, "message": "Não foi possível salvar o PDF da CND agora."}, status_code=500)
+    return JSONResponse({"ok": True, "data": result})
+
+
+@router.get("/sisgeo/clientes/{client_id}/cnd-cpf/pdf")
+async def area_records_cnd_cpf_pdf(
+    client_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Baixa o PDF oficial da CND Federal (CPF) guardado em cache (0 créditos)."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records, cnd_federal_lookup
+
+    client = area_records.get_client(db, _area_scope(user), client_id)
+    if client is None:
+        return JSONResponse({"ok": False, "message": "Cliente não encontrado."}, status_code=404)
+    pdf = cnd_federal_lookup.get_cached_cnd_pdf(db, user.organization_id, client.document)
+    if pdf is None:
+        return JSONResponse({"ok": False, "message": "PDF da CND Federal não disponível para este cliente."}, status_code=404)
+    content, content_type, filename = pdf
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/sisgeo/creditos")
 async def area_records_credits_summary(
     db: Session = Depends(get_db),

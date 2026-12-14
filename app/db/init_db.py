@@ -1848,6 +1848,7 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS city VARCHAR(120)"))
         connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS state VARCHAR(2)"))
         connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS reference VARCHAR(180)"))
+        connection.execute(text("ALTER TABLE area_clients ADD COLUMN IF NOT EXISTS birth_date VARCHAR(10)"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS ccir_number VARCHAR(80)"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS itr_number VARCHAR(100)"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS registry_office VARCHAR(180)"))
