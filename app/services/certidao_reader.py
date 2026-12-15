@@ -262,7 +262,7 @@ def _classify(body: str) -> str:
         return "baixa"
     if re.search(r"aditiv|re-?ratific|prorrogac|retificac", head):
         return "aditivo"
-    if "localizacao de penhor" in head:
+    if "localizacao de penhor" in head or re.search(r"abertura\s+de\s+credito", head):
         return "onus"
     if re.search(_CONTRATO_RE, head) and not re.search(r"hipoteca cedular|alienacao fiduciaria|cedula rural", head):
         return "onus"
@@ -300,12 +300,15 @@ def _bank(body: str) -> str:
 
 def _cedula(body: str) -> tuple[str, str]:
     m = re.search(r"(c[ée]dula\s+(?:rural\s+)?(?:pignorat[íi]cia\s+e\s+hipotec[áa]ria|pignorat[íi]cia|hipotec[áa]ria|de\s+cr[ée]dito\s+\w+)?)"
-                  r"[^n]{0,40}?\bn(?:[º°o.]|[uú]mero)\s*:?\s*([A-Z0-9][\w./\-]{1,30}[\w])", body, F)
+                  r"[^n]{0,40}?\bn(?:[º°o]\.?|\.\s*[º°o]?|[uú]mero)\s*:?\s*(?=[\w./\-]*\d)([A-Z0-9][\w./\-]{1,30}[\w])", body, F)
     if m:
         label = _sp(m.group(1))
         label = " ".join(w if w.lower() in ("de", "e") else w[:1].upper() + w[1:].lower() for w in label.split())
         return f"{label} nº {m.group(2)}", re.sub(r"\W", "", m.group(2)).lower()
-    m = re.search(r"\bcontrato\s+(?:de\s+[\w\s]{3,40}?\s+)?n(?:[º°o.]|[uú]mero)\s*:?\s*([A-Z0-9][\w./\-]{1,30}[\w])", body, F)
+    m = re.search(r"\bcontrato\s+(?:de\s+[\w\s]{3,40}?\s+)?n(?:[º°o]\.?|\.\s*[º°o]?|[uú]mero)\s*:?\s*(?=[\w./\-]*\d)([A-Z0-9][\w./\-]{1,30}[\w])", body, F)
+    if m:
+        return f"Contrato nº {m.group(1)}", re.sub(r"\W", "", m.group(1)).lower()
+    m = re.search(r"\bcontrato\s+(\d[\d./\-]{4,24}\d)", body, F)
     if m:
         return f"Contrato nº {m.group(1)}", re.sub(r"\W", "", m.group(1)).lower()
     return "", ""
@@ -412,10 +415,11 @@ def _confere_datas(o: dict[str, Any], avisos: list[str]) -> None:
 
 def _grau(body: str) -> str:
     f = fold(body)
-    m = re.search(r"(\d)\s*(?:º|°|ª|o|a)?\s*grau", f)
+    g = r"(\d{1,2})\s*\.?\s*(?:º|°|ª|o|a)?\.?\s*(?:\([a-z ]{3,14}\)\s*)?grau"
+    m = re.search(r"hipotec\w*(?:\s+cedular)?\s+de\s+" + g, f) or re.search(g, f)
     if m:
-        return f"{m.group(1)}º grau"
-    for w, n in (("primeiro", 1), ("segundo", 2), ("terceiro", 3), ("primeira", 1), ("segunda", 2)):
+        return f"{int(m.group(1))}º grau"
+    for w, n in (("primeiro", 1), ("segundo", 2), ("terceiro", 3), ("quarto", 4), ("quinto", 5), ("sexto", 6), ("primeira", 1), ("segunda", 2)):
         if re.search(rf"{w}\s+grau", f):
             return f"{n}º grau"
     return ""
@@ -425,6 +429,8 @@ def _onus_type(body: str) -> tuple[str, bool]:
     f = _sem_cartorio(body)
     if "localizacao de penhor" in f[:260]:
         return "Localização de penhor", True
+    if re.search(r"abertura\s+de\s+credito", f[:300]) and "hipotec" not in f[:300]:
+        return "Abertura de crédito com garantia", False
     mc = re.search(_CONTRATO_RE, f[:300])
     if mc and not re.search(r"hipoteca cedular|alienacao fiduciaria|cedula rural", f[:300]):
         return {"a": "Arrendamento", "c": "Comodato", "p": "Parceria rural"}[mc.group(0)[0]], False
@@ -611,7 +617,7 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             pend.append((kind, a))
 
     for kind, a in pend:
-        body = a["text"]
+        body = re.sub(r"(\d)\s*-\s*\n\s*(\d)", r"\1-\2", a["text"])
         _, ced_key = _cedula(body)
         keys = {ced_key} | {re.sub(r"\W", "", x).lower() for x in re.findall(r"\b\d{2,4}/\d{3,6}-?\d?\b", body)}
         keys.discard("")

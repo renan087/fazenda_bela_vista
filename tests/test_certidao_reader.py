@@ -188,3 +188,37 @@ def test_arrendamento_no_cartorio_de_hipotecas_nao_vira_hipoteca():
     h = "R-5-1234 - Cartório de Registro de Imóveis e Hipotecas. HIPOTECA de 1º grau em favor do Banco do Brasil, vencimento em 20/03/2030."
     assert cr._onus_type(h)[0] == "Hipoteca de 1º grau"
     assert cr._classify("AV-7 - Cartório de Registro de Imóveis e Hipotecas. Averbação de construção de casa sede.") == "outro"
+
+
+BAIXA_TROCADA = """REGISTRO DE IMÓVEIS DE SERRA AZUL - BA
+CERTIDÃO DE INTEIRO TEOR da Matrícula sob o n.º 7.777, cujo teor é o seguinte: Imóvel rural com a área de 300,0ha.
+R-1/M7.777, feito em 20/02/1987. Por compra o imóvel foi transferido para Fazenda Exemplo Ltda. Valor Cz$2.000.000,00.
+R-2/M7.777, feito em 11/11/1988, da Cédula Rural Pig. e Hipotecária n.º 88/00111-4, dado em Hipoteca Cedular de 1º grau,
+Financiador Banco do Brasil S/A., contrato no valor de Cz$6.000.000,00, com vencimento para 31/07/1989;
+R-3/M7.777, feito em 1º/12/1988, da Cédula Rural Pig. e Hipotecária n.º 88/00222-9, dado em Hipoteca Cedular de 2º grau,
+Financiador Banco do Brasil S/A., contrato no valor de Cz$9.000.000,00, com vencimento para 31/07/1989;
+Av-4/M7.777, feita em 02 de setembro de 1991: Banco do Brasil S/A. autorizamos promover a baixa do registro do instrumento
+de crédito: prefixo n.º 88/00111-4. Valor Cz$6.000.000,00; R-1/M7.777, fls. 231, livro 2-S.
+Av-5/M7.777, feita em 02/09/1991: Banco do Brasil S/A. autorizamos promover a baixa do registro de instrumento de crédito:
+Reg. n.º R-2/M7.777, fls. 231 livro 2-S; prefixo n.º 88/00222-
+9, Valor Cz$9.000.000,00.
+R-6/M7.777, feito em 27 de junho de 1996, da Escritura Pública de Abertura de
+Crédito, que tem como Creditador o Banco do Nordeste do Brasil S/A, crédito do valor R$100.000,00;
+Av-7/M7.777 - AVERBAÇÃO DE BAIXA DE GARANTIA - Instrumento Particular de Quitação do Banco do Nordeste do Brasil S/A,
+comprobatório da liquidação do débito referente à Escritura Pública de Abertura de Crédito, registrada sob o n° R-6/M-7.777.
+R-8/M 7.777 – Em 30 de Setembro de 2022 - HIPOTECA - Vencimento em 06 de Novembro de 2023. CÉDULA DE CRÉDITO
+PIGNORATÍCIA E HIPOTECÁRIA, Contrato 092.000.651. Valor: R$ 700.000,00, concedeu, em hipoteca cedular de
+6.º (Sexto) grau e sem concorrência de terceiros o imóvel ao CREDOR: BANCO DO BRASIL S.A. PENHOR PRIMEIRO GRAU – COLHEITA DE MANGA.
+"""
+
+
+def test_baixa_com_registro_citado_errado_casa_pela_cedula_e_grau_por_extenso():
+    r = cr.parse([BAIXA_TROCADA], today=date(2026, 12, 15))
+    o = {x["ref"]: x for x in r["onus"]}
+    assert o["R-2"]["cedula"] == "Cédula Rural nº 88/00111-4" and o["R-2"]["baixa"].startswith("AV-4")
+    assert o["R-3"]["situacao"] == "baixada" and o["R-3"]["baixa"].startswith("AV-5")  # número da cédula quebrado na linha
+    assert o["R-6"]["tipo"] == "Abertura de crédito com garantia" and o["R-6"]["baixa"].startswith("AV-7")
+    assert o["R-8"]["tipo"] == "Hipoteca cedular de 6º grau" and o["R-8"]["cedula"] == "Contrato nº 092.000.651"
+    assert not any("não casou" in a for a in r["avisos"])
+    assert any("AV-5 cita o R-2, mas a cédula é do R-3" in a for a in r["avisos"])
+    assert cr._cedula("contrato no valor de Cz$9.000.000,00") == ("", "")
