@@ -40,6 +40,13 @@ CLASSE_DO_USO = {  # classe sugerida para cada uso do solo da análise do SiSGeo
     "lavoura": "II", "lavoura_perene": "II", "mosaico": "III", "pastagem": "III", "silvicultura": "IV", "campo_nativo": "VI",
     "vegetacao": "VIII", "agua": "VIII", "construcoes": "II", "solo_exposto": "IV",
 }
+# a terra nua entra na avaliação em grupos; cada uso da análise do SiSGeo cai num deles (o técnico pode trocar)
+GRUPOS = [("lavoura", "Lavoura", "#E3B341", "II"), ("pastagem", "Pastagem", "#9BCB6B", "III"), ("reserva", "Reserva legal e mata", "#2F6B3A", "VIII"),
+          ("app", "APP", "#1F5FA8", "VIII"), ("sede", "Sede, estradas e outras", "#8A958D", "II")]
+GRUPO = {g[0]: g for g in GRUPOS}
+GRUPO_DO_USO = {"lavoura": "lavoura", "lavoura_perene": "lavoura", "mosaico": "lavoura", "silvicultura": "lavoura", "pastagem": "pastagem",
+                "campo_nativo": "pastagem", "vegetacao": "reserva", "construcoes": "sede", "solo_exposto": "sede", "agua": "sede"}
+FORA = "fora"  # uso da análise que não entra na avaliação
 MAX_ITENS = 120
 MAX_FOTO_BYTES = 6 * 1024 * 1024
 
@@ -83,7 +90,10 @@ def _clean_classe(raw: dict) -> dict:
     fc = to_float(raw.get("fator_classe")) if raw.get("fator_classe") not in (None, "") else CLASSE[classe][2]
     return {"key": _txt(raw.get("key"), 40), "name": _txt(raw.get("name"), 80) or "Uso do solo", "color": _txt(raw.get("color"), 9) or "#8A958D",
             "area": max(0.0, round(to_float(raw.get("area")), 4)), "classe": classe, "limite": raw.get("limite") if raw.get("limite") in LIMITES else "",
-            "fator_classe": max(0.0, min(1.5, round(fc, 4))), "acesso": acesso}
+            "fator_classe": max(0.0, min(1.5, round(fc, 4))), "acesso": acesso, "origem": "analise" if raw.get("origem") == "analise" else "mao",
+            "area_analise": max(0.0, round(to_float(raw.get("area_analise")), 4)),
+            "partes": [{"name": _txt(x.get("name"), 80), "area": max(0.0, round(to_float(x.get("area")), 4))}
+                       for x in (raw.get("partes") or [])[:12] if isinstance(x, dict) and _txt(x.get("name"), 80)]}
 
 
 def _clean_amostra(raw: dict) -> dict:
@@ -269,35 +279,136 @@ def save_part(db: Session, scope: Any, property_id: Any, part: str, value: Any, 
     return state(db, scope, prop.id)
 
 
-def import_land_use(db: Session, scope: Any, property_id: Any, *, by: str = "") -> dict:
-    """Traz as áreas de uso do solo da última análise guardada do imóvel (o técnico confere as classes depois)."""
+def _analysis(db: Session, scope: Any, prop: AreaProperty) -> tuple[dict, list[dict]]:
     from app.services import sisgeo_saved
 
-    prop = _prop(db, scope, property_id)
     if not prop.geometry:
         raise AreaRecordError("O imóvel ainda não tem perímetro. Informe o perímetro e faça a análise.")
     saved = sisgeo_saved.load(db, scope, prop.geometry)
     uso = (saved.get("partes") or {}).get("uso")
     if not uso or not uso.get("classes"):
         raise AreaRecordError("Não há análise de uso do solo guardada para este imóvel. Faça a análise no SiSGeo e tente de novo.")
+    classes = [{"key": _txt(c.get("key"), 40), "name": _txt(c.get("name"), 80) or "Uso do solo", "color": _txt(c.get("color"), 9) or "#8A958D",
+                "area": round(to_float(c.get("hectares")), 4)} for c in uso["classes"] if c.get("key") and to_float(c.get("hectares")) > 0]
+    return {"data": saved.get("data") or "", "source": _txt(uso.get("source"), 80)}, classes
+
+
+def _clean_map(raw: Any, classes: list[dict]) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    ok = {g[0] for g in GRUPOS if g[0] != "app"} | {FORA}
+    return {c["key"]: raw[c["key"]] if raw.get(c["key"]) in ok else GRUPO_DO_USO.get(c["key"], "sede") for c in classes}
+
+
+def group_areas(classes: list[dict], mapa: dict, app_ha: float) -> list[dict]:
+    """Soma os usos da análise nos grupos da terra nua. A APP vem do recibo do CAR e sai de dentro da reserva e mata."""
+    out = {g[0]: {"area": 0.0, "partes": []} for g in GRUPOS}
+    for c in classes:
+        g = mapa.get(c["key"], "sede")
+        if g == FORA or g not in out:
+            continue
+        out[g]["area"] += c["area"]
+        out[g]["partes"].append({"name": c["name"], "area": c["area"]})
+    app = min(max(0.0, app_ha or 0.0), out["reserva"]["area"])
+    if app > 0:
+        out["reserva"]["area"] -= app
+        out["app"] = {"area": app, "partes": [{"name": "APP do recibo do CAR", "area": app}]}
+    return [{"key": k, "name": GRUPO[k][1], "color": GRUPO[k][2], "area": round(v["area"], 4), "partes": v["partes"]} for k, v in out.items() if v["area"] > 0]
+
+
+def land_use_preview(db: Session, scope: Any, property_id: Any) -> dict:
+    """O que a janela "Trazer o uso do solo" mostra: a análise guardada, como cada uso entra e a APP do CAR."""
+    prop = _prop(db, scope, property_id)
+    info, classes = _analysis(db, scope, prop)
+    v = current(db, scope, prop)
+    data = (v.data if v else None) or {}
+    return {"analises": [{"data": info["data"], "area": round(sum(c["area"] for c in classes), 4), "classes": classes}],
+            "mapa": _clean_map(data.get("uso_mapa"), classes), "app_ha": round(to_float(prop.app_ha), 4),
+            "grupos": [{"key": g[0], "name": g[1], "color": g[2]} for g in GRUPOS]}
+
+
+def import_land_use(db: Session, scope: Any, property_id: Any, mapping: Any = None, *, by: str = "") -> dict:
+    """Traz as áreas de uso do solo da análise guardada, somadas nos grupos da terra nua (o técnico confere as classes depois)."""
+    prop = _prop(db, scope, property_id)
+    info, classes = _analysis(db, scope, prop)
     v = current(db, scope, prop, create=True, by=by)
     data = dict(v.data or {})
+    mapa = _clean_map(mapping if mapping is not None else data.get("uso_mapa"), classes)
     old = {c.get("key"): c for c in data.get("classes") or []}
     rows = []
-    for c in uso["classes"]:
-        if not c.get("key") or (c.get("hectares") or 0) <= 0:
-            continue
-        before = old.get(c["key"], {})
-        classe = before.get("classe") or CLASSE_DO_USO.get(c["key"], "III")
-        rows.append(_clean_classe({"key": c["key"], "name": c.get("name"), "color": c.get("color"), "area": c.get("hectares"), "classe": classe,
-                                   "limite": before.get("limite", ""), "fator_classe": before.get("fator_classe"), "acesso": before.get("acesso", "Ótima")}))
+    for g in group_areas(classes, mapa, to_float(prop.app_ha)):
+        before = old.get(g["key"], {})
+        rows.append(_clean_classe({**g, "classe": before.get("classe") or GRUPO[g["key"]][3], "limite": before.get("limite", ""),
+                                   "fator_classe": before.get("fator_classe"), "acesso": before.get("acesso", "Ótima"), "origem": "analise", "area_analise": g["area"]}))
+    rows += [_clean_classe(c) for k, c in old.items() if k not in GRUPO]  # usos informados à mão ficam
     data["classes"] = rows
-    data["uso_data"] = saved.get("data") or ""
-    data["uso_fonte"] = _txt(uso.get("source"), 80)
+    data["uso_mapa"] = mapa
+    data["uso_data"] = info["data"]
+    data["uso_fonte"] = info["source"]
     v.data = data
     v.updated_at = datetime.now().replace(microsecond=0)
     db.commit()
     return state(db, scope, prop.id)
+
+
+def _copy_photos(db: Session, src: AreaValuation, dst: AreaValuation) -> dict[int, int]:
+    ids = {}
+    for r in db.query(AreaValuationPhoto).options(undefer(AreaValuationPhoto.image)).filter(AreaValuationPhoto.valuation_id == src.id).all():
+        n = AreaValuationPhoto(organization_id=r.organization_id, valuation_id=dst.id, content_type=r.content_type, image=r.image)
+        db.add(n)
+        db.flush()
+        ids[r.id] = n.id
+    return ids
+
+
+def _of_property(db: Session, scope: Any, prop: AreaProperty):
+    org = _org(scope)
+    q = db.query(AreaValuation).filter(AreaValuation.property_id == prop.id)
+    return q.filter(AreaValuation.organization_id.is_(None) if org is None else AreaValuation.organization_id == org)
+
+
+def new_from(db: Session, scope: Any, property_id: Any, source_id: Any = None, *, by: str = "") -> dict:
+    """Nova avaliação a partir de uma já feita (a atual ou uma anterior): copia tudo, fotos inclusive. A de origem fica guardada como estava."""
+    import copy
+
+    prop = _prop(db, scope, property_id)
+    q = _of_property(db, scope, prop)
+    src = q.filter(AreaValuation.id == int(source_id)).first() if str(source_id or "").isdigit() else current(db, scope, prop)
+    if src is None:
+        raise AreaRecordError("Avaliação não encontrada. Atualize a página.")
+    data = copy.deepcopy(src.data or {})
+    v = AreaValuation(organization_id=_org(scope), property_id=prop.id, data={}, created_by=(by or "")[:255], updated_at=datetime.now().replace(microsecond=0))
+    db.add(v)
+    db.flush()
+    ids = _copy_photos(db, src, v)
+    for b in data.get("benfeitorias") or []:
+        b["fotos"] = [ids[f] for f in b.get("fotos") or [] if f in ids]
+    v.data = data
+    db.commit()
+    return state(db, scope, prop.id)
+
+
+def delete_current(db: Session, scope: Any, property_id: Any) -> dict:
+    """Exclui a avaliação aberta (rascunho ou não). Os laudos já emitidos ficam guardados; a anterior, se houver, volta a ser a aberta."""
+    prop = _prop(db, scope, property_id)
+    v = current(db, scope, prop)
+    if v is None:
+        raise AreaRecordError("Não há avaliação para excluir.")
+    db.query(AreaValuationReport).filter(AreaValuationReport.valuation_id == v.id).update({AreaValuationReport.valuation_id: None}, synchronize_session=False)
+    db.query(AreaValuationPhoto).filter(AreaValuationPhoto.valuation_id == v.id).delete(synchronize_session=False)
+    db.delete(v)
+    db.commit()
+    return state(db, scope, prop.id)
+
+
+def _history(db: Session, scope: Any, prop: AreaProperty, reps: list[AreaValuationReport]) -> list[dict]:
+    out = []
+    for v in _of_property(db, scope, prop).order_by(AreaValuation.id.desc()).limit(20):
+        c = compute(v.data or {})
+        when = v.updated_at or v.created_at
+        mine = [r for r in reps if r.valuation_id == v.id]
+        out.append({"id": v.id, "date": when.strftime("%d/%m/%Y") if when else "", "valor": c["valor"], "area": c["area"], "benf": len(c["benfeitorias"]),
+                    "laudos": [{"id": r.id, "number": r.number, "date": r.created_at.strftime("%d/%m/%Y") if r.created_at else ""} for r in mine]})
+    return out
 
 
 def add_photo(db: Session, scope: Any, property_id: Any, image: bytes, content_type: str, *, by: str = "") -> int:
@@ -339,8 +450,41 @@ def photo(db: Session, scope: Any, photo_id: Any) -> bytes | None:
 
 # --------------------------------------------------------------------------- o que a tela recebe
 
+def _grau(n: int) -> str:
+    """Grau de fundamentação estimado pela quantidade de negócios da pesquisa (tratamento por fatores)."""
+    return "III" if n >= 12 else "II" if n >= 5 else "I" if n >= 3 else ""
+
+
+def _checklist(data: dict, calc: dict, docs: list[dict], n_owners: int, n_mats: int) -> list[dict]:
+    dados = data.get("dados") or {}
+    n_am = len(calc["amostras"])
+    benfs = calc["benfeitorias"]
+    sem_foto = sum(1 for b in benfs if not b.get("fotos"))
+    inteiro = any(d["kind"].startswith("matricula:") and d["status"] in ("ok", "velho") for d in docs)
+    falta = [t for t, ok in (("confrontações", bool(dados.get("confrontacoes"))), ("a certidão de inteiro teor", inteiro),
+                             ("a data da vistoria", bool(dados.get("data_vistoria")))) if not ok]
+    uso_sub = (f"Da análise do SiSGeo de {data['uso_data']}" if data.get("uso_data") and any(c.get("origem") == "analise" for c in calc["classes"])
+               else "Informadas à mão") if calc["classes"] else "Traga da análise ou informe à mão"
+    valor_sub = (f"{n_am} {'negócio parecido' if n_am == 1 else 'negócios parecidos'} na região" if calc["ideal_da_pesquisa"] else "Hectare ideal informado à mão") \
+        if calc["ideal_ha"] else "Falta o valor do hectare na região"
+    return [
+        {"key": "uso", "label": "Áreas do uso do solo", "ok": bool(calc["classes"]), "sub": uso_sub, "acao": "" if calc["classes"] else "Informar"},
+        {"key": "valor", "label": "Valor da terra", "ok": calc["ideal_ha"] > 0, "sub": valor_sub, "acao": "" if calc["ideal_ha"] else "Informar"},
+        {"key": "benf", "label": "Benfeitorias", "ok": bool(benfs), "sub": f"{len(benfs)} {'cadastrada' if len(benfs) == 1 else 'cadastradas'}" if benfs
+         else "Nenhuma ainda · o laudo pode sair sem", "acao": "" if benfs else "Adicionar"},
+        {"key": "prop", "label": "Proprietários e matrículas", "ok": n_owners > 0 and n_mats > 0,
+         "sub": f"{n_owners} {'proprietário' if n_owners == 1 else 'proprietários'} · {n_mats} {'matrícula' if n_mats == 1 else 'matrículas'}",
+         "acao": "" if n_owners > 0 and n_mats > 0 else "Completar"},
+        {"key": "dados", "label": "Dados do laudo", "ok": not falta, "sub": "Confrontações, vistoria e certidão conferidas" if not falta
+         else "Falta" + ("m " if len(falta) > 1 else " ") + (", ".join(falta[:-1]) + " e " + falta[-1] if len(falta) > 1 else falta[0]), "acao": "Completar" if falta else ""},
+        {"key": "fotos", "label": "Fotos das benfeitorias", "ok": not sem_foto, "sub": ("Todas com foto" if benfs else "Sem benfeitorias") if not sem_foto
+         else f"Falta{'m' if sem_foto > 1 else ''} {sem_foto} · o laudo sai sem elas", "acao": "Enviar fotos" if sem_foto else ""},
+    ]
+
+
 def state(db: Session, scope: Any, property_id: Any) -> dict:
     from app.services import area_property_docs, sisgeo_saved
+    from app.services.area_cessions import owners
 
     prop = _prop(db, scope, property_id)
     v = current(db, scope, prop)
@@ -350,22 +494,31 @@ def state(db: Session, scope: Any, property_id: Any) -> dict:
     org = _org(scope)
     reps = db.query(AreaValuationReport).filter(AreaValuationReport.property_id == prop.id)
     reps = reps.filter(AreaValuationReport.organization_id.is_(None) if org is None else AreaValuationReport.organization_id == org)
+    reps = reps.order_by(AreaValuationReport.id.desc()).limit(40).all()
     docs = area_property_docs.list_docs(db, scope, prop.id)
+    n_owners = len(owners(db, scope, prop))
+    n_mats = len(area_property_docs.matriculas(prop))
+    emitidos = [r for r in reps if v and r.valuation_id == v.id]
     return {
         "property": {"id": prop.id, "name": prop.name, "location": prop.location or "", "area_label": fmt_ha(prop.declared_area_ha or prop.area_ha, 4),
                      "area_ha": prop.declared_area_ha or prop.area_ha, "has_geometry": bool(prop.geometry), "car_number": prop.car_number or "",
-                     "registration": prop.registration or ""},
+                     "registration": prop.registration or "", "owners": n_owners, "matriculas": n_mats, "app_ha": round(to_float(prop.app_ha), 4)},
         "valuation": {"id": v.id if v else None, "updated": (v.updated_at or v.created_at).strftime("%d/%m/%Y") if v and (v.updated_at or v.created_at) else "",
-                      "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "dados": data.get("dados") or {}, "ideal_ha_set": to_float(data.get("ideal_ha"))},
+                      "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "dados": data.get("dados") or {}, "ideal_ha_set": to_float(data.get("ideal_ha")),
+                      "emissao": data.get("emissao") or {},
+                      "laudo": {"id": emitidos[0].id, "number": emitidos[0].number} if emitidos else None},
         "calc": calc,
+        "grau": _grau(len(calc["amostras"])),
+        "checklist": _checklist(data, calc, docs["items"], n_owners, n_mats),
+        "history": _history(db, scope, prop, reps),
         "analysis": analise,
         "docs": docs["items"],
         "reports": [{"id": r.id, "number": r.number, "value": brl(r.value), "date": r.created_at.strftime("%d/%m/%Y") if r.created_at else "", "purpose": r.purpose}
-                    for r in reps.order_by(AreaValuationReport.id.desc()).limit(20)],
+                    for r in reps[:20]],
         "options": {"tipos": [{"key": t[0], "label": t[1], "unit": t[2], "units": t[3]} for t in TIPOS], "estados": ESTADOS,
                     "usos": [{"label": n, "pct": int(f * 100)} for n, f in USOS], "fator": FATOR,
                     "classes": [{"key": c[0], "name": c[1], "fator": c[2]} for c in CLASSES], "limites": [[k, t] for k, t in LIMITES.items()],
-                    "acessos": [{"label": n, "fator": f} for n, f in ACESSOS]},
+                    "acessos": [{"label": n, "fator": f} for n, f in ACESSOS], "grupos": [{"key": g[0], "name": g[1], "color": g[2]} for g in GRUPOS]},
     }
 
 
@@ -380,7 +533,7 @@ def _next_number(db: Session, org: int | None) -> str:
 
 
 def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *, number: str, purpose: str, technician: int, attach: list[str],
-                photos: bool) -> dict:
+                photos: bool, extra: dict | None = None, mapa: bool = True) -> dict:
     from app.services import area_company, area_property_docs, sisgeo_saved
     from app.services.area_cessions import owners
     from app.services.area_records import fmt_document
@@ -404,11 +557,11 @@ def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *
         rows = db.query(AreaValuationPhoto).options(undefer(AreaValuationPhoto.image)).filter(AreaValuationPhoto.valuation_id == v.id).all()
         pics = [(names[r.id], r.image) for r in rows if r.id in names and r.image]
     uso_mapa = None
-    if data.get("uso_fonte") and prop.geometry:
+    if mapa and data.get("uso_fonte") and prop.geometry:
         uso_mapa = (sisgeo_saved.load(db, scope, prop.geometry).get("partes") or {}).get("uso")
     parcels = [x for x in (prop.parcels or []) if x.get("registration")]
     return {
-        "number": number, "issued": date.today(), "purpose": purpose, "calc": calc, "dados": data.get("dados") or {},
+        "number": number, "issued": date.today(), "purpose": purpose, "calc": calc, "dados": data.get("dados") or {}, "emissao": extra or {},
         "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "uso_mapa": uso_mapa, "geometry": prop.geometry,
         "property": {"name": prop.name, "location": prop.location or "", "area_label": fmt_ha(prop.declared_area_ha or prop.area_ha, 4),
                      "owners": ", ".join(f"{o['name']}{' (' + o['share_label'] + ')' if len(own) > 1 else ''}" for o in own),
@@ -426,8 +579,11 @@ def report_data(db: Session, scope: Any, prop: AreaProperty, v: AreaValuation, *
     }
 
 
+EMISSAO = {"banco": 120, "solicitante": 120, "art": 40}
+
+
 def emit(db: Session, scope: Any, property_id: Any, *, purpose: str, technician: int = 0, attach: list[str] | None = None, photos: bool = True,
-         by: str = "") -> AreaValuationReport:
+         by: str = "", extra: dict | None = None, mapa: bool = True) -> AreaValuationReport:
     from app.services import area_property_docs, area_valuation_pdf
 
     prop = _prop(db, scope, property_id)
@@ -437,13 +593,15 @@ def emit(db: Session, scope: Any, property_id: Any, *, purpose: str, technician:
     org = _org(scope)
     kinds = [area_property_docs.check_kind(k) for k in (attach or [])][:20]
     number = _next_number(db, org)
-    data = report_data(db, scope, prop, v, number=number, purpose=_txt(purpose, 120), technician=technician, attach=kinds, photos=photos)
+    extra = {k: _txt((extra or {}).get(k), n) for k, n in EMISSAO.items() if _txt((extra or {}).get(k), n)}
+    data = report_data(db, scope, prop, v, number=number, purpose=_txt(purpose, 120), technician=technician, attach=kinds, photos=photos, extra=extra, mapa=mapa)
     pdf = area_valuation_pdf.build(data)
     slug = re.sub(r"[^a-z0-9]+", "_", (prop.name or "imovel").lower()).strip("_")[:40]
     row = AreaValuationReport(organization_id=org, valuation_id=v.id, property_id=prop.id, number=number, value=data["calc"]["valor"], purpose=_txt(purpose, 120),
                               attachments=[{"kind": k, "version": ver} for k, ver in data["versions"]],
                               file_name=f"laudo_avaliacao_{number.replace('/', '_')}_{slug}.pdf", pdf=pdf, created_by=(by or "")[:255])
     db.add(row)
+    v.data = {**(v.data or {}), "emissao": {**extra, "finalidade": _txt(purpose, 120)}}
     for k, ver in data["versions"]:
         area_property_docs.mark_used(db, org, prop.id, k, ver, laudo=number, by=by)
     db.commit()

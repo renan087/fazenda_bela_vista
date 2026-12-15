@@ -58,3 +58,81 @@ def test_car_number_gets_the_standard_punctuation():
     from app.services.area_valuation_pdf import fmt_car
 
     assert fmt_car("BA-2906907-0A1B2C3D4E5F4071829A3B4C5D6E7F80") == "BA-2906907-0A1B.2C3D.4E5F.4071.829A.3B4C.5D6E.7F80"
+
+
+def _analise(o, prop, app_ha=12.46):
+    from app.models.area_record import AreaProperty
+    from app.services import sisgeo_saved
+    from app.services.area_records import Scope
+    from test_area_analysis import ADMIN, SQUARE
+    from app.db.session import get_db
+
+    db = next(o.app.app.dependency_overrides[get_db]())
+    p = db.get(AreaProperty, prop)
+    p.geometry, p.app_ha = SQUARE, app_ha
+    db.commit()
+    cls = [("lavoura", "Lavoura anual", 48.12), ("lavoura_perene", "Lavoura perene", 14.28), ("pastagem", "Pastagem", 90.3), ("campo_nativo", "Campo nativo", 7.85),
+           ("vegetacao", "Vegetação nativa", 58.34), ("construcoes", "Construções", 4.2), ("agua", "Água", 3.3)]
+    sisgeo_saved.keep(db, Scope(1, ADMIN), SQUARE, "uso", {"classes": [{"key": k, "name": n, "color": "#123456", "hectares": h} for k, n, h in cls]})
+    db.close()
+
+
+def test_land_use_comes_in_groups_with_the_app_from_the_car_and_the_chosen_mapping(area_app):  # noqa: F811
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    _analise(o, prop)
+    base = f"/sisgeo/imoveis/{prop}/avaliacao"
+    prev = o.app.get(base + "/uso-da-analise").json()["data"]
+    assert prev["mapa"]["lavoura_perene"] == "lavoura" and prev["mapa"]["campo_nativo"] == "pastagem" and prev["app_ha"] == 12.46
+    data = o.post(base + "/trazer-uso").json()["data"]
+    g = {c["key"]: c for c in data["calc"]["classes"]}
+    assert round(g["lavoura"]["area"], 4) == 62.4 and round(g["pastagem"]["area"], 4) == 98.15
+    assert round(g["reserva"]["area"], 4) == 45.88 and g["app"]["area"] == 12.46 and round(g["sede"]["area"], 4) == 7.5
+    assert g["lavoura"]["classe"] == "II" and g["reserva"]["classe"] == "VIII" and g["lavoura"]["origem"] == "analise"
+    assert [p["name"] for p in g["lavoura"]["partes"]] == ["Lavoura anual", "Lavoura perene"]
+    # a classe escolhida pelo técnico fica ao trocar o mapeamento; a água sai da avaliação
+    _save(o, prop, "classes", [{**c, "classe": "III"} if c["key"] == "lavoura" else c for c in data["calc"]["classes"]])
+    data = o.post(base + "/trazer-uso", mapa={"agua": "fora", "campo_nativo": "reserva"}).json()["data"]
+    g = {c["key"]: c for c in data["calc"]["classes"]}
+    assert g["lavoura"]["classe"] == "III" and round(g["sede"]["area"], 4) == 4.2 and round(g["reserva"]["area"], 4) == 53.73
+    assert data["checklist"][0]["ok"] and "Da análise do SiSGeo" in data["checklist"][0]["sub"]
+
+
+def test_new_valuation_from_this_keeps_the_old_one_and_delete_brings_it_back(area_app):  # noqa: F811
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    base = f"/sisgeo/imoveis/{prop}/avaliacao"
+    _save(o, prop, "classes", [{"key": "pastagem", "name": "Pastagem", "area": 100, "classe": "III"}])
+    _save(o, prop, "ideal_ha", 10000)
+    first = o.app.get(base + "/uso-da-analise")  # sem análise: mensagem clara
+    assert first.status_code == 422 and "análise" in first.json()["message"]
+    data = o.post(base + "/nova").json()["data"]
+    assert len(data["history"]) == 2 and data["calc"]["terra"] == 800000 and data["valuation"]["laudo"] is None
+    _save(o, prop, "ideal_ha", 12000)
+    data = o.post(base + "/excluir").json()["data"]
+    assert len(data["history"]) == 1 and data["calc"]["ideal_ha"] == 10000
+    data = o.post(base + "/excluir").json()["data"]
+    assert data["history"] == [] and data["calc"]["classes"] == []
+    assert o.post(base + "/excluir").status_code == 422
+
+
+def test_checklist_and_emission_with_bank_and_art(area_app):  # noqa: F811
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    base = f"/sisgeo/imoveis/{prop}/avaliacao"
+    _save(o, prop, "classes", [{"key": "pastagem", "name": "Pastagem", "area": 100, "classe": "III"}])
+    _save(o, prop, "benfeitoria", {"id": "c1", "tipo": "curral", "nome": "Curral", "qtd": "180", "custo": "420", "estado": 1, "uso": 0})
+    state = o.post(base + "/salvar", parte="ideal_ha", valor="9000").json()["data"]
+    ck = {c["key"]: c for c in state["checklist"]}
+    assert ck["uso"]["ok"] and ck["valor"]["ok"] and ck["benf"]["ok"] and ck["prop"]["ok"]
+    assert not ck["dados"]["ok"] and "confrontações" in ck["dados"]["sub"] and ck["fotos"]["sub"].startswith("Falta 1")
+    assert state["grau"] == "" and state["valuation"]["laudo"] is None
+    out = o.post(base + "/emitir", finalidade="Garantia de crédito rural", banco="Banco Exemplo · agência Centro", solicitante="Ana Exemplo", art="BA20260001", mapa="0").json()
+    assert out["ok"]
+    _, text = _pdf_text(o.app.get(out["data"]["url"]).content)
+    assert "Banco Exemplo" in text and "Ana Exemplo" in text and "ART nº BA20260001" in text
+    state = o.app.get(base).text
+    assert "Avaliação do imóvel rural" in state and "ax-rola" in state
+    data = o.post(base + "/salvar", parte="ideal_ha", valor="9000").json()["data"]
+    assert data["valuation"]["laudo"]["number"] == out["data"]["number"] and data["valuation"]["emissao"]["banco"].startswith("Banco Exemplo")
+    assert data["history"][0]["laudos"][0]["number"] == out["data"]["number"]

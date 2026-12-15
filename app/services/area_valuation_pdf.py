@@ -166,8 +166,13 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
 
     d.need(60)
     d.heading(1, "Solicitante e finalidade")
-    d.kv([("Solicitante", dados.get("solicitante") or prop.get("client") or "", 2), ("Finalidade", data.get("purpose") or dados.get("finalidade") or "", 1),
-          ("Vistoria", dados.get("data_vistoria", ""), 1), ("Acompanhou a vistoria", dados.get("acompanhante", ""), 2)])
+    em = data.get("emissao") or {}
+    linha = [("Solicitante", em.get("solicitante") or dados.get("solicitante") or prop.get("client") or "", 2),
+             ("Finalidade", data.get("purpose") or dados.get("finalidade") or "", 1),
+             ("Vistoria", dados.get("data_vistoria", ""), 1), ("Acompanhou a vistoria", dados.get("acompanhante", ""), 2)]
+    if em.get("banco"):
+        linha.insert(2, ("Banco", em["banco"], 2))
+    d.kv(linha)
     onus = [o for o in dados.get("onus") or [] if o.get("situacao") != "baixada"]
     livre = "o parecer considera o imóvel livre de ônus, conforme a certidão de inteiro teor" if not onus else \
         "o valor não desconta os ônus registrados na matrícula (item 10), que seguem com o imóvel até a baixa no cartório"
@@ -279,7 +284,8 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.y += 50
     d.p.line(LEFT + 180, d.y, RIGHT - 180, d.y, "#9AA59E")
     d.p.text((LEFT + RIGHT) / 2, d.y + 16, tech.get("name") or "Responsável técnico", 11.5, 600, INK, align="center")
-    sub = " · ".join(x for x in [tech.get("title", ""), tech.get("council", "")] if x)
+    art = (data.get("emissao") or {}).get("art", "")
+    sub = " · ".join(x for x in [tech.get("title", ""), tech.get("council", ""), f"ART nº {art}" if art else ""] if x)
     if sub:
         d.p.text((LEFT + RIGHT) / 2, d.y + 32, sub, 10, 400, SUB, align="center")
     d.y += 48

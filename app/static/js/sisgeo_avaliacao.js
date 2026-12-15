@@ -1,5 +1,6 @@
-/* SiSGeo · avaliação do imóvel rural: terra nua por uso do solo (classe de capacidade e acesso), pesquisa de mercado,
-   benfeitorias em 4 passos e a emissão do laudo com os documentos do imóvel no fim. As janelas usam a gaveta central de
+/* SiSGeo · avaliação do imóvel rural: valor do imóvel no alto, um cartão com abas (terra nua por grupo de uso do solo,
+   benfeitorias com páginas e pesquisa de mercado) e ao lado o que falta para emitir o laudo. Benfeitoria em 4 passos,
+   uso do solo trazido da análise com o mapeamento de cada uso, e a emissão com conferência e anexos. As janelas usam a gaveta central de
    sisgeo_imovel.js; o servidor faz todas as contas e devolve a avaliação inteira a cada mudança. */
 (() => {
   const root = document.querySelector('[data-av]');
@@ -48,106 +49,239 @@
   }));
   const valSeg = (box, name) => box.querySelector(`[data-sg="${name}"] [aria-checked="true"]`)?.dataset.v ?? '';
 
-  // ------------------------------------------------------------ resumo
-  const resumo = () => {
-    const c = D.calc;
-    root.querySelector('[data-av-resumo]').innerHTML = `
-      <div class="av-su-v"><span>Valor do imóvel</span><strong>R$ ${brl(c.valor)}</strong><small>${c.por_ha ? `R$ ${brl(c.por_ha)} por hectare` : 'Informe as áreas e os valores'}</small></div>
-      <div><span>Terra nua</span><strong>R$ ${brl(c.terra)}</strong>${!c.classes.length ? '<small class="is-falta">Faltam as áreas do uso do solo</small>' : !c.ideal_ha ? '<small class="is-falta">Falta o valor do hectare</small>' : `<small>${c.total ? `${c.pct_terra}% do valor · ` : ''}${num(c.area, 4)} ha</small>`}</div>
-      <div><span>Benfeitorias</span><strong>R$ ${brl(c.benf)}</strong><small>${c.total ? `${c.pct_benf}% do valor · ` : ''}${c.benfeitorias.length} ${c.benfeitorias.length === 1 ? 'item' : 'itens'}</small></div>
-      <div><span>Atualizada em</span><strong class="av-su-d">${esc(D.valuation.updated || '—')}</strong><small>${D.reports.length ? `Último laudo ${esc(D.reports[0].number)}` : 'Nenhum laudo emitido'}</small></div>`;
+  const OP = D.options;
+  const pega = async (url) => {
+    let r;
+    try { r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }); } catch { throw new Error('Sem conexão com o servidor. Confira a internet e tente de novo.'); }
+    let j = {};
+    try { j = await r.json(); } catch { /* resposta sem JSON */ }
+    if (!r.ok || !j.ok) throw new Error(j.message || 'Não consegui carregar agora. Tente de novo.');
+    return j;
   };
 
-  // ------------------------------------------------------------ terra nua
-  // o valor do hectare fica à vista no alto do cartão: sem ele a terra nua fica zerada
-  const hectare = () => {
+  // ------------------------------------------------------------ cabeçalho e valor do imóvel
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const cabeca = () => {
+    const l = D.valuation.laudo;
+    root.querySelector('[data-av-pill]').innerHTML = l
+      ? `<a class="av-pi" href="/sisgeo/avaliacao/laudos/${l.id}/pdf" target="_blank" rel="noopener" title="Abrir o laudo em PDF">Laudo ${esc(l.number)} emitido</a>`
+      : '<span class="av-pi is-w">Rascunho</span>';
     const c = D.calc;
-    const n = c.amostras.length;
-    const origem = !c.ideal_ha ? 'Digite o valor ou adicione negócios na pesquisa de mercado (a média entra sozinha).'
-      : c.ideal_da_pesquisa ? `Média de ${n} ${n === 1 ? 'negócio' : 'negócios'} da pesquisa de mercado`
-        : `Digitado por você${c.media_ha ? ` · média da pesquisa R$ ${brl(c.media_ha)}` : ''}`;
-    return `<div class="av-ha${c.ideal_ha ? '' : ' is-falta'}"><span class="av-ha-i" aria-hidden="true">${ic(c.ideal_ha ? 'balanca' : 'alert', 20)}</span>
-      <div class="av-ha-t"><small>Valor do hectare na região · terra de primeira</small><b>${c.ideal_ha ? `R$ ${brl(c.ideal_ha)}` : 'Falta informar'}</b><em>${esc(origem)}</em></div>
-      <button type="button" class="av-btn${c.ideal_ha ? '' : ' is-primary'}" data-av="ideal">${ic('edit', 16)}${c.ideal_ha ? 'Alterar' : 'Informar'}</button></div>`;
+    const pt = c.total ? Math.round((100 * c.terra) / c.total) : 0;
+    const pb = c.total ? 100 - pt : 0;
+    root.querySelector('[data-av-hero]').innerHTML = `<div><span class="av2-lb">Valor do imóvel</span><strong>R$ ${brl(c.valor)}</strong>
+      <small>${c.por_ha ? `R$ ${brl(c.por_ha)} por hectare · ${num(c.area, 4)} ha` : 'Informe as áreas e o valor do hectare para chegar ao valor'}</small></div>
+      <div><div class="av2-bar" role="img" aria-label="Terra nua ${pt}%, benfeitorias ${pb}%">${c.total ? `<i style="width:${pt}%;background:#446A36"></i><i style="width:${pb}%;background:#9BCB6B"></i>` : '<i style="width:100%;background:var(--ln2)"></i>'}</div>
+      <div class="av2-lg"><div><i style="background:#446A36"></i><b>Terra nua</b><span>R$ ${brl(c.terra)}</span><em>${pt}%</em></div><div><i style="background:#9BCB6B"></i><b>Benfeitorias</b><span>R$ ${brl(c.benf)}</span><em>${pb}%</em></div></div></div>`;
   };
-  const terra = () => {
+
+  // ------------------------------------------------------------ abas: terra nua, benfeitorias e pesquisa de mercado
+  let aba = 'T';
+  let pg = 1;
+  let porPag = 10;
+  const abas = () => {
     const c = D.calc;
-    const box = root.querySelector('[data-av-terra]');
-    const tag = D.valuation.uso_data ? `<span class="av-tg">${ic('mapa', 14)}Áreas da análise de ${esc(D.valuation.uso_data)}</span>` : '';
+    const A = [['T', 'Terra nua', c.classes.length], ['B', 'Benfeitorias', c.benfeitorias.length], ['M', 'Pesquisa de mercado', c.amostras.length, 'Mercado']];
+    root.querySelector('[data-av-tabs]').innerHTML = A.map(([k, n, q, curto]) => `<button type="button" role="tab" id="av-tab-${k}" aria-selected="${aba === k}" tabindex="${aba === k ? 0 : -1}" data-aba="${k}"${curto ? ` aria-label="${n}"` : ''}>${curto ? `<span class="av2-lg-t">${n}</span><span class="av2-sh-t">${curto}</span>` : n}<em>${q}</em></button>`).join('');
+    root.querySelector('[data-av-add]').innerHTML = aba === 'B' ? `<button type="button" class="av-lk" data-av="benf">${ic('mais', 16)}Adicionar</button>`
+      : aba === 'M' ? `<button type="button" class="av-lk" data-av="amostra">${ic('mais', 16)}Adicionar negócio</button>`
+        : `<button type="button" class="av-lk" data-av="uso-novo">${ic('mais', 16)}Adicionar</button>`;
+    const pn = root.querySelector('[data-av-panel]');
+    pn.setAttribute('aria-labelledby', `av-tab-${aba}`);
+    pn.innerHTML = aba === 'T' ? painelTerra() : aba === 'B' ? painelBenf() : painelMercado();
+    pn.classList.remove('is-in'); void pn.offsetWidth; pn.classList.add('is-in');
+    const sel = pn.querySelector('[data-por]');
+    if (sel) sel.addEventListener('change', () => { porPag = Number(sel.value); pg = 1; abas(); });
+  };
+  const hectareFt = () => {
+    const c = D.calc;
+    return c.ideal_ha ? `<span class="av2-fl">Hectare ideal na região <b>R$ ${brl(c.ideal_ha)}</b>${c.classes.length ? ` · nota agronômica ${num(c.nota)}` : ''}</span><button type="button" class="av-lk" data-av="ideal">Alterar</button>`
+      : `<span class="av2-fl is-w">${ic('alert', 16)}Falta o valor do hectare na região</span><button type="button" class="av-lk" data-av="ideal">Informar</button>`;
+  };
+  const painelTerra = () => {
+    const c = D.calc;
     if (!c.classes.length) {
-      box.innerHTML = `<div class="av-h"><h2>Terra nua por uso do solo</h2></div>${hectare()}
-        <div class="av-vazio">${ic('mapa', 26)}<b>Falta o uso do solo do imóvel</b><p>${D.analysis ? `A análise de ${esc(D.analysis.date)} já tem as áreas. Traga para cá e confira as classes.` : 'Faça a análise do imóvel no SiSGeo ou informe as áreas à mão.'}</p>
-          <div class="av-vazio-a">${D.analysis ? `<button type="button" class="av-btn is-primary" data-av="trazer">${ic('mapa', 17)}Trazer as áreas da análise</button>` : ''}<button type="button" class="av-btn" data-av="uso-novo">${ic('mais', 17)}Informar à mão</button></div></div>`;
-      return;
+      return `<div class="av2-vz">${ic('mapa', 26)}<b>Falta o uso do solo do imóvel</b><p>${D.analysis ? `A análise de ${esc(D.analysis.date)} já tem as áreas. Traga para cá e confira as classes.` : 'Faça a análise do imóvel no SiSGeo ou informe as áreas à mão.'}</p>
+        <div class="av2-vz-a">${D.analysis ? `<button type="button" class="av-btn is-primary" data-av="trazer">${ic('mapa', 17)}Trazer o uso do solo</button>` : ''}<button type="button" class="av-btn" data-av="uso-novo">${ic('edit', 17)}Informar à mão</button></div></div>
+        <div class="av2-ft">${hectareFt()}</div>`;
     }
-    const tot = c.area || 1;
-    const bar = c.classes.map((x) => `<i style="width:${(100 * x.area) / tot}%;background:${esc(x.color)}"></i>`).join('');
-    const lg = c.classes.map((x) => `<span><i style="background:${esc(x.color)}"></i>${esc(x.name)} ${num((100 * x.area) / tot, 1)}%</span>`).join('');
-    const rows = c.classes.map((x, i) => `<tr><td><button type="button" class="av-uso" data-av="classe" data-i="${i}" aria-label="Classe e acesso de ${esc(x.name)}" title="${esc(x.name)}"><i style="background:${esc(x.color)}"></i><b>${esc(x.name)}</b><span class="av-cl">${esc(x.subclasse)}</span></button></td>
-      <td>${num(x.area, 4)}</td><td>${num(x.fator)}</td><td>R$ ${brl(x.valor_ha)}</td><td><b>R$ ${brl(x.valor)}</b></td></tr>`).join('');
-    box.innerHTML = `<div class="av-h"><h2>Terra nua por uso do solo</h2>${tag}<button type="button" class="av-lk" data-av="uso-novo" aria-label="Adicionar uso do solo">${ic('mais', 16)}<span>Adicionar</span></button></div>
-      ${hectare()}<div class="av-st" role="img" aria-label="Uso do solo do imóvel">${bar}</div><div class="av-lg">${lg}</div>
-      <div class="av-tw"><table class="av-t"><thead><tr><th scope="col">Uso do solo e classe</th><th scope="col">Área (ha)</th><th scope="col">Fator</th><th scope="col">Valor por ha</th><th scope="col">Valor</th></tr></thead><tbody>${rows}</tbody>
-      <tfoot><tr><td>Terra nua</td><td>${num(c.area, 4)}</td><td>${num(c.nota)}</td><td></td><td>R$ ${brl(c.terra)}</td></tr></tfoot></table></div>
-      <div class="av-ft"><span>Valor de cada uso = área × valor do hectare × fator da classe × fator do acesso · nota agronômica <b>${num(c.nota)}</b></span></div>`;
+    const daAnalise = c.classes.some((x) => x.origem === 'analise');
+    const src = daAnalise && D.valuation.uso_data
+      ? `<div class="av2-src"><span class="av2-ri" aria-hidden="true">${ic('mapa', 19)}</span><div><b>Áreas da análise do SiSGeo de ${esc(D.valuation.uso_data)}</b><small>Uso do solo automático por satélite${D.property.app_ha ? ' · APP do recibo do CAR' : ''}</small></div><button type="button" class="av-btn" data-av="trazer">Trocar análise</button></div>`
+      : '';
+    const rows = c.classes.map((x, i) => `<button type="button" class="av2-ro" data-av="classe" data-i="${i}"><span class="av2-dt" style="background:${esc(x.color)}1F" aria-hidden="true"><i style="background:${esc(x.color)}"></i></span>
+      <span><b>${esc(x.name)}</b><small>${num(x.area, 4)} ha · R$ ${brl(x.valor_ha)} por ha · classe ${esc(x.subclasse)}</small></span><span class="av2-v">R$ ${brl(x.valor)}</span>${ic('chev', 17, 2)}</button>`).join('');
+    return `${src}<div class="av2-sc" tabindex="0" aria-label="Usos do solo">${rows}</div>
+      <div class="av2-ft">${hectareFt()}<b>R$ ${brl(c.terra)}</b></div>`;
   };
-  const OP = D.options;
+  const painelBenf = () => {
+    const c = D.calc;
+    const N = c.benfeitorias.length;
+    if (!N) return `<div class="av2-vz">${ic('casa', 26)}<b>Nenhuma benfeitoria ainda</b><p>Casas, galpões, currais, cercas, poços, redes, lavouras e pastagens formadas.</p><div class="av2-vz-a"><button type="button" class="av-btn is-primary" data-av="benf">${ic('mais', 17)}Adicionar benfeitoria</button></div></div>`;
+    const pags = Math.max(1, Math.ceil(N / porPag));
+    pg = Math.min(pg, pags);
+    const de = (pg - 1) * porPag;
+    const lst = c.benfeitorias.slice(de, de + porPag);
+    const rows = lst.map((b) => `<button type="button" class="av2-ro" data-av="benf" data-id="${esc(b.id)}" aria-label="Editar ${esc(b.nome)}"><span class="av2-ri${b.tipo === 'lavoura' ? ' is-r' : ''}" aria-hidden="true">${ic(ICONE[b.tipo] || 'mais', 19)}</span>
+      <span><b>${esc(b.nome)}</b><small>${esc(b.sub)}${(b.fotos || []).length ? '' : ' · sem foto'}</small></span><span class="av2-v">R$ ${brl(b.hoje)}</span>${ic('chev', 17, 2)}</button>`).join('');
+    const nums = Array.from({ length: pags }, (_, i) => `<button type="button" class="${i + 1 === pg ? 'is-on' : ''}" aria-label="Página ${i + 1}"${i + 1 === pg ? ' aria-current="page"' : ''} data-pg="${i + 1}">${i + 1}</button>`).join('');
+    return `<div class="av2-sc" tabindex="0" aria-label="Benfeitorias">${rows}</div>
+      <nav class="av2-pgn" aria-label="Páginas de benfeitorias"><span>Mostrando <b>${de + 1}–${Math.min(de + porPag, N)}</b> de <b>${N} ${N === 1 ? 'benfeitoria' : 'benfeitorias'}</b></span>
+        <div class="av2-pgn-n"><button type="button" aria-label="Página anterior" data-pg="${pg - 1}"${pg === 1 ? ' disabled' : ''}>‹</button>${nums}<button type="button" aria-label="Próxima página" data-pg="${pg + 1}"${pg === pags ? ' disabled' : ''}>›</button></div>
+        <label class="av2-pgn-s"><span>Por página</span><select data-por aria-label="Benfeitorias por página">${[10, 20, 40].map((n) => `<option${n === porPag ? ' selected' : ''}>${n}</option>`).join('')}</select></label></nav>
+      <div class="av2-tot"><span>Valor de hoje ${N === 1 ? 'da benfeitoria' : `das ${N}`}, já com o desgaste</span><b>R$ ${brl(c.benf)}</b></div>`;
+  };
+  const painelMercado = () => {
+    const c = D.calc;
+    if (!c.amostras.length) return `<div class="av2-vz">${ic('grafico', 26)}<b>Nenhum negócio na pesquisa</b><p>Adicione ofertas e vendas de imóveis parecidos na região. A média vira o hectare de referência do laudo.</p><div class="av2-vz-a"><button type="button" class="av-btn is-primary" data-av="amostra">${ic('mais', 17)}Adicionar negócio</button></div></div>
+      <div class="av2-ft">${hectareFt()}</div>`;
+    const rows = c.amostras.map((a, i) => `<button type="button" class="av2-ro" data-av="amostra" data-i="${i}"><span class="av2-ri" aria-hidden="true">${ic('mapa', 19)}</span>
+      <span><b>${esc(a.nome)}</b><small>${esc([a.lugar, a.tipo === 'venda' ? 'venda' : 'oferta', a.data, `${num(a.area, 2)} ha`].filter(Boolean).join(' · '))}</small></span><span class="av2-v">R$ ${brl(a.por_ha)}<small>/ha</small></span>${ic('chev', 17, 2)}</button>`).join('');
+    return `<div class="av2-sc" tabindex="0" aria-label="Negócios da pesquisa de mercado">${rows}</div>
+      <div class="av2-ft"><span class="av2-fl">Média <b>R$ ${brl(c.media_ha)}</b> por ha${D.grau ? ` · grau de fundamentação ${D.grau}` : ' · com menos de 3 negócios o laudo fica sem grau'} · hectare ideal${c.ideal_da_pesquisa ? ' (a média)' : ''}</span><button type="button" class="av-lk" data-av="ideal">R$ ${brl(c.ideal_ha)}</button></div>`;
+  };
+
+  // ------------------------------------------------------------ o que falta para emitir
+  const ACAO = { uso: 'trazer-ou-mao', valor: 'ideal', benf: 'benf', prop: 'voltar', dados: 'dados', fotos: 'fotos' };
+  const pendencias = () => {
+    const L = D.checklist;
+    const ok = L.filter((x) => x.ok).length;
+    root.querySelector('[data-av-check]').innerHTML = `<h2>Para emitir o laudo</h2><p>${ok === L.length ? 'Tudo pronto' : `${ok} de ${L.length} prontos`}</p>
+      <div class="av2-pg" aria-hidden="true"><i style="width:${Math.round((100 * ok) / L.length)}%"></i></div>
+      ${L.map((x) => `<div class="av2-sp"><span class="av2-oi${x.ok ? '' : ' is-w'}" aria-hidden="true">${ic(x.ok ? 'check' : 'alert', 15, 2.2)}</span><div><b>${esc(x.label)}</b><small>${esc(x.sub)}</small>
+        ${x.acao ? (x.key === 'prop' ? `<a class="av-lk" href="${esc(root.dataset.back)}">${esc(x.acao)}</a>` : `<button type="button" class="av-lk" data-av="${ACAO[x.key]}">${esc(x.acao)}</button>`) : ''}</div></div>`).join('')}`;
+  };
+
+  // ------------------------------------------------------------ cada uso da terra nua (classe, limitação e acesso)
+  const CLD = [['Lavoura sem limitação', 'Plana, solo fundo e fértil'], ['Lavoura com poucas limitações', 'Pede cuidados simples de conservação'], ['Lavoura com limitações', 'Pede curva de nível e correção'],
+    ['Lavoura de vez em quando', 'Melhor com pasto, lavoura ocasional'], ['Pasto ou mata, sem erosão', 'Encharcada ou pedregosa, mas plana'], ['Pasto ou mata com limitações', 'Inclinada ou de solo raso'],
+    ['Pasto ou mata com limitações fortes', 'Muito inclinada ou degradada'], ['Só preservação', 'Reserva legal, APP, beira de rio, morro']];
+  const ACD = ['Asfaltada, uso o ano todo', 'Estrada de primeira classe, não asfaltada', 'Estrada de terra, uso o ano todo', 'Estradas e servidões de passagem', 'Porteiras nas servidões, problemas na chuva', 'Córregos sem ponte, problemas até na seca'];
+  const PLANTADO = { lavoura: (b) => b.tipo === 'lavoura' && !/past|capim|braqui|palma|forrage/i.test(b.nome), pastagem: (b) => b.tipo === 'lavoura' && /past|capim|braqui|palma|forrage/i.test(b.nome) };
   const modalClasse = (i) => {
     const novo = i == null;
-    const x = novo ? { name: '', area: 0, classe: 'III', limite: '', fator_classe: 0.8, acesso: 'Ótima', color: '#8A958D' } : D.calc.classes[i];
-    let st = { classe: x.classe, fator: x.fator_classe, limite: x.limite, acesso: x.acesso };
-    const nomeCl = (k) => OP.classes.find((c) => c.key === k);
+    const x = novo ? { name: '', area: 0, classe: 'III', limite: '', fator_classe: 0.8, acesso: 'Ótima', color: '#8A958D', origem: 'mao', partes: [] } : D.calc.classes[i];
+    const temAnalise = !novo && x.area_analise > 0;
+    const st = { classe: x.classe, fator: x.fator_classe, limite: x.limite, acesso: x.acesso, origem: temAnalise ? x.origem : 'mao' };
+    const ci = () => OP.classes.findIndex((c) => c.key === st.classe);
     const fa = () => OP.acessos.find((a) => a.label === st.acesso)?.fator ?? 1;
+    const area = (g) => (st.origem === 'analise' ? x.area_analise : lerNum(g.corpo.querySelector('[name=area]')?.value));
+    const plantado = PLANTADO[x.key] ? D.calc.benfeitorias.filter(PLANTADO[x.key]) : [];
+    const sg = (name, opts, val, cls = '') => `<div class="av-sg ${cls}" role="radiogroup" data-sg="${name}">${opts.map(([v, t, lab]) => `<button type="button" role="radio" aria-checked="${String(v) === String(val)}" data-v="${esc(v)}"${lab ? ` aria-label="${esc(lab)}"` : ''}>${esc(t)}</button>`).join('')}</div>`;
     const conta = (g) => {
-      const ar = novo ? lerNum(g.corpo.querySelector('[name=area]').value) : x.area;
+      const ar = area(g);
       const vha = D.calc.ideal_ha * st.fator * fa();
-      g.corpo.querySelector('[data-conta]').innerHTML = `${num(ar, 4)} ha × R$ ${brl(D.calc.ideal_ha)} × ${num(st.fator)} × ${num(fa())} = <b>R$ ${brl(ar * vha)}</b>`;
-      g.corpo.querySelector('[data-cl-nome]').textContent = `Classe ${st.classe} · ${nomeCl(st.classe).name}`;
+      const cl = `${st.classe}${st.limite}`;
+      g.corpo.querySelector('[data-conta]').innerHTML = `<span>${D.calc.ideal_ha ? `R$ ${brl(D.calc.ideal_ha)} por ha ideal × ${num(st.fator)} da classe ${esc(cl)} × ${pct(fa())} do acesso = R$ ${brl(vha)} por ha · × ${num(ar, 4)} ha` : 'Falta o valor do hectare na região: informe para ver o valor deste uso.'}</span><b>R$ ${brl(ar * vha)}</b>`;
+      g.corpo.querySelector('[data-cl-nome]').textContent = `Classe ${cl} · ${CLD[ci()][0]}`;
+      g.corpo.querySelector('[data-cl-det]').textContent = CLD[ci()][1];
+      g.corpo.querySelector('[data-ac-det]').textContent = `${ACD[OP.acessos.findIndex((a) => a.label === st.acesso)]} · escala de valor ${pct(fa())}`;
+      if (rod) rod.textContent = `R$ ${brl(vha)} por ha · R$ ${brl(ar * vha)}`;
     };
+    let rod = null;
+    const areaBox = () => (st.origem === 'analise'
+      ? `<div class="av-u-ar"><strong>${num(x.area_analise, 4)}<span>ha</span></strong><div><small>Análise de ${esc(D.valuation.uso_data || '')}</small><p>${esc((x.partes || []).map((p) => `${p.name} ${num(p.area, 4)} ha`).join(' · '))}</p></div><button type="button" class="av-lk" data-av-trocar>Trocar</button></div>`
+      : `${fd('area', 'Área (ha)', x.area ? num(x.area, 4) : '', 'inputmode="numeric" placeholder="0,0000"', '', 'ha')}${temAnalise ? `<p class="av-dica">A análise mediu ${num(x.area_analise, 4)} ha. Use o que estiver na matrícula ou no projeto.</p>` : ''}`);
     I.abreGaveta({
-      titulo: novo ? 'Novo uso do solo' : x.name, sub: novo ? 'Informe a área e a classe de capacidade de uso.' : `${num(x.area, 4)} ha`, centro: true, classe: 'av-gv av-cls', salvar: 'Salvar',
-      corpo: `${novo ? `<div class="av-g2">${campo('nome', 'Uso do solo', '', 'maxlength="80"')}${campo('area', 'Área (ha)', '', 'inputmode="numeric"')}</div>` : ''}
-        <p class="av-lab">Classe de capacidade de uso</p>
-        <div class="av-cls-g" data-sg="classe" role="radiogroup">${OP.classes.map((c) => `<button type="button" role="radio" aria-checked="${c.key === st.classe}" data-v="${c.key}" title="${esc(c.name)}">${c.key}</button>`).join('')}</div>
-        <div class="av-cls-b"><span data-cl-nome></span><label class="av-fc">Fator<input name="fator" inputmode="numeric" value="${num(st.fator)}" aria-label="Fator da classe"></label></div>
-        <p class="av-lab">Limitação principal <small>forma a subclasse</small></p>
-        ${seg('limite', OP.limites, st.limite, 'is-5')}
-        <p class="av-lab">Situação e acesso</p>
-        ${seg('acesso', OP.acessos.map((a) => [a.label, a.label, `${Math.round(a.fator * 100)}%`]), st.acesso, 'is-3')}
-        <p class="av-conta" data-conta></p>
+      titulo: novo ? 'Novo uso do solo' : x.name, sub: `Terra nua · ${D.property.name}`, centro: true, classe: 'av-gv av-u', salvar: 'Salvar',
+      corpo: `${novo ? fd('nome', 'Uso do solo', '', 'maxlength="80" placeholder="Ex.: Lavoura irrigada"') : ''}
+        <section class="av-u-se"><h3>Área</h3>${temAnalise ? sg('origem', [['analise', 'Da análise do SiSGeo'], ['mao', 'Informar à mão']], st.origem, 'av-u-src') : ''}<div data-area>${areaBox()}</div></section>
+        <section class="av-u-se"><h3>Classe de capacidade de uso</h3>
+          ${sg('classe', OP.classes.map((c, j) => [c.key, c.key, `Classe ${c.key}: ${CLD[j][0]}`]), st.classe, 'av-u-8')}
+          <div class="av-u-cl"><div><b data-cl-nome></b><small data-cl-det></small></div><label class="av-u-fat"><span>Fator</span><input name="fator" inputmode="numeric" value="${num(st.fator)}" aria-label="Fator da classe"></label></div>
+          <div class="av-hl"><h3>Limitação principal</h3><small>Opcional · vira a subclasse, como IIs</small></div>
+          ${sg('limite', OP.limites.filter(([k]) => k).map(([k, t]) => [k, t === 'Excesso de água' ? 'Água' : t]), st.limite, 'is-4')}</section>
+        <section class="av-u-se"><h3>Situação e acesso</h3>${sg('acesso', OP.acessos.map((a) => [a.label, a.label]), st.acesso, 'is-6')}<p class="av-dica" data-ac-det></p></section>
+        <div class="av-u-calc" aria-live="polite" data-conta></div>
+        ${plantado.length ? `<div class="av-u-pl"><span class="av2-ri" aria-hidden="true">${ic('folha', 18)}</span><div><b>${x.key === 'pastagem' ? 'O capim formado vale à parte, nas benfeitorias' : 'O que está plantado vale à parte, nas benfeitorias'}</b><small>${esc(plantado.map((b) => b.nome).join(' · '))}</small></div><button type="button" class="av-lk" data-av-plant="${esc(plantado[0].id)}">R$ ${brl(plantado.reduce((s, b) => s + b.hoje, 0))}</button></div>` : ''}
         ${novo ? '' : '<button type="button" class="av-lk is-danger" data-tirar>Tirar este uso da avaliação</button>'}`,
       pronto: (g) => {
+        g.host.querySelector('.gi-dr-f').insertAdjacentHTML('afterbegin', '<span class="av-rod" data-rod></span>');
+        rod = g.host.querySelector('[data-rod]');
         const fi = g.corpo.querySelector('[name=fator]');
         mascara(fi, 2);
-        if (novo) mascara(g.corpo.querySelector('[name=area]'), 4);
-        g.corpo.querySelector('[data-sg=classe]').addEventListener('click', (e) => {
+        const ligaArea = () => { const a = g.corpo.querySelector('[name=area]'); if (a) { mascara(a, 4); a.addEventListener('input', () => conta(g)); } const t = g.corpo.querySelector('[data-av-trocar]'); if (t) t.addEventListener('click', () => { g.fecha(true); modalTrazer(); }); };
+        ligaArea();
+        g.corpo.querySelectorAll('[data-sg]').forEach((box) => box.addEventListener('click', (e) => {
           const b = e.target.closest('[role=radio]');
           if (!b) return;
-          g.corpo.querySelectorAll('[data-sg=classe] [role=radio]').forEach((y) => y.setAttribute('aria-checked', String(y === b)));
-          st.classe = b.dataset.v; st.fator = nomeCl(st.classe).fator; fi.value = num(st.fator);
+          const k = box.dataset.sg;
+          const desmarca = k === 'limite' && b.getAttribute('aria-checked') === 'true';
+          box.querySelectorAll('[role=radio]').forEach((y) => y.setAttribute('aria-checked', String(y === b && !desmarca)));
+          st[k] = desmarca ? '' : b.dataset.v;
+          if (k === 'classe') { st.fator = OP.classes[ci()].fator; fi.value = num(st.fator); }
+          if (k === 'origem') { g.corpo.querySelector('[data-area]').innerHTML = areaBox(); ligaArea(); }
           conta(g);
-        });
-        ligaSeg(g.corpo, (k, v) => { st[k] = v; conta(g); });
-        g.corpo.addEventListener('input', () => { st.fator = lerNum(fi.value); conta(g); });
+        }));
+        fi.addEventListener('input', () => { st.fator = lerNum(fi.value); conta(g); });
+        const pl = g.corpo.querySelector('[data-av-plant]');
+        if (pl) pl.addEventListener('click', () => { g.fecha(true); wizard(pl.dataset.avPlant); });
         const tirar = g.corpo.querySelector('[data-tirar]');
         if (tirar) tirar.addEventListener('click', async () => { await salva('classes', D.calc.classes.filter((_, j) => j !== i)); g.fecha(true); toast(`${x.name} saiu da avaliação.`); });
         conta(g);
       },
       aoEnviar: async (g) => {
-        const lst = D.calc.classes.map((c) => ({ key: c.key, name: c.name, color: c.color, area: c.area, classe: c.classe, limite: c.limite, fator_classe: c.fator_classe, acesso: c.acesso }));
-        const item = { ...(novo ? { key: `manual${Date.now()}`, color: '#8A958D' } : lst[i]), classe: st.classe, limite: st.limite,
-          fator_classe: lerNum(g.corpo.querySelector('[name=fator]').value), acesso: st.acesso };
-        if (novo) {
-          item.name = g.corpo.querySelector('[name=nome]').value.trim();
-          item.area = lerNum(g.corpo.querySelector('[name=area]').value);
-          if (!item.name || item.area <= 0) throw new Error('Informe o nome do uso e a área.');
-          lst.push(item);
-        } else lst[i] = item;
+        const lst = D.calc.classes.map((c) => ({ key: c.key, name: c.name, color: c.color, area: c.area, classe: c.classe, limite: c.limite, fator_classe: c.fator_classe, acesso: c.acesso, origem: c.origem, area_analise: c.area_analise, partes: c.partes }));
+        const item = { ...(novo ? { key: `manual${Date.now()}`, color: '#8A958D' } : lst[i]), classe: st.classe, limite: st.limite, fator_classe: lerNum(g.corpo.querySelector('[name=fator]').value), acesso: st.acesso, origem: st.origem, area: area(g) };
+        if (novo) item.name = g.corpo.querySelector('[name=nome]').value.trim();
+        if (!item.name || item.area <= 0) throw new Error(novo ? 'Informe o nome do uso e a área.' : 'Informe a área.');
+        if (novo) lst.push(item); else lst[i] = item;
         await salva('classes', lst);
         toast('Terra nua recalculada.');
       },
     });
   };
+
+  // ------------------------------------------------------------ trazer o uso do solo da análise
+  const modalTrazer = async () => {
+    let P;
+    try { P = (await pega(`/sisgeo/imoveis/${PID}/avaliacao/uso-da-analise`)).data; } catch (err) { toast(err.message, true); return; }
+    const an = P.analises[0];
+    const mapa = { ...P.mapa };
+    const GR = P.grupos.filter((g) => g.key !== 'app');
+    const antes = Object.fromEntries(D.calc.classes.map((c) => [c.key, c]));
+    const grupos = () => {
+      const s = Object.fromEntries(P.grupos.map((g) => [g.key, 0]));
+      an.classes.forEach((c) => { if (mapa[c.key] !== 'fora') s[mapa[c.key]] += c.area; });
+      const app = Math.min(P.app_ha || 0, s.reserva);
+      s.reserva -= app; s.app = app;
+      return s;
+    };
+    const valorDe = (k, area) => { const o = antes[k]; const cl = OP.classes.find((c) => c.key === (o?.classe || { lavoura: 'II', pastagem: 'III', reserva: 'VIII', app: 'VIII', sede: 'II' }[k])); const f = o ? o.fator_classe * (OP.acessos.find((a) => a.label === o.acesso)?.fator ?? 1) : cl.fator; return area * D.calc.ideal_ha * f; };
+    const dif = (g) => {
+      const s = grupos();
+      const manual = D.calc.classes.filter((c) => !P.grupos.some((x) => x.key === c.key));
+      const depois = P.grupos.reduce((t, x) => t + valorDe(x.key, s[x.key]), 0) + manual.reduce((t, c) => t + c.valor, 0);
+      g.corpo.querySelector('[data-dif]').innerHTML = P.grupos.filter((x) => s[x.key] > 0 || antes[x.key]).map((x) => {
+        const a = antes[x.key]?.area || 0; const d = s[x.key];
+        return `<div class="av-u-dif"><span>${esc(x.name)}</span><span class="o">${num(a, 4)} ha</span><span class="ar" aria-hidden="true">→</span><span class="${Math.abs(a - d) > 0.00005 ? 'ch' : ''}">${num(d, 4)} ha</span></div>`;
+      }).join('');
+      rod.innerHTML = `Terra nua R$ ${brl(D.calc.terra)} → <b>R$ ${brl(depois)}</b>`;
+    };
+    let rod;
+    I.abreGaveta({
+      titulo: 'Trazer o uso do solo da análise', sub: 'As áreas da terra nua vêm prontas do SiSGeo', centro: true, larga: true, classe: 'av-gv av-u', salvar: 'Usar estas áreas',
+      corpo: `<section class="av-u-se"><h3>Qual análise</h3><div class="av-u-rad">${P.analises.map((a, j) => `<button type="button" aria-pressed="${j === 0}"><span class="o" aria-hidden="true"></span><span><b>Análise de ${esc(a.data)}</b><small>Uso do solo por satélite · ${num(a.area, 4)} ha</small></span>${j === 0 ? '<span class="av-pi">A mais nova</span>' : ''}</button>`).join('')}</div></section>
+        <section class="av-u-se"><h3>Como cada uso entra na avaliação</h3><div class="av-u-mp is-hd"><span>Na análise</span><span></span><span>Entra como</span><span>Área</span></div>
+          ${an.classes.map((c) => `<div class="av-u-mp"><span class="cl"><i style="background:${esc(c.color)}"></i>${esc(c.name)}</span><span class="ar" aria-hidden="true">${ic('seta', 15, 2)}</span>
+            <select data-mp="${esc(c.key)}" aria-label="${esc(c.name)} entra como">${GR.map((x) => `<option value="${x.key}"${mapa[c.key] === x.key ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="fora"${mapa[c.key] === 'fora' ? ' selected' : ''}>Não entra na avaliação</option></select><span>${num(c.area, 4)} ha</span></div>`).join('')}
+          <p class="av-dica">${P.app_ha ? `A APP vem do recibo do CAR (${num(P.app_ha, 4)} ha) e sai de dentro da reserva legal e mata.` : 'O imóvel não tem APP informada no cadastro; se tiver, informe na ficha do imóvel.'}</p></section>
+        <section class="av-u-se"><h3>O que muda</h3><div data-dif></div></section>`,
+      pronto: (g) => {
+        g.host.querySelector('.gi-dr-f').insertAdjacentHTML('afterbegin', '<span class="av-rod" data-rod></span>');
+        rod = g.host.querySelector('[data-rod]');
+        g.corpo.addEventListener('change', (e) => { const s = e.target.closest('[data-mp]'); if (s) { mapa[s.dataset.mp] = s.value; dif(g); } });
+        dif(g);
+      },
+      aoEnviar: async () => {
+        const out = await envia('/trazer-uso', { mapa: JSON.stringify(mapa) });
+        D = out.data; aba = 'T'; render();
+        toast('Áreas trazidas da análise. Confira a classe de cada uso.');
+      },
+    });
+  };
+
+  // ------------------------------------------------------------ valor do hectare e pesquisa de mercado
   const modalIdeal = () => I.abreGaveta({
     titulo: 'Valor do hectare na região', sub: 'Quanto vale um hectare de terra de primeira (classe I, acesso ótimo) aqui.', centro: true, classe: 'av-gv', salvar: 'Salvar',
     corpo: `${fd('ideal', 'Valor por hectare', D.valuation.ideal_ha_set ? `R$ ${brl(D.valuation.ideal_ha_set)}` : '', 'inputmode="numeric" placeholder="R$ 0,00"', 'is-big')}
@@ -162,17 +296,6 @@
     aoEnviar: async (g) => { await salva('ideal_ha', lerNum(g.corpo.querySelector('[name=ideal]').value)); toast('Hectare ideal atualizado.'); },
   });
 
-  // ------------------------------------------------------------ pesquisa de mercado
-  const pesquisa = () => {
-    const c = D.calc;
-    const box = root.querySelector('[data-av-pesquisa]');
-    const rows = c.amostras.map((a, i) => `<button type="button" class="av-am" data-av="amostra" data-i="${i}"><span class="av-am-t"><b>${esc(a.nome)}</b><small>${esc([a.lugar, a.tipo === 'venda' ? 'venda' : 'oferta', a.data].filter(Boolean).join(' · '))}</small></span>
-      <span>${num(a.area, 2)} ha</span><span>R$ ${brl(a.preco)}</span><span><b>R$ ${brl(a.por_ha)}</b></span></button>`).join('');
-    box.innerHTML = `<div class="av-h"><h2>Pesquisa de mercado <span>${c.amostras.length}</span></h2><button type="button" class="av-lk" data-av="amostra">${ic('mais', 16)}<span>Adicionar negócio</span></button></div>
-      ${c.amostras.length ? `<div class="av-am is-hd"><span>Imóvel parecido na região</span><span>Área</span><span>Preço</span><span>Por ha</span></div>${rows}
-      <div class="av-ft">${ic('grafico', 17)}<span>Média <b>R$ ${brl(c.media_ha)} por ha</b> · ${c.amostras.length === 1 ? '1 negócio' : `os ${c.amostras.length} negócios ficam a até ${num(c.desvio_pct, 1)}% da média`}</span></div>`
-    : `<div class="av-vazio is-sm"><p>Adicione ofertas e vendas de imóveis parecidos na região. A média vira o hectare de referência do laudo.</p></div>`}`;
-  };
   const modalAmostra = (i) => {
     const novo = i == null;
     const a = novo ? { tipo: 'oferta' } : D.calc.amostras[i];
@@ -203,21 +326,8 @@
     });
   };
 
+
   // ------------------------------------------------------------ benfeitorias
-  let filtro = 'todas';
-  const CONSTR = ['construcao', 'curral', 'cerca', 'poco', 'reserv', 'eletrica', 'estrada', 'irrig', 'outra'];
-  const benf = () => {
-    const c = D.calc;
-    const box = root.querySelector('[data-av-benf]');
-    const lst = c.benfeitorias.filter((b) => filtro === 'todas' || (filtro === 'constr' ? CONSTR.includes(b.tipo) : b.tipo === 'lavoura'));
-    const rows = lst.map((b) => `<button type="button" class="av-ro" data-av="benf" data-id="${esc(b.id)}" aria-label="Editar ${esc(b.nome)}"><span class="av-ri${b.tipo === 'lavoura' ? ' is-r' : ''}" aria-hidden="true">${ic(ICONE[b.tipo] || 'mais', 19)}</span>
-      <span class="av-ro-t"><b>${esc(b.nome)}</b><small>${esc(b.sub)}</small></span><span class="av-vl"><b>R$ ${brl(b.hoje)}</b><small>Nova: R$ ${brl(b.novo)}</small></span>${ic('chev', 17, 2)}</button>`).join('');
-    box.innerHTML = `<div class="av-h"><h2>Benfeitorias <span>${c.benfeitorias.length}</span></h2><button type="button" class="av-lk" data-av="benf">${ic('mais', 16)}<span>Adicionar</span></button></div>
-      ${c.benfeitorias.length ? `<div class="av-fl">${seg('filtro', [['todas', 'Todas'], ['constr', 'Construções'], ['lav', 'Lavouras e pastagens']], filtro)}</div>${rows || '<p class="av-vazio is-sm">Nada neste filtro.</p>'}
-      <div class="av-ft is-tot"><span>Valor de hoje, já descontado o desgaste</span><b>R$ ${brl(c.benf)}</b></div>`
-    : `<div class="av-vazio">${ic('casa', 26)}<b>Nenhuma benfeitoria ainda</b><p>Casas, galpões, currais, cercas, poços, redes, lavouras e pastagens formadas.</p><div class="av-vazio-a"><button type="button" class="av-btn is-primary" data-av="benf">${ic('mais', 17)}Adicionar benfeitoria</button></div></div>`}`;
-    ligaSeg(box, (_, v) => { filtro = v === 'lav' ? 'lav' : v; benf(); });
-  };
   const wizard = (id) => {
     const old = id ? D.calc.benfeitorias.find((b) => b.id === id) : null;
     const st = old ? { ...old, fotos: [...(old.fotos || [])] } : { tipo: 'construcao', nome: '', material: '', unidade: '', qtd: 0, ano: '', custo: 0, estado: 1, uso: 0, cessao: true, fotos: [] };
@@ -362,54 +472,84 @@
   });
 
   // ------------------------------------------------------------ emitir
-  const FINS = ['Garantia de crédito rural', 'Compra e venda', 'Partilha ou inventário', 'Arrendamento', 'Outra'];
+  const FINS = ['Garantia de crédito rural', 'Compra e venda', 'Inventário ou partilha', 'Outra'];
   const modalEmitir = () => {
     if (!D.calc.classes.length) { toast('Informe o uso do solo antes de emitir o laudo.', true); return; }
+    if (!D.calc.ideal_ha) { toast('Informe o valor do hectare na região antes de emitir o laudo.', true); return; }
+    const c = D.calc;
+    const E = D.valuation.emissao || {};
+    const fin0 = E.finalidade || D.valuation.dados.finalidade || FINS[0];
+    let fin = FINS.includes(fin0) ? fin0 : 'Outra';
     const docs = D.docs.filter((x) => x.status !== 'opcional' || x.version);
     const pode = (x) => x.status === 'ok' || x.status === 'velho';
-    const temFotos = D.calc.benfeitorias.some((b) => (b.fotos || []).length);
-    const lista = docs.map((x) => `<label class="av-dc${pode(x) ? '' : ' is-off'}"><span class="dt-chk"><input type="checkbox" class="dt-check" data-doc="${esc(x.kind)}" data-pg="${x.pages || 0}"${pode(x) ? ' checked' : ' disabled'} aria-label="Anexar ${esc(x.label)}"></span>
-      <span class="av-dc-t"><b>${esc(x.label)}</b><small class="${x.status === 'velho' ? 'is-w' : ''}">${esc(pode(x) ? `${x.pages ? `${x.pages} ${x.pages === 1 ? 'página' : 'páginas'} · ` : ''}${x.sub}` : 'Falta na ficha do imóvel')}</small></span>
-      ${pode(x) ? (x.status === 'velho' ? '<span class="av-pl is-w">Passou do prazo</span>' : '') : `<a class="av-lk" href="${esc(root.dataset.back)}">Enviar</a>`}</label>`).join('');
+    const nFotos = c.benfeitorias.reduce((s, b) => s + (b.fotos || []).length, 0);
+    const comFoto = c.benfeitorias.filter((b) => (b.fotos || []).length).length;
+    const pgFotos = Math.ceil(nFotos / 4);
+    const pl = (n) => `${n} ${n === 1 ? 'página' : 'páginas'}`;
+    const linha = (x) => `<label class="av-ax${pode(x) ? '' : ' is-off'}"><span class="dt-chk"><input type="checkbox" class="dt-check" data-doc="${esc(x.kind)}" data-pg="${x.pages || 0}"${pode(x) ? ' checked' : ' disabled'} aria-label="Anexar ${esc(x.label)}"></span>
+      <span class="tx"><b>${esc(x.label)}</b><small class="${x.status === 'velho' ? 'is-w' : ''}">${esc(pode(x) ? `${x.sub} · da ficha do imóvel` : 'Falta na ficha do imóvel')}</small></span>
+      ${pode(x) ? (x.status === 'velho' ? `<a class="av-ax-b is-s" href="${esc(root.dataset.back)}">${ic('troca', 14, 2)}Trocar</a>` : (x.pages ? `<span class="pg">${pl(x.pages)}</span>` : '')) : `<a class="av-ax-b" href="${esc(root.dataset.back)}">${ic('up', 14, 2)}Enviar</a>`}</label>`;
+    const fotos = nFotos ? `<label class="av-ax"><span class="dt-chk"><input type="checkbox" class="dt-check" name="fotos" data-pg="${pgFotos}" checked aria-label="Anexar as fotos das benfeitorias"></span>
+      <span class="tx"><b>Fotos das benfeitorias</b><small>${nFotos} ${nFotos === 1 ? 'foto' : 'fotos'}, 4 por página · da avaliação</small></span><span class="pg">${pl(pgFotos)}</span></label>` : '';
+    const sem = c.benfeitorias.length - comFoto;
+    const somaOk = D.property.area_ha ? Math.abs(c.area - D.property.area_ha) <= Math.max(0.01, D.property.area_ha * 0.005) : true;
+    const ck = (ok, t, s) => `<div class="av-ck"><span class="av2-oi${ok ? '' : ' is-w'}" aria-hidden="true">${ic(ok ? 'check' : 'alert', 15, 2.2)}</span><span><b>${t}</b><small>${s}</small></span></div>`;
+    const pr = D.checklist.find((x) => x.key === 'prop');
     I.abreGaveta({
-      titulo: 'Emitir laudo de avaliação', sub: `Valor do imóvel R$ ${brl(D.calc.valor)}`, centro: true, larga: true, classe: 'av-gv av-em', salvar: 'Emitir laudo',
-      corpo: `<label class="ge-c is-sel"><select name="fin">${FINS.map((f) => `<option${f === (D.valuation.dados.finalidade || FINS[0]) ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select><span>Finalidade</span>${ic('chev', 16, 2)}</label>
-        <div data-fin-outra hidden>${campo('fin_outra', 'Qual finalidade?', '', 'maxlength="120"')}</div>
-        ${TECHS.length ? `<label class="ge-c is-sel"><select name="tec">${TECHS.map((t, i) => `<option value="${i}">${esc([t.name, t.role].filter(Boolean).join(' · '))}</option>`).join('')}</select><span>Responsável técnico</span>${ic('chev', 16, 2)}</label>`
+      titulo: 'Emitir laudo de avaliação', sub: `${D.property.name} · R$ ${brl(c.total)}`, centro: true, larga: true, classe: 'av-gv av-u', salvar: 'Emitir laudo',
+      corpo: `<section class="av-u-se"><h3>Para que é o laudo</h3>${seg('fin', FINS.map((f) => [f, f]), fin, 'is-fin')}
+          <div data-fin-outra ${fin === 'Outra' ? '' : 'hidden'}>${fd('fin_outra', 'Qual finalidade?', fin === 'Outra' ? fin0 : '', 'maxlength="120" placeholder="Ex.: arrendamento"')}</div>
+          <div class="av-g2" data-banco ${fin === FINS[0] ? '' : 'hidden'}>${fd('banco', 'Banco', E.banco || '', 'maxlength="120" placeholder="Ex.: Banco do Brasil · agência"')}${fd('solicitante', 'Quem pede o crédito', E.solicitante || D.valuation.dados.solicitante || '', 'maxlength="120"')}</div></section>
+        <section class="av-u-se"><h3>Responsável técnico</h3><div class="av-g2">
+          ${TECHS.length ? `<label class="av-fd is-sel"><span>Técnico</span><select name="tec">${TECHS.map((t, i) => `<option value="${i}">${esc([t.name, t.role].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`
     : '<p class="av-dica is-w">Cadastre o técnico em Empresa para a assinatura sair com o nome e o registro.</p>'}
-        <label class="av-swl"><span><b>Anexar documentos ao final</b><small>Vêm da ficha do imóvel; a última folha lista o que foi anexado</small></span><input type="checkbox" class="ge-sw" role="switch" name="anexar" checked></label>
-        <div class="av-dcs" data-dcs><div class="av-dcs-h"><small data-dcs-n></small><button type="button" class="av-lk" data-todos></button></div>${lista || '<p class="av-dica">Nenhum documento na ficha do imóvel ainda.</p>'}</div>
-        ${temFotos ? '<label class="av-swl"><span><b>Fotos das benfeitorias</b><small>Entram no anexo de imagens</small></span><input type="checkbox" class="ge-sw" role="switch" name="fotos" checked></label>' : ''}
-        ${D.valuation.uso_data ? `<p class="av-dica is-info">${ic('mapa', 15)}O anexo traz o mapa do imóvel com as áreas pintadas da análise de ${esc(D.valuation.uso_data)}.</p>` : ''}`,
+          ${fd('art', 'Número da ART (opcional)', E.art || '', 'maxlength="40" placeholder="Pode informar depois"')}</div></section>
+        <section class="av-u-se"><h3>Conferência</h3>
+          ${ck(somaOk, D.valuation.uso_data && c.classes.some((x) => x.origem === 'analise') ? `Uso do solo da análise de ${esc(D.valuation.uso_data)}` : 'Uso do solo informado à mão', `${num(c.area, 2)} ha · ${somaOk ? 'a soma bate com a área do imóvel' : `o imóvel tem ${esc(D.property.area_label)}`}`)}
+          ${ck(c.amostras.length >= 3, `${c.amostras.length} ${c.amostras.length === 1 ? 'negócio' : 'negócios'} na pesquisa de mercado`, D.grau ? `Grau de fundamentação ${D.grau}` : 'Com menos de 3 negócios o laudo fica sem grau de fundamentação')}
+          ${ck(pr.ok, 'Proprietários, matrículas e CAR', `${esc(pr.sub)}${D.property.car_number ? ' · CAR informado' : ' · sem CAR'}`)}
+          ${c.benfeitorias.length ? ck(!sem, `Fotos de ${comFoto} das ${c.benfeitorias.length} benfeitorias`, sem ? 'O laudo sai assim mesmo; as que faltam ficam sem foto' : 'Todas com foto') : ''}</section>
+        <section class="av-u-se"><label class="av-swl"><span><b>Anexar documentos ao final</b><small>Vêm da ficha do imóvel e da avaliação · o laudo lista o que foi anexado</small></span><input type="checkbox" class="ge-sw" role="switch" name="anexar" checked></label>
+          <div class="av-axb" data-dcs><div class="av-axb-h"><span data-dcs-n></span><button type="button" data-todos></button></div>${docs.map(linha).join('')}${fotos}${!docs.length && !fotos ? '<p class="av-dica" style="padding:12px 14px">Nenhum documento na ficha do imóvel ainda.</p>' : ''}</div>
+          ${D.valuation.uso_data ? `<label class="av-ax-map"><span class="av2-ri" aria-hidden="true">${ic('mapa', 18)}</span><span><b>Mapa do uso do solo entra no laudo</b>A terra nua usou a análise do SiSGeo de ${esc(D.valuation.uso_data)}: o mapa sai pintado, com a legenda</span><input type="checkbox" class="ge-sw" role="switch" name="mapa" checked aria-label="Mapa do uso do solo no laudo"></label>` : ''}</section>
+        <div class="av-u-pr">${ic('check', 18, 2.2)}<div><b>Valor no laudo: R$ ${brl(c.valor)}</b><small>${c.valor !== c.total ? `Arredondado como a norma permite · calculado R$ ${brl(c.total)}` : 'Valor calculado, sem arredondamento'}</small></div></div>`,
       pronto: (g) => {
+        g.host.querySelector('.gi-dr-f').insertAdjacentHTML('afterbegin', '<span class="av-rod" data-rod></span>');
+        const rod = g.host.querySelector('[data-rod]');
         const conta = () => {
-          const on = [...g.corpo.querySelectorAll('[data-doc]:checked')];
+          const anexar = g.corpo.querySelector('[name=anexar]').checked;
+          const on = [...g.corpo.querySelectorAll('[data-dcs] input:checked')];
           const pg = on.reduce((s, x) => s + Number(x.dataset.pg || 0), 0);
           const falta = g.corpo.querySelectorAll('[data-doc]:disabled').length;
-          const n = g.corpo.querySelector('[data-dcs-n]');
-          if (n) n.textContent = `${on.length} ${on.length === 1 ? 'marcado' : 'marcados'}${pg ? ` · ${pg} ${pg === 1 ? 'página' : 'páginas'} a mais` : ''}${falta ? ` · ${falta} ${falta === 1 ? 'falta' : 'faltam'} na ficha do imóvel` : ''}`;
+          g.corpo.querySelector('[data-dcs-n]').textContent = `${on.length} ${on.length === 1 ? 'marcado' : 'marcados'}${pg ? ` · ${pl(pg)} a mais` : ''}${falta ? ` · ${falta} ${falta === 1 ? 'falta' : 'faltam'} na ficha do imóvel` : ''}`;
+          const livres = [...g.corpo.querySelectorAll('[data-dcs] input:not(:disabled)')];
           const todos = g.corpo.querySelector('[data-todos]');
-          const livres = [...g.corpo.querySelectorAll('[data-doc]:not(:disabled)')];
-          if (todos) { todos.hidden = !livres.length; todos.textContent = livres.every((x) => x.checked) ? 'Desmarcar todos' : 'Marcar todos'; }
+          todos.hidden = !livres.length; todos.textContent = livres.every((x) => x.checked) ? 'Desmarcar todos' : 'Marcar todos';
+          rod.textContent = anexar && pg ? `Laudo + ${pl(pg)} de anexos` : 'Laudo sem anexos';
         };
-        g.corpo.addEventListener('change', (e) => {
-          if (e.target.name === 'anexar') g.corpo.querySelector('[data-dcs]').hidden = !e.target.checked;
-          if (e.target.name === 'fin') { const o = g.corpo.querySelector('[data-fin-outra]'); o.hidden = e.target.value !== 'Outra'; }
-          conta();
+        ligaSeg(g.corpo, (k, v) => {
+          if (k !== 'fin') return;
+          fin = v;
+          g.corpo.querySelector('[data-fin-outra]').hidden = v !== 'Outra';
+          g.corpo.querySelector('[data-banco]').hidden = v !== FINS[0];
         });
-        const todos = g.corpo.querySelector('[data-todos]');
-        if (todos) todos.addEventListener('click', () => { const l = [...g.corpo.querySelectorAll('[data-doc]:not(:disabled)')]; const m = !l.every((x) => x.checked); l.forEach((x) => { x.checked = m; }); conta(); });
+        g.corpo.addEventListener('change', (e) => { if (e.target.name === 'anexar') g.corpo.querySelector('[data-dcs]').hidden = !e.target.checked; conta(); });
+        g.corpo.querySelector('[data-todos]').addEventListener('click', () => { const l = [...g.corpo.querySelectorAll('[data-dcs] input:not(:disabled)')]; const m = !l.every((x) => x.checked); l.forEach((x) => { x.checked = m; }); conta(); });
         conta();
       },
       aoEnviar: async (g) => {
-        const fin = g.corpo.querySelector('[name=fin]').value === 'Outra' ? g.corpo.querySelector('[name=fin_outra]').value.trim() : g.corpo.querySelector('[name=fin]').value;
-        if (!fin) throw new Error('Informe a finalidade do laudo.');
-        const anexar = g.corpo.querySelector('[name=anexar]').checked;
+        const v = (n) => g.corpo.querySelector(`[name=${n}]`);
+        const finalidade = fin === 'Outra' ? v('fin_outra').value.trim() : fin;
+        if (!finalidade) throw new Error('Informe a finalidade do laudo.');
+        const anexar = v('anexar').checked;
         const kinds = anexar ? [...g.corpo.querySelectorAll('[data-doc]:checked')].map((x) => x.dataset.doc) : [];
-        const tec = g.corpo.querySelector('[name=tec]');
-        const fotos = g.corpo.querySelector('[name=fotos]');
-        const out = await envia('/emitir', { finalidade: fin, tecnico: tec ? tec.value : '0', anexos: JSON.stringify(kinds), fotos: !fotos || fotos.checked ? '1' : '0' });
-        D.reports.unshift({ id: out.data.id, number: out.data.number, value: brl(D.calc.valor), date: new Date().toLocaleDateString('pt-BR'), purpose: fin });
+        const banco = fin === FINS[0] ? v('banco').value.trim() : '';
+        const out = await envia('/emitir', { finalidade, tecnico: v('tec') ? v('tec').value : '0', anexos: JSON.stringify(kinds),
+          fotos: anexar && v('fotos') && v('fotos').checked ? '1' : '0', mapa: !v('mapa') || v('mapa').checked ? '1' : '0',
+          banco, solicitante: fin === FINS[0] ? v('solicitante').value.trim() : '', art: v('art').value.trim() });
+        D.valuation.laudo = { id: out.data.id, number: out.data.number };
+        D.valuation.emissao = { banco, art: v('art').value.trim(), finalidade };
+        D.reports.unshift({ id: out.data.id, number: out.data.number, value: brl(c.valor), date: new Date().toLocaleDateString('pt-BR'), purpose: finalidade });
         render();
         window.open(out.data.url, '_blank', 'noopener');
         toast(`Laudo ${out.data.number} emitido.`);
@@ -417,19 +557,58 @@
     });
   };
 
-  // ------------------------------------------------------------ laudos emitidos
-  const laudos = () => {
-    const box = root.querySelector('[data-av-laudos]');
-    box.innerHTML = `<div class="av-h"><h2>Laudos emitidos <span>${D.reports.length}</span></h2></div>
-      ${D.reports.length ? D.reports.map((r) => `<a class="av-ro is-lk" href="/sisgeo/avaliacao/laudos/${r.id}/pdf" target="_blank" rel="noopener"><span class="av-ri" aria-hidden="true">${ic('doc', 18)}</span>
-        <span class="av-ro-t"><b>Laudo ${esc(r.number)}</b><small>${esc([r.date, r.purpose].filter(Boolean).join(' · '))}</small></span><span class="av-vl"><b>R$ ${esc(r.value)}</b></span>${ic('eye', 17)}</a>`).join('')
-    : '<p class="av-vazio is-sm">Quando a avaliação estiver pronta, use “Emitir laudo de avaliação”. O PDF fica guardado aqui.</p>'}`;
+  // ------------------------------------------------------------ avaliações: nova, anteriores e excluir
+  const novaDe = async (de, g) => {
+    const out = await envia('/nova', de ? { de: String(de) } : {});
+    D = out.data; render();
+    if (g) g.fecha(true);
+    toast('Nova avaliação aberta. A anterior ficou guardada como estava.');
+  };
+  const modalAnteriores = () => {
+    const H = D.history;
+    I.abreGaveta({
+      titulo: 'Avaliações anteriores', sub: D.property.name, centro: true, semRodape: true, classe: 'av-gv av-u',
+      corpo: H.length ? `<div class="av-hi">${H.map((h, j) => `<div class="av-hi-it"><span class="av2-ri" aria-hidden="true">${ic('doc', 18)}</span><div><b>${j === 0 ? 'Esta avaliação' : `Avaliação de ${esc(h.date)}`} · R$ ${brl(h.valor)}</b>
+          <small>${esc([`atualizada em ${h.date}`, `${num(h.area, 2)} ha`, `${h.benf} ${h.benf === 1 ? 'benfeitoria' : 'benfeitorias'}`].join(' · '))}</small>
+          ${h.laudos.length ? `<div class="av-hi-l">${h.laudos.map((l) => `<a class="av-lk" href="/sisgeo/avaliacao/laudos/${l.id}/pdf" target="_blank" rel="noopener">${ic('eye', 15)}Laudo ${esc(l.number)} · ${esc(l.date)}</a>`).join('')}</div>` : '<small>Nenhum laudo emitido</small>'}</div>
+          ${j === 0 ? '<span class="av-pi">Aberta</span>' : `<button type="button" class="av-btn" data-de="${h.id}">Continuar desta</button>`}</div>`).join('')}</div>
+          <p class="av-dica">“Continuar desta” abre uma cópia; a avaliação antiga e os laudos dela ficam guardados como estavam.</p>`
+        : '<p class="av-dica">Ainda não há avaliações deste imóvel.</p>',
+      pronto: (g) => g.corpo.querySelectorAll('[data-de]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try { await novaDe(b.dataset.de, g); } catch (err) { g.erro(err.message); b.disabled = false; }
+      })),
+    });
+  };
+  const modalExcluir = () => {
+    if (!D.valuation.id) { toast('Não há avaliação para excluir.', true); return; }
+    const n = D.history.length;
+    I.abreGaveta({
+      titulo: 'Excluir esta avaliação?', sub: D.property.name, centro: true, classe: 'av-gv av-u av-del', salvar: 'Excluir avaliação',
+      corpo: `<p class="av-dica is-w">Saem as áreas, a pesquisa de mercado, as benfeitorias e as fotos desta avaliação. Não dá para desfazer.</p>
+        <p class="av-dica">${D.reports.length ? 'Os laudos já emitidos continuam guardados. ' : ''}${n > 1 ? 'A avaliação anterior volta a ficar aberta.' : 'A página fica vazia para começar de novo.'}</p>`,
+      aoEnviar: async () => {
+        const out = await envia('/excluir', {});
+        D = out.data; aba = 'T'; pg = 1; render();
+        toast('Avaliação excluída.');
+      },
+    });
   };
 
-  const render = () => { resumo(); terra(); pesquisa(); benf(); laudos(); };
+  const render = () => { cabeca(); abas(); pendencias(); };
   render();
 
-  // ------------------------------------------------------------ cliques e menu
+  // ------------------------------------------------------------ cliques, abas e menu
+  const tabs = root.querySelector('[data-av-tabs]');
+  tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-aba]'); if (!b || b.dataset.aba === aba) return; aba = b.dataset.aba; abas(); });
+  tabs.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const k = ['T', 'B', 'M'];
+    const j = k.indexOf(aba);
+    aba = k[e.key === 'Home' ? 0 : e.key === 'End' ? 2 : (j + (e.key === 'ArrowRight' ? 1 : 2)) % 3];
+    e.preventDefault(); abas(); tabs.querySelector(`[data-aba="${aba}"]`).focus();
+  });
+  root.querySelector('[data-av-panel]').addEventListener('click', (e) => { const b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; pg = Number(b.dataset.pg); abas(); });
   const menu = root.querySelector('[data-av-menu]');
   const menuB = menu.querySelector('[data-av-menu-b]');
   const menuP = menu.querySelector('[data-av-menu-p]');
@@ -446,18 +625,19 @@
     fechaMenu();
     const i = a.dataset.i != null ? Number(a.dataset.i) : null;
     switch (a.dataset.av) {
-      case 'trazer':
-        a.disabled = true;
-        try { const out = await envia('/trazer-uso', {}); D = out.data; render(); toast('Áreas trazidas da análise. Confira as classes de cada uso.'); } catch (err) { toast(err.message, true); }
-        a.disabled = false;
-        break;
+      case 'trazer': modalTrazer(); break;
+      case 'trazer-ou-mao': if (D.analysis) modalTrazer(); else modalClasse(null); break;
       case 'classe': modalClasse(i); break;
       case 'uso-novo': modalClasse(null); break;
       case 'ideal': modalIdeal(); break;
       case 'amostra': modalAmostra(i); break;
       case 'benf': wizard(a.dataset.id || null); break;
+      case 'fotos': { const b = D.calc.benfeitorias.find((x) => !(x.fotos || []).length); if (b) wizard(b.id); break; }
       case 'dados': modalDados(); break;
       case 'emitir': modalEmitir(); break;
+      case 'nova': try { await novaDe(null); } catch (err) { toast(err.message, true); } break;
+      case 'anteriores': modalAnteriores(); break;
+      case 'excluir': modalExcluir(); break;
       default:
     }
   });

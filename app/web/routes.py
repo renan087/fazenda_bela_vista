@@ -27852,17 +27852,58 @@ async def area_valuation_save(
     return _doc_reply(area_valuation.save_part, db, _area_scope(user), prop_id, parte, value, by=user.email or "")
 
 
+@router.get("/sisgeo/imoveis/{prop_id}/avaliacao/uso-da-analise")
+async def area_valuation_land_use_preview(prop_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """A análise guardada e como cada uso entra na avaliação, para conferir antes de trazer."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    return _doc_reply(area_valuation.land_use_preview, db, _area_scope(user), prop_id)
+
+
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/trazer-uso")
-async def area_valuation_land_use(prop_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db),
+async def area_valuation_land_use(prop_id: int, request: Request, csrf_token: str = Form(...), mapa: str = Form(""), db: Session = Depends(get_db),
                                   user: User = Depends(get_current_user_web)):
-    """Traz as áreas de uso do solo da última análise guardada."""
+    """Traz as áreas de uso do solo da análise guardada, cada uso no grupo escolhido."""
     validate_csrf(request, csrf_token)
     denied = _area_analysis_denied(user)
     if denied:
         return denied
     from app.services import area_valuation
 
-    return _doc_reply(area_valuation.import_land_use, db, _area_scope(user), prop_id, by=user.email or "")
+    try:
+        mapping = json.loads(mapa) if mapa else None
+    except ValueError:
+        mapping = None
+    return _doc_reply(area_valuation.import_land_use, db, _area_scope(user), prop_id, mapping, by=user.email or "")
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/nova")
+async def area_valuation_new(prop_id: int, request: Request, csrf_token: str = Form(...), de: str = Form(""), db: Session = Depends(get_db),
+                             user: User = Depends(get_current_user_web)):
+    """Nova avaliação a partir da atual ou de uma anterior; a de origem fica guardada como estava."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    return _doc_reply(area_valuation.new_from, db, _area_scope(user), prop_id, de or None, by=user.email or "")
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/excluir")
+async def area_valuation_delete(prop_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db),
+                                user: User = Depends(get_current_user_web)):
+    """Exclui a avaliação aberta; os laudos já emitidos continuam guardados."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    return _doc_reply(area_valuation.delete_current, db, _area_scope(user), prop_id)
 
 
 @router.post("/sisgeo/imoveis/{prop_id}/avaliacao/foto")
@@ -27929,6 +27970,10 @@ async def area_valuation_emit(
     tecnico: str = Form("0"),
     anexos: str = Form("[]"),
     fotos: str = Form("1"),
+    banco: str = Form(""),
+    solicitante: str = Form(""),
+    art: str = Form(""),
+    mapa: str = Form("1"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user_web),
 ):
@@ -27946,7 +27991,7 @@ async def area_valuation_emit(
 
     def run() -> dict:
         row = area_valuation.emit(db, _area_scope(user), prop_id, purpose=finalidade, technician=int(tecnico) if tecnico.isdigit() else 0, attach=kinds,
-                                  photos=fotos == "1", by=user.email or "")
+                                  photos=fotos == "1", by=user.email or "", extra={"banco": banco, "solicitante": solicitante, "art": art}, mapa=mapa != "0")
         return {"id": row.id, "number": row.number, "url": f"/sisgeo/avaliacao/laudos/{row.id}/pdf"}
 
     try:
