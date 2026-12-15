@@ -50,7 +50,7 @@ def place_label(location: str) -> str:
 def ha_label(value: float | None) -> str:
     if not value:
         return "-"
-    return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " hectares"
+    return f"{value:,.4f}".replace(",", "X").replace(".", ",").replace("X", ".") + " hectares"
 
 
 def _join(items: list[str]) -> str:
@@ -312,13 +312,13 @@ def _clauses(data: dict) -> list[tuple[str, list[str]]]:
     ])]
     price = data["price"]
     if kind == "arrendamento":
-        pay = [f"O {L} pagará {dos} {G} {price.get('value') or 'o valor ajustado'}" + (f", {price['payment'].lower()}" if price.get("payment") else "") + "."]
+        pay = [f"O {L} pagará {dos} {G} {price.get('value') or 'o valor ajustado'}" + (f", {price['payment'][:1].lower()}{price['payment'][1:]}" if price.get("payment") else "") + "."]
         if price.get("due"):
             pay.append(f"O pagamento vence {price['due']}" + (f", em {price['place']}" if price.get("place") else "") + ".")
         elif price.get("place"):
             pay.append(f"O pagamento será feito em {price['place']}.")
         if price.get("readjust"):
-            pay.append(f"O valor será reajustado {price['readjust'].lower()}.")
+            pay.append(f"O valor será reajustado {price['readjust'][:1].lower()}{price['readjust'][1:]}.")
         out.append(("Preço e pagamento", pay))
     elif kind == "parceria":
         share = price.get("share", "").rstrip("%").strip()

@@ -14,7 +14,9 @@ window.SisgeoImovel = (() => {
   // ------------------------------------------------------------ números, máscaras e endereço
   const num = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const lerNum = (t) => { const s = String(t || '').replace(/\./g, '').replace(',', '.'); return s && !Number.isNaN(Number(s)) ? Number(s) : null; };
-  const mascaraHa = (el) => { const d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 11); el.value = d ? num(Number(d) / 100) : ''; };
+  const num4 = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+  // Área com 4 casas (150,4322 ha): é o que os cartórios aceitam na matrícula.
+  const mascaraHa = (el) => { const d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13); el.value = d ? num4(Number(d) / 10000) : ''; };
   const mascaraDoc = (el) => {
     const d = el.value.replace(/\D/g, '').slice(0, 14);
     el.value = d.length <= 11
@@ -84,7 +86,7 @@ window.SisgeoImovel = (() => {
     return `<div class="gi-f"><label class="gi-lab" for="${id}">${esc(label)}${o.obrig ? ' <i aria-hidden="true">*</i>' : ''}${o.doCar ? '<span class="gi-src" data-gi-docar hidden>Do CAR</span>' : ''}</label>`
       + `<input id="${id}" class="gi-in${o.mono ? ' is-mono' : ''}" name="${name}" value="${esc(value || '')}" ${o.attrs || ''}${o.obrig ? ' required' : ''}>${o.ajuda ? `<span class="gi-help">${esc(o.ajuda)}</span>` : ''}</div>`;
   };
-  const haAttr = 'inputmode="numeric" maxlength="16" placeholder="0,00" autocomplete="off" data-gi-ha';
+  const haAttr = 'inputmode="numeric" maxlength="18" placeholder="0,0000" autocomplete="off" data-gi-ha';
   const opcoesCliente = (clientes, sel) => `<option value="">Sem cliente</option>${clientes.map((c) => `<option value="${c.id}"${String(c.id) === String(sel || '') ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}`;
   const campoCliente = (clientes, sel) => {
     const id = `gi-cli-${seq += 1}`;
@@ -99,13 +101,13 @@ window.SisgeoImovel = (() => {
     return `${campo('name', 'Nome do imóvel', v.name, { obrig: true, doCar, attrs: 'maxlength="160" placeholder="Ex.: Fazenda Água Limpa" autocomplete="off" data-gi-nome' })}
       <div class="gi-g2"><div class="gi-f"><label class="gi-lab" for="gi-uf-${n}">Estado${req}${src}</label><select class="gi-in" id="gi-uf-${n}" name="uf" data-gi-uf${soNome ? '' : ' required'}><option value="">Selecione o estado</option>${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}"${k === v.uf ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="gi-f"><label class="gi-lab" for="gi-mun-${n}">Município${req}${src}</label><input class="gi-in" id="gi-mun-${n}" name="municipio" value="${esc(v.municipio || '')}" maxlength="120" autocomplete="off" list="gi-cid-${n}" placeholder="Escolha o município" data-gi-mun${soNome ? '' : ' required'}><datalist id="gi-cid-${n}" data-gi-cidades></datalist></div></div>
-      <div class="gi-g2">${campo('declared_area_ha', 'Área total (ha)', v.declared_area_ha ? num(v.declared_area_ha) : '', { obrig: !soNome, doCar, ajuda: ajudaArea, attrs: haAttr })}</div>`;
+      <div class="gi-g2">${campo('declared_area_ha', 'Área total (ha)', v.declared_area_ha ? num4(v.declared_area_ha) : '', { obrig: !soNome, doCar, ajuda: ajudaArea, attrs: haAttr })}</div>`;
   };
   const camposRegistro = (v, doCar) => campo('ccir_number', 'CCIR', v.ccir_number, { doCar, ajuda: 'Certificado de Cadastro de Imóvel Rural, emitido pelo Incra.', attrs: 'maxlength="80" placeholder="000.000.000.000-0" autocomplete="off"' })
     + campo('itr_number', 'ITR / NIRF / CIB', v.itr_number, { doCar, ajuda: 'Número do imóvel na Receita Federal.', attrs: 'maxlength="100" placeholder="0.000.000-0" autocomplete="off"' })
     + campo('registration', 'Matrícula', v.registration, { doCar, attrs: 'maxlength="120" placeholder="Número da matrícula" autocomplete="off"' })
     + campo('registry_office', 'Cartório de registro', v.registry_office, { doCar, attrs: 'maxlength="180" placeholder="Ex.: Registro de Imóveis de…" autocomplete="off"' });
-  const camposArea = (v, doCar) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num(v.legal_reserve_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num(v.app_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
+  const camposArea = (v, doCar) => `<div class="gi-g2">${campo('legal_reserve_ha', 'Reserva legal (ha)', v.legal_reserve_ha ? num4(v.legal_reserve_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}${campo('app_ha', 'APP (ha)', v.app_ha ? num4(v.app_ha) : '', { doCar, ajuda: 'Conforme o recibo do CAR', attrs: haAttr })}</div>`;
   const camposAtividade = (v) => {
     const on = String(v.activities || '').split(',');
     return `<div class="gi-f" role="group" aria-label="Atividades da fazenda"><span class="gi-lab">Atividades da fazenda</span><div class="gi-chks">${ATIVIDADES.map(([k, t]) => `<label class="gi-chk"><span class="dt-chk"><input type="checkbox" class="dt-check" data-gi-atv value="${k}"${on.includes(k) ? ' checked' : ''}></span>${t}</label>`).join('')}</div></div>`;
@@ -255,7 +257,7 @@ window.SisgeoImovel = (() => {
     return { c, receita, cancelado, achou: quantos([doItr, ...doIncra]),
       tela: { nome: f('name').value.trim(), dados, preenchidos: quantos(dados), receita: c.ccir ? { cancelado, fora: !!(g && g.receita_fora), dados: doItr.valor ? naReceita : [], preenchidos: quantos([doItr]) } : null } };
   };
-  const areasDoCar = (el, d) => ['legal_reserve_ha', 'app_ha'].forEach((n) => { const i = el.querySelector(`[name="${n}"]`); desfaz(i); preenche(i, d[n] && num(d[n]), 'Do CAR'); });
+  const areasDoCar = (el, d) => ['legal_reserve_ha', 'app_ha'].forEach((n) => { const i = el.querySelector(`[name="${n}"]`); desfaz(i); preenche(i, d[n] && num4(d[n]), 'Do CAR'); });
 
   /* abrir(parte, { csrf, imovel, clientes, aoSalvar, avisa, sub })
      Com imovel.id grava no cadastro; sem id devolve só os valores (laudo de área ainda não cadastrada). */
@@ -688,7 +690,7 @@ window.SisgeoImovel = (() => {
     let antes = {}; let car = null; let usaPer = false;
     const valores = (g) => { const v = le(g.corpo); delete v.uf; delete v.municipio; return v; };
     const linhaPer = (g) => {
-      const t = usaPer ? `${num(car.area_ha)} ha, do CAR. Entra no mapa ao salvar.` : im.has_geometry ? `${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}` : 'Sem perímetro. É o contorno que o SiSGeo analisa.';
+      const t = usaPer ? `${num4(car.area_ha)} ha, do CAR. Entra no mapa ao salvar.` : im.has_geometry ? `${im.area_label} · ${im.geometry_source || 'mapa do imóvel'}` : 'Sem perímetro. É o contorno que o SiSGeo analisa.';
       g.corpo.querySelector('[data-gi-linha-per]').innerHTML = `<div><h3 class="gi-h3">Perímetro no mapa</h3><p class="gi-desc">${esc(t)}</p></div><button type="button" class="gi-btn" data-gi-troca-per>${im.has_geometry ? 'Trocar' : 'Informar'}</button>`;
     };
     return abreGaveta({
@@ -736,14 +738,14 @@ window.SisgeoImovel = (() => {
             const loc = separaLocal(d.location); const uf = f('uf'); const mun = f('municipio');
             const livre = !mun.value.trim() && (!uf.value || uf.value === loc.uf);
             if (livre) { if (preenche(uf, loc.uf, 'Do CAR')) uf.dispatchEvent(new Event('change')); preenche(mun, loc.municipio, 'Do CAR'); }
-            const ha = (n) => (n ? num(n) : '');
+            const ha = (n) => (n ? num4(n) : '');
             const area = poe(f('declared_area_ha'), 'Área total', ha(d.area_ha), 'Do CAR');
             const areas = [['legal_reserve_ha', 'Reserva legal'], ['app_ha', 'APP']].map(([n, t]) => poe(f(n), t, ha(d[n]), 'Do CAR'));
             const comHa = (x) => ({ ...x, valor: x.valor && `${x.valor} ha` });
             const dados = [{ rotulo: 'Município', valor: d.location, larga: true, entrou: livre, mantido: !livre && limpo(juntaLocal(uf.value, mun.value)) !== limpo(d.location) }, comHa(area),
-              { rotulo: 'Perímetro', valor: usaPer ? 'No mapa' : `${num(d.area_ha)} ha`, entrou: usaPer, mantido: !usaPer }, ...areas.map(comHa)].filter((x) => x.valor);
+              { rotulo: 'Perímetro', valor: usaPer ? 'No mapa' : `${num4(d.area_ha)} ha`, entrou: usaPer, mantido: !usaPer }, ...areas.map(comHa)].filter((x) => x.valor);
             linhaPer(g);
-            tela.car({ geometry: d.geometry, reserva: d.legal_reserve_rings, app: d.app_rings, resumo: [d.area_ha ? `${num(d.area_ha)} ha` : '', d.location].filter(Boolean).join(' · '), dados, preenchidos: quantos(dados) });
+            tela.car({ geometry: d.geometry, reserva: d.legal_reserve_rings, app: d.app_rings, resumo: [d.area_ha ? `${num4(d.area_ha)} ha` : '', d.location].filter(Boolean).join(' · '), dados, preenchidos: quantos(dados) });
             registros(d, tela);
           } catch (err) { falha = err.message; if (tela.aberta()) tela.semCar(falha); else g.erro(falha); } finally { b.disabled = false; b.textContent = 'Buscar dados'; }
         };
@@ -762,7 +764,7 @@ window.SisgeoImovel = (() => {
             if (!novo) return;
             const el = f('declared_area_ha'); const intacta = el.value === antes.declared_area_ha;
             im = novo; usaPer = false; linhaPer(g);
-            if (intacta) { el.value = novo.total_area_ha ? num(novo.total_area_ha) : ''; antes.declared_area_ha = el.value; }
+            if (intacta) { el.value = novo.total_area_ha ? num4(novo.total_area_ha) : ''; antes.declared_area_ha = el.value; }
           } });
         });
         if (o.buscar) setTimeout(() => { if (g.fechada) return; if (inp.value.trim()) busca(); else inp.focus(); }, reduce ? 0 : 280);

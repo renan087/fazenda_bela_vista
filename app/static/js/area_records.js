@@ -293,7 +293,7 @@
     <button type="button" class="ri-ib is-plain ri-side-x" data-side-close aria-label="Fechar">${ic('x', 18, 2)}</button></div>`;
 
   const copyIcon = (text, name) => `<button type="button" class="ri-cp" data-copy="${esc(text)}" data-copy-name="${esc(name)}" aria-label="Copiar ${esc(name)}" title="Copiar"><span>${ic('copy', 15)}</span><span>${ic('check', 15, 2.6)}</span></button>`;
-  const ha = (n) => (n ? fmtHa(n) : '');
+  const ha = (n) => (n ? `${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} ha` : ''); // imóvel: 4 casas, como no cartório
   // linha da ficha: "Não informado" quando vazio e ícone de copiar quando pedido
   const row = (label, value, o = {}) => `<div class="ri-fx${o.mono && value ? ' is-code' : ''}${String(value || '').length > 34 && !o.mono ? ' is-long' : ''}"><span>${esc(label)}</span><div><b class="${value ? '' : 'is-no'}">${value ? o.html || esc(value) : esc(o.none || 'Não informado')}</b>${value && o.copy !== false ? copyIcon(value, label) : ''}</div></div>`;
   const block = (title, rows) => `<section class="ri-bl"><h4>${title}</h4>${rows}</section>`;

@@ -28476,7 +28476,7 @@ async def area_cession_action(cession_id: int, action: str, request: Request, cs
         raise area_records.AreaRecordError("Ação desconhecida.")
 
     messages = {"conferir": "", "estado-civil": "Estado civil guardado na ficha.", "emitir": "Contrato pronto.", "encerrar": "Cessão encerrada. Ela continua no histórico.",
-                "renovar": "Renovação aberta em rascunho.", "assinado": "Contrato assinado guardado.", "excluir": "Rascunho excluído."}
+                "renovar": "Renovação aberta em rascunho.", "assinado": "Contrato assinado guardado.", "excluir": "Contrato de cessão excluído."}
     if action not in messages:
         return JSONResponse({"ok": False, "message": "Ação desconhecida."}, status_code=404)
     prop_id = None

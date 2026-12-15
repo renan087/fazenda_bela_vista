@@ -15,7 +15,8 @@ window.SisgeoCessao = (() => {
   const S = () => ({ esc, reduce: I().reduce });
   const campo = (rotulo, attrs, valor, cls = '') => window.SisgeoEndereco.campo(rotulo, attrs, valor, S(), cls);
   const sel = (rotulo, attrs, opcoes, valor, cls = '') => `<label class="ge-c is-sel ${cls}"><select ${attrs}>${opcoes.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(valor ?? '') ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select><span>${esc(rotulo)}</span>${ic('chev', 16, 2)}</label>`;
-  const mascaraDec = (el, max = 5) => { const x = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, max); el.value = x ? num(Number(x) / 100) : ''; };
+  const num4 = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+  const mascaraDec = (el, max = 5, div = 100) => { const x = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, max); el.value = x ? (div === 10000 ? num4 : num)(Number(x) / div) : ''; };
   const mascaraData = (el) => { const x = el.value.replace(/\D+/g, '').slice(0, 8); el.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x; };
   const dataDe = (t) => { const m = String(t || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
   const fmtData = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
@@ -31,7 +32,9 @@ window.SisgeoCessao = (() => {
     if (c.status !== 'rascunho') it.push(bt('assinado', p.id, 'up', c.has_signed ? 'Trocar o PDF assinado' : 'Enviar o PDF assinado', ` data-cessao="${c.id}"`));
     if (c.status !== 'rascunho') it.push(bt('renovar', p.id, 'renew', 'Renovar', ` data-cessao="${c.id}"`));
     if (!c.ended_on && c.status !== 'rascunho') it.push(`<hr>${bt('encerrar', p.id, 'end', 'Encerrar', ` data-cessao="${c.id}"`, 'is-danger')}`);
-    if (c.status === 'rascunho') it.push(`<hr>${bt('excluir', p.id, 'trash', 'Excluir o rascunho', ` data-cessao="${c.id}"`, 'is-danger')}`);
+    const tied = c.links || [];
+    if (!tied.length) it.push(`${c.status === 'rascunho' || c.ended_on ? '<hr>' : ''}${bt('excluir', p.id, 'trash', c.status === 'rascunho' ? 'Excluir o rascunho' : 'Excluir o contrato', ` data-cessao="${c.id}"`, 'is-danger')}`);
+    else it.push(`${c.status === 'rascunho' || c.ended_on ? '<hr>' : ''}<button type="button" role="menuitem" disabled aria-disabled="true" class="cs-mi-off" title="Tire o vínculo antes de excluir">${ic('trash', 17)}<span>Excluir<small>Tem ${esc(tied.join(' e '))}</small></span></button>`);
     return `<div class="ri-menu" data-menu><button type="button" class="ri-ib is-plain" data-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações da cessão a ${esc(c.lessee_name)}" title="Mais ações">${ic('dots', 20, 3)}</button>
       <div class="ri-menu-p" role="menu" data-menu-p hidden>${it.join('')}</div></div>`;
   };
@@ -42,9 +45,9 @@ window.SisgeoCessao = (() => {
       ? `<button type="button" class="ri-btn is-primary" data-act="cessao" data-cs="conferir" data-id="${p.id}" data-cessao="${c.id}">${ic('check', 16, 2.2)}Conferir e emitir</button>`
       : c.has_signed ? `<a class="ri-btn" href="/sisgeo/cessoes/${c.id}/assinado?ver=1" target="_blank" rel="noopener">${ic('eye', 16)}Ver assinado</a>`
         : `<a class="ri-btn" href="/sisgeo/cessoes/${c.id}/contrato">${ic('down', 16)}Baixar contrato</a><button type="button" class="ri-btn" data-act="cessao" data-cs="assinado" data-id="${p.id}" data-cessao="${c.id}">${ic('up', 16)}Enviar assinado</button>`;
-    return `<div class="cs-card"><div class="cs-card-h"><span class="ri-li-t"><b>${esc(c.kind_label)} · ${esc(c.lessee_name)}</b><small>${esc(c.whole ? `Imóvel inteiro · ${c.area_label}` : `${c.area_label}${c.pct != null ? ` · ${String(c.pct).replace('.', ',')}% do imóvel` : ''}`)}</small></span>${pill}${menu(c, p)}</div>
+    return `<div class="cs-card"><div class="cs-card-h"><span class="ri-li-t"><b>${esc(c.kind_label)} · ${esc(c.lessee_name)}</b><small>${esc(`De ${c.start} a ${c.end}`)}${c.years ? ` · ${esc(c.years)}` : ''}</small></span>${pill}${menu(c, p)}</div>
+      <div class="cs-area"><b>${esc(String(c.area_label || '').replace(/ ha$/, ''))}<span>ha</span></b><small>${c.whole ? 'Imóvel inteiro' : c.pct != null ? `${String(c.pct).replace('.', ',')}% do imóvel` : 'Área cedida'}</small></div>
       <div class="cs-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      <p class="cs-vig">${esc(`De ${c.start} a ${c.end}`)}${c.years ? ` · ${esc(c.years)}` : ''}</p>
       <div class="cs-acts">${acao}</div></div>`;
   };
   const blocos = (p) => {
@@ -136,12 +139,58 @@ window.SisgeoCessao = (() => {
     const todos = [...lista, ...marcados.filter((m) => !lista.includes(m))];
     return `<div class="cs-chips" role="group">${todos.map((t) => `<label class="cs-chip"><input type="checkbox" name="${name}" value="${esc(t)}"${marcados.includes(t) ? ' checked' : ''}><span>${ic('check', 14, 2.6)}${esc(t)}</span></label>`).join('')}</div>`;
   };
-  const precoHtml = (kind, pr) => {
+  // Preço: valor, período, vencimento, pagamento e reajuste em escolhas simples; os textos do contrato saem prontos daqui.
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const POR = { ano: ['Por ano', 'por ano'], safra: ['Por safra', 'por safra'], mes: ['Por mês', 'por mês'], ha: ['Por ha', 'por hectare ao ano'] };
+  const PAGA = [['Por transferência ou PIX', 'PIX ou transferência'], ['Por boleto', 'Boleto'], ['Em dinheiro', 'Dinheiro'], ['Em sacas do produto, pelo preço do dia', 'Sacas do produto']];
+  const REAJ = [['', 'Sem reajuste'], ['Pelo IPCA, uma vez por ano', 'IPCA'], ['Pelo IGP-M, uma vez por ano', 'IGP-M'], ['Pelo INPC, uma vez por ano', 'INPC']];
+  const ENTREGA = [['na colheita, no próprio imóvel', 'No imóvel, na colheita'], ['no armazém indicado pelos proprietários', 'No armazém'], ['em dinheiro, pelo preço do dia da colheita', 'Em dinheiro']];
+  const brl = (n) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const deBr = (t) => Number(String(t || '').replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+  const opc = (name, lista, valor, label) => `<div class="cs-chips" role="radiogroup" aria-label="${esc(label)}">${lista.map(([v, t]) => `<label class="cs-chip"><input type="radio" name="${name}" value="${esc(v)}"${v === valor ? ' checked' : ''}><span>${ic('check', 14, 2.6)}${esc(t)}</span></label>`).join('')}</div>`;
+  const precoIni = (pr) => {
+    if (pr.amount || !pr.value) return pr;
+    const m = String(pr.value).match(/R\$\s*([\d.,]+)\s*(por [^(]*)?/i);
+    const per = Object.keys(POR).find((k) => m && m[2] && m[2].trim().toLowerCase() === POR[k][1]) || 'ano';
+    return { ...pr, amount: m ? m[1] : '', per };
+  };
+  const precoHtml = (kind, pr0) => {
     if (kind === 'comodato') return '<div class="cs-free">Gratuito até o fim do contrato</div>';
-    if (kind === 'parceria') return `<div class="ge-g2">${campo('Parte dos proprietários (%)', 'name="price_share" inputmode="numeric" maxlength="6"', pr.share)}${campo('Como é entregue (opcional)', 'name="price_delivery" maxlength="120"', pr.delivery)}</div>`;
-    return `<div class="ge-g2">${campo('Valor (ex.: R$ 12.000,00 por ano)', 'name="price_value" maxlength="120"', pr.value)}${campo('Forma de pagamento (opcional)', 'name="price_payment" maxlength="120"', pr.payment)}</div>
-      <div class="ge-g2">${campo('Vencimento (ex.: 30 de junho)', 'name="price_due" maxlength="120"', pr.due)}${campo('Reajuste (opcional)', 'name="price_readjust" maxlength="120"', pr.readjust)}</div>
-      ${campo('Local do pagamento (opcional)', 'name="price_place" maxlength="120"', pr.place)}`;
+    if (kind === 'parceria') {
+      return `<div class="cs-pzb"><div class="cs-pz">${campo('Parte dos proprietários na produção', 'name="pz_share" inputmode="decimal" maxlength="5" data-pct', pr0.share ? String(pr0.share).replace('.', ',') : '', 'cs-pz-v')}<span class="cs-pz-u">%</span></div>
+        <div class="cs-pz-l"><span>Como a parte é entregue</span>${opc('pz_del', ENTREGA, pr0.delivery || ENTREGA[0][0], 'Como a parte é entregue')}</div>
+        <p class="cs-pz-sum" data-pz-sum aria-live="polite"></p></div>`;
+    }
+    const pr = precoIni(pr0);
+    const per = POR[pr.per] ? pr.per : 'ano';
+    return `<div class="cs-pzb"><div class="cs-pz-top"><div class="cs-pz">${campo('Valor', 'name="pz_amount" inputmode="numeric" maxlength="18" data-money', pr.amount ? `R$ ${String(pr.amount).replace(/^R\$\s*/, '')}` : '', 'cs-pz-v')}</div>
+        <div class="cs-seg is-4" role="radiogroup" aria-label="O valor é">${Object.entries(POR).map(([k, v]) => `<label><input type="radio" name="pz_per" value="${k}"${k === per ? ' checked' : ''}><span>${v[0]}</span></label>`).join('')}</div></div>
+      <div class="cs-pz-due"><span class="cs-pz-k">Vence todo</span>${campo('Dia', 'name="pz_day" inputmode="numeric" maxlength="2"', pr.due_day || '', 'cs-pz-d')}<span data-pz-de>de</span>${sel('Mês', 'name="pz_month"', [['', 'Escolha'], ...MESES.map((m) => [m, m])], pr.due_month || '', 'cs-pz-m')}</div>
+      <div class="cs-pz-l"><span>Pagamento</span>${opc('pz_pay', PAGA, pr.payment || PAGA[0][0], 'Forma de pagamento')}</div>
+      <div class="cs-pz-l"><span>Reajuste</span>${opc('pz_reaj', REAJ, pr.readjust || '', 'Reajuste')}</div>
+      ${campo('Local do pagamento (opcional)', 'name="price_place" maxlength="120"', pr.place)}
+      <p class="cs-pz-sum" data-pz-sum aria-live="polite"></p></div>`;
+  };
+  // Lê o bloco de preço e devolve os campos price_* que o servidor guarda, mais o resumo da tela.
+  const precoLer = (b, kind, areaHa) => {
+    const v = (n) => (b.querySelector(`[name=${n}]`) || {}).value || '';
+    const r = (n) => (b.querySelector(`[name=${n}]:checked`) || {}).value || '';
+    if (kind === 'comodato') return { campos: {}, resumo: '' };
+    if (kind === 'parceria') {
+      const sh = v('pz_share'); const dl = r('pz_del'); const n = deBr(sh);
+      return { campos: { price_share: sh, price_delivery: dl },
+        resumo: n ? `${String(n).replace('.', ',')}% da produção para os proprietários e ${String(+(100 - n).toFixed(2)).replace('.', ',')}% para quem usa · entregue ${dl}` : 'Informe a parte dos proprietários' };
+    }
+    const amount = v('pz_amount').replace(/^R\$\s*/, ''); const per = r('pz_per') || 'ano'; const day = v('pz_day'); const month = per === 'mes' ? '' : v('pz_month');
+    const tot = per === 'ha' && areaHa ? deBr(amount) * areaHa : 0;
+    const value = amount ? `R$ ${amount} ${POR[per][1]}${tot ? ` (R$ ${brl(tot)} por ano pela área cedida)` : ''}` : '';
+    const due = day ? `todo dia ${Number(day)}${month ? ` de ${month}` : per === 'mes' ? ' de cada mês' : ''}` : '';
+    const pay = r('pz_pay'); const reaj = r('pz_reaj');
+    const pagaC = (PAGA.find((x) => x[0] === pay) || [])[1]; const reajC = (REAJ.find((x) => x[0] === reaj) || [])[1];
+    return {
+      campos: { price_value: value, price_payment: pay, price_readjust: reaj, price_due: due, price_place: v('price_place'), price_amount: amount, price_per: per, price_due_day: day, price_due_month: month },
+      resumo: amount ? [tot ? `R$ ${amount} × ${areaHa.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} ha = R$ ${brl(tot)} por ano` : `R$ ${amount} ${POR[per][1]}`, due && `vence ${due}`, pagaC, reaj ? `reajuste pelo ${reajC}` : 'sem reajuste'].filter(Boolean).join(' · ') : 'Informe o valor',
+    };
   };
   const safras = (a, b) => { const x = dataDe(a); const y = dataDe(b); if (!x || !y || y <= x) return []; const o = []; for (let ano = x.getFullYear(); ano <= y.getFullYear(); ano += 1) o.push(`${ano}/${ano + 1}`); return o; };
 
@@ -166,14 +215,21 @@ window.SisgeoCessao = (() => {
       g.corpo.querySelector('[data-rec-t]').textContent = `${k().lessee} · quem vai usar`;
       g.corpo.querySelector('[data-ced]').innerHTML = cedentes().map((x) => `<label class="cs-ced${st.grantors.includes(x.id) ? '' : ' is-off'}"><span class="ri-li-t"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>${st.grantors.includes(x.id) ? '' : '<span class="ri-pill">Fora do contrato</span>'}<input type="checkbox" class="ge-sw" role="switch" data-ced-id="${x.id}" aria-label="${esc(x.name)} assina como ${esc(k().grantors.toLowerCase())}"${st.grantors.includes(x.id) ? ' checked' : ''}></label>`).join('');
       const fora = d.clients.filter((x) => !cedentes().some((y) => y.id === x.id));
-      g.corpo.querySelector('[data-mais]').innerHTML = fora.length ? sel('Incluir quem não está no cadastro do imóvel', 'data-mais-sel', [['', 'Escolha o cliente'], ...fora.map((x) => [x.id, x.name])], '') : '';
+      g.corpo.querySelector('[data-mais]').innerHTML = fora.length ? `<button type="button" class="cs-add" data-mais-b>${ic('plus', 18, 2.2)}Adicionar outro ${esc(k().grantor.toLowerCase())}</button>` : '';
       g.corpo.querySelector('[data-preco-t]').textContent = st.kind === 'parceria' ? 'Partilha da produção' : 'Preço';
     };
     const pintaSafra = (g) => {
       const s = safras(g.corpo.querySelector('[name=start]').value, g.corpo.querySelector('[name=end]').value);
       g.corpo.querySelector('[data-safras]').textContent = s.length ? `Safras na garantia: ${s[0]} a ${s[s.length - 1]} (${s.length})` : 'Informe o início e o fim para ver as safras';
     };
-    const lerPreco = (g) => { g.corpo.querySelectorAll('[name^=price_]').forEach((el) => { st.price[el.name.slice(6)] = el.value; }); };
+    const areaCedida = (b) => (b.querySelector('[name=whole]').checked ? Number(d.property.total_area_ha || 0) : deBr(b.querySelector('[name=area_ha]').value));
+    const lerPreco = (g) => { const x = precoLer(g.corpo, st.kind, areaCedida(g.corpo)).campos; Object.entries(x).forEach(([key, val]) => { st.price[key.slice(6)] = val; }); };
+    const pintaPreco = (g) => {
+      const b = g.corpo; const out = precoLer(b, st.kind, areaCedida(b)); const el = b.querySelector('[data-pz-sum]');
+      if (el) el.textContent = out.resumo;
+      const per = (b.querySelector('[name=pz_per]:checked') || {}).value;
+      const m = b.querySelector('.cs-pz-m'); if (m) { m.hidden = per === 'mes'; b.querySelector('[data-pz-de]').hidden = per === 'mes'; }
+    };
     const inicio = c ? c.start : fmtData(hoje);
     const fim = c ? c.end : fmtData(new Date(hoje.getFullYear() + 10, hoje.getMonth(), hoje.getDate()));
     const w = c ? c.witnesses : [];
@@ -185,7 +241,7 @@ window.SisgeoCessao = (() => {
         ${sel('Cliente que vai usar o imóvel', 'name="lessee_id"', [['', 'Escolha o cliente'], ...d.clients.map((x) => [x.id, `${x.name}${x.document_label ? ` · ${x.document_label}` : ''}`])], c ? c.lessee_id : '')}
         <div class="ge-cima"><h3>Área cedida</h3></div>
         <label class="cs-ced"><span class="ri-li-t"><b>Imóvel inteiro</b><small>${esc(d.property.total_label || 'Área total não informada')}</small></span><input type="checkbox" class="ge-sw" role="switch" name="whole" aria-label="Ceder o imóvel inteiro"${!c || c.whole ? ' checked' : ''}></label>
-        <div data-area${!c || c.whole ? ' hidden' : ''}>${campo('Área cedida (ha)', 'name="area_ha" inputmode="numeric" maxlength="14"', c && !c.whole ? num(c.area_ha) : '')}</div>
+        <div data-area${!c || c.whole ? ' hidden' : ''}>${campo('Área cedida (ha)', 'name="area_ha" inputmode="numeric" maxlength="18" placeholder="0,0000"', c && !c.whole ? num4(c.area_ha) : '')}</div>
         <div class="ge-cima"><h3>Vigência</h3></div>
         <div class="ge-g2">${campo('Começa em', 'name="start" inputmode="numeric" maxlength="10" data-dt', inicio)}${campo('Termina em', 'name="end" inputmode="numeric" maxlength="10" data-dt', fim)}</div>
         <div class="cs-chips is-anos">${[3, 5, 10, 15].map((n) => `<button type="button" class="cs-chip-b" data-anos="${n}">${n} anos</button>`).join('')}</div>
@@ -200,23 +256,37 @@ window.SisgeoCessao = (() => {
         <div class="ge-cima"><h3>Assinatura</h3></div>
         <div class="ge-g2">${campo('Local (cidade, UF)', 'name="sign_place" maxlength="120"', c ? c.sign_place : d.property.location)}${campo('Data', 'name="sign_date" inputmode="numeric" maxlength="10" data-dt', c ? c.sign_date : inicio)}</div>`,
       pronto: (g) => {
-        pintaCed(g); pintaSafra(g);
+        pintaCed(g); pintaSafra(g); pintaPreco(g);
         const b = g.corpo;
         b.addEventListener('change', (e) => {
           const t = e.target;
-          if (t.name === 'kind') { lerPreco(g); st.kind = t.value; b.querySelector('[data-preco]').innerHTML = precoHtml(st.kind, st.price); pintaCed(g); }
+          if (t.name === 'kind') { lerPreco(g); st.kind = t.value; b.querySelector('[data-preco]').innerHTML = precoHtml(st.kind, st.price); pintaCed(g); pintaPreco(g); }
           if (t.dataset.cedId) { const id = Number(t.dataset.cedId); st.grantors = t.checked ? [...st.grantors, id] : st.grantors.filter((x) => x !== id); pintaCed(g); }
           if ('maisSel' in t.dataset && t.value) { const id = Number(t.value); st.extra.push(id); st.grantors.push(id); pintaCed(g); }
+          if (t.name && t.name.startsWith('pz_') || t.name === 'whole') pintaPreco(g);
           if (t.name === 'whole') { const a = b.querySelector('[data-area]'); a.hidden = t.checked; if (!t.checked) a.querySelector('input').focus(); }
           if (t.name === 'blank_witnesses') b.querySelector('[data-test]').hidden = t.checked;
         });
         b.addEventListener('input', (e) => {
           const t = e.target;
           if ('dt' in t.dataset) { mascaraData(t); pintaSafra(g); }
-          if (t.name === 'area_ha') mascaraDec(t, 11);
+          if (t.name === 'area_ha') { mascaraDec(t, 13, 10000); pintaPreco(g); }
+          if ('money' in t.dataset) { const x = t.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13); t.value = x ? `R$ ${brl(Number(x) / 100)}` : ''; pintaPreco(g); }
+          if ('pct' in t.dataset) { t.value = t.value.replace(/[^\d,]/g, '').replace(/,(?=.*,)/g, ''); pintaPreco(g); }
+          if (t.name === 'pz_day') { t.value = t.value.replace(/\D/g, ''); if (+t.value > 31) t.value = '31'; pintaPreco(g); }
+          if (t.name === 'price_place') pintaPreco(g);
           if ('cpf' in t.dataset) { const x = t.value.replace(/\D/g, '').slice(0, 11); t.value = x.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2'); }
         });
         b.addEventListener('click', (e) => {
+          const mb = e.target.closest('[data-mais-b]');
+          if (mb) {
+            const fora = d.clients.filter((x) => !cedentes().some((y) => y.id === x.id));
+            const box = b.querySelector('[data-mais]');
+            box.innerHTML = `<div class="cs-mais">${sel(`Quem mais assina como ${k().grantor.toLowerCase()}`, 'data-mais-sel', [['', 'Escolha o cliente'], ...fora.map((x) => [x.id, x.name])], '')}<button type="button" class="ri-ib is-plain" data-mais-x aria-label="Desistir">${ic('x', 18)}</button></div>`;
+            box.querySelector('select').focus();
+            return;
+          }
+          if (e.target.closest('[data-mais-x]')) { pintaCed(g); return; }
           const n = e.target.closest('[data-anos]'); if (!n) return;
           const s = dataDe(b.querySelector('[name=start]').value) || hoje;
           b.querySelector('[name=end]').value = fmtData(new Date(s.getFullYear() + Number(n.dataset.anos), s.getMonth(), s.getDate()));
@@ -241,7 +311,7 @@ window.SisgeoCessao = (() => {
           blank_witnesses: b.querySelector('[name=blank_witnesses]').checked ? '1' : '', sign_place: v('sign_place'), sign_date: v('sign_date'),
         };
         [1, 2].forEach((i) => { campos[`witness${i}_name`] = v(`witness${i}_name`); campos[`witness${i}_document`] = v(`witness${i}_document`); });
-        b.querySelectorAll('[name^=price_]').forEach((el) => { campos[el.name] = el.value; });
+        Object.assign(campos, precoLer(b, st.kind, areaCedida(b)).campos);
         const out = await I().envia(`/sisgeo/imoveis/${p.id}/cessoes/salvar`, ctx.csrf, campos);
         ctx.aoMudar(out.records);
         setTimeout(() => abrirConferir(p, ctx, out.cession_id, out.checks), 60);
@@ -344,7 +414,7 @@ window.SisgeoCessao = (() => {
         try { const out = await I().envia(`/sisgeo/cessoes/${cid}/renovar`, ctx.csrf, {}); ctx.aoMudar(out.records, out.message); abrirCeder(p, ctx, out.cession_id); } catch (err) { ctx.avisa(err.message, true); }
         break;
       case 'excluir':
-        if (!(await ctx.confirma('Excluir o rascunho?', `${c ? `${c.kind_label} a ${c.lessee_name}. ` : ''}Isso não pode ser desfeito.`))) break;
+        if (!(await ctx.confirma(c && c.status !== 'rascunho' ? 'Excluir o contrato de cessão?' : 'Excluir o rascunho?', `${c ? `${c.kind_label} a ${c.lessee_name}. ` : ''}${c && c.has_signed ? 'O PDF assinado também sai. ' : ''}Isso não pode ser desfeito.`))) break;
         try { const out = await I().envia(`/sisgeo/cessoes/${cid}/excluir`, ctx.csrf, {}); ctx.aoMudar(out.records, out.message); } catch (err) { ctx.avisa(err.message, true); }
         break;
       default:

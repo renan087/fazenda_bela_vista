@@ -51,6 +51,31 @@ div.ri-li.cs-li{cursor:default}div.ri-li.cs-li:hover{background:none}
 .cs-drop{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px;padding:22px 16px;border:1.5px dashed #C9D2C6;border-radius:16px;background:#F6F8F5;text-align:center;cursor:pointer;transition:border-color .15s,background-color .15s}
 .cs-drop span{color:#446A36}.cs-drop b{font-size:14.5px}.cs-drop small{font-size:13px;color:#5B6660}.cs-drop:hover,.cs-drop.is-over{border-color:#446A36;background:#EEF3EB}.cs-drop.is-busy{opacity:.6;pointer-events:none}
 .gi .cs-m .ge-cima h3{font-size:16px}
+/* janela de ceder mais larga, área em destaque no cartão e bloco de preço */
+.gi-dr.is-centro.ge-m.cs-m{width:min(840px,calc(100% - 24px))}
+.cs-area{display:flex;align-items:baseline;gap:10px;margin-top:10px}
+.cs-area b{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.1;color:#16201A;font-variant-numeric:tabular-nums}
+.cs-area b span{margin-left:4px;font-size:15px;font-weight:600;color:#5B6660;letter-spacing:0}
+.cs-area small{font-size:13px;color:#5B6660}
+.cs-card .cs-bar{margin-top:8px}
+.cs-seg.is-4{grid-template-columns:repeat(4,minmax(0,1fr))}.cs-pz-top .cs-seg span{height:48px}
+.cs-pzb{display:flex;flex-direction:column;gap:16px}
+.cs-pz-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px;align-items:center}
+.cs-pz{position:relative}.cs-pzb>.cs-pz{max-width:360px}.cs-pz .cs-pz-v input{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.cs-pz .cs-pz-v{padding-right:34px}.cs-pz-u{position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:17px;font-weight:700;color:#5B6660;pointer-events:none}
+.cs-pz-due{display:flex;align-items:center;gap:10px}
+.cs-pz-k,.cs-pz-due [data-pz-de]{flex:none;font-size:14px;font-weight:600;color:#5B6660}
+.cs-pz-due .cs-pz-d{flex:0 0 96px}.cs-pz-due .cs-pz-m{flex:1 1 auto;min-width:0}
+.cs-pz-l{display:flex;flex-direction:column;gap:8px}.cs-pz-l>span{font-size:13.5px;font-weight:600;color:#3F4A43}
+.cs-pz-sum{display:flex;align-items:center;gap:8px;min-height:48px;margin:0;padding:10px 16px;border-radius:14px;background:#EEF3EB;color:#294127;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;animation:cs-in .25s ease both}
+.cs-mais{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;animation:cs-in .2s ease both}
+.cs-mais .ri-ib{width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:12px;background:none;color:#5B6660;cursor:pointer}.cs-mais .ri-ib:hover{background:#EEF1ED}
+@media (max-width:639px){.cs-pz-top{grid-template-columns:minmax(0,1fr)}.cs-seg.is-4 span{font-size:12.5px;padding:0 2px}.cs-pz-due{flex-wrap:wrap}.cs-pz-due .cs-pz-m{flex-basis:100%}.cs-pz-due [data-pz-de]{display:none}.cs-area b{font-size:24px}}
+@media (prefers-reduced-motion:reduce){.cs-pz-sum,.cs-mais{animation:none}}
 @keyframes cs-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (max-width:639px){.cs-g3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cs-own{grid-template-columns:minmax(0,1fr) 104px 40px}.cs-seg span{font-size:13px}.cs-fix{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.cs-card,.cs-ck,.cs-ok{animation:none}.cs-bar i,.cs-seg span,.cs-old summary svg{transition:none}}
+.ri-menu-p .cs-mi-off{cursor:not-allowed;color:#9AA49D;align-items:flex-start;padding-top:10px;padding-bottom:10px}
+.ri-menu-p .cs-mi-off span{display:flex;flex-direction:column;gap:2px;line-height:1.25}
+.ri-menu-p .cs-mi-off small{font-size:12px;font-weight:500;color:#7A857E}
+.ri-menu-p .cs-mi-off:hover{background:transparent}

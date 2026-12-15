@@ -38,10 +38,11 @@ def fmt_document(doc: str) -> str:
     return d
 
 
-def fmt_ha(value: float | None) -> str:
+def fmt_ha(value: float | None, places: int = 2) -> str:
+    """Imóvel e cessão usam 4 casas (150,4322 ha), como os cartórios pedem; o resto, 2."""
     if value is None:
         return ""
-    return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " ha"
+    return f"{value:,.{places}f}".replace(",", "X").replace(".", ",").replace("X", ".") + " ha"
 
 
 def parse_ha(value: Any, label: str) -> float | None:
@@ -59,7 +60,7 @@ def parse_ha(value: Any, label: str) -> float | None:
         try:
             number = float(raw)
         except ValueError as exc:
-            raise AreaRecordError(f"Confira a {label}. Use só números, como 37,30.") from exc
+            raise AreaRecordError(f"Confira a {label}. Use só números, como 37,3045.") from exc
     if not 0 <= number < 10_000_000:
         raise AreaRecordError(f"Confira a {label}. O valor parece errado.")
     return round(number, 4)
@@ -443,7 +444,7 @@ def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None,
         "legal_reserve_ha": p.legal_reserve_ha, "app_ha": p.app_ha,
         "activities": p.activities or "", "activities_label": activities_label(p.activities),
         "total_area_ha": p.declared_area_ha or p.area_ha,
-        "notes": p.notes or "", "access_route": p.access_route or "", "parcels": p.parcels or [], "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha), "has_geometry": bool(p.geometry),
+        "notes": p.notes or "", "access_route": p.access_route or "", "parcels": p.parcels or [], "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha, 4), "has_geometry": bool(p.geometry),
         "geometry_source": p.geometry_source or "", "reports": (reports or {}).get(p.id, 0),
         "analysis": (analyses or {}).get(p.id),  # última análise guardada: data e se ainda vale
     }

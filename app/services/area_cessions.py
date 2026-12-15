@@ -185,7 +185,7 @@ def cession_dict(c: AreaCession, clients: dict[int, AreaClient] | None = None, p
         "id": c.id, "property_id": c.property_id, "kind": c.kind, "kind_label": kind[0], "grantor_role": kind[1], "lessee_role": kind[2],
         "lessee_id": c.lessee_id if lessee else None, "lessee_name": lessee.name if lessee else c.lessee_name, "lessee_document": fmt_document(lessee.document or "") if lessee else "",
         "grantors": [{**g, "share_label": fmt_pct(float(g.get("share") or 0)) if g.get("share") else ""} for g in (c.grantors or [])],
-        "whole": c.whole, "area_ha": c.area_ha, "area_label": fmt_ha(c.area_ha), "pct": round(100 * c.area_ha / total, 1) if total else None,
+        "whole": c.whole, "area_ha": c.area_ha, "area_label": fmt_ha(c.area_ha, 4), "pct": round(100 * c.area_ha / total, 1) if total else None,
         "start": fmt_date(c.start_date), "end": fmt_date(c.end_date), "years": _years(c.start_date, c.end_date),
         "harvests": harvests(c.start_date, c.end_date), "uses": c.uses or [], "improvements": c.improvements or [],
         "price": c.price or {}, "witnesses": c.witnesses or [], "sign_place": c.sign_place or "", "sign_date": fmt_date(c.sign_date),
@@ -273,7 +273,7 @@ def save_cession(db: Session, scope: Any, prop_id: Any, data: dict, user_email: 
         if area <= 0:
             raise AreaRecordError("Informe a área cedida, em hectares.")
         if total and area > total + 0.005:
-            raise AreaRecordError(f"A área cedida passa da área do imóvel ({fmt_ha(total)}).")
+            raise AreaRecordError(f"A área cedida passa da área do imóvel ({fmt_ha(total, 4)}).")
     start = parse_date(data.get("start"), "início")
     end = parse_date(data.get("end"), "fim")
     if not start or not end:
@@ -284,14 +284,17 @@ def save_cession(db: Session, scope: Any, prop_id: Any, data: dict, user_email: 
         others = [x for x in list_cessions(db, scope, prop.id) if x.id != c.id and not x.ended_on and x.start_date and x.end_date and x.start_date < end and x.end_date > start]
         used = sum(x.area_ha for x in others)
         if used + area > total + 0.005:
-            raise AreaRecordError(f"No mesmo período já há {fmt_ha(used)} cedidos. Sobram {fmt_ha(max(total - used, 0))} deste imóvel.")
+            raise AreaRecordError(f"No mesmo período já há {fmt_ha(used, 4)} cedidos. Sobram {fmt_ha(max(total - used, 0), 4)} deste imóvel.")
     price: dict[str, str] = {}
     if kind == "arrendamento":
-        price = {k: _clean(data.get(f"price_{k}"), 120) for k in ("value", "payment", "readjust", "due", "place")}
+        price = {k: _clean(data.get(f"price_{k}"), 200 if k == "value" else 120) for k in ("value", "payment", "readjust", "due", "place")}
+        # o que a tela usa para reabrir o formulário (valor, período e vencimento separados)
+        price |= {k: _clean(data.get(f"price_{k}"), 20) for k in ("amount", "per", "due_day", "due_month") if data.get(f"price_{k}")}
         if not price["value"]:
             raise AreaRecordError("Informe o valor do arrendamento.")
     elif kind == "parceria":
         price = {k: _clean(data.get(f"price_{k}"), 120) for k in ("share", "delivery")}
+        price["share"] = price["share"].rstrip("% ").strip()
         if not price["share"]:
             raise AreaRecordError("Informe a parte dos proprietários na produção, em %.")
     witnesses = []
@@ -330,7 +333,7 @@ def checks(db: Session, scope: Any, c: AreaCession) -> list[dict]:
         out.append({"ok": ok, "title": title, "detail": detail, "block": block and not ok, "fix": fix if not ok else None})
 
     add(not total or c.area_ha <= total + 0.005, "A área cedida cabe no imóvel",
-        f"{fmt_ha(c.area_ha).replace(' ha', '')} de {fmt_ha(total)}" + (" · o imóvel inteiro" if c.whole else "") if total else fmt_ha(c.area_ha), block=True)
+        f"{fmt_ha(c.area_ha, 4).replace(' ha', '')} de {fmt_ha(total, 4)}" + (" · o imóvel inteiro" if c.whole else "") if total else fmt_ha(c.area_ha, 4), block=True)
     shares = [float(g.get("share") or 0) for g in c.grantors or []]
     soma = round(sum(shares), 2)
     names = ", ".join(g["name"] for g in c.grantors or [])
@@ -460,9 +463,30 @@ def renew(db: Session, scope: Any, c: AreaCession, user_email: str = "") -> Area
     return new
 
 
+def links(db: Session, scope: Any, c: AreaCession) -> list[str]:
+    """O que depende deste contrato: semoventes e glebas de quem usa o imóvel. Com algo aqui, não dá para excluir."""
+    from app.models.area_livestock import AreaLivestockGroup
+    from app.models.area_record import AreaGleba
+
+    out = []
+    if c.lessee_id:
+        n = sum(g.quantity or 0 for g in _scope_rows(db, scope, AreaLivestockGroup).filter(
+            AreaLivestockGroup.client_id == c.lessee_id, AreaLivestockGroup.property_id == c.property_id).all())
+        if n:
+            out.append(f"{n} {'semovente' if n == 1 else 'semoventes'}")
+        lessee = db.get(AreaClient, c.lessee_id)
+        doc = digits(lessee.document or "") if lessee else ""
+        if doc:
+            g = sum(1 for x in _scope_rows(db, scope, AreaGleba).filter(AreaGleba.property_id == c.property_id).all() if digits(x.beneficiary_document or "") == doc)
+            if g:
+                out.append(f"{g} {'gleba' if g == 1 else 'glebas'}")
+    return out
+
+
 def delete_cession(db: Session, scope: Any, c: AreaCession) -> None:
-    if c.status != "rascunho":
-        raise AreaRecordError("Só dá para excluir um rascunho. Um contrato emitido ou assinado se encerra e fica no histórico.")
+    tied = links(db, scope, c)
+    if tied:
+        raise AreaRecordError(f"Este contrato tem {' e '.join(tied)} vinculados. Tire esse vínculo antes de excluir, ou encerre o contrato.")
     db.delete(c)
     db.flush()
 
@@ -489,7 +513,7 @@ def by_property(db: Session, scope: Any, clients: dict[int, AreaClient]) -> dict
             own = [{"client_id": c0.id, "name": c0.name, "document_label": fmt_document(c0.document or ""), "share": 100.0, "share_label": "100%", "marital_status": c0.marital_status or ""}]
         else:
             own = []
-        items = [cession_dict(c, clients, p) for c in ces.get(pid, [])]
+        items = [{**cession_dict(c, clients, p), "links": links(db, scope, c)} for c in ces.get(pid, [])]
         names = [o["name"] for o in own]
         out[pid] = {"owners": own, "cessions": items, "owner_ids": [o["client_id"] for o in own],
                     "owners_label": " e ".join(names) if len(names) <= 2 else f"{names[0]} e outros {len(names) - 1}",
@@ -518,9 +542,9 @@ def overview(db: Session, scope: Any, prop_id: Any) -> dict:
         raise AreaRecordError("Não achei esse imóvel. Atualize a página e tente de novo.")
     clients = {c.id: c for c in list_clients(db, scope)}
     return {
-        "property": {"id": prop.id, "name": prop.name, "location": prop.location or "", "total_area_ha": total_area(prop), "total_label": fmt_ha(total_area(prop))},
+        "property": {"id": prop.id, "name": prop.name, "location": prop.location or "", "total_area_ha": total_area(prop), "total_label": fmt_ha(total_area(prop), 4)},
         "owners": owners(db, scope, prop, clients), "cessions": [cession_dict(c, clients, prop) for c in list_cessions(db, scope, prop.id)],
         "clients": [{"id": c.id, "name": c.name, "document_label": fmt_document(c.document or ""), "marital_status": c.marital_status or ""} for c in clients.values()],
-        "kinds": {k: {"name": v[0], "grantors": v[1], "lessee": v[2]} for k, v in KINDS.items()},
+        "kinds": {k: {"name": v[0], "grantors": v[1], "lessee": v[2], "grantor": v[3]} for k, v in KINDS.items()},
         "uses": USES, "improvements": IMPROVEMENTS, "marital": MARITAL,
     }

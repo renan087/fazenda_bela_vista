@@ -112,7 +112,6 @@ def test_signed_pdf_end_and_renew(office):
     assert ok["data"]["cessions"][0]["status"] == "assinado"
     assert office.app.get(f"/sisgeo/cessoes/{cid}/assinado").content == b"%PDF-1.4 x"
     assert "já está assinado" in office.cede(office.p, office.carlos, [office.paulo], id=cid).json()["message"]
-    assert "rascunho" in office.post(f"/sisgeo/cessoes/{cid}/excluir").json()["message"]
     renewed = office.post(f"/sisgeo/cessoes/{cid}/renovar").json()
     assert renewed["data"]["cessions"][0]["status"] == "rascunho" and len(renewed["data"]["cessions"]) == 2
     office.post(f"/sisgeo/cessoes/{renewed['cession_id']}/excluir")
@@ -129,6 +128,32 @@ def test_client_sees_ceded_property_and_glebas_and_livestock_accept_it(office):
     assert [p["id"] for p in mine["properties"]] == [office.p]
     assert office.carlos in mine["properties"][0]["lessee_ids"]
     assert area_cessions.usable_property_ids(db, Scope(1, ADMIN), office.carlos) == {office.p}
+
+
+def test_signed_contract_is_deleted_only_without_livestock_or_glebas(office):
+    from app.models.area_livestock import AreaLivestockGroup
+
+    cid = office.cede(office.p, office.carlos, [office.paulo]).json()["cession_id"]
+    office.post(f"/sisgeo/cessoes/{cid}/emitir")
+    db = next(office.app.app.dependency_overrides[get_db]())
+    db.add(AreaLivestockGroup(organization_id=1, client_id=office.carlos, property_id=office.p, place="Fazenda", species="Bovino", category="Vaca", quantity=12, unit_value=3000, created_by=ADMIN))
+    db.commit()
+    card = office.records()["properties"][0]["cessions"][0]
+    assert card["links"] == ["12 semoventes"]
+    blocked = office.post(f"/sisgeo/cessoes/{cid}/excluir").json()
+    assert blocked["ok"] is False and "12 semoventes" in blocked["message"]
+    db.query(AreaLivestockGroup).delete()
+    db.commit()
+    gone = office.post(f"/sisgeo/cessoes/{cid}/excluir").json()
+    assert gone["ok"] and gone["message"] == "Contrato de cessão excluído." and gone["data"]["cessions"] == []
+
+
+def test_areas_keep_four_decimals_like_the_registry():
+    from app.services.area_records import fmt_ha, parse_ha
+
+    assert parse_ha("150,4322", "área") == 150.4322
+    assert fmt_ha(150.4322, 4) == "150,4322 ha" and fmt_ha(150.4322) == "150,43 ha"
+    assert area_cession_pdf.ha_label(150.4322) == "150,4322 hectares"
 
 
 def test_other_user_does_not_reach_the_cession(office):
