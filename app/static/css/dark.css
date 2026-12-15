@@ -11131,6 +11131,12 @@ html[data-sf-theme="dark"] .gi .av-fd>input::placeholder { color: #A3ACA6; }
 html[data-sf-theme="dark"] .av-fd>em { color: var(--mut); }
 html[data-sf-theme="dark"] .av-wz-f { background: #121916; }
 html[data-sf-theme="dark"] .av-wz-f span { color: var(--sub); }
+html[data-sf-theme="dark"] .av-cat-l { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .av-cat-o { background: none; color: #E8EDE9; }
+html[data-sf-theme="dark"] .av-cat-o+.av-cat-o { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .av-cat-o:hover, html[data-sf-theme="dark"] .av-cat-o.is-on { background: #1D2A1D; }
+html[data-sf-theme="dark"] .av-cat-o small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .av-cat-nt { color: #7FD69B; }
 html[data-sf-theme="dark"] .gi .av-tp [role=radio] { background: #121916; color: var(--sub); }
 html[data-sf-theme="dark"] .gi .av-tp [role=radio]:hover { border-color: #2A4626; }
 html[data-sf-theme="dark"] .gi .av-tp [role=radio][aria-checked="true"] { border-color: #6F9F5C; background: var(--brl); color: #9BCB6B; }

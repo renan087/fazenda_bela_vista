@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, deferred, mapped_column, validates
 
 from app.db.base import Base
@@ -254,3 +254,16 @@ class AreaValuationReport(Base):
     pdf: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AreaImprovementCatalog(Base):
+    """Nomes de benfeitorias usados pelos bancos (código, unidade e RTA), com o tipo do SiSGeo. Sugestão no cadastro."""
+
+    __tablename__ = "area_improvement_catalog"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="outra")
+    unit: Mapped[str] = mapped_column(String(30), default="un")
+    rta: Mapped[bool] = mapped_column(Boolean, default=False)  # só guardado; não aparece para o usuário

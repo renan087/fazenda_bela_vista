@@ -13,6 +13,8 @@
   const PID = D.property.id;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const P = {
+    celeiro: 'M3 21V10l9-6 9 6v11M3 21h18M8 21v-7h8v7M8 14l8 7M16 14l-8 7',
+    silo: 'M6 21V8a6 3 0 0 1 12 0v13M6 21h12M6 12h12M6 16h12M18 10h2v11',
     banco: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18M12 3l9 5H3z', pessoa: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
     casa: 'M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6', cerca: 'M4 21V6l2-2 2 2v15M16 21V6l2-2 2 2v15M4 10h16M4 16h16', curral: 'M3 20V9h18v11M3 13h18M8 9v11M16 9v11',
     gota: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z', raio: 'M13 2 4 14h7l-1 8 9-12h-7z', mapa: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
@@ -23,7 +25,7 @@
     alert: 'M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', troca: 'M4.5 8.5h13M14 5l3.5 3.5L14 12M19.5 15.5h-13M10 12l-3.5 3.5L10 19',
   };
   const ic = (k, s = 18, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
-  const ICONE = { construcao: 'casa', cerca: 'cerca', curral: 'curral', poco: 'gota', reserv: 'gota', irrig: 'gota', eletrica: 'raio', estrada: 'mapa', lavoura: 'folha', outra: 'mais' };
+  const ICONE = { construcao: 'casa', animais: 'celeiro', armazem: 'silo', cerca: 'cerca', curral: 'curral', poco: 'gota', reserv: 'gota', irrig: 'gota', eletrica: 'raio', estrada: 'mapa', lavoura: 'folha', outra: 'mais' };
   const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const num = (v, c = 2) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: c, maximumFractionDigits: c });
   const numCurto = (v) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
@@ -331,6 +333,9 @@
   const wizard = (id) => {
     const old = id ? D.calc.benfeitorias.find((b) => b.id === id) : null;
     const st = old ? { ...old, fotos: [...(old.fotos || [])] } : { tipo: 'construcao', nome: '', material: '', unidade: '', qtd: 0, ano: '', custo: 0, estado: 1, uso: 0, cessao: true, fotos: [] };
+    st.auto = old ? old.nome : '';
+    const CAT = OP.catalogo || [];
+    const sem = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
     let passo = old ? 4 : 1;
     let subindo = 0;
     const tipo = () => OP.tipos.find((t) => t.key === st.tipo);
@@ -339,10 +344,10 @@
     const ED = ['Como nova, sem reparos', 'Pequenos reparos de conservação', 'Reparos simples', 'Reparos importantes', 'Reparos grandes', 'Sem valor de uso'];
     const UD = ['Usada por inteiro', 'Boa parte em uso', 'Metade em uso', 'Quase sem uso'];
     const p1 = () => `<p class="av-q">Que tipo de benfeitoria é?</p><div class="av-tp" role="radiogroup" aria-label="Tipo de benfeitoria">${OP.tipos.map((t) => `<button type="button" role="radio" aria-checked="${t.key === st.tipo}" data-tipo="${t.key}">${ic(ICONE[t.key], 21)}<span>${esc(t.label)}</span></button>`).join('')}</div>
-      <div class="av-fds">${fd('nome', 'Nome', st.nome, `maxlength="120" placeholder="${esc(tipo()?.label || 'Ex.: Casa sede')}"`)}${fd('material', 'Material ou padrão · opcional', st.material, 'maxlength="240" placeholder="Ex.: alvenaria, telha cerâmica"')}</div>`;
+      <div class="av-fds"><div class="av-cat">${fd('nome', 'Nome', st.nome, `maxlength="120" placeholder="Comece a digitar · ex.: curral, silo" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="av-cat-l"`)}<div class="av-cat-l" id="av-cat-l" role="listbox" aria-label="Benfeitorias sugeridas" data-cat hidden></div><small class="av-cat-nt" data-cat-nt role="status"></small></div>${fd('material', 'Material ou padrão · opcional', st.material, 'maxlength="240" placeholder="Ex.: alvenaria, telha cerâmica"')}</div>`;
     const p2 = () => {
       const t = tipo();
-      const units = [t.unit, ...t.units];
+      const units = [...new Set([...(st.unCat && st.auto === st.nome ? [st.unCat] : []), t.unit, ...t.units])];
       const outra = st.unidade && !units.includes(st.unidade);
       const un = st.unidade || t.unit;
       return `<p class="av-q">Qual o tamanho e quando foi feita?</p>
@@ -409,6 +414,54 @@
         subindo -= 1; desenha(g);
       }
     };
+    const marcaTipo = (b, item) => {
+      st.tipo = item.tipo; st.unidade = item.unidade; st.unCat = item.unidade; st.auto = item.nome;
+      b.querySelectorAll('[data-tipo]').forEach((y) => {
+        const on = y.dataset.tipo === item.tipo;
+        y.setAttribute('aria-checked', String(on));
+        if (on) { y.classList.remove('is-auto'); void y.offsetWidth; y.classList.add('is-auto'); }
+      });
+      const nt = b.querySelector('[data-cat-nt]');
+      if (nt) nt.textContent = `Tipo ${tipo().label} e unidade ${item.unidade} marcados pelo nome. Pode trocar.`;
+    };
+    const ligaCat = (b) => {
+      const inp = b.querySelector('[name=nome]'); const lst = b.querySelector('[data-cat]');
+      if (!inp || !lst) return;
+      let achados = []; let sel = -1;
+      const fecha = () => { lst.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); sel = -1; };
+      const realce = (nome, q) => {
+        const i = sem(nome).indexOf(q.split(' ')[0]);
+        return i < 0 || !q ? esc(nome) : `${esc(nome.slice(0, i))}<strong>${esc(nome.slice(i, i + q.split(' ')[0].length))}</strong>${esc(nome.slice(i + q.split(' ')[0].length))}`;
+      };
+      const pinta = () => {
+        const q = sem(inp.value);
+        if (!q) { fecha(); return; }
+        const pal = q.split(' ');
+        achados = CAT.filter((c) => pal.every((p) => sem(c.nome).includes(p)))
+          .sort((a, z) => (sem(z.nome).startsWith(q) - sem(a.nome).startsWith(q)) || a.nome.localeCompare(z.nome, 'pt-BR')).slice(0, 8);
+        if (!achados.length || (achados.length === 1 && sem(achados[0].nome) === q)) { fecha(); return; }
+        const T = Object.fromEntries(OP.tipos.map((t) => [t.key, t.label]));
+        lst.innerHTML = achados.map((c, i) => `<button type="button" class="av-cat-o${i === sel ? ' is-on' : ''}" role="option" id="av-cat-${i}" aria-selected="${i === sel}" data-i="${i}" tabindex="-1"><span class="av2-ri" aria-hidden="true">${ic(ICONE[c.tipo] || 'mais', 17)}</span><span><b>${realce(c.nome, q)}</b><small>${esc(T[c.tipo] || '')} · ${esc(c.unidade)}</small></span></button>`).join('');
+        lst.hidden = false; inp.setAttribute('aria-expanded', 'true');
+        if (sel >= 0) inp.setAttribute('aria-activedescendant', `av-cat-${sel}`); else inp.removeAttribute('aria-activedescendant');
+      };
+      const escolhe = (c) => { inp.value = c.nome; st.nome = c.nome; marcaTipo(b, c); fecha(); };
+      inp.addEventListener('input', () => {
+        sel = -1; pinta();
+        const q = sem(inp.value); const ex = CAT.find((c) => sem(c.nome) === q);
+        if (ex && sem(st.auto) !== q) { st.nome = ex.nome; marcaTipo(b, ex); }
+      });
+      inp.addEventListener('focus', pinta);
+      inp.addEventListener('keydown', (e) => {
+        if (lst.hidden) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + achados.length + 1) % (achados.length + 1); if (sel === achados.length) sel = -1; pinta(); const o = lst.querySelector('.is-on'); if (o) o.scrollIntoView({ block: 'nearest' }); }
+        else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); escolhe(achados[sel]); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecha(); }
+      });
+      lst.addEventListener('mousedown', (e) => e.preventDefault());
+      lst.addEventListener('click', (e) => { const o = e.target.closest('[data-i]'); if (o) escolhe(achados[Number(o.dataset.i)]); });
+      inp.addEventListener('blur', () => setTimeout(fecha, 120));
+    };
     const liga = (g) => {
       const b = g.corpo.querySelector('[data-wz-b]');
       b.querySelectorAll('[data-tipo]').forEach((t) => t.addEventListener('click', () => {
@@ -416,10 +469,11 @@
         st.tipo = t.dataset.tipo;
         if (mudou) st.unidade = tipo().unit;
         b.querySelectorAll('[data-tipo]').forEach((y) => y.setAttribute('aria-checked', String(y === t)));
+        const nt = b.querySelector('[data-cat-nt]'); if (nt) nt.textContent = '';
         const nome = b.querySelector('[name=nome]');
-        nome.placeholder = tipo().label;
         if (!nome.value.trim()) nome.focus({ preventScroll: true });
       }));
+      ligaCat(b);
       ligaSeg(b, (k, v) => {
         if (k === 'estado' || k === 'uso') { const d = b.querySelector(`[data-det="${k}"]`); if (d) d.textContent = (k === 'estado' ? ED : UD)[Number(v)]; }
         if (k === 'unidade') { const su = b.querySelector('[data-suf]'); if (su) su.textContent = v === '__outra' ? '' : v; }

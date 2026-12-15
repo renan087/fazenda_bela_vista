@@ -14,13 +14,16 @@ from typing import Any
 from sqlalchemy.orm import Session, undefer
 
 from app.models.area_record import AreaProperty, AreaValuation, AreaValuationPhoto, AreaValuationReport
+from app.services.area_improvement_catalog import items as catalog_items
 from app.services.area_records import AreaRecordError, _org, fmt_ha, get_property
 
 TIPOS = [  # chave, rótulo, unidade sugerida, outras unidades
-    ("construcao", "Construção", "m²", ["un"]), ("cerca", "Cerca", "km", ["m"]), ("curral", "Curral", "m linear", ["m²", "un"]),
-    ("poco", "Poço", "m", ["un"]), ("reserv", "Reservatório", "m³", ["litros", "ha"]), ("irrig", "Irrigação", "ha", ["m", "m³"]),
-    ("eletrica", "Rede elétrica", "km", ["m", "kVA", "kWp"]), ("estrada", "Estrada", "km", ["m"]), ("lavoura", "Lavoura ou pasto", "ha", ["plantas"]),
-    ("outra", "Outra", "un", ["m", "m²", "m³"]),
+    ("construcao", "Construção", "m²", ["un"]), ("animais", "Instalação para animais", "m²", ["un", "m linear"]),
+    ("armazem", "Armazém e silo", "tonelada", ["m²", "m³", "un"]), ("cerca", "Cerca", "km", ["m"]),
+    ("curral", "Curral", "m linear", ["m", "m²", "m³", "un"]), ("poco", "Poço", "m", ["un"]),
+    ("reserv", "Reservatório", "m³", ["litros", "ha", "ha de lâmina d'água", "m³ de tanque", "un"]), ("irrig", "Irrigação", "ha", ["m", "m³"]),
+    ("eletrica", "Rede elétrica", "km", ["m", "kW", "kVA", "kWp", "m²", "un"]), ("estrada", "Estrada", "km", ["m"]), ("lavoura", "Lavoura ou pasto", "ha", ["plantas"]),
+    ("outra", "Outra", "un", ["m", "m²", "m³", "ha", "km"]),
 ]
 TIPO = {t[0]: t for t in TIPOS}
 ESTADOS = ["Ótimo", "Bom", "Regular", "Precário", "Mau", "Péssimo"]
@@ -515,7 +518,7 @@ def state(db: Session, scope: Any, property_id: Any) -> dict:
         "docs": docs["items"],
         "reports": [{"id": r.id, "number": r.number, "value": brl(r.value), "date": r.created_at.strftime("%d/%m/%Y") if r.created_at else "", "purpose": r.purpose}
                     for r in reps[:20]],
-        "options": {"tipos": [{"key": t[0], "label": t[1], "unit": t[2], "units": t[3]} for t in TIPOS], "estados": ESTADOS,
+        "options": {"tipos": [{"key": t[0], "label": t[1], "unit": t[2], "units": t[3]} for t in TIPOS], "catalogo": catalog_items(db), "estados": ESTADOS,
                     "usos": [{"label": n, "pct": int(f * 100)} for n, f in USOS], "fator": FATOR,
                     "classes": [{"key": c[0], "name": c[1], "fator": c[2]} for c in CLASSES], "limites": [[k, t] for k, t in LIMITES.items()],
                     "acessos": [{"label": n, "fator": f} for n, f in ACESSOS], "grupos": [{"key": g[0], "name": g[1], "color": g[2]} for g in GRUPOS]},

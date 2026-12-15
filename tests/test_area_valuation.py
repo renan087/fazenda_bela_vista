@@ -136,3 +136,29 @@ def test_checklist_and_emission_with_bank_and_art(area_app):  # noqa: F811
     data = o.post(base + "/salvar", parte="ideal_ha", valor="9000").json()["data"]
     assert data["valuation"]["laudo"]["number"] == out["data"]["number"] and data["valuation"]["emissao"]["banco"].startswith("Banco Exemplo")
     assert data["history"][0]["laudos"][0]["number"] == out["data"]["number"]
+
+
+def test_bank_improvement_names_are_suggested_with_type_and_unit_and_rta_stays_hidden(area_app):  # noqa: F811
+    from app.db.session import get_db
+    from app.models.area_record import AreaImprovementCatalog
+
+    o = Office(area_app)
+    prop = o.prop(o.client("Paulo Exemplo", "111.444.777-35"))
+    base = f"/sisgeo/imoveis/{prop}/avaliacao"
+    data = o.post(base + "/salvar", parte="ideal_ha", valor="9000").json()["data"]
+    cat = {c["nome"]: c for c in data["options"]["catalogo"]}
+    assert len(cat) == 139 and set(next(iter(cat.values()))) == {"nome", "tipo", "unidade"}
+    assert cat["Secador"] == {"nome": "Secador", "tipo": "armazem", "unidade": "tonelada"}
+    assert cat["Curral em cordoalha"]["unidade"] == "m linear" and cat["Free stall"]["tipo"] == "animais"
+    assert cat["Tanque escavado para aquicultura"]["unidade"] == "ha de lâmina d'água"
+    assert sum(1 for n in cat if n.startswith("Silo trincheira")) == 1
+    tipos = {t["key"] for t in data["options"]["tipos"]}
+    assert {"animais", "armazem"} <= tipos and {c["tipo"] for c in cat.values()} <= tipos
+    db = next(o.app.app.dependency_overrides[get_db]())
+    assert db.query(AreaImprovementCatalog).count() == 139 and db.query(AreaImprovementCatalog).filter_by(code=213).one().rta
+    db.close()
+    # tipo novo com a unidade do banco; a pessoa pode ter trocado o tipo, e o que ela marcou é o que fica
+    _save(o, prop, "benfeitoria", {"id": "s1", "tipo": "armazem", "nome": "Silo metálico", "unidade": "tonelada", "qtd": "500", "custo": "300", "estado": 1, "uso": 0})
+    calc = _save(o, prop, "benfeitoria", {"id": "s2", "tipo": "construcao", "nome": "Silo de madeira", "unidade": "tonelada", "qtd": "100", "custo": "200", "estado": 1, "uso": 0})
+    b = {x["id"]: x for x in calc["benfeitorias"]}
+    assert b["s1"]["tipo"] == "armazem" and b["s1"]["unidade"] == "tonelada" and b["s2"]["tipo"] == "construcao"
