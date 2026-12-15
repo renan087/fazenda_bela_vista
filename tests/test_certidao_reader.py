@@ -222,3 +222,12 @@ def test_baixa_com_registro_citado_errado_casa_pela_cedula_e_grau_por_extenso():
     assert not any("não casou" in a for a in r["avisos"])
     assert any("AV-5 cita o R-2, mas a cédula é do R-3" in a for a in r["avisos"])
     assert cr._cedula("contrato no valor de Cz$9.000.000,00") == ("", "")
+
+
+def test_baixa_guarda_onde_esta_na_certidao():
+    r = cr.parse([PROSA[:PROSA.index("AV-21")], PROSA[PROSA.index("AV-21"):]], today=date(2026, 12, 15))
+    by = {o["ref"]: o for o in r["onus"]}
+    b = by["R-15"]
+    assert (b["baixa_ref"], b["baixa_pg"], b["baixa_data"], b["baixa_motivo"], b["baixa_aviso"]) == ("AV-21", 2, "05/06/2016", "por quitação", "")
+    assert by["R-19"]["baixa_ref"] == "AV-27" and by["R-19"]["baixa_aviso"] == "A AV-27 cita o R-18; a cédula é do R-19"
+    assert "baixa_ref" not in by["R-24"]

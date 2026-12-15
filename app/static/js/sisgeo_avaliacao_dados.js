@@ -15,7 +15,7 @@ window.SisgeoLaudoDados = (() => {
   const abre = (cx) => {
     const { I, ic, esc, PID, csrf, toast, seg, ligaSeg, valSeg } = cx;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, carregando: true };
+    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, editOnus: -1, carregando: true };
 
     // ---------------------------------------------------------- pecinhas
     const TAGS = {
@@ -199,51 +199,70 @@ window.SisgeoLaudoDados = (() => {
     };
 
     // ---------------------------------------------------------- passo 3 · ônus
+    // onde está na certidão: abre o PDF guardado na ficha naquela página; certidão só enviada (sem guardar) vira etiqueta
+    const pgCert = (ref, pg) => {
+      if (!ref && !pg) return '<span class="avd-pgl is-vz">—</span>';
+      const t = `${esc(ref || 'Certidão')}${pg ? ` · p. ${pg}` : ''}`;
+      const F = st.L?.fonte || {};
+      if (F.origem === 'ficha' && F.kind && pg) {
+        const url = `/sisgeo/imoveis/${PID}/documentos/pdf?tipo=${encodeURIComponent(F.kind)}&versao=${encodeURIComponent(F.version || '')}#page=${pg}`;
+        return `<a class="avd-pgl" href="${url}" target="_blank" rel="noopener" aria-label="Abrir a certidão na página ${pg} (${esc(ref || '')})">${ic('doc', 13)}${t}</a>`;
+      }
+      return `<span class="avd-pgl">${ic('doc', 13)}${t}</span>`;
+    };
     const onusCard = (o, i) => {
       const sit = o.situacao; const cls = sit === 'baixada' ? ' off' : sit === 'vencida' ? ' ven' : '';
-      const pills = { vigor: pill('b', 'Em vigor'), vencida: pill('a', 'Vencida, sem baixa'), baixada: pill('s', 'Baixada') };
-      const chips = [
-        ...(o.aditivos || []).map((a) => `<i class="avd-ch">${ic('doc', 12)}Aditivo · ${esc(a)}</i>`),
-        o.safra ? `<i class="avd-ch">${ic('folha', 12)}Não grava a terra</i>` : '',
-        o.leilao ? `<i class="avd-ch">${ic('balanca', 12)}Valor para leilão ${esc(o.leilao)}</i>` : '',
+      const pills = { vigor: pill('b', 'Em vigor'), vencida: pill('a', 'Sem baixa') };
+      const aberto = st.abertoOnus === i; const editando = st.editOnus === i;
+      const tit = o.credor || (contrato(o) ? (o.tipo || 'Contrato') : 'Credor não identificado');
+      const sub = [o.credor || contrato(o) ? o.tipo : '', sit === 'baixada' && o.cedula ? o.cedula.replace(/^.*?(n[º°o]\.?\s*\S+)$/i, 'Cédula $1') : ''].filter(Boolean).join(' · ');
+      const venc = sit === 'baixada' ? `<i class="avd-bxd">${ic('check', 13, 2.4)}Baixada${o.baixa_data ? ` em ${esc(o.baixa_data)}` : (o.baixa ? ` · ${esc(o.baixa)}` : '')}</i>`
+        : o.vencimento ? `${sit === 'vencida' ? 'Venceu ' : ''}${esc(o.vencimento)}` : '<span class="avd-mut">Não lido</span>';
+      const det = [
+        o.cedula ? `<span>${esc(o.cedula)}${o.data ? ` · formalizada em ${esc(o.data)}` : ''}</span>` : (o.data ? `<span>Formalizada em ${esc(o.data)}</span>` : ''),
+        ...(o.aditivos || []).map((a) => `<i class="avd-ch">${ic('doc', 12)}Aditivo ${esc(a)}</i>`),
+        o.safra ? `<i class="avd-ch">${ic('folha', 12)}Penhor de safra · não grava a terra</i>` : '',
+        o.leilao ? `<i class="avd-ch">${ic('balanca', 12)}Leilão ${esc(o.leilao)}</i>` : '',
         o.ia ? `<i class="avd-ch ia">${ic('raio', 12)}Lido com IA · confira</i>` : '',
       ].filter(Boolean).join('');
-      const venc = sit === 'baixada' ? `Baixada <b>${esc(o.baixa ? `pela ${o.baixa}` : '')}</b>` : o.vencimento ? `${sit === 'vencida' ? 'Venceu' : 'Vence'} <b>${esc(o.vencimento)}</b>` : 'Vencimento <b>não lido</b>';
-      const aberto = st.abertoOnus === i;
-      const edit = aberto ? `<div class="avd-oe" data-oe="${i}">
+      const edit = editando ? `<div class="avd-oe" data-oe="${i}">
           <div class="avd-g2">${fd('o_tipo', 'Tipo', o.tipo, '', 'maxlength="60"')}${fd('o_credor', 'Credor', o.credor, '', 'maxlength="80" placeholder="Banco ou cooperativa"')}</div>
           <div class="avd-g3">${fd('o_valor', 'Valor', o.valor, '', 'maxlength="40" placeholder="R$ 0,00"')}${fd('o_venc', 'Vencimento', o.vencimento, '', 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}${fd('o_ref', 'Registro', o.ref, '', 'maxlength="12" placeholder="R-1"')}</div>
           ${seg('o_sit', SITU, sit, 'is-3')}
           <div class="avd-oe-a"><button type="button" class="av-lk is-danger" data-o-tira="${i}">${ic('trash', 15)}Tirar da lista</button><button type="button" class="av-btn is-primary" data-o-ok="${i}">${ic('check', 15, 2.4)}Pronto</button></div></div>` : '';
-      return `<div class="avd-on${cls}${aberto ? ' is-ed' : ''}"><button type="button" class="avd-on-b" data-o-ed="${i}" aria-expanded="${aberto}"><span class="bk">${ic('banco', 20)}</span><div><b>${esc(o.tipo || 'Ônus')}${o.credor ? ` · ${esc(o.credor)}` : (contrato(o) ? '' : ' · credor não identificado')}</b><small>${esc(o.cedula || (contrato(o) ? 'Contrato registrado na matrícula' : 'Cédula não lida'))}</small>
-        <span class="avd-kv"><span>Valor <b>${esc(o.valor || '—')}</b></span>${o.data ? `<span>Formalizada <b>${esc(o.data)}</b></span>` : ''}<span>${venc}</span><span>Registro <b>${esc(o.ref || '—')}</b></span></span>
-        ${chips ? `<span class="avd-sub">${chips}</span>` : ''}${sit === 'vencida' ? '<span class="nt">Continua gravando o imóvel até a baixa no cartório. Peça ao banco o termo de quitação.</span>' : ''}</div>${pills[sit] || ''}</button>${edit}</div>`;
+      const detBox = aberto && !editando ? `<div class="avd-odt">${det}<button type="button" class="avd-oc" data-o-cor="${i}">${ic('edit', 14)}Corrigir</button></div>` : '';
+      const baixa = sit === 'baixada' && (o.baixa_ref || o.baixa) ? `<div class="avd-obl"><b>Baixa</b>${pgCert(o.baixa_ref || String(o.baixa).split(' ')[0], o.baixa_pg)}${o.baixa_motivo ? `<span>${esc(o.baixa_motivo)}</span>` : ''}${o.baixa_aviso ? `<span class="w">${ic('alert', 13)}${esc(o.baixa_aviso)}</span>` : ''}</div>` : '';
+      const nota = sit === 'vencida' ? `<p class="avd-ont">${ic('alert', 13)}Grava o imóvel até a baixa. Peça ao banco o termo de quitação.</p>` : '';
+      return `<div class="avd-ox${cls}${aberto ? ' is-ab' : ''}"><div class="avd-ox-r"><button type="button" class="avd-ox-b" data-o-ed="${i}" aria-expanded="${aberto}"><span class="bk">${ic('banco', 20)}</span><span class="avd-ox-t"><b>${esc(tit)}</b><small>${esc(sub || '—')}</small></span><span class="avd-ox-v">${esc(o.valor || '—')}</span><span class="avd-ox-d">${venc}</span></button><span class="avd-ox-c">${pgCert(o.ref, o.pg)}</span>${pills[sit] || '<span></span>'}<span class="avd-ox-cv" aria-hidden="true">${ic('chev', 16)}</span></div>${detBox}${baixa}${nota}${edit}</div>`;
     };
     const p3 = () => {
       const P = st.P; const L = st.L || {}; const on = st.d.onus;
-      const own = P.proprietarios.length ? P.proprietarios.map((o) => `<div class="avd-ow"><span class="in">${esc(o.name.split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase())}</span><div><b>${esc(o.name)}</b><small>${esc(o.doc || '')}</small></div><span class="pc">${esc(o.share)}</span><span class="avd-pg">${L.transmissao ? esc(`${L.transmissao.ref}${L.transmissao.data ? ` · ${L.transmissao.data}` : ''}`) : ''}</span></div>`).join('')
+      const ini = (n) => esc(n.split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase());
+      const own = P.proprietarios.length ? `<div class="avd-oo"><span class="avd-lb">Proprietários</span>${P.proprietarios.map((o) => `<span class="avd-pe"><span class="in">${ini(o.name)}</span>${esc(o.name)}${o.share ? ` <em>${esc(o.share)}</em>` : ''}</span>`).join('')}${L.transmissao ? `<span class="avd-oo-c">${pgCert(L.transmissao.ref, L.transmissao.pg)}</span>` : ''}</div>`
         : `<p class="avd-nt">Nenhum proprietário no cadastro. Cadastre em <a class="av-lk" href="${esc(P.cadastro.url)}" target="_blank" rel="noopener">Imóveis</a>.</p>`;
       const ativos = on.map((o, i) => [o, i]).filter(([o]) => o.situacao !== 'baixada');
       const vig = ativos.filter(([o]) => o.situacao === 'vigor'); const ven = ativos.filter(([o]) => o.situacao === 'vencida');
       const bx = on.map((o, i) => [o, i]).filter(([o]) => o.situacao === 'baixada');
       const semBx = ativos.filter(([o]) => !o.safra).map(([o]) => o);
       const soma = semBx.reduce((s, o) => s + Number(o.valor_num || 0), 0);
-      const bancos = new Set(semBx.map((o) => o.credor).filter(Boolean)).size;
       const hoje = new Date();
       const prox = semBx.map((o) => toDate(o.vencimento)).filter((x) => x && x >= hoje).sort((a, b) => a - b)[0];
       const fc = L.fecho_check;
-      return `<p class="avd-q">Proprietários, ônus e garantias</p><p class="avd-d">${st.L ? 'Lidos dos registros (R-) e averbações (AV-) da certidão. Toque num item para corrigir.' : 'Sem a certidão lida: adicione os ônus à mão, se houver.'}</p>
-        ${h('Proprietários hoje', st.L?.transmissao ? 'Do cadastro · último registro de transmissão' : 'Do cadastro', ' style="margin-top:0"')}${own}
-        ${h('Ônus e garantias', st.L ? 'Da certidão' : '')}
-        ${on.length ? `<div class="avd-sum"><div><span>Sem baixa no cartório</span><b>R$ ${brl(soma)}</b></div><div><span>Bancos</span><b>${bancos}</b></div><div><span>Próximo vencimento</span><b>${prox ? prox.toLocaleDateString('pt-BR') : '—'}</b></div></div>` : `<p class="avd-vz">${st.L ? 'A certidão não tem ônus.' : 'Nenhum ônus na lista.'}</p>`}
-        ${vig.length ? `<p class="avd-gh">Em vigor · ${vig.length}</p>${vig.map(([o, i]) => onusCard(o, i)).join('')}` : ''}
-        ${ven.length ? `<p class="avd-gh">Vencida, sem baixa · ${ven.length}</p>${ven.map(([o, i]) => onusCard(o, i)).join('')}` : ''}
-        ${fc ? `<div class="avd-${fc.ok ? 'ck' : 'war'}">${ic(fc.ok ? 'check' : 'alert', 16)}<span>${esc(fc.texto)}</span></div>` : ''}
-        ${(L.avisos || []).map((a) => `<div class="avd-war">${ic('alert', 16)}<span>${esc(a)}</span></div>`).join('')}
-        ${bx.length && st.verBx ? `<p class="avd-gh">Baixadas · ${bx.length}</p>${bx.map(([o, i]) => onusCard(o, i)).join('')}` : ''}
-        <div class="avd-mos">${bx.length ? `<button type="button" class="avd-mo" data-bx>${st.verBx ? 'Esconder os já baixados' : `Mostrar ${bx.length === 1 ? 'o já baixado' : `os ${bx.length} já baixados`}`}</button>` : ''}<button type="button" class="avd-mo" data-o-novo>${ic('mais', 15)}Adicionar ônus</button></div>
-        ${h('Situação do domínio', st.f.dominio ? 'Sugerida pela certidão' : '')}${seg('dominio', DOMINIOS.map((x) => [x, x]), st.d.dominio, 'is-3')}
-        <div class="avd-cat">${ic('grafico', 20)}<div><b>Resumo da matrícula na ficha do imóvel</b>Bancos, valores e datas de cada garantia, para quem consulta o imóvel</div><span class="avd-eb">Em breve</span></div>`;
+      // avisos que já aparecem dentro do card da baixa não se repetem soltos
+      const noCard = on.filter((o) => o.baixa_aviso).map((o) => `${o.baixa_ref} cita o`);
+      const avisos = (L.avisos || []).filter((a) => !noCard.some((t) => a.includes(t)));
+      const lista = [...vig, ...ven].map(([o, i]) => onusCard(o, i)).join('');
+      return `<div class="avd-ohd"><p class="avd-q">Proprietários, ônus e garantias</p>${fc ? (fc.ok ? pill('g', 'Fecho da certidão confere', 'check') : pill('a', 'Fecho não confere', 'alert')) : ''}</div>
+        ${own}
+        ${on.length ? `<div class="avd-sum is-4"><div><span>Sem baixa no cartório</span><b>R$ ${brl(soma)}</b></div><div><span>Em vigor</span><b>${vig.length}</b></div><div class="${ven.length ? 'a' : ''}"><span>Vencida, sem baixa</span><b>${ven.length}</b></div><div><span>Próximo vencimento</span><b>${prox ? prox.toLocaleDateString('pt-BR') : '—'}</b></div></div>`
+          : `<p class="avd-vz">${st.L ? 'A certidão não tem ônus.' : 'Nenhum ônus na lista.'}</p>`}
+        ${fc && !fc.ok ? `<div class="avd-war">${ic('alert', 16)}<span>${esc(fc.texto)}</span></div>` : ''}
+        ${avisos.map((a) => `<div class="avd-war">${ic('alert', 16)}<span>${esc(a)}</span></div>`).join('')}
+        ${lista ? `<div class="avd-oth" aria-hidden="true"><span></span><span>Ônus</span><span>Valor</span><span>Vencimento</span><span>Na certidão</span></div>${lista}` : ''}
+        ${bx.length ? `<button type="button" class="avd-obx" data-bx aria-expanded="${st.verBx}">Baixados · ${bx.length}<span class="cv${st.verBx ? ' on' : ''}">${ic('chev', 16)}</span></button>` : ''}
+        ${bx.length && st.verBx ? `<div class="avd-obxs">${bx.map(([o, i]) => onusCard(o, i)).join('')}</div>` : ''}
+        <button type="button" class="avd-oadd" data-o-novo>${ic('mais', 15)}Adicionar ônus</button>
+        <div class="avd-odm"><span class="avd-lb">Situação do domínio</span>${seg('dominio', DOMINIOS.map((x) => [x, x]), st.d.dominio, 'is-3')}</div>`;
     };
 
     // ---------------------------------------------------------- passo 4 · ambiente
@@ -362,9 +381,10 @@ window.SisgeoLaudoDados = (() => {
         dzEl.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) ler(g, f); });
       }
       const bx = b.querySelector('[data-bx]'); if (bx) bx.addEventListener('click', () => { lerOnus(g); st.abertoOnus = -1; st.verBx = !st.verBx; desenha(g); });
-      b.querySelectorAll('[data-o-ed]').forEach((x) => x.addEventListener('click', () => { const i = Number(x.dataset.oEd); lerOnus(g); st.abertoOnus = st.abertoOnus === i ? -1 : i; desenha(g); b.querySelector(`[data-oe="${i}"] input`)?.focus({ preventScroll: true }); }));
-      b.querySelectorAll('[data-o-ok]').forEach((x) => x.addEventListener('click', () => { lerOnus(g); st.abertoOnus = -1; desenha(g); }));
-      b.querySelectorAll('[data-o-tira]').forEach((x) => x.addEventListener('click', () => { st.d.onus.splice(Number(x.dataset.oTira), 1); st.abertoOnus = -1; desenha(g); }));
+      b.querySelectorAll('[data-o-cor]').forEach((x) => x.addEventListener('click', () => { const i = Number(x.dataset.oCor); lerOnus(g); st.editOnus = i; desenha(g); b.querySelector(`[data-oe="${i}"] input`)?.focus({ preventScroll: true }); }));
+      b.querySelectorAll('[data-o-ed]').forEach((x) => x.addEventListener('click', () => { const i = Number(x.dataset.oEd); lerOnus(g); st.abertoOnus = st.abertoOnus === i ? -1 : i; st.editOnus = -1; desenha(g); b.querySelector(`[data-oe="${i}"] input`)?.focus({ preventScroll: true }); }));
+      b.querySelectorAll('[data-o-ok]').forEach((x) => x.addEventListener('click', () => { lerOnus(g); st.editOnus = -1; desenha(g); }));
+      b.querySelectorAll('[data-o-tira]').forEach((x) => x.addEventListener('click', () => { st.d.onus.splice(Number(x.dataset.oTira), 1); st.abertoOnus = -1; st.editOnus = -1; desenha(g); }));
       const nv = b.querySelector('[data-o-novo]'); if (nv) nv.addEventListener('click', () => { lerOnus(g); st.d.onus.push({ ref: '', tipo: 'Hipoteca', credor: '', cedula: '', valor: '', valor_num: 0, data: '', vencimento: '', situacao: 'vigor', aditivos: [] }); st.abertoOnus = st.d.onus.length - 1; desenha(g); });
     };
     const salvar = async () => {

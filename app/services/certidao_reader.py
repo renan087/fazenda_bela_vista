@@ -856,13 +856,19 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             if kind == "baixa":
                 out["avisos"].append(f"A baixa {a['ref']} não casou com nenhum ônus lido. Confira na certidão (p. {page_of(a['start'])}).")
             continue
-        if by_ced and cited and by_ced["ref"] not in cited:
+        cita_errado = bool(by_ced and cited and by_ced["ref"] not in cited)
+        if cita_errado:
             out["avisos"].append(f"A {'baixa' if kind == 'baixa' else 'averbação'} {a['ref']} cita o {cited[0]}, mas a cédula é do {by_ced['ref']}. O SiSGeo ligou pela cédula.")
         d = _first_date(body)
         for target in targets:
             if kind == "baixa":
                 target["situacao"] = "baixada"
                 target["baixa"] = f"{a['ref']}{f' em {d.year}' if d else ''}"
+                fb = fold(body)
+                motivo = ("por quitação" if re.search(r"quitac|liquidac|pagamento", fb) else "por mandado judicial" if re.search(r"mandado|judicial|sentenca", fb)
+                          else "por falecimento" if "falecimento" in fb else "por cancelamento" if "cancel" in fb else "")
+                target.update({"baixa_ref": a["ref"], "baixa_pg": page_of(a["start"]), "baixa_data": br(d), "baixa_motivo": motivo,
+                               "baixa_aviso": f"A {a['ref']} cita o {cited[0]}; a cédula é do {target['ref']}" if cita_errado else ""})
             elif kind == "parcial":
                 target["aditivos"].append(a["ref"])
                 out["avisos"].append(f"A {a['ref']} libera só parte do imóvel da garantia do {target['ref']}; o ônus continua sobre o restante.")
