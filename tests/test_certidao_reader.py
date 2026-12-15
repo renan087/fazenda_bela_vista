@@ -121,3 +121,59 @@ def test_arquivo_errado():
         assert "PDF" in str(exc)
     else:
         raise AssertionError
+
+
+# ---- vencimento (casos reais de cartório, textos fictícios)
+from datetime import date as _d  # noqa: E402
+
+
+def test_vencimento_pega_a_parcela_final_e_nao_a_primeira():
+    b = ("R-28-5422 - CÉDULA RURAL PIGNORATÍCIA E HIPOTECÁRIA nº 40/01234-5, emitida em 09/12/2021, no valor de R$ 850.000,00, "
+         "pagável em 2 parcelas anuais, vencendo-se a primeira em 01/11/2021 e a última em 01/11/2022. Registrado em 15/12/2021.")
+    assert cr._formaliz(b) == _d(2021, 12, 9)
+    assert cr._due(b, _d(2021, 12, 9)) == _d(2022, 11, 1)
+
+
+def test_vencimento_com_ano_com_ponto_e_por_extenso():
+    assert cr._due("vencimento final em 01.11.2.022, Dou fé, 10/01/2023") == _d(2022, 11, 1)
+    assert cr._due("com vencimento em 1º de novembro de 2.022.") == _d(2022, 11, 1)
+    assert cr._due("vencível no dia primeiro de novembro de dois mil e vinte e dois") == _d(2022, 11, 1)
+    assert cr._due("vencimento: trinta e um (31) de outubro de dois mil e trinta") == _d(2030, 10, 31)
+
+
+def test_aditivo_fica_com_a_data_nova():
+    b = "AV-29-5422 - ADITIVO. Prorroga o vencimento da cédula nº 40/01234-5 de 01/11/2021 para 01/11/2022. Planalto, 20/10/2021."
+    assert cr._due(b, _d(2021, 12, 9), aditivo=True) == _d(2022, 11, 1)
+    b2 = "AV-30 - Fica alterado o vencimento final, passando a ser 15/06/2027, conforme aditivo datado de 02/03/2024."
+    assert cr._due(b2, aditivo=True) == _d(2027, 6, 15)
+
+
+def test_vencimento_antes_da_cedula_vira_aviso():
+    o = {"ref": "R-28", "data": "09/12/2021", "vencimento": "01/11/2021", "pg": 3}
+    avisos: list[str] = []
+    cr._confere_datas(o, avisos)
+    assert o["vencimento"] == "" and "antes da formalização" in avisos[0]
+
+
+def test_numero_de_contrato_e_avencas_nao_viram_vencimento():
+    assert cr._due("contrato de arrendamento e outras avenças, datado de 26/04/2010, contrato n° 509/12/2010") is None
+
+
+def test_formalizacao_ignora_documento_de_identidade_e_a_certidao():
+    b = ("R-4 - ALIENAÇÃO FIDUCIÁRIA. Fulano, RG nº 123, emitido(a) por SSP BA em 08/02/2023. Protocolo em 16/11/2026. "
+         "Cédula de Crédito Bancário nº 99/1, emitida em 05/11/2026, vencimento final: 19/10/2036. Certidão expedida em 07/12/2026.")
+    assert cr._formaliz(b) == _d(2026, 11, 5)
+    assert cr._due(b, cr._formaliz(b)) == _d(2036, 10, 19)
+
+
+def test_r28_vencimento_entre_parenteses_com_erro_do_cartorio():
+    # mesmo formato da matrícula real (nomes e documentos trocados): o "(vencimento em ... 2021)" está errado no próprio
+    # cartório; valem as parcelas, e a última é 01/11/2022
+    b = ("R-28/M-5.422 - REGISTRO DE CÉDULA RURAL PIGNORATÍCIA E HIPOTECÁRIA - Protocolo 29.543 - Em 09 de dezembro de 2021. "
+         "Cédula nº 000.111.222 (vencimento em 01 de novembro de 2021), emitida em 08 de dezembro de 2021, na cidade de Guanambi – Bahia. "
+         "O financiado FULANO DE TAL, brasileiro, maior, agricultor, portador da CI nº 11111111 SSP/BA, dou em hipoteca cedular de 4º grau "
+         "em favor de BANCO DO BRASIL S.A., para garantia de seu crédito no valor de R$ 1.198.395,00 pagável do seguinte modo: Em 4 (quatro) "
+         "parcelas anuais e sucessivas, vencendo-se a primeira em 01/08/2022; 01/09/2022; 01/10/2022 e a última em 01/11/2022. "
+         "Garantia: penhor da colheita de algodão período de outubro de 2021 a agosto/2021. Carinhanha, 09 de dezembro de 2021.")
+    assert cr._formaliz(b) == _d(2021, 12, 8)
+    assert cr._due(b, cr._formaliz(b)) == _d(2022, 11, 1)

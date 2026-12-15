@@ -309,9 +309,92 @@ def _money(body: str) -> tuple[str, float, bool]:
     return f"{cur} {m.group(2)}", (0.0 if old else _num(m.group(2))), old
 
 
-def _due(body: str) -> date | None:
-    m = re.search(r"venc\w*(?:\s+final)?[^\d]{0,50}?" + DATE_RE, body, F)
-    return _date(m.group(1)) if m else None
+_NUM = {"um": 1, "primeiro": 1, "dois": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10,
+        "onze": 11, "doze": 12, "treze": 13, "quatorze": 14, "catorze": 14, "quinze": 15, "dezesseis": 16, "dezessete": 17,
+        "dezoito": 18, "dezenove": 19, "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60, "setenta": 70,
+        "oitenta": 80, "noventa": 90, "cem": 100, "novecentos": 900, "mil": 1000}
+_NUM_RE = "|".join(sorted(_NUM, key=len, reverse=True))
+_EXT_RE = re.compile(rf"\b((?:(?:{_NUM_RE})(?:\s+e\s+|\s+)?)+?)\s*(?:\(\s*\d{{1,2}}\s*\)\s*)?(?:dias?\s+)?(?:do\s+mes\s+)?de\s+({'|'.join(MESES)})\s+"
+                     rf"(?:do\s+ano\s+)?de\s+((?:(?:{_NUM_RE})(?:\s+e\s+|\s+)?)+)")
+
+
+def _words_num(w: str) -> int:
+    total = 0
+    for t in re.findall(_NUM_RE, w):
+        total = total * 1000 if t == "mil" and total else total + _NUM[t] if t != "mil" else 1000
+    return total
+
+
+def _norm_dates(text: str) -> str:
+    """Põe as datas num formato só (dd/mm/aaaa): sem acento, '2.022', '01.11.2022', '1º' e datas por extenso."""
+    t = fold(text)
+    t = re.sub(r"\b(\d{1,2})\s*[º°o]?\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d)\.?(\d{3})\b", r"\1/\2/\3\4", t)
+    t = re.sub(r"\b(\d{1,2})\s*[º°o]?\s+de\s+(%s)\s+de\s+(\d)\.?(\d{3})\b" % "|".join(MESES),
+               lambda m: f"{m.group(1)}/{MESES[m.group(2)]}/{m.group(3)}{m.group(4)}", t)
+
+    def ext(m: re.Match) -> str:
+        d, y = _words_num(m.group(1)), _words_num(m.group(3))
+        return f"{d}/{MESES[m.group(2)]}/{y} " if 1 <= d <= 31 and 1900 <= y <= 2100 else m.group(0)
+    return _EXT_RE.sub(ext, t)
+
+
+_D = r"(?<![\d/.])(\d{1,2}/\d{1,2}/\d{4})(?![\d/])"
+_NAO_VENC = r"emitid|formaliz|datad|celebrad|registr|protocol|apresentad|assinad|lavrad|expedid|em\s+data\s+de|certific|dou\s+fe|nascid|matrimonio|casament"
+_VENC = r"\bvenc|\bprorrog"
+
+
+def _due(body: str, after: date | None = None, aditivo: bool = False) -> date | None:
+    """Vencimento final do ônus. Junta as datas ligadas a vencimento e fica com a última (a parcela final);
+    num aditivo, a data nova ('para ...', 'passando a ...'). Nunca antes da formalização."""
+    t = _norm_dates(body)
+    cands: list[tuple[int, date]] = []  # (prioridade, data)
+    prev_end, prev_ok = 0, False
+    for m in re.finditer(_D, t):
+        d = _date(m.group(1))
+        ctx = t[max(prev_end, m.start() - 110):m.start()]
+        seguida = prev_ok and re.fullmatch(r"[\s,;e]*(?:e\s+(?:a|o)\s+|ate\s+)?", t[prev_end:m.start()]) is not None
+        prev_end = m.end()
+        prev_ok = False
+        if not d or not 1950 <= d.year <= date.today().year + 45 or (after and d < after):
+            continue
+        if re.search(_NAO_VENC, ctx) and not re.search(_VENC, ctx[-50:]):
+            continue
+        pri = 0
+        if re.search(r"\bvenc|\bpagave|\bresgat|\bliquid|\bamortiz|\bparcela|\bprestac", ctx) or seguida:
+            pri = 1
+        if re.search(r"final|ultim|derradeir", ctx):
+            pri = 2
+        if aditivo and re.search(r"\b(?:para|passando|passa\s+a|novo|nova|prorrog\w*\s+(?:ate|para))\b[^/]{0,60}$", ctx):
+            pri = 3
+        if aditivo and re.search(r"\bde\s*$|anterior|original|antig", ctx[-40:]) and pri < 3:
+            pri = min(pri, 1) - 1 if pri else pri
+        if pri > 0:
+            cands.append((pri, d))
+            prev_ok = True
+    if not cands:
+        return None
+    top = max(p for p, _ in cands)
+    return max(d for p, d in cands if p == top)
+
+
+def _formaliz(body: str) -> date | None:
+    """Data da cédula: a que vem com 'emitida/formalizada/datada' ou, sem isso, a primeira antes de falar em vencimento."""
+    t = _norm_dates(body)
+    for m in re.finditer(r"(?:emitid\w*|formalizad\w*|datad\w*|celebrad\w*|firmad\w*|de\s+emissao)(?:\s*\(a\))?([^/]{0,40}?)" + _D, t):
+        antes = t[max(0, m.start() - 160):m.start()]
+        perto = t[max(0, m.start() - 50):m.start()] + m.group(1)
+        if re.search(r"cedula|contrato|titulo|instrumento|escritura|nota\s+de\s+credito|\bccb\b", antes) and \
+                not re.search(r"identidade|\bssp\b|\bsds\b|detran|\brg\b|\bcpf\b|nascid|matrimonio|casament|certidao|\bpor\s+[a-z]{2,6}\s+[a-z]{2}\b", perto):
+            return _date(m.group(2))
+    return _first_date(re.split(r"\bvenc", t)[0])
+
+
+def _confere_datas(o: dict[str, Any], avisos: list[str]) -> None:
+    """Vencimento antes da formalização não existe: tira e avisa (o Haiku ou a pessoa completam)."""
+    d, v = _date(o.get("data") or ""), _date(o.get("vencimento") or "")
+    if d and v and v < d:
+        avisos.append(f"No {o['ref']} o vencimento lido ({o['vencimento']}) é antes da formalização ({o['data']}). Confira na certidão (p. {o.get('pg') or '?'}).")
+        o["vencimento"] = ""
 
 
 def _grau(body: str) -> str:
@@ -503,9 +586,10 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             valor, vnum, old = _money(body)
             leilao = re.search(r"leil[ãa]o[^R$]{0,60}R\$\s*([\d.]+,\d{2})", body, F)
             item = {"ref": a["ref"], "n": a["n"], "tipo": tipo, "credor": _bank(body), "cedula": ced, "valor": valor, "valor_num": vnum, "moeda_antiga": old,
-                    "data": br(_first_date(re.split(r"(?i)venc", body)[0]) or ad), "vencimento": br(_due(body)), "situacao": "vigor",
+                    "data": br(_formaliz(body) or ad), "vencimento": "", "situacao": "vigor",
                     "baixa": "", "aditivos": [], "safra": so_safra, "leilao": f"R$ {leilao.group(1)}" if leilao else "", "ia": False,
                     "pg": page_of(a["start"]), "_key": ced_key}
+            item["vencimento"] = br(_due(body, _date(item["data"])))
             onus.append(item)
         elif kind in ("baixa", "aditivo"):
             pend.append((kind, a))
@@ -531,11 +615,13 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             target["baixa"] = f"{a['ref']}{f' em {d.year}' if d else ''}"
         else:
             target["aditivos"].append(a["ref"])
-            nv = _due(body)
-            if nv:
+            nv = _due(body, _date(target["data"]), aditivo=True)
+            atual = _date(target["vencimento"]) if target["vencimento"] else None
+            if nv and (not atual or nv > atual or re.search(r"(?i)antecip|reduz", body)):
                 target["vencimento"] = br(nv)
 
     for o in onus:
+        _confere_datas(o, out["avisos"])
         if o["situacao"] != "baixada":
             v = _date(o["vencimento"]) if o["vencimento"] else None
             if v and v < today:
@@ -612,7 +698,9 @@ def _haiku(snippet: str) -> list[dict[str, Any]]:
 
 def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], list[dict[str, Any]]] | None = None) -> int:
     """Manda ao Haiku só os ônus sem valor, credor ou cédula, com os dados pessoais escondidos. Devolve quantos completou."""
-    faltam = [o for o in r.get("onus") or [] if not o.get("valor") or not o.get("credor") or not o.get("cedula")]
+    sem_prazo = ("Penhora judicial", "Indisponibilidade", "Usufruto")
+    faltam = [o for o in r.get("onus") or [] if o.get("situacao") != "baixada" and (not o.get("valor") or not o.get("credor") or not o.get("cedula")
+              or (not o.get("vencimento") and o.get("tipo") not in sem_prazo))]
     if not faltam:
         return 0
     text = "\n\f\n".join(pages)
@@ -636,6 +724,8 @@ def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], li
             val = _sp(str(g.get(k) or ""))[:120]
             if val and "[" not in val and not o.get(k):
                 if k in ("data", "vencimento") and not _date(val):
+                    continue
+                if k == "vencimento" and _date(o.get("data") or "") and _date(val) < _date(o["data"]):
                     continue
                 o[k] = br(_date(val)) if k in ("data", "vencimento") else val
                 changed = True
