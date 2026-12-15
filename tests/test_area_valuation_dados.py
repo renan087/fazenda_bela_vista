@@ -89,3 +89,89 @@ def test_reads_the_certidao_of_the_file_compares_with_the_cadastro_and_goes_to_t
     _, text = _pdf_text(o.app.get(em["data"]["url"]).content)
     assert "Vencida, sem baixa" in text and "Banco do Nordeste" in text and "Rio Claro" in text and "Sim · AV-9" in text and "Livro 2-AB" in text
     assert "livre de ônus" not in text
+
+
+# ---- roteiro pela Routes API (Google simulado; nenhuma chamada real)
+import json as _json  # noqa: E402
+import logging as _logging  # noqa: E402
+
+import httpx as _httpx  # noqa: E402
+
+_FAKE_KEY = "chave-de-teste-123"
+_PRO_OU_ENTERPRISE = ("intermediates", "routeModifiers", "extraComputations", "optimizeWaypointOrder", "requestedReferenceRoutes",
+                      "departureTime", "trafficModel", "transitPreferences", "vehicleInfo")
+
+
+class _Cliente:
+    """Google simulado (a rede real fica bloqueada nos testes): monta o pedido como o httpx e responde pelo handler."""
+    def __init__(self, handler):
+        self.handler = handler
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        return self.handler(_httpx.Request("POST", url, json=json, headers=headers))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _cliente(handler):
+    return _Cliente(handler)
+
+
+def test_rota_usa_routes_api_essentials_com_a_chave_so_no_cabecalho():
+    from app.services import area_public_data as apd
+    seen = {}
+
+    def handler(req: _httpx.Request) -> _httpx.Response:
+        seen["url"], seen["h"], seen["body"] = str(req.url), dict(req.headers), _json.loads(req.content)
+        return _httpx.Response(200, json={"routes": [{"distanceMeters": 23400, "duration": "1680s", "legs": [{"steps": [
+            {"distanceMeters": 120, "navigationInstruction": {"instructions": "Siga para o norte"}},
+            {"distanceMeters": 18000, "navigationInstruction": {"instructions": "Vire à direita na BA-161"}},
+            {"distanceMeters": 5200, "navigationInstruction": {"instructions": "Pegue a estrada de terra\nà esquerda"}}]}]}]})
+
+    with _cliente(handler) as c:
+        r = apd.route(_FAKE_KEY, (-43.7, -14.3), (-43.6, -14.1), "Carinhanha (BA)", client=c)
+    assert seen["url"] == "https://routes.googleapis.com/directions/v2:computeRoutes" and _FAKE_KEY not in seen["url"]
+    assert seen["h"]["x-goog-api-key"] == _FAKE_KEY
+    assert seen["h"]["x-goog-fieldmask"] == apd.ROUTES_FIELDS and "travelAdvisory" not in apd.ROUTES_FIELDS and "polyline" not in apd.ROUTES_FIELDS
+    b = seen["body"]
+    assert b["travelMode"] == "DRIVE" and b["routingPreference"] == "TRAFFIC_UNAWARE" and b["computeAlternativeRoutes"] is False
+    assert not any(k in b for k in _PRO_OU_ENTERPRISE)
+    assert b["origin"]["location"]["latLng"] == {"latitude": -14.3, "longitude": -43.7}
+    assert r == {"text": "Saindo de Carinhanha (BA): vire à direita na BA-161 por 18,0 km; pegue a estrada de terra à esquerda por 5,2 km, até a porteira.",
+                 "km": "23,4 km", "min": 28}
+
+
+def test_rota_fora_do_ar_ou_sem_cota_volta_ao_roteiro_manual_sem_vazar_a_chave(caplog):
+    from app.services import area_public_data as apd
+    caplog.set_level(_logging.DEBUG)
+    for handler in (lambda req: _httpx.Response(429, json={"error": {"message": f"quota key={_FAKE_KEY}"}}),
+                    lambda req: _httpx.Response(403, text="API key not valid"),
+                    lambda req: _httpx.Response(200, json={}),
+                    lambda req: (_ for _ in ()).throw(_httpx.ConnectError(f"falhou {req.headers['x-goog-api-key']}"))):
+        with _cliente(handler) as c:
+            assert apd.route(_FAKE_KEY, (-43.7, -14.3), (-43.6, -14.1), "X", client=c) is None
+    assert "rota do Google" in caplog.text and _FAKE_KEY not in caplog.text
+    assert apd.route("", (-43.7, -14.3), (-43.6, -14.1), "X", client=_cliente(lambda req: 1 / 0)) is None  # sem chave: nem chama
+
+
+def test_laudo_usa_so_a_chave_da_routes_api(monkeypatch):
+    from app.core import config
+    from app.services import area_valuation_dados as avd
+
+    class S:
+        google_routes_api_key = " routes-key "
+        google_maps_api_key = "maps-key"
+    monkeypatch.setattr(config, "get_settings", lambda: S())
+    got = {}
+
+    class P:
+        geometry = {"type": "Polygon", "coordinates": [[[-43.7, -14.3], [-43.69, -14.3], [-43.69, -14.29], [-43.7, -14.3]]]}
+        location = "Carinhanha, BA"
+        access_route = ""
+    monkeypatch.setattr(avd, "_buildings", lambda *a: None)
+    avd._public(None, None, P(), None, lookup=lambda *a, **k: got.update(k) or {})
+    assert got["google_key"] == "routes-key" and got["has_route"] is False

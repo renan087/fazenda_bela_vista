@@ -123,6 +123,8 @@ class Settings(BaseSettings):
     # Análise de área: mapa-base do Google pela Map Tiles API (chave própria, só para isso) e
     # limites de consumo para ficar na franquia gratuita (100 mil tiles/mês).
     google_map_tiles_api_key: str | None = None
+    # SiSGeo laudo: roteiro de acesso pela Routes API (chave só do servidor, restrita à Routes API, faixa Essentials)
+    google_routes_api_key: str | None = None
     google_map_tiles_daily_limit: int = 3000
     google_map_tiles_monthly_limit: int = 95000
     # Análise de área: conta de serviço do Google Earth Engine (JSON inteiro ou caminho do arquivo),

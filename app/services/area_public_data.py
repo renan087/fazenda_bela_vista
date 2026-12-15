@@ -22,7 +22,10 @@ SOLO = "BDIA:pedo_area"
 BACIA = "CGMAT:qg_2021_830_MicroRegHidro"
 ESTRADAS = "CCAR:BC250_2017_Trecho_Rodoviario_L"
 AMAZONIA = "CGMAT:pbqg22_15_LimAmazoniaLegal"
-DIRECTIONS = "https://maps.googleapis.com/maps/api/directions/json"
+# Routes API (moderna). Só recursos da faixa Essentials: carro, sem trânsito (TRAFFIC_UNAWARE), sem paradas no meio,
+# sem pedágio, sem trânsito na linha e sem modificadores de rota. A chave vai no cabeçalho, nunca na URL nem no log.
+ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+ROUTES_FIELDS = "routes.distanceMeters,routes.duration,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions"
 TIMEOUT = 25.0
 ENTRADA_M = 30  # a coordenada sem construções fica pelo menos 30 m para dentro da divisa
 
@@ -345,35 +348,48 @@ def _strip(s: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", s))).strip(" ·")
 
 
+def _routes_body(origin: tuple[float, float], dest: tuple[float, float]) -> dict[str, Any]:
+    def wp(p: tuple[float, float]) -> dict[str, Any]:
+        return {"location": {"latLng": {"latitude": round(p[1], 6), "longitude": round(p[0], 6)}}}
+    return {"origin": wp(origin), "destination": wp(dest), "travelMode": "DRIVE", "routingPreference": "TRAFFIC_UNAWARE",
+            "computeAlternativeRoutes": False, "languageCode": "pt-BR", "regionCode": "BR", "units": "METRIC"}
+
+
 def route(api_key: str, origin: tuple[float, float], dest: tuple[float, float], city: str, *, client: httpx.Client | None = None) -> dict[str, Any] | None:
-    """Rota de carro do centro da cidade até o imóvel (Google Directions), resumida nos trechos de 500 m ou mais."""
+    """Rota de carro do centro da cidade até o imóvel (Google Routes API, faixa Essentials), resumida nos trechos de 500 m ou mais.
+    Sem chave, sem cota ou fora do ar: devolve None e a pessoa escreve o roteiro à mão."""
     if not api_key:
         return None
-    params = {"origin": f"{origin[1]:.6f},{origin[0]:.6f}", "destination": f"{dest[1]:.6f},{dest[0]:.6f}", "mode": "driving",
-              "language": "pt-BR", "region": "br", "key": api_key}
+    headers = {"Content-Type": "application/json", "X-Goog-Api-Key": api_key, "X-Goog-FieldMask": ROUTES_FIELDS}
     own = client is None
     client = client or httpx.Client(timeout=TIMEOUT)
     try:
-        data = client.get(DIRECTIONS, params=params).json()
-    except Exception:
-        logger.info("SiSGeo laudo: rota do Google indisponível")
+        resp = client.post(ROUTES_URL, json=_routes_body(origin, dest), headers=headers, timeout=15.0)
+        status = resp.status_code
+        data = resp.json() if status == 200 else {}
+    except Exception as exc:  # só o tipo do erro: a mensagem poderia trazer o pedido
+        logger.info("SiSGeo laudo: rota do Google indisponível (%s)", type(exc).__name__)
         return None
     finally:
         if own:
             client.close()
-    if data.get("status") != "OK" or not data.get("routes"):
-        logger.info("SiSGeo laudo: rota do Google sem resultado (%s)", data.get("status"))
+    if status != 200:
+        logger.info("SiSGeo laudo: rota do Google recusada (HTTP %s)", status)
         return None
-    leg = (data["routes"][0].get("legs") or [{}])[0]
-    steps = [s for s in leg.get("steps") or [] if (s.get("distance") or {}).get("value", 0) >= 500]
+    rt = (data.get("routes") or [None])[0]
+    if not rt:
+        logger.info("SiSGeo laudo: rota do Google sem resultado")
+        return None
+    steps = [st for leg in rt.get("legs") or [] for st in leg.get("steps") or [] if (st.get("distanceMeters") or 0) >= 500]
     parts = []
-    for s in steps[:6]:
-        txt = _strip(s.get("html_instructions", ""))
+    for st in steps[:6]:
+        txt = _strip(((st.get("navigationInstruction") or {}).get("instructions") or "").replace("\n", " "))
         txt = txt[:1].lower() + txt[1:] if txt else ""
-        parts.append(f"{txt} por {fmt_km(s['distance']['value'])}" if txt else "")
-    parts = [p for p in parts if p]
-    total_m = (leg.get("distance") or {}).get("value", 0)
-    mins = round((leg.get("duration") or {}).get("value", 0) / 60)
+        if txt:
+            parts.append(f"{txt} por {fmt_km(st['distanceMeters'])}")
+    total_m = int(rt.get("distanceMeters") or 0)
+    dur = str(rt.get("duration") or "0s").rstrip("s")
+    mins = round(float(dur or 0) / 60) if re.fullmatch(r"\d+(?:\.\d+)?", dur or "") else 0
     text = f"Saindo de {city}: " + "; ".join(parts) + ", até a porteira." if parts else ""
     return {"text": text[:600], "km": fmt_km(total_m), "min": mins}
 

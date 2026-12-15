@@ -89,7 +89,7 @@ def _public(db: Session, scope: Any, prop: Any, v: Any, *, refresh: bool = False
     try:
         dados = (lookup or area_public_data.lookup)(prop.geometry, _buildings(db, scope, prop), location=prop.location or "",
                                                      has_route=bool((prop.access_route or "").strip()),
-                                                     google_key=(get_settings().google_maps_api_key or "").strip())
+                                                     google_key=(get_settings().google_routes_api_key or "").strip())
     except Exception:
         logger.exception("SiSGeo laudo: dados públicos falharam")
         return cache.get("dados") or {}
