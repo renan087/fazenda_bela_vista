@@ -256,6 +256,11 @@ def _sem_cartorio(s: str) -> str:
 def _classify(body: str) -> str:
     f = _sem_cartorio(body)
     head = _sem_cartorio(body[:300])
+    if re.search(r"liberac\w*\s+parcial|parcialmente\s+liberad|libera\w*\s+(?:da\s+hipoteca\s+)?(?:somente\s+|apenas\s+)?(?:uma\s+)?(?:parte|area\s+de)", head) \
+            and not re.search(r"\btotal", head):
+        return "parcial"
+    if re.search(r"aditiv|re-?ratific|prorrogac", head) and not re.search(r"cancelament|\bbaixa\b|quitac|cancela-se", head):
+        return "aditivo"
     if re.search(r"cancelament|\bbaixa\b|quitac|fica[mr]? cancelad|cancela-se|extinc|liberac", head) or (
             re.search(r"cancelament|fica[mr]? cancelad|cancela-se", f) and re.search(r"hipotec|cedula|alienac|penhor|garantia|onus", f)
             and not re.search(r"hipoteca cedular de|constituic", head)):
@@ -413,16 +418,17 @@ def _confere_datas(o: dict[str, Any], avisos: list[str]) -> None:
         o["vencimento"] = ""
 
 
+_GRAUS = {"primeiro": 1, "primeira": 1, "segundo": 2, "segunda": 2, "terceiro": 3, "terceira": 3, "quarto": 4, "quarta": 4, "quinto": 5,
+          "quinta": 5, "sexto": 6, "sexta": 6, "setimo": 7, "setima": 7, "oitavo": 8, "oitava": 8}
+_GRAU_RE = r"(?:(\d{1,2})\s*\.?\s*(?:º|°|ª|o|a)?\.?\s*(?:\([a-z ]{3,14}\)\s*)?|(" + "|".join(_GRAUS) + r")\s+)grau"
+
+
 def _grau(body: str) -> str:
     f = fold(body)
-    g = r"(\d{1,2})\s*\.?\s*(?:º|°|ª|o|a)?\.?\s*(?:\([a-z ]{3,14}\)\s*)?grau"
-    m = re.search(r"hipotec\w*(?:\s+cedular)?\s+de\s+" + g, f) or re.search(g, f)
-    if m:
-        return f"{int(m.group(1))}º grau"
-    for w, n in (("primeiro", 1), ("segundo", 2), ("terceiro", 3), ("quarto", 4), ("quinto", 5), ("sexto", 6), ("primeira", 1), ("segunda", 2)):
-        if re.search(rf"{w}\s+grau", f):
-            return f"{n}º grau"
-    return ""
+    m = re.search(r"hipotec\w*(?:\s+cedular)?\s+(?:de\s+|em\s+)?" + _GRAU_RE, f) or re.search(_GRAU_RE, f)
+    if not m:
+        return ""
+    return f"{int(m.group(1)) if m.group(1) else _GRAUS[m.group(2)]}º grau"
 
 
 def _onus_type(body: str) -> tuple[str, bool]:
@@ -452,10 +458,16 @@ def _onus_type(body: str) -> tuple[str, bool]:
     return (f"{t} de {grau}" if grau else t), False
 
 
-def _refs(body: str, own: str) -> list[str]:
+def _refs(body: str, own: str, mat: str = "") -> list[str]:
     out = []
-    for m in re.finditer(r"(?<![A-Za-z])(R|AV|Av)\s*[.\-–]?\s*0*(\d{1,3})(?!\d)", body):
+    for m in re.finditer(r"(?<![A-Za-z])(R|AV|Av)\s*[.\-–]?\s*0*(\d{1,3})(?!\d)(\s*/\s*M?\s*[-.]?\s*(\d[\d.]*\d|\d))?", body):
         r = f"{'AV' if m.group(1).upper().startswith('A') else 'R'}-{int(m.group(2))}"
+        if mat and m.group(4) and re.sub(r"\D", "", m.group(4)) != mat:
+            continue  # registro de outra matrícula (a de origem)
+        if r != own and r not in out:
+            out.append(r)
+    for m in re.finditer(r"registrad[oa]s?\s+sob\s+(?:o\s+)?n(?:[º°o]\.?|\.\s*[º°o]?|[uú]mero)\s*0*(\d{1,3})(?![\d./-])", body, re.I):
+        r = f"R-{int(m.group(1))}"
         if r != own and r not in out:
             out.append(r)
     return out
@@ -532,9 +544,17 @@ def _lados(s: str) -> dict[str, str]:
 
 # --------------------------------------------------------------------------- leitura
 
+def _ocr_digitos(s: str) -> str:
+    """OCR troca zero por 'O' em datas ('1O/O2/2O24'): conserta só onde a data tem algarismo de verdade, sem mexer no tamanho do texto."""
+    def fix(m: re.Match) -> str:
+        return m.group(0).replace("O", "0") if re.search(r"\d", m.group(0)) else m.group(0)
+    return re.sub(r"(?<![\w/])[\dO]{1,2}/[\dO]{1,2}/[\dO]{4}(?![\w/])", fix, s)
+
+
 def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
     """Interpreta o texto das páginas. Não chama rede: a IA entra depois, só para os ônus incompletos."""
     today = today or date.today()
+    pages = [_ocr_digitos(p) for p in pages]
     text = "\n\f\n".join(pages)
     offsets, pos = [], 0
     for p in pages:
@@ -612,35 +632,61 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
                     "baixa": "", "aditivos": [], "safra": so_safra, "leilao": f"R$ {leilao.group(1)}" if leilao else "", "ia": False,
                     "pg": page_of(a["start"]), "_key": ced_key}
             item["vencimento"] = br(_due(body, _date(item["data"])))
+            if item["data"] and item["data"] == item["vencimento"] and not _formaliz(body):
+                item["data"] = ""  # a única data do ato é o vencimento: a da cédula não está escrita
+            if not item["vencimento"] and _date(item["data"]):
+                mv = re.search(r"\bvenc\w*[^/]{0,40}?" + _D, _norm_dates(body))
+                vv = _date(mv.group(1)) if mv else None
+                if vv and vv < _date(item["data"]):
+                    out["avisos"].append(f"No {a['ref']} o vencimento escrito ({br(vv)}) é antes da formalização ({item['data']}): parece erro do cartório. "
+                                         f"Confira na certidão (p. {item['pg']}).")
             onus.append(item)
-        elif kind in ("baixa", "aditivo"):
+        elif kind in ("baixa", "aditivo", "parcial"):
             pend.append((kind, a))
 
+    mat_d = re.sub(r"\D", "", mat)
     for kind, a in pend:
         body = re.sub(r"(\d)\s*-\s*\n\s*(\d)", r"\1-\2", a["text"])
         _, ced_key = _cedula(body)
         keys = {ced_key} | {re.sub(r"\W", "", x).lower() for x in re.findall(r"\b\d{2,4}/\d{3,6}-?\d?\b", body)}
         keys.discard("")
-        cited = [r for r in _refs(body, a["ref"]) if r.startswith("R-")]
-        by_ced = next((o for o in onus if o["_key"] and o["_key"] in keys), None)
-        by_ref = next((o for o in onus if o["ref"] in cited), None) or next((o for o in onus if f"R-{o['n']}" in cited), None)
-        target = by_ced or by_ref
-        if not target:
+        corrido = re.sub(r"\W", "", fold(body))
+        refs = _refs(body, a["ref"], mat_d)
+        cited = [r for r in refs if r.startswith("R-")]
+        abertos = [o for o in onus if o["situacao"] != "baixada"]
+        by_ced = next((o for o in onus if o["_key"] and o["_key"] in keys), None) or \
+            next((o for o in onus if len(o["_key"]) >= 6 and o["_key"] in corrido), None)  # "FIR 96/1098" = "FIR-96/109-8"
+        by_ref = [o for o in onus if o["ref"] in refs] or [o for o in onus if f"R-{o['n']}" in cited]
+        targets = [by_ced] if by_ced else by_ref[:1] if kind != "baixa" else by_ref
+        if not targets and kind == "baixa":
+            valores = {_num(v) for v in re.findall(r"R\$\s*([\d.]+,\d{2})", body)}
+            mesmo = [o for o in abertos if o["valor_num"] and o["valor_num"] in valores]
+            banco = _bank(body)
+            if len(mesmo) > 1 and banco:
+                mesmo = [o for o in mesmo if o["credor"] == banco]
+            if len(mesmo) == 1:
+                targets = mesmo
+                out["avisos"].append(f"A baixa {a['ref']} não cita registro nem cédula; o SiSGeo ligou ao {mesmo[0]['ref']} pelo valor{' e pelo banco' if banco else ''}. Confira.")
+        if not targets:
             if kind == "baixa":
                 out["avisos"].append(f"A baixa {a['ref']} não casou com nenhum ônus lido. Confira na certidão (p. {page_of(a['start'])}).")
             continue
         if by_ced and cited and by_ced["ref"] not in cited:
             out["avisos"].append(f"A {'baixa' if kind == 'baixa' else 'averbação'} {a['ref']} cita o {cited[0]}, mas a cédula é do {by_ced['ref']}. O SiSGeo ligou pela cédula.")
         d = _first_date(body)
-        if kind == "baixa":
-            target["situacao"] = "baixada"
-            target["baixa"] = f"{a['ref']}{f' em {d.year}' if d else ''}"
-        else:
-            target["aditivos"].append(a["ref"])
-            nv = _due(body, _date(target["data"]), aditivo=True)
-            atual = _date(target["vencimento"]) if target["vencimento"] else None
-            if nv and (not atual or nv > atual or re.search(r"(?i)antecip|reduz", body)):
-                target["vencimento"] = br(nv)
+        for target in targets:
+            if kind == "baixa":
+                target["situacao"] = "baixada"
+                target["baixa"] = f"{a['ref']}{f' em {d.year}' if d else ''}"
+            elif kind == "parcial":
+                target["aditivos"].append(a["ref"])
+                out["avisos"].append(f"A {a['ref']} libera só parte do imóvel da garantia do {target['ref']}; o ônus continua sobre o restante.")
+            else:
+                target["aditivos"].append(a["ref"])
+                nv = _due(body, _date(target["data"]), aditivo=True)
+                atual = _date(target["vencimento"]) if target["vencimento"] else None
+                if nv and (not atual or nv > atual or re.search(r"(?i)antecip|reduz", body)):
+                    target["vencimento"] = br(nv)
 
     for o in onus:
         _confere_datas(o, out["avisos"])
@@ -749,6 +795,8 @@ def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], li
                     continue
                 if k == "vencimento" and _date(o.get("data") or "") and _date(val) < _date(o["data"]):
                     continue
+                if k == "data" and _date(val) == _date(o.get("vencimento") or g.get("vencimento") or ""):
+                    continue  # a data da cédula não é a do vencimento
                 o[k] = br(_date(val)) if k in ("data", "vencimento") else val
                 changed = True
         if g.get("tipo") and o["tipo"] in ("Hipoteca", "Hipoteca cedular"):
