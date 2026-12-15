@@ -16,7 +16,7 @@
     gota: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z', raio: 'M13 2 4 14h7l-1 8 9-12h-7z', mapa: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
     folha: 'M5 19c0-8 6-14 15-14 0 9-6 15-14 15M5 19l7-7', mais: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4', x: 'M6 6l12 12M18 6 6 18',
     grafico: 'M4 20V10M10 20V4M16 20v-7M22 20H2', balanca: 'M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0zM8 21h8', doc: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
-    foto: 'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', check: 'M5 12.5 10 17l9-10', chev: 'm9 6 6 6-6 6',
+    foto: 'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', up: 'M12 16V4M7 9l5-5 5 5M4 20h16', check: 'M5 12.5 10 17l9-10', chev: 'm9 6 6 6-6 6', seta: 'M5 12h14M13 6l6 6-6 6',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
     alert: 'M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', troca: 'M4.5 8.5h13M14 5l3.5 3.5L14 12M19.5 15.5h-13M10 12l-3.5 3.5L10 19',
   };
@@ -38,6 +38,7 @@
   const salva = async (parte, valor) => { const out = await envia('/salvar', { parte, valor: JSON.stringify(valor) }); D = out.data; render(); return D; };
   const campo = (name, rot, val, extra = '') => `<label class="ge-c"><input name="${name}" value="${esc(val ?? '')}" placeholder=" " ${extra}><span>${esc(rot)}</span></label>`;
   const area = (name, rot, val, extra = '') => `<label class="ge-c is-ta"><textarea name="${name}" rows="3" placeholder=" " ${extra}>${esc(val ?? '')}</textarea><span>${esc(rot)}</span></label>`;
+  const fd = (name, rot, val, extra = '', cls = '', suf = '') => `<label class="av-fd ${cls}"><span>${esc(rot)}</span><input name="${name}" value="${esc(val ?? '')}" ${extra}>${suf ? `<em data-suf>${esc(suf)}</em>` : ''}</label>`;
   const seg = (name, opts, val, cls = '') => `<div class="av-sg ${cls}" role="radiogroup" data-sg="${name}">${opts.map(([v, t, sub]) => `<button type="button" role="radio" aria-checked="${String(v) === String(val)}" data-v="${esc(v)}">${esc(t)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>`;
   const ligaSeg = (box, aoMudar) => box.querySelectorAll('[data-sg]').forEach((g) => g.addEventListener('click', (e) => {
     const b = e.target.closest('[role=radio]');
@@ -52,18 +53,29 @@
     const c = D.calc;
     root.querySelector('[data-av-resumo]').innerHTML = `
       <div class="av-su-v"><span>Valor do imóvel</span><strong>R$ ${brl(c.valor)}</strong><small>${c.por_ha ? `R$ ${brl(c.por_ha)} por hectare` : 'Informe as áreas e os valores'}</small></div>
-      <div><span>Terra nua</span><strong>R$ ${brl(c.terra)}</strong><small>${c.total ? `${c.pct_terra}% do valor · ` : ''}${num(c.area, 4)} ha</small></div>
+      <div><span>Terra nua</span><strong>R$ ${brl(c.terra)}</strong>${!c.classes.length ? '<small class="is-falta">Faltam as áreas do uso do solo</small>' : !c.ideal_ha ? '<small class="is-falta">Falta o valor do hectare</small>' : `<small>${c.total ? `${c.pct_terra}% do valor · ` : ''}${num(c.area, 4)} ha</small>`}</div>
       <div><span>Benfeitorias</span><strong>R$ ${brl(c.benf)}</strong><small>${c.total ? `${c.pct_benf}% do valor · ` : ''}${c.benfeitorias.length} ${c.benfeitorias.length === 1 ? 'item' : 'itens'}</small></div>
       <div><span>Atualizada em</span><strong class="av-su-d">${esc(D.valuation.updated || '—')}</strong><small>${D.reports.length ? `Último laudo ${esc(D.reports[0].number)}` : 'Nenhum laudo emitido'}</small></div>`;
   };
 
   // ------------------------------------------------------------ terra nua
+  // o valor do hectare fica à vista no alto do cartão: sem ele a terra nua fica zerada
+  const hectare = () => {
+    const c = D.calc;
+    const n = c.amostras.length;
+    const origem = !c.ideal_ha ? 'Digite o valor ou adicione negócios na pesquisa de mercado (a média entra sozinha).'
+      : c.ideal_da_pesquisa ? `Média de ${n} ${n === 1 ? 'negócio' : 'negócios'} da pesquisa de mercado`
+        : `Digitado por você${c.media_ha ? ` · média da pesquisa R$ ${brl(c.media_ha)}` : ''}`;
+    return `<div class="av-ha${c.ideal_ha ? '' : ' is-falta'}"><span class="av-ha-i" aria-hidden="true">${ic(c.ideal_ha ? 'balanca' : 'alert', 20)}</span>
+      <div class="av-ha-t"><small>Valor do hectare na região · terra de primeira</small><b>${c.ideal_ha ? `R$ ${brl(c.ideal_ha)}` : 'Falta informar'}</b><em>${esc(origem)}</em></div>
+      <button type="button" class="av-btn${c.ideal_ha ? '' : ' is-primary'}" data-av="ideal">${ic('edit', 16)}${c.ideal_ha ? 'Alterar' : 'Informar'}</button></div>`;
+  };
   const terra = () => {
     const c = D.calc;
     const box = root.querySelector('[data-av-terra]');
     const tag = D.valuation.uso_data ? `<span class="av-tg">${ic('mapa', 14)}Áreas da análise de ${esc(D.valuation.uso_data)}</span>` : '';
     if (!c.classes.length) {
-      box.innerHTML = `<div class="av-h"><h2>Terra nua por uso do solo</h2></div>
+      box.innerHTML = `<div class="av-h"><h2>Terra nua por uso do solo</h2></div>${hectare()}
         <div class="av-vazio">${ic('mapa', 26)}<b>Falta o uso do solo do imóvel</b><p>${D.analysis ? `A análise de ${esc(D.analysis.date)} já tem as áreas. Traga para cá e confira as classes.` : 'Faça a análise do imóvel no SiSGeo ou informe as áreas à mão.'}</p>
           <div class="av-vazio-a">${D.analysis ? `<button type="button" class="av-btn is-primary" data-av="trazer">${ic('mapa', 17)}Trazer as áreas da análise</button>` : ''}<button type="button" class="av-btn" data-av="uso-novo">${ic('mais', 17)}Informar à mão</button></div></div>`;
       return;
@@ -74,10 +86,10 @@
     const rows = c.classes.map((x, i) => `<tr><td><button type="button" class="av-uso" data-av="classe" data-i="${i}" aria-label="Classe e acesso de ${esc(x.name)}" title="${esc(x.name)}"><i style="background:${esc(x.color)}"></i><b>${esc(x.name)}</b><span class="av-cl">${esc(x.subclasse)}</span></button></td>
       <td>${num(x.area, 4)}</td><td>${num(x.fator)}</td><td>R$ ${brl(x.valor_ha)}</td><td><b>R$ ${brl(x.valor)}</b></td></tr>`).join('');
     box.innerHTML = `<div class="av-h"><h2>Terra nua por uso do solo</h2>${tag}<button type="button" class="av-lk" data-av="uso-novo" aria-label="Adicionar uso do solo">${ic('mais', 16)}<span>Adicionar</span></button></div>
-      <div class="av-st" role="img" aria-label="Uso do solo do imóvel">${bar}</div><div class="av-lg">${lg}</div>
+      ${hectare()}<div class="av-st" role="img" aria-label="Uso do solo do imóvel">${bar}</div><div class="av-lg">${lg}</div>
       <div class="av-tw"><table class="av-t"><thead><tr><th scope="col">Uso do solo e classe</th><th scope="col">Área (ha)</th><th scope="col">Fator</th><th scope="col">Valor por ha</th><th scope="col">Valor</th></tr></thead><tbody>${rows}</tbody>
       <tfoot><tr><td>Terra nua</td><td>${num(c.area, 4)}</td><td>${num(c.nota)}</td><td></td><td>R$ ${brl(c.terra)}</td></tr></tfoot></table></div>
-      <div class="av-ft">${ic('balanca', 17)}<span>Hectare ideal na região <b>R$ ${brl(c.ideal_ha)}</b>${c.ideal_da_pesquisa && c.ideal_ha ? ' (média da pesquisa)' : ''} · nota agronômica <b>${num(c.nota)}</b></span><button type="button" class="av-lk" data-av="ideal">Alterar</button></div>`;
+      <div class="av-ft"><span>Valor de cada uso = área × valor do hectare × fator da classe × fator do acesso · nota agronômica <b>${num(c.nota)}</b></span></div>`;
   };
   const OP = D.options;
   const modalClasse = (i) => {
@@ -137,10 +149,16 @@
     });
   };
   const modalIdeal = () => I.abreGaveta({
-    titulo: 'Hectare ideal na região', sub: 'Valor de um hectare de terra de primeira (classe I, acesso ótimo) na região.', centro: true, classe: 'av-gv', salvar: 'Salvar',
-    corpo: `${campo('ideal', 'Valor por hectare (R$)', D.valuation.ideal_ha_set ? brl(D.valuation.ideal_ha_set) : '', 'inputmode="numeric"')}
-      <p class="av-dica">${D.calc.media_ha ? `A média da pesquisa de mercado é R$ ${brl(D.calc.media_ha)} por hectare. Deixe em branco para usar a média.` : 'Adicione negócios na pesquisa de mercado para ter uma média de referência.'}</p>`,
-    pronto: (g) => mascara(g.corpo.querySelector('[name=ideal]'), 2),
+    titulo: 'Valor do hectare na região', sub: 'Quanto vale um hectare de terra de primeira (classe I, acesso ótimo) aqui.', centro: true, classe: 'av-gv', salvar: 'Salvar',
+    corpo: `${fd('ideal', 'Valor por hectare', D.valuation.ideal_ha_set ? `R$ ${brl(D.valuation.ideal_ha_set)}` : '', 'inputmode="numeric" placeholder="R$ 0,00"', 'is-big')}
+      ${D.calc.media_ha ? `<button type="button" class="av-media" data-media>${ic('grafico', 17)}<span><b>Usar a média da pesquisa · R$ ${brl(D.calc.media_ha)}</b><small>${D.calc.amostras.length} ${D.calc.amostras.length === 1 ? 'negócio parecido' : 'negócios parecidos'} na região</small></span></button>` : '<p class="av-dica is-info">Sem pesquisa de mercado ainda. Você pode digitar o valor aqui ou adicionar negócios parecidos na pesquisa, e a média entra sozinha.</p>'}
+      <p class="av-dica">Cada uso do solo vale: área × este valor × fator da classe × fator do acesso.</p>`,
+    pronto: (g) => {
+      const el = g.corpo.querySelector('[name=ideal]');
+      el.addEventListener('input', () => { const x = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13); el.value = x ? `R$ ${brl(Number(x) / 100)}` : ''; });
+      const m = g.corpo.querySelector('[data-media]');
+      if (m) m.addEventListener('click', () => { el.value = ''; m.classList.add('is-on'); el.placeholder = `Média da pesquisa · R$ ${brl(D.calc.media_ha)}`; });
+    },
     aoEnviar: async (g) => { await salva('ideal_ha', lerNum(g.corpo.querySelector('[name=ideal]').value)); toast('Hectare ideal atualizado.'); },
   });
 
@@ -202,26 +220,31 @@
   };
   const wizard = (id) => {
     const old = id ? D.calc.benfeitorias.find((b) => b.id === id) : null;
-    const st = old ? { ...old, fotos: [...(old.fotos || [])] } : { tipo: '', nome: '', material: '', unidade: '', qtd: 0, ano: '', custo: 0, estado: 1, uso: 0, cessao: true, fotos: [] };
+    const st = old ? { ...old, fotos: [...(old.fotos || [])] } : { tipo: 'construcao', nome: '', material: '', unidade: '', qtd: 0, ano: '', custo: 0, estado: 1, uso: 0, cessao: true, fotos: [] };
     let passo = old ? 4 : 1;
     let subindo = 0;
     const tipo = () => OP.tipos.find((t) => t.key === st.tipo);
     const fator = () => OP.fator[st.estado][st.uso];
-    const NOMES = ['Tipo e nome', 'Medida', 'Custo e estado', 'Conferir'];
-    const p1 = () => `<p class="av-lab">Que tipo de benfeitoria é?</p><div class="av-tp" role="radiogroup">${OP.tipos.map((t) => `<button type="button" role="radio" aria-checked="${t.key === st.tipo}" data-tipo="${t.key}">${ic(ICONE[t.key], 22)}<span>${esc(t.label)}</span></button>`).join('')}</div>
-      ${campo('nome', 'Nome', st.nome, 'maxlength="120"')}${area('material', 'Material ou padrão (opcional)', st.material, 'maxlength="240"')}`;
+    const NOMES = ['Tipo', 'Medida', 'Estado', 'Conferir'];
+    const ED = ['Como nova, sem reparos', 'Pequenos reparos de conservação', 'Reparos simples', 'Reparos importantes', 'Reparos grandes', 'Sem valor de uso'];
+    const UD = ['Usada por inteiro', 'Boa parte em uso', 'Metade em uso', 'Quase sem uso'];
+    const p1 = () => `<p class="av-q">Que tipo de benfeitoria é?</p><div class="av-tp" role="radiogroup" aria-label="Tipo de benfeitoria">${OP.tipos.map((t) => `<button type="button" role="radio" aria-checked="${t.key === st.tipo}" data-tipo="${t.key}">${ic(ICONE[t.key], 21)}<span>${esc(t.label)}</span></button>`).join('')}</div>
+      <div class="av-fds">${fd('nome', 'Nome', st.nome, `maxlength="120" placeholder="${esc(tipo()?.label || 'Ex.: Casa sede')}"`)}${fd('material', 'Material ou padrão · opcional', st.material, 'maxlength="240" placeholder="Ex.: alvenaria, telha cerâmica"')}</div>`;
     const p2 = () => {
       const t = tipo();
       const units = [t.unit, ...t.units];
       const outra = st.unidade && !units.includes(st.unidade);
-      return `<div class="av-g2 is-big">${campo('qtd', 'Quantidade', st.qtd ? num(st.qtd, 2) : '', 'inputmode="numeric"')}${campo('ano', 'Feita em (ano)', st.ano || '', 'inputmode="numeric" maxlength="4"')}</div>
-        <p class="av-lab">Unidade de medida</p>${seg('unidade', [...units.map((u) => [u, u]), ['__outra', 'Outra']], outra ? '__outra' : (st.unidade || t.unit), 'is-un')}
-        <div data-un-outra ${outra ? '' : 'hidden'}>${campo('un_outra', 'Qual unidade?', outra ? st.unidade : '', 'maxlength="20"')}</div>
-        <p class="av-dica">Para ${esc(t.label.toLowerCase())}, o comum é ${esc(t.unit)}. Escolha outra se a medida for diferente.</p>`;
+      const un = st.unidade || t.unit;
+      return `<p class="av-q">Qual o tamanho e quando foi feita?</p>
+        <div class="av-g2">${fd('qtd', 'Quantidade', st.qtd ? num(st.qtd, 2) : '', 'inputmode="numeric" placeholder="0,00"', 'is-big', outra ? '' : un)}${fd('ano', 'Feita em (ano)', st.ano || '', 'inputmode="numeric" maxlength="4" placeholder="aaaa"', 'is-big')}</div>
+        <div class="av-hl"><h3>Unidade</h3></div>${seg('unidade', [...units.map((u) => [u, u]), ['__outra', 'Outra']], outra ? '__outra' : un, 'is-un')}
+        <div data-un-outra ${outra ? '' : 'hidden'}>${fd('un_outra', 'Qual unidade', outra ? st.unidade : '', 'maxlength="20" placeholder="Ex.: cabeças, sacas"')}</div>
+        <p class="av-dica">Unidade mais usada para ${esc(t.label.toLowerCase())} nos laudos: <b>${esc(t.unit)}</b></p>`;
     };
-    const p3 = () => `${campo('custo', `Custo de uma nova, por ${tipo()?.unit && st.unidade ? st.unidade : 'unidade'} (R$)`, st.custo ? brl(st.custo) : '', 'inputmode="numeric"')}
-      <p class="av-lab">Estado de conservação</p>${seg('estado', OP.estados.map((e, i) => [i, e]), st.estado, 'is-3')}
-      <p class="av-lab">Uso que tem hoje</p>${seg('uso', OP.usos.map((u, i) => [i, u.label, `${u.pct}%`]), st.uso, 'is-4')}`;
+    const p3 = () => `<p class="av-q">Como ela está hoje?</p>
+      ${fd('custo', `Custo para fazer igual hoje, por ${st.unidade || 'unidade'}`, st.custo ? `R$ ${brl(st.custo)}` : '', 'inputmode="numeric" placeholder="R$ 0,00"', 'is-big')}
+      <div class="av-hl"><h3>Estado de conservação</h3><small data-det="estado">${ED[st.estado]}</small></div>${seg('estado', OP.estados.map((e, i) => [i, e]), st.estado, 'is-6')}
+      <div class="av-hl"><h3>Quanto é usada</h3><small data-det="uso">${UD[st.uso]}</small></div>${seg('uso', OP.usos.map((u, i) => [i, `${u.label} ${u.pct}%`]), st.uso, 'is-4')}`;
     const p4 = () => {
       const novo = st.qtd * st.custo;
       const fotos = st.fotos.map((f) => `<div class="av-th"><img src="/sisgeo/avaliacao/foto/${f}" alt="Foto da benfeitoria"><button type="button" class="av-th-x" data-tira-foto="${f}" aria-label="Tirar foto">${ic('x', 14, 2.4)}</button></div>`).join('')
@@ -230,10 +253,9 @@
       return `<div class="av-ok"><span>Vale hoje</span><strong>R$ ${brl(novo * fator())}</strong>
           <div class="av-ok-c"><span>Nova R$ ${brl(novo)}</span><span>× Fator ${num(fator())}</span><span>${esc(OP.estados[st.estado])} · usada ${OP.usos[st.uso].pct}%</span></div></div>
         <dl class="av-dl">${linha('Benfeitoria', `${st.nome} · ${tipo().label}`, 1)}${st.material ? linha('Material ou padrão', st.material, 1) : ''}${linha('Medida', `${numCurto(st.qtd)} ${st.unidade}${st.ano ? ` · feita em ${st.ano}` : ''}`, 2)}
-          ${linha('Custo de uma nova', `R$ ${brl(st.custo)} por ${st.unidade}`, 3)}</dl>
-        <label class="av-swl"><span><b>Entra no contrato de cessão</b><small>Aparece pronta para marcar no contrato</small></span><input type="checkbox" class="ge-sw" role="switch" name="cessao"${st.cessao ? ' checked' : ''}></label>
-        <p class="av-lab">Fotos <small>vão para o anexo do laudo</small></p>
-        <label class="av-dz" data-dz><input type="file" accept="image/*" multiple hidden data-dz-in><span class="av-dz-i">${ic('foto', 20)}</span><span><b>Arraste as fotos aqui ou <u>escolha</u></b><small>JPG ou PNG, até 8 fotos</small></span></label>
+          ${linha('Estado', `${OP.estados[st.estado]} · usada ${OP.usos[st.uso].pct}% · R$ ${brl(st.custo)} por ${st.unidade}`, 3)}</dl>
+        <label class="av-swl"><span><b>Entra nos contratos de cessão</b></span><input type="checkbox" class="ge-sw" role="switch" name="cessao"${st.cessao ? ' checked' : ''}></label>
+        <label class="av-dz" data-dz><input type="file" accept="image/*" multiple hidden data-dz-in><span class="av-dz-i">${ic('up', 22)}</span><span><b>Arraste as fotos para cá</b><small>ou <u>clique para escolher</u> · opcional, vão para o anexo do laudo</small></span></label>
         ${fotos ? `<div class="av-ths">${fotos}</div>` : ''}
         ${old ? '<button type="button" class="av-lk is-danger" data-excluir>Excluir esta benfeitoria</button>' : ''}`;
     };
@@ -262,7 +284,7 @@
       b.classList.remove('is-in'); void b.offsetWidth; b.classList.add('is-in');
       g.corpo.querySelector('[data-wz-n]').textContent = `Passo ${passo} de 4`;
       g.corpo.querySelector('[data-wz-voltar]').hidden = passo === 1;
-      g.corpo.querySelector('[data-wz-go]').innerHTML = passo === 4 ? `${ic('check', 16, 2.4)}Salvar` : `Continuar${ic('chev', 16, 2.2)}`;
+      g.corpo.querySelector('[data-wz-go]').innerHTML = passo === 4 ? `${ic('check', 17, 2.4)}Salvar benfeitoria` : `Continuar${ic('seta', 16, 2.2)}`;
       liga(g);
       const f = b.querySelector('input:not([type=file]):not([type=checkbox]),textarea');
       if (f && passo > 1) setTimeout(() => f.focus({ preventScroll: true }), reduce ? 0 : 120);
@@ -285,10 +307,16 @@
         if (mudou) st.unidade = tipo().unit;
         b.querySelectorAll('[data-tipo]').forEach((y) => y.setAttribute('aria-checked', String(y === t)));
         const nome = b.querySelector('[name=nome]');
+        nome.placeholder = tipo().label;
         if (!nome.value.trim()) nome.focus({ preventScroll: true });
       }));
-      ligaSeg(b, (k, v) => { if (k === 'unidade') { const o = b.querySelector('[data-un-outra]'); o.hidden = v !== '__outra'; if (!o.hidden) o.querySelector('input').focus(); } });
-      ['qtd', 'custo'].forEach((n) => { const el = b.querySelector(`[name=${n}]`); if (el) mascara(el, 2); });
+      ligaSeg(b, (k, v) => {
+        if (k === 'estado' || k === 'uso') { const d = b.querySelector(`[data-det="${k}"]`); if (d) d.textContent = (k === 'estado' ? ED : UD)[Number(v)]; }
+        if (k === 'unidade') { const su = b.querySelector('[data-suf]'); if (su) su.textContent = v === '__outra' ? '' : v; }
+        if (k === 'unidade') { const o = b.querySelector('[data-un-outra]'); o.hidden = v !== '__outra'; if (!o.hidden) o.querySelector('input').focus(); } });
+      const q = b.querySelector('[name=qtd]'); if (q) mascara(q, 2);
+      const cu = b.querySelector('[name=custo]');
+      if (cu) cu.addEventListener('input', () => { const x = cu.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13); cu.value = x ? `R$ ${brl(Number(x) / 100)}` : ''; });
       const ano = b.querySelector('[name=ano]');
       if (ano) ano.addEventListener('input', () => { ano.value = ano.value.replace(/\D/g, '').slice(0, 4); });
       b.querySelectorAll('[data-ir]').forEach((x) => x.addEventListener('click', () => { st.cessao = b.querySelector('[name=cessao]').checked; passo = Number(x.dataset.ir); desenha(g); }));
@@ -305,7 +333,7 @@
       if (ex) ex.addEventListener('click', async () => { await salva('excluir_benfeitoria', old.id); g.fecha(true); toast(`${old.nome} saiu da avaliação.`); });
     };
     I.abreGaveta({
-      titulo: old ? old.nome : 'Nova benfeitoria', sub: '', centro: true, semRodape: true, classe: 'av-gv av-wz',
+      titulo: old ? old.nome : 'Nova benfeitoria', sub: `Benfeitoria da ${D.property.name}`, centro: true, semRodape: true, classe: 'av-gv av-wz',
       corpo: `<ol class="av-wz-st" data-wz-st></ol><div class="av-wz-b" data-wz-b></div>
         <div class="av-wz-f"><span data-wz-n></span><button type="button" class="av-btn" data-wz-voltar>Voltar</button><button type="button" class="av-btn is-primary" data-wz-go></button></div>`,
       pronto: (g) => {
@@ -435,7 +463,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechaMenu(); });
   root.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-av]');
-    if (!a) return;
+    if (!a || a === root || !a.dataset.av) return; // a página inteira também tem data-av
     fechaMenu();
     const i = a.dataset.i != null ? Number(a.dataset.i) : null;
     switch (a.dataset.av) {

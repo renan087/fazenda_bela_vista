@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=1">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=2">{% endblock %}
 {% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
 {% block content %}
 <div class="av" data-av data-csrf="{{ csrf_token }}" data-back="{{ av_back }}">
@@ -10,6 +10,7 @@
       <h1>Avaliação do imóvel rural</h1>
     </div>
     <div class="av-ph-a">
+      <button type="button" class="av-btn is-primary" data-av="emitir">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5', 18) }}<span>Emitir laudo de avaliação</span></button>
       <div class="av-menu" data-av-menu>
         <button type="button" class="av-btn is-ic" data-av-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações" title="Mais ações">{{ ic('M5 12h.01M12 12h.01M19 12h.01', 20, 3) }}</button>
         <div class="av-menu-p" role="menu" data-av-menu-p hidden>
@@ -18,7 +19,6 @@
           <a role="menuitem" href="{{ av_back }}">{{ ic('M15 6l-6 6 6 6') }}Voltar ao imóvel</a>
         </div>
       </div>
-      <button type="button" class="av-btn is-primary" data-av="emitir">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5', 18) }}<span>Emitir laudo de avaliação</span></button>
     </div>
   </header>
   <section class="av-su" aria-label="Resumo da avaliação" data-av-resumo></section>
@@ -38,5 +38,5 @@
 <script type="application/json" id="av-techs">{{ av_techs|tojson }}</script>
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
 <script src="/static/js/sisgeo_imovel.js?v=13"></script>
-<script src="/static/js/sisgeo_avaliacao.js?v=1"></script>
+<script src="/static/js/sisgeo_avaliacao.js?v=2"></script>
 {% endblock %}
