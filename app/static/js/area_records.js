@@ -481,7 +481,7 @@
     sideIn.classList.toggle('is-mais', sideIn.scrollHeight - sideIn.clientHeight - sideIn.scrollTop > 4);
     sideIn.classList.toggle('is-rolou', sideIn.scrollTop > 2);
   }
-  sideIn.addEventListener('scroll', temMais, { passive: true });
+  sideIn.addEventListener('scroll', () => { temMais(); if (!wide()) fechaMenu(); }, { passive: true });
 
   // menu de três pontinhos: fecha ao clicar fora, com Esc e ao escolher
   const fechaMenu = (foco) => {
@@ -490,7 +490,7 @@
     const p = b.nextElementSibling;
     b.setAttribute('aria-expanded', 'false');
     p.classList.remove('is-on');
-    setTimeout(() => { if (b.getAttribute('aria-expanded') === 'false') p.hidden = true; }, reduce ? 0 : 150);
+    setTimeout(() => { if (b.getAttribute('aria-expanded') === 'false') { p.hidden = true; p.removeAttribute('style'); } }, reduce ? 0 : 150);
     if (foco) b.focus({ preventScroll: true });
     return true;
   };
@@ -503,7 +503,21 @@
     b.setAttribute('aria-expanded', 'true');
     p.hidden = false;
     // perto do pé da ficha o menu abre para cima, para não ficar cortado
-    p.classList.toggle('is-cima', b.getBoundingClientRect().bottom + p.offsetHeight + 12 > Math.min(sideIn.getBoundingClientRect().bottom, innerHeight));
+    const rb = b.getBoundingClientRect(); const h = p.offsetHeight + 12;
+    if (wide()) {
+      // painel ao lado: sobe só perto do pé da ficha e se em cima houver mais espaço
+      const lim = sideIn.getBoundingClientRect();
+      const embaixo = Math.min(lim.bottom, innerHeight) - rb.bottom; const emcima = rb.top - Math.max(lim.top, 0);
+      p.classList.toggle('is-cima', embaixo < h && emcima > embaixo);
+    } else {
+      // gaveta do tablet e do celular: o menu sai preso à tela, por cima da gaveta, sem ser cortado pela borda dela
+      const cima = innerHeight - rb.bottom < h && rb.top > innerHeight - rb.bottom;
+      p.classList.toggle('is-cima', cima);
+      const w = p.offsetWidth;
+      Object.assign(p.style, { position: 'fixed', zIndex: '1300', right: 'auto', bottom: 'auto',
+        left: `${Math.max(8, Math.min(rb.right - w, innerWidth - w - 8))}px`,
+        top: `${cima ? Math.max(8, rb.top - p.offsetHeight - 4) : rb.bottom + 4}px` });
+    }
     p.getBoundingClientRect();
     p.classList.add('is-on');
     if (!e.detail) p.querySelector('[role=menuitem]').focus({ preventScroll: true }); // aberto pelo teclado
