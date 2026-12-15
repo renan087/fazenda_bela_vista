@@ -612,24 +612,72 @@ _UF_NOME = {"acre": "AC", "alagoas": "AL", "amapa": "AP", "amazonas": "AM", "bah
             "rondonia": "RO", "roraima": "RR", "santa catarina": "SC", "sao paulo": "SP", "sergipe": "SE", "tocantins": "TO"}
 
 
-def _confrontantes(s: str) -> list[dict[str, Any]]:
+_DIST = r"(?:dist[âa]ncia\s+de|dist\.?\s*:?)\s*(\d{1,3}(?:\.\d{3})*,\d+|\d+(?:,\d+)?)\s*(?:m\b|metros)"
+_CONF = (r"(?:confronta\w*\s+com|confrontante\s*:|divisando\s+com|divisa\s+com|limitando-se\s+com|lindeiro\s+a)\s*:?\s*"
+         r"(.{2,220}?)(?=,?\s+(?:com\s+azimute|e\s+dist[âa]ncia|com\s+dist[âa]ncia|at[ée]\s+(?:o|ao)\s+v[ée]rtice|segue)\b|,\s*(?:az|dist)\b|\s*[;]|(?<!Mat)(?<!MAT)(?<!Faz)(?<!FAZ)(?<!n[º°o])\.\s+(?=[A-ZÀ-Ú][a-zà-ú])|\.?$)")
+_MARGEM = r"pela\s+margem\s+(?:direita|esquerda)?\s*(?:d[oa]\s+)?((?:rio|c[óo]rrego|riacho|ribeir[ãa]o|vereda)\s+[^,;]{2,60}?)(?=,|\s+com\s|\s+at[ée]\s|;|$)"
+_ABREV = {"faz": "Fazenda", "fzd": "Fazenda", "sit": "Sítio", "est": "Estrada", "rod": "Rodovia", "chac": "Chácara"}
+
+
+def _mat_fmt(raw: str) -> str:
+    d = re.sub(r"\D", "", raw or "")
+    return f"{int(d):,}".replace(",", ".") if d else ""
+
+
+def _nome_vizinho(raw: str) -> tuple[str, str]:
+    """Do texto do vizinho tira matrícula, CNS, CPF e o proprietário; devolve (nome, matrícula)."""
+    mat = re.search(r"Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})\b", raw, re.I)
+    den = re.search(r"denominad[oa]\s+(?:de\s+)?[\"“]?([^,;\"”]{3,80})", raw, re.I)
+    if den:
+        nome = den.group(1)
+    else:
+        nome = re.sub(r"(?i)CNS\s*:?\s*[\d.\-]+|Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*[\d.]+|,?\s*CPF\s*:?\s*[\d.\-/]+|\(\s*\)", "", raw)
+        nome = re.split(r"\s*[|/]\s*|\s*,\s*", nome.strip(" |,()"))
+        nome = next((x for x in nome if len(x.strip(" .-–()")) >= 3), "")
+    nome = re.sub(r"(?i)^(?:(?:o|a|os|as)\s+)?(?:(?:faixa\s+de\s+dom[íi]nio|margem|leito)\s+d[aoe]s?\s+)?", "", _sp(nome)).strip(" ,.-–()")
+    nome = re.sub(r"(?i)^(faz|fzd|sit|est|rod|chac)\.\s*", lambda m: _ABREV[m.group(1).lower()] + " ", nome)
+    nome = _titulo(nome)
+    if nome and nome[0].islower():
+        nome = nome[0].upper() + nome[1:]
+    if re.match(r"(?i)im[óo]vel\b|objeto\b", nome) and mat:
+        nome = f"Imóvel da matrícula {_mat_fmt(mat.group(1))}"
+    return nome[:80], (_mat_fmt(mat.group(1)) if mat else "")
+
+
+def _memorial(s: str) -> tuple[list[dict[str, Any]], float]:
+    """Lê o memorial trecho a trecho (de vértice a vértice): quem faz divisa e quantos metros. Trecho sem vizinho escrito
+    continua o anterior. Devolve os vizinhos (o mesmo vizinho, pela matrícula ou pelo nome, vira um só) e a soma dos trechos."""
+    linhas = re.findall(r"(?m)^\s*([A-Z0-9]{1,4}-?[MPV]?-?\d{1,5})\s+([A-Z0-9]{1,4}-?[MPV]?-?\d{1,5})\s+\d{1,3}°[^\s]*\s+(\d{1,3}(?:\.\d{3})*,\d+)\s+(.{3,160}?)\s*$", s)
+    if len(linhas) >= 2:  # memorial em tabela: uma linha por trecho
+        s = "; ".join(f"do vértice {a} ao {b}: dist. {d} m, confrontando com {c}" for a, b, d, c in linhas)
+    s = _sp(s)
+    partes = re.split(r"(?i);|\bdeste\s*,|\bdo\s+v[ée]rtice\b|\bda[íi]\s*,", s)
     out: dict[str, dict[str, Any]] = {}
-    for m in re.finditer(r"confronta\w*\s+com\s*:?\s*(.{3,200}?)(?=;|,?\s+(?:segue|deste|da[íi]|at[ée]\s+o\s+v[ée]rtice|com\s+azimute|e\s+dist[âa]ncia)|(?<!Mat)(?<!CNS)\.\s+(?=[A-ZÀ-Ú][a-zà-ú])|\.?\s*\n|$)", s, F):
-        raw = _sp(m.group(1))
-        mat = re.search(r"Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*([\d.]+\d)", raw, re.I)
-        nome = re.sub(r"(?i)CNS\s*:?\s*[\d.\-]+\s*\|?|Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*[\d.]+\s*\|?", "", raw)
-        nome = _sp(re.split(r"\s*[|/]\s*", re.sub(r"\(\s*\)", "", nome).strip(" |,"))[0]).strip(" ,.-–")[:80]
-        if len(nome) < 3:
+    ultimo, soma = None, 0.0
+    for p in partes:
+        dm = re.search(_DIST, p, re.I)
+        cm = re.search(_CONF, p, re.I) or re.search(_MARGEM, p, re.I)
+        if not dm and not (cm and re.search(r"v[ée]rtice", p, re.I)):
             continue
-        key = re.sub(r"\D", "", mat.group(1)) if mat else fold(nome)
-        fwd = re.split(r";|confronta", s[m.end():m.end() + 260], maxsplit=1, flags=re.I)[0]
-        rx = r"dist[âa]ncia\s+de\s+([\d.]+,\d+|\d+)\s*m"
-        dist = re.findall(rx, m.group(0) + fwd, re.I) or re.findall(rx, s[max(0, m.start() - 220):m.start()], re.I)
-        item = out.setdefault(key, {"nome": nome, "mat": mat.group(1) if mat else "", "trechos": 0, "metros": 0.0})
-        item["trechos"] += 1
-        if dist:
-            item["metros"] += _num(dist[-1])
-    return list(out.values())[:12]
+        metros = _num(dm.group(1)) if dm else 0.0
+        soma += metros
+        if cm:
+            nome, mat = _nome_vizinho(cm.group(1))
+            if len(nome) < 3:
+                continue
+            key = re.sub(r"\D", "", mat) if mat else fold(nome)
+            ultimo = out.setdefault(key, {"nome": nome, "mat": mat, "trechos": 0, "metros": 0.0})
+            ultimo["trechos"] += 1
+        elif ultimo is not None:
+            ultimo["trechos"] += 1
+        else:
+            continue
+        ultimo["metros"] = round(ultimo["metros"] + metros, 2)
+    return list(out.values())[:40], round(soma, 2)
+
+
+def _confrontantes(s: str) -> list[dict[str, Any]]:
+    return _memorial(s)[0]
 
 
 def _lados(s: str) -> dict[str, str]:
@@ -725,11 +773,13 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
     out["car"] = car[-1].upper().replace(".", "") if car else ""
     cert = re.findall(r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b", text, re.I)
     out["certificacao"] = cert[-1].lower() if cert else ""
-    vert = set(re.findall(r"\b[A-Z0-9]{4}-[MPV]-\d{3,5}\b", text))
+    vert = set(re.findall(r"\b[A-Z0-9]{4}-[MPV]-\d{3,5}\b", text)) or set(re.findall(r"(?i)v[ée]rtice\s+([A-Z]{1,3}-?\d{1,4})\b", text))
     out["vertices"] = len(vert)
-    out["georreferenciada"] = bool(cert) or len(vert) >= 3
-    out["confrontantes"] = _confrontantes(abertura) if out["georreferenciada"] else []
+    vizinhos, soma = _memorial(abertura)
+    out["georreferenciada"] = bool(cert) or (len(vert) >= 3 and len(vizinhos) >= 2)
+    out["confrontantes"] = vizinhos if out["georreferenciada"] else []
     out["lados"] = {} if out["confrontantes"] else _lados(abertura)
+    memorial_geo = ""
 
     onus: list[dict[str, Any]] = []
     pend: list[tuple[str, dict[str, Any]]] = []
@@ -744,6 +794,7 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             out["rl"] = {"ref": a["ref"], "ano": ad.year if ad else None, "pg": page_of(a["start"])}
         elif kind == "geo":
             out["geo"] = {"ref": a["ref"], "ano": ad.year if ad else None, "pg": page_of(a["start"])}
+            memorial_geo = body
             area = _area_ha(body)
             if area:
                 out["area_ha"] = round(area, 4)
@@ -831,6 +882,16 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
             elif not v and o["moeda_antiga"]:
                 o["situacao"] = "vencida"
     out["onus"] = onus
+    if not out["confrontantes"] and memorial_geo:
+        vizinhos, soma = _memorial(memorial_geo)
+        if len(vizinhos) >= 2:
+            out["confrontantes"], out["georreferenciada"], out["lados"] = vizinhos, True, {}
+    if out["confrontantes"] and soma:
+        pm = re.search(r"per[íi]metro\s*(?:total\s*)?(?:de|:|=)?\s*(\d{1,3}(?:\.\d{3})*,\d+|\d+(?:,\d+)?)\s*(?:m\b|metros)", memorial_geo or abertura, re.I)
+        dec = _num(pm.group(1)) if pm else 0.0
+        if dec and abs(dec - soma) > max(1.0, dec * 0.01):
+            out["avisos"].append(f"O perímetro escrito na certidão ({dec:,.2f} m) não bate com a soma dos trechos do memorial ({soma:,.2f} m). "
+                                 "Confira o memorial: pode faltar um trecho ou haver erro do cartório.".replace(",", "X").replace(".", ",").replace("X", "."))
 
     tail = text[-2500:]
     tf = fold(tail)
