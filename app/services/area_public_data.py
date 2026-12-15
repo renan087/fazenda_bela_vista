@@ -394,6 +394,33 @@ def route(api_key: str, origin: tuple[float, float], dest: tuple[float, float], 
     return {"text": text[:600], "km": fmt_km(total_m), "min": mins}
 
 
+def _city_seat(location: str) -> tuple[tuple[float, float], str] | None:
+    """Sede do município do imóvel ((lat, lon), nome). Aceita 'Carinhanha, BA' e também 'Fazenda X, zona rural, Carinhanha - BA'."""
+    from app.services.ibge_municipalities import parse_location_uf_city, resolve_municipality_coords
+
+    loc = (location or "").strip()
+    seat = resolve_municipality_coords(loc)
+    if seat:
+        return seat, loc
+    uf, city = parse_location_uf_city(loc)
+    for part in reversed([p.strip() for p in re.split(r"[,;/|]| - ", city) if p.strip()]):
+        seat = resolve_municipality_coords(f"{part}, {uf}" if uf else part)
+        if seat:
+            return seat, f"{part}{f' ({uf})' if uf else ''}"
+    return None
+
+
+def route_from_city(api_key: str, location: str, lon: float, lat: float, *, client: httpx.Client | None = None) -> dict[str, Any] | None:
+    if not api_key:
+        return None
+    hit = _city_seat(location)
+    if not hit:
+        logger.info("SiSGeo laudo: rota sem município reconhecido no cadastro")
+        return None
+    seat, city = hit
+    return route(api_key, (seat[1], seat[0]), (lon, lat), city, client=client)
+
+
 # --------------------------------------------------------------------------- tudo junto
 
 def lookup(geometry: dict[str, Any] | None, buildings: dict[str, Any] | None, *, location: str = "", has_route: bool = False,
@@ -421,12 +448,7 @@ def lookup(geometry: dict[str, Any] | None, buildings: dict[str, Any] | None, *,
         out["acesso"] = f"{access_class(m)} · asfalto a {fmt_km(m)}" if m is not None else ""
         out["reserva"], out["reserva_tip"] = legal_reserve(out.get("amazonia"), out.get("bioma") or "")
         if not has_route and google_key:
-            from app.services.ibge_municipalities import resolve_municipality_coords
-
-            seat = resolve_municipality_coords(location)
-            if seat:
-                city = (location or "").strip()
-                out["rota"] = route(google_key, (seat[1], seat[0]), (lon, lat), city, client=client)
+            out["rota"] = route_from_city(google_key, location, lon, lat, client=client)
     finally:
         if own:
             client.close()

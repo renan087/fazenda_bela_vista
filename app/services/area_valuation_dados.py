@@ -84,18 +84,33 @@ def _public(db: Session, scope: Any, prop: Any, v: Any, *, refresh: bool = False
         return {}
     key = sisgeo_saved.geometry_key(prop.geometry)
     cache = ((v.data or {}).get("publicos") if v else None) or {}
+    google_key = (get_settings().google_routes_api_key or "").strip()
+    sem_roteiro = not (prop.access_route or "").strip()
     if cache.get("key") == key and not refresh:
-        return cache.get("dados") or {}
+        dados = cache.get("dados") or {}
+        co = dados.get("coordenada") or {}
+        # guardado antes de existir a chave (ou o Google falhou): tenta só a rota de novo, no máximo uma vez por dia
+        if sem_roteiro and google_key and not (dados.get("rota") or {}).get("text") and co.get("lon") is not None \
+                and cache.get("rota_em") != date.today().isoformat():
+            try:
+                dados = {**dados, "rota": area_public_data.route_from_city(google_key, prop.location or "", co["lon"], co["lat"])}
+            except Exception:
+                logger.info("SiSGeo laudo: rota não calculada")
+            if v is not None:
+                data = dict(v.data or {})
+                data["publicos"] = {**cache, "dados": dados, "rota_em": date.today().isoformat()}
+                v.data = data
+                db.commit()
+        return dados
     try:
         dados = (lookup or area_public_data.lookup)(prop.geometry, _buildings(db, scope, prop), location=prop.location or "",
-                                                     has_route=bool((prop.access_route or "").strip()),
-                                                     google_key=(get_settings().google_routes_api_key or "").strip())
+                                                     has_route=not sem_roteiro, google_key=google_key)
     except Exception:
         logger.exception("SiSGeo laudo: dados públicos falharam")
         return cache.get("dados") or {}
     if v is not None:
         data = dict(v.data or {})
-        data["publicos"] = {"key": key, "dados": dados, "em": date.today().isoformat()}
+        data["publicos"] = {"key": key, "dados": dados, "em": date.today().isoformat(), "rota_em": date.today().isoformat() if google_key and sem_roteiro else ""}
         v.data = data
         db.commit()
     return dados

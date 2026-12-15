@@ -175,3 +175,44 @@ def test_laudo_usa_so_a_chave_da_routes_api(monkeypatch):
     monkeypatch.setattr(avd, "_buildings", lambda *a: None)
     avd._public(None, None, P(), None, lookup=lambda *a, **k: got.update(k) or {})
     assert got["google_key"] == "routes-key" and got["has_route"] is False
+
+
+def test_cache_antigo_sem_rota_busca_so_a_rota_uma_vez_por_dia(monkeypatch):
+    from datetime import date as dt
+
+    from app.core import config
+    from app.services import area_public_data as apd
+    from app.services import area_valuation_dados as avd
+    from app.services import sisgeo_saved
+
+    class S:
+        google_routes_api_key = "k"
+    monkeypatch.setattr(config, "get_settings", lambda: S())
+    calls = []
+    monkeypatch.setattr(apd, "route_from_city", lambda key, loc, lon, lat, client=None: calls.append(loc) or {"text": "Saindo de X: ...", "km": "5,0 km", "min": 8})
+
+    class P:
+        geometry = {"type": "Polygon", "coordinates": [[[-43.7, -14.3], [-43.69, -14.3], [-43.69, -14.29], [-43.7, -14.3]]]}
+        location = "Fazenda Boa, zona rural, Carinhanha - BA"
+        access_route = ""
+
+    class V:
+        data = {"publicos": {"key": sisgeo_saved.geometry_key(P.geometry), "dados": {"coordenada": {"lon": -43.69, "lat": -14.29}, "solo": "x"}}}
+
+    class DB:
+        def commit(self):
+            pass
+    v = V()
+    out = avd._public(DB(), None, P(), v, lookup=lambda *a, **k: 1 / 0)  # não refaz o resto
+    assert out["rota"]["text"].startswith("Saindo") and out["solo"] == "x" and len(calls) == 1
+    assert v.data["publicos"]["rota_em"] == dt.today().isoformat()
+    v.data["publicos"]["dados"]["rota"] = None  # Google falhou hoje: não tenta de novo no mesmo dia
+    avd._public(DB(), None, P(), v, lookup=lambda *a, **k: 1 / 0)
+    assert len(calls) == 1
+
+
+def test_municipio_achado_no_meio_do_endereco():
+    from app.services import area_public_data as apd
+    hit = apd._city_seat("Fazenda Boa, zona rural, Carinhanha - BA")
+    assert hit and hit[1] == "Carinhanha (BA)"
+    assert apd._city_seat("Carinhanha, BA")[1] == "Carinhanha, BA"
