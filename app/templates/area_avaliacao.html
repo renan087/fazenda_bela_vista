@@ -1,0 +1,42 @@
+{% extends "area_analysis_layout.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=1">{% endblock %}
+{% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
+{% block content %}
+<div class="av" data-av data-csrf="{{ csrf_token }}" data-back="{{ av_back }}">
+  <header class="av-ph">
+    <div class="av-ph-t">
+      <p class="av-crumb"><a href="{{ av_back }}">{{ av_data.property.name }}</a> <span aria-hidden="true">›</span> Avaliação</p>
+      <h1>Avaliação do imóvel rural</h1>
+    </div>
+    <div class="av-ph-a">
+      <div class="av-menu" data-av-menu>
+        <button type="button" class="av-btn is-ic" data-av-menu-b aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações" title="Mais ações">{{ ic('M5 12h.01M12 12h.01M19 12h.01', 20, 3) }}</button>
+        <div class="av-menu-p" role="menu" data-av-menu-p hidden>
+          <button type="button" role="menuitem" data-av="trazer">{{ ic('M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14') }}Trazer as áreas da última análise</button>
+          <button type="button" role="menuitem" data-av="dados">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5') }}Dados do laudo</button>
+          <a role="menuitem" href="{{ av_back }}">{{ ic('M15 6l-6 6 6 6') }}Voltar ao imóvel</a>
+        </div>
+      </div>
+      <button type="button" class="av-btn is-primary" data-av="emitir">{{ ic('M7 3h7l4 4v14H7zM14 3v4h4M12 11v6M9.5 14.5 12 17l2.5-2.5', 18) }}<span>Emitir laudo de avaliação</span></button>
+    </div>
+  </header>
+  <section class="av-su" aria-label="Resumo da avaliação" data-av-resumo></section>
+  <div class="av-gr">
+    <div class="av-col">
+      <section class="av-cd" data-av-terra aria-label="Terra nua por uso do solo"></section>
+      <section class="av-cd" data-av-pesquisa aria-label="Pesquisa de mercado"></section>
+    </div>
+    <div class="av-col">
+      <section class="av-cd" data-av-benf aria-label="Benfeitorias"></section>
+      <section class="av-cd" data-av-laudos aria-label="Laudos emitidos"></section>
+    </div>
+  </div>
+  <div class="av-toast" data-av-toast role="status" aria-live="polite"></div>
+</div>
+<script type="application/json" id="av-data">{{ av_data|tojson }}</script>
+<script type="application/json" id="av-techs">{{ av_techs|tojson }}</script>
+<script src="/static/js/sisgeo_endereco.js?v=4"></script>
+<script src="/static/js/sisgeo_imovel.js?v=13"></script>
+<script src="/static/js/sisgeo_avaliacao.js?v=1"></script>
+{% endblock %}

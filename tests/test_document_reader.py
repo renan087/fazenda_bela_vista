@@ -82,3 +82,35 @@ def test_farm_attachment_form_gets_the_fields_without_saving_anything(monkeypatc
 
     monkeypatch.setattr(routes, "_farm_for_write", lambda *a: (None, "negado"))
     assert asyncio.run(routes.read_farm_document_action(1, None, "x", UploadFile(io.BytesIO(b""), filename="a.pdf"), db=None, user=None)) == "negado"
+
+
+MATRICULA = """REPÚBLICA FEDERATIVA DO BRASIL
+CARTÓRIO DO REGISTRO DE IMÓVEIS DA COMARCA DE CARINHANHA - BA
+CERTIDÃO DE INTEIRO TEOR
+MATRÍCULA Nº 10.001 - FAZENDA EXEMPLO, com área de 150,4322 ha.
+R-1-10.001 Compra e venda.
+AV-18-10.001 Averbação da reserva legal.
+R-32-10.001 Compra e venda.
+Carinhanha, 02 de dezembro de 2026."""
+RECIBO = """RECIBO DE INSCRIÇÃO DO IMÓVEL RURAL NO CAR
+Registro no CAR: BA-2906907-0A1B.2C3D.4E5F.4071.829A.3B4C.5D6E.7F80 Data de Cadastro: 10/03/2021
+Área Total do Imóvel: 229,3900 ha
+Reserva Legal 45,8800 ha"""
+DEMONSTRATIVO = """DEMONSTRATIVO DA SITUAÇÃO DAS INFORMAÇÕES DECLARADAS NO CAR
+Registro no CAR: BA-2906907-0A1B2C3D4E5F4071829A3B4C5D6E7F80
+Situação do Cadastro: ATIVO
+Data da consulta: 14/12/2026"""
+
+
+def test_reads_registration_certificate_last_entry_area_and_date():
+    got = dr.read_document(make_pdf(MATRICULA))
+    assert (got.kind, got.number, got.issued_on) == ("matricula", "10.001", date(2026, 12, 2))
+    assert got.extra["registro"] == "R-32" and got.extra["area_ha"] == "150,4322" and "REGISTRO DE IMÓVEIS" in got.extra["office"]
+
+
+def test_reads_car_receipt_and_statement_with_the_full_car_number():
+    rec = dr.read_document(make_pdf(RECIBO))
+    assert (rec.kind, rec.number, rec.issued_on) == ("car_recibo", "BA-2906907-0A1B2C3D4E5F4071829A3B4C5D6E7F80", date(2021, 3, 10))
+    assert rec.extra["area_ha"] == "229,3900" and rec.extra["rl_ha"] == "45,8800"
+    dem = dr.read_document(make_pdf(DEMONSTRATIVO))
+    assert (dem.kind, dem.number, dem.extra["situacao"], dem.issued_on) == ("car_demonstrativo", "BA-2906907-0A1B2C3D4E5F4071829A3B4C5D6E7F80", "Ativo", date(2026, 12, 14))

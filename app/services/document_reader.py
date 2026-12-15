@@ -213,3 +213,72 @@ def _caf(text: str) -> dict:
             "titular": titular[:120],
         },
     }
+
+
+# ------------------------------------------------------------------ matrícula e CAR (ficam por último: as marcas são mais largas)
+
+_MESES = {m: i for i, m in enumerate(["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"], 1)}
+
+
+def last_date(text: str) -> date | None:
+    """A última data do texto (dd/mm/aaaa ou "23 de julho de 2024"): numa certidão, é a data em que ela foi feita."""
+    found: list[tuple[int, date]] = []
+    for m in re.finditer(r"(?<!\d)(\d{2})/(\d{2})/(\d{4})(?!\d)", text):
+        try:
+            found.append((m.start(), date(int(m.group(3)), int(m.group(2)), int(m.group(1)))))
+        except ValueError:
+            pass
+    for m in re.finditer(r"(?<!\d)(\d{1,2})º?\s+de\s+([A-Za-zçÇãÃ]+)\s+de\s+(\d{4})", text, _FLAGS):
+        mes = _MESES.get(m.group(2).lower().replace("ç", "c").replace("ã", "a"))
+        try:
+            if mes:
+                found.append((m.start(), date(int(m.group(3)), mes, int(m.group(1)))))
+        except ValueError:
+            pass
+    return max(found)[1] if found else None
+
+
+def _car_number(text: str) -> str:
+    m = re.search(r"\b([A-Z]{2})\s*-\s*(\d{7})\s*-\s*((?:[0-9A-F]\s*\.?\s*){32})", text)
+    return f"{m.group(1)}-{m.group(2)}-{re.sub(r'[^0-9A-F]', '', m.group(3))}" if m else ""
+
+
+def _area(text: str, label: str) -> str:
+    return find(text, label + r"[^\d]{0,40}?(\d{1,3}(?:\.\d{3})*,\d{2,4})\s*(?:ha\b|hectares?)")
+
+
+@reader("matricula", title="Certidão de inteiro teor", marks=r"INTEIRO\s+TEOR|MATR[IÍ]CULA\s*(?:N[ºo°.]*)?\s*:?\s*\d.{0,600}?REGISTRO\s+DE\s+IM[OÓ]VEIS")
+def _matricula(text: str) -> dict:
+    number = find(text, r"MATR[IÍ]CULA\s*(?:N[ºo°.]*|n[uú]mero)?\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d+)")
+    marks = [(int(n), f"{'AV' if t.upper().startswith('A') else 'R'}-{int(n)}") for t, n in re.findall(r"\b(R|AV)\s*[-.]?\s*(\d{1,3})(?=\s*[-/.]\s*(?:M\s*[-.]?\s*)?\d)", text)]
+    office = find(text, r"((?:CART[OÓ]RIO|OF[IÍ]CIO|SERVI[CÇ]O|SERVENTIA)[^\n]{0,80}?REGISTRO\s+DE\s+IM[OÓ]VEIS[^\n]{0,60})")
+    return {
+        "number": number,
+        "reference": f"Matrícula {number}" if number else "",
+        "issued_on": last_date(text),
+        "extra": {"registro": max(marks)[1] if marks else "", "area_ha": _area(text, r"(?:[aá]rea|medindo)"), "office": office[:180]},
+    }
+
+
+@reader("car_recibo", title="Recibo do CAR", marks=r"RECIBO\s+DE\s+INSCRI[CÇ][AÃ]O\s+DO\s+IM[OÓ]VEL\s+RURAL\s+NO\s+CAR")
+def _car_recibo(text: str) -> dict:
+    car = _car_number(text)
+    return {
+        "number": car,
+        "reference": car,
+        "issued_on": find_date(text, r"Data\s+(?:de|do)\s+[Cc]adastro") or last_date(text),
+        "extra": {"area_ha": _area(text, r"[AÁ]rea\s+(?:Total\s+)?do\s+Im[oó]vel"), "rl_ha": _area(text, r"Reserva\s+Legal"), "app_ha": _area(text, r"Preserva[cç][aã]o\s+Permanente")},
+    }
+
+
+@reader("car_demonstrativo", title="Demonstrativo do CAR", marks=r"DEMONSTRATIVO\s+DA\s+SITUA[CÇ][AÃ]O")
+def _car_demonstrativo(text: str) -> dict:
+    car = _car_number(text)
+    return {
+        "number": car,
+        "reference": car,
+        "issued_on": last_date(text),
+        "extra": {"situacao": find(text, r"Situa[cç][aã]o\s+do\s+(?:Cadastro|Im[oó]vel)\s*:?\s*(Ativo|Pendente|Suspenso|Cancelado)").capitalize(),
+                  "area_ha": _area(text, r"[AÁ]rea\s+(?:Total\s+)?do\s+Im[oó]vel"), "rl_ha": _area(text, r"Reserva\s+Legal"),
+                  "app_ha": _area(text, r"Preserva[cç][aã]o\s+Permanente")},
+    }

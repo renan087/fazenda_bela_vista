@@ -546,5 +546,12 @@ def overview(db: Session, scope: Any, prop_id: Any) -> dict:
         "owners": owners(db, scope, prop, clients), "cessions": [cession_dict(c, clients, prop) for c in list_cessions(db, scope, prop.id)],
         "clients": [{"id": c.id, "name": c.name, "document_label": fmt_document(c.document or ""), "marital_status": c.marital_status or ""} for c in clients.values()],
         "kinds": {k: {"name": v[0], "grantors": v[1], "lessee": v[2], "grantor": v[3]} for k, v in KINDS.items()},
-        "uses": USES, "improvements": IMPROVEMENTS, "marital": MARITAL,
+        "uses": USES, "improvements": _improvements(db, scope, prop), "marital": MARITAL,
     }
+
+
+def _improvements(db: Session, scope: Any, prop: AreaProperty) -> list[str]:
+    """Benfeitorias da avaliação do imóvel (as marcadas para a cessão) antes da lista pronta."""
+    from app.services.area_valuation import for_cession
+    feitas = for_cession(db, scope, prop)
+    return feitas + [x for x in IMPROVEMENTS if x not in feitas]

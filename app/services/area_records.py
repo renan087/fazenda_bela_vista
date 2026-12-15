@@ -658,6 +658,9 @@ def save_property_ccir_pdf(
     final_num = (prop.ccir_number or read.number).strip()[:80]
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", digits(final_num) or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"ccir_{slug}.pdf"[:160]
+    from app.services.area_property_docs import record_version  # a versão anterior vai para o histórico
+
+    record_version(db, _org(org_id), prop.id, "ccir", pdf=pdf_bytes, file_name=clean_name, by=user_email, fields={k: v for k, v in {"number": final_num, "year": year_ref}.items() if v}, read=bool(read))
 
     # o imóvel já foi conferido por conta e usuário; o documento não guarda dono próprio, só a conta
     row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id)).filter(
@@ -731,6 +734,9 @@ def save_property_cnd_itr_pdf(
     final_num = read.number[:80]  # código de controle da certidão
     slug = re.sub(r"[^A-Za-z0-9_-]+", "", re.sub(r"[^A-Za-z0-9]+", "", prop.itr_number or "") or prop.name)[:40] or f"imovel_{prop.id}"
     clean_name = f"cnd_itr_{slug}.pdf"[:160]
+    from app.services.area_property_docs import record_version  # a versão anterior vai para o histórico
+
+    record_version(db, _org(org_id), prop.id, "cnd_itr", pdf=pdf_bytes, file_name=clean_name, by=user_email, fields={k: v for k, v in {"number": final_num, "valid_until": read.valid_until.isoformat() if read.valid_until else ""}.items() if v}, read=bool(read))
 
     row = _org_filter(db.query(AreaPropertyDocument), AreaPropertyDocument, _org(org_id)).filter(
         AreaPropertyDocument.property_id == prop.id,

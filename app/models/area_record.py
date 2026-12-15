@@ -169,3 +169,88 @@ class AreaPropertyDocument(Base):
     pdf_bytes: Mapped[bytes] = deferred(mapped_column(LargeBinary))
     uploaded_by: Mapped[str] = mapped_column(String(255), default="")
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AreaPropertyDocVersion(Base):
+    """Cada PDF que já passou por um documento do imóvel: a versão atual e as trocadas, tiradas ou apagadas."""
+
+    __tablename__ = "area_property_doc_versions"
+    __table_args__ = (UniqueConstraint("property_id", "doc_kind", "version", name="uq_area_property_doc_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    property_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="CASCADE"), index=True)
+    doc_kind: Mapped[str] = mapped_column(String(40), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(12), default="atual")  # atual | trocada | retirada | apagada
+    file_name: Mapped[str] = mapped_column(String(200), default="documento.pdf")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    pages: Mapped[int] = mapped_column(Integer, default=0)
+    fields: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # o que foi lido e conferido
+    pdf_bytes: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))  # vazio quando apagada de vez
+    uploaded_by: Mapped[str] = mapped_column(String(255), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AreaPropertyDocEvent(Base):
+    """Linha do tempo de um documento do imóvel: envio, troca, leitura, uso em laudo, retirada, volta, apagamento e aviso de prazo."""
+
+    __tablename__ = "area_property_doc_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    property_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="CASCADE"), index=True)
+    doc_kind: Mapped[str] = mapped_column(String(40), default="")
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(12), default="enviado")
+    by: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(String(300), default="")
+    meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AreaValuation(Base):
+    """Avaliação do imóvel rural: terra nua por uso do solo, pesquisa de mercado, benfeitorias e os dados do laudo."""
+
+    __tablename__ = "area_valuations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    property_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # classes, amostras, benfeitorias e dados do laudo
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AreaValuationPhoto(Base):
+    """Foto de uma benfeitoria da avaliação (vai para o anexo do laudo)."""
+
+    __tablename__ = "area_valuation_photos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    valuation_id: Mapped[int] = mapped_column(Integer, ForeignKey("area_valuations.id", ondelete="CASCADE"), index=True)
+    content_type: Mapped[str] = mapped_column(String(60), default="image/jpeg")
+    image: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AreaValuationReport(Base):
+    """Laudo de avaliação emitido: o PDF fica guardado como saiu, com os anexos que levou."""
+
+    __tablename__ = "area_valuation_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    valuation_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_valuations.id", ondelete="SET NULL"), nullable=True, index=True)
+    property_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("area_properties.id", ondelete="SET NULL"), nullable=True, index=True)
+    number: Mapped[str] = mapped_column(String(20), default="")
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    purpose: Mapped[str] = mapped_column(String(120), default="")
+    attachments: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    file_name: Mapped[str] = mapped_column(String(200), default="laudo_avaliacao.pdf")
+    pdf: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

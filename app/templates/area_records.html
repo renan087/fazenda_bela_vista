@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=4">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=2">{% endif %}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=4"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_documentos.css') }}?v=1">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=2">{% endif %}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
@@ -93,6 +93,7 @@
 .ri-side-x{display:none}
 .ri-acts{display:flex;flex-wrap:wrap;gap:8px}
 .ri-btn.ri-glebas{width:100%;margin-top:8px}
+.ri-av-tx{margin:0;font-size:13px;color:var(--ri-sub);line-height:1.45}
 .ri-acts .ri-btn{flex:1 1 auto}
 .ri-acts .ri-btn.is-primary{flex:1 1 100%}
 .ri-kvs{display:flex;flex-direction:column}
@@ -249,5 +250,6 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
 <script src="/static/js/sisgeo_certidoes.js?v=15"></script>
 <script src="/static/js/sisgeo_cessao.js?v=4"></script>
-<script src="/static/js/area_records.js?v=37"></script>
+<script src="/static/js/sisgeo_documentos.js?v=1"></script>
+<script src="/static/js/area_records.js?v=39"></script>
 {% endblock %}

@@ -27659,6 +27659,289 @@ async def area_records_property_cnd_itr_pdf(
     )
 
 
+# ----------------------------------------------------------------- documentos do imóvel com versões e linha do tempo
+
+def _doc_reply(fn, *args, **kwargs):
+    from app.services.area_records import AreaRecordError
+
+    try:
+        return JSONResponse({"ok": True, "data": fn(*args, **kwargs)})
+    except AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+
+
+@router.get("/sisgeo/imoveis/{property_id}/documentos")
+async def area_property_docs_list(property_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Os documentos do imóvel: o que está guardado, o que falta e o que passou do prazo."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs
+
+    return _doc_reply(area_property_docs.list_docs, db, _area_scope(user), property_id)
+
+
+@router.post("/sisgeo/imoveis/{property_id}/documentos/ler")
+async def area_property_docs_read(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile = File(...),
+    tipo: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Lê o PDF e mostra o que o SiSGeo achou, sem guardar nada."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs
+    from app.services.area_records import MAX_PROPERTY_DOC_PDF_BYTES
+
+    content = await arquivo.read(MAX_PROPERTY_DOC_PDF_BYTES + 1)
+    return await run_in_threadpool(_doc_reply, area_property_docs.preview, db, _area_scope(user), property_id, content, tipo)
+
+
+@router.post("/sisgeo/imoveis/{property_id}/documentos/guardar")
+async def area_property_docs_save(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    arquivo: UploadFile = File(...),
+    tipo: str = Form(...),
+    campos: str = Form("{}"),
+    lido: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Guarda o PDF conferido: a versão anterior fica no histórico."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs
+    from app.services.area_records import MAX_PROPERTY_DOC_PDF_BYTES
+
+    content = await arquivo.read(MAX_PROPERTY_DOC_PDF_BYTES + 1)
+    try:
+        fields = json.loads(campos or "{}")
+    except ValueError:
+        fields = {}
+    return await run_in_threadpool(_doc_reply, area_property_docs.save, db, _area_scope(user), property_id, tipo, content,
+                                   by=user.email or "", fields=fields if isinstance(fields, dict) else {}, read=lido == "1")
+
+
+@router.get("/sisgeo/imoveis/{property_id}/documentos/historico")
+async def area_property_docs_history(property_id: int, tipo: str, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs
+    from app.services.user_access import is_admin_user
+
+    reply = _doc_reply(area_property_docs.history, db, _area_scope(user), property_id, tipo)
+    if reply.status_code == 200:
+        body = json.loads(reply.body)
+        body["data"]["can_purge"] = is_admin_user(user)
+        return JSONResponse(body)
+    return reply
+
+
+@router.post("/sisgeo/imoveis/{property_id}/documentos/acao")
+async def area_property_docs_action(
+    property_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    tipo: str = Form(...),
+    acao: str = Form(...),
+    versao: str = Form(""),
+    motivo: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Tirar da ficha, voltar a usar uma versão ou apagar de vez (só administrador)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs as docs
+    from app.services.user_access import is_admin_user
+
+    scope, by = _area_scope(user), user.email or ""
+    if acao == "tirar":
+        return _doc_reply(lambda: docs.retire(db, scope, property_id, tipo, by=by, reason=motivo[:200]) or {})
+    if acao == "voltar":
+        return _doc_reply(lambda: docs.restore(db, scope, property_id, tipo, versao, by=by) or {})
+    if acao == "apagar":
+        return _doc_reply(lambda: docs.purge(db, scope, property_id, tipo, versao, by=by, reason=motivo[:200], is_admin=is_admin_user(user)) or {})
+    return JSONResponse({"ok": False, "message": "Ação desconhecida."}, status_code=422)
+
+
+@router.get("/sisgeo/imoveis/{property_id}/documentos/pdf")
+async def area_property_docs_pdf(property_id: int, tipo: str, versao: str = "", baixar: str = "", db: Session = Depends(get_db),
+                                 user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_property_docs
+    from app.services.area_records import AreaRecordError
+
+    try:
+        found = area_property_docs.pdf(db, _area_scope(user), property_id, tipo, versao or None)
+    except (AreaRecordError, ValueError):
+        found = None
+    if found is None:
+        return JSONResponse({"ok": False, "message": "Esse arquivo não está mais guardado."}, status_code=404)
+    content, filename = found
+    disp = "attachment" if baixar else "inline"
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'{disp}; filename="{filename}"', "X-Content-Type-Options": "nosniff"})
+
+
+
+# ----------------------------------------------------------------- avaliação do imóvel rural
+
+@router.get("/sisgeo/imoveis/{prop_id}/avaliacao")
+def area_valuation_page(
+    request: Request,
+    prop_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+    csrf_token: str = Depends(get_csrf_token),
+):
+    denied = _require_sisgeo(request, user)
+    if denied:
+        return denied
+    from app.services import area_records, area_valuation
+
+    prop = area_records.get_property(db, _area_scope(user), prop_id)
+    if prop is None:
+        return _redirect("/sisgeo/imoveis")
+    from app.services import area_company
+
+    techs = area_company.for_documents(db, _area_scope(user)).get("technicians") or []
+    return templates.TemplateResponse(
+        "area_avaliacao.html",
+        _base_context(request, user, csrf_token, "area_analysis", title=f"Avaliação · {prop.name}", ax_active="imoveis", **_sisgeo_ctx(user),
+                      av_data=area_valuation.state(db, _area_scope(user), prop.id), av_techs=techs, av_back=f"/sisgeo/imoveis?imovel={prop.id}"),
+    )
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/salvar")
+async def area_valuation_save(
+    prop_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    parte: str = Form(...),
+    valor: str = Form("null"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Guarda uma parte da avaliação (classes, hectare ideal, pesquisa, uma benfeitoria ou os dados do laudo) e devolve as contas."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    try:
+        value = json.loads(valor or "null")
+    except ValueError:
+        value = None
+    return _doc_reply(area_valuation.save_part, db, _area_scope(user), prop_id, parte, value, by=user.email or "")
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/trazer-uso")
+async def area_valuation_land_use(prop_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db),
+                                  user: User = Depends(get_current_user_web)):
+    """Traz as áreas de uso do solo da última análise guardada."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    return _doc_reply(area_valuation.import_land_use, db, _area_scope(user), prop_id, by=user.email or "")
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/foto")
+async def area_valuation_photo_upload(prop_id: int, request: Request, csrf_token: str = Form(...), foto: UploadFile = File(...),
+                                      db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    content = await foto.read(area_valuation.MAX_FOTO_BYTES + 1)
+    return await run_in_threadpool(_doc_reply, lambda: {"id": area_valuation.add_photo(db, _area_scope(user), prop_id, content, foto.content_type or "", by=user.email or "")})
+
+
+@router.get("/sisgeo/avaliacao/foto/{photo_id}")
+async def area_valuation_photo(photo_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    img = area_valuation.photo(db, _area_scope(user), photo_id)
+    if img is None:
+        return JSONResponse({"ok": False, "message": "Foto não encontrada."}, status_code=404)
+    return Response(content=img, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/emitir")
+async def area_valuation_emit(
+    prop_id: int,
+    request: Request,
+    csrf_token: str = Form(...),
+    finalidade: str = Form(""),
+    tecnico: str = Form("0"),
+    anexos: str = Form("[]"),
+    fotos: str = Form("1"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user_web),
+):
+    """Emite o laudo de avaliação em PDF, com os documentos do imóvel marcados no fim."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    try:
+        kinds = [str(k) for k in json.loads(anexos or "[]")][:20]
+    except (ValueError, TypeError):
+        kinds = []
+
+    def run() -> dict:
+        row = area_valuation.emit(db, _area_scope(user), prop_id, purpose=finalidade, technician=int(tecnico) if tecnico.isdigit() else 0, attach=kinds,
+                                  photos=fotos == "1", by=user.email or "")
+        return {"id": row.id, "number": row.number, "url": f"/sisgeo/avaliacao/laudos/{row.id}/pdf"}
+
+    try:
+        return await run_in_threadpool(_doc_reply, run)
+    except Exception:
+        logger.exception("Falha ao emitir o laudo de avaliação")
+        return JSONResponse({"ok": False, "message": "Não consegui emitir o laudo agora. Tente de novo em alguns minutos."}, status_code=500)
+
+
+@router.get("/sisgeo/avaliacao/laudos/{report_id}/pdf")
+async def area_valuation_report_pdf(report_id: int, baixar: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation
+
+    found = area_valuation.report_pdf(db, _area_scope(user), report_id)
+    if found is None:
+        return JSONResponse({"ok": False, "message": "Laudo não encontrado."}, status_code=404)
+    content, filename = found
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'{"attachment" if baixar else "inline"}; filename="{filename}"', "X-Content-Type-Options": "nosniff"})
+
+
 @router.get("/sisgeo/clientes/{client_id}/ibama/cne/pdf")
 async def area_records_ibama_cne_pdf(
     client_id: int,

@@ -29,7 +29,7 @@ from app.models.area_cache import AreaCacheBlock, AreaCacheUse, MapbiomasAlertCa
 from app.models.area_cession import AreaCession, AreaPropertyOwner
 from app.models.area_company import AreaCompany, AreaTechnician
 from app.models.area_livestock import AreaLivestockBrandLink, AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
-from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, AreaProperty, AreaPropertyDocument, AreaSavedReport
+from app.models.area_record import AreaClient, AreaClientDocument, AreaGleba, AreaProperty, AreaPropertyDocEvent, AreaPropertyDocument, AreaPropertyDocVersion, AreaSavedReport, AreaValuation, AreaValuationPhoto, AreaValuationReport
 from app.models.caf_consultation import CafConsultation, CafConsultationLog
 from app.models.cnd_federal import CndFederalConsultation
 from app.models.ibama_cne import IbamaCneConsultation
