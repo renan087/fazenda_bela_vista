@@ -3,6 +3,7 @@
    públicos; aqui a pessoa confere e corrige. O cadastro manda: a certidão só confere e aponta diferença.
    Nada é gravado até "Salvar dados do laudo" (a leitura da certidão fica guardada só para não ler de novo). */
 window.SisgeoLaudoDados = (() => {
+  const contrato = (o) => /^(arrendamento|comodato|parceria)/i.test(o.tipo || '');
   const NOMES = ['Certidão', 'Imóvel', 'Ônus', 'Ambiente', 'Vistoria'];
   const DOMINIOS = ['Pleno, sem ônus', 'Pleno, com ônus', 'Com pendência'];
   const LIQUIDEZ = ['Alta', 'Normal', 'Baixa'];
@@ -214,7 +215,7 @@ window.SisgeoLaudoDados = (() => {
           <div class="avd-g3">${fd('o_valor', 'Valor', o.valor, '', 'maxlength="40" placeholder="R$ 0,00"')}${fd('o_venc', 'Vencimento', o.vencimento, '', 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}${fd('o_ref', 'Registro', o.ref, '', 'maxlength="12" placeholder="R-1"')}</div>
           ${seg('o_sit', SITU, sit, 'is-3')}
           <div class="avd-oe-a"><button type="button" class="av-lk is-danger" data-o-tira="${i}">${ic('trash', 15)}Tirar da lista</button><button type="button" class="av-btn is-primary" data-o-ok="${i}">${ic('check', 15, 2.4)}Pronto</button></div></div>` : '';
-      return `<div class="avd-on${cls}${aberto ? ' is-ed' : ''}"><button type="button" class="avd-on-b" data-o-ed="${i}" aria-expanded="${aberto}"><span class="bk">${ic('banco', 20)}</span><div><b>${esc(o.tipo || 'Ônus')} · ${esc(o.credor || 'credor não identificado')}</b><small>${esc(o.cedula || 'Cédula não lida')}</small>
+      return `<div class="avd-on${cls}${aberto ? ' is-ed' : ''}"><button type="button" class="avd-on-b" data-o-ed="${i}" aria-expanded="${aberto}"><span class="bk">${ic('banco', 20)}</span><div><b>${esc(o.tipo || 'Ônus')}${o.credor ? ` · ${esc(o.credor)}` : (contrato(o) ? '' : ' · credor não identificado')}</b><small>${esc(o.cedula || (contrato(o) ? 'Contrato registrado na matrícula' : 'Cédula não lida'))}</small>
         <span class="avd-kv"><span>Valor <b>${esc(o.valor || '—')}</b></span>${o.data ? `<span>Formalizada <b>${esc(o.data)}</b></span>` : ''}<span>${venc}</span><span>Registro <b>${esc(o.ref || '—')}</b></span></span>
         ${chips ? `<span class="avd-sub">${chips}</span>` : ''}${sit === 'vencida' ? '<span class="nt">Continua gravando o imóvel até a baixa no cartório. Peça ao banco o termo de quitação.</span>' : ''}</div>${pills[sit] || ''}</button>${edit}</div>`;
     };

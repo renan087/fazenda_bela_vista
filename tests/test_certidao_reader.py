@@ -177,3 +177,14 @@ def test_r28_vencimento_entre_parenteses_com_erro_do_cartorio():
          "Garantia: penhor da colheita de algodão período de outubro de 2021 a agosto/2021. Carinhanha, 09 de dezembro de 2021.")
     assert cr._formaliz(b) == _d(2021, 12, 8)
     assert cr._due(b, cr._formaliz(b)) == _d(2022, 11, 1)
+
+
+def test_arrendamento_no_cartorio_de_hipotecas_nao_vira_hipoteca():
+    b = ("R-1-1234 - Cartório de Registro de Imóveis, Hipotecas da Comarca de Caetité-BA. Teor: contrato de arrendamento de imóvel rural "
+         "e outras avenças, datado de 26/04/2010, com prazo de 25 anos, com início em 26/04/2010 e término em 25/04/2035.")
+    assert cr._classify(b) == "onus"
+    assert cr._onus_type(b) == ("Arrendamento", False)
+    assert cr._due(b, cr._formaliz(b)) == _d(2035, 4, 25)
+    h = "R-5-1234 - Cartório de Registro de Imóveis e Hipotecas. HIPOTECA de 1º grau em favor do Banco do Brasil, vencimento em 20/03/2030."
+    assert cr._onus_type(h)[0] == "Hipoteca de 1º grau"
+    assert cr._classify("AV-7 - Cartório de Registro de Imóveis e Hipotecas. Averbação de construção de casa sede.") == "outro"

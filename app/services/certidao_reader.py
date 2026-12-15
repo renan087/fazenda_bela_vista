@@ -243,8 +243,19 @@ def _acts(text: str, matricula: str) -> list[dict[str, Any]]:
     return acts
 
 
+_CARTORIO_RE = r"(?:registro|oficio|oficial|cartorio)[^.;\n]{0,40}?(?:de\s+)?imoveis\s*(?:,|e)?\s*(?:de\s+)?hipotecas|registro\s+de\s+hipotecas|hipotecas\s+e\s+(?:anexos|registros)"
+_CONTRATO_RE = r"arrendamento|comodato|parceria\s+(?:agricola|rural|pecuaria)"
+_CONTRATOS = ("Arrendamento", "Comodato", "Parceria rural")
+
+
+def _sem_cartorio(s: str) -> str:
+    """Tira o nome do cartório ('Registro de Imóveis e Hipotecas'), que não é hipoteca nenhuma."""
+    return re.sub(_CARTORIO_RE, " cartorio ", fold(s))
+
+
 def _classify(body: str) -> str:
-    head, f = fold(body[:260]), fold(body)
+    f = _sem_cartorio(body)
+    head = _sem_cartorio(body[:300])
     if re.search(r"cancelament|\bbaixa\b|quitac|fica[mr]? cancelad|cancela-se|extinc|liberac", head) or (
             re.search(r"cancelament|fica[mr]? cancelad|cancela-se", f) and re.search(r"hipotec|cedula|alienac|penhor|garantia|onus", f)
             and not re.search(r"hipoteca cedular de|constituic", head)):
@@ -252,6 +263,8 @@ def _classify(body: str) -> str:
     if re.search(r"aditiv|re-?ratific|prorrogac|retificac", head):
         return "aditivo"
     if "localizacao de penhor" in head:
+        return "onus"
+    if re.search(_CONTRATO_RE, head) and not re.search(r"hipoteca cedular|alienacao fiduciaria|cedula rural", head):
         return "onus"
     if re.search(r"alienacao fiduciaria|hipotec|penhor\b|penhor |penhora|indisponibilidade|usufruto|arresto|sequestro", head) or (
             re.search(r"\bcedula\b", head) and re.search(r"hipotec|penhor|alienac|garantia", f)):
@@ -360,7 +373,7 @@ def _due(body: str, after: date | None = None, aditivo: bool = False) -> date | 
         if re.search(_NAO_VENC, ctx) and not re.search(_VENC, ctx[-50:]):
             continue
         pri = 0
-        if re.search(r"\bvenc|\bpagave|\bresgat|\bliquid|\bamortiz|\bparcela|\bprestac", ctx) or seguida:
+        if re.search(r"\bvenc|\bpagave|\bresgat|\bliquid|\bamortiz|\bparcela|\bprestac|\btermin|\bfind\w+\s+em|\bvigor\w*\s+ate|\bvigencia\s+ate|\bate\s+o\s+dia", ctx) or seguida:
             pri = 1
         if re.search(r"final|ultim|derradeir", ctx):
             pri = 2
@@ -409,9 +422,12 @@ def _grau(body: str) -> str:
 
 
 def _onus_type(body: str) -> tuple[str, bool]:
-    f = fold(body)
+    f = _sem_cartorio(body)
     if "localizacao de penhor" in f[:260]:
         return "Localização de penhor", True
+    mc = re.search(_CONTRATO_RE, f[:300])
+    if mc and not re.search(r"hipoteca cedular|alienacao fiduciaria|cedula rural", f[:300]):
+        return {"a": "Arrendamento", "c": "Comodato", "p": "Parceria rural"}[mc.group(0)[0]], False
     if "alienacao fiduciaria" in f:
         return "Alienação fiduciária", False
     if re.search(r"\bpenhora\b", f):
@@ -699,7 +715,7 @@ def _haiku(snippet: str) -> list[dict[str, Any]]:
 def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], list[dict[str, Any]]] | None = None) -> int:
     """Manda ao Haiku só os ônus sem valor, credor ou cédula, com os dados pessoais escondidos. Devolve quantos completou."""
     sem_prazo = ("Penhora judicial", "Indisponibilidade", "Usufruto")
-    faltam = [o for o in r.get("onus") or [] if o.get("situacao") != "baixada" and (not o.get("valor") or not o.get("credor") or not o.get("cedula")
+    faltam = [o for o in r.get("onus") or [] if o.get("situacao") != "baixada" and o.get("tipo") not in _CONTRATOS and (not o.get("valor") or not o.get("credor") or not o.get("cedula")
               or (not o.get("vencimento") and o.get("tipo") not in sem_prazo))]
     if not faltam:
         return 0
