@@ -110,14 +110,41 @@ def _clean_benf(raw: dict, old_photos: set[int]) -> dict:
             "cessao": bool(raw.get("cessao")), "fotos": fotos}
 
 
-DADOS = {  # dados do laudo (o modal será remodelado; por enquanto, só o essencial)
-    "solicitante": 120, "finalidade": 120, "data_vistoria": 10, "acompanhante": 120, "confrontacoes": 600, "roteiro": 600,
-    "bioma": 60, "solo": 160, "restricoes": 400, "dominio": 40, "riscos": 400, "liquidez": 40, "observacoes": 800,
+DADOS = {  # dados do laudo: textos (tamanho máximo)
+    "solicitante": 120, "finalidade": 120, "data_vistoria": 10, "acompanhante": 120, "confrontacoes": 1200, "roteiro": 600,
+    "bioma": 60, "solo": 200, "restricoes": 400, "dominio": 40, "riscos": 800, "liquidez": 40, "observacoes": 1500,
+    "livro_folha": 60, "aberta_em": 10, "coordenada": 60, "acesso": 80, "bacia": 120, "reserva_exigida": 80, "rl_ref": 40, "geo_ref": 40,
+    "transmissao": 40, "certidao": 120,
 }
+DADOS_SIM_NAO = ("rl_averbada", "geo_averbado")
+ONUS_CAMPOS = {"ref": 12, "tipo": 60, "credor": 80, "cedula": 120, "valor": 40, "data": 10, "vencimento": 10, "baixa": 40, "leilao": 40}
+ONUS_SITUACOES = ("vigor", "vencida", "baixada")
+
+
+def _clean_onus(raw: Any) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    o = {k: _txt(raw.get(k), n) for k, n in ONUS_CAMPOS.items()}
+    if not (o["tipo"] or o["credor"] or o["valor"]):
+        return None
+    o["situacao"] = raw.get("situacao") if raw.get("situacao") in ONUS_SITUACOES else "vigor"
+    o["safra"] = bool(raw.get("safra"))
+    o["ia"] = bool(raw.get("ia"))
+    o["aditivos"] = [_txt(x, 12) for x in (raw.get("aditivos") or [])[:6] if _txt(x, 12)]
+    o["valor_num"] = max(0.0, round(to_float(raw.get("valor_num")), 2)) if not re.search(r"(?i)cz|cr\$", o["valor"]) else 0.0
+    return o
 
 
 def _clean_dados(raw: dict) -> dict:
-    return {k: _txt(raw.get(k), n) for k, n in DADOS.items() if _txt(raw.get(k), n)}
+    out = {k: _txt(raw.get(k), n) for k, n in DADOS.items() if _txt(raw.get(k), n)}
+    for k in DADOS_SIM_NAO:
+        if k in raw:
+            out[k] = bool(raw.get(k))
+    if isinstance(raw.get("onus"), list):
+        out["onus"] = [o for o in (_clean_onus(x) for x in raw["onus"][:40]) if o]
+    if isinstance(raw.get("origem"), dict):
+        out["origem"] = {k: max(0, min(99, int(to_float(raw["origem"].get(k))))) for k in ("certidao", "sisgeo", "digitados")}
+    return out
 
 
 # --------------------------------------------------------------------------- contas
@@ -230,7 +257,10 @@ def save_part(db: Session, scope: Any, property_id: Any, part: str, value: Any, 
     elif part == "excluir_benfeitoria":
         data["benfeitorias"] = [b for b in (data.get("benfeitorias") or []) if b.get("id") != str(value)]
     elif part == "dados":
-        data["dados"] = _clean_dados(value if isinstance(value, dict) else {})
+        raw = value if isinstance(value, dict) else {}
+        data["dados"] = _clean_dados(raw)
+        if raw.get("salvar_roteiro") and data["dados"].get("roteiro"):
+            prop.access_route = data["dados"]["roteiro"]
     else:
         raise AreaRecordError("Parte desconhecida da avaliação.")
     v.data = data
@@ -323,7 +353,8 @@ def state(db: Session, scope: Any, property_id: Any) -> dict:
     docs = area_property_docs.list_docs(db, scope, prop.id)
     return {
         "property": {"id": prop.id, "name": prop.name, "location": prop.location or "", "area_label": fmt_ha(prop.declared_area_ha or prop.area_ha, 4),
-                     "area_ha": prop.declared_area_ha or prop.area_ha, "has_geometry": bool(prop.geometry), "car_number": prop.car_number or ""},
+                     "area_ha": prop.declared_area_ha or prop.area_ha, "has_geometry": bool(prop.geometry), "car_number": prop.car_number or "",
+                     "registration": prop.registration or ""},
         "valuation": {"id": v.id if v else None, "updated": (v.updated_at or v.created_at).strftime("%d/%m/%Y") if v and (v.updated_at or v.created_at) else "",
                       "uso_data": data.get("uso_data", ""), "uso_fonte": data.get("uso_fonte", ""), "dados": data.get("dados") or {}, "ideal_ha_set": to_float(data.get("ideal_ha"))},
         "calc": calc,

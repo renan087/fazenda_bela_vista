@@ -168,7 +168,10 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.heading(1, "Solicitante e finalidade")
     d.kv([("Solicitante", dados.get("solicitante") or prop.get("client") or "", 2), ("Finalidade", data.get("purpose") or dados.get("finalidade") or "", 1),
           ("Vistoria", dados.get("data_vistoria", ""), 1), ("Acompanhou a vistoria", dados.get("acompanhante", ""), 2)])
-    d.note("Pressupostos e ressalvas: o parecer considera o imóvel livre de ônus, conforme a certidão de inteiro teor. A área não foi medida em campo: "
+    onus = [o for o in dados.get("onus") or [] if o.get("situacao") != "baixada"]
+    livre = "o parecer considera o imóvel livre de ônus, conforme a certidão de inteiro teor" if not onus else \
+        "o valor não desconta os ônus registrados na matrícula (item 10), que seguem com o imóvel até a baixa no cartório"
+    d.note(f"Pressupostos e ressalvas: {livre}. A área não foi medida em campo: "
            "o uso atual veio das imagens de satélite e dos documentos anexos, conferidos pelo responsável técnico.")
 
     d.need(80)
@@ -176,6 +179,8 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     cells = [("Imóvel", prop["name"], 2), ("Município", prop.get("location", ""), 1), ("Área total", prop.get("area_label", ""), 1),
              ("Proprietário(s)", prop.get("owners", ""), 2), ("CCIR", prop.get("ccir", ""), 1), ("ITR / CIB", prop.get("itr", ""), 1),
              ("Matrícula(s)", prop.get("registration", ""), 1), ("Cartório", prop.get("office", ""), 3)]
+    if dados.get("livro_folha") or dados.get("aberta_em"):
+        cells += [("Livro e folha", dados.get("livro_folha", ""), 2), ("Matrícula aberta em", dados.get("aberta_em", ""), 1)]
     if prop.get("car"):
         cells.append(("Número do CAR", fmt_car(prop["car"]), 3))
     d.kv(cells)
@@ -187,8 +192,12 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
 
     d.need(60)
     d.heading(3, "Localização e ambiente")
-    d.kv([("Roteiro de acesso", dados.get("roteiro") or prop.get("access", ""), 3), ("Bioma", dados.get("bioma", ""), 1), ("Solo", dados.get("solo", ""), 2),
-          ("Reserva legal (CAR)", prop.get("rl", ""), 1), ("APP (CAR)", prop.get("app", ""), 1), ("Restrições", dados.get("restricoes", ""), 3)])
+    sim = lambda k, ref: (f"Sim{' · ' + dados[ref] if dados.get(ref) else ''}" if dados.get(k) else "Nada consta") if k in dados else ""  # noqa: E731
+    d.kv([("Roteiro de acesso", dados.get("roteiro") or prop.get("access", ""), 3), ("Coordenada", dados.get("coordenada", ""), 1), ("Situação e acesso", dados.get("acesso", ""), 2),
+          ("Bioma", dados.get("bioma", ""), 1), ("Bacia hidrográfica", dados.get("bacia", ""), 1), ("Reserva legal exigida", dados.get("reserva_exigida", ""), 1),
+          ("Solo", dados.get("solo", ""), 3),
+          ("Reserva legal (CAR)", prop.get("rl", ""), 1), ("APP (CAR)", prop.get("app", ""), 1), ("Reserva legal averbada", sim("rl_averbada", "rl_ref"), 1),
+          ("Georreferenciamento averbado", sim("geo_averbado", "geo_ref"), 1), ("Restrições", dados.get("restricoes", ""), 2)])
 
     d.need(120)
     d.heading(4, "Uso do solo e capacidade de uso")
@@ -248,6 +257,14 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
     d.need(70)
     d.heading(10, "Domínio e riscos")
     d.kv([("Domínio", dados.get("dominio", ""), 1), ("Liquidez", dados.get("liquidez", ""), 1), ("Riscos", dados.get("riscos", ""), 3)])
+    if dados.get("onus"):
+        sit = {"vigor": "Em vigor", "vencida": "Vencida, sem baixa", "baixada": "Baixada"}
+        ativos = [o for o in dados["onus"] if o.get("situacao") != "baixada"]
+        if ativos:
+            d.table([("Registro", 0.8, "left"), ("Ônus", 2.2, "left"), ("Credor", 1.8, "left"), ("Valor", 1.3, "right"), ("Vencimento", 1.1, "left"), ("Situação", 1.4, "left")],
+                    [[o.get("ref", ""), o.get("tipo", ""), o.get("credor", ""), o.get("valor", ""), o.get("vencimento", ""), sit.get(o.get("situacao"), "")] for o in ativos], size=9.5)
+        if dados.get("certidao"):
+            d.note(f"Ônus lidos da {dados['certidao']}, conferidos pelo responsável técnico.")
     d.note("Recomenda-se que operações futuras com o imóvel sejam precedidas do georreferenciamento certificado pelo Incra e averbado na matrícula "
            "(Lei 6.015/1973, art. 176, e Decreto 4.449/2002).")
 

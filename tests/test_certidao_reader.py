@@ -1,0 +1,123 @@
+"""Leitor da certidão de inteiro teor. Textos 100% fictícios (o repositório é público)."""
+from datetime import date
+
+from app.services import certidao_reader as cr
+
+# certidão em prosa, sem georreferenciamento (formato de cartório antigo)
+PROSA = """REPÚBLICA FEDERATIVA DO BRASIL
+CARTÓRIO DO REGISTRO DE IMÓVEIS DA COMARCA DE VILA SERENA - BA
+CERTIDÃO DE INTEIRO TEOR
+MATRÍCULA Nº 10.001 LIVRO 2-AB FOLHA 114
+IMÓVEL: Uma área de terras rurais com 229,4120 ha (duzentos e vinte e nove hectares), denominada Fazenda Lagoa Serena, situada no município de Vila Serena - BA,
+confrontando ao norte com terras de Fazenda Boa Vista; ao sul com a Estrada Vicinal Serena–Malhada; ao leste com o Rio Claro; e ao oeste com Fazenda Santa Rita.
+Proprietário: JOSÉ ANTÔNIO FICTÍCIO DA SILVA, brasileiro, casado com MARIA FICTÍCIA, CPF 111.222.333-96, residente na Rua das Flores, 10, Vila Serena.
+Matrícula aberta em 25/02/1987.
+R-1/M10.001 - Em 25/02/1987. COMPRA E VENDA. Transmitente: PEDRO FICTÍCIO. Adquirente: JOSÉ ANTÔNIO FICTÍCIO DA SILVA. Preço Cz$ 100.000,00.
+R-12/M10.001 - Em 14/03/2009. FORMAL DE PARTILHA. Adquirentes: ANTÔNIO FICTÍCIO LIMA e MARIA CLARA FICTÍCIA, na proporção de 50% cada.
+AV-9/M10.001 - Em 10/05/2012. RESERVA LEGAL. Averba-se a reserva legal de 46,0000 ha conforme termo do órgão ambiental.
+R-15/M10.001 - Em 02/04/2012. HIPOTECA CEDULAR DE 1º GRAU. Cédula Rural Pignoratícia nº 40/00877-1, emitida em 02/04/2012, no valor de R$ 180.000,00,
+em favor do BANCO DO BRASIL S.A., vencimento final em 02/04/2016.
+R-19/M10.001 - Em 20/07/2015. HIPOTECA CEDULAR DE 1º GRAU. Cédula Rural Hipotecária nº 118/2015, no valor de R$ 410.000,00, credor BANCO DO NORDESTE DO BRASIL S.A.,
+vencimento em 20/07/2020.
+AV-21/M10.001 - Em 05/06/2016. CANCELAMENTO. Fica cancelada a hipoteca do R-15, Cédula Rural Pignoratícia nº 40/00877-1, por quitação.
+R-24/M10.001 - Em 23/04/2019. HIPOTECA CEDULAR DE 2º GRAU. Cédula Rural Hipotecária nº 118/2019, valor R$ 292.000,00, credor Banco do Nordeste do Brasil S.A.,
+vencimento em 25/04/2020.
+AV-27/M10.001 - Em 11/11/2021. BAIXA. Cancela-se a hipoteca registrada sob o R-18, Cédula Rural Hipotecária nº 118/2015, por quitação.
+R-28/M10.001 - Em 12/05/2022. HIPOTECA CEDULAR DE 1º GRAU. Cédula Rural Pignoratícia e Hipotecária nº 40/01234-5, emitida em 12/05/2022, valor de R$ 850.000,00,
+credor BANCO DO BRASIL S.A., vencimento em 12/05/2028.
+AV-29/M10.001 - Em 02/02/2024. ADITIVO à Cédula Rural Pignoratícia e Hipotecária nº 40/01234-5 do R-28, prorrogando o vencimento para 12/05/2030.
+R-30/M10.001 - Em 12/05/2022. PENHOR CEDULAR da safra de café 2022/2023, Cédula Rural Pignoratícia nº 40/01234-5, credor Banco do Brasil S.A.
+R-31/M10.001 - Em 03/08/2024. ALIENAÇÃO FIDUCIÁRIA. Cédula de Crédito Bancário nº 2024/0871. CREDOR: SICOOB CREDIVALE. VALOR DA DÍVIDA: R$ 320.000,00.
+VENCIMENTO FINAL: 03/08/2029. VALOR DO IMÓVEL PARA LEILÃO: R$ 410.000,00.
+CERTIFICO que sobre o imóvel constam os ônus dos R-24, R-28 e R-31. Vila Serena, 28 de novembro de 2026.
+"""
+
+# certidão georreferenciada, em blocos com rótulo
+GEO = """REGISTRO DE IMÓVEIS DE SERRA AZUL - BA
+MATRÍCULA: 2.750   FICHA: 01   CNM: 123456.2.0002750-11   LIVRO 2
+IMÓVEL: Fazenda Riacho Fundo, zona rural do município de Serra Azul (BA), com área de 312ha 45a 10ca.
+Inicia-se a descrição deste perímetro no vértice QXRT-M-0101, de coordenadas Long: -43,100000, Lat: -14,100000;
+deste, segue confrontando com CNS: 00.745-0 | Mat. 2.508 | FAZENDA BOA VISTA, com azimute 90°00' e distância de 1.200,50 m até o vértice QXRT-M-0102;
+deste, segue confrontando com CNS: 00.745-0 | Mat. 2.508 | FAZENDA BOA VISTA, com azimute 180°00' e distância de 641,50 m até o vértice QXRT-M-0103;
+deste, segue confrontando com Rio Claro, com azimute 270°00' e distância de 2.116,00 m até o vértice QXRT-P-0104;
+deste, segue confrontando com Estrada Municipal, com azimute 0°00' e distância de 904,00 m até o vértice QXRT-V-0105.
+CERTIFICAÇÃO INCRA: 3f2a9c10-1111-2222-3333-44445555b71e. CCIR: 950.123.456.789-0.
+DATA DA ABERTURA: 05/03/2026.
+R.01-2.750 – Serra Azul, 05/03/2026 – COMPRA E VENDA. TRANSMITENTES: [pessoa]. ADQUIRENTES: [pessoa].
+R.02-2.750 – Serra Azul, 10/04/2026 – HIPOTECA. Contrato nº 77/2026, credor Cresol, valor R$ 90.000,00, vencimento 10/04/2031.
+CERTIFICO que o imóvel possui ônus convencional conforme R-2.
+"""
+
+
+def test_prosa_abertura_e_atos():
+    r = cr.parse([PROSA], today=date(2026, 12, 15))
+    assert r["matricula"] == "10.001"
+    assert r["livro_folha"] == "Livro 2-AB · fl. 114"
+    assert r["aberta_em"] == "25/02/1987"
+    assert r["denominacao"] == "Fazenda Lagoa Serena"
+    assert r["municipio"] == "Vila Serena (BA)"
+    assert r["area_ha"] == 229.412
+    assert not r["georreferenciada"]
+    assert r["lados"]["norte"] == "Fazenda Boa Vista" and r["lados"]["leste"] == "Rio Claro" and r["lados"]["sul"] == "Estrada Vicinal Serena–Malhada"
+    assert r["transmissao"]["ref"] == "R-12"
+    assert r["rl"]["ref"] == "AV-9"
+
+
+def test_prosa_onus_situacao_baixa_pela_cedula_e_aditivo():
+    r = cr.parse([PROSA], today=date(2026, 12, 15))
+    by = {o["ref"]: o for o in r["onus"]}
+    assert by["R-15"]["situacao"] == "baixada" and by["R-15"]["baixa"] == "AV-21 em 2016"
+    assert by["R-19"]["situacao"] == "baixada"  # a AV-27 cita o R-18, mas a cédula é do R-19
+    assert any("AV-27" in a and "R-18" in a and "R-19" in a for a in r["avisos"])
+    assert by["R-24"]["situacao"] == "vencida" and by["R-24"]["credor"] == "Banco do Nordeste"
+    assert by["R-24"]["tipo"] == "Hipoteca cedular de 2º grau"
+    assert by["R-28"]["vencimento"] == "12/05/2030" and by["R-28"]["aditivos"] == ["AV-29"] and by["R-28"]["valor_num"] == 850000.0
+    assert by["R-30"]["safra"] and by["R-30"]["tipo"] == "Penhor de safra"
+    assert by["R-31"]["tipo"] == "Alienação fiduciária" and by["R-31"]["credor"] == "Sicoob" and by["R-31"]["leilao"] == "R$ 410.000,00"
+    assert by["R-31"]["valor"] == "R$ 320.000,00" and by["R-31"]["situacao"] == "vigor"
+    assert cr.fecho_check(r)["ok"]
+
+
+def test_georreferenciada():
+    r = cr.parse([GEO], today=date(2026, 12, 15))
+    assert r["matricula"] == "2.750" and r["cnm"] == "123456.2.0002750-11"
+    assert r["georreferenciada"] and r["vertices"] == 5
+    assert r["certificacao"] == "3f2a9c10-1111-2222-3333-44445555b71e"
+    assert r["area_ha"] == 312.451
+    assert r["municipio"] == "Serra Azul (BA)" and r["denominacao"] == "Fazenda Riacho Fundo"
+    boa = r["confrontantes"][0]
+    assert boa["mat"] == "2.508" and boa["trechos"] == 2 and round(boa["metros"], 1) == 1842.0
+    assert [c["nome"] for c in r["confrontantes"]][1:] == ["Rio Claro", "Estrada Municipal"]
+    assert r["aberta_em"] == "05/03/2026"
+    assert [o["ref"] for o in r["onus"]] == ["R-2"] and r["onus"][0]["credor"] == "Cresol"
+    assert cr.fecho_check(r)["ok"]
+
+
+def test_mask_tira_dados_pessoais_e_mantem_banco():
+    s = cr.mask("Emitente: JOSÉ ANTÔNIO FICTÍCIO DA SILVA, casado com Maria Fictícia, CPF 111.222.333-96, residente na Rua X, credor Banco do Nordeste do Brasil S.A.")
+    assert "JOSÉ" not in s and "111.222" not in s and "Rua X" not in s and "Maria" not in s
+    assert "Banco do Nordeste do Brasil" in s
+
+
+def test_ia_so_completa_o_que_falta():
+    texto = PROSA.replace("valor R$ 292.000,00, credor Banco do Nordeste do Brasil S.A.,", "valor ilegível,")
+    pages = [texto]
+    r = cr.parse(pages, today=date(2026, 12, 15))
+    enviado = []
+
+    def fake(snippet):
+        enviado.append(snippet)
+        return [{"ref": "R-24", "credor": "Banco do Nordeste", "valor": "R$ 292.000,00", "cedula": "[NOME]"}]
+    assert cr.fill_with_ai(r, pages, fake) == 1
+    o = next(x for x in r["onus"] if x["ref"] == "R-24")
+    assert o["ia"] and o["valor_num"] == 292000.0 and o["credor"] == "Banco do Nordeste"
+    assert "R-24" in enviado[0] and "111.222" not in enviado[0]
+
+
+def test_arquivo_errado():
+    try:
+        cr.text_pages(b"oi", "text/plain")
+    except cr.CertidaoError as exc:
+        assert "PDF" in str(exc)
+    else:
+        raise AssertionError

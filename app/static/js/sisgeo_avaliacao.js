@@ -12,6 +12,7 @@
   const PID = D.property.id;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const P = {
+    banco: 'M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18M12 3l9 5H3z', pessoa: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
     casa: 'M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6', cerca: 'M4 21V6l2-2 2 2v15M16 21V6l2-2 2 2v15M4 10h16M4 16h16', curral: 'M3 20V9h18v11M3 13h18M8 9v11M16 9v11',
     gota: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z', raio: 'M13 2 4 14h7l-1 8 9-12h-7z', mapa: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
     folha: 'M5 19c0-8 6-14 15-14 0 9-6 15-14 15M5 19l7-7', mais: 'M12 5v14M5 12h14', edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4', x: 'M6 6l12 12M18 6 6 18',
@@ -37,7 +38,6 @@
   const envia = (path, campos) => I.envia(`/sisgeo/imoveis/${PID}/avaliacao${path}`, csrf, campos);
   const salva = async (parte, valor) => { const out = await envia('/salvar', { parte, valor: JSON.stringify(valor) }); D = out.data; render(); return D; };
   const campo = (name, rot, val, extra = '') => `<label class="ge-c"><input name="${name}" value="${esc(val ?? '')}" placeholder=" " ${extra}><span>${esc(rot)}</span></label>`;
-  const area = (name, rot, val, extra = '') => `<label class="ge-c is-ta"><textarea name="${name}" rows="3" placeholder=" " ${extra}>${esc(val ?? '')}</textarea><span>${esc(rot)}</span></label>`;
   const fd = (name, rot, val, extra = '', cls = '', suf = '') => `<label class="av-fd ${cls}"><span>${esc(rot)}</span><input name="${name}" value="${esc(val ?? '')}" ${extra}>${suf ? `<em data-suf>${esc(suf)}</em>` : ''}</label>`;
   const seg = (name, opts, val, cls = '') => `<div class="av-sg ${cls}" role="radiogroup" data-sg="${name}">${opts.map(([v, t, sub]) => `<button type="button" role="radio" aria-checked="${String(v) === String(val)}" data-v="${esc(v)}">${esc(t)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>`;
   const ligaSeg = (box, aoMudar) => box.querySelectorAll('[data-sg]').forEach((g) => g.addEventListener('click', (e) => {
@@ -356,31 +356,10 @@
     });
   };
 
-  // ------------------------------------------------------------ dados do laudo (o modal será remodelado)
-  const modalDados = () => {
-    const d = D.valuation.dados || {};
-    I.abreGaveta({
-      titulo: 'Dados do laudo', sub: 'O que o laudo precisa além das contas.', centro: true, larga: true, classe: 'av-gv', salvar: 'Salvar',
-      corpo: `<div class="av-g2">${campo('solicitante', 'Solicitante', d.solicitante, 'maxlength="120"')}${campo('data_vistoria', 'Data da vistoria', d.data_vistoria, 'maxlength="10" inputmode="numeric"')}</div>
-        ${campo('acompanhante', 'Quem acompanhou a vistoria', d.acompanhante, 'maxlength="120"')}
-        ${area('confrontacoes', 'Confrontações (norte, sul, leste e oeste)', d.confrontacoes, 'maxlength="600"')}
-        ${area('roteiro', 'Roteiro de acesso', d.roteiro, 'maxlength="600"')}
-        <div class="av-g2">${campo('bioma', 'Bioma', d.bioma, 'maxlength="60"')}${campo('solo', 'Solo', d.solo, 'maxlength="160"')}</div>
-        ${area('restricoes', 'Restrições ambientais', d.restricoes, 'maxlength="400"')}
-        <div class="av-g2">${campo('dominio', 'Domínio', d.dominio, 'maxlength="40"')}${campo('liquidez', 'Liquidez', d.liquidez, 'maxlength="40"')}</div>
-        ${area('riscos', 'Riscos', d.riscos, 'maxlength="400"')}${area('observacoes', 'Observações', d.observacoes, 'maxlength="800"')}`,
-      pronto: (g) => {
-        const dt = g.corpo.querySelector('[name=data_vistoria]');
-        dt.addEventListener('input', () => { const x = dt.value.replace(/\D/g, '').slice(0, 8); dt.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x; });
-      },
-      aoEnviar: async (g) => {
-        const out = {};
-        g.corpo.querySelectorAll('[name]').forEach((el) => { out[el.name] = el.value.trim(); });
-        await salva('dados', out);
-        toast('Dados do laudo guardados.');
-      },
-    });
-  };
+  // ------------------------------------------------------------ dados do laudo (5 passos, em sisgeo_avaliacao_dados.js)
+  const modalDados = () => window.SisgeoLaudoDados.abre({
+    I, ic, esc, PID, csrf, toast, seg, ligaSeg, valSeg, salva, sub: `${D.property.name}${D.property.registration ? ` · matrícula ${D.property.registration}` : ''}`,
+  });
 
   // ------------------------------------------------------------ emitir
   const FINS = ['Garantia de crédito rural', 'Compra e venda', 'Partilha ou inventário', 'Arrendamento', 'Outra'];

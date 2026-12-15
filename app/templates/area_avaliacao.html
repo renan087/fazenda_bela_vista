@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=2">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_avaliacao.css') }}?v=4">{% endblock %}
 {% macro ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
 {% block content %}
 <div class="av" data-av data-csrf="{{ csrf_token }}" data-back="{{ av_back }}">
@@ -38,5 +38,6 @@
 <script type="application/json" id="av-techs">{{ av_techs|tojson }}</script>
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
 <script src="/static/js/sisgeo_imovel.js?v=13"></script>
-<script src="/static/js/sisgeo_avaliacao.js?v=2"></script>
+<script src="/static/js/sisgeo_avaliacao_dados.js?v=3"></script>
+<script src="/static/js/sisgeo_avaliacao.js?v=3"></script>
 {% endblock %}

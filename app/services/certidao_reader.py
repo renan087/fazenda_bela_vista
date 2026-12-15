@@ -1,0 +1,670 @@
+"""Leitura detalhada da certidão de inteiro teor (matrícula) para o Dados do laudo.
+
+Motor local do SiSGeo: texto do PDF (por `document_reader.pdf_text`) ou OCR (tesseract) quando a certidão veio
+escaneada, e regras que entendem os formatos dos cartórios — abertura em parágrafo ou em blocos com rótulo, atos
+R-n/AV-n com grafias diferentes, baixas que citam o registro errado, aditivos, penhor de safra, moedas antigas,
+alienação fiduciária sem grau e o fecho que resume os ônus. Só o trecho de um ônus que o motor não entendeu vai ao
+Haiku, e antes disso nomes, CPF, CNPJ, RG e endereços viram marcadores. O que foi lido só preenche e confere campos:
+quem confirma é a pessoa. Nada daqui é guardado como cópia da certidão.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import unicodedata
+from collections.abc import Callable
+from datetime import date, datetime
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+F = re.IGNORECASE | re.DOTALL
+MAX_PAGES = 15
+MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7, "agosto": 8, "setembro": 9,
+         "outubro": 10, "novembro": 11, "dezembro": 12}
+BANCOS_RAW = [
+    ("Banco do Brasil", r"banco do brasil"), ("Banco do Nordeste", r"banco do nordeste|\bbnb\b"), ("Banco da Amazônia", r"banco da amazonia|\bbasa\b"),
+    ("Caixa Econômica Federal", r"caixa economica"), ("Bradesco", r"bradesco"), ("Santander", r"santander"), ("Itaú", r"\bitau\b"),
+    ("Sicoob", r"sicoob"), ("Sicredi", r"sicredi"), ("Cresol", r"cresol"), ("Unicred", r"unicred"), ("Rabobank", r"rabobank"),
+    ("BNDES", r"\bbndes\b"), ("Banco John Deere", r"john deere"), ("Banco CNH Industrial", r"cnh industrial|banco cnh"),
+    ("Banco Safra", r"banco safra"), ("Banrisul", r"banrisul"), ("BRB", r"\bbrb\b"), ("Banco Votorantim", r"votorantim"),
+    ("Banco Sicredi", r"banco cooperativo sicredi"),
+]
+BANCOS = [(n, rx.replace(" ", r"\s*")) for n, rx in BANCOS_RAW]
+UF_RE = r"(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)"
+
+
+class CertidaoError(ValueError):
+    pass
+
+
+# --------------------------------------------------------------------------- texto
+
+def fold(s: str) -> str:
+    """Minúsculas sem acento (para as regras)."""
+    return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower()) if unicodedata.category(c) != "Mn")
+
+
+def _sp(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def _date(raw: str) -> date | None:
+    raw = (raw or "").strip()
+    m = re.match(r"(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})", raw)
+    try:
+        if m:
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        m = re.match(r"(\d{1,2})\s*(?:º|°)?\s+de\s+(\w+)\s+de\s+(\d{4})", fold(raw))
+        if m and m.group(2) in MESES:
+            return date(int(m.group(3)), MESES[m.group(2)], int(m.group(1)))
+    except ValueError:
+        return None
+    return None
+
+
+DATE_RE = r"(\d{1,2}\s*/\s*\d{1,2}\s*/\s*\d{4}|\d{1,2}\s*(?:º|°)?\s+de\s+[A-Za-zçÇ]+\s+de\s+\d{4})"
+
+
+def _first_date(s: str) -> date | None:
+    for m in re.finditer(DATE_RE, s or "", F):
+        d = _date(m.group(1))
+        if d and 1900 <= d.year <= date.today().year + 40:
+            return d
+    return None
+
+
+def br(d: date | None) -> str:
+    return d.strftime("%d/%m/%Y") if d else ""
+
+
+def _num(raw: str) -> float:
+    try:
+        return float(raw.replace(".", "").replace(",", "."))
+    except (AttributeError, ValueError):
+        return 0.0
+
+
+def brl(v: float) -> str:
+    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _drop_repeated(pages: list[str]) -> list[str]:
+    """Tira a faixa lateral e o rodapé que se repetem em toda página (selo, validade, assinatura)."""
+    if len(pages) < 2:
+        return pages
+    count: dict[str, int] = {}
+    for p in pages:
+        for ln in {_sp(x) for x in p.splitlines() if len(_sp(x)) >= 12}:
+            count[ln] = count.get(ln, 0) + 1
+    rep = {ln for ln, n in count.items() if n >= max(2, (len(pages) + 1) // 2)}
+    return ["\n".join(x for x in p.splitlines() if _sp(x) not in rep) for p in pages]
+
+
+def _pdf_pages(pdf: bytes) -> list[str]:
+    try:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(pdf)
+        try:
+            out = []
+            for i in range(min(len(doc), MAX_PAGES)):
+                tp = doc[i].get_textpage()
+                out.append(tp.get_text_range() or "")
+            return out
+        finally:
+            doc.close()
+    except Exception as exc:
+        logger.info("Certidão: PDF sem texto legível (%s)", type(exc).__name__)
+        return []
+
+
+def ocr_available() -> bool:
+    return bool(shutil.which("tesseract"))
+
+
+def _ocr_lang() -> str:
+    try:
+        langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return "eng"
+    return "por" if re.search(r"^por$", langs, re.M) else "eng"
+
+
+def _ocr_png(png: bytes, lang: str) -> str:
+    try:
+        r = subprocess.run(["tesseract", "stdin", "stdout", "-l", lang, "--psm", "4"], input=png, capture_output=True, timeout=90)
+        return r.stdout.decode("utf-8", "ignore")
+    except Exception as exc:
+        logger.info("Certidão: OCR falhou (%s)", type(exc).__name__)
+        return ""
+
+
+def _ocr_pdf(pdf: bytes) -> list[str]:
+    import io
+
+    import pypdfium2 as pdfium
+
+    lang = _ocr_lang()
+    out = []
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        for i in range(min(len(doc), MAX_PAGES)):
+            img = doc[i].render(scale=2.8, grayscale=True).to_pil()
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            out.append(_ocr_png(buf.getvalue(), lang))
+    finally:
+        doc.close()
+    return out
+
+
+def _ocr_image(data: bytes) -> list[str]:
+    import io
+
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("L")
+    if max(img.size) < 2200:
+        k = 2200 / max(img.size)
+        img = img.resize((int(img.width * k), int(img.height * k)))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return [_ocr_png(buf.getvalue(), _ocr_lang())]
+
+
+def text_pages(data: bytes, content_type: str = "") -> tuple[list[str], bool]:
+    """Páginas de texto e se precisou de OCR. Sem texto e sem OCR no servidor: erro claro."""
+    is_pdf = data[:5] == b"%PDF-"
+    if not is_pdf and not re.match(r"image/(jpe?g|png|webp)", content_type or "") and data[:3] != b"\xff\xd8\xff" and data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise CertidaoError("Envie a certidão em PDF ou numa foto JPG ou PNG.")
+    pages = _drop_repeated(_pdf_pages(data)) if is_pdf else []
+    if pages and sum(len(_sp(p)) for p in pages) >= 300 * len(pages):  # só rodapé e assinatura repetidos = escaneada
+        return pages, False
+    if not ocr_available():
+        raise CertidaoError("Esta certidão veio escaneada (é uma imagem) e a leitura de imagem não está disponível agora. Digite os dados nos próximos passos.")
+    pages = _ocr_pdf(data) if is_pdf else _ocr_image(data)
+    if sum(len(_sp(p)) for p in pages) < 200:
+        raise CertidaoError("Não consegui ler o texto desta certidão. Tente um PDF melhor ou uma foto reta e com boa luz.")
+    return _drop_repeated(pages), True
+
+
+# --------------------------------------------------------------------------- dados pessoais fora (para a IA)
+
+_KEEP = re.compile(r"(?i)\b(banco|caixa|cooperativa|sicoob|sicredi|cresol|fazenda|s[íi]tio|ch[áa]cara|gleba|rio|c[óo]rrego|ribeir[ãa]o|estrada|rodovia|"
+                   r"munic[íi]pio|comarca|estado|cart[óo]rio|registro|c[ée]dula|cr[ée]dito|rural|hipotec|pignorat|aliena|fiduci|penhor|credor|devedor|"
+                   r"emitente|of[íi]cio|oficial|livro|matr[íi]cula|averba|incra|ccir|car|bahia|minas|goi[áa]s|nordeste|brasil|federal|nacional)")
+
+
+def mask(text: str) -> str:
+    """Troca dados pessoais por marcadores: CPF, CNPJ, RG, endereço, estado civil e nomes de pessoas."""
+    s = re.sub(r"\b\d{3}\.?\d{3}\.?\d{3}\s*-\s*\d{2}\b", "[CPF]", text)
+    s = re.sub(r"\b\d{2}\.?\d{3}\.?\d{3}\s*/\s*\d{4}\s*-\s*\d{2}\b", "[CNPJ]", s)
+    s = re.sub(r"(?i)\b(RG|C\.?I\.?|identidade|carteira de identidade)\s*(n[º°o.]*)?\s*:?\s*[\dX.\-/ ]{5,20}(\s*[A-Z]{2,6}\s*/\s*[A-Z]{2})?", "[RG]", s)
+    s = re.sub(r"(?i)(residente|domiciliad[oa]s?|com endere[çc]o|morador[a]?)\b[^;\n]{0,160}?(?=,\s*(?:credor|devedor|emitente|avalista|interveniente|CPF|RG|na\s+qualidade)|[;.\n]|$)", "[ENDEREÇO]", s)
+    s = re.sub(r"(?i)\b(casad[oa]s?|solteir[oa]s?|vi[úu]v[oa]s?|divorciad[oa]s?|separad[oa]s?)\b[^,;.\n]{0,120}?(?=[,;.\n])", "[ESTADO CIVIL]", s)
+    s = re.sub(r"(?i)\b(filh[oa] de|nascid[oa] em)\b[^,;.\n]{0,120}", "[FILIAÇÃO]", s)
+
+    def name(m: re.Match[str]) -> str:
+        return m.group(0) if _KEEP.search(m.group(0)) else "[NOME]"
+    word = r"[A-ZÀ-Ú][A-Za-zÀ-ú']+"
+    s = re.sub(rf"\b{word}(?:\s+(?:d[aeo]s?|e)?\s*{word}){{1,5}}\b", name, s)
+    s = re.sub(r"\b[A-ZÀ-Ú]{2,}(?:\s+(?:D[AEO]S?|E)?\s*[A-ZÀ-Ú]{2,}){1,5}\b", name, s)
+    return s
+
+
+# --------------------------------------------------------------------------- atos
+
+ACT_RE = re.compile(r"(?<![A-Za-z0-9])(R|AV|Av)\s*[.\-–]?\s*0*(\d{1,3})(?:\s*[-/–.]\s*(?:M\s*[-.]?\s*)?(\d[\d. ]{0,8}\d|\d))?(?=[\s:.\-–,—])")
+
+
+def _acts(text: str, matricula: str) -> list[dict[str, Any]]:
+    mat = re.sub(r"\D", "", matricula)
+    heads = []
+    seen = set()
+    for m in ACT_RE.finditer(text):
+        kind, n, suf = ("AV" if m.group(1).upper().startswith("A") else "R"), int(m.group(2)), re.sub(r"\D", "", m.group(3) or "")
+        line_start = m.start() == 0 or text[max(0, m.start() - 2):m.start()].strip(" \t") in ("", "\n") or "\n" in text[max(0, m.start() - 3):m.start()]
+        after = text[m.end():m.end() + 4]
+        by_suffix = bool(suf) and (not mat or suf == mat or mat.endswith(suf) or suf.endswith(mat))
+        by_line = line_start and re.match(r"\s*[-–—:.]", after) is not None
+        if not (by_suffix or by_line) or (kind, n) in seen:
+            continue
+        seen.add((kind, n))
+        heads.append((m.start(), m.end(), kind, n))
+    acts = []
+    for i, (st, en, kind, n) in enumerate(heads):
+        body = text[en:heads[i + 1][0] if i + 1 < len(heads) else len(text)]
+        acts.append({"ref": f"{kind}-{n}", "kind": kind, "n": n, "start": st, "text": body.strip()})
+    return acts
+
+
+def _classify(body: str) -> str:
+    head, f = fold(body[:260]), fold(body)
+    if re.search(r"cancelament|\bbaixa\b|quitac|fica[mr]? cancelad|cancela-se|extinc|liberac", head) or (
+            re.search(r"cancelament|fica[mr]? cancelad|cancela-se", f) and re.search(r"hipotec|cedula|alienac|penhor|garantia|onus", f)
+            and not re.search(r"hipoteca cedular de|constituic", head)):
+        return "baixa"
+    if re.search(r"aditiv|re-?ratific|prorrogac|retificac", head):
+        return "aditivo"
+    if "localizacao de penhor" in head:
+        return "onus"
+    if re.search(r"alienacao fiduciaria|hipotec|penhor\b|penhor |penhora|indisponibilidade|usufruto|arresto|sequestro", head) or (
+            re.search(r"\bcedula\b", head) and re.search(r"hipotec|penhor|alienac|garantia", f)):
+        return "onus"
+    if re.search(r"compra e venda|doacao|partilha|permuta|adjudicac|usucapi|dacao em pagamento|integralizac|arrematac|transmiss|transmitente", head):
+        return "transmissao"
+    if "reserva legal" in f:
+        return "reserva"
+    if re.search(r"georreferenc|sigef|certificac\w* .{0,40}incra", f):
+        return "geo"
+    if re.search(r"denominac", head) and re.search(r"alter|passa", head):
+        return "denominacao"
+    if re.search(r"hipotec|alienacao fiduciaria|penhor", f) and re.search(r"\bcedula\b|credor", f):
+        return "onus"
+    return "outro"
+
+
+def _bank(body: str) -> str:
+    f = _sp(fold(body))
+    hits = [(m.start(), nome) for nome, rx in BANCOS for m in [re.search(rx, f)] if m]
+    if hits:
+        cred = re.search(r"\bcredor[a]?\b", f)
+        if cred:
+            after = [h for h in hits if h[0] >= cred.start()]
+            if after:
+                return min(after)[1]
+        return min(hits)[1]
+    m = re.search(r"credor[a]?\s*:?\s*([^,;\n]{3,80})", body, re.I)
+    if m and re.search(r"(?i)banco|cooperativa|s\.?/?a\b|ltda", m.group(1)):
+        return _sp(m.group(1))[:60]
+    return ""
+
+
+def _cedula(body: str) -> tuple[str, str]:
+    m = re.search(r"(c[ée]dula\s+(?:rural\s+)?(?:pignorat[íi]cia\s+e\s+hipotec[áa]ria|pignorat[íi]cia|hipotec[áa]ria|de\s+cr[ée]dito\s+\w+)?)"
+                  r"[^n]{0,40}?\bn(?:[º°o.]|[uú]mero)\s*:?\s*([A-Z0-9][\w./\-]{1,30}[\w])", body, F)
+    if m:
+        label = _sp(m.group(1))
+        label = " ".join(w if w.lower() in ("de", "e") else w[:1].upper() + w[1:].lower() for w in label.split())
+        return f"{label} nº {m.group(2)}", re.sub(r"\W", "", m.group(2)).lower()
+    m = re.search(r"\bcontrato\s+(?:de\s+[\w\s]{3,40}?\s+)?n(?:[º°o.]|[uú]mero)\s*:?\s*([A-Z0-9][\w./\-]{1,30}[\w])", body, F)
+    if m:
+        return f"Contrato nº {m.group(1)}", re.sub(r"\W", "", m.group(1)).lower()
+    return "", ""
+
+
+def _money(body: str) -> tuple[str, float, bool]:
+    f = body
+    m = re.search(r"valor\s+da\s+d[íi]vida[^R$C\d]{0,30}(R\$|Cz\$|Cr\$|NCz\$|CR\$)\s*([\d.]+,\d{2})", f, F) or \
+        re.search(r"(R\$|Cz\$|Cr\$|NCz\$|CR\$|Cr\s?\$)\s*([\d.]+,\d{2})", f, F)
+    if not m:
+        return "", 0.0, False
+    cur = m.group(1).replace(" ", "")
+    old = cur.upper() != "R$"
+    return f"{cur} {m.group(2)}", (0.0 if old else _num(m.group(2))), old
+
+
+def _due(body: str) -> date | None:
+    m = re.search(r"venc\w*(?:\s+final)?[^\d]{0,50}?" + DATE_RE, body, F)
+    return _date(m.group(1)) if m else None
+
+
+def _grau(body: str) -> str:
+    f = fold(body)
+    m = re.search(r"(\d)\s*(?:º|°|ª|o|a)?\s*grau", f)
+    if m:
+        return f"{m.group(1)}º grau"
+    for w, n in (("primeiro", 1), ("segundo", 2), ("terceiro", 3), ("primeira", 1), ("segunda", 2)):
+        if re.search(rf"{w}\s+grau", f):
+            return f"{n}º grau"
+    return ""
+
+
+def _onus_type(body: str) -> tuple[str, bool]:
+    f = fold(body)
+    if "localizacao de penhor" in f[:260]:
+        return "Localização de penhor", True
+    if "alienacao fiduciaria" in f:
+        return "Alienação fiduciária", False
+    if re.search(r"\bpenhora\b", f):
+        return "Penhora judicial", False
+    if "indisponibilidade" in f:
+        return "Indisponibilidade", False
+    if "usufruto" in f:
+        return "Usufruto", False
+    hip = "hipotec" in f
+    pen = re.search(r"\bpenhor\b|pignorat", f) is not None
+    if not hip and pen:
+        safra = re.search(r"safra|colheita|lavoura|produtos agricolas|cafe|soja|milho|gado|semovente", f) is not None
+        return ("Penhor de safra" if safra else "Penhor"), True
+    grau = _grau(body)
+    t = "Hipoteca cedular" if re.search(r"\bcedula\b", f) else "Hipoteca"
+    return (f"{t} de {grau}" if grau else t), False
+
+
+def _refs(body: str, own: str) -> list[str]:
+    out = []
+    for m in re.finditer(r"(?<![A-Za-z])(R|AV|Av)\s*[.\-–]?\s*0*(\d{1,3})(?!\d)", body):
+        r = f"{'AV' if m.group(1).upper().startswith('A') else 'R'}-{int(m.group(2))}"
+        if r != own and r not in out:
+            out.append(r)
+    return out
+
+
+# --------------------------------------------------------------------------- abertura
+
+def _area_ha(s: str) -> float:
+    m = re.search(r"(\d{1,6})\s*ha\s*[,.]?\s*(\d{1,2})\s*a(?:res)?\s*[,.]?\s*(\d{1,2}(?:,\d+)?)\s*ca", s, F)
+    if m:
+        return int(m.group(1)) + int(m.group(2)) / 100 + _num(m.group(3)) / 10000
+    m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{1,4}|\d+)\s*(?:ha\b|hectares?)", s, F)
+    return _num(m.group(1)) if m else 0.0
+
+
+def _denominacao(s: str) -> str:
+    m = re.search(r"denominad[ao]s?\s+(?:de\s+)?[\"“'«]?((?:Fazenda|S[íi]tio|Ch[áa]cara|Gleba|Est[âa]ncia|Retiro|Granja|Lote|Recanto)\s+[^,;\"”»\n(]{2,60})", s, F) or \
+        re.search(r"IM[ÓO]VEL\s*:\s*((?:Fazenda|S[íi]tio|Ch[áa]cara|Gleba|Est[âa]ncia|Retiro|Granja|Lote|Recanto)\s+[^,;\n(]{2,60})", s, F) or \
+        re.search(r"\b((?:Fazenda|S[íi]tio|Ch[áa]cara|Gleba|Est[âa]ncia|Retiro|Granja)\s+[A-ZÀ-Ú][\wÀ-ú' ]{2,50}?)(?=\s*[,;.(]|\s+(?:situad|localizad|no munic|com |neste|nesta))", s, F)
+    if not m:
+        return ""
+    nome = re.split(r"\s+(?:situad|localizad|no munic|com a [aá]rea|com [aá]rea|neste|nesta|tamb[ée]m)", _sp(m.group(1)), flags=re.I)[0]
+    return nome.strip(" .-–")[:80]
+
+
+def _municipio(s: str) -> str:
+    m = re.search(r"munic[íi]pio\s+(?:e\s+comarca\s+)?de\s+([A-ZÀ-Ú][A-Za-zÀ-ú' ]{1,40}?)(?:\s*[-/–]\s*" + UF_RE + r"\b|\s*\(\s*" + UF_RE + r"\s*\)|(?=\s*[,.;(]|\s+(?:Estado|neste|nesta|deste|desta|comarca)))", s, F)
+    if not m:
+        return ""
+    uf = m.group(2) or m.group(3) or ""
+    if not uf:
+        mu = re.search(r"Estado\s+d[aoe]\s+([A-ZÀ-Ú][A-Za-zÀ-ú ]+?)(?=[,.;]|$)", s[m.end():m.end() + 60])
+        uf = _UF_NOME.get(fold(mu.group(1)).strip(), "") if mu else ""
+    return f"{_sp(m.group(1))} ({uf})" if uf else _sp(m.group(1))
+
+
+_UF_NOME = {"acre": "AC", "alagoas": "AL", "amapa": "AP", "amazonas": "AM", "bahia": "BA", "ceara": "CE", "distrito federal": "DF", "espirito santo": "ES",
+            "goias": "GO", "maranhao": "MA", "mato grosso": "MT", "mato grosso do sul": "MS", "minas gerais": "MG", "para": "PA", "paraiba": "PB",
+            "parana": "PR", "pernambuco": "PE", "piaui": "PI", "rio de janeiro": "RJ", "rio grande do norte": "RN", "rio grande do sul": "RS",
+            "rondonia": "RO", "roraima": "RR", "santa catarina": "SC", "sao paulo": "SP", "sergipe": "SE", "tocantins": "TO"}
+
+
+def _confrontantes(s: str) -> list[dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for m in re.finditer(r"confronta\w*\s+com\s*:?\s*(.{3,200}?)(?=;|,?\s+(?:segue|deste|da[íi]|at[ée]\s+o\s+v[ée]rtice|com\s+azimute|e\s+dist[âa]ncia)|(?<!Mat)(?<!CNS)\.\s+(?=[A-ZÀ-Ú][a-zà-ú])|\.?\s*\n|$)", s, F):
+        raw = _sp(m.group(1))
+        mat = re.search(r"Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*([\d.]+\d)", raw, re.I)
+        nome = re.sub(r"(?i)CNS\s*:?\s*[\d.\-]+\s*\|?|Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*[\d.]+\s*\|?", "", raw)
+        nome = _sp(re.split(r"\s*[|/]\s*", nome.strip(" |,"))[0]).strip(" ,.-–")[:80]
+        if len(nome) < 3:
+            continue
+        key = re.sub(r"\D", "", mat.group(1)) if mat else fold(nome)
+        fwd = re.split(r";|confronta", s[m.end():m.end() + 260], maxsplit=1, flags=re.I)[0]
+        rx = r"dist[âa]ncia\s+de\s+([\d.]+,\d+|\d+)\s*m"
+        dist = re.findall(rx, m.group(0) + fwd, re.I) or re.findall(rx, s[max(0, m.start() - 220):m.start()], re.I)
+        item = out.setdefault(key, {"nome": nome, "mat": mat.group(1) if mat else "", "trechos": 0, "metros": 0.0})
+        item["trechos"] += 1
+        if dist:
+            item["metros"] += _num(dist[-1])
+    return list(out.values())[:12]
+
+
+def _lados(s: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    lado = r"(norte|sul|leste|oeste|nascente|poente)"
+    for m in re.finditer(r"(?:\bao|\bpelo|\bpela\s+parte|\blado|\bfrente)\s+" + lado + r"\s*[,:]?\s*(?:com|confronta\w*\s+com|limita\w*\s+com|divide\s+com|por)\s+(.{3,140}?)(?=[;.]|,?\s+(?:e\s+)?(?:ao|pelo|lado)\s+" + lado + r"|$)", s, F):
+        k = {"nascente": "leste", "poente": "oeste"}.get(fold(m.group(1)), fold(m.group(1)))
+        v = _sp(re.sub(r"(?i)^(?:(?:o|a|os|as)\s+)?(?:(?:terras|propriedade|im[óo]vel)\s+(?:de|do|da|dos|das|pertencente\s+a)\s+)?", "", m.group(2))).strip(" ,.")
+        v = v[:1].upper() + v[1:]
+        if k not in out and len(v) >= 3:
+            out[k] = v[:120]
+    return out
+
+
+# --------------------------------------------------------------------------- leitura
+
+def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
+    """Interpreta o texto das páginas. Não chama rede: a IA entra depois, só para os ônus incompletos."""
+    today = today or date.today()
+    text = "\n\f\n".join(pages)
+    offsets, pos = [], 0
+    for p in pages:
+        offsets.append(pos)
+        pos += len(p) + 3
+
+    def page_of(i: int) -> int:
+        return max(1, sum(1 for o in offsets if o <= i))
+
+    mat = ""
+    m = re.search(r"MATR[IÍ]CULA\s*(?:N[ºo°.]*|n[uú]mero)?\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})", text, F)
+    if m:
+        mat = m.group(1)
+    acts = _acts(text, mat)
+    abertura = text[:acts[0]["start"]] if acts else text[:6000]
+    out: dict[str, Any] = {
+        "matricula": mat,
+        "cnm": "",
+        "denominacao": _denominacao(abertura), "municipio": _municipio(abertura), "area_ha": round(_area_ha(abertura), 4),
+        "cartorio": "", "livro_folha": "", "aberta_em": "", "ccir": "", "car": "", "certificacao": "",
+        "georreferenciada": False, "vertices": 0, "confrontantes": [], "lados": {},
+        "transmissao": None, "onus": [], "fecho": None, "avisos": [], "rl": None, "geo": None, "atos": len(acts), "pages": len(pages),
+    }
+    cnm = re.search(r"\bCNM\s*:?\s*([\d.\-]{12,})", text)
+    out["cnm"] = cnm.group(1).strip(".- ") if cnm else ""
+    of = re.search(r"((?:CART[OÓ]RIO|OF[IÍ]CIO|SERVI[CÇ]O|SERVENTIA)[^\n]{0,80}?REGISTRO\s+DE\s+IM[OÓ]VEIS[^\n]{0,60})", text, F)
+    out["cartorio"] = _sp(of.group(1))[:160] if of else ""
+    lv = re.search(r"\bLIVRO\s*(?:N[º°o.]*)?\s*:?\s*(\d{1,2}(?:\s*-\s*[A-Z]{1,3})?)", abertura, F)
+    fl = re.search(r"\b(FICHA|FOLHAS?|FLS?\.?)\s*(?:N[º°o.]*)?\s*:?\s*(\d{1,4}(?:\s*v)?)\b", abertura, F)
+    if lv or fl:
+        parts = ([f"Livro {_sp(lv.group(1)).replace(' ', '')}"] if lv else []) + ([f"{'ficha' if fl.group(1).upper().startswith('FI') else 'fl.'} {fl.group(2)}"] if fl else [])
+        out["livro_folha"] = " · ".join(parts)
+    ab = re.search(r"(?:DATA\s+DA\s+ABERTURA|aberta\s+em|matr[íi]cula\s+aberta[^\d]{0,20})\s*:?\s*" + DATE_RE, text, F)
+    out["aberta_em"] = br(_date(ab.group(1)) if ab else _first_date(abertura))
+    ccirs = re.findall(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}\.\d{3}-\d)(?!\d)", text)
+    out["ccir"] = ccirs[-1] if ccirs else ""
+    car = re.findall(r"\b([A-Z]{2}-\d{7}-[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4})\b", text, re.I)
+    out["car"] = car[-1].upper() if car else ""
+    cert = re.findall(r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b", text, re.I)
+    out["certificacao"] = cert[-1].lower() if cert else ""
+    vert = set(re.findall(r"\b[A-Z0-9]{4}-[MPV]-\d{3,5}\b", text))
+    out["vertices"] = len(vert)
+    out["georreferenciada"] = bool(cert) or len(vert) >= 3
+    out["confrontantes"] = _confrontantes(abertura) if out["georreferenciada"] else []
+    out["lados"] = {} if out["confrontantes"] else _lados(abertura)
+
+    onus: list[dict[str, Any]] = []
+    pend: list[tuple[str, dict[str, Any]]] = []
+    for a in acts:
+        body = a["text"]
+        kind = _classify(body)
+        a["tipo"] = kind
+        ad = _first_date(body)
+        if kind == "transmissao":
+            out["transmissao"] = {"ref": a["ref"], "data": br(ad), "pg": page_of(a["start"])}
+        elif kind == "reserva":
+            out["rl"] = {"ref": a["ref"], "ano": ad.year if ad else None, "pg": page_of(a["start"])}
+        elif kind == "geo":
+            out["geo"] = {"ref": a["ref"], "ano": ad.year if ad else None, "pg": page_of(a["start"])}
+            area = _area_ha(body)
+            if area:
+                out["area_ha"] = round(area, 4)
+        elif kind == "denominacao":
+            nm = re.search(r"denomina\w*\s+(?:para|de)\s+[\"“]?([^\"”;,.\n]{3,60})", body, F)
+            nome = _denominacao(body) or (_sp(nm.group(1)) if nm else "")
+            if nome:
+                out["denominacao"] = nome
+        elif kind == "onus":
+            tipo, so_safra = _onus_type(body)
+            ced, ced_key = _cedula(body)
+            valor, vnum, old = _money(body)
+            leilao = re.search(r"leil[ãa]o[^R$]{0,60}R\$\s*([\d.]+,\d{2})", body, F)
+            item = {"ref": a["ref"], "n": a["n"], "tipo": tipo, "credor": _bank(body), "cedula": ced, "valor": valor, "valor_num": vnum, "moeda_antiga": old,
+                    "data": br(_first_date(re.split(r"(?i)venc", body)[0]) or ad), "vencimento": br(_due(body)), "situacao": "vigor",
+                    "baixa": "", "aditivos": [], "safra": so_safra, "leilao": f"R$ {leilao.group(1)}" if leilao else "", "ia": False,
+                    "pg": page_of(a["start"]), "_key": ced_key}
+            onus.append(item)
+        elif kind in ("baixa", "aditivo"):
+            pend.append((kind, a))
+
+    for kind, a in pend:
+        body = a["text"]
+        _, ced_key = _cedula(body)
+        keys = {ced_key} | {re.sub(r"\W", "", x).lower() for x in re.findall(r"\b\d{2,4}/\d{3,6}-?\d?\b", body)}
+        keys.discard("")
+        cited = [r for r in _refs(body, a["ref"]) if r.startswith("R-")]
+        by_ced = next((o for o in onus if o["_key"] and o["_key"] in keys), None)
+        by_ref = next((o for o in onus if o["ref"] in cited), None) or next((o for o in onus if f"R-{o['n']}" in cited), None)
+        target = by_ced or by_ref
+        if not target:
+            if kind == "baixa":
+                out["avisos"].append(f"A baixa {a['ref']} não casou com nenhum ônus lido. Confira na certidão (p. {page_of(a['start'])}).")
+            continue
+        if by_ced and cited and by_ced["ref"] not in cited:
+            out["avisos"].append(f"A {'baixa' if kind == 'baixa' else 'averbação'} {a['ref']} cita o {cited[0]}, mas a cédula é do {by_ced['ref']}. O SiSGeo ligou pela cédula.")
+        d = _first_date(body)
+        if kind == "baixa":
+            target["situacao"] = "baixada"
+            target["baixa"] = f"{a['ref']}{f' em {d.year}' if d else ''}"
+        else:
+            target["aditivos"].append(a["ref"])
+            nv = _due(body)
+            if nv:
+                target["vencimento"] = br(nv)
+
+    for o in onus:
+        if o["situacao"] != "baixada":
+            v = _date(o["vencimento"]) if o["vencimento"] else None
+            if v and v < today:
+                o["situacao"] = "vencida"
+            elif not v and o["moeda_antiga"]:
+                o["situacao"] = "vencida"
+    out["onus"] = onus
+
+    tail = text[-2500:]
+    tf = fold(tail)
+    if re.search(r"(nao|nada)\s+(ha|consta|existe|constam)[^.]{0,60}onus|livre\s+e\s+desembaracad|inexist\w+\s+de\s+onus|negativa\s+de\s+onus", tf):
+        out["fecho"] = {"nada": True, "refs": []}
+    else:
+        fm = re.search(r"[ôo]nus[^.]{0,400}", tail, re.I)
+        if fm:
+            refs = [r for r in _refs(fm.group(0), "") if r.startswith("R-")]
+            if refs:
+                out["fecho"] = {"nada": False, "refs": refs}
+    return out
+
+
+def fecho_check(r: dict[str, Any]) -> dict[str, Any] | None:
+    f = r.get("fecho")
+    if not f:
+        return None
+    ativos = sorted((o["ref"] for o in r.get("onus") or [] if o.get("situacao") != "baixada" and not o.get("safra")), key=lambda x: int(x[2:]))
+    if f.get("nada"):
+        return {"ok": not ativos, "texto": "O fecho da certidão diz que não há ônus" + (" · confere com a lista" if not ativos else f", mas a leitura achou {len(ativos)} sem baixa. Confira.")}
+    refs = sorted(set(f["refs"]), key=lambda x: int(x[2:]))
+    ok = set(refs) == set(ativos)
+    lista = ", ".join(refs[:-1]) + (f" e {refs[-1]}" if len(refs) > 1 else refs[0])
+    return {"ok": ok, "texto": f"O fecho da certidão cita {len(refs)} {'ônus' if len(refs) != 1 else 'ônus'} ({lista})" + (" · confere com a lista" if ok else " · não bate com a lista lida. Confira.")}
+
+
+# --------------------------------------------------------------------------- IA só no que faltou
+
+_TOOL = {
+    "name": "ler_onus",
+    "description": "Devolve os dados de cada ato de ônus (hipoteca, alienação fiduciária, penhor) do trecho de certidão.",
+    "input_schema": {"type": "object", "properties": {"atos": {"type": "array", "items": {"type": "object", "properties": {
+        "ref": {"type": "string", "description": "Número do ato, como R-24"},
+        "tipo": {"type": "string", "description": "Hipoteca cedular de 1º grau, Hipoteca, Alienação fiduciária, Penhor de safra, Penhora judicial..."},
+        "credor": {"type": "string", "description": "Banco ou cooperativa credora; vazio se for pessoa"},
+        "cedula": {"type": "string", "description": "Tipo e número da cédula ou contrato"},
+        "valor": {"type": "string", "description": "Valor com a moeda, como R$ 292.000,00"},
+        "data": {"type": "string", "description": "Data da cédula dd/mm/aaaa"},
+        "vencimento": {"type": "string", "description": "Vencimento final dd/mm/aaaa"},
+    }, "required": ["ref"]}}}, "required": ["atos"]},
+}
+_SYSTEM = ("Você lê trechos de certidão de matrícula de imóvel rural do Brasil. Os dados pessoais foram trocados por marcadores como [NOME] e [CPF]: "
+           "não tente adivinhá-los. Responda só com a ferramenta, sem inventar: campo que não estiver no trecho fica vazio.")
+
+
+def _haiku(snippet: str) -> list[dict[str, Any]]:
+    key = (os.getenv("ANTHROPIC_API_KEY") or "").strip()
+    if not key:
+        return []
+    from app.services import ai_models
+
+    model = (os.getenv("SISGEO_VISION_FAST_MODEL") or ai_models.ANTHROPIC_FAST_DEFAULT).strip()
+    if "haiku" not in model:
+        model = ai_models.ANTHROPIC_FAST_DEFAULT
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=key, timeout=30.0, max_retries=1)
+    resp = client.messages.create(model=model, max_tokens=3000, output_config={"effort": "low"}, system=_SYSTEM, tools=[_TOOL],
+                                  tool_choice=ai_models.anthropic_tool_choice(model, "ler_onus"),
+                                  messages=[{"role": "user", "content": snippet}])
+    for block in getattr(resp, "content", []) or []:
+        if getattr(block, "type", "") == "tool_use" and getattr(block, "name", "") == "ler_onus":
+            return list((getattr(block, "input", None) or {}).get("atos") or [])
+    return []
+
+
+def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], list[dict[str, Any]]] | None = None) -> int:
+    """Manda ao Haiku só os ônus sem valor, credor ou cédula, com os dados pessoais escondidos. Devolve quantos completou."""
+    faltam = [o for o in r.get("onus") or [] if not o.get("valor") or not o.get("credor") or not o.get("cedula")]
+    if not faltam:
+        return 0
+    text = "\n\f\n".join(pages)
+    acts = {a["ref"]: a["text"] for a in _acts(text, r.get("matricula", ""))}
+    trechos = [f"### {o['ref']}\n{mask(acts.get(o['ref'], ''))[:2500]}" for o in faltam[:6] if acts.get(o["ref"])]
+    if not trechos:
+        return 0
+    try:
+        got = (caller or _haiku)("\n\n".join(trechos))
+    except Exception as exc:
+        logger.info("Certidão: IA indisponível (%s)", type(exc).__name__)
+        return 0
+    done = 0
+    by_ref = {o["ref"]: o for o in faltam}
+    for g in got or []:
+        o = by_ref.get(str(g.get("ref") or "").upper().replace(" ", ""))
+        if not o:
+            continue
+        changed = False
+        for k in ("credor", "cedula", "valor", "data", "vencimento"):
+            val = _sp(str(g.get(k) or ""))[:120]
+            if val and "[" not in val and not o.get(k):
+                if k in ("data", "vencimento") and not _date(val):
+                    continue
+                o[k] = br(_date(val)) if k in ("data", "vencimento") else val
+                changed = True
+        if g.get("tipo") and o["tipo"] in ("Hipoteca", "Hipoteca cedular"):
+            o["tipo"] = _sp(str(g["tipo"]))[:60]
+            changed = True
+        if o.get("valor") and not o.get("valor_num"):
+            mv = re.search(r"R\$\s*([\d.]+,\d{2})", o["valor"])
+            o["valor_num"] = _num(mv.group(1)) if mv else 0.0
+        if changed:
+            o["ia"] = True
+            done += 1
+            v = _date(o["vencimento"]) if o.get("vencimento") else None
+            if o["situacao"] == "vigor" and v and v < date.today():
+                o["situacao"] = "vencida"
+    return done
+
+
+def read_certidao(data: bytes, content_type: str = "", *, ai: bool = True, caller: Callable[[str], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """Lê a certidão inteira: texto ou OCR, regras locais e, se faltar algo num ônus, o Haiku com dados mascarados."""
+    pages, ocr = text_pages(data, content_type)
+    r = parse(pages)
+    if not r["matricula"] and not r["atos"] and not r["area_ha"]:
+        raise CertidaoError("Não parece uma certidão de inteiro teor. Confira o arquivo.")
+    r["ocr"] = ocr
+    r["ia_trechos"] = fill_with_ai(r, pages, caller) if ai else 0
+    r["fecho_check"] = fecho_check(r)
+    for o in r["onus"]:
+        o.pop("_key", None)
+        o.pop("n", None)
+    r["lida_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
+    return json.loads(json.dumps(r, default=str))

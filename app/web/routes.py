@@ -27878,6 +27878,35 @@ async def area_valuation_photo_upload(prop_id: int, request: Request, csrf_token
     return await run_in_threadpool(_doc_reply, lambda: {"id": area_valuation.add_photo(db, _area_scope(user), prop_id, content, foto.content_type or "", by=user.email or "")})
 
 
+@router.get("/sisgeo/imoveis/{prop_id}/avaliacao/dados")
+async def area_valuation_dados_prefill(prop_id: int, atualizar: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """O que a janela Dados do laudo precisa: cadastro, proprietários, certidões, leitura guardada e dados públicos."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation_dados
+
+    return await run_in_threadpool(_doc_reply, area_valuation_dados.prefill, db, _area_scope(user), prop_id, refresh=bool(atualizar))
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/avaliacao/dados/ler")
+async def area_valuation_dados_read(prop_id: int, request: Request, csrf_token: str = Form(...), tipo: str = Form(""),
+                                    certidao: UploadFile | None = File(None), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Lê a certidão de inteiro teor (a da ficha ou uma enviada agora) e devolve o que achou, já conferido com o cadastro."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_valuation_dados
+
+    content, ctype = b"", ""
+    if certidao is not None and certidao.filename:
+        content = await certidao.read(area_valuation_dados.MAX_CERTIDAO + 1)
+        ctype = certidao.content_type or ""
+    return await run_in_threadpool(_doc_reply, area_valuation_dados.read, db, _area_scope(user), prop_id, upload=content or None,
+                                   content_type=ctype, kind=tipo)
+
+
 @router.get("/sisgeo/avaliacao/foto/{photo_id}")
 async def area_valuation_photo(photo_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
     denied = _area_analysis_denied(user)

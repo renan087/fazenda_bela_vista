@@ -43,6 +43,7 @@ ERP agrícola para fazendas de café (pt-BR). Usuários: produtores e equipe de 
 
 ## Leitura de documentos em PDF
 - Ler CCIR, certidão do ITR e os próximos documentos sempre por `app/services/document_reader.py` (local, sem IA): `read_document(pdf)`; documento novo = um `@reader(...)` lá + teste em `tests/test_document_reader.py`. O que foi lido só preenche campos; quem confirma é a pessoa.
+- Inteiro teor detalhado (atos R/AV, ônus e baixas, confrontações, OCR e Haiku só no trecho que faltar, com dados pessoais mascarados): `app/services/certidao_reader.py`. Dados públicos do laudo (IBGE, coordenada, rota): `app/services/area_public_data.py`.
 
 ## SiSGeo (análise de área)
 - Arquitetura, resultados, custos, deploy e rollback: `docs/sisgeo/motor6.md`. Motor padrão por `SISGEO_DEFAULT_ENGINE`; liberação aos clientes por `SISGEO_RELEASE`.

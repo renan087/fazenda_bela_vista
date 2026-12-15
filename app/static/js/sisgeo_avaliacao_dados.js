@@ -1,0 +1,420 @@
+/* SiSGeo · avaliação · Dados do laudo em 5 passos (Certidão, Imóvel, Ônus, Ambiente, Vistoria).
+   O servidor junta o cadastro, a certidão de inteiro teor (lida pelo motor do SiSGeo), os proprietários e os dados
+   públicos; aqui a pessoa confere e corrige. O cadastro manda: a certidão só confere e aponta diferença.
+   Nada é gravado até "Salvar dados do laudo" (a leitura da certidão fica guardada só para não ler de novo). */
+window.SisgeoLaudoDados = (() => {
+  const NOMES = ['Certidão', 'Imóvel', 'Ônus', 'Ambiente', 'Vistoria'];
+  const DOMINIOS = ['Pleno, sem ônus', 'Pleno, com ônus', 'Com pendência'];
+  const LIQUIDEZ = ['Alta', 'Normal', 'Baixa'];
+  const SITU = [['vigor', 'Em vigor'], ['vencida', 'Vencida, sem baixa'], ['baixada', 'Baixada']];
+  const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const toDate = (s) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
+  const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+  const abre = (cx) => {
+    const { I, ic, esc, PID, csrf, toast, seg, ligaSeg, valSeg } = cx;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const st = { passo: 1, P: null, L: null, cmp: [], d: {}, f: {}, lendo: false, erroLeitura: '', verBx: false, abertoOnus: -1, carregando: true };
+
+    // ---------------------------------------------------------- pecinhas
+    const TAGS = {
+      ct: ['doc', 'ct'], sg: ['mapa', 'sg'], su: ['raio', 'su'], ib: ['mapa', 'ib'], ok: ['check', 'ok'], dv: ['alert', 'dv'], gg: ['mapa', 'gg'], ia: ['raio', 'ia'], cd: ['casa', 'cd'], cl: ['pessoa', 'sg'],
+    };
+    const tag = (k, rot, tip = '') => {
+      if (!k) return '';
+      const [icon, cls] = TAGS[k];
+      return tip
+        ? `<i class="avd-tg t-${cls} avd-tip" tabindex="0" role="note" aria-label="${esc(`${rot}: ${tip}`)}" data-tip="${esc(tip)}">${ic(icon, 11, 2.2)}${esc(rot)}<b class="avd-ii" aria-hidden="true">i</b></i>`
+        : `<i class="avd-tg t-${cls}">${ic(icon, 11, 2.2)}${esc(rot)}</i>`;
+    };
+    const tagDe = (k) => {
+      const f = st.f[k];
+      if (!f) return '';
+      return tag(f.k, f.rot, f.tip || '');
+    };
+    const fd = (name, rot, val, tg = '', extra = '', cls = '') => `<label class="av-fd avd-fd${tg ? ' ok' : ''}${cls}"><span>${esc(rot)}</span>${tg}<input name="${name}" value="${esc(val ?? '')}" ${extra}></label>`;
+    const cd = (rot, val, sit) => `<label class="av-fd avd-fd ok ro${sit === 'dv' ? ' dv' : ''}"><span>${esc(rot)}</span>${sit === 'ok' ? tag('ok', 'Confere') : sit === 'dv' ? tag('dv', 'Diferente') : tag('cd', 'Do cadastro')}<input value="${esc(val || '—')}" readonly aria-readonly="true" tabindex="-1"></label>`;
+    const ta = (name, rot, val, tg = '', rows = 2, cls = '', extra = '') => `<label class="avd-ta${tg ? ' ok' : ''}${cls}"><span>${esc(rot)}</span>${tg}<textarea name="${name}" rows="${rows}" ${extra}>${esc(val ?? '')}</textarea></label>`;
+    const sw = (name, t, dsc, on) => `<label class="av-swl avd-sw"><span><b>${esc(t)}</b><small>${esc(dsc)}</small></span><input type="checkbox" class="ge-sw" role="switch" name="${name}"${on ? ' checked' : ''}></label>`;
+    const h = (t, s = '', style = '') => `<div class="avd-h"${style}><h3>${esc(t)}</h3>${s ? `<small>${esc(s)}</small>` : ''}</div>`;
+    const pill = (cls, txt, icon = '') => `<span class="avd-pl p-${cls}">${icon ? ic(icon, 12, 2.4) : ''}${esc(txt)}</span>`;
+
+    // ---------------------------------------------------------- rascunho a partir do que veio
+    const cert = (pg) => ({ k: 'ct', rot: pg ? `Certidão · p. ${pg}` : 'Certidão' });
+    const monta = () => {
+      const P = st.P; const L = st.L || {}; const s = P.dados || {}; const pub = P.publicos || {};
+      const d = {}; const f = {};
+      const pega = (k, salvo, sug, fonte) => { if (salvo) { d[k] = salvo; } else if (sug) { d[k] = sug; f[k] = fonte; } else d[k] = ''; };
+      pega('livro_folha', s.livro_folha, L.livro_folha, cert(1));
+      pega('aberta_em', s.aberta_em, L.aberta_em, cert(1));
+      // confrontações
+      const lados = L.lados || {};
+      d.lados = { norte: lados.norte || '', sul: lados.sul || '', leste: lados.leste || '', oeste: lados.oeste || '' };
+      if (s.confrontacoes && !L.confrontantes?.length) {
+        const ach = {};
+        s.confrontacoes.split(';').forEach((p) => { const m = /^\s*(norte|sul|leste|oeste)\s*:\s*(.+)$/i.exec(p); if (m) ach[m[1].toLowerCase()] = m[2].trim(); });
+        if (Object.keys(ach).length) Object.assign(d.lados, ach); else d.confrLivre = s.confrontacoes;
+      }
+      // ônus
+      d.onus = (s.onus && s.onus.length ? s.onus : (L.onus || [])).map((o) => ({ ...o }));
+      d.dominio = s.dominio || (d.onus.some((o) => o.situacao !== 'baixada' && !o.safra) ? DOMINIOS[1] : (st.L ? DOMINIOS[0] : ''));
+      if (!s.dominio && d.dominio) f.dominio = { k: 'su', rot: 'Sugerido' };
+      // ambiente
+      const rota = pub.rota;
+      if (s.roteiro) d.roteiro = s.roteiro;
+      else if (P.cadastro.roteiro) { d.roteiro = P.cadastro.roteiro; f.roteiro = { k: 'cd', rot: 'Do cadastro', tip: 'Roteiro guardado no cadastro do imóvel.' }; } else if (rota?.text) {
+        d.roteiro = rota.text;
+        f.roteiro = { k: 'gg', rot: 'Rota sugerida · Google', tip: `O cadastro não tinha roteiro, então o SiSGeo calculou a rota de carro da cidade até a porteira mais próxima: ${rota.km}, ${rota.min} min. Confira o trecho de terra, que o Google nem sempre conhece.` };
+      } else d.roteiro = '';
+      d.salvaRt = !P.cadastro.roteiro;
+      const co = pub.coordenada;
+      pega('coordenada', s.coordenada, co?.label, co ? { k: co.fonte === 'sede' ? 'sg' : 'su', rot: co.fonte === 'sede' ? 'Sede no mapa' : co.fonte === 'entrada' ? 'Entrada' : 'Centro', tip: co.tip } : null);
+      pega('acesso', s.acesso, pub.acesso, { k: 'su', rot: 'Sugerido', tip: 'Distância em linha reta até o asfalto mais próximo, pelo mapa de estradas do IBGE (de 2017). Confirme a classe na vistoria.' });
+      pega('bioma', s.bioma, pub.bioma, { k: 'ib', rot: 'IBGE', tip: 'Mapa de biomas do IBGE, pela coordenada do imóvel.' });
+      pega('bacia', s.bacia, pub.bacia, { k: 'ib', rot: 'IBGE', tip: 'Regiões hidrográficas do IBGE, pela coordenada do imóvel.' });
+      pega('reserva_exigida', s.reserva_exigida, pub.reserva, { k: 'su', rot: 'Sugerido', tip: pub.reserva_tip || 'Código Florestal.' });
+      pega('solo', s.solo, pub.solo, { k: 'ib', rot: 'IBGE', tip: 'Mapa de solos do IBGE, indicativo. Confira na vistoria.' });
+      d.rl_averbada = 'rl_averbada' in s ? s.rl_averbada : !!L.rl;
+      d.geo_averbado = 'geo_averbado' in s ? s.geo_averbado : !!(L.geo || L.certificacao);
+      d.restricoes = s.restricoes || '';
+      // vistoria
+      const dono = P.proprietarios[0]?.name || '';
+      pega('solicitante', s.solicitante, dono, { k: 'cl', rot: 'Proprietário' });
+      d.data_vistoria = s.data_vistoria || ''; d.acompanhante = s.acompanhante || '';
+      d.liquidez = s.liquidez || '';
+      d.observacoes = s.observacoes || '';
+      d.riscos = s.riscos || '';
+      if (!d.riscos) { const r = riscoSug(d.onus); if (r) { d.riscos = r; f.riscos = { k: 'su', rot: 'Sugerido', tip: 'Montado com os ônus sem baixa da certidão.' }; } }
+      st.d = d; st.f = f;
+    };
+    const riscoSug = (onus) => {
+      const vig = onus.filter((o) => o.situacao === 'vigor' && !o.safra); const ven = onus.filter((o) => o.situacao === 'vencida' && !o.safra);
+      const um = (o) => `${o.credor || 'credor não identificado'} (${o.ref}${o.valor ? `, ${o.valor}` : ''})`;
+      const out = [];
+      if (vig.length) out.push(`Em garantia: ${vig.map(um).join('; ')}.`);
+      if (ven.length) out.push(`${ven.length === 1 ? 'Ônus vencido' : 'Ônus vencidos'} ainda sem baixa no cartório: ${ven.map(um).join('; ')}.`);
+      return out.join(' ');
+    };
+
+    // ---------------------------------------------------------- passo 1 · certidão
+    const contaAchados = (L) => {
+      if (!L) return 0;
+      let n = ['matricula', 'livro_folha', 'aberta_em', 'denominacao', 'municipio', 'cartorio', 'ccir', 'car', 'certificacao'].filter((k) => L[k]).length;
+      n += (L.area_ha ? 1 : 0) + (L.transmissao ? 1 : 0) + (L.rl ? 1 : 0) + (L.geo ? 1 : 0) + (L.fecho ? 1 : 0);
+      n += (L.confrontantes || []).length + Object.keys(L.lados || {}).length + (L.onus || []).length;
+      return n;
+    };
+    const itens = () => {
+      const L = st.L; const P = st.P;
+      const dv = st.cmp.filter((c) => c.situacao === 'dv').length;
+      const on = L.onus || [];
+      const vig = on.filter((o) => o.situacao === 'vigor').length; const ven = on.filter((o) => o.situacao === 'vencida').length; const bx = on.filter((o) => o.situacao === 'baixada').length;
+      const semBx = on.filter((o) => o.situacao !== 'baixada' && !o.safra).length;
+      const cr = L.confrontantes || []; const lados = Object.keys(L.lados || {});
+      const pgOn = [...new Set(on.map((o) => o.pg))].sort((a, b) => a - b);
+      const row = (t, dsc, n, pg, warn) => `<div class="avd-it"><span class="avd-oi${warn ? ' w' : ''}">${ic(warn ? 'alert' : 'check', 15, 2.4)}</span><div><b>${esc(t)}</b><small>${esc(dsc)}</small></div>${pill(warn ? 'a' : 'g', n)}<span class="avd-pg">${pg ? `p. ${esc(pg)}` : ''}</span></div>`;
+      return [
+        row('Imóvel e registro', dv ? `Conferido com o cadastro · ${pl(dv, 'dado está diferente', 'dados estão diferentes')}` : 'Conferido com o cadastro · tudo confere', dv ? pl(dv, 'diferença', 'diferenças') : 'Confere', '1', dv > 0),
+        row('Confrontações', L.georreferenciada ? `Georreferenciada · ${pl(cr.length, 'vizinho', 'vizinhos')} em ${pl(cr.reduce((s, c) => s + c.trechos, 0), 'trecho', 'trechos')}${L.certificacao ? ' · certificação do INCRA' : ''}`
+          : lados.length ? `Sem georreferenciamento · ${lados.join(', ')}` : 'Não achei na certidão · escreva no passo 2', L.georreferenciada ? pl(cr.length, 'vizinho', 'vizinhos') : `${lados.length} de 4`, '1', !L.georreferenciada && lados.length < 4),
+        row('Proprietários', `${P.proprietarios.map((o) => o.name.split(' ').slice(0, 2).join(' ')).join(' e ') || 'Nenhum no cadastro'}${L.transmissao ? ` · ${L.transmissao.ref}` : ''}`, String(P.proprietarios.length), L.transmissao?.pg || '', !P.proprietarios.length),
+        row('Ônus e garantias', on.length ? `${vig} em vigor · ${pl(ven, 'vencida sem baixa', 'vencidas sem baixa')} · ${pl(bx, 'baixada', 'baixadas')}` : 'Nenhum ônus achado', semBx ? `${semBx} sem baixa` : 'Livre', pgOn.join(' e '), semBx > 0),
+        row('Averbações ambientais', [L.rl ? `Reserva legal (${L.rl.ref})` : '', L.geo ? `georreferenciamento (${L.geo.ref})` : ''].filter(Boolean).join(' e ') || 'Nada averbado sobre reserva e georreferenciamento', String((L.rl ? 1 : 0) + (L.geo ? 1 : 0)), [L.rl?.pg, L.geo?.pg].filter(Boolean).join(' e '), false),
+      ].join('');
+    };
+    const dz = () => `<label class="avd-dz" data-dz tabindex="0"><input type="file" accept="application/pdf,image/jpeg,image/png" hidden data-dz-in><span class="ic">${ic('up', 20)}</span><div><b>Arraste o PDF ou uma foto da certidão</b><small>ou <u>clique para escolher</u> · PDF, JPG ou PNG · a foto precisa estar reta e legível</small></div></label>`;
+    const thumb = `<span class="avd-th" aria-hidden="true">${Array.from({ length: 7 }, (_, i) => `<i style="top:${8 + i * 7}px;right:${8 + (i % 3) * 7}px"></i>`).join('')}</span>`;
+    const lendo = () => `<p class="avd-q">Lendo a certidão de inteiro teor…</p><p class="avd-d">Leva alguns segundos. Se ela veio escaneada, um pouco mais.</p>
+      <div class="avd-rd"><div class="avd-rd-doc" aria-hidden="true"><h4>REGISTRO DE IMÓVEIS · CERTIDÃO DE INTEIRO TEOR</h4>${'m s m m s m m s m m m s m m s m m s m m s'.split(' ').map((c, i) => `<i class="avd-ln ${c}" style="animation-delay:${(i * 0.25).toFixed(2)}s"></i>`).join('')}<span class="avd-scan"></span></div>
+      <div class="avd-rd-r"><h3>Procurando registros e averbações</h3><p>Imóvel, confrontações, proprietários e ônus</p><div class="avd-bar"><i></i></div>
+      ${['Imóvel e registro', 'Confrontações', 'Proprietários', 'Ônus e garantias', 'Averbações ambientais'].map((t, i) => `<div class="avd-rdi" style="animation-delay:${(0.6 + i * 0.75).toFixed(2)}s"><span class="avd-oi" style="animation-delay:${(0.6 + i * 0.75).toFixed(2)}s">${ic('check', 14, 2.4)}</span><b>${t}</b></div>`).join('')}</div></div>`;
+    const p1 = () => {
+      if (st.lendo) return lendo();
+      const C = st.P.certidoes; const L = st.L;
+      const fonte = L?.fonte || {};
+      const c0 = C.find((c) => c.kind === fonte.kind) || C[0];
+      const card = c0 ? `<div class="avd-src">${thumb}<div><b>${esc(c0.label)} · versão ${c0.version}</b><small>${esc([c0.sub, c0.pages ? pl(c0.pages, 'página', 'páginas') : '', 'guardada na ficha do imóvel'].filter(Boolean).join(' · '))}</small></div>
+          ${c0.status === 'velho' ? pill('a', 'Passou do prazo', 'alert') : pill('g', 'Na ficha', 'check')}
+          ${C.length > 1 ? `<label class="avd-sel"><span class="sr-only">Qual certidão</span><select data-cert>${C.map((c) => `<option value="${esc(c.kind)}"${c === c0 ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>` : ''}
+          <button type="button" class="av-btn${L ? '' : ' is-primary'}" data-ler>${ic(L ? 'troca' : 'doc', 16)}${L ? 'Ler de novo' : 'Ler esta certidão'}</button></div><div class="avd-or">ou</div>` : '';
+      const erro = st.erroLeitura ? `<div class="avd-war is-err">${ic('alert', 16)}<span>${esc(st.erroLeitura)}</span></div>` : '';
+      if (!L) {
+        return `<p class="avd-q">Comece pela certidão de inteiro teor</p><p class="avd-d">O SiSGeo lê a certidão e preenche o que achar. Você confere tudo nos próximos passos.</p>
+          ${card}${dz()}${erro}
+          <p class="avd-nt">Sem a certidão, siga em frente e digite os dados. O laudo sai do mesmo jeito.</p>`;
+      }
+      const n = contaAchados(L);
+      const atencao = st.cmp.filter((c) => c.situacao === 'dv').length + (L.onus || []).filter((o) => o.situacao === 'vencida').length + (L.avisos || []).length;
+      const ia = L.ia_trechos || 0;
+      return `<p class="avd-q">Certidão lida</p><p class="avd-d">${esc(fonte.origem === 'enviada' ? 'Certidão enviada agora' : (fonte.label || 'Certidão da ficha'))} · lida em ${esc(L.lida_em || '')}${L.ocr ? ' · veio escaneada' : ''}</p>
+        ${card || ''}${dz()}${erro}
+        <div class="avd-ok"><span class="ic">${ic('doc', 24)}</span><div><b>O SiSGeo leu ${pl(L.pages, 'página', 'páginas')} e achou ${pl(n, 'informação', 'informações')}</b><small>${atencao ? `${pl(atencao, 'precisa', 'precisam')} da sua atenção` : 'Nada fora do lugar'}${ia ? ` · ${pl(ia, 'trecho lido', 'trechos lidos')} com IA, sem dados pessoais` : ''}</small></div></div>
+        <div class="avd-li">${itens()}</div>
+        ${ia ? `<div class="avd-ia">${ic('raio', 16)}<span>${pl(ia, 'trecho difícil foi lido', 'trechos difíceis foram lidos')} com ajuda da IA. Nomes, CPF e endereços foram escondidos antes do envio.</span></div>` : ''}`;
+    };
+
+    // ---------------------------------------------------------- passo 2 · imóvel
+    const mapa = () => {
+      const g = st.P.cadastro.geometry;
+      const polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      const pts = polys.flatMap((p) => p[0] || []);
+      if (pts.length < 3) return '';
+      const lat0 = pts.reduce((s, p) => s + p[1], 0) / pts.length; const kx = Math.cos(lat0 * Math.PI / 180);
+      const xs = pts.map((p) => p[0] * kx); const ys = pts.map((p) => p[1]);
+      const minx = Math.min(...xs); const maxy = Math.max(...ys); const w = Math.max(...xs) - minx || 1e-9; const hh = maxy - Math.min(...ys) || 1e-9;
+      const k = Math.min(190 / w, 170 / hh); const ox = (230 - w * k) / 2; const oy = (205 - hh * k) / 2;
+      const path = polys.map((p) => `M${(p[0] || []).map((q) => `${(ox + (q[0] * kx - minx) * k).toFixed(1)},${(oy + (maxy - q[1]) * k).toFixed(1)}`).join('L')}Z`).join('');
+      return `<div class="avd-map"><svg viewBox="0 0 230 210" role="img" aria-label="Perímetro cadastrado do imóvel"><path d="${path}" fill="rgba(68,106,54,.12)" stroke="#446A36" stroke-width="2.2" stroke-linejoin="round"></path><path d="M214 14v14M209 19l5-5 5 5" stroke="#5B6660" stroke-width="1.4" fill="none"></path><text x="214" y="40" font-size="9" fill="#5B6660" text-anchor="middle">N</text></svg><small>Perímetro do cadastro · ${esc(st.P.cadastro.area)} ha</small></div>`;
+    };
+    const CORES = ['#446A36', '#1F5FA8', '#D18A00', '#8A5CC2', '#B42318', '#0E7C7B', '#5B6660'];
+    const p2 = () => {
+      const C = st.P.cadastro; const L = st.L || {}; const cmp = Object.fromEntries(st.cmp.map((c) => [c.key, c]));
+      const dv = st.cmp.filter((c) => c.situacao === 'dv'); const ok = st.cmp.filter((c) => c.situacao === 'ok');
+      const resumo = st.L ? `<div class="avd-cf2"><span class="ic">${ic('casa', 18)}</span><div><b>Cadastro do imóvel × certidão</b><small>${pl(ok.length, 'dado confere', 'dados conferem')}${dv.length ? ` · ${pl(dv.length, 'está diferente', 'estão diferentes')}` : ''}</small></div>${dv.length ? pill('a', pl(dv.length, 'diferença', 'diferenças'), 'alert') : pill('g', 'Tudo confere', 'check')}</div>` : '';
+      const area = cmp.area;
+      const dvBox = dv.length ? `<div class="avd-dv"><span>${ic('alert', 18)}</span><div><b>${dv.length === 1 ? `${esc(dv[0].label)}: a certidão é diferente do cadastro` : 'A certidão tem dados diferentes do cadastro'}</b><table>${dv.map((c) => `<tr><td>${esc(c.label)}</td><td>No cadastro <b>${esc(c.cadastro || '—')}</b></td><td>Na certidão <b>${esc(c.certidao)}</b></td></tr>`).join('')}</table>O laudo usa o cadastro. Se a certidão estiver certa, corrija no cadastro do imóvel.</div><a class="avd-b2" href="${esc(C.url)}" target="_blank" rel="noopener">${ic('edit', 15)}Abrir o cadastro</a></div>` : '';
+      let conf = '';
+      const cr = L.confrontantes || [];
+      if (L.georreferenciada && cr.length) {
+        conf = `${h('Confrontações · georreferenciada', 'Vizinhos da certidão; o desenho é o do cadastro')}
+          <div class="avd-geo">${mapa()}<div>${cr.map((c, i) => `<div class="avd-cr"><i style="background:${CORES[i % CORES.length]}"></i><div><b>${esc(c.nome)}</b><small>${esc([c.mat ? `Mat. ${c.mat}` : 'Sem matrícula', pl(c.trechos, 'trecho', 'trechos'), c.metros ? `${Math.round(c.metros).toLocaleString('pt-BR')} m` : ''].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div></div>
+          <div class="avd-ar"><div><span>Desenho usado no laudo</span><b>Cadastro do imóvel</b></div><div><span>Vértices na certidão</span><b>${L.vertices || '—'}</b></div><div><span>Certificação do INCRA</span><b>${L.certificacao ? `${esc(L.certificacao.slice(0, 8))}…${esc(L.certificacao.slice(-4))}` : '—'}</b></div></div>
+          <p class="avd-nt">A certidão só confere o desenho e diz quem faz divisa. No laudo sai a lista dos vizinhos.</p>`;
+      } else if (st.d.confrLivre) {
+        conf = `${h('Confrontações')}${ta('confr_livre', 'Confrontações (norte, sul, leste e oeste)', st.d.confrLivre, '', 3)}`;
+      } else {
+        const lad = st.d.lados; const fl = (k, rot) => fd(`lado_${k}`, rot, lad[k], lad[k] && (L.lados || {})[k] === lad[k] ? tag('ct', 'Certidão · p. 1') : '', `maxlength="120" placeholder="Quem faz divisa a ${rot.toLowerCase()}"`, st.L && !lad[k] ? ' falta' : '');
+        const faltam = st.L ? ['norte', 'sul', 'leste', 'oeste'].filter((k) => !lad[k]) : [];
+        conf = `${h(st.L ? 'Confrontações · sem georreferenciamento' : 'Confrontações', st.L ? 'A certidão só dá os nomes de cada lado' : '')}
+          <div class="avd-g2">${fl('norte', 'Norte')}${fl('sul', 'Sul')}</div><div class="avd-g2">${fl('leste', 'Leste')}${fl('oeste', 'Oeste')}</div>
+          ${faltam.length ? `<div class="avd-war">${ic('alert', 16)}<span>${faltam.length === 4 ? 'Não achei as confrontações na certidão.' : `O lado ${faltam.join(', ')} não ficou claro na certidão.`} Escreva à mão.</span></div>` : ''}`;
+      }
+      return `<p class="avd-q">Confira o imóvel e o registro</p><p class="avd-d">Os dados do imóvel vêm do cadastro e não mudam aqui. A certidão serve para conferir.</p>
+        ${resumo}
+        <div class="avd-g2">${cd('Nome do imóvel', C.name, cmp.nome?.situacao)}${cd('Município', C.location, cmp.municipio?.situacao)}</div>
+        <div class="avd-g3">${cd('Matrícula', C.registration, cmp.matricula?.situacao)}${fd('livro_folha', 'Livro e folha', st.d.livro_folha, tagDe('livro_folha'), 'maxlength="60" placeholder="Ex.: Livro 2 · fl. 10"')}${fd('aberta_em', 'Aberta em', st.d.aberta_em, tagDe('aberta_em'), 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}</div>
+        <div class="avd-g3">${cd('Cartório', C.office, '')}${cd('Área na matrícula (ha)', C.area, area?.situacao)}<label class="av-fd avd-fd ok ro"><span>Área avaliada (ha)</span>${tag('sg', 'Do SiSGeo')}<input value="${esc(C.area || '—')}" readonly tabindex="-1"></label></div>
+        ${dvBox}${conf}`;
+    };
+
+    // ---------------------------------------------------------- passo 3 · ônus
+    const onusCard = (o, i) => {
+      const sit = o.situacao; const cls = sit === 'baixada' ? ' off' : sit === 'vencida' ? ' ven' : '';
+      const pills = { vigor: pill('b', 'Em vigor'), vencida: pill('a', 'Vencida, sem baixa'), baixada: pill('s', 'Baixada') };
+      const chips = [
+        ...(o.aditivos || []).map((a) => `<i class="avd-ch">${ic('doc', 12)}Aditivo · ${esc(a)}</i>`),
+        o.safra ? `<i class="avd-ch">${ic('folha', 12)}Não grava a terra</i>` : '',
+        o.leilao ? `<i class="avd-ch">${ic('balanca', 12)}Valor para leilão ${esc(o.leilao)}</i>` : '',
+        o.ia ? `<i class="avd-ch ia">${ic('raio', 12)}Lido com IA · confira</i>` : '',
+      ].filter(Boolean).join('');
+      const venc = sit === 'baixada' ? `Baixada <b>${esc(o.baixa ? `pela ${o.baixa}` : '')}</b>` : o.vencimento ? `${sit === 'vencida' ? 'Venceu' : 'Vence'} <b>${esc(o.vencimento)}</b>` : 'Vencimento <b>não lido</b>';
+      const aberto = st.abertoOnus === i;
+      const edit = aberto ? `<div class="avd-oe" data-oe="${i}">
+          <div class="avd-g2">${fd('o_tipo', 'Tipo', o.tipo, '', 'maxlength="60"')}${fd('o_credor', 'Credor', o.credor, '', 'maxlength="80" placeholder="Banco ou cooperativa"')}</div>
+          <div class="avd-g3">${fd('o_valor', 'Valor', o.valor, '', 'maxlength="40" placeholder="R$ 0,00"')}${fd('o_venc', 'Vencimento', o.vencimento, '', 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}${fd('o_ref', 'Registro', o.ref, '', 'maxlength="12" placeholder="R-1"')}</div>
+          ${seg('o_sit', SITU, sit, 'is-3')}
+          <div class="avd-oe-a"><button type="button" class="av-lk is-danger" data-o-tira="${i}">${ic('trash', 15)}Tirar da lista</button><button type="button" class="av-btn is-primary" data-o-ok="${i}">${ic('check', 15, 2.4)}Pronto</button></div></div>` : '';
+      return `<div class="avd-on${cls}${aberto ? ' is-ed' : ''}"><button type="button" class="avd-on-b" data-o-ed="${i}" aria-expanded="${aberto}"><span class="bk">${ic('banco', 20)}</span><div><b>${esc(o.tipo || 'Ônus')} · ${esc(o.credor || 'credor não identificado')}</b><small>${esc(o.cedula || 'Cédula não lida')}</small>
+        <span class="avd-kv"><span>Valor <b>${esc(o.valor || '—')}</b></span>${o.data ? `<span>Formalizada <b>${esc(o.data)}</b></span>` : ''}<span>${venc}</span><span>Registro <b>${esc(o.ref || '—')}</b></span></span>
+        ${chips ? `<span class="avd-sub">${chips}</span>` : ''}${sit === 'vencida' ? '<span class="nt">Continua gravando o imóvel até a baixa no cartório. Peça ao banco o termo de quitação.</span>' : ''}</div>${pills[sit] || ''}</button>${edit}</div>`;
+    };
+    const p3 = () => {
+      const P = st.P; const L = st.L || {}; const on = st.d.onus;
+      const own = P.proprietarios.length ? P.proprietarios.map((o) => `<div class="avd-ow"><span class="in">${esc(o.name.split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase())}</span><div><b>${esc(o.name)}</b><small>${esc(o.doc || '')}</small></div><span class="pc">${esc(o.share)}</span><span class="avd-pg">${L.transmissao ? esc(`${L.transmissao.ref}${L.transmissao.data ? ` · ${L.transmissao.data}` : ''}`) : ''}</span></div>`).join('')
+        : `<p class="avd-nt">Nenhum proprietário no cadastro. Cadastre em <a class="av-lk" href="${esc(P.cadastro.url)}" target="_blank" rel="noopener">Imóveis</a>.</p>`;
+      const ativos = on.map((o, i) => [o, i]).filter(([o]) => o.situacao !== 'baixada');
+      const vig = ativos.filter(([o]) => o.situacao === 'vigor'); const ven = ativos.filter(([o]) => o.situacao === 'vencida');
+      const bx = on.map((o, i) => [o, i]).filter(([o]) => o.situacao === 'baixada');
+      const semBx = ativos.filter(([o]) => !o.safra).map(([o]) => o);
+      const soma = semBx.reduce((s, o) => s + Number(o.valor_num || 0), 0);
+      const bancos = new Set(semBx.map((o) => o.credor).filter(Boolean)).size;
+      const hoje = new Date();
+      const prox = semBx.map((o) => toDate(o.vencimento)).filter((x) => x && x >= hoje).sort((a, b) => a - b)[0];
+      const fc = L.fecho_check;
+      return `<p class="avd-q">Proprietários, ônus e garantias</p><p class="avd-d">${st.L ? 'Lidos dos registros (R-) e averbações (AV-) da certidão. Toque num item para corrigir.' : 'Sem a certidão lida: adicione os ônus à mão, se houver.'}</p>
+        ${h('Proprietários hoje', st.L?.transmissao ? 'Do cadastro · último registro de transmissão' : 'Do cadastro', ' style="margin-top:0"')}${own}
+        ${h('Ônus e garantias', st.L ? 'Da certidão' : '')}
+        ${on.length ? `<div class="avd-sum"><div><span>Sem baixa no cartório</span><b>R$ ${brl(soma)}</b></div><div><span>Bancos</span><b>${bancos}</b></div><div><span>Próximo vencimento</span><b>${prox ? prox.toLocaleDateString('pt-BR') : '—'}</b></div></div>` : `<p class="avd-vz">${st.L ? 'A certidão não tem ônus.' : 'Nenhum ônus na lista.'}</p>`}
+        ${vig.length ? `<p class="avd-gh">Em vigor · ${vig.length}</p>${vig.map(([o, i]) => onusCard(o, i)).join('')}` : ''}
+        ${ven.length ? `<p class="avd-gh">Vencida, sem baixa · ${ven.length}</p>${ven.map(([o, i]) => onusCard(o, i)).join('')}` : ''}
+        ${fc ? `<div class="avd-${fc.ok ? 'ck' : 'war'}">${ic(fc.ok ? 'check' : 'alert', 16)}<span>${esc(fc.texto)}</span></div>` : ''}
+        ${(L.avisos || []).map((a) => `<div class="avd-war">${ic('alert', 16)}<span>${esc(a)}</span></div>`).join('')}
+        ${bx.length && st.verBx ? `<p class="avd-gh">Baixadas · ${bx.length}</p>${bx.map(([o, i]) => onusCard(o, i)).join('')}` : ''}
+        <div class="avd-mos">${bx.length ? `<button type="button" class="avd-mo" data-bx>${st.verBx ? 'Esconder os já baixados' : `Mostrar ${bx.length === 1 ? 'o já baixado' : `os ${bx.length} já baixados`}`}</button>` : ''}<button type="button" class="avd-mo" data-o-novo>${ic('mais', 15)}Adicionar ônus</button></div>
+        ${h('Situação do domínio', st.f.dominio ? 'Sugerida pela certidão' : '')}${seg('dominio', DOMINIOS.map((x) => [x, x]), st.d.dominio, 'is-3')}
+        <div class="avd-cat">${ic('grafico', 20)}<div><b>Resumo da matrícula na ficha do imóvel</b>Bancos, valores e datas de cada garantia, para quem consulta o imóvel</div><span class="avd-eb">Em breve</span></div>`;
+    };
+
+    // ---------------------------------------------------------- passo 4 · ambiente
+    const p4 = () => {
+      const d = st.d; const L = st.L || {}; const P = st.P;
+      const semMapa = !P.cadastro.has_geometry ? `<div class="avd-war">${ic('alert', 16)}<span>O imóvel não tem perímetro no cadastro: coordenada, solo, bacia e acesso ficam para digitar.</span></div>` : '';
+      return `<p class="avd-q">Localização e ambiente</p><p class="avd-d">O SiSGeo já trouxe quase tudo. Ajuste o que conhecer melhor. Passe o mouse no ⓘ de cada etiqueta para ver de onde veio.</p>
+        ${semMapa}
+        ${ta('roteiro', 'Roteiro de acesso', d.roteiro, tagDe('roteiro'), 2, ' is-rs', 'maxlength="600" placeholder="Saindo da cidade, por onde ir até a porteira"')}
+        ${P.cadastro.roteiro && P.cadastro.roteiro === d.roteiro ? '' : sw('salvaRt', 'Guardar este roteiro no cadastro do imóvel', 'Assim o próximo laudo já sai com ele', d.salvaRt)}
+        <div class="avd-g2">${fd('coordenada', 'Coordenada do imóvel', d.coordenada, tagDe('coordenada'), 'maxlength="60"')}${fd('acesso', 'Situação e acesso', d.acesso, tagDe('acesso'), 'maxlength="80" placeholder="Ex.: Boa · asfalto a 12 km"')}</div>
+        <div class="avd-g3">${fd('bioma', 'Bioma', d.bioma, tagDe('bioma'), 'maxlength="60"')}${fd('bacia', 'Bacia hidrográfica', d.bacia, tagDe('bacia'), 'maxlength="120"')}${fd('reserva_exigida', 'Reserva exigida', d.reserva_exigida, tagDe('reserva_exigida'), 'maxlength="80"')}</div>
+        ${fd('solo', 'Solo predominante', d.solo, tagDe('solo'), 'maxlength="200"')}
+        ${sw('rl_averbada', 'Reserva legal averbada na matrícula', L.rl ? `Achada na ${L.rl.ref}${L.rl.ano ? `, de ${L.rl.ano}` : ''} · desligado sai “Nada consta”` : 'Desligado sai “Nada consta” no laudo', d.rl_averbada)}
+        ${sw('geo_averbado', 'Georreferenciamento averbado', L.geo ? `Achado na ${L.geo.ref}${L.geo.ano ? `, de ${L.geo.ano}` : ''}${L.certificacao ? ' · certificação no INCRA' : ''}` : L.certificacao ? 'Certificação do INCRA na certidão' : 'Desligado sai “Nada consta” no laudo', d.geo_averbado)}
+        ${ta('restricoes', 'Restrições físicas e ambientais', d.restricoes, '', 1, '', 'maxlength="400" placeholder="Ex.: Não há restrições de uso."')}`;
+    };
+
+    // ---------------------------------------------------------- passo 5 · vistoria
+    const p5 = () => {
+      const d = st.d;
+      const temConfr = st.L && ((st.L.confrontantes || []).length || Object.values(d.lados).some(Boolean));
+      const nCert = ['livro_folha', 'aberta_em'].filter((k) => st.f[k]?.k === 'ct').length + (st.L ? d.onus.length : 0) + (temConfr ? 1 : 0);
+      const nSis = Object.values(st.f).filter((x) => x && ['sg', 'ib', 'su', 'gg'].includes(x.k)).length;
+      return `<p class="avd-q">Vistoria e conclusão</p><p class="avd-d">O que só quem foi ao imóvel sabe.</p>
+        <div class="avd-g3">${fd('solicitante', 'Solicitante', d.solicitante, tagDe('solicitante'), 'maxlength="120"')}${fd('data_vistoria', 'Data da vistoria', d.data_vistoria, '', 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}${fd('acompanhante', 'Quem acompanhou', d.acompanhante, '', 'maxlength="120"')}</div>
+        ${h('Liquidez do imóvel', 'Facilidade de vender na região')}${seg('liquidez', LIQUIDEZ.map((x) => [x, x]), d.liquidez, 'is-3')}
+        <div class="avd-sp">${ta('riscos', 'Riscos', d.riscos, tagDe('riscos'), 4, '', 'maxlength="800"')}</div>
+        <div class="avd-sp">${ta('observacoes', 'Observações', d.observacoes, '', 6, '', 'maxlength="1500"')}</div>
+        <div class="avd-cf">${nCert ? pill('b', `${nCert} da certidão`, 'doc') : ''}${nSis ? pill('g', `${nSis} do SiSGeo`, 'mapa') : ''}</div>`;
+    };
+
+    // ---------------------------------------------------------- ler campos do passo
+    const lerOnus = (g) => {
+      const box = g.corpo.querySelector('[data-oe]');
+      if (!box) return;
+      const i = Number(box.dataset.oe); const o = st.d.onus[i];
+      const v = (n) => box.querySelector(`[name=${n}]`).value.trim();
+      o.tipo = v('o_tipo'); o.credor = v('o_credor'); o.ref = v('o_ref').toUpperCase(); o.vencimento = v('o_venc');
+      if (v('o_valor') !== (o.valor || '')) { o.valor = v('o_valor'); const m = /R\$\s*([\d.]+,\d{2})/.exec(o.valor); o.valor_num = m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : 0; }
+      o.situacao = valSeg(box, 'o_sit') || o.situacao;
+      o.ia = false;
+    };
+    const lerPasso = (g) => {
+      const v = (n) => { const el = g.corpo.querySelector(`[name=${n}]`); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : undefined; };
+      const d = st.d;
+      const set = (k, n = k) => { const x = v(n); if (x === undefined) return; if (x !== d[k] && st.f[k] && typeof x === 'string') delete st.f[k]; d[k] = x; };
+      if (st.passo === 2) {
+        set('livro_folha'); set('aberta_em');
+        ['norte', 'sul', 'leste', 'oeste'].forEach((k) => { const x = v(`lado_${k}`); if (x !== undefined) d.lados[k] = x; });
+        if (v('confr_livre') !== undefined) d.confrLivre = v('confr_livre');
+        if (d.aberta_em && !toDate(d.aberta_em)) throw new Error('Confira a data de abertura da matrícula (dd/mm/aaaa).');
+      } else if (st.passo === 3) {
+        lerOnus(g);
+        const dm = valSeg(g.corpo, 'dominio'); if (dm && dm !== d.dominio) { d.dominio = dm; delete st.f.dominio; }
+      } else if (st.passo === 4) {
+        ['roteiro', 'coordenada', 'acesso', 'bioma', 'bacia', 'reserva_exigida', 'solo', 'restricoes'].forEach((k) => set(k));
+        const s = v('salvaRt'); d.salvaRt = s === undefined ? false : s;
+        d.rl_averbada = v('rl_averbada'); d.geo_averbado = v('geo_averbado');
+      } else if (st.passo === 5) {
+        ['solicitante', 'data_vistoria', 'acompanhante', 'riscos', 'observacoes'].forEach((k) => set(k));
+        const lq = valSeg(g.corpo, 'liquidez'); if (lq) d.liquidez = lq;
+        if (d.data_vistoria && !toDate(d.data_vistoria)) throw new Error('Confira a data da vistoria (dd/mm/aaaa).');
+      }
+    };
+    const confrTexto = () => {
+      const L = st.L || {};
+      if (L.georreferenciada && (L.confrontantes || []).length) return L.confrontantes.map((c) => `${c.nome}${c.mat ? ` (matrícula ${c.mat})` : ''}`).join('; ');
+      if (st.d.confrLivre) return st.d.confrLivre;
+      return ['norte', 'sul', 'leste', 'oeste'].filter((k) => st.d.lados[k]).map((k) => `${k[0].toUpperCase()}${k.slice(1)}: ${st.d.lados[k]}`).join('; ');
+    };
+
+    // ---------------------------------------------------------- desenho
+    const desenha = (g) => {
+      g.corpo.querySelector('[data-wz-st]').innerHTML = NOMES.map((n, i) => `<li class="${i + 1 < st.passo ? 'is-ok' : i + 1 === st.passo ? 'is-on' : ''}"${i + 1 === st.passo ? ' aria-current="step"' : ''}><button type="button" data-ir="${i + 1}"${st.carregando || st.lendo ? ' disabled' : ''}><span>${i + 1 < st.passo ? ic('check', 13, 2.6) : i + 1}</span><b>${n}</b></button></li>`).join('');
+      const b = g.corpo.querySelector('[data-wz-b]');
+      b.innerHTML = st.carregando ? `<div class="avd-load" role="status"><span class="avd-sp-i" aria-hidden="true"></span><b>Juntando os dados do imóvel…</b><small>Cadastro, certidão e mapas públicos. Na primeira vez leva alguns segundos.</small></div>`
+        : [p1, p2, p3, p4, p5][st.passo - 1]();
+      b.classList.remove('is-in'); void b.offsetWidth; b.classList.add('is-in');
+      g.corpo.querySelector('[data-wz-n]').textContent = `Passo ${st.passo} de 5`;
+      const volta = g.corpo.querySelector('[data-wz-voltar]'); volta.hidden = st.passo === 1;
+      const go = g.corpo.querySelector('[data-wz-go]');
+      go.disabled = st.carregando || st.lendo;
+      go.innerHTML = st.passo === 5 ? `${ic('check', 17, 2.4)}Salvar dados do laudo` : st.passo === 1 ? `${st.L ? 'Conferir os dados' : 'Continuar'}${ic('seta', 16, 2.2)}` : `Continuar${ic('seta', 16, 2.2)}`;
+      liga(g);
+      // o rótulo do campo para antes da etiqueta de origem (cada etiqueta tem um tamanho)
+      b.querySelectorAll('.avd-fd>.avd-tg,.avd-ta>.avd-tg').forEach((t) => { const lab = t.parentElement.querySelector(':scope>span'); if (lab) lab.style.right = `${t.offsetWidth + 22}px`; });
+      g.corpo.scrollTop = 0;
+    };
+    const ler = async (g, arquivo) => {
+      st.erroLeitura = ''; st.lendo = true; desenha(g);
+      const sel = g.corpo.querySelector('[data-cert]');
+      const kind = sel ? sel.value : (st.P.certidoes[0]?.kind || '');
+      try {
+        const out = await I.envia(`/sisgeo/imoveis/${PID}/avaliacao/dados/ler`, csrf, arquivo ? { certidao: arquivo } : { tipo: kind });
+        st.L = out.data.leitura; st.cmp = out.data.comparacao;
+        const keep = { ...st.P.dados }; // a leitura nova manda nos campos que vêm da certidão
+        ['onus', 'livro_folha', 'aberta_em', 'dominio', 'riscos', 'rl_averbada', 'geo_averbado', 'confrontacoes'].forEach((k) => delete keep[k]);
+        st.P.dados = keep;
+        monta();
+      } catch (err) { st.erroLeitura = err.message; }
+      st.lendo = false; desenha(g);
+    };
+    const liga = (g) => {
+      const b = g.corpo.querySelector('[data-wz-b]');
+      b.querySelectorAll('[data-data]').forEach((el) => el.addEventListener('input', () => { const x = el.value.replace(/\D/g, '').slice(0, 8); el.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x; }));
+      ligaSeg(b);
+      const lb = b.querySelector('[data-ler]'); if (lb) lb.addEventListener('click', () => ler(g));
+      const dzEl = b.querySelector('[data-dz]');
+      if (dzEl) {
+        const inp = dzEl.querySelector('[data-dz-in]');
+        inp.addEventListener('change', () => { if (inp.files[0]) ler(g, inp.files[0]); });
+        dzEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
+        ['dragenter', 'dragover'].forEach((t) => dzEl.addEventListener(t, (e) => { e.preventDefault(); dzEl.classList.add('is-over'); }));
+        ['dragleave', 'drop'].forEach((t) => dzEl.addEventListener(t, (e) => { e.preventDefault(); dzEl.classList.remove('is-over'); }));
+        dzEl.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) ler(g, f); });
+      }
+      const bx = b.querySelector('[data-bx]'); if (bx) bx.addEventListener('click', () => { lerOnus(g); st.abertoOnus = -1; st.verBx = !st.verBx; desenha(g); });
+      b.querySelectorAll('[data-o-ed]').forEach((x) => x.addEventListener('click', () => { const i = Number(x.dataset.oEd); lerOnus(g); st.abertoOnus = st.abertoOnus === i ? -1 : i; desenha(g); b.querySelector(`[data-oe="${i}"] input`)?.focus({ preventScroll: true }); }));
+      b.querySelectorAll('[data-o-ok]').forEach((x) => x.addEventListener('click', () => { lerOnus(g); st.abertoOnus = -1; desenha(g); }));
+      b.querySelectorAll('[data-o-tira]').forEach((x) => x.addEventListener('click', () => { st.d.onus.splice(Number(x.dataset.oTira), 1); st.abertoOnus = -1; desenha(g); }));
+      const nv = b.querySelector('[data-o-novo]'); if (nv) nv.addEventListener('click', () => { lerOnus(g); st.d.onus.push({ ref: '', tipo: 'Hipoteca', credor: '', cedula: '', valor: '', valor_num: 0, data: '', vencimento: '', situacao: 'vigor', aditivos: [] }); st.abertoOnus = st.d.onus.length - 1; desenha(g); });
+    };
+    const salvar = async () => {
+      const d = st.d;
+      const onus = d.onus.filter((o) => o.tipo || o.credor || o.valor);
+      const payload = {
+        livro_folha: d.livro_folha, aberta_em: d.aberta_em, confrontacoes: confrTexto(), dominio: d.dominio, roteiro: d.roteiro, coordenada: d.coordenada, acesso: d.acesso,
+        bioma: d.bioma, bacia: d.bacia, reserva_exigida: d.reserva_exigida, solo: d.solo, restricoes: d.restricoes, rl_averbada: !!d.rl_averbada, geo_averbado: !!d.geo_averbado,
+        rl_ref: st.L?.rl?.ref || '', geo_ref: st.L?.geo?.ref || '', transmissao: st.L?.transmissao ? `${st.L.transmissao.ref}${st.L.transmissao.data ? ` · ${st.L.transmissao.data}` : ''}` : '',
+        certidao: st.L ? `${st.L.fonte?.label || 'Certidão de inteiro teor'}${st.L.fonte?.version ? ` · versão ${st.L.fonte.version}` : ''} · lida em ${st.L.lida_em || ''}` : '',
+        solicitante: d.solicitante, data_vistoria: d.data_vistoria, acompanhante: d.acompanhante, liquidez: d.liquidez, riscos: d.riscos, observacoes: d.observacoes,
+        finalidade: st.P.dados.finalidade || '', onus, salvar_roteiro: !!d.salvaRt && !!d.roteiro,
+      };
+      await cx.salva('dados', payload);
+    };
+
+    I.abreGaveta({
+      titulo: 'Dados do laudo', sub: cx.sub, centro: true, semRodape: true, classe: 'av-gv av-wz avd',
+      corpo: `<ol class="av-wz-st avd-st" data-wz-st></ol><div class="av-wz-b" data-wz-b></div>
+        <div class="av-wz-f"><span data-wz-n></span><button type="button" class="av-btn" data-wz-voltar>Voltar</button><button type="button" class="av-btn is-primary" data-wz-go></button></div>`,
+      pronto: async (g) => {
+        desenha(g);
+        g.corpo.querySelector('[data-wz-st]').addEventListener('click', (e) => {
+          const x = e.target.closest('[data-ir]'); if (!x || x.disabled) return;
+          g.erro('');
+          try { lerPasso(g); } catch (err) { g.erro(err.message); return; }
+          st.abertoOnus = -1; st.passo = Number(x.dataset.ir); desenha(g);
+        });
+        g.corpo.querySelector('[data-wz-voltar]').addEventListener('click', () => { g.erro(''); try { lerPasso(g); } catch { /* volta mesmo assim */ } st.abertoOnus = -1; st.passo -= 1; desenha(g); });
+        g.corpo.querySelector('[data-wz-go]').addEventListener('click', async (e) => {
+          g.erro('');
+          try { lerPasso(g); } catch (err) { g.erro(err.message); return; }
+          if (st.passo < 5) { st.abertoOnus = -1; st.passo += 1; desenha(g); return; }
+          const bt = e.currentTarget; bt.disabled = true;
+          try { await salvar(); g.fecha(true); toast('Dados do laudo guardados.'); } catch (err) { g.erro(err.message); bt.disabled = false; }
+        });
+        try {
+          const res = await fetch(`/sisgeo/imoveis/${PID}/avaliacao/dados`, { credentials: 'same-origin' });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) throw new Error(out.message || 'Não consegui abrir os dados do laudo agora. Tente de novo.');
+          st.P = out.data; st.L = out.data.leitura || null; st.cmp = out.data.comparacao || [];
+          monta();
+          st.carregando = false;
+          if (!g.fechada) desenha(g);
+        } catch (err) {
+          if (!g.fechada) { g.erro(err.message); g.corpo.querySelector('[data-wz-b]').innerHTML = ''; }
+        }
+        if (reduce) g.corpo.classList.add('is-rm');
+      },
+      aoEnviar: async () => false,
+    });
+  };
+  return { abre };
+})();
