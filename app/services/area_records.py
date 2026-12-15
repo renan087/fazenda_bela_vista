@@ -65,6 +65,28 @@ def parse_ha(value: Any, label: str) -> float | None:
     return round(number, 4)
 
 
+_PARCEL_KEYS = {"name": 40, "registration": 60, "book": 20, "sheet": 20, "date": 10, "office": 180}
+
+
+def clean_parcels(value: Any) -> list[dict]:
+    """Matrícula de cada parcela do imóvel (nome, matrícula, livro, folha, data do registro, cartório)."""
+    import json
+
+    if isinstance(value, str):
+        try:
+            value = json.loads(value or "[]")
+        except ValueError:
+            raise AreaRecordError("Não consegui ler as matrículas. Atualize a página e tente de novo.") from None
+    out = []
+    for item in (value or [])[:30]:
+        if not isinstance(item, dict):
+            continue
+        row = {k: _clean(item.get(k), n) for k, n in _PARCEL_KEYS.items()}
+        if row["registration"]:
+            out.append(row)
+    return out
+
+
 def clean_activities(value: Any) -> str | None:
     from app.services.livestock import ACTIVITY_CODES
 
@@ -270,6 +292,15 @@ def save_client(db: Session, org_id: int | None, data: dict, user_email: str = "
     client.notes = str(data.get("notes") or "").strip()[:1500]
     _save_id_doc(client, data)
     _save_address(client, data)
+    if "marital_status" in data:
+        from app.services.area_cessions import MARITAL
+
+        marital = _clean(data.get("marital_status"), 30)
+        if marital and marital not in MARITAL:
+            raise AreaRecordError("Escolha o estado civil na lista.")
+        client.marital_status = marital or None
+    if "spouse_name" in data:
+        client.spouse_name = _clean(data.get("spouse_name"), 160) or None
     db.flush()
     return client
 
@@ -293,6 +324,7 @@ def client_dict(c: AreaClient, counts: dict | None = None) -> dict:
         **{key: getattr(c, key) or "" for key in ("id_doc_type", "id_doc_number", "id_doc_rg", "id_doc_issuer", "id_doc_issuer_state")},
         "id_doc_expiry": fmt_birth_date(c.id_doc_expiry),
         "phone": c.phone or "", "email": c.email or "", "notes": c.notes or "",
+        "marital_status": c.marital_status or "", "spouse_name": c.spouse_name or "",
         **{key: getattr(c, key) or "" for key in ("postal_code", "state", *ADDRESS_FIELDS)}, "address_label": address_label(c),
         "properties": counts.get("properties", {}).get(c.id, 0), "reports": counts.get("reports", {}).get(c.id, 0),
     }
@@ -347,6 +379,10 @@ def save_property(db: Session, org_id: int | None, data: dict, user_email: str =
         prop.registration = _clean(data.get("registration"), 120)
     if "notes" in data:
         prop.notes = str(data.get("notes") or "").strip()[:1500]
+    if "access_route" in data:
+        prop.access_route = str(data.get("access_route") or "").strip()[:800] or None
+    if "parcels" in data:
+        prop.parcels = clean_parcels(data.get("parcels")) or None
     for key, limit in _TEXT_FIELDS.items():
         if key in data:
             setattr(prop, key, _clean(data.get(key), limit) or None)
@@ -407,7 +443,7 @@ def property_dict(p: AreaProperty, clients: dict[int, AreaClient] | None = None,
         "legal_reserve_ha": p.legal_reserve_ha, "app_ha": p.app_ha,
         "activities": p.activities or "", "activities_label": activities_label(p.activities),
         "total_area_ha": p.declared_area_ha or p.area_ha,
-        "notes": p.notes or "", "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha), "has_geometry": bool(p.geometry),
+        "notes": p.notes or "", "access_route": p.access_route or "", "parcels": p.parcels or [], "area_ha": p.area_ha, "area_label": fmt_ha(p.area_ha), "has_geometry": bool(p.geometry),
         "geometry_source": p.geometry_source or "", "reports": (reports or {}).get(p.id, 0),
         "analysis": (analyses or {}).get(p.id),  # última análise guardada: data e se ainda vale
     }
@@ -431,7 +467,10 @@ def overview(db: Session, org_id: int | None) -> dict:
 
     analyses = sisgeo_saved.dates(db, org_id)
     glebas = area_glebas.counts(db, org_id)
-    props = [{**property_dict(p, by_id, cnt["reports_by_property"], analyses), "glebas": glebas.get(p.id, 0)} for p in list_properties(db, org_id)]
+    from app.services import area_cessions
+
+    uses = area_cessions.by_property(db, org_id, by_id)
+    props = [{**property_dict(p, by_id, cnt["reports_by_property"], analyses), "glebas": glebas.get(p.id, 0), **uses.get(p.id, {})} for p in list_properties(db, org_id)]
     files = area_client_files.by_client(db, list(by_id))
     return {"clients": [{**client_dict(c, cnt), "files": files.get(c.id, [])} for c in clients], "properties": props}
 
@@ -462,13 +501,18 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
     }
 
 
+def is_used_by(p: dict, client_id: int) -> bool:
+    """O imóvel é do cliente, em condomínio com ele, ou está cedido a ele por contrato em vigor."""
+    return p.get("client_id") == client_id or client_id in (p.get("owner_ids") or []) or client_id in (p.get("lessee_ids") or [])
+
+
 def client_overview(db: Session, org_id: int | None, client_id: Any) -> dict:
     """Só os imóveis (e os laudos) de um cliente. A lista de clientes vai inteira: a edição do imóvel permite trocar o dono."""
     data = reports_overview(db, org_id)
     owner = next((c for c in data["clients"] if c["id"] == client_id), None)
     if owner is None:
         raise AreaRecordError("Esse cliente não está mais cadastrado.")
-    data["properties"] = [p for p in data["properties"] if p["client_id"] == client_id]
+    data["properties"] = [p for p in data["properties"] if is_used_by(p, client_id)]
     data["reports"] = [r for r in data["reports"] if r["client_id"] == client_id]
     data["owner"] = {"id": owner["id"], "name": owner["name"]}
     return data

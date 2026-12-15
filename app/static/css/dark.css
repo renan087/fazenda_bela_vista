@@ -11170,6 +11170,51 @@ html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc h2 { color: #E8EFEA; }
 html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc dl { border-color: #29332D; background: #1A231F; }
 html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc dd { color: #E8EFEA; }
 html[data-sf-theme="dark"][data-sf-theme="dark"] .ct-xc dd.is-err { color: #F97066; }
+/* sisgeo_cessao.css */
+html[data-sf-theme="dark"] .cs-lk { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-lk:hover { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] div.ri-li.cs-li:hover { background: none; }
+html[data-sf-theme="dark"] .cs-li.is-no b { color: #8C978F; }
+html[data-sf-theme="dark"] .cs-sum { border-top: 1px dashed #222C27; color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-sum b { color: #E8EDE9; }
+html[data-sf-theme="dark"] .cs-card { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .cs-card-h .ri-li-t small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-bar { background: #1A231F; }
+html[data-sf-theme="dark"] .cs-bar i { background: #4E7A3E; }
+html[data-sf-theme="dark"] .cs-vig { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-new .cl-ic { color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-old summary { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-old summary span { color: #8C978F; }
+html[data-sf-theme="dark"] .cs-seg { background: #1A231F; }
+html[data-sf-theme="dark"] .cs-seg span { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-seg input:checked+span { background: #121916; color: #E8EDE9; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26); }
+html[data-sf-theme="dark"] .cs-ced { border: 1px solid #222C27; background: #121916; }
+html[data-sf-theme="dark"] .cs-ced.is-off { background: #1A231F; }
+html[data-sf-theme="dark"] .cs-ced.is-off b { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-ced .ri-li-t small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-ced .ri-pill { background: #1A231F; color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-chip span, html[data-sf-theme="dark"] .cs-chip-b { border: 1px solid #2A3530; background: #121916; color: #E8EDE9; }
+html[data-sf-theme="dark"] .cs-chip input:checked+span { border-color: #446A36; background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-chip-b:hover { border-color: #446A36; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-safras { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-free { background: #1D2A1D; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-add { background: none; color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-add:hover { background: #1D2A1D; }
+html[data-sf-theme="dark"] .cs-soma { color: #7FD69B; }
+html[data-sf-theme="dark"] .cs-soma.is-err { color: #F4A097; }
+html[data-sf-theme="dark"] .cs-par { border: 1px solid #222C27; }
+html[data-sf-theme="dark"] .cs-par legend { color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-ck { border-bottom: 1px solid #222C27; }
+html[data-sf-theme="dark"] .cs-ck small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-ck.is-ok .cs-ck-i { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .cs-ck.is-warn .cs-ck-i { background: #2A2110; color: #F2BD5C; }
+html[data-sf-theme="dark"] .cs-ck.is-err .cs-ck-i { background: #2C1715; color: #F4A097; }
+html[data-sf-theme="dark"] .cs-ok-i { background: #1D2A1D; color: #7FD69B; }
+html[data-sf-theme="dark"] .cs-ok p { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-drop { border: 1.5px dashed #3A4740; background: #1A231F; }
+html[data-sf-theme="dark"] .cs-drop span { color: #9BCB6B; }
+html[data-sf-theme="dark"] .cs-drop small { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cs-drop:hover, html[data-sf-theme="dark"] .cs-drop.is-over { border-color: #446A36; background: #1D2A1D; }
 /* sisgeo_clientes.css */
 html[data-sf-theme="dark"] .cl-f { border-left: 1px solid #222C27; background: none; color: #E8EDE9; }
 html[data-sf-theme="dark"] .cl-f:hover { background: #1A231F; }

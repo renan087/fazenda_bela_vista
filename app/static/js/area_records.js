@@ -12,7 +12,9 @@
   data.reports = data.reports || [];
   // página dos imóveis ou dos laudos de um cliente: o que volta do servidor depois de salvar também fica só com os dele
   const DONO = Number(root.dataset.dono) || 0;
-  const recebe = (d) => { data = { ...data, ...d, reports: d.reports || [] }; if (DONO) ['properties', 'reports'].forEach((k) => { data[k] = data[k].filter((x) => x.client_id === DONO); }); };
+  const recebe = (d) => { data = { ...data, ...d, reports: d.reports || [] }; if (DONO) { data.properties = data.properties.filter((x) => usa(x, DONO)); data.reports = data.reports.filter((x) => x.client_id === DONO); } };
+  // o imóvel é do cliente, em condomínio com ele ou cedido a ele por contrato em vigor
+  const usa = (p, id) => p.client_id === id || (p.owner_ids || []).includes(id) || (p.lessee_ids || []).includes(id);
   const glebasDe = (id) => `/sisgeo/clientes/${id}/glebas`;
   const laudosDe = (id, im) => `/sisgeo/clientes/${id}/laudos${im ? `?imovel=${im}` : ''}`;
   const imoveisDe = (id, im) => `/sisgeo/clientes/${id}/imoveis${im ? `?imovel=${im}` : ''}`;
@@ -100,7 +102,7 @@
   const DOCS = { caf: 'CAF', cnd_cpf: 'CND Federal', emb: 'Embargos do IBAMA', ccir: 'CCIR', cnd_itr: 'Certidão do ITR' };
   const ORDEM = { falta: 0, vence: 1, livre: 2, ok: 3 };
   const FILTROS = [['', 'Todos'], ['novo', 'Sem imóvel'], ['falta', 'Falta documento'], ['vence', 'Vence em 30 dias'], ['ok', 'Em dia']];
-  const propsOf = (c) => data.properties.filter((p) => p.client_id === c.id);
+  const propsOf = (c) => data.properties.filter((p) => usa(p, c.id));
   const estados = (ks, item) => ks.map((k) => { const e = window.SisgeoCertidoes.estado(k, item, data); return e && { ...e, k, id: item.id, nome: DOCS[k] }; }).filter(Boolean);
   const pendImovel = (p) => estados(['ccir', 'cnd_itr'], p).filter((d) => ORDEM[d.st] < 2);
   const situacao = (c) => {
@@ -353,6 +355,7 @@
         <button type="button" class="ri-btn" data-act="edit-prop" data-part="imovel" data-id="${p.id}">${ic('edit', 16)}Editar imóvel</button>
       </div></div>
       ${block('Documentos do imóvel', docRow('ccir', 'Certificado do INCRA (CCIR)', p) + docRow('cnd_itr', 'Certidão do ITR', p))}
+      ${window.SisgeoCessao.blocos(p)}
       ${block('Identificação', row('Cliente', p.client_name, { none: 'Sem cliente', html: `<a href="#" data-act="go-client" data-id="${p.client_id}">${esc(p.client_name)}</a>` }) + row('Atividades', p.activities_label, { copy: false }))}
       ${block('Registros do imóvel', row('CCIR', p.ccir_number) + row('ITR / NIRF / CIB', p.itr_number) + row('Matrícula', p.registration) + cartorio(p.registry_office))}
       ${block('CAR', row('Número do CAR', p.car_number, { mono: true }) + row('Reserva legal', ha(p.legal_reserve_ha), { copy: false }) + row('APP', ha(p.app_ha), { copy: false }))}
@@ -424,6 +427,7 @@
     + (s.props.length ? tr(glebasDe(c.id), 'poli', 'Glebas', glebas ? plural(glebas, 'gleba', 'glebas') : 'Nenhuma ainda') : '')
     + tr(`/sisgeo/clientes/${c.id}/semoventes?de=cliente`, 'boi', 'Semoventes', c.livestock ? `${plural(c.livestock.animals, 'animal', 'animais')} em ${plural(c.livestock.places, 'imóvel', 'imóveis')}` : 'Relação ainda não montada')
     + `<div class="ri-li cl-tr is-breve" aria-disabled="true"><span class="cl-ic">${ic('banco', 18)}</span><span class="ri-li-t"><b>Projeto de crédito</b><small>Proposta para o banco</small></span><span class="ri-pill is-warn">Em breve</span></div>`)}
+      ${window.SisgeoCessao.doCliente(c, data.properties, (pid) => imoveisDe(c.id, pid))}
       ${s.docs.length ? block('Documentos do cliente', s.docs.map(dr).join('')) : ''}
       ${guardados(c)}
       ${block('Contato', row(doc.length === 14 ? 'CNPJ' : 'CPF', c.document_label) + (c.birth_date_label ? row('Nascimento', c.birth_date_label) : '') + window.SisgeoImovel.linhasDoc(c).map(([a, b]) => row(a, b)).join('') + row('Telefone', c.phone, { html: tel }) + row('E-mail', c.email, { html: mail }) + row('Endereço', c.address_label))}
@@ -779,6 +783,13 @@
       case 'del-report':
         runDelete(`/sisgeo/laudos/${id}/excluir`, `Excluir o laudo nº ${r.number}?`, 'O PDF salvo é apagado do SiSFarm. O código de verificação impresso continua válido. Isso não pode ser desfeito.');
         break;
+      case 'cessao': {
+        window.SisgeoCessao.acao(a, p, {
+          csrf, data, avisa: toast, confirma: confirmDel,
+          aoMudar: (d, msg) => { if (d) recebe(d); fillFilters(); renderSummary(); renderList(true); renderSide(true); if (msg) toast(msg); },
+        });
+        break;
+      }
       case 'doc': abreDoc(a.dataset.kind, (a.dataset.kind === 'ccir' || a.dataset.kind === 'cnd_itr') ? p : c); break;
       default:
     }

@@ -350,7 +350,10 @@ def gleba_dict(g: AreaGleba, fits: bool = True) -> dict:
 def client_glebas(db: Session, scope: Any, client_id: int) -> list[dict]:
     """As glebas de todos os imóveis de um cliente, sem os contornos: a lista só mostra; o desenho fica na página do imóvel."""
     out = []
-    for prop in _org_filter(db.query(AreaProperty), AreaProperty, scope).filter(AreaProperty.client_id == client_id).order_by(AreaProperty.name, AreaProperty.id):
+    from app.services.area_cessions import usable_property_ids
+
+    ids = usable_property_ids(db, scope, client_id)  # dele, em condomínio ou cedido a ele por contrato em vigor
+    for prop in _org_filter(db.query(AreaProperty), AreaProperty, scope).filter(AreaProperty.id.in_(ids)).order_by(AreaProperty.name, AreaProperty.id):
         items = list_glebas(db, scope, prop)
         if not items or not prop.geometry:
             continue
@@ -364,8 +367,11 @@ def client_glebas(db: Session, scope: Any, client_id: int) -> list[dict]:
 
 
 def overview(db: Session, scope: Any, prop: AreaProperty) -> dict:
-    """Tudo o que a tela precisa: imóvel, dono, perímetro e glebas."""
-    client = db.get(AreaClient, prop.client_id) if prop.client_id else None
+    """Tudo o que a tela precisa: imóvel, beneficiário padrão, perímetro e glebas."""
+    from app.services.area_cessions import active_lessee
+
+    # imóvel cedido: quem toma o crédito é quem usa o imóvel, não o proprietário
+    client = active_lessee(db, scope, prop) or (db.get(AreaClient, prop.client_id) if prop.client_id else None)
     items = list_glebas(db, scope, prop)
     perimeter = area_analysis.normalize_geometry(prop.geometry) if prop.geometry else None
     glebas = []

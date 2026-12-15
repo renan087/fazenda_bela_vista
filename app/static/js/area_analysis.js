@@ -2569,6 +2569,8 @@
     if (n && state.perimeter === p) poe(n);
   };
   const ldAuto = { imovel: '', proprietario: '' };
+  // imóvel em condomínio: o campo Proprietário leva os proprietários cadastrados, não só o cliente
+  const ldDono = (pid) => ((records.properties || []).find((p) => String(p.id) === String(pid)) || {}).owners_label || '';
   let ldOf = null;
   const ldFillAuto = (name, value) => {
     const el = ldForm.elements[name];
@@ -2584,7 +2586,8 @@
     ldProp.value = pid;
     ldCli.value = cid || (records.properties.find((p) => String(p.id) === pid) || {}).client_id || '';
     if (pid) ldFillAuto('imovel', (records.properties.find((p) => String(p.id) === pid) || {}).name);
-    if (ldCli.value) ldFillAuto('proprietario', (records.clients.find((c) => String(c.id) === ldCli.value) || {}).name);
+    const dono = ldDono(pid) || (ldCli.value && (records.clients.find((c) => String(c.id) === ldCli.value) || {}).name);
+    if (dono) ldFillAuto('proprietario', dono);
     if (!ldForm.elements.imovel.value.trim()) nomeNoIncra((n) => { if (!ld.hidden) ldFillAuto('imovel', n); });
     ldLinkSync();
     ldItems();
@@ -2640,7 +2643,7 @@
       ldCli.innerHTML = '<option value="">Sem cliente</option>' + records.clients.map((c) => `<option value="${c.id}">${ldEsc(c.name)}</option>`).join('');
       ldCli.value = id ? String(id) : '';
       const c = ldClient();
-      if (c) ldFillAuto('proprietario', c.name);
+      if (c) ldFillAuto('proprietario', ldDono(ldProp.value) || c.name);
     };
     if (item.part === 'cliente' || (item.k === 'cli' && !prop)) {
       SI.abrir('cliente', { csrf, cliente: item.k === 'cpf' ? ldClient() : null, sub: 'Depois de salvar, você volta para o laudo.', aoSalvar: (out) => { take(out.data); pickClient(out.id); done('Cliente salvo.'); } });
@@ -2672,7 +2675,7 @@
   });
   ldCli.addEventListener('change', () => {
     const c = records.clients.find((x) => String(x.id) === ldCli.value);
-    if (c) ldFillAuto('proprietario', c.name);
+    if (c) ldFillAuto('proprietario', ldDono(ldProp.value) || c.name);
     ldItems();
   });
   let ldLogo = '';

@@ -1,6 +1,6 @@
 {% extends "area_analysis_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=2">{% endif %}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_imovel.css') }}?v=12"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_certidoes.css') }}?v=5"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_busca.css') }}?v=3"><link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_cessao.css') }}?v=2">{% if ar_view == 'clientes' %}<link rel="stylesheet" href="{{ url_for('static', path='css/sisgeo_clientes.css') }}?v=2">{% endif %}{% endblock %}
 {% block body_class %} ax-rola{% endblock %}
 {% block content %}
 <style>
@@ -245,8 +245,9 @@ button.ri-li{cursor:pointer}a.ri-li:hover,button.ri-li:hover{background:var(--ri
 </div>
 <script type="application/json" id="ri-data">{{ ar_data|tojson }}</script>
 <script src="/static/js/sisgeo_endereco.js?v=4"></script>
-<script src="/static/js/sisgeo_imovel.js?v=11"></script>
+<script src="/static/js/sisgeo_imovel.js?v=12"></script>
 <script src="/static/js/sisgeo_busca.js?v=3"></script>
 <script src="/static/js/sisgeo_certidoes.js?v=15"></script>
-<script src="/static/js/area_records.js?v=35"></script>
+<script src="/static/js/sisgeo_cessao.js?v=2"></script>
+<script src="/static/js/area_records.js?v=36"></script>
 {% endblock %}

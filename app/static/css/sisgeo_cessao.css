@@ -1,0 +1,56 @@
+/* SiSGeo · proprietários e cessão do imóvel (ficha do imóvel e janelas). Prefixo cs-. */
+.cs-bl h4{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cs-lk{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:-6px -8px -6px 0;padding:0 10px;border:0;border-radius:10px;background:none;color:#446A36;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:background-color .15s}
+.cs-lk:hover{background:#EEF3EB;color:#3A5C2E}
+div.ri-li.cs-li{cursor:default}div.ri-li.cs-li:hover{background:none}
+.cs-li.is-no b{color:#7A857E;font-weight:500}
+.cs-pc{flex:none;font-weight:700;font-variant-numeric:tabular-nums}
+.cs-sum{display:flex;justify-content:space-between;margin-top:2px;padding:8px 0 2px;border-top:1px dashed #E3E8E2;font-size:13px;color:#5B6660}.cs-sum b{color:#16201A;font-variant-numeric:tabular-nums}
+.cs-card{margin:6px 0 8px;padding:12px 12px 12px 14px;border:1px solid #E3E8E2;border-radius:14px;background:#fff;animation:cs-in .25s ease both}
+.cs-card-h{display:flex;align-items:center;gap:8px}.cs-card-h .ri-li-t b{font-size:14px}.cs-card-h .ri-li-t small{font-size:12.5px;color:#5B6660}.cs-card-h .ri-menu{margin-right:-6px}
+.cs-bar{height:6px;margin:10px 0 6px;border-radius:99px;background:#EEF1ED;overflow:hidden}.cs-bar i{display:block;height:100%;border-radius:inherit;background:#446A36;transition:width .4s cubic-bezier(.2,.9,.2,1)}
+.cs-vig{margin:0;font-size:12.5px;color:#5B6660;font-variant-numeric:tabular-nums}
+.cs-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.cs-acts .ri-btn{flex:1 1 auto;min-height:40px;font-size:13.5px}
+.cs-new .cl-ic{color:#446A36}
+.cs-old{margin-top:4px}.cs-old summary{display:flex;align-items:center;gap:6px;min-height:44px;font-size:13.5px;font-weight:600;color:#5B6660;cursor:pointer;list-style:none}.cs-old summary::-webkit-details-marker{display:none}
+.cs-old summary span{color:#7A857E;font-weight:500}.cs-old summary svg{transition:transform .2s}.cs-old[open] summary svg{transform:rotate(90deg)}
+/* menu perto do pé da ficha abre para cima (a mesma regra de sisgeo_clientes.css, que só carrega em Clientes) */
+.ri-menu-p.is-cima{top:auto;bottom:calc(100% + 4px);transform:translateY(6px) scale(.98);transform-origin:100% 100%}.ri-menu-p.is-cima.is-on{transform:none}
+/* janelas */
+.cs-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:#EEF1ED}
+.cs-seg label{position:relative;display:block;cursor:pointer}.cs-seg input{position:absolute;opacity:0;pointer-events:none}
+.cs-seg span{display:grid;place-items:center;height:44px;padding:0 6px;border-radius:10px;font-size:14px;font-weight:600;color:#5B6660;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color .2s,color .2s,box-shadow .2s}
+.cs-seg input:checked+span{background:#fff;color:#16201A;box-shadow:0 1px 3px rgba(22,32,26,.12)}.cs-seg input:focus-visible+span{outline:2px solid #446A36;outline-offset:2px}
+.cs-ceds{display:flex;flex-direction:column;gap:6px}
+.cs-ced{display:flex;align-items:center;gap:10px;min-height:58px;padding:8px 12px 8px 14px;border:1px solid #E3E8E2;border-radius:14px;background:#fff;cursor:pointer;transition:background-color .2s,border-color .2s}
+.cs-ced.is-off{background:#F6F8F5}.cs-ced.is-off b{color:#5B6660}.cs-ced .ri-li-t b{font-size:14.5px}.cs-ced .ri-li-t small{font-size:12.5px;color:#5B6660}
+.cs-ced .ri-pill{flex:none;height:22px;padding:0 8px;border-radius:999px;background:#EEF1ED;color:#5B6660;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center}
+.cs-chips{display:flex;flex-wrap:wrap;gap:8px}
+.cs-chip{position:relative;cursor:pointer}.cs-chip input{position:absolute;opacity:0;pointer-events:none}
+.cs-chip span,.cs-chip-b{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid #CFD7CD;border-radius:999px;background:#fff;color:#16201A;font:500 14px/1 Inter,system-ui,sans-serif;transition:background-color .15s,border-color .15s,color .15s}
+.cs-chip span svg{display:none}.cs-chip input:checked+span{border-color:#446A36;background:#EEF3EB;color:#294127;font-weight:600}.cs-chip input:checked+span svg{display:block}
+.cs-chip input:focus-visible+span{outline:2px solid #446A36;outline-offset:2px}.cs-chip-b{cursor:pointer}.cs-chip-b:hover{border-color:#446A36;color:#294127}
+.cs-safras{margin:0;font-size:13px;color:#5B6660}
+.cs-free{display:flex;align-items:center;min-height:52px;padding:0 16px;border-radius:14px;background:#EEF3EB;color:#294127;font-weight:600;font-size:14.5px}
+.cs-own{display:grid;grid-template-columns:minmax(0,1fr) 130px 44px;gap:8px;align-items:center}
+.cs-owns,.cs-pars{display:flex;flex-direction:column;gap:10px}
+.cs-add{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:#446A36;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}.cs-add:hover{background:#EEF3EB}
+.cs-soma{margin:0;font-size:13.5px;font-weight:600;color:#1F7A3A;transition:color .2s}.cs-soma.is-err{color:#B42318}
+.cs-par{margin:0;padding:10px 12px 12px;border:1px solid #E3E8E2;border-radius:14px;display:flex;flex-direction:column;gap:10px}
+.cs-par legend{display:flex;align-items:center;gap:6px;padding:0 6px;font-size:13px;font-weight:700;color:#294127}
+.cs-g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cs-cks{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.cs-ck{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #EEF1ED;animation:cs-in .25s ease both}.cs-ck:last-child{border-bottom:0}
+.cs-ck b{display:block;font-size:14.5px;font-weight:600}.cs-ck small{display:block;margin-top:2px;font-size:13px;color:#5B6660;overflow-wrap:anywhere}
+.cs-ck-i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%}
+.cs-ck.is-ok .cs-ck-i{background:#E6F4E2;color:#1F7A3A}.cs-ck.is-warn .cs-ck-i{background:#FFF6E5;color:#D18A00}.cs-ck.is-err .cs-ck-i{background:#FDECEA;color:#B42318}
+.cs-fix{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:8px}.cs-fix .gi-btn{height:48px;border-radius:12px}
+.cs-ok{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0 4px;text-align:center;animation:cs-in .3s ease both}
+.cs-ok-i{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;background:#E6F4E2;color:#1F7A3A}.cs-ok h3{margin:4px 0 0;font-size:20px}.cs-ok p{margin:0;color:#5B6660;font-size:14px}
+.cs-ok .gi-btn{display:inline-flex;align-items:center;gap:8px;margin-top:8px;height:48px;padding:0 22px;border-radius:999px;text-decoration:none}
+.cs-drop{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px;padding:22px 16px;border:1.5px dashed #C9D2C6;border-radius:16px;background:#F6F8F5;text-align:center;cursor:pointer;transition:border-color .15s,background-color .15s}
+.cs-drop span{color:#446A36}.cs-drop b{font-size:14.5px}.cs-drop small{font-size:13px;color:#5B6660}.cs-drop:hover,.cs-drop.is-over{border-color:#446A36;background:#EEF3EB}.cs-drop.is-busy{opacity:.6;pointer-events:none}
+.gi .cs-m .ge-cima h3{font-size:16px}
+@keyframes cs-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (max-width:639px){.cs-g3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cs-own{grid-template-columns:minmax(0,1fr) 104px 40px}.cs-seg span{font-size:13px}.cs-fix{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){.cs-card,.cs-ck,.cs-ok{animation:none}.cs-bar i,.cs-seg span,.cs-old summary svg{transition:none}}

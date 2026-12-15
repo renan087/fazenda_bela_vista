@@ -28356,6 +28356,164 @@ def area_company_page(request: Request, db: Session = Depends(get_db), user: Use
     )
 
 
+# --------------------------------------------------------------------------- SiSGeo · proprietários e cessão do imóvel
+
+def _area_cession_reply(db: Session, user: User, prop_id: int | None, action, ok_message: str) -> JSONResponse:
+    """Roda a ação, grava e devolve a janela da cessão e os cadastros atualizados."""
+    from app.services import area_cessions, area_records
+
+    try:
+        result = action()
+        db.commit()
+        scope = _area_scope(user)
+        if prop_id is None and isinstance(result, area_cessions.AreaCession):
+            prop_id = result.property_id
+        data = area_cessions.overview(db, scope, prop_id) if prop_id else None
+        out = {"ok": True, "message": ok_message, "data": data, "records": area_records.reports_overview(db, scope)}
+        if isinstance(result, area_cessions.AreaCession):
+            out["cession_id"] = result.id
+            out["checks"] = area_cessions.checks(db, scope, result)
+        return JSONResponse(out)
+    except area_records.AreaRecordError as exc:
+        db.rollback()
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=422)
+    except Exception:
+        db.rollback()
+        logger.exception("Falha ao gravar a cessão do imóvel")
+        return JSONResponse({"ok": False, "message": "Não consegui salvar agora. Tente de novo em alguns minutos."}, status_code=500)
+
+
+def _area_cession_form(form) -> dict:
+    """Campos do formulário; listas chegam em JSON."""
+    data = {key: value for key, value in form.items() if isinstance(value, str)}
+    for key in ("grantors", "uses", "improvements", "owners"):
+        if key in data:
+            try:
+                data[key] = json.loads(data[key] or "[]")
+            except ValueError:
+                data[key] = []
+    return data
+
+
+@router.get("/sisgeo/imoveis/{prop_id}/cessoes")
+def area_cessions_overview(prop_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cessions, area_records
+
+    try:
+        return JSONResponse({"ok": True, "data": area_cessions.overview(db, _area_scope(user), prop_id)})
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=404)
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/proprietarios")
+async def area_property_owners_save(prop_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cessions
+
+    data = _area_cession_form(await request.form())
+    return await run_in_threadpool(_area_cession_reply, db, user, prop_id,
+                                   lambda: area_cessions.save_owners(db, _area_scope(user), prop_id, data.get("owners") or [], user.email or ""), "Proprietários salvos.")
+
+
+@router.post("/sisgeo/imoveis/{prop_id}/cessoes/salvar")
+async def area_cession_save(prop_id: int, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cessions
+
+    data = _area_cession_form(await request.form())
+    return await run_in_threadpool(_area_cession_reply, db, user, prop_id,
+                                   lambda: area_cessions.save_cession(db, _area_scope(user), prop_id, data, user.email or "", data.get("id") or None), "Cessão guardada.")
+
+
+@router.post("/sisgeo/cessoes/{cession_id}/{action}")
+async def area_cession_action(cession_id: int, action: str, request: Request, csrf_token: str = Form(...), db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """estado-civil, emitir, encerrar, renovar, excluir e assinado (envio do PDF assinado)."""
+    validate_csrf(request, csrf_token)
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cessions, area_records
+
+    form = await request.form()
+    data = _area_cession_form(form)
+    scope = _area_scope(user)
+    signed = None
+    if action == "assinado":
+        upload = form.get("arquivo")
+        signed = (upload.filename, await upload.read(area_cessions.MAX_SIGNED_BYTES + 1)) if getattr(upload, "filename", "") else ("", b"")
+
+    def run():
+        c = area_cessions.get_cession(db, scope, cession_id)
+        if action == "conferir":
+            return c
+        if action == "estado-civil":
+            area_cessions.set_marital(db, scope, data.get("client_id"), data.get("marital_status"))
+            return c
+        if action == "emitir":
+            area_cessions.issue(db, scope, c)
+            return c
+        if action == "encerrar":
+            area_cessions.end_cession(db, scope, c, data.get("on"))
+            return c
+        if action == "renovar":
+            return area_cessions.renew(db, scope, c, user.email or "")
+        if action == "assinado":
+            area_cessions.attach_signed(db, scope, c, signed[0], signed[1])
+            return c
+        if action == "excluir":
+            prop = c.property_id
+            area_cessions.delete_cession(db, scope, c)
+            return prop
+        raise area_records.AreaRecordError("Ação desconhecida.")
+
+    messages = {"conferir": "", "estado-civil": "Estado civil guardado na ficha.", "emitir": "Contrato pronto.", "encerrar": "Cessão encerrada. Ela continua no histórico.",
+                "renovar": "Renovação aberta em rascunho.", "assinado": "Contrato assinado guardado.", "excluir": "Rascunho excluído."}
+    if action not in messages:
+        return JSONResponse({"ok": False, "message": "Ação desconhecida."}, status_code=404)
+    prop_id = None
+    if action == "excluir":
+        try:
+            prop_id = area_cessions.get_cession(db, scope, cession_id).property_id
+        except area_records.AreaRecordError as exc:
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=404)
+    return await run_in_threadpool(_area_cession_reply, db, user, prop_id, run, messages[action])
+
+
+@router.get("/sisgeo/cessoes/{cession_id}/contrato")
+@router.get("/sisgeo/cessoes/{cession_id}/assinado")
+def area_cession_pdf(cession_id: int, request: Request, ver: int = 0, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """O contrato emitido (gerado na hora, com os dados de agora) ou o PDF assinado guardado."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_cessions, area_records
+
+    scope = _area_scope(user)
+    try:
+        c = area_cessions.get_cession(db, scope, cession_id)
+        if request.url.path.endswith("/assinado"):
+            if not c.signed_at:
+                return JSONResponse({"ok": False, "message": "Ainda não há contrato assinado."}, status_code=404)
+            content, name = c.signed_pdf, c.signed_name or "contrato-assinado.pdf"
+        else:
+            if c.status == "rascunho":
+                return JSONResponse({"ok": False, "message": "Confira e emita o contrato antes de baixar."}, status_code=409)
+            name, content = area_cessions.issue(db, scope, c)
+    except area_records.AreaRecordError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=404)
+    return Response(content, media_type="application/pdf",
+                    headers={"Content-Disposition": f"{'inline' if ver else 'attachment'}; filename*=UTF-8''{quote(name)}", "Cache-Control": "no-store"})
+
+
 def _area_company_reply(db: Session, user: User, action, ok_message: str) -> JSONResponse:
     """Roda a ação, grava e devolve o cadastro inteiro."""
     from app.services import area_company, area_records

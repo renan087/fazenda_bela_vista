@@ -26,6 +26,8 @@ class AreaClient(Base):
     id_doc_rg: Mapped[str | None] = mapped_column(String(30), nullable=True)  # identidade impressa na CNH
     id_doc_issuer: Mapped[str | None] = mapped_column(String(20), nullable=True)
     id_doc_issuer_state: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    marital_status: Mapped[str | None] = mapped_column(String(20), nullable=True)  # vai nos contratos de cessão do imóvel
+    spouse_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     phone: Mapped[str] = mapped_column(String(30), default="")
     email: Mapped[str] = mapped_column(String(160), default="")
     # Endereço, todo opcional.
@@ -81,6 +83,8 @@ class AreaProperty(Base):
     app_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
     activities: Mapped[str | None] = mapped_column(String(60), nullable=True)  # códigos separados por vírgula
     declared_area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)  # área total informada no cadastro
+    access_route: Mapped[str | None] = mapped_column(Text, nullable=True)  # como chegar, para os contratos
+    parcels: Mapped[list | None] = mapped_column(JSON, nullable=True)  # matrícula de cada parcela: name, registration, book, sheet, date, office
     notes: Mapped[str] = mapped_column(Text, default="")
     area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
     geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)

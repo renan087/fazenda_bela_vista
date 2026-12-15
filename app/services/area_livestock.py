@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.models.area_livestock import AreaLivestockBrandLink, AreaLivestockDeclaration, AreaLivestockDocument, AreaLivestockGroup, AreaLivestockSheet
 from app.models.area_record import AreaClient, AreaProperty
+from app.services.area_cessions import usable_property_ids
 from app.services.area_records import AreaRecordError, _clean, _org, _org_filter, digits, fmt_document, get_client, list_properties
 from app.services.property_names import format_name, name_key
 
@@ -126,7 +127,8 @@ def _place(db: Session, scope: Any, client: AreaClient, data: dict) -> tuple[int
     name = format_name(_clean(data.get("place"), 160))
     if len(name) < 2:
         raise AreaRecordError("Informe o imóvel onde os animais estão.")
-    prop = next((p for p in list_properties(db, scope) if p.client_id == client.id and name_key(p.name) == name_key(name)), None)
+    usable = usable_property_ids(db, scope, client.id)
+    prop = next((p for p in list_properties(db, scope) if p.id in usable and name_key(p.name) == name_key(name)), None)
     return (prop.id, prop.name) if prop else (None, name)
 
 
@@ -202,7 +204,7 @@ def copy_last(db: Session, scope: Any, client_id: Any, user_email: str = "") -> 
     last = _rows(db, scope, AreaLivestockDocument, client).order_by(AreaLivestockDocument.id.desc()).first()
     if last is None:
         raise AreaRecordError("Ainda não há relação emitida para copiar.")
-    mine = {p.id for p in list_properties(db, scope) if p.client_id == client.id}
+    mine = usable_property_ids(db, scope, client.id)
     for item in last.groups:
         group = AreaLivestockGroup(organization_id=_org(scope), client_id=client.id, created_by=user_email,
                                    unit_value=Decimal(item["unit_value"]), **{key: item[key] for key in _SNAPSHOT})
@@ -429,7 +431,8 @@ def _signer(db: Session, scope: Any, sheet: AreaLivestockSheet | None) -> dict:
 
 def overview(db: Session, scope: Any, client_id: Any) -> dict:
     client = _client(db, scope, client_id)
-    mine = [p for p in list_properties(db, scope) if p.client_id == client.id]
+    usable = usable_property_ids(db, scope, client.id)  # dele, em condomínio ou cedido a ele por contrato em vigor
+    mine = [p for p in list_properties(db, scope) if p.id in usable]
     props = {p.id: p for p in mine}
     from app.services import brand_links
 

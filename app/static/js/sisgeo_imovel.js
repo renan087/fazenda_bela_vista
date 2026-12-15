@@ -437,6 +437,8 @@ window.SisgeoImovel = (() => {
     rnm: { nome: 'RNM', longo: 'RNM (estrangeiro)', num: 'Número do RNM', tem: ['expiry'] },
     profissional: { nome: 'Carteira profissional', longo: 'Carteira profissional (CREA, OAB…)', num: 'Número do registro', tem: ['issuer'] },
   };
+  // sai nos contratos de cessão do imóvel; a mesma lista de app/services/area_cessions.py
+  const ESTADO_CIVIL = ['Solteiro', 'Solteira', 'Casado', 'Casada', 'União estável', 'Divorciado', 'Divorciada', 'Viúvo', 'Viúva', 'Separado judicialmente', 'Separada judicialmente'];
   const CH_ID = ['type', 'number', 'expiry', 'rg', 'issuer', 'issuer_state'];
   const mascaraData = (el) => { const x = el.value.replace(/\D+/g, '').slice(0, 8); el.value = x.length > 4 ? `${x.slice(0, 2)}/${x.slice(2, 4)}/${x.slice(4)}` : x.length > 2 ? `${x.slice(0, 2)}/${x.slice(2)}` : x; };
   const dataDe = (t) => { const m = String(t || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (!m) return null; const d = new Date(+m[3], +m[2] - 1, +m[1], 23, 59, 59); return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? d : null; };
@@ -570,6 +572,7 @@ window.SisgeoImovel = (() => {
           + E.campo('Nome completo ou razão social', 'name="name" maxlength="160" aria-required="true"', c.name, S)
           + `<div class="ge-g2">${E.campo('CPF ou CNPJ (opcional)', 'name="document" inputmode="numeric" maxlength="18" data-doc', c.document_label, S)}${E.campo('Telefone (opcional)', 'name="phone" inputmode="tel" maxlength="15" data-fone', c.phone, S)}</div>`
           + `<div class="ge-g2">${E.campo('Data de nascimento (opcional)', 'name="birth_date" inputmode="numeric" maxlength="10" data-nasc', c.birth_date_label, S)}${E.campo('E-mail (opcional)', 'name="email" inputmode="email" maxlength="160" autocapitalize="none"', c.email, S)}</div>`
+          + `<div class="ge-g2">${campoSel('Estado civil (opcional)', 'marital_status', [['', 'Não informado'], ...ESTADO_CIVIL.map((x) => [x, x])], c.marital_status)}</div>`
           + camposDoc(c, S)
           + `<div class="ge-cima"><h3>Endereço</h3><span class="ge-op">Opcional</span></div><div class="ge" data-ge></div>
             <label class="ge-c"><textarea name="notes" rows="2" maxlength="1500" placeholder=" ">${esc(c.notes || '')}</textarea><span>Observações (opcional)</span></label>`,
