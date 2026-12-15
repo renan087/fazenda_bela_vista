@@ -200,6 +200,11 @@ _KEEP = re.compile(r"(?i)\b(banco|caixa|cooperativa|sicoob|sicredi|cresol|fazend
                    r"emitente|of[íi]cio|oficial|livro|matr[íi]cula|averba|incra|ccir|car|bahia|minas|goi[áa]s|nordeste|brasil|federal|nacional)")
 
 
+# nome logo depois destas palavras é lugar ou imóvel, não pessoa: fica visível para a IA
+_LUGAR = (r"(?:munic[íi]pio|comarca|cidade|distrito|povoado|localidade|lugar|regi[ãa]o|im[óo]veis)\s+d[aeo]s?\s*$|"
+          r"(?:conhecid[oa]s?|denominad[oa]s?|chamad[oa]s?)\s+(?:como|por|de)?\s*[\"“']?\s*$|Estado\s+d[aeo]\s*$")
+
+
 def mask(text: str) -> str:
     """Troca dados pessoais por marcadores: CPF, CNPJ, RG, endereço, estado civil e nomes de pessoas."""
     s = re.sub(r"\b\d{3}\.?\d{3}\.?\d{3}\s*-\s*\d{2}\b", "[CPF]", text)
@@ -210,7 +215,10 @@ def mask(text: str) -> str:
     s = re.sub(r"(?i)\b(filh[oa] de|nascid[oa] em)\b[^,;.\n]{0,120}", "[FILIAÇÃO]", s)
 
     def name(m: re.Match[str]) -> str:
-        return m.group(0) if _KEEP.search(m.group(0)) else "[NOME]"
+        antes = m.string[max(0, m.start() - 32):m.start()]
+        if _KEEP.search(m.group(0)) or re.search(_LUGAR, antes, re.I):
+            return m.group(0)
+        return "[NOME]"
     word = r"[A-ZÀ-Ú][A-Za-zÀ-ú']+"
     s = re.sub(rf"\b{word}(?:\s+(?:d[aeo]s?|e)?\s*{word}){{1,5}}\b", name, s)
     s = re.sub(r"\b[A-ZÀ-Ú]{2,}(?:\s+(?:D[AEO]S?|E)?\s*[A-ZÀ-Ú]{2,}){1,5}\b", name, s)
@@ -259,6 +267,8 @@ def _classify(body: str) -> str:
     if re.search(r"liberac\w*\s+parcial|parcialmente\s+liberad|libera\w*\s+(?:da\s+hipoteca\s+)?(?:somente\s+|apenas\s+)?(?:uma\s+)?(?:parte|area\s+de)", head) \
             and not re.search(r"\btotal", head):
         return "parcial"
+    if re.search(r"retificac\w*\s+(?:d[ae]\s+)?area|area\s+(?:do\s+imovel\s+)?(?:fica\s+)?retificad", head):
+        return "area"
     if re.search(r"aditiv|re-?ratific|prorrogac", head) and not re.search(r"cancelament|\bbaixa\b|quitac|cancela-se", head):
         return "aditivo"
     if re.search(r"cancelament|\bbaixa\b|quitac|fica[mr]? cancelad|cancela-se|extinc|liberac", head) or (
@@ -475,12 +485,94 @@ def _refs(body: str, own: str, mat: str = "") -> list[str]:
 
 # --------------------------------------------------------------------------- abertura
 
+_N = r"(?<![\w.,])([\dO]{1,3}(?:\.[\dO]{3})*(?:,[\dO]+)?|[\dO]+(?:,[\dO]+)?)"  # número (o OCR troca zero por O)
+_UN = [  # unidade → (fator para ha, aviso)
+    (r"(?:ha\b|h[áa]s?\b|hectares?)", 1.0, ""),
+    (r"(?:m2|m²|metros?\s+quadrados)", 0.0001, ""),
+    (r"tarefas?(?:\s+baianas?)?", 0.4356, "A área veio em tarefas; o SiSGeo usou a tarefa baiana (4.356 m²). Confira."),
+    (r"alqueires?\s+paulistas?", 2.42, "A área veio em alqueires paulistas (2,42 ha cada). Confira."),
+    (r"alqueires?\s+baianos?", 9.68, "A área veio em alqueires baianos (9,68 ha cada). Confira."),
+    (r"alqueires?(?:\s+(?:mineiros?|goianos?|geom[ée]tricos?))?", 4.84, "A área veio em alqueires; o SiSGeo usou o alqueire mineiro (4,84 ha). Confira."),
+]
+_NAO_AREA = r"(?:reserva|preserva|APP\b|constru|casa|galp|benfeit|curral|sede|remanescente\s+de\s+outr|desmembrad|desmembramento\s+de)"
+
+
+def _numero(raw: str) -> float:
+    return _num(raw.replace("O", "0")) if re.search(r"\d", raw) else 0.0
+
+
+_UNID = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10,
+         "onze": 11, "doze": 12, "treze": 13, "quatorze": 14, "catorze": 14, "quinze": 15, "dezesseis": 16, "dezessete": 17, "dezoito": 18,
+         "dezenove": 19, "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60, "setenta": 70, "oitenta": 80, "noventa": 90,
+         "cem": 100, "cento": 100, "duzentos": 200, "duzentas": 200, "trezentos": 300, "trezentas": 300, "quatrocentos": 400, "quatrocentas": 400,
+         "quinhentos": 500, "quinhentas": 500, "seiscentos": 600, "seiscentas": 600, "setecentos": 700, "setecentas": 700,
+         "oitocentos": 800, "oitocentas": 800, "novecentos": 900, "novecentas": 900}
+
+
+def _extenso(s: str) -> str:
+    """'cento e vinte hectares e cinquenta ares' → '120 hectares e 50 ares' (só para achar a área escrita por extenso)."""
+    pal = r"(?:" + "|".join(sorted(_UNID, key=len, reverse=True)) + r"|mil)"
+    def conta(m: re.Match) -> str:
+        total, parte = 0, 0
+        for w in re.findall(pal, fold(m.group(0))):
+            if w == "mil":
+                total += (parte or 1) * 1000
+                parte = 0
+            else:
+                parte += _UNID[w]
+        return str(total + parte)
+    return re.sub(r"\b" + pal + r"(?:\s+(?:e\s+)?" + pal + r")*\b", conta, fold(s))
+
+
+def _area(s: str) -> tuple[float, str]:
+    v, aviso = _area_num(s)
+    if not v and re.search(r"hectare|tarefa|alqueire|metros\s+quadrados", s, re.I):
+        v, aviso = _area_num(_extenso(s))
+    return v, aviso
+
+
+def _area_num(s: str) -> tuple[float, str]:
+    """Área do imóvel em ha, e um aviso quando veio noutra medida. Prefere 'área total'; pula reserva, casa sede etc."""
+    cands: list[tuple[int, float, str]] = []
+    for m in re.finditer(r"(?<![\w.,])(\d{1,6})\s*(?:ha\b|h[áa]\b)?\s*[,.]?\s*(\d{1,2})\s*a(?:res)?\b\s*[,.]?\s*(\d{1,2}(?:,\d+)?)\s*ca\b", s, F):
+        cands.append((m.start(), int(m.group(1)) + int(m.group(2)) / 100 + _num(m.group(3)) / 10000, ""))
+    for m in re.finditer(r"(?<![\w.,])(\d{1,6})\s*(?:ha\b|h[áa]\b|hectares?)\s*[,.]?\s*(?:e\s+)?(\d{1,2})\s*(?:a|ares)\b(?!\s*[,.]?\s*(?:e\s+)?\d)", s, F):
+        cands.append((m.start(), int(m.group(1)) + int(m.group(2)) / 100, ""))
+    for m in re.finditer(r"(?<![\w.,])(\d{1,6})[.,](\d{2})[.,](\d{2})\s*(?:ha\b|h[áa]s?\b|hectares?)", s, F):
+        cands.append((m.start(), int(m.group(1)) + int(m.group(2)) / 100 + int(m.group(3)) / 10000, ""))
+    for rx, fator, aviso in _UN:
+        for m in re.finditer(_N + r"\s*(?:\([^)]{1,80}\)\s*)?(?:de\s+terras?\s+)?" + rx, s, F):
+            if any(abs(m.start() - c[0]) < 12 for c in cands):
+                continue
+            v = _numero(m.group(1)) * fator
+            if v:
+                cands.append((m.start(), v, aviso))
+    if not cands:
+        return 0.0, ""
+    cands.sort()
+    # área do cadastro do INCRA (área total, fração mínima, módulos) citada na abertura não é a área da matrícula
+    cad = r"(?:incra|ccir|cadastrad|cadastro|m[óo]dulos?|fra[çc][ãa]o)[^;]{0,60}$"
+    cands = [c for c in cands if not re.search(cad, s[max(0, c[0] - 90):c[0]], F)] or cands
+    total = [c for c in cands if re.search(r"(?:total|perfazendo|perfaz|totalizando)\D{0,25}$", s[max(0, c[0] - 40):c[0]], F)]
+    boas = [c for c in cands if not re.search(_NAO_AREA + r"[^;\d]{0,30}$", s[max(0, c[0] - 45):c[0]], F)
+            and not re.match(r"[^;.]{0,25}" + r"(?:de\s+reserva|de\s+APP|de\s+constru)", s[c[0]:c[0] + 60], F)]
+    _, v, aviso = (total or boas or cands)[0]
+    return v, aviso
+
+
 def _area_ha(s: str) -> float:
-    m = re.search(r"(\d{1,6})\s*ha\s*[,.]?\s*(\d{1,2})\s*a(?:res)?\s*[,.]?\s*(\d{1,2}(?:,\d+)?)\s*ca", s, F)
-    if m:
-        return int(m.group(1)) + int(m.group(2)) / 100 + _num(m.group(3)) / 10000
-    m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{1,4}|\d+)\s*(?:ha\b|hectares?)", s, F)
-    return _num(m.group(1)) if m else 0.0
+    return _area(s)[0]
+
+
+_MINUSC = {"de", "da", "do", "das", "dos", "e", "d'"}
+
+
+def _titulo(s: str) -> str:
+    """'FAZENDA SÃO JOÃO DO MATO' → 'Fazenda São João do Mato' (só quando veio todo em maiúsculas)."""
+    if not s or s != s.upper() or not re.search(r"[A-ZÀ-Ú]{3}", s):
+        return s
+    pal = s.lower().split(" ")
+    return " ".join(p if (i and p in _MINUSC) else p[:1].upper() + p[1:] for i, p in enumerate(pal))
 
 
 def _denominacao(s: str) -> str:
@@ -488,9 +580,11 @@ def _denominacao(s: str) -> str:
         re.search(r"IM[ÓO]VEL\s*:\s*((?:Fazenda|S[íi]tio|Ch[áa]cara|Gleba|Est[âa]ncia|Retiro|Granja|Lote|Recanto)\s+[^,;\n(]{2,60})", s, F) or \
         re.search(r"\b((?:Fazenda|S[íi]tio|Ch[áa]cara|Gleba|Est[âa]ncia|Retiro|Granja)\s+[A-ZÀ-Ú][\wÀ-ú' ]{2,50}?)(?=\s*[,;.(]|\s+(?:situad|localizad|no munic|com |neste|nesta))", s, F)
     if not m:
+        m = re.search(r"denominad[ao]s?\s+(?:de\s+)?[\"“'«]([^\"”'»\n]{3,60})[\"”'»]", s, F)
+    if not m:
         return ""
     nome = re.split(r"\s+(?:situad|localizad|no munic|com a [aá]rea|com [aá]rea|neste|nesta|tamb[ée]m)", _sp(m.group(1)), flags=re.I)[0]
-    return nome.strip(" .-–")[:80]
+    return _titulo(nome.strip(" .-–"))[:80]
 
 
 def _municipio(s: str) -> str:
@@ -501,7 +595,15 @@ def _municipio(s: str) -> str:
     if not uf:
         mu = re.search(r"Estado\s+d[aoe]\s+([A-ZÀ-Ú][A-Za-zÀ-ú ]+?)(?=[,.;]|$)", s[m.end():m.end() + 60])
         uf = _UF_NOME.get(fold(mu.group(1)).strip(), "") if mu else ""
-    return f"{_sp(m.group(1))} ({uf})" if uf else _sp(m.group(1))
+    nome = _titulo(_sp(m.group(1)))
+    return f"{nome} ({uf})" if uf else nome
+
+
+def _municipio_do_cartorio(text: str) -> str:
+    """'situada neste município': vale a cidade da comarca do cartório, no cabeçalho."""
+    rx = r"\s+D[AEO]S?\s+([A-ZÀ-Ú][A-Za-zÀ-ú' ]{1,40}?)\s*(?:[-/–]\s*|\(\s*)" + UF_RE + r"\b"
+    m = re.search(r"COMARCA" + rx, text[:1500], F) or re.search(r"REGISTRO\s+DE\s+IM[ÓO]VEIS" + rx, text[:1500], F)
+    return f"{_titulo(_sp(m.group(1)))} ({m.group(2).upper()})" if m else ""
 
 
 _UF_NOME = {"acre": "AC", "alagoas": "AL", "amapa": "AP", "amazonas": "AM", "bahia": "BA", "ceara": "CE", "distrito federal": "DF", "espirito santo": "ES",
@@ -516,7 +618,7 @@ def _confrontantes(s: str) -> list[dict[str, Any]]:
         raw = _sp(m.group(1))
         mat = re.search(r"Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*([\d.]+\d)", raw, re.I)
         nome = re.sub(r"(?i)CNS\s*:?\s*[\d.\-]+\s*\|?|Mat(?:r[íi]cula)?\.?\s*(?:n[º°o.]*)?\s*:?\s*[\d.]+\s*\|?", "", raw)
-        nome = _sp(re.split(r"\s*[|/]\s*", nome.strip(" |,"))[0]).strip(" ,.-–")[:80]
+        nome = _sp(re.split(r"\s*[|/]\s*", re.sub(r"\(\s*\)", "", nome).strip(" |,"))[0]).strip(" ,.-–")[:80]
         if len(nome) < 3:
             continue
         key = re.sub(r"\D", "", mat.group(1)) if mat else fold(nome)
@@ -539,6 +641,9 @@ def _lados(s: str) -> dict[str, str]:
         v = v[:1].upper() + v[1:]
         if k not in out and len(v) >= 3:
             out[k] = v[:120]
+    for m in re.finditer(r"\b(NORTE|SUL|LESTE|OESTE|NASCENTE|POENTE)\s*:\s*([^;\n]{3,120}?)(?=;|\.\s|\.?$|\n)", s):
+        k = {"nascente": "leste", "poente": "oeste"}.get(fold(m.group(1)), fold(m.group(1)))
+        out.setdefault(k, _sp(m.group(2)).strip(" ,.")[:120])
     return out
 
 
@@ -551,10 +656,30 @@ def _ocr_digitos(s: str) -> str:
     return re.sub(r"(?<![\w/])[\dO]{1,2}/[\dO]{1,2}/[\dO]{4}(?![\w/])", fix, s)
 
 
+def _sem_faixa(pages: list[str]) -> list[str]:
+    """Tira as linhas que se repetem iguais em todas as páginas (faixa lateral do PDF assinado, rodapé)."""
+    if len(pages) < 2:
+        return pages
+    linhas = [{_sp(x) for x in p.splitlines() if len(_sp(x)) >= 20} for p in pages]
+    rep = set.intersection(*linhas)
+    if not rep:
+        return pages
+    return ["\n".join(x for x in p.splitlines() if _sp(x) not in rep) for p in pages]
+
+
+def _matricula(text: str) -> str:
+    """Número da matrícula: entre os citados, o que os atos repetem (R-1/M-4.321); senão o primeiro."""
+    cands = [m.group(1) for m in re.finditer(r"(?:MATR[IÍl1]CULA|\bMat\.)\s*(?:N[ºo°.]*|n[uú]mero)?\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})\b", text, F)]
+    if not cands:
+        return ""
+    nos_atos = {re.sub(r"\D", "", x) for x in re.findall(r"\b(?:R|AV)\s*[-.]?\s*\d{1,3}\s*[-/]\s*M?\s*[-.]?\s*(\d{1,3}(?:\.\d{3})+|\d{3,7})", text, re.I)}
+    return next((c for c in cands if re.sub(r"\D", "", c) in nos_atos), cands[0])
+
+
 def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
     """Interpreta o texto das páginas. Não chama rede: a IA entra depois, só para os ônus incompletos."""
     today = today or date.today()
-    pages = [_ocr_digitos(p) for p in pages]
+    pages = _sem_faixa([_ocr_digitos(p) for p in pages])
     text = "\n\f\n".join(pages)
     offsets, pos = [], 0
     for p in pages:
@@ -564,35 +689,40 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
     def page_of(i: int) -> int:
         return max(1, sum(1 for o in offsets if o <= i))
 
-    mat = ""
-    m = re.search(r"MATR[IÍ]CULA\s*(?:N[ºo°.]*|n[uú]mero)?\s*:?\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})", text, F)
-    if m:
-        mat = m.group(1)
+    mat = _matricula(text)
     acts = _acts(text, mat)
     abertura = text[:acts[0]["start"]] if acts else text[:6000]
     out: dict[str, Any] = {
         "matricula": mat,
         "cnm": "",
-        "denominacao": _denominacao(abertura), "municipio": _municipio(abertura), "area_ha": round(_area_ha(abertura), 4),
+        "denominacao": _denominacao(abertura), "municipio": _municipio(abertura), "area_ha": 0.0,
         "cartorio": "", "livro_folha": "", "aberta_em": "", "ccir": "", "car": "", "certificacao": "",
         "georreferenciada": False, "vertices": 0, "confrontantes": [], "lados": {},
         "transmissao": None, "onus": [], "fecho": None, "avisos": [], "rl": None, "geo": None, "atos": len(acts), "pages": len(pages),
     }
+    area, aviso_area = _area(abertura)
+    out["area_ha"] = round(area, 4)
+    if aviso_area:
+        out["avisos"].append(aviso_area)
+    if not out["municipio"] and re.search(r"\b(?:n|d)?es(?:te|se)\s+munic|\b(?:n|d)?es(?:ta|sa)\s+(?:cidade|comarca)", fold(abertura)):
+        out["municipio"] = _municipio_do_cartorio(text)
     cnm = re.search(r"\bCNM\s*:?\s*([\d.\-]{12,})", text)
     out["cnm"] = cnm.group(1).strip(".- ") if cnm else ""
     of = re.search(r"((?:CART[OÓ]RIO|OF[IÍ]CIO|SERVI[CÇ]O|SERVENTIA)[^\n]{0,80}?REGISTRO\s+DE\s+IM[OÓ]VEIS[^\n]{0,60})", text, F)
     out["cartorio"] = _sp(of.group(1))[:160] if of else ""
-    lv = re.search(r"\bLIVRO\s*(?:N[º°o.]*)?\s*:?\s*(\d{1,2}(?:\s*-\s*[A-Z]{1,3})?)", abertura, F)
+    lv = re.search(r"\bLIVRO\s*(?:N[º°o.]*)?\s*:?\s*(\d{1,2}(?:\s*-\s*(?-i:[A-Z]{1,3})\b)?)", abertura, F)
     fl = re.search(r"\b(FICHA|FOLHAS?|FLS?\.?)\s*(?:N[º°o.]*)?\s*:?\s*(\d{1,4}(?:\s*v)?)\b", abertura, F)
     if lv or fl:
         parts = ([f"Livro {_sp(lv.group(1)).replace(' ', '')}"] if lv else []) + ([f"{'ficha' if fl.group(1).upper().startswith('FI') else 'fl.'} {fl.group(2)}"] if fl else [])
         out["livro_folha"] = " · ".join(parts)
     ab = re.search(r"(?:DATA\s+DA\s+ABERTURA|aberta\s+em|matr[íi]cula\s+aberta[^\d]{0,20})\s*:?\s*" + DATE_RE, text, F)
     out["aberta_em"] = br(_date(ab.group(1)) if ab else _first_date(abertura))
-    ccirs = re.findall(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}\.\d{3}-\d)(?!\d)", text)
-    out["ccir"] = ccirs[-1] if ccirs else ""
+    ccirs = [(m.start(), m.group(1)) for m in re.finditer(r"(?<!\d)(\d{3}\.\d{3}\.\d{3}\.\d{3}-\d)(?!\d)", text)]
+    ccirs += [(m.start(1), f"{m.group(1)[:3]}.{m.group(1)[3:6]}.{m.group(1)[6:9]}.{m.group(1)[9:12]}-{m.group(1)[12]}")
+              for m in re.finditer(r"(?:CCIR|INCRA|c[óo]digo\s+do\s+im[óo]vel)\D{0,30}?(?<![\d.])(\d{13})(?!\d)", text, F)]
+    out["ccir"] = max(ccirs)[1] if ccirs else ""
     car = re.findall(r"\b([A-Z]{2}-\d{7}-[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4}\.?[0-9A-F]{4})\b", text, re.I)
-    out["car"] = car[-1].upper() if car else ""
+    out["car"] = car[-1].upper().replace(".", "") if car else ""
     cert = re.findall(r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b", text, re.I)
     out["certificacao"] = cert[-1].lower() if cert else ""
     vert = set(re.findall(r"\b[A-Z0-9]{4}-[MPV]-\d{3,5}\b", text))
@@ -615,6 +745,10 @@ def parse(pages: list[str], *, today: date | None = None) -> dict[str, Any]:
         elif kind == "geo":
             out["geo"] = {"ref": a["ref"], "ano": ad.year if ad else None, "pg": page_of(a["start"])}
             area = _area_ha(body)
+            if area:
+                out["area_ha"] = round(area, 4)
+        elif kind == "area":
+            area, _ = _area(re.split(r"(?i)retifica\w*\s+para", body, maxsplit=1)[-1])
             if area:
                 out["area_ha"] = round(area, 4)
         elif kind == "denominacao":
@@ -728,7 +862,7 @@ def fecho_check(r: dict[str, Any]) -> dict[str, Any] | None:
 
 _TOOL = {
     "name": "ler_onus",
-    "description": "Devolve os dados de cada ato de ônus (hipoteca, alienação fiduciária, penhor) do trecho de certidão.",
+    "description": "Devolve os dados de cada ato de ônus (hipoteca, alienação fiduciária, penhor) do trecho de certidão e, no trecho ABERTURA, o nome, o município e a área do imóvel.",
     "input_schema": {"type": "object", "properties": {"atos": {"type": "array", "items": {"type": "object", "properties": {
         "ref": {"type": "string", "description": "Número do ato, como R-24"},
         "tipo": {"type": "string", "description": "Hipoteca cedular de 1º grau, Hipoteca, Alienação fiduciária, Penhor de safra, Penhora judicial..."},
@@ -737,6 +871,9 @@ _TOOL = {
         "valor": {"type": "string", "description": "Valor com a moeda, como R$ 292.000,00"},
         "data": {"type": "string", "description": "Data da cédula dd/mm/aaaa"},
         "vencimento": {"type": "string", "description": "Vencimento final dd/mm/aaaa"},
+        "denominacao": {"type": "string", "description": "Só no trecho ABERTURA: nome do imóvel, como Fazenda Lagoa do Boi"},
+        "municipio": {"type": "string", "description": "Só no trecho ABERTURA: município e UF, como Serra Azul (BA)"},
+        "area": {"type": "string", "description": "Só no trecho ABERTURA: área total do imóvel em algarismos, com todas as partes e a unidade escrita, como 120,5 ha (cento e vinte hectares e cinquenta ares) ou 50 tarefas"},
     }, "required": ["ref"]}}}, "required": ["atos"]},
 }
 _SYSTEM = ("Você lê trechos de certidão de matrícula de imóvel rural do Brasil. Os dados pessoais foram trocados por marcadores como [NOME] e [CPF]: "
@@ -764,16 +901,46 @@ def _haiku(snippet: str) -> list[dict[str, Any]]:
     return []
 
 
+def _abertura_da_ia(r: dict[str, Any], g: dict[str, Any], falta: list[str]) -> int:
+    """O que a IA leu da abertura só preenche campo vazio; a área passa pelas mesmas contas das regras (tarefa, alqueire)."""
+    feito = []
+    nome = _sp(str(g.get("denominacao") or ""))[:80]
+    if "denominacao" in falta and nome and "[" not in nome:
+        r["denominacao"] = _titulo(nome)
+        feito.append("o nome")
+    mun = _sp(str(g.get("municipio") or ""))[:60]
+    if "municipio" in falta and mun and "[" not in mun:
+        mu = re.match(r"(.+?)\s*(?:[-/(,]\s*" + UF_RE + r"\)?)?$", mun)
+        r["municipio"] = f"{_titulo(mu.group(1))} ({mu.group(2)})" if mu and mu.group(2) else _titulo(mun)
+        feito.append("o município")
+    if "area_ha" in falta and g.get("area"):
+        area, aviso = _area(str(g["area"]))
+        if area:
+            r["area_ha"] = round(area, 4)
+            feito.append("a área")
+            if aviso:
+                r["avisos"].append(aviso)
+    if feito:
+        r.setdefault("abertura_ia", []).extend(feito)
+        r["avisos"].append(f"A IA leu {' e '.join(feito)} da abertura, que as regras não entenderam. Confira na certidão.")
+    return 1 if feito else 0
+
+
 def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], list[dict[str, Any]]] | None = None) -> int:
     """Manda ao Haiku só os ônus sem valor, credor ou cédula, com os dados pessoais escondidos. Devolve quantos completou."""
     sem_prazo = ("Penhora judicial", "Indisponibilidade", "Usufruto")
     faltam = [o for o in r.get("onus") or [] if o.get("situacao") != "baixada" and o.get("tipo") not in _CONTRATOS and (not o.get("valor") or not o.get("credor") or not o.get("cedula")
               or (not o.get("vencimento") and o.get("tipo") not in sem_prazo))]
-    if not faltam:
+    falta_abertura = [k for k in ("denominacao", "municipio", "area_ha") if not r.get(k)]
+    if not faltam and not falta_abertura:
         return 0
-    text = "\n\f\n".join(pages)
-    acts = {a["ref"]: a["text"] for a in _acts(text, r.get("matricula", ""))}
+    text = "\n\f\n".join(_sem_faixa(pages))
+    lista = _acts(text, r.get("matricula", ""))
+    acts = {a["ref"]: a["text"] for a in lista}
     trechos = [f"### {o['ref']}\n{mask(acts.get(o['ref'], ''))[:2500]}" for o in faltam[:6] if acts.get(o["ref"])]
+    if falta_abertura:
+        abertura = text[:lista[0]["start"]] if lista else text[:6000]
+        trechos.insert(0, f"### ABERTURA (falta: {', '.join(falta_abertura).replace('area_ha', 'area')})\n{mask(abertura)[-3000:]}")
     if not trechos:
         return 0
     try:
@@ -784,6 +951,9 @@ def fill_with_ai(r: dict[str, Any], pages: list[str], caller: Callable[[str], li
     done = 0
     by_ref = {o["ref"]: o for o in faltam}
     for g in got or []:
+        if str(g.get("ref") or "").upper().startswith("ABERTURA"):
+            done += _abertura_da_ia(r, g, falta_abertura)
+            continue
         o = by_ref.get(str(g.get("ref") or "").upper().replace(" ", ""))
         if not o:
             continue
