@@ -27,7 +27,9 @@
   ]),
   ('laudos', 'Laudos', 'laudo', [
     ('todos', 'Laudos do cliente', 'laudo', 'Baixe de novo quando quiser', '/sisgeo/clientes/%d/laudos' % cid),
-    ('gerar', 'Gerar laudo', 'mais', 'A partir de uma análise', ('/sisgeo?imovel=%d&gerar=laudo' % fp) if fp else '/sisgeo?nova=1'),
+    ('-', 'Gerar laudo', '', '', ''),
+    ('gerar', 'Laudo de uso do solo', 'mapa', 'A partir da análise no mapa', ('/sisgeo?imovel=%d&gerar=laudo' % fp) if fp else '/sisgeo?nova=1'),
+    ('avaliacao', 'Laudo de avaliação', 'moeda', 'Valor da terra e benfeitorias', ('/sisgeo/imoveis/%d/avaliacao' % fp) if fp else ''),
   ]),
   ('contratos', 'Contratos', 'mao', [
     ('cessao', 'Cessão de imóvel', 'mao', 'Proprietários cedem ao cliente', '/sisgeo/clientes/%d/contratos' % cid),
@@ -44,7 +46,9 @@
       <div class="cm-pop" id="cm-p-{{ g }}" role="menu" aria-label="{{ nome }}" data-cm-pop>
         <div class="cm-pop-h"><span>{{ nome }}</span><button type="button" class="cm-x" aria-label="Fechar" data-cm-x>{{ cm_ic('m6 6 12 12M18 6 6 18', 18, 2) }}</button></div>
         {% for k, t, ii, d, href in itens %}
-        {% if href %}
+        {% if k == '-' %}
+        <p class="cm-sep" role="presentation">{{ t }}</p>
+        {% elif href %}
         <a role="menuitem" class="cm-it{% if g == on_g and k == on_i %} is-on{% endif %}" href="{{ href }}"{% if k == 'avaliacao' %} data-cm-aval{% endif %}{% if g == on_g and k == on_i %} aria-current="page"{% endif %}>
           <span class="cm-ic">{{ cm_ic(I[ii]) }}</span><span class="cm-tx"><b>{{ t }}</b><small>{{ d }}</small></span>
         </a>

@@ -11619,6 +11619,7 @@ html[data-sf-theme="dark"] .cm-pop { border: 1px solid #222C27; background: #121
 html[data-sf-theme="dark"] .cm-pop-h span { color: #A3ADA6; }
 html[data-sf-theme="dark"] .cm-it { color: #E8EDE9; }
 html[data-sf-theme="dark"] .cm-it:hover { background: #1A231F; }
+html[data-sf-theme="dark"] .cm-sep { border-top: 1px solid #222C27; color: #A3ADA6; }
 html[data-sf-theme="dark"] .cm-it.is-on { background: #1D2A1D; }
 html[data-sf-theme="dark"] .cm-ic { background: #1D2A1D; color: #9BCB6B; }
 html[data-sf-theme="dark"] .cm-it.is-on .cm-ic { background: #4E7A3E; color: #FFFFFF; }

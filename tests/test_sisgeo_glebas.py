@@ -308,3 +308,14 @@ def test_pagina_inicial_e_o_painel_dos_clientes(conta):
     ir = conta.client.get(f"/sisgeo/clientes?ficha={ana}", follow_redirects=False)
     assert ir.headers["location"] == f"/sisgeo/clientes/{ana}/imoveis"
     assert conta.client.get(f"/sisgeo/clientes?ficha={ana}&editar=1", follow_redirects=False).status_code == 200
+
+
+def test_menu_laudos_divide_uso_do_solo_e_avaliacao(conta):
+    """Menu Laudos do cliente: Gerar laudo dividido entre uso do solo e avaliação do imóvel."""
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado", document="12345678909").json()["id"]
+    farm = conta.post("/sisgeo/imoveis/salvar", name="Fazenda da Ana", client_id=str(ana), geometry=json.dumps(SQUARE)).json()["id"]
+    page = conta.client.get(f"/sisgeo/clientes/{ana}/laudos").text
+    pop = page.split('id="cm-p-laudos"', 1)[1].split('id="cm-p-contratos"', 1)[0]
+    assert 'class="cm-sep"' in pop and "Gerar laudo" in pop
+    assert "Laudo de uso do solo" in pop and f"/sisgeo?imovel={farm}&amp;gerar=laudo" in pop
+    assert "Laudo de avaliação" in pop and f'href="/sisgeo/imoveis/{farm}/avaliacao" data-cm-aval' in pop
