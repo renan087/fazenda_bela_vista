@@ -91,15 +91,15 @@ pelo menos 10% de chance de vegetação nativa (`app/services/area_native_check.
 na Caatinga (IBGE 1:250 mil): em Três Lagoas (Cerrado) a mesma regra trocou pasto com árvores espalhadas por mata.
 
 - manchas divididas em blocos de até 600 m, no máximo 30 por análise, cada uma com pelo menos 0,4 ha;
-- 5 pontos espalhados por mancha; cada ponto vira um quadro com a foto de alta resolução (Esri, 400 m) e o Sentinel-2 do
-  último ano nas águas e na seca (1,5 km, pelo Earth Engine);
-- a mancha precisa de ao menos 3 dos 5 quadros dizendo "nativa" com confiança de 70% ou mais; cada pedaço da mancha segue
-  o quadro mais perto dele, então a borda que encosta no pasto não vira mata. Sem maioria, fica o que o motor dizia;
-- buraco de pasto de até 1 ha, todo cercado de mata (ou da divisa), vira mata. Nada é pedido ao cliente.
+- 5 pontos espalhados por mancha empacotados numa única prancha multi-ponto (`P1..P5`: foto de alta resolução Esri de 400 m +
+  Sentinel-2 do último ano nas águas e na seca de 1,5 km, baixados em paralelo com cache de tiles e Prompt Caching);
+- a mancha precisa de ao menos 3 dos 5 pontos dizendo "nativa" com confiança de 70% ou mais; em votação parcial, a fronteira
+  combina proximidade espacial e afinidade de probabilidade `veg` de 10 m (evitando cortes retos de Voronoi). Sem maioria, fica o que o motor dizia;
+- buraco de pasto de até 1 ha cercado de mata (conferindo também o lado externo da divisa para não converter ponta de pasto vizinho) vira mata. Nada é pedido ao cliente.
 
 Conferido contra o desenho do usuário: Malhada 201,1 de 206,55 ha de mata (97%), com 1,4 ha de pasto marcado como mata;
 um imóvel vizinho de pasto arborizado (804 ha) com 96% da mata achada e 0,4 ha de pasto marcado como mata. Custo: até
-150 perguntas, perto de US$ 0,025 por análise, somado em `vision_ai.total_cost_usd`. Desliga com `sem_ia` ou sem a chave da
+30 pranchas (150 pontos), menos de US\$ 0,015 por análise, somado em `vision_ai.total_cost_usd`. Desliga com `sem_ia` ou sem a chave da
 Anthropic. O resumo de cada análise fica em `mata_ia`.
 
 ## Quem pode usar

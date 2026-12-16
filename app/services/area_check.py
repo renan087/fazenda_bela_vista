@@ -1088,12 +1088,19 @@ def cross(grid: bytes, engine: bytes, dw: bytes, inside: bytes, width: int, heig
             else:
                 why = "o motor vê a mudança, mas o Dynamic World não confirma"
             review = not low_coverage and n <= MAX_DOUBTS
+            rects_d = _rects(s["cells"])
+            insets_d, outlines_d = [], []
+            for x0, y0, x1, y1 in rects_d:
+                iw, ie = left + (x0 + INSET) * step, left + (x1 - INSET) * step
+                inn, iss = top - (y0 + INSET) * step, top - (y1 - INSET) * step
+                insets_d.append([[[iw, inn], [ie, inn], [ie, iss], [iw, iss], [iw, inn]]])
+                ow, oe, onn, oss = left + x0 * step, left + x1 * step, top - y0 * step, top - y1 * step
+                outlines_d.append([[[ow, onn], [oe, onn], [oe, oss], [ow, oss], [ow, onn]]])
             doubts.append({"id": f"d{n}", "from": s["from"], "to": s["to"], "kind": s["direction"], "hectares": round(s["hectares"], 2),
                            "score": s["score"], "reason": why, "status": "ia" if review else "incerto",
                            "center": [top - (cy + 0.5) * step, left + (cx + 0.5) * step],
-                           "shape": {"type": "MultiPolygon", "coordinates": [
-                               [[[left + x0 * step, top - y0 * step], [left + x1 * step, top - y0 * step], [left + x1 * step, top - y1 * step],
-                                 [left + x0 * step, top - y1 * step], [left + x0 * step, top - y0 * step]]] for x0, y0, x1, y1 in _rects(s["cells"])]}})
+                           "geometry": {"type": "MultiPolygon", "coordinates": insets_d},
+                           "shape": {"type": "MultiPolygon", "coordinates": outlines_d}})
 
     suggestions = []
     for n, s in enumerate(found[:MAX_SUGGESTIONS], start=1):
@@ -1931,6 +1938,7 @@ def _run_vlm_on_doubts(
     rgb: Any,
     *,
     use_temporal: bool = True,
+    prefetched_temporal: dict[str, Any] | None = None,
 ) -> str:
     """Executa o Haiku nas dúvidas elegíveis (`status == 'ia'`), enriquecendo com Prancha Visual v2 (S2 + S1) quando disponível."""
     doubts = result.get("doubts") or []
@@ -1946,7 +1954,7 @@ def _run_vlm_on_doubts(
             try:
                 from app.services import area_temporal_2026
 
-                temporal_data = area_temporal_2026.fetch_temporal_evidence(shape)
+                temporal_data = prefetched_temporal if prefetched_temporal is not None else area_temporal_2026.fetch_temporal_evidence(shape)
                 if temporal_data.get("available"):
                     result["temporal_evidence"] = {
                         "available": True,
@@ -1978,36 +1986,65 @@ def _run_vlm_on_doubts(
 
 def _vision_step(result: dict[str, Any], shape: dict[str, Any], year: int, engine: bytes, evidence: bytes, grid: bytes, inside: bytes,
                  width: int, height: int, left: float, top: float, step: float, area_ha: float, factor: int, *,
-                 use_vlm: bool, locate_doubts: bool = False) -> tuple[dict[str, Any], str]:
+                 use_vlm: bool, locate_doubts: bool = False, prefetched_cbers: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
     """Visão CBERS-4A 2 m e segunda opinião da IA (Prancha Visual v2) sobre as dúvidas. Nunca derruba a análise."""
     credit = ""
     rgb = None
+    temporal_future = None
+    temporal_pool: ThreadPoolExecutor | None = None
+
+    # Se já existem dúvidas `ia` antes mesmo da varredura 2 m, busca a série temporal S2+S1 em paralelo com a FFT 2 m.
+    if locate_doubts and use_vlm and any(d.get("status") == "ia" for d in (result.get("doubts") or [])):
+        try:
+            from app.services import area_temporal_2026, area_vision_ai
+
+            if area_vision_ai.resolve_vision_ai_config()[0]:
+                temporal_pool = ThreadPoolExecutor(max_workers=1)
+                temporal_future = temporal_pool.submit(area_temporal_2026.fetch_temporal_evidence, shape)
+        except Exception:
+            temporal_future = None
+
     try:
-        from app.services import area_vision
+        try:
+            from app.services import area_vision
 
-        grid_10m = (width * factor, height * factor, left, top, step / factor)
-        lav_code = aa.GROUP_INDEX["lavoura"] + 1
-        annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
-        vision = area_vision.analyze_cbers_vision(
-            shape, year=year, evidence_grid=(bytes(evidence), *grid_10m), annual_pivot_mask_10m=(annual_mask, *grid_10m), keep_image=use_vlm)
-        rgb = vision.pop("_rgb_stretched", None)
-        geo = vision.pop("_geo", None)
-        result["vision"] = vision
-        if vision.get("available"):
-            credit = f" · {vision['attribution']}"
-            _merge_vision_candidates(result, vision, grid, inside, width, height, left, top, step, area_ha)
-            if locate_doubts:  # fileiras vistas onde o mapa já diz lavoura perene só confirmam: não há o que o usuário decidir
-                result["suggestions"] = [s for s in result["suggestions"] if s["from"] != s["to"]]
-            if locate_doubts and geo and rgb is not None:
-                _locate_doubts(result.get("doubts") or [], geo, rgb.shape)
-    except Exception as exc:
-        logger.warning("Visão CBERS-4A 2 m indisponível; seguindo apenas com a classificação de 10 m: %s", exc)
-        result["vision"] = {"status": "indisponivel", "available": False, "reason": f"Visão 2 m indisponível ({type(exc).__name__}).",
-                            "candidates": [], "inconclusive": [], "rejected": []}
+            grid_10m = (width * factor, height * factor, left, top, step / factor)
+            lav_code = aa.GROUP_INDEX["lavoura"] + 1
+            annual_mask = bytes(1 if (e // 16 == lav_code and e % 16 >= ENGINE_CONF) else 0 for e in engine)
+            extra_kw = {"prefetched": prefetched_cbers} if (
+                prefetched_cbers is not None and area_vision.analyze_cbers_vision is getattr(area_vision, "_ORIG_ANALYZE_CBERS_VISION", None)
+            ) else {}
+            vision = area_vision.analyze_cbers_vision(
+                shape, year=year, evidence_grid=(bytes(evidence), *grid_10m), annual_pivot_mask_10m=(annual_mask, *grid_10m),
+                keep_image=use_vlm, **extra_kw)
+            rgb = vision.pop("_rgb_stretched", None)
+            geo = vision.pop("_geo", None)
+            result["vision"] = vision
+            if vision.get("available"):
+                credit = f" · {vision['attribution']}"
+                _merge_vision_candidates(result, vision, grid, inside, width, height, left, top, step, area_ha)
+                if locate_doubts:  # fileiras vistas onde o mapa já diz lavoura perene só confirmam: não há o que o usuário decidir
+                    result["suggestions"] = [s for s in result["suggestions"] if s["from"] != s["to"]]
+                if locate_doubts and geo and rgb is not None:
+                    _locate_doubts(result.get("doubts") or [], geo, rgb.shape)
+        except Exception as exc:
+            logger.warning("Visão CBERS-4A 2 m indisponível; seguindo apenas com a classificação de 10 m: %s", exc)
+            result["vision"] = {"status": "indisponivel", "available": False, "reason": f"Visão 2 m indisponível ({type(exc).__name__}).",
+                                "candidates": [], "inconclusive": [], "rejected": []}
 
-    # Mesmo se o CBERS 2 m estiver fora do ar, no Motor 6 (`locate_doubts`) o Haiku ainda pode analisar dúvidas via Prancha S2+S1.
-    if use_vlm and result.get("doubts") and (rgb is not None or locate_doubts):
-        credit += _run_vlm_on_doubts(result, shape, rgb, use_temporal=locate_doubts)
+        prefetched_temporal = None
+        if temporal_future is not None:
+            try:
+                prefetched_temporal = temporal_future.result()
+            except Exception as t_exc:
+                logger.warning("Pré-busca temporal S2/S1 falhou: %s", t_exc)
+
+        # Mesmo se o CBERS 2 m estiver fora do ar, no Motor 6 (`locate_doubts`) o Haiku ainda pode analisar dúvidas via Prancha S2+S1.
+        if use_vlm and result.get("doubts") and (rgb is not None or locate_doubts):
+            credit += _run_vlm_on_doubts(result, shape, rgb, use_temporal=locate_doubts, prefetched_temporal=prefetched_temporal)
+    finally:
+        if temporal_pool is not None:
+            temporal_pool.shutdown(wait=False)
     return result["vision"], credit
 
 
@@ -2238,11 +2275,14 @@ def _add_recent_change_doubts(
         boxes = _rects(cells)
         if not boxes:
             continue
-        polygons = []
+        polygons_inset, polygons_outline = [], []
         for x0, y0, x1, y1 in boxes:
             w_b, e_b = round(left + (x0 + INSET) * fstep, 7), round(left + (x1 - INSET) * fstep, 7)
             nn_b, ss_b = round(top - (y0 + INSET) * fstep, 7), round(top - (y1 - INSET) * fstep, 7)
-            polygons.append([[[w_b, nn_b], [e_b, nn_b], [e_b, ss_b], [w_b, ss_b], [w_b, nn_b]]])
+            polygons_inset.append([[[w_b, nn_b], [e_b, nn_b], [e_b, ss_b], [w_b, ss_b], [w_b, nn_b]]])
+            ow_b, oe_b = round(left + x0 * fstep, 7), round(left + x1 * fstep, 7)
+            onn_b, oss_b = round(top - y0 * fstep, 7), round(top - y1 * fstep, 7)
+            polygons_outline.append([[[ow_b, onn_b], [oe_b, onn_b], [oe_b, oss_b], [ow_b, oss_b], [ow_b, onn_b]]])
         x0, y0, x1, y1 = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
         from_counts: dict[str, int] = {}
         to_counts: dict[str, int] = {}
@@ -2256,7 +2296,8 @@ def _add_recent_change_doubts(
                 to_counts[tk] = to_counts.get(tk, 0) + 1
         from_key = max(from_counts, key=from_counts.get) if from_counts else "pastagem"
         to_key = max(to_counts, key=to_counts.get) if to_counts else from_key
-        geom = {"type": "MultiPolygon", "coordinates": polygons}
+        geom_inset = {"type": "MultiPolygon", "coordinates": polygons_inset}
+        geom_outline = {"type": "MultiPolygon", "coordinates": polygons_outline}
         doubts.append({
             "id": f"dc{idx}",
             "from": from_key,
@@ -2267,31 +2308,103 @@ def _add_recent_change_doubts(
             "reason": "Uso do solo mudou entre os dois últimos anos no satélite; recomenda-se conferência com imagens recentes.",
             "status": "ia",
             "center": [top - (y0 + y1) / 2 * fstep, left + (x0 + x1) / 2 * fstep],
-            "shape": geom,
+            "geometry": geom_inset,
+            "shape": geom_outline,
         })
     result["doubts"] = doubts
 
 
+def _resolve_mosaic_pixels(
+    reading: dict[str, Any],
+    engine: bytearray,
+    grid: bytes,
+    width: int,
+    height: int,
+    factor: int,
+) -> None:
+    """Motor 6: onde o mapa base é 'Mosaico de Usos' (código 21 — incerteza do próprio MapBiomas), resolve para uma
+    classe concreta quando o modelo AlphaEarth tem vencedor líquido (prob >= 0,38, ou >= 0,55 em perene/silvicultura/campo,
+    com margem >= 0,10 sobre o 2º colocado), gerando sugestão explícita sem alterar nada sem confirmação do usuário."""
+    import numpy as np
+    from app.services import area_model
+
+    if 21 not in grid:
+        return
+    valid = reading.get("valid")
+    index = reading.get("index")
+    prob = reading.get("prob")
+    agree = reading.get("agree")
+    if valid is None or index is None or prob is None:
+        return
+
+    names = area_model.model_classes()
+    concrete_idxs = [i for i, nm in enumerate(names) if nm in aa.GROUP_INDEX]
+    if len(concrete_idxs) < 2:
+        return
+    codes = np.array([aa.GROUP_INDEX[names[i]] + 1 for i in concrete_idxs], dtype=np.uint8)
+    min_req = np.array([0.55 if names[i] in V6_MIN_PROB else 0.38 for i in concrete_idxs], dtype=np.float32)
+
+    fw = width * factor
+    grid_arr = np.frombuffer(bytes(grid), dtype=np.uint8).reshape(height, width)
+    px_idx = index[valid]
+    if not len(px_idx):
+        return
+    cy = np.minimum(height - 1, (px_idx // fw) // factor)
+    cx = np.minimum(width - 1, (px_idx % fw) // factor)
+    is_mosaic = grid_arr[cy, cx] == 21
+    if not np.any(is_mosaic):
+        return
+
+    valid_positions = np.nonzero(valid)[0][is_mosaic]
+    target_pixels = px_idx[is_mosaic]
+    sub_prob = prob[valid_positions][:, concrete_idxs].copy()
+    sub_names = [names[i] for i in concrete_idxs]
+
+    # Soma afinidade de vegetação nativa mista em áreas de mosaico
+    if "vegetacao" in sub_names and "campo_nativo" in sub_names:
+        iv, ic = sub_names.index("vegetacao"), sub_names.index("campo_nativo")
+        both_nat = (sub_prob[:, iv] >= 0.14) & (sub_prob[:, ic] >= 0.12)
+        sub_prob[both_nat, iv] = sub_prob[both_nat, iv] + sub_prob[both_nat, ic]
+
+    order = np.argsort(sub_prob, axis=1)
+    best_col = order[:, -1]
+    second_col = order[:, -2]
+    best_p = sub_prob[np.arange(len(valid_positions)), best_col]
+    second_p = sub_prob[np.arange(len(valid_positions)), second_col]
+    agrees_here = agree[valid_positions] if agree is not None else np.ones(len(valid_positions), dtype=bool)
+
+    promote = agrees_here & (best_p >= min_req[best_col]) & ((best_p - second_p) >= 0.10)
+    for k in np.nonzero(promote)[0]:
+        px = int(target_pixels[k])
+        if engine[px] % 16 < ENGINE_CONF:
+            engine[px] = int(codes[best_col[k]]) * 16 + ENGINE_CONF
+
+
 def _native_step(reading: dict[str, Any], engine: bytearray, grid: bytes, inside: bytes, width: int, height: int, factor: int,
-                 left: float, top: float, step: float) -> dict[str, Any] | None:
-    """Mata ou pasto (Haiku com 5 quadros por mancha). Sem chave ou com falha, o motor segue como antes."""
+                 left: float, top: float, step: float, *, pre_in_scope: bool | None = None,
+                 pre_s2: Any = None) -> dict[str, Any] | None:
+    """Mata ou pasto (Haiku com prancha de 5 pontos por mancha). Sem chave ou com falha, o motor segue como antes."""
     try:
         from app.services import area_vision_ai
 
         api_key, model, _opus = area_vision_ai.resolve_vision_ai_config()
         if not api_key:
             return None
-        if not area_native_check.in_scope(left + width * step / 2, top - height * step / 2):
+        scoped = pre_in_scope if pre_in_scope is not None else area_native_check.in_scope(left + width * step / 2, top - height * step / 2)
+        if not scoped:
             return None
-        return area_native_check.apply(reading, engine, grid, inside, width, height, factor, left, top, step, api_key, model)
+        imagery_fn = (lambda *_a: pre_s2) if pre_s2 is not None else None
+        return area_native_check.apply(
+            reading, engine, grid, inside, width, height, factor, left, top, step, api_key, model, imagery=imagery_fn
+        )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Mata ou pasto indisponível; seguindo sem ela: %s", exc)
         return None
 
 
 def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
-    """Motor 6: modelo próprio sobre imagens públicas, sem conta no Earth Engine, com visão de 2 m e IA só nas dúvidas."""
-    from app.services import area_model
+    """Motor 6: modelo próprio sobre imagens públicas, em DAG paralelo (AlphaEarth + CBERS 2 m + Bioma/S2), com IA só onde necessário."""
+    from app.services import area_model, area_vision, area_vision_ai
 
     started = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
@@ -2310,8 +2423,48 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
             for x in range(fw):
                 if row[x // factor]:
                     wanted[y * fw + x] = 1
-    reading = area_model.classify(wanted, fw, fh, left, top, fstep)
+
+    want_vision = "sem_visao" not in options
+    want_ai = want_vision and ("sem_ia" not in options)
+    can_prefetch_cbers = want_vision and (
+        area_vision.analyze_cbers_vision is getattr(area_vision, "_ORIG_ANALYZE_CBERS_VISION", None)
+    )
+
+    def _prefetch_native_context() -> tuple[bool | None, Any]:
+        if not want_ai:
+            return None, None
+        try:
+            api_key, _, _ = area_vision_ai.resolve_vision_ai_config()
+            if not api_key:
+                return False, None
+            cx_lon, cy_lat = left + width * step / 2, top - height * step / 2
+            scoped = area_native_check.in_scope(cx_lon, cy_lat)
+            if not scoped:
+                return False, None
+            # Pré-carrega o Sentinel-2 águas/seca enquanto o AlphaEarth baixa do GCS
+            s2_pref = area_native_check.s2_images(
+                left, top - height * step, left + width * step, top, area_native_check._season_year()
+            )
+            return True, s2_pref
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Pré-busca de contexto Caatinga ignorada: %s", exc)
+            return None, None
+
+    if can_prefetch_cbers or want_ai:
+        with ThreadPoolExecutor(max_workers=3) as dag_pool:
+            f_reading = dag_pool.submit(area_model.classify, wanted, fw, fh, left, top, fstep)
+            f_cbers = dag_pool.submit(area_vision.prefetch_cbers_scene, shape, year=base["year"]) if can_prefetch_cbers else None
+            f_native_ctx = dag_pool.submit(_prefetch_native_context) if want_ai else None
+            reading = f_reading.result()
+            prefetched_cbers = f_cbers.result() if f_cbers is not None else None
+            pre_in_scope, pre_s2 = f_native_ctx.result() if f_native_ctx is not None else (None, None)
+    else:
+        reading = area_model.classify(wanted, fw, fh, left, top, fstep)
+        prefetched_cbers = None
+        pre_in_scope, pre_s2 = None, None
+
     engine = area_model.engine_pixels(reading, fw, fh, V6_MIN_PROB)
+    _resolve_mosaic_pixels(reading, engine, grid, width, height, factor)
     hint = area_model.chance_mask(reading, "lavoura_perene", V6_ORCHARD_HINT, fw, fh).tobytes()
     rows_hint = area_model.chance_mask(reading, "lavoura_perene", V6_VISION_HINT, fw, fh).tobytes()
     # Os mesmos sinais de cultivo dos outros motores, tirados do modelo e do mapa de referência.
@@ -2325,8 +2478,10 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
             evidence[i] = sign | (EV_STABLE | EV_HISTORY if hint[i] else 0)
             vision_signs[i] = sign | (EV_STABLE if rows_hint[i] else 0)
     no_dw = bytes(fw * fh)  # o motor 6 não usa o Dynamic World
-    native = _native_step(reading, engine, grid, inside, width, height, factor, left, top, step) \
-        if not {"sem_ia", "sem_visao"} & set(options) else None
+    native = _native_step(
+        reading, engine, grid, inside, width, height, factor, left, top, step,
+        pre_in_scope=pre_in_scope, pre_s2=pre_s2,
+    ) if want_ai else None
     result = cross(grid, engine, no_dw, inside, width, height, left, top, step, area_ha, factor, evidence,
                    open_orchards=True, resolve=True, trust_engine=True)
     years = reading["years"]
@@ -2340,9 +2495,11 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
     })
     vision = None
     _add_recent_change_doubts(result, reading, grid, shape, width, height, left, top, step, area_ha, factor)
-    if "sem_visao" not in options:
-        vision, credit = _vision_step(result, shape, max(years), engine, vision_signs, grid, inside, width, height, left, top, step, area_ha,
-                                      factor, use_vlm="sem_ia" not in options, locate_doubts=True)
+    if want_vision:
+        vision, credit = _vision_step(
+            result, shape, max(years), engine, vision_signs, grid, inside, width, height, left, top, step, area_ha,
+            factor, use_vlm=want_ai, locate_doubts=True, prefetched_cbers=prefetched_cbers,
+        )
         source += credit
     _fine_suggestions(result, shape, grid, engine, width, height, left, top, step, area_ha, factor)
     if native:

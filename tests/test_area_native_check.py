@@ -138,3 +138,71 @@ def test_engine_only_asks_inside_the_caatinga(monkeypatch):
     assert area_check._native_step(reading, engine, grid, inside, W, H, F, LEFT, TOP, STEP) is None and not called
     monkeypatch.setattr(nc, "in_scope", lambda lon, lat: True)
     assert area_check._native_step(reading, engine, grid, inside, W, H, F, LEFT, TOP, STEP) == {"manchas": 0} and called
+
+
+def test_multipoint_board_asks_once_per_patch_instead_of_five_times():
+    """Caminho padrão de produção (`batch_asker`): empacota os 5 pontos numa única prancha PNG por mancha."""
+    grid, inside, reading, engine = _scene(0.45)
+    batch_calls = []
+
+    def fake_batch(png: bytes, count: int):
+        assert png[:4] == b"\x89PNG" and count == nc.VOTES
+        batch_calls.append((len(png), count))
+        return [{"classe": "nativa", "confianca": 0.88, "justificativa": "caatinga densa", "custo_usd": 0.00015}] * count
+
+    info = nc.apply(
+        reading, engine, grid, inside, W, H, F, LEFT, TOP, STEP,
+        "chave", "claude-haiku-5-5", imagery=_imagery, batch_asker=fake_batch,
+    )
+    assert info["manchas"] >= 1 and info["trocadas"] == info["manchas"]
+    # Apenas 1 chamada por mancha (5x menos requisições HTTP à Anthropic), mantendo 5 respostas contabilizadas por mancha
+    assert len(batch_calls) == info["manchas"]
+    assert info["perguntas"] == info["manchas"] * nc.VOTES
+
+
+def test_pasture_touching_open_neighbor_across_fence_is_not_filled_as_hole():
+    """Pasto pequeno encostado na divisa NÃO pode virar mata se do outro lado da cerca continua pasto aberto."""
+    names = area_model.model_classes()
+    width = height = 10
+    codes = bytearray([3] * (width * height))  # tudo mata, exceto faixa de pasto atravessando a cerca no topo
+    inside = bytearray([0 if y == 0 else 1 for y in range(height) for _ in range(width)])
+    # Células (4,1) e (5,1) estão dentro do imóvel (< 1 ha), mas conectam com pasto aberto fora da cerca em (4,0) e (5,0)
+    for x in (4, 5):
+        codes[0 * width + x] = 15  # fora do imóvel: pasto aberto
+        codes[1 * width + x] = 15  # dentro do imóvel: ponta do mesmo pasto
+    eng = bytearray((aa.GROUP_INDEX["pastagem"] + 1) * 16 + 12 if codes[(y // F) * width + x // F] == 15 else 0
+                    for y in range(height * F) for x in range(width * F))
+    prob = np.zeros((width * F * height * F, len(names)), dtype=np.float32)
+    filled = nc._fill_holes(eng, prob, names, bytes(codes), bytes(inside), width, height, F, 0.09)
+    assert filled == 0.0
+
+    # Se do outro lado da cerca TAMBÉM for mata nativa (codes=3 fora), aí sim é clareira cercada de mata e preenche
+    for x in (4, 5):
+        codes[0 * width + x] = 3
+    eng_forest_outside = bytearray(
+        (aa.GROUP_INDEX["pastagem"] + 1) * 16 + 12 if codes[(y // F) * width + x // F] == 15 else 0
+        for y in range(height * F) for x in range(width * F)
+    )
+    filled_closed = nc._fill_holes(eng_forest_outside, prob, names, bytes(codes), bytes(inside), width, height, F, 0.09)
+    assert filled_closed == pytest.approx(0.18)
+
+
+def test_probability_guided_partition_follows_tree_line_instead_of_blind_voronoi():
+    """Em votação parcial (3/5 nativa), `native_cells` respeita o degrau real de probabilidade `veg`."""
+    cells = [(x, y) for x in range(20) for y in range(10)]
+    points = [(2, 5), (6, 5), (12, 5), (17, 2), (17, 8)]
+    opn, nat = {"classe": "aberta", "confianca": 0.9}, {"classe": "nativa", "confianca": 0.9}
+    answers = [opn, opn, nat, nat, nat]
+    # A mata real começa em x >= 8 (veg=0.52), embora x=8 esteja geometricamente mais perto do ponto aberto (6,5) que do nativo (12,5)!
+    veg = np.where(np.arange(20)[None, :] >= 8, 0.52, 0.12).repeat(10, axis=0)
+    chosen = set(nc.native_cells(cells, points, answers, veg=veg))
+    assert (8, 5) in chosen and (9, 5) in chosen
+    assert (7, 5) not in chosen and (2, 5) not in chosen
+
+
+def test_in_scope_rejects_outside_caatinga_envelope_without_network(monkeypatch):
+    """Imóveis fora do envelope geográfico da Caatinga (ex.: MS, SP, RS) retornam False sem abrir conexão HTTP."""
+    nc.clear_caches()
+    monkeypatch.setattr(nc.httpx, "Client", lambda *a, **k: pytest.fail("Não deveria consultar rede fora do Nordeste"))
+    assert nc.in_scope(-51.70, -20.78) is False  # Três Lagoas - MS
+    assert nc.in_scope(-48.48, -20.95) is False  # Bebedouro - SP

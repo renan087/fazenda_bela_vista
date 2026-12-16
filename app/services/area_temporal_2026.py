@@ -43,8 +43,8 @@ MPC_SIGN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
 S2_ATTRIBUTION = "Copernicus Sentinel-2 L2A (AWS Open Data)"
 S1_ATTRIBUTION = "Copernicus Sentinel-1 RTC (Microsoft Planetary Computer)"
 
-# Semáforo dedicado para AWS S3 / Azure Blob (mais rápido que o semáforo conservador do INPE)
-_CLOUD_SEM = threading.Semaphore(6)
+# Semáforo dedicado para AWS S3 / Azure Blob (alta vazão para leitura paralela de bandas COG)
+_CLOUD_SEM = threading.Semaphore(14)
 
 # Cache em memória de tokens SAS da Microsoft Planetary Computer por (host, container)
 _SAS_CACHE_TTL_S = 2400.0  # 40 min (tokens SAS MPC valem ~60 min)
@@ -394,8 +394,10 @@ def _fetch_s2_series(
     now = end_dt or datetime.now(timezone.utc)
     start_12m = now - timedelta(days=370)
     mid_6m = now - timedelta(days=185)
-    feats: list[dict[str, Any]] = []
-    for a_dt, b_dt in ((start_12m, mid_6m), (mid_6m, now)):
+    windows = ((start_12m, mid_6m), (mid_6m, now))
+
+    def _query_window(win: tuple[datetime, datetime]) -> list[dict[str, Any]]:
+        a_dt, b_dt = win
         resp = _cloud_request(
             client,
             "POST",
@@ -408,7 +410,16 @@ def _fetch_s2_series(
                 "limit": 40,
             },
         )
-        feats.extend(resp.json().get("features") or [])
+        return resp.json().get("features") or []
+
+    feats: list[dict[str, Any]] = []
+    if isinstance(client, httpx.Client):
+        with ThreadPoolExecutor(max_workers=2) as qpool:
+            for chunk_feats in qpool.map(_query_window, windows):
+                feats.extend(chunk_feats)
+    else:
+        for win in windows:
+            feats.extend(_query_window(win))
 
     picked = _pick_spaced_monthly_features(feats, max_dates=max_dates)
     dates: list[str] = []
@@ -430,11 +441,30 @@ def _fetch_s2_series(
         valid = np.isin(np.nan_to_num(scl, nan=0.0).astype(np.int32), [4, 5, 6, 7])
         if inside.any() and float(np.mean(valid[inside])) < 0.65:
             return None
-        r_b = _GenericCogReader(client, assets["red"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
-        g_b = _GenericCogReader(client, assets["green"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
-        b_b = _GenericCogReader(client, assets["blue"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
-        nir_b = _GenericCogReader(client, assets["nir"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
-        swir_b = _GenericCogReader(client, assets["swir16"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
+
+        core_keys = ["red", "green", "blue", "nir", "swir16"]
+        has_ndre = "nir08" in assets and "rededge1" in assets
+        all_keys = core_keys + (["nir08", "rededge1"] if has_ndre else [])
+
+        def _read_band(k: str) -> tuple[str, np.ndarray | None]:
+            try:
+                arr = _GenericCogReader(client, assets[k]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
+                return k, arr
+            except Exception as exc:
+                if k in ("nir08", "rededge1"):
+                    logger.debug("NDRE indisponível para %s (%s): %s", dt, k, exc)
+                    return k, None
+                raise
+
+        with ThreadPoolExecutor(max_workers=len(all_keys)) as bpool:
+            loaded = dict(bpool.map(_read_band, all_keys))
+
+        r_b = loaded["red"]
+        g_b = loaded["green"]
+        b_b = loaded["blue"]
+        nir_b = loaded["nir"]
+        swir_b = loaded["swir16"]
+        assert r_b is not None and g_b is not None and b_b is not None and nir_b is not None and swir_b is not None
 
         ndvi = (nir_b - r_b) / np.maximum(nir_b + r_b, 1e-4)
         evi2 = 2.5 * (nir_b - r_b) / np.maximum(nir_b + 2.4 * r_b + 1.0, 1e-4)
@@ -443,14 +473,11 @@ def _fetch_s2_series(
         msavi = 0.5 * (2.0 * nir_b + 1.0 - np.sqrt(msavi_disc))
 
         ndre = np.full((gh, gw), np.nan, dtype=np.float32)
-        if "nir08" in assets and "rededge1" in assets:
-            try:
-                b8a = _GenericCogReader(client, assets["nir08"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
-                b05 = _GenericCogReader(client, assets["rededge1"]["href"]).sample_lonlat_grid(w, s, e, n, gw, gh) / 10000.0
-                ndre_raw = (b8a - b05) / np.maximum(b8a + b05, 1e-4)
-                ndre = np.where(valid, np.clip(ndre_raw, -0.5, 1.0), np.nan).astype(np.float32)
-            except Exception as exc:
-                logger.debug("NDRE indisponível para %s: %s", dt, exc)
+        if has_ndre and loaded.get("nir08") is not None and loaded.get("rededge1") is not None:
+            b8a, b05 = loaded["nir08"], loaded["rededge1"]
+            assert b8a is not None and b05 is not None
+            ndre_raw = (b8a - b05) / np.maximum(b8a + b05, 1e-4)
+            ndre = np.where(valid, np.clip(ndre_raw, -0.5, 1.0), np.nan).astype(np.float32)
 
         ndvi = np.where(valid, np.clip(ndvi, -0.5, 1.0), np.nan).astype(np.float32)
         evi2 = np.where(valid, np.clip(evi2, -0.5, 1.2), np.nan).astype(np.float32)
@@ -548,21 +575,34 @@ def _fetch_s1_radar(
                 return _GenericCogReader(client, signed).sample_lonlat_grid(w, s, e, n, gw, gh)
             raise
 
+    valid_feats = [f for f in picked if "vh" in (f.get("assets") or {}) and "vv" in (f.get("assets") or {})]
+    if not valid_feats:
+        return {"available": False}
+
+    # Pré-aquece o token SAS do container uma única vez antes de paralelizar as bandas
+    _sign_mpc_href(client, valid_feats[0]["assets"]["vh"]["href"])
+
+    def _read_s1_scene(feat: dict[str, Any]) -> tuple[str, np.ndarray, np.ndarray]:
+        assets = feat["assets"]
+        dt = str((feat.get("properties") or {}).get("datetime") or "")[:10]
+        with ThreadPoolExecutor(max_workers=2) as sp:
+            f_vh = sp.submit(_read_s1_band, assets["vh"]["href"])
+            f_vv = sp.submit(_read_s1_band, assets["vv"]["href"])
+            vh_lin, vv_lin = f_vh.result(), f_vv.result()
+        vh_db = np.where(vh_lin > 1e-6, 10.0 * np.log10(np.maximum(vh_lin, 1e-6)), np.nan).astype(np.float32)
+        vv_db = np.where(vv_lin > 1e-6, 10.0 * np.log10(np.maximum(vv_lin, 1e-6)), np.nan).astype(np.float32)
+        return dt, vh_db, vv_db
+
     vhs: list[np.ndarray] = []
     vvs: list[np.ndarray] = []
     s1_dates: list[str] = []
-    for feat in picked:
-        assets = feat.get("assets") or {}
-        if "vh" not in assets or "vv" not in assets:
-            continue
-        dt = str((feat.get("properties") or {}).get("datetime") or "")[:10]
-        vh_lin = _read_s1_band(assets["vh"]["href"])
-        vv_lin = _read_s1_band(assets["vv"]["href"])
-        vh_db = np.where(vh_lin > 1e-6, 10.0 * np.log10(np.maximum(vh_lin, 1e-6)), np.nan).astype(np.float32)
-        vv_db = np.where(vv_lin > 1e-6, 10.0 * np.log10(np.maximum(vv_lin, 1e-6)), np.nan).astype(np.float32)
-        vhs.append(vh_db)
-        vvs.append(vv_db)
-        s1_dates.append(dt)
+    with ThreadPoolExecutor(max_workers=min(3, len(valid_feats))) as pool:
+        for res in pool.map(lambda f: _safe_call(_read_s1_scene, f), valid_feats):
+            if res is not None:
+                dt, vh_db, vv_db = res
+                vhs.append(vh_db)
+                vvs.append(vv_db)
+                s1_dates.append(dt)
 
     if not vhs:
         return {"available": False}
@@ -625,7 +665,7 @@ def fetch_temporal_evidence(
     http = client or httpx.Client(
         timeout=httpx.Timeout(timeout_s, connect=8.0),
         follow_redirects=True,
-        limits=httpx.Limits(max_connections=12),
+        limits=httpx.Limits(max_connections=24, max_keepalive_connections=16),
     )
     try:
         s2: dict[str, Any] = {"available": False, "dates": []}

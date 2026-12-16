@@ -21,7 +21,10 @@ import io
 import json
 import logging
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -375,6 +378,13 @@ def _build_user_prompt(doubt: dict[str, Any], poly_summary: dict[str, Any] | Non
     )
 
 
+@lru_cache(maxsize=4)
+def _anthropic_client(api_key: str, timeout_s: float):
+    import anthropic
+
+    return anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=1)
+
+
 def call_anthropic_vlm(
     image_b64: str,
     prompt_text: str,
@@ -383,11 +393,9 @@ def call_anthropic_vlm(
     api_key: str,
     timeout_s: float = 35.0,
 ) -> dict[str, Any]:
-    """Chama a API oficial da Anthropic (SDK instalado no SiSFarm) respeitando as regras de `ai_models.py`."""
-    import anthropic
-
+    """Chama a API oficial da Anthropic reutilizando pool HTTP e Prompt Caching nas instruções estáticas."""
     t0 = time.monotonic()
-    client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=1)
+    client = _anthropic_client(api_key, float(timeout_s))
     tool_schema = {
         "type": "object",
         "properties": {
@@ -399,8 +407,14 @@ def call_anthropic_vlm(
     }
     params: dict[str, Any] = {
         "model": model,
-        "max_tokens": 1200,
-        "system": SYSTEM_PROMPT + "\n\nResponda sempre chamando a ferramenta classificar_mancha_sisgeo.",
+        "max_tokens": 400,
+        "system": [
+            {
+                "type": "text",
+                "text": SYSTEM_PROMPT + "\n\nResponda sempre chamando a ferramenta classificar_mancha_sisgeo.",
+                "cache_control": {"type": "ephemeral"},
+            }
+        ],
         "messages": [
             {
                 "role": "user",
@@ -498,7 +512,9 @@ def resolve_inconclusive_doubts(
 
     from app.services import area_temporal_2026 as at
 
-    for item in eligible[:max_items]:
+    items = eligible[:max_items]
+    prepared: list[tuple[dict[str, Any], Any, str, str, str]] = []
+    for item in items:
         poly_summary = (
             at.summarize_polygon_temporal(temporal_data, item["shape"])
             if (has_temporal and item.get("shape"))
@@ -511,10 +527,25 @@ def resolve_inconclusive_doubts(
             poly_summary=poly_summary,
         )
         prompt = _build_user_prompt(item, poly_summary=poly_summary)
+        prepared.append((item, poly_summary, img_b64, img_license, prompt))
+
+    # Estágio 1 (Haiku): executa todas as dúvidas elegíveis em paralelo mantendo ordem determinística
+    def _run_stage1(entry: tuple[dict[str, Any], Any, str, str, str]) -> tuple[dict[str, Any] | None, Exception | None]:
+        _item, _poly, img_b64, _lic, prompt = entry
         try:
-            first = fn(img_b64, prompt, model=fast_model, api_key=api_key or "mock")
-        except Exception as exc:
-            logger.warning("IA multimodal (Haiku) indisponível para dúvida %s: %s", item.get("id"), exc)
+            return fn(img_b64, prompt, model=fast_model, api_key=api_key or "mock"), None
+        except Exception as exc:  # noqa: BLE001
+            return None, exc
+
+    if len(prepared) > 1 and caller is None:
+        with ThreadPoolExecutor(max_workers=len(prepared)) as pool:
+            stage1_results = list(pool.map(_run_stage1, prepared))
+    else:
+        stage1_results = [_run_stage1(entry) for entry in prepared]
+
+    for (item, poly_summary, img_b64, img_license, prompt), (first, err) in zip(prepared, stage1_results):
+        if err is not None or first is None:
+            logger.warning("IA multimodal (Haiku) indisponível para dúvida %s: %s", item.get("id"), err)
             resolved.append({
                 "doubt_id": item.get("id"),
                 "status": "incerto",
@@ -522,7 +553,7 @@ def resolve_inconclusive_doubts(
                 "confianca": 0.0,
                 "justificativa": "IA multimodal temporariamente indisponível; manter como dúvida para conferência manual.",
                 "escalated": False,
-                "error": type(exc).__name__,
+                "error": type(err).__name__ if err is not None else "RuntimeError",
             })
             continue
 

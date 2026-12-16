@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import math
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -77,6 +79,19 @@ def _pick(names: list[str], depth: str) -> str | None:
     return sorted(hits)[-1] if hits else None
 
 
+_META_LOCK = threading.Lock()
+_LOCATE_CACHE: dict[tuple[int, str], tuple[float, tuple[str, dict[str, str], str]]] = {}
+_BAND_CACHE: dict[tuple[int, str], tuple[float, str]] = {}
+_META_TTL_S = 3600.0
+
+
+def clear_soil_cache() -> None:
+    """Limpa o cache em memória de nomes de assets e bandas do MapBiomas Solo."""
+    with _META_LOCK:
+        _LOCATE_CACHE.clear()
+        _BAND_CACHE.clear()
+
+
 def _band(image: str, headers: dict[str, str]) -> str:
     response = httpx.get(f"{aa.EE_API}/{image}", headers=headers, timeout=30)
     response.raise_for_status()
@@ -84,6 +99,19 @@ def _band(image: str, headers: dict[str, str]) -> str:
     band_id = str(bands[0].get("id") or "").strip() if bands and isinstance(bands[0], dict) else ""
     if not band_id:
         raise RuntimeError(f"imagem do MapBiomas Solo sem banda válida: {image}")
+    return band_id
+
+
+def _cached_band(image: str, headers: dict[str, str]) -> str:
+    key = (id(_band), image)
+    now = time.monotonic()
+    with _META_LOCK:
+        hit = _BAND_CACHE.get(key)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+    band_id = _band(image, headers)
+    with _META_LOCK:
+        _BAND_CACHE[key] = (now + _META_TTL_S, band_id)
     return band_id
 
 
@@ -129,6 +157,13 @@ def _locate() -> tuple[str, dict[str, str], str]:
     creds = aa._ee_credentials()
     if not creds:
         raise aa.AreaAnalysisError("A textura do solo precisa do Google Earth Engine configurado.")
+    cache_key = (id(_images), str(creds.get("client_email") or ""))
+    now = time.monotonic()
+    with _META_LOCK:
+        hit = _LOCATE_CACHE.get(cache_key)
+        if hit is not None and hit[0] > now:
+            return hit[1][0], dict(hit[1][1]), hit[1][2]
+
     headers = aa._ee_headers(creds)
     last: Exception | None = None
     for number, col, base in COLLECTION_SPECS:
@@ -137,17 +172,26 @@ def _locate() -> tuple[str, dict[str, str], str]:
             if not group:
                 raise RuntimeError(f"sem o grupo textural de 0 a 30 cm em {col}")
             fractions: dict[str, str] = {}
-            for kind in FRACTION_KINDS:
+
+            def _fetch_kind(kind: str) -> tuple[str, list[str] | None]:
                 try:
-                    names = _images(f"{base}_{kind}_fraction_v1", headers)
+                    return kind, _images(f"{base}_{kind}_fraction_v1", headers)
                 except Exception as exc:  # frações são opcionais: o grupo textural já responde
                     logger.warning("Frações %s do MapBiomas Solo (%s) indisponíveis: %s", kind, col, exc)
-                    continue
-                for depth in DEPTHS:
-                    image = _pick(names, depth)
-                    if image:
-                        fractions[f"{kind}:{depth}"] = image
-            return group, fractions, number
+                    return kind, None
+
+            with ThreadPoolExecutor(max_workers=len(FRACTION_KINDS)) as pool:
+                for kind, names in pool.map(_fetch_kind, FRACTION_KINDS):
+                    if not names:
+                        continue
+                    for depth in DEPTHS:
+                        image = _pick(names, depth)
+                        if image:
+                            fractions[f"{kind}:{depth}"] = image
+            result = (group, fractions, number)
+            with _META_LOCK:
+                _LOCATE_CACHE[cache_key] = (now + _META_TTL_S, (group, dict(fractions), number))
+            return result
         except Exception as exc:
             logger.warning("MapBiomas Solo %s indisponível: %s", col, exc)
             last = exc
@@ -156,7 +200,7 @@ def _locate() -> tuple[str, dict[str, str], str]:
 
 def _grid(image: str, width: int, height: int, left: float, top: float) -> list[float]:
     creds = aa._ee_credentials() or {}
-    band = _band(image, aa._ee_headers(creds))
+    band = _cached_band(image, aa._ee_headers(creds))
     return aa._parse_npy_numbers(aa._ee_get_pixels(image, band, width, height, left, top, STEP), width * height)
 
 

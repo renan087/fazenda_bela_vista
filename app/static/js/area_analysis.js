@@ -2091,7 +2091,7 @@
       const from = clsOf(d.from);
       const base = { ...d, from_name: from.name, from_color: from.color, hectares_label: fmtHa(d.hectares) };
       if (to?.name && to.key !== d.from && d.shape && d.kind !== 'cobertura') {
-        items.push({ ...base, to: to.key, to_name: to.name, to_color: to.color, geometry: d.shape, confidence: 'ia', note: `Indicado pela IA: ${why}`, reason: `Indicado pela IA e confirmado pelo técnico. ${why}` });
+        items.push({ ...base, to: to.key, to_name: to.name, to_color: to.color, geometry: d.geometry || d.shape, confidence: 'ia', note: `Indicado pela IA: ${why}`, reason: `Indicado pela IA e confirmado pelo técnico. ${why}` });
         return;
       }
       const head = to?.name ? `A IA concorda com o mapa (${to.name.toLowerCase()}).`

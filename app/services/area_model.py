@@ -43,6 +43,8 @@ YEARS_USED = 2  # média dos dois anos mais recentes do arquivo público
 MAX_PIXELS = 1_200_000  # ~10 mil ha: acima disso a memória do executor não comporta
 MAX_BLOCKS = 16  # ~40 MB cada; um imóvel comum usa de 1 a 4
 DOWNLOADS = 24
+RANGE_MAX_GAP = 65_536  # junta blocos vizinhos separados por até 64 KB numa única leitura HTTP Range
+RANGE_MAX_BLOCK = 4_194_304  # até 4 MB por requisição coalescida ao GCS
 MIN_PROB = 0.5  # nos pontos nacionais fora do treino, acima disso lavoura, pasto e mata acertam de 85% a 94%
 SMOOTH = 3  # vizinhança 3 × 3: apaga pixel solto sem engolir talhão estreito
 _TYPES = {3: "H", 4: "I", 16: "Q"}
@@ -201,6 +203,33 @@ def _decode(data: bytes, predictor: int) -> np.ndarray:
     return np.cumsum(pixels, axis=1, dtype=np.int8) if predictor == 2 else pixels
 
 
+def _coalesce_band_ranges(
+    items: list[tuple[int, int, tuple[str, int, int], int]],
+    *,
+    max_gap: int = RANGE_MAX_GAP,
+    max_block: int = RANGE_MAX_BLOCK,
+) -> list[tuple[int, int, list[tuple[int, int, tuple[str, int, int], int]]]]:
+    """Agrupa leituras `(offset, size, work_key, band)` próximas ou idênticas do mesmo TIFF em janelas HTTP Range."""
+    if not items:
+        return []
+    ordered = sorted(items, key=lambda it: (it[0], it[1]))
+    groups: list[tuple[int, int, list[tuple[int, int, tuple[str, int, int], int]]]] = []
+    g_start, g_end = ordered[0][0], ordered[0][0] + ordered[0][1]
+    cur = [ordered[0]]
+    for it in ordered[1:]:
+        off, sz = it[0], it[1]
+        new_end = max(g_end, off + sz)
+        if off - g_end <= max_gap and (new_end - g_start) <= max_block:
+            cur.append(it)
+            g_end = new_end
+        else:
+            groups.append((g_start, g_end - g_start, cur))
+            g_start, g_end = off, off + sz
+            cur = [it]
+    groups.append((g_start, g_end - g_start, cur))
+    return groups
+
+
 def read_vectors(lon: np.ndarray, lat: np.ndarray, year: int, client: httpx.Client | None = None) -> np.ndarray:
     """Vetor do AlphaEarth (int8, 64 bandas) de cada ponto no ano pedido; sem imagem fica −128."""
     if len(lon) > MAX_PIXELS:
@@ -228,25 +257,64 @@ def read_vectors(lon: np.ndarray, lat: np.ndarray, year: int, client: httpx.Clie
                     work[url, int(block) // BLOCK, int(block) % BLOCK] = (where[pick], row[pick] % BLOCK, col[pick] % BLOCK)
     if len(work) > MAX_BLOCKS:
         raise AreaModelError("área espalhada demais para o modelo próprio")
+    if not work:
+        return out
     own = client is None
     http = client or httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0), limits=httpx.Limits(max_connections=DOWNLOADS))
     try:
-        headers = {url: _header(http, url) for url in sorted({key[0] for key in work})}
-        with ThreadPoolExecutor(max_workers=DOWNLOADS) as pool:
-            for (url, by, bx), (where, rows, cols) in work.items():
-                tags = headers[url]
-                across, down = math.ceil(tags[256][0] / BLOCK), math.ceil(tags[257][0] / BLOCK)
-                predictor = tags.get(317, (1,))[0]
+        urls = sorted({key[0] for key in work})
+        if len(urls) == 1:
+            headers = {urls[0]: _header(http, urls[0])}
+        else:
+            with ThreadPoolExecutor(max_workers=min(DOWNLOADS, len(urls))) as hpool:
+                headers = dict(zip(urls, hpool.map(lambda u: _header(http, u), urls)))
 
-                def band(b: int) -> np.ndarray | None:
-                    n = b * across * down + by * across + bx
-                    if not tags[325][n]:
-                        return None
-                    return _decode(_get_range(http, url, tags[324][n], tags[325][n]), predictor)[rows, cols]
+        # Coalesce intervalos contíguos/idênticos por URL e baixa todos os blocos em paralelo num único pool.
+        by_url: dict[str, list[tuple[int, int, tuple[str, int, int], int]]] = {}
+        predictors: dict[str, int] = {}
+        for wkey in work:
+            url, by, bx = wkey
+            tags = headers[url]
+            across, down = math.ceil(tags[256][0] / BLOCK), math.ceil(tags[257][0] / BLOCK)
+            predictors[url] = tags.get(317, (1,))[0]
+            for b in range(BANDS):
+                n = b * across * down + by * across + bx
+                cnt = int(tags[325][n])
+                if cnt > 0:
+                    by_url.setdefault(url, []).append((int(tags[324][n]), cnt, wkey, b))
 
-                for b, values in enumerate(pool.map(band, range(BANDS))):
-                    if values is not None:
-                        out[where, b] = values
+        tasks: list[tuple[str, int, int, list[tuple[int, int, tuple[str, int, int], int]]]] = [
+            (url, g_start, g_len, grp)
+            for url, items in by_url.items()
+            for g_start, g_len, grp in _coalesce_band_ranges(items)
+        ]
+
+        def _fetch_group(
+            task: tuple[str, int, int, list[tuple[int, int, tuple[str, int, int], int]]],
+        ) -> list[tuple[tuple[str, int, int], int, np.ndarray]]:
+            url, g_start, g_len, grp = task
+            blob = _get_range(http, url, g_start, g_len)
+            pred = predictors[url]
+            decoded_cache: dict[tuple[int, int], np.ndarray] = {}
+            results: list[tuple[tuple[str, int, int], int, np.ndarray]] = []
+            for off, sz, wkey, b in grp:
+                tile = decoded_cache.get((off, sz))
+                if tile is None:
+                    rel = off - g_start
+                    chunk = blob[rel:rel + sz]
+                    if len(chunk) < sz:
+                        raise AreaModelError("arquivo público devolveu bloco truncado")
+                    tile = _decode(chunk, pred)
+                    decoded_cache[(off, sz)] = tile
+                _where, rows, cols = work[wkey]
+                results.append((wkey, b, tile[rows, cols]))
+            return results
+
+        if tasks:
+            with ThreadPoolExecutor(max_workers=min(DOWNLOADS, len(tasks))) as pool:
+                for group_results in pool.map(_fetch_group, tasks):
+                    for wkey, b, values in group_results:
+                        out[work[wkey][0], b] = values
     except (ValueError, struct.error, IndexError) as exc:
         raise AreaModelError(f"arquivo público ilegível ({type(exc).__name__})") from exc
     finally:
@@ -287,21 +355,53 @@ def classify(inside: bytes | np.ndarray, width: int, height: int, left: float, t
         raise AreaModelError("área vazia")
     lon = left + (index % width + 0.5) * step
     lat = top - (index // width + 0.5) * step
-    total = np.zeros((len(index), len(model_classes())), dtype=np.float32)
+    n_classes = len(model_classes())
+    total = np.zeros((len(index), n_classes), dtype=np.float32)
     seen = np.zeros(len(index), dtype=np.float32)
     per_year: dict[int, np.ndarray] = {}
-    for year in available_years():
-        vectors = read_vectors(lon, lat, year, client)
-        ok = vectors[:, 0] != NODATA
-        if ok.mean() < 0.5:  # ano ainda sem imagem nesta região
-            continue
-        prob = np.zeros_like(total)
-        prob[ok] = predict(vectors[ok])
-        total += prob
-        seen += ok
-        per_year[year] = prob
-        if len(per_year) == YEARS_USED:
-            break
+    years = available_years()
+
+    own = client is None
+    http = client or httpx.Client(
+        timeout=httpx.Timeout(60.0, connect=15.0),
+        limits=httpx.Limits(max_connections=DOWNLOADS * 2, max_keepalive_connections=DOWNLOADS),
+    )
+    try:
+        # Lê os `YEARS_USED` anos mais recentes em paralelo reutilizando o mesmo pool TCP/TLS.
+        first_batch = years[:YEARS_USED]
+        if len(first_batch) > 1:
+            with ThreadPoolExecutor(max_workers=len(first_batch)) as ypool:
+                fetched = list(ypool.map(lambda y: (y, read_vectors(lon, lat, y, http)), first_batch))
+        else:
+            fetched = [(y, read_vectors(lon, lat, y, http)) for y in first_batch]
+
+        for year, vectors in fetched:
+            ok = vectors[:, 0] != NODATA
+            if ok.mean() < 0.5:  # ano ainda sem imagem nesta região
+                continue
+            prob_y = np.zeros((len(index), n_classes), dtype=np.float32)
+            prob_y[ok] = predict(vectors[ok])
+            total += prob_y
+            seen += ok
+            per_year[year] = prob_y
+
+        # Se algum dos anos mais recentes não tinha cobertura na região, completa com os anos anteriores.
+        for year in years[YEARS_USED:]:
+            if len(per_year) >= YEARS_USED:
+                break
+            vectors = read_vectors(lon, lat, year, http)
+            ok = vectors[:, 0] != NODATA
+            if ok.mean() < 0.5:
+                continue
+            prob_y = np.zeros((len(index), n_classes), dtype=np.float32)
+            prob_y[ok] = predict(vectors[ok])
+            total += prob_y
+            seen += ok
+            per_year[year] = prob_y
+    finally:
+        if own:
+            http.close()
+
     if not per_year:
         raise AreaModelError("sem imagem do AlphaEarth para esta área")
     valid = seen > 0
@@ -314,9 +414,24 @@ def classify(inside: bytes | np.ndarray, width: int, height: int, left: float, t
             "agree": _years_agree(per_year, valid)}
 
 
+def _macro_group_map(names: list[str]) -> np.ndarray:
+    """Agrupa subclasses irmãs (`vegetacao`+`campo_nativo` e `lavoura`+`lavoura_perene`) para avaliar estabilidade interanual."""
+    groups: dict[str, int] = {}
+    out = np.empty(len(names), dtype=np.int32)
+    for idx, name in enumerate(names):
+        macro = (
+            "nativa" if name in ("vegetacao", "campo_nativo")
+            else "agricola" if name in ("lavoura", "lavoura_perene")
+            else name
+        )
+        out[idx] = groups.setdefault(macro, len(groups))
+    return out
+
+
 def _years_agree(per_year: dict[int, np.ndarray], valid: np.ndarray) -> np.ndarray:
-    """O mesmo uso foi visto em todos os anos lidos?"""
-    tops = [prob.argmax(axis=1) for prob in per_year.values()]
+    """O mesmo uso (ou macro-grupo natural entre subclasses irmãs) foi visto em todos os anos lidos?"""
+    macro = _macro_group_map(model_classes())
+    tops = [macro[prob.argmax(axis=1)] for prob in per_year.values()]
     same = np.ones(len(valid), dtype=bool)
     for other in tops[1:]:
         same &= tops[0] == other
@@ -326,15 +441,64 @@ def _years_agree(per_year: dict[int, np.ndarray], valid: np.ndarray) -> np.ndarr
 def engine_pixels(reading: dict[str, Any], width: int, height: int, min_prob: dict[str, float] | None = None) -> bytearray:
     """Mesmo formato dos outros motores: classe × 16 + confiança (0 a 15). “Outros” não vota em nenhuma classe.
 
-    min_prob: certeza mínima das classes em que o modelo erra mais; abaixo dela o pixel não conta como leitura segura."""
+    min_prob: certeza mínima das classes em que o modelo erra mais; abaixo dela o pixel não conta como leitura segura.
+    Evita canibalização entre subclasses irmãs (`vegetacao`+`campo_nativo` em cerrado/caatinga e `lavoura`+`lavoura_perene`
+    na faixa abaixo do gatilho de dúvida de pomar)."""
     names = model_classes()
+    prob = reading["prob"]
     codes = np.array([aa.GROUP_INDEX[name] + 1 if name in aa.GROUP_INDEX else 0 for name in names], dtype=np.uint8)
-    need = np.array([(min_prob or {}).get(name, MIN_PROB) for name in names])[reading["prob"].argmax(axis=1)]
-    best = reading["prob"].argmax(axis=1)
-    top = reading["prob"].max(axis=1)
+    need_by_cls = np.array([(min_prob or {}).get(name, MIN_PROB) for name in names], dtype=np.float32)
+    best = prob.argmax(axis=1).copy()
+    top = prob.max(axis=1).copy()
+    need = need_by_cls[best]
+    agree = reading["agree"]
+    sure = agree & (top >= need)
+
+    # 1) Fusão hierárquica de vegetação nativa (evita perder cerrado/mata rala dividida entre `vegetacao` e `campo_nativo`).
+    if "vegetacao" in names and "campo_nativo" in names:
+        i_veg, i_cnat = names.index("vegetacao"), names.index("campo_nativo")
+        p_veg, p_cnat = prob[:, i_veg], prob[:, i_cnat]
+        p_nat = p_veg + p_cnat
+        non_nat_cols = [i for i in range(len(names)) if i not in (i_veg, i_cnat)]
+        max_non_nat = prob[:, non_nat_cols].max(axis=1) if non_nat_cols else np.zeros(len(top), dtype=np.float32)
+        nat_split = (
+            (~sure)
+            & agree
+            & (p_veg >= 0.18)
+            & (p_cnat >= 0.15)
+            & (p_nat >= max(float(need_by_cls[i_veg]), 0.55))
+            & (p_nat > max_non_nat)
+        )
+        if np.any(nat_split):
+            chosen_nat = np.where((p_cnat > p_veg) & (p_cnat >= need_by_cls[i_cnat]), i_cnat, i_veg)
+            best = np.where(nat_split, chosen_nat, best)
+            top = np.where(nat_split, p_nat, top)
+            sure = sure | nat_split
+
+    # 2) Fusão hierárquica agrícola na zona morta (0.15 <= lavoura_perene < 0.35 e lavoura >= 0.22 somando >= 0.56):
+    # mantém `lavoura_perene >= 0.35` como dúvida para CBERS 2 m / Haiku, mas impede que lavoura real caia em pasto/mosaico.
+    if "lavoura" in names and "lavoura_perene" in names:
+        i_lav, i_per = names.index("lavoura"), names.index("lavoura_perene")
+        p_lav, p_per = prob[:, i_lav], prob[:, i_per]
+        p_agr = p_lav + p_per
+        non_agr_cols = [i for i in range(len(names)) if i not in (i_lav, i_per)]
+        max_non_agr = prob[:, non_agr_cols].max(axis=1) if non_agr_cols else np.zeros(len(top), dtype=np.float32)
+        agr_split = (
+            (~sure)
+            & agree
+            & (p_lav >= 0.22)
+            & (p_per >= 0.15)
+            & (p_per < 0.35)
+            & (p_agr >= max(float(need_by_cls[i_lav]), 0.56))
+            & (p_agr > max_non_agr)
+        )
+        if np.any(agr_split):
+            best = np.where(agr_split, i_lav, best)
+            top = np.where(agr_split, p_agr, top)
+            sure = sure | agr_split
+
     # Leitura segura vai de 9 a 15 (o corte comum dos motores é 9). Uso que mudou de um ano para o outro, ou abaixo da
     # certeza mínima da classe, fica em no máximo 8.
-    sure = reading["agree"] & (top >= need)
     score = np.where(sure, 9 + np.clip(np.floor((top - MIN_PROB) * 14), 0, 6), np.clip(np.floor(top * 16), 0, 8))
     return _spread(reading, np.where(codes[best] > 0, codes[best] * 16 + score, 0), width, height)
 

@@ -59,9 +59,10 @@ class _Client:
     """Só o `get` por partes, sem rede."""
 
     def __init__(self, content, status=206):
-        self.content, self.status = content, status
+        self.content, self.status, self.calls = content, status, 0
 
     def get(self, url, headers):
+        self.calls += 1
         start, end = headers["Range"].removeprefix("bytes=").split("-")
         return httpx.Response(self.status, content=self.content[int(start):int(end) + 1], request=httpx.Request("GET", url))
 
@@ -71,7 +72,10 @@ def test_public_file_is_read_in_parts(monkeypatch):
     x, y = area_model.lonlat_to_utm(lon, lat, 23, True)
     west, south = float(x[0]) - 100, float(y[0]) - 100
     monkeypatch.setattr(area_model, "_index", lambda: {"2025": {"23S": [[west, south, "bloco"]]}})
-    assert (area_model.read_vectors(lon[:1], lat[:1], 2025, _Client(_tiff(7))) == np.full((1, 64), 7)).all()
+    ok_client = _Client(_tiff(7))
+    assert (area_model.read_vectors(lon[:1], lat[:1], 2025, ok_client) == np.full((1, 64), 7)).all()
+    # Coalescência de Range HTTP: 1 leitura de cabeçalho + 1 única leitura coalescida para as 64 bandas contíguas/iguais (em vez de 65 GETs)
+    assert ok_client.calls == 2
     assert (area_model.read_vectors(lon[:1], lat[:1], 2025, _Client(_tiff(-128))) == area_model.NODATA).all()  # sem imagem no pixel
     for broken in (_Client(b"nao e um tiff" * 99), _Client(_tiff(7), status=403)):
         with pytest.raises(area_model.AreaModelError):
@@ -178,4 +182,69 @@ def test_recent_change_disagreement_becomes_ia_doubt_without_changing_map(offlin
     out = area_check.check_land_use(SQUARE, 6, False, ["sem_visao"])
     recent = [d for d in (out.get("doubts") or []) if d.get("kind") == "mudanca_recente"]
     assert len(recent) >= 1 and recent[0]["status"] == "ia" and recent[0]["hectares"] >= 5.0
-    assert recent[0].get("shape") is not None
+    assert recent[0].get("shape") is not None and recent[0].get("geometry") is not None
+    # A geometria de confirmação usa recuo INSET para não sangrar nas células vizinhas
+    assert recent[0]["geometry"] != recent[0]["shape"]
+
+
+def test_hierarchical_sibling_fusion_rescues_savanna_and_mixed_crop_without_bypassing_perennial_gate():
+    """Subclasses irmãs (vegetacao+campo_nativo e lavoura+lavoura_perene na zona morta) não se canibalizam."""
+    names = area_model.model_classes()
+    valid = np.ones(3, dtype=bool)
+    prob = np.zeros((3, len(names)), dtype=np.float32)
+    # Pixel 0: Cerrado/caatinga dividido entre vegetacao (0.38) e campo_nativo (0.28) => nativa 0.66
+    prob[0, names.index("vegetacao")] = 0.38
+    prob[0, names.index("campo_nativo")] = 0.28
+    prob[0, names.index("pastagem")] = 0.34
+    # Pixel 1: Área agrícola na zona morta (lavoura=0.40, lavoura_perene=0.24 < 0.35 => agrícola 0.64)
+    prob[1, names.index("lavoura")] = 0.40
+    prob[1, names.index("lavoura_perene")] = 0.24
+    prob[1, names.index("pastagem")] = 0.36
+    # Pixel 2: Suspeita forte de pomar (lavoura_perene=0.58 >= 0.35, lavoura=0.10) => deve continuar < ENGINE_CONF para ir à dúvida 2m/IA
+    prob[2, names.index("lavoura_perene")] = 0.58
+    prob[2, names.index("lavoura")] = 0.10
+    prob[2, names.index("pastagem")] = 0.32
+
+    # Mesmo oscilando entre vegetacao (ano 1) e campo_nativo (ano 2), _years_agree reconhece estabilidade macro nativa
+    y1, y2 = prob.copy(), prob.copy()
+    y2[0, names.index("vegetacao")], y2[0, names.index("campo_nativo")] = 0.29, 0.37
+    agree = area_model._years_agree({2024: y1, 2025: y2}, valid)
+    assert agree.all()
+
+    reading = {"index": np.arange(3), "prob": prob, "valid": valid, "years": [2024, 2025], "agree": agree}
+    px = area_model.engine_pixels(reading, 3, 1, area_check.V6_MIN_PROB)
+    veg_code = area_analysis.GROUP_INDEX["vegetacao"] + 1
+    lav_code = area_analysis.GROUP_INDEX["lavoura"] + 1
+    assert (px[0] // 16 == veg_code) and (px[0] % 16 >= area_check.ENGINE_CONF)
+    assert (px[1] // 16 == lav_code) and (px[1] % 16 >= area_check.ENGINE_CONF)
+    assert px[2] % 16 < area_check.ENGINE_CONF
+
+
+def test_mosaic_base_pixels_are_resolved_into_confirmable_suggestions_with_exact_parity(offline):
+    """Onde o MapBiomas traz Mosaico (21), vencedor líquido >= 0,38 com margem >= 0,10 vira sugestão mantendo paridade 100%."""
+    offline.setattr(area_analysis, "_ee_credentials", lambda: {"client_email": "x"})
+
+    def read_mb_mosaic(west, south, east, north):
+        step = area_analysis.MAPBIOMAS_STEP
+        w, h = int((east - west) / step) + 2, int((north - south) / step) + 2
+        return bytes([21]) * (w * h), w, h, west, north, step, 2024, "10"
+
+    offline.setattr(area_analysis, "_read_mapbiomas", read_mb_mosaic)
+
+    def classify_moderate(inside, width, height, *_):
+        names = area_model.model_classes()
+        prob = np.zeros((width * height, len(names)), dtype=np.float32)
+        prob[:, names.index("lavoura")] = 0.45
+        prob[:, names.index("pastagem")] = 0.28
+        prob[:, names.index("vegetacao")] = 0.27
+        valid = np.ones(width * height, dtype=bool)
+        return {"index": np.arange(width * height), "prob": prob, "valid": valid, "years": [2024, 2025], "agree": valid}
+
+    offline.setattr(area_model, "classify", classify_moderate)
+    out = area_check.check_land_use(SQUARE, 6, False, ["sem_visao"])
+    assert any(s["from"] == "mosaico" and s["to"] == "lavoura" for s in out["suggestions"])
+    # Paridade: sem aceitar sugestões continua mosaico; aceitando todas fecha exatamente com `consolidated`
+    fixes = [{"geometry": s["geometry"], "to": s["to"], "reason": s["reason"]} for s in out["suggestions"]]
+    done = area_analysis.analyze_land_use(SQUARE, fixes)
+    preview = {c["key"]: c["hectares"] for c in out["consolidated"]["classes"]}
+    assert {c["key"]: c["hectares"] for c in done["classes"]} == pytest.approx(preview, abs=0.02)

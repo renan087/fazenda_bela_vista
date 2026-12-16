@@ -126,7 +126,7 @@ class LocalExecutor:
 class RenderExecutor:
     """Render Workflows pela API oficial (https://api-docs.render.com), sem carregar o SDK na memória do Web."""
 
-    name, billed, poll_s = "render", True, 5
+    name, billed, poll_s = "render", True, 2
     URL = "https://api.render.com/v1/task-runs"
     ENDED = ("completed", "succeeded", "failed", "canceled")
 

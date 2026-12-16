@@ -28,6 +28,7 @@ import struct
 import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -47,7 +48,7 @@ CBERS_LICENSE = "CC-BY 4.0"
 CBERS_ATTRIBUTION = "Imagens CBERS-4A WPM 2 m © INPE / Brazil Data Cube (CC-BY 4.0)"
 
 # Controle de rede e cache local
-_NET_SEM = threading.Semaphore(2)
+_NET_SEM = threading.Semaphore(6)
 RANGE_GAP_BYTES = 262_144       # coalescência até 256 KB de lacuna
 RANGE_MAX_BLOCK = 8_000_000     # blocos HTTP Range de no máximo 8 MB
 MAX_RETRIES = 4
@@ -264,6 +265,7 @@ class CogReader:
         self.sleep_fn = sleep_fn
         self.bytes_read = 0
         self.requests = 0
+        self._lock = threading.Lock()
 
         head = self._range(0, 65536)
         if len(head) < 16 or head[:2] not in (b"II", b"MM"):
@@ -363,8 +365,9 @@ class CogReader:
             data = resp.content[start:start + length]
         else:
             data = resp.content
-        self.bytes_read += len(data)
-        self.requests += 1
+        with self._lock:
+            self.bytes_read += len(data)
+            self.requests += 1
         return data
 
     def _load_tile_table(self, tag: int, indices: list[int]) -> dict[int, int]:
@@ -443,22 +446,32 @@ class CogReader:
 
         out_ch = 3 if self.samples >= 3 else 1
         out = np.zeros((r1 - r0, c1 - c0, out_ch), dtype=np.uint8)
-        for g_idx, grp in enumerate(groups):
+
+        def _fetch_and_decode(grp: list[tuple[int, int, int]]) -> list[tuple[int, int, np.ndarray]]:
             g_start = offs[grp[0][2]]
             g_end = max(offs[it[2]] + cnts[it[2]] for it in grp)
             blob = self._range(g_start, g_end - g_start)
+            decoded_tiles: list[tuple[int, int, np.ndarray]] = []
             for ty, tx, ti in grp:
                 rel = offs[ti] - g_start
                 chunk = blob[rel:rel + cnts[ti]]
                 if len(chunk) < cnts[ti]:
                     raise ValueError("Resposta HTTP Range menor que o tile esperado.")
-                tile_arr = self._decode_tile(chunk)
+                decoded_tiles.append((ty, tx, self._decode_tile(chunk)))
+            return decoded_tiles
+
+        if len(groups) > 1 and isinstance(self.client, httpx.Client):
+            with ThreadPoolExecutor(max_workers=min(4, len(groups))) as pool:
+                all_decoded = list(pool.map(_fetch_and_decode, groups))
+        else:
+            all_decoded = [_fetch_and_decode(grp) for grp in groups]
+
+        for decoded_tiles in all_decoded:
+            for ty, tx, tile_arr in decoded_tiles:
                 pr0, pc0 = ty * self.tile_h, tx * self.tile_w
                 ya, yb = max(r0, pr0), min(r1, pr0 + self.tile_h)
                 xa, xb = max(c0, pc0), min(c1, pc0 + self.tile_w)
                 out[ya - r0:yb - r0, xa - c0:xb - c0, :] = tile_arr[ya - pr0:yb - pr0, xa - pc0:xb - pc0, :out_ch]
-            if g_idx + 1 < len(groups):
-                self.sleep_fn(0.08)
 
         if out_ch == 1:
             out = np.repeat(out, 3, axis=2)
@@ -1366,7 +1379,18 @@ def search_cbers_scenes(
         if features:
             break  # prioriza CB4A-WPM-PCA-FUSED-1 (RGB 2 m já fusionado)
 
-    features.sort(key=lambda f: str((f.get("properties") or {}).get("datetime") or ""), reverse=True)
+    def _scene_priority(f: dict[str, Any]) -> tuple[int, str]:
+        props = f.get("properties") or {}
+        raw_cc = props.get("eo:cloud_cover")
+        try:
+            cloudy_bucket = 0 if raw_cc is None or float(raw_cc) <= 25.0 else (1 if float(raw_cc) <= 50.0 else 2)
+        except (TypeError, ValueError):
+            cloudy_bucket = 0
+        dt = str(props.get("datetime") or "")
+        inv_dt = "".join(chr(255 - ord(ch)) for ch in dt[:19])
+        return (cloudy_bucket, inv_dt)
+
+    features.sort(key=_scene_priority)
     return features
 
 
@@ -1569,22 +1593,15 @@ def _load_or_fetch_crop(
     return arr, geo, stats
 
 
-def analyze_cbers_vision(
+def prefetch_cbers_scene(
     geometry: Any,
     *,
     year: int | None = None,
-    evidence_grid: tuple[bytes, int, int, float, float, float] | None = None,
-    annual_pivot_mask_10m: tuple[bytes, int, int, float, float, float] | None = None,
     client: httpx.Client | None = None,
     cache_dir: Path | None = CACHE_DIR,
-    keep_image: bool = False,
     sleep_fn: Any = time.sleep,
 ) -> dict[str, Any]:
-    """Componente central de visão computacional CBERS-4A 2 m do Motor 5.
-
-    Projetado com isolamento de falhas: qualquer indisponibilidade do INPE/BDC ou falta de cena sem nuvens
-    devolve um dicionário estruturado com `status` explicativo sem interromper o restante da análise.
-    """
+    """Pré-busca no STAC INPE/R2 e baixa o recorte CBERS-4A 2 m (etapa de I/O executável em paralelo com AlphaEarth)."""
     t0 = time.monotonic()
     perimeter = aa.describe_perimeter(geometry, source="")
     area_ha = float(perimeter["area_ha"])
@@ -1592,15 +1609,18 @@ def analyze_cbers_vision(
 
     if area_ha > MAX_VISION_AREA_HA:
         return {
-            "status": "ignorado_area_grande",
-            "available": False,
-            "reason": f"Visão 2 m desativada acima de {int(MAX_VISION_AREA_HA)} ha para preservar memória.",
-            "license": CBERS_LICENSE,
-            "attribution": CBERS_ATTRIBUTION,
-            "candidates": [],
-            "inconclusive": [],
-            "rejected": [],
-            "elapsed_s": round(time.monotonic() - t0, 2),
+            "done": True,
+            "response": {
+                "status": "ignorado_area_grande",
+                "available": False,
+                "reason": f"Visão 2 m desativada acima de {int(MAX_VISION_AREA_HA)} ha para preservar memória.",
+                "license": CBERS_LICENSE,
+                "attribution": CBERS_ATTRIBUTION,
+                "candidates": [],
+                "inconclusive": [],
+                "rejected": [],
+                "elapsed_s": round(time.monotonic() - t0, 2),
+            },
         }
 
     west, south, east, north = aa.geometry_bounds(shape)
@@ -1608,7 +1628,11 @@ def analyze_cbers_vision(
     crop_bbox = (west - pad, south - pad, east + pad, north + pad)
 
     own_client = client is None
-    http_client = client or httpx.Client(timeout=httpx.Timeout(28.0, connect=10.0), follow_redirects=True)
+    http_client = client or httpx.Client(
+        timeout=httpx.Timeout(28.0, connect=10.0),
+        follow_redirects=True,
+        limits=httpx.Limits(max_connections=8, max_keepalive_connections=6),
+    )
     total_bytes = 0
     total_reqs = 0
     scenes_tried = 0
@@ -1618,15 +1642,18 @@ def analyze_cbers_vision(
         total_reqs += 1
         if not scenes:
             return {
-                "status": "sem_cena",
-                "available": False,
-                "reason": "Nenhuma cena CBERS-4A WPM 2 m encontrada no catálogo INPE/BDC para este local.",
-                "license": CBERS_LICENSE,
-                "attribution": CBERS_ATTRIBUTION,
-                "candidates": [],
-                "inconclusive": [],
-                "rejected": [],
-                "elapsed_s": round(time.monotonic() - t0, 2),
+                "done": True,
+                "response": {
+                    "status": "sem_cena",
+                    "available": False,
+                    "reason": "Nenhuma cena CBERS-4A WPM 2 m encontrada no catálogo INPE/BDC para este local.",
+                    "license": CBERS_LICENSE,
+                    "attribution": CBERS_ATTRIBUTION,
+                    "candidates": [],
+                    "inconclusive": [],
+                    "rejected": [],
+                    "elapsed_s": round(time.monotonic() - t0, 2),
+                },
             }
 
         best_fallback: tuple[dict[str, Any], np.ndarray, dict[str, Any], dict[str, Any], dict[str, Any]] | None = None
@@ -1644,7 +1671,6 @@ def analyze_cbers_vision(
                 total_bytes += dl_stats["bytes_downloaded"]
                 total_reqs += dl_stats["http_requests"]
 
-                # Avalia cobertura limpa dentro do perímetro antes de escolher a cena
                 h_px, w_px, _ = arr.shape
                 m_im = Image.new("L", (w_px, h_px), 0)
                 dr = ImageDraw.Draw(m_im)
@@ -1673,10 +1699,40 @@ def analyze_cbers_vision(
 
         if chosen_bundle is None:
             return {
-                "status": "nublado_ou_incompleto",
+                "done": True,
+                "response": {
+                    "status": "nublado_ou_incompleto",
+                    "available": False,
+                    "reason": "As cenas CBERS-4A 2 m disponíveis apresentaram cobertura elevada de nuvens ou falha de borda.",
+                    "scenes_checked": scenes_tried,
+                    "bytes_downloaded": total_bytes,
+                    "http_requests": total_reqs,
+                    "license": CBERS_LICENSE,
+                    "attribution": CBERS_ATTRIBUTION,
+                    "candidates": [],
+                    "inconclusive": [],
+                    "rejected": [],
+                    "elapsed_s": round(time.monotonic() - t0, 2),
+                },
+            }
+
+        return {
+            "done": False,
+            "shape": shape,
+            "chosen_bundle": chosen_bundle,
+            "scenes_tried": scenes_tried,
+            "total_bytes": total_bytes,
+            "total_reqs": total_reqs,
+            "io_elapsed_s": time.monotonic() - t0,
+        }
+    except Exception as exc:
+        logger.warning("Visão CBERS-4A 2 m indisponível: %s", exc)
+        return {
+            "done": True,
+            "response": {
+                "status": "indisponivel",
                 "available": False,
-                "reason": "As cenas CBERS-4A 2 m disponíveis apresentaram cobertura elevada de nuvens ou falha de borda.",
-                "scenes_checked": scenes_tried,
+                "reason": f"Catálogo ou imagem CBERS-4A do INPE temporariamente indisponível ({type(exc).__name__}).",
                 "bytes_downloaded": total_bytes,
                 "http_requests": total_reqs,
                 "license": CBERS_LICENSE,
@@ -1685,9 +1741,45 @@ def analyze_cbers_vision(
                 "inconclusive": [],
                 "rejected": [],
                 "elapsed_s": round(time.monotonic() - t0, 2),
-            }
+            },
+        }
+    finally:
+        if own_client:
+            http_client.close()
 
-        feat, rgb_raw, geo, dl_stats = chosen_bundle
+
+def analyze_cbers_vision(
+    geometry: Any,
+    *,
+    year: int | None = None,
+    evidence_grid: tuple[bytes, int, int, float, float, float] | None = None,
+    annual_pivot_mask_10m: tuple[bytes, int, int, float, float, float] | None = None,
+    client: httpx.Client | None = None,
+    cache_dir: Path | None = CACHE_DIR,
+    keep_image: bool = False,
+    sleep_fn: Any = time.sleep,
+    prefetched: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Componente central de visão computacional CBERS-4A 2 m do Motor 5 e Motor 6.
+
+    Projetado com isolamento de falhas: qualquer indisponibilidade do INPE/BDC ou falta de cena sem nuvens
+    devolve um dicionário estruturado com `status` explicativo sem interromper o restante da análise.
+    """
+    t0 = time.monotonic()
+    stage = prefetched if prefetched is not None else prefetch_cbers_scene(
+        geometry, year=year, client=client, cache_dir=cache_dir, sleep_fn=sleep_fn
+    )
+    if stage.get("done"):
+        return dict(stage["response"])
+
+    shape = stage["shape"]
+    feat, rgb_raw, geo, dl_stats = stage["chosen_bundle"]
+    scenes_tried = int(stage["scenes_tried"])
+    total_bytes = int(stage["total_bytes"])
+    total_reqs = int(stage["total_reqs"])
+    io_elapsed = float(stage.get("io_elapsed_s") or 0.0)
+
+    try:
         scan = scan_cbers_perennial_candidates(
             rgb_raw,
             geo,
@@ -1720,7 +1812,7 @@ def analyze_cbers_vision(
             "detected_perennial_ha": round(sum(c["hectares"] for c in scan["candidates"]), 2),
             "license": CBERS_LICENSE,
             "attribution": CBERS_ATTRIBUTION,
-            "elapsed_s": round(time.monotonic() - t0, 2),
+            "elapsed_s": round(io_elapsed + (time.monotonic() - t0), 2),
         }
         if keep_image:
             out["_rgb_stretched"] = scan["rgb_stretched"]
@@ -1739,8 +1831,8 @@ def analyze_cbers_vision(
             "candidates": [],
             "inconclusive": [],
             "rejected": [],
-            "elapsed_s": round(time.monotonic() - t0, 2),
+            "elapsed_s": round(io_elapsed + (time.monotonic() - t0), 2),
         }
-    finally:
-        if own_client:
-            http_client.close()
+
+
+_ORIG_ANALYZE_CBERS_VISION = analyze_cbers_vision
