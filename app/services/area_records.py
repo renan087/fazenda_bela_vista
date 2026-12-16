@@ -499,6 +499,7 @@ def saved_report_dict(r: AreaSavedReport, props: dict[int, AreaProperty] | None 
         "location": r.location or "", "car_number": r.car_number or "", "area_ha": r.area_ha, "area_label": fmt_ha(r.area_ha),
         "purpose": r.purpose or "", "created_at": r.created_at.strftime("%d/%m/%Y") if r.created_at else "",
         "created_iso": r.created_at.isoformat() if r.created_at else "", "file_name": r.file_name, "has_geometry": bool(r.geometry),
+        "kind": "avaliacao" if (r.file_name or "").startswith("laudo_avaliacao") else "uso",
     }
 
 

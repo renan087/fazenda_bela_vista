@@ -124,7 +124,7 @@ window.SisgeoClienteDocs = (() => {
           <div class="cd-seg" role="group" aria-label="Filtrar documentos">${[['todos', 'Todos'], ['pend', 'Precisam de atenção'], ['ok', 'Em dia']].map(([k, t]) => `<button type="button" data-cd-f="${k}" aria-pressed="${S.f === k}">${t}<span>${n[k]}</span></button>`).join('')}</div>
           <h3 class="cd-cap">Documentos de ${esc(quem)}</h3>
           <div class="cd-rows">${ver.map(linha).join('') || `<p class="cd-vz">${S.f === 'pend' ? 'Nada precisa de atenção aqui.' : 'Nenhum documento em dia ainda.'}</p>`}</div>
-          ${S.aba === 'imo' && pImo ? `<a class="cd-mais" href="/sisgeo/clientes/${c.id}/imoveis?imovel=${pImo.p.id}">${ic('doc', 16)}Matrícula e outros documentos ficam na ficha do imóvel${ic('vai', 16, 2)}</a>` : ''}
+          ${S.aba === 'imo' && pImo && window.SisgeoDocumentos ? `<h3 class="cd-cap">Matrícula e outros documentos</h3><div class="cd-dx">${window.SisgeoDocumentos.bloco(pImo.p)}</div>` : ''}
         </section>
         <div class="cd-veu" data-cd-veu${S.folha ? '' : ' hidden'}></div>
         <aside class="cd-card cd-det${S.folha ? ' is-aberta' : ''}" data-cd-det aria-label="Documento escolhido" aria-live="polite">${detalhe(atual)}</aside></div>`;

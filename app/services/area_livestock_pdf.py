@@ -278,7 +278,8 @@ def _draw(total: int, *, name: str, document: str, document_kind: str, places: l
 
     statement = [(STATEMENT, 400)]
     if brand:
-        statement += [("Todos os animais apresentam marca localizada na", 400), (f"{brand}.", 600)]
+        onde, _, quais = brand.partition(" · só em ")  # "Vale para" só algumas categorias
+        statement += [(f"Os animais das categorias {quais} apresentam marca localizada na" if quais else "Todos os animais apresentam marca localizada na", 400), (f"{onde}.", 600)]
     statement_h = _rich(s, 0, 0, statement, WIDTH - 16, 14, INK, 21, draw=False)
     # legenda, declaração, ferro e assinaturas ficam juntos, na mesma folha
     if not s.room(64 + 18 + statement_h + 18 + (74 + 60 if brand_png else 60) + _SIGN_H):

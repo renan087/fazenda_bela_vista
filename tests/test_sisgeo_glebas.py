@@ -246,3 +246,11 @@ def test_paginas_do_menu_do_cliente_documentos_contratos_e_analises(conta):
     assert conta.client.get("/sisgeo/imoveis/999999/analise-resumo").status_code == 422
     conta.login("outra@example.com")
     assert conta.client.get(f"/sisgeo/imoveis/{dela}/analise-resumo").status_code in (303, 403, 422)
+
+
+def test_laudos_do_cliente_usa_a_pagina_nova_e_a_lista_geral_continua(conta):
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado").json()["id"]
+    page = conta.client.get(f"/sisgeo/clientes/{ana}/laudos").text
+    assert "sisgeo_cliente_laudos.js" in page and '"report_shapes"' in page and "data-pag" in page
+    geral = conta.client.get("/sisgeo/laudos").text
+    assert "sisgeo_cliente_laudos.js" not in geral and "data-pag" not in geral

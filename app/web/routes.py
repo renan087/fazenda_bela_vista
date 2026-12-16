@@ -27011,6 +27011,10 @@ def area_records_client_page(
         from app.services import area_glebas
 
         data["glebas"] = area_glebas.client_glebas(db, _area_scope(user), client_id)
+    if view == "laudos":
+        # miniatura de cada laudo: o contorno guardado nele
+        ids = {r["id"] for r in data["reports"]}
+        data["report_shapes"] = {str(r.id): r.geometry for r in area_records.list_saved_reports(db, _area_scope(user)) if r.id in ids and r.geometry}
     if view in ("imoveis", "analises"):
         # o mapa da ficha de cada imóvel (e o de Análises no mapa) desenha o contorno guardado
         ids = {p["id"] for p in data["properties"]}

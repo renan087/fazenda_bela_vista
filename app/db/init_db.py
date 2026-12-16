@@ -1867,6 +1867,7 @@ def _sync_schema() -> None:
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS activities VARCHAR(60)"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS declared_area_ha DOUBLE PRECISION"))
         connection.execute(text("ALTER TABLE area_properties ADD COLUMN IF NOT EXISTS normalized_name VARCHAR(160)"))
+        connection.execute(text("ALTER TABLE area_livestock_sheets ADD COLUMN IF NOT EXISTS brand_for VARCHAR(300) NOT NULL DEFAULT ''"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_area_properties_normalized_name ON area_properties (normalized_name)"))
         _standardize_property_names(connection)
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_signing_external_signers_whatsapp_message_id ON signing_external_signers (whatsapp_message_id)"))

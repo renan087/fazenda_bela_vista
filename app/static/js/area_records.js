@@ -10,7 +10,8 @@
   // Imóveis de um cliente: faixa de imóveis no alto e a ficha inteira embaixo (sem lista ao lado)
   const FICHA = root.classList.contains('ci');
   // páginas do Menu do cliente que desenham sozinhas: Documentos, Contratos e Análises no mapa
-  const PAG = { documentos: 'SisgeoClienteDocs', contratos: 'SisgeoClienteContratos', analises: 'SisgeoClienteAnalises' }[VIEW];
+  const DONO_PAG = !!root.dataset.dono; // Laudos do cliente desenha sozinha; a lista geral de laudos segue a de sempre
+  const PAG = { documentos: 'SisgeoClienteDocs', contratos: 'SisgeoClienteContratos', analises: 'SisgeoClienteAnalises', laudos: DONO_PAG ? 'SisgeoClienteLaudos' : '' }[VIEW];
   const wide = () => FICHA || matchMedia('(min-width: 1024px)').matches;
   let data = JSON.parse(document.getElementById('ri-data').textContent || '{}');
   data.reports = data.reports || [];

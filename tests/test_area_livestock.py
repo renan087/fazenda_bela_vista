@@ -361,3 +361,16 @@ def test_brand_place_names_cover_the_six_points_of_the_drawing():
     assert label("costela", "esquerda") == "costela esquerda"
     assert label("cara", "direita") == "cara, lado direito"
     assert label("perna", "direita") == "perna direita"
+
+
+def test_brand_can_be_valid_only_for_some_categories(sheet):
+    """Vale para: a marca vale para todos os animais ou só para as categorias escolhidas, e o documento diz quais."""
+    sheet.add(BASE, GARROTES)
+    out = sheet.post("/marca", {"place": "perna", "side": "esquerda", "brand_for": ["Garrotes", "Garrotes", "x|y", ""]}).json()
+    assert out["ok"] and out["data"]["brand"]["for"] == ["Garrotes"]
+    out = sheet.emit().json()
+    pdf = sheet.app.get(f"{sheet.url}/emitidas/{out['id']}/pdf")
+    _, text = _pdf_text(pdf.content)
+    assert "Os animais das categorias garrotes apresentam marca" in " ".join(text.split())
+    out = sheet.post("/marca", {"place": "perna", "side": "esquerda", "brand_for": []}).json()
+    assert out["data"]["brand"]["for"] == []

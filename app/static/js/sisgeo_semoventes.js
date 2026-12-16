@@ -24,7 +24,7 @@
     gira: 'M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6', vai: 'm9 6 6 6-6 6', baixo: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18', ok: 'm5 12.5 4.5 4.5L19 7.5', alerta: 'M12 10v4M12 17h.01M12 4 2.8 20h18.4z', sobe: 'M12 16V4M7 9l5-5 5 5M4 20h16', desce: 'M12 4v12M7 11l5 5 5-5M4 20h16',
     dedo: 'M3 17c3-6 5-9 7-9s-1 7 1.500 7S15 9 17 9s1 5 4 5', fone: 'M7 3h10v18H7zM11 18h2', foto: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6', zap: 'M4 20l1.200-4A8 8 0 1 1 8.200 18.900zM9 9c0 3 3 6 6 6', volta: 'M15 6l-6 6 6 6',
     copia: 'M9 9h12v12H9zM5 15H3V3h12v2', dinheiro: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M14.8 9.2c-.5-1-1.5-1.5-2.8-1.5-1.6 0-2.8.8-2.8 2.1 0 3 5.7 1.4 5.7 4.4 0 1.3-1.2 2.1-2.9 2.1-1.4 0-2.5-.6-3-1.7M12 6v12',
-    boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01',
+    casa: 'M3 10.5 12 3l9 7.5V21H3zM9 21v-6h6v6', boi: 'M6 8C4 8 3 6.5 3 5c2 0 3.500.500 4.500 2h9C17.500 5.500 19 5 21 5c0 1.500-1 3-3 3M7 8c0 5 1 8 2 10 .6 1.300 1.700 2 3 2s2.400-.7 3-2c1-2 2-5 2-10M10 16.500h.01M14 16.500h.01M9.500 11h.01M14.500 11h.01',
   };
   const ic = (k, s = 18, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
   const grupos = () => D.places.flatMap((p) => p.groups);
@@ -94,7 +94,7 @@
     const b = D.brand;
     const docs = verTodas ? D.documents : D.documents.slice(0, 3);
     return `<div class="smv-3"><section class="smv-cd smv-c"><header><h2>Marca a ferro</h2><button type="button" class="smv-ln" data-smv-marca>${ic(b.label ? 'lapis' : 'mais', 15)}${b.label ? 'Alterar' : 'Informar'}</button></header>
-        <div class="smv-it"><span class="smv-mk no-dark">${marcaImg() || ic('boi', 24, 1.5)}</span><div>${b.label ? `<b>${esc(b.label[0].toUpperCase() + b.label.slice(1))}</b><small>${b.received ? 'Chegou um desenho. Confira' : b.version ? 'Todos os animais' : 'Falta o desenho da marca'}</small>` : '<b>Não informada</b><small>Sai no documento para identificar o rebanho</small>'}</div></div></section>
+        <div class="smv-it"><span class="smv-mk no-dark">${marcaImg() || ic('boi', 24, 1.5)}</span><div>${b.label ? `<b>${esc(b.label[0].toUpperCase() + b.label.slice(1))}</b><small>${b.received ? 'Chegou um desenho. Confira' : b.version ? ((b.for || []).length ? `Só em ${b.for.join(', ').toLowerCase()}` : 'Todos os animais') : 'Falta o desenho da marca'}</small>` : '<b>Não informada</b><small>Sai no documento para identificar o rebanho</small>'}</div></div></section>
       ${D.places.length ? `<section class="smv-cd smv-c"><header><h2>${decl()}</h2><button type="button" class="smv-ln" data-smv-decl>${ic(D.places.some((p) => p.declaration) ? 'lapis' : 'mais', 15)}${D.places.some((p) => p.declaration) ? 'Alterar' : 'Informar'}</button></header>
         ${D.places.map((p) => { const c = confere(p); const d = p.declaration; return `<div class="smv-it"><div><b>${esc(p.name)}</b>${d && d.animals != null ? `<small>${pl(d.animals, 'animal', 'animais')}${d.date ? ` em ${d.date}` : ''}</small>` : ''}</div><span class="smv-pi ${c.c}">${c.t}</span></div>`; }).join('')}</section>` : ''}
       <section class="smv-cd smv-c"><header><h2>Já emitidas</h2>${D.documents.length > 3 ? `<button type="button" class="smv-ln" data-smv-todas aria-expanded="${verTodas}">${verTodas ? 'Ver menos' : `Ver todas (${D.documents.length})`}</button>` : ''}</header>
@@ -107,13 +107,39 @@
       ${u ? `<button type="button" data-smv-copia>${ic('copia', 22)}<b>Copiar a última</b><small>De ${u.date}, com ${pl(u.animals, 'animal', 'animais')}. Depois é só ajustar</small></button>` : ''}
       <button type="button" disabled>${ic('boi', 22)}<b>Trazer do rebanho</b><small>Para quem usa a Pecuária do SiSFarm</small><span class="smv-breve">Em breve</span></button></div></section>`;
   }
+  // ------------------------------------------------------------ desenho aprovado: "Para emitir", imóveis à esquerda e composição do rebanho
+  let imSel = -1; // -1 = todos os imóveis
+  const CORES = ['#446A36', '#9BCB6B', '#D9C27A', '#294127', '#7FA35E', '#C9D2C6', '#B5895A', '#5B6660'];
+  function paraEmitir() {
+    const b = D.brand;
+    const comDecl = D.places.filter((p) => p.declaration).length;
+    const ok = (v) => `<span class="smv-pe-i ${v ? 'is-ok' : 'is-w'}">${ic(v ? 'ok' : 'alerta', 13, 2.4)}</span>`;
+    return `<section class="smv-pe" aria-label="O que falta para emitir"><span class="smv-pe-l">Para emitir</span>
+      <button type="button" class="smv-pe-c is-ok" data-smv-im="-1">${ok(true)}<b>Animais</b><small>${pl(D.totals.animals, 'animal', 'animais')} em ${pl(D.places.length, 'imóvel', 'imóveis')}</small></button>
+      <button type="button" class="smv-pe-c${b.label && b.version ? ' is-ok' : ' is-w'}" data-smv-marca>${ok(b.label && b.version)}<b>Marca a ferro</b><small>${b.label ? esc(b.label[0].toUpperCase() + b.label.slice(1)) : 'Falta informar'}${b.label && !b.version ? ' · falta o desenho' : ''}</small></button>
+      <button type="button" class="smv-pe-c${comDecl === D.places.length ? ' is-ok' : ' is-w'}" data-smv-decl>${ok(comDecl === D.places.length)}<b>${decl()}</b><small>${comDecl} de ${pl(D.places.length, 'imóvel', 'imóveis')}</small></button></section>`;
+  }
+  function imoveis() {
+    const um = (i, nome, sub, dot) => `<button type="button" class="smv-li${imSel === i ? ' is-on' : ''}" data-smv-im="${i}" aria-pressed="${imSel === i}"><span class="smv-li-ic">${ic(i < 0 ? 'boi' : 'casa', 17)}</span><span class="smv-li-t"><b>${esc(nome)}</b><small>${esc(sub)}</small></span>${dot ? '<i class="smv-li-d" aria-label="falta a declaração"></i>' : ''}</button>`;
+    return `<aside class="smv-cd smv-ims" aria-label="Imóveis">${um(-1, 'Todos os imóveis', pl(D.totals.animals, 'animal', 'animais'))}
+      <p class="smv-ims-c">Imóveis · ${D.places.length}</p>${D.places.map((p, i) => um(i, p.name, `${pl(p.animals, 'animal', 'animais')} · ${rs(p.total).replace(/,\d{2}$/, '')}`, !p.declaration)).join('')}
+      <button type="button" class="smv-li is-add" data-smv-add>${ic('mais', 17, 2.2)}<span>Animais em outro imóvel</span></button></aside>`;
+  }
+  function composicao(lista) {
+    const cat = new Map();
+    lista.flatMap((p) => p.groups).forEach((g) => cat.set(g.category, (cat.get(g.category) || 0) + g.quantity));
+    const tot = [...cat.values()].reduce((a, b) => a + b, 0) || 1;
+    const it2 = [...cat.entries()].sort((a, b) => b[1] - a[1]);
+    return `<div class="smv-cp"><div class="smv-cp-b" role="img" aria-label="Composição: ${esc(it2.map(([c, n]) => `${c} ${n}`).join(', '))}">${it2.map(([c, n], i) => `<i class="no-dark" style="flex:${n};background:${CORES[i % CORES.length]}" title="${esc(c)}: ${it(n)}"></i>`).join('')}</div>
+      <ul class="smv-cp-l">${it2.map(([c, n], i) => `<li><i class="no-dark" style="background:${CORES[i % CORES.length]}"></i>${esc(c)} <b>${it(n)}</b></li>`).join('')}</ul></div>`;
+  }
   function pinta(novo) {
     const cheia = D.places.length > 0;
     const c = D.client;
     const id = `<div class="smv-id"><span>${c.document ? `${c.document_kind} ${esc(c.document)}` : 'CPF não informado'}</span>${cheia ? `<span class="is-im">· ${pl(D.places.length, 'imóvel', 'imóveis')}</span>` : ''}</div>`;
     pg.classList.toggle('is-vazia', !cheia);
-    pg.innerHTML = cheia ? `<div class="smv-ph">${id}<div class="smv-ac"><button type="button" class="smv-b" data-smv-add>${ic('mais', 16, 2.2)}<span>Adicionar<span class="is-cpu"> animais</span></span></button><button type="button" class="smv-b is-p" data-smv-conf>${ic('doc', 16)}Conferir e emitir</button></div></div>
-      ${resumo()}${D.places.map((p, i) => imovel(p, i, novo)).join('')}${cartoes()}` : `<div class="smv-ph">${id}</div>${vazia()}${D.documents.length ? cartoes() : ''}`;
+    pg.innerHTML = cheia ? `<div class="smv-ph">${id}<div class="smv-ac"><button type="button" class="smv-b" data-smv-add>${ic('mais', 16, 2.2)}<span>Adicionar<span class="is-cpu"> animais</span></span></button>${D.documents.length ? `<button type="button" class="smv-b" data-smv-emitidas>${ic('doc', 16)}<span>Emitidas</span><span class="smv-b-n">${D.documents.length}</span></button>` : ''}<button type="button" class="smv-b is-p" data-smv-conf>${ic('doc', 16)}Conferir e emitir</button></div></div>
+      ${resumo()}${paraEmitir()}<div class="smv-dupla">${imoveis()}<div class="smv-dir">${(() => { if (imSel >= D.places.length) imSel = -1; const lista = imSel < 0 ? D.places : [D.places[imSel]]; return `<div class="smv-cd smv-cph"><div><h2>${imSel < 0 ? 'Todos os imóveis' : esc(D.places[imSel].name)}</h2><p>${pl(lista.reduce((n, p) => n + p.animals, 0), 'animal', 'animais')}${imSel < 0 ? ` em ${pl(D.places.length, 'imóvel', 'imóveis')}` : ''} · clique num grupo para corrigir</p></div>${composicao(lista)}</div>${D.places.map((p, i) => (imSel < 0 || imSel === i ? imovel(p, i, novo) : '')).join('')}`; })()}</div></div>${cartoes()}` : `<div class="smv-ph">${id}</div>${vazia()}${D.documents.length ? cartoes() : ''}`;
   }
   const recebe = (r, t) => { D = r.data; pinta(r.id); avisa(t || r.message); };
 
@@ -310,7 +336,40 @@
       antes = especie();
       trocouRaca();
     });
-    el.addEventListener('input', () => { erro(el, ''); conta(); });
+    // desenho aprovado: imóvel, categoria e raça com um toque; "Outra" abre o campo para digitar. Quantidade com − e +.
+    const grade = el.querySelector('.smv-g');
+    const qk = document.createElement('div');
+    qk.className = 'smv-qk';
+    grade.before(qk);
+    const RAP = [['place', 'Em qual imóvel'], ['category', 'Categoria'], ['breed', 'Raça']];
+    const solto = {};
+    const rapido = () => {
+      qk.innerHTML = RAP.map(([n, rot]) => {
+        const lista = (opcoes(n) || []).slice(0, n === 'breed' ? 5 : 12);
+        const v = chave(q(n).value);
+        const outra = solto[n] || (v && !lista.some((x) => chave(x) === v));
+        q(n).closest('.smv-f').classList.toggle('smv-esc', lista.length > 0 && !outra);
+        if (!lista.length) return '';
+        return `<div class="smv-f smv-qk-r" data-qk="${n}"><span class="smv-lb">${rot}</span><div class="smv-qk-o${n === 'category' ? ' is-cat' : ''}" role="group" aria-label="${rot}">${lista.map((x) => `<button type="button" data-qk-v="${esc(x)}" aria-pressed="${!outra && chave(x) === v}">${n === 'category' ? `<i aria-hidden="true">${esc(x[0])}</i>` : ''}${esc(x)}</button>`).join('')}<button type="button" data-qk-v="" class="is-outra" aria-pressed="${!!outra}">Outra</button></div></div>`;
+      }).join('');
+    };
+    qk.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-qk-v]');
+      if (!b) return;
+      const n = b.closest('[data-qk]').dataset.qk;
+      if (b.dataset.qkV) { solto[n] = false; q(n).value = b.dataset.qkV; q(n).dispatchEvent(new Event('change', { bubbles: true })); if (n === 'breed') trocouRaca(); }
+      else { solto[n] = true; q(n).value = ''; }
+      erro(el, ''); rapido();
+      if (!b.dataset.qkV) q(n).focus();
+    });
+    const qtd = q('quantity');
+    const passo = (d) => { const v = Math.max(0, (Number(num(qtd.value)) || 0) + d); qtd.value = v ? String(v) : ''; qtd.dispatchEvent(new Event('input', { bubbles: true })); };
+    qtd.insertAdjacentHTML('beforebegin', '<button type="button" class="smv-st" data-st="-1" aria-label="Diminuir a quantidade">−</button>');
+    qtd.insertAdjacentHTML('afterend', '<button type="button" class="smv-st" data-st="1" aria-label="Aumentar a quantidade">+</button>');
+    qtd.parentNode.classList.add('smv-stp');
+    qtd.parentNode.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => passo(Number(b.dataset.st))));
+    rapido();
+    el.addEventListener('input', () => { erro(el, ''); conta(); rapido(); });
     q('all_mine').addEventListener('change', (e) => { abreDobra(el, 'dono', !e.target.checked); if (!e.target.checked) q('share').focus(); });
     el.querySelector('[data-seg=lien]').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); abreDobra(el, 'divida', b.dataset.v !== 'nao'); });
     const confereCampos = (o) => {
@@ -348,6 +407,15 @@
   }
 
   // ------------------------------------------------------------ marca a ferro
+  // "Vale para": a marca vale para todos os animais ou só para algumas categorias da relação
+  const valePara = (b) => {
+    const cats = [...new Set(grupos().map((g) => g.category))];
+    if (cats.length < 2) return '';
+    const so = (b.for || []).length > 0;
+    return `<div class="smv-f smv-vp${so ? ' is-so' : ''}" data-vp><span class="smv-lb">Vale para</span>
+      <div class="smv-vp-s" role="group" aria-label="A marca vale para"><button type="button" data-vp-t="todos" aria-pressed="${!so}">Todos os animais</button><button type="button" data-vp-t="so" aria-pressed="${so}">Só algumas categorias</button></div>
+      <div class="smv-vp-c" data-vp-cats${so ? '' : ' hidden'}>${cats.map((c) => `<label class="smv-vp-k"><input type="checkbox" class="dt-check" value="${esc(c)}"${(b.for || []).includes(c) ? ' checked' : ''}><span>${esc(c)}</span></label>`).join('')}</div></div>`;
+  };
   function abreMarca(depois) {
     const b = D.brand;
     let arq = null; let url = ''; let giro = 0; let desenho = ''; let falhou = ''; let vai = 'digital'; let vez = 0;
@@ -356,6 +424,7 @@
       titulo: 'Marca a ferro', sub: 'Sai desenhada no documento, para identificar o rebanho.', foco: '[data-smv-marca]', aoFechar: () => { clearTimeout(relogio); modo = ''; if (url) URL.revokeObjectURL(url); },
       corpo: `<div data-quadro></div><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-arq aria-label="Imagem da marca">
         <div class="smv-f" data-boi></div>
+        ${valePara(b)}
         <div class="smv-g">${campo('ear_mark', 'Sinal na orelha <i>(se tiver)</i>', b.ear_mark, { c: 'is-3 is-m', ph: 'Ex.: corte na ponta da direita', max: 80 })}${campo('registry', 'Registro da marca <i>(se tiver)</i>', b.registry, { c: 'is-3 is-m', ph: 'Número na prefeitura', max: 60 })}</div>`,
       pe: '<button type="button" class="ct-b" data-cancela>Cancelar</button><button type="button" class="ct-b is-p" data-salva>Salvar marca</button>',
     });
@@ -432,13 +501,20 @@
     quadro.addEventListener('drop', (e) => { e.preventDefault(); guarda(e.dataTransfer.files[0]); });
     el.querySelectorAll('[data-seg]').forEach((s) => s.addEventListener('click', (e) => { const x = e.target.closest('button'); if (x) { erro(el, ''); s.querySelectorAll('button').forEach((y) => y.setAttribute('aria-pressed', String(y === x))); } }));
     // onde fica: o Nelore com os pontos; a marca do cliente vira o carimbo
-    const boi = window.SisgeoBoi.monta(el.querySelector('[data-boi]'), { lado: b.side, regiao: b.place, marca: b.version ? `${base}/marca?v=${b.version}` : '', aoMudar: () => erro(el, '') });
+    // vale para: todos os animais ou só as categorias marcadas
+    const vp = el.querySelector('[data-vp]');
+    if (vp) vp.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-vp-t]');
+      if (t) { vp.querySelectorAll('[data-vp-t]').forEach((x) => x.setAttribute('aria-pressed', String(x === t))); const so = t.dataset.vpT === 'so'; vp.querySelector('[data-vp-cats]').hidden = !so; vp.classList.toggle('is-so', so); erro(el, ''); }
+    });
+        const boi = window.SisgeoBoi.monta(el.querySelector('[data-boi]'), { lado: b.side, regiao: b.place, marca: b.version ? `${base}/marca?v=${b.version}` : '', aoMudar: () => erro(el, '') });
     el.querySelector('[data-cancela]').addEventListener('click', () => fecha());
     el.querySelector('[data-salva]').addEventListener('click', () => {
       if (pad && pad.vazio()) { erro(el, 'Desenhe a marca no quadro ou escolha outro jeito.'); return; }
       if (arq && vai === 'digital' && !desenho) { erro(el, 'Espere o desenho digital ficar pronto ou escolha a foto.'); return; }
       const onde = boi.valor(); if (!onde) { erro(el, 'Toque no ponto do animal onde fica a marca.'); return; }
-      grava(el, async () => { const r = await envia('/marca', { place: onde.place, side: onde.side, ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: !pad && vai === 'digital', turns: pad ? 0 : giro, link_id: modo === 'recebido' ? chegou.id : null, link_version: modo === 'recebido' ? chegou.version : null }, { imagem: pad ? await pad.arquivo() : arq }); fecha(); recebe(r); if (depois) depois(); });
+      if (vp && vp.classList.contains('is-so') && !vp.querySelector('[data-vp-cats] input:checked')) { erro(el, 'Marque as categorias que levam a marca, ou escolha Todos os animais.'); return; }
+      grava(el, async () => { const r = await envia('/marca', { place: onde.place, side: onde.side, brand_for: vp && vp.classList.contains('is-so') ? [...vp.querySelectorAll('[data-vp-cats] input:checked')].map((x) => x.value) : [], ear_mark: el.querySelector('[name=ear_mark]').value, registry: el.querySelector('[name=registry]').value, digital: !pad && vai === 'digital', turns: pad ? 0 : giro, link_id: modo === 'recebido' ? chegou.id : null, link_version: modo === 'recebido' ? chegou.version : null }, { imagem: pad ? await pad.arquivo() : arq }); fecha(); recebe(r); if (depois) depois(); });
     });
     abreModo(chegou ? 'recebido' : '', false);
   }
@@ -529,6 +605,8 @@
     else if ((x = b('[data-smv-add]'))) abreGrupo(null, x.dataset.smvAdd === '' ? '' : D.places[Number(x.dataset.smvAdd)].name);
     else if (b('[data-smv-marca]')) abreMarca();
     else if (b('[data-smv-decl]')) abreDecl();
+    else if ((x = b('[data-smv-im]'))) { imSel = Number(x.dataset.smvIm); pinta(); const f = pg.querySelector(`.smv-ims [data-smv-im="${imSel}"]`); if (f) f.focus({ preventScroll: true }); }
+    else if (b('[data-smv-emitidas]')) { const t = pg.querySelector('[data-smv-todas]') || pg.querySelector('.smv-3 .smv-c:last-child'); if (t) t.scrollIntoView({ behavior: reduz ? 'auto' : 'smooth', block: 'center' }); }
     else if (b('[data-smv-conf]')) abreConf();
     else if (b('[data-smv-todas]')) { verTodas = !verTodas; pinta(); pg.querySelector('[data-smv-todas]').focus(); } else if ((x = b('[data-smv-copia]'))) { x.disabled = true; try { recebe(await envia('/copiar')); } catch (er) { x.disabled = false; avisa(er.message); } }
   });

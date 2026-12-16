@@ -272,6 +272,8 @@ def save_brand(db: Session, scope: Any, client_id: Any, data: dict, image: bytes
     sheet = _sheet(db, scope, client, user_email)
     sheet.brand_place, sheet.brand_side = place, side
     sheet.ear_mark, sheet.brand_registry = _clean(data.get("ear_mark"), 80), _clean(data.get("registry"), 60)
+    fors = data.get("brand_for") if isinstance(data.get("brand_for"), list) else []
+    sheet.brand_for = "|".join(dict.fromkeys(c for c in (_clean(x, 40) for x in fors[:20]) if c and "|" not in c))[:300]  # vazio = todos os animais
     if png:
         sheet.brand_image, sheet.brand_version = png, (sheet.brand_version or 0) + 1
     db.flush()
@@ -280,6 +282,17 @@ def save_brand(db: Session, scope: Any, client_id: Any, data: dict, image: bytes
 def brand_image(db: Session, scope: Any, client_id: Any) -> bytes | None:
     sheet = _rows(db, scope, AreaLivestockSheet, _client(db, scope, client_id)).options(undefer(AreaLivestockSheet.brand_image)).first()
     return sheet.brand_image if sheet else None
+
+
+def brand_for(sheet: AreaLivestockSheet | None) -> list[str]:
+    """Categorias que levam a marca; lista vazia = todos os animais."""
+    return [c for c in ((sheet.brand_for if sheet else "") or "").split("|") if c]
+
+
+def brand_text(sheet: AreaLivestockSheet | None) -> str:
+    """Onde fica e, se não for em todos, em quais animais (para o documento)."""
+    label, cats = brand_label(sheet), brand_for(sheet)
+    return f"{label} · só em {', '.join(c.lower() for c in cats)}" if label and cats else label
 
 
 def brand_label(sheet: AreaLivestockSheet | None) -> str:
@@ -463,7 +476,7 @@ def overview(db: Session, scope: Any, client_id: Any) -> dict:
         "places": places, "totals": totals(groups), "agency": _agency([props[g.property_id].location for g in groups if g.property_id in props]),
         "brand": {
             "label": brand_label(sheet), "place": sheet.brand_place if sheet else "", "side": sheet.brand_side if sheet else "",
-            "ear_mark": sheet.ear_mark if sheet else "", "registry": sheet.brand_registry if sheet else "", "version": (sheet.brand_version or 0) if sheet else 0,
+            "ear_mark": sheet.ear_mark if sheet else "", "registry": sheet.brand_registry if sheet else "", "for": brand_for(sheet), "version": (sheet.brand_version or 0) if sheet else 0,
             "received": brand_links.waiting(db, scope, client),
         },
         "signer": _signer(db, scope, sheet),
@@ -527,7 +540,7 @@ def emit(db: Session, scope: Any, client_id: Any, data: dict, user_email: str = 
     db.flush()
     pdf = area_livestock_pdf.build(
         name=client.name, document=fmt_document(client.document), document_kind="CNPJ" if len(client.document or "") == 14 else "CPF",
-        places=[((name, _place_detail(props.get(items[0].property_id))), items) for name, items in by_place(groups)], brand=brand_label(sheet), brand_png=sheet.brand_image,
+        places=[((name, _place_detail(props.get(items[0].property_id))), items) for name, items in by_place(groups)], brand=brand_text(sheet), brand_png=sheet.brand_image,
         signer=[sheet.company, sheet.technician, sheet.technician_role, area_company.registry_label(sheet.technician_registry)],
     )
     sums = totals(groups)
