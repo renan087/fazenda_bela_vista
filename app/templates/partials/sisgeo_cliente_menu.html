@@ -1,5 +1,6 @@
 {# SiSGeo · Menu do cliente: faixa com as seções do cliente escolhido (cada uma com o seu submenu) e o resumo dele, recolhido num botão. Usa cm e cm_on (grupo/item). #}
 {% macro cm_ic(d, size=18, sw=1.8) -%}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ sw }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d }}"/></svg>{%- endmacro %}
+{% macro cm_cp(valor, nome) -%}<button type="button" class="cm-cp" data-cm-copy="{{ valor }}" aria-label="Copiar {{ nome }}" title="Copiar"><span>{{ cm_ic('M9 9h10v10H9zM5 15V5h10', 15) }}</span><span>{{ cm_ic('M5 12.5 10 17l9-10', 15, 2.6) }}</span></button>{%- endmacro %}
 {% set cid = cm.id %}
 {% set fp = cm.first_property %}
 {% set I = {
@@ -68,7 +69,19 @@
   <div class="cm-res-h">
     <span class="cm-av is-g" aria-hidden="true">{{ cm.initials }}</span>
     <div style="flex:1;min-width:0"><h2 id="cm-res-t">{{ cm.name }}</h2>
-      {% if cm.document_label %}<p class="cm-doc">{{ cm.document_kind }} {{ cm.document_label }}<button type="button" class="cm-cp" data-cm-copy="{{ cm.document_label }}" aria-label="Copiar {{ cm.document_kind }}" title="Copiar"><span>{{ cm_ic('M9 9h10v10H9zM5 15V5h10', 15) }}</span><span>{{ cm_ic('M5 12.5 10 17l9-10', 15, 2.6) }}</span></button></p>{% else %}<p class="cm-doc">{{ cm.document_kind }} não informado</p>{% endif %}
+      {% if cm.document_label %}<p class="cm-doc">{{ cm.document_kind }} {{ cm.document_label }}{{ cm_cp(cm.document_label, cm.document_kind) }}</p>{% else %}<p class="cm-doc">{{ cm.document_kind }} não informado</p>{% endif %}
+    </div>
+    {% set tudo = [cm.name, (cm.document_kind ~ ' ' ~ cm.document_label) if cm.document_label else ''] + cm.cadastro|map('join', ': ')|list + [('Telefone: ' ~ cm.phone) if cm.phone else '', ('E-mail: ' ~ cm.email) if cm.email else ''] %}
+    <div class="cm-mn" data-cm-mn>
+      <button type="button" class="cm-x" aria-haspopup="menu" aria-expanded="false" aria-controls="cm-mn-p" aria-label="Mais ações do cliente" title="Mais ações" data-cm-mn-bt>{{ cm_ic('M5 12h.01M12 12h.01M19 12h.01', 20, 3) }}</button>
+      <div class="cm-mn-p" id="cm-mn-p" role="menu" aria-label="Mais ações do cliente" data-cm-mn-p hidden>
+        <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1">{{ cm_ic('M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', 17) }}Editar cadastro</a>
+        <a role="menuitem" href="/sisgeo/imoveis/novo?cliente={{ cid }}">{{ cm_ic(I['mais'], 17, 2.2) }}Novo imóvel</a>
+        <button type="button" role="menuitem" data-cm-copy="{{ tudo|select|join('\n') }}" data-cm-copy-tudo>{{ cm_ic('M9 9h10v10H9zM5 15V5h10', 17) }}Copiar todos os dados</button>
+        <a role="menuitem" href="/sisgeo/clientes?ficha={{ cid }}">{{ cm_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6', 17) }}Abrir a ficha do cliente</a>
+        <hr>
+        <a role="menuitem" class="is-danger" href="/sisgeo/clientes?ficha={{ cid }}&amp;excluir=1">{{ cm_ic('M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', 17) }}Excluir cliente</a>
+      </div>
     </div>
     <button type="button" class="cm-x" aria-label="Fechar o resumo" data-cm-res-x>{{ cm_ic('m6 6 12 12M18 6 6 18', 18, 2) }}</button>
   </div>
@@ -80,11 +93,17 @@
   <div class="cm-ct">
     <p class="cm-rot">Contato</p>
     {% if cm.phone %}
-    <div class="cm-li">{{ cm_ic('M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2', 17) }}<a href="tel:+55{{ cm.phone_digits }}">{{ cm.phone }}</a>
+    <div class="cm-li">{{ cm_ic('M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2', 17) }}<a href="tel:+55{{ cm.phone_digits }}">{{ cm.phone }}</a>{{ cm_cp(cm.phone, 'telefone') }}
       <a class="cm-wa" href="https://wa.me/55{{ cm.phone_digits }}" target="_blank" rel="noopener" aria-label="Conversar no WhatsApp" title="WhatsApp">{{ cm_ic('M4 20l1.3-3.9A8 8 0 1 1 8 19zM9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z', 18) }}</a></div>
     {% endif %}
-    {% if cm.email %}<div class="cm-li">{{ cm_ic('M4 6h16v12H4zM4 7l8 6 8-6', 17) }}<a href="mailto:{{ cm.email }}">{{ cm.email }}</a></div>{% endif %}
+    {% if cm.email %}<div class="cm-li">{{ cm_ic('M4 6h16v12H4zM4 7l8 6 8-6', 17) }}<a href="mailto:{{ cm.email }}">{{ cm.email }}</a>{{ cm_cp(cm.email, 'e-mail') }}</div>{% endif %}
     {% if not cm.phone and not cm.email %}<p class="cm-vazio">Sem telefone nem e-mail. Dá para incluir na ficha do cliente.</p>{% endif %}
+    <p class="cm-rot is-cad">Cadastro</p>
+    {% for rot, val in cm.cadastro %}
+    <div class="cm-kv"><span class="cm-kv-t"><small>{{ rot }}</small><b>{{ val }}</b></span>{{ cm_cp(val, rot|lower) }}</div>
+    {% else %}
+    <p class="cm-vazio">Nascimento, documento e endereço ainda não preenchidos. <a href="/sisgeo/clientes?ficha={{ cid }}&amp;editar=1">Completar cadastro</a></p>
+    {% endfor %}
   </div>
   <div class="cm-res-pe"><a class="cm-bt" href="/sisgeo/clientes?ficha={{ cid }}">{{ cm_ic('M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c0-4 3-6 7-6s7 2 7 6', 17) }}Abrir a ficha do cliente</a></div>
 </aside>

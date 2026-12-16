@@ -807,7 +807,27 @@ def client_menu(db: Session, org_id: int | None, client_id: Any, props: list[dic
         "initials": "".join(w[0] for w in words[:2]).upper(),
         "properties": len(props), "reports": int(reports), "animals": int(animals),
         "first_property": props[0]["id"] if props else None,
+        "cadastro": _client_registration_rows(client),
     }
+
+
+_ID_DOC_NAMES = {"cnh": "CNH", "rg": "RG", "cin": "CIN", "passaporte": "Passaporte"}
+
+
+def _client_registration_rows(c: AreaClient) -> list[tuple[str, str]]:
+    """Dados de cadastro do resumo do cliente, cada um com botão de copiar (só os preenchidos)."""
+    doc = _ID_DOC_NAMES.get(c.id_doc_type or "")
+    rows = [
+        ("Nascimento", fmt_birth_date(c.birth_date)),
+        (doc or "Documento", (c.id_doc_number or "") if doc else ""),
+        ("Validade", fmt_birth_date(c.id_doc_expiry) if doc else ""),
+        ("Identidade", (c.id_doc_rg or "") if doc else ""),
+        ("Órgão emissor", "/".join(filter(None, [c.id_doc_issuer, c.id_doc_issuer_state])) if doc else ""),
+        ("Estado civil", c.marital_status or ""),
+        ("Cônjuge", c.spouse_name or ""),
+        ("Endereço", address_label(c)),
+    ]
+    return [(label, value) for label, value in rows if value]
 
 
 def analysis_summary(db: Session, scope: Any, property_id: Any) -> dict:

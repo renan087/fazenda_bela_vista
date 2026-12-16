@@ -60,6 +60,7 @@
 
   // resumo do cliente
   const resumo = (on) => {
+    if (!on) mnSet(false);
     resBt.setAttribute('aria-expanded', String(on));
     veuLiga(on);
     if (on) {
@@ -78,6 +79,7 @@
   veu.addEventListener('click', () => { if (res.classList.contains('is-on')) resumo(false); const b = aberto(); if (b) set(b, false); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (mnAberto()) { e.stopPropagation(); mnSet(false, true); return; }
     if (res.classList.contains('is-on')) { e.stopPropagation(); resumo(false); return; }
     const b = aberto();
     if (b) { e.stopPropagation(); set(b, false, true); }
@@ -90,8 +92,41 @@
     if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   });
+  // menu ⋯ do resumo: fecha com clique fora, Esc ou ao escolher
+  const mn = res.querySelector('[data-cm-mn]');
+  const mnBt = mn && mn.querySelector('[data-cm-mn-bt]');
+  const mnP = mn && mn.querySelector('[data-cm-mn-p]');
+  const mnAberto = () => mnBt && mnBt.getAttribute('aria-expanded') === 'true';
+  const mnSet = (on, foco) => {
+    if (!mn) return;
+    mnBt.setAttribute('aria-expanded', String(on));
+    if (on) {
+      mnP.hidden = false;
+      requestAnimationFrame(() => mnP.classList.add('is-on'));
+      if (foco) mnP.querySelector('[role=menuitem]').focus({ preventScroll: true });
+      return;
+    }
+    mnP.classList.remove('is-on');
+    setTimeout(() => { if (!mnAberto()) mnP.hidden = true; }, reduce ? 0 : 180);
+    if (foco) mnBt.focus({ preventScroll: true });
+  };
+  if (mn) {
+    mnBt.addEventListener('click', (e) => mnSet(!mnAberto(), !e.detail));
+    mnP.addEventListener('keydown', (e) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      const it = [...mnP.querySelectorAll('[role=menuitem]')];
+      it[(it.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length].focus();
+    });
+    document.addEventListener('pointerdown', (e) => { if (mnAberto() && !mn.contains(e.target)) mnSet(false); });
+  }
   res.querySelectorAll('[data-cm-copy]').forEach((b) => b.addEventListener('click', () => {
-    const ok = () => { b.classList.add('is-ok'); setTimeout(() => b.classList.remove('is-ok'), 1400); };
+    const tudo = 'cmCopyTudo' in b.dataset;
+    const ok = () => {
+      b.classList.add('is-ok');
+      if (tudo) { const t = b.lastChild; const antes = t.textContent; t.textContent = 'Dados copiados'; setTimeout(() => { t.textContent = antes; b.classList.remove('is-ok'); mnSet(false); }, 1100); return; }
+      setTimeout(() => b.classList.remove('is-ok'), 1400);
+    };
     if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.cmCopy).then(ok).catch(() => {}); else ok();
   }));
   addEventListener('resize', () => { const b = aberto(); if (b) set(b, false); });

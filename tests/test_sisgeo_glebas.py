@@ -265,3 +265,14 @@ def test_avaliacao_do_imovel_fica_dentro_do_menu_do_cliente(conta):
     assert 'data-cm' in page and "ver resumo" in page and f"/sisgeo/clientes/{ana}/imoveis?imovel={dela}" in page
     assert 'class="cm-tab is-on"' in page and "data-cm-aval" in page
     assert "data-cm" not in conta.client.get(f"/sisgeo/imoveis/{sem_cliente}/avaliacao").text
+
+
+def test_resumo_do_cliente_tem_menu_e_dados_do_cadastro_para_copiar(conta):
+    """Resumo do cliente no Menu do cliente: menu ⋯ (Editar, Novo imóvel, Copiar tudo, Excluir) e cada dado do cadastro com botão de copiar."""
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado", document="12345678909", birth_date="12/03/1970",
+                     marital_status="Casada", spouse_name="João Prado").json()["id"]
+    page = conta.client.get(f"/sisgeo/clientes/{ana}/imoveis").text
+    assert "data-cm-mn-bt" in page and f"/sisgeo/clientes?ficha={ana}&amp;editar=1" in page and f"/sisgeo/clientes?ficha={ana}&amp;excluir=1" in page
+    assert f"/sisgeo/imoveis/novo?cliente={ana}" in page and "data-cm-copy-tudo" in page
+    assert 'data-cm-copy="12/03/1970"' in page and 'data-cm-copy="Casada"' in page and 'data-cm-copy="João Prado"' in page
+    assert "Estado civil: Casada" in page

@@ -55,6 +55,25 @@
 .cm-li .cm-wa{flex:none;display:grid;place-items:center;width:40px;height:40px;margin-left:auto;border-radius:11px;color:#1F7A3A}.cm-li .cm-wa:hover{background:#E6F4E2}
 .cm-wa svg{transition:transform .25s cubic-bezier(.34,1.56,.64,1)}.cm-wa:hover svg{transform:scale(1.15) rotate(-8deg)}
 .cm-vazio{margin:0;color:#5B6660;font-size:13px}
+.cm-vazio a{color:#446A36;font-weight:600}
+/* resumo: dados do cadastro com cópia e o menu ⋯ (Editar, Novo imóvel, Copiar tudo, Excluir) */
+.cm-rot.is-cad{margin-top:18px}
+.cm-li .cm-cp{flex:none}
+.cm-kv{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 0;border-top:1px solid #EEF1ED}
+.cm-kv-t{display:flex;flex:1;flex-direction:column;min-width:0}
+.cm-kv-t small{color:#7A857E;font-size:12px}
+.cm-kv-t b{overflow-wrap:anywhere;font-size:14px;font-weight:500;line-height:1.35}
+.cm-kv .cm-cp{flex:none}
+.cm-mn{position:relative;flex:none}
+.cm-mn-bt[aria-expanded="true"],.cm-mn .cm-x[aria-expanded="true"]{background:#EEF1ED;color:#16201A}
+.cm-mn-p{position:absolute;top:calc(100% + 6px);right:0;z-index:5;min-width:236px;padding:6px;border:1px solid #E3E8E2;border-radius:14px;background:#FFFFFF;box-shadow:0 18px 40px rgba(15,21,19,.18);opacity:0;transform:translateY(-6px) scale(.98);transform-origin:top right;transition:opacity .16s,transform .2s cubic-bezier(.2,.8,.2,1)}
+.cm-mn-p.is-on{opacity:1;transform:none}
+.cm-mn-p>a,.cm-mn-p>button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#16201A;font:500 14px/1.2 Inter,system-ui,sans-serif;text-align:left;text-decoration:none;white-space:nowrap}
+.cm-mn-p>a svg,.cm-mn-p>button svg{flex:none;color:#5B6660}
+.cm-mn-p>a:hover,.cm-mn-p>button:hover,.cm-mn-p>a:focus-visible,.cm-mn-p>button:focus-visible{background:#F6F8F5}
+.cm-mn-p>.is-danger,.cm-mn-p>.is-danger svg{color:#B42318}.cm-mn-p>.is-danger:hover{background:#FDECEA}
+.cm-mn-p>button.is-ok,.cm-mn-p>button.is-ok svg{color:#1F7A3A}
+.cm-mn-p hr{height:1px;margin:6px 4px;border:0;background:#EEF1ED}
 .cm-res-pe{padding:12px 18px 18px;border-top:1px solid #EEF1ED}
 .cm-bt{display:flex;align-items:center;justify-content:center;gap:8px;height:44px;border-radius:12px;background:#446A36;color:#FFFFFF;font-weight:600;text-decoration:none;transition:background-color .15s}.cm-bt:hover{background:#3A5C2E;color:#FFFFFF}
 /* tablet: sem os nomes longos no botão do cliente */
@@ -91,7 +110,7 @@
   .cm-tab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2.5px;border-radius:2px 2px 0 0;background:#446A36;transform:scaleX(0);transition:transform .2s ease}
   .cm-tab.is-on{color:#294127}.cm-tab.is-on::after{transform:scaleX(1)}
 }
-@media (prefers-reduced-motion:reduce){.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab::after,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.cm-mn-p,.cm-pop,.cm-res,.cm-veu,.cm-tab,.cm-tab::after,.cm-tab>svg,.cm-cp>span,.cm-wa svg{transition:none!important}}
 /* o menu do cliente fica preso logo abaixo do topo ao rolar; uma sombra leve aparece quando a página passa por baixo */
 .cm.is-preso{box-shadow:0 6px 16px rgba(15,21,19,.06)}
 .cm{transition:box-shadow .2s ease}

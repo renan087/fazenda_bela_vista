@@ -11650,6 +11650,18 @@ html[data-sf-theme="dark"] .cm-li a:hover { color: #9BCB6B; }
 html[data-sf-theme="dark"] .cm-li .cm-wa { color: #7FD69B; }
 html[data-sf-theme="dark"] .cm-li .cm-wa:hover { background: #1D2A1D; }
 html[data-sf-theme="dark"] .cm-vazio { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cm-vazio a { color: #9BCB6B; }
+html[data-sf-theme="dark"] .cm-kv { border-top: 1px solid #222C27; }
+html[data-sf-theme="dark"] .cm-kv-t small { color: #8C978F; }
+html[data-sf-theme="dark"] .cm-mn-bt[aria-expanded="true"], html[data-sf-theme="dark"] .cm-mn .cm-x[aria-expanded="true"] { background: #1A231F; color: #E8EDE9; }
+html[data-sf-theme="dark"] .cm-mn-p { border: 1px solid #222C27; background: #121916; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.40); }
+html[data-sf-theme="dark"] .cm-mn-p>a, html[data-sf-theme="dark"] .cm-mn-p>button { background: transparent; color: #E8EDE9; }
+html[data-sf-theme="dark"] .cm-mn-p>a svg, html[data-sf-theme="dark"] .cm-mn-p>button svg { color: #A3ADA6; }
+html[data-sf-theme="dark"] .cm-mn-p>a:hover, html[data-sf-theme="dark"] .cm-mn-p>button:hover, html[data-sf-theme="dark"] .cm-mn-p>a:focus-visible, html[data-sf-theme="dark"] .cm-mn-p>button:focus-visible { background: #1A231F; }
+html[data-sf-theme="dark"] .cm-mn-p>.is-danger, html[data-sf-theme="dark"] .cm-mn-p>.is-danger svg { color: #F4A097; }
+html[data-sf-theme="dark"] .cm-mn-p>.is-danger:hover { background: #2C1715; }
+html[data-sf-theme="dark"] .cm-mn-p>button.is-ok, html[data-sf-theme="dark"] .cm-mn-p>button.is-ok svg { color: #7FD69B; }
+html[data-sf-theme="dark"] .cm-mn-p hr { background: #1A231F; }
 html[data-sf-theme="dark"] .cm-res-pe { border-top: 1px solid #222C27; }
 html[data-sf-theme="dark"] .cm-bt { background: #4E7A3E; color: #FFFFFF; }
 html[data-sf-theme="dark"] .cm-bt:hover { background: #5A8A48; color: #FFFFFF; }

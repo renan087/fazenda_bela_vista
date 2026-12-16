@@ -951,6 +951,14 @@
   const pediu = ui.sel;
   renderAll();
   if ((ficha || laudo || params.get('imovel')) && pediu && !wide()) select(pediu.kind, pediu.id);
+  // vindo do menu ⋯ do resumo do cliente: já abre a edição ou a confirmação de exclusão
+  if (VIEW === 'clientes' && ficha && byId(data.clients, ficha) && (params.has('editar') || params.has('excluir'))) {
+    const quer = params.has('editar') ? 'edit-client' : 'del-client';
+    history.replaceState(null, '', `/sisgeo/clientes?ficha=${ficha}`);
+    const b = document.createElement('button');
+    b.type = 'button'; b.hidden = true; b.dataset.act = quer; b.dataset.id = ficha;
+    root.append(b); b.click(); b.remove();
+  }
   if (VIEW === 'clientes' && params.has('novo')) { history.replaceState(null, '', '/sisgeo/clientes'); openClient(null); }
   if (VIEW === 'imoveis' && params.get('salvo') && ui.sel) {
     toast('Imóvel salvo.');
