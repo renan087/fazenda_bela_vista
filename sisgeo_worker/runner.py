@@ -96,7 +96,7 @@ def self_check() -> dict[str, Any]:
     import httpx
 
     from app.services import area_analysis as aa
-    from app.services import area_check, area_model, area_vision, area_vision_ai  # noqa: F401  (confirma que os motores carregam)
+    from app.services import area_check, area_esri_engine, area_model, area_vision, area_vision_ai  # noqa: F401  (confirma que os motores carregam)
 
     started, cpu_started = time.monotonic(), time.process_time()
     key, model, _ = area_vision_ai.resolve_vision_ai_config()
@@ -107,6 +107,7 @@ def self_check() -> dict[str, Any]:
         out["modelo"] = "ok"
     except Exception as exc:
         out["modelo"] = f"falhou ({type(exc).__name__})"
+    out["modelo_esri"] = "ok" if area_esri_engine._load_national_esri_model() is not None else "ausente"
     creds = aa._ee_credentials()
     if not creds and not os.getenv("EARTHENGINE_SERVICE_ACCOUNT", "").strip():
         out["earth_engine"] = "sem credencial (só o motor 6)"

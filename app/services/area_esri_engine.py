@@ -51,12 +51,12 @@ NOTE_V7 = (
     "de 10 m. Sugere ajustes colados às bordas visíveis na foto; confira e confirme antes de salvar no laudo."
 )
 
-# Limites operacionais para manter tempo ≤ 8 s e pico de RAM seguro no servidor Web (Render 512 MB)
-MAX_TILES = 64
-MAX_MOSAIC_SIDE = 896
-TILE_WORKERS = 10
-TILE_CACHE_MAX = 96
-V7_MAX_FINE_PX = 95_000
+# Limites operacionais (roda no Render Workflows `sisgeo-worker` em 3–7 s com streaming de baixa memória)
+MAX_TILES = 144
+MAX_MOSAIC_SIDE = 1024
+TILE_WORKERS = 16
+TILE_CACHE_MAX = 256
+V7_MAX_FINE_PX = 500_000
 ENGINE_CONF = 9
 WC_CODES = (10, 20, 30, 40, 50, 60, 80, 90)
 _INFER_BATCH = 32_768

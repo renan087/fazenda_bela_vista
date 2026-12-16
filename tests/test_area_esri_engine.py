@@ -30,21 +30,19 @@ def _jpeg_tile(rgb: tuple[int, int, int]) -> bytes:
 def test_pick_zoom_adapts_to_property_size():
     # ~150 ha -> zoom 17
     assert v7.pick_zoom(-40.50, -18.90, -40.49, -18.89) == 17
-    # ~600 ha -> zoom 16
-    assert v7.pick_zoom(-48.30, -18.60, -48.275, -18.575) == 16
-    # ~2.000 ha -> zoom 15 (respeita teto MAX_TILES=64 para baixa memória)
-    assert v7.pick_zoom(-48.30, -18.60, -48.26, -18.56) == 15
+    # ~1.500 ha -> zoom 16 (MAX_TILES=144 no Render Workflows)
+    assert v7.pick_zoom(-48.30, -18.60, -48.26, -18.56) == 16
     # Área imensa -> recua até zoom 14
     assert v7.pick_zoom(-50.0, -20.0, -48.0, -18.0) == 14
 
 
 def test_pick_v7_factor_caps_memory():
-    # Pequena/média (<= 850 ha) -> 10 m (fator 3)
-    assert v7._pick_v7_factor(80, 80) == 3
-    # Grande (~1.500 ha) -> 15 m (fator 2)
-    assert v7._pick_v7_factor(140, 140) == 2
-    # Muito grande (~4.000 ha) -> 30 m (fator 1)
-    assert v7._pick_v7_factor(220, 220) == 1
+    # Até ~4.500 ha no Workflows -> 10 m cheio (fator 3)
+    assert v7._pick_v7_factor(220, 220) == 3
+    # Grade muito extensa -> 15 m (fator 2)
+    assert v7._pick_v7_factor(320, 320) == 2
+    # Grade extrema -> 30 m (fator 1)
+    assert v7._pick_v7_factor(400, 400) == 1
 
 
 def test_fetch_esri_mosaic_downloads_and_caches_tiles():
@@ -221,20 +219,28 @@ def test_check_land_use_v7_end_to_end_and_confirm_parity(monkeypatch):
         assert cons_ha.get(key, 0.0) == pytest.approx(conf_ha.get(key, 0.0), abs=0.02)
 
 
-def test_engine_7_runs_locally_without_queue_and_is_not_downgraded(area_app, monkeypatch):  # noqa: F811
-    """Motor 7 roda direto no servidor Web (status 200, sem fila 202) mesmo quando o executor de fila está ligado."""
+def test_engine_7_enqueues_in_render_workflows_and_protects_web_ram(area_app, monkeypatch):  # noqa: F811
+    """Motor 7 entra na fila do Render Workflows (status 202) quando o executor está ligado, preservando a RAM do Web."""
+    from app.services import sisgeo_jobs
+    from sisgeo_worker import contract, runner
+
     seen = []
+    fake_exec = object()
     monkeypatch.setattr(ac, "check_land_use", lambda g, version=1, *a: seen.append(version) or {"engine": {}, "engine_version": version})
-    monkeypatch.setattr(sisgeo_executors, "get_executor", lambda: object())  # fila ligada!
+    monkeypatch.setattr(sisgeo_executors, "get_executor", lambda: fake_exec)  # fila ligada!
+    monkeypatch.setattr(sisgeo_jobs, "get_executor", lambda: fake_exec)
 
     csrf = area_app.post("/test-session", params={"email": ADMIN}).json()["csrf_token"]
     form = {"csrf_token": csrf, "geometry": json.dumps(SQUARE)}
 
-    # Admin pedindo ?motor=7 -> 200 direto (não 202!)
+    # Admin pedindo ?motor=7 com fila ativa -> enfileira no Render Workflows (202) sem rodar no Web!
     r_admin = area_app.post("/sisgeo/conferir", data={**form, "motor": "7"})
-    assert r_admin.status_code == 200
+    assert r_admin.status_code == 202 and r_admin.json()["data"]["status"] == "na_fila"
+    assert seen == []
 
-    # Usuário convidado com SISGEO_DEFAULT_ENGINE=7 -> roda 7 localmente sem ser rebaixado para 4!
+    # Sem fila no Web, usuário não-admin com SISGEO_DEFAULT_ENGINE=7 cai com segurança para motor 4 (protege RAM do Web)
+    monkeypatch.setattr(sisgeo_executors, "get_executor", lambda: None)
+    monkeypatch.setattr(sisgeo_jobs, "get_executor", lambda: None)
     made = area_app.post(
         "/sisgeo/acessos/criar",
         data={"csrf_token": csrf, "name": "Produtor V7", "email": "produtor_v7@exemplo.com"},
@@ -243,7 +249,13 @@ def test_engine_7_runs_locally_without_queue_and_is_not_downgraded(area_app, mon
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "7")
     r_user = area_app.post("/sisgeo/conferir", data={"csrf_token": csrf_u, "geometry": json.dumps(SQUARE)})
     assert r_user.status_code == 200
-    assert seen == [7, 7]
+    assert seen == [4]
+
+    # No executor (sisgeo_worker.runner), engine=7 é aceito e executado pelo contrato
+    job_in = contract.JobInput("tarefa-v7", SQUARE, 7).to_dict()
+    out = runner.run(job_in)
+    assert out["status"] == "ok" and out["data"]["engine_version"] == 7
+    assert seen == [4, 7]
 
 
 def test_area_esri_engine_does_not_import_web_or_db():
