@@ -229,7 +229,7 @@
   const rowClient = (c) => {
     const s = situacao(c);
     const sub = [c.document_label || 'Sem CPF ou CNPJ', cidade(c, s.props)].filter(Boolean).join(' · ');
-    return `<div class="ri-row cl-row${isOn('client', c.id) ? ' is-on' : ''}" role="listitem" tabindex="0" data-row="client" data-id="${c.id}" aria-label="${esc(c.name)}, ${esc(s.pill[1])}">
+    return `<div class="ri-row cl-row${isOn('client', c.id) ? ' is-on' : ''}" role="link" tabindex="0" data-row="client" data-id="${c.id}" aria-label="${esc(c.name)}, ${esc(s.pill[1])}. Abrir os imóveis" title="Abrir os imóveis de ${esc(c.name)}">
       <span class="ri-av">${esc(initials(c.name))}</span>
       <div class="ri-row-t"><div class="ri-row-title">${esc(c.name)}</div><div class="ri-row-sub">${esc(sub)}</div></div>
       <div class="ri-row-t cl-im"><div class="ri-row-title">${s.props.length ? plural(s.props.length, 'imóvel', 'imóveis') : 'Nenhum imóvel'}</div><div class="ri-row-sub ri-num">${s.props.length ? (s.ha ? fmtHa(s.ha) : 'Área não informada') : 'Cadastre o primeiro'}</div></div>
@@ -661,6 +661,8 @@
   list.addEventListener('click', (e) => {
     if (e.target.closest('[data-stop]')) return;
     const row = e.target.closest('[data-row]');
+    // Clientes: tocar no cliente já abre a página de Imóveis dele
+    if (row && row.dataset.row === 'client') { row.classList.add('is-indo'); location.href = imoveisDe(row.dataset.id); return; }
     if (row) { if (CEL() && celLista) { celLista = false; celModo(); scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); } select(row.dataset.row, Number(row.dataset.id)); }
   });
   if (FICHA) {
@@ -674,7 +676,7 @@
   list.addEventListener('keydown', (e) => {
     const row = e.target.closest('[data-row]');
     if (!row || e.target !== row) return;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(row.dataset.row, Number(row.dataset.id)); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (row.dataset.row === 'client') { location.href = imoveisDe(row.dataset.id); return; } select(row.dataset.row, Number(row.dataset.id)); }
     if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       e.preventDefault();
       const sib = ['ArrowDown', 'ArrowRight'].includes(e.key) ? row.nextElementSibling : row.previousElementSibling;

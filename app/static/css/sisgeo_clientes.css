@@ -60,3 +60,9 @@
  .cl-ini ol{grid-template-columns:1fr;gap:16px}
  .cl-ini li{display:grid;grid-template-columns:34px 1fr;padding:0;border:0}.cl-ini li b{margin:0}.cl-ini li span{grid-column:2}
 }
+/* tocar no cliente abre os imóveis dele: a seta anda e a linha esmaece enquanto a página carrega */
+.cl .cl-row{cursor:pointer}
+.cl-row .cl-ch{transition:transform .18s ease}
+.cl-row:hover .cl-ch{transform:translateX(3px)}
+.cl-row.is-indo{opacity:.6}.cl-row.is-indo .cl-ch{transform:translateX(6px)}
+@media (prefers-reduced-motion:reduce){.cl-row .cl-ch{transition:none}}
