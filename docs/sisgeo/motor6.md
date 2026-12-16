@@ -200,3 +200,23 @@ Motor rápido de processamento 100% local executado no **Render Workflows (`sisg
   1. Faça deploy do Workflow `sisgeo-worker` no Render (para incluir `area_esri_engine.py`, `sisgeo_esri_modelo.npz` e o contrato `1..7`).
   2. Teste na tela do SiSGeo com `?motor=7` (como super admin) ou defina `SISGEO_DEFAULT_ENGINE=7` no Web para todos os usuários; se falhar, cai automaticamente para `6 → 5 → 4 → 1`. Flags de diagnóstico do super admin: `sem_dossel`, `sem_worldcover`.
 - **Pendência comercial:** assim como o mapa 2D e 3D, o uso comercial em escala das imagens da Esri requer contratação de licença junto à Esri.
+
+### Motor 7 com textura em resolução nativa (16/12/2026)
+
+O worker preserva os pixels do zoom Esri selecionado. Lê a foto em faixas sobrepostas e mede a repetição das fileiras em janelas vizinhas antes de consolidar as classes na grade de análise. Usa MapBiomas se a leitura já estiver no cache do processo e WorldCover nas demais consultas. A execução do Motor 7 dispensa credencial do GEE e chave de IA.
+
+Medição local em processos novos, com WorldCover em toda a área. O acerto de três classes usa os pontos rotulados da janela de 1,2 km. A IoU mede a interseção entre a marcação de lavoura perene e o gabarito, dividida pela união das duas áreas.
+
+| Imóvel | Acerto em três classes | IoU perene | Tempo com download | Pico do processo |
+|---|---:|---:|---:|---:|
+| Vila Valério | 72,5% | 49,4% | 4,81 s | 179 MiB |
+| Bebedouro | 98,6% | 46,3% | 5,65 s | 237 MiB |
+| Araguari | 73,2% | 19,2% | 5,12 s | 230 MiB |
+| Três Lagoas | 74,6% | — | 10,50 s | 324 MiB |
+| Angico | 85,9% | 75,3% | 8,41 s | 453 MiB |
+
+O acerto agregado nos cinco imóveis foi de **81,2%**, ante **74,2%** na repetição local do código anterior com a mesma base WorldCover e **80,7%** na saída arquivada do Motor 5. O benchmark anterior de 77,7% do Motor 7 usava outra configuração da base. As cinco áreas orientaram o ajuste. A comparação entre motores mede o mapa consolidado e o tempo acima foi medido em Mac.
+
+Em Três Lagoas, o motor acertou 54,4% dos pontos de silvicultura, abaixo dos 78,3% da repetição anterior com WorldCover. A confusão entre lavoura e pasto continua importante nessa área. Em Malhada, o motor estimou 239,62 ha de vegetação nativa sobre a base WorldCover, frente à referência de aproximadamente 206,5 ha, em 6,36 s. A confirmação das sugestões reproduziu os hectares do consolidado nos seis imóveis.
+
+Para repetir a medição local com os gabaritos privados, execute `python -m scripts.sisgeo_teste_motor7` na raiz do projeto. A execução consulta as fontes públicas de imagem para cada imóvel, imprime as métricas e verifica a paridade de confirmação.

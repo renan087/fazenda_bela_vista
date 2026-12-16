@@ -91,7 +91,7 @@ def forbidden_variables() -> list[str]:
 def self_check() -> dict[str, Any]:
     """Confere o modelo próprio, as imagens abertas e o Earth Engine (com um cálculo constante). Nunca devolve segredos.
 
-    Sem credencial do Earth Engine, o executor só serve ao motor 6 (que usa o WorldCover como mapa de base); com uma
+    Sem credencial do Earth Engine, os motores 6 e 7 usam mapas abertos. Com uma
     credencial recusada, a conferência falha, porque é sinal de configuração errada."""
     import httpx
 
@@ -110,7 +110,7 @@ def self_check() -> dict[str, Any]:
     out["modelo_esri"] = "ok" if area_esri_engine._load_national_esri_model() is not None else "ausente"
     creds = aa._ee_credentials()
     if not creds and not os.getenv("EARTHENGINE_SERVICE_ACCOUNT", "").strip():
-        out["earth_engine"] = "sem credencial (só o motor 6)"
+        out["earth_engine"] = "sem credencial (motores 6 e 7)"
     elif not creds or not aa._ee_project(creds):
         out["earth_engine"] = "credencial ausente ou inválida"
     else:
@@ -122,8 +122,10 @@ def self_check() -> dict[str, Any]:
             out["earth_engine"] = f"recusado pelo Google (HTTP {exc.response.status_code})"
         except Exception as exc:
             out["earth_engine"] = f"falhou ({type(exc).__name__})"
-    ee_ok = out["earth_engine"] == "ok" or (out["earth_engine"].startswith("sem credencial") and area_check.default_engine() == 6)
-    out["motor_padrao"] = area_check.default_engine()
-    out["ok"] = ee_ok and out["modelo"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"] and not out["variaveis_proibidas"]
+    default = area_check.default_engine()
+    ee_ok = out["earth_engine"] == "ok" or (out["earth_engine"].startswith("sem credencial") and default in (6, 7))
+    ready = out["modelo_esri"] == "ok" if default == 7 else out["modelo"] == "ok" and out["ia_chave"] and not out["ia_escalonamento"]
+    out["motor_padrao"] = default
+    out["ok"] = ee_ok and ready and not out["variaveis_proibidas"]
     out["metrics"] = _metrics(started, cpu_started)
     return out

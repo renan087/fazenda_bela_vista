@@ -115,10 +115,34 @@ def test_extract_features_and_slic_detect_rows_and_forest_vs_pasture():
     coh_exg = aux_wc["coh_exg_21"].reshape(fh, fw)
     assert float(coh_exg[12, 16:22].mean()) > float(coh_exg[12, 2:8].mean()) + 0.25
 
+    periodic = aux_wc["row_periodicity"].reshape(fh, fw)
+    assert periodic[12, 18] > 0.02
+    assert periodic[12, 4] < 1e-6
+
     # SLIC vetorizado devolve 1 rótulo por pixel sem NaN e com múltiplos superpixels
     labels = v7.segment_superpixels_slic(aux_wc, fh, fw, step_px=6, iterations=3)
     assert labels.shape == (fw * fh,)
     assert int(labels.max()) >= 4
+
+
+def test_faixas_preservam_textura_nas_emendas():
+    rgb = np.random.default_rng(11).integers(0, 256, (410, 84, 3), dtype=np.uint8)
+    cy = np.array([0, 185, 191, 192, 196, 384, 409])
+    cx = np.arange(0, rgb.shape[1], 4)
+    esperado = [plane[np.ix_(cy, cx)] for plane in v7.compute_hi_feature_maps(rgb, 1.2)]
+    for faixa, inteiro in zip(v7._native_features(rgb, 1.2, cy, cx), esperado, strict=True):
+        np.testing.assert_allclose(faixa, inteiro, atol=1e-5)
+
+
+def test_motor7_consulta_so_mapbiomas_em_cache(monkeypatch):
+    bounds = (-40.51, -18.91, -40.50, -18.90)
+    grade = (bytes([15]), 1, 1, bounds[0], bounds[3], 0.01, 2024, "10")
+    monkeypatch.setattr(aa, "_ee_credentials", lambda: pytest.fail("consultou credenciais do GEE"))
+    monkeypatch.setattr(aa, "_READ_CACHE", {(*bounds, aa._read_mapbiomas): grade})
+    assert ac._v6_base(bounds, cached_mapbiomas_only=True)["grid"] == grade[0]
+    aa._READ_CACHE.clear()
+    monkeypatch.setattr(aa, "_read_window", lambda *args: (bytes([40]), 1, 1, bounds[0], bounds[3], 0.01))
+    assert ac._v6_base(bounds, cached_mapbiomas_only=True)["key"] == "worldcover"
 
 
 def test_national_esri_model_loads_and_outputs_calibrated_probs():
@@ -171,7 +195,7 @@ def test_check_land_use_v7_end_to_end_and_confirm_parity(monkeypatch):
         "year": 2024, "collection": "10", "key": "mapbiomas",
         "name": "o MapBiomas 2024 (Coleção 10)", "source": "MapBiomas 2024",
     }
-    monkeypatch.setattr(ac, "_v6_base", lambda bounds: fake_base)
+    monkeypatch.setattr(ac, "_v6_base", lambda bounds, *, cached_mapbiomas_only: fake_base)
     monkeypatch.setattr(aa, "_ee_credentials", lambda: {"client_email": "test@local"})
     monkeypatch.setattr(aa, "_read_mapbiomas", lambda *a: (bytearray(grid), width, height, left, top, step, 2024, "10"))
     aa._READ_CACHE.clear()

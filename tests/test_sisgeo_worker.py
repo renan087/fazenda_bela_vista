@@ -172,7 +172,7 @@ def test_result_above_the_provider_limit_is_an_error(monkeypatch):
 def test_self_check_never_returns_secrets(monkeypatch):
     import httpx
 
-    from app.services import area_model
+    from app.services import area_model, area_vision_ai
 
     from app.core.config import get_settings
 
@@ -195,12 +195,15 @@ def test_self_check_never_returns_secrets(monkeypatch):
     assert good["ok"] and good["earth_engine"] == "ok" and "haiku" in good["ia_modelo"] and good["ia_escalonamento"] is False
     bad = runner.self_check()
     assert not bad["ok"] and "403" in bad["earth_engine"]
-    # Sem Earth Engine, só o motor 6 funciona; credencial digitada errada é sempre falha.
+    # Os motores locais funcionam sem Earth Engine. Credencial inválida continua sendo falha.
     monkeypatch.setattr(area_analysis, "_ee_credentials", lambda: None)
     monkeypatch.delenv("EARTHENGINE_SERVICE_ACCOUNT", raising=False)
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "5")
     assert not runner.self_check()["ok"]
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "6")
+    assert runner.self_check()["ok"]
+    monkeypatch.setattr(get_settings(), "sisgeo_default_engine", "7")
+    monkeypatch.setattr(area_vision_ai, "resolve_vision_ai_config", lambda: ("", "", None))
     assert runner.self_check()["ok"]
     monkeypatch.setenv("EARTHENGINE_SERVICE_ACCOUNT", "{errada")
     assert not runner.self_check()["ok"]

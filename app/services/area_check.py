@@ -2250,18 +2250,25 @@ def _fine_suggestions(result: dict[str, Any], shape: dict[str, Any], grid: bytes
         })
 
 
-def _v6_base(bounds: tuple[float, float, float, float]) -> dict[str, Any]:
-    """Mapa de referência do motor 6: MapBiomas e, sem o Earth Engine, o ESA WorldCover (aberto, 10 m) nos mesmos códigos."""
-    if aa._ee_credentials():
+def _v6_base(bounds: tuple[float, float, float, float], *, cached_mapbiomas_only: bool = False) -> dict[str, Any]:
+    """Usa MapBiomas ou WorldCover. O Motor 7 só consulta o MapBiomas já em memória."""
+    read = None
+    if cached_mapbiomas_only:
+        key = (*[round(value, 7) for value in bounds], aa._read_mapbiomas)
+        with aa._READ_CACHE_LOCK:
+            read = aa._READ_CACHE.get(key)
+    elif aa._ee_credentials():
         try:
-            grid, width, height, left, top, step, year, collection = aa._cached_read(*bounds, aa._read_mapbiomas)
-            return {"grid": bytes(grid), "width": width, "height": height, "left": left, "top": top, "step": step, "year": year,
-                    "collection": collection, "key": "mapbiomas", "name": f"o MapBiomas {year} (Coleção {collection})",
-                    "source": aa.MAPBIOMAS_SOURCE.format(collection=collection, year=year)}
+            read = aa._cached_read(*bounds, aa._read_mapbiomas)
         except aa.AreaAnalysisError:
             raise
         except Exception:
             logger.exception("Motor 6: MapBiomas indisponível; usando o ESA WorldCover como base")
+    if read is not None:
+        grid, width, height, left, top, step, year, collection = read
+        return {"grid": bytes(grid), "width": width, "height": height, "left": left, "top": top, "step": step, "year": year,
+                "collection": collection, "key": "mapbiomas", "name": f"o MapBiomas {year} (Coleção {collection})",
+                "source": aa.MAPBIOMAS_SOURCE.format(collection=collection, year=year)}
     try:
         cover, wc_width, wc_height, wc_left, wc_top, wc_step = aa._cached_read(*bounds, aa._read_window)
     except aa.AreaAnalysisError:
