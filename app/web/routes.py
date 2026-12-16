@@ -26602,11 +26602,12 @@ async def area_analysis_check(
 
     admin = is_super_admin_email(user.email)
     client = not admin and sisgeo_is_client(user)  # com cota, e no servidor Web só o motor leve, um por vez
-    # O motor padrão vem de SISGEO_DEFAULT_ENGINE; se falhar, a reserva entra sozinha (6 → 5 → 4 → 1).
-    # ?motor=1|2|3|4 escolhe outro motor só naquela conferência, para comparação e auditoria. O 5 e o 6 baixam imagens de
-    # 2 m e podem esgotar a memória do servidor Web: pelo endereço, só o super admin; os demais ficam com o motor padrão.
+    # O motor padrão vem de SISGEO_DEFAULT_ENGINE; se falhar, a reserva entra sozinha (7 → 6 → 5 → 4 → 1).
+    # ?motor=1|2|3|4|7 escolhe outro motor leve só naquela conferência. O 5 e o 6 baixam imagens pesadas e podem esgotar
+    # a memória do servidor Web: pelo endereço, só o super admin; o motor 7 (Esri Local) é leve (< 60 MB, ~3–7 s) e roda
+    # diretamente no servidor Web sem fila do Render Workflows.
     m_raw = motor.strip()
-    allowed = ("1", "2", "3", "4", "5", "6") if admin else () if client else ("1", "2", "3", "4")
+    allowed = ("1", "2", "3", "4", "5", "6", "7") if admin else () if client else ("1", "2", "3", "4", "7")
     version = int(m_raw) if m_raw in allowed else area_check.default_engine()
     # Flags experimentais/diagnósticas (?fontes=..., ?diag=1, ?perfil=1, ?cache=1) continuam restritas ao super admin.
     sources = [f.strip() for f in fontes.split(",") if f.strip()] if fontes.strip() and admin else None
@@ -26615,7 +26616,8 @@ async def area_analysis_check(
     web_slot = False
     try:
         in_scope = admin or client or get_settings().sisgeo_queue_scope.strip().lower() == "todos"
-        queue_on = in_scope and not diagnostics and get_executor() is not None
+        # Motor 7 roda localmente no servidor Web em ~3–7 s (sem fila Render Workflows e sem cold start).
+        queue_on = in_scope and not diagnostics and wanted != 7 and get_executor() is not None
         reason = None
         if queue_on or client:
             perimeter = await run_in_threadpool(area_analysis.describe_perimeter, geometry, source="")
@@ -26627,7 +26629,7 @@ async def area_analysis_check(
                                             area_ha=perimeter["area_ha"], engine=wanted, sources=sources,
                                             profile=True, **limits))  # mede o consumo do Earth Engine, para o controle de custos
             return JSONResponse({"ok": True, "data": {"job": job.id, "status": job.status}}, status_code=202)
-        if queue_on or client or (version > 5 and not admin):
+        if queue_on or (client and version != 7) or (version == 6 and not admin):
             # Os motores 5 e 6 não cabem na memória do servidor Web: sem vaga no executor ou depois de uma falha, entra o 4.
             version = min(version, 4)
         if client:
@@ -26638,7 +26640,7 @@ async def area_analysis_check(
             if reason == "limite":
                 return JSONResponse({"ok": False, "message": "A revisão automática chegou ao limite deste mês no SiSGeo. O mapa continua disponível."},
                                     status_code=503)
-            if reason is None and not await run_in_threadpool(sisgeo_jobs.failed_recently, db, user.id):
+            if wanted != 7 and reason is None and not await run_in_threadpool(sisgeo_jobs.failed_recently, db, user.id):
                 return JSONResponse({"ok": False, "message": "Faça a conferência de novo."}, status_code=409)
             web_slot = _SISGEO_WEB_ENGINE.acquire(blocking=False)
             if not web_slot:

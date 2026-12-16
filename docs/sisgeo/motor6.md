@@ -175,3 +175,26 @@ motores reserva ainda usam a conta. Antes de cobrar pelo SiSGeo, registre o proj
 - Abrir um imóvel chama `/sisgeo/guardada`: até 30 dias volta da tabela, sem gastar cota; depois, `/sisgeo/analisar` com `nova=1` refaz e reaplica as correções. A revisão com IA nunca roda sozinha.
 - Prévia do Corrigir não é guardada; só o que foi confirmado (`/sisgeo/correcoes`), sem mudar a data da análise.
 - Mudou o perímetro ou excluiu o imóvel: a análise sai. Área não salva em Imóveis: sai em 2 dias.
+
+## Motor 7 — Esri Local (`app/services/area_esri_engine.py`, 16/12/2026)
+
+Motor rápido de processamento 100% local direto no servidor Web (sem fila do Render Workflows, sem Earth Engine no cálculo, sem CBERS-4A do INPE e sem chamadas a LLMs):
+
+- **Fontes baixadas em paralelo no instante 0:**
+  1. **Esri World Imagery** (zoom adaptativo `17 → 14`, cache LRU em memória, alinhamento exato com o mapa de fundo da tela);
+  2. **Altura de Dossel 10 m** (Meta & WRI DINOv3 v2, AWS Open Data, CC BY 4.0);
+  3. **ESA WorldCover 10 m** (S3 público da ESA, sem Earth Engine);
+  4. Mapa base de comparação (MapBiomas em cache ou ESA WorldCover).
+- **Motor local em NumPy puro (`< 60 MB` de RAM):**
+  - 51 atributos multi-escala (cor perceptual, índices RGB, rugosidade `3/9/21 m`, micro-sombras, Structure Tensor direcional em luminância e `ExG` para fileiras de café/citros, dossel 10 m com abertura morfológica `3×3`, contexto `30/50 m` e WorldCover 10 m);
+  - Ensemble nacional pré-treinado de 5 MLPs (`app/data/sisgeo_esri_modelo.npz`, 121 KB, treinado em 2.161 pontos humanos independentes a > 25 km das áreas de teste);
+  - Auto-calibração local por consenso (Ridge + protótipos cosseno na iluminação exata da foto) + segmentação por **Superpixels SLIC** vetorizados sobre a imagem Esri.
+- **Desempenho medido nos imóveis de referência (vs Motor 5):**
+  - `es_vilavalerio` (142 ha): **3,88 s** (vs 40,4 s), **67,7%** 3 classes (vs 49,0% no Motor 5) e IoU de café **42,4%** (vs 10,7%);
+  - `sp_bebedouro2` (500 ha): **4,03 s** (vs 62,9 s), **99,7%** 3 classes;
+  - `mg_araguari` (1.000 ha): **5,73 s** (vs 107,4 s), **70,8%** 3 classes (vs 67,7% no Motor 5);
+  - `ms_treslagoas` (2.000 ha): **4,56 s** (vs 163,3 s), **95,8%** 3 classes;
+  - `ba_angico` (4.000 ha): **6,94 s** (vs 292,8 s), **51,9%** (limite físico de imagem única RGB em 4.000 ha vs série temporal Sentinel-2);
+  - `caso-malhada` (Caatinga, ref ~206,5 ha): **2,95 s**, **192,8 ha** de vegetação nativa sem IA.
+- **Como usar:** passe `?motor=7` na tela do SiSGeo (ou `SISGEO_DEFAULT_ENGINE=7` para tornar padrão; se falhar, cai automaticamente para `6 → 5 → 4 → 1`). Flags de diagnóstico do super admin: `sem_dossel`, `sem_worldcover`.
+- **Pendência comercial:** assim como o mapa 2D e 3D, o uso comercial em escala das imagens da Esri requer contratação de licença junto à Esri.

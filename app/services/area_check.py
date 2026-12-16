@@ -145,10 +145,12 @@ EV_IRRIGATED, EV_HISTORY, EV_PERENNIAL, EV_STABLE = 1, 2, 4, 8
 # Versão 3: a série entra só nos sinais de cultivo (janela da fazenda, leve); o motor de aprendizado fica como
 # na versão 1. Talhão de bordas retas, verde o ano todo e já aberto antes vira sugestão de pomar (confiança média)
 # também sobre pasto, lavoura e mosaico — o MapBiomas da região às vezes rotula pomar assim e o motor aprende junto.
-ENGINE_VERSIONS = (1, 2, 3, 4, 5, 6)
+ENGINE_VERSIONS = (1, 2, 3, 4, 5, 6, 7)
 # Motor 6 — modelo próprio pronto (area_model.py), sem treinar no Earth Engine a cada análise. A leitura dele vira sugestão
 # direto: nas 12 áreas de referência, exigir a confirmação do Dynamic World deixava o mapa final quase igual ao MapBiomas.
 V6_OPTIONAL = ("sem_visao", "sem_ia")  # diagnóstico do super admin
+# Motor 7 — Esri Local: roda direto no servidor Web (~3–7 s, < 60 MB), sem fila, sem GEE no cálculo e sem LLM.
+V7_OPTIONAL = ("sem_dossel", "sem_worldcover")
 V6_MIN_PROB = {"lavoura_perene": 0.75, "silvicultura": 0.75, "campo_nativo": 0.75}  # classes em que o modelo erra mais
 V6_ORCHARD_HINT = 0.35  # chance de lavoura perene que já vale uma dúvida para a IA conferir
 V6_FINE_RECTS = 2_500  # retângulos das manchas pequenas: mantém a correção enviada pela tela abaixo de 1 MB
@@ -1840,7 +1842,7 @@ def build_consolidated_10m(
 
 
 def default_engine() -> int:
-    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 6). Valor inválido: aviso no log e motor 5."""
+    """Motor padrão da conferência, escolhido em SISGEO_DEFAULT_ENGINE (1 a 7). Valor inválido: aviso no log e motor 5."""
     from app.core.config import get_settings
 
     raw = (get_settings().sisgeo_default_engine or "").strip()
@@ -1872,6 +1874,8 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             extra_sources = frozenset((base_v5 or set(V5_SOURCES)) | (picked & set(V5_OPTIONAL)))
     elif version == 6:
         extra_sources = frozenset(s for s in sources or () if s in V6_OPTIONAL)
+    elif version == 7:
+        extra_sources = frozenset(s for s in sources or () if s in V7_OPTIONAL)
     else:
         extra_sources = frozenset()
     profile_ids: list[str] | None = [] if profile else None
@@ -1885,6 +1889,8 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             # inesperadas acionam a reserva automática V5 -> V4 -> V1.
             if isinstance(exc, aa.AreaAnalysisError) and not isinstance(exc, _EngineComputeError):
                 raise
+            if version == 7:
+                return _v7_fallback(geometry, exc, profile_ids)
             if version == 6:
                 return _v6_fallback(geometry, exc, profile_ids)
             if version == 5:
@@ -1912,6 +1918,23 @@ def check_land_use(geometry: Any, version: int = 1, diag: bool = False, sources:
             return result
     finally:
         _PROFILE.reset(token)
+
+
+def _v7_fallback(geometry: Any, error: Exception, profile_ids: list[str] | None) -> dict[str, Any]:
+    """Reserva do motor 7 (Esri Local): tenta motor 6 (aberto) e, se falhar, cai para 5 -> 4 -> 1."""
+    logger.warning("Motor 7 (Esri Local) falhou (%s); tentando reserva no motor 6", error)
+    try:
+        result = _check_land_use(geometry, 6, False, frozenset(), profile_ids, False)
+        result["engine"]["reserva"] = True
+        result["engine"]["reserva_de"] = 7
+        return result
+    except Exception as exc6:
+        if isinstance(exc6, aa.AreaAnalysisError) and not isinstance(exc6, _EngineComputeError):
+            raise
+        result = _v6_fallback(geometry, exc6, profile_ids)
+        result["engine"]["reserva"] = True
+        result["engine"]["reserva_de"] = 7
+        return result
 
 
 def _v6_fallback(geometry: Any, error: Exception, profile_ids: list[str] | None) -> dict[str, Any]:
@@ -2652,6 +2675,10 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
 
 def _check_land_use(geometry: Any, version: int, diag: bool, v4_sources: frozenset[str], profile_ids: list[str] | None,
                     cache: bool = False) -> dict[str, Any]:
+    if version == 7:
+        from app.services import area_esri_engine
+
+        return area_esri_engine.check_land_use_v7(geometry, v4_sources)
     if version == 6:
         return _check_v6(geometry, v4_sources)
     started = time.monotonic()

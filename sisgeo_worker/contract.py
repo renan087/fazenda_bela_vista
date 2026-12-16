@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 CONTRACT_VERSION = 1
-ENGINES = (1, 2, 3, 4, 5, 6)
+ENGINES = (1, 2, 3, 4, 5, 6, 7)
 MAX_INPUT_BYTES = 3_000_000  # o Render Workflows aceita até 4 MB de argumentos por tarefa
 MAX_OUTPUT_BYTES = 3_500_000  # idem para o resultado; a maior análise medida (4.500 ha) tem menos de 1 MB
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -58,7 +58,7 @@ def parse_input(raw: Any) -> JobInput:
         raise ContractError("A tarefa está sem perímetro.")
     engine = raw.get("engine", 5)
     if type(engine) is not int or engine not in ENGINES:
-        raise ContractError("O motor precisa ser um número de 1 a 6.")
+        raise ContractError("O motor precisa ser um número de 1 a 7.")
     sources = raw.get("sources")
     if sources is not None and not (isinstance(sources, list) and all(isinstance(s, str) for s in sources)):
         raise ContractError("As fontes precisam ser uma lista de textos.")

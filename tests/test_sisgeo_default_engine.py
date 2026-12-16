@@ -9,7 +9,7 @@ from app.services import area_analysis, area_check
 from tests.test_area_analysis import ADMIN, SQUARE, area_app  # noqa: F401  (fixture da página)
 
 
-@pytest.mark.parametrize("value,expected", [("1", 1), ("2", 2), ("3", 3), (" 4 ", 4), ("5", 5), ("6", 6), ("", 5), ("9", 5), ("motor 4", 5)])
+@pytest.mark.parametrize("value,expected", [("1", 1), ("2", 2), ("3", 3), (" 4 ", 4), ("5", 5), ("6", 6), ("7", 7), ("", 5), ("9", 5), ("motor 4", 5)])
 def test_default_engine_from_settings(monkeypatch, value, expected):
     monkeypatch.setattr(get_settings(), "sisgeo_default_engine", value)
     assert area_check.default_engine() == expected
@@ -44,6 +44,7 @@ def test_engine_5_by_url_is_admin_only(area_app, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("version,broken,chain", [
+    (7, {7}, [7, 6]), (7, {7, 6}, [7, 6, 5]), (7, {7, 6, 5, 4}, [7, 6, 5, 4, 1]),
     (6, {6}, [6, 5]), (6, {6, 5, 4}, [6, 5, 4, 1]), (5, {5}, [5, 4]), (5, {5, 4}, [5, 4, 1]), (4, {4}, [4, 1]), (3, {3}, [3, 1]), (2, {2}, [2, 1]),
 ])
 def test_every_engine_has_a_fallback(monkeypatch, version, broken, chain):
