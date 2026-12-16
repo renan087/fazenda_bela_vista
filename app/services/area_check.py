@@ -46,6 +46,7 @@ import httpx
 from PIL import Image, ImageDraw
 
 from app.services import area_analysis as aa
+from app.services import area_native_check
 
 logger = logging.getLogger(__name__)
 
@@ -2271,6 +2272,21 @@ def _add_recent_change_doubts(
     result["doubts"] = doubts
 
 
+def _native_step(reading: dict[str, Any], engine: bytearray, grid: bytes, inside: bytes, width: int, height: int, factor: int,
+                 left: float, top: float, step: float) -> dict[str, Any] | None:
+    """Mata ou pasto (Haiku com 5 quadros por mancha). Sem chave ou com falha, o motor segue como antes."""
+    try:
+        from app.services import area_vision_ai
+
+        api_key, model, _opus = area_vision_ai.resolve_vision_ai_config()
+        if not api_key:
+            return None
+        return area_native_check.apply(reading, engine, grid, inside, width, height, factor, left, top, step, api_key, model)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Mata ou pasto indisponível; seguindo sem ela: %s", exc)
+        return None
+
+
 def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
     """Motor 6: modelo próprio sobre imagens públicas, sem conta no Earth Engine, com visão de 2 m e IA só nas dúvidas."""
     from app.services import area_model
@@ -2307,6 +2323,8 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
             evidence[i] = sign | (EV_STABLE | EV_HISTORY if hint[i] else 0)
             vision_signs[i] = sign | (EV_STABLE if rows_hint[i] else 0)
     no_dw = bytes(fw * fh)  # o motor 6 não usa o Dynamic World
+    native = _native_step(reading, engine, grid, inside, width, height, factor, left, top, step) \
+        if not {"sem_ia", "sem_visao"} & set(options) else None
     result = cross(grid, engine, no_dw, inside, width, height, left, top, step, area_ha, factor, evidence,
                    open_orchards=True, resolve=True, trust_engine=True)
     years = reading["years"]
@@ -2325,6 +2343,13 @@ def _check_v6(geometry: Any, options: frozenset[str]) -> dict[str, Any]:
                                       factor, use_vlm="sem_ia" not in options, locate_doubts=True)
         source += credit
     _fine_suggestions(result, shape, grid, engine, width, height, left, top, step, area_ha, factor)
+    if native:
+        result["mata_ia"] = native
+        if native.get("custo_usd"):
+            ai = result.setdefault("vision_ai", {})
+            ai["total_cost_usd"] = round(float(ai.get("total_cost_usd") or 0) + native["custo_usd"], 5)
+        if native.get("trocadas"):
+            source += area_native_check.CREDIT
     result["consolidated"] = build_consolidated_10m(
         grid, engine, no_dw, shape, width, height, left, top, step, area_ha, factor, result["suggestions"], result.get("doubts") or [],
         vision=vision, trust_engine=True,

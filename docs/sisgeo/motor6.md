@@ -83,6 +83,24 @@ O que gerou a versão de produção está em `codigo/producao-motor6/`.
 2. Quando sair um ano novo do AlphaEarth, baixe o índice público (`aef_index.csv`) e rode `indice.py` com o ano incluído.
 3. Suba `MODEL_VERSION` em `area_model.py`, rode `tests/test_sisgeo_motor6.py` e refaça a medição dos imóveis.
 
+## Mata ou pasto (Haiku, 15/12/2026)
+
+Na Caatinga o MapBiomas chama de pasto muita mata em pé, e o modelo vê a mata com pouca certeza (caso de Malhada-BA). Por isso,
+antes de cruzar com o MapBiomas, o motor 6 manda à Haiku as manchas em que o MapBiomas diz pasto ou mosaico e o modelo dá
+pelo menos 30% de chance de vegetação nativa (`app/services/area_native_check.py`):
+
+- manchas divididas em blocos de até 600 m, no máximo 10 por análise, cada uma com pelo menos 1 ha;
+- 5 pontos espalhados por mancha; cada ponto vira um quadro com a foto de alta resolução (Esri, 400 m) e o Sentinel-2 do
+  último ano nas águas e na seca (1,5 km, pelo Earth Engine);
+- a mancha vira vegetação nativa só se os 5 quadros disserem "nativa" com confiança de 80% ou mais. Qualquer dúvida
+  mantém o que o motor dizia. Nada é pedido ao cliente.
+
+Medido em 500 pontos conferidos da Caatinga, fora do treino: 87% das trocas certas pela referência, cerca de 91%
+corrigindo pela conferência visual. Em Malhada, a vegetação nativa foi de 94,6 ha para 159,9 ha, toda nos blocos de
+mata. Nos imóveis de referência fora da Caatinga nada mudou. Em Angico, 49 ha mudaram, e todos são caatinga na foto.
+Custo: até 50 perguntas, perto de US$ 0,009 por análise, somado em `vision_ai.total_cost_usd`. Desliga com `sem_ia` ou
+sem a chave da Anthropic. O resumo de cada análise fica em `mata_ia`.
+
 ## Quem pode usar
 
 Com `SISGEO_RELEASE=todos`, valem três travas, nesta ordem:
