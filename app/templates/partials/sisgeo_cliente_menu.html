@@ -15,11 +15,11 @@
     ('novo', 'Novo imóvel', 'mais', 'Pela certidão ou pelo CAR', '/sisgeo/imoveis/novo?cliente=%d' % cid),
     ('glebas', 'Glebas para o banco', 'gleba', 'Separadas por imóvel', '/sisgeo/clientes/%d/glebas' % cid),
     ('avaliacao', 'Avaliação do imóvel', 'moeda', 'Valor da terra e benfeitorias', ('/sisgeo/imoveis/%d/avaliacao' % fp) if fp else ''),
-    ('analises', 'Análises no mapa', 'mapa', 'Uso do solo de cada área', none),
+    ('analises', 'Análises no mapa', 'mapa', 'Uso do solo de cada área', '/sisgeo/clientes/%d/analises' % cid),
   ]),
   ('documentos', 'Documentos', 'doc', [
-    ('cliente', 'Do cliente', 'gente', 'CAF, CND Federal e IBAMA', '/sisgeo/clientes?ficha=%d' % cid),
-    ('imovel', 'Dos imóveis', 'casa', 'CCIR, ITR, matrícula e CAR', '/sisgeo/clientes/%d/imoveis' % cid),
+    ('cliente', 'Do cliente', 'gente', 'CAF, CND Federal e IBAMA', '/sisgeo/clientes/%d/documentos' % cid),
+    ('imovel', 'Dos imóveis', 'casa', 'CCIR, ITR e CAR de cada imóvel', '/sisgeo/clientes/%d/documentos?aba=imovel' % cid),
   ]),
   ('semoventes', 'Semoventes', 'boi', [
     ('relacao', 'Relação de semoventes', 'boi', 'Animais, valores e marca a ferro', '/sisgeo/clientes/%d/semoventes?de=cliente' % cid),
@@ -29,7 +29,7 @@
     ('gerar', 'Gerar laudo', 'mais', 'A partir de uma análise', ('/sisgeo?imovel=%d&gerar=laudo' % fp) if fp else '/sisgeo?nova=1'),
   ]),
   ('contratos', 'Contratos', 'mao', [
-    ('cessao', 'Cessão de imóvel', 'mao', 'Proprietários cedem ao cliente', '/sisgeo/clientes?ficha=%d' % cid),
+    ('cessao', 'Cessão de imóvel', 'mao', 'Proprietários cedem ao cliente', '/sisgeo/clientes/%d/contratos' % cid),
   ]),
 ] %}
 {% set on_g, on_i = (cm_on or 'imoveis/lista').split('/') %}

@@ -807,3 +807,24 @@ def client_menu(db: Session, org_id: int | None, client_id: Any, props: list[dic
         "properties": len(props), "reports": int(reports), "animals": int(animals),
         "first_property": props[0]["id"] if props else None,
     }
+
+
+def analysis_summary(db: Session, scope: Any, property_id: Any) -> dict:
+    """Análises no mapa (Menu do cliente): o uso do solo guardado do imóvel, com a imagem para pôr sobre o mapa. É estimativa."""
+    from app.services import sisgeo_saved
+
+    prop = get_property(db, scope, property_id)
+    if prop is None:
+        raise AreaRecordError("Imóvel não encontrado. Atualize a página.")
+    if not prop.geometry:
+        return {"tem": False, "perimetro": False}
+    saved = sisgeo_saved.load(db, scope, prop.geometry)
+    uso = (saved.get("partes") or {}).get("uso") or {}
+    classes = [{"key": str(c.get("key") or "")[:40], "name": str(c.get("name") or "Uso do solo")[:80], "color": str(c.get("color") or "#8A958D")[:9],
+                "area": round(float(c.get("hectares") or 0), 4)} for c in uso.get("classes") or [] if c.get("key") and float(c.get("hectares") or 0) > 0]
+    if not classes:
+        return {"tem": False, "perimetro": True, "data": saved.get("data") or "", "vencida": bool(saved.get("vencida"))}
+    classes.sort(key=lambda c: -c["area"])
+    overlays = [{"key": o.get("key"), "image": o.get("image")} for o in uso.get("overlays") or [] if o.get("image") and not str(o.get("key") or "").startswith("prodes")]
+    return {"tem": True, "perimetro": True, "data": saved.get("data") or "", "vencida": bool(saved.get("vencida")), "source": str(uso.get("source") or "")[:80],
+            "classes": classes, "area": round(sum(c["area"] for c in classes), 4), "overlays": overlays[:1], "bounds": uso.get("overlay_bounds")}

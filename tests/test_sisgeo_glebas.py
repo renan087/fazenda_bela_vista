@@ -229,3 +229,20 @@ print(JSON.stringify({ fim: l[l.length - 1], inicio: l[0], erro: c.erro, area: G
     saida = json.loads(subprocess.run([JSC, str(script)], capture_output=True, text=True, check=True).stdout)
     assert saida["inicio"] == [100, 5] and saida["fim"] == [395, 250] and saida["sem"] == []
     assert saida["erro"] == "" and saida["simples"] and saida["area"] > 1000
+
+
+def test_paginas_do_menu_do_cliente_documentos_contratos_e_analises(conta):
+    """Menu do cliente: Documentos, Contratos e Análises no mapa abrem só com os imóveis do cliente; o resumo da análise é da própria conta."""
+    ana = conta.post("/sisgeo/clientes/salvar", name="Ana Prado").json()["id"]
+    dela = conta.post("/sisgeo/imoveis/salvar", name="Fazenda da Ana", client_id=str(ana), geometry=json.dumps(SQUARE)).json()["id"]
+    for pagina, titulo, ativo in (("documentos", "Documentos", 'href="/sisgeo/clientes/%d/documentos"'), ("contratos", "Contratos", 'href="/sisgeo/clientes/%d/contratos"'),
+                                  ("analises", "Análises no mapa", 'href="/sisgeo/clientes/%d/analises"')):
+        page = conta.client.get(f"/sisgeo/clientes/{ana}/{pagina}")
+        assert page.status_code == 200 and f"{titulo} · " in page.text and "data-pag" in page.text and ativo % ana in page.text
+        assert "Fazenda da Ana" in page.text and "Fazenda Boa Vista" not in page.text
+    assert '"geometries"' in conta.client.get(f"/sisgeo/clientes/{ana}/analises").text
+    sem = conta.client.get(f"/sisgeo/imoveis/{dela}/analise-resumo").json()
+    assert sem["ok"] and sem["data"]["tem"] is False and sem["data"]["perimetro"] is True
+    assert conta.client.get("/sisgeo/imoveis/999999/analise-resumo").status_code == 422
+    conta.login("outra@example.com")
+    assert conta.client.get(f"/sisgeo/imoveis/{dela}/analise-resumo").status_code in (303, 403, 422)

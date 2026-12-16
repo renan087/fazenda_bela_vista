@@ -290,7 +290,7 @@ window.SisgeoLaudoDados = (() => {
       return `<p class="avd-q">Vistoria e conclusão</p><p class="avd-d">O que só quem foi ao imóvel sabe.</p>
         <div class="avd-g3">${fd('solicitante', 'Solicitante', d.solicitante, tagDe('solicitante'), 'maxlength="120"')}${fd('data_vistoria', 'Data da vistoria', d.data_vistoria, '', 'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-data')}${fd('acompanhante', 'Quem acompanhou', d.acompanhante, '', 'maxlength="120"')}</div>
         ${h('Liquidez do imóvel', 'Facilidade de vender na região')}${seg('liquidez', LIQUIDEZ.map((x) => [x, x]), d.liquidez, 'is-3')}
-        <div class="avd-sp">${ta('riscos', 'Riscos', d.riscos, tagDe('riscos'), 4, '', 'maxlength="800"')}</div>
+        <div class="avd-sp">${ta('riscos', 'Garantias e pendências', d.riscos, tagDe('riscos'), 4, '', 'maxlength="800"')}</div>
         <div class="avd-sp">${ta('observacoes', 'Observações', d.observacoes, '', 6, '', 'maxlength="1500"')}</div>
         <div class="avd-cf">${nCert ? pill('b', `${nCert} da certidão`, 'doc') : ''}${nSis ? pill('g', `${nSis} do SiSGeo`, 'mapa') : ''}</div>`;
     };

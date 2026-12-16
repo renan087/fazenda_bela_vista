@@ -26986,6 +26986,9 @@ def area_records_properties_page(
 @router.get("/sisgeo/clientes/{client_id}/imoveis")
 @router.get("/sisgeo/clientes/{client_id}/laudos")
 @router.get("/sisgeo/clientes/{client_id}/glebas")
+@router.get("/sisgeo/clientes/{client_id}/documentos")
+@router.get("/sisgeo/clientes/{client_id}/contratos")
+@router.get("/sisgeo/clientes/{client_id}/analises")
 def area_records_client_page(
     request: Request,
     client_id: int,
@@ -27008,15 +27011,15 @@ def area_records_client_page(
         from app.services import area_glebas
 
         data["glebas"] = area_glebas.client_glebas(db, _area_scope(user), client_id)
-    if view == "imoveis":
-        # o mapa da ficha de cada imóvel desenha o contorno guardado
+    if view in ("imoveis", "analises"):
+        # o mapa da ficha de cada imóvel (e o de Análises no mapa) desenha o contorno guardado
         ids = {p["id"] for p in data["properties"]}
         data["geometries"] = {str(p.id): p.geometry for p in area_records.list_properties(db, _area_scope(user)) if p.id in ids and p.geometry}
     cm = area_records.client_menu(db, _area_scope(user), client_id, data["properties"])
     return templates.TemplateResponse(
         "area_records.html",
-        _base_context(request, user, csrf_token, "area_analysis", title={"laudos": "Laudos", "glebas": "Glebas"}.get(view, "Imóveis"), ax_active="clientes", ar_view=view,
-                      **_sisgeo_ctx(user), ar_owner=data["owner"], ar_data=data, cm=cm, cm_on={"laudos": "laudos/todos", "glebas": "imoveis/glebas"}.get(view, "imoveis/lista")),
+        _base_context(request, user, csrf_token, "area_analysis", title={"laudos": "Laudos", "glebas": "Glebas", "documentos": "Documentos", "contratos": "Contratos", "analises": "Análises no mapa"}.get(view, "Imóveis"), ax_active="clientes", ar_view=view,
+                      **_sisgeo_ctx(user), ar_owner=data["owner"], ar_data=data, cm=cm, cm_on={"laudos": "laudos/todos", "glebas": "imoveis/glebas", "documentos": "documentos/cliente", "contratos": "contratos/cessao", "analises": "imoveis/analises"}.get(view, "imoveis/lista")),
     )
 
 
@@ -27855,6 +27858,17 @@ async def area_valuation_save(
     except ValueError:
         value = None
     return _doc_reply(area_valuation.save_part, db, _area_scope(user), prop_id, parte, value, by=user.email or "")
+
+
+@router.get("/sisgeo/imoveis/{prop_id}/analise-resumo")
+async def area_property_analysis_summary(prop_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user_web)):
+    """Análises no mapa: o uso do solo guardado do imóvel (estimativa), para o painel e a imagem sobre o mapa."""
+    denied = _area_analysis_denied(user)
+    if denied:
+        return denied
+    from app.services import area_records
+
+    return _doc_reply(area_records.analysis_summary, db, _area_scope(user), prop_id)
 
 
 @router.get("/sisgeo/imoveis/{prop_id}/avaliacao/uso-da-analise")

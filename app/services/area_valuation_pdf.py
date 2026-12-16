@@ -260,8 +260,8 @@ def _draw(data: dict, total: int) -> tuple[bytes, int]:
             ["Total calculado", "100%", f"R$ {brl(calc['total'])}"])
 
     d.need(70)
-    d.heading(10, "Domínio e riscos")
-    d.kv([("Domínio", dados.get("dominio", ""), 1), ("Liquidez", dados.get("liquidez", ""), 1), ("Riscos", dados.get("riscos", ""), 3)])
+    d.heading(10, "Domínio, garantias e pendências")
+    d.kv([("Domínio", dados.get("dominio", ""), 1), ("Liquidez", dados.get("liquidez", ""), 1), ("Garantias e pendências", dados.get("riscos", ""), 3)])
     if dados.get("onus"):
         sit = {"vigor": "Em vigor", "vencida": "Vencida, sem baixa", "baixada": "Baixada"}
         ativos = [o for o in dados["onus"] if o.get("situacao") != "baixada"]

@@ -9,6 +9,8 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Imóveis de um cliente: faixa de imóveis no alto e a ficha inteira embaixo (sem lista ao lado)
   const FICHA = root.classList.contains('ci');
+  // páginas do Menu do cliente que desenham sozinhas: Documentos, Contratos e Análises no mapa
+  const PAG = { documentos: 'SisgeoClienteDocs', contratos: 'SisgeoClienteContratos', analises: 'SisgeoClienteAnalises' }[VIEW];
   const wide = () => FICHA || matchMedia('(min-width: 1024px)').matches;
   let data = JSON.parse(document.getElementById('ri-data').textContent || '{}');
   data.reports = data.reports || [];
@@ -141,7 +143,7 @@
     const reps = data.reports;
     let html;
     if (VIEW === 'clientes') { renderFilters(); return; }
-    if (FICHA) return;
+    if (FICHA || PAG) return;
     if (VIEW === 'glebas') {
       const gs = data.glebas;
       const env = gs.filter((g) => g.sent_at).length;
@@ -258,6 +260,7 @@
   };
 
   const renderList = (parado) => {
+    if (PAG) { window[PAG].render($('[data-pag]'), { data, dono: DONO, csrf, avisa: toast }); return; }
     const rows = visible();
     const k = kind();
     const total = { gleba: (data.glebas || []).length, report: data.reports.length, client: data.clients.length, prop: data.properties.length }[k];
@@ -547,6 +550,7 @@
   };
 
   function renderSide(parado) {
+    if (PAG) return;
     const s = ui.sel;
     const item = s && byId({ gleba: data.glebas, prop: data.properties, client: data.clients, report: data.reports }[s.kind] || [], s.id);
     const html = item ? { gleba: sideGleba, prop: FICHA ? fichaProp : sideProp, client: sideClient, report: sideReport }[s.kind](item)
